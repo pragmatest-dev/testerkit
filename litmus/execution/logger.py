@@ -33,8 +33,15 @@ from litmus.execution._state import current_step_var, current_vector_var
 if TYPE_CHECKING:
     from litmus.data.event_log import EventLog
     from litmus.environment import EnvironmentSnapshot
+    from litmus.execution.plan import ResolvedStep
     from litmus.models.config import Limit
     from litmus.models.instrument import InstrumentRecord
+
+
+def _parent_of(step_path: str) -> str:
+    """Return the parent segment of a `/`-joined step path ('' if top-level)."""
+    i = step_path.rfind("/")
+    return step_path[:i] if i >= 0 else ""
 
 
 # Canonical list of instrument identity array keys.
@@ -248,8 +255,16 @@ class TestRunLogger:
         if environment is not None:
             self.test_run.environment_json = environment.model_dump_json()
         self._current_step_index: int = -1
-        self._step_stack: list[str] = []  # Path components for nested steps
         self._step_token: Token[TestStep | None] | None = None
+        # Open sub-sequence group rows (outermost first). Populated via
+        # `sync_groups_for_leaf` as pytest advances between leaves; closed
+        # innermost-first when a leaf leaves their sub-tree or at finalize.
+        self._open_groups: list[ResolvedStep] = []
+        # `planned_id` → `(TestStep row, row index in test_run.steps)` for
+        # currently-open groups, so `_close_group` can stamp `ended_at` /
+        # outcome and emit a `StepEnded` with the same `step_index` it used
+        # at open time.
+        self._group_rows: dict[str, tuple[TestStep, int]] = {}
         # _vector_token tracks current vector context for this step.
         # Both start_step() and log_measurement() may set it; reset in end_step().
         self._vector_token: Token[TestVector | None] | None = None
@@ -373,6 +388,8 @@ class TestRunLogger:
         name: str,
         description: str | None = None,
         *,
+        step_path: str | None = None,
+        parent_path: str | None = None,
         node_id: str | None = None,
         file: str | None = None,
         module: str | None = None,
@@ -380,23 +397,29 @@ class TestRunLogger:
         function: str | None = None,
         markers: str | None = None,
     ):
-        """Begin a new test step. Supports nesting via step_path."""
-        # Auto-close any prior step that wasn't explicitly ended
-        if current_step_var.get() is not None:
-            self.end_step()
+        """Begin a new test step.
+
+        When the caller has a `ResolvedStep` (the pytest plugin does), it
+        passes `step_path` / `parent_path` derived from the plan so the row's
+        hierarchy mirrors the authored sequence. Callers without a plan
+        (plain `logger.start_step("foo")`) fall back to `step_path=name`.
+
+        Unlike the previous implementation, this does *not* auto-close a
+        prior open step — the plan declares the hierarchy explicitly and
+        every caller (fixture / decorator / harness) pairs its own
+        `start_step` with an `end_step`.
+        """
         # Clear per-step instrument arrays so they don't leak between steps
         self._step_instrument_arrays = None
 
-        # Build hierarchy path
-        self._step_stack.append(name)
-        step_path = "/".join(self._step_stack)
-        parent_path = "/".join(self._step_stack[:-1])
+        resolved_step_path = step_path if step_path is not None else name
+        resolved_parent_path = parent_path if parent_path is not None else ""
 
         step = TestStep(
             name=name,
             description=description,
-            step_path=step_path,
-            parent_path=parent_path,
+            step_path=resolved_step_path,
+            parent_path=resolved_parent_path,
             node_id=node_id,
             file=file,
             module=module,
@@ -420,8 +443,8 @@ class TestRunLogger:
                     run_id=self.test_run.id,
                     step_name=name,
                     step_index=self._current_step_index,
-                    step_path=step_path,
-                    parent_path=parent_path,
+                    step_path=resolved_step_path,
+                    parent_path=resolved_parent_path,
                     description=description,
                     node_id=node_id,
                     file=file,
@@ -583,10 +606,6 @@ class TestRunLogger:
                 )
             )
 
-        # Pop step from hierarchy stack
-        if self._step_stack:
-            self._step_stack.pop()
-
         # Reset via tokens for proper contextvar hygiene
         if self._step_token is not None:
             current_step_var.reset(self._step_token)
@@ -594,6 +613,113 @@ class TestRunLogger:
         if self._vector_token is not None:
             current_vector_var.reset(self._vector_token)
             self._vector_token = None
+
+    # ------------------------------------------------------------------
+    # Sub-sequence group steps
+    #
+    # A `sequence:` call-site emits one TestStep row that wraps its
+    # descendants — its `step_path` is the path to the call-site, its
+    # outcome is escalated across all descendants at close time, and it
+    # carries no measurements. Consumers read hierarchy off `step_path`
+    # / `parent_path` and filter group rows by comparing `step_path` to
+    # the group's path prefix.
+    # ------------------------------------------------------------------
+
+    def sync_groups_for_leaf(
+        self,
+        leaf: ResolvedStep,
+        parent_by_id: dict[str, ResolvedStep | None],
+    ) -> None:
+        """Open/close group rows so the open stack matches this leaf's ancestors.
+
+        `parent_by_id` comes from `litmus.execution.plan.build_parent_index`.
+        Groups exiting the stack are closed innermost-first (their outcome
+        is aggregated from descendants already logged); groups entering the
+        stack are opened outermost-first.
+        """
+        required: list[ResolvedStep] = []
+        cur = parent_by_id.get(leaf.planned_id)
+        while cur is not None and cur.step_config is not None:
+            required.append(cur)
+            cur = parent_by_id.get(cur.planned_id)
+        required.reverse()
+
+        # Longest prefix where open == required; everything past it must be
+        # closed (innermost first) before we open the newcomers in order.
+        i = 0
+        while (
+            i < len(self._open_groups)
+            and i < len(required)
+            and self._open_groups[i].planned_id == required[i].planned_id
+        ):
+            i += 1
+
+        while len(self._open_groups) > i:
+            self._close_group(self._open_groups.pop())
+
+        while len(self._open_groups) < len(required):
+            nxt = required[len(self._open_groups)]
+            self._open_groups.append(nxt)
+            self._open_group(nxt)
+
+    def close_all_groups(self) -> None:
+        """Close any still-open group rows (innermost first)."""
+        while self._open_groups:
+            self._close_group(self._open_groups.pop())
+
+    def _open_group(self, resolved: ResolvedStep) -> None:
+        name = resolved.step_config.id if resolved.step_config is not None else resolved.step_path
+        step_path = resolved.step_path
+        parent_path = _parent_of(step_path)
+
+        step = TestStep(name=name, step_path=step_path, parent_path=parent_path)
+        self.test_run.steps.append(step)
+        self._current_step_index += 1
+        step_index = self._current_step_index
+        step.started_at = _utcnow()
+        self._group_rows[resolved.planned_id] = (step, step_index)
+
+        if self._event_log is not None:
+            self._event_log.emit(
+                StepStarted(
+                    session_id=self._session_id,
+                    run_id=self.test_run.id,
+                    step_name=name,
+                    step_index=step_index,
+                    step_path=step_path,
+                    parent_path=parent_path,
+                )
+            )
+
+    def _close_group(self, resolved: ResolvedStep) -> None:
+        entry = self._group_rows.pop(resolved.planned_id, None)
+        if entry is None:
+            return
+        step, step_index = entry
+
+        # Escalate outcome from every descendant row already appended. Using
+        # step_path prefix catches both leaves and inner group rows — the
+        # plan guarantees unique paths because planned_ids are unique.
+        prefix = resolved.step_path + "/"
+        for other in self.test_run.steps:
+            if other is step:
+                continue
+            if other.step_path.startswith(prefix):
+                step.outcome = escalate_outcome(step.outcome, other.outcome)
+
+        step.ended_at = _utcnow()
+
+        if self._event_log is not None:
+            self._event_log.emit(
+                StepEnded(
+                    session_id=self._session_id,
+                    run_id=self.test_run.id,
+                    step_name=step.name,
+                    step_index=step_index,
+                    step_path=step.step_path,
+                    outcome=step.outcome.value,
+                )
+            )
 
     def measure(
         self,
@@ -709,9 +835,11 @@ class TestRunLogger:
         Emits RunEnded event. Does NOT close the event log — caller is
         responsible for emitting SessionEnded and closing the log.
         """
-        # Close any unclosed step before finalizing
+        # Close any unclosed step, then drain any still-open group rows so
+        # hierarchy closes cleanly (innermost first) before the run ends.
         if current_step_var.get() is not None:
             self.end_step()
+        self.close_all_groups()
 
         self.test_run.ended_at = _utcnow()
 

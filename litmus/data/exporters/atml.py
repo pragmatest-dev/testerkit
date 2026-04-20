@@ -267,17 +267,26 @@ class AtmlSubscriber(EventSubscriber):
                 op.set("name", s.operator_name)
 
         # Steps → TestGroups, Measurements → Tests
+        #
+        # Each `StepStarted` — whether for a leaf or a sub-sequence group —
+        # owns one `TestGroup` element at the node's `step_path`. We reuse
+        # `_get_or_create_group` only for ancestor segments without their
+        # own row (i.e. synthetic containers); the row's own name becomes
+        # the new `TestGroup` and is cached by full `step_path` so later
+        # children attach to it instead of a duplicate container.
         group_cache: dict[str, ET.Element] = {}
         step_groups: dict[int, ET.Element] = {}
 
-        # Create step groups from StepStarted events
+        # Sort by step_index so group rows (opened before their descendants)
+        # land in the cache before any child leaf looks them up.
         for idx in sorted(self._step_starts):
             ss = self._step_starts[idx]
             if ss.step_path:
                 path_parts = ss.step_path.split("/")
+                parent_parts = path_parts[:-1]
                 parent_el = _get_or_create_group(
                     result_set,
-                    path_parts,
+                    parent_parts,
                     group_cache,
                 )
             else:
@@ -286,6 +295,8 @@ class AtmlSubscriber(EventSubscriber):
             step_grp = ET.SubElement(parent_el, _tr("TestGroup"))
             step_grp.set("name", ss.step_name)
             step_grp.set("startDateTime", ss.occurred_at.isoformat())
+            if ss.step_path:
+                group_cache[ss.step_path] = step_grp
 
             end = self._step_ends.get(idx)
             if end:

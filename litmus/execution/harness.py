@@ -1103,15 +1103,30 @@ class TestHarness:
             TestStep object.
         """
         try:
-            from litmus.execution.plugin import get_current_code_identity
+            from litmus.execution.plugin import (
+                get_current_code_identity,
+                get_current_resolved_step,
+            )
 
             identity = get_current_code_identity()
+            resolved = get_current_resolved_step()
         except ImportError:
             identity = {}
+            resolved = None
+
+        if resolved is not None:
+            step_path = resolved.step_path
+            idx = step_path.rfind("/")
+            parent_path = step_path[:idx] if idx >= 0 else ""
+        else:
+            step_path = ""
+            parent_path = ""
 
         step = TestStep(
             name=name or self._step_name,
             description=description,
+            step_path=step_path,
+            parent_path=parent_path,
             started_at=_utcnow(),
             node_id=identity.get("node_id"),
             file=identity.get("file"),

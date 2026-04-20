@@ -16,7 +16,8 @@ import pytest
 from _pytest.runner import runtestprotocol
 
 from litmus.config.test_config import FixtureConfig, TestSequenceConfig
-from litmus.data.models import CollectedItem, TestRun
+from litmus.data.models import CollectedItem, Outcome, TestRun
+from litmus.execution._state import current_step_var
 from litmus.execution.accessors import InstrumentAccessor
 from litmus.execution.decorators import set_current_logger
 from litmus.execution.harness import Context
@@ -24,6 +25,7 @@ from litmus.execution.logger import RunContext, TestRunLogger
 from litmus.execution.plan import (
     ResolvedStep,
     build_flat_plan_from_items,
+    build_parent_index,
     build_plan,
 )
 from litmus.fixtures.manager import FixtureManager, PinAccessor
@@ -35,6 +37,7 @@ from litmus.models.station import StationConfig
 from litmus.products.context import SpecContext
 
 PLAN_ROOT_KEY: pytest.StashKey[ResolvedStep] = pytest.StashKey()
+PARENT_INDEX_KEY: pytest.StashKey[dict[str, ResolvedStep | None]] = pytest.StashKey()
 RESOLVED_STEP_KEY: pytest.StashKey[ResolvedStep] = pytest.StashKey()
 
 # ---------------------------------------------------------------------------
@@ -58,6 +61,7 @@ _sequence_required_fixture_var: ContextVar[str | None] = ContextVar("_sequence_r
 _channel_store_var: ContextVar[Any] = ContextVar("_channel_store")
 _collected_items_var: ContextVar[list[CollectedItem]] = ContextVar("_collected_items")
 _current_code_identity_var: ContextVar[dict[str, str | None]] = ContextVar("_current_code_identity")
+_current_resolved_step_var: ContextVar[ResolvedStep | None] = ContextVar("_current_resolved_step")
 _event_store_var: ContextVar[Any] = ContextVar("_event_store")
 
 
@@ -275,6 +279,24 @@ def get_current_code_identity() -> dict[str, str | None]:
 def set_current_code_identity(value: dict[str, str | None]) -> None:
     """Set code identity for the currently running test item."""
     _current_code_identity_var.set(value)
+
+
+def get_current_resolved_step() -> ResolvedStep | None:
+    """Return the `ResolvedStep` for the currently executing test item, or None.
+
+    Set in `pytest_runtest_setup` and read by harness/decorator callers of
+    `start_step` so leaf step rows inherit plan-derived `step_path` /
+    `parent_path` without having to thread the item through.
+    """
+    try:
+        return _current_resolved_step_var.get()
+    except LookupError:
+        return None
+
+
+def set_current_resolved_step(value: ResolvedStep | None) -> None:
+    """Set the current resolved step for this pytest item."""
+    _current_resolved_step_var.set(value)
 
 
 def _load_sequence_steps(config):
@@ -514,6 +536,7 @@ def pytest_configure(config):
             plan_root = None
     if plan_root is not None:
         config.stash[PLAN_ROOT_KEY] = plan_root
+        config.stash[PARENT_INDEX_KEY] = build_parent_index(plan_root)
 
     # Per-call-site aliases/configs, keyed by planned_id.
     node_aliases, node_configs = _load_step_aliases_and_configs(plan_root, seq)
@@ -753,6 +776,7 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
         # read `item.stash[RESOLVED_STEP_KEY]`.
         plan_root = build_flat_plan_from_items([item.nodeid for item in items])
         config.stash[PLAN_ROOT_KEY] = plan_root
+        config.stash[PARENT_INDEX_KEY] = build_parent_index(plan_root)
         for item, leaf in zip(items, plan_root.children, strict=False):
             item.stash[RESOLVED_STEP_KEY] = leaf
     else:
@@ -795,6 +819,7 @@ def pytest_sessionfinish(session, exitstatus):
     set_channel_store(None)
     set_event_store(None)
     set_active_spec_context(None)
+    set_current_resolved_step(None)
 
 
 def _load_project_defaults() -> ProjectConfig:
@@ -1349,6 +1374,24 @@ def _emit_instrument_events(logger: TestRunLogger, event_log: Any) -> None:
         event_log.emit(event)
 
 
+@pytest.fixture(autouse=True)
+def _litmus_group_sync(litmus_logger, request) -> Generator[None, None, None]:
+    """Keep the logger's open sub-sequence groups in sync with the current leaf.
+
+    Runs as a function-scoped autouse fixture, so it kicks in *after* the
+    session-scoped `litmus_logger` is ready. Each test's `ResolvedStep`
+    (stashed by `pytest_collection_modifyitems`) names its ancestors; the
+    logger closes any group no longer on the path and opens any newcomer.
+    Final closes happen in `logger.finalize()`.
+    """
+    resolved: ResolvedStep | None = request.node.stash.get(RESOLVED_STEP_KEY, None)
+    if litmus_logger is not None and resolved is not None:
+        parent_by_id = request.config.stash.get(PARENT_INDEX_KEY, None)
+        if parent_by_id is not None:
+            litmus_logger.sync_groups_for_leaf(resolved, parent_by_id)
+    yield
+
+
 @pytest.fixture(scope="session")
 def run_context(litmus_logger) -> RunContext:
     """Provide run context for adding custom metadata.
@@ -1403,9 +1446,23 @@ def litmus_step(litmus_logger, request) -> Generator[None, None, None]:
     Only use this fixture for tests that need step tracking without @litmus_test.
     """
     identity = _extract_code_identity(request.node)
-    litmus_logger.start_step(request.node.name, **identity)
+    resolved: ResolvedStep | None = request.node.stash.get(RESOLVED_STEP_KEY, None)
+    step_path = resolved.step_path if resolved is not None else None
+    parent_path = _parent_of_path(step_path) if step_path is not None else None
+    litmus_logger.start_step(
+        request.node.name,
+        step_path=step_path,
+        parent_path=parent_path,
+        **identity,
+    )
     yield
     litmus_logger.end_step()
+
+
+def _parent_of_path(step_path: str) -> str:
+    """Return the parent segment of a `/`-joined step path ('' if top-level)."""
+    i = step_path.rfind("/")
+    return step_path[:i] if i >= 0 else ""
 
 
 # Sentinel object to detect pytest-injected context
@@ -1882,12 +1939,14 @@ def fixture_manager(instruments, fixture_config, _route_manager) -> FixtureManag
 
 
 def pytest_runtest_makereport(item, call):
-    """Record test outcomes for skip-on-failure logic.
+    """Record test outcomes for skip-on-failure logic and step rows.
 
     Tracks three keys per item so both the authored `skip_on` step-id path
     (resolved to `planned_id`s at plan-build time) and the marker path
     (name / nodeid substring matching on the test function) can read
-    outcomes without caring which one produced them.
+    outcomes without caring which one produced them. Also propagates the
+    call-phase outcome onto the open TestStep so `litmus_step`-tracked
+    tests reflect their pass/fail status in the step row.
     """
     if call.when == "call":
         passed = call.excinfo is None
@@ -1897,6 +1956,11 @@ def pytest_runtest_makereport(item, call):
         resolved: ResolvedStep | None = item.stash.get(RESOLVED_STEP_KEY, None)
         if resolved is not None:
             outcomes[resolved.planned_id] = passed
+
+        if not passed:
+            step = current_step_var.get()
+            if step is not None:
+                step.outcome = Outcome.FAIL
 
 
 @pytest.hookimpl(tryfirst=True)
@@ -1918,6 +1982,7 @@ def pytest_runtest_setup(item):
         step_config = {}
     set_current_step_aliases(step_aliases)
     set_current_step_config(step_config)
+    set_current_resolved_step(resolved)
 
     set_current_code_identity(_extract_code_identity(item))
 

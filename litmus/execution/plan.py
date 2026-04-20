@@ -99,6 +99,25 @@ ResolvedStep.model_rebuild()
 SequenceLoader = Callable[[str], TestSequenceConfig | None]
 
 
+def build_parent_index(root: ResolvedStep) -> dict[str, ResolvedStep | None]:
+    """Return a `planned_id → parent ResolvedStep` map for the resolved tree.
+
+    The synthetic root maps to `None`; every other node maps to the node
+    whose `children` list contains it. Used by the plugin to compute each
+    leaf's ancestor groups without threading parent pointers through the
+    model (pydantic + self-referential types = headaches).
+    """
+    parent_by_id: dict[str, ResolvedStep | None] = {root.planned_id: None}
+
+    def _walk(node: ResolvedStep) -> None:
+        for child in node.children:
+            parent_by_id[child.planned_id] = node
+            _walk(child)
+
+    _walk(root)
+    return parent_by_id
+
+
 def build_plan(sequence: TestSequenceConfig, loader: SequenceLoader) -> ResolvedStep:
     """Walk a root `TestSequenceConfig` into a tree of `ResolvedStep` nodes.
 

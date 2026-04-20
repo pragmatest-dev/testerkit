@@ -47,7 +47,20 @@ def _step_context(step_name: str, code_identity: dict[str, Any]) -> Iterator[Non
     """Start/end a logger step around the wrapped body."""
     _logger = get_current_logger()
     if _logger is not None:
-        _logger.start_step(step_name, **code_identity)
+        from litmus.execution.plugin import get_current_resolved_step
+
+        resolved = get_current_resolved_step()
+        step_path = resolved.step_path if resolved is not None else None
+        parent_path = None
+        if step_path is not None:
+            i = step_path.rfind("/")
+            parent_path = step_path[:i] if i >= 0 else ""
+        _logger.start_step(
+            step_name,
+            step_path=step_path,
+            parent_path=parent_path,
+            **code_identity,
+        )
     try:
         yield
     finally:
