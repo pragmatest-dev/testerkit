@@ -389,6 +389,9 @@ class StepEnded(EventBase):
     step_index: int
     step_path: str = ""
     outcome: str = "pass"
+    # `ran`: executed. `not_run`: never reached. `skipped_by_prereq`:
+    # pytest.skip from a `skip_on` dependency failure.
+    status: str = "ran"
 
     # Code identity
     node_id: str | None = None

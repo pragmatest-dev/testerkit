@@ -19,7 +19,7 @@ from litmus.config.test_config import FixtureConfig, TestSequenceConfig
 from litmus.data.models import CollectedItem, Outcome, TestRun
 from litmus.execution._state import current_step_var
 from litmus.execution.accessors import InstrumentAccessor
-from litmus.execution.decorators import set_current_logger
+from litmus.execution.decorators import get_current_logger, set_current_logger
 from litmus.execution.harness import Context
 from litmus.execution.logger import RunContext, TestRunLogger
 from litmus.execution.plan import (
@@ -2003,7 +2003,11 @@ def pytest_runtest_setup(item):
     if resolved is not None:
         for dep_step_id, dep_planned_id in resolved.resolved_skip_on:
             if dep_planned_id in outcomes and not outcomes[dep_planned_id]:
-                pytest.skip(f"Dependency '{dep_step_id}' failed")
+                reason = f"Dependency '{dep_step_id}' failed"
+                _logger = get_current_logger()
+                if _logger is not None:
+                    _logger.record_prereq_skip(resolved, reason, node_id=item.nodeid)
+                pytest.skip(reason)
 
     marker = item.get_closest_marker("litmus_skip_on")
     if marker is not None and marker.args:

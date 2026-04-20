@@ -22,6 +22,7 @@ from litmus.data.events import (
 from litmus.data.models import (
     DUT,
     Measurement,
+    Outcome,
     TestRun,
     TestStep,
     TestVector,
@@ -504,6 +505,7 @@ class TestRunLogger:
                     step_index=step_index,
                     step_path=step.step_path,
                     outcome=step.outcome.value,
+                    status=step.status,
                     node_id=step.node_id,
                     file=step.file,
                     module=step.module,
@@ -598,6 +600,7 @@ class TestRunLogger:
                     step_index=self._current_step_index,
                     step_path=step.step_path,
                     outcome=step.outcome.value,
+                    status=step.status,
                     node_id=step.node_id,
                     file=step.file,
                     module=step.module,
@@ -613,6 +616,65 @@ class TestRunLogger:
         if self._vector_token is not None:
             current_vector_var.reset(self._vector_token)
             self._vector_token = None
+
+    def record_prereq_skip(
+        self,
+        resolved: ResolvedStep,
+        reason: str,
+        *,
+        node_id: str | None = None,
+    ) -> None:
+        """Record a planned step that pytest.skip'd because a prereq failed.
+
+        The step never actually executes (setup skips it), but the plan
+        still wanted it — so we emit a step row with `status="skipped_by_prereq"`
+        so downstream consumers can distinguish it from `"not_run"` entries.
+        """
+        name = resolved.step_config.id if resolved.step_config is not None else resolved.step_path
+        step_path = resolved.step_path
+        parent_path = _parent_of(step_path)
+        now = _utcnow()
+
+        step = TestStep(
+            name=name,
+            description=reason,
+            step_path=step_path,
+            parent_path=parent_path,
+            node_id=node_id,
+            started_at=now,
+            ended_at=now,
+            outcome=Outcome.SKIP,
+            status="skipped_by_prereq",
+        )
+        self.test_run.steps.append(step)
+        self._current_step_index += 1
+        step_index = self._current_step_index
+
+        if self._event_log is not None:
+            self._event_log.emit(
+                StepStarted(
+                    session_id=self._session_id,
+                    run_id=self.test_run.id,
+                    step_name=name,
+                    step_index=step_index,
+                    step_path=step_path,
+                    parent_path=parent_path,
+                    description=reason,
+                    node_id=node_id,
+                )
+            )
+            self._event_log.emit(
+                StepEnded(
+                    session_id=self._session_id,
+                    run_id=self.test_run.id,
+                    step_name=name,
+                    step_index=step_index,
+                    step_path=step_path,
+                    outcome=Outcome.SKIP.value,
+                    status="skipped_by_prereq",
+                    node_id=node_id,
+                )
+            )
 
     # ------------------------------------------------------------------
     # Sub-sequence group steps
@@ -718,6 +780,7 @@ class TestRunLogger:
                     step_index=step_index,
                     step_path=step.step_path,
                     outcome=step.outcome.value,
+                    status=step.status,
                 )
             )
 

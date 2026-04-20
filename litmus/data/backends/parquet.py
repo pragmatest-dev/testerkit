@@ -806,6 +806,7 @@ class ParquetSubscriber(EventSubscriber):
                     "markers": entry.get("markers"),
                     # Execution
                     "outcome": entry.get("outcome"),
+                    "status": entry.get("status") or "ran",
                     "started_at": started_at,
                     "ended_at": ended_at,
                     "duration_s": duration_s,
@@ -904,6 +905,7 @@ class ParquetSubscriber(EventSubscriber):
                 "description": start.description if start else None,
                 "markers": markers_by_node.get(node_id or "", None),
                 "outcome": end.outcome if end else None,
+                "status": end.status if end else "ran",
                 "started_at": start.occurred_at.isoformat() if start else None,
                 "ended_at": end.occurred_at.isoformat() if end else None,
                 "has_measurements": meas_count > 0,

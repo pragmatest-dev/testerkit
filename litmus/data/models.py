@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Iterator
 from datetime import UTC, datetime
 from enum import StrEnum
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 from uuid import UUID, uuid4
 
 from pydantic import BaseModel, Field
@@ -247,6 +247,10 @@ class TestStep(BaseModel):
     started_at: datetime = Field(default_factory=_utcnow)
     ended_at: datetime | None = None
     outcome: Outcome = Outcome.PASS
+    # `ran`: executed during the session.
+    # `not_run`: planned but never reached (filtered by -k/-m, aborted run).
+    # `skipped_by_prereq`: pytest.skip fired because a `skip_on` dependency failed.
+    status: Literal["ran", "not_run", "skipped_by_prereq"] = "ran"
     vectors: list[TestVector] = Field(default_factory=list)
     error_message: str | None = None
     instrument_arrays: dict[str, list] | None = None

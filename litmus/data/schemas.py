@@ -127,6 +127,7 @@ STEP_SCHEMA = pa.schema(
         ("markers", pa.string()),
         # Execution
         ("outcome", pa.string()),
+        ("status", pa.string()),
         ("started_at", pa.timestamp("us", tz="UTC")),
         ("ended_at", pa.timestamp("us", tz="UTC")),
         ("duration_s", pa.float64()),
