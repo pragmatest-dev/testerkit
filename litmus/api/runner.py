@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Literal
 
 from litmus.api.models import LaunchRequest, RunStatus
-from litmus.models.config import TestSequenceConfig
+from litmus.config.test_config import TestSequenceConfig
 
 logger = logging.getLogger(__name__)
 
@@ -44,37 +44,28 @@ class TestRunner:
             self._sequences = self._discover_sequences()
         return self._sequences.get(sequence_id)
 
-    def _expand_sequence(self, sequence_id: str, visited: set[str] | None = None) -> list[str]:
-        """Recursively expand sequence to list of pytest node IDs.
+    def _expand_sequence(self, sequence_id: str) -> list[str]:
+        """Expand a sequence to a flat list of pytest node IDs.
 
-        Args:
-            sequence_id: ID of sequence to expand
-            visited: Set of already-visited sequence IDs (cycle detection)
+        Delegates to `build_plan` (which handles cycle detection) and returns
+        each `test:` leaf's node-id in depth-first order. `sync:` leaves are
+        excluded — they have no node-id and pytest cannot run them; the plugin
+        handles sync steps via its own hooks during the session.
 
-        Returns:
-            List of pytest node IDs in execution order
+        `self._load_sequence` is passed as the `SequenceLoader` — it must
+        return `TestSequenceConfig | None` per `build_plan`'s contract.
         """
-        if visited is None:
-            visited = set()
-
-        # Cycle detection
-        if sequence_id in visited:
-            raise ValueError(f"Circular sequence reference detected: {sequence_id}")
-        visited.add(sequence_id)
+        from litmus.execution.plan import build_plan
 
         seq = self._load_sequence(sequence_id)
         if not seq:
             return []
-
-        test_nodes = []
-        for step in seq.steps or []:
-            if step.test:
-                test_nodes.append(step.test)
-            elif step.sequence:
-                # Recursively expand nested sequence
-                test_nodes.extend(self._expand_sequence(step.sequence, visited))
-
-        return test_nodes
+        plan = build_plan(seq, self._load_sequence)
+        return [
+            leaf.step_config.test
+            for leaf in plan.leaves()
+            if leaf.step_config is not None and leaf.step_config.test is not None
+        ]
 
     def _discover_sequences(self) -> dict[str, TestSequenceConfig]:
         """Discover test sequences from YAML configuration files."""

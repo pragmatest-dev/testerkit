@@ -1,16 +1,14 @@
 """Tests for per-step instrument role aliases."""
 
-from unittest.mock import MagicMock
-
 import pytest
-import yaml
 
+from litmus.config.test_config import TestSequenceConfig, TestStepConfig
+from litmus.execution.accessors import InstrumentAccessor
+from litmus.execution.plan import build_plan
 from litmus.execution.plugin import (
-    InstrumentAccessor,
     _load_step_aliases_and_configs,
     set_current_step_aliases,
 )
-from litmus.models.config import TestStepConfig
 
 
 class TestStepConfigAliases:
@@ -30,62 +28,43 @@ class TestStepConfigAliases:
 
 
 class TestLoadStepAliases:
-    """Test _load_step_aliases_and_configs helper."""
+    """Aliases and configs come from the resolved plan, keyed by planned_id."""
 
-    def test_load_from_sequence_file(self, tmp_path):
-        seq_file = tmp_path / "sequences" / "my_seq.yaml"
-        seq_file.parent.mkdir()
-        seq_file.write_text(
-            yaml.dump(
-                {
-                    "id": "my_seq",
-                    "description": "test",
-                    "steps": [
-                        {
-                            "id": "step1",
-                            "test": "tests/test_a.py::test_one",
-                            "aliases": {"dmm": "precision_dmm"},
-                        },
-                        {
-                            "id": "step2",
-                            "test": "tests/test_a.py::test_two",
-                        },
-                        {
-                            "id": "step3",
-                            "test": "tests/test_b.py::test_three",
-                            "aliases": {"dmm": "fast_dmm", "psu": "bench_psu"},
-                        },
-                    ],
-                }
-            )
+    def _build(self, seq: TestSequenceConfig):
+        loader = lambda _sid: None  # noqa: E731 — no sub-sequences in these cases
+        return build_plan(seq, loader), seq
+
+    def test_load_from_sequence(self):
+        seq = TestSequenceConfig(
+            id="my_seq",
+            description="test",
+            steps=[
+                TestStepConfig(
+                    id="step1",
+                    test="tests/test_a.py::test_one",
+                    aliases={"dmm": "precision_dmm"},
+                ),
+                TestStepConfig(id="step2", test="tests/test_a.py::test_two"),
+                TestStepConfig(
+                    id="step3",
+                    test="tests/test_b.py::test_three",
+                    aliases={"dmm": "fast_dmm", "psu": "bench_psu"},
+                ),
+            ],
         )
+        plan_root, seq = self._build(seq)
+        aliases, _configs = _load_step_aliases_and_configs(plan_root, seq)
 
-        # Create a mock config object
-        config = MagicMock()
-        config.getoption.return_value = str(seq_file)
-        config.rootpath = tmp_path
-        config.invocation_params.dir = str(tmp_path)
-
-        aliases, _configs = _load_step_aliases_and_configs(config)
-        assert aliases == {
-            "tests/test_a.py::test_one": {"dmm": "precision_dmm"},
-            "tests/test_b.py::test_three": {"dmm": "fast_dmm", "psu": "bench_psu"},
+        # Keyed by planned_id; verify through (path, value) pairs.
+        by_path = {leaf.step_path: aliases.get(leaf.planned_id, {}) for leaf in plan_root.leaves()}
+        assert by_path == {
+            "my_seq/step1": {"dmm": "precision_dmm"},
+            "my_seq/step2": {},
+            "my_seq/step3": {"dmm": "fast_dmm", "psu": "bench_psu"},
         }
 
-    def test_no_sequence_returns_empty(self):
-        config = MagicMock()
-        config.getoption.return_value = None
-        aliases, configs = _load_step_aliases_and_configs(config)
-        assert aliases == {}
-        assert configs == {}
-
-    def test_missing_file_returns_empty(self, tmp_path):
-        config = MagicMock()
-        config.getoption.return_value = str(tmp_path / "nonexistent.yaml")
-        config.rootpath = tmp_path
-        config.invocation_params.dir = str(tmp_path)
-        with pytest.warns(UserWarning, match="not found"):
-            aliases, configs = _load_step_aliases_and_configs(config)
+    def test_no_plan_returns_empty(self):
+        aliases, configs = _load_step_aliases_and_configs(None, None)
         assert aliases == {}
         assert configs == {}
 

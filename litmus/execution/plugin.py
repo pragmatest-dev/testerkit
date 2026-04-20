@@ -9,18 +9,23 @@ import warnings
 from collections.abc import Callable, Generator
 from contextvars import ContextVar
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeVar
 from uuid import UUID, uuid4
 
 import pytest
 from _pytest.runner import runtestprotocol
 
-from litmus.config.test_config import FixtureConfig
+from litmus.config.test_config import FixtureConfig, TestSequenceConfig
 from litmus.data.models import CollectedItem, TestRun
 from litmus.execution.accessors import InstrumentAccessor
 from litmus.execution.decorators import set_current_logger
 from litmus.execution.harness import Context
 from litmus.execution.logger import RunContext, TestRunLogger
+from litmus.execution.plan import (
+    ResolvedStep,
+    build_flat_plan_from_items,
+    build_plan,
+)
 from litmus.fixtures.manager import FixtureManager, PinAccessor
 from litmus.instruments.pool import InstrumentPool
 from litmus.instruments.route_manager import RouteManager
@@ -28,6 +33,9 @@ from litmus.models.instrument import InstrumentRecord
 from litmus.models.project import OutputConfig, ProjectConfig
 from litmus.models.station import StationConfig
 from litmus.products.context import SpecContext
+
+PLAN_ROOT_KEY: pytest.StashKey[ResolvedStep] = pytest.StashKey()
+RESOLVED_STEP_KEY: pytest.StashKey[ResolvedStep] = pytest.StashKey()
 
 # ---------------------------------------------------------------------------
 # ContextVars — ALL mutable module state lives here.
@@ -66,61 +74,60 @@ _event_store_var: ContextVar[Any] = ContextVar("_event_store")
 #    tests — each test gets its own empty dict that is never persisted.
 
 
+_T = TypeVar("_T")
+
+
+def _get_or_create(var: ContextVar[_T], factory: Callable[[], _T]) -> _T:
+    """Return `var`'s value, initialising it via `factory()` on first access.
+
+    Shared helper for session-scoped create-and-store getters: the first
+    caller stores a fresh value so subsequent callers mutate the same
+    container in place.
+    """
+    try:
+        return var.get()
+    except LookupError:
+        value = factory()
+        var.set(value)
+        return value
+
+
 def get_step_outcomes() -> dict[str, bool]:
     """Create-and-store on first access; callers mutate in place."""
-    try:
-        return _step_outcomes_var.get()
-    except LookupError:
-        d: dict[str, bool] = {}
-        _step_outcomes_var.set(d)
-        return d
+    return _get_or_create(_step_outcomes_var, dict)
 
 
 def get_active_instruments() -> dict[str, Any]:
     """Create-and-store on first access; callers mutate in place."""
-    try:
-        return _active_instruments_var.get()
-    except LookupError:
-        d: dict[str, Any] = {}
-        _active_instruments_var.set(d)
-        return d
+    return _get_or_create(_active_instruments_var, dict)
 
 
 def get_instrument_records() -> dict[str, InstrumentRecord]:
     """Create-and-store on first access; callers mutate in place."""
-    try:
-        return _instrument_records_var.get()
-    except LookupError:
-        d: dict[str, InstrumentRecord] = {}
-        _instrument_records_var.set(d)
-        return d
+    return _get_or_create(_instrument_records_var, dict)
 
 
 def get_test_node_aliases() -> dict[str, dict[str, str]]:
     """Create-and-store on first access; callers mutate in place."""
-    try:
-        return _test_node_aliases_var.get()
-    except LookupError:
-        d: dict[str, dict[str, str]] = {}
-        _test_node_aliases_var.set(d)
-        return d
+    return _get_or_create(_test_node_aliases_var, dict)
 
 
 def get_test_node_configs() -> dict[str, dict[str, Any]]:
     """Create-and-store on first access; callers mutate in place."""
-    try:
-        return _test_node_configs_var.get()
-    except LookupError:
-        d: dict[str, dict[str, Any]] = {}
-        _test_node_configs_var.set(d)
-        return d
+    return _get_or_create(_test_node_configs_var, dict)
 
 
 # --- Per-test getters (return throwaway empty, no storing) ---
 
 
 def get_current_step_aliases() -> dict[str, str]:
-    """Return throwaway empty; never stored. Stale state never leaks."""
+    """Return the current step's aliases, or an empty dict if unset.
+
+    Per-test pattern: on `LookupError` we return a fresh empty dict
+    *without* storing it. Callers must use `set_current_step_aliases`
+    to persist a value; `pytest_runtest_setup` resets this every test
+    so stale state can never leak across tests.
+    """
     try:
         return _current_step_aliases_var.get()
     except LookupError:
@@ -128,7 +135,13 @@ def get_current_step_aliases() -> dict[str, str]:
 
 
 def get_current_step_config() -> dict[str, Any]:
-    """Return throwaway empty; never stored. Stale state never leaks."""
+    """Return the current step's config, or an empty dict if unset.
+
+    Per-test pattern: on `LookupError` we return a fresh empty dict
+    *without* storing it. Callers must use `set_current_step_config`
+    to persist a value; `pytest_runtest_setup` resets this every test
+    so stale state can never leak across tests.
+    """
     try:
         return _current_step_config_var.get()
     except LookupError:
@@ -318,22 +331,38 @@ def _load_sequence_steps(config):
     return seq_file
 
 
-def _load_step_aliases_and_configs(config):
-    """Load per-step aliases and configs from sequence in a single pass.
+def _build_sequence_loader(config) -> Callable[[str], TestSequenceConfig | None]:
+    """Return a loader that resolves sub-sequence references by id.
 
-    Applies sequence-level defaults (raise_on_fail, retry) to steps
-    that don't set their own. Resolution: step > sequence > decorator.
-
-    Returns:
-        (aliases, configs) where:
-        - aliases: dict of test node ID → {alias_name: station_role}
-        - configs: dict of test node ID → step config dict
+    The loader searches project-relative `sequences/` directories via the
+    store layer. Used by `build_plan` when a step references another sequence.
     """
-    seq = _load_sequence_steps(config)
-    if not seq:
+    from litmus.store import get_sequence
+
+    project_root = Path(config.rootpath) if config.rootpath else None
+
+    def _load(seq_id: str) -> TestSequenceConfig | None:
+        return get_sequence(seq_id, project_root=project_root)
+
+    return _load
+
+
+def _load_step_aliases_and_configs(
+    plan_root: ResolvedStep | None,
+    seq: TestSequenceConfig | None,
+) -> tuple[dict[str, dict[str, str]], dict[str, dict[str, Any]]]:
+    """Walk the resolved plan into per-call-site aliases and configs.
+
+    Keyed by `planned_id` — each call-site has its own config, so calling
+    the same sub-sequence twice (or the same test under two parents) yields
+    distinct entries.
+
+    Sequence-level defaults (raise_on_fail, retry) apply to any step that
+    did not set its own. Resolution: step > sequence > decorator default.
+    """
+    if plan_root is None or seq is None:
         return {}, {}
 
-    # Sequence-level defaults for params that make sense globally
     seq_defaults: dict[str, Any] = {}
     if seq.raise_on_fail is not None:
         seq_defaults["raise_on_fail"] = seq.raise_on_fail
@@ -342,12 +371,12 @@ def _load_step_aliases_and_configs(config):
 
     aliases: dict[str, dict[str, str]] = {}
     configs: dict[str, dict[str, Any]] = {}
-    for step in seq.steps:
-        test_node = step.test
-        if not test_node:
+    for node in plan_root.leaves():
+        step = node.step_config
+        if step is None:
             continue
         if step.aliases:
-            aliases[test_node] = step.aliases
+            aliases[node.planned_id] = step.aliases
         step_config: dict[str, Any] = {}
         for key in ("vectors", "limits", "mocks", "retry", "raise_on_fail"):
             val = getattr(step, key, None)
@@ -356,7 +385,7 @@ def _load_step_aliases_and_configs(config):
             elif key in seq_defaults:
                 step_config[key] = seq_defaults[key]
         if step_config:
-            configs[test_node] = step_config
+            configs[node.planned_id] = step_config
     return aliases, configs
 
 
@@ -452,7 +481,9 @@ def _find_fixture_file(config) -> Path | None:
 
 
 def pytest_configure(config):
-    """Register Litmus markers and auto-register instrument role fixtures."""
+    """Register Litmus markers, build the resolved plan, and auto-register
+    instrument role fixtures (when a station config is present).
+    """
     config.addinivalue_line(
         "markers",
         "litmus_retry(max_attempts, delay): Retry test on failure",
@@ -467,7 +498,29 @@ def pytest_configure(config):
         "ignore::pytest.PytestReturnNotNoneWarning",
     )
 
-    # Auto-register instrument role fixtures from station config
+    # Build the resolved plan first — independent of station config. Every
+    # run that supplies --sequence gets a plan; every downstream hook reads
+    # it from config.stash[PLAN_ROOT_KEY].
+    seq = _load_sequence_steps(config)
+    plan_root: ResolvedStep | None = None
+    if seq is not None:
+        try:
+            plan_root = build_plan(seq, _build_sequence_loader(config))
+        except (LookupError, ValueError) as exc:
+            warnings.warn(
+                f"Failed to build plan for sequence '{seq.id}': {exc}",
+                stacklevel=1,
+            )
+            plan_root = None
+    if plan_root is not None:
+        config.stash[PLAN_ROOT_KEY] = plan_root
+
+    # Per-call-site aliases/configs, keyed by planned_id.
+    node_aliases, node_configs = _load_step_aliases_and_configs(plan_root, seq)
+    set_test_node_aliases(node_aliases)
+    set_test_node_configs(node_configs)
+
+    # Auto-register instrument role fixtures from station config.
     station_path = _find_station_file(config)
     if station_path is None:
         return
@@ -484,11 +537,6 @@ def pytest_configure(config):
         return
 
     instruments_map = station_model.instruments or {}
-
-    # Load per-step aliases and configs from sequence (if --sequence provided)
-    node_aliases, node_configs = _load_step_aliases_and_configs(config)
-    set_test_node_aliases(node_aliases)
-    set_test_node_configs(node_configs)
 
     # Collect all alias names used across all steps
     all_alias_names: set[str] = set()
@@ -585,8 +633,135 @@ def pytest_sessionstart(session):
         config.option.dut_serial = serial
 
 
-def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
-    """Capture collected items so the step manifest can include not-started steps."""
+def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:
+    """Split tests that appear in multiple call-sites into one item per site.
+
+    When a sequence has the same test referenced from multiple call-sites
+    (e.g. a sub-sequence called twice, or two sub-sequences that both call
+    the same test), each call-site needs its own pytest item so its aliases
+    / outer vectors / limits don't clobber each other. We parametrize the
+    function indirectly on `__litmus_callsite__` (one value per call-site);
+    pytest then generates N items from the single test function. The
+    autouse fixture of the same name stashes the matching `ResolvedStep`
+    on the item during setup.
+    """
+    plan_root = metafunc.config.stash.get(PLAN_ROOT_KEY, None)
+    if plan_root is None:
+        return
+    target_nodeid = metafunc.definition.nodeid
+    matches = [
+        leaf
+        for leaf in plan_root.leaves()
+        if leaf.step_config is not None and leaf.step_config.test == target_nodeid
+    ]
+    if len(matches) <= 1:
+        return
+    metafunc.parametrize(
+        "__litmus_callsite__",
+        [pytest.param(leaf.planned_id, id=leaf.step_path.replace("/", ".")) for leaf in matches],
+        indirect=True,
+    )
+
+
+@pytest.fixture(autouse=True)
+def __litmus_callsite__(request: pytest.FixtureRequest) -> str | None:
+    """Carrier for per-call-site identity when tests are split by the plan.
+
+    Tests never declare this fixture. It is parametrized indirectly from
+    `pytest_generate_tests` only when the same test appears in multiple
+    sequence call-sites. The value (a `ResolvedStep.planned_id`) lets the
+    runtime setup hook pick the right `ResolvedStep` for this item.
+    """
+    return getattr(request, "param", None)
+
+
+def _index_test_leaves_by_nodeid(plan_root: ResolvedStep) -> dict[str, list[ResolvedStep]]:
+    """Index `test:` plan leaves by their pytest node-id.
+
+    Used by `pytest_collection_modifyitems` to match collected pytest items
+    back to their `ResolvedStep`. A node-id appears once per call-site; the
+    same test can appear under multiple parents, giving multiple entries.
+
+    `sync:` leaves are intentionally excluded — they have no pytest node-id
+    and are driven by sync hooks, not by pytest's collection.
+    """
+    out: dict[str, list[ResolvedStep]] = {}
+    for leaf in plan_root.leaves():
+        if leaf.step_config is None or leaf.step_config.test is None:
+            continue
+        out.setdefault(leaf.step_config.test, []).append(leaf)
+    return out
+
+
+def _attach_resolved_step(item: pytest.Item, plan_root: ResolvedStep) -> None:
+    """Match a pytest item to its leaf in the plan and stash the `ResolvedStep`.
+
+    Most items match one-to-one via nodeid. When `pytest_generate_tests`
+    split a test into multiple call-sites, each generated item carries a
+    `__litmus_callsite__` param holding the target `planned_id` and we match
+    by that instead.
+    """
+    index = _index_test_leaves_by_nodeid(plan_root)
+    base_nodeid = item.nodeid.split("[")[0]
+    candidates = index.get(base_nodeid, [])
+    if not candidates:
+        return
+    if len(candidates) == 1:
+        item.stash[RESOLVED_STEP_KEY] = candidates[0]
+        return
+
+    callspec = getattr(item, "callspec", None)
+    callsite_param: str | None = (
+        callspec.params.get("__litmus_callsite__") if callspec is not None else None
+    )
+    for leaf in candidates:
+        if leaf.planned_id == callsite_param:
+            item.stash[RESOLVED_STEP_KEY] = leaf
+            return
+    # Unreachable after pytest_generate_tests: multiple candidates means
+    # the generate-tests hook synthesized a __litmus_callsite__ dimension,
+    # and one of the generated items must match. Reaching this branch is
+    # an invariant failure — a hook ordering bug or a regression in the
+    # splitter. Fail loudly so the bug surfaces instead of getting hidden
+    # behind an arbitrary first-candidate pick.
+    raise RuntimeError(
+        f"Plan has {len(candidates)} call-sites for '{base_nodeid}' but item "
+        f"{item.nodeid!r} has no matching __litmus_callsite__ param "
+        f"(param={callsite_param!r}). This is a plugin invariant violation."
+    )
+
+
+def _plan_order_key(item: pytest.Item, order: dict[str, int]) -> int:
+    """Sort-key for reordering items to depth-first plan order.
+
+    Items without a `ResolvedStep` (shouldn't happen after
+    `_attach_resolved_step`, but keep a defined fallback) sort to the end.
+    """
+    resolved = item.stash.get(RESOLVED_STEP_KEY, None)
+    if resolved is None:
+        return len(order)
+    return order.get(resolved.planned_id, len(order))
+
+
+def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
+    """Attach `ResolvedStep` to each item, reorder to planned index, and
+    capture item metadata for the step manifest.
+    """
+    plan_root: ResolvedStep | None = config.stash.get(PLAN_ROOT_KEY, None)
+    if plan_root is None:
+        # Bare pytest: synthesize a flat plan so downstream code can always
+        # read `item.stash[RESOLVED_STEP_KEY]`.
+        plan_root = build_flat_plan_from_items([item.nodeid for item in items])
+        config.stash[PLAN_ROOT_KEY] = plan_root
+        for item, leaf in zip(items, plan_root.children, strict=False):
+            item.stash[RESOLVED_STEP_KEY] = leaf
+    else:
+        for item in items:
+            _attach_resolved_step(item, plan_root)
+        # Reorder items to match the plan's depth-first leaf order.
+        order: dict[str, int] = {leaf.planned_id: i for i, leaf in enumerate(plan_root.leaves())}
+        items.sort(key=lambda it: _plan_order_key(it, order))
+
     collected = []
     for item in items:
         markers = ",".join(sorted(m.name for m in item.iter_markers()))
@@ -619,6 +794,7 @@ def pytest_sessionfinish(session, exitstatus):
     set_collected_items([])
     set_channel_store(None)
     set_event_store(None)
+    set_active_spec_context(None)
 
 
 def _load_project_defaults() -> ProjectConfig:
@@ -1706,33 +1882,40 @@ def fixture_manager(instruments, fixture_config, _route_manager) -> FixtureManag
 
 
 def pytest_runtest_makereport(item, call):
-    """Record test outcomes for skip-on-failure logic."""
+    """Record test outcomes for skip-on-failure logic.
+
+    Tracks three keys per item so both the authored `skip_on` step-id path
+    (resolved to `planned_id`s at plan-build time) and the marker path
+    (name / nodeid substring matching on the test function) can read
+    outcomes without caring which one produced them.
+    """
     if call.when == "call":
         passed = call.excinfo is None
         outcomes = get_step_outcomes()
         outcomes[item.name] = passed
-        # Also track by nodeid for more specific matching
         outcomes[item.nodeid] = passed
+        resolved: ResolvedStep | None = item.stash.get(RESOLVED_STEP_KEY, None)
+        if resolved is not None:
+            outcomes[resolved.planned_id] = passed
 
 
 @pytest.hookimpl(tryfirst=True)
 def pytest_runtest_setup(item):
-    """Reset mock state, set per-step aliases/config, and skip tests if dependencies failed."""
-    # Set per-step aliases and config from sequence
-    step_aliases: dict[str, str] = {}
-    step_config: dict[str, Any] = {}
-    # Match sequence step node_id to pytest item. Sequence steps may use:
-    # - bare function name ("test_voltage")
-    # - partial path ("tests/test_power.py::test_voltage")
-    # We try exact substring match first, then fall back to function name.
-    node_aliases = get_test_node_aliases()
-    node_configs = get_test_node_configs()
-    item_func = item.nodeid.rsplit("::", 1)[-1]
-    for node_id in set(node_aliases) | set(node_configs):
-        if node_id in item.nodeid or node_id == item_func:
-            step_aliases = node_aliases.get(node_id, {})
-            step_config = node_configs.get(node_id, {})
-            break
+    """Reset mock state, set per-call-site aliases/config, and cascade skip_on.
+
+    Per-call-site config comes from the `ResolvedStep` attached to this item
+    during collection. `skip_on` may be set either by the `litmus_skip_on`
+    marker (on the test function) or by the step config (in sequence YAML).
+    """
+    resolved: ResolvedStep | None = item.stash.get(RESOLVED_STEP_KEY, None)
+
+    if resolved is not None and resolved.step_config is not None:
+        step_aliases = dict(resolved.step_config.aliases or {})
+        node_configs = get_test_node_configs()
+        step_config = dict(node_configs.get(resolved.planned_id, {}))
+    else:
+        step_aliases = {}
+        step_config = {}
     set_current_step_aliases(step_aliases)
     set_current_step_config(step_config)
 
@@ -1743,22 +1926,28 @@ def pytest_runtest_setup(item):
         if hasattr(inst, "reset_mock_state"):
             inst.reset_mock_state()
 
-    # Check skip-on-failure dependencies
-    marker = item.get_closest_marker("litmus_skip_on")
-    if marker is None:
-        return
-
-    dependencies = marker.args[0] if marker.args else []
-
+    # Two cascade paths with distinct semantics:
+    # - Step-config path: authored `skip_on: [step_id]` resolved to sibling
+    #   `planned_id`s at plan-build time. Exact planned_id lookup — no
+    #   substring matching (call-sites must match by identity, not name).
+    # - Marker path: `@pytest.mark.litmus_skip_on([names...])` on the test
+    #   function. Names match by item.name or by suffix of nodeid, since
+    #   the marker author doesn't know the resolved plan.
     outcomes = get_step_outcomes()
-    for dep in dependencies:
-        # Check by exact test name or nodeid
-        if dep in outcomes and not outcomes[dep]:
-            pytest.skip(f"Dependency '{dep}' failed")
-        # Also check partial matches (test name at end of nodeid)
-        for key, passed in outcomes.items():
-            if key.endswith(dep) and not passed:
+
+    if resolved is not None:
+        for dep_step_id, dep_planned_id in resolved.resolved_skip_on:
+            if dep_planned_id in outcomes and not outcomes[dep_planned_id]:
+                pytest.skip(f"Dependency '{dep_step_id}' failed")
+
+    marker = item.get_closest_marker("litmus_skip_on")
+    if marker is not None and marker.args:
+        for dep in marker.args[0] or []:
+            if dep in outcomes and not outcomes[dep]:
                 pytest.skip(f"Dependency '{dep}' failed")
+            for key, passed in outcomes.items():
+                if key.endswith(dep) and not passed:
+                    pytest.skip(f"Dependency '{dep}' failed")
 
 
 @pytest.hookimpl(tryfirst=True)
