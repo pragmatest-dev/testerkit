@@ -1,5 +1,38 @@
 # Fix sequence expansion to retain hierarchy and compute per-call-site context
 
+## STATUS — 2026-04-23
+
+**Phases A–D shipped. Phase E pending (deferred for ADR).**
+
+Shipped commits on this branch:
+
+| Phase | Commit  | Subject |
+|-------|---------|---------|
+| A+B   | c5130c4 | Single `ResolvedStep` walker, per-call-site identity |
+| C     | 8540a66 | Populate `step_path` / `parent_path` + group rows |
+| D     | 7b1c74f | `TestStep.status` for `not_run` / `skipped_by_prereq` |
+| plan  | 16043b2 | Plan + retrospective audit checked in |
+
+### Phase E — outer vectors on sub-sequence calls (NEXT)
+
+Tracked externally as **Task #44**. See the Phase E section further
+down in this file for files, tests, and the ADR.
+
+**Why deferred:** the ADR question (per-iteration retry vs
+per-sub-sequence retry) wants an architectural discussion before
+picking a default. Branch left in a clean state so Phase E can be
+picked up directly when we decide.
+
+**Resume checklist when you come back:**
+
+1. Re-read the Phase E subsection of this plan.
+2. Decide the ADR (per-iteration default, per-call override flag on
+   the `sequence:` step — that's the current leaning).
+3. Implement the two file-touches under Phase E.
+4. Close Task #44.
+
+---
+
 ## Context
 
 `sequence.yaml` is the single source of truth for the test plan. Every field
