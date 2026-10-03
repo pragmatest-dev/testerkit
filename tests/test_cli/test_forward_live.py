@@ -1,4 +1,4 @@
-"""The live pusher in ``testerkit forward`` (docs/41 §3.4, §8 T3): cadence with a fake
+"""The live pusher in ``testerkit forward`` (docs/41 §3.4, §8 T3): event-driven sending with a fake
 clock, drop-on-failure, eviction, the HTTP call, and the ``--live/--no-live`` flag.
 The server side does not exist yet, so every push goes to a fake."""
 
@@ -16,7 +16,7 @@ import pytest
 from click.testing import CliRunner
 
 from testerkit.cli import forward_cmd
-from testerkit.cli.forward_cmd import LivePusher, _post_live
+from testerkit.cli.forward_cmd import LivePusher, LiveSettings, _post_live
 from testerkit.cli.root import main
 from testerkit.data.events import RunMaterialized, StepStarted
 from testerkit.data.live_rows import LivePush, LivePushResponse
@@ -76,104 +76,124 @@ def _sweep(n: int, *, t: float = 1, finish: bool = False) -> list[Any]:
     return swept_step_events("sweep", 0, vectors=n, t=t, finish=finish)
 
 
-def test_first_change_pushes_immediately_then_throttles_to_5s_unwatched() -> None:
+def test_a_change_is_sent_immediately_and_idle_sends_nothing() -> None:
     clock, server = FakeClock(), FakeServer()
     pusher = _pusher(clock, server)
     _feed(pusher, [run_started(), *_sweep(2)])
     pusher.tick()
-    assert len(server.pushes) == 1  # leading edge: no added delay
+    assert len(server.pushes) == 1  # no added delay
     assert server.pushes[0].header is not None and server.pushes[0].manifest is not None
 
     clock.t = 0.5
-    _feed(pusher, _sweep(3)[-3:])  # more events for the same run
+    _feed(pusher, _sweep(3)[-3:])  # no throttle: the next change goes out at once
     pusher.tick()
-    assert len(server.pushes) == 1  # inside T = 5 s
-    clock.t = 4.9
-    pusher.tick()
-    assert len(server.pushes) == 1
-    clock.t = 5.0
-    pusher.tick()
-    assert len(server.pushes) == 2  # at last_push + T
+    assert len(server.pushes) == 2
+    for t in (1.0, 10.0, 44.9):  # idle: nothing is sent until the keep-alive
+        clock.t = t
+        pusher.tick()
+    assert len(server.pushes) == 2
 
 
-def test_watched_response_tightens_cadence_to_1s() -> None:
+def test_watched_flag_is_ignored() -> None:
     clock, server = FakeClock(), FakeServer()
     server.response = LivePushResponse(watched=True)
     pusher = _pusher(clock, server)
     _feed(pusher, [run_started(), *_sweep(1)])
     pusher.tick()
-    assert len(server.pushes) == 1
-    clock.t = 0.5
+    clock.t = 0.01
     _feed(pusher, _sweep(2)[-3:])
     pusher.tick()
+    assert len(server.pushes) == 2  # same as unwatched: sent when produced
+    clock.t = 44.0
+    pusher.tick()
+    assert len(server.pushes) == 2  # and no 1 s heartbeat either
+
+
+def test_changes_during_an_in_flight_push_are_coalesced_into_one_follow_up() -> None:
+    clock = FakeClock()
+    server = FakeServer()
+    pusher = _pusher(clock, server)
+    _feed(pusher, [run_started(), *_sweep(1)])
+    mid_flight = True
+    inner = server.__call__
+
+    def slow_post(push: LivePush) -> LivePushResponse:
+        nonlocal mid_flight
+        if mid_flight:  # three more changes land while this send is in flight
+            mid_flight = False
+            for n in (2, 3, 4):
+                _feed(pusher, _sweep(n)[-3:])
+        return inner(push)
+
+    pusher._post = slow_post
+    pusher.tick()
     assert len(server.pushes) == 1
-    clock.t = 1.0
+    pusher.tick()  # the moment it completes: ONE follow-up carrying all three
+    assert len(server.pushes) == 2
     pusher.tick()
     assert len(server.pushes) == 2
-    server.response = LivePushResponse(watched=False)  # viewer left
-    clock.t = 1.5
-    _feed(pusher, _sweep(3)[-3:])
-    clock.t = 2.0
-    pusher.tick()  # this push is answered "unwatched"
-    assert len(server.pushes) == 3
-    clock.t = 3.0
-    _feed(pusher, _sweep(4)[-3:])
+
+
+def test_linger_packs_changes_before_sending() -> None:
+    clock, server = FakeClock(), FakeServer()
+    pusher = _pusher(clock, server, settings=LiveSettings(linger_ms=200))
+    _feed(pusher, [run_started(), *_sweep(1)])
+    deadline = pusher.tick()
+    assert server.pushes == [] and deadline == pytest.approx(0.2)
+    clock.t = 0.1
+    _feed(pusher, _sweep(2)[-3:])  # packed into the same push; the window does not restart
     pusher.tick()
-    assert len(server.pushes) == 3  # back to T = 5 s
+    assert server.pushes == []
+    clock.t = 0.2
+    pusher.tick()
+    assert len(server.pushes) == 1
+    assert len(server.pushes[0].upserts) >= 2
 
 
-def test_lease_push_after_30s_silence_is_header_only() -> None:
+def test_keepalive_fires_after_the_quiet_period_and_is_header_only() -> None:
     clock, server = FakeClock(), FakeServer()
     pusher = _pusher(clock, server)
     _feed(pusher, [run_started(), *_sweep(1)])
-    pusher.tick()
-    clock.t = 29.9
+    assert pusher.tick() == pytest.approx(45.0)  # the only clock: the keep-alive deadline
+    clock.t = 44.9
     pusher.tick()
     assert len(server.pushes) == 1
-    clock.t = 30.0
+    clock.t = 45.0
     pusher.tick()
     lease = server.pushes[1]
     assert lease.header is not None and not lease.upserts and not lease.deletes
     assert lease.header.state == "running"
-    clock.t = 59.9
+    clock.t = 89.9
     pusher.tick()
-    assert len(server.pushes) == 2  # the lease restarts the 30 s silence clock
+    assert len(server.pushes) == 2  # the keep-alive restarts the quiet clock
 
 
-def test_header_heartbeat_every_30s_while_rows_keep_changing() -> None:
-    """docs/41 §2.1: the header goes out as a 30 s lease heartbeat even when row
-    pushes never leave 30 s of silence — otherwise the server's 90 s lease lapses
-    mid-run (the web shows "stalled") and ``current_step_path`` freezes."""
+def test_keepalive_is_tunable() -> None:
+    clock, server = FakeClock(), FakeServer()
+    pusher = _pusher(clock, server, settings=LiveSettings(keepalive_after_s=10))
+    _feed(pusher, [run_started(), *_sweep(1)])
+    pusher.tick()
+    clock.t = 10.0
+    pusher.tick()
+    assert len(server.pushes) == 2 and not server.pushes[1].upserts
+
+
+def test_busy_runs_renew_the_lease_with_their_pushes_and_never_keepalive() -> None:
+    """Regression of the 30 s header heartbeat: a run whose rows change every few
+    seconds keeps its lease through those pushes, so no header-only push is needed."""
     clock, server = FakeClock(), FakeServer()
     pusher = _pusher(clock, server)
     _feed(pusher, [run_started(), *_sweep(1)])
     pusher.tick()
-    header_times = [0.0]
-    for i in range(2, 26):  # a new sweep point every 5 s for 2 minutes
+    for i in range(2, 40):  # a new sweep point every 5 s for ~3 minutes
         clock.t = 5.0 * (i - 1)
         _feed(pusher, _sweep(i)[-3:])
-        before = len(server.pushes)
         pusher.tick()
-        if any(p.header is not None for p in server.pushes[before:]):
-            header_times.append(clock.t)
-    gaps = [b - a for a, b in zip(header_times, header_times[1:], strict=False)]
-    assert header_times[-1] >= 90.0
-    assert max(gaps) <= 30.0
+    assert all(p.upserts or p.deletes for p in server.pushes)  # no keep-alive among them
+    assert pusher.stats.keepalives == 0
 
 
-def test_overdue_lease_against_a_failing_server_keeps_the_throttle() -> None:
-    clock, server = FakeClock(), FakeServer()
-    pusher = _pusher(clock, server)
-    _feed(pusher, [run_started(), *_sweep(1)])
-    pusher.tick()
-    server.fail = True
-    for step in range(300, 600):  # ticks every 0.1 s from t = 30 s to 60 s
-        clock.t = step / 10
-        pusher.tick()
-    assert server.attempts - 1 <= 30 / 5 + 1  # about one try per T = 5 s, not per tick
-
-
-def test_failed_push_is_dropped_and_the_next_one_carries_current_state() -> None:
+def test_failed_push_is_dropped_and_retried_after_a_backoff() -> None:
     clock, server = FakeClock(), FakeServer()
     pusher = _pusher(clock, server)
     _feed(pusher, [run_started(), *_sweep(2)])
@@ -181,14 +201,27 @@ def test_failed_push_is_dropped_and_the_next_one_carries_current_state() -> None
     pusher.tick()  # must not raise
     assert server.pushes == []
     server.fail = False
-    clock.t = 1.0
+    clock.t = 0.5
     pusher.tick()
-    assert server.pushes == []  # dropped, not retried inside T
-    clock.t = 5.0
+    assert server.pushes == []  # inside the 1 s retry gap
+    clock.t = 1.0
     pusher.tick()
     assert len(server.pushes) == 1
     push = server.pushes[0]
     assert push.manifest is not None and len(push.upserts) == len(push.manifest)
+
+
+def test_failing_server_is_not_hammered() -> None:
+    clock, server = FakeClock(), FakeServer()
+    pusher = _pusher(clock, server)
+    _feed(pusher, [run_started(), *_sweep(1)])
+    pusher.tick()
+    server.fail = True
+    _feed(pusher, _sweep(2)[-3:])
+    for step in range(0, 600):  # ticks every 0.1 s for 60 s
+        clock.t = step / 10
+        pusher.tick()
+    assert server.attempts - 1 <= 8  # exponential backoff, capped at 30 s
 
 
 def test_finalized_response_stops_pushing_that_run() -> None:
@@ -220,7 +253,7 @@ def test_run_materialized_evicts_and_stops_pushing() -> None:
     )
     clock.t = 100.0
     pusher.tick()
-    assert len(server.pushes) == 1  # not even a lease
+    assert len(server.pushes) == 1  # not even a keep-alive
 
 
 def test_resync_response_makes_the_next_push_carry_the_manifest() -> None:
@@ -255,39 +288,40 @@ def test_stale_response_is_not_committed() -> None:
     }
 
 
-def test_expensive_projection_widens_the_interval_to_20x() -> None:
-    """Self-limit (docs/41 §3.4): projection + diff over 5 % of T => T = 20 x cost.
-    The first pass of a run is a one-off catch-up and is not counted."""
+def test_expensive_projection_sets_a_minimum_gap_of_20x_the_cost() -> None:
+    """Self-limit (docs/41 §3.4): projection + diff over 5 % of the time between pushes
+    => a gap of 20 x cost, expressed as a deadline, not a tick. The first pass of a run
+    is a one-off catch-up and is not counted."""
     clock, server = FakeClock(), FakeServer()
     perf_calls = iter(x * 0.5 for x in range(1000))  # every measured pass costs 0.5 s
     pusher = LivePusher(server, clock=clock, perf=lambda: next(perf_calls), wall_ns=lambda: 1)
     _feed(pusher, [run_started(), *_sweep(1)])
     pusher.tick()
-    assert len(server.pushes) == 1
-    clock.t = 5.0  # first pass cost is ignored: T is still 5 s
+    assert len(server.pushes) == 1  # first pass cost is ignored: no gap
+    clock.t = 1.0
     _feed(pusher, _sweep(2)[-3:])
     pusher.tick()
-    assert len(server.pushes) == 2  # ...and this pass is measured: 0.5 s => T = 10 s
-    clock.t = 14.9
+    assert len(server.pushes) == 2  # this pass is measured: 0.5 s => gap of 10 s
+    clock.t = 5.0
     _feed(pusher, _sweep(3)[-3:])
-    pusher.tick()
-    assert len(server.pushes) == 2
-    clock.t = 15.0
+    deadline = pusher.tick()
+    assert len(server.pushes) == 2 and deadline == pytest.approx(11.0)
+    clock.t = 11.0
     pusher.tick()
     assert len(server.pushes) == 3
 
 
 def test_run_ended_pushes_the_final_state_immediately() -> None:
-    """RunEnded bypasses the throttle: the ended header goes out on the same tick."""
+    """RunEnded bypasses linger and gates: the ended header goes out on the same tick."""
     clock, server = FakeClock(), FakeServer()
-    pusher = _pusher(clock, server)
+    pusher = _pusher(clock, server, settings=LiveSettings(linger_ms=5000))
     _feed(pusher, representative_events(ended=False))
     pusher.tick()
-    assert server.pushes[0].header is not None and server.pushes[0].header.state == "running"
+    assert server.pushes == []  # lingering
     _feed(pusher, representative_events(ended=True)[-1:])
-    clock.t = 0.1  # well inside T = 5 s
+    clock.t = 0.1
     pusher.tick()
-    header = server.pushes[1].header
+    header = server.pushes[-1].header
     assert header is not None and header.state == "ended" and header.run.outcome == "failed"
 
 
@@ -314,7 +348,53 @@ def test_materialized_flushes_the_ended_state_then_evicts() -> None:
     assert ended is not None and ended.state == "ended"
     clock.t = 100.0
     pusher.tick()
-    assert len(server.pushes) == 2  # evicted: no lease either
+    assert len(server.pushes) == 2  # evicted: no keep-alive either
+
+
+def test_settings_resolve_flag_then_env_then_default(monkeypatch: pytest.MonkeyPatch) -> None:
+    for name in (
+        "TESTERKIT_LIVE_LINGER_MS",
+        "TESTERKIT_LIVE_MAX_IN_FLIGHT",
+        "TESTERKIT_LIVE_KEEPALIVE_AFTER_S",
+        "TESTERKIT_LIVE_CHUNK_MAX_BYTES",
+        "TESTERKIT_LIVE_MAX_WRITES_PER_PUSH",
+    ):
+        monkeypatch.delenv(name, raising=False)
+    d = LiveSettings.resolve()
+    assert (d.linger_ms, d.max_in_flight, d.keepalive_after_s) == (0, 1, 45)
+    monkeypatch.setenv("TESTERKIT_LIVE_KEEPALIVE_AFTER_S", "20")
+    monkeypatch.setenv("TESTERKIT_LIVE_LINGER_MS", "junk")
+    monkeypatch.setenv("TESTERKIT_LIVE_MAX_WRITES_PER_PUSH", "9999")
+    e = LiveSettings.resolve()
+    assert e.keepalive_after_s == 20 and e.linger_ms == 0 and e.max_writes_per_push == 400
+    assert LiveSettings.resolve(keepalive_after=7).keepalive_after_s == 7
+    assert LiveSettings.resolve(keepalive_after=-1).keepalive_after_s == 20
+
+
+def test_chunk_settings_split_a_large_change_set() -> None:
+    clock, server = FakeClock(), FakeServer()
+    pusher = _pusher(clock, server, settings=LiveSettings(max_writes_per_push=2))
+    _feed(pusher, [run_started(), *_sweep(4)])
+    pusher.tick()
+    assert len(server.pushes) > 1
+    assert all(len(p.upserts) + len(p.deletes) + (p.header is not None) <= 2 for p in server.pushes)
+
+
+def test_loop_sleeps_until_an_event_with_no_timer_when_idle() -> None:
+    server = FakeServer()
+    pusher = LivePusher(server)
+    pusher.start()
+    try:
+        time.sleep(0.3)
+        assert server.pushes == []  # idle: nothing sent, thread blocked on the wake event
+        for evt in as_dicts([run_started(), *_sweep(1)]):
+            pusher.on_event(evt)
+        deadline = time.monotonic() + 3
+        while not server.pushes and time.monotonic() < deadline:
+            time.sleep(0.01)
+        assert len(server.pushes) == 1  # woken by the event, not by a poll
+    finally:
+        pusher.stop()
 
 
 class _FakeEventStore:

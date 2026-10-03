@@ -73,7 +73,13 @@ from testerkit.cli.root import main
 from testerkit.data._accumulator_pool import AccumulatorPool
 from testerkit.data.event_store import EventStore
 from testerkit.data.live_projection import LiveRunProjection
-from testerkit.data.live_rows import LivePush, LivePushResponse, LiveSyncState
+from testerkit.data.live_rows import (
+    MAX_BODY_BYTES,
+    MAX_WRITES_PER_PUSH,
+    LivePush,
+    LivePushResponse,
+    LiveSyncState,
+)
 from testerkit.replication import (
     ChannelFile,
     ChannelScanner,
@@ -1062,12 +1068,101 @@ def _forward_all_once(  # noqa: PLR0913
 # passes above. A failed push is dropped (the next push carries the current
 # state); it never blocks or retries the durable channel.
 
-_LIVE_WATCHED_INTERVAL_S = 1.0
-_LIVE_UNWATCHED_INTERVAL_S = 5.0
-_LIVE_LEASE_S = 30.0
-_LIVE_CPU_SHARE = 0.05  # projection + diff may use ~5 % of the push interval
-_LIVE_TICK_S = 0.25
+_LIVE_CPU_SHARE = 0.05  # projection + diff may use ~5 % of the time between pushes
 _LIVE_ATTACH_RETRY_S = 5.0
+_LIVE_RETRY_S = 1.0  # first retry gap after a failed / stale push; doubles per failure
+_LIVE_RETRY_MAX_S = 30.0
+
+_LIVE_LINGER_MS_ENV = "TESTERKIT_LIVE_LINGER_MS"
+_LIVE_MAX_IN_FLIGHT_ENV = "TESTERKIT_LIVE_MAX_IN_FLIGHT"
+_LIVE_KEEPALIVE_AFTER_ENV = "TESTERKIT_LIVE_KEEPALIVE_AFTER_S"
+_LIVE_CHUNK_MAX_BYTES_ENV = "TESTERKIT_LIVE_CHUNK_MAX_BYTES"
+_LIVE_MAX_WRITES_ENV = "TESTERKIT_LIVE_MAX_WRITES_PER_PUSH"
+_DEFAULT_LIVE_LINGER_MS = 0.0
+_DEFAULT_LIVE_MAX_IN_FLIGHT = 1
+_DEFAULT_LIVE_KEEPALIVE_AFTER_S = 45.0
+_DEFAULT_LIVE_CHUNK_MAX_BYTES = MAX_BODY_BYTES
+_DEFAULT_LIVE_MAX_WRITES = MAX_WRITES_PER_PUSH
+
+
+class LiveSettings(BaseModel):
+    """Tunable trade-offs of the runs live pusher. Each has a default, a reason and a
+    metric (the per-push DEBUG line and the summary logged at forward exit).
+
+    - ``linger_ms`` (0): wait up to this long after a run first changes before sending,
+      to pack more changes into one push. 0 sends as soon as produced. Trades latency
+      for fewer, fuller pushes (the server bills per document written).
+    - ``max_in_flight`` (1): pushes per run in flight at once. Diffs are computed against
+      the last *acknowledged* state, so only 1 is sound today; larger values are
+      accepted and treated as 1 (a warning is logged).
+    - ``keepalive_after_s`` (45): a header-only push when nothing for a run has been
+      acknowledged for this long, so a long quiet step is not shown stalled. Keep it
+      well below the server's lease (``TK_LIVE_LEASE_S``, default 90 s): a push
+      renews the lease, and a keep-alive later than the lease lapses it.
+    - ``chunk_max_bytes`` (4 MiB) / ``max_writes_per_push`` (400, also the server's cap):
+      a larger change set goes out as sequential parts no bigger than this.
+    """
+
+    linger_ms: float = _DEFAULT_LIVE_LINGER_MS
+    max_in_flight: int = _DEFAULT_LIVE_MAX_IN_FLIGHT
+    keepalive_after_s: float = _DEFAULT_LIVE_KEEPALIVE_AFTER_S
+    chunk_max_bytes: int = _DEFAULT_LIVE_CHUNK_MAX_BYTES
+    max_writes_per_push: int = _DEFAULT_LIVE_MAX_WRITES
+
+    @classmethod
+    def resolve(
+        cls,
+        *,
+        linger_ms: float | None = None,
+        max_in_flight: int | None = None,
+        keepalive_after: float | None = None,
+        chunk_max_bytes: int | None = None,
+        max_writes: int | None = None,
+    ) -> LiveSettings:
+        """Each knob: flag → env → default; non-positive or unparseable falls through."""
+        return cls(
+            linger_ms=_resolve_positive(linger_ms, _LIVE_LINGER_MS_ENV, _DEFAULT_LIVE_LINGER_MS),
+            max_in_flight=int(
+                _resolve_positive(
+                    max_in_flight,
+                    _LIVE_MAX_IN_FLIGHT_ENV,
+                    _DEFAULT_LIVE_MAX_IN_FLIGHT,
+                    cast=int,
+                )
+            ),
+            keepalive_after_s=_resolve_positive(
+                keepalive_after, _LIVE_KEEPALIVE_AFTER_ENV, _DEFAULT_LIVE_KEEPALIVE_AFTER_S
+            ),
+            chunk_max_bytes=int(
+                _resolve_positive(
+                    chunk_max_bytes,
+                    _LIVE_CHUNK_MAX_BYTES_ENV,
+                    _DEFAULT_LIVE_CHUNK_MAX_BYTES,
+                    cast=int,
+                )
+            ),
+            max_writes_per_push=min(
+                int(
+                    _resolve_positive(
+                        max_writes, _LIVE_MAX_WRITES_ENV, _DEFAULT_LIVE_MAX_WRITES, cast=int
+                    )
+                ),
+                MAX_WRITES_PER_PUSH,
+            ),
+        )
+
+
+class LiveStats(BaseModel):
+    """Totals for the summary logged when the pusher stops."""
+
+    pushes: int = 0
+    keepalives: int = 0
+    failures: int = 0
+    docs: int = 0
+    bytes: int = 0
+    send_s: float = 0.0
+    max_send_s: float = 0.0
+    changes: int = 0
 
 
 def _post_live(url: str, token: str, push: LivePush, *, timeout: float) -> LivePushResponse:
@@ -1090,55 +1185,69 @@ def _post_live(url: str, token: str, push: LivePush, *, timeout: float) -> LiveP
 
 
 class _LiveRun:
-    """Per-run pusher bookkeeping: what the server holds, the throttle clock, the
-    last response's ``watched`` bit, and the measured projection cost."""
+    """Per-run pusher bookkeeping: what the server holds, when the run first became
+    dirty, when the server last acknowledged anything, the retry / CPU gates, and the
+    measured projection cost."""
 
     def __init__(self) -> None:
         self.sync = LiveSyncState()
         self.projection = LiveRunProjection()
         self.pending = False
-        self.last_push: float | None = None
-        self.last_header: float | None = None  # last header the server acknowledged
-        self.watched = False
+        self.dirty_since = 0.0  # clock time the run became dirty (for the linger window)
+        self.last_ack: float | None = None  # last push the server acknowledged (renews the lease)
+        self.retry_at = 0.0  # not before: backoff after a failed / stale push
+        self.next_allowed = 0.0  # not before: the 5 % CPU self-limit
+        self.fail_streak = 0
         self.projection_s = 0.0
-
-    def interval(self) -> float:
-        """Throttle ``T``: 1 s while watched, else 5 s; if projection + diff costs more
-        than 5 % of ``T`` the effective ``T`` becomes ``20 x projection_s``."""
-        base = _LIVE_WATCHED_INTERVAL_S if self.watched else _LIVE_UNWATCHED_INTERVAL_S
-        return max(base, self.projection_s / _LIVE_CPU_SHARE)
 
 
 class LivePusher:
     """The live channel's bench side (docs/41 §3): fold events into a pusher-owned
     pool, diff each dirty run to per-doc hashes, push only what changed.
 
-    Per run a leading-edge throttle: push now if nothing went out in the last ``T``,
-    else at ``last_push + T``; a header-only lease push after 30 s of silence.
-    ``clock`` / ``perf`` / ``wall_ns`` are injectable so tests drive it with a fake
-    clock; :meth:`tick` is one pass, :meth:`start` runs it on a thread.
+    Event-driven: a dirty run is pushed as soon as possible, never on a clock. Sends
+    are sequential, so while one is in flight new events queue up and go out together
+    the moment it returns (coalescing). ``linger_ms`` optionally waits that long after
+    a run first changes to pack more in. Any acknowledged push renews the server's
+    lease; only when nothing has been acknowledged for ``keepalive_after_s`` does a
+    header-only keep-alive go out. The only deadlines are that keep-alive, the linger
+    window, a retry backoff after failure, and the 5 % CPU self-limit (a minimum gap of
+    ``20 x`` the measured projection cost). ``clock`` / ``perf`` / ``wall_ns`` are
+    injectable so tests drive it with a fake clock; :meth:`tick` is one pass and returns
+    the next deadline, :meth:`start` runs it on a thread that sleeps until an event or
+    that deadline.
     """
 
     def __init__(
         self,
         post: Callable[[LivePush], LivePushResponse],
         *,
+        settings: LiveSettings | None = None,
         clock: Callable[[], float] = time.monotonic,
         perf: Callable[[], float] = time.perf_counter,
         wall_ns: Callable[[], int] = time.time_ns,
     ) -> None:
         self._post = post
+        self._settings = settings or LiveSettings()
+        if self._settings.max_in_flight > 1:
+            log.warning(
+                "live: --live-max-in-flight %d treated as 1 (diffs are against acknowledged state)",
+                self._settings.max_in_flight,
+            )
+        self.stats = LiveStats()
         self._clock = clock
         self._perf = perf
         self._wall_ns = wall_ns
         self._pool = AccumulatorPool()
         self._events: queue.SimpleQueue[dict[str, Any]] = queue.SimpleQueue()
+        self._changes: dict[str, int] = {}  # events folded per run since its last push
         self._runs: dict[str, _LiveRun] = {}
         # Runs owed an immediate final push (RunEnded seen / local materialization done),
-        # bypassing the throttle; ``_closing`` ones are evicted after it.
+        # bypassing linger and gates; ``_closing`` ones are evicted after it.
         self._flush: set[str] = set()
         self._closing: set[str] = set()
         self._stop = threading.Event()
+        self._wake = threading.Event()  # set by on_event / stop: new work for the thread
         self._thread: threading.Thread | None = None
         self._unsubscribe: Callable[[], None] | None = None
 
@@ -1148,6 +1257,7 @@ class LivePusher:
         """EventStore subscription callback. Only enqueues: the pusher thread is the
         pool's sole reader and writer, so the fold never races the projection."""
         self._events.put(evt)
+        self._wake.set()
 
     def attach(self, event_store: EventStore) -> None:
         """Subscribe with the runs daemon's catch-up replay, so a pusher restart
@@ -1167,6 +1277,8 @@ class LivePusher:
                         self._closing.add(rid)
                 else:
                     self._pool.dispatch(evt)
+                    if rid:
+                        self._changes[rid] = self._changes.get(rid, 0) + 1
                     if rid and evt.get("event_type") == "run.ended":
                         self._flush.add(rid)
             except Exception as exc:  # noqa: BLE001 — a bad event must not kill the pusher
@@ -1174,45 +1286,67 @@ class LivePusher:
 
     # -- one pass ----------------------------------------------------------
 
-    def tick(self) -> None:
-        """Fold pending events, then push every run that is due."""
+    def tick(self) -> float | None:
+        """Fold pending events, push every run that is due, and return the absolute
+        ``clock`` time of the next deadline (None when nothing is waiting on a clock)."""
         self._drain_events()
         dirty, evicted = self._pool.take_dirty()
         for rid in evicted:
             self._runs.pop(rid, None)
-        for rid in dirty:
-            self._runs.setdefault(rid, _LiveRun()).pending = True
+            self._changes.pop(rid, None)
         now = self._clock()
+        for rid in dirty:
+            run = self._runs.setdefault(rid, _LiveRun())
+            if not run.pending:
+                run.pending = True
+                run.dirty_since = now
         for rid in self._flush | self._closing:
             if (run := self._runs.get(rid)) is not None:
-                self._push_run(rid, run, now, lease=False)  # final state, ignoring the throttle
+                self._push_run(rid, run, keepalive=False)  # final state, ignoring linger/gates
             if rid in self._closing:
                 self._pool.evict(rid)
                 self._runs.pop(rid, None)
+                self._changes.pop(rid, None)
         self._flush.clear()
         self._closing.clear()
         for rid, run in list(self._runs.items()):
-            silent_for = None if run.last_push is None else now - run.last_push
-            change_due = run.pending and (silent_for is None or silent_for >= run.interval())
-            # The lease is a heartbeat on the HEADER (docs/41 §2.1): row pushes do not
-            # renew the server's lease, so a run whose rows change every few seconds
-            # still owes a header every 30 s. It keeps the throttle, so a failing
-            # server is not retried every tick.
-            header_age = None if run.last_header is None else now - run.last_header
-            lease_due = (
-                header_age is not None
-                and header_age >= _LIVE_LEASE_S
-                and silent_for is not None
-                and silent_for >= run.interval()
-            )
-            if change_due or lease_due:
-                self._push_run(rid, run, now, lease=lease_due)
+            now = self._clock()
+            gate = max(run.retry_at, run.next_allowed)
+            if now < gate:
+                continue
+            linger_s = self._settings.linger_ms / 1000.0
+            if run.pending and now - run.dirty_since >= linger_s:
+                self._push_run(rid, run, keepalive=False)
+            elif self._keepalive_due(run, now):
+                self._push_run(rid, run, keepalive=True)
+        return self._next_deadline()
 
-    def _push_run(self, run_id: str, run: _LiveRun, now: float, *, lease: bool) -> None:
+    def _keepalive_due(self, run: _LiveRun, now: float) -> bool:
+        return run.last_ack is not None and now - run.last_ack >= self._settings.keepalive_after_s
+
+    def _next_deadline(self) -> float | None:
+        linger_s = self._settings.linger_ms / 1000.0
+        deadlines: list[float] = []
+        for run in self._runs.values():
+            gate = max(run.retry_at, run.next_allowed)
+            if run.pending:
+                deadlines.append(max(gate, run.dirty_since + linger_s))
+            if run.last_ack is not None:
+                deadlines.append(max(gate, run.last_ack + self._settings.keepalive_after_s))
+        return min(deadlines) if deadlines else None
+
+    def _fail(self, run: _LiveRun, now: float) -> None:
+        run.fail_streak += 1
+        run.retry_at = now + min(_LIVE_RETRY_S * 2 ** (run.fail_streak - 1), _LIVE_RETRY_MAX_S)
+        run.pending = True
+        run.dirty_since = now
+
+    def _push_run(self, run_id: str, run: _LiveRun, *, keepalive: bool) -> None:
         acc = self._pool.get(run_id)
         if acc is None:
             self._runs.pop(run_id, None)
             return
+        start = self._clock()
         t0 = self._perf()
         run.projection.refresh(acc)  # projects only what changed since the last push
         if run.projection.header is None:  # no RunStarted yet
@@ -1223,34 +1357,62 @@ class LivePusher:
             run.projection.header,
             run.projection.docs,
             run.projection.hashes,
-            now=now,
+            now=start,
             now_ns=self._wall_ns(),
-            force_header=lease,
+            force_header=keepalive,
+            max_writes=self._settings.max_writes_per_push,
+            max_body_bytes=self._settings.chunk_max_bytes,
         )
-        if run.last_push is not None:  # the first pass is a one-off catch-up, not steady state
+        if run.last_ack is not None:  # the first pass is a one-off catch-up, not steady state
             run.projection_s = self._perf() - t0
+        run.next_allowed = start + run.projection_s / _LIVE_CPU_SHARE
         run.pending = False
+        changes = self._changes.pop(run_id, 0)
         if not pushes:
             return
-        run.last_push = now
         for push in pushes:
+            body_bytes = len(push.model_dump_json())
+            sent_at = self._perf()
             try:
                 resp = self._post(push)
             except Exception as exc:  # noqa: BLE001 — drop: the next push carries current state
                 log.debug("live: push for %s dropped: %s", run_id, exc)
-                run.pending = True
+                self.stats.failures += 1
+                self._changes[run_id] = self._changes.get(run_id, 0) + changes
+                self._fail(run, self._clock())
                 return
+            send_s = self._perf() - sent_at
+            docs = len(push.upserts) + len(push.deletes) + (push.header is not None)
+            log.debug(
+                "live push run_id=%s docs=%d bytes=%d send_ms=%.1f coalesced_changes=%d%s",
+                run_id,
+                docs,
+                body_bytes,
+                send_s * 1000,
+                changes,
+                " keepalive" if keepalive else "",
+            )
+            self.stats.pushes += 1
+            self.stats.keepalives += keepalive and not (push.upserts or push.deletes)
+            self.stats.docs += docs
+            self.stats.bytes += body_bytes
+            self.stats.send_s += send_s
+            self.stats.max_send_s = max(self.stats.max_send_s, send_s)
+            self.stats.changes += changes
+            changes = 0
             if resp.finalized:
                 self._pool.evict(run_id)  # the server committed this run: stop pushing
                 self._runs.pop(run_id, None)
+                self._changes.pop(run_id, None)
                 return
-            run.watched = resp.watched
+            # ``resp.watched`` is parsed for compatibility but no longer changes behaviour.
             if resp.stale:
-                run.pending = True  # nothing was applied
+                self._fail(run, self._clock())  # nothing was applied
                 return
-            run.sync.commit(push, now=now)
-            if push.header is not None:
-                run.last_header = now
+            ack = self._clock()
+            run.sync.commit(push, now=start)
+            run.last_ack = ack  # any acknowledged push renews the lease
+            run.fail_streak = 0
             if resp.resync:  # after the commit, which clears the manifest debt
                 run.sync.request_resync()
 
@@ -1265,11 +1427,15 @@ class LivePusher:
                 log.warning("live: cannot attach to the event store (will retry): %s", exc)
                 self._stop.wait(_LIVE_ATTACH_RETRY_S)
         while not self._stop.is_set():
+            self._wake.clear()  # before the pass: an event arriving mid-pass re-wakes us
+            deadline = None
             try:
-                self.tick()
+                deadline = self.tick()
             except Exception as exc:  # noqa: BLE001
                 log.warning("live: pass failed: %s", exc)
-            self._stop.wait(_LIVE_TICK_S)
+            # Sleep until a new event or the next deadline (keep-alive / linger / retry);
+            # with nothing pending this blocks with no timeout — nothing runs on a clock.
+            self._wake.wait(None if deadline is None else max(0.0, deadline - self._clock()))
 
     def start(self, event_store_factory: Callable[[], EventStore] | None = None) -> None:
         """Run on a daemon thread; ``event_store_factory`` builds the EventStore to
@@ -1281,6 +1447,20 @@ class LivePusher:
 
     def stop(self) -> None:
         self._stop.set()
+        self._wake.set()
+        st = self.stats
+        log.info(
+            "live summary: pushes=%d keepalives=%d failures=%d docs=%d bytes=%d "
+            "send_ms_total=%.0f send_ms_max=%.0f coalesced_changes=%d",
+            st.pushes,
+            st.keepalives,
+            st.failures,
+            st.docs,
+            st.bytes,
+            st.send_s * 1000,
+            st.max_send_s * 1000,
+            st.changes,
+        )
         if self._unsubscribe is not None:
             self._unsubscribe()
         if self._thread is not None:
@@ -1377,6 +1557,43 @@ class LivePusher:
     "its own thread (ON by default; --no-live to skip; not used with --once). A failed "
     "push is dropped, never retried, and never blocks the durable forward.",
 )
+@click.option(
+    "--live-linger-ms",
+    type=float,
+    default=None,
+    help=f"Wait up to this many ms after a run first changes before pushing it, to pack more "
+    f"changes per push (default {_DEFAULT_LIVE_LINGER_MS:g} = send as soon as produced, "
+    f"or ${_LIVE_LINGER_MS_ENV}).",
+)
+@click.option(
+    "--live-max-in-flight",
+    type=int,
+    default=None,
+    help=f"Live pushes per run in flight at once (default {_DEFAULT_LIVE_MAX_IN_FLIGHT}; "
+    f"only 1 is supported, larger is treated as 1; or ${_LIVE_MAX_IN_FLIGHT_ENV}).",
+)
+@click.option(
+    "--live-keepalive-after",
+    type=float,
+    default=None,
+    help=f"Seconds with nothing acknowledged before a run sends a header-only keep-alive "
+    f"(default {_DEFAULT_LIVE_KEEPALIVE_AFTER_S:g}; keep it below the server's lease "
+    f"TK_LIVE_LEASE_S, default 90; or ${_LIVE_KEEPALIVE_AFTER_ENV}).",
+)
+@click.option(
+    "--live-chunk-max-bytes",
+    type=int,
+    default=None,
+    help=f"Largest body of one live push; bigger change sets go out as sequential parts "
+    f"(default {_DEFAULT_LIVE_CHUNK_MAX_BYTES}, or ${_LIVE_CHUNK_MAX_BYTES_ENV}).",
+)
+@click.option(
+    "--live-max-writes",
+    type=int,
+    default=None,
+    help=f"Most documents in one live push (default and server cap "
+    f"{_DEFAULT_LIVE_MAX_WRITES}, or ${_LIVE_MAX_WRITES_ENV}).",
+)
 def forward(  # noqa: PLR0913
     url: str | None,
     token: str | None,
@@ -1394,6 +1611,11 @@ def forward(  # noqa: PLR0913
     event_flush_bytes: int | None,
     event_flush_age: float | None,
     live: bool,
+    live_linger_ms: float | None,
+    live_max_in_flight: int | None,
+    live_keepalive_after: float | None,
+    live_chunk_max_bytes: int | None,
+    live_max_writes: int | None,
 ):
     """Forward this bench's data artifacts to a central server (store-and-forward).
 
@@ -1460,64 +1682,78 @@ def forward(  # noqa: PLR0913
         log.info("forwarding run Parquet: %s → %s", runs_dir, server)
     if not use_cursor:
         log.info("stateless mode (--no-cursor): full re-forward, cursor files untouched")
+    live_pusher: LivePusher | None = None
     if live and not once:
         # Own daemon thread, own EventStore subscription + pool (docs/41 §3.1); a
         # failure here never touches the durable passes below.
         log.info("live push: %s → %s", resolved, server)
-        LivePusher(lambda push: _post_live(server, token, push, timeout=timeout)).start(
-            lambda: EventStore(_data_dir=resolved)
+        live_pusher = LivePusher(
+            lambda push: _post_live(server, token, push, timeout=timeout),
+            settings=LiveSettings.resolve(
+                linger_ms=live_linger_ms,
+                max_in_flight=live_max_in_flight,
+                keepalive_after=live_keepalive_after,
+                chunk_max_bytes=live_chunk_max_bytes,
+                max_writes=live_max_writes,
+            ),
         )
+        live_pusher.start(lambda: EventStore(_data_dir=resolved))
 
     wal_scanner = WalScanner()
     channel_scanner = ChannelScanner()
-    backoff = interval
-    while True:
-        try:
-            result = _forward_all_once(
-                events_dir,
-                cursor_path,
-                channels_dir,
-                channels_cursor_path,
-                files_dir,
-                files_cursor_path,
-                runs_dir,
-                runs_cursor_path,
-                server,
-                token,
-                timeout=timeout,
-                channels=channels,
-                files=files,
-                runs=runs,
-                max_bytes=resolved_max_bytes,
-                use_cursor=use_cursor,
-                policy=policy,
-                flush_all=once,
-                wal_scanner=wal_scanner,
-                channel_scanner=channel_scanner,
-            )
-            backoff = interval  # reset after a clean pass
-            disp = result.get("events")
-            if disp is not None:
-                log.info(
-                    "forwarded: inserted=%s deduped=%s rejected=%s",
-                    disp.get("inserted"),
-                    disp.get("deduped"),
-                    len(disp.get("rejected_ids", [])),
+    try:
+        backoff = interval
+        while True:
+            try:
+                result = _forward_all_once(
+                    events_dir,
+                    cursor_path,
+                    channels_dir,
+                    channels_cursor_path,
+                    files_dir,
+                    files_cursor_path,
+                    runs_dir,
+                    runs_cursor_path,
+                    server,
+                    token,
+                    timeout=timeout,
+                    channels=channels,
+                    files=files,
+                    runs=runs,
+                    max_bytes=resolved_max_bytes,
+                    use_cursor=use_cursor,
+                    policy=policy,
+                    flush_all=once,
+                    wal_scanner=wal_scanner,
+                    channel_scanner=channel_scanner,
                 )
-            if "channels" in result:
-                log.info("forwarded channel segments: %s", result["channels"])
-            if "files" in result:
-                log.info("forwarded file blobs: %s", result["files"])
-            if "runs" in result:
-                log.info("forwarded run Parquet: %s", result["runs"])
-        except (urllib.error.URLError, urllib.error.HTTPError, OSError, TimeoutError) as exc:
-            # Transient — the cursor did NOT advance, so the batch re-sends next pass.
-            log.warning("forward failed (will retry): %s", exc)
+                backoff = interval  # reset after a clean pass
+                disp = result.get("events")
+                if disp is not None:
+                    log.info(
+                        "forwarded: inserted=%s deduped=%s rejected=%s",
+                        disp.get("inserted"),
+                        disp.get("deduped"),
+                        len(disp.get("rejected_ids", [])),
+                    )
+                if "channels" in result:
+                    log.info("forwarded channel segments: %s", result["channels"])
+                if "files" in result:
+                    log.info("forwarded file blobs: %s", result["files"])
+                if "runs" in result:
+                    log.info("forwarded run Parquet: %s", result["runs"])
+            except (urllib.error.URLError, urllib.error.HTTPError, OSError, TimeoutError) as exc:
+                # Transient — the cursor did NOT advance, so the batch re-sends next pass.
+                log.warning("forward failed (will retry): %s", exc)
+                if once:
+                    raise click.ClickException(f"forward failed: {exc}") from exc
+                time.sleep(min(backoff, 60.0))
+                backoff = min(backoff * 2, 60.0)
+                continue
             if once:
-                raise click.ClickException(f"forward failed: {exc}") from exc
-            time.sleep(min(backoff, 60.0))
-            backoff = min(backoff * 2, 60.0)
-            continue
-        if once:
-            return
-        time.sleep(interval)
+                return
+            time.sleep(interval)
+
+    finally:
+        if live_pusher is not None:
+            live_pusher.stop()

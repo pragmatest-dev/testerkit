@@ -667,10 +667,14 @@ class LiveSyncState(BaseModel):
         now: float,
         now_ns: int,
         force_header: bool = False,
+        max_writes: int | None = None,
+        max_body_bytes: int | None = None,
     ) -> list[LivePush]:
         """:meth:`build_pushes` over docs already split, with their content hashes
         already computed (the incremental projection caches both per doc, so a push
         costs O(docs) dict lookups, not O(rows))."""
+        write_cap = min(max_writes or MAX_WRITES_PER_PUSH, MAX_WRITES_PER_PUSH)
+        body_cap = max_body_bytes or MAX_BODY_BYTES
         send_header = force_header or header_hash(header) != self.header_sent
 
         upserts: list[LiveDoc] = []
@@ -688,12 +692,12 @@ class LiveSyncState(BaseModel):
         first = True
         while writes or first:
             part: list[LiveDoc | str] = []
-            budget = MAX_WRITES_PER_PUSH - (1 if first and send_header else 0)
+            budget = write_cap - (1 if first and send_header else 0)
             body = 0
             while writes and len(part) < budget:
                 item = writes[0]
                 size = len(item.model_dump_json()) if isinstance(item, LiveDoc) else len(item) + 4
-                if part and body + size > MAX_BODY_BYTES:
+                if part and body + size > body_cap:
                     break
                 body += size
                 part.append(writes.pop(0))

@@ -28,6 +28,9 @@ import pytest
 
 # Auto-confirm any interactive dialogs so tests don't block.
 os.environ.setdefault("TESTERKIT_AUTO_CONFIRM", "confirm")
+# Off AWS, the S3 client probes the EC2 instance-metadata endpoint for credentials and waits
+# for its timeouts (~14 s per S3 backend construction, measured). Tests never use it.
+os.environ.setdefault("AWS_EC2_METADATA_DISABLED", "true")
 
 
 def _project_data_dir() -> Path:

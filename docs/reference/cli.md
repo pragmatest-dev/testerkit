@@ -232,6 +232,11 @@ Forward this bench's data artifacts to a central server (store-and-forward).
 | `--event-flush-bytes` | `integer` | Send an event writer's pending rows once they reach this many bytes (default 1048576, or $TESTERKIT_FORWARD_EVENT_FLUSH_BYTES). |
 | `--event-flush-age` | `float` | Send an event writer's pending rows once the oldest is this many seconds old (default 60, or $TESTERKIT_FORWARD_EVENT_FLUSH_AGE). --once always flushes everything. |
 | `--live`/`--no-live` | `flag` | Push executing runs' folded rows to the server's live view, best-effort on its own thread (ON by default; --no-live to skip; not used with --once). A failed push is dropped, never retried, and never blocks the durable forward. |
+| `--live-linger-ms` | `float` | Wait up to this many ms after a run first changes before pushing it, to pack more changes per push (default 0 = send as soon as produced, or $TESTERKIT_LIVE_LINGER_MS). |
+| `--live-max-in-flight` | `integer` | Live pushes per run in flight at once (default 1; only 1 is supported, larger is treated as 1; or $TESTERKIT_LIVE_MAX_IN_FLIGHT). |
+| `--live-keepalive-after` | `float` | Seconds with nothing acknowledged before a run sends a header-only keep-alive (default 45; keep it below the server's lease TK_LIVE_LEASE_S, default 90; or $TESTERKIT_LIVE_KEEPALIVE_AFTER_S). |
+| `--live-chunk-max-bytes` | `integer` | Largest body of one live push; bigger change sets go out as sequential parts (default 4194304, or $TESTERKIT_LIVE_CHUNK_MAX_BYTES). |
+| `--live-max-writes` | `integer` | Most documents in one live push (default and server cap 400, or $TESTERKIT_LIVE_MAX_WRITES_PER_PUSH). |
 
 ### `testerkit grafana` (group) {#cli-grafana}
 

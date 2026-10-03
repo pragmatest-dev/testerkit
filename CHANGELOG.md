@@ -14,7 +14,22 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Changed
 
+- Live run updates are sent as soon as they happen. The 1 s / 5 s watched-unwatched
+  throttle and the fixed 30 s heartbeat are gone; changes that arrive while a push is in
+  flight are coalesced into one follow-up, any acknowledged push renews the server lease,
+  and a header-only keep-alive goes out only after a quiet period. The server's `watched`
+  flag is ignored. The pusher now sleeps until an event or a deadline instead of polling.
+- New `testerkit forward` settings (flag / env / default): `--live-linger-ms`
+  `TESTERKIT_LIVE_LINGER_MS` (0), `--live-max-in-flight` `TESTERKIT_LIVE_MAX_IN_FLIGHT` (1),
+  `--live-keepalive-after` `TESTERKIT_LIVE_KEEPALIVE_AFTER_S` (45; keep below the server's
+  `TK_LIVE_LEASE_S`), `--live-chunk-max-bytes` `TESTERKIT_LIVE_CHUNK_MAX_BYTES` (4 MiB),
+  `--live-max-writes` `TESTERKIT_LIVE_MAX_WRITES_PER_PUSH` (400). Per-push DEBUG log line and
+  a summary at forward exit.
+
 ### Fixed
+
+- Tests: set `AWS_EC2_METADATA_DISABLED` so constructing an S3 file backend no longer waits ~14 s
+  probing the EC2 metadata endpoint for credentials off AWS.
 
 ## [0.6.0] - 2026-10-03
 
