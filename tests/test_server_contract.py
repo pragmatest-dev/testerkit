@@ -145,9 +145,14 @@ _SERVER_IMPORTED_SYMBOLS: dict[str, tuple[str, ...]] = {
     ),
     # The files contract test writes a real FileStore artifact and posts the
     # forwarder's own request body to /ingest/files.
+    "testerkit.data.files.catalog": ("catalog_row",),
+    "testerkit.data.files.models": ("FileArtifactMetadata",),
     "testerkit.data.files.store": ("FileStore",),
     # docs/41 live overlay: the server stores what the bench pushes, reusing these
     # wire models and projection (never redefined server-side).
+    # Live files (docs/48 D24): the server's forward-contract test builds bench pushes
+    # with these (production server code imports nothing from this module).
+    "testerkit.data.live_files": ("FilesOutbox", "discrete_doc", "ended_doc", "stream_doc"),
     "testerkit.data.live_projection": ("project_run",),
     "testerkit.data.live_rows": (
         "HARD_DOC_BYTES",

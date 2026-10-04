@@ -40,6 +40,30 @@ A channel stream sends once its pending segment files total `--channel-flush-byt
 
 Up to four streams upload in parallel; each stream has one request in flight. Segments that predate `sample_offset` are sent one file per request.
 
+## Forwarding files
+
+Each file the bench creates is uploaded once to `/ingest/files`. The request carries the files-catalog columns under their local names — `uri`, `name`, `session_id`, `run_id`, `mime`, `extension`, `size_bytes`, `instrument_role`, `resource`, `attributes`, `schema_version` — and the file's creation time as `created_at` (UTC, timezone-aware) — the modification time of the blob on the bench — so the server records when the bench made the file, not when it received it. `FileRecord.created_at` holds that time. The cursor is `files/_forward_cursor.json`, the list of uploaded URIs.
+
+With `--files` and live enabled (the defaults), `testerkit forward` also tells the server about files while the bench is still producing them, on its own thread, from signals the bench already emits. It sends to `POST /ingest/live/files`, and nothing in it is new data: there is no new event and no polling.
+
+- **Discrete files** (`FileStore.write`): each catalog row the files daemon commits becomes one `on_bench` entry carrying the row's columns under their catalog names (`uri`, `name`, `mime`, `extension`, `size_bytes`, `session_id`, `run_id`, `instrument_role`, `resource`, `attributes` parsed from its JSON text, `created_at`) — everything but the local `path`. The forwarder subscribes to the daemon's committed rows and holds the daemon while it runs, so writes reach it.
+- **Streaming files** (`open_stream`): a stream is keyed by its `uri`, which is valid from the sink's construction and rides every frame, so its first frame opens a `streaming` entry; `file.started` (matched to the stream by its `file_id`) adds the `name` and `format`; each stream frame the daemon publishes becomes append-only tail data carrying only the new bytes, as base64 chunks of at most `--live-files-chunk-max-bytes` (default and ceiling 512 KiB), with contiguous frames of one file coalesced into one chunk; `file.ended` becomes an `ended` entry with the final size. A tdms or h5 stream's frames carry no bytes, so they arrive as progress chunks with `data` null. When a frame starts past the next expected byte (the daemon's frame queue overflowed and dropped the oldest), the skipped range is sent as a gap. A `file.ended` whose frames are still in flight waits up to two seconds for them, then sends the missing range as a gap (`--live-files-ended-grace-s`).
+- A streamed file's own catalog row, written when the sink closes, is sent as the catalog columns of its `ended` entry, not as a second discrete file. Frames of a file already sent are ignored.
+- A discrete entry whose URI is already in the durable cursor is dropped before sending. Files created before the forwarder started are not announced live; they appear when uploaded.
+
+Updates go out as soon as they are produced. While a request is in flight, new updates accumulate (adjacent chunks of one file merge) and go out together the moment it returns. The server caps a request at 400 documents (each file entry and each chunk is one) and 4 MiB. Settings, each also readable from an environment variable:
+
+| Flag | Environment | Default | Reason |
+|---|---|---|---|
+| `--live-files-linger-ms` | `TESTERKIT_LIVE_FILES_LINGER_MS` | 0 | Wait this long after the first unsent update to pack more per request; trades latency for fewer requests. |
+| `--live-files-max-in-flight` | `TESTERKIT_LIVE_FILES_MAX_IN_FLIGHT` | 1 | A file's chunks must arrive in order, so only 1 is supported; larger values are treated as 1. |
+| `--live-files-chunk-max-bytes` | `TESTERKIT_LIVE_FILES_CHUNK_MAX_BYTES` | 524288 | Largest decoded data of one chunk; the server's per-document limit. |
+| `--live-files-max-writes` | `TESTERKIT_LIVE_FILES_MAX_WRITES` | 400 | Documents per request; a larger backlog goes out as sequential requests. |
+| `--live-files-ended-grace-s` | `TESTERKIT_LIVE_FILES_ENDED_GRACE_S` | 2 | How long a finished stream waits for frames still in flight before the missing bytes become a gap; longer means fewer spurious gaps but a later `ended`. |
+| `--live-files-max-buffer-bytes` | `TESTERKIT_LIVE_FILES_MAX_BUFFER_BYTES` | 33554432 | Chunk data held while sends fail or lag; past it new chunks become gaps and a count is logged. |
+
+Each send logs one line at debug level (entries, chunks, gaps, bytes, send time, documents written and skipped), and a summary at exit adds the counts of chunks turned into gaps (`overflowed`). A failed request is retried after a backoff and keeps everything accumulated; a 404 (the server has no live route) drops the updates, since the upload delivers the files regardless. Neither affects the upload.
+
 ## `ingest_replicated`
 
 ```python

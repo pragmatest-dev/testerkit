@@ -12,7 +12,33 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Added
 
+- Live files: `testerkit forward` (with `--files` and live on) sends the server a live
+  feed of files while the bench produces them (`POST /ingest/live/files`), from signals the
+  bench already emits, with no new events and no polling. Every file is keyed by its `uri`
+  (the local catalog key) and entries carry the local catalog columns under their local names
+  (`size_bytes`, `extension`, `instrument_role`, `resource`, `attributes`, ...). Each catalog
+  row the files daemon commits becomes an `on_bench` entry; a streaming file is keyed by the
+  uri that rides every frame: a `streaming` entry from its first frame (`file.started` adds
+  `name`/`format`), tail chunks carrying only the new bytes (progress-only for tdms/h5), gaps
+  where the daemon's frame queue dropped frames, and an `ended` entry with the final size and
+  the committed catalog columns. Updates go out
+  when produced and coalesce while a request is in flight. Tunables
+  `--live-files-linger-ms`, `--live-files-max-in-flight`, `--live-files-chunk-max-bytes`,
+  `--live-files-max-writes` (env `TESTERKIT_LIVE_FILES_*`). URIs already in the durable files
+  cursor are not announced; a 404 drops the updates; a failure never affects the durable upload.
+- `testerkit.data.files.catalog_manager.subscribe_catalog` (committed catalog rows) beside
+  `subscribe_frames`; the files catalog daemon now fans committed rows out to subscribers.
+- `testerkit.data.live_files`: the live files wire models.
+
 ### Changed
+
+- The `/ingest/files` multipart `meta` now carries `created_at`, the file's bench
+  creation time (UTC, timezone-aware), so the server records when the bench made the file.
+  `FileRecord` gains a required `created_at` field.
+- The `/ingest/files` multipart `meta` now carries the local files-catalog columns under their
+  local names (`uri`, `name`, `session_id`, `run_id`, `mime`, `extension`, `size_bytes`,
+  `instrument_role`, `resource`, `attributes`, `schema_version`, `created_at`). The invented `step_path` and the
+  `sidecar` copy are gone.
 
 - Live run updates are sent as soon as they happen. The 1 s / 5 s watched-unwatched
   throttle and the fixed 30 s heartbeat are gone; changes that arrive while a push is in

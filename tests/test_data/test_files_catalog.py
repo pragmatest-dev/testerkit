@@ -17,6 +17,7 @@ from testerkit.data.files.catalog_manager import (
     list_recent,
     release,
     resolve_uri,
+    subscribe_catalog,
     subscribe_frames,
 )
 from testerkit.data.files.store import FileStore
@@ -101,6 +102,36 @@ class TestStreamFramePush:
                 # The frame carries the chunk bytes push-style (req 5) so a
                 # consumer never range-reads a still-growing object.
                 assert frame["payload"] == b"xxxx"
+        finally:
+            unsub()
+            release(files_dir)
+
+
+class TestCatalogRowPush:
+    """Committed catalog rows fan out to ``subscribe_catalog`` subscribers (from-now)."""
+
+    def test_write_publishes_the_committed_row(self) -> None:
+        files_dir = _CANONICAL / "files"
+        acquire(files_dir)
+        received: list[dict] = []
+        unsub = subscribe_catalog(files_dir, received.append)
+        try:
+            store = FileStore()
+            sid = uuid4().hex
+            name = f"cat.push.{uuid4().hex[:8]}"
+            deadline = time.monotonic() + 5.0
+            uri = ""
+            while time.monotonic() < deadline:
+                # Tolerate the brief window before the subscriber attaches: rows
+                # committed before it are not replayed (live = from-now).
+                uri = store.write(name, b"row-bytes", session_id=sid)
+                time.sleep(0.05)
+                if any(r["uri"] == uri for r in received):
+                    break
+            row = next(r for r in received if r["uri"] == uri)
+            assert row["session_id"] == sid
+            assert row["size_bytes"] == len(b"row-bytes")
+            assert row["created_at"].tzinfo is not None
         finally:
             unsub()
             release(files_dir)

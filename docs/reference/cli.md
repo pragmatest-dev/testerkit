@@ -231,12 +231,18 @@ Forward this bench's data artifacts to a central server (store-and-forward).
 | `--channel-flush-age` | `float` | Send a channel stream's pending segments once the oldest is this many seconds old (default 60, or $TESTERKIT_FORWARD_CHANNEL_FLUSH_AGE). |
 | `--event-flush-bytes` | `integer` | Send an event writer's pending rows once they reach this many bytes (default 1048576, or $TESTERKIT_FORWARD_EVENT_FLUSH_BYTES). |
 | `--event-flush-age` | `float` | Send an event writer's pending rows once the oldest is this many seconds old (default 60, or $TESTERKIT_FORWARD_EVENT_FLUSH_AGE). --once always flushes everything. |
-| `--live`/`--no-live` | `flag` | Push executing runs' folded rows to the server's live view, best-effort on its own thread (ON by default; --no-live to skip; not used with --once). A failed push is dropped, never retried, and never blocks the durable forward. |
+| `--live`/`--no-live` | `flag` | Push executing runs' folded rows to the server's live view, best-effort on its own thread (ON by default; --no-live to skip; not used with --once). A failed push is dropped, never retried, and never blocks the durable forward. With --files, files are pushed live too, on their own thread (see --live-files-*). |
 | `--live-linger-ms` | `float` | Wait up to this many ms after a run first changes before pushing it, to pack more changes per push (default 0 = send as soon as produced, or $TESTERKIT_LIVE_LINGER_MS). |
 | `--live-max-in-flight` | `integer` | Live pushes per run in flight at once (default 1; only 1 is supported, larger is treated as 1; or $TESTERKIT_LIVE_MAX_IN_FLIGHT). |
 | `--live-keepalive-after` | `float` | Seconds with nothing acknowledged before a run sends a header-only keep-alive (default 45; keep it below the server's lease TK_LIVE_LEASE_S, default 90; or $TESTERKIT_LIVE_KEEPALIVE_AFTER_S). |
 | `--live-chunk-max-bytes` | `integer` | Largest body of one live push; bigger change sets go out as sequential parts (default 4194304, or $TESTERKIT_LIVE_CHUNK_MAX_BYTES). |
 | `--live-max-writes` | `integer` | Most documents in one live push (default and server cap 400, or $TESTERKIT_LIVE_MAX_WRITES_PER_PUSH). |
+| `--live-files-linger-ms` | `float` | Wait up to this many ms after the first unsent live file update before sending, to pack more per request (default 0 = send as soon as produced, or $TESTERKIT_LIVE_FILES_LINGER_MS). Trades latency for fewer requests; the server bills per document written. |
+| `--live-files-max-in-flight` | `integer` | Live file requests in flight at once (default 1; only 1 is supported, larger is treated as 1, because a file's chunks must arrive in order; or $TESTERKIT_LIVE_FILES_MAX_IN_FLIGHT). |
+| `--live-files-chunk-max-bytes` | `integer` | Largest decoded data of one streamed-file chunk (default and ceiling 524288, the server's per-document limit; or $TESTERKIT_LIVE_FILES_CHUNK_MAX_BYTES). Smaller chunks mean more documents per byte. |
+| `--live-files-max-writes` | `integer` | Most documents (file entries and chunks) in one live files request (default and server cap 400, or $TESTERKIT_LIVE_FILES_MAX_WRITES); a larger backlog goes out as sequential requests. |
+| `--live-files-ended-grace-s` | `float` | How long a finished streamed file waits for frames still in flight (they travel on a separate stream from the events) before the missing bytes are sent as a gap (default 2, or $TESTERKIT_LIVE_FILES_ENDED_GRACE_S). Longer means fewer spurious gaps but a later 'ended'; shown as gaps in the summary. |
+| `--live-files-max-buffer-bytes` | `integer` | Most chunk data held while live sends fail or lag; past it new chunks become gaps and a count is logged (default 33554432, or $TESTERKIT_LIVE_FILES_MAX_BUFFER_BYTES). Trades memory against live completeness; the durable upload still carries the file. |
 
 ### `testerkit grafana` (group) {#cli-grafana}
 

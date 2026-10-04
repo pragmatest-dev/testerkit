@@ -72,6 +72,20 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from testerkit.cli.root import main
 from testerkit.data._accumulator_pool import AccumulatorPool
 from testerkit.data.event_store import EventStore
+from testerkit.data.files.catalog_manager import subscribe_catalog, subscribe_frames
+from testerkit.data.live_files import (
+    LIVE_FILES_PATH,
+    MAX_CHUNK_BYTES,
+    MAX_DOCS_PER_PUSH,
+    FilesOutbox,
+    LiveFileDoc,
+    LiveFilesPush,
+    LiveFilesResponse,
+    discrete_doc,
+    ended_doc,
+    stream_doc,
+)
+from testerkit.data.live_files import MAX_BODY_BYTES as LIVE_FILES_MAX_BODY_BYTES
 from testerkit.data.live_projection import LiveRunProjection
 from testerkit.data.live_rows import (
     MAX_BODY_BYTES,
@@ -770,19 +784,26 @@ def file_blob_multipart(record: FileRecord) -> tuple[bytes, str]:
     a "file" binary field — chosen over a base64-in-JSON envelope so large
     blobs don't pay a ~33% size inflation, and over headers-only metadata
     since a sidecar's ``attributes`` bag has no size guarantee. ``meta.uri``
-    is the file's identity on the server (required there); ``step_path`` is
-    always ``None`` — local FileStore has no such field to source it from.
+    is the file's identity on the server (required there); the other fields are the local
+    files-catalog columns under their local names (minus the filesystem ``path``).
+    ``created_at`` is the bench's creation time of the file (timezone-aware UTC ISO-8601),
+    so the server records when the bench made the file, not when it received it.
     testerkit-server's contract test posts exactly this body to its route.
     """
     boundary = uuid.uuid4().hex
     meta = {
         "uri": record.uri,
         "name": record.name,
-        "mime": record.metadata.mime,
-        "run_id": record.metadata.run_id,
         "session_id": record.session_id,
-        "step_path": None,
-        "sidecar": record.metadata.model_dump(mode="json"),
+        "run_id": record.metadata.run_id,
+        "mime": record.metadata.mime,
+        "extension": record.metadata.extension,
+        "size_bytes": record.metadata.size_bytes,
+        "instrument_role": record.metadata.instrument_role,
+        "resource": record.metadata.resource,
+        "attributes": record.metadata.attributes,
+        "schema_version": record.metadata.schema_version,
+        "created_at": record.created_at.isoformat(),
     }
     mime = record.metadata.mime or "application/octet-stream"
     body = b"".join(
@@ -1467,6 +1488,573 @@ class LivePusher:
             self._thread.join(timeout=2.0)
 
 
+# --------------------------------------------------------------------------- #
+# Live files: tell the server about files the moment the bench produces them  #
+# --------------------------------------------------------------------------- #
+#
+# Its own thread, queue and failure mode — it shares nothing with the durable file upload
+# above, which is the only path that carries a file at rest. No new events and no new
+# data: it listens to the three signals the bench already emits and forwards them.
+#
+# * discrete files: each committed row the files catalog daemon fans out (one per
+#   ``FileStore.write``) -> an ``on_bench`` entry built from the row;
+# * streaming files: ``FileStarted`` / ``FileEnded`` events (lifecycle) plus the daemon's
+#   ephemeral frames (``byte_offset`` / ``length`` / ``payload``) -> ``streaming`` entry,
+#   append-only tail chunks, a gap wherever frames skip a range, ``ended`` entry.
+#
+# Each arrival wakes the thread; a send takes everything accumulated, and while it is in
+# flight new arrivals queue and go out together the moment it returns.
+
+_FILES_KNOWN_URIS_MAX = 10_000
+_DEFAULT_LIVE_FILES_ENDED_GRACE_S = 2.0
+_DEFAULT_LIVE_FILES_MAX_BUFFER_BYTES = 32 * 1024 * 1024
+_LIVE_FILES_ENDED_GRACE_S_ENV = "TESTERKIT_LIVE_FILES_ENDED_GRACE_S"
+_LIVE_FILES_MAX_BUFFER_BYTES_ENV = "TESTERKIT_LIVE_FILES_MAX_BUFFER_BYTES"
+
+_LIVE_FILES_LINGER_MS_ENV = "TESTERKIT_LIVE_FILES_LINGER_MS"
+_LIVE_FILES_MAX_IN_FLIGHT_ENV = "TESTERKIT_LIVE_FILES_MAX_IN_FLIGHT"
+_LIVE_FILES_CHUNK_MAX_BYTES_ENV = "TESTERKIT_LIVE_FILES_CHUNK_MAX_BYTES"
+_LIVE_FILES_MAX_WRITES_ENV = "TESTERKIT_LIVE_FILES_MAX_WRITES"
+_DEFAULT_LIVE_FILES_LINGER_MS = 0.0
+_DEFAULT_LIVE_FILES_MAX_IN_FLIGHT = 1
+
+
+class LiveFilesSettings(BaseModel):
+    """Tunable trade-offs of the live files pusher (docs/48 D26: per store). Each has a
+    default, a reason and a metric (the per-send DEBUG line and the summary at exit).
+
+    - ``linger_ms`` (0): wait this long after the first unsent item before sending, to
+      pack more per request. 0 sends as soon as produced.
+    - ``max_in_flight`` (1): requests in flight at once. Chunks of a file must arrive in
+      order, so only 1 is sound; larger values are treated as 1 (a warning is logged).
+    - ``chunk_max_bytes`` (512 KiB, also the ceiling): the largest decoded ``data`` of one
+      chunk; the server's per-document limit leaves no room above it.
+    - ``max_writes_per_push`` (400, also the ceiling): documents per request (each file
+      entry and each chunk is one); a larger backlog goes out as sequential requests.
+    - ``ended_grace_s`` (2): how long a ``file.ended`` waits for frames still in flight
+      (they travel on a separate stream) before the missing bytes are sent as a gap.
+      Trades ``ended`` latency against spurious gaps; shows as ``gaps`` in the metrics.
+    - ``max_buffer_bytes`` (32 MiB): chunk data held while sends are failing or slow; past
+      it new chunks become gaps (the upload still carries the file). Trades memory against
+      live completeness; shows as ``overflowed`` in the metrics.
+    """
+
+    linger_ms: float = _DEFAULT_LIVE_FILES_LINGER_MS
+    max_in_flight: int = _DEFAULT_LIVE_FILES_MAX_IN_FLIGHT
+    chunk_max_bytes: int = MAX_CHUNK_BYTES
+    max_writes_per_push: int = MAX_DOCS_PER_PUSH
+    ended_grace_s: float = _DEFAULT_LIVE_FILES_ENDED_GRACE_S
+    max_buffer_bytes: int = _DEFAULT_LIVE_FILES_MAX_BUFFER_BYTES
+
+    @classmethod
+    def resolve(
+        cls,
+        *,
+        linger_ms: float | None = None,
+        max_in_flight: int | None = None,
+        chunk_max_bytes: int | None = None,
+        max_writes: int | None = None,
+        ended_grace_s: float | None = None,
+        max_buffer_bytes: int | None = None,
+    ) -> LiveFilesSettings:
+        """Each knob: flag -> env -> default; non-positive or unparseable falls through.
+        The two sizes are clamped to the server's caps."""
+        return cls(
+            linger_ms=_resolve_positive(
+                linger_ms, _LIVE_FILES_LINGER_MS_ENV, _DEFAULT_LIVE_FILES_LINGER_MS
+            ),
+            max_in_flight=int(
+                _resolve_positive(
+                    max_in_flight,
+                    _LIVE_FILES_MAX_IN_FLIGHT_ENV,
+                    _DEFAULT_LIVE_FILES_MAX_IN_FLIGHT,
+                    cast=int,
+                )
+            ),
+            chunk_max_bytes=min(
+                int(
+                    _resolve_positive(
+                        chunk_max_bytes,
+                        _LIVE_FILES_CHUNK_MAX_BYTES_ENV,
+                        MAX_CHUNK_BYTES,
+                        cast=int,
+                    )
+                ),
+                MAX_CHUNK_BYTES,
+            ),
+            max_writes_per_push=min(
+                int(
+                    _resolve_positive(
+                        max_writes, _LIVE_FILES_MAX_WRITES_ENV, MAX_DOCS_PER_PUSH, cast=int
+                    )
+                ),
+                MAX_DOCS_PER_PUSH,
+            ),
+            ended_grace_s=_resolve_positive(
+                ended_grace_s, _LIVE_FILES_ENDED_GRACE_S_ENV, _DEFAULT_LIVE_FILES_ENDED_GRACE_S
+            ),
+            max_buffer_bytes=int(
+                _resolve_positive(
+                    max_buffer_bytes,
+                    _LIVE_FILES_MAX_BUFFER_BYTES_ENV,
+                    _DEFAULT_LIVE_FILES_MAX_BUFFER_BYTES,
+                    cast=int,
+                )
+            ),
+        )
+
+
+def _post_live_files(
+    url: str, token: str, push: LiveFilesPush, *, timeout: float
+) -> LiveFilesResponse:
+    """``POST /ingest/live/files`` with the station token, like every other bench upload."""
+    req = urllib.request.Request(
+        url.rstrip("/") + LIVE_FILES_PATH,
+        data=push.body(),
+        method="POST",
+        headers={"Content-Type": "application/json", "Authorization": f"Bearer {token}"},
+    )
+    with urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310 — our own server URL
+        return LiveFilesResponse.model_validate_json(resp.read())
+
+
+class FilesLiveStats(BaseModel):
+    """Totals for the summary logged when the files pusher stops."""
+
+    pushes: int = 0
+    failures: int = 0
+    entries: int = 0
+    chunks: int = 0
+    gaps: int = 0
+    overflowed: int = 0
+    written: int = 0
+    skipped: int = 0
+    bytes: int = 0
+    send_s: float = 0.0
+    max_send_s: float = 0.0
+
+
+@dataclass
+class _OpenStream:
+    """What the pusher knows of one streaming file (keyed by its uri) between its first
+    frame and its end."""
+
+    uri: str
+    created_at: datetime
+    file_id: str | None = None
+    session_id: str | None = None
+    run_id: str | None = None
+    name: str | None = None
+    format: str | None = None
+    expected: int = 0
+    """Next byte offset the server is owed (everything below it was sent or gapped)."""
+    ended: dict[str, Any] | None = None
+    """The ``FileEnded`` event, held while frames are still arriving."""
+    ended_deadline: float = 0.0
+    row: dict[str, Any] | None = None
+    """The stream's committed catalog row, sent after its ``ended`` entry."""
+
+
+def _event_time(evt: dict[str, Any]) -> datetime:
+    """The event's ``occurred_at`` as an aware UTC datetime (now when absent/unparseable)."""
+    raw = evt.get("occurred_at")
+    parsed = raw if isinstance(raw, datetime) else None
+    if isinstance(raw, str):
+        try:
+            parsed = datetime.fromisoformat(raw)
+        except ValueError:
+            parsed = None
+    if parsed is None:
+        return datetime.now(UTC)
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
+
+
+class FilesLivePusher:
+    """The live files channel's bench side (docs/48 D24): forward what the bench already
+    announces about its files, the moment it is produced.
+
+    Intake (any thread): :meth:`on_event` (``file.started`` / ``file.ended``),
+    :meth:`on_frame` (a files-daemon stream frame) and :meth:`on_catalog_row` (a committed
+    catalog row). The pusher thread folds them into a :class:`FilesOutbox` and sends.
+
+    * A streaming file is keyed by its uri, which rides every frame: its first frame opens
+      it. ``FileStarted`` (``file_id``, ``name``, ``format``) is attached to the stream whose
+      frames carry that ``file_id``; ``FileEnded`` supplies the final size.
+    * A catalog row for a streamed file is sent as its ``ended`` entry's columns; any other
+      row is a discrete ``on_bench`` entry.
+    * Frames carry ``byte_offset``; when one skips past the next expected offset (the
+      daemon's drop-oldest ring overflowed) the skipped range is sent as a gap.
+    * A discrete notice whose uri is already in the durable files cursor is dropped before
+      sending.
+    * A failed send keeps everything and retries after a backoff; a 404 (the server has no
+      live route) drops it all, since the durable upload delivers the files regardless.
+
+    ``clock`` / ``perf`` are injectable for tests; :meth:`tick` is one pass and returns
+    the next deadline.
+    """
+
+    def __init__(
+        self,
+        post: Callable[[LiveFilesPush], LiveFilesResponse],
+        files_dir: Path,
+        *,
+        durable_sent: Callable[[], set[str]],
+        settings: LiveFilesSettings | None = None,
+        clock: Callable[[], float] = time.monotonic,
+        perf: Callable[[], float] = time.perf_counter,
+    ) -> None:
+        self._post = post
+        self._files_dir = files_dir
+        self._durable_sent = durable_sent
+        self._settings = settings or LiveFilesSettings()
+        if self._settings.max_in_flight > 1:
+            log.warning(
+                "live files: --live-files-max-in-flight %d treated as 1 "
+                "(chunks of a file must arrive in order)",
+                self._settings.max_in_flight,
+            )
+        self.stats = FilesLiveStats()
+        self._clock = clock
+        self._perf = perf
+        self._inbox: queue.SimpleQueue[tuple[str, dict[str, Any]]] = queue.SimpleQueue()
+        self._outbox = FilesOutbox(
+            chunk_max_bytes=self._settings.chunk_max_bytes,
+            max_buffer_bytes=self._settings.max_buffer_bytes,
+        )
+        self._streams: dict[str, _OpenStream] = {}  # uri -> open stream
+        self._uri_by_file_id: dict[str, str] = {}  # FileStarted/FileEnded file_id -> uri
+        self._started: dict[str, dict[str, Any]] = {}  # FileStarted seen before its frames
+        self._closed: dict[str, bool] = {}  # uri -> was a stream; ended or sent discrete (ordered)
+        self._overflow_logged = 0
+        self._pending_since: float | None = None
+        self._retry_at = 0.0
+        self._fail_streak = 0
+        self._stop = threading.Event()
+        self._wake = threading.Event()
+        self._thread: threading.Thread | None = None
+        self._unsubs: list[Callable[[], None]] = []
+
+    # -- intake (any thread; only enqueues) -----------------------------------
+
+    def on_event(self, evt: dict[str, Any]) -> None:
+        if evt.get("event_type") in ("file.started", "file.ended"):
+            self._inbox.put(("event", evt))
+            self._wake.set()
+
+    def on_frame(self, frame: dict[str, Any]) -> None:
+        self._inbox.put(("frame", frame))
+        self._wake.set()
+
+    def on_catalog_row(self, row: dict[str, Any]) -> None:
+        self._inbox.put(("row", row))
+        self._wake.set()
+
+    def attach(self, event_store: EventStore) -> None:
+        """Subscribe to future file lifecycle events (a stream opened before the forwarder
+        started is shown from its first frame seen; the durable upload carries its file)."""
+        self._unsubs.append(event_store.on_event(self.on_event, replay="none"))
+
+    def attach_files(self) -> None:
+        """Subscribe to the files daemon's committed catalog rows and stream frames. Holds
+        the daemon for as long as the pusher runs, so the writers publish to it."""
+        self._unsubs.append(subscribe_catalog(self._files_dir, self.on_catalog_row))
+        self._unsubs.append(subscribe_frames(self._files_dir, self.on_frame))
+
+    # -- folding (pusher thread only) -----------------------------------------
+
+    def _close_uri(self, uri: str, *, stream: bool) -> None:
+        self._closed[uri] = stream
+        while len(self._closed) > _FILES_KNOWN_URIS_MAX:
+            del self._closed[next(iter(self._closed))]
+
+    def _fold(self, kind: str, payload: dict[str, Any]) -> None:
+        if kind == "frame":
+            self._on_frame(payload)
+        elif kind == "row":
+            self._on_row(payload)
+        elif payload.get("event_type") == "file.started":
+            self._on_started(payload)
+        else:
+            self._on_ended(payload)
+
+    def _stream_doc(self, stream: _OpenStream, state: Literal["streaming", "ended"]) -> None:
+        self._outbox.add_doc(
+            stream_doc(
+                state=state,
+                uri=stream.uri,
+                created_at=stream.created_at,
+                name=stream.name,
+                format=stream.format,
+                session_id=stream.session_id,
+                run_id=stream.run_id,
+                size_bytes=stream.expected if state == "ended" else None,
+            )
+        )
+
+    def _attach_started(self, stream: _OpenStream, evt: dict[str, Any]) -> None:
+        """Take FileStarted's name/format (and the run/session it carries) for a stream."""
+        stream.session_id = str(evt["session_id"]) if evt.get("session_id") else None
+        stream.run_id = str(evt["run_id"]) if evt.get("run_id") else None
+        stream.name = evt.get("name") or None
+        stream.format = evt.get("format") or None
+        stream.created_at = _event_time(evt)
+
+    def _open(self, uri: str, file_id: str | None) -> _OpenStream:
+        stream = _OpenStream(uri=uri, created_at=datetime.now(UTC), file_id=file_id)
+        self._streams[uri] = stream
+        if file_id:
+            self._uri_by_file_id[file_id] = uri
+            started = self._started.pop(file_id, None)
+            if started is not None:
+                self._attach_started(stream, started)
+        self._stream_doc(stream, "streaming")
+        return stream
+
+    def _on_started(self, evt: dict[str, Any]) -> None:
+        file_id = str(evt.get("file_id") or "")
+        if not file_id:
+            return
+        uri = self._uri_by_file_id.get(file_id)
+        stream = self._streams.get(uri) if uri else None
+        if stream is None:
+            # The frames and the event travel on separate streams; the frames (which carry
+            # the uri) may not have arrived yet. Keep it for the first one.
+            self._started[file_id] = evt
+            while len(self._started) > _FILES_KNOWN_URIS_MAX:
+                del self._started[next(iter(self._started))]
+            return
+        self._attach_started(stream, evt)
+        self._stream_doc(stream, "streaming")
+
+    def _on_frame(self, frame: dict[str, Any]) -> None:
+        uri = str(frame.get("uri") or "")
+        if not uri or uri in self._closed:
+            return
+        stream = self._streams.get(uri) or self._open(uri, str(frame.get("file_id") or "") or None)
+        self._apply_frame(stream, frame)
+
+    def _apply_frame(self, stream: _OpenStream, frame: dict[str, Any]) -> None:
+        offset = int(frame["byte_offset"])
+        end = offset + int(frame["length"])
+        payload: bytes | None = frame.get("payload")
+        if end <= stream.expected:
+            return  # already covered
+        if offset > stream.expected:
+            # The daemon's ring dropped frames: say which bytes the cloud will not see live.
+            self._outbox.add_gap(stream.uri, stream.expected, offset)
+        elif offset < stream.expected and payload is not None:
+            payload = payload[stream.expected - offset :]
+        lo = max(offset, stream.expected)
+        self._outbox.add_chunk(stream.uri, lo, end, payload)
+        stream.expected = end
+        if stream.ended is not None and self._caught_up(stream):
+            self._finish(stream)
+
+    @staticmethod
+    def _caught_up(stream: _OpenStream) -> bool:
+        size = (stream.ended or {}).get("size_bytes")
+        return size is None or stream.expected >= int(size)
+
+    def _on_ended(self, evt: dict[str, Any]) -> None:
+        file_id = str(evt.get("file_id") or "")
+        uri = evt.get("uri") or self._uri_by_file_id.get(file_id)
+        if not uri or uri in self._closed:
+            return
+        stream = self._streams.get(uri) or self._open(uri, file_id or None)
+        stream.ended = evt
+        if self._caught_up(stream):
+            self._finish(stream)
+        else:  # frames still in flight on their own stream
+            stream.ended_deadline = self._clock() + self._settings.ended_grace_s
+
+    def _finish(self, stream: _OpenStream) -> None:
+        del self._streams[stream.uri]
+        self._close_uri(stream.uri, stream=True)
+        size = (stream.ended or {}).get("size_bytes")
+        size = stream.expected if size is None else int(size)
+        if size > stream.expected:
+            self._outbox.add_gap(stream.uri, stream.expected, size)
+            stream.expected = size
+        self._stream_doc(stream, "ended")
+        if stream.row is not None:
+            self._emit(ended_doc, stream.row)
+
+    def _on_row(self, row: dict[str, Any]) -> None:
+        uri = row.get("uri")
+        stream = self._streams.get(uri) if isinstance(uri, str) else None
+        if stream is not None:
+            stream.row = row  # a stream's own row: sent with its ended entry
+        elif isinstance(uri, str) and self._closed.get(uri):
+            self._emit(ended_doc, row)
+        else:
+            if isinstance(uri, str):
+                self._close_uri(uri, stream=False)  # late frames of a complete file are ignored
+            self._emit(discrete_doc, row)
+
+    def _emit(self, build: Callable[[dict[str, Any]], LiveFileDoc], row: dict[str, Any]) -> None:
+        try:
+            self._outbox.add_doc(build(row))
+        except (ValueError, KeyError, ValidationError) as exc:
+            log.debug("live files: catalog row skipped: %s", exc)
+
+    def _drain(self) -> None:
+        while True:
+            try:
+                kind, payload = self._inbox.get_nowait()
+            except queue.Empty:
+                return
+            try:
+                self._fold(kind, payload)
+            except Exception as exc:  # noqa: BLE001 — a bad item must not kill the pusher
+                log.debug("live files: %s skipped: %s", kind, exc)
+
+    # -- one pass --------------------------------------------------------------
+
+    def _send_deadline(self) -> float:
+        linger_s = self._settings.linger_ms / 1000.0
+        return max(self._retry_at, (self._pending_since or 0.0) + linger_s)
+
+    def tick(self) -> float | None:
+        """Fold arrivals, send what is due, and return the absolute ``clock`` time of the
+        next deadline (None when nothing waits on a clock)."""
+        self._drain()
+        if self._outbox.overflowed > self._overflow_logged:
+            log.warning(
+                "live files: %d chunk(s) turned into gaps (buffer over "
+                "--live-files-max-buffer-bytes); the upload still carries the file",
+                self._outbox.overflowed - self._overflow_logged,
+            )
+            self._overflow_logged = self._outbox.overflowed
+        now = self._clock()
+        for stream in list(self._streams.values()):
+            if stream.ended is not None and now >= stream.ended_deadline:
+                self._finish(stream)  # missing bytes become a gap
+        if len(self._outbox) and self._pending_since is None:
+            self._pending_since = now
+        if len(self._outbox) and now >= self._send_deadline():
+            self._send()
+        deadlines = [s.ended_deadline for s in self._streams.values() if s.ended is not None]
+        if len(self._outbox):
+            deadlines.append(self._send_deadline())
+        return min(deadlines) if deadlines else None
+
+    def _send(self) -> None:
+        self._outbox.discard_discrete(self._durable_sent())  # already at rest on the server
+        for push, count in self._outbox.pushes(
+            max_docs=self._settings.max_writes_per_push, max_body_bytes=LIVE_FILES_MAX_BODY_BYTES
+        ):
+            body_bytes = len(push.body())
+            started = self._perf()
+            try:
+                resp = self._post(push)
+            except urllib.error.HTTPError as exc:
+                if exc.code == 404:  # TK_LIVE is off server-side: nothing to tell
+                    log.warning("live files: server has no live route (404); updates dropped")
+                    self._outbox.clear()
+                    self._pending_since = None
+                    self.stats.failures += 1
+                    return
+                self._fail(exc)
+                return
+            except Exception as exc:  # noqa: BLE001 — live is optional; never fail forward
+                self._fail(exc)
+                return
+            send_s = self._perf() - started
+            log.debug(
+                "live files push entries=%d chunks=%d gaps=%d bytes=%d send_ms=%.1f "
+                "written=%d chunks_stored=%d skipped=%d",
+                len(push.files),
+                len(push.chunks),
+                len(push.gaps),
+                body_bytes,
+                send_s * 1000,
+                resp.written,
+                resp.chunks,
+                resp.skipped,
+            )
+            stats = self.stats
+            stats.pushes += 1
+            stats.entries += len(push.files)
+            stats.chunks += len(push.chunks)
+            stats.gaps += len(push.gaps)
+            stats.written += resp.written
+            stats.skipped += resp.skipped
+            stats.bytes += body_bytes
+            stats.send_s += send_s
+            stats.max_send_s = max(stats.max_send_s, send_s)
+            self._outbox.consume(count)
+        self._fail_streak = 0
+        self._pending_since = None
+
+    def _fail(self, exc: Exception) -> None:
+        log.debug("live files: push deferred: %s", exc)
+        self.stats.failures += 1
+        self._fail_streak += 1
+        self._retry_at = self._clock() + min(
+            _LIVE_RETRY_S * 2 ** (self._fail_streak - 1), _LIVE_RETRY_MAX_S
+        )
+
+    def _loop(self, event_store_factory: Callable[[], EventStore] | None) -> None:
+        events_attached = files_attached = event_store_factory is None
+        while not (events_attached and files_attached) and not self._stop.is_set():
+            try:
+                if not events_attached and event_store_factory is not None:
+                    self.attach(event_store_factory())
+                    events_attached = True
+                if not files_attached:
+                    self.attach_files()
+                    files_attached = True
+            except Exception as exc:  # noqa: BLE001 — live is optional; retry, never fail forward
+                log.warning("live files: cannot attach (will retry): %s", exc)
+                self._stop.wait(_LIVE_ATTACH_RETRY_S)
+        while not self._stop.is_set():
+            self._wake.clear()  # before the pass: an arrival mid-pass re-wakes us
+            deadline = None
+            try:
+                deadline = self.tick()
+            except Exception as exc:  # noqa: BLE001
+                log.warning("live files: pass failed: %s", exc)
+            # Sleep until a new arrival or the next deadline (linger / retry / grace);
+            # with nothing pending this blocks with no timeout — nothing runs on a clock.
+            self._wake.wait(None if deadline is None else max(0.0, deadline - self._clock()))
+
+    def start(self, event_store_factory: Callable[[], EventStore] | None = None) -> None:
+        """Run on a daemon thread; ``event_store_factory`` builds the EventStore (and the
+        files-daemon subscriptions follow). Omit it to feed the ``on_*`` methods directly."""
+        self._thread = threading.Thread(
+            target=self._loop,
+            args=(event_store_factory,),
+            name="testerkit-live-files",
+            daemon=True,
+        )
+        self._thread.start()
+
+    def stop(self) -> None:
+        self._stop.set()
+        self._wake.set()
+        st = self.stats
+        log.info(
+            "live files summary: pushes=%d failures=%d entries=%d chunks=%d gaps=%d "
+            "overflowed=%d written=%d skipped=%d bytes=%d "
+            "send_ms_total=%.0f send_ms_max=%.0f",
+            st.pushes,
+            st.failures,
+            st.entries,
+            st.chunks,
+            st.gaps,
+            self._outbox.overflowed,
+            st.written,
+            st.skipped,
+            st.bytes,
+            st.send_s * 1000,
+            st.max_send_s * 1000,
+        )
+        for unsub in self._unsubs:
+            unsub()
+        if self._thread is not None:
+            self._thread.join(timeout=2.0)
+
+
 @main.command()
 @click.option(
     "--url",
@@ -1555,7 +2143,8 @@ class LivePusher:
     default=True,
     help="Push executing runs' folded rows to the server's live view, best-effort on "
     "its own thread (ON by default; --no-live to skip; not used with --once). A failed "
-    "push is dropped, never retried, and never blocks the durable forward.",
+    "push is dropped, never retried, and never blocks the durable forward. With --files, "
+    "files are pushed live too, on their own thread (see --live-files-*).",
 )
 @click.option(
     "--live-linger-ms",
@@ -1594,6 +2183,57 @@ class LivePusher:
     help=f"Most documents in one live push (default and server cap "
     f"{_DEFAULT_LIVE_MAX_WRITES}, or ${_LIVE_MAX_WRITES_ENV}).",
 )
+@click.option(
+    "--live-files-linger-ms",
+    type=float,
+    default=None,
+    help=f"Wait up to this many ms after the first unsent live file update before sending, "
+    f"to pack more per request (default {_DEFAULT_LIVE_FILES_LINGER_MS:g} = send as soon as "
+    f"produced, or ${_LIVE_FILES_LINGER_MS_ENV}). Trades latency for fewer requests; the "
+    f"server bills per document written.",
+)
+@click.option(
+    "--live-files-max-in-flight",
+    type=int,
+    default=None,
+    help=f"Live file requests in flight at once (default {_DEFAULT_LIVE_FILES_MAX_IN_FLIGHT}; "
+    f"only 1 is supported, larger is treated as 1, because a file's chunks must arrive in "
+    f"order; or ${_LIVE_FILES_MAX_IN_FLIGHT_ENV}).",
+)
+@click.option(
+    "--live-files-chunk-max-bytes",
+    type=int,
+    default=None,
+    help=f"Largest decoded data of one streamed-file chunk (default and ceiling "
+    f"{MAX_CHUNK_BYTES}, the server's per-document limit; or ${_LIVE_FILES_CHUNK_MAX_BYTES_ENV}). "
+    f"Smaller chunks mean more documents per byte.",
+)
+@click.option(
+    "--live-files-max-writes",
+    type=int,
+    default=None,
+    help=f"Most documents (file entries and chunks) in one live files request (default and "
+    f"server cap {MAX_DOCS_PER_PUSH}, or ${_LIVE_FILES_MAX_WRITES_ENV}); a larger backlog goes "
+    f"out as sequential requests.",
+)
+@click.option(
+    "--live-files-ended-grace-s",
+    type=float,
+    default=None,
+    help=f"How long a finished streamed file waits for frames still in flight (they travel "
+    f"on a separate stream from the events) before the missing bytes are sent as a gap "
+    f"(default {_DEFAULT_LIVE_FILES_ENDED_GRACE_S:g}, or ${_LIVE_FILES_ENDED_GRACE_S_ENV}). "
+    f"Longer means fewer spurious gaps but a later 'ended'; shown as gaps in the summary.",
+)
+@click.option(
+    "--live-files-max-buffer-bytes",
+    type=int,
+    default=None,
+    help=f"Most chunk data held while live sends fail or lag; past it new chunks become "
+    f"gaps and a count is logged (default {_DEFAULT_LIVE_FILES_MAX_BUFFER_BYTES}, or "
+    f"${_LIVE_FILES_MAX_BUFFER_BYTES_ENV}). Trades memory against live completeness; the "
+    f"durable upload still carries the file.",
+)
 def forward(  # noqa: PLR0913
     url: str | None,
     token: str | None,
@@ -1616,6 +2256,12 @@ def forward(  # noqa: PLR0913
     live_keepalive_after: float | None,
     live_chunk_max_bytes: int | None,
     live_max_writes: int | None,
+    live_files_linger_ms: float | None,
+    live_files_max_in_flight: int | None,
+    live_files_chunk_max_bytes: int | None,
+    live_files_max_writes: int | None,
+    live_files_ended_grace_s: float | None,
+    live_files_max_buffer_bytes: int | None,
 ):
     """Forward this bench's data artifacts to a central server (store-and-forward).
 
@@ -1683,21 +2329,41 @@ def forward(  # noqa: PLR0913
     if not use_cursor:
         log.info("stateless mode (--no-cursor): full re-forward, cursor files untouched")
     live_pusher: LivePusher | None = None
+    files_live_pusher: FilesLivePusher | None = None
     if live and not once:
         # Own daemon thread, own EventStore subscription + pool (docs/41 §3.1); a
         # failure here never touches the durable passes below.
         log.info("live push: %s → %s", resolved, server)
+        live_settings = LiveSettings.resolve(
+            linger_ms=live_linger_ms,
+            max_in_flight=live_max_in_flight,
+            keepalive_after=live_keepalive_after,
+            chunk_max_bytes=live_chunk_max_bytes,
+            max_writes=live_max_writes,
+        )
         live_pusher = LivePusher(
             lambda push: _post_live(server, token, push, timeout=timeout),
-            settings=LiveSettings.resolve(
-                linger_ms=live_linger_ms,
-                max_in_flight=live_max_in_flight,
-                keepalive_after=live_keepalive_after,
-                chunk_max_bytes=live_chunk_max_bytes,
-                max_writes=live_max_writes,
-            ),
+            settings=live_settings,
         )
         live_pusher.start(lambda: EventStore(_data_dir=resolved))
+        if files:
+            log.info("live files: %s → %s", files_dir, server)
+            files_live_pusher = FilesLivePusher(
+                lambda push: _post_live_files(server, token, push, timeout=timeout),
+                files_dir,
+                durable_sent=lambda: (
+                    _load_files_cursor(files_cursor_path) if use_cursor else set()
+                ),
+                settings=LiveFilesSettings.resolve(
+                    linger_ms=live_files_linger_ms,
+                    max_in_flight=live_files_max_in_flight,
+                    chunk_max_bytes=live_files_chunk_max_bytes,
+                    max_writes=live_files_max_writes,
+                    ended_grace_s=live_files_ended_grace_s,
+                    max_buffer_bytes=live_files_max_buffer_bytes,
+                ),
+            )
+            files_live_pusher.start(lambda: EventStore(_data_dir=resolved))
 
     wal_scanner = WalScanner()
     channel_scanner = ChannelScanner()
@@ -1757,3 +2423,5 @@ def forward(  # noqa: PLR0913
     finally:
         if live_pusher is not None:
             live_pusher.stop()
+        if files_live_pusher is not None:
+            files_live_pusher.stop()

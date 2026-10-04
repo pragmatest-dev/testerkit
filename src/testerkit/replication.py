@@ -65,6 +65,7 @@ import re
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
 from uuid import uuid4
 
@@ -546,6 +547,9 @@ class FileRecord:
     name: str
     data: bytes
     metadata: FileArtifactMetadata
+    created_at: datetime
+    """When the bench created the file: the blob's modification time (UTC) — the same
+    time the local files catalog records."""
 
 
 def read_new_file_records(files_dir: Path, sent: set[str] | frozenset[str]) -> list[FileRecord]:
@@ -578,10 +582,18 @@ def read_new_file_records(files_dir: Path, sent: set[str] | frozenset[str]) -> l
         try:
             metadata = FileArtifactMetadata.model_validate_json(sidecar.read_text())
             data = blob.read_bytes()
+            created_at = datetime.fromtimestamp(blob.stat().st_mtime, tz=UTC)
         except (OSError, ValueError):
             continue
         out.append(
-            FileRecord(uri=uri, session_id=session_id, name=name, data=data, metadata=metadata)
+            FileRecord(
+                uri=uri,
+                session_id=session_id,
+                name=name,
+                data=data,
+                metadata=metadata,
+                created_at=created_at,
+            )
         )
     return out
 

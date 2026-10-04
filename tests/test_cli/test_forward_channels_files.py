@@ -10,6 +10,7 @@ directly. No live server, no network.
 from __future__ import annotations
 
 import json
+from datetime import UTC, datetime
 from pathlib import Path
 from uuid import uuid4
 
@@ -359,6 +360,7 @@ def test_post_file_blob_builds_expected_multipart_body(monkeypatch) -> None:
         metadata=__import__(
             "testerkit.data.files.models", fromlist=["FileArtifactMetadata"]
         ).FileArtifactMetadata(mime="application/octet-stream", extension=".bin", size_bytes=5),
+        created_at=datetime(2026, 9, 14, 12, 0, tzinfo=UTC),
     )
 
     disp = forward_cmd._post_file_blob("http://x", "tk", rec, timeout=5.0)
@@ -378,7 +380,13 @@ def test_post_file_blob_builds_expected_multipart_body(monkeypatch) -> None:
     assert meta["uri"] == "file://2026-09-14/s1/capture.bin"
     assert meta["name"] == "capture.bin"
     assert meta["session_id"] == "s1"
-    assert meta["step_path"] is None
+    assert meta["created_at"] == "2026-09-14T12:00:00+00:00"
+    # the local files-catalog columns under their local names; no step_path / sidecar copy
+    assert (meta["extension"], meta["size_bytes"]) == (".bin", 5)
+    assert meta["mime"] == "application/octet-stream"
+    assert (meta["instrument_role"], meta["resource"], meta["attributes"]) == ("", "", {})
+    assert meta["schema_version"]
+    assert "step_path" not in meta and "sidecar" not in meta
 
 
 def test_post_channel_segment_url_quotes_channel_id(monkeypatch) -> None:
