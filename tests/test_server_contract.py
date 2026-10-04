@@ -152,6 +152,11 @@ _SERVER_IMPORTED_SYMBOLS: dict[str, tuple[str, ...]] = {
     # wire models and projection (never redefined server-side).
     # Live files (docs/48 D24): the server's forward-contract test builds bench pushes
     # with these (production server code imports nothing from this module).
+    "testerkit.data.live_events": (
+        "EventsOutbox",
+        "LiveEventsPush",
+        "event_envelope",
+    ),
     "testerkit.data.live_files": ("FilesOutbox", "discrete_doc", "ended_doc", "stream_doc"),
     "testerkit.data.live_projection": ("project_run",),
     "testerkit.data.live_rows": (

@@ -104,7 +104,7 @@ def _pusher(
     )
 
 
-def _row(uri: str = URI, session: str = SESSION, **over: Any) -> dict[str, Any]:
+def _row(uri: str = URI, session: str | None = SESSION, **over: Any) -> dict[str, Any]:
     return {
         "uri": uri,
         "session_id": session,
@@ -260,26 +260,65 @@ def test_a_skipped_range_is_sent_as_a_gap() -> None:
     assert [(g.uri, g.lo, g.hi) for g in gaps] == [(URI, 3, 10)]
 
 
-def test_a_frame_that_beats_its_started_event_opens_the_stream_then_names_it() -> None:
+def test_frames_that_beat_their_started_event_are_held_until_it_names_the_session() -> None:
     server = FakeServer()
     pusher = _pusher(server, FakeClock())
 
     pusher.on_frame(_frame(0, b"abc"))  # separate streams: the frame (with the uri) can win
+    pusher.on_frame(_frame(3, b"def"))
     pusher.tick()
-    first, *_ = _all(server)[0]
-    assert (first.uri, first.state, first.name, first.format) == (URI, "streaming", None, None)
+    assert server.pushes == []  # nothing is sent without a session
 
-    pusher.on_event(_started())  # FileStarted attaches its name/format to that uri
+    pusher.on_event(_started())  # FileStarted carries the session
     pusher.tick()
     docs, chunks, _ = _all(server)
-    assert [d.state for d in docs] == ["streaming", "streaming"]
-    assert (docs[1].uri, docs[1].name, docs[1].format, docs[1].run_id) == (
+    assert [d.state for d in docs] == ["streaming"]
+    assert (docs[0].uri, docs[0].session_id, docs[0].name, docs[0].format) == (
         URI,
+        SESSION,
         "cap",
         "raw",
-        "run-1",
     )
-    assert [(c.uri, c.lo, c.hi) for c in chunks] == [(URI, 0, 3)]
+    assert [(c.uri, c.lo, c.hi) for c in chunks] == [(URI, 0, 6)]
+
+
+def test_held_frames_over_the_buffer_bound_become_a_gap() -> None:
+    server = FakeServer()
+    pusher = _pusher(server, FakeClock(), max_buffer_bytes=4)
+    pusher.on_frame(_frame(0, b"abc"))
+    pusher.on_frame(_frame(3, b"def"))  # over the bound: dropped
+    pusher.on_frame(_frame(6, b"g"))
+    pusher.on_event(_started())
+    pusher.tick()
+    _, chunks, gaps = _all(server)
+    assert [(c.lo, c.hi) for c in chunks] == [(0, 3), (6, 7)]
+    assert [(g.lo, g.hi) for g in gaps] == [(3, 6)]
+
+
+def test_an_ended_event_with_the_session_releases_held_frames() -> None:
+    server = FakeServer()
+    pusher = _pusher(server, FakeClock())
+    pusher.on_frame(_frame(0, b"abc"))
+    pusher.on_event(_ended(size=3))
+    pusher.tick()
+    docs, chunks, _ = _all(server)
+    assert [d.state for d in docs] == ["streaming", "ended"]
+    assert all(d.session_id == SESSION for d in docs) and len(chunks) == 1
+
+
+def test_a_stream_that_never_learns_its_session_is_skipped(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    server = FakeServer()
+    clock = FakeClock()
+    pusher = _pusher(server, clock)
+    pusher.on_frame(_frame(0, b"abc"))
+    pusher.on_event(_ended(size=3) | {"session_id": None})
+    with caplog.at_level("WARNING", logger="testerkit.forward"):
+        pusher.tick()
+        clock.now += 3  # past the ended grace
+        pusher.tick()
+    assert server.pushes == [] and "no session_id" in caplog.text
 
 
 def test_ended_waits_for_frames_still_in_flight_then_reports_a_gap() -> None:
@@ -432,7 +471,11 @@ def test_requests_split_at_the_document_cap_and_the_byte_cap() -> None:
     for _ in range(5):
         outbox.add_doc(
             LiveFileDoc(
-                kind="discrete", state="on_bench", uri="file://d/s/a", created_at=datetime.now(UTC)
+                kind="discrete",
+                state="on_bench",
+                uri="file://d/s/a",
+                session_id="s",
+                created_at=datetime.now(UTC),
             )
         )
     by_docs = outbox.pushes(max_docs=2)
@@ -452,6 +495,7 @@ def test_the_default_caps_are_the_servers() -> None:
                 kind="discrete",
                 state="on_bench",
                 uri=f"file://d/s/{i}",
+                session_id="s",
                 created_at=datetime.now(UTC),
             )
         )
@@ -659,7 +703,13 @@ def test_post_live_files_hits_the_live_route(monkeypatch: pytest.MonkeyPatch) ->
     monkeypatch.setattr(forward_cmd.urllib.request, "urlopen", fake_urlopen)
     push = LiveFilesPush(
         files=[
-            LiveFileDoc(kind="discrete", state="on_bench", uri="u", created_at=datetime.now(UTC))
+            LiveFileDoc(
+                kind="discrete",
+                state="on_bench",
+                uri="u",
+                session_id="s",
+                created_at=datetime.now(UTC),
+            )
         ]
     )
 
@@ -727,3 +777,21 @@ def _wait_for(pusher: FilesLivePusher, server: FakeServer, done: Callable[[], bo
         pusher.tick()
         time.sleep(0.02)
         assert time.monotonic() < deadline, "the daemon's fan-out never reached the pusher"
+
+
+def test_a_record_without_a_session_is_skipped_not_sent_with_null() -> None:
+    server = FakeServer()
+    pusher = _pusher(server, FakeClock())
+    pusher.on_catalog_row(_row(session=None))
+    pusher.on_catalog_row(_row(uri=URI + "2"))
+    pusher.tick()
+    (doc,) = _all(server)[0]
+    assert doc.uri == URI + "2" and doc.session_id == SESSION
+    with pytest.raises(ValueError, match="session_id"):
+        forward_cmd.stream_doc(
+            state="streaming", uri=URI, created_at=datetime.now(UTC), session_id=""
+        )
+    with pytest.raises(ValidationError):
+        LiveFileDoc.model_validate(
+            {"kind": "discrete", "state": "on_bench", "uri": URI, "created_at": datetime.now(UTC)}
+        )

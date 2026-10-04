@@ -73,6 +73,16 @@ from testerkit.cli.root import main
 from testerkit.data._accumulator_pool import AccumulatorPool
 from testerkit.data.event_store import EventStore
 from testerkit.data.files.catalog_manager import subscribe_catalog, subscribe_frames
+from testerkit.data.live_events import (
+    DEFAULT_MAX_BUFFER,
+    LIVE_EVENTS_PATH,
+    EventsOutbox,
+    LiveEventsPush,
+    LiveEventsResponse,
+    event_envelope,
+)
+from testerkit.data.live_events import MAX_BODY_BYTES as LIVE_EVENTS_MAX_BODY_BYTES
+from testerkit.data.live_events import MAX_EVENTS_PER_PUSH as LIVE_EVENTS_MAX_PER_PUSH
 from testerkit.data.live_files import (
     LIVE_FILES_PATH,
     MAX_CHUNK_BYTES,
@@ -1653,6 +1663,11 @@ class _OpenStream:
     ended_deadline: float = 0.0
     row: dict[str, Any] | None = None
     """The stream's committed catalog row, sent after its ``ended`` entry."""
+    opened: bool = False
+    """False until ``file.started`` (or ``file.ended``) supplies the session: until then the
+    stream's frames are held, not sent."""
+    held: list[dict[str, Any]] = field(default_factory=list)
+    """Frames received before the session was known, in arrival order."""
 
 
 def _event_time(evt: dict[str, Any]) -> datetime:
@@ -1726,6 +1741,9 @@ class FilesLivePusher:
         self._started: dict[str, dict[str, Any]] = {}  # FileStarted seen before its frames
         self._closed: dict[str, bool] = {}  # uri -> was a stream; ended or sent discrete (ordered)
         self._overflow_logged = 0
+        self._held_bytes = 0  # frame data held for streams still waiting on their session
+        self._held_overflowed = 0
+        self._held_overflow_logged = 0
         self._pending_since: float | None = None
         self._retry_at = 0.0
         self._fail_streak = 0
@@ -1778,18 +1796,21 @@ class FilesLivePusher:
             self._on_ended(payload)
 
     def _stream_doc(self, stream: _OpenStream, state: Literal["streaming", "ended"]) -> None:
-        self._outbox.add_doc(
-            stream_doc(
+        try:
+            doc = stream_doc(
                 state=state,
                 uri=stream.uri,
                 created_at=stream.created_at,
                 name=stream.name,
                 format=stream.format,
-                session_id=stream.session_id,
+                session_id=stream.session_id or "",
                 run_id=stream.run_id,
                 size_bytes=stream.expected if state == "ended" else None,
             )
-        )
+        except ValueError as exc:  # a record without a session is a bug: skip, never send null
+            log.warning("live files: stream %s skipped: %s", stream.uri, exc)
+            return
+        self._outbox.add_doc(doc)
 
     def _attach_started(self, stream: _OpenStream, evt: dict[str, Any]) -> None:
         """Take FileStarted's name/format (and the run/session it carries) for a stream."""
@@ -1807,8 +1828,18 @@ class FilesLivePusher:
             started = self._started.pop(file_id, None)
             if started is not None:
                 self._attach_started(stream, started)
-        self._stream_doc(stream, "streaming")
+        if stream.session_id:
+            self._release(stream)
         return stream
+
+    def _release(self, stream: _OpenStream) -> None:
+        """The session is known: announce the stream, then replay the frames held for it."""
+        stream.opened = True
+        self._stream_doc(stream, "streaming")
+        held, stream.held = stream.held, []
+        for frame in held:
+            self._held_bytes -= len(frame.get("payload") or b"")
+            self._apply_frame(stream, frame)
 
     def _on_started(self, evt: dict[str, Any]) -> None:
         file_id = str(evt.get("file_id") or "")
@@ -1824,7 +1855,10 @@ class FilesLivePusher:
                 del self._started[next(iter(self._started))]
             return
         self._attach_started(stream, evt)
-        self._stream_doc(stream, "streaming")
+        if stream.opened:
+            self._stream_doc(stream, "streaming")
+        elif stream.session_id:
+            self._release(stream)
 
     def _on_frame(self, frame: dict[str, Any]) -> None:
         uri = str(frame.get("uri") or "")
@@ -1834,6 +1868,14 @@ class FilesLivePusher:
         self._apply_frame(stream, frame)
 
     def _apply_frame(self, stream: _OpenStream, frame: dict[str, Any]) -> None:
+        if not stream.opened:
+            size = len(frame.get("payload") or b"")
+            if self._held_bytes + size > self._settings.max_buffer_bytes:
+                self._held_overflowed += 1  # dropped: the next frame's offset reports the gap
+            else:
+                self._held_bytes += size
+                stream.held.append(frame)
+            return
         offset = int(frame["byte_offset"])
         end = offset + int(frame["length"])
         payload: bytes | None = frame.get("payload")
@@ -1861,6 +1903,10 @@ class FilesLivePusher:
         if not uri or uri in self._closed:
             return
         stream = self._streams.get(uri) or self._open(uri, file_id or None)
+        if not stream.session_id and evt.get("session_id"):
+            stream.session_id = str(evt["session_id"])
+            stream.run_id = str(evt["run_id"]) if evt.get("run_id") else stream.run_id
+            self._release(stream)
         stream.ended = evt
         if self._caught_up(stream):
             self._finish(stream)
@@ -1870,6 +1916,10 @@ class FilesLivePusher:
     def _finish(self, stream: _OpenStream) -> None:
         del self._streams[stream.uri]
         self._close_uri(stream.uri, stream=True)
+        if not stream.opened:  # no session ever arrived: a bug upstream, never sent as null
+            self._held_bytes -= sum(len(f.get("payload") or b"") for f in stream.held)
+            log.warning("live files: stream %s skipped: no session_id seen", stream.uri)
+            return
         size = (stream.ended or {}).get("size_bytes")
         size = stream.expected if size is None else int(size)
         if size > stream.expected:
@@ -1895,7 +1945,7 @@ class FilesLivePusher:
         try:
             self._outbox.add_doc(build(row))
         except (ValueError, KeyError, ValidationError) as exc:
-            log.debug("live files: catalog row skipped: %s", exc)
+            log.warning("live files: catalog row skipped: %s", exc)
 
     def _drain(self) -> None:
         while True:
@@ -1925,6 +1975,13 @@ class FilesLivePusher:
                 self._outbox.overflowed - self._overflow_logged,
             )
             self._overflow_logged = self._outbox.overflowed
+        if self._held_overflowed > self._held_overflow_logged:
+            log.warning(
+                "live files: %d frame(s) dropped while waiting for file.started (buffer over "
+                "--live-files-max-buffer-bytes); the upload still carries the file",
+                self._held_overflowed - self._held_overflow_logged,
+            )
+            self._held_overflow_logged = self._held_overflowed
         now = self._clock()
         for stream in list(self._streams.values()):
             if stream.ended is not None and now >= stream.ended_deadline:
@@ -2051,6 +2108,336 @@ class FilesLivePusher:
         )
         for unsub in self._unsubs:
             unsub()
+        if self._thread is not None:
+            self._thread.join(timeout=2.0)
+
+
+# --------------------------------------------------------------------------- #
+# Live events: tell the server about each event the moment the bench produces it #
+# --------------------------------------------------------------------------- #
+#
+# Its own thread, queue and failure mode — it shares nothing with the durable events
+# forward above, which is the only path that carries an event's payload. No new events
+# and no new data: it subscribes to ``EventStore.on_event`` (live from now, no replay)
+# and forwards each eligible event's local envelope.
+
+_LIVE_EVENTS_LINGER_MS_ENV = "TESTERKIT_LIVE_EVENTS_LINGER_MS"
+_LIVE_EVENTS_MAX_IN_FLIGHT_ENV = "TESTERKIT_LIVE_EVENTS_MAX_IN_FLIGHT"
+_LIVE_EVENTS_MAX_WRITES_ENV = "TESTERKIT_LIVE_EVENTS_MAX_WRITES"
+_LIVE_EVENTS_MAX_BODY_BYTES_ENV = "TESTERKIT_LIVE_EVENTS_MAX_BODY_BYTES"
+_LIVE_EVENTS_MAX_BUFFER_ENV = "TESTERKIT_LIVE_EVENTS_MAX_BUFFER"
+_DEFAULT_LIVE_EVENTS_LINGER_MS = 0.0
+_DEFAULT_LIVE_EVENTS_MAX_IN_FLIGHT = 1
+
+
+class LiveEventsSettings(BaseModel):
+    """Tunable trade-offs of the live events pusher (docs/48 D26: per store). Each has a
+    default, a reason and a metric (the per-send DEBUG line and the summary at exit).
+
+    - ``linger_ms`` (0): wait this long after the first unsent event before sending, to
+      pack more per request. 0 sends as soon as produced. Trades latency for fewer
+      requests; the server bills per document written.
+    - ``max_in_flight`` (1): requests in flight at once. Requests go out in order, so only
+      1 is supported; larger values are treated as 1 (a warning is logged).
+    - ``max_writes_per_push`` (400, also the ceiling): events per request (one document
+      each); a larger backlog goes out as sequential requests.
+    - ``max_body_bytes`` (4 MiB, also the ceiling): the largest request body.
+    - ``max_buffer`` (10000): pending events held while sends fail or lag; past it the
+      oldest pending events are dropped and a count is logged. Trades memory against live
+      completeness: 10000 envelopes are about 3 MB and cover many minutes of a busy bench,
+      and the durable upload still carries every dropped event. Shows as ``overflowed``.
+    """
+
+    linger_ms: float = _DEFAULT_LIVE_EVENTS_LINGER_MS
+    max_in_flight: int = _DEFAULT_LIVE_EVENTS_MAX_IN_FLIGHT
+    max_writes_per_push: int = LIVE_EVENTS_MAX_PER_PUSH
+    max_body_bytes: int = LIVE_EVENTS_MAX_BODY_BYTES
+    max_buffer: int = DEFAULT_MAX_BUFFER
+
+    @classmethod
+    def resolve(
+        cls,
+        *,
+        linger_ms: float | None = None,
+        max_in_flight: int | None = None,
+        max_writes: int | None = None,
+        max_body_bytes: int | None = None,
+        max_buffer: int | None = None,
+    ) -> LiveEventsSettings:
+        """Each knob: flag -> env -> default; non-positive or unparseable falls through.
+        The two request caps are clamped to the server's."""
+        return cls(
+            linger_ms=_resolve_positive(
+                linger_ms, _LIVE_EVENTS_LINGER_MS_ENV, _DEFAULT_LIVE_EVENTS_LINGER_MS
+            ),
+            max_in_flight=int(
+                _resolve_positive(
+                    max_in_flight,
+                    _LIVE_EVENTS_MAX_IN_FLIGHT_ENV,
+                    _DEFAULT_LIVE_EVENTS_MAX_IN_FLIGHT,
+                    cast=int,
+                )
+            ),
+            max_writes_per_push=min(
+                int(
+                    _resolve_positive(
+                        max_writes,
+                        _LIVE_EVENTS_MAX_WRITES_ENV,
+                        LIVE_EVENTS_MAX_PER_PUSH,
+                        cast=int,
+                    )
+                ),
+                LIVE_EVENTS_MAX_PER_PUSH,
+            ),
+            max_body_bytes=min(
+                int(
+                    _resolve_positive(
+                        max_body_bytes,
+                        _LIVE_EVENTS_MAX_BODY_BYTES_ENV,
+                        LIVE_EVENTS_MAX_BODY_BYTES,
+                        cast=int,
+                    )
+                ),
+                LIVE_EVENTS_MAX_BODY_BYTES,
+            ),
+            max_buffer=int(
+                _resolve_positive(
+                    max_buffer, _LIVE_EVENTS_MAX_BUFFER_ENV, DEFAULT_MAX_BUFFER, cast=int
+                )
+            ),
+        )
+
+
+def _post_live_events(
+    url: str, token: str, push: LiveEventsPush, *, timeout: float
+) -> LiveEventsResponse:
+    """``POST /ingest/live/events`` with the station token, like every other bench upload."""
+    req = urllib.request.Request(
+        url.rstrip("/") + LIVE_EVENTS_PATH,
+        data=push.body(),
+        method="POST",
+        headers={"Content-Type": "application/json", "Authorization": f"Bearer {token}"},
+    )
+    with urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310 — our own server URL
+        return LiveEventsResponse.model_validate_json(resp.read())
+
+
+class EventsLiveStats(BaseModel):
+    """Totals for the summary logged when the events pusher stops."""
+
+    pushes: int = 0
+    failures: int = 0
+    events: int = 0
+    covered: int = 0
+    written: int = 0
+    skipped: int = 0
+    bytes: int = 0
+    send_s: float = 0.0
+    max_send_s: float = 0.0
+
+
+class EventsLivePusher:
+    """The live events channel's bench side (docs/48 D24): forward each event's local
+    envelope the moment the bench produces it.
+
+    Intake (any thread): :meth:`on_event`, the ``EventStore.on_event`` callback. The
+    pusher thread folds arrivals into an :class:`EventsOutbox` and sends.
+
+    * Only events the durable forward would send are kept (``writer_key`` and
+      ``event_offset`` present); every event type qualifies.
+    * Sends are sequential: while one is in flight new events accumulate and go out
+      together the moment it returns.
+    * Events already covered by the durable events cursor are dropped before sending.
+    * A failed send keeps everything and retries after a backoff; a 404 (the server has no
+      live route) drops it all, since the durable upload delivers the events regardless.
+
+    ``clock`` / ``perf`` are injectable for tests; :meth:`tick` is one pass and returns
+    the next deadline.
+    """
+
+    def __init__(
+        self,
+        post: Callable[[LiveEventsPush], LiveEventsResponse],
+        *,
+        durable_cursor: Callable[[], dict[str, int]],
+        settings: LiveEventsSettings | None = None,
+        clock: Callable[[], float] = time.monotonic,
+        perf: Callable[[], float] = time.perf_counter,
+    ) -> None:
+        self._post = post
+        self._durable_cursor = durable_cursor
+        self._settings = settings or LiveEventsSettings()
+        if self._settings.max_in_flight > 1:
+            log.warning(
+                "live events: --live-events-max-in-flight %d treated as 1 "
+                "(requests go out in order)",
+                self._settings.max_in_flight,
+            )
+        self.stats = EventsLiveStats()
+        self._clock = clock
+        self._perf = perf
+        self._inbox: queue.SimpleQueue[dict[str, Any]] = queue.SimpleQueue()
+        self._outbox = EventsOutbox(max_buffer=self._settings.max_buffer)
+        self._overflow_logged = 0
+        self._pending_since: float | None = None
+        self._retry_at = 0.0
+        self._fail_streak = 0
+        self._stop = threading.Event()
+        self._wake = threading.Event()
+        self._thread: threading.Thread | None = None
+        self._unsubscribe: Callable[[], None] | None = None
+
+    # -- intake (any thread; only enqueues) -----------------------------------
+
+    def on_event(self, evt: dict[str, Any]) -> None:
+        self._inbox.put(evt)
+        self._wake.set()
+
+    def attach(self, event_store: EventStore) -> None:
+        """Subscribe to future events only (no replay): the durable upload carries history."""
+        self._unsubscribe = event_store.on_event(self.on_event, replay="none")
+
+    # -- one pass --------------------------------------------------------------
+
+    def _drain(self) -> None:
+        while True:
+            try:
+                evt = self._inbox.get_nowait()
+            except queue.Empty:
+                return
+            try:
+                self._outbox.add(event_envelope(evt))
+            except (ValueError, ValidationError) as exc:
+                log.warning("live events: event skipped: %s", exc)
+
+    def _send_deadline(self) -> float:
+        linger_s = self._settings.linger_ms / 1000.0
+        return max(self._retry_at, (self._pending_since or 0.0) + linger_s)
+
+    def tick(self) -> float | None:
+        """Fold arrivals, send what is due, and return the absolute ``clock`` time of the
+        next deadline (None when nothing waits on a clock)."""
+        self._drain()
+        if self._outbox.overflowed > self._overflow_logged:
+            log.warning(
+                "live events: %d pending event(s) dropped (buffer over "
+                "--live-events-max-buffer); the upload still carries them",
+                self._outbox.overflowed - self._overflow_logged,
+            )
+            self._overflow_logged = self._outbox.overflowed
+        now = self._clock()
+        if len(self._outbox) and self._pending_since is None:
+            self._pending_since = now
+        if len(self._outbox) and now >= self._send_deadline():
+            self._send()
+        return self._send_deadline() if len(self._outbox) else None
+
+    def _send(self) -> None:
+        try:
+            covered = self._outbox.discard_covered(self._durable_cursor())
+        except Exception as exc:  # noqa: BLE001 — an unreadable cursor must not stop live
+            log.debug("live events: durable cursor unreadable: %s", exc)
+            covered = 0
+        self.stats.covered += covered
+        for push, count in self._outbox.pushes(
+            max_events=self._settings.max_writes_per_push,
+            max_body_bytes=self._settings.max_body_bytes,
+        ):
+            body_bytes = len(push.body())
+            started = self._perf()
+            try:
+                resp = self._post(push)
+            except urllib.error.HTTPError as exc:
+                if exc.code == 404:  # the live route is off server-side: nothing to tell
+                    log.warning("live events: server has no live route (404); updates dropped")
+                    self._outbox.clear()
+                    self._pending_since = None
+                    self.stats.failures += 1
+                    return
+                self._fail(exc)
+                return
+            except Exception as exc:  # noqa: BLE001 — live is optional; never fail forward
+                self._fail(exc)
+                return
+            send_s = self._perf() - started
+            log.debug(
+                "live events push events=%d bytes=%d send_ms=%.1f written=%d skipped=%d",
+                len(push.events),
+                body_bytes,
+                send_s * 1000,
+                resp.written,
+                resp.skipped,
+            )
+            stats = self.stats
+            stats.pushes += 1
+            stats.events += len(push.events)
+            stats.written += resp.written
+            stats.skipped += resp.skipped
+            stats.bytes += body_bytes
+            stats.send_s += send_s
+            stats.max_send_s = max(stats.max_send_s, send_s)
+            self._outbox.consume(count)
+        self._fail_streak = 0
+        self._pending_since = None
+
+    def _fail(self, exc: Exception) -> None:
+        log.debug("live events: push deferred: %s", exc)
+        self.stats.failures += 1
+        self._fail_streak += 1
+        self._retry_at = self._clock() + min(
+            _LIVE_RETRY_S * 2 ** (self._fail_streak - 1), _LIVE_RETRY_MAX_S
+        )
+
+    def _loop(self, event_store_factory: Callable[[], EventStore] | None) -> None:
+        while event_store_factory is not None and not self._stop.is_set():
+            try:
+                self.attach(event_store_factory())
+                break
+            except Exception as exc:  # noqa: BLE001 — live is optional; retry, never fail forward
+                log.warning("live events: cannot attach (will retry): %s", exc)
+                self._stop.wait(_LIVE_ATTACH_RETRY_S)
+        while not self._stop.is_set():
+            self._wake.clear()  # before the pass: an arrival mid-pass re-wakes us
+            deadline = None
+            try:
+                deadline = self.tick()
+            except Exception as exc:  # noqa: BLE001
+                log.warning("live events: pass failed: %s", exc)
+            # Sleep until a new arrival or the next deadline (linger / retry); with nothing
+            # pending this blocks with no timeout — nothing runs on a clock.
+            self._wake.wait(None if deadline is None else max(0.0, deadline - self._clock()))
+
+    def start(self, event_store_factory: Callable[[], EventStore] | None = None) -> None:
+        """Run on a daemon thread; ``event_store_factory`` builds the EventStore to
+        subscribe to (omit to feed :meth:`on_event` directly)."""
+        self._thread = threading.Thread(
+            target=self._loop,
+            args=(event_store_factory,),
+            name="testerkit-live-events",
+            daemon=True,
+        )
+        self._thread.start()
+
+    def stop(self) -> None:
+        self._stop.set()
+        self._wake.set()
+        st = self.stats
+        log.info(
+            "live events summary: pushes=%d failures=%d events=%d covered=%d overflowed=%d "
+            "written=%d skipped=%d bytes=%d send_ms_total=%.0f send_ms_max=%.0f",
+            st.pushes,
+            st.failures,
+            st.events,
+            st.covered,
+            self._outbox.overflowed,
+            st.written,
+            st.skipped,
+            st.bytes,
+            st.send_s * 1000,
+            st.max_send_s * 1000,
+        )
+        if self._unsubscribe is not None:
+            self._unsubscribe()
         if self._thread is not None:
             self._thread.join(timeout=2.0)
 
@@ -2243,6 +2630,47 @@ class FilesLivePusher:
     f"${_LIVE_FILES_MAX_BUFFER_BYTES_ENV}). Trades memory against live completeness; the "
     f"durable upload still carries the file.",
 )
+@click.option(
+    "--live-events-linger-ms",
+    type=float,
+    default=None,
+    help=f"Wait up to this many ms after the first unsent live event before sending, to pack "
+    f"more per request (default {_DEFAULT_LIVE_EVENTS_LINGER_MS:g} = send as soon as produced, "
+    f"or ${_LIVE_EVENTS_LINGER_MS_ENV}). Trades latency for fewer requests; the server bills "
+    f"per document written.",
+)
+@click.option(
+    "--live-events-max-in-flight",
+    type=int,
+    default=None,
+    help=f"Live event requests in flight at once (default "
+    f"{_DEFAULT_LIVE_EVENTS_MAX_IN_FLIGHT}; only 1 is supported, larger is treated as 1, "
+    f"because requests go out in order; or ${_LIVE_EVENTS_MAX_IN_FLIGHT_ENV}).",
+)
+@click.option(
+    "--live-events-max-writes",
+    type=int,
+    default=None,
+    help=f"Most events in one live events request (default and server cap "
+    f"{LIVE_EVENTS_MAX_PER_PUSH}, or ${_LIVE_EVENTS_MAX_WRITES_ENV}); a larger backlog goes "
+    f"out as sequential requests.",
+)
+@click.option(
+    "--live-events-max-body-bytes",
+    type=int,
+    default=None,
+    help=f"Largest body of one live events request (default and server cap "
+    f"{LIVE_EVENTS_MAX_BODY_BYTES}, or ${_LIVE_EVENTS_MAX_BODY_BYTES_ENV}).",
+)
+@click.option(
+    "--live-events-max-buffer",
+    type=int,
+    default=None,
+    help=f"Most pending live events held while sends fail or lag; past it the oldest are "
+    f"dropped and a count is logged (default {DEFAULT_MAX_BUFFER}, about 3 MB of envelopes "
+    f"and many minutes of a busy bench, or ${_LIVE_EVENTS_MAX_BUFFER_ENV}). The durable "
+    f"upload still carries every dropped event.",
+)
 def forward(  # noqa: PLR0913
     url: str | None,
     token: str | None,
@@ -2272,6 +2700,11 @@ def forward(  # noqa: PLR0913
     live_files_max_writes: int | None,
     live_files_ended_grace_s: float | None,
     live_files_max_buffer_bytes: int | None,
+    live_events_linger_ms: float | None,
+    live_events_max_in_flight: int | None,
+    live_events_max_writes: int | None,
+    live_events_max_body_bytes: int | None,
+    live_events_max_buffer: int | None,
 ):
     """Forward this bench's data artifacts to a central server (store-and-forward).
 
@@ -2340,6 +2773,7 @@ def forward(  # noqa: PLR0913
         log.info("stateless mode (--no-cursor): full re-forward, cursor files untouched")
     live_pusher: LivePusher | None = None
     files_live_pusher: FilesLivePusher | None = None
+    events_live_pusher: EventsLivePusher | None = None
     if live and not once:
         # Own daemon thread, own EventStore subscription + pool (docs/41 §3.1); a
         # failure here never touches the durable passes below.
@@ -2357,6 +2791,19 @@ def forward(  # noqa: PLR0913
             settings=live_settings,
         )
         live_pusher.start(lambda: EventStore(_data_dir=resolved))
+        log.info("live events: %s → %s", events_dir, server)
+        events_live_pusher = EventsLivePusher(
+            lambda push: _post_live_events(server, token, push, timeout=timeout),
+            durable_cursor=lambda: _load_cursor(cursor_path) if use_cursor else {},
+            settings=LiveEventsSettings.resolve(
+                linger_ms=live_events_linger_ms,
+                max_in_flight=live_events_max_in_flight,
+                max_writes=live_events_max_writes,
+                max_body_bytes=live_events_max_body_bytes,
+                max_buffer=live_events_max_buffer,
+            ),
+        )
+        events_live_pusher.start(lambda: EventStore(_data_dir=resolved))
         if files:
             log.info("live files: %s → %s", files_dir, server)
             files_live_pusher = FilesLivePusher(
@@ -2436,3 +2883,5 @@ def forward(  # noqa: PLR0913
             live_pusher.stop()
         if files_live_pusher is not None:
             files_live_pusher.stop()
+        if events_live_pusher is not None:
+            events_live_pusher.stop()

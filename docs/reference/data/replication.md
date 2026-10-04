@@ -70,6 +70,26 @@ Updates go out as soon as they are produced. While a request is in flight, new u
 
 Each send logs one line at debug level (entries, chunks, gaps, bytes, send time, documents written and skipped), and a summary at exit adds the counts of chunks turned into gaps (`overflowed`). A failed request is retried after a backoff and keeps everything accumulated; a 404 (the server has no live route) drops the updates, since the upload delivers the files regardless. Neither affects the upload.
 
+### Live events
+
+With live enabled (the default; not with `--once`), `testerkit forward` also tells the server about each event the moment the bench produces it, on its own thread. It sends to `POST /ingest/live/events`. Nothing in it is new data: there is no new event and no polling, and the entry is the local event envelope under its local names — `id`, `event_type`, `occurred_at`, `received_at`, `session_id`, `run_id`, `writer_key`, `event_offset` — with no payload. Events are discrete and keyed by `id`.
+
+- The forwarder subscribes to new events only; events from before it started are not announced live, and arrive through the upload.
+- An event is sent only if the upload would send it: it has a `writer_key` and an `event_offset`. Every event type qualifies, `run.materialized` included.
+- An event already covered by the upload's cursor (`event_offset` at or below the writer's cursor) is dropped before sending.
+
+Events go out as soon as they are produced. While a request is in flight, new events accumulate and go out together the moment it returns. The server caps a request at 400 events and 4 MiB. Settings, each also readable from an environment variable:
+
+| Flag | Environment | Default | Reason |
+|---|---|---|---|
+| `--live-events-linger-ms` | `TESTERKIT_LIVE_EVENTS_LINGER_MS` | 0 | Wait this long after the first unsent event to pack more per request; trades latency for fewer requests. |
+| `--live-events-max-in-flight` | `TESTERKIT_LIVE_EVENTS_MAX_IN_FLIGHT` | 1 | Requests go out in order, so only 1 is supported; larger values are treated as 1. |
+| `--live-events-max-writes` | `TESTERKIT_LIVE_EVENTS_MAX_WRITES` | 400 | Events per request (the server's cap); a larger backlog goes out as sequential requests. |
+| `--live-events-max-body-bytes` | `TESTERKIT_LIVE_EVENTS_MAX_BODY_BYTES` | 4194304 | Largest request body (the server's cap). |
+| `--live-events-max-buffer` | `TESTERKIT_LIVE_EVENTS_MAX_BUFFER` | 10000 | Pending events held while sends fail or lag, about 3 MB of envelopes and many minutes of a busy bench; past it the oldest are dropped and a count is logged. |
+
+Each send logs one line at debug level (events, bytes, send time, events written and skipped), and a summary at exit adds the counts of events already covered by the upload and of events dropped from a full buffer (`overflowed`). A failed request is retried after a backoff and keeps everything accumulated; a 404 (the server has no live route) drops the pending events, since the upload delivers them regardless. Neither affects the upload.
+
 ## `ingest_replicated`
 
 ```python

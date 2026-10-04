@@ -12,6 +12,16 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Added
 
+- Live events: `testerkit forward` (live on, not `--once`) sends the server each event's local
+  envelope the moment it is produced (`POST /ingest/live/events`: `id`, `event_type`,
+  `occurred_at`, `received_at`, `session_id`, `run_id`, `writer_key`, `event_offset`; no
+  payload), from `EventStore.on_event`, live from now, with no new events and no polling. The
+  same events the durable forward sends qualify; events already covered by its cursor are
+  dropped. Updates go out when produced and coalesce while a request is in flight. Tunables
+  `--live-events-linger-ms`, `--live-events-max-in-flight`, `--live-events-max-writes`,
+  `--live-events-max-body-bytes`, `--live-events-max-buffer` (env `TESTERKIT_LIVE_EVENTS_*`); a
+  full buffer drops the oldest pending and logs a count; a 404 drops the updates; a failure never
+  affects the durable upload. Wire models in `testerkit.data.live_events`.
 - Live files: `testerkit forward` (with `--files` and live on) sends the server a live
   feed of files while the bench produces them (`POST /ingest/live/files`), from signals the
   bench already emits, with no new events and no polling. Every file is keyed by its `uri`

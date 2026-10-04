@@ -244,6 +244,11 @@ Forward this bench's data artifacts to a central server (store-and-forward).
 | `--live-files-max-writes` | `integer` | Most documents (file entries and chunks) in one live files request (default and server cap 400, or $TESTERKIT_LIVE_FILES_MAX_WRITES); a larger backlog goes out as sequential requests. |
 | `--live-files-ended-grace-s` | `float` | How long a finished streamed file waits for frames still in flight (they travel on a separate stream from the events) before the missing bytes are sent as a gap (default 2, or $TESTERKIT_LIVE_FILES_ENDED_GRACE_S). Longer means fewer spurious gaps but a later 'ended'; shown as gaps in the summary. |
 | `--live-files-max-buffer-bytes` | `integer` | Most chunk data held while live sends fail or lag; past it new chunks become gaps and a count is logged (default 33554432, or $TESTERKIT_LIVE_FILES_MAX_BUFFER_BYTES). Trades memory against live completeness; the durable upload still carries the file. |
+| `--live-events-linger-ms` | `float` | Wait up to this many ms after the first unsent live event before sending, to pack more per request (default 0 = send as soon as produced, or $TESTERKIT_LIVE_EVENTS_LINGER_MS). Trades latency for fewer requests; the server bills per document written. |
+| `--live-events-max-in-flight` | `integer` | Live event requests in flight at once (default 1; only 1 is supported, larger is treated as 1, because requests go out in order; or $TESTERKIT_LIVE_EVENTS_MAX_IN_FLIGHT). |
+| `--live-events-max-writes` | `integer` | Most events in one live events request (default and server cap 400, or $TESTERKIT_LIVE_EVENTS_MAX_WRITES); a larger backlog goes out as sequential requests. |
+| `--live-events-max-body-bytes` | `integer` | Largest body of one live events request (default and server cap 4194304, or $TESTERKIT_LIVE_EVENTS_MAX_BODY_BYTES). |
+| `--live-events-max-buffer` | `integer` | Most pending live events held while sends fail or lag; past it the oldest are dropped and a count is logged (default 10000, about 3 MB of envelopes and many minutes of a busy bench, or $TESTERKIT_LIVE_EVENTS_MAX_BUFFER). The durable upload still carries every dropped event. |
 
 ### `testerkit grafana` (group) {#cli-grafana}
 

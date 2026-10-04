@@ -59,7 +59,8 @@ class LiveFileDoc(BaseModel):
     format: str | None = None
     """Streams only: ``FileStarted.format``; ``None`` for a discrete file."""
     size_bytes: int | None = Field(default=None, ge=0)
-    session_id: str | None = None
+    session_id: str = Field(min_length=1)
+    """Every local file is written under a session; a record without one is a bug."""
     run_id: str | None = None
     instrument_role: str | None = None
     resource: str | None = None
@@ -275,10 +276,13 @@ def stream_doc(
     name: str | None = None,
     format: str | None = None,
     size_bytes: int | None = None,
-    session_id: str | None = None,
+    session_id: str,
     run_id: str | None = None,
 ) -> LiveFileDoc:
-    """A stream's ``streaming`` / ``ended`` entry."""
+    """A stream's ``streaming`` / ``ended`` entry. ``session_id`` is required and
+    non-empty (``ValueError`` otherwise)."""
+    if not session_id:
+        raise ValueError("stream has no session_id")
     return LiveFileDoc(
         kind="stream",
         state=state,
@@ -305,6 +309,9 @@ def _catalog_fields(row: dict[str, Any]) -> dict[str, Any]:
             attributes = json.loads(attributes)
         except ValueError:
             attributes = None
+    session_id = row.get("session_id")
+    if not session_id:
+        raise ValueError("catalog row has no session_id")
     size = row.get("size_bytes")
     return {
         "uri": str(row["uri"]),
@@ -312,7 +319,7 @@ def _catalog_fields(row: dict[str, Any]) -> dict[str, Any]:
         "mime": row.get("mime"),
         "extension": row.get("extension"),
         "size_bytes": int(size) if isinstance(size, int) else None,
-        "session_id": row.get("session_id"),
+        "session_id": str(session_id),
         "run_id": row.get("run_id"),
         "instrument_role": row.get("instrument_role"),
         "resource": row.get("resource"),
