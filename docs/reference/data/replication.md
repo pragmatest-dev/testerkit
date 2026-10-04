@@ -90,6 +90,31 @@ Events go out as soon as they are produced. While a request is in flight, new ev
 
 Each send logs one line at debug level (events, bytes, send time, events written and skipped), and a summary at exit adds the counts of events already covered by the upload and of events dropped from a full buffer (`overflowed`). A failed request is retried after a backoff and keeps everything accumulated; a 404 (the server has no live route) drops the pending events, since the upload delivers them regardless. Neither affects the upload.
 
+### Live channels
+
+With `--channels` and live enabled (the defaults; not with `--once`), `testerkit forward` also tells the server about channel samples the moment the bench produces them, on its own thread. It sends to `POST /ingest/live/channels`. Channels are streaming data, and nothing in the feed is new: there is no new event, field or polling. The forwarder subscribes to the channels daemon's live batches for every channel (starting the daemon if needed and holding it while `forward` runs), so it sees only samples produced after it attached; earlier samples arrive through the upload.
+
+A request carries three lists, all under local names:
+
+- `channels`: one descriptor per `(channel_id, session_id)` — `value_type`, `unit`, `hostname`, `instrument_role`, `resource` from the daemon's channel registry, and the channel's `attributes` (null when it has none). It is sent when a channel and session are first seen, and again if it changes. When a batch arrives for a pair the registry does not list yet, the forwarder reads the registry, and holds that pair's samples until it does.
+- `chunks`: consecutive samples of one channel and session, one list per column (`sample_offset`, `received_at`, `sampled_at`, `value`, `source_method`, `unit`, `sample_interval`). `value` is the local JSON text, unchanged. `lo` and `hi` are the first and last `sample_offset` of the chunk.
+- `gaps`: inclusive `sample_offset` ranges the bench could not deliver live. The daemon's live feed drops its oldest batches when a subscriber falls behind, and an offset jump within a channel and session is that loss. A sample the forwarder's own buffer could not hold is sent as a gap too. The upload still carries every gap's samples.
+
+Every sample belongs to a session. A row with no `session_id` is logged and skipped, never sent as null.
+
+Samples go out as soon as they are produced. While a request is in flight, new samples accumulate, adjacent samples of one channel and session join one chunk, and the lot goes out the moment it returns. Each descriptor and each chunk is one document on the server; a request holds at most 400 documents and 4 MiB. Settings, each also readable from an environment variable:
+
+| Flag | Environment | Default | Reason |
+|---|---|---|---|
+| `--live-channels-linger-ms` | `TESTERKIT_LIVE_CHANNELS_LINGER_MS` | 0 | Wait this long after the first unsent sample to pack more per request; trades latency for fewer requests and fuller documents. |
+| `--live-channels-max-in-flight` | `TESTERKIT_LIVE_CHANNELS_MAX_IN_FLIGHT` | 1 | Requests go out in order, so only 1 is supported; larger values are treated as 1. |
+| `--live-channels-max-writes` | `TESTERKIT_LIVE_CHANNELS_MAX_WRITES` | 400 | Documents per request (the server's cap); a larger backlog goes out as sequential requests. |
+| `--live-channels-chunk-max-bytes` | `TESTERKIT_LIVE_CHANNELS_CHUNK_MAX_BYTES` | 524288 | Largest encoded chunk; the server's per-document limit. Smaller chunks mean more documents per sample. |
+| `--live-channels-max-buffer-bytes` | `TESTERKIT_LIVE_CHANNELS_MAX_BUFFER_BYTES` | 33554432 | Sample data held while sends fail or lag; past it new samples become gaps and a count is logged. |
+| `--live-channels-descriptor-refresh-ms` | `TESTERKIT_LIVE_CHANNELS_DESCRIPTOR_REFRESH_MS` | 1000 | Shortest wait between two registry reads while a channel has no descriptor yet; trades daemon load against the delay of a late-registering channel's first live samples. |
+
+Each send logs one line at debug level (channels, chunks, gaps, samples, bytes, send time, documents written and skipped), and a summary at exit adds the counts of samples turned into gaps by a full buffer (`overflowed`) and of rows skipped for lacking a session. A failed request is retried after a backoff and keeps everything accumulated; a 404 (the server has no live route) drops the pending samples (later samples are sent again as they arrive), since the upload delivers them regardless. Neither affects the upload.
+
 ## `ingest_replicated`
 
 ```python

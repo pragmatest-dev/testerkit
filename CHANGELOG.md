@@ -12,6 +12,21 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Added
 
+- Live channels: `testerkit forward` (with `--channels` and live on, not `--once`) sends the
+  server channel samples the moment the bench produces them (`POST /ingest/live/channels`), from
+  the channels daemon's batch fan-out (`ChannelClient.on_channel_batch("*")`), live from now, with
+  no new events, fields or polling. Samples go out as columnar chunks under their local column
+  names (`sample_offset`, `received_at`, `sampled_at`, `value`, `source_method`, `unit`,
+  `sample_interval`); a `sample_offset` jump within a channel and session (the daemon's lossy
+  fan-out) is sent as a gap; each `(channel, session)` first sends a descriptor read from the
+  channel registry (`value_type`, `unit`, `hostname`, `instrument_role`, `resource`,
+  `attributes`). Every sample carries a session: rows without one are logged and skipped.
+  Updates go out when produced and coalesce while a request is in flight. Tunables
+  `--live-channels-linger-ms`, `--live-channels-max-in-flight`, `--live-channels-max-writes`,
+  `--live-channels-chunk-max-bytes`, `--live-channels-max-buffer-bytes`,
+  `--live-channels-descriptor-refresh-ms` (env `TESTERKIT_LIVE_CHANNELS_*`); a full buffer turns
+  new samples into gaps and logs a count; a 404 drops the pending updates; a failure never affects the
+  durable upload. Wire models and `ChannelsOutbox` in `testerkit.data.live_channels`.
 - Live events: `testerkit forward` (live on, not `--once`) sends the server each event's local
   envelope the moment it is produced (`POST /ingest/live/events`: `id`, `event_type`,
   `occurred_at`, `received_at`, `session_id`, `run_id`, `writer_key`, `event_offset`; no
@@ -20,7 +35,7 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
   dropped. Updates go out when produced and coalesce while a request is in flight. Tunables
   `--live-events-linger-ms`, `--live-events-max-in-flight`, `--live-events-max-writes`,
   `--live-events-max-body-bytes`, `--live-events-max-buffer` (env `TESTERKIT_LIVE_EVENTS_*`); a
-  full buffer drops the oldest pending and logs a count; a 404 drops the updates; a failure never
+  full buffer drops the oldest pending and logs a count; a 404 drops the pending updates; a failure never
   affects the durable upload. Wire models in `testerkit.data.live_events`.
 - Live files: `testerkit forward` (with `--files` and live on) sends the server a live
   feed of files while the bench produces them (`POST /ingest/live/files`), from signals the
@@ -35,7 +50,7 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
   when produced and coalesce while a request is in flight. Tunables
   `--live-files-linger-ms`, `--live-files-max-in-flight`, `--live-files-chunk-max-bytes`,
   `--live-files-max-writes` (env `TESTERKIT_LIVE_FILES_*`). URIs already in the durable files
-  cursor are not announced; a 404 drops the updates; a failure never affects the durable upload.
+  cursor are not announced; a 404 drops the pending updates; a failure never affects the durable upload.
 - `testerkit.data.files.catalog_manager.subscribe_catalog` (committed catalog rows) beside
   `subscribe_frames`; the files catalog daemon now fans committed rows out to subscribers.
 - `testerkit.data.live_files`: the live files wire models.

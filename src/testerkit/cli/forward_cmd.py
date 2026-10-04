@@ -71,8 +71,24 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from testerkit.cli.root import main
 from testerkit.data._accumulator_pool import AccumulatorPool
+from testerkit.data.channels import flight_manager
+from testerkit.data.channels.client import ChannelClient
 from testerkit.data.event_store import EventStore
 from testerkit.data.files.catalog_manager import subscribe_catalog, subscribe_frames
+from testerkit.data.live_channels import (
+    DEFAULT_MAX_BUFFER_BYTES as LIVE_CHANNELS_DEFAULT_MAX_BUFFER_BYTES,
+)
+from testerkit.data.live_channels import (
+    LIVE_CHANNELS_PATH,
+    ChannelsOutbox,
+    LiveChannelDescriptor,
+    LiveChannelsPush,
+    LiveChannelsResponse,
+    descriptor_from_registry,
+)
+from testerkit.data.live_channels import MAX_BODY_BYTES as LIVE_CHANNELS_MAX_BODY_BYTES
+from testerkit.data.live_channels import MAX_CHUNK_BYTES as LIVE_CHANNELS_MAX_CHUNK_BYTES
+from testerkit.data.live_channels import MAX_DOCS_PER_PUSH as LIVE_CHANNELS_MAX_DOCS
 from testerkit.data.live_events import (
     DEFAULT_MAX_BUFFER,
     LIVE_EVENTS_PATH,
@@ -2442,6 +2458,486 @@ class EventsLivePusher:
             self._thread.join(timeout=2.0)
 
 
+# --------------------------------------------------------------------------- #
+# Live channels: tell the server about each sample the moment the bench makes it #
+# --------------------------------------------------------------------------- #
+#
+# Its own thread, queue and failure mode — it shares nothing with the durable channel
+# segment forward above. No new events and no new data: it subscribes to the channels
+# daemon's batch fan-out (live from now, no replay) and forwards each batch's samples
+# under their local column names.
+
+_LIVE_CHANNELS_LINGER_MS_ENV = "TESTERKIT_LIVE_CHANNELS_LINGER_MS"
+_LIVE_CHANNELS_MAX_IN_FLIGHT_ENV = "TESTERKIT_LIVE_CHANNELS_MAX_IN_FLIGHT"
+_LIVE_CHANNELS_MAX_WRITES_ENV = "TESTERKIT_LIVE_CHANNELS_MAX_WRITES"
+_LIVE_CHANNELS_CHUNK_MAX_BYTES_ENV = "TESTERKIT_LIVE_CHANNELS_CHUNK_MAX_BYTES"
+_LIVE_CHANNELS_MAX_BUFFER_BYTES_ENV = "TESTERKIT_LIVE_CHANNELS_MAX_BUFFER_BYTES"
+_LIVE_CHANNELS_DESCRIPTOR_REFRESH_MS_ENV = "TESTERKIT_LIVE_CHANNELS_DESCRIPTOR_REFRESH_MS"
+_DEFAULT_LIVE_CHANNELS_LINGER_MS = 0.0
+_DEFAULT_LIVE_CHANNELS_MAX_IN_FLIGHT = 1
+_DEFAULT_LIVE_CHANNELS_DESCRIPTOR_REFRESH_MS = 1000.0
+
+
+class LiveChannelsSettings(BaseModel):
+    """Tunable trade-offs of the live channels pusher (docs/48 D26: per store). Each has a
+    default, a reason and a metric (the per-send DEBUG line and the summary at exit).
+
+    - ``linger_ms`` (0): wait this long after the first unsent sample before sending, to
+      pack more per request. 0 sends as soon as produced. Trades latency for fewer
+      requests and fuller documents; the server bills per document written.
+    - ``max_in_flight`` (1): requests in flight at once. Requests go out in order, so only
+      1 is supported; larger values are treated as 1 (a warning is logged).
+    - ``chunk_max_bytes`` (512 KiB, also the ceiling): the largest encoded chunk; the
+      server's per-document limit leaves no room above it. Smaller chunks mean more
+      documents per sample.
+    - ``max_writes_per_push`` (400, also the ceiling): documents per request (each
+      descriptor and each chunk is one); a larger backlog goes out as sequential requests.
+    - ``max_buffer_bytes`` (32 MiB): sample data held while sends fail or lag; past it new
+      samples become gaps (the upload still carries them). Trades memory against live
+      completeness; shows as ``overflowed`` in the metrics.
+    - ``descriptor_refresh_ms`` (1000): the shortest wait between two reads of the
+      daemon's channel registry while a (channel, session) has no descriptor yet; its
+      samples are held until the registry knows it. Trades daemon load against the delay of
+      a late-registering channel's first live samples.
+    """
+
+    linger_ms: float = _DEFAULT_LIVE_CHANNELS_LINGER_MS
+    max_in_flight: int = _DEFAULT_LIVE_CHANNELS_MAX_IN_FLIGHT
+    chunk_max_bytes: int = LIVE_CHANNELS_MAX_CHUNK_BYTES
+    max_writes_per_push: int = LIVE_CHANNELS_MAX_DOCS
+    max_buffer_bytes: int = LIVE_CHANNELS_DEFAULT_MAX_BUFFER_BYTES
+    descriptor_refresh_ms: float = _DEFAULT_LIVE_CHANNELS_DESCRIPTOR_REFRESH_MS
+
+    @classmethod
+    def resolve(
+        cls,
+        *,
+        linger_ms: float | None = None,
+        max_in_flight: int | None = None,
+        chunk_max_bytes: int | None = None,
+        max_writes: int | None = None,
+        max_buffer_bytes: int | None = None,
+        descriptor_refresh_ms: float | None = None,
+    ) -> LiveChannelsSettings:
+        """Each knob: flag -> env -> default; non-positive or unparseable falls through.
+        The two sizes are clamped to the server's caps."""
+        return cls(
+            linger_ms=_resolve_positive(
+                linger_ms, _LIVE_CHANNELS_LINGER_MS_ENV, _DEFAULT_LIVE_CHANNELS_LINGER_MS
+            ),
+            max_in_flight=int(
+                _resolve_positive(
+                    max_in_flight,
+                    _LIVE_CHANNELS_MAX_IN_FLIGHT_ENV,
+                    _DEFAULT_LIVE_CHANNELS_MAX_IN_FLIGHT,
+                    cast=int,
+                )
+            ),
+            chunk_max_bytes=min(
+                int(
+                    _resolve_positive(
+                        chunk_max_bytes,
+                        _LIVE_CHANNELS_CHUNK_MAX_BYTES_ENV,
+                        LIVE_CHANNELS_MAX_CHUNK_BYTES,
+                        cast=int,
+                    )
+                ),
+                LIVE_CHANNELS_MAX_CHUNK_BYTES,
+            ),
+            max_writes_per_push=min(
+                int(
+                    _resolve_positive(
+                        max_writes,
+                        _LIVE_CHANNELS_MAX_WRITES_ENV,
+                        LIVE_CHANNELS_MAX_DOCS,
+                        cast=int,
+                    )
+                ),
+                LIVE_CHANNELS_MAX_DOCS,
+            ),
+            max_buffer_bytes=int(
+                _resolve_positive(
+                    max_buffer_bytes,
+                    _LIVE_CHANNELS_MAX_BUFFER_BYTES_ENV,
+                    LIVE_CHANNELS_DEFAULT_MAX_BUFFER_BYTES,
+                    cast=int,
+                )
+            ),
+            descriptor_refresh_ms=_resolve_positive(
+                descriptor_refresh_ms,
+                _LIVE_CHANNELS_DESCRIPTOR_REFRESH_MS_ENV,
+                _DEFAULT_LIVE_CHANNELS_DESCRIPTOR_REFRESH_MS,
+            ),
+        )
+
+
+def _post_live_channels(
+    url: str, token: str, push: LiveChannelsPush, *, timeout: float
+) -> LiveChannelsResponse:
+    """``POST /ingest/live/channels`` with the station token, like every other bench upload."""
+    req = urllib.request.Request(
+        url.rstrip("/") + LIVE_CHANNELS_PATH,
+        data=push.body(),
+        method="POST",
+        headers={"Content-Type": "application/json", "Authorization": f"Bearer {token}"},
+    )
+    with urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310 — our own server URL
+        return LiveChannelsResponse.model_validate_json(resp.read())
+
+
+class ChannelsLiveStats(BaseModel):
+    """Totals for the summary logged when the channels pusher stops."""
+
+    pushes: int = 0
+    failures: int = 0
+    channels: int = 0
+    chunks: int = 0
+    gaps: int = 0
+    rows: int = 0
+    written: int = 0
+    skipped: int = 0
+    bytes: int = 0
+    send_s: float = 0.0
+    max_send_s: float = 0.0
+
+
+class ChannelsLivePusher:
+    """The live channels channel's bench side (docs/48 D24): forward each sample batch the
+    channels daemon fans out, the moment the bench produces it.
+
+    Intake (any thread): :meth:`on_batch`, the ``ChannelClient.on_channel_batch("*")``
+    callback. The pusher thread folds arrivals into a :class:`ChannelsOutbox` and sends.
+
+    * The daemon's fan-out is lossy (drop-oldest): a ``sample_offset`` jump inside a
+      (channel, session) is sent as a gap. Live is from now; earlier samples arrive with
+      the durable upload.
+    * Each (channel, session)'s descriptor comes from the daemon's channel registry
+      (``ChannelClient.channel_registry()``) and the channel's ``attributes`` from
+      ``ChannelClient.channels()``; it is read when an unknown (channel, session) appears and
+      never invented. Batches of a (channel, session) the registry does not know yet are
+      held (bounded by ``max_buffer_bytes``) until it does.
+    * Rows with no ``session_id`` are logged and skipped, never sent as null.
+    * Sends are sequential: while one is in flight new samples accumulate and go out
+      together the moment it returns.
+    * A failed send keeps everything and retries after a backoff; a 404 (the server has no
+      live route) drops it all, since the durable upload delivers the samples regardless.
+
+    ``clock`` / ``perf`` are injectable for tests; :meth:`tick` is one pass and returns
+    the next deadline. ``registry`` (when given) replaces the daemon registry read: it
+    returns ``(registry rows, attributes per channel_id)``.
+    """
+
+    def __init__(
+        self,
+        post: Callable[[LiveChannelsPush], LiveChannelsResponse],
+        channels_dir: Path,
+        *,
+        settings: LiveChannelsSettings | None = None,
+        registry: Callable[[], tuple[list[dict[str, Any]], dict[str, dict[str, Any]]]]
+        | None = None,
+        clock: Callable[[], float] = time.monotonic,
+        perf: Callable[[], float] = time.perf_counter,
+    ) -> None:
+        self._post = post
+        self._channels_dir = channels_dir
+        self._settings = settings or LiveChannelsSettings()
+        if self._settings.max_in_flight > 1:
+            log.warning(
+                "live channels: --live-channels-max-in-flight %d treated as 1 "
+                "(requests go out in order)",
+                self._settings.max_in_flight,
+            )
+        self.stats = ChannelsLiveStats()
+        self._read_registry = registry or self._read_daemon_registry
+        self._clock = clock
+        self._perf = perf
+        self._inbox: queue.SimpleQueue[pa.RecordBatch] = queue.SimpleQueue()
+        self._outbox = ChannelsOutbox(
+            chunk_max_bytes=self._settings.chunk_max_bytes,
+            max_buffer_bytes=self._settings.max_buffer_bytes,
+        )
+        self._descriptors: dict[tuple[str, str], LiveChannelDescriptor] = {}
+        self._held: list[pa.RecordBatch] = []  # batches waiting on a registry row, in order
+        self._held_bytes = 0
+        self._held_overflowed = 0
+        self._registry_read_at: float | None = None
+        self._overflow_logged = 0
+        self._held_overflow_logged = 0
+        self._no_session_logged = 0
+        self._invalid_logged = 0
+        self._pending_since: float | None = None
+        self._retry_at = 0.0
+        self._fail_streak = 0
+        self._stop = threading.Event()
+        self._wake = threading.Event()
+        self._thread: threading.Thread | None = None
+        self._client: ChannelClient | None = None
+        self._unsub: Callable[[], None] | None = None
+
+    # -- intake (any thread; only enqueues) -----------------------------------
+
+    def on_batch(self, batch: pa.RecordBatch) -> None:
+        self._inbox.put(batch)
+        self._wake.set()
+
+    def attach(self) -> None:
+        """Subscribe to the channels daemon's batches (every channel). Acquires the daemon
+        (starting it if needed) and holds it for as long as the pusher runs, so producers
+        publish to it; :meth:`stop` releases it."""
+        location = flight_manager.acquire(self._channels_dir)
+        try:
+            client = ChannelClient(location)
+            self._unsub = client.on_channel_batch("*", self.on_batch)
+        except Exception:
+            flight_manager.release(self._channels_dir)
+            raise
+        self._client = client
+
+    def _read_daemon_registry(
+        self,
+    ) -> tuple[list[dict[str, Any]], dict[str, dict[str, Any]]]:
+        if self._client is None:
+            raise RuntimeError("not attached to the channels daemon")
+        rows = self._client.channel_registry().to_pylist()
+        attributes = {d.channel_id: d.attributes for d in self._client.channels()}
+        return rows, attributes
+
+    # -- folding (pusher thread only) -----------------------------------------
+
+    def _refresh_descriptors(self) -> None:
+        """Re-read the registry, throttled to ``descriptor_refresh_ms``."""
+        now = self._clock()
+        wait_s = self._settings.descriptor_refresh_ms / 1000.0
+        if self._registry_read_at is not None and now - self._registry_read_at < wait_s:
+            return
+        self._registry_read_at = now
+        try:
+            rows, attributes = self._read_registry()
+        except Exception as exc:  # noqa: BLE001 — live is optional; try again later
+            log.debug("live channels: registry unreadable: %s", exc)
+            return
+        for row in rows:
+            if not row.get("session_id"):
+                continue
+            try:
+                desc = descriptor_from_registry(row, attributes.get(str(row.get("channel_id"))))
+            except (ValueError, ValidationError) as exc:
+                log.warning("live channels: registry row skipped: %s", exc)
+                continue
+            self._descriptors[desc.key] = desc
+
+    def _place(self, batch: pa.RecordBatch) -> bool:
+        """Fold one batch into the outbox; False when a (channel, session) of it has no
+        descriptor yet (nothing was added)."""
+        return not self._outbox.add_batch(batch, self._descriptors)
+
+    def _hold(self, batch: pa.RecordBatch) -> None:
+        if self._held_bytes + batch.nbytes > self._settings.max_buffer_bytes:
+            self._held_overflowed += 1  # dropped: the next sample's offset reports the gap
+            return
+        self._held_bytes += batch.nbytes
+        self._held.append(batch)
+
+    def _release_held(self) -> None:
+        """Offer held batches again (after a registry read); the ones still unknown stay."""
+        held, self._held = self._held, []
+        self._held_bytes = 0
+        for batch in held:
+            if not self._place(batch):
+                self._hold(batch)
+
+    def _drain(self) -> None:
+        while True:
+            try:
+                batch = self._inbox.get_nowait()
+            except queue.Empty:
+                break
+            try:
+                if self._held:
+                    self._hold(batch)  # keep order behind batches still waiting
+                elif not self._place(batch):
+                    self._refresh_descriptors()  # an unknown (channel, session) appeared
+                    if not self._place(batch):
+                        self._hold(batch)
+            except Exception as exc:  # noqa: BLE001 — a bad batch must not kill the pusher
+                log.debug("live channels: batch skipped: %s", exc)
+        if self._held:
+            self._refresh_descriptors()
+            self._release_held()
+
+    # -- one pass --------------------------------------------------------------
+
+    def _log_counters(self) -> None:
+        out = self._outbox
+        if out.overflowed > self._overflow_logged:
+            log.warning(
+                "live channels: %d sample(s) turned into gaps (buffer over "
+                "--live-channels-max-buffer-bytes); the upload still carries them",
+                out.overflowed - self._overflow_logged,
+            )
+            self._overflow_logged = out.overflowed
+        if self._held_overflowed > self._held_overflow_logged:
+            log.warning(
+                "live channels: %d batch(es) dropped while waiting for the channel registry "
+                "(buffer over --live-channels-max-buffer-bytes); the upload still carries them",
+                self._held_overflowed - self._held_overflow_logged,
+            )
+            self._held_overflow_logged = self._held_overflowed
+        if out.no_session > self._no_session_logged:
+            log.warning(
+                "live channels: %d sample(s) skipped: no session_id",
+                out.no_session - self._no_session_logged,
+            )
+            self._no_session_logged = out.no_session
+        if out.invalid > self._invalid_logged:
+            log.warning(
+                "live channels: %d sample(s) skipped: no stamped sample_offset or value",
+                out.invalid - self._invalid_logged,
+            )
+            self._invalid_logged = out.invalid
+
+    def _send_deadline(self) -> float:
+        linger_s = self._settings.linger_ms / 1000.0
+        return max(self._retry_at, (self._pending_since or 0.0) + linger_s)
+
+    def _refresh_deadline(self) -> float | None:
+        if not self._held or self._registry_read_at is None:
+            return None
+        return self._registry_read_at + self._settings.descriptor_refresh_ms / 1000.0
+
+    def tick(self) -> float | None:
+        """Fold arrivals, send what is due, and return the absolute ``clock`` time of the
+        next deadline (None when nothing waits on a clock)."""
+        self._drain()
+        self._log_counters()
+        now = self._clock()
+        if len(self._outbox) and self._pending_since is None:
+            self._pending_since = now
+        if len(self._outbox) and now >= self._send_deadline():
+            self._send()
+        deadlines = [d for d in (self._refresh_deadline(),) if d is not None]
+        if len(self._outbox):
+            deadlines.append(self._send_deadline())
+        return min(deadlines) if deadlines else None
+
+    def _send(self) -> None:
+        for push, count in self._outbox.pushes(
+            max_docs=self._settings.max_writes_per_push, max_body_bytes=LIVE_CHANNELS_MAX_BODY_BYTES
+        ):
+            body_bytes = len(push.body())
+            started = self._perf()
+            try:
+                resp = self._post(push)
+            except urllib.error.HTTPError as exc:
+                if exc.code == 404:  # the live route is off server-side: nothing to tell
+                    log.warning("live channels: server has no live route (404); updates dropped")
+                    self._outbox.clear()
+                    self._held = []
+                    self._held_bytes = 0
+                    self._pending_since = None
+                    self.stats.failures += 1
+                    return
+                self._fail(exc)
+                return
+            except Exception as exc:  # noqa: BLE001 — live is optional; never fail forward
+                self._fail(exc)
+                return
+            send_s = self._perf() - started
+            log.debug(
+                "live channels push channels=%d chunks=%d gaps=%d rows=%d bytes=%d "
+                "send_ms=%.1f written=%d chunks_stored=%d skipped=%d",
+                len(push.channels),
+                len(push.chunks),
+                len(push.gaps),
+                push.rows,
+                body_bytes,
+                send_s * 1000,
+                resp.written,
+                resp.chunks,
+                resp.skipped,
+            )
+            stats = self.stats
+            stats.pushes += 1
+            stats.channels += len(push.channels)
+            stats.chunks += len(push.chunks)
+            stats.gaps += len(push.gaps)
+            stats.rows += push.rows
+            stats.written += resp.written
+            stats.skipped += resp.skipped
+            stats.bytes += body_bytes
+            stats.send_s += send_s
+            stats.max_send_s = max(stats.max_send_s, send_s)
+            self._outbox.consume(count)
+        self._fail_streak = 0
+        self._pending_since = None
+
+    def _fail(self, exc: Exception) -> None:
+        log.debug("live channels: push deferred: %s", exc)
+        self.stats.failures += 1
+        self._fail_streak += 1
+        self._retry_at = self._clock() + min(
+            _LIVE_RETRY_S * 2 ** (self._fail_streak - 1), _LIVE_RETRY_MAX_S
+        )
+
+    def _loop(self, attach: bool) -> None:
+        while attach and not self._stop.is_set():
+            try:
+                self.attach()
+                break
+            except Exception as exc:  # noqa: BLE001 — live is optional; retry, never fail forward
+                log.warning("live channels: cannot attach (will retry): %s", exc)
+                self._stop.wait(_LIVE_ATTACH_RETRY_S)
+        while not self._stop.is_set():
+            self._wake.clear()  # before the pass: an arrival mid-pass re-wakes us
+            deadline = None
+            try:
+                deadline = self.tick()
+            except Exception as exc:  # noqa: BLE001
+                log.warning("live channels: pass failed: %s", exc)
+            # Sleep until a new arrival or the next deadline (linger / retry / registry
+            # read); with nothing pending this blocks with no timeout — nothing runs on a
+            # clock.
+            self._wake.wait(None if deadline is None else max(0.0, deadline - self._clock()))
+
+    def start(self, *, attach: bool = True) -> None:
+        """Run on a daemon thread; it attaches to the channels daemon first (``attach=False``
+        to feed :meth:`on_batch` directly)."""
+        self._thread = threading.Thread(
+            target=self._loop, args=(attach,), name="testerkit-live-channels", daemon=True
+        )
+        self._thread.start()
+
+    def stop(self) -> None:
+        self._stop.set()
+        self._wake.set()
+        st = self.stats
+        log.info(
+            "live channels summary: pushes=%d failures=%d channels=%d chunks=%d gaps=%d rows=%d "
+            "overflowed=%d no_session=%d written=%d skipped=%d bytes=%d "
+            "send_ms_total=%.0f send_ms_max=%.0f",
+            st.pushes,
+            st.failures,
+            st.channels,
+            st.chunks,
+            st.gaps,
+            st.rows,
+            self._outbox.overflowed,
+            self._outbox.no_session,
+            st.written,
+            st.skipped,
+            st.bytes,
+            st.send_s * 1000,
+            st.max_send_s * 1000,
+        )
+        if self._unsub is not None:
+            self._unsub()
+        if self._client is not None:
+            self._client.close()
+            flight_manager.release(self._channels_dir)
+        if self._thread is not None:
+            self._thread.join(timeout=2.0)
+
+
 @main.command()
 @click.option(
     "--url",
@@ -2531,7 +3027,8 @@ class EventsLivePusher:
     help="Push executing runs' folded rows to the server's live view, best-effort on "
     "its own thread (ON by default; --no-live to skip; not used with --once). A failed "
     "push is dropped, never retried, and never blocks the durable forward. With --files, "
-    "files are pushed live too, on their own thread (see --live-files-*).",
+    "files, events and channel samples are pushed live too, each on its own thread (see "
+    "--live-files-*, --live-events-*, --live-channels-*).",
 )
 @click.option(
     "--live-linger-ms",
@@ -2671,6 +3168,58 @@ class EventsLivePusher:
     f"and many minutes of a busy bench, or ${_LIVE_EVENTS_MAX_BUFFER_ENV}). The durable "
     f"upload still carries every dropped event.",
 )
+@click.option(
+    "--live-channels-linger-ms",
+    type=float,
+    default=None,
+    help=f"Wait up to this many ms after the first unsent live channel sample before sending, "
+    f"to pack more per request (default {_DEFAULT_LIVE_CHANNELS_LINGER_MS:g} = send as soon as "
+    f"produced, or ${_LIVE_CHANNELS_LINGER_MS_ENV}). Trades latency for fewer requests and "
+    f"fuller documents; the server bills per document written.",
+)
+@click.option(
+    "--live-channels-max-in-flight",
+    type=int,
+    default=None,
+    help=f"Live channel requests in flight at once (default "
+    f"{_DEFAULT_LIVE_CHANNELS_MAX_IN_FLIGHT}; only 1 is supported, larger is treated as 1, "
+    f"because requests go out in order; or ${_LIVE_CHANNELS_MAX_IN_FLIGHT_ENV}).",
+)
+@click.option(
+    "--live-channels-max-writes",
+    type=int,
+    default=None,
+    help=f"Most documents (channel descriptors and chunks) in one live channels request "
+    f"(default and server cap {LIVE_CHANNELS_MAX_DOCS}, or ${_LIVE_CHANNELS_MAX_WRITES_ENV}); "
+    f"a larger backlog goes out as sequential requests.",
+)
+@click.option(
+    "--live-channels-chunk-max-bytes",
+    type=int,
+    default=None,
+    help=f"Largest encoded size of one live channel chunk (default and ceiling "
+    f"{LIVE_CHANNELS_MAX_CHUNK_BYTES}, the server's per-document limit; or "
+    f"${_LIVE_CHANNELS_CHUNK_MAX_BYTES_ENV}). Smaller chunks mean more documents per sample.",
+)
+@click.option(
+    "--live-channels-max-buffer-bytes",
+    type=int,
+    default=None,
+    help=f"Most live channel sample data held while sends fail or lag; past it new samples "
+    f"become gaps and a count is logged (default {LIVE_CHANNELS_DEFAULT_MAX_BUFFER_BYTES}, or "
+    f"${_LIVE_CHANNELS_MAX_BUFFER_BYTES_ENV}). Trades memory against live completeness; the "
+    f"durable upload still carries the samples.",
+)
+@click.option(
+    "--live-channels-descriptor-refresh-ms",
+    type=float,
+    default=None,
+    help=f"Shortest wait between two reads of the channels daemon's registry while a channel "
+    f"has no descriptor yet; its samples are held until it does (default "
+    f"{_DEFAULT_LIVE_CHANNELS_DESCRIPTOR_REFRESH_MS:g}, or "
+    f"${_LIVE_CHANNELS_DESCRIPTOR_REFRESH_MS_ENV}). Trades daemon load against the delay of a "
+    f"late-registering channel's first live samples.",
+)
 def forward(  # noqa: PLR0913
     url: str | None,
     token: str | None,
@@ -2705,6 +3254,12 @@ def forward(  # noqa: PLR0913
     live_events_max_writes: int | None,
     live_events_max_body_bytes: int | None,
     live_events_max_buffer: int | None,
+    live_channels_linger_ms: float | None,
+    live_channels_max_in_flight: int | None,
+    live_channels_max_writes: int | None,
+    live_channels_chunk_max_bytes: int | None,
+    live_channels_max_buffer_bytes: int | None,
+    live_channels_descriptor_refresh_ms: float | None,
 ):
     """Forward this bench's data artifacts to a central server (store-and-forward).
 
@@ -2774,6 +3329,7 @@ def forward(  # noqa: PLR0913
     live_pusher: LivePusher | None = None
     files_live_pusher: FilesLivePusher | None = None
     events_live_pusher: EventsLivePusher | None = None
+    channels_live_pusher: ChannelsLivePusher | None = None
     if live and not once:
         # Own daemon thread, own EventStore subscription + pool (docs/41 §3.1); a
         # failure here never touches the durable passes below.
@@ -2822,6 +3378,21 @@ def forward(  # noqa: PLR0913
                 ),
             )
             files_live_pusher.start(lambda: EventStore(_data_dir=resolved))
+        if channels:
+            log.info("live channels: %s → %s", channels_dir, server)
+            channels_live_pusher = ChannelsLivePusher(
+                lambda push: _post_live_channels(server, token, push, timeout=timeout),
+                channels_dir,
+                settings=LiveChannelsSettings.resolve(
+                    linger_ms=live_channels_linger_ms,
+                    max_in_flight=live_channels_max_in_flight,
+                    chunk_max_bytes=live_channels_chunk_max_bytes,
+                    max_writes=live_channels_max_writes,
+                    max_buffer_bytes=live_channels_max_buffer_bytes,
+                    descriptor_refresh_ms=live_channels_descriptor_refresh_ms,
+                ),
+            )
+            channels_live_pusher.start()
 
     wal_scanner = WalScanner()
     channel_scanner = ChannelScanner()
@@ -2885,3 +3456,5 @@ def forward(  # noqa: PLR0913
             files_live_pusher.stop()
         if events_live_pusher is not None:
             events_live_pusher.stop()
+        if channels_live_pusher is not None:
+            channels_live_pusher.stop()
