@@ -536,3 +536,25 @@ def test_current_step_while_a_marker_sweep_runs_its_next_point() -> None:
     pusher.tick()
     assert server.pushes[-1].header is not None
     assert server.pushes[-1].header.current_step_path == "sweep"
+
+
+def test_header_is_sent_when_the_current_step_changes() -> None:
+    """D24: no fixed heartbeat, so a step change must send the header (the banner's
+    current step). Seen 2026-10-03: the banner lagged ~50 s into a quiet soak step."""
+    clock, server = FakeClock(), FakeServer()
+    pusher = _pusher(clock, server)
+    _feed(pusher, [run_started(), *_sweep(1, finish=False)])
+    pusher.tick()
+    assert server.pushes[-1].header is not None
+    assert server.pushes[-1].header.current_step_path == "sweep"
+    _feed(
+        pusher,
+        [
+            *swept_step_events("sweep", 0, vectors=1, t=1)[-1:],
+            *swept_step_events("next", 1, vectors=1, t=2, finish=False)[:1],
+        ],
+    )
+    clock.t = 0.1
+    pusher.tick()
+    headers = [p.header for p in server.pushes if p.header is not None]
+    assert headers[-1].current_step_path == "next"

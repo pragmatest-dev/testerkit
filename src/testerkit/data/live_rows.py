@@ -591,13 +591,12 @@ def content_hash(model: BaseModel) -> str:
 
 def header_hash(header: LiveHeader) -> str:
     """Hash of the header's non-counter content: ``num_steps`` / ``num_measurements``
-    and ``current_step_path`` alone do not trigger a header write (docs/41 §2.1)."""
+    alone do not trigger a header write. ``current_step_path`` does: with live updates
+    sent when produced (D24) and no fixed heartbeat, the header is the only carrier of
+    the current step, so a step change must reach the banner and "Running now"."""
     return content_hash(
         header.model_copy(
-            update={
-                "run": header.run.model_copy(update=dict.fromkeys(_HEADER_COUNTERS)),
-                "current_step_path": None,
-            }
+            update={"run": header.run.model_copy(update=dict.fromkeys(_HEADER_COUNTERS))}
         )
     )
 

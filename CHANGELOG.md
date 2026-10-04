@@ -28,6 +28,9 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Fixed
 
+- Live view: the run header is sent whenever the current step changes, so the banner and
+  "Running now" show the step that is actually running (without the old fixed heartbeat it
+  could lag by up to the keep-alive period).
 - Tests: set `AWS_EC2_METADATA_DISABLED` so constructing an S3 file backend no longer waits ~14 s
   probing the EC2 metadata endpoint for credentials off AWS.
 
