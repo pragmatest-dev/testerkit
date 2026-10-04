@@ -46,7 +46,9 @@ def test_advance_cursor_skips_rejected() -> None:
     assert out == {"w0": 0, "w1": 0}  # w0 stops at 0 because b (offset 1) was rejected
 
 
-def test_forward_once_drops_run_materialized_and_advances(tmp_path: Path, monkeypatch) -> None:
+def test_forward_once_sends_run_materialized_like_every_other_event(
+    tmp_path: Path, monkeypatch
+) -> None:
     events_dir = tmp_path / "events"
     _write_segment(
         events_dir / "2026-09-13" / "seg.arrow",
@@ -68,9 +70,9 @@ def test_forward_once_drops_run_materialized_and_advances(tmp_path: Path, monkey
     cursor_path = tmp_path / "cursor.json"
     disp = forward_cmd._forward_once(events_dir, cursor_path, "http://x", "tk_t", timeout=5.0)
 
-    assert disp is not None and disp["inserted"] == 2
-    assert "run.materialized" not in posted["event_types"]  # bench-local signal dropped
-    assert set(posted["ids"]) == {"e0", "e2"}
+    assert disp is not None and disp["inserted"] == 3
+    assert "run.materialized" in posted["event_types"]  # the local event is forwarded as-is
+    assert set(posted["ids"]) == {"e0", "e1", "e2"}
     assert json.loads(cursor_path.read_text())["w0"] == 2  # advanced past accepted rows
 
 

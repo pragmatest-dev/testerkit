@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import logging
 import threading
+from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any, NamedTuple
 
@@ -113,7 +114,12 @@ class AccumulatorPool:
     threads (which read snapshots) concurrently.
     """
 
-    def __init__(self) -> None:
+    def __init__(
+        self, accumulator_factory: Callable[[], EventAccumulator] = EventAccumulator
+    ) -> None:
+        # ``accumulator_factory`` lets a consumer fold into an EventAccumulator subclass
+        # (the live pusher's partition-indexing one); every other pool uses the base.
+        self._accumulator_factory = accumulator_factory
         self._lock = threading.RLock()
         self._accs: dict[str, EventAccumulator] = {}  # run_id → accumulator
         # Producer pid per session_id, captured from SessionStarted and cleared
@@ -195,7 +201,9 @@ class AccumulatorPool:
             return
         session_id = str(getattr(typed, "session_id", None) or "")
         with self._lock:
-            acc = self._accs.setdefault(run_id, EventAccumulator())
+            acc = self._accs.get(run_id)
+            if acc is None:
+                acc = self._accs[run_id] = self._accumulator_factory()
             acc.on_event(typed)
             # Source timestamp, not receive time: a replayed backlog on attach
             # must not re-stamp old runs as freshly active, and a forwarded run's

@@ -9,8 +9,9 @@ and by the server's push handler, so neither side hand-writes a second copy:
   :class:`LivePushResponse`, versioned by :data:`LIVE_WIRE_VERSION`;
 * the strip / rejoin mapping of run and step context columns (:data:`RUN_CONTEXT`,
   :data:`STEP_CONTEXT`) — defined once here (docs/41 §2.3);
-* bucketing (a step doc per attempt, vector chunk docs of 16), the deterministic
-  ``row_id``, and the size guard (soft 256 KiB / hard 900 KiB);
+* bucketing (a step doc per attempt, vector chunk docs of ``vector_bucket_width``
+  points, default 16), the deterministic ``row_id``, and the size guard (soft 256 KiB /
+  hard 900 KiB);
 * the per-doc content-hash diff (:class:`LiveSyncState`).
 
 Everything here is pure: a ``read_models.RunDetail`` in, documents out (and back).
@@ -25,7 +26,6 @@ from typing import Any, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, model_validator
 
-from testerkit.data.backends._event_accumulator import VECTOR_BUCKET_WIDTH
 from testerkit.data.read_models import (
     InputRow,
     MeasurementRow,
@@ -40,6 +40,12 @@ LIVE_WIRE_VERSION = 1
 
 STEP_BUCKET_WIDTH = 128
 """Step-scoped measurement/IO rows per ``s`` chunk doc (docs/41 §2.2)."""
+DEFAULT_VECTOR_BUCKET_WIDTH = 16
+"""Sweep points per vector chunk doc unless ``--live-vector-bucket-width`` says otherwise
+(docs/41 §2.2). A wider chunk means fewer documents written (the server bills per
+document written) but each change rewrites a larger doc; a narrower one is the reverse.
+The bucket is part of a chunk doc's id (``v{vector_index // width}``); the server treats
+it as an opaque string."""
 
 SOFT_DOC_BYTES = 256 * 1024
 HARD_DOC_BYTES = 900 * 1024
@@ -391,11 +397,16 @@ class LiveDocSet(BaseModel):
     truncated: bool = False
 
 
-def bucket_for(vector_index: int | None, ordinal: int | None) -> str:
-    """Bucket of a chunk row: ``v{vector_index // 16}`` for a vector-scoped row (its
-    ``vector_retry`` repeats land in the same bucket), else ``s{ordinal // 128}``."""
+def bucket_for(
+    vector_index: int | None,
+    ordinal: int | None,
+    vector_bucket_width: int = DEFAULT_VECTOR_BUCKET_WIDTH,
+) -> str:
+    """Bucket of a chunk row: ``v{vector_index // vector_bucket_width}`` for a
+    vector-scoped row (its ``vector_retry`` repeats land in the same bucket), else
+    ``s{ordinal // 128}``."""
     if vector_index is not None:
-        return f"v{vector_index // VECTOR_BUCKET_WIDTH}"
+        return f"v{vector_index // vector_bucket_width}"
     return f"s{(ordinal or 0) // STEP_BUCKET_WIDTH}"
 
 
@@ -433,9 +444,11 @@ def _vector_index_of(row: BaseModel) -> int | None:
     return getattr(row, "vector_index", None)
 
 
-def to_live_docs(detail: RunDetail) -> LiveDocSet:
+def to_live_docs(
+    detail: RunDetail, *, vector_bucket_width: int = DEFAULT_VECTOR_BUCKET_WIDTH
+) -> LiveDocSet:
     """Split ``detail`` into live docs: one step doc per step attempt, chunk docs of
-    16 sweep points per ``(attempt, bucket)`` (docs/41 §2.2), context stripped
+    ``vector_bucket_width`` sweep points per ``(attempt, bucket)`` (docs/41 §2.2), context stripped
     (§2.3), size-guarded (§2.4): a chunk over the soft budget splits per vector, and a
     doc over the hard budget is omitted (``truncated``)."""
     run_id = detail.run.run_id
@@ -471,7 +484,9 @@ def to_live_docs(detail: RunDetail) -> LiveDocSet:
     }
     for kind, rows in collections.items():
         for row in rows:
-            bucket = bucket_for(_vector_index_of(row), getattr(row, "ordinal", None))
+            bucket = bucket_for(
+                _vector_index_of(row), getattr(row, "ordinal", None), vector_bucket_width
+            )
             groups.setdefault((_key_of(row), bucket), {}).setdefault(kind, []).append(row)  # type: ignore[arg-type]
 
     for (key, bucket), rows in groups.items():

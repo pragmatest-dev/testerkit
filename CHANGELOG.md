@@ -29,9 +29,22 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 - `testerkit.data.files.catalog_manager.subscribe_catalog` (committed catalog rows) beside
   `subscribe_frames`; the files catalog daemon now fans committed rows out to subscribers.
 - `testerkit.data.live_files`: the live files wire models.
+- `testerkit forward --live-vector-bucket-width` (env `TESTERKIT_LIVE_VECTOR_BUCKET_WIDTH`,
+  default 16): sweep points per live chunk document. A wider chunk is fewer documents written
+  but a larger rewrite per change; the per-push debug line and the exit summary (which now logs
+  the width) show the effect in documents and bytes.
+- `testerkit.data.live_projection.PartitionedAccumulator`: the live pusher's partition-indexing
+  accumulator, and an `accumulator_factory` argument on `AccumulatorPool` so a consumer can fold
+  into a subclass.
 
 ### Changed
 
+- `testerkit forward` now sends every event type, including `run.materialized`, which it used to
+  drop. The server's accumulator ignores it and runs are no longer derived from events on ingest.
+- The live-run partition bookkeeping and the 16-point bucket constant moved out of the core
+  `EventAccumulator` (`VECTOR_BUCKET_WIDTH`, `partition`, `take_dirty_parts`, `ghost_entries`) into
+  `testerkit.data.live_projection.PartitionedAccumulator`; `live_rows.bucket_for` and `to_live_docs`
+  take the width (`DEFAULT_VECTOR_BUCKET_WIDTH`). The local accumulator's output is unchanged.
 - The `/ingest/files` multipart `meta` now carries `created_at`, the file's bench
   creation time (UTC, timezone-aware), so the server records when the bench made the file.
   `FileRecord` gains a required `created_at` field.

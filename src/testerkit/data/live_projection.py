@@ -3,10 +3,11 @@
 Re-projecting the whole run on every push costs O(run) (~1.4 s for a 5,000-vector
 sweep). This module projects only what changed since the last push:
 
-* the accumulator reports which *partitions* are dirty — a step path's step-scope part
-  (step rows, step-scope measurements) or one 16-point bucket of its sweep;
+* the live pusher's :class:`PartitionedAccumulator` reports which *partitions* are
+  dirty — a step path's step-scope part (step rows, step-scope measurements) or one
+  bucket of its sweep (``vector_bucket_width`` sweep points, default 16);
 * each dirty partition is projected by the SAME row builders the at-rest projection
-  uses (``_build_unified_rows_from_acc`` over ``EventAccumulator.partition``), and
+  uses (``_build_unified_rows_from_acc`` over ``PartitionedAccumulator.partition``), and
   the SAME ``read_models.run_detail`` SQL — one call for all dirty partitions;
 * the result is cached per partition as P3 rows, split to live docs with their content
   hashes, so the diff against what was sent is O(docs) dict lookups.
@@ -29,13 +30,37 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from testerkit.data.backends._event_accumulator import VECTOR_BUCKET_WIDTH, EventAccumulator
+from testerkit.data.backends._event_accumulator import (
+    EventAccumulator,
+    _vector_key,
+)
+from testerkit.data.backends._event_accumulator import (
+    _step_key as _acc_step_key,
+)
 from testerkit.data.backends.parquet import (
     _build_run_row_from_acc,
     _build_step_row_from_acc,
     _build_unified_rows_from_acc,
 )
-from testerkit.data.live_rows import LiveDoc, LiveHeader, content_hash, header_for, to_live_docs
+from testerkit.data.events import (
+    MeasurementRecorded,
+    Observation,
+    RunEnded,
+    RunStarted,
+    StepEnded,
+    StepsDiscovered,
+    StepStarted,
+    VectorEnded,
+    VectorStarted,
+)
+from testerkit.data.live_rows import (
+    DEFAULT_VECTOR_BUCKET_WIDTH,
+    LiveDoc,
+    LiveHeader,
+    content_hash,
+    header_for,
+    to_live_docs,
+)
 from testerkit.data.read_models import (
     InputRow,
     MeasurementRow,
@@ -56,6 +81,164 @@ GHOST: PartKey = ("", -2)
 
 _Rank = tuple[int, str, int]
 _StepKey = tuple[str, int, int | None]
+
+
+class PartitionedAccumulator(EventAccumulator):
+    """An :class:`EventAccumulator` that also indexes its events by partition, for the
+    live pusher only (docs/41 §3.1): the events of each step path, split by sweep-point
+    bucket of ``vector_bucket_width`` points, so one push re-projects only the partitions
+    that changed (see :meth:`partition`). The bucket width is the live chunk-doc layout,
+    a live setting (``--live-vector-bucket-width``); the local accumulator knows nothing
+    of it. Every event is folded exactly as the base class folds it; the index is extra
+    bookkeeping that nothing in the base class reads."""
+
+    def __init__(self, vector_bucket_width: int = DEFAULT_VECTOR_BUCKET_WIDTH) -> None:
+        super().__init__()
+        if vector_bucket_width < 1:
+            raise ValueError(f"vector_bucket_width must be >= 1, got {vector_bucket_width}")
+        self.vector_bucket_width = vector_bucket_width
+        self._known_paths: set[str] = set()
+        self._path_step_events: dict[str, list[Any]] = {}
+        self._vec_events_by_part: dict[tuple[str, int], list[Any]] = {}
+        self._meas_by_pos: dict[tuple[str, int | None, int | None], list[tuple[int, Any]]] = {}
+        self._pos_by_bucket: dict[tuple[str, int], set[tuple[int | None, int]]] = {}
+        self._looped_pos: dict[str, set[tuple[int | None, int]]] = {}
+        self._unlooped_pos: dict[str, set[tuple[int | None, int | None]]] = {}
+        self._obs_by_pos: dict[tuple[str, int | None], list[Any]] = {}
+        self._vector_positions: set[tuple[str, int]] = set()
+        self._event_seq = 0
+        self._dirty_parts: set[tuple[str, int | None]] = set()
+        self._dirty_ghosts = False
+        self._dirty_run = False
+
+    def on_event(self, event: Any) -> None:
+        """Fold ``event`` into the base state, then into the partition index."""
+        super().on_event(event)
+        if isinstance(event, (RunStarted, RunEnded)):
+            self._dirty_run = True
+        elif isinstance(event, StepsDiscovered):
+            self._dirty_ghosts = True
+            self._dirty_parts.update((p, None) for p in self._known_paths)
+        elif isinstance(event, (StepStarted, StepEnded)):
+            self._index_step_event(_acc_step_key(event)[0], event)
+        elif isinstance(event, (VectorStarted, VectorEnded)):
+            self._index_vector_event(event)
+        elif isinstance(event, MeasurementRecorded):
+            self._index_measurement(event)
+        elif isinstance(event, Observation):
+            path = event.step_path or event.step_name or ""
+            self._known_paths.add(path)
+            self._obs_by_pos.setdefault((path, event.vector_index), []).append(event)
+            self._dirty_parts.add((path, None))
+
+    def _bucket_of(self, vector_index: int) -> int:
+        return vector_index // self.vector_bucket_width
+
+    def _index_step_event(self, path: str, event: Any) -> None:
+        self._known_paths.add(path)
+        self._path_step_events.setdefault(path, []).append(event)
+        self._dirty_parts.add((path, None))
+        self._dirty_ghosts = True
+
+    def _index_vector_event(self, event: Any) -> None:
+        path, voi, vi, _ = _vector_key(event)
+        bucket = self._bucket_of(vi)
+        self._known_paths.add(path)
+        self._vec_events_by_part.setdefault((path, bucket), []).append(event)
+        self._looped_pos.setdefault(path, set()).add((voi, vi))
+        self._vector_positions.add((path, vi))
+        self._dirty_parts.add((path, bucket))
+        unlooped = self._unlooped_pos.get(path, set())
+        if (voi, vi) in unlooped:
+            # the point's measurements were step-scope until now: they move buckets
+            unlooped.discard((voi, vi))
+            self._dirty_parts.add((path, None))
+        self._dirty_ghosts = True
+
+    def _index_measurement(self, event: Any) -> None:
+        path = event.step_path or event.step_name or ""
+        voi = getattr(event, "vector_outer_index", None)
+        vi = event.vector_index
+        self._known_paths.add(path)
+        self._event_seq += 1
+        self._meas_by_pos.setdefault((path, voi, vi), []).append((self._event_seq, event))
+        if vi is not None:
+            self._pos_by_bucket.setdefault((path, self._bucket_of(vi)), set()).add((voi, vi))
+            self._dirty_parts.add((path, self._bucket_of(vi)))
+        if vi is None or (voi, vi) not in self._looped_pos.get(path, ()):
+            self._unlooped_pos.setdefault(path, set()).add((voi, vi))
+            self._dirty_parts.add((path, None))  # a step-scope measurement
+
+    def take_dirty_parts(self) -> tuple[set[tuple[str, int | None]], bool, bool]:
+        """Drain ``(partitions, ghosts_dirty, run_dirty)`` changed since the last call.
+
+        A partition is ``(step_path, None)`` for the step-scope part of a step path
+        (its step rows and step-scope measurements) or ``(step_path, bucket)`` for the
+        vector rows and measurements of sweep points ``bucket * width`` through
+        ``bucket * width + width - 1``. ``ghosts_dirty``: never-ran rows may have
+        changed; ``run_dirty``: the run row may have. Single consumer, like the pool's
+        ``take_dirty``."""
+        if self._run_started is None:  # nothing to project yet: keep the marks
+            return set(), False, False
+        parts, ghosts, run = self._dirty_parts, self._dirty_ghosts, self._dirty_run
+        self._dirty_parts, self._dirty_ghosts, self._dirty_run = set(), False, False
+        return parts, ghosts, run
+
+    def _blank_like(self) -> EventAccumulator:
+        sub = EventAccumulator()
+        sub._run_started = self._run_started
+        sub._markers_by_node = self._markers_by_node
+        return sub
+
+    def partition(self, path: str, bucket: int | None) -> EventAccumulator:
+        """A sub-accumulator holding exactly one partition's events, so the SAME row
+        builders that project a whole run project just this part (docs/41 §3.1).
+
+        ``bucket=None``: the path's step events, its step-scope measurements (those
+        with no in-body vector) and its step-level observations. ``bucket=b``: the
+        path's step events (context) plus the vectors of the bucket's sweep points and
+        the measurements recorded in them."""
+        sub = self._blank_like()
+        for event in self._path_step_events.get(path, ()):
+            sub.on_event(event)
+        if bucket is None:
+            positions = self._unlooped_pos.get(path, set())
+            step_vois = {k[2] for k in self._step_starts if k[0] == path}
+            for vi in {None} | step_vois:
+                for event in self._obs_by_pos.get((path, vi), ()):
+                    sub.on_event(event)
+        else:
+            for event in self._vec_events_by_part.get((path, bucket), ()):
+                sub.on_event(event)
+            looped = self._looped_pos.get(path, set())
+            positions = {p for p in self._pos_by_bucket.get((path, bucket), ()) if p in looped}
+        events = [e for voi, vi in positions for e in self._meas_by_pos.get((path, voi, vi), ())]
+        for _, event in sorted(events, key=lambda pair: pair[0]):
+            sub.on_event(event)
+        return sub
+
+    def ghost_entries(self) -> list[dict[str, Any]]:
+        """The never-ran step entries (collected items that did not execute), built by
+        the same step-manifest builder so their ``index`` (the manifest position)
+        matches a whole-run build. ``[]`` when no items were discovered."""
+        if not self._collected_items:
+            return []
+        sub = self._blank_like()
+        for events in self._path_step_events.values():
+            for event in events:
+                sub.on_event(event)
+        unlooped = [
+            e
+            for path, positions in self._unlooped_pos.items()
+            for voi, vi in positions
+            for e in self._meas_by_pos.get((path, voi, vi), ())
+        ]
+        for _, event in sorted(unlooped, key=lambda pair: pair[0]):
+            sub.on_event(event)
+        sub._vector_position_hint = set(self._vector_positions)
+        executed = len(sub._build_step_results_from_events())
+        sub._collected_items = self._collected_items
+        return sub._build_step_results_from_events()[executed:]
 
 
 def _ended_params(acc: EventAccumulator) -> tuple[Any, str | None]:
@@ -96,15 +279,16 @@ def _step_key(row: StepRow | VectorRow) -> _StepKey:
     return (row.step_path or "", row.step_retry or 0, row.vector_outer_index)
 
 
-def _part_of(path: str | None, vector_index: int | None) -> PartKey:
-    return (path or "", None if vector_index is None else vector_index // VECTOR_BUCKET_WIDTH)
+def _part_of(path: str | None, vector_index: int | None, width: int) -> PartKey:
+    return (path or "", None if vector_index is None else vector_index // width)
 
 
 class LiveRunProjection:
     """Per-run incremental projection: :meth:`refresh` folds the accumulator's changes
     in, then :attr:`header`, :attr:`docs` and :attr:`hashes` describe the run now."""
 
-    def __init__(self) -> None:
+    def __init__(self, vector_bucket_width: int = DEFAULT_VECTOR_BUCKET_WIDTH) -> None:
+        self._width = vector_bucket_width
         self._rows: dict[PartKey, _PartRows] = {}
         self._docs: dict[PartKey, dict[str, LiveDoc]] = {}
         self._hashes: dict[PartKey, dict[str, str]] = {}
@@ -121,8 +305,15 @@ class LiveRunProjection:
     # -- projection --------------------------------------------------------
 
     def refresh(self, acc: EventAccumulator) -> bool:
-        """Re-project what changed in ``acc`` since the last refresh. ``True`` when
-        anything did (the header / docs may differ)."""
+        """Re-project what changed in ``acc`` since the last refresh. ``acc`` must be a
+        :class:`PartitionedAccumulator` with this projection's ``vector_bucket_width``
+        (the pool hands out the base type). ``True`` when anything did (the header /
+        docs may differ)."""
+        if not isinstance(acc, PartitionedAccumulator):
+            raise TypeError(
+                f"live projection needs a PartitionedAccumulator, got {type(acc).__name__}"
+            )
+        assert acc.vector_bucket_width == self._width, "accumulator / projection width differ"
         parts, ghosts_dirty, run_dirty = acc.take_dirty_parts()
         ghost = acc.ghost_entries() if ghosts_dirty else self._ghost
         ghost_changed = ghost != self._ghost
@@ -192,7 +383,7 @@ class LiveRunProjection:
                         by_bucket.pop(part[1], None)
         call_sum: dict[_StepKey, int] = {}
         for vec in detail.vectors:
-            part = _part_of(vec.step_path, vec.vector_index)
+            part = _part_of(vec.step_path, vec.vector_index, self._width)
             new.setdefault(part, _PartRows()).vectors.append(vec)
             bucket = part[1]
             assert bucket is not None
@@ -202,21 +393,21 @@ class LiveRunProjection:
             call_sum[_step_key(vec)] = call_sum.get(_step_key(vec), 0) + count
         for step in detail.steps:  # keep only the step's OWN count; doc build adds vectors'
             own = (step.measurement_count or 0) - call_sum.get(_step_key(step), 0)
-            new.setdefault(_part_of(step.step_path, None), _PartRows()).steps.append(
+            new.setdefault(_part_of(step.step_path, None, self._width), _PartRows()).steps.append(
                 step.model_copy(update={"measurement_count": own})
             )
         for meas in detail.measurements:
             new.setdefault(
-                _part_of(meas.step_path, meas.vector_index), _PartRows()
+                _part_of(meas.step_path, meas.vector_index, self._width), _PartRows()
             ).measurements.append(meas)
         for inp in detail.inputs:
-            new.setdefault(_part_of(inp.step_path, inp.vector_index), _PartRows()).inputs.append(
-                inp
-            )
+            new.setdefault(
+                _part_of(inp.step_path, inp.vector_index, self._width), _PartRows()
+            ).inputs.append(inp)
         for out in detail.outputs:
-            new.setdefault(_part_of(out.step_path, out.vector_index), _PartRows()).outputs.append(
-                out
-            )
+            new.setdefault(
+                _part_of(out.step_path, out.vector_index, self._width), _PartRows()
+            ).outputs.append(out)
         reorder = False
         for part, rows in new.items():
             reorder |= self._rank(rows, add=True)  # add first: unchanged positions stay put
@@ -294,7 +485,8 @@ class LiveRunProjection:
                     measurements=rows.measurements,
                     inputs=rows.inputs,
                     outputs=rows.outputs,
-                )
+                ),
+                vector_bucket_width=self._width,
             )
             self._docs[part] = docset.docs
             self._hashes[part] = {r: content_hash(d) for r, d in docset.docs.items()}

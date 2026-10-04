@@ -24,8 +24,9 @@ from testerkit.data.events import (
     VectorEnded,
     VectorStarted,
 )
-from testerkit.data.live_projection import LiveRunProjection, project_run
+from testerkit.data.live_projection import LiveRunProjection, PartitionedAccumulator, project_run
 from testerkit.data.live_rows import (
+    DEFAULT_VECTOR_BUCKET_WIDTH,
     build_header,
     content_hash,
     rejoin,
@@ -52,7 +53,7 @@ def _assert_equivalent(
 ) -> None:
     full = project_run(acc)
     assert full is not None
-    docset = to_live_docs(full)
+    docset = to_live_docs(full, vector_bucket_width=proj._width)
     assert {r: content_hash(d) for r, d in docset.docs.items()} == proj.hashes, where
     assert proj.header == build_header(full, truncated=docset.truncated), where
     assert proj.header is not None
@@ -63,11 +64,17 @@ def _assert_equivalent(
         assert rejoin(proj.header.run, proj.docs.values()) == sort_detail(full), where
 
 
-def _replay(events: list[Any], *, batches: list[int] | None = None, rejoined: bool = True) -> None:
+def _replay(
+    events: list[Any],
+    *,
+    batches: list[int] | None = None,
+    rejoined: bool = True,
+    width: int = DEFAULT_VECTOR_BUCKET_WIDTH,
+) -> None:
     """Feed ``events``; after every batch (default: every event) the incremental
     projection must equal the whole-run one."""
-    pool = AccumulatorPool()
-    proj = LiveRunProjection()
+    pool = AccumulatorPool(lambda: PartitionedAccumulator(width))
+    proj = LiveRunProjection(width)
     dicts = as_dicts(events)
     sizes = batches or [1] * len(dicts)
     i = 0
@@ -114,6 +121,24 @@ def _with_ghosts(events: list[Any]) -> list[Any]:
 def test_every_prefix_of_the_representative_run() -> None:
     _replay(representative_events())
     _replay(representative_events(ended=False))
+
+
+@pytest.mark.parametrize("width", [1, 4, 100])
+def test_the_vector_bucket_width_changes_the_layout_not_the_projection(width: int) -> None:
+    """Any bucket width gives the same rows as the whole-run build; only the chunk
+    doc layout (how many docs) differs."""
+    events = [run_started(), *swept_step_events("s", 0, vectors=10, t=1)]
+    _replay(events, width=width)
+    pool = AccumulatorPool()
+    for evt in as_dicts(events):
+        pool.dispatch(evt)
+    acc = pool.get(RID)
+    assert acc is not None
+    full = project_run(acc)
+    assert full is not None
+    docs = to_live_docs(full, vector_bucket_width=width).docs.values()
+    buckets = {d.bucket for d in docs if d.kind == "chunk" and d.key.step_path == "s"}
+    assert buckets == {f"v{i}" for i in range(-(-10 // width))}
 
 
 def test_never_ran_steps_match_the_whole_run_build() -> None:
@@ -167,7 +192,7 @@ def test_out_of_order_positions_reindex_earlier_docs() -> None:
 def test_a_new_sweep_point_projects_only_its_bucket(monkeypatch: pytest.MonkeyPatch) -> None:
     """The cost guard behind M6: after the first projection, one more sweep point
     re-projects exactly one partition, whatever the sweep length."""
-    pool = AccumulatorPool()
+    pool = AccumulatorPool(PartitionedAccumulator)
     for evt in as_dicts(
         [run_started(), *swept_step_events("s", 0, vectors=200, t=1, finish=False)]
     ):
@@ -177,13 +202,13 @@ def test_a_new_sweep_point_projects_only_its_bucket(monkeypatch: pytest.MonkeyPa
     proj = LiveRunProjection()
     proj.refresh(acc)
     calls: list[tuple[str, int | None]] = []
-    real = EventAccumulator.partition
+    real = PartitionedAccumulator.partition
 
-    def spy(self: EventAccumulator, path: str, bucket: int | None) -> EventAccumulator:
+    def spy(self: PartitionedAccumulator, path: str, bucket: int | None) -> EventAccumulator:
         calls.append((path, bucket))
         return real(self, path, bucket)
 
-    monkeypatch.setattr(EventAccumulator, "partition", spy)
+    monkeypatch.setattr(PartitionedAccumulator, "partition", spy)
     for evt in as_dicts(sweep_point_events("s", 0, 200, t=50)):
         pool.dispatch(evt)
     assert proj.refresh(acc) is True
@@ -194,7 +219,7 @@ def test_a_new_sweep_point_projects_only_its_bucket(monkeypatch: pytest.MonkeyPa
 
 def test_header_tracks_run_end_without_reprojecting_rows() -> None:
     events = representative_events(ended=False)
-    pool = AccumulatorPool()
+    pool = AccumulatorPool(PartitionedAccumulator)
     proj = LiveRunProjection()
     for evt in as_dicts(events):
         pool.dispatch(evt)

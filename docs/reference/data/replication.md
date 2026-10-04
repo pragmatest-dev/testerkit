@@ -40,6 +40,12 @@ A channel stream sends once its pending segment files total `--channel-flush-byt
 
 Up to four streams upload in parallel; each stream has one request in flight. Segments that predate `sample_offset` are sent one file per request.
 
+The event pass sends every event type in the log, including `run.materialized`; nothing is filtered out before sending.
+
+## Live run pushes
+
+While a run executes, `testerkit forward` pushes its rows to the server's live view as they change (`--live`, on by default; not used with `--once`). The runs push groups a sweep's vector rows into chunk documents of `--live-vector-bucket-width` sweep points (`TESTERKIT_LIVE_VECTOR_BUCKET_WIDTH`, default 16). A wider chunk means fewer documents written, which the server bills per document, but each change rewrites a larger document; a narrower one is the reverse. The per-push debug line and the summary logged at exit show the effect in documents and bytes. Set it before a run starts, because a chunk document's id embeds its bucket. The other live run settings are listed in [the CLI reference](../cli.md#testerkit-forward).
+
 ## Forwarding files
 
 Each file the bench creates is uploaded once to `/ingest/files`. The request carries the files-catalog columns under their local names — `uri`, `name`, `session_id`, `run_id`, `mime`, `extension`, `size_bytes`, `instrument_role`, `resource`, `attributes`, `schema_version` — and the file's creation time as `created_at` (UTC, timezone-aware) — the modification time of the blob on the bench — so the server records when the bench made the file, not when it received it. `FileRecord.created_at` holds that time. The cursor is `files/_forward_cursor.json`, the list of uploaded URIs.

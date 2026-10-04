@@ -358,10 +358,19 @@ def test_settings_resolve_flag_then_env_then_default(monkeypatch: pytest.MonkeyP
         "TESTERKIT_LIVE_KEEPALIVE_AFTER_S",
         "TESTERKIT_LIVE_CHUNK_MAX_BYTES",
         "TESTERKIT_LIVE_MAX_WRITES_PER_PUSH",
+        "TESTERKIT_LIVE_VECTOR_BUCKET_WIDTH",
     ):
         monkeypatch.delenv(name, raising=False)
     d = LiveSettings.resolve()
     assert (d.linger_ms, d.max_in_flight, d.keepalive_after_s) == (0, 1, 45)
+    assert d.vector_bucket_width == 16
+    assert LiveSettings.resolve(vector_bucket_width=4).vector_bucket_width == 4
+    monkeypatch.setenv("TESTERKIT_LIVE_VECTOR_BUCKET_WIDTH", "8")
+    assert LiveSettings.resolve().vector_bucket_width == 8
+    assert LiveSettings.resolve(vector_bucket_width=4).vector_bucket_width == 4  # flag wins
+    monkeypatch.setenv("TESTERKIT_LIVE_VECTOR_BUCKET_WIDTH", "0")
+    assert LiveSettings.resolve().vector_bucket_width == 16  # non-positive falls through
+    monkeypatch.delenv("TESTERKIT_LIVE_VECTOR_BUCKET_WIDTH")
     monkeypatch.setenv("TESTERKIT_LIVE_KEEPALIVE_AFTER_S", "20")
     monkeypatch.setenv("TESTERKIT_LIVE_LINGER_MS", "junk")
     monkeypatch.setenv("TESTERKIT_LIVE_MAX_WRITES_PER_PUSH", "9999")
@@ -369,6 +378,24 @@ def test_settings_resolve_flag_then_env_then_default(monkeypatch: pytest.MonkeyP
     assert e.keepalive_after_s == 20 and e.linger_ms == 0 and e.max_writes_per_push == 400
     assert LiveSettings.resolve(keepalive_after=7).keepalive_after_s == 7
     assert LiveSettings.resolve(keepalive_after=-1).keepalive_after_s == 20
+
+
+def test_the_vector_bucket_width_sets_how_many_chunk_docs_a_sweep_sends() -> None:
+    """The setting's effect is visible in the per-push docs: 20 sweep points are 2 chunk
+    docs at width 16 and 5 at width 4 (what the summary's ``docs`` total counts)."""
+    counts = {}
+    for width in (16, 4):
+        clock, server = FakeClock(), FakeServer()
+        pusher = _pusher(clock, server, settings=LiveSettings(vector_bucket_width=width))
+        _feed(pusher, [run_started(), *_sweep(20)])
+        pusher.tick()
+        docs = [d for p in server.pushes for d in p.upserts]
+        counts[width] = {
+            d.bucket for d in docs if d.kind == "chunk" and (d.bucket or "").startswith("v")
+        }
+        assert pusher.stats.docs >= len(docs)
+    assert counts[16] == {"v0", "v1"}
+    assert counts[4] == {f"v{i}" for i in range(5)}
 
 
 def test_chunk_settings_split_a_large_change_set() -> None:

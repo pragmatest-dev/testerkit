@@ -86,8 +86,9 @@ from testerkit.data.live_files import (
     stream_doc,
 )
 from testerkit.data.live_files import MAX_BODY_BYTES as LIVE_FILES_MAX_BODY_BYTES
-from testerkit.data.live_projection import LiveRunProjection
+from testerkit.data.live_projection import LiveRunProjection, PartitionedAccumulator
 from testerkit.data.live_rows import (
+    DEFAULT_VECTOR_BUCKET_WIDTH,
     MAX_BODY_BYTES,
     MAX_WRITES_PER_PUSH,
     LivePush,
@@ -132,9 +133,6 @@ _CHANNEL_WORKERS = 4
 # A segment file unreadable for longer than this, with later files behind it, is a torn
 # crash remnant: skip it (loudly) rather than block its stream forever.
 _UNREADABLE_SKIP_S = 600.0
-# The bench's own derivation signal — dropped so the SERVER re-derives runs itself
-# (forwarding it would evict the server's accumulator before it materializes).
-_BENCH_LOCAL_EVENT_TYPES = frozenset({"run.materialized"})
 
 log = logging.getLogger("testerkit.forward")
 
@@ -391,22 +389,6 @@ def _forward_once(
     table = read_segments(events_dir, cursor=cursor if use_cursor else None, scanner=scanner)
     if table is None or table.num_rows == 0:
         return None
-    # Drop the bench's own derivation signals so the server re-derives fresh.
-    et = table.column("event_type").to_pylist()
-    keep = [t not in _BENCH_LOCAL_EVENT_TYPES for t in et]
-    if not all(keep):
-        table = table.filter(keep)
-    if table.num_rows == 0:
-        # Nothing but bench-local events past the cursor — still advance past them
-        # (but only when we own a cursor; --no-cursor never writes one).
-        if use_cursor:
-            _save_cursor(
-                cursor_path,
-                _advance_cursor(
-                    cursor, read_segments(events_dir, cursor=cursor, scanner=scanner), set()
-                ),
-            )
-        return None
     due = select_due_writers(
         table,
         now=clock(),
@@ -417,10 +399,9 @@ def _forward_once(
     if due is None:
         return None
     table = due
-    # Chunk the ORDERED, already-filtered table so each POST body ≤ max_bytes and
-    # each chunk advances the cursor monotonically per writer_key (see
-    # ``chunk_table_by_bytes``). Advance from the FILTERED chunk (never a raw one)
-    # so a rejected row is never leap-frogged by a later bench-local offset.
+    # Chunk the ORDERED table so each POST body ≤ max_bytes and each chunk advances
+    # the cursor monotonically per writer_key (see ``chunk_table_by_bytes``). Every
+    # local event type is forwarded, ``run.materialized`` included.
     agg: dict = {"inserted": 0, "deduped": 0, "rejected_ids": []}
     for chunk in chunk_table_by_bytes(table, max_bytes=max_bytes):
         body = _to_ipc_bytes(chunk)
@@ -1099,11 +1080,13 @@ _LIVE_MAX_IN_FLIGHT_ENV = "TESTERKIT_LIVE_MAX_IN_FLIGHT"
 _LIVE_KEEPALIVE_AFTER_ENV = "TESTERKIT_LIVE_KEEPALIVE_AFTER_S"
 _LIVE_CHUNK_MAX_BYTES_ENV = "TESTERKIT_LIVE_CHUNK_MAX_BYTES"
 _LIVE_MAX_WRITES_ENV = "TESTERKIT_LIVE_MAX_WRITES_PER_PUSH"
+_LIVE_VECTOR_BUCKET_WIDTH_ENV = "TESTERKIT_LIVE_VECTOR_BUCKET_WIDTH"
 _DEFAULT_LIVE_LINGER_MS = 0.0
 _DEFAULT_LIVE_MAX_IN_FLIGHT = 1
 _DEFAULT_LIVE_KEEPALIVE_AFTER_S = 45.0
 _DEFAULT_LIVE_CHUNK_MAX_BYTES = MAX_BODY_BYTES
 _DEFAULT_LIVE_MAX_WRITES = MAX_WRITES_PER_PUSH
+_DEFAULT_LIVE_VECTOR_BUCKET_WIDTH = DEFAULT_VECTOR_BUCKET_WIDTH
 
 
 class LiveSettings(BaseModel):
@@ -1122,6 +1105,11 @@ class LiveSettings(BaseModel):
       renews the lease, and a keep-alive later than the lease lapses it.
     - ``chunk_max_bytes`` (4 MiB) / ``max_writes_per_push`` (400, also the server's cap):
       a larger change set goes out as sequential parts no bigger than this.
+    - ``vector_bucket_width`` (16): sweep points per live chunk doc. A wider chunk is
+      fewer documents written (the server bills per document written) but each change
+      rewrites a larger doc; a narrower one is the reverse. The effect shows in the
+      per-push ``docs=`` / ``bytes=`` and the summary's ``docs`` / ``bytes``. Set it
+      before a run starts: a run's chunk doc ids embed the bucket.
     """
 
     linger_ms: float = _DEFAULT_LIVE_LINGER_MS
@@ -1129,6 +1117,7 @@ class LiveSettings(BaseModel):
     keepalive_after_s: float = _DEFAULT_LIVE_KEEPALIVE_AFTER_S
     chunk_max_bytes: int = _DEFAULT_LIVE_CHUNK_MAX_BYTES
     max_writes_per_push: int = _DEFAULT_LIVE_MAX_WRITES
+    vector_bucket_width: int = _DEFAULT_LIVE_VECTOR_BUCKET_WIDTH
 
     @classmethod
     def resolve(
@@ -1139,6 +1128,7 @@ class LiveSettings(BaseModel):
         keepalive_after: float | None = None,
         chunk_max_bytes: int | None = None,
         max_writes: int | None = None,
+        vector_bucket_width: int | None = None,
     ) -> LiveSettings:
         """Each knob: flag → env → default; non-positive or unparseable falls through."""
         return cls(
@@ -1169,6 +1159,14 @@ class LiveSettings(BaseModel):
                     )
                 ),
                 MAX_WRITES_PER_PUSH,
+            ),
+            vector_bucket_width=int(
+                _resolve_positive(
+                    vector_bucket_width,
+                    _LIVE_VECTOR_BUCKET_WIDTH_ENV,
+                    _DEFAULT_LIVE_VECTOR_BUCKET_WIDTH,
+                    cast=int,
+                )
             ),
         )
 
@@ -1210,9 +1208,9 @@ class _LiveRun:
     dirty, when the server last acknowledged anything, the retry / CPU gates, and the
     measured projection cost."""
 
-    def __init__(self) -> None:
+    def __init__(self, vector_bucket_width: int = _DEFAULT_LIVE_VECTOR_BUCKET_WIDTH) -> None:
         self.sync = LiveSyncState()
-        self.projection = LiveRunProjection()
+        self.projection = LiveRunProjection(vector_bucket_width)
         self.pending = False
         self.dirty_since = 0.0  # clock time the run became dirty (for the linger window)
         self.last_ack: float | None = None  # last push the server acknowledged (renews the lease)
@@ -1259,7 +1257,8 @@ class LivePusher:
         self._clock = clock
         self._perf = perf
         self._wall_ns = wall_ns
-        self._pool = AccumulatorPool()
+        width = self._settings.vector_bucket_width
+        self._pool = AccumulatorPool(lambda: PartitionedAccumulator(width))
         self._events: queue.SimpleQueue[dict[str, Any]] = queue.SimpleQueue()
         self._changes: dict[str, int] = {}  # events folded per run since its last push
         self._runs: dict[str, _LiveRun] = {}
@@ -1317,7 +1316,7 @@ class LivePusher:
             self._changes.pop(rid, None)
         now = self._clock()
         for rid in dirty:
-            run = self._runs.setdefault(rid, _LiveRun())
+            run = self._runs.setdefault(rid, _LiveRun(self._settings.vector_bucket_width))
             if not run.pending:
                 run.pending = True
                 run.dirty_since = now
@@ -1471,8 +1470,9 @@ class LivePusher:
         self._wake.set()
         st = self.stats
         log.info(
-            "live summary: pushes=%d keepalives=%d failures=%d docs=%d bytes=%d "
-            "send_ms_total=%.0f send_ms_max=%.0f coalesced_changes=%d",
+            "live summary: vector_bucket_width=%d pushes=%d keepalives=%d failures=%d "
+            "docs=%d bytes=%d send_ms_total=%.0f send_ms_max=%.0f coalesced_changes=%d",
+            self._settings.vector_bucket_width,
             st.pushes,
             st.keepalives,
             st.failures,
@@ -2184,6 +2184,15 @@ class FilesLivePusher:
     f"{_DEFAULT_LIVE_MAX_WRITES}, or ${_LIVE_MAX_WRITES_ENV}).",
 )
 @click.option(
+    "--live-vector-bucket-width",
+    type=int,
+    default=None,
+    help=f"Sweep points per live chunk document (default {_DEFAULT_LIVE_VECTOR_BUCKET_WIDTH}, "
+    f"or ${_LIVE_VECTOR_BUCKET_WIDTH_ENV}). Wider means fewer documents written (the server "
+    f"bills per document) but each change rewrites a larger one; narrower is the reverse. "
+    f"The per-push docs/bytes log shows the effect. Set before a run starts.",
+)
+@click.option(
     "--live-files-linger-ms",
     type=float,
     default=None,
@@ -2256,6 +2265,7 @@ def forward(  # noqa: PLR0913
     live_keepalive_after: float | None,
     live_chunk_max_bytes: int | None,
     live_max_writes: int | None,
+    live_vector_bucket_width: int | None,
     live_files_linger_ms: float | None,
     live_files_max_in_flight: int | None,
     live_files_chunk_max_bytes: int | None,
@@ -2340,6 +2350,7 @@ def forward(  # noqa: PLR0913
             keepalive_after=live_keepalive_after,
             chunk_max_bytes=live_chunk_max_bytes,
             max_writes=live_max_writes,
+            vector_bucket_width=live_vector_bucket_width,
         )
         live_pusher = LivePusher(
             lambda push: _post_live(server, token, push, timeout=timeout),

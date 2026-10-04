@@ -24,7 +24,7 @@ from testerkit.data import live_rows
 from testerkit.data._accumulator_pool import AccumulatorPool
 from testerkit.data.backends.parquet import materialize_run_to_parquet
 from testerkit.data.events import MeasurementRecorded
-from testerkit.data.live_projection import LiveRunProjection, project_run
+from testerkit.data.live_projection import LiveRunProjection, PartitionedAccumulator, project_run
 from testerkit.data.live_rows import (
     LiveDoc,
     LiveKey,
@@ -428,7 +428,7 @@ def test_measure_live_doc_sizes_and_cpu() -> None:
         ("typical 20x15 vectors", typical, "step_19", 19, 15),
         ("5000-vector sweep", long_sweep, "long_sweep", 0, 5000),
     ):
-        pool = AccumulatorPool()
+        pool = AccumulatorPool(PartitionedAccumulator)
         for evt in as_dicts(events):
             pool.dispatch(evt)
         acc = pool.get(RID)
