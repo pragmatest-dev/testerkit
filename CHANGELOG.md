@@ -64,6 +64,17 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Changed
 
+- Channel display reduction is M4 everywhere, replacing LTTB. `max_points` on
+  `ChannelStore.query` / `ChannelIndex.query` / `channels.query` / `testerkit_channels` and the
+  operator UI channel chart now reduce a window with M4 (`m4_table` in
+  `testerkit.data.channels.window`, shared with testerkit-server; numeric channels use
+  tsdownsample's `M4Downsampler` / `NaNM4Downsampler`): the time range is cut into
+  buckets and each keeps its first, last, minimum and maximum row, so single-sample spikes
+  survive and nothing is smoothed. The result has at most `max_points` rows and may have fewer.
+  Stored channels are never reduced. New `channels.display_max_points` in `testerkit.yaml`
+  (default 20000): the channel page draws every row up to it and reduces above it (it was a
+  fixed 1,000-row LTTB cap). `decimate_table` / `lttb_indices` are removed.
+
 - `testerkit forward` now sends every event type, including `run.materialized`, which it used to
   drop. The server's accumulator ignores it and runs are no longer derived from events on ingest.
 - The live-run partition bookkeeping and the 16-point bucket constant moved out of the core

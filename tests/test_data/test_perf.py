@@ -389,8 +389,8 @@ class TestChannelStorePerf:
         store.close()
 
     @pytest.mark.benchmark(group="channel-query")
-    def test_query_with_lttb(self, tmp_path: Path, benchmark):
-        """Query 10k samples decimated to 500 via LTTB."""
+    def test_query_with_m4(self, tmp_path: Path, benchmark):
+        """Query 10k samples decimated to 500 via M4."""
         store = ChannelStore(tmp_path, uuid4(), flush_threshold=100)
         store.open()
         for i in range(10_000):

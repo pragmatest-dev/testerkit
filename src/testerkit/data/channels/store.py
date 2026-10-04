@@ -29,7 +29,7 @@ import pyarrow.ipc as ipc
 from testerkit.data._ipc_writer import BufferedIPCWriter
 from testerkit.data._push_relay import PushRelay
 from testerkit.data.channels import flight_manager
-from testerkit.data.channels.index import ChannelIndex, _decimate_table, _to_utc
+from testerkit.data.channels.index import ChannelIndex, _to_utc
 from testerkit.data.channels.models import (
     CHANNEL_SCHEMA_VERSION,
     CHANNELS_PUT_COMMAND,
@@ -43,6 +43,7 @@ from testerkit.data.channels.models import (
     sample_schema,
     samples_to_batch,
 )
+from testerkit.data.channels.window import m4_table
 from testerkit.data.events import ChannelCheckpoint, ChannelEnded, ChannelStarted
 from testerkit.data.ref import classify_value, make_channel_uri
 from testerkit.models.data_options import ChannelOptions
@@ -1110,10 +1111,10 @@ class ChannelStore:
             start: Filter rows after this time.
             end: Filter rows before this time.
             last_n: Return only the last N rows.
-            max_points: Downsample to at most this many rows using LTTB
-                (Largest Triangle Three Buckets). Preserves peaks and valleys
-                for faithful visual representation. Applied after all other
-                filters. Requires a ``value`` or ``samples`` column.
+            max_points: Reduce to at most this many rows with M4
+                (first/last/min/max per time bucket). Keeps shape and
+                single-sample spikes; never smooths. Applied after all other
+                filters. Stored data is never reduced.
             sample_offset: Internal cursor — pin the result to the one row at
                 this sample_offset (used by materialization to follow a
                 single-sample ticket). NOT exposed on the public
@@ -1208,9 +1209,9 @@ class ChannelStore:
         if last_n is not None and len(result) > last_n:
             result = result.slice(len(result) - last_n)
 
-        # LTTB decimation
+        # M4 display reduction
         if max_points is not None and len(result) > max_points:
-            result = _decimate_table(result, max_points)
+            result = m4_table(result, max_points)
 
         return result
 

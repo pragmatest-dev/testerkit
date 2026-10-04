@@ -41,14 +41,14 @@ Event data and channel (waveform) data each have their own shared service — se
 
 ## Downsampling waveforms for display
 
-A captured waveform can have millions of samples — too many to plot. The `max_points` parameter thins it to a target count using LTTB (Largest Triangle Three Buckets), a downsampling algorithm that preserves peaks and dips so the displayed shape still matches the real signal.
+A captured waveform can have millions of samples — too many to plot. The `max_points` parameter reduces the returned rows to at most a target count using M4 (Jugel et al., VLDB 2014). It cuts the time range into buckets and keeps each bucket's first, last, minimum and maximum row, so peaks and dips survive and the displayed shape matches the real signal. The stored channel is never reduced, only the rows returned.
 
 ```python
-# Query with decimation for visualization
+# Query with display reduction for visualization
 table = channel_store.query(
     "scope.ch1_waveform",
     session_id="abc123",
-    max_points=1000,  # LTTB downsample to 1000 points
+    max_points=1000,  # M4 reduction to at most 1000 rows
 )
 ```
 

@@ -337,7 +337,7 @@ class TestDecimation:
         assert len(full) == 1000
 
         decimated = store.query("sensor.temp", max_points=100)
-        assert len(decimated) == 100
+        assert 0 < len(decimated) <= 100
         store.close()
 
     def test_max_points_preserves_first_last(self, tmp_path: Path):
@@ -347,14 +347,14 @@ class TestDecimation:
 
         result = store.query("ch.x", max_points=50)
         values = result.column("value").to_pylist()
-        # LTTB always keeps first and last
+        # M4 always keeps first and last
         assert values[0] == 0.0
         assert values[-1] == 499.0
-        assert len(result) == 50
+        assert 0 < len(result) <= 50
         store.close()
 
     def test_max_points_preserves_spike(self, tmp_path: Path):
-        """LTTB should preserve an outlier spike that stride would miss."""
+        """M4 preserves an outlier spike that stride would miss."""
         store = _make_store(tmp_path)
         # 200 points of flat signal with one spike at index 100
         for i in range(200):
@@ -383,9 +383,9 @@ class TestDecimation:
             store.write("ch.combo", float(i))
 
         result = store.query("ch.combo", last_n=200, max_points=50)
-        assert len(result) == 50
+        assert 0 < len(result) <= 50
         values = result.column("value").to_pylist()
-        # last_n=200 gives [300..499], then LTTB to 50
+        # last_n=200 gives [300..499], then M4 to <=50
         assert values[0] == 300.0
         assert values[-1] == 499.0
         store.close()

@@ -63,7 +63,7 @@ plt.plot(t["received_at"], t["value"])
 plt.show()
 ```
 
-`max_points` caps how many points come back so charts stay fast and still show every peak and valley — set it when plotting (e.g. `max_points=500`); omit it for analysis when you need every sample. The downsampling algorithm is [LTTB](../../concepts/data/data-stores.md).
+`max_points` caps how many rows come back so charts stay fast and still show every peak and valley — set it when plotting (e.g. `max_points=500`); omit it for analysis when you need every sample. Channels are always stored raw; `max_points` reduces only the rows returned. The reduction is M4: the window's time range is cut into buckets and each bucket keeps its first, last, minimum and maximum row, so a single-sample spike survives and nothing is smoothed or invented. The result holds at most `max_points` rows and can hold fewer (a non-numeric channel keeps each bucket's first and last row only). The operator UI's channel page applies the same reduction to what it draws, but only above the `channels.display_max_points` limit in `testerkit.yaml` (default `20000`); at or below it every row is drawn.
 
 ### Filtering by session and time
 
@@ -107,11 +107,11 @@ client.close()
 | Time range start | Filter rows on or after this time | `start=datetime` | `?since=ISO` |
 | Time range end | Filter rows on or before this time | `end=datetime` | `?until=ISO` |
 | `last_n` | Last N rows only | `last_n=int` | `?last_n=int` |
-| `max_points` | Point cap for charts (LTTB) | `max_points=int` | `?max_points=int` |
+| `max_points` | Row cap for charts (M4) | `max_points=int` | `?max_points=int` |
 
 Filters apply in order: session → time range → last_n → max_points.
 
 ## See also
 - [Choosing a channel verb](choosing-a-channel-verb.md) — when to use query vs latest/live/window
-- [Data stores](../../concepts/data/data-stores.md) — where channels fit and how LTTB downsampling works
+- [Data stores](../../concepts/data/data-stores.md) — where channels fit and how channel display reduction works
 - [Flight streaming](../../concepts/data/flight-streaming.md) — cross-process access model

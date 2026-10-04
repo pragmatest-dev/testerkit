@@ -3,8 +3,8 @@
 **URL:** `/channels/{channel_id}`
 
 The drill-down view for a single channel. Shows the channel's
-descriptor, a full time-series chart (decimated for large series),
-and a raw-data table — all filterable by session and date range.
+descriptor, a full time-series chart (reduced for very large series),
+and a table of the same rows — all filterable by session and date range.
 
 You reach this page by clicking a row in [/channels](list.md).
 
@@ -36,11 +36,13 @@ button. To see one session's samples, reach this page from that run.
 
 ## Chart
 
-Time-series chart of the filtered samples. TesterKit decimates large
-series to ~1,000 points (LTTB) so the chart stays responsive even for
-long-running captures. The
-visible decimation preserves visual shape: peaks and troughs at
-their original positions, intermediate points dropped.
+Time-series chart of the filtered samples. Every sample is drawn up to
+the `channels.display_max_points` limit in `testerkit.yaml` (default
+20,000 rows). Above it, TesterKit reduces the window with M4 so the
+chart stays responsive for long-running captures: the time range is cut
+into pixel-column buckets and each bucket keeps its first, last, minimum
+and maximum sample. Peaks and troughs stay at their original positions;
+nothing is smoothed. Stored data is never reduced.
 
 For **array / waveform channels** (e.g. scope captures), the chart
 switches mode automatically: the 10 most recent captures overlay in
@@ -51,11 +53,10 @@ shows drift over time.
 
 ## Data table
 
-Below the chart, a paginated table of the same data — same filters,
-no decimation. Columns: Received, Value, Source, and Session (shown as
+Below the chart, a paginated table of the same rows — same filters,
+so above the display limit it lists the M4-reduced rows the chart draws. Columns: Received, Value, Source, and Session (shown as
 the UUT serial + run start, not a UUID). Useful for copying specific
-(timestamp, value) pairs into a notebook or for spotting outliers the
-chart's decimation smoothed over.
+(timestamp, value) pairs into a notebook or for spotting outliers.
 
 ## Bookmarkable URL state
 
@@ -70,8 +71,8 @@ Bookmark the URL to share a specific channel + filter combination.
 
 ## Underlying data
 
-The samples shown here come from the channel store. The chart is
-decimated to ~1,000 points; the raw-data table is not.
+The samples shown here come from the channel store. The chart and table show the stored rows as they are up to the display
+limit, and the M4-reduced window above it.
 
 For the storage layout, see
 [Concepts → Data stores](../../../concepts/data/data-stores.md).

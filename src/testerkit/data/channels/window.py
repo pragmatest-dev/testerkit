@@ -1,75 +1,98 @@
-"""Shared channel windowed-read transforms — decode + decimate.
+"""Shared channel windowed-read transforms — decode + display reduction.
 
 The catalog-family (Arrow/Flight side) counterpart of ``run_projection`` for the
 fact-table family: the shape-faithful transforms applied when reading a channel
 window, single-sourced so the local :class:`~testerkit.data.channels.index.ChannelIndex`
-and the cloud serving tier decode and decimate a channel window *identically*. A
+and the cloud serving tier decode and reduce a channel window *identically*. A
 bench and the cloud can never return a differently-shaped window from the same
 segments.
 
-Pure and dependency-light: no DuckDB, no I/O. The heavy decimation deps
-(``numpy`` / ``tsdownsample``) are imported lazily, only on the ``max_points``
-path, exactly as they were when these lived in ``index.py``.
+Pure and dependency-light: no DuckDB, no I/O.
 """
 
 from __future__ import annotations
 
 import json
-from collections.abc import Sequence
 from typing import Any
 
+import numpy as np
 import pyarrow as pa
+import pyarrow.compute as pc
+from tsdownsample import M4Downsampler, NaNM4Downsampler
 
 from testerkit.data._catalog_keys import CHANNEL_SAMPLE_KEY
 
 
-def lttb_indices(values: Sequence[float], n_out: int) -> list[int]:
-    """Largest Triangle Three Buckets downsampling — return selected indices.
+def _numeric_values(table: pa.Table) -> np.ndarray | None:
+    """``value`` as float64 (null -> NaN), or ``None`` when it is not numeric."""
+    if "value" not in table.column_names:
+        return None
+    col = table.column("value")
+    if not (pa.types.is_integer(col.type) or pa.types.is_floating(col.type)):
+        return None
+    return pc.cast(col, pa.float64()).fill_null(float("nan")).to_numpy(zero_copy_only=False)
 
-    Visually lossless: preserves peaks, valleys, and shape better than naive
-    stride decimation. Delegates to ``tsdownsample`` (compiled LTTB); first and
-    last points are always kept.
 
-    Reference: Sveinn Steinarsson, "Downsampling Time Series for Visual
-    Representation", MSc thesis, University of Iceland, 2013.
+def _bucket_ids(table: pa.Table, buckets: int) -> np.ndarray:
+    """Pixel-column id (0..buckets-1, non-decreasing) per row, by ``received_at`` when the
+    table has it and it spans a range, else by row position."""
+    n = table.num_rows
+    if "received_at" in table.column_names:
+        t = pc.cast(table.column("received_at"), pa.int64()).to_numpy(zero_copy_only=False)
+        t0, t1 = int(t.min()), int(t.max())
+        if t1 > t0:
+            ids = ((t - t0).astype(np.float64) * buckets / (t1 - t0)).astype(np.int64)
+            return np.minimum(ids, buckets - 1)
+    return np.minimum(np.arange(n, dtype=np.int64) * buckets // n, buckets - 1)
+
+
+def m4_indices(table: pa.Table, max_points: int) -> list[int]:
+    """Row indices M4 keeps (ascending), at most ``4 * (max_points // 4)`` (never fewer than
+    4). ``table`` must be ordered by ``received_at`` ascending.
+
+    Numeric channels use tsdownsample's M4 (``NaNM4Downsampler`` when the window has
+    nulls, so a gap's NaN survives as a break); non-numeric channels keep each bucket's
+    first and last row."""
+    n = table.num_rows
+    n_out = max(4, (max_points // 4) * 4)
+    values = _numeric_values(table)
+    if values is not None:
+        x = None
+        if "received_at" in table.column_names:
+            t = pc.cast(table.column("received_at"), pa.int64()).to_numpy(zero_copy_only=False)
+            if t[-1] > t[0]:
+                x = t
+        if n_out < 8:  # one pixel column: tsdownsample's M4 needs >= 2 bins
+            keep = {0, n - 1}
+            if not np.isnan(values).all():
+                keep |= {int(np.nanargmin(values)), int(np.nanargmax(values))}
+            return sorted(keep)
+        ds = NaNM4Downsampler() if np.isnan(values).any() else M4Downsampler()
+        args = (values,) if x is None else (x, values)
+        idx = ds.downsample(*args, n_out=n_out)
+        return sorted({0, n - 1, *np.asarray(idx).tolist()})
+    ids = _bucket_ids(table, max(1, max_points // 4))
+    starts = np.concatenate(([0], np.flatnonzero(np.diff(ids)) + 1))
+    ends = np.concatenate((starts[1:], [n]))
+    return sorted({*starts.tolist(), *(ends - 1).tolist()})
+
+
+def m4_table(table: pa.Table, max_points: int) -> pa.Table:
+    """M4-reduce an Arrow channel table for DISPLAY to at most ``max_points`` rows (the
+    table itself when it already has that few).
+
+    Channels are always stored raw; this reduces only what is displayed or transferred above
+    a limit (docs/48 D25). M4 (Jugel et al., "M4: A Visualization-Oriented Time Series Data
+    Aggregation", VLDB 2014) cuts the window's ``received_at`` range into pixel-column
+    buckets and keeps each bucket's first, last, minimum and maximum row, so a line chart drawn
+    from the result is pixel-identical to one drawn from every row: shape and single-sample
+    spikes survive; it never smooths or averages. Non-numeric values (struct/array/string
+    channels) keep each bucket's first and last row only. Never invents rows: the result is a
+    subset of the input in the same order, and the window's first and last rows are kept.
     """
-    n = len(values)
-    if n <= n_out or n_out < 3:
-        return list(range(n))
-    # Heavy deps deferred off the module import path — only the decimation
-    # (query w/ max_points) path pays numpy/tsdownsample's load.
-    import numpy as np  # noqa: PLC0415
-    from tsdownsample import LTTBDownsampler  # noqa: PLC0415
-
-    indices = LTTBDownsampler().downsample(np.asarray(values, dtype=float), n_out=n_out)
-    return [int(i) for i in indices]
-
-
-def decimate_table(table: pa.Table, max_points: int) -> pa.Table:
-    """Apply LTTB decimation to an Arrow table.
-
-    Uses the ``value`` column for scalar channels, or row index for
-    struct/array channels (where there's no single numeric column).
-    """
-    n = len(table)
-    if n <= max_points:
+    if table.num_rows <= max_points:
         return table
-
-    # Find best column for LTTB area calculation
-    if "value" in table.schema.names:
-        col = table.column("value")
-        try:
-            values: Sequence[float] = [float(v.as_py()) for v in col]
-        except (TypeError, ValueError):
-            # Non-numeric value column — fall back to stride
-            indices = list(range(0, n, max(1, n // max_points)))[:max_points]
-            return table.take(indices)
-    else:
-        # Struct/array channel — use row index as proxy (preserves time density)
-        values = list(range(n))
-
-    indices = lttb_indices(values, max_points)
-    return table.take(indices)
+    return table.take(m4_indices(table, max_points))
 
 
 def dedup_on_sample_offset(table: pa.Table) -> pa.Table:

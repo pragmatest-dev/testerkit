@@ -1641,7 +1641,7 @@ def query_channel(
     last_n: int | None = None,
     max_points: int | None = None,
 ) -> dict[str, Any]:
-    """Query data for one channel with optional filters / LTTB decimation.
+    """Query data for one channel with optional filters / M4 display reduction.
 
     Returns ``{"channel_id": str, "data": [row, ...]}`` where each row is
     a dict matching the channel's Arrow schema (timestamp + value /

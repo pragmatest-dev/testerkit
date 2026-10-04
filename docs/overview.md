@@ -77,7 +77,7 @@ flowchart TB
 - **Simulated mode** — Develop without hardware
 - **AI-ready** — MCP server for Claude Code, Cursor, Cline
 - **Event log** — Typed event stream with Arrow IPC storage and DuckDB queries
-- **Channel store** — Time-series instrument data with LTTB decimation
+- **Channel store** — Time-series instrument data with M4 display reduction
 - **Parquet storage** — Efficient columnar storage for analytics
 - **Live monitoring** — Real-time event subscriptions via Arrow Flight
 

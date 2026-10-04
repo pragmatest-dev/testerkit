@@ -13,6 +13,7 @@ from nicegui import run, ui
 from testerkit.data.channels.models import ChannelSample
 from testerkit.data.data_dir import resolve_data_dir
 from testerkit.data.event_store import EventStore
+from testerkit.store import load_project_config
 from testerkit.ui.shared.components import (
     LiveBadge,
     UtcDateHandle,
@@ -184,7 +185,7 @@ def channel_detail_page(
                 session_id=session_id or None,
                 since=filters.since() or None,
                 until=filters.until() or None,
-                max_points=1000,  # LTTB decimation for chart-friendly response
+                max_points=load_project_config().channels.display_max_points,
             )
             data = payload.get("data") or []
             chart_ref[0] = _render_chart(
@@ -283,7 +284,7 @@ def _render_chart(
 ) -> ui.echart | None:
     """ECharts line plot of scalar values; first-sample plot for arrays.
 
-    Rebuilds the chart card from the (already filtered + decimated)
+    Rebuilds the chart card from the (already filtered + M4-reduced above the display limit)
     ``rows``. Returns the chart object so the page's live timer can append
     the live tail to it (``None`` when there's no history yet — the timer
     skips drawing until a refresh builds a chart). The live tail itself is
@@ -293,13 +294,15 @@ def _render_chart(
     channels (Waveform-shaped writes) plot the most recent capture as a
     single trace.
     """
+    limit = load_project_config().channels.display_max_points
     card.clear()
     with card:
         with ui.card_section():
             ui.label("Chart").classes("font-semibold")
-            ui.label("LTTB-decimated to ≤1,000 points; faithful peaks/valleys.").classes(
-                "text-xs text-slate-500"
-            )
+            ui.label(
+                f"Every sample up to {limit:,} rows; above that, M4-reduced "
+                "(first/last/min/max per pixel column), so spikes are kept."
+            ).classes("text-xs text-slate-500")
 
         if not rows:
             with ui.card_section():

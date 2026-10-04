@@ -89,7 +89,7 @@ usually environmental. Get the channel ids the run logged:
 `testerkit_channels(channel_id="<rail_name>", session_id="<session_id>",
 last_n=300)` returns timestamped values. The assistant inspects for
 brown-outs, glitches, or thermal drift coincident with the failure
-window. `max_points` thins a large series down to that many points
+window. `max_points` reduces a large series to at most that many rows
 ([details](querying-channels.md)) when it has too many points to
 return in one response.
 
@@ -112,9 +112,10 @@ opens it.
   explicit, or `phase="all"` to include development noise when you
   want to see everything.
 - **Channel queries return raw rows by default.** Setting
-  `max_points` thins a large waveform down to that many points —
-  useful when it has too many points to return in one response;
-  skip it when you want every raw point.
+  `max_points` reduces a large waveform to at most that many rows (M4:
+  first, last, min and max per time bucket, so spikes survive) —
+  useful when it has too many rows to return in one response;
+  skip it when you want every raw row.
 
 ## See also
 

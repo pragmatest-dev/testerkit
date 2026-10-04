@@ -153,4 +153,4 @@ For the mechanics, see [Data stores](../concepts/data/data-stores.md) and [Fligh
 - [Event Log Architecture](../concepts/data/event-log.md) — How events work
 - [Data stores](../concepts/data/data-stores.md) — EventStore, ChannelStore, FileStore, RunStore
 - [Querying Events](../how-to/data/querying-events.md) — All query patterns
-- [Querying Channels](../how-to/data/querying-channels.md) — Channel query with LTTB
+- [Querying Channels](../how-to/data/querying-channels.md) — Channel query with `max_points`

@@ -56,7 +56,7 @@ the difference between "instant" and "perceptible lag."
 | Write array-channel (1k waveforms × 1k samples each) | 1 M samples | 24.3 ms / 1k-call | n/a per-call | Array shape; per-write call writes one 1k-sample waveform. |
 | Query scalars 1k window | 1k | 186 µs | 5.4k queries/s | |
 | Query scalars 10k window | 10k | 1.9 ms | 510 queries/s | |
-| Query with LTTB decimation | n/a | 4.8 ms | 210 queries/s | Add-cost of the decimation step on top of the raw query. |
+| Query with M4 reduction | n/a | 4.8 ms | 210 queries/s | Add-cost of the M4 reduction step on top of the raw query. |
 | `channels.stream(...)` context-managed | 100 samples | 1.05 ms | ~92k samples/s | Same payload as the direct `write` row above. Context-manager overhead costs roughly **30 %** of raw `store.write` throughput. |
 | `channels.stream(...)` context-managed | 1k samples | 10.7 ms | ~93k samples/s | |
 | `channels.stream(...)` context-managed | 10k samples | 104 ms | ~96k samples/s | |

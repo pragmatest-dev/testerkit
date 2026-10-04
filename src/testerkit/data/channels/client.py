@@ -170,7 +170,7 @@ class ChannelClient:
             session_id: If provided, only return data for this session.
             start: Filter rows after this time (zoom window start).
             end: Filter rows before this time (zoom window end).
-            max_points: Downsample to at most this many rows (LTTB).
+            max_points: Downsample to at most this many rows (M4).
             last_n: Return only the last N rows.
         """
         params: list[str] = []

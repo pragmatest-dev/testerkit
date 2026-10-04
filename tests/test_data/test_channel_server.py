@@ -224,7 +224,7 @@ class TestInProcessServer:
 
         client = ChannelClient(location)
         table = client.query("ts.ch", max_points=5)
-        assert len(table) == 5
+        assert 0 < len(table) <= 5  # M4: at most max_points
 
         all_ts = store.query("ts.ch").column("received_at").to_pylist()
         mid = all_ts[5]
@@ -232,7 +232,7 @@ class TestInProcessServer:
         assert len(table_windowed) == 5
 
         table_zoom = client.query("ts.ch", start=mid, max_points=3)
-        assert len(table_zoom) == 3
+        assert 0 < len(table_zoom) <= 3
 
         client.close()
         server.shutdown()

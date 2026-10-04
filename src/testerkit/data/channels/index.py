@@ -36,8 +36,7 @@ from testerkit.data.channels.models import (
     ChannelSample,
     encode_value,
 )
-from testerkit.data.channels.window import decimate_table as _decimate_table
-from testerkit.data.channels.window import decode_value_column, dedup_on_sample_offset
+from testerkit.data.channels.window import decode_value_column, dedup_on_sample_offset, m4_table
 from testerkit.data.schema_dispatch import (
     _ADAPTERS,
     SchemaVersionRefused,
@@ -65,10 +64,8 @@ def _to_utc(dt: datetime | None) -> datetime | None:
     return dt.astimezone(UTC)
 
 
-# `lttb_indices` / `decimate_table` / `decode_value_column` now live in
-# `testerkit.data.channels.window` (single-sourced with the cloud serving tier);
-# `decimate_table` is imported above aliased as `_decimate_table` so existing
-# importers (e.g. `channels/store.py`) are unchanged.
+# `m4_table` / `decode_value_column` live in `testerkit.data.channels.window`
+# (single-sourced with the cloud serving tier).
 
 
 # ── Derived-index versioning (#53/#64 — parity with runs/events) ────────
@@ -723,5 +720,5 @@ class ChannelIndex:
             table = table.slice(table.num_rows - last_n)
         table = decode_value_column(table)
         if max_points is not None and table.num_rows > max_points:
-            table = _decimate_table(table, max_points)
+            table = m4_table(table, max_points)
         return table

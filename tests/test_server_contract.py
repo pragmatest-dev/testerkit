@@ -91,9 +91,9 @@ _SERVER_IMPORTED_SYMBOLS: dict[str, tuple[str, ...]] = {
     "testerkit.data.channels.models": ("ChannelDescriptor",),
     "testerkit.data.channels.store": ("ChannelStore",),
     "testerkit.data.channels.window": (
-        "decimate_table",
         "decode_value_column",
         "dedup_on_sample_offset",
+        "m4_table",
     ),
     "testerkit.data.event_store": ("_parse_event_row",),
     "testerkit.data.events": (
