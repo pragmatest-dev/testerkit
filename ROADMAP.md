@@ -123,6 +123,9 @@ to confirm direction.
 | Table-format catalog evaluation (DuckLake / Delta / Iceberg) | medium | 2 | 0.5 | 3.0 | Replace ~3K lines of `_runs_duckdb_daemon.py` ingest sweep + `_materialized` table management with a managed catalog. DuckLake the closest fit (DuckDB-as-catalog, parquet-as-data); Delta/Iceberg as interop options. See `docs/explorations/data-architecture.md` open questions. |
 | Pluggable `Materializer` interface (parquet / postgres / snowflake / etc.) | medium | 2 | 0.6 | 4.0 | The runs daemon currently materializes runs to parquet only. Event payload already carries `materializer` + `destination`, so adding a `Materializer` plugin contract is forward-compatible. Wait until a real consumer asks. |
 | Runner-invocation capture (full vs ad-hoc) | high | 2 | 0.4 | 3.0 | Demoted: the naive `is_adhoc` (CLI `-k`/`-m`/node-ids) is wrong with profiles — a profile injects `markexpr`/`keyword` via `PYTEST_ADDOPTS`, so profile runs mislabel as ad-hoc and "Full" overclaims (a profile already scopes the test set). Needs a profile-aware model: scope = (profile, selection beyond the profile) + `profile` on `RunStarted`. |
+| TesterKit Cloud: MES integrations | high | 3 | 0.5 | 6.0 | Future (owner 2026-10-03). Top 3 commercial MES: Siemens Opcenter, Rockwell Plex, SAP Digital Manufacturing; open source: ERPNext (Frappe). First wire standard IPC-CFX (IPC-2591) — its `UnitsTested` maps onto run → step → measurement and one connector reaches Opcenter, Aegis, Critical Manufacturing; ISA-95/B2MML terms for the mapping model. Shape mirrors the GitHub integration (per-org connection, secrets in Secret Manager, HMAC webhooks, idempotent result posting, mapping YAML in the customer's git); on-prem MES needs a station-side connector. Two directions: results out to the MES, and work orders / dispatch IN from the MES — the MES stays the source of truth and feeds the operator work queue (TesterKit's own light queue serves only MES-less customers; see the operator work queue & dispatching follow-on). Research: testerkit-server `.tmp/research-mes-integration.md`. Test access (researched 2026-10-04, `.tmp/research-mes-trial-access.md`): build and test against free targets first — IPC-CFX (free Apache-2.0 SDK + example endpoint; AMQP 1.0 into a local RabbitMQ 4.x with a mock MES; no official Python SDK → own message models) for results out, and ERPNext self-hosted in Docker (Work Order, Job Card, Quality Inspection, REST + signed webhooks, all open source) for work orders in; then Odoo Community (`mrp.workorder`; Quality/Shop Floor are Enterprise, hosted API needs the Custom plan). Siemens Opcenter X has a 30-day self-serve trial (API credentials unconfirmed); SAP DM API specs are public but a tenant needs SAP PartnerEdge (`partnertandd`) or a customer; Plex, Critical Manufacturing and Aegis need a design-partner customer (CFX reaches the latter two). Free asks now: IPC Self-Validation price, Siemens Xcelerator Technology-partner application, optional SAP BTP trial for the auth flow. Candidate targets to assess (owner 2026-10-04, unverified): Dassault DELMIA Apriso (owner hears NI has just chosen it) and Emerson DeltaV MES. Research to do before design: (1) Apriso + DeltaV MES test access (trials, developer/partner programs, public APIs) and confirm the NI–Apriso report; (2) per target, what product/spec data the MES holds and exposes — product definition, routings, inspection plans / characteristics with nominal + LSL/USL, sampling, recipes (ISA-88 for DeltaV) — and via which APIs. Open design question: who masters test limits when an MES is connected — MES/PLM (TesterKit imports into `parts/` specs, versioned to the work order's revision), TesterKit (MES records the result only), or both with a pre-run mismatch check; ties to the YAML schema audit. |
+| Channel alarms (local + cloud) | medium | 2 | 0.5 | 3.0 | Future (owner 2026-10-08: "we can set up alarms on channels, but they carry better data" — vs NI SystemLink tags). Server/daemon-side rules on channel values: threshold with severity + deadband, staleness (value stopped updating), wildcard channel selection across stations; routed through the dialogs/notification-routing follow-on (scoped to assignment, not org-wide). Prior art (verified, testerkit-server `.tmp/verify-research-ni-systemlink-tags-purpose-2026-10-08.md`): SystemLink tag rules — threshold alarms with severity, deadband, email, wildcard paths on Server and Enterprise; staleness on Server only. Related gaps vs tags, not yet decided: a value several systems can read and write; automatic station-health telemetry (CPU/memory/disk). TesterKit has no alarm surface today. |
+| TesterKit Cloud: compliance & trust center for T&M | high | 3 | 0.4 | 6.0 | Future (owner 2026-10-03). Like cloud providers' compliance reports (AWS Artifact / Google Compliance Reports Manager) but extended into test & measurement, two layers: (1) **platform** — security certs (SOC 2, ISO/IEC 27001) and process certs for TesterKit itself, downloadable reports; (2) **customer evidence generated from their data** — calibration traceability (NCSL International ANSI/NCSL Z540.1/Z540.3, NIST-traceable calibration certificates per instrument, due dates, out-of-cal flags on the runs that used it), ISO/IEC 17025 lab requirements (traceability, measurement uncertainty, procedure/version control), process standards (ISO 9001; industry: AS9100, IATF 16949, ISO 13485), record integrity + audit trail (21 CFR Part 11-style where relevant), retention. Builds on: write-once run record (D24/I1), instrument catalog + station config (calibration metadata), git-versioned test config, the audit log (must move off container /tmp first). Scope/research not started. |
 
 ---
 
@@ -1144,6 +1147,35 @@ for part X) supports multiple sequences (smoke / full /
 characterization) without duplicating limits or mocks. Worth
 rebuilding when there's a real operator-bundle requirement; not
 worth carrying dead model surface in the meantime.
+
+**New driver — run identity for "Latest" (2026-09-26).** Beyond
+execution control, a sequence is what a run *is a run of*. The
+Measurements "Latest" view means: per UUT, the newest run of a given
+sequence within a stage (`test_phase`), and within that run the last
+attempt of each step+vector. Without a sequence identity on runs, the
+cloud collapses per measurement point across all of a serial's runs —
+a patchwork (step 1 from a full run, step 3 from a partial re-run) that
+also can't be bounded by date, so it doesn't scale. Open questions for
+the design:
+
+- **Model:** one definition (a profile already carries config + test
+  selection via `runner.markexpr`/`keyword`/`addopts`, and `extends`
+  gives baselines — a sequence would add only order, `depends_on` and
+  gates), or a sequence entity that references a profile? Profiles are
+  already selected by facets (`test_phase`, `part`), so "orthogonal
+  axes" above may be weaker than it reads.
+- **Run identity:** `(uut_serial, test_phase, sequence)`, plus a
+  revision/fingerprint of the definition — what counts as the "same"
+  test after the definition changes?
+- **Decidable now:** stamp the active profile/sequence name (later its
+  fingerprint) on `RUN_ROW_SCHEMA` rows at write time. It's already
+  captured in run metadata (`build_run_metadata` → `"profile"`) but not
+  persisted on the rows the cloud queries.
+
+Interim (cloud serving, until this lands): "Latest" = newest per
+`(serial, test_phase, step, vector, measurement)` within the queried
+date range — never mixes stages, stays bounded. See testerkit-server
+`docs/46-serving-data-reduction.md`.
 
 ### Runs daemon — record actual row_count in ``_ingested``
 

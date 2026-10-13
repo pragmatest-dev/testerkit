@@ -288,18 +288,17 @@ def open_frame_relay(files_dir: Path, options: FileOptions | None = None) -> Pus
     )
 
 
-def subscribe_frames(
+def _subscribe_db(
     files_dir: Path,
+    db: str,
     callback: Callable[[dict[str, Any]], None],
+    *,
+    name: str,
 ) -> Callable[[], None]:
-    """Subscribe to live stream-frame notifications. Returns an unsub callable.
-
-    Spawns a reader thread that calls ``callback`` with each frame dict
-    (``file_id``/``uri``/``byte_offset``/``length``). Holds a daemon
-    ref for the subscription's lifetime; ``unsub`` closes the stream and
-    releases it. Uses a dedicated client so closing it cleanly interrupts
-    the held-open ``do_get``.
-    """
+    """Hold a ``__SUBSCRIBE__`` stream on one catalog-daemon db, handing ``callback`` each
+    arriving row as a dict. Holds a daemon ref for the subscription's lifetime; the
+    returned ``unsub`` closes the stream (a dedicated client, so the held-open ``do_get``
+    is interrupted cleanly) and releases it."""
     location = acquire(files_dir)
     client = flight.connect(location)
 
@@ -316,10 +315,40 @@ def subscribe_frames(
 
     unsub, _thread = subscribe(
         client,
-        flight.Ticket(f"{FRAMES_DB}\0__SUBSCRIBE__".encode()),
+        flight.Ticket(f"{db}\0__SUBSCRIBE__".encode()),
         _on_batch,
-        name="files-frame-sub",
+        name=name,
         swallow_errors=True,
         on_close=_close,
     )
     return unsub
+
+
+def subscribe_frames(
+    files_dir: Path,
+    callback: Callable[[dict[str, Any]], None],
+) -> Callable[[], None]:
+    """Subscribe to live stream-frame notifications. Returns an unsub callable.
+
+    Spawns a reader thread that calls ``callback`` with each frame dict
+    (``file_id``/``uri``/``byte_offset``/``length``/``payload``). Holds a daemon
+    ref for the subscription's lifetime; ``unsub`` closes the stream and
+    releases it.
+    """
+    return _subscribe_db(files_dir, FRAMES_DB, callback, name="files-frame-sub")
+
+
+def subscribe_catalog(
+    files_dir: Path,
+    callback: Callable[[dict[str, Any]], None],
+) -> Callable[[], None]:
+    """Subscribe to newly committed catalog rows (one per ``FileStore.write`` and per
+    streaming-sink close). Returns an unsub callable.
+
+    The row dict has the catalog columns (``uri``, ``session_id``, ``run_id``, ``name``,
+    ``mime``, ``size_bytes``, ``created_at``, ...). Live = from-now: rows committed before
+    the subscription attached are not replayed (the catalog table and the sidecars are the
+    durable record). Holds a daemon ref for the subscription's lifetime, so
+    :func:`push_artifact` — which skips when no daemon runs — reaches it.
+    """
+    return _subscribe_db(files_dir, "files", callback, name="files-catalog-sub")

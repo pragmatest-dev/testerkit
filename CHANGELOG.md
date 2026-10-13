@@ -12,9 +12,199 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Added
 
+- Live channels: `testerkit forward` (with `--channels` and live on, not `--once`) sends the
+  server channel samples the moment the bench produces them (`POST /ingest/live/channels`), from
+  the channels daemon's batch fan-out (`ChannelClient.on_channel_batch("*")`), live from now, with
+  no new events, fields or polling. Samples go out as columnar chunks under their local column
+  names (`sample_offset`, `received_at`, `sampled_at`, `value`, `source_method`, `unit`,
+  `sample_interval`); a `sample_offset` jump within a channel and session (the daemon's lossy
+  fan-out) is sent as a gap; each `(channel, session)` first sends a descriptor read from the
+  channel registry (`value_type`, `unit`, `hostname`, `instrument_role`, `resource`,
+  `attributes`). Every sample carries a session: rows without one are logged and skipped.
+  Updates go out when produced and coalesce while a request is in flight. Tunables
+  `--live-channels-linger-ms`, `--live-channels-max-in-flight`, `--live-channels-max-writes`,
+  `--live-channels-chunk-max-bytes`, `--live-channels-max-buffer-bytes`,
+  `--live-channels-descriptor-refresh-ms` (env `TESTERKIT_LIVE_CHANNELS_*`); a full buffer turns
+  new samples into gaps and logs a count; a 404 drops the pending updates; a failure never affects the
+  durable upload. Wire models and `ChannelsOutbox` in `testerkit.data.live_channels`.
+- Live events: `testerkit forward` (live on, not `--once`) sends the server each event's local
+  envelope the moment it is produced (`POST /ingest/live/events`: `id`, `event_type`,
+  `occurred_at`, `received_at`, `session_id`, `run_id`, `writer_key`, `event_offset`; no
+  payload), from `EventStore.on_event`, live from now, with no new events and no polling. The
+  same events the durable forward sends qualify; events already covered by its cursor are
+  dropped. Updates go out when produced and coalesce while a request is in flight. Tunables
+  `--live-events-linger-ms`, `--live-events-max-in-flight`, `--live-events-max-writes`,
+  `--live-events-max-body-bytes`, `--live-events-max-buffer` (env `TESTERKIT_LIVE_EVENTS_*`); a
+  full buffer drops the oldest pending and logs a count; a 404 drops the pending updates; a failure never
+  affects the durable upload. Wire models in `testerkit.data.live_events`.
+- Live files: `testerkit forward` (with `--files` and live on) sends the server a live
+  feed of files while the bench produces them (`POST /ingest/live/files`), from signals the
+  bench already emits, with no new events and no polling. Every file is keyed by its `uri`
+  (the local catalog key) and entries carry the local catalog columns under their local names
+  (`size_bytes`, `extension`, `instrument_role`, `resource`, `attributes`, ...). Each catalog
+  row the files daemon commits becomes an `on_bench` entry; a streaming file is keyed by the
+  uri that rides every frame: a `streaming` entry from its first frame (`file.started` adds
+  `name`/`format`), tail chunks carrying only the new bytes (progress-only for tdms/h5), gaps
+  where the daemon's frame queue dropped frames, and an `ended` entry with the final size and
+  the committed catalog columns. Updates go out
+  when produced and coalesce while a request is in flight. Tunables
+  `--live-files-linger-ms`, `--live-files-max-in-flight`, `--live-files-chunk-max-bytes`,
+  `--live-files-max-writes` (env `TESTERKIT_LIVE_FILES_*`). URIs already in the durable files
+  cursor are not announced; a 404 drops the pending updates; a failure never affects the durable upload.
+- `testerkit.data.files.catalog_manager.subscribe_catalog` (committed catalog rows) beside
+  `subscribe_frames`; the files catalog daemon now fans committed rows out to subscribers.
+- `testerkit.data.live_files`: the live files wire models.
+- `testerkit forward --live-vector-bucket-width` (env `TESTERKIT_LIVE_VECTOR_BUCKET_WIDTH`,
+  default 16): sweep points per live chunk document. A wider chunk is fewer documents written
+  but a larger rewrite per change; the per-push debug line and the exit summary (which now logs
+  the width) show the effect in documents and bytes.
+- `testerkit.data.live_projection.PartitionedAccumulator`: the live pusher's partition-indexing
+  accumulator, and an `accumulator_factory` argument on `AccumulatorPool` so a consumer can fold
+  into a subclass.
+
 ### Changed
 
+- Channel display reduction is M4 everywhere, replacing LTTB. `max_points` on
+  `ChannelStore.query` / `ChannelIndex.query` / `channels.query` / `testerkit_channels` and the
+  operator UI channel chart now reduce a window with M4 (`m4_table` in
+  `testerkit.data.channels.window`, shared with testerkit-server; numeric channels use
+  tsdownsample's `M4Downsampler` / `NaNM4Downsampler`): the time range is cut into
+  buckets and each keeps its first, last, minimum and maximum row, so single-sample spikes
+  survive and nothing is smoothed. The result has at most `max_points` rows and may have fewer.
+  Stored channels are never reduced. New `channels.display_max_points` in `testerkit.yaml`
+  (default 20000): the channel page draws every row up to it and reduces above it (it was a
+  fixed 1,000-row LTTB cap). `decimate_table` / `lttb_indices` are removed.
+
+- `testerkit forward` now sends every event type, including `run.materialized`, which it used to
+  drop. The server's accumulator ignores it and runs are no longer derived from events on ingest.
+- The live-run partition bookkeeping and the 16-point bucket constant moved out of the core
+  `EventAccumulator` (`VECTOR_BUCKET_WIDTH`, `partition`, `take_dirty_parts`, `ghost_entries`) into
+  `testerkit.data.live_projection.PartitionedAccumulator`; `live_rows.bucket_for` and `to_live_docs`
+  take the width (`DEFAULT_VECTOR_BUCKET_WIDTH`). The local accumulator's output is unchanged.
+- The `/ingest/files` multipart `meta` now carries `created_at`, the file's bench
+  creation time (UTC, timezone-aware), so the server records when the bench made the file.
+  `FileRecord` gains a required `created_at` field.
+- The `/ingest/files` multipart `meta` now carries the local files-catalog columns under their
+  local names (`uri`, `name`, `session_id`, `run_id`, `mime`, `extension`, `size_bytes`,
+  `instrument_role`, `resource`, `attributes`, `schema_version`, `created_at`). The invented `step_path` and the
+  `sidecar` copy are gone.
+
+- Live run updates are sent as soon as they happen. The 1 s / 5 s watched-unwatched
+  throttle and the fixed 30 s heartbeat are gone; changes that arrive while a push is in
+  flight are coalesced into one follow-up, any acknowledged push renews the server lease,
+  and a header-only keep-alive goes out only after a quiet period. The server's `watched`
+  flag is ignored. The pusher now sleeps until an event or a deadline instead of polling.
+- New `testerkit forward` settings (flag / env / default): `--live-linger-ms`
+  `TESTERKIT_LIVE_LINGER_MS` (0), `--live-max-in-flight` `TESTERKIT_LIVE_MAX_IN_FLIGHT` (1),
+  `--live-keepalive-after` `TESTERKIT_LIVE_KEEPALIVE_AFTER_S` (45; keep below the server's
+  `TK_LIVE_LEASE_S`), `--live-chunk-max-bytes` `TESTERKIT_LIVE_CHUNK_MAX_BYTES` (4 MiB),
+  `--live-max-writes` `TESTERKIT_LIVE_MAX_WRITES_PER_PUSH` (400). Per-push DEBUG log line and
+  a summary at forward exit.
+
 ### Fixed
+
+- Live view: the run header is sent whenever the current step changes, so the banner and
+  "Running now" show the step that is actually running (without the old fixed heartbeat it
+  could lag by up to the keep-alive period).
+- Tests: set `AWS_EC2_METADATA_DISABLED` so constructing an S3 file backend no longer waits ~14 s
+  probing the EC2 metadata endpoint for credentials off AWS.
+
+## [0.6.0] - 2026-10-03
+
+Batching forwarder. Works against servers without the channel row-cap change; there
+each batch lands as 2,000-row objects instead of one.
+
+### Added
+
+- `testerkit forward` flush knobs, each also settable by environment variable:
+  `--channel-flush-bytes` (4 MiB) / `--channel-flush-age` (60 s) and
+  `--event-flush-bytes` (1 MiB) / `--event-flush-age` (60 s). `--once` always flushes
+  everything.
+- `testerkit.replication`: `ChannelScanner`, `read_channel_file`,
+  `parse_channel_segment_path`, `WalScanner`, `select_due_writers`; `read_segments`
+  takes an optional `scanner`.
+
+### Changed
+
+- Channel segments forward in batches: each stream (one channel in one session) is
+  coalesced, in numeric sequence order, into one request once it holds 4 MiB or its
+  oldest file is 60 s old, instead of one request per segment. Up to four streams
+  upload in parallel, one request in flight per stream. A stream stops at the first
+  segment it cannot read; one unreadable for over 10 minutes with later segments
+  behind it is skipped with a warning.
+- Events hold each writer's pending rows until 1 MiB or 60 s (by `occurred_at`),
+  then send them all in ascending order.
+- The channels cursor (`channels/_forward_cursor.json`) is now the highest segment
+  sequence number sent per stream, saved once per pass; a 0.5.x cursor is converted
+  on first read. Directory listings and event WAL files already fully sent are no
+  longer re-read on every poll.
+- **Freshness:** the cloud channels page and `/events` now lag the bench by up to
+  about 65 s (60 s hold plus one poll). The live run view is unchanged.
+- Corrected stale text about server dedup: the server dedups channels and events by
+  the per-stream offset high-water mark, not by `rel_path`. A batched channel upload
+  sends a range name as `rel_path` (`{date}/{channel}_{session}_{lo}-{hi}.arrow`);
+  segments without `sample_offset` still go one per request under their real path.
+
+## [0.5.3] - 2026-10-03
+
+### Fixed
+
+- `testerkit forward` sends channel segments in numeric order. Segment files past
+  `_999` (`_1000` …) sorted before `_101` as text, and the server then treated
+  segments `_101`–`_999` of that stream as already received and dropped them.
+  Channel sessions with more than 1,000 segments forwarded by 0.5.2 can be
+  missing those segments in the cloud; the local data is intact.
+
+## [0.5.2] - 2026-10-02
+
+Pairs with the TesterKit Cloud server that serves from the shared read models
+below; the forwarding changes need that server.
+
+### Added
+
+- **Live view.** `testerkit forward` pushes runs that are still executing to the
+  server's live view (on by default; `--no-live` to skip). It is best-effort on its
+  own thread: a failed push is dropped and never delays the durable forward.
+- `testerkit.data.read_models`: the shared read-model definitions TesterKit Cloud
+  serves from (slim runs/steps/measurements facts and catalogs), carrying
+  `measurement_timestamp`, the carrier's nested inputs, `characteristic_id`,
+  `uut_pin`, `uut_part_number`, `station_hostname`, `git_branch` and
+  `uut_lot_number`.
+- `testerkit forward` uploads every available artifact by default — the event
+  WAL, closed channel segments, new file blobs and finished run Parquet. The
+  `--channels` / `--files` / `--runs` flags now only limit a pass (`--no-*`).
+- Events forward in byte-bounded chunks (`--max-bytes`, default 16 MiB, or
+  `$TESTERKIT_FORWARD_MAX_BYTES`), so a large backlog drains incrementally;
+  `--no-cursor` re-seeds a fresh server, relying on server-side dedup.
+- Runs the server quarantines (conflict / rejected) are logged to
+  `<data_dir>/runs/_forward_conflicts.jsonl`.
+- Channel segments are forwarded with their `rel_path`, so a re-forward is an
+  idempotent no-op on the server.
+
+### Changed
+
+- **Breaking (forwarding):** events are posted to `/ingest/events` (was
+  `/ingest`), and the separate per-run events upload is gone (the event WAL
+  already carries every run's events). Forward to a server at this version.
+- `testerkit forward` requires a connection: run `testerkit connect`, or pass
+  `--url`/`--token` (or `$TESTERKIT_SERVER_URL`/`$TESTERKIT_TOKEN`).
+  `testerkit connect` now stores the server's direct ingest URL.
+- Local index: every stored table is `X_materialized` behind a public view `X`
+  (the step-vectors view is now `vectors`). Existing data dirs rebuild their
+  derived index from Parquet automatically on first open.
+
+### Fixed
+
+- A fused sweep step's start/end now span every sweep point, not only the last
+  call (#83); while a later point runs, the step reads as still running.
+- Live view: the run header is re-sent as a 30 s heartbeat, so a busy run no
+  longer shows "Stalled" mid-run and the current step stays current.
+- Materialized runs carry their `ended_at`.
+- Marker names are de-duplicated when joined.
+- `testerkit forward` uploads files again: each upload now carries the file's
+  `uri` (the server rejected every file without it), and identical bytes under
+  a new `uri` are uploaded instead of skipped, since the server stores each
+  `uri` as its own file.
 
 ## [0.5.1] - 2026-09-18
 

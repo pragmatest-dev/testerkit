@@ -1363,7 +1363,7 @@ def channels_query(
         until: ISO timestamp (UTC; bare values without an offset are treated as UTC).
             Only samples at or before this time are returned.
         last_n: Return only the last N rows.
-        max_points: Downsample to at most this many rows (LTTB).
+        max_points: Downsample to at most this many rows (M4).
         data_dir: Explicit results directory (takes precedence).
     """
     from testerkit.data.channels.client import channel_query_client

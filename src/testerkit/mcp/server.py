@@ -527,7 +527,7 @@ def create_mcp_server() -> FastMCP:
             channel_id: Channel to query (e.g. "scope.ch1_waveform").
             session_id: Filter to a specific session.
             last_n: Return only the last N rows.
-            max_points: Downsample to at most this many rows (LTTB).
+            max_points: Downsample to at most this many rows (M4).
             project: Project root path.
         """
         return channels_tool(channel_id, session_id, last_n, max_points, project)

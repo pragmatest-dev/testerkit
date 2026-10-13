@@ -270,8 +270,8 @@ def query(
     """One-shot at-rest read of a channel (the pull verb).
 
     Goes through the daemon's warm index (no per-call disk walk). Poll this in
-    your own loop for a sparkline / periodic refresh. ``max_points`` decimates
-    (LTTB) for charts. Returns an Arrow table.
+    your own loop for a sparkline / periodic refresh. ``max_points`` reduces the
+    window with M4 for charts. Returns an Arrow table.
     """
     full_name = f"{namespace}.{name}" if namespace else name
     with channel_query_client(_channels_dir()) as client:

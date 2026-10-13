@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import logging
 import threading
+from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any, NamedTuple
 
@@ -113,7 +114,12 @@ class AccumulatorPool:
     threads (which read snapshots) concurrently.
     """
 
-    def __init__(self) -> None:
+    def __init__(
+        self, accumulator_factory: Callable[[], EventAccumulator] = EventAccumulator
+    ) -> None:
+        # ``accumulator_factory`` lets a consumer fold into an EventAccumulator subclass
+        # (the live pusher's partition-indexing one); every other pool uses the base.
+        self._accumulator_factory = accumulator_factory
         self._lock = threading.RLock()
         self._accs: dict[str, EventAccumulator] = {}  # run_id → accumulator
         # Producer pid per session_id, captured from SessionStarted and cleared
@@ -195,7 +201,9 @@ class AccumulatorPool:
             return
         session_id = str(getattr(typed, "session_id", None) or "")
         with self._lock:
-            acc = self._accs.setdefault(run_id, EventAccumulator())
+            acc = self._accs.get(run_id)
+            if acc is None:
+                acc = self._accs[run_id] = self._accumulator_factory()
             acc.on_event(typed)
             # Source timestamp, not receive time: a replayed backlog on attach
             # must not re-stamp old runs as freshly active, and a forwarded run's
@@ -310,6 +318,30 @@ class AccumulatorPool:
                 step_rows.extend(acc.snapshot_step_rows())
                 meas_rows.extend(acc.snapshot_measurement_rows())
             return dirty | evicted, run_rows, step_rows, meas_rows
+
+    def take_dirty(self) -> tuple[set[str], set[str]]:
+        """Drain the dirty / evicted run-id sets, WITHOUT building snapshot rows.
+
+        Returns ``(dirty, evicted)``: ``dirty`` are still-present runs that
+        changed since the last drain; ``evicted`` are runs removed from the pool
+        (a run that vanished between dispatch and drain moves to ``evicted``).
+        Both are empty when nothing changed.
+
+        Same single-caller contract as :meth:`take_delta` — the drain empties the
+        sets, so a pool has ONE draining consumer. The live pusher (docs/41 §3.1)
+        owns its own pool and is the sole caller of ``take_dirty`` on it; it
+        projects only the runs it needs, so the wide ``snapshot_*`` rows
+        ``take_delta`` builds would just be thrown away.
+        """
+        with self._lock:
+            dirty = self._dirty
+            evicted = self._evicted
+            self._dirty = set()
+            self._evicted = set()
+            for rid in [r for r in dirty if r not in self._accs]:
+                dirty.discard(rid)
+                evicted.add(rid)
+            return dirty, evicted
 
     def generation(self) -> int:
         """Current monotonic generation — bumps on every pool state change.

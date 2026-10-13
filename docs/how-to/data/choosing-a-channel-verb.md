@@ -104,5 +104,5 @@ consume:   latest(newest, live)    live(every sample, live)    query(range, read
 ## See also
 
 - [Stream a live channel](stream-live-channel.md) — the producer side, end to end
-- [Querying channel data](querying-channels.md) — `query` filters (time range, `last_n`, `max_points` decimation)
+- [Querying channel data](querying-channels.md) — `query` filters (time range, `last_n`, `max_points` reduction)
 - [Capture a waveform](capture-waveform.md) — array channels (a sample *is* a waveform)

@@ -12,6 +12,7 @@ the full parquet/subscribers/exporters stack.
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Any
 
 from testerkit.data.backends._row_helpers import (
@@ -45,7 +46,7 @@ def _safe_str(value: Any) -> str | None:
 def _pack_io_maps(
     inputs: dict[str, Any], outputs: dict[str, Any]
 ) -> tuple[dict[str, str | None], dict[str, str | None]]:
-    """Render inputs/outputs lane dicts into two unprefixed VARCHAR maps.
+    """Render inputs/outputs IO dicts into two unprefixed VARCHAR maps.
 
     Replaces the old merged, ``in_``/``out_``-prefixed ``dynamic_attrs`` MAP
     (projection-normalization, 0.3.1) — the dict IS the role, so no prefix is
@@ -91,7 +92,7 @@ def _vector_key(event: Any) -> tuple[str, int | None, int, int]:
 
 
 def _end_overrides_start(start: Any, end: Any, attr: str) -> dict[str, Any]:
-    """Resolve an inputs-side lane: End overrides Start, Start is the in-flight fallback.
+    """Resolve an inputs-side IO entry: End overrides Start, Start is the in-flight fallback.
 
     A finished block (End event present) carries the post-``configure()`` snapshot
     and wins; while in-flight (no End yet) the overlay reads Start.
@@ -171,7 +172,7 @@ class EventAccumulator:
         self._reservations: list[Any] = []  # InstrumentReserved events
         self._measurement_events: list[Any] = []  # MeasurementRecorded events
         # ``observe()`` events accumulate here so a vector's observations
-        # can ride on its step/vector record's outputs lanes.
+        # can ride on its step/vector record's outputs IO list.
         self._observation_events: list[Any] = []
         # Step events keyed by (step_path, step_retry, vector_outer_index) so
         # each sweep variant — each class-container iteration — AND each rerun
@@ -183,6 +184,12 @@ class EventAccumulator:
         # per step; step_retry de-fuses reruns (no overwrite).
         self._step_starts: dict[tuple[str, int, int | None], Any] = {}
         self._step_ends: dict[tuple[str, int, int | None], Any] = {}
+        # A swept leaf step (``@parametrize`` / marker sweep) is called once per
+        # sweep point under the SAME key, so the caches above keep only the last
+        # call's events. The step's span must cover every call: earliest start,
+        # latest end, per key (testerkit#83).
+        self._step_span_start: dict[tuple[str, int, int | None], Any] = {}
+        self._step_span_end: dict[tuple[str, int, int | None], Any] = {}
         # In-body loop vectors (Mode 2) keyed by (step_path, vector_outer_index,
         # vector_index, retry). Present ONLY when VectorStarted/VectorEnded were
         # emitted; their presence is the Mode-2 signal that produces ``vector`` rows.
@@ -194,6 +201,20 @@ class EventAccumulator:
         # ``_build_row`` can stamp step_markers on every measurement row
         # without rebuilding the lookup per measurement.
         self._markers_by_node: dict[str, str | None] = {}
+        # Sweep positions known to have executed from outside this accumulator's own
+        # events. Empty here; the live projector's partition accumulators set it so
+        # never-ran detection over one partition matches the whole run.
+        self._vector_position_hint: set[tuple[str, int]] = set()
+
+    @property
+    def run_ended_at(self) -> datetime | None:
+        """When the run ended (``RunEnded.occurred_at``), or ``None`` while open."""
+        return self._run_ended.occurred_at if self._run_ended else None
+
+    @property
+    def run_outcome(self) -> str | None:
+        """The ``RunEnded`` outcome, or ``None`` while open (or if it carried none)."""
+        return self._run_ended.outcome if self._run_ended else None
 
     def on_event(self, event: Any) -> None:
         """Accumulate one event into in-memory state. No I/O."""
@@ -213,7 +234,11 @@ class EventAccumulator:
                     markers[nid] = m if isinstance(m, str) or m is None else str(m)
             self._markers_by_node = markers
         elif isinstance(event, StepStarted):
-            self._step_starts[_step_key(event)] = event
+            key = _step_key(event)
+            self._step_starts[key] = event
+            prev = self._step_span_start.get(key)
+            if prev is None or event.occurred_at < prev:
+                self._step_span_start[key] = event.occurred_at
         elif isinstance(event, VectorStarted):
             self._vector_starts[_vector_key(event)] = event
         elif isinstance(event, VectorEnded):
@@ -223,7 +248,11 @@ class EventAccumulator:
         elif isinstance(event, Observation):
             self._observation_events.append(event)
         elif isinstance(event, StepEnded):
-            self._step_ends[_step_key(event)] = event
+            key = _step_key(event)
+            self._step_ends[key] = event
+            prev = self._step_span_end.get(key)
+            if prev is None or event.occurred_at > prev:
+                self._step_span_end[key] = event.occurred_at
         elif isinstance(event, RunEnded):
             self._run_ended = event
 
@@ -285,7 +314,7 @@ class EventAccumulator:
         Emits the logical-step rows (``vector_index`` NULL) followed by the
         condition-point rows (``vector_index`` 0..N) — mirroring the at-rest
         ``steps_materialized`` table, which the daemon exposes via the grain-
-        split ``steps`` (NULL) and ``step_vectors`` (0..N) views. Callers that
+        split ``steps`` (NULL) and ``vectors`` (0..N) views. Callers that
         want one grain filter on ``vector_index`` (as ``StepsQuery`` does).
         """
         s = self._run_started
@@ -424,9 +453,9 @@ class EventAccumulator:
                 entry = vectors_by_key.get(
                     (path, ev_voi, event.vector_index, event.retry or 0)
                 ) or vectors_by_key.get((path, ev_voi, event.vector_index, 0))
-                in_lanes = (entry.get("inputs") if entry else None) or {}
-                out_lanes = (entry.get("outputs") if entry else None) or {}
-                row["inputs_map"], row["outputs_map"] = _pack_io_maps(in_lanes, out_lanes)
+                in_io = (entry.get("inputs") if entry else None) or {}
+                out_io = (entry.get("outputs") if entry else None) or {}
+                row["inputs_map"], row["outputs_map"] = _pack_io_maps(in_io, out_io)
                 row["vector_retry"] = entry.get("retry", 0) if entry else 0
                 row["vector_outcome"] = entry.get("outcome") if entry else None
                 row["step_outcome"] = None
@@ -435,9 +464,9 @@ class EventAccumulator:
                     row["step_ended_at"] = _to_datetime(entry.get("step_ended_at"))
             else:
                 step_entry = steps_by_key.get((path, getattr(event, "step_retry", 0) or 0, ev_voi))
-                in_lanes = (step_entry.get("inputs") if step_entry else None) or {}
-                out_lanes = (step_entry.get("outputs") if step_entry else None) or {}
-                row["inputs_map"], row["outputs_map"] = _pack_io_maps(in_lanes, out_lanes)
+                in_io = (step_entry.get("inputs") if step_entry else None) or {}
+                out_io = (step_entry.get("outputs") if step_entry else None) or {}
+                row["inputs_map"], row["outputs_map"] = _pack_io_maps(in_io, out_io)
                 row["vector_index"] = None
                 row["vector_retry"] = None
                 row["vector_outcome"] = None
@@ -553,6 +582,25 @@ class EventAccumulator:
             or EventAccumulator._min_retry_match(cache, step_path, None)
         )
 
+    def _span_started_at(self, start: Any) -> Any:
+        """The step's start across every call fused under ``start``'s key."""
+        if start is None:
+            return None
+        return self._step_span_start.get(_step_key(start), start.occurred_at)
+
+    def _span_ended_at(self, end: Any) -> Any:
+        """The step's end across every call fused under ``end``'s key — or None while a
+        later call is running (a marker sweep emits StepStarted/StepEnded per point, so
+        between a point's StepStarted and its StepEnded the fused step is in flight)."""
+        if end is None:
+            return None
+        key = _step_key(end)
+        span_end = self._step_span_end.get(key, end.occurred_at)
+        latest_start = self._step_starts.get(key)
+        if latest_start is not None and latest_start.occurred_at > span_end:
+            return None
+        return span_end
+
     def _step_start_for(self, step_path: str, vector_outer_index: int | None) -> Any:
         return self._min_retry_match(self._step_starts, step_path, vector_outer_index)
 
@@ -649,8 +697,8 @@ class EventAccumulator:
                     module=step_start.module if step_start else None,
                     step_path=ref.step_path if ref else path,
                     markers=self._markers_by_node.get(node_id) if node_id else None,
-                    step_started_at=step_start.occurred_at if step_start else None,
-                    step_ended_at=step_end.occurred_at if step_end else None,
+                    step_started_at=self._span_started_at(step_start),
+                    step_ended_at=self._span_ended_at(step_end),
                     vector_index=vec,
                     vector_outer_index=vec_outer,
                     retry=retry,
@@ -688,8 +736,8 @@ class EventAccumulator:
             step_name=event.step_name,
             step_index=idx,
             step_path=event.step_path or event.step_name,
-            step_started_at=start.occurred_at if start else None,
-            step_ended_at=end.occurred_at if end else None,
+            step_started_at=self._span_started_at(start),
+            step_ended_at=self._span_ended_at(end),
             step_node_id=node_id,
             step_module=self._step_start_field(path, vec, "module"),
             step_file=self._step_start_field(path, vec, "file"),
@@ -763,7 +811,7 @@ class EventAccumulator:
                 step_scope_meas.setdefault(key, []).append(_measurement_event_struct(e))
 
         # Observations per vector key — merged into the step entry's outputs
-        # so the step record carries the vector's observations on its lanes.
+        # so the step record carries the vector's observations on its IO list.
         obs_by_key: dict[tuple[str, int | None], dict[str, Any]] = {}
         obs_units_by_key: dict[tuple[str, int | None], dict[str, str]] = {}
         obs_pins_by_key: dict[tuple[str, int | None], dict[str, str]] = {}
@@ -883,6 +931,7 @@ class EventAccumulator:
         for vkey in set(self._vector_starts) | set(self._vector_ends):
             # vkey = (step_path, vector_outer_index, vector_index, retry)
             executed_vectors.add((vkey[0], vkey[2]))
+        executed_vectors |= self._vector_position_hint
 
         _append_not_started(
             manifest,
@@ -942,8 +991,8 @@ class EventAccumulator:
             description=start.description if start else None,
             markers=self._markers_by_node.get(node_id) if node_id else None,
             outcome=end.outcome if end else None,
-            started_at=start.occurred_at if start else None,
-            ended_at=end.occurred_at if end else None,
+            started_at=self._span_started_at(start),
+            ended_at=self._span_ended_at(end),
             vector_index=None,
             vector_outer_index=vec,
             inputs=inputs,

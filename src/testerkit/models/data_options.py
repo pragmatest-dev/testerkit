@@ -49,8 +49,9 @@ def resolve_orphan_timeout() -> float:
 class ChannelOptions(BaseModel):
     """Channel-store data options (settable in ``testerkit.yaml`` under ``channels:``).
 
-    These tune how channel *writes* are buffered and published — they apply to
+    Most of these tune how channel *writes* are buffered and published — they apply to
     ``write`` / ``write_many`` / ``stream`` alike, not only streaming.
+    ``display_max_points`` is the one read-side knob.
     """
 
     model_config = {"extra": "forbid", "frozen": True}
@@ -77,6 +78,15 @@ class ChannelOptions(BaseModel):
     push_max_rows: int = Field(default=1000, gt=0)
     push_max_wait: float = Field(default=0.05, gt=0)
     push_queue_max: int = Field(default=10_000, gt=0)
+
+    # Display reduction (docs/48 D25/D26). Channels are always stored raw; a window
+    # shown in the operator UI is reduced with M4 only when it holds more rows than
+    # this, and returned raw at or below it. Reason: ~20k rows is a few hundred KB of
+    # JSON the browser parses and draws in tens of milliseconds, already far more than
+    # the pixel columns of any screen, so the reduction above it is visually lossless.
+    # Same default as the cloud's TK_CHANNELS_DISPLAY_MAX_POINTS. Raise it if windows
+    # reduce too often; lower it if the page gets slow to load or draw.
+    display_max_points: int = Field(default=20_000, gt=0)
 
 
 class SessionOptions(BaseModel):
