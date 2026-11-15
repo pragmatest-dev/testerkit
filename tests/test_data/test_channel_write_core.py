@@ -15,6 +15,7 @@ from uuid import uuid4
 
 import pyarrow as pa
 import pyarrow.ipc as ipc
+import pytest
 
 from testerkit.data.backends.parquet import load_ref
 from testerkit.data.channels.models import ChannelDescriptor
@@ -193,6 +194,25 @@ class TestSingleOffsetTicket:
 
         assert parse_channel_uri(uri).sample_offset is None
         assert load_ref(uri, channel_store=store).num_rows == 3
+
+
+class TestOffsetsHaveNoHoles:
+    """A write the store refuses takes no sample offsets, so a channel's
+    offsets stay dense (the forwarder and the server's high-water mark rely
+    on it)."""
+
+    def test_refused_write_leaves_no_hole(self, tmp_path: Path):
+        store = ChannelStore(tmp_path, uuid4(), flush_threshold=100)
+        store.open()
+        store.write_many("dmm.v", [1.0, 2.0], unit="V")
+        with pytest.raises(ValueError, match="fixed"):
+            store.write_many("dmm.v", [3.0, 4.0], unit="A")
+        store.write_many("dmm.v", [5.0, 6.0], unit="V")
+        values, offsets = _values_and_offsets(store, "dmm.v")
+        store.close()
+
+        assert values == [1.0, 2.0, 5.0, 6.0]
+        assert offsets == [0, 1, 2, 3]
 
 
 class TestDescriptorHostname:

@@ -103,6 +103,12 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Fixed
 
+- Events and channels: a row's offset is now taken at the moment it is written. Event offsets are
+  taken under the same lock as the append, so rows from several threads emitting into one log
+  (the channel checkpoint timer, the runs daemon's sweeps) reach the file in offset order; before,
+  a higher offset could be written first and `testerkit forward` then skipped the lower one for
+  good. An event that fails to build, or a channel write refused for a type or unit conflict, no
+  longer uses up offsets, so each writer's offsets have no holes.
 - Live view: the run header is sent whenever the current step changes, so the banner and
   "Running now" show the step that is actually running (without the old fixed heartbeat it
   could lag by up to the keep-alive period).

@@ -14,6 +14,7 @@ from __future__ import annotations
 import itertools
 import json
 import os
+import threading
 import warnings
 from collections.abc import Callable
 from datetime import UTC, datetime
@@ -230,11 +231,15 @@ class EventLog:
         self._failed: set[EventSubscriber] = set()
         # This EventLog is one writer of its session. writer_key (uuid, per
         # instance) disambiguates concurrent writers of the same session;
-        # event_offset is this writer's monotonic emit position. next() on an
-        # itertools.count is atomic in CPython, so concurrent emits get
-        # distinct, ordered offsets without a lock.
+        # event_offset is this writer's position in its log. Several threads
+        # emit into one log (channel checkpoint timer, daemon sweeps), so the
+        # offset is taken under _append_lock together with the buffer append:
+        # rows reach the file in offset order, and a row that fails to build
+        # never takes an offset. The forwarder's cursor and the server's
+        # per-writer high-water mark both rely on that order.
         self._writer_key = str(uuid4())
         self._offset_counter = itertools.count()
+        self._append_lock = threading.Lock()
         # Item 1d: events no longer own a ref dir. Pre-Position-2 events
         # held raw blob payloads and ``save_ref`` wrote them under
         # ``events/{date}/{session_id}_ref/``. Under Position 2 + C-3b
@@ -268,11 +273,12 @@ class EventLog:
             "session_id": str(event.session_id),
             "run_id": str(event.run_id) if event.run_id else None,
             "writer_key": self._writer_key,
-            "event_offset": next(self._offset_counter),
             "json": event.model_dump_json(),
         }
         row.update(event.typed_payload_values())
-        batch = self._ipc.append(row)
+        with self._append_lock:
+            row["event_offset"] = next(self._offset_counter)
+            batch = self._ipc.append(row)
 
         for sub in self._subscribers:
             if sub in self._failed:

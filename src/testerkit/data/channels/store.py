@@ -714,9 +714,6 @@ class ChannelStore:
         now = datetime.now(UTC)
         sid = str(self._session_id)
         n = len(values)
-        # One contiguous offset block — next() is atomic, single producer thread.
-        counter = self._channel_seq.setdefault(channel_id, itertools.count())
-        offsets = list(itertools.islice(counter, n))
         sampled = [_to_utc(t) for t in sampled_ats]
         # Per-sample objects only when something downstream actually reads them.
         need_samples = bool(
@@ -738,6 +735,7 @@ class ChannelStore:
                 now=now,
             )
             writer = self._ensure_writer(channel_id, first, None, value_type)
+            offsets = self._take_offsets(channel_id, n)
             received = pa.array([now] * n, type=pa.timestamp("us", tz="UTC"))
             sampled_col = pa.array(sampled, type=pa.timestamp("us", tz="UTC"))
             # Durable segment FIRST — typed columns, one pa.array each.
@@ -812,9 +810,7 @@ class ChannelStore:
                 raise ValueError(f"Channel {channel_id}: could not classify value")
             if i == 0:
                 value_type = dt
-            row["sample_offset"] = offsets[i]
             if sample is not None:
-                sample.sample_offset = offsets[i]
                 samples.append(sample)
             rows.append(row)
         self._register(
@@ -829,6 +825,11 @@ class ChannelStore:
             now=now,
         )
         writer = self._ensure_writer(channel_id, first, sample_interval, value_type)
+        offsets = self._take_offsets(channel_id, n)
+        for row, offset in zip(rows, offsets, strict=True):
+            row["sample_offset"] = offset
+        for sample, offset in zip(samples, offsets, strict=True):
+            sample.sample_offset = offset
         writer.append_batch(
             pa.record_batch(
                 {col: [r[col] for r in rows] for col in writer.schema.names},
@@ -845,6 +846,16 @@ class ChannelStore:
         # sample_offset pins single-sample writes (write/observe) to their one row;
         # the batch verb (write_many, N>1) stays un-pinned — that's the deferred range case.
         return make_channel_uri(channel_id, sid, sample_offset=offsets[0] if n == 1 else None)
+
+    def _take_offsets(self, channel_id: str, n: int) -> list[int]:
+        """One contiguous block of ``n`` sample offsets for ``channel_id``.
+
+        Taken only after every check that can refuse the write (identity,
+        type, writer), so a refused write never leaves a hole in the
+        channel's offsets. next() is atomic, single producer thread.
+        """
+        counter = self._channel_seq.setdefault(channel_id, itertools.count())
+        return list(itertools.islice(counter, n))
 
     def _publish(
         self,
