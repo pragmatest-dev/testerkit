@@ -39,6 +39,7 @@ from tests.test_data.live_streams import (
     as_dicts,
     plain_step_events,
     representative_events,
+    retried_step_events,
     run_started,
     sweep_point_events,
     swept_step_events,
@@ -231,3 +232,87 @@ def test_header_tracks_run_end_without_reprojecting_rows() -> None:
     proj.refresh(acc)
     assert proj.header.state == "ended" and proj.header.run.outcome == "failed"
     _assert_equivalent(acc, proj, "after RunEnded")
+
+
+def _discovered(*extra: dict[str, Any]) -> StepsDiscovered:
+    return StepsDiscovered(
+        session_id=SESSION_ID,
+        run_id=RUN_ID,
+        items=[dict(e) for e in extra],
+        occurred_at=ts(0.5),
+    )
+
+
+def _item(path: str, node: str, idx: int, vi: int | None = None) -> dict[str, Any]:
+    item: dict[str, Any] = {
+        "node_id": node,
+        "step_index": idx,
+        "step_path": path,
+        "markers": None,
+        "vector_count_planned": 1,
+    }
+    if vi is not None:
+        item["vector_index"] = vi
+    return item
+
+
+def _final_step_docs(events: list[Any]) -> tuple[LiveRunProjection, dict[str, Any]]:
+    pool = AccumulatorPool(PartitionedAccumulator)
+    for evt in as_dicts(events):
+        pool.dispatch(evt)
+    acc = pool.get(RID)
+    assert acc is not None
+    proj = LiveRunProjection()
+    proj.refresh(acc)
+    _assert_equivalent(acc, proj, "final", rejoined=False)
+    steps = {
+        d.key.step_path + f"#{d.key.step_retry}": d.step
+        for d in proj.docs.values()
+        if d.kind == "step"
+    }
+    return proj, steps
+
+
+def test_an_executed_step_keeps_its_doc_over_a_never_ran_row_of_the_same_path() -> None:
+    _, steps = _final_step_docs(_with_ghosts(representative_events()))
+    sweep = steps["sweep#0"]
+    assert sweep is not None
+    assert sweep["outcome"] is not None and sweep["started_at"] is not None
+    assert sweep["step_name"] != "tests/test_hw.py::sweep[5]"
+    assert sweep["step_index"] == 0
+
+
+def test_a_pure_never_ran_path_keeps_the_last_row_as_its_doc() -> None:
+    events = representative_events()
+    idx = next(i for i, e in enumerate(events) if isinstance(e, StepsDiscovered))
+    extra = [_item("ghostly", "t.py::ghostly[a]", 9, 0), _item("ghostly", "t.py::ghostly[b]", 9, 1)]
+    events[idx] = events[idx].model_copy(update={"items": [*events[idx].items, *extra]})
+    _, steps = _final_step_docs(events)
+    doc = steps["ghostly#0"]
+    assert doc is not None
+    assert doc["outcome"] is None and doc["started_at"] is None
+    assert doc["step_name"] == "t.py::ghostly[b]"
+
+
+def test_a_path_goes_from_never_ran_to_executed_during_the_run() -> None:
+    events: list[Any] = [
+        run_started(),
+        _discovered(_item("late", "t.py::late", 0), _item("other", "t.py::other", 1)),
+        *plain_step_events("late", 0, t=1),
+    ]
+    _replay(events, rejoined=False)
+    _, steps = _final_step_docs(events)
+    assert steps["late#0"]["outcome"] is not None
+    assert steps["other#0"]["outcome"] is None
+
+
+def test_retries_of_a_step_with_a_never_ran_row_match_the_whole_run_build() -> None:
+    events = [
+        run_started(),
+        _discovered(_item("flaky", "t.py::flaky", 0), _item("flaky", "t.py::flaky[2]", 0, 2)),
+        *retried_step_events("flaky", 0, t=1),
+    ]
+    _replay(events, rejoined=False)
+    _, steps = _final_step_docs(events)
+    assert steps["flaky#0"]["outcome"] is not None
+    assert steps["flaky#1"]["outcome"] is not None

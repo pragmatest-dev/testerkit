@@ -123,6 +123,11 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 - Live view: the run header is sent whenever the current step changes, so the banner and
   "Running now" show the step that is actually running (without the old fixed heartbeat it
   could lag by up to the keep-alive period).
+- Live view: a step that has run is no longer shown as never started. A collected test that did
+  not run (for example one parametrized variant, or a test deselected with `-k`) has the same
+  live row as an executed step of the same path, and it used to overwrite that step's row, so a
+  running parametrized step showed no outcome or start time. The executed step's row now wins; a
+  path with only never-run tests is sent as before.
 - Tests: set `AWS_EC2_METADATA_DISABLED` so constructing an S3 file backend no longer waits ~14 s
   probing the EC2 metadata endpoint for credentials off AWS.
 

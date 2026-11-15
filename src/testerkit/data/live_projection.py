@@ -58,6 +58,7 @@ from testerkit.data.live_rows import (
     LiveDoc,
     LiveHeader,
     content_hash,
+    doc_replaces,
     header_for,
     to_live_docs,
 )
@@ -497,8 +498,14 @@ class LiveRunProjection:
         )
         if GHOST in self._docs:
             order.append(GHOST)  # last, like a never-ran row sorting after the ran ones
-        self.docs = {r: d for p in order for r, d in self._docs[p].items()}
-        self.hashes = {r: h for p in order for r, h in self._hashes[p].items()}
+        docs: dict[str, LiveDoc] = {}
+        hashes: dict[str, str] = {}
+        for p in order:  # the never-ran part is last: an executed step's doc outranks it
+            for row_id, doc in self._docs[p].items():
+                if doc_replaces(docs.get(row_id), doc):
+                    docs[row_id] = doc
+                    hashes[row_id] = self._hashes[p][row_id]
+        self.docs, self.hashes = docs, hashes
         rows_all = list(self._rows.values())
         run = self._run.model_copy(
             update={
