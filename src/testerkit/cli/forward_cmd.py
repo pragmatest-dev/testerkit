@@ -66,6 +66,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
 import click
+import duckdb
 import pyarrow as pa
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
@@ -1333,6 +1334,10 @@ class LivePusher:
         self._stop = threading.Event()
         self._wake = threading.Event()  # set by on_event / stop: new work for the thread
         self._thread: threading.Thread | None = None
+        # One in-memory DuckDB connection for every run's projection SQL (saves a connect
+        # per push). Opened lazily and closed on the pusher's own thread (``_loop``'s exit),
+        # never from ``stop()``; dropped after any error so the next push opens a fresh one.
+        self._con: duckdb.DuckDBPyConnection | None = None
         self._unsubscribe: Callable[[], None] | None = None
 
     # -- event intake ------------------------------------------------------
@@ -1432,7 +1437,12 @@ class LivePusher:
             return
         start = self._clock()
         t0 = self._perf()
-        run.projection.refresh(acc)  # projects only what changed since the last push
+        try:
+            # projects only what changed since the last push
+            run.projection.refresh(acc, con=self._connection())
+        except Exception:
+            self._drop_connection()
+            raise
         if run.projection.header is None:  # no RunStarted yet
             run.pending = False
             return
@@ -1507,26 +1517,42 @@ class LivePusher:
             if resp.resync:  # after the commit, which clears the manifest debt
                 run.sync.request_resync()
 
+    def _connection(self) -> duckdb.DuckDBPyConnection:
+        if self._con is None:
+            self._con = duckdb.connect(":memory:")
+        return self._con
+
+    def _drop_connection(self) -> None:
+        con, self._con = self._con, None
+        if con is not None:
+            try:
+                con.close()
+            except duckdb.Error as exc:
+                log.debug("live: closing the projection connection failed: %s", exc)
+
     # -- thread ------------------------------------------------------------
 
     def _loop(self, event_store_factory: Callable[[], EventStore] | None) -> None:
-        while event_store_factory is not None and not self._stop.is_set():
-            try:
-                self.attach(event_store_factory())
-                break
-            except Exception as exc:  # noqa: BLE001 — live is optional; retry, never fail forward
-                log.warning("live: cannot attach to the event store (will retry): %s", exc)
-                self._stop.wait(_LIVE_ATTACH_RETRY_S)
-        while not self._stop.is_set():
-            self._wake.clear()  # before the pass: an event arriving mid-pass re-wakes us
-            deadline = None
-            try:
-                deadline = self.tick()
-            except Exception as exc:  # noqa: BLE001
-                log.warning("live: pass failed: %s", exc)
-            # Sleep until a new event or the next deadline (keep-alive / linger / retry);
-            # with nothing pending this blocks with no timeout — nothing runs on a clock.
-            self._wake.wait(None if deadline is None else max(0.0, deadline - self._clock()))
+        try:
+            while event_store_factory is not None and not self._stop.is_set():
+                try:
+                    self.attach(event_store_factory())
+                    break
+                except Exception as exc:  # noqa: BLE001 — live is optional; retry, never fail forward
+                    log.warning("live: cannot attach to the event store (will retry): %s", exc)
+                    self._stop.wait(_LIVE_ATTACH_RETRY_S)
+            while not self._stop.is_set():
+                self._wake.clear()  # before the pass: an event arriving mid-pass re-wakes us
+                deadline = None
+                try:
+                    deadline = self.tick()
+                except Exception as exc:  # noqa: BLE001
+                    log.warning("live: pass failed: %s", exc)
+                # Sleep until a new event or the next deadline (keep-alive / linger / retry);
+                # with nothing pending this blocks with no timeout — nothing runs on a clock.
+                self._wake.wait(None if deadline is None else max(0.0, deadline - self._clock()))
+        finally:
+            self._drop_connection()  # on this thread, the only one that ever used it
 
     def start(self, event_store_factory: Callable[[], EventStore] | None = None) -> None:
         """Run on a daemon thread; ``event_store_factory`` builds the EventStore to

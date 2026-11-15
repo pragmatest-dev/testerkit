@@ -11,7 +11,9 @@ import threading
 import time
 import urllib.error
 from typing import Any
+from uuid import UUID
 
+import duckdb
 import pytest
 from click.testing import CliRunner
 from pydantic import ValidationError
@@ -20,6 +22,7 @@ from testerkit.cli import forward_cmd
 from testerkit.cli.forward_cmd import LivePusher, LiveSettings, _post_live
 from testerkit.cli.root import main
 from testerkit.data.events import RunMaterialized, StepStarted
+from testerkit.data.live_projection import LiveRunProjection
 from testerkit.data.live_rows import LivePush, LivePushResponse
 from tests.test_data.live_streams import (
     RUN_ID,
@@ -723,3 +726,115 @@ def test_header_is_sent_when_the_current_step_changes() -> None:
     pusher.tick()
     headers = [p.header for p in server.pushes if p.header is not None]
     assert headers[-1].current_step_path == "next"
+
+
+# --------------------------------------------------------------------------- #
+# One DuckDB connection for every run's projection SQL                         #
+# --------------------------------------------------------------------------- #
+
+
+def _open(con: duckdb.DuckDBPyConnection) -> bool:
+    try:
+        con.execute("SELECT 1")
+    except duckdb.Error:
+        return False
+    return True
+
+
+def test_the_projection_connection_is_shared_and_reopened_after_an_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    clock, server = FakeClock(), FakeServer()
+    pusher = _pusher(clock, server)
+    _feed(pusher, [run_started(), *_sweep(1)])
+    pusher.tick()
+    first = pusher._con
+    assert first is not None and _open(first)
+    clock.t = 1.0
+    _feed(pusher, _sweep(2)[-3:])
+    pusher.tick()
+    assert pusher._con is first  # reused, not reconnected per push
+
+    real = LiveRunProjection.refresh
+    failures = [True]
+
+    def flaky(self: LiveRunProjection, acc: Any, *, con: Any = None) -> bool:
+        if failures:
+            failures.pop()
+            raise duckdb.Error("boom")
+        return real(self, acc, con=con)
+
+    monkeypatch.setattr(LiveRunProjection, "refresh", flaky)
+    clock.t = 2.0
+    _feed(pusher, _sweep(3)[-3:])
+    with pytest.raises(duckdb.Error):
+        pusher.tick()
+    assert pusher._con is None and not _open(first)  # dropped and closed
+    pusher.tick()  # the next pass opens a fresh one and carries on
+    assert pusher._con is not None and pusher._con is not first and _open(pusher._con)
+
+
+def test_the_connection_is_opened_and_closed_on_the_pusher_thread() -> None:
+    server = FakeServer()
+    pusher = LivePusher(server)
+    seen: dict[str, list[str]] = {"open": [], "close": []}
+    real_connection, real_drop = pusher._connection, pusher._drop_connection
+
+    def connection() -> duckdb.DuckDBPyConnection:
+        if pusher._con is None:
+            seen["open"].append(threading.current_thread().name)
+        return real_connection()
+
+    def drop() -> None:
+        if pusher._con is not None:
+            seen["close"].append(threading.current_thread().name)
+        real_drop()
+
+    pusher._connection, pusher._drop_connection = connection, drop  # type: ignore[method-assign]
+    pusher.start()
+    con: duckdb.DuckDBPyConnection | None = None
+    try:
+        for evt in as_dicts([run_started(), *_sweep(1)]):
+            pusher.on_event(evt)
+        deadline = time.monotonic() + 3
+        while not server.pushes and time.monotonic() < deadline:
+            time.sleep(0.01)
+        assert server.pushes
+        con = pusher._con
+        assert con is not None and _open(con)
+    finally:
+        pusher.stop()
+    assert pusher._thread is not None
+    pusher._thread.join(5)
+    assert not pusher._thread.is_alive()
+    assert seen == {"open": ["testerkit-live-push"], "close": ["testerkit-live-push"]}
+    assert pusher._con is None and con is not None and not _open(con)
+
+
+def test_a_finalized_run_drop_leaves_the_connection_open_for_other_runs() -> None:
+    clock = FakeClock()
+    other = UUID("55555555-5555-5555-5555-555555555555")
+    pushes: list[LivePush] = []
+
+    def post(push: LivePush) -> LivePushResponse:
+        pushes.append(push)
+        return LivePushResponse(finalized=push.run_id == RID)
+
+    pusher = _pusher(clock, post)  # type: ignore[arg-type]
+    _feed(pusher, [run_started(), *_sweep(1)])
+    _feed(
+        pusher,
+        [
+            run_started(other),
+            *swept_step_events("sweep", 0, vectors=1, t=1, run_id=other, finish=False),
+        ],
+    )
+    pusher.tick()
+    assert {p.run_id for p in pushes} == {RID, str(other)}
+    assert RID not in pusher._runs and str(other) in pusher._runs  # the finalized one was dropped
+    con = pusher._con
+    assert con is not None and _open(con)  # nothing closed it: the other run still uses it
+    clock.t = 1.0
+    _feed(pusher, [*swept_step_events("sweep", 0, vectors=2, t=2, run_id=other, finish=False)[-3:]])
+    pusher.tick()
+    assert pusher._con is con and _open(con)

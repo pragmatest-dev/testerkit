@@ -28,6 +28,7 @@ from __future__ import annotations
 from bisect import bisect_left
 from typing import Any
 
+import duckdb
 from pydantic import BaseModel, ConfigDict, Field
 
 from testerkit.data.backends._event_accumulator import (
@@ -55,11 +56,14 @@ from testerkit.data.events import (
 )
 from testerkit.data.live_rows import (
     DEFAULT_VECTOR_BUCKET_WIDTH,
+    HARD_DOC_BYTES,
     LiveDoc,
     LiveHeader,
     content_hash,
     doc_replaces,
+    estimate_doc_size,
     header_for,
+    step_doc,
     to_live_docs,
 )
 from testerkit.data.read_models import (
@@ -82,6 +86,7 @@ GHOST: PartKey = ("", -2)
 
 _Rank = tuple[int, str, int]
 _StepKey = tuple[str, int, int | None]
+_EntryKey = tuple[tuple[str, Any], ...]
 
 
 class PartitionedAccumulator(EventAccumulator):
@@ -280,6 +285,30 @@ def _step_key(row: StepRow | VectorRow) -> _StepKey:
     return (row.step_path or "", row.step_retry or 0, row.vector_outer_index)
 
 
+def _freeze(value: Any) -> Any:
+    if isinstance(value, dict):
+        return tuple(sorted((k, _freeze(v)) for k, v in value.items()))
+    if isinstance(value, list):
+        return tuple(_freeze(v) for v in value)
+    return value
+
+
+def _entry_key(entry: dict[str, Any]) -> _EntryKey:
+    """A never-ran entry's cache key: the WHOLE entry except ``index`` (the one value that
+    moves as items start), so entries with an empty or duplicate ``node_id`` cannot collide."""
+    return tuple((k, _freeze(v)) for k, v in entry.items() if k != "index")
+
+
+class _GhostTemplate(BaseModel):
+    """One never-ran entry's projected :class:`StepRow` (at the ``step_index`` it was
+    built with) and the step attempt (= doc id) it belongs to."""
+
+    model_config = ConfigDict(extra="forbid", arbitrary_types_allowed=True)
+
+    row: StepRow
+    group: _StepKey
+
+
 def _part_of(path: str | None, vector_index: int | None, width: int) -> PartKey:
     return (path or "", None if vector_index is None else vector_index // width)
 
@@ -298,6 +327,9 @@ class LiveRunProjection:
         self._ranks: dict[tuple[str, str | None], list[_Rank]] = {}
         self._pos_count: dict[tuple[tuple[str, str | None], _Rank], int] = {}
         self._ghost: list[dict[str, Any]] = []
+        self._ghost_cache: dict[_EntryKey, _GhostTemplate] = {}
+        self._ghost_count = 0
+        self._ghost_survivors: list[StepRow] = []
         self._run: RunRow | None = None
         self.header: LiveHeader | None = None
         self.docs: dict[str, LiveDoc] = {}
@@ -305,11 +337,14 @@ class LiveRunProjection:
 
     # -- projection --------------------------------------------------------
 
-    def refresh(self, acc: EventAccumulator) -> bool:
+    def refresh(
+        self, acc: EventAccumulator, *, con: duckdb.DuckDBPyConnection | None = None
+    ) -> bool:
         """Re-project what changed in ``acc`` since the last refresh. ``acc`` must be a
         :class:`PartitionedAccumulator` with this projection's ``vector_bucket_width``
-        (the pool hands out the base type). ``True`` when anything did (the header /
-        docs may differ)."""
+        (the pool hands out the base type). ``con``: a caller-owned DuckDB connection for
+        the projection SQL (the caller closes it); omitted, each call opens its own.
+        ``True`` when anything changed (the header / docs may differ)."""
         if not isinstance(acc, PartitionedAccumulator):
             raise TypeError(
                 f"live projection needs a PartitionedAccumulator, got {type(acc).__name__}"
@@ -343,7 +378,7 @@ class LiveRunProjection:
                     if r["record_type"] == kind
                 ]
             replaced, reorder = self._absorb(
-                run_detail_parts(_table(rows), only=frozenset(want)), parts
+                run_detail_parts(_table(rows), only=frozenset(want), con=con), parts
             )
             redo |= replaced
             # a bucket's vectors change its step's measurement_count: rebuild that step doc
@@ -351,25 +386,76 @@ class LiveRunProjection:
             if any(bucket is not None for _, bucket in parts):
                 redo.add(GHOST)  # the SQL joins a never-ran row of the same key to those counts
         if ghost_changed:
-            rows = [
-                r
-                for entry in ghost
-                if (
-                    r := _build_step_row_from_acc(
-                        acc, entry, run_ended_at=ended_at, run_outcome=outcome
-                    )
-                )
-            ]
-            self._rows[GHOST] = _PartRows(
-                steps=run_detail_parts(_table(rows), only=frozenset({"steps"})).steps
-                if rows
-                else []
-            )
+            self._project_ghosts(acc, ghost, ended_at, outcome, con)
             self._ghost = ghost
             redo.add(GHOST)
         self._assign_index(set(self._rows) if reorder else redo)
-        self._rebuild(set(self._rows) if reorder else redo)
+        self._rebuild(set(self._rows) | redo if reorder else redo)
         return True
+
+    def _project_ghosts(
+        self,
+        acc: EventAccumulator,
+        ghost: list[dict[str, Any]],
+        ended_at: Any,
+        outcome: str | None,
+        con: duckdb.DuckDBPyConnection | None,
+    ) -> None:
+        """Bring the never-ran rows up to ``ghost``. A collected item's row depends on its
+        ``index`` only through ``step_index`` (a pass-through column; pinned by
+        ``test_a_never_ran_row_differs_between_indexes_only_in_step_index``), so each
+        distinct entry is projected once, by the same builders and SQL as any step row, and
+        later pushes reuse it. Only the row that survives per doc id is materialised at its
+        current ``index`` (of several never-ran rows sharing an id, the last one wins), in
+        first-appearance order, which is the order the whole-run build gives the docs. The
+        cache is replaced only after the SQL for the new entries succeeded."""
+        keys = [_entry_key(entry) for entry in ghost]
+        misses: dict[_EntryKey, dict[str, Any]] = {}
+        for key, entry in zip(keys, ghost, strict=True):
+            if key not in self._ghost_cache and key not in misses:
+                misses[key] = entry
+        built = self._build_ghost_templates(acc, misses, ended_at, outcome, con)
+        cache = {k: self._ghost_cache[k] if k in self._ghost_cache else built[k] for k in set(keys)}
+        last: dict[_StepKey, tuple[_GhostTemplate, int]] = {}
+        for key, entry in zip(keys, ghost, strict=True):
+            template = cache[key]
+            last[template.group] = (template, entry["index"])
+        self._ghost_survivors = [
+            t.row.model_copy(update={"step_index": index}) for t, index in last.values()
+        ]
+        self._ghost_cache = cache
+        self._ghost_count = len(ghost)
+
+    @staticmethod
+    def _build_ghost_templates(
+        acc: EventAccumulator,
+        entries: dict[_EntryKey, dict[str, Any]],
+        ended_at: Any,
+        outcome: str | None,
+        con: duckdb.DuckDBPyConnection | None,
+    ) -> dict[_EntryKey, _GhostTemplate]:
+        if not entries:
+            return {}
+        rows = [
+            r
+            for entry in entries.values()
+            if (
+                r := _build_step_row_from_acc(
+                    acc, entry, run_ended_at=ended_at, run_outcome=outcome
+                )
+            )
+        ]
+        by_index = {
+            s.step_index: s
+            for s in run_detail_parts(_table(rows), only=frozenset({"steps"}), con=con).steps
+        }
+        out: dict[_EntryKey, _GhostTemplate] = {}
+        for key, entry in entries.items():
+            step = by_index.get(entry["index"])
+            if step is None:
+                raise RuntimeError(f"no projected step row for never-ran entry {entry['index']}")
+            out[key] = _GhostTemplate(row=step, group=_step_key(step))
+        return out
 
     def _absorb(self, detail: RunDetailParts, parts: set[PartKey]) -> tuple[set[PartKey], bool]:
         """Replace the dirty partitions' cached rows with ``detail``'s. Returns the
@@ -466,6 +552,10 @@ class LiveRunProjection:
     def _rebuild(self, parts: set[PartKey]) -> None:
         assert self._run is not None
         for part in parts:
+            if part == GHOST:
+                if self._ghost or GHOST in self._docs:
+                    self._rebuild_ghost_docs()
+                continue
             rows = self._rows.get(part)
             if rows is None:
                 continue
@@ -509,10 +599,31 @@ class LiveRunProjection:
         rows_all = list(self._rows.values())
         run = self._run.model_copy(
             update={
-                "num_steps": sum(len(r.steps) for r in rows_all),
+                "num_steps": sum(len(r.steps) for r in rows_all) + self._ghost_count,
                 "num_measurements": sum(len(r.measurements) for r in rows_all),
             }
         )
         self.header = header_for(
             run, (s for r in rows_all for s in r.steps), truncated=bool(self._truncated)
         )
+
+    def _rebuild_ghost_docs(self) -> None:
+        """The never-ran part's docs: one per doc id, from the surviving rows, with the run-wide
+        measurement count added as for any step (see :meth:`_rebuild`)."""
+        assert self._run is not None
+        docs: dict[str, LiveDoc] = {}
+        truncated = False
+        for row in self._ghost_survivors:
+            extra = sum(self._vec_counts.get(_step_key(row), {}).values())
+            if extra:
+                row = row.model_copy(
+                    update={"measurement_count": (row.measurement_count or 0) + extra}
+                )
+            doc = step_doc(row)
+            if estimate_doc_size(self._run.run_id, doc) > HARD_DOC_BYTES:
+                truncated = True
+            else:
+                docs[doc.row_id] = doc
+        self._docs[GHOST] = docs
+        self._hashes[GHOST] = {r: content_hash(d) for r, d in docs.items()}
+        (self._truncated.add if truncated else self._truncated.discard)(GHOST)

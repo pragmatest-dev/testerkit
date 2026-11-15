@@ -70,6 +70,12 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Changed
 
+- Live runs: each push of a run with many collected-but-not-yet-run vectors (a long sweep, or a
+  run with `-k`/`-m` deselecting most of it) now costs much less. The rows for items that have
+  not run are projected once and reused instead of rebuilt on every push, only one step doc per
+  step path is built for them, and the live pusher keeps one in-memory DuckDB connection instead
+  of opening one per query batch. What is sent is unchanged. Measured in `projection_ms`, which
+  sets the wait between pushes, so the live view of such a run updates sooner.
 - Live channels now wait 1 second after the first unsent sample before sending (default
   `--live-channels-linger-ms 1000`), so a request carries about a second of samples instead of
   one batch. Set it to 0 to send as soon as produced. An explicit 0 now also works for

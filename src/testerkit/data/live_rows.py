@@ -461,6 +461,20 @@ def doc_replaces(existing: LiveDoc | None, new: LiveDoc) -> bool:
     )
 
 
+def step_doc(step: StepRow, step_fields: set[str] | None = None) -> LiveDoc:
+    """The step doc of one step row: its step-scope columns, run context stripped. The one
+    builder behind :func:`to_live_docs` and the live projection's never-ran docs."""
+    fields = _step_fields() if step_fields is None else step_fields
+    dumped = step.model_dump(mode="json")
+    key = _key_of(step)
+    return LiveDoc(
+        row_id=row_id_for("step", key),
+        kind="step",
+        key=key,
+        step={c: dumped[c] for c in StepRow.model_fields if c in fields},
+    )
+
+
 def to_live_docs(
     detail: RunDetail, *, vector_bucket_width: int = DEFAULT_VECTOR_BUCKET_WIDTH
 ) -> LiveDocSet:
@@ -483,14 +497,7 @@ def to_live_docs(
             docs[doc.row_id] = doc
 
     for step in detail.steps:
-        dumped = step.model_dump(mode="json")
-        key = _key_of(step)
-        doc = LiveDoc(
-            row_id=row_id_for("step", key),
-            kind="step",
-            key=key,
-            step={c: dumped[c] for c in StepRow.model_fields if c in step_fields},
-        )
+        doc = step_doc(step, step_fields)
         admit(doc, estimate_doc_size(run_id, doc))
 
     groups: dict[tuple[LiveKey, str], dict[str, list[BaseModel]]] = {}
