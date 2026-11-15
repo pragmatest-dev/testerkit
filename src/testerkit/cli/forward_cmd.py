@@ -1126,8 +1126,10 @@ _LIVE_MAX_WRITES_ENV = "TESTERKIT_LIVE_MAX_WRITES_PER_PUSH"
 _LIVE_VECTOR_BUCKET_WIDTH_ENV = "TESTERKIT_LIVE_VECTOR_BUCKET_WIDTH"
 _LIVE_CPU_SHARE_ENV = "TESTERKIT_LIVE_CPU_SHARE"
 _LIVE_MAX_GATE_S_ENV = "TESTERKIT_LIVE_MAX_GATE_S"
+_LIVE_MIN_INTERVAL_S_ENV = "TESTERKIT_LIVE_MIN_INTERVAL_S"
 _DEFAULT_LIVE_CPU_SHARE = 0.05
 _DEFAULT_LIVE_MAX_GATE_S = 5.0
+_DEFAULT_LIVE_MIN_INTERVAL_S = 0.0
 _DEFAULT_LIVE_LINGER_MS = 0.0
 _DEFAULT_LIVE_MAX_IN_FLIGHT = 1
 _DEFAULT_LIVE_KEEPALIVE_AFTER_S = 45.0
@@ -1162,6 +1164,13 @@ class LiveSettings(BaseModel):
       a 0.25 s projection the cap wins and the pusher's share rises to projection ÷ cap.
       The per-push ``projection_ms=`` / ``gate_ms=`` and the summary's ``gate_capped``
       (pushes whose gate hit the cap) show the effect.
+    - ``min_interval_s`` (0, ``>= 0``): a floor on the wait between two pushes of a run:
+      wait = max(min_interval_s, min(projection ÷ cpu_share, max_gate_s)). 0 is no floor.
+      It bounds the push rate, and so the cloud write cost per watched run,
+      independently of how fast the bench folds; it brings back as a tunable setting the
+      runs throttle D24 retired. A lone change after a quiet period still goes out at
+      once: the wait only constrains the next push after one went out. Pushes per run
+      in the summary and the per-push ``gate_ms=`` (the wait actually set) show the effect.
     """
 
     linger_ms: float = _DEFAULT_LIVE_LINGER_MS
@@ -1172,6 +1181,7 @@ class LiveSettings(BaseModel):
     vector_bucket_width: int = _DEFAULT_LIVE_VECTOR_BUCKET_WIDTH
     cpu_share: float = Field(default=_DEFAULT_LIVE_CPU_SHARE, gt=0, le=1)
     max_gate_s: float = Field(default=_DEFAULT_LIVE_MAX_GATE_S, gt=0)
+    min_interval_s: float = Field(default=_DEFAULT_LIVE_MIN_INTERVAL_S, ge=0)
 
     @classmethod
     def resolve(
@@ -1185,14 +1195,18 @@ class LiveSettings(BaseModel):
         vector_bucket_width: int | None = None,
         cpu_share: float | None = None,
         max_gate_s: float | None = None,
+        min_interval_s: float | None = None,
     ) -> LiveSettings:
         """Each knob: flag → env → default; non-positive or unparseable falls through
-        (``linger_ms`` accepts an explicit 0). A ``cpu_share`` above 1 is rejected by the
-        model's bound."""
+        (``linger_ms`` and ``min_interval_s`` accept an explicit 0). A ``cpu_share`` above 1 is
+        rejected by the model's bound."""
         return cls(
             cpu_share=_resolve_positive(cpu_share, _LIVE_CPU_SHARE_ENV, _DEFAULT_LIVE_CPU_SHARE),
             max_gate_s=_resolve_positive(
                 max_gate_s, _LIVE_MAX_GATE_S_ENV, _DEFAULT_LIVE_MAX_GATE_S
+            ),
+            min_interval_s=_resolve_non_negative(
+                min_interval_s, _LIVE_MIN_INTERVAL_S_ENV, _DEFAULT_LIVE_MIN_INTERVAL_S
             ),
             linger_ms=_resolve_non_negative(
                 linger_ms, _LIVE_LINGER_MS_ENV, _DEFAULT_LIVE_LINGER_MS
@@ -1460,7 +1474,7 @@ class LivePusher:
         if run.last_ack is not None:  # the first pass is a one-off catch-up, not steady state
             run.projection_s = self._perf() - t0
         uncapped_gate_s = run.projection_s / self._settings.cpu_share
-        gate_s = min(uncapped_gate_s, self._settings.max_gate_s)
+        gate_s = max(self._settings.min_interval_s, min(uncapped_gate_s, self._settings.max_gate_s))
         if uncapped_gate_s > self._settings.max_gate_s:
             self.stats.gate_capped += 1
         run.next_allowed = start + gate_s
@@ -3129,6 +3143,14 @@ class ChannelsLivePusher:
     f"of cap x share the cap wins and the pusher's share rises.",
 )
 @click.option(
+    "--live-min-interval-s",
+    type=float,
+    default=None,
+    help=f"Shortest wait between two pushes of a run (default "
+    f"{_DEFAULT_LIVE_MIN_INTERVAL_S:g} = no floor, or ${_LIVE_MIN_INTERVAL_S_ENV}). Bounds the "
+    f"push rate per run; a lone change after a quiet period still goes out at once.",
+)
+@click.option(
     "--live-max-in-flight",
     type=int,
     default=None,
@@ -3330,6 +3352,7 @@ def forward(  # noqa: PLR0913
     live_linger_ms: float | None,
     live_cpu_share: float | None,
     live_max_gate_s: float | None,
+    live_min_interval_s: float | None,
     live_max_in_flight: int | None,
     live_keepalive_after: float | None,
     live_chunk_max_bytes: int | None,
@@ -3435,6 +3458,7 @@ def forward(  # noqa: PLR0913
             vector_bucket_width=live_vector_bucket_width,
             cpu_share=live_cpu_share,
             max_gate_s=live_max_gate_s,
+            min_interval_s=live_min_interval_s,
         )
         live_pusher = LivePusher(
             lambda push: _post_live(server, token, push, timeout=timeout),
