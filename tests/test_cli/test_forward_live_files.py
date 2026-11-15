@@ -644,6 +644,11 @@ def test_settings_resolve_flag_then_env_then_default_and_clamp(
     env = LiveFilesSettings.resolve()
     assert (env.linger_ms, env.chunk_max_bytes, env.max_writes_per_push) == (250.0, 1000, 400)
     assert LiveFilesSettings.resolve(linger_ms=5).linger_ms == 5
+    assert LiveFilesSettings.resolve(linger_ms=0).linger_ms == 0  # explicit 0 beats env
+    monkeypatch.setenv("TESTERKIT_LIVE_FILES_LINGER_MS", "0")
+    assert LiveFilesSettings.resolve().linger_ms == 0
+    monkeypatch.setenv("TESTERKIT_LIVE_FILES_LINGER_MS", "junk")
+    assert LiveFilesSettings.resolve().linger_ms == 0  # junk falls through to the default
 
 
 # --- the durable upload carries the bench creation time -----------------------

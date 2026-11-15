@@ -337,6 +337,11 @@ def test_settings_resolve_flag_then_env_then_default_and_clamp(
     assert (env.linger_ms, env.max_writes_per_push) == (250.0, 400)
     assert (env.max_body_bytes, env.max_buffer) == (1000, 50)
     assert LiveEventsSettings.resolve(linger_ms=5, max_buffer=7).max_buffer == 7
+    assert LiveEventsSettings.resolve(linger_ms=0).linger_ms == 0  # explicit 0 beats env
+    monkeypatch.setenv("TESTERKIT_LIVE_EVENTS_LINGER_MS", "0")
+    assert LiveEventsSettings.resolve().linger_ms == 0
+    monkeypatch.setenv("TESTERKIT_LIVE_EVENTS_LINGER_MS", "junk")
+    assert LiveEventsSettings.resolve().linger_ms == 0  # junk falls through to the default
 
 
 def test_post_live_events_hits_the_live_route(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -285,6 +285,23 @@ def _resolve_positive(
     return default
 
 
+def _resolve_non_negative(cli_value: float | None, env_name: str, default: float) -> float:
+    """``cli_value`` → ``$env_name`` → ``default`` where 0 is a valid explicit value
+    (the linger knobs: 0 = send as soon as produced); a negative or unparseable value at
+    any level falls through to the next."""
+    if cli_value is not None and cli_value >= 0:
+        return float(cli_value)
+    env = os.environ.get(env_name)
+    if env:
+        try:
+            parsed = float(env)
+        except ValueError:
+            parsed = -1.0
+        if parsed >= 0:
+            return parsed
+    return default
+
+
 def _resolve_max_bytes(cli_value: int | None) -> int:
     """Resolve the events-pass request byte budget:
     ``--max-bytes`` → ``$TESTERKIT_FORWARD_MAX_BYTES`` → :data:`_DEFAULT_MAX_BYTES`.
@@ -1096,7 +1113,6 @@ def _forward_all_once(  # noqa: PLR0913
 # passes above. A failed push is dropped (the next push carries the current
 # state); it never blocks or retries the durable channel.
 
-_LIVE_CPU_SHARE = 0.05  # projection + diff may use ~5 % of the time between pushes
 _LIVE_ATTACH_RETRY_S = 5.0
 _LIVE_RETRY_S = 1.0  # first retry gap after a failed / stale push; doubles per failure
 _LIVE_RETRY_MAX_S = 30.0
@@ -1107,6 +1123,10 @@ _LIVE_KEEPALIVE_AFTER_ENV = "TESTERKIT_LIVE_KEEPALIVE_AFTER_S"
 _LIVE_CHUNK_MAX_BYTES_ENV = "TESTERKIT_LIVE_CHUNK_MAX_BYTES"
 _LIVE_MAX_WRITES_ENV = "TESTERKIT_LIVE_MAX_WRITES_PER_PUSH"
 _LIVE_VECTOR_BUCKET_WIDTH_ENV = "TESTERKIT_LIVE_VECTOR_BUCKET_WIDTH"
+_LIVE_CPU_SHARE_ENV = "TESTERKIT_LIVE_CPU_SHARE"
+_LIVE_MAX_GATE_S_ENV = "TESTERKIT_LIVE_MAX_GATE_S"
+_DEFAULT_LIVE_CPU_SHARE = 0.05
+_DEFAULT_LIVE_MAX_GATE_S = 5.0
 _DEFAULT_LIVE_LINGER_MS = 0.0
 _DEFAULT_LIVE_MAX_IN_FLIGHT = 1
 _DEFAULT_LIVE_KEEPALIVE_AFTER_S = 45.0
@@ -1136,6 +1156,11 @@ class LiveSettings(BaseModel):
       rewrites a larger doc; a narrower one is the reverse. The effect shows in the
       per-push ``docs=`` / ``bytes=`` and the summary's ``docs`` / ``bytes``. Set it
       before a run starts: a run's chunk doc ids embed the bucket.
+    - ``cpu_share`` (0.05, ``0 < x <= 1``) / ``max_gate_s`` (5, ``> 0``): gate = last
+      projection's wall time ÷ cpu_share (20 × at 0.05), capped at ``max_gate_s``; above
+      a 0.25 s projection the cap wins and the pusher's share rises to projection ÷ cap.
+      The per-push ``projection_ms=`` / ``gate_ms=`` and the summary's ``gate_capped``
+      (pushes whose gate hit the cap) show the effect.
     """
 
     linger_ms: float = _DEFAULT_LIVE_LINGER_MS
@@ -1144,6 +1169,8 @@ class LiveSettings(BaseModel):
     chunk_max_bytes: int = _DEFAULT_LIVE_CHUNK_MAX_BYTES
     max_writes_per_push: int = _DEFAULT_LIVE_MAX_WRITES
     vector_bucket_width: int = _DEFAULT_LIVE_VECTOR_BUCKET_WIDTH
+    cpu_share: float = Field(default=_DEFAULT_LIVE_CPU_SHARE, gt=0, le=1)
+    max_gate_s: float = Field(default=_DEFAULT_LIVE_MAX_GATE_S, gt=0)
 
     @classmethod
     def resolve(
@@ -1155,10 +1182,20 @@ class LiveSettings(BaseModel):
         chunk_max_bytes: int | None = None,
         max_writes: int | None = None,
         vector_bucket_width: int | None = None,
+        cpu_share: float | None = None,
+        max_gate_s: float | None = None,
     ) -> LiveSettings:
-        """Each knob: flag → env → default; non-positive or unparseable falls through."""
+        """Each knob: flag → env → default; non-positive or unparseable falls through
+        (``linger_ms`` accepts an explicit 0). A ``cpu_share`` above 1 is rejected by the
+        model's bound."""
         return cls(
-            linger_ms=_resolve_positive(linger_ms, _LIVE_LINGER_MS_ENV, _DEFAULT_LIVE_LINGER_MS),
+            cpu_share=_resolve_positive(cpu_share, _LIVE_CPU_SHARE_ENV, _DEFAULT_LIVE_CPU_SHARE),
+            max_gate_s=_resolve_positive(
+                max_gate_s, _LIVE_MAX_GATE_S_ENV, _DEFAULT_LIVE_MAX_GATE_S
+            ),
+            linger_ms=_resolve_non_negative(
+                linger_ms, _LIVE_LINGER_MS_ENV, _DEFAULT_LIVE_LINGER_MS
+            ),
             max_in_flight=int(
                 _resolve_positive(
                     max_in_flight,
@@ -1208,6 +1245,7 @@ class LiveStats(BaseModel):
     send_s: float = 0.0
     max_send_s: float = 0.0
     changes: int = 0
+    gate_capped: int = 0
 
 
 def _post_live(url: str, token: str, push: LivePush, *, timeout: float) -> LivePushResponse:
@@ -1241,7 +1279,7 @@ class _LiveRun:
         self.dirty_since = 0.0  # clock time the run became dirty (for the linger window)
         self.last_ack: float | None = None  # last push the server acknowledged (renews the lease)
         self.retry_at = 0.0  # not before: backoff after a failed / stale push
-        self.next_allowed = 0.0  # not before: the 5 % CPU self-limit
+        self.next_allowed = 0.0  # not before: the CPU self-limit (projection ÷ cpu_share, capped)
         self.fail_streak = 0
         self.projection_s = 0.0
 
@@ -1256,11 +1294,11 @@ class LivePusher:
     a run first changes to pack more in. Any acknowledged push renews the server's
     lease; only when nothing has been acknowledged for ``keepalive_after_s`` does a
     header-only keep-alive go out. The only deadlines are that keep-alive, the linger
-    window, a retry backoff after failure, and the 5 % CPU self-limit (a minimum gap of
-    ``20 x`` the measured projection cost). ``clock`` / ``perf`` / ``wall_ns`` are
-    injectable so tests drive it with a fake clock; :meth:`tick` is one pass and returns
-    the next deadline, :meth:`start` runs it on a thread that sleeps until an event or
-    that deadline.
+    window, a retry backoff after failure, and the CPU self-limit (a minimum gap of the
+    measured projection cost ÷ ``cpu_share``, capped at ``max_gate_s``). ``clock`` /
+    ``perf`` / ``wall_ns`` are injectable so tests drive it with a fake clock;
+    :meth:`tick` is one pass and returns the next deadline, :meth:`start` runs it on a
+    thread that sleeps until an event or that deadline.
     """
 
     def __init__(
@@ -1411,7 +1449,11 @@ class LivePusher:
         )
         if run.last_ack is not None:  # the first pass is a one-off catch-up, not steady state
             run.projection_s = self._perf() - t0
-        run.next_allowed = start + run.projection_s / _LIVE_CPU_SHARE
+        uncapped_gate_s = run.projection_s / self._settings.cpu_share
+        gate_s = min(uncapped_gate_s, self._settings.max_gate_s)
+        if uncapped_gate_s > self._settings.max_gate_s:
+            self.stats.gate_capped += 1
+        run.next_allowed = start + gate_s
         run.pending = False
         changes = self._changes.pop(run_id, 0)
         if not pushes:
@@ -1430,12 +1472,15 @@ class LivePusher:
             send_s = self._perf() - sent_at
             docs = len(push.upserts) + len(push.deletes) + (push.header is not None)
             log.debug(
-                "live push run_id=%s docs=%d bytes=%d send_ms=%.1f coalesced_changes=%d%s",
+                "live push run_id=%s docs=%d bytes=%d send_ms=%.1f coalesced_changes=%d "
+                "projection_ms=%.1f gate_ms=%.1f%s",
                 run_id,
                 docs,
                 body_bytes,
                 send_s * 1000,
                 changes,
+                run.projection_s * 1000,
+                gate_s * 1000,
                 " keepalive" if keepalive else "",
             )
             self.stats.pushes += 1
@@ -1497,7 +1542,8 @@ class LivePusher:
         st = self.stats
         log.info(
             "live summary: vector_bucket_width=%d pushes=%d keepalives=%d failures=%d "
-            "docs=%d bytes=%d send_ms_total=%.0f send_ms_max=%.0f coalesced_changes=%d",
+            "docs=%d bytes=%d send_ms_total=%.0f send_ms_max=%.0f coalesced_changes=%d "
+            "gate_capped=%d",
             self._settings.vector_bucket_width,
             st.pushes,
             st.keepalives,
@@ -1507,6 +1553,7 @@ class LivePusher:
             st.send_s * 1000,
             st.max_send_s * 1000,
             st.changes,
+            st.gate_capped,
         )
         if self._unsubscribe is not None:
             self._unsubscribe()
@@ -1586,7 +1633,7 @@ class LiveFilesSettings(BaseModel):
         """Each knob: flag -> env -> default; non-positive or unparseable falls through.
         The two sizes are clamped to the server's caps."""
         return cls(
-            linger_ms=_resolve_positive(
+            linger_ms=_resolve_non_negative(
                 linger_ms, _LIVE_FILES_LINGER_MS_ENV, _DEFAULT_LIVE_FILES_LINGER_MS
             ),
             max_in_flight=int(
@@ -2183,7 +2230,7 @@ class LiveEventsSettings(BaseModel):
         """Each knob: flag -> env -> default; non-positive or unparseable falls through.
         The two request caps are clamped to the server's."""
         return cls(
-            linger_ms=_resolve_positive(
+            linger_ms=_resolve_non_negative(
                 linger_ms, _LIVE_EVENTS_LINGER_MS_ENV, _DEFAULT_LIVE_EVENTS_LINGER_MS
             ),
             max_in_flight=int(
@@ -2473,7 +2520,7 @@ _LIVE_CHANNELS_MAX_WRITES_ENV = "TESTERKIT_LIVE_CHANNELS_MAX_WRITES"
 _LIVE_CHANNELS_CHUNK_MAX_BYTES_ENV = "TESTERKIT_LIVE_CHANNELS_CHUNK_MAX_BYTES"
 _LIVE_CHANNELS_MAX_BUFFER_BYTES_ENV = "TESTERKIT_LIVE_CHANNELS_MAX_BUFFER_BYTES"
 _LIVE_CHANNELS_DESCRIPTOR_REFRESH_MS_ENV = "TESTERKIT_LIVE_CHANNELS_DESCRIPTOR_REFRESH_MS"
-_DEFAULT_LIVE_CHANNELS_LINGER_MS = 0.0
+_DEFAULT_LIVE_CHANNELS_LINGER_MS = 1000.0
 _DEFAULT_LIVE_CHANNELS_MAX_IN_FLIGHT = 1
 _DEFAULT_LIVE_CHANNELS_DESCRIPTOR_REFRESH_MS = 1000.0
 
@@ -2482,7 +2529,7 @@ class LiveChannelsSettings(BaseModel):
     """Tunable trade-offs of the live channels pusher (docs/48 D26: per store). Each has a
     default, a reason and a metric (the per-send DEBUG line and the summary at exit).
 
-    - ``linger_ms`` (0): wait this long after the first unsent sample before sending, to
+    - ``linger_ms`` (1000): wait this long after the first unsent sample before sending, to
       pack more per request. 0 sends as soon as produced. Trades latency for fewer
       requests and fuller documents; the server bills per document written.
     - ``max_in_flight`` (1): requests in flight at once. Requests go out in order, so only
@@ -2522,7 +2569,7 @@ class LiveChannelsSettings(BaseModel):
         """Each knob: flag -> env -> default; non-positive or unparseable falls through.
         The two sizes are clamped to the server's caps."""
         return cls(
-            linger_ms=_resolve_positive(
+            linger_ms=_resolve_non_negative(
                 linger_ms, _LIVE_CHANNELS_LINGER_MS_ENV, _DEFAULT_LIVE_CHANNELS_LINGER_MS
             ),
             max_in_flight=int(
@@ -3039,6 +3086,23 @@ class ChannelsLivePusher:
     f"or ${_LIVE_LINGER_MS_ENV}).",
 )
 @click.option(
+    "--live-cpu-share",
+    type=float,
+    default=None,
+    help=f"Share of the time between pushes the runs pusher may spend projecting a run "
+    f"(default {_DEFAULT_LIVE_CPU_SHARE:g}, between 0 and 1, or ${_LIVE_CPU_SHARE_ENV}). The "
+    f"wait after a push is the last projection's wall time divided by this, capped by "
+    f"--live-max-gate-s.",
+)
+@click.option(
+    "--live-max-gate-s",
+    type=float,
+    default=None,
+    help=f"Longest wait the CPU share may impose between two pushes of a run (default "
+    f"{_DEFAULT_LIVE_MAX_GATE_S:g} seconds, or ${_LIVE_MAX_GATE_S_ENV}). Above a projection "
+    f"of cap x share the cap wins and the pusher's share rises.",
+)
+@click.option(
     "--live-max-in-flight",
     type=int,
     default=None,
@@ -3173,8 +3237,8 @@ class ChannelsLivePusher:
     type=float,
     default=None,
     help=f"Wait up to this many ms after the first unsent live channel sample before sending, "
-    f"to pack more per request (default {_DEFAULT_LIVE_CHANNELS_LINGER_MS:g} = send as soon as "
-    f"produced, or ${_LIVE_CHANNELS_LINGER_MS_ENV}). Trades latency for fewer requests and "
+    f"to pack more per request (default {_DEFAULT_LIVE_CHANNELS_LINGER_MS:g}; 0 = send as soon as "
+    f"produced; or ${_LIVE_CHANNELS_LINGER_MS_ENV}). Trades latency for fewer requests and "
     f"fuller documents; the server bills per document written.",
 )
 @click.option(
@@ -3238,6 +3302,8 @@ def forward(  # noqa: PLR0913
     event_flush_age: float | None,
     live: bool,
     live_linger_ms: float | None,
+    live_cpu_share: float | None,
+    live_max_gate_s: float | None,
     live_max_in_flight: int | None,
     live_keepalive_after: float | None,
     live_chunk_max_bytes: int | None,
@@ -3341,6 +3407,8 @@ def forward(  # noqa: PLR0913
             chunk_max_bytes=live_chunk_max_bytes,
             max_writes=live_max_writes,
             vector_bucket_width=live_vector_bucket_width,
+            cpu_share=live_cpu_share,
+            max_gate_s=live_max_gate_s,
         )
         live_pusher = LivePusher(
             lambda push: _post_live(server, token, push, timeout=timeout),

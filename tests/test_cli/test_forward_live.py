@@ -14,6 +14,7 @@ from typing import Any
 
 import pytest
 from click.testing import CliRunner
+from pydantic import ValidationError
 
 from testerkit.cli import forward_cmd
 from testerkit.cli.forward_cmd import LivePusher, LiveSettings, _post_live
@@ -294,7 +295,13 @@ def test_expensive_projection_sets_a_minimum_gap_of_20x_the_cost() -> None:
     is a one-off catch-up and is not counted."""
     clock, server = FakeClock(), FakeServer()
     perf_calls = iter(x * 0.5 for x in range(1000))  # every measured pass costs 0.5 s
-    pusher = LivePusher(server, clock=clock, perf=lambda: next(perf_calls), wall_ns=lambda: 1)
+    pusher = LivePusher(
+        server,
+        settings=LiveSettings(max_gate_s=60),  # high cap: this test is about the 20 x gap
+        clock=clock,
+        perf=lambda: next(perf_calls),
+        wall_ns=lambda: 1,
+    )
     _feed(pusher, [run_started(), *_sweep(1)])
     pusher.tick()
     assert len(server.pushes) == 1  # first pass cost is ignored: no gap
@@ -309,6 +316,137 @@ def test_expensive_projection_sets_a_minimum_gap_of_20x_the_cost() -> None:
     clock.t = 11.0
     pusher.tick()
     assert len(server.pushes) == 3
+
+
+def _costly_pusher(clock: FakeClock, server: FakeServer, cost_s: float, **kw: Any) -> LivePusher:
+    """A pusher whose every measured projection pass costs ``cost_s`` seconds."""
+    perf_calls = iter(x * cost_s for x in range(1000))
+    return LivePusher(server, clock=clock, perf=lambda: next(perf_calls), wall_ns=lambda: 1, **kw)
+
+
+def _prime(pusher: LivePusher, clock: FakeClock, server: FakeServer) -> None:
+    """The first push (a one-off catch-up, not measured), then a measured one at t=1."""
+    _feed(pusher, [run_started(), *_sweep(1)])
+    pusher.tick()
+    clock.t = 1.0
+    _feed(pusher, _sweep(2)[-3:])
+    pusher.tick()
+    assert len(server.pushes) == 2
+
+
+def test_the_gate_is_capped_at_max_gate_s() -> None:
+    """A 0.5 s projection would gate for 10 s; the default 5 s cap wins."""
+    clock, server = FakeClock(), FakeServer()
+    pusher = _costly_pusher(clock, server, 0.5)
+    _prime(pusher, clock, server)
+    assert pusher.stats.gate_capped == 1
+    clock.t = 5.0
+    _feed(pusher, _sweep(3)[-3:])
+    deadline = pusher.tick()
+    assert len(server.pushes) == 2 and deadline == pytest.approx(6.0)  # 1.0 + 5, not 11
+    clock.t = 6.0
+    pusher.tick()
+    assert len(server.pushes) == 3
+
+
+def test_a_fast_projection_is_gated_by_the_share_not_the_cap() -> None:
+    clock, server = FakeClock(), FakeServer()
+    pusher = _costly_pusher(clock, server, 0.1)  # 0.1 / 0.05 = 2 s < 5 s
+    _prime(pusher, clock, server)
+    assert pusher.stats.gate_capped == 0
+    clock.t = 1.5
+    _feed(pusher, _sweep(3)[-3:])
+    deadline = pusher.tick()
+    assert len(server.pushes) == 2 and deadline == pytest.approx(3.0)
+
+
+def test_a_projection_at_or_above_the_cap_leaves_no_wait() -> None:
+    """P2: a projection of 5 s or more (cap 5 s) gates for exactly the cap, which has
+    already elapsed by the time the next push is due, so pushes go back to back."""
+    clock, server = FakeClock(), FakeServer()
+    pusher = _costly_pusher(clock, server, 6.0)
+    _prime(pusher, clock, server)
+    # The measured pass took 6 s of wall time; the gate (5 s) is shorter than that.
+    clock.t = 6.0
+    _feed(pusher, _sweep(3)[-3:])
+    pusher.tick()
+    assert len(server.pushes) == 3
+
+
+def test_the_cap_never_shortens_a_retry_backoff() -> None:
+    clock, server = FakeClock(), FakeServer()
+    pusher = _costly_pusher(clock, server, 0.5, settings=LiveSettings(max_gate_s=0.1))
+    _prime(pusher, clock, server)
+    server.fail = True
+    clock.t = 2.0
+    _feed(pusher, _sweep(3)[-3:])
+    pusher.tick()  # fails: retry_at = 3.0 (1 s backoff), longer than the 0.1 s gate
+    server.fail = False
+    clock.t = 2.5
+    pusher.tick()
+    assert len(server.pushes) == 2
+    clock.t = 3.0
+    pusher.tick()
+    assert len(server.pushes) == 3
+
+
+def test_keepalive_still_fires_after_a_capped_gate() -> None:
+    clock, server = FakeClock(), FakeServer()
+    pusher = _costly_pusher(clock, server, 0.5)
+    _prime(pusher, clock, server)
+    clock.t = 1.0 + 45.0
+    pusher.tick()
+    assert len(server.pushes) == 3 and not server.pushes[2].upserts
+
+
+def test_the_push_log_reports_projection_and_gate(caplog: pytest.LogCaptureFixture) -> None:
+    clock, server = FakeClock(), FakeServer()
+    pusher = _costly_pusher(clock, server, 0.5)
+    with caplog.at_level("DEBUG", logger=forward_cmd.log.name):
+        _prime(pusher, clock, server)
+    assert "projection_ms=500.0 gate_ms=5000.0" in caplog.text
+
+
+def test_cpu_share_and_max_gate_resolve_flag_then_env_then_default(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("TESTERKIT_LIVE_CPU_SHARE", raising=False)
+    monkeypatch.delenv("TESTERKIT_LIVE_MAX_GATE_S", raising=False)
+    d = LiveSettings.resolve()
+    assert (d.cpu_share, d.max_gate_s) == (0.05, 5.0)
+    monkeypatch.setenv("TESTERKIT_LIVE_CPU_SHARE", "0.2")
+    monkeypatch.setenv("TESTERKIT_LIVE_MAX_GATE_S", "9")
+    e = LiveSettings.resolve()
+    assert (e.cpu_share, e.max_gate_s) == (0.2, 9.0)
+    f = LiveSettings.resolve(cpu_share=0.5, max_gate_s=2)
+    assert (f.cpu_share, f.max_gate_s) == (0.5, 2.0)  # flag wins
+    monkeypatch.setenv("TESTERKIT_LIVE_MAX_GATE_S", "junk")
+    assert LiveSettings.resolve().max_gate_s == 5.0
+
+
+def test_cpu_share_and_max_gate_bounds_are_enforced() -> None:
+    for kw in ({"cpu_share": 0}, {"cpu_share": 1.5}, {"max_gate_s": 0}, {"max_gate_s": -1}):
+        with pytest.raises(ValidationError):
+            LiveSettings.model_validate(kw)
+    assert LiveSettings(cpu_share=1).cpu_share == 1
+
+
+def test_forward_has_the_gate_flags() -> None:
+    names = {p.name: p for p in forward_cmd.forward.params}
+    assert names["live_cpu_share"].opts == ["--live-cpu-share"]
+    assert names["live_max_gate_s"].opts == ["--live-max-gate-s"]
+    out = CliRunner().invoke(main, ["forward", "--help"]).output
+    assert "TESTERKIT_LIVE_CPU_SHARE" in out and "TESTERKIT_LIVE_MAX_GATE_S" in out
+
+
+def test_explicit_zero_linger_is_honoured_over_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("TESTERKIT_LIVE_LINGER_MS", "300")
+    assert LiveSettings.resolve(linger_ms=0).linger_ms == 0
+    assert LiveSettings.resolve().linger_ms == 300
+    monkeypatch.setenv("TESTERKIT_LIVE_LINGER_MS", "0")
+    assert LiveSettings.resolve().linger_ms == 0
+    monkeypatch.setenv("TESTERKIT_LIVE_LINGER_MS", "junk")
+    assert LiveSettings.resolve().linger_ms == 0  # default
 
 
 def test_run_ended_pushes_the_final_state_immediately() -> None:

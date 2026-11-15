@@ -12,6 +12,12 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Added
 
+- Live runs: the wait between two pushes of a run (the last projection's wall time divided by
+  the CPU share, 20 times the cost at the default) is now capped at 5 seconds, so a slow run
+  projection on a busy machine no longer holds the live view back for up to about 20 seconds.
+  New flags `--live-cpu-share` (default 0.05) and `--live-max-gate-s` (default 5), env
+  `TESTERKIT_LIVE_CPU_SHARE` and `TESTERKIT_LIVE_MAX_GATE_S`. The per-push debug line adds
+  `projection_ms` and `gate_ms`; the summary at exit adds `gate_capped`.
 - Live channels: `testerkit forward` (with `--channels` and live on, not `--once`) sends the
   server channel samples the moment the bench produces them (`POST /ingest/live/channels`), from
   the channels daemon's batch fan-out (`ChannelClient.on_channel_batch("*")`), live from now, with
@@ -64,6 +70,11 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Changed
 
+- Live channels now wait 1 second after the first unsent sample before sending (default
+  `--live-channels-linger-ms 1000`), so a request carries about a second of samples instead of
+  one batch. Set it to 0 to send as soon as produced. An explicit 0 now also works for
+  `--live-linger-ms`, `--live-files-linger-ms` and `--live-events-linger-ms`, and beats a
+  non-zero environment value.
 - Channel display reduction is M4 everywhere, replacing LTTB. `max_points` on
   `ChannelStore.query` / `ChannelIndex.query` / `channels.query` / `testerkit_channels` and the
   operator UI channel chart now reduce a window with M4 (`m4_table` in
