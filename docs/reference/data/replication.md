@@ -50,7 +50,7 @@ While a run executes, `testerkit forward` pushes its rows to the server's live v
 |---|---|---|---|
 | `--live-cpu-share` | `TESTERKIT_LIVE_CPU_SHARE` | 0.05 | Share of the time between pushes the pusher may spend projecting a run; between 0 and 1. |
 | `--live-max-gate-s` | `TESTERKIT_LIVE_MAX_GATE_S` | 5 | Longest wait between two pushes of a run that the CPU share may impose, in seconds. |
-| `--live-min-interval-s` | `TESTERKIT_LIVE_MIN_INTERVAL_S` | 0 | Shortest wait between two pushes of a run, in seconds; 0 is no floor. Bounds the push rate, and so the cloud write cost per watched run, however fast the bench folds. A lone change after a quiet period still goes out at once. |
+| `--live-min-interval-s` | `TESTERKIT_LIVE_MIN_INTERVAL_S` | 3.5 | Shortest wait between two pushes of a run, in seconds; 0 turns the floor off. Bounds the push rate, and so the cloud write cost per watched run, however fast the bench folds. A lone change after a quiet period still goes out at once. |
 
 The other live run settings are listed in [the CLI reference](../cli.md#testerkit-forward).
 

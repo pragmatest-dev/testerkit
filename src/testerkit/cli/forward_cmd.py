@@ -1129,7 +1129,7 @@ _LIVE_MAX_GATE_S_ENV = "TESTERKIT_LIVE_MAX_GATE_S"
 _LIVE_MIN_INTERVAL_S_ENV = "TESTERKIT_LIVE_MIN_INTERVAL_S"
 _DEFAULT_LIVE_CPU_SHARE = 0.05
 _DEFAULT_LIVE_MAX_GATE_S = 5.0
-_DEFAULT_LIVE_MIN_INTERVAL_S = 0.0
+_DEFAULT_LIVE_MIN_INTERVAL_S = 3.5
 _DEFAULT_LIVE_LINGER_MS = 0.0
 _DEFAULT_LIVE_MAX_IN_FLIGHT = 1
 _DEFAULT_LIVE_KEEPALIVE_AFTER_S = 45.0
@@ -1164,8 +1164,9 @@ class LiveSettings(BaseModel):
       a 0.25 s projection the cap wins and the pusher's share rises to projection ÷ cap.
       The per-push ``projection_ms=`` / ``gate_ms=`` and the summary's ``gate_capped``
       (pushes whose gate hit the cap) show the effect.
-    - ``min_interval_s`` (0, ``>= 0``): a floor on the wait between two pushes of a run:
-      wait = max(min_interval_s, min(projection ÷ cpu_share, max_gate_s)). 0 is no floor.
+    - ``min_interval_s`` (3.5, ``>= 0``): a floor on the wait between two pushes of a run:
+      wait = max(min_interval_s, min(projection ÷ cpu_share, max_gate_s)). 0 turns the floor off.
+      The default is a stop-gap until a live data optimizer ships.
       It bounds the push rate, and so the cloud write cost per watched run,
       independently of how fast the bench folds; it brings back as a tunable setting the
       runs throttle D24 retired. A lone change after a quiet period still goes out at
@@ -3147,8 +3148,9 @@ class ChannelsLivePusher:
     type=float,
     default=None,
     help=f"Shortest wait between two pushes of a run (default "
-    f"{_DEFAULT_LIVE_MIN_INTERVAL_S:g} = no floor, or ${_LIVE_MIN_INTERVAL_S_ENV}). Bounds the "
-    f"push rate per run; a lone change after a quiet period still goes out at once.",
+    f"{_DEFAULT_LIVE_MIN_INTERVAL_S:g} seconds; 0 turns the floor off; or "
+    f"${_LIVE_MIN_INTERVAL_S_ENV}). Bounds the push rate per run; a lone change after a "
+    f"quiet period still goes out at once.",
 )
 @click.option(
     "--live-max-in-flight",

@@ -18,7 +18,7 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
   New flags `--live-cpu-share` (default 0.05) and `--live-max-gate-s` (default 5), env
   `TESTERKIT_LIVE_CPU_SHARE` and `TESTERKIT_LIVE_MAX_GATE_S`. The per-push debug line adds
   `projection_ms` and `gate_ms`; the summary at exit adds `gate_capped`.
-- Live runs: new setting `--live-min-interval-s` (default 0, no floor), env
+- Live runs: new setting `--live-min-interval-s` (default 3.5 seconds, 0 turns it off), env
   `TESTERKIT_LIVE_MIN_INTERVAL_S`: the shortest wait between two pushes of a run. It bounds the
   push rate, and so the cloud write cost per watched run, however fast the bench folds. A lone
   change after a quiet period still goes out at once; the floor only constrains the next push
