@@ -636,6 +636,15 @@ Display:
 - **Filter on /results** — facet by Scope so analytics surfaces can
   exclude ad-hoc reruns from yield calculations.
 
+Related open question (owner to rule, raised 2026-11-14): items
+deselected by `-k`/`-m` are recorded as never-ran step rows. A paced
+`-k` run of 100 vectors carried about 930 never-ran rows, 901 of them
+deselected tests (testerkit-server
+`.tmp/plan-option-f-cheaper-fold-2026-11-14.md`). Should a deselected
+item count as planned-but-never-ran, or not appear in the run at all?
+Changing it changes the at-rest runs model, so it is decided here with
+scope capture, not in the live pusher.
+
 Out-of-scope for this entry but likely follow-up: similar capture
 for non-pytest runners (OpenHTF, ``with conn:``) once the runner-
 adapter shape is settled.
