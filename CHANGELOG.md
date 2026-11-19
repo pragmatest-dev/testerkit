@@ -12,6 +12,13 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Added
 
+- Read models: three at-rest models for the cloud's BigQuery tables (`runs_at_rest`,
+  `steps_at_rest`, `measurements_at_rest`), each the full local read model minus the bench-local
+  `file_path`. `measurements_at_rest` rows nest the carrier's inputs joined per attempt
+  (including `vector_retry`), so an in-body vector retry keeps each attempt's own inputs.
+  `steps_at_rest` carries the run's own `run_started_at`. `derive_run` returns their rows on
+  `DerivedRun` (`runs_at_rest`, `steps_at_rest`, `measurements_at_rest`). Every existing model's
+  fingerprint is unchanged and now pinned by a test.
 - Live channels: `testerkit forward` (with `--channels` and live on, not `--once`) sends the
   server channel samples the moment the bench produces them (`POST /ingest/live/channels`), from
   the channels daemon's batch fan-out (`ChannelClient.on_channel_batch("*")`), live from now, with
@@ -103,6 +110,9 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Fixed
 
+- Step and vector queries, reports and run detail no longer fail when a vector is retried inside
+  a step ("Map keys must be unique"). Each attempt keeps its own inputs, and step rows now carry
+  `vector_retry`. The local index rebuilds once after upgrading.
 - Events and channels: a row's offset is now taken at the moment it is written. Event offsets are
   taken under the same lock as the append, so rows from several threads emitting into one log
   (the channel checkpoint timer, the runs daemon's sweeps) reach the file in offset order; before,

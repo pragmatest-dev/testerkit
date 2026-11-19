@@ -342,6 +342,12 @@ _RAW_SOURCE = "(SELECT *, CAST(NULL AS VARCHAR) AS filename FROM run_src)"
         (read_models.runs_catalog_select(_RAW_SOURCE), read_models.RUNS_CATALOG_COLUMNS),
         (mp.inputs_projection_select(_RAW_SOURCE), mp.IO_TABLE_COLUMNS),
         (mp.outputs_projection_select(_RAW_SOURCE), mp.IO_TABLE_COLUMNS),
+        (read_models.runs_at_rest_select(_RAW_SOURCE), read_models.RUNS_AT_REST_COLUMNS),
+        (read_models.steps_at_rest_select(_RAW_SOURCE), read_models.STEPS_AT_REST_COLUMNS),
+        (
+            read_models.measurements_at_rest_select(_RAW_SOURCE),
+            read_models.MEASUREMENTS_AT_REST_COLUMNS,
+        ),
         (
             # inputs_measurements_catalog_select's two args must already be
             # projected relations (inputs_projection_select /
@@ -713,3 +719,334 @@ def test_fingerprint_changes_when_columns_change(monkeypatch: pytest.MonkeyPatch
 
     after = read_models.read_model_fingerprint("runs_catalog")
     assert before != after
+
+
+# --------------------------------------------------------------------------- #
+# At-rest models (docs/48 D27)                                                #
+# --------------------------------------------------------------------------- #
+
+# Fingerprints of every pre-existing model, pinned in full. The Firestore
+# `runs` collection is keyed by the full `runs` model's fingerprint and the live
+# BigQuery tables by the slim models', so none of these may move when at-rest
+# models are added (a change forks the collection / orphans the tables).
+_PINNED_FINGERPRINTS: dict[str, str] = {
+    "runs": "c232ac22626ea524354fc3e41ecdda5fcb74331b9188720b07f5c5961c79b7e2",
+    "steps": "bfd8f86ea8ea05573e690f4f6683972fd2b6993720d45b18f833edc6d8bf3be5",
+    "vectors": "5d7c0777a3fc090ae0e9c8cf2cc0f7856a3c6de0e0958d622f828fbff4e5f0cd",
+    "measurements": "7234e02e86a138874f6f43c409ac739ab5d13c6ff41ea5c4f42fb9a8ac6bf5da",
+    "inputs": "3e277baa5d9baa5bb2900b316e4ed04ae31e27ed7104d41729a67ac733a8f6e5",
+    "outputs": "6963fdadb864cc78abe0eb4705e0ecba15de3d7cd4dadaf0c9af18e36f75b434",
+    "measurements_slim": "af777c5f782f625455efd435c1c00b6c2997eaaa0ede37bd0347c24bc8731994",
+    "runs_slim": "d0b22fd77dd5f421b2d2d11225057e56d7022aba29ebb416c3bb457d0eeb99f6",
+    "steps_slim": "94f5d398b5f2bf44c67f535031cad43b292416892a77445c9f25ade94eba7baf",
+    "steps_catalog": "d6fbe233d111a6f38298c8d4a818ae212c4093d8da4d2e52a9b46cffff4cdf5e",
+    "measurements_catalog": "fbc00ed9c65c34c7b9c9b04997ebeb9291f3fdd54c879206b67cf49b983828fa",
+    "inputs_catalog": "f806c24493dd077259dc484852951621b9010a28addcf9a57c49c30522605715",
+    "outputs_catalog": "7b5002cf6939f295fbfbf85fcf223c54a4b7934b23a8a19c955bade553e2dcd3",
+    "runs_catalog": "f0341048639c0e236820e37d1a925b66411fbaaaf9e567b3ab17d662f28e18fd",
+    "inputs_measurements_catalog": (
+        "fcd721687d49fc08b379ff5cc4a649854634af5510e2a3782c39569db700e1dc"
+    ),
+}
+
+_AT_REST_MODELS = (
+    "runs_at_rest",
+    "steps_at_rest",
+    "measurements_at_rest",
+)
+
+
+@pytest.mark.parametrize("name", sorted(_PINNED_FINGERPRINTS))
+def test_existing_read_model_fingerprints_are_pinned(name: str) -> None:
+    assert read_models.read_model_fingerprint(name) == _PINNED_FINGERPRINTS[name]
+
+
+def test_registry_holds_pinned_models_plus_the_three_at_rest_models() -> None:
+    assert set(read_models.READ_MODELS) == set(_PINNED_FINGERPRINTS) | set(_AT_REST_MODELS)
+
+
+def test_at_rest_fingerprints_are_distinct_from_every_existing_model() -> None:
+    at_rest = {name: read_models.read_model_fingerprint(name) for name in _AT_REST_MODELS}
+    assert len(set(at_rest.values())) == len(_AT_REST_MODELS)
+    assert not set(at_rest.values()) & set(_PINNED_FINGERPRINTS.values())
+
+
+def test_at_rest_columns_are_local_columns_minus_file_path() -> None:
+    def _names(columns: Any) -> list[str]:
+        return [name for name, _ in columns]
+
+    def _minus_file_path(names: list[str]) -> list[str]:
+        return [name for name in names if name != "file_path"]
+
+    assert _names(read_models.RUNS_AT_REST_COLUMNS) == _minus_file_path(
+        _names(read_models.RUNS_COLUMNS)
+    )
+    assert _names(read_models.STEPS_AT_REST_COLUMNS) == [
+        *_minus_file_path(_names(mp.STEPS_COLUMNS)),
+        "run_started_at",
+    ]
+    assert _names(read_models.MEASUREMENTS_AT_REST_COLUMNS) == [
+        *_minus_file_path(_names(mp.MEASUREMENTS_COLUMNS)),
+        "inputs",
+    ]
+    for columns in (
+        read_models.RUNS_AT_REST_COLUMNS,
+        read_models.STEPS_AT_REST_COLUMNS,
+        read_models.MEASUREMENTS_AT_REST_COLUMNS,
+    ):
+        assert "file_path" not in _names(columns)
+
+    # Types carry over unchanged from the local tuples.
+    runs_types = dict(read_models.RUNS_COLUMNS)
+    for name, kind in read_models.RUNS_AT_REST_COLUMNS:
+        assert kind == runs_types[name]
+    measurement_types = dict(mp.MEASUREMENTS_COLUMNS)
+    for name, kind in read_models.MEASUREMENTS_AT_REST_COLUMNS:
+        if name != "inputs":
+            assert kind == measurement_types[name]
+    assert dict(read_models.MEASUREMENTS_AT_REST_COLUMNS)["inputs"] == (
+        read_models.MEASUREMENT_INPUT_ENTRY_COLUMNS
+    )
+    assert dict(read_models.STEPS_AT_REST_COLUMNS)["run_started_at"] == "TIMESTAMP"
+
+
+def test_at_rest_row_models_match_their_column_tuples() -> None:
+    pairs = (
+        (read_models.RunAtRestRow, read_models.RUNS_AT_REST_COLUMNS),
+        (read_models.StepAtRestRow, read_models.STEPS_AT_REST_COLUMNS),
+        (read_models.MeasurementAtRestRow, read_models.MEASUREMENTS_AT_REST_COLUMNS),
+    )
+    for model, columns in pairs:
+        assert list(model.model_fields) == [name for name, _ in columns]
+
+
+def _dump_without_file_path(row: Any) -> dict[str, Any]:
+    dumped = row.model_dump()
+    dumped.pop("file_path", None)
+    return dumped
+
+
+def _sorted_by(rows: list[dict[str, Any]], key: Any) -> list[dict[str, Any]]:
+    return sorted(rows, key=lambda row: tuple(-1 if v is None else v for v in key(row)))
+
+
+def _grain_key(row: dict[str, Any]) -> tuple:
+    return (
+        row["step_path"],
+        row.get("step_retry"),
+        row.get("vector_index"),
+        row.get("ordinal", 0),
+    )
+
+
+def _assert_rows_equal(actual: list[dict[str, Any]], expected: list[dict[str, Any]], key: Any):
+    assert len(actual) == len(expected)
+    for got, want in zip(_sorted_by(actual, key), _sorted_by(expected, key), strict=True):
+        assert got.keys() == want.keys()
+        _assert_shared_fields_equal(want, got)
+
+
+def test_at_rest_runs_match_run_detail_and_runs_query(scenario: _Scenario) -> None:
+    derived = read_models.derive_run(scenario.path)
+    detail = read_models.run_detail(scenario.path)
+    assert len(derived.runs_at_rest) == 1
+    assert _dump_without_file_path(derived.runs_at_rest[0]) == _dump_without_file_path(detail.run)
+
+    with RunsQuery() as q:
+        local_run = q.get(scenario.run_id)
+    assert local_run is not None
+    _assert_shared_fields_equal(
+        local_run.model_dump(),
+        derived.runs_at_rest[0].model_dump(),
+        ignore=frozenset({"duration_s"}),
+    )
+
+
+def test_at_rest_steps_match_run_detail_and_steps_query(scenario: _Scenario) -> None:
+    derived = read_models.derive_run(scenario.path)
+    detail = read_models.run_detail(scenario.path)
+    expected = [
+        {**_dump_without_file_path(step), "run_started_at": detail.run.started_at}
+        for step in detail.steps
+    ]
+    actual = [row.model_dump() for row in derived.steps_at_rest]
+    assert len(actual) == 4
+    _assert_rows_equal(actual, expected, lambda r: (r["step_path"], r["step_retry"]))
+
+    with StepsQuery() as q:
+        local_steps = q.list_for_run(scenario.run_id)
+    by_key = {(r["step_path"], r["step_retry"]): r for r in actual}
+    assert set(by_key) == {(s.step_path, s.step_retry) for s in local_steps}
+    for local_step in local_steps:
+        _assert_shared_fields_equal(
+            local_step.model_dump(),
+            by_key[(local_step.step_path, local_step.step_retry)],
+            ignore=frozenset({"parent_path", "inputs", "outputs"}),
+        )
+
+
+def test_at_rest_measurements_match_run_detail_with_inputs_nested(scenario: _Scenario) -> None:
+    derived = read_models.derive_run(scenario.path)
+    detail = read_models.run_detail(scenario.path)
+    entry_names = [name for name, _ in read_models.MEASUREMENT_INPUT_ENTRY_COLUMNS]
+
+    def _carrier(row: Any) -> tuple:
+        return (row.step_path, row.step_retry, row.vector_index, row.vector_outer_index)
+
+    inputs_by_carrier: dict[tuple, list[dict[str, Any]]] = {}
+    for input_row in sorted(detail.inputs, key=lambda r: r.ordinal or 0):
+        entry = {name: getattr(input_row, name) for name in entry_names}
+        inputs_by_carrier.setdefault(_carrier(input_row), []).append(entry)
+
+    expected = [
+        {**_dump_without_file_path(m), "inputs": inputs_by_carrier.get(_carrier(m), [])}
+        for m in detail.measurements
+    ]
+    actual = [row.model_dump() for row in derived.measurements_at_rest]
+    assert len(actual) == 5
+    _assert_rows_equal(actual, expected, _grain_key)
+    assert sum(1 for row in actual if row["inputs"]) == 2  # the swept step's two vectors
+
+
+def test_at_rest_measurements_match_local_measurements_and_inputs(scenario: _Scenario) -> None:
+    derived = read_models.derive_run(scenario.path)
+    with RunStore() as store:
+        local_facts = store.get_measurements(scenario.run_id)
+    local_inputs = _query_io_table("inputs", scenario.run_id)
+
+    by_key = {_grain_key(m.model_dump()): m.model_dump() for m in derived.measurements_at_rest}
+    assert set(by_key) == {_grain_key({"step_retry": 0, **fact}) for fact in local_facts}
+    for fact in local_facts:
+        row = by_key[_grain_key({"step_retry": 0, **fact})]
+        _assert_shared_fields_equal(fact, row, ignore=frozenset({"inputs", "outputs"}))
+        carrier = (fact["step_path"], fact.get("vector_index"))
+        want = sorted(
+            (r for r in local_inputs if (r["step_path"], r["vector_index"]) == carrier),
+            key=lambda r: r["ordinal"],
+        )
+        assert [e["ordinal"] for e in row["inputs"]] == [r["ordinal"] for r in want]
+        for entry, local_row in zip(row["inputs"], want, strict=True):
+            _assert_shared_fields_equal(local_row, entry)
+
+
+def test_at_rest_run_started_at_is_the_runs_own_value_on_every_table(
+    scenario: _Scenario,
+) -> None:
+    derived = read_models.derive_run(scenario.path)
+    started_at = derived.runs_at_rest[0].started_at
+    assert started_at is not None
+    for rows in (
+        derived.steps_at_rest,
+        derived.measurements_at_rest,
+    ):
+        assert rows
+        assert {row.run_started_at for row in rows} == {started_at}
+
+
+def test_at_rest_rows_carry_session_id_where_the_local_model_has_it(
+    scenario: _Scenario,
+) -> None:
+    """`session_id` is on the local runs/steps/measurements models (and so on
+    their at-rest rows, never null)."""
+    derived = read_models.derive_run(scenario.path)
+    for rows in (
+        derived.runs_at_rest,
+        derived.steps_at_rest,
+        derived.measurements_at_rest,
+    ):
+        assert rows
+        assert {row.session_id for row in rows} == {scenario.session_id}
+
+
+@pytest.fixture(scope="module")
+def vector_retry_scenario() -> _Scenario:
+    """A run with one in-body retried vector (`vector_index` 0, `retry` 0 then
+    1) whose attempts EACH record a measurement and carry DIFFERENT inputs
+    (vin 3.3 then 5.0) — the case where a key without `vector_retry` fans both
+    attempts' inputs onto both measurements."""
+    acc = EventAccumulator()
+    run_id, session_id = uuid4(), uuid4()
+    acc.on_event(_run_started(run_id, session_id))
+    step = {
+        "session_id": session_id,
+        "run_id": run_id,
+        "step_name": "settle",
+        "step_index": 0,
+        "step_path": "retry/settle",
+    }
+    acc.on_event(StepStarted(**step))
+    for retry, vin, outcome, value in ((0, 3.3, "failed", 0.9), (1, 5.0, "passed", 0.1)):
+        acc.on_event(VectorStarted(**step, vector_index=0, retry=retry, inputs={"vin": vin}))
+        acc.on_event(
+            MeasurementRecorded(
+                **step,
+                vector_index=0,
+                retry=retry,
+                measurement_name="ripple",
+                value=value,
+                unit="V",
+                outcome=outcome,
+            )
+        )
+        acc.on_event(
+            VectorEnded(**step, vector_index=0, retry=retry, outcome=outcome, inputs={"vin": vin})
+        )
+    acc.on_event(StepEnded(**step, outcome="passed"))
+    path = materialize_run_to_parquet(
+        acc, resolve_data_dir() / "runs" / "test-read-models", outcome="passed"
+    )
+    assert path is not None
+    notifier = RunStore()
+    try:
+        notifier.notify_new_run(path)
+    finally:
+        notifier.close()
+    return _Scenario(
+        run_id=str(run_id), session_id=str(session_id), path=path, table=pq.read_table(path)
+    )
+
+
+def test_at_rest_measurements_carry_only_their_own_retry_attempts_inputs(
+    vector_retry_scenario: _Scenario,
+) -> None:
+    """Each retried attempt's measurement row nests only that attempt's inputs,
+    and equals what the local `inputs` table holds for the same vector key
+    (`run_id, step_index, step_path, step_retry, vector_index,
+    vector_outer_index, vector_retry`) — the key local `MeasurementsQuery`
+    joins on."""
+    scenario = vector_retry_scenario
+    derived = read_models.derive_run(scenario.path)
+    rows = sorted(derived.measurements_at_rest, key=lambda r: r.vector_retry or 0)
+    assert [r.vector_retry for r in rows] == [0, 1]
+
+    local_inputs = _query_io_table("inputs", scenario.run_id)
+    assert {r["vector_retry"] for r in local_inputs} == {0, 1}
+    for row in rows:
+        want = [
+            r
+            for r in local_inputs
+            if r["step_index"] == row.step_index
+            and r["step_path"] == row.step_path
+            and r["step_retry"] == row.step_retry
+            and r["vector_index"] == row.vector_index
+            and r["vector_outer_index"] == row.vector_outer_index
+            and r["vector_retry"] == row.vector_retry
+        ]
+        assert len(row.inputs) == len(want) == 1
+        _assert_shared_fields_equal(want[0], row.inputs[0].model_dump())
+    assert [r.inputs[0].value_double for r in rows] == [3.3, 5.0]
+
+
+def test_slim_measurements_fan_out_retry_inputs_known_limitation(
+    vector_retry_scenario: _Scenario,
+) -> None:
+    """Documents slim's known fan-out: `measurements_slim` joins inputs without
+    `vector_retry`, so an in-body retried vector's two attempts put BOTH
+    attempts' inputs on EACH measurement. `measurements_at_rest` fixes this
+    (see the test above); slim keeps it because its fingerprint names live
+    tables. If this fails, slim's join changed and its fingerprint moved."""
+    derived = read_models.derive_run(vector_retry_scenario.path)
+    rows = sorted(derived.measurements, key=lambda r: r.vector_retry or 0)
+    assert [r.vector_retry for r in rows] == [0, 1]
+    for row in rows:
+        assert sorted(e.value_double or 0.0 for e in row.inputs) == [3.3, 5.0]

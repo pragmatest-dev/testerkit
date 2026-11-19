@@ -2039,6 +2039,7 @@ def _create_views(conn: duckdb.DuckDBPyConnection) -> None:
         SELECT
             sm.run_id, sm.step_path, sm.step_retry,
             CAST(NULL AS BIGINT) AS vector_index, sm.vector_outer_index,
+            CAST(NULL AS BIGINT) AS vector_retry,
             sm.step_index, sm.file_path,
             r.session_id, r.site_index, r.site_name,
             sm.step_name, sm.outcome, sm.started_at, sm.ended_at,
@@ -2064,7 +2065,7 @@ def _create_views(conn: duckdb.DuckDBPyConnection) -> None:
         CREATE OR REPLACE VIEW vectors AS
         SELECT
             vm.run_id, vm.step_path, vm.step_retry,
-            vm.vector_index, vm.vector_outer_index,
+            vm.vector_index, vm.vector_outer_index, vm.vector_retry,
             s.step_index, vm.file_path,
             r.session_id, r.site_index, r.site_name,
             s.step_name, vm.outcome, vm.started_at, vm.ended_at,
@@ -2081,7 +2082,7 @@ def _create_views(conn: duckdb.DuckDBPyConnection) -> None:
         SELECT
             run_id,
             COALESCE(step_path, '') AS step_path,
-            step_retry, vector_index, vector_outer_index,
+            step_retry, vector_index, vector_outer_index, vector_retry,
             step_index, file_path, session_id, site_index, site_name,
             step_name,
             TRY_CAST(outcome AS outcome_kind) AS outcome,

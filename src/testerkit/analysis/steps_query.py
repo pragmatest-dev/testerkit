@@ -54,18 +54,23 @@ _STEP_IO_VALUE_EXPR = """CASE value_type
 def _step_io_join(alias: str, table: str) -> str:
     """LEFT JOIN clause aggregating ``table`` (``inputs``/``outputs``) into
     ``{alias}.io_map`` per (run_id, step_path, step_retry, vector_index,
-    vector_outer_index), joined onto the ``s`` alias."""
+    vector_outer_index, vector_retry), joined onto the ``s`` alias. A vector's
+    own ``vector_retry`` is part of its grain: an in-body retry re-records the
+    same input names, so omitting it yields duplicate map keys."""
     return f"""
         LEFT JOIN (
             SELECT run_id, step_path, step_retry, vector_index, vector_outer_index,
+                   vector_retry,
                    MAP(list(name), list({_STEP_IO_VALUE_EXPR})) AS io_map
             FROM {table}
-            GROUP BY run_id, step_path, step_retry, vector_index, vector_outer_index
+            GROUP BY run_id, step_path, step_retry, vector_index, vector_outer_index,
+                     vector_retry
         ) AS {alias} ON {alias}.run_id = s.run_id
             AND {alias}.step_path = s.step_path
             AND {alias}.step_retry = s.step_retry
             AND {alias}.vector_index IS NOT DISTINCT FROM s.vector_index
             AND {alias}.vector_outer_index IS NOT DISTINCT FROM s.vector_outer_index
+            AND {alias}.vector_retry IS NOT DISTINCT FROM s.vector_retry
     """
 
 
@@ -110,6 +115,8 @@ class StepRow(BaseModel):
     # outer (class) vector index for method steps nested inside a swept class.
     vector_index: int | None = None
     vector_outer_index: int | None = None
+    # The vector's own 0-based in-body retry; NULL on a logical-step row.
+    vector_retry: int | None = None
     outcome: str | None = None
     started_at: datetime | None = None
     ended_at: datetime | None = None

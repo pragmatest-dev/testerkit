@@ -1530,6 +1530,7 @@ One row from the ``steps`` table — full denormalized run + step context.
 | `parent_path` | `str \| None` | `None` |
 | `vector_index` | `int \| None` | `None` |
 | `vector_outer_index` | `int \| None` | `None` |
+| `vector_retry` | `int \| None` | `None` |
 | `outcome` | `str \| None` | `None` |
 | `started_at` | `datetime \| None` | `None` |
 | `ended_at` | `datetime \| None` | `None` |

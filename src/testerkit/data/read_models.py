@@ -290,25 +290,72 @@ MEASUREMENTS_SLIM_COLUMNS: tuple[tuple[str, ColumnType], ...] = tuple(
 ) + (("inputs", MEASUREMENT_INPUT_ENTRY_COLUMNS),)
 
 
-def _measurement_input_entries_select(source_sql: str) -> str:
+_SLIM_CARRIER_KEY: tuple[str, ...] = (
+    "run_id",
+    "step_path",
+    "step_retry",
+    "vector_index",
+    "vector_outer_index",
+)
+# The at-rest key is local `MeasurementsQuery`'s `_VECTOR_KEY` (docs/48 D27):
+# the slim key plus `step_index` and `vector_retry`, so a vector re-executed
+# in-body (`testerkit_retry`) whose attempts each record measurements keeps
+# each attempt's inputs on its own measurements.
+_AT_REST_CARRIER_KEY: tuple[str, ...] = (*_SLIM_CARRIER_KEY, "step_index", "vector_retry")
+
+
+def _measurement_input_entries_select(
+    source_sql: str, key: tuple[str, ...] = _SLIM_CARRIER_KEY
+) -> str:
     """One row per measurement carrier, with its `inputs` entries aggregated
     into a single ordered list — built entirely from the existing shared
     `inputs_projection_select` builder (no hand-copied SQL shape).
 
-    Grouped by the carrier key `measurements_projection_select`'s rows join
-    to (`run_id, step_path, step_retry, vector_index, vector_outer_index` —
-    the same key `steps_query._step_io_join` uses, byte-identical
+    Grouped by the carrier key `key` (default :data:`_SLIM_CARRIER_KEY`,
+    `run_id, step_path, step_retry, vector_index, vector_outer_index` — the
+    step-grain key `steps_query._step_io_join` uses, byte-identical
     normalization per `io_table_select`'s docstring), so a step-scope
     carrier (`vector_index IS NULL`) groups its entries just as cleanly as a
     vector-scope one. Each entry keeps exactly `MEASUREMENT_INPUT_ENTRY_
     COLUMNS`'s fields, ordered by `ordinal` (the same UNNEST-WITH-ORDINALITY
     position the local `inputs` table stores)."""
     entry_struct = ", ".join(f'"{name}" := "{name}"' for name in _MEASUREMENT_INPUT_ENTRY_NAMES)
+    key_cols = ", ".join(key)
     return f"""
-        SELECT run_id, step_path, step_retry, vector_index, vector_outer_index,
+        SELECT {key_cols},
             LIST(STRUCT_PACK({entry_struct}) ORDER BY ordinal) AS inputs
         FROM ({mp.inputs_projection_select(source_sql)})
-        GROUP BY run_id, step_path, step_retry, vector_index, vector_outer_index"""
+        GROUP BY {key_cols}"""
+
+
+def _measurements_with_nested_inputs(
+    source_sql: str, select_list: str, *, per_attempt: bool = False
+) -> str:
+    """`measurements_projection_select` (aliased `ms`) LEFT JOINed to each
+    carrier's nested `inputs` list, selecting `select_list` plus `inputs`.
+    Shared by :func:`measurements_slim_select` and
+    :func:`measurements_at_rest_select` so the join is written once. LEFT JOIN
+    so a measurement with no inputs (a plain, unswept step) gets an empty list
+    rather than dropping the row. `per_attempt` joins on
+    :data:`_AT_REST_CARRIER_KEY` (adds `step_index`, `vector_retry`) instead of
+    the slim key."""
+    key = _AT_REST_CARRIER_KEY if per_attempt else _SLIM_CARRIER_KEY
+    extra = (
+        """
+           AND io.step_index IS NOT DISTINCT FROM ms.step_index
+           AND io.vector_retry IS NOT DISTINCT FROM ms.vector_retry"""
+        if per_attempt
+        else ""
+    )
+    return f"""
+        SELECT {select_list}, COALESCE(io.inputs, []) AS inputs
+        FROM ({mp.measurements_projection_select(source_sql)}) AS ms
+        LEFT JOIN ({_measurement_input_entries_select(source_sql, key)}) AS io
+            ON io.run_id = ms.run_id
+           AND io.step_path = ms.step_path
+           AND io.step_retry = ms.step_retry
+           AND io.vector_index IS NOT DISTINCT FROM ms.vector_index
+           AND io.vector_outer_index IS NOT DISTINCT FROM ms.vector_outer_index{extra}"""
 
 
 def measurements_slim_select(source_sql: str) -> str:
@@ -318,19 +365,9 @@ def measurements_slim_select(source_sql: str) -> str:
     nested as a list (docs/48 §4b track A1), so parametric/multivari need no
     join. Built from the two existing shared builders
     (`measurements_projection_select` + `inputs_projection_select`, via
-    :func:`_measurement_input_entries_select`) — no hand-copied SQL shape.
-    LEFT JOIN so a measurement with no inputs (a plain, unswept step) gets an
-    empty list rather than dropping the row."""
+    :func:`_measurement_input_entries_select`) — no hand-copied SQL shape."""
     slim_cols = ", ".join(f"ms.{name}" for name in _MEASUREMENTS_SLIM_NAMES)
-    return f"""
-        SELECT {slim_cols}, COALESCE(io.inputs, []) AS inputs
-        FROM ({mp.measurements_projection_select(source_sql)}) AS ms
-        LEFT JOIN ({_measurement_input_entries_select(source_sql)}) AS io
-            ON io.run_id = ms.run_id
-           AND io.step_path = ms.step_path
-           AND io.step_retry = ms.step_retry
-           AND io.vector_index IS NOT DISTINCT FROM ms.vector_index
-           AND io.vector_outer_index IS NOT DISTINCT FROM ms.vector_outer_index"""
+    return _measurements_with_nested_inputs(source_sql, slim_cols)
 
 
 # --------------------------------------------------------------------------- #
@@ -407,6 +444,75 @@ def steps_slim_select(source_sql: str) -> str:
     report for the exact staging need."""
     cols = ", ".join(_STEPS_SLIM_NAMES)
     return f"SELECT {cols} FROM ({mp.steps_projection_select(source_sql)})"
+
+
+# --------------------------------------------------------------------------- #
+# At-rest models — docs/48 D27. The three BigQuery tables (`measurements` with  #
+# `inputs` nested, `runs`, `steps`), each the FULL local read model minus the   #
+# bench-local `file_path`. `steps` also carries the run's own `run_started_at`  #
+# (a copy of the run's value) as the physical partition/cluster column (D27     #
+# execution decision 1); `runs` has `started_at` and `measurements` has         #
+# `run_started_at` already. Registry names are `<local name>_at_rest`; the      #
+# existing full and slim models stay untouched (their fingerprints name the     #
+# Firestore `runs` collection and the live BigQuery tables).                    #
+# --------------------------------------------------------------------------- #
+
+_RUN_STARTED_AT_COLUMN: tuple[str, str] = ("run_started_at", "TIMESTAMP")
+
+
+def _without_file_path(
+    columns: tuple[tuple[str, ColumnType], ...],
+) -> tuple[tuple[str, ColumnType], ...]:
+    return tuple(column for column in columns if column[0] != "file_path")
+
+
+RUNS_AT_REST_COLUMNS: tuple[tuple[str, ColumnType], ...] = _without_file_path(RUNS_COLUMNS)
+STEPS_AT_REST_COLUMNS: tuple[tuple[str, ColumnType], ...] = (
+    *_without_file_path(mp.STEPS_COLUMNS),
+    _RUN_STARTED_AT_COLUMN,
+)
+# `inputs` is the nested REPEATED RECORD, exactly as in `measurements_slim`.
+MEASUREMENTS_AT_REST_COLUMNS: tuple[tuple[str, ColumnType], ...] = (
+    *_without_file_path(mp.MEASUREMENTS_COLUMNS),
+    ("inputs", MEASUREMENT_INPUT_ENTRY_COLUMNS),
+)
+
+
+def _without_file_path_select(select_sql: str) -> str:
+    return f"SELECT * EXCLUDE (file_path) FROM ({select_sql})"
+
+
+def _with_run_started_at_select(source_sql: str, select_sql: str) -> str:
+    """`select_sql` (one of the full per-run builders) minus `file_path`, plus
+    the run's own `run_started_at` — read from the shared runs projection
+    (`started_at`) and joined on `run_id`, so it is the run row's value."""
+    return f"""
+        SELECT t.* EXCLUDE (file_path), r.run_started_at
+        FROM ({select_sql}) AS t
+        LEFT JOIN (
+            SELECT run_id, started_at AS run_started_at
+            FROM ({rp.runs_projection_select(source_sql)})
+        ) AS r ON r.run_id = t.run_id"""
+
+
+def runs_at_rest_select(source_sql: str) -> str:
+    """`runs_select` minus `file_path`."""
+    return _without_file_path_select(runs_select(source_sql))
+
+
+def steps_at_rest_select(source_sql: str) -> str:
+    """`steps_projection_select` minus `file_path`, plus `run_started_at`."""
+    return _with_run_started_at_select(source_sql, mp.steps_projection_select(source_sql))
+
+
+def measurements_at_rest_select(source_sql: str) -> str:
+    """`measurements_projection_select` minus `file_path`, with the carrier's
+    `inputs` nested, every column instead of the D3 subset. Unlike the slim
+    model it joins inputs on local `MeasurementsQuery`'s full vector key
+    (including `step_index` and `vector_retry`)."""
+    return _measurements_with_nested_inputs(
+        source_sql, "ms.* EXCLUDE (file_path)", per_attempt=True
+    )
 
 
 # --------------------------------------------------------------------------- #
@@ -905,6 +1011,157 @@ class MeasurementSlimRow(BaseModel):
     inputs: list[MeasurementInputEntry]
 
 
+class RunAtRestRow(BaseModel):
+    """One row of :data:`RUNS_AT_REST_COLUMNS` (docs/48 D27) — :class:`RunRow` minus `file_path`."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    run_id: str
+    session_id: str | None = None
+    site_index: int | None = None
+    site_name: str | None = None
+    uut_serial_number: str | None = None
+    uut_part_number: str | None = None
+    uut_revision: str | None = None
+    uut_lot_number: str | None = None
+    station_id: str | None = None
+    station_name: str | None = None
+    station_hostname: str | None = None
+    machine_id: str | None = None
+    fixture_id: str | None = None
+    outcome: str | None = None
+    started_at: datetime | None = None
+    ended_at: datetime | None = None
+    num_measurements: int | None = None
+    num_steps: int | None = None
+    test_phase: str | None = None
+    part_id: str | None = None
+    part_name: str | None = None
+    part_revision: str | None = None
+    station_type: str | None = None
+    station_location: str | None = None
+    operator_id: str | None = None
+    operator_name: str | None = None
+    project_name: str | None = None
+    git_commit: str | None = None
+    git_branch: str | None = None
+    git_remote: str | None = None
+    python_version: str | None = None
+    testerkit_version: str | None = None
+    env_fingerprint: str | None = None
+    duration_s: float | None = None
+
+
+class StepAtRestRow(BaseModel):
+    """One row of :data:`STEPS_AT_REST_COLUMNS` (docs/48 D27) — :class:`StepRow` minus `file_path`,
+    plus the run's own `run_started_at`."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    run_id: str
+    session_id: str | None = None
+    site_index: int | None = None
+    site_name: str | None = None
+    uut_serial_number: str | None = None
+    uut_part_number: str | None = None
+    uut_revision: str | None = None
+    uut_lot_number: str | None = None
+    station_id: str | None = None
+    station_name: str | None = None
+    station_hostname: str | None = None
+    fixture_id: str | None = None
+    test_phase: str | None = None
+    part_id: str | None = None
+    part_name: str | None = None
+    part_revision: str | None = None
+    station_type: str | None = None
+    station_location: str | None = None
+    operator_id: str | None = None
+    operator_name: str | None = None
+    project_name: str | None = None
+    run_outcome: str | None = None
+    step_path: str | None = None
+    step_retry: int | None = None
+    vector_outer_index: int | None = None
+    step_index: int | None = None
+    step_name: str | None = None
+    outcome: str | None = None
+    started_at: datetime | None = None
+    ended_at: datetime | None = None
+    duration_s: float | None = None
+    measurement_count: int | None = None
+    markers: str | None = None
+    run_started_at: datetime | None = None
+
+
+class MeasurementAtRestRow(BaseModel):
+    """One row of :data:`MEASUREMENTS_AT_REST_COLUMNS` (docs/48 D27) — :class:`MeasurementRow`
+    minus `file_path`, with the carrier's `inputs` nested."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    run_id: str
+    session_id: str | None = None
+    site_index: int | None = None
+    site_name: str | None = None
+    uut_serial_number: str | None = None
+    uut_part_number: str | None = None
+    uut_revision: str | None = None
+    uut_lot_number: str | None = None
+    station_id: str | None = None
+    station_name: str | None = None
+    station_hostname: str | None = None
+    fixture_id: str | None = None
+    test_phase: str | None = None
+    part_id: str | None = None
+    part_name: str | None = None
+    part_revision: str | None = None
+    station_type: str | None = None
+    station_location: str | None = None
+    operator_id: str | None = None
+    operator_name: str | None = None
+    project_name: str | None = None
+    run_started_at: datetime | None = None
+    run_ended_at: datetime | None = None
+    run_outcome: str | None = None
+    step_index: int | None = None
+    step_path: str | None = None
+    step_retry: int | None = None
+    step_name: str | None = None
+    step_outcome: str | None = None
+    step_started_at: datetime | None = None
+    step_ended_at: datetime | None = None
+    vector_index: int | None = None
+    vector_outer_index: int | None = None
+    vector_retry: int | None = None
+    vector_outcome: str | None = None
+    ordinal: int | None = None
+    index: int | None = None
+    measurement_name: str | None = None
+    measurement_value: float | None = None
+    measurement_outcome: str | None = None
+    measurement_unit: str | None = None
+    measurement_timestamp: datetime | None = None
+    limit_low: float | None = None
+    limit_high: float | None = None
+    limit_nominal: float | None = None
+    limit_comparator: str | None = None
+    characteristic_id: str | None = None
+    spec_ref: str | None = None
+    uut_pin: str | None = None
+    fixture_connection: str | None = None
+    instrument_name: str | None = None
+    instrument_resource: str | None = None
+    instrument_channel: str | None = None
+    git_commit: str | None = None
+    git_branch: str | None = None
+    git_remote: str | None = None
+    python_version: str | None = None
+    testerkit_version: str | None = None
+    env_fingerprint: str | None = None
+    inputs: list[MeasurementInputEntry]
+
+
 class StepsCatalogRow(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -1007,8 +1264,8 @@ class RunDetail(BaseModel):
 class DerivedRun(BaseModel):
     """The read-model rows plan-ingest-derivation.md §1.2 lists for cloud
     ingest: a run row (1 row), slim measurements rows (docs/48 D3), slim
-    runs/steps rows for the BigQuery run/step fact tables (docs/48 D19), and
-    this run's catalog deltas.
+    runs/steps rows for the BigQuery run/step fact tables (docs/48 D19), this
+    run's catalog deltas, and the three at-rest tables' rows (docs/48 D27).
 
     ``runs``/``steps`` are ``list[...]`` — the SAME shape as ``.measurements``
     — even though ``runs_slim`` is always exactly one row per run (the same
@@ -1027,6 +1284,12 @@ class DerivedRun(BaseModel):
     measurements: list[MeasurementSlimRow]
     steps: list[StepSlimRow]
     catalog: CatalogDelta
+    # The three at-rest tables' rows (docs/48 D27) — every row to append to the
+    # BigQuery `runs`/`steps`/`measurements` tables, in the registry's
+    # `*_at_rest` shapes.
+    runs_at_rest: list[RunAtRestRow]
+    steps_at_rest: list[StepAtRestRow]
+    measurements_at_rest: list[MeasurementAtRestRow]
 
 
 # --------------------------------------------------------------------------- #
@@ -1190,6 +1453,9 @@ def derive_run(source: pa.Table | str | Path, *, file_path: str | None = None) -
             measurements=measurements,
             steps=steps_slim,
             catalog=catalog,
+            runs_at_rest=_rows(con, runs_at_rest_select(src), RunAtRestRow),
+            steps_at_rest=_rows(con, steps_at_rest_select(src), StepAtRestRow),
+            measurements_at_rest=_rows(con, measurements_at_rest_select(src), MeasurementAtRestRow),
         )
     finally:
         con.close()
@@ -1275,6 +1541,24 @@ READ_MODELS: dict[str, ReadModelSpec] = {
         name="steps_slim",
         builder=steps_slim_select,
         columns=STEPS_SLIM_COLUMNS,
+        mapping_version="1",
+    ),
+    "runs_at_rest": ReadModelSpec(
+        name="runs_at_rest",
+        builder=runs_at_rest_select,
+        columns=RUNS_AT_REST_COLUMNS,
+        mapping_version="1",
+    ),
+    "steps_at_rest": ReadModelSpec(
+        name="steps_at_rest",
+        builder=steps_at_rest_select,
+        columns=STEPS_AT_REST_COLUMNS,
+        mapping_version="1",
+    ),
+    "measurements_at_rest": ReadModelSpec(
+        name="measurements_at_rest",
+        builder=measurements_at_rest_select,
+        columns=MEASUREMENTS_AT_REST_COLUMNS,
         mapping_version="1",
     ),
     "steps_catalog": ReadModelSpec(
