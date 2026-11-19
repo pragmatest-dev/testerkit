@@ -86,6 +86,15 @@ from testerkit.data.measurement_projection import (
     io_table_select,
 )
 from testerkit.data.models import Outcome
+from testerkit.data.read_models import (
+    input_set_code_expr,
+    input_set_text_expr,
+    input_sets_catalog_over,
+    local_measurement_rows_select,
+    local_vector_attempts_select,
+    measurements_day_summary_select,
+    measurements_run_summary_over,
+)
 from testerkit.data.run_projection import runs_projection_select
 from testerkit.data.runs_duckdb_manager import RunsDuckDBManager
 from testerkit.data.schema_dispatch import (
@@ -624,7 +633,9 @@ def _ensure_schema(conn: duckdb.DuckDBPyConnection) -> None:
             fixture_connection    VARCHAR,
             instrument_name       VARCHAR,
             instrument_resource   VARCHAR,
-            instrument_channel    VARCHAR
+            instrument_channel    VARCHAR,
+            input_set             VARCHAR,
+            input_set_code        VARCHAR
         )
     """)
     for col, sql_type in _MEASUREMENTS_PERSISTED_COLUMNS:
@@ -823,6 +834,10 @@ _MEASUREMENTS_PERSISTED_COLUMNS: tuple[tuple[str, str], ...] = (
     ("instrument_name", "VARCHAR"),
     ("instrument_resource", "VARCHAR"),
     ("instrument_channel", "VARCHAR"),
+    # D28: the carrier's canonical input set (text) and its short code, computed once at
+    # ingest from the carrier's own nested inputs (``read_models.input_set_text_expr``).
+    ("input_set", "VARCHAR"),
+    ("input_set_code", "VARCHAR"),
 )
 
 _INSTRUMENTS_PERSISTED_COLUMNS: tuple[tuple[str, str], ...] = (
@@ -1140,6 +1155,10 @@ def _measurement_unnest_insert(src: str, *, file_path_expr: str) -> str:
     key on. ``ordinal`` (0-based UNNEST-WITH-ORDINALITY position) discriminates
     repeats of a name on one carrier; ``index`` is the materialized occurrence
     ordinal (see :func:`_occurrence_index_expr`).
+
+    ``input_set`` / ``input_set_code`` (D28) are the carrier's canonical input set and its
+    short code, computed ONCE per carrier from its own nested ``inputs`` (before the
+    UNNEST), so the measurement summary views read them instead of recomputing.
     """
     meas = ", ".join(f"m.{s} AS {f}" for s, f in _MEAS_STRUCT_TO_FACT)
     proj_vi = "CASE WHEN v.record_type = 'vector' THEN v.vector_index END"
@@ -1160,9 +1179,16 @@ def _measurement_unnest_insert(src: str, *, file_path_expr: str) -> str:
             CASE WHEN v.record_type = 'vector' THEN COALESCE(v.vector_retry, 0) END AS vector_retry,
             CAST(ord AS BIGINT) - 1 AS ordinal,
             {index_expr} AS index,
-            {meas}
-        FROM {src} AS v, UNNEST(v.measurements) WITH ORDINALITY AS t(m, ord)
-        WHERE v.record_type IN ('step', 'vector')
+            {meas},
+            v.input_set, v.input_set_code
+        FROM (
+            SELECT *, {input_set_code_expr("input_set")} AS input_set_code
+            FROM (
+                SELECT *, COALESCE({input_set_text_expr("inputs")}, '[]') AS input_set
+                FROM {src}
+                WHERE record_type IN ('step', 'vector')
+            )
+        ) AS v, UNNEST(v.measurements) WITH ORDINALITY AS t(m, ord)
     """
 
 
@@ -2112,6 +2138,28 @@ def _create_views(conn: duckdb.DuckDBPyConnection) -> None:
         FROM instruments_materialized im
         LEFT JOIN runs_materialized r ON r.run_id = im.run_id
     """)
+
+    # D28 measurement summaries: plain VIEWS over the materialized measurement, vector and run
+    # tables (no stored summary table, no ingest or delete hook — a re-ingested or deleted file
+    # changes them through the tables they read). The summary SQL is the cloud builders' own
+    # (``read_models``): the per-run summary over per-attempt measurement rows (each carrying
+    # the input set computed at ingest) ranked against the run's vector rows, the day summary
+    # as its fold across runs, and the input-set catalog.
+    summary_rows = local_measurement_rows_select(
+        measurements="measurements_materialized", runs="runs_materialized"
+    )
+    vector_attempts = local_vector_attempts_select(vectors="vectors_materialized")
+    conn.execute(
+        f"CREATE OR REPLACE VIEW measurements_run_summary AS "
+        f"{measurements_run_summary_over(summary_rows, vector_attempts)}"
+    )
+    conn.execute(
+        "CREATE OR REPLACE VIEW measurements_day_summary AS "
+        f"{measurements_day_summary_select('measurements_run_summary')}"
+    )
+    conn.execute(
+        f"CREATE OR REPLACE VIEW input_sets_catalog AS {input_sets_catalog_over(summary_rows)}"
+    )
 
     # ``inputs`` / ``outputs`` / ``measurement_stats`` / ``measurement_io_schema``
     # / ``measurement_refs`` — plain passthrough VIEWS over their

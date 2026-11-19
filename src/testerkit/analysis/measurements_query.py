@@ -45,6 +45,7 @@ from testerkit.data._sql_helpers import (
     sql_escape,
 )
 from testerkit.data.data_dir import resolve_data_dir
+from testerkit.data.read_models import InputSetCell, InputSetCellsRequest, input_set_cells_select
 
 _IDENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
@@ -1402,6 +1403,16 @@ class MeasurementsQuery:
         ORDER BY {x_col}
         """
         return [LimitBandRow(**row) for row in self._query_dicts(sql)]
+
+    def input_set_cells(self, request: InputSetCellsRequest) -> list[InputSetCell]:
+        """Cells of one measurement identity over a window of UTC days.
+
+        Reads the local ``measurements_day_summary`` view (a plain view over the ingested
+        measurement rows) and folds its day rows across the window, one cell per input set,
+        scope, outcome, attempt and limit set. Final attempts only unless
+        ``request.include_retried``."""
+        sql = input_set_cells_select(request, "measurements_day_summary")
+        return [InputSetCell.model_validate(row) for row in self._query_dicts(sql)]
 
     def distinct_values(
         self,

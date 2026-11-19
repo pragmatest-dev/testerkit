@@ -385,6 +385,10 @@ _MATERIALIZATION_ONLY = {
     "python_version",
     "ordinal",
     "index",
+    # D28: the carrier's input set text and code, computed at ingest for the finalized-rows-only
+    # measurement summary views; a live (inflight) run has no summary rows.
+    "input_set",
+    "input_set_code",
 }
 
 # Sentinel: a materialized column with no corresponding inflight key.

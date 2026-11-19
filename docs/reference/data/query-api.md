@@ -218,6 +218,12 @@ Distribution of one field's values, bucketed into ``bins`` bins.
 
 Limit envelope from the most recent run, keyed by the chart's X.
 
+### `MeasurementsQuery.input_set_cells` {#measurementsquery-input_set_cells}
+
+`input_set_cells(request: InputSetCellsRequest) → list[InputSetCell]`
+
+Cells of one measurement identity over a window of UTC days.
+
 ### `MeasurementsQuery.distinct_values` {#measurementsquery-distinct_values}
 
 `distinct_values(column: str, *, role: FieldRole | str | None = None, filters: FilterSet | None = None, exclude_self: bool = True, limit: int = 500) → list[FacetOption]`

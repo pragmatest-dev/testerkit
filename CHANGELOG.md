@@ -12,6 +12,29 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Added
 
+- Read models: measurement summaries for the measurements chart. `measurements_run_summary`
+  holds one run's statistics (`row_count`, `n`, `mean`, `m2`, `vmin`, `vmax`) per measurement
+  identity (step, name, characteristic ID, pin), input set, UTC day, part, station, phase,
+  outcome, attempt (`final` or `retried`) and limit set, built over the per-attempt rows so an
+  in-body retry keeps each attempt's own inputs. A vector attempt is `retried` when the run's
+  vector records hold the same point with a strictly higher (vector retry, step retry), so a
+  retry that errored before measuring still supersedes. Step-scope rows have no vector record
+  to rank against, so they are always `final`.
+  NULL, NaN and infinite values stay out of the statistics and are counted in `row_count`.
+  `measurements_day_summary` folds those rows across runs by day, exactly (pairwise merge, no
+  sum of squares), in DuckDB and BigQuery dialects, with a BigQuery constant-false `MERGE`
+  that replaces one org-day. An input set is carried as a 16-hex-digit code; the new
+  `input_sets_catalog` holds the full set behind each code, and
+  `measurement_combinations_catalog` lists the part and station each measurement was seen on.
+  `derive_run` returns `measurements_run_summary` and the two catalogs' rows
+  (`CatalogDelta.input_sets`, `CatalogDelta.measurement_combinations`). `merge_stats` merges
+  summary statistics in Python, and `input_set_cells_select` builds the cell query.
+- Local runs index: three plain views, `measurements_run_summary`, `measurements_day_summary`
+  and `input_sets_catalog`, over the existing measurement, vector and run tables (no new
+  summary table). The index stores each measurement's input set and its code as two new
+  columns of its measurement rows, computed once at ingest. `MeasurementsQuery.input_set_cells`
+  reads cells (one measurement identity over a window of days, final attempts unless asked)
+  from the views. The local runs index rebuilds once on upgrade.
 - Read models: three at-rest models for the cloud's BigQuery tables (`runs_at_rest`,
   `steps_at_rest`, `measurements_at_rest`), each the full local read model minus the bench-local
   `file_path`. `measurements_at_rest` rows nest the carrier's inputs joined per attempt
@@ -82,6 +105,7 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Changed
 
+- Read models: the `measurements_catalog` and `inputs_measurements_catalog` identity grows from step and name to step, name, characteristic ID and pin (`measurements_catalog` rows gain `characteristic_id` and `uut_pin`; `inputs_measurements_catalog` rows gain `step_path`, `characteristic_id` and `uut_pin`). Both fingerprints move, so a server that keys catalog collections by fingerprint writes new collections and flips its pointer. Every other read model's fingerprint is unchanged.
 - Live runs: each push of a run with many collected-but-not-yet-run vectors (a long sweep, or a
   run with `-k`/`-m` deselecting most of it) now costs much less. The rows for items that have
   not run are projected once and reused instead of rebuilt on every push, only one step doc per
