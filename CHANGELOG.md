@@ -21,6 +21,8 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
   retry that errored before measuring still supersedes. Step-scope rows have no vector record
   to rank against, so they are always `final`.
   NULL, NaN and infinite values stay out of the statistics and are counted in `row_count`.
+  `m2` is a two-pass sum of squared deviations, so a spread beyond about 1e154 gives `+inf`
+  instead of failing the run with "VARPOP is out of range".
   `measurements_day_summary` folds those rows across runs by day, exactly (pairwise merge, no
   sum of squares), in DuckDB and BigQuery dialects, with a BigQuery constant-false `MERGE`
   that replaces one org-day. An input set is carried as a 16-hex-digit code; the new

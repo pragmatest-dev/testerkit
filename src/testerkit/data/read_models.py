@@ -811,7 +811,10 @@ def measurements_run_summary_over(rows_sql: str, vectors_sql: str) -> str:
     `vectors_sql`, the run's vector records (:func:`vector_attempts_select`). One row per key —
     the measurement identity, the input set (as its short code), UTC day, part, station, phase,
     outcome, attempt (`final` or `retried`) and limit set — with the run's `row_count`, `n`,
-    `mean`, `m2`, `vmin` and `vmax`. NULL, NaN and infinite values stay out of the statistics."""
+    `mean`, `m2`, `vmin` and `vmax`. NULL, NaN and infinite values stay out of the statistics.
+    `m2` is the sum of squared deviations from the key's mean (two passes, in DOUBLE), so a
+    spread beyond ~1e154 gives `+inf` rather than the "VARPOP is out of range" error of
+    `var_pop`."""
     key = ", ".join(_RUN_KEY)
     return f"""
         WITH best AS (
@@ -836,13 +839,17 @@ def measurements_run_summary_over(rows_sql: str, vectors_sql: str) -> str:
                 ON b.run_id = r.run_id AND b.step_path = r.step_path
                AND b.vector_outer_index IS NOT DISTINCT FROM r.vector_outer_index
                AND b.vector_index IS NOT DISTINCT FROM r.vector_index
+        ),
+        centered AS (
+            SELECT *, AVG(v) OVER (PARTITION BY {key}) AS key_mean
+            FROM ranked
         )
         SELECT {key}, ANY_VALUE(measurement_unit) AS measurement_unit,
             CAST(COUNT(*) AS BIGINT) AS row_count, CAST(COUNT(v) AS BIGINT) AS n,
             AVG(v) AS mean,
-            CASE WHEN COUNT(v) > 0 THEN var_pop(v) * COUNT(v) END AS m2,
+            SUM((v - key_mean) * (v - key_mean)) AS m2,
             MIN(v) AS vmin, MAX(v) AS vmax
-        FROM ranked
+        FROM centered
         GROUP BY {key}"""
 
 

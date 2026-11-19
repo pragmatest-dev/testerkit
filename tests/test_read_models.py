@@ -773,7 +773,7 @@ _MOVED_FINGERPRINTS: dict[str, str] = {
 
 # D28 P1's new models, pinned in full.
 _D28_MODELS: dict[str, str] = {
-    "measurements_run_summary": "47ffde5df49a66a081599c9bfc41bd1c83829dd1c7056ffc8941173910bed56d",
+    "measurements_run_summary": "395795349fbff6360bf798e14a7411acf44eda642f3086c33864ecba3bbbf9a9",
     "measurements_day_summary": "470134e587c2a5dc38ac3607bb1f0e3b27697732539fbdfa50b7368e53d1608c",
     "input_sets_catalog": "77aa86864f59179c94a4d925951c86e4fae90e4c6d7efed1c96481b8fe6997ef",
     "measurement_combinations_catalog": (
@@ -1324,6 +1324,18 @@ def test_run_summary_infinite_values_are_excluded_like_nan(tmp_path: Path) -> No
     (row,) = _summary(tmp_path, ms)
     assert (row.row_count, row.n, row.mean, row.vmin, row.vmax) == (4, 2, 2.0, 1.0, 3.0)
     assert row.m2 == pytest.approx(2.0)
+
+
+def test_run_summary_variance_overflow_is_infinity_not_an_error(tmp_path: Path) -> None:
+    # A spread beyond ~1e154 overflows the squared deviation; DuckDB's `var_pop` raised
+    # "VARPOP is out of range". The sum of squared deviations is +inf instead.
+    ms = [
+        _Meas(value=1e200, step_index=0, inputs={"vin": 5.0}),
+        _Meas(value=-1e200, step_index=1, inputs={"vin": 5.0}),
+    ]
+    (row,) = _summary(tmp_path, ms)
+    assert (row.row_count, row.n, row.mean, row.vmin, row.vmax) == (2, 2, 0.0, -1e200, 1e200)
+    assert row.m2 == float("inf")
 
 
 @pytest.mark.parametrize("value", [float("inf"), float("-inf")])

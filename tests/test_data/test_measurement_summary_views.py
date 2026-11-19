@@ -154,6 +154,26 @@ def test_run_summary_view_survives_infinite_values(
     assert [r["n"] for r in _view_rows(conn, "measurements_day_summary")] == [1]
 
 
+def test_run_summary_view_variance_overflow_is_infinity_not_an_error(
+    conn: duckdb.DuckDBPyConnection, tmp_path: Path
+) -> None:
+    ms = [
+        _Meas(value=1e200, step_index=0, inputs={"vin": 5.0}),
+        _Meas(value=-1e200, step_index=1, inputs={"vin": 5.0}),
+    ]
+    _, derived = _index(conn, tmp_path, ms)
+    (row,) = _view_rows(conn, "measurements_run_summary")
+    assert (row["row_count"], row["n"], row["mean"], row["vmin"], row["vmax"]) == (
+        2,
+        2,
+        0.0,
+        -1e200,
+        1e200,
+    )
+    assert row["m2"] == float("inf")
+    assert [r.m2 for r in derived.measurements_run_summary] == [float("inf")]
+
+
 def test_input_set_columns_are_stored_once_at_ingest(
     conn: duckdb.DuckDBPyConnection, tmp_path: Path
 ) -> None:
