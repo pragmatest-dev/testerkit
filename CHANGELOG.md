@@ -19,6 +19,17 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
   `steps_at_rest` carries the run's own `run_started_at`. `derive_run` returns their rows on
   `DerivedRun` (`runs_at_rest`, `steps_at_rest`, `measurements_at_rest`). Every existing model's
   fingerprint is unchanged and now pinned by a test.
+- Live runs: the wait between two pushes of a run (the last projection's wall time divided by
+  the CPU share, 20 times the cost at the default) is now capped at 5 seconds, so a slow run
+  projection on a busy machine no longer holds the live view back for up to about 20 seconds.
+  New flags `--live-cpu-share` (default 0.05) and `--live-max-gate-s` (default 5), env
+  `TESTERKIT_LIVE_CPU_SHARE` and `TESTERKIT_LIVE_MAX_GATE_S`. The per-push debug line adds
+  `projection_ms` and `gate_ms`; the summary at exit adds `gate_capped`.
+- Live runs: new setting `--live-min-interval-s` (default 3.5 seconds, 0 turns it off), env
+  `TESTERKIT_LIVE_MIN_INTERVAL_S`: the shortest wait between two pushes of a run. It bounds the
+  push rate, and so the cloud write cost per watched run, however fast the bench folds. A lone
+  change after a quiet period still goes out at once; the floor only constrains the next push
+  after one went out. `gate_ms` in the per-push debug line shows the wait actually set.
 - Live channels: `testerkit forward` (with `--channels` and live on, not `--once`) sends the
   server channel samples the moment the bench produces them (`POST /ingest/live/channels`), from
   the channels daemon's batch fan-out (`ChannelClient.on_channel_batch("*")`), live from now, with
@@ -71,6 +82,17 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Changed
 
+- Live runs: each push of a run with many collected-but-not-yet-run vectors (a long sweep, or a
+  run with `-k`/`-m` deselecting most of it) now costs much less. The rows for items that have
+  not run are projected once and reused instead of rebuilt on every push, only one step doc per
+  step path is built for them, and the live pusher keeps one in-memory DuckDB connection instead
+  of opening one per query batch. What is sent is unchanged. Measured in `projection_ms`, which
+  sets the wait between pushes, so the live view of such a run updates sooner.
+- Live channels now wait 1 second after the first unsent sample before sending (default
+  `--live-channels-linger-ms 1000`), so a request carries about a second of samples instead of
+  one batch. Set it to 0 to send as soon as produced. An explicit 0 now also works for
+  `--live-linger-ms`, `--live-files-linger-ms` and `--live-events-linger-ms`, and beats a
+  non-zero environment value.
 - Channel display reduction is M4 everywhere, replacing LTTB. `max_points` on
   `ChannelStore.query` / `ChannelIndex.query` / `channels.query` / `testerkit_channels` and the
   operator UI channel chart now reduce a window with M4 (`m4_table` in
@@ -122,6 +144,11 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 - Live view: the run header is sent whenever the current step changes, so the banner and
   "Running now" show the step that is actually running (without the old fixed heartbeat it
   could lag by up to the keep-alive period).
+- Live view: a step that has run is no longer shown as never started. A collected test that did
+  not run (for example one parametrized variant, or a test deselected with `-k`) has the same
+  live row as an executed step of the same path, and it used to overwrite that step's row, so a
+  running parametrized step showed no outcome or start time. The executed step's row now wins; a
+  path with only never-run tests is sent as before.
 - Tests: set `AWS_EC2_METADATA_DISABLED` so constructing an S3 file backend no longer waits ~14 s
   probing the EC2 metadata endpoint for credentials off AWS.
 

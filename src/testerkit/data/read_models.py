@@ -50,6 +50,7 @@ testerkit-server.
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -1384,16 +1385,24 @@ def run_detail_parts(
     *,
     file_path: str | None = None,
     only: frozenset[str] = _ALL_PARTS,
+    con: duckdb.DuckDBPyConnection | None = None,
 ) -> RunDetailParts:
     """The shared projections behind :func:`run_detail`, optionally limited to the
     lists named in ``only`` (a subset of ``runs, steps, vectors, measurements,
     inputs, outputs``): each is one DuckDB query with a fixed planning cost, so a
     caller that knows some can't have rows (the live pusher re-projecting one sweep
     bucket) skips them. Same SQL, same models — only fewer of them run. The IO lists
-    also skip their query when no carrier row has an entry."""
+    also skip their query when no carrier row has an entry.
+
+    ``con``: a caller-owned in-memory connection to run the queries on, for a caller that
+    projects many small tables (the live pusher) and would otherwise pay a connect each
+    time. It is left open, with ``source`` unregistered; the caller closes it and should
+    drop it after an error. Omitted, a connection is opened and closed per call."""
     table, default_file_path = _as_table(source)
     resolved_file_path = default_file_path if file_path is None else file_path
-    con = duckdb.connect(":memory:")
+    owned = con is None
+    if con is None:
+        con = duckdb.connect(":memory:")
     try:
         src = _source_sql(con, table, resolved_file_path)
         out = RunDetailParts()
@@ -1411,7 +1420,11 @@ def run_detail_parts(
             out.outputs = _rows(con, mp.outputs_projection_select(src), OutputRow)
         return out
     finally:
-        con.close()
+        if owned:
+            con.close()
+        else:
+            with contextlib.suppress(duckdb.Error):
+                con.unregister("run_src")
 
 
 def derive_run(source: pa.Table | str | Path, *, file_path: str | None = None) -> DerivedRun:

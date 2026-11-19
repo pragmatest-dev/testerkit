@@ -145,6 +145,9 @@ def _pusher(
     attributes: dict[str, dict[str, Any]] | None = None,
     **settings: Any,
 ) -> ChannelsLivePusher:
+    # linger 0 unless a test says otherwise: the production default (1 s) would hide the
+    # timing these tests exercise (the default has its own test).
+    settings.setdefault("linger_ms", 0.0)
     registry_rows = [_registry_row()] if rows is None else rows
     return ChannelsLivePusher(
         server,
@@ -290,7 +293,7 @@ def test_an_unknown_channel_session_refreshes_the_registry_and_attaches_attribut
     pusher = ChannelsLivePusher(
         server,
         Path("unused"),
-        settings=LiveChannelsSettings(),
+        settings=LiveChannelsSettings(linger_ms=0.0),
         registry=registry,
         clock=FakeClock(),
         perf=lambda: 0.0,
@@ -522,7 +525,7 @@ def test_settings_resolve_flag_then_env_then_default_and_clamp(
     for name in names:
         monkeypatch.delenv(name, raising=False)
     d = LiveChannelsSettings.resolve()
-    assert (d.linger_ms, d.max_in_flight, d.max_writes_per_push) == (0.0, 1, 400)
+    assert (d.linger_ms, d.max_in_flight, d.max_writes_per_push) == (1000.0, 1, 400)
     assert (d.chunk_max_bytes, d.max_buffer_bytes) == (512 * 1024, 32 * 1024 * 1024)
     assert d.descriptor_refresh_ms == 1000.0
 
@@ -538,7 +541,27 @@ def test_settings_resolve_flag_then_env_then_default_and_clamp(
     flagged = LiveChannelsSettings.resolve(linger_ms=5, chunk_max_bytes=4096, max_in_flight=3)
     assert (flagged.linger_ms, flagged.chunk_max_bytes, flagged.max_in_flight) == (5.0, 4096, 3)
     monkeypatch.setenv("TESTERKIT_LIVE_CHANNELS_LINGER_MS", "junk")
-    assert LiveChannelsSettings.resolve().linger_ms == 0.0
+    assert LiveChannelsSettings.resolve().linger_ms == 1000.0
+
+
+def test_the_default_channels_linger_is_one_second() -> None:
+    server, clock = FakeServer(), FakeClock()
+    pusher = _pusher(server, clock, linger_ms=1000.0)  # the production default, spelled out
+    assert LiveChannelsSettings().linger_ms == 1000.0
+    pusher.on_batch(_batch(range(3)))
+    start = clock.now
+    deadline = pusher.tick()
+    assert server.pushes == [] and deadline == pytest.approx(start + 1.0)
+    clock.now = start + 1.0
+    pusher.tick()
+    assert len(server.pushes) == 1
+
+
+def test_explicit_zero_channels_linger_is_honoured(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("TESTERKIT_LIVE_CHANNELS_LINGER_MS", "300")
+    assert LiveChannelsSettings.resolve(linger_ms=0).linger_ms == 0.0  # flag 0 beats env
+    monkeypatch.setenv("TESTERKIT_LIVE_CHANNELS_LINGER_MS", "0")
+    assert LiveChannelsSettings.resolve().linger_ms == 0.0  # env 0 beats the default
 
 
 def test_post_live_channels_hits_the_live_route(monkeypatch: pytest.MonkeyPatch) -> None:
