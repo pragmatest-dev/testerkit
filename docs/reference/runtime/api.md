@@ -72,7 +72,7 @@ All tools are prefixed `testerkit_`. Each tool's parameter shape and full docstr
 | `testerkit_input_set_cells` | `step_path`, `measurement_name`, `since`, `until`, `characteristic_id`, `uut_pin`, `uut_part_number`, `station_hostname`, `test_phase`, `include_retried`, `project` | Cells of one measurement over a window of UTC days. |
 | `testerkit_input_set_values` | `step_path`, `measurement_name`, `since`, `input_set_code`, `until`, `day`, `characteristic_id`, `uut_pin`, `uut_part_number`, `station_hostname`, `test_phase`, `include_retried`, `include`, `outcome`, `limit_low`, `limit_high`, `limit_comparator`, `cell`, `project` | Raw measurement rows of one cell, from a ``testerkit_input_set_cells`` row. |
 | `testerkit_match` | `part_id`, `station_id`, `fixture_id`, `requirements`, `project` | Check compatibility between parts, stations, and fixtures. |
-| `testerkit_metrics` | `action`, `part`, `station`, `phase`, `since`, `until`, `period`, `top_n`, `min_samples`, `project` | Query manufacturing-test analytics (DuckDB SQL aggregated from parquet rows). |
+| `testerkit_metrics` | `action`, `part`, `station`, `phase`, `since`, `until`, `period`, `top_n`, `min_samples`, `project`, `lot` | Query manufacturing-test analytics (DuckDB SQL aggregated from parquet rows). |
 | `testerkit_open` | `type`, `id`, `base_url` | Get URL to view/edit an entity in the browser UI. |
 | `testerkit_project` | `action`, `type`, `id`, `path`, `content`, `create`, `scaffold`, `project` | Unified TesterKit operations: init, list, get, save, read. |
 | `testerkit_run` | `test`, `station`, `serial`, `project` | Execute tests and return results. |

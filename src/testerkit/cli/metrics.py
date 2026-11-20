@@ -33,6 +33,7 @@ def _base_filters(func):
     )(func)
     func = click.option("--part", default=None, help="Part ID")(func)
     func = click.option("--station", default=None, help="Station ID")(func)
+    func = click.option("--lot", default=None, help="Lot number")(func)
     func = click.option(
         "--utc",
         "utc_mode",
@@ -80,13 +81,16 @@ def metrics_group():
 @metrics_group.command("summary")
 @_base_filters
 @click.option("--period", type=click.Choice(["day", "week", "month"]), default="day")
-def metrics_summary(data_dir, phase, since, until_date, part, station, utc_mode, period, as_json):
+def metrics_summary(
+    data_dir, phase, since, until_date, part, station, lot, utc_mode, period, as_json
+):
     """Yield summary: FPY, final yield, run counts, RTY, DPMO, DPPM, duration stats."""
     since, until_date = _resolve_time_filters(since, until_date, utc_mode)
     with _measurements_query(data_dir) as store:
         rows = store.yield_summary(
             part=part,
             station=station,
+            lot=lot,
             phase=phase,
             since=since,
             until=until_date,
@@ -143,7 +147,7 @@ def metrics_summary(data_dir, phase, since, until_date, part, station, utc_mode,
     ),
 )
 def metrics_pareto(
-    data_dir, phase, since, until_date, part, station, utc_mode, top_n, group_by, as_json
+    data_dir, phase, since, until_date, part, station, lot, utc_mode, top_n, group_by, as_json
 ):
     """Top failures (Pareto). Group by part / step / measurement."""
     since, until_date = _resolve_time_filters(since, until_date, utc_mode)
@@ -157,6 +161,7 @@ def metrics_pareto(
                 phase=phase,
                 part=part,
                 station=station,
+                lot=lot,
                 since=since,
                 until=until_date,
             )
@@ -174,6 +179,7 @@ def metrics_pareto(
                 phase=phase,
                 part=part,
                 station=station,
+                lot=lot,
                 since=since,
                 until=until_date,
             )
@@ -186,6 +192,7 @@ def metrics_pareto(
             raw = store.pareto(
                 part=part,
                 station=station,
+                lot=lot,
                 phase=phase,
                 since=since,
                 until=until_date,
@@ -220,13 +227,16 @@ def metrics_pareto(
 @metrics_group.command("ppk")
 @_base_filters
 @click.option("--min-samples", default=10, help="Minimum sample count")
-def metrics_ppk(data_dir, phase, since, until_date, part, station, utc_mode, min_samples, as_json):
+def metrics_ppk(
+    data_dir, phase, since, until_date, part, station, lot, utc_mode, min_samples, as_json
+):
     """Process performance (Ppk/Pp) per measurement."""
     since, until_date = _resolve_time_filters(since, until_date, utc_mode)
     with _measurements_query(data_dir) as store:
         rows = store.ppk(
             part=part,
             station=station,
+            lot=lot,
             phase=phase,
             since=since,
             until=until_date,
@@ -267,13 +277,16 @@ def metrics_ppk(data_dir, phase, since, until_date, part, station, utc_mode, min
 @metrics_group.command("trend")
 @_base_filters
 @click.option("--period", type=click.Choice(["day", "week", "month"]), default="day")
-def metrics_trend(data_dir, phase, since, until_date, part, station, utc_mode, period, as_json):
+def metrics_trend(
+    data_dir, phase, since, until_date, part, station, lot, utc_mode, period, as_json
+):
     """Yield trend over time."""
     since, until_date = _resolve_time_filters(since, until_date, utc_mode)
     with _measurements_query(data_dir) as store:
         rows = store.trend(
             part=part,
             station=station,
+            lot=lot,
             phase=phase,
             since=since,
             until=until_date,
@@ -297,13 +310,16 @@ def metrics_trend(data_dir, phase, since, until_date, part, station, utc_mode, p
 @metrics_group.command("retest")
 @_base_filters
 @click.option("--period", type=click.Choice(["day", "week", "month"]), default="day")
-def metrics_retest(data_dir, phase, since, until_date, part, station, utc_mode, period, as_json):
+def metrics_retest(
+    data_dir, phase, since, until_date, part, station, lot, utc_mode, period, as_json
+):
     """Retest rates: how often UUTs are retried."""
     since, until_date = _resolve_time_filters(since, until_date, utc_mode)
     with _measurements_query(data_dir) as store:
         rows = store.retest(
             part=part,
             station=station,
+            lot=lot,
             phase=phase,
             since=since,
             until=until_date,
@@ -331,13 +347,16 @@ def metrics_retest(data_dir, phase, since, until_date, part, station, utc_mode, 
 @metrics_group.command("time-loss")
 @_base_filters
 @click.option("--period", type=click.Choice(["day", "week", "month"]), default="day")
-def metrics_time_loss(data_dir, phase, since, until_date, part, station, utc_mode, period, as_json):
+def metrics_time_loss(
+    data_dir, phase, since, until_date, part, station, lot, utc_mode, period, as_json
+):
     """Time lost to failures and errors."""
     since, until_date = _resolve_time_filters(since, until_date, utc_mode)
     with _measurements_query(data_dir) as store:
         rows = store.time_loss(
             part=part,
             station=station,
+            lot=lot,
             phase=phase,
             since=since,
             until=until_date,

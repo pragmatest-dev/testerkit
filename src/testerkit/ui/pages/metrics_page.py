@@ -165,6 +165,7 @@ async def metrics_page(
             # UtcDateHandle — the JS layer converts before Python ever sees them.
             since_filter.value,
             until_filter.value,
+            (lot_filter.value or "").strip() or None,
         )
 
     # ---------------------------------------------------------------------------
@@ -179,10 +180,10 @@ async def metrics_page(
         render_skeleton(summary_container, "h-24")
         render_skeleton(trend_chart_container, "h-64")
         render_skeleton(time_stats_container, "h-32")
-        phase_, part_, station_, since_, until_ = _filter_args()
+        phase_, part_, station_, since_, until_, lot_ = _filter_args()
         try:
             data = await run.io_bound(
-                _fetch_yield_data, data_dir, phase_, part_, station_, since_, until_
+                _fetch_yield_data, data_dir, phase_, part_, station_, since_, until_, lot_
             )
         except (OSError, ValueError, RuntimeError) as exc:
             summary_container.clear()
@@ -228,9 +229,9 @@ async def metrics_page(
         if ppk_table_container is None:
             return
         render_skeleton(ppk_table_container, "h-48")
-        phase_, part_, station_, since_, until_ = _filter_args()
+        phase_, part_, station_, since_, until_, lot_ = _filter_args()
         data = await run.io_bound(
-            _fetch_yield_data, data_dir, phase_, part_, station_, since_, until_
+            _fetch_yield_data, data_dir, phase_, part_, station_, since_, until_, lot_
         )
         if data is None:
             render_empty_card(
@@ -246,10 +247,10 @@ async def metrics_page(
         if pareto_chart_container is None or pareto_group_select is None:
             return
         render_skeleton(pareto_chart_container, "h-64")
-        phase_, part_, station_, since_, until_ = _filter_args()
+        phase_, part_, station_, since_, until_, lot_ = _filter_args()
         group_by = pareto_group_select.value or "part"
         rows, title, subtitle, bucket_label = await run.io_bound(
-            _fetch_pareto_data, data_dir, group_by, phase_, part_, station_, since_, until_
+            _fetch_pareto_data, data_dir, group_by, phase_, part_, station_, since_, until_, lot_
         )
         _render_pareto_chart(
             pareto_chart_container,
@@ -263,9 +264,9 @@ async def metrics_page(
         if retest_container is None:
             return
         render_skeleton(retest_container, "h-48")
-        phase_, part_, station_, since_, until_ = _filter_args()
+        phase_, part_, station_, since_, until_, lot_ = _filter_args()
         rows = await run.io_bound(
-            _safe_metric_query, data_dir, phase_, part_, station_, since_, until_, "retest"
+            _safe_metric_query, data_dir, phase_, part_, station_, since_, until_, "retest", lot_
         )
         _render_retest_body(retest_container, rows)
 
@@ -273,7 +274,7 @@ async def metrics_page(
         if time_loss_container is None:
             return
         render_skeleton(time_loss_container, "h-48")
-        phase_, part_, station_, since_, until_ = _filter_args()
+        phase_, part_, station_, since_, until_, lot_ = _filter_args()
         rows = await run.io_bound(
             _safe_metric_query,
             data_dir,
@@ -283,6 +284,7 @@ async def metrics_page(
             since_,
             until_,
             "time_loss",
+            lot_,
         )
         _render_time_loss_body(time_loss_container, rows)
 
@@ -290,7 +292,7 @@ async def metrics_page(
         if assets_container is None:
             return
         render_skeleton(assets_container, "h-32")
-        _, _, _, since_, until_ = _filter_args()
+        _, _, _, since_, until_, _ = _filter_args()
         pairs = await run.io_bound(_compute_instrument_utilization, data_dir, since_, until_)
         _render_assets_body(assets_container, pairs)
 
@@ -348,9 +350,9 @@ async def metrics_page(
 
     async def _update_development_chip() -> None:
         """Read what the development rule does for the current filters, then show it."""
-        phase_, part_, station_, since_, until_ = _filter_args()
+        phase_, part_, station_, since_, until_, lot_ = _filter_args()
         development_view["value"] = await run.io_bound(
-            _fetch_development_view, data_dir, phase_, part_, station_, since_, until_
+            _fetch_development_view, data_dir, phase_, part_, station_, since_, until_, lot_
         )
         _apply_development_banner()
 
@@ -426,11 +428,16 @@ async def metrics_page(
                 placeholder="All stations",
             )
 
-            lot_filter = ui.input(
-                label="Lot (optional)",
-                value=lot,
-                placeholder="Leave blank for all",
-            ).classes("w-40")
+            lot_filter = (
+                ui.input(
+                    label="Lot (optional)",
+                    value=lot,
+                    placeholder="Leave blank for all",
+                    on_change=_on_filter_change,
+                )
+                .classes("w-40")
+                .props("debounce=500")
+            )
 
             since_filter = utc_date_input(
                 "Since (optional)",
@@ -582,6 +589,7 @@ def _fetch_development_view(
     station: str | list[str] | None,
     since: str | None,
     until: str | None,
+    lot: str | list[str] | None = None,
 ) -> DevelopmentView:
     """What the development rule does for these filters (the chip's and the note's state)."""
     try:
@@ -592,6 +600,7 @@ def _fetch_development_view(
                 "phase": phase,
                 "since": since,
                 "until": until,
+                "lot": lot,
             }
             if q.development_hidden(**filters):
                 return "hidden"
@@ -613,6 +622,7 @@ def _fetch_yield_data(
     station: str | list[str] | None,
     since: str | None,
     until: str | None,
+    lot: str | list[str] | None = None,
 ) -> MetricsDashboardData | None:
     """Compute all yield dashboard data. Returns None when filters match no data."""
     with MeasurementsQuery(_data_dir=data_dir) as store:
@@ -622,6 +632,7 @@ def _fetch_yield_data(
             phase=phase,
             since=since,
             until=until,
+            lot=lot,
         )
         if overall is None:
             return None
@@ -640,6 +651,7 @@ def _fetch_yield_data(
             phase=phase,
             since=since,
             until=until,
+            lot=lot,
         )
 
         trend_data = store.trend(
@@ -649,6 +661,7 @@ def _fetch_yield_data(
             since=since,
             until=until,
             period="day",
+            lot=lot,
         )
 
     time_stats = {
@@ -690,6 +703,7 @@ def _fetch_pareto_data(
     station: str | list[str] | None,
     since: str | None,
     until: str | None,
+    lot: str | list[str] | None = None,
 ) -> tuple[list[dict[str, Any]], str, str, str]:
     """Fetch pareto rows for the selected lens. Returns (rows, title, subtitle, bucket_label).
 
@@ -705,6 +719,7 @@ def _fetch_pareto_data(
                     phase=phase,
                     part=part,
                     station=station,
+                    lot=lot,
                     since=since,
                     until=until,
                 )
@@ -726,6 +741,7 @@ def _fetch_pareto_data(
                     since=since,
                     until=until,
                     top_n=15,
+                    lot=lot,
                 )
         except (OSError, ValueError, RuntimeError):
             raw = []
@@ -744,6 +760,7 @@ def _fetch_pareto_data(
                     phase=phase,
                     part=part,
                     station=station,
+                    lot=lot,
                     since=since,
                     until=until,
                 )
@@ -765,6 +782,7 @@ def _safe_metric_query(
     since: str | None,
     until: str | None,
     method: str,
+    lot: str | list[str] | None = None,
 ) -> list[Any]:
     """Run a MeasurementsQuery method, returning [] on any failure."""
     try:
@@ -777,6 +795,7 @@ def _safe_metric_query(
                 since=since,
                 until=until,
                 period="day",
+                lot=lot,
             )
     except (OSError, ValueError, RuntimeError):
         return []
@@ -1300,7 +1319,7 @@ def _render_assets_body(container: Any, pairs: list[dict[str, Any]]) -> None:
             ui.label("Asset utilization").classes("font-semibold")
             ui.label(
                 "Instrument time-connected over the selected window. "
-                "Filters Phase / Part / Station don't apply here — "
+                "Filters Phase / Part / Station / Lot don't apply here — "
                 "instruments are keyed by role + resource, not by run context."
             ).classes("text-xs text-slate-500")
         columns = [

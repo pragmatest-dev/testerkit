@@ -58,7 +58,7 @@ Return all runs sharing a ``session_id`` (multi-UUT siblings).
 
 ### `RunsQuery.pareto` {#runsquery-pareto}
 
-`pareto(*, group_by: str = 'uut_part_number', top_n: int = 10, phase: str | list[str] | None = None, part: str | list[str] | None = None, station: str | list[str] | None = None, since: str | None = None, until: str | None = None) → list[dict[str, Any]]`
+`pareto(*, group_by: str = 'uut_part_number', top_n: int = 10, phase: str | list[str] | None = None, part: str | list[str] | None = None, station: str | list[str] | None = None, since: str | None = None, until: str | None = None, lot: str | list[str] | None = None) → list[dict[str, Any]]`
 
 Pareto of failing runs grouped by ``group_by`` column.
 
@@ -118,7 +118,7 @@ Return the condition-point (vector) rows for a run.
 
 ### `StepsQuery.pareto` {#stepsquery-pareto}
 
-`pareto(*, top_n: int = 10, phase: str | list[str] | None = None, part: str | list[str] | None = None, station: str | list[str] | None = None, since: str | None = None, until: str | None = None) → list[dict[str, Any]]`
+`pareto(*, top_n: int = 10, phase: str | list[str] | None = None, part: str | list[str] | None = None, station: str | list[str] | None = None, since: str | None = None, until: str | None = None, lot: str | list[str] | None = None) → list[dict[str, Any]]`
 
 Failure pareto of failing steps grouped by ``step_path``.
 
@@ -148,13 +148,13 @@ Source: `testerkit.analysis.measurements_query`. Import: `from testerkit.queries
 
 ### `MeasurementsQuery.development_hidden` {#measurementsquery-development_hidden}
 
-`development_hidden(*, part: str | list[str] | None = None, station: str | list[str] | None = None, phase: str | list[str] | None = None, since: str | None = None, until: str | None = None) → bool`
+`development_hidden(*, part: str | list[str] | None = None, station: str | list[str] | None = None, phase: str | list[str] | None = None, since: str | None = None, until: str | None = None, lot: str | list[str] | None = None) → bool`
 
 Whether the analytics hide ``development`` for these filters: no phase given and the data in view holds another phase (what a "development hidden" chip reports).
 
 ### `MeasurementsQuery.only_development_in_view` {#measurementsquery-only_development_in_view}
 
-`only_development_in_view(*, part: str | list[str] | None = None, station: str | list[str] | None = None, phase: str | list[str] | None = None, since: str | None = None, until: str | None = None) → bool`
+`only_development_in_view(*, part: str | list[str] | None = None, station: str | list[str] | None = None, phase: str | list[str] | None = None, since: str | None = None, until: str | None = None, lot: str | list[str] | None = None) → bool`
 
 Whether, with no phase given, the analytics show ``development`` because it is the only phase the data in view holds (and the view holds some).
 
@@ -166,43 +166,43 @@ Release daemon ref and close Flight client.
 
 ### `MeasurementsQuery.yield_summary` {#measurementsquery-yield_summary}
 
-`yield_summary(*, part: str | list[str] | None = None, station: str | list[str] | None = None, phase: str | list[str] | None = None, since: str | None = None, until: str | None = None, period: str = 'day') → list[YieldRow]`
+`yield_summary(*, part: str | list[str] | None = None, station: str | list[str] | None = None, phase: str | list[str] | None = None, since: str | None = None, until: str | None = None, period: str = 'day', lot: str | list[str] | None = None) → list[YieldRow]`
 
 Yield summary: FPY, final yield, run counts, duration stats.
 
 ### `MeasurementsQuery.yield_overall` {#measurementsquery-yield_overall}
 
-`yield_overall(*, part: str | list[str] | None = None, station: str | list[str] | None = None, phase: str | list[str] | None = None, since: str | None = None, until: str | None = None) → YieldRow | None`
+`yield_overall(*, part: str | list[str] | None = None, station: str | list[str] | None = None, phase: str | list[str] | None = None, since: str | None = None, until: str | None = None, lot: str | list[str] | None = None) → YieldRow | None`
 
 Pooled yield metrics over the entire filtered set — no part/station/period grouping.
 
 ### `MeasurementsQuery.pareto` {#measurementsquery-pareto}
 
-`pareto(*, part: str | list[str] | None = None, station: str | list[str] | None = None, phase: str | list[str] | None = None, since: str | None = None, until: str | None = None, top_n: int = 10) → list[ParetoRow]`
+`pareto(*, part: str | list[str] | None = None, station: str | list[str] | None = None, phase: str | list[str] | None = None, since: str | None = None, until: str | None = None, top_n: int = 10, lot: str | list[str] | None = None) → list[ParetoRow]`
 
 Failure pareto analysis: top failure modes by count.
 
 ### `MeasurementsQuery.ppk` {#measurementsquery-ppk}
 
-`ppk(field: str | FieldRef | None = None, *, part: str | list[str] | None = None, station: str | list[str] | None = None, phase: str | list[str] | None = None, since: str | None = None, until: str | None = None, min_samples: int = 10) → list[PpkRow]`
+`ppk(field: str | FieldRef | None = None, *, part: str | list[str] | None = None, station: str | list[str] | None = None, phase: str | list[str] | None = None, since: str | None = None, until: str | None = None, min_samples: int = 10, lot: str | list[str] | None = None) → list[PpkRow]`
 
 Process performance (Ppk/Pp) per measurement.
 
 ### `MeasurementsQuery.trend` {#measurementsquery-trend}
 
-`trend(*, part: str | list[str] | None = None, station: str | list[str] | None = None, phase: str | list[str] | None = None, since: str | None = None, until: str | None = None, period: str = 'day') → list[TrendRow]`
+`trend(*, part: str | list[str] | None = None, station: str | list[str] | None = None, phase: str | list[str] | None = None, since: str | None = None, until: str | None = None, period: str = 'day', lot: str | list[str] | None = None) → list[TrendRow]`
 
 Yield trend over time.
 
 ### `MeasurementsQuery.retest` {#measurementsquery-retest}
 
-`retest(*, part: str | list[str] | None = None, station: str | list[str] | None = None, phase: str | list[str] | None = None, since: str | None = None, until: str | None = None, period: str = 'day') → list[RetestRow]`
+`retest(*, part: str | list[str] | None = None, station: str | list[str] | None = None, phase: str | list[str] | None = None, since: str | None = None, until: str | None = None, period: str = 'day', lot: str | list[str] | None = None) → list[RetestRow]`
 
 Retest rates: how often UUTs require multiple attempts.
 
 ### `MeasurementsQuery.time_loss` {#measurementsquery-time_loss}
 
-`time_loss(*, part: str | list[str] | None = None, station: str | list[str] | None = None, phase: str | list[str] | None = None, since: str | None = None, until: str | None = None, period: str = 'day') → list[TimeLossRow]`
+`time_loss(*, part: str | list[str] | None = None, station: str | list[str] | None = None, phase: str | list[str] | None = None, since: str | None = None, until: str | None = None, period: str = 'day', lot: str | list[str] | None = None) → list[TimeLossRow]`
 
 Time lost to failures and errors.
 

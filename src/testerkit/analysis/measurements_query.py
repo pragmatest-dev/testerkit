@@ -325,9 +325,11 @@ def _build_filter_clauses(
     phase: str | list[str] | None = None,
     since: str | None = None,
     until: str | None = None,
+    lot: str | list[str] | None = None,
     part_expr: str = "part",
     station_expr: str = "station",
     phase_expr: str = "phase",
+    lot_expr: str = "lot",
     date_expr: str = "period_day",
 ) -> list[str]:
     """Build SQL filter clauses from parameters.
@@ -366,6 +368,9 @@ def _build_filter_clauses(
     station_values = _coerce_filter_values(station)
     if station_values:
         clauses.append(_in_or_eq(station_expr, station_values, wildcards=True))
+    lot_values = _coerce_filter_values(lot)
+    if lot_values:
+        clauses.append(_in_or_eq(lot_expr, lot_values))
     if since:
         clauses.append(f"{date_expr} >= '{sql_escape(since)}'")
     if until:
@@ -423,10 +428,11 @@ def _build_where(
     phase: str | list[str] | None = None,
     since: str | None = None,
     until: str | None = None,
+    lot: str | list[str] | None = None,
 ) -> str:
     """Build a SQL ``WHERE`` clause for subquery-based queries.
 
-    Uses aliased column names (part, station, phase, period_day).
+    Uses aliased column names (part, station, phase, lot, period_day).
     """
     clauses = _build_filter_clauses(
         part=part,
@@ -434,6 +440,7 @@ def _build_where(
         phase=phase,
         since=since,
         until=until,
+        lot=lot,
     )
     return (" WHERE " + " AND ".join(clauses)) if clauses else ""
 
@@ -445,6 +452,7 @@ def _build_and_clauses(
     phase: str | list[str] | None = None,
     since: str | None = None,
     until: str | None = None,
+    lot: str | list[str] | None = None,
 ) -> str:
     """Build SQL ``AND`` clauses for inline queries (pareto, ppk).
 
@@ -456,6 +464,8 @@ def _build_and_clauses(
         phase=phase,
         since=since,
         until=until,
+        lot=lot,
+        lot_expr="uut_lot_number",
         part_expr="COALESCE(uut_part_number, 'unknown')",
         # Match the same column the operator's dropdown is built
         # from (``station_hostname`` first; see ``get_runs_filter_options``
@@ -475,16 +485,17 @@ def other_phase_in_view(
     station: str | list[str] | None = None,
     since: str | None = None,
     until: str | None = None,
+    lot: str | list[str] | None = None,
 ) -> bool:
-    """Whether the measurements under the part / station / date filters hold a phase other
-    than ``development``.
+    """Whether the measurements under the part / station / lot / date filters hold a phase
+    other than ``development``.
 
     The one existence check behind the development rule on every metrics tab (the Pareto by
     Part and by Step lenses call it too): it reads measurement rows, so a run that recorded
     none does not count, and ``until`` is the inclusive day.
     """
     other_filters = _build_and_clauses(
-        part=part, station=station, phase="all", since=since, until=until
+        part=part, station=station, phase="all", since=since, until=until, lot=lot
     )
     rows = query_dicts(
         "SELECT EXISTS (SELECT 1 FROM measurement_facts "
@@ -517,6 +528,7 @@ WITH runs AS (
         COALESCE(uut_part_number, 'unknown') AS part,
         COALESCE(station_hostname, 'unknown') AS station,
         COALESCE(test_phase, 'unknown') AS phase,
+        uut_lot_number AS lot,
         uut_serial_number,
         run_outcome,
         run_started_at,
@@ -658,6 +670,7 @@ WITH runs AS (
         COALESCE(uut_part_number, 'unknown') AS part,
         COALESCE(station_hostname, 'unknown') AS station,
         COALESCE(test_phase, 'unknown') AS phase,
+        uut_lot_number AS lot,
         uut_serial_number,
         run_outcome,
         run_started_at,
@@ -817,6 +830,7 @@ WITH runs AS (
         COALESCE(uut_part_number, 'unknown') AS part,
         COALESCE(station_hostname, 'unknown') AS station,
         COALESCE(test_phase, 'unknown') AS phase,
+        uut_lot_number AS lot,
         run_outcome,
         {period_expr} AS period_day
     FROM measurement_facts
@@ -847,6 +861,8 @@ WITH runs AS (
         uut_serial_number,
         {period_expr} AS period_day
     FROM measurement_facts
+    WHERE TRUE
+        {lot_and}
     ORDER BY run_id
 ),
 serial_counts AS (
@@ -879,6 +895,7 @@ WITH runs AS (
         COALESCE(uut_part_number, 'unknown') AS part,
         COALESCE(station_hostname, 'unknown') AS station,
         COALESCE(test_phase, 'unknown') AS phase,
+        uut_lot_number AS lot,
         run_outcome,
         EPOCH(run_ended_at::TIMESTAMP - run_started_at::TIMESTAMP) AS duration_s,
         {period_expr} AS period_day
@@ -949,6 +966,7 @@ class MeasurementsQuery:
         phase: str | list[str] | None,
         since: str | None,
         until: str | None,
+        lot: str | list[str] | None = None,
     ) -> str | list[str] | None:
         """The phase filter the analytics apply.
 
@@ -959,7 +977,7 @@ class MeasurementsQuery:
         if _coerce_filter_values(phase):
             return phase
         if other_phase_in_view(
-            self._query_dicts, part=part, station=station, since=since, until=until
+            self._query_dicts, part=part, station=station, since=since, until=until, lot=lot
         ):
             return None
         return "all"
@@ -972,10 +990,11 @@ class MeasurementsQuery:
         phase: str | list[str] | None = None,
         since: str | None = None,
         until: str | None = None,
+        lot: str | list[str] | None = None,
     ) -> bool:
         """Whether the analytics hide ``development`` for these filters: no phase given and
         the data in view holds another phase (what a "development hidden" chip reports)."""
-        return self._effective_phase(part, station, phase, since, until) is None
+        return self._effective_phase(part, station, phase, since, until, lot) is None
 
     def only_development_in_view(
         self,
@@ -985,17 +1004,18 @@ class MeasurementsQuery:
         phase: str | list[str] | None = None,
         since: str | None = None,
         until: str | None = None,
+        lot: str | list[str] | None = None,
     ) -> bool:
         """Whether, with no phase given, the analytics show ``development`` because it is the
         only phase the data in view holds (and the view holds some)."""
         if _coerce_filter_values(phase):
             return False  # a phase was given: the rule is not in play
         if other_phase_in_view(
-            self._query_dicts, part=part, station=station, since=since, until=until
+            self._query_dicts, part=part, station=station, since=since, until=until, lot=lot
         ):
             return False  # another phase exists: development is hidden, not shown alone
         other_filters = _build_and_clauses(
-            part=part, station=station, phase="all", since=since, until=until
+            part=part, station=station, phase="all", since=since, until=until, lot=lot
         )
         rows = self._query_dicts(
             "SELECT EXISTS (SELECT 1 FROM measurement_facts "
@@ -1023,6 +1043,7 @@ class MeasurementsQuery:
         since: str | None = None,
         until: str | None = None,
         period: str = "day",
+        lot: str | list[str] | None = None,
     ) -> list[YieldRow]:
         """Yield summary: FPY, final yield, run counts, duration stats.
 
@@ -1031,9 +1052,10 @@ class MeasurementsQuery:
         where = _build_where(
             part=part,
             station=station,
-            phase=self._effective_phase(part, station, phase, since, until),
+            phase=self._effective_phase(part, station, phase, since, until, lot),
             since=since,
             until=until,
+            lot=lot,
         )
         sql = _YIELD_SQL.format(
             period_expr=_period_col(period),
@@ -1049,6 +1071,7 @@ class MeasurementsQuery:
         phase: str | list[str] | None = None,
         since: str | None = None,
         until: str | None = None,
+        lot: str | list[str] | None = None,
     ) -> YieldRow | None:
         """Pooled yield metrics over the entire filtered set — no part/station/period grouping.
 
@@ -1066,9 +1089,10 @@ class MeasurementsQuery:
         where = _build_where(
             part=part,
             station=station,
-            phase=self._effective_phase(part, station, phase, since, until),
+            phase=self._effective_phase(part, station, phase, since, until, lot),
             since=since,
             until=until,
+            lot=lot,
         )
         sql = _YIELD_OVERALL_SQL.format(where=where)
         rows = self._query_dicts(sql)
@@ -1085,6 +1109,7 @@ class MeasurementsQuery:
         since: str | None = None,
         until: str | None = None,
         top_n: int = 10,
+        lot: str | list[str] | None = None,
     ) -> list[ParetoRow]:
         """Failure pareto analysis: top failure modes by count.
 
@@ -1094,9 +1119,10 @@ class MeasurementsQuery:
             and_clauses=_build_and_clauses(
                 part=part,
                 station=station,
-                phase=self._effective_phase(part, station, phase, since, until),
+                phase=self._effective_phase(part, station, phase, since, until, lot),
                 since=since,
                 until=until,
+                lot=lot,
             ),
             top_n=int(top_n),
         )
@@ -1112,6 +1138,7 @@ class MeasurementsQuery:
         since: str | None = None,
         until: str | None = None,
         min_samples: int = 10,
+        lot: str | list[str] | None = None,
     ) -> list[PpkRow]:
         """Process performance (Ppk/Pp) per measurement.
 
@@ -1142,9 +1169,10 @@ class MeasurementsQuery:
         base_and = _build_and_clauses(
             part=part,
             station=station,
-            phase=self._effective_phase(part, station, phase, since, until),
+            phase=self._effective_phase(part, station, phase, since, until, lot),
             since=since,
             until=until,
+            lot=lot,
         )
         sql = _PPK_SQL.format(
             and_clauses=base_and + name_clause,
@@ -1161,6 +1189,7 @@ class MeasurementsQuery:
         since: str | None = None,
         until: str | None = None,
         period: str = "day",
+        lot: str | list[str] | None = None,
     ) -> list[TrendRow]:
         """Yield trend over time.
 
@@ -1169,9 +1198,10 @@ class MeasurementsQuery:
         where = _build_where(
             part=part,
             station=station,
-            phase=self._effective_phase(part, station, phase, since, until),
+            phase=self._effective_phase(part, station, phase, since, until, lot),
             since=since,
             until=until,
+            lot=lot,
         )
         sql = _TREND_SQL.format(
             period_expr=_period_col(period),
@@ -1188,21 +1218,26 @@ class MeasurementsQuery:
         since: str | None = None,
         until: str | None = None,
         period: str = "day",
+        lot: str | list[str] | None = None,
     ) -> list[RetestRow]:
         """Retest rates: how often UUTs require multiple attempts.
 
-        Returns one row per (part, station, phase, period).
+        Returns one row per (part, station, phase, period). ``lot`` narrows the runs counted
+        before they are grouped by serial.
         """
         where = _build_where(
             part=part,
             station=station,
-            phase=self._effective_phase(part, station, phase, since, until),
+            phase=self._effective_phase(part, station, phase, since, until, lot),
             since=since,
             until=until,
         )
+        lot_values = _coerce_filter_values(lot)
+        lot_and = f"AND {_in_or_eq('uut_lot_number', lot_values)}" if lot_values else ""
         sql = _RETEST_SQL.format(
             period_expr=_period_col(period),
             where=where,
+            lot_and=lot_and,
         )
         return [RetestRow(**r) for r in self._query_dicts(sql)]
 
@@ -1215,6 +1250,7 @@ class MeasurementsQuery:
         since: str | None = None,
         until: str | None = None,
         period: str = "day",
+        lot: str | list[str] | None = None,
     ) -> list[TimeLossRow]:
         """Time lost to failures and errors.
 
@@ -1223,9 +1259,10 @@ class MeasurementsQuery:
         where = _build_where(
             part=part,
             station=station,
-            phase=self._effective_phase(part, station, phase, since, until),
+            phase=self._effective_phase(part, station, phase, since, until, lot),
             since=since,
             until=until,
+            lot=lot,
         )
         sql = _TIME_LOSS_SQL.format(
             period_expr=_period_col(period),

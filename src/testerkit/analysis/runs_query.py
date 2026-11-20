@@ -277,6 +277,7 @@ class RunsQuery:
         station: str | list[str] | None = None,
         since: str | None = None,
         until: str | None = None,
+        lot: str | list[str] | None = None,
     ) -> list[dict[str, Any]]:
         """Pareto of failing runs grouped by ``group_by`` column.
 
@@ -300,7 +301,7 @@ class RunsQuery:
                 ``test_phase``, ``fixture_id``. Validated against an
                 allowlist; bad values raise ``ValueError``.
             top_n: Max rows.
-            phase / part / station / since / until: Filter the
+            phase / part / station / lot / since / until: Filter the
                 run set before grouping. Same semantics as the
                 ``MeasurementsQuery`` filters, including the
                 development rule: with no ``phase``, ``development``
@@ -321,6 +322,7 @@ class RunsQuery:
                 {
                     "uut_part_number": part,
                     "station_hostname": station,
+                    "uut_lot_number": lot,
                 }
             )
         )
@@ -332,7 +334,7 @@ class RunsQuery:
 
         def other_phase_exists() -> bool:
             return other_phase_in_view(
-                self._query_dicts, part=part, station=station, since=since, until=until
+                self._query_dicts, part=part, station=station, since=since, until=until, lot=lot
             )
 
         clauses.extend(phase_clauses("test_phase", phase, other_phase_exists=other_phase_exists))

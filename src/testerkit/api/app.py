@@ -907,6 +907,7 @@ def create_api_router() -> APIRouter:
     def metrics_summary(
         part: str | None = None,
         station: str | None = None,
+        lot: str | None = None,
         phase: str | None = None,
         since: str | None = None,
         until: str | None = None,
@@ -920,6 +921,7 @@ def create_api_router() -> APIRouter:
                     for r in q.yield_summary(
                         part=part,
                         station=station,
+                        lot=lot,
                         phase=phase,
                         since=since,
                         until=until,
@@ -932,6 +934,7 @@ def create_api_router() -> APIRouter:
     def metrics_pareto(
         part: str | None = None,
         station: str | None = None,
+        lot: str | None = None,
         phase: str | None = None,
         since: str | None = None,
         until: str | None = None,
@@ -945,6 +948,7 @@ def create_api_router() -> APIRouter:
                     for r in q.pareto(
                         part=part,
                         station=station,
+                        lot=lot,
                         phase=phase,
                         since=since,
                         until=until,
@@ -957,6 +961,7 @@ def create_api_router() -> APIRouter:
     def metrics_ppk(
         part: str | None = None,
         station: str | None = None,
+        lot: str | None = None,
         phase: str | None = None,
         since: str | None = None,
         until: str | None = None,
@@ -970,6 +975,7 @@ def create_api_router() -> APIRouter:
                     for r in q.ppk(
                         part=part,
                         station=station,
+                        lot=lot,
                         phase=phase,
                         since=since,
                         until=until,
@@ -982,6 +988,7 @@ def create_api_router() -> APIRouter:
     def metrics_trend(
         part: str | None = None,
         station: str | None = None,
+        lot: str | None = None,
         phase: str | None = None,
         since: str | None = None,
         until: str | None = None,
@@ -995,6 +1002,7 @@ def create_api_router() -> APIRouter:
                     for r in q.trend(
                         part=part,
                         station=station,
+                        lot=lot,
                         phase=phase,
                         since=since,
                         until=until,
@@ -1007,6 +1015,7 @@ def create_api_router() -> APIRouter:
     def metrics_retest(
         part: str | None = None,
         station: str | None = None,
+        lot: str | None = None,
         phase: str | None = None,
         since: str | None = None,
         until: str | None = None,
@@ -1020,6 +1029,7 @@ def create_api_router() -> APIRouter:
                     for r in q.retest(
                         part=part,
                         station=station,
+                        lot=lot,
                         phase=phase,
                         since=since,
                         until=until,
@@ -1068,6 +1078,7 @@ def create_api_router() -> APIRouter:
     def metrics_time_loss(
         part: str | None = None,
         station: str | None = None,
+        lot: str | None = None,
         phase: str | None = None,
         since: str | None = None,
         until: str | None = None,
@@ -1081,6 +1092,7 @@ def create_api_router() -> APIRouter:
                     for r in q.time_loss(
                         part=part,
                         station=station,
+                        lot=lot,
                         phase=phase,
                         since=since,
                         until=until,

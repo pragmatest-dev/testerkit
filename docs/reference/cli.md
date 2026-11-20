@@ -370,6 +370,7 @@ Top failures (Pareto). Group by part / step / measurement.
 |---|---|---|
 | `--json` | `flag` | Output as JSON |
 | `--utc` | `flag` | Interpret bare --since/--until values as UTC.  Also enabled by setting TESTERKIT_UTC=1 in the environment. |
+| `--lot` | `text` | Lot number |
 | `--station` | `text` | Station ID |
 | `--part` | `text` | Part ID |
 | `--until` | `text` | Include runs started at or before this time.  Same format as --since. |
@@ -387,6 +388,7 @@ Process performance (Ppk/Pp) per measurement.
 |---|---|---|
 | `--json` | `flag` | Output as JSON |
 | `--utc` | `flag` | Interpret bare --since/--until values as UTC.  Also enabled by setting TESTERKIT_UTC=1 in the environment. |
+| `--lot` | `text` | Lot number |
 | `--station` | `text` | Station ID |
 | `--part` | `text` | Part ID |
 | `--until` | `text` | Include runs started at or before this time.  Same format as --since. |
@@ -403,6 +405,7 @@ Retest rates: how often UUTs are retried.
 |---|---|---|
 | `--json` | `flag` | Output as JSON |
 | `--utc` | `flag` | Interpret bare --since/--until values as UTC.  Also enabled by setting TESTERKIT_UTC=1 in the environment. |
+| `--lot` | `text` | Lot number |
 | `--station` | `text` | Station ID |
 | `--part` | `text` | Part ID |
 | `--until` | `text` | Include runs started at or before this time.  Same format as --since. |
@@ -419,6 +422,7 @@ Yield summary: FPY, final yield, run counts, RTY, DPMO, DPPM, duration stats.
 |---|---|---|
 | `--json` | `flag` | Output as JSON |
 | `--utc` | `flag` | Interpret bare --since/--until values as UTC.  Also enabled by setting TESTERKIT_UTC=1 in the environment. |
+| `--lot` | `text` | Lot number |
 | `--station` | `text` | Station ID |
 | `--part` | `text` | Part ID |
 | `--until` | `text` | Include runs started at or before this time.  Same format as --since. |
@@ -435,6 +439,7 @@ Time lost to failures and errors.
 |---|---|---|
 | `--json` | `flag` | Output as JSON |
 | `--utc` | `flag` | Interpret bare --since/--until values as UTC.  Also enabled by setting TESTERKIT_UTC=1 in the environment. |
+| `--lot` | `text` | Lot number |
 | `--station` | `text` | Station ID |
 | `--part` | `text` | Part ID |
 | `--until` | `text` | Include runs started at or before this time.  Same format as --since. |
@@ -451,6 +456,7 @@ Yield trend over time.
 |---|---|---|
 | `--json` | `flag` | Output as JSON |
 | `--utc` | `flag` | Interpret bare --since/--until values as UTC.  Also enabled by setting TESTERKIT_UTC=1 in the environment. |
+| `--lot` | `text` | Lot number |
 | `--station` | `text` | Station ID |
 | `--part` | `text` | Part ID |
 | `--until` | `text` | Include runs started at or before this time.  Same format as --since. |
