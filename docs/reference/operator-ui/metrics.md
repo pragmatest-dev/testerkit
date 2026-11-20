@@ -12,7 +12,7 @@ Retest, Time loss, Assets.
 
 | Control | What it filters | Notes |
 |---|---|---|
-| Phase | Test phase (`development`, `validation`, `characterization`, `production`) | Multi-select. Defaults to `production` — set it explicitly to include other phases. |
+| Phase | The run's [test phase](../../how-to/execution/profiles.md) (`development`, `validation`, `characterization`, `production`, or `all`) | Multi-select. Pick phases to show only those; picking `all` with other phases means `all`. With none picked, the tabs other than Assets apply one rule, evaluated once over everything Part, Station, Since and Until leave in view, not once per part: if any measurement in view is from a phase other than `development` (`validation`, `characterization`, `production`, or no phase recorded), `development` runs are left out of every part. A part that has only development runs then disappears while another part in view has other-phase data; narrow Part to that part and its development runs show, under the note "Showing development runs. None are production or validation yet." (shown when development is all that is in view). While development is left out, a **development hidden** chip appears beside the filters. Click it to include development: Phase becomes `all`. To return to the default rule, clear Phase. Runs get stamped `development` when no phase is set, the git tree is dirty, or instruments are mocked; see [test phase](../cli.md#test-phase). |
 | Part | UUT part number | Multi-select. Populated from runs in the index. |
 | Station | Station hostname | Multi-select. Populated from runs in the index. |
 | Lot (optional) | Lot identifier | Free-text. Leave blank for all. |
@@ -150,11 +150,11 @@ recorded), the tab shows a message about how the data is populated.
 ## Bookmarkable URL state
 
 Every filter and the active tab are written to the URL as query
-parameters, so a URL captures the exact view:
+parameters, so a URL captures the view it names. Two defaults are not written to the URL: the 30-day Since fills in on load but enters the URL only after you change a filter or switch tabs, and an unset Phase applies the rule above to the recipient's data (set Phase and Since before you copy the link if the view must match exactly):
 
 | Parameter | Meaning |
 |---|---|
-| `phase` | Repeat for each selected phase: `?phase=production&phase=validation` |
+| `phase` | Repeat for each selected phase: `?phase=production&phase=validation`. `phase=all` includes every phase, development too. A link without `phase` applies the Phase rule to the recipient's data, so two people can see different runs. |
 | `part` | Repeat per selected part |
 | `station` | Repeat per selected station |
 | `lot` | Lot filter value |
@@ -205,8 +205,10 @@ report.
   columns over the last month. Compare with the cost of operator
   rework.
 - **Share an investigation snapshot** — set the filters, copy the
-  URL, paste it into a chat or ticket. The recipient sees the same
-  view.
+  URL, paste it into a chat or ticket. Pick Phase explicitly and set
+  Since (or change any filter) before you copy, so the link carries
+  both; otherwise the recipient's Phase rule and 30-day window apply
+  to their own data.
 
 ## See also
 

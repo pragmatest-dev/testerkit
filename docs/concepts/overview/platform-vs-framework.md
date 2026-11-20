@@ -78,16 +78,18 @@ See the [Python client reference](../../reference/runtime/client.md) for the ful
 
 ## AI Integration (MCP)
 
-TesterKit exposes its platform services via MCP (Model Context Protocol):
+TesterKit exposes its platform services via MCP (Model Context Protocol). Two of the tools read a measurement by test condition. An input set is the input values (such as `vin=5 V, load=1 A`) a measurement was recorded at. A cell is an input set split further by part, station, test phase, outcome, attempt and limit set.
 
 ```mermaid
 flowchart TB
     agent["AI Agent (Claude Code)"]
-    mcp["**MCP Server**<br/><br/>Tools (thirteen, all testerkit_*):<br/>• testerkit_project (CRUD on YAML)<br/>• testerkit_discover (find instruments)<br/>• testerkit_match (capability check)<br/>• testerkit_run (execute tests)<br/>• testerkit_open (browser URLs)<br/>• testerkit_schema (entity JSON schema)<br/>• testerkit_events (query events)<br/>• testerkit_sessions (list sessions)<br/>• testerkit_channels (query channels)<br/>• testerkit_files (list artifacts)<br/>• testerkit_metrics (yield / Pareto / Ppk)<br/>• testerkit_runs (query runs view)<br/>• testerkit_steps (query steps view)"]
+    mcp["**MCP Server**<br/><br/>Tools (fifteen, all testerkit_*):<br/>• testerkit_project (CRUD on YAML)<br/>• testerkit_discover (find instruments)<br/>• testerkit_match (capability check)<br/>• testerkit_run (execute tests)<br/>• testerkit_open (browser URLs)<br/>• testerkit_schema (entity JSON schema)<br/>• testerkit_events (query events)<br/>• testerkit_sessions (list sessions)<br/>• testerkit_channels (query channels)<br/>• testerkit_files (list artifacts)<br/>• testerkit_metrics (yield / Pareto / Ppk)<br/>• testerkit_input_set_cells (summary per cell)<br/>• testerkit_input_set_values (readings behind one cell)<br/>• testerkit_runs (query runs view)<br/>• testerkit_steps (query steps view)"]
     platform["TesterKit Platform Services"]
 
     agent --> mcp --> platform
 ```
+
+`testerkit_input_set_cells` summarizes a measurement per cell, and `testerkit_input_set_values` returns the readings behind one cell; see [reading a measurement by test condition](../../how-to/overview/mcp-integration.md#reading-a-measurement-by-test-condition). See the [MCP tool reference](../../reference/runtime/api.md#tools) for all fifteen tools and their parameters.
 
 **Important:** TesterKit does NOT call LLMs. It exposes tools for AI agents to call.
 

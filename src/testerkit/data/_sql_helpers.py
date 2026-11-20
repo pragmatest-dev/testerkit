@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 _ESCAPE = "\\"
 _WILDCARD_CHARS = frozenset({"*", "?"})
 
@@ -71,3 +73,26 @@ def multi_filter_clauses(filters: dict[str, str | list[str] | None]) -> list[str
             quoted = ", ".join(f"'{sql_escape(v)}'" for v in values)
             out.append(f"{column} IN ({quoted})")
     return out
+
+
+def phase_clauses(
+    column: str,
+    phase: str | list[str] | None,
+    *,
+    other_phase_exists: Callable[[], bool],
+) -> list[str]:
+    """The phase ``WHERE`` clauses of a run-level query, with the development rule.
+
+    A given phase filters to it; ``"all"`` is no filter. With none given, ``development`` is
+    hidden only when ``other_phase_exists()`` (the data in view, under the query's other
+    filters, holds another phase); a view that holds only ``development`` shows it.
+    """
+    values = [phase] if isinstance(phase, str) else list(phase or [])
+    values = [v for v in values if v]
+    if "all" in values:
+        return []
+    if values:
+        return multi_filter_clauses({column: values})
+    if other_phase_exists():
+        return [f"COALESCE({column}, 'unknown') != 'development'"]
+    return []

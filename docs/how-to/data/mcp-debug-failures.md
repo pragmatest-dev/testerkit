@@ -107,10 +107,12 @@ opens it.
 - **Prefix run IDs.** All run-id parameters accept the 8-char
   prefix TesterKit uses in human-readable contexts. No need to
   copy/paste the full UUID.
-- **Phase filter on metrics.** `testerkit_metrics` excludes
-  `development` runs by default. Pass `phase="production"` to be
-  explicit, or `phase="all"` to include development noise when you
-  want to see everything.
+- **Phase filter on metrics.** With no `phase`, `testerkit_metrics`
+  excludes `development` runs only when the other filters (part,
+  station, dates) leave data from another phase; if `development` is
+  the only phase in view, it is returned. Pass `phase="production"` to
+  narrow to one phase, or `phase="all"` to include development noise
+  when you want to see everything.
 - **Channel queries return raw rows by default.** Setting
   `max_points` reduces a large waveform to at most that many rows (M4:
   first, last, min and max per time bucket, so spikes survive) —

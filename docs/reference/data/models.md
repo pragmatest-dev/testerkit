@@ -1462,6 +1462,22 @@ Shared shape for ``GET /metrics/*`` endpoints.
 |---|---|---|
 | `data` | `list[dict[str, Any]]` | `[]` |
 
+#### `InputSetCellsResponse` {#model-inputsetcellsresponse}
+
+``POST /metrics/input-set-cells`` — one cell per input set, scope, outcome, attempt and limit set over the requested window.
+
+| Field | Type | Default |
+|---|---|---|
+| `data` | `list[InputSetCell]` | *required* |
+
+#### `InputSetValuesResponse` {#model-inputsetvaluesresponse}
+
+``POST /metrics/input-set-values`` — the raw measurement rows of one input set, with the requested ``include`` fields in each row's ``inputs`` / ``outputs`` (``file_path`` omitted).
+
+| Field | Type | Default |
+|---|---|---|
+| `data` | `list[InputSetValueRow]` | *required* |
+
 #### `GenericObjectResponse` {#model-genericobjectresponse}
 
 Permissive passthrough for endpoints that return ad-hoc objects.

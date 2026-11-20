@@ -15,6 +15,7 @@ from fastapi.responses import HTMLResponse, ORJSONResponse, Response, StreamingR
 from pydantic import BaseModel
 
 from testerkit import __version__ as _testerkit_version_str
+from testerkit.analysis.measurements_query import IncludeFieldTypeError
 from testerkit.api._mime import sniff_mime
 from testerkit.api.dialogs.models import Dialog, DialogResponse
 from testerkit.api.models import (
@@ -30,6 +31,8 @@ from testerkit.api.responses import (
     DialogRespondAck,
     DialogsListResponse,
     GenericObjectResponse,
+    InputSetCellsResponse,
+    InputSetValuesResponse,
     InstrumentAssetsResponse,
     InstrumentTypesResponse,
     MatchAllResponse,
@@ -49,6 +52,7 @@ from testerkit.api.schemas import CapabilitySummary, RequirementSummary, RunView
 from testerkit.data.backends.parquet import ParquetBackend, is_file_reference, load_ref
 from testerkit.data.data_dir import resolve_data_dir
 from testerkit.data.models import Waveform
+from testerkit.data.read_models import InputSetCellsRequest, InputSetValuesRequest
 from testerkit.models.catalog import InstrumentCatalogEntry
 from testerkit.models.instrument_asset import InstrumentAssetFile
 from testerkit.models.part import Part
@@ -1023,6 +1027,42 @@ def create_api_router() -> APIRouter:
                     )
                 ]
             }
+
+    @router.post(
+        "/metrics/input-set-cells",
+        response_model=InputSetCellsResponse,
+        response_class=ORJSONResponse,
+    )
+    def metrics_input_set_cells(request: InputSetCellsRequest):
+        """Cells of one measurement identity over a window of UTC days (final attempts only
+        unless ``include_retried``): one row per input set, scope, outcome, attempt and limit
+        set, from the local measurements day summary."""
+        with _measurements_query() as q:
+            return {
+                "data": [c.model_dump(mode="json") for c in q.input_set_cells(request)],
+            }
+
+    @router.post(
+        "/metrics/input-set-values",
+        response_model=InputSetValuesResponse,
+        response_model_exclude={"data": {"__all__": {"file_path"}}},
+        response_class=ORJSONResponse,
+    )
+    def metrics_input_set_values(request: InputSetValuesRequest):
+        """Raw measurement rows of one cell: its ``input_set_code``, ``outcome`` and limit set
+        (``limit_low`` / ``limit_high`` / ``limit_comparator``, matched exactly, null included)
+        over the window or, with ``day``, one UTC day of it. Final attempts only unless
+        ``include_retried``; each row says whether it is ``final`` or ``retried``. ``include``
+        (``{role, name}`` objects, role ``input`` or ``output``) adds those values of each row's
+        vector to its ``inputs`` / ``outputs``. Give ``cell`` (a cells row as returned) instead
+        of the separate filters to match every key field of that cell exactly, including its
+        attempt."""
+        with _measurements_query() as q:
+            try:
+                rows = q.input_set_values(request)
+            except IncludeFieldTypeError as exc:
+                raise HTTPException(status_code=422, detail=str(exc)) from exc
+            return {"data": [r.model_dump(mode="json", exclude={"file_path"}) for r in rows]}
 
     @router.get("/metrics/time-loss", response_model=MetricsResponse, response_class=ORJSONResponse)
     def metrics_time_loss(

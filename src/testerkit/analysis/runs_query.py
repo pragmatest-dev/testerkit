@@ -18,9 +18,10 @@ from typing import Any
 from pydantic import BaseModel
 
 from testerkit.analysis.measurement_facets import ColumnSchema, FixedColumnDescriptor
+from testerkit.analysis.measurements_query import other_phase_in_view
 from testerkit.data import runs_duckdb_manager
 from testerkit.data._flight_query import FlightQueryClient
-from testerkit.data._sql_helpers import multi_filter_clauses, sql_escape
+from testerkit.data._sql_helpers import multi_filter_clauses, phase_clauses, sql_escape
 from testerkit.data.data_dir import resolve_data_dir
 
 # Operator-facing group-by dimensions only — internal IDs like
@@ -301,7 +302,11 @@ class RunsQuery:
             top_n: Max rows.
             phase / part / station / since / until: Filter the
                 run set before grouping. Same semantics as the
-                ``MeasurementsQuery`` filters.
+                ``MeasurementsQuery`` filters, including the
+                development rule: with no ``phase``, ``development``
+                runs are hidden only when the other filters leave
+                measurements from another phase (``"all"`` = no phase
+                filter). ``until`` is the inclusive day.
         """
         if group_by not in _VALID_PARETO_GROUP_BY:
             raise ValueError(
@@ -314,7 +319,6 @@ class RunsQuery:
         clauses.extend(
             multi_filter_clauses(
                 {
-                    "test_phase": phase,
                     "uut_part_number": part,
                     "station_hostname": station,
                 }
@@ -323,7 +327,15 @@ class RunsQuery:
         if since:
             clauses.append(f"started_at >= '{sql_escape(since)}'")
         if until:
-            clauses.append(f"started_at <= '{sql_escape(until)}'")
+            # ``until`` is a day, inclusive — like the measurement tabs.
+            clauses.append(f"CAST(started_at AS DATE) <= '{sql_escape(until)}'")
+
+        def other_phase_exists() -> bool:
+            return other_phase_in_view(
+                self._query_dicts, part=part, station=station, since=since, until=until
+            )
+
+        clauses.extend(phase_clauses("test_phase", phase, other_phase_exists=other_phase_exists))
         where = " AND ".join(clauses)
         return self._query_dicts(f"""
             SELECT

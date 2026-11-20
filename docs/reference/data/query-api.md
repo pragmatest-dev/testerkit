@@ -146,6 +146,18 @@ Read-only client over the runs DuckDB daemon's ``measurements`` view.
 
 Source: `testerkit.analysis.measurements_query`. Import: `from testerkit.queries import MeasurementsQuery`.
 
+### `MeasurementsQuery.development_hidden` {#measurementsquery-development_hidden}
+
+`development_hidden(*, part: str | list[str] | None = None, station: str | list[str] | None = None, phase: str | list[str] | None = None, since: str | None = None, until: str | None = None) → bool`
+
+Whether the analytics hide ``development`` for these filters: no phase given and the data in view holds another phase (what a "development hidden" chip reports).
+
+### `MeasurementsQuery.only_development_in_view` {#measurementsquery-only_development_in_view}
+
+`only_development_in_view(*, part: str | list[str] | None = None, station: str | list[str] | None = None, phase: str | list[str] | None = None, since: str | None = None, until: str | None = None) → bool`
+
+Whether, with no phase given, the analytics show ``development`` because it is the only phase the data in view holds (and the view holds some).
+
 ### `MeasurementsQuery.close` {#measurementsquery-close}
 
 `close() → None`
@@ -217,6 +229,18 @@ Distribution of one field's values, bucketed into ``bins`` bins.
 `latest_run_limits(*, x: str | FieldRef, filters: FilterSet | None = None) → list[LimitBandRow]`
 
 Limit envelope from the most recent run, keyed by the chart's X.
+
+### `MeasurementsQuery.input_set_cells` {#measurementsquery-input_set_cells}
+
+`input_set_cells(request: InputSetCellsRequest) → list[InputSetCell]`
+
+Cells of one measurement identity over a window of UTC days.
+
+### `MeasurementsQuery.input_set_values` {#measurementsquery-input_set_values}
+
+`input_set_values(request: InputSetValuesRequest) → list[InputSetValueRow]`
+
+The raw measurement rows of one input set (``request.input_set_code``).
 
 ### `MeasurementsQuery.distinct_values` {#measurementsquery-distinct_values}
 

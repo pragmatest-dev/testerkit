@@ -60,10 +60,81 @@ Add a server entry to your AI client's MCP config pointing at the above. See `te
 | `testerkit_channels` | Query channel data from the streaming store | For waveform / time-series readouts referenced by events |
 | `testerkit_files` | List FileStore artifacts (blobs, waveforms, streaming captures) | Each row carries its `file://` URI, name, format, session / run id, created_at |
 | `testerkit_metrics` | Compute yield / Pareto / Ppk / retest / time-loss | Aggregations over a date range |
+| `testerkit_input_set_cells` | Summarize one measurement by test condition over a window of UTC days | Returns one cell per input set, part, station, phase, outcome, attempt and limit set, with `row_count`, `n`, `mean`, `vmin` and `vmax`; [details below](#reading-a-measurement-by-test-condition) |
+| `testerkit_input_set_values` | Return the raw readings behind one cell | Takes a cell row from `testerkit_input_set_cells` as `cell`; optional `include` adds the vector's input or output values to each row; [details below](#reading-a-measurement-by-test-condition) |
 | `testerkit_runs` | Query the runs view (filtered, paginated) | Same data the operator-UI runs list reads |
 | `testerkit_steps` | Query the steps view (one row per step execution) | Step-level rollup with outcome and timing |
 
 For each tool's full parameter list and return shape, see [`api.md`](../../reference/runtime/api.md#tools).
+
+### Reading a measurement by test condition
+
+`testerkit_input_set_cells` and `testerkit_input_set_values` answer "how does this measurement behave at each test condition, and which readings are behind that number?"
+
+- **Input set**: the input values a measurement was recorded at, such as `vin=5 V, load=1 A`, taken from the vector it ran in (see [vector expansion](../execution/vector-expansion.md)). Each set has a short `input_set_code`.
+- **Limit set**: the measurement's `limit_low`, `limit_high` and `limit_comparator` (see [limits](../execution/limits.md)).
+- **Cell**: an input set split further by part (`uut_part_number`), station (`station_hostname`), test phase (`test_phase`), outcome (`measurement_outcome`), attempt (`final`, or `retried` for a superseded attempt) and limit set. One input set with two parts, or two limit sets, is two or more cells. Its statistics are `row_count` (every row in the cell), `n` (the rows that hold a value), `mean`, `m2` (the sum of squared deviations from the mean) and `vmin` / `vmax`. See [`MeasurementsQuery.input_set_cells`](../../reference/data/query-api.md#measurementsquery-input_set_cells).
+
+Both tools require:
+
+- `step_path`: the step's path in the test, such as `vout/regulation` (see [step hierarchy](../../concepts/execution/step-hierarchy.md)).
+- `measurement_name`.
+- `since`: the first UTC day to read, `YYYY-MM-DD`. `until` is the last UTC day, inclusive; leave it out for no upper bound.
+
+`testerkit_input_set_values` also requires `input_set_code`, and takes `day` to narrow to one UTC day of the window.
+
+`characteristic_id` (the part-spec characteristic the measurement verifies, see [traceability](../execution/traceability.md)) and `uut_pin` (the part pin it was taken at, see [fixtures](../../concepts/configuration/fixtures.md)) match exactly: leave them out and you match only measurements that have none, not any. Both tools apply no default phase filter: leave out `test_phase`, or pass `[]`, to include every phase, or pass a list such as `["production", "validation"]`. The window and these filters narrow the cells you get back; they are the same for both calls, so build them once.
+
+Both tools return `{"data": [...]}`. Bad arguments (a malformed `since`, an `include` entry with a measurement role) return `{"error": "..."}` instead, so check for `error` before you read `data`. An empty `data` list means nothing matched: check `characteristic_id`, `uut_pin` and the window first.
+
+One cell, as `testerkit_input_set_cells` returns it (a cell with no limits has `null` for all three limit fields; no part, station, phase or outcome is `null` too):
+
+```json
+{
+  "step_path": "vout/regulation", "measurement_name": "v_out",
+  "characteristic_id": null, "uut_pin": null,
+  "input_set_code": "3f9c1a7e5b2d4c80",
+  "uut_part_number": "PN-100", "station_hostname": "bench-2", "test_phase": "production",
+  "measurement_outcome": "failed", "attempt": "final",
+  "limit_low": 4.95, "limit_high": 5.05, "limit_comparator": "GELE",
+  "measurement_unit": "V", "row_count": 3, "n": 3,
+  "mean": 5.08, "m2": 0.0008, "vmin": 5.06, "vmax": 5.1
+}
+```
+
+To drill from a cell to its readings, call `testerkit_input_set_values` with the cell as `cell`, passing the cell's `input_set_code` too. Every key field of the cell is matched exactly, null included, and only the cell's own rows come back, including its attempt. Give `cell` instead of `uut_part_number`, `station_hostname`, `test_phase`, `include_retried`, `outcome` and the limit fields; naming any of them with a value alongside `cell` returns an `error` (over MCP, `include_retried=false` and empty limits look the same as leaving them out). For a hand-written query without a cell, those separate filters still work.
+
+```python
+# The project root; the testerkit_project init call below returns it. Leave
+# `project` out and the tools read the default data directory.
+project = "~/my-project"
+common = dict(step_path="vout/regulation", measurement_name="v_out",
+              since="2026-11-01", project=project)
+
+cells = testerkit_input_set_cells(**common)["data"]
+cell = next(c for c in cells if c["measurement_outcome"] == "failed")
+
+rows = testerkit_input_set_values(
+    **common,
+    input_set_code=cell["input_set_code"],
+    cell=cell,
+    include=[{"role": "input", "name": "vin"}],  # optional: read-back per row
+)["data"]
+```
+
+Each row is a measurement row; `include` entries (`{"role": "input" | "output", "name": ...}`) land in the row's `inputs` or `outputs`, and `attempt` says `final` or `retried`. One row, abridged:
+
+```json
+{
+  "run_id": "6f1e0c52-...", "step_path": "vout/regulation", "vector_index": 1,
+  "uut_serial_number": "SN-0042", "measurement_name": "v_out",
+  "measurement_value": 5.1, "measurement_unit": "V", "measurement_outcome": "failed",
+  "limit_low": 4.95, "limit_high": 5.05, "limit_comparator": "GELE",
+  "attempt": "final", "inputs": {"vin": 12.0}, "outputs": {}
+}
+```
+
+The calls return final attempts only. To see the retried attempts as cells, pass `include_retried=True` to `testerkit_input_set_cells`; each retried cell then drills down with `cell` like any other. The HTTP route `POST /api/metrics/input-set-values` takes the same `cell` field.
 
 ### `testerkit_project`
 
