@@ -64,10 +64,19 @@ active. Best entry point for "is the line healthy" questions.
 
 ### Measurements — `/explore`
 
-The measurement-level browser. One row per logged measurement, with
-optional time-series plot above the table when a characteristic is
-selected. The "if I plotted every reading for this characteristic
-across the last week of runs, what would it look like" view.
+One measurement across finished runs. When its test conditions vary,
+the chart draws one [cell](../../reference/operator-ui/measurements.md#vocabulary)
+per input set (the test conditions the measurement ran at): its
+min/max bar, its mean ± 1σ box, a mean tick, its failure count and
+dashed limit lines. With a single input set, the page opens on that
+set's trend by day instead. Under the chart, a table lists one row per
+cell, sorted by failures, then by margin to the nearest limit. When
+other test phases are in view, development runs are hidden; the
+**development hidden** chip beside the filters brings them back.
+
+Use it to see which input set is closest to its limits and whether it
+is drifting. Click a cell for its trend by day, then a day for its raw
+values, then a raw row to open its run.
 
 → [Measurements reference](../../reference/operator-ui/measurements.md)
 

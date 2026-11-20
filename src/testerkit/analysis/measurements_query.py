@@ -49,11 +49,18 @@ from testerkit.data.data_dir import resolve_data_dir
 from testerkit.data.read_models import (
     InputSetCell,
     InputSetCellsRequest,
+    InputSetsCatalogRow,
     InputSetValueRow,
     InputSetValuesRequest,
+    MeasurementCombinationsCatalogRow,
+    MeasurementDaySummaryRow,
+    MeasurementIdentity,
     input_set_cells_select,
+    input_set_days_select,
+    input_sets_for_identity_select,
     local_input_set_include_types_select,
     local_input_set_values_select,
+    local_measurement_combinations_select,
 )
 
 _IDENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
@@ -1551,6 +1558,38 @@ class MeasurementsQuery:
         ``request.include_retried``."""
         sql = input_set_cells_select(request, "measurements_day_summary")
         return [InputSetCell.model_validate(row) for row in self._query_dicts(sql)]
+
+    def input_set_days(self, request: InputSetCellsRequest) -> list[MeasurementDaySummaryRow]:
+        """The cells of :meth:`input_set_cells` one UTC day at a time: the day rows of the
+        local ``measurements_day_summary`` view under the same filters (no default phase
+        filter, final attempts unless ``request.include_retried``), unfolded, oldest day
+        first. A cell's trend is its rows across the days."""
+        sql = input_set_days_select(request, "measurements_day_summary")
+        return [MeasurementDaySummaryRow.model_validate(row) for row in self._query_dicts(sql)]
+
+    def input_sets(self, identity: MeasurementIdentity) -> list[InputSetsCatalogRow]:
+        """The input sets seen on one measurement identity: each one's short code (the
+        ``input_set_code`` a cell carries) and its full canonical set, a JSON list of
+        input entries (name, pin, typed value, unit). Read from the local
+        ``input_sets_catalog`` view; count-free and all-time."""
+        sql = input_sets_for_identity_select(identity, "input_sets_catalog")
+        return [InputSetsCatalogRow.model_validate(row) for row in self._query_dicts(sql)]
+
+    def measurement_identities(
+        self, *, part: str | None = None, station: str | None = None
+    ) -> list[MeasurementCombinationsCatalogRow]:
+        """The measurement identities (step, name, characteristic ID, pin) seen on each part
+        and station, narrowed to ``part`` and ``station`` when given. Count-free and
+        all-time; the picker's catalog."""
+        sql = local_measurement_combinations_select(
+            part=part,
+            station=station,
+            measurements="measurements_materialized",
+            runs="runs_materialized",
+        )
+        return [
+            MeasurementCombinationsCatalogRow.model_validate(row) for row in self._query_dicts(sql)
+        ]
 
     def _include_value_type(self, request: InputSetValuesRequest, ref: FieldRef) -> str | None:
         """The ``value_type`` of an ``include`` field on the vectors the request picks: ``None``

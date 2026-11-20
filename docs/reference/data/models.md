@@ -1470,6 +1470,30 @@ Shared shape for ``GET /metrics/*`` endpoints.
 |---|---|---|
 | `data` | `list[InputSetCell]` | *required* |
 
+#### `InputSetDaysResponse` {#model-inputsetdaysresponse}
+
+``POST /metrics/input-set-days`` — the day rows behind the cells of the requested window, oldest day first.
+
+| Field | Type | Default |
+|---|---|---|
+| `data` | `list[MeasurementDaySummaryRow]` | *required* |
+
+#### `InputSetsResponse` {#model-inputsetsresponse}
+
+``POST /metrics/input-sets`` — the input sets of one measurement identity: short code and full canonical set.
+
+| Field | Type | Default |
+|---|---|---|
+| `data` | `list[InputSetsCatalogRow]` | *required* |
+
+#### `MeasurementIdentitiesResponse` {#model-measurementidentitiesresponse}
+
+``GET /metrics/measurement-identities`` — the measurement identities seen on each part and station.
+
+| Field | Type | Default |
+|---|---|---|
+| `data` | `list[MeasurementCombinationsCatalogRow]` | *required* |
+
 #### `InputSetValuesResponse` {#model-inputsetvaluesresponse}
 
 ``POST /metrics/input-set-values`` — the raw measurement rows of one input set, with the requested ``include`` fields in each row's ``inputs`` / ``outputs`` (``file_path`` omitted).

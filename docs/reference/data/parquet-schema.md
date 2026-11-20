@@ -339,7 +339,7 @@ The Query API projects all `inputs` and `outputs` lane entries into two long EAV
 | `vector_index` | int64 | 0-based index within the step's sweep (NULL for a step-scope entry) |
 | `vector_retry` | int64 | Vector retry (NULL for a step-scope entry) |
 | `ordinal` | int64 | 0-based position within the carrier's entry list — discriminates a name that repeats on one carrier |
-| `index` | int64 | Run-wide, per-name, retry-stable occurrence ordinal (the `/explore` X axis) |
+| `index` | int64 | Run-wide, per-name, retry-stable occurrence ordinal |
 
 Querying these tables directly is rarely needed — use the [Query API](query-api.md) (`FieldRef.input("vin")`, `FieldRef.output("v_rail")`) which joins the right one for you and handles type coherence (fails loud if a name carries mixed `value_type`s in scope; auto-resolves when unambiguous).
 

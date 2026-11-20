@@ -25,7 +25,7 @@ servers in a multi-server agent setup. Within the prefix:
   entity multiplexer (init, list, get, save, read, lookup_enum,
   enum_reference) operating on a project root.
 
-Tools shipped (15 + 1 prompt):
+Tools shipped (18 + 1 prompt):
 - ``testerkit_project`` — Unified project CRUD (init, list, get,
   save, read, lookup_enum, enum_reference)
 - ``testerkit_discover`` — Scan for VISA instruments
@@ -41,6 +41,9 @@ Tools shipped (15 + 1 prompt):
 - ``testerkit_metrics`` — Query manufacturing-test analytics
 - ``testerkit_input_set_cells`` — Cells of one measurement: one row per input set, scope,
   outcome, attempt and limit set
+- ``testerkit_input_set_days`` — The same cells one UTC day at a time (a cell's trend)
+- ``testerkit_input_sets`` — The input sets of one measurement: code and full set
+- ``testerkit_measurement_identities`` — Measurement identities seen on each part and station
 - ``testerkit_input_set_values`` — Raw rows of one cell
 - ``testerkit_runs`` — Query the runs summary table
 - ``testerkit_steps`` — Query the steps table for one run
@@ -62,8 +65,11 @@ from testerkit.mcp.tools import (
     events_tool,
     files_tool,
     input_set_cells_tool,
+    input_set_days_tool,
     input_set_values_tool,
+    input_sets_tool,
     match_tool,
+    measurement_identities_tool,
     metrics_tool,
     open_tool,
     run_tool,
@@ -671,6 +677,100 @@ def create_mcp_server() -> FastMCP:
             include_retried=include_retried,
             project=project,
         )
+
+    @mcp.tool(name="testerkit_input_set_days")
+    def query_input_set_days(
+        step_path: str,
+        measurement_name: str,
+        since: str,
+        until: str | None = None,
+        characteristic_id: str | None = None,
+        uut_pin: str | None = None,
+        uut_part_number: str | None = None,
+        station_hostname: str | None = None,
+        test_phase: list[str] | None = None,
+        include_retried: bool = False,
+        project: str | None = None,
+    ) -> dict[str, Any]:
+        """The cells of ``testerkit_input_set_cells`` one UTC day at a time, oldest first.
+
+        The same arguments and filters (no default phase filter); a cell's trend is its rows
+        across the days. ``characteristic_id`` and ``uut_pin`` match exactly: leave them out
+        to match measurements that have none.
+
+        Args:
+            step_path: Step path of the measurement.
+            measurement_name: Measurement name.
+            since: First UTC day of the window (``YYYY-MM-DD``).
+            until: Last UTC day of the window (default: no upper bound).
+            characteristic_id: Characteristic ID of the measurement.
+            uut_pin: UUT pin of the measurement.
+            uut_part_number: Narrow to one part number.
+            station_hostname: Narrow to one station hostname.
+            test_phase: Narrow to these test phases, a list (an empty list or none means
+                every phase).
+            include_retried: Also return retried (superseded) attempts.
+            project: Project root path.
+        """
+        return input_set_days_tool(
+            step_path=step_path,
+            measurement_name=measurement_name,
+            since=since,
+            until=until,
+            characteristic_id=characteristic_id,
+            uut_pin=uut_pin,
+            uut_part_number=uut_part_number,
+            station_hostname=station_hostname,
+            test_phase=test_phase,
+            include_retried=include_retried,
+            project=project,
+        )
+
+    @mcp.tool(name="testerkit_input_sets")
+    def query_input_sets(
+        step_path: str,
+        measurement_name: str,
+        characteristic_id: str | None = None,
+        uut_pin: str | None = None,
+        project: str | None = None,
+    ) -> dict[str, Any]:
+        """The input sets seen on one measurement.
+
+        Each row is an ``input_set_code`` (as a cell of ``testerkit_input_set_cells``
+        carries it) and its full canonical set, a JSON list of input entries (name, pin,
+        typed value, unit). ``characteristic_id`` and ``uut_pin`` match exactly: leave them
+        out to match measurements that have none.
+
+        Args:
+            step_path: Step path of the measurement.
+            measurement_name: Measurement name.
+            characteristic_id: Characteristic ID of the measurement.
+            uut_pin: UUT pin of the measurement.
+            project: Project root path.
+        """
+        return input_sets_tool(
+            step_path=step_path,
+            measurement_name=measurement_name,
+            characteristic_id=characteristic_id,
+            uut_pin=uut_pin,
+            project=project,
+        )
+
+    @mcp.tool(name="testerkit_measurement_identities")
+    def query_measurement_identities(
+        part: str | None = None,
+        station: str | None = None,
+        project: str | None = None,
+    ) -> dict[str, Any]:
+        """The measurement identities (step, name, characteristic ID, pin) seen on each part
+        and station, narrowed to ``part`` and ``station`` when given.
+
+        Args:
+            part: Narrow to one part number.
+            station: Narrow to one station hostname.
+            project: Project root path.
+        """
+        return measurement_identities_tool(part=part, station=station, project=project)
 
     @mcp.tool(name="testerkit_input_set_values")
     def query_input_set_values(

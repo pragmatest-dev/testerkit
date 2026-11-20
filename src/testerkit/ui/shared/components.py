@@ -955,6 +955,7 @@ def subscribe_with_refresh(
     refresh: Callable[[], Any],
     *,
     debounce_seconds: float = 0.25,
+    replay: str = "matching",
 ) -> Callable[[], None]:
     """Subscribe to ``event_types`` and debounce-call ``refresh`` on each.
 
@@ -976,6 +977,10 @@ def subscribe_with_refresh(
         debounce_seconds: Minimum gap between successive ``refresh``
             calls. Default 0.25s — fast enough to feel live, slow
             enough that a 50-event burst lands as one refresh.
+        replay: The store's catch-up strategy on subscribe. The default
+            replays every past matching event, so ``refresh`` runs once
+            per burst of history; a page that has just drawn itself passes
+            ``"none"`` to hear only new events.
 
     Returns:
         Unsubscribe callable. The page should call it on disconnect
@@ -1040,7 +1045,7 @@ def subscribe_with_refresh(
 
     unsubs: list[Callable[[], None]] = []
     for event_type in event_types:
-        unsubs.append(ui_subscribe(event_store, _on_event, event_type=event_type))
+        unsubs.append(ui_subscribe(event_store, _on_event, event_type=event_type, replay=replay))
 
     def _cleanup() -> None:
         for unsub in unsubs:
@@ -1564,7 +1569,7 @@ def data_table(
     rows: list[dict],
     *,
     row_key: str,
-    on_row_click: Callable[[dict], None] | None = None,
+    on_row_click: Callable[[dict], Any] | None = None,
     time_columns: list[str] | None = None,
     total_rows: int | None = None,
     fetch_page: Callable[[int, int], tuple[list[dict], int]] | None = None,
@@ -1655,6 +1660,12 @@ def data_table(
         table.on(
             "row-click",
             lambda e, cb=on_row_click: cb(e.args[1]),
+            # a click in a row's selection cell ticks the row; it does not open it
+            js_handler=(
+                "(evt, row, index) => {"
+                " if (evt.target.closest('td.q-table--col-auto-width')) return;"
+                " emit(evt, row, index); }"
+            ),
         )
     return table
 
