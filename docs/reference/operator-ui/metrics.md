@@ -12,16 +12,16 @@ Retest, Time loss, Assets.
 
 | Control | What it filters | Notes |
 |---|---|---|
-| Phase | The run's [test phase](../../how-to/execution/profiles.md) (`development`, `validation`, `characterization`, `production`, or `all`) | Multi-select. Pick phases to show only those; picking `all` with other phases means `all`. With none picked, the tabs other than Assets apply one rule, evaluated once over everything Part, Station, Since and Until leave in view, not once per part: if any measurement in view is from a phase other than `development` (`validation`, `characterization`, `production`, or no phase recorded), `development` runs are left out of every part. A part that has only development runs then disappears while another part in view has other-phase data; narrow Part to that part and its development runs show, under the note "Showing development runs. None are production or validation yet." (shown when development is all that is in view). While development is left out, a **development hidden** chip appears beside the filters. Click it to include development: Phase becomes `all`. To return to the default rule, clear Phase. Runs get stamped `development` when no phase is set, the git tree is dirty, or instruments are mocked; see [test phase](../cli.md#test-phase). |
+| Phase | The run's [test phase](../../how-to/execution/profiles.md) (`development`, `validation`, `characterization`, `production`, or `all`) | Multi-select. Pick phases to show only those; picking `all` with other phases means `all`. With none picked, the tabs other than Assets apply one rule, evaluated once over everything Part, Station, Lot, Since and Until leave in view, not once per part: if any measurement in view is from a phase other than `development` (`validation`, `characterization`, `production`, or no phase recorded), `development` runs are left out of every part. A part that has only development runs then disappears while another part in view has other-phase data; narrow Part to that part (or Lot to a lot that holds only development runs) and its development runs show, under the note "Showing development runs. None are production or validation yet." (shown when development is all that is in view). While development is left out, a **development hidden** chip appears beside the filters. Click it to include development: Phase becomes `all`. To return to the default rule, clear Phase. TesterKit stamps a run `development` when no phase is set, the git tree is dirty, or instruments are mocked; see [test phase](../cli.md#test-phase). |
 | Part | UUT part number | Multi-select. Populated from runs in the index. |
 | Station | Station hostname | Multi-select. Populated from runs in the index. |
-| Lot (optional) | Lot identifier | Free-text. Leave blank for all. |
+| Lot (optional) | Lot number (the run's `uut_lot_number`) | Free-text, matched exactly: case-sensitive, no wildcards. Leave blank for all. The lot number comes from the run's `--uut-lot-number` option (see [command-line flags](../overview/pytest-native.md#command-line-flags)). Narrows every tab except Assets, and the Phase rule above counts only the runs of that lot. Changes re-fetch after a short pause in typing. |
 | Since (optional) | Earliest run start, `YYYY-MM-DD` | Date picker, or type the date directly. Defaults to 30 days ago when left blank. |
 | Until (optional) | Latest run start, `YYYY-MM-DD` | Date picker, or type directly. Defaults to now when left blank. |
 | Refresh | Force a re-fetch of the active tab | Filter changes already re-fetch automatically; use Refresh only to pick up new runs that arrived while the page was open. |
 
-All filters apply to every tab except Assets, which is keyed by
-instrument role + resource rather than by run context.
+Every filter applies to every tab, except that Assets uses only Since
+and Until: instruments are keyed by role + resource rather than by run context.
 
 The active tab fetches its data once and caches the result. Switching
 to a tab you've already loaded reuses the cached result; changing any
@@ -130,7 +130,7 @@ error.
 ### Assets
 
 Per-instrument utilization across the selected date window. Phase /
-Part / Station filters don't apply here — instruments are keyed
+Part / Station / Lot filters don't apply here — instruments are keyed
 by role + resource, not by run context.
 
 | Column | What it shows |
@@ -157,7 +157,7 @@ parameters, so a URL captures the view it names. Two defaults are not written to
 | `phase` | Repeat for each selected phase: `?phase=production&phase=validation`. `phase=all` includes every phase, development too. A link without `phase` applies the Phase rule to the recipient's data, so two people can see different runs. |
 | `part` | Repeat per selected part |
 | `station` | Repeat per selected station |
-| `lot` | Lot filter value |
+| `lot` | Lot number, one value (matched exactly) |
 | `since`, `until` | Date range, `YYYY-MM-DD` |
 | `tab` | `Yield` (default), `Pareto`, `Ppk`, `Retest`, `Time loss`, or `Assets` |
 | `pareto_group` | `part`, `step`, or `measurement` (only meaningful on the Pareto tab) |
@@ -174,7 +174,7 @@ picks up the new data automatically (it watches for `run.ended`) —
 no Refresh needed.
 
 CLI equivalents per tab, all accepting the same filter flags
-(`--phase`, `--part`, `--station`, `--since`, `--until`)
+(`--phase`, `--part`, `--station`, `--lot`, `--since`, `--until`)
 and `--json` for machine-readable output:
 
 | Tab | CLI |

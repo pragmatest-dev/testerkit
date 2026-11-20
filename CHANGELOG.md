@@ -176,6 +176,18 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Fixed
 
+- The Lot filter on the Metrics page now applies. It was never read, so every tab ignored it.
+  `MeasurementsQuery` (every analytics method, including the development-rule checks),
+  `RunsQuery.pareto` and `StepsQuery.pareto` take an optional `lot` (matched on
+  `uut_lot_number`); the Yield, Pareto, Ppk, Retest and Time loss tabs and the "development
+  hidden" chip pass it, and Assets stays unfiltered. The same filter is available as `--lot` on
+  the `testerkit metrics` subcommands, a `lot` query parameter on the `/api/metrics/*` routes
+  and a `lot` argument on `testerkit_metrics`.
+- The "Debug failures via MCP" recipe now says where the facts come from: an errored step's
+  exception text is not stored in any event (read it in the pytest output), the session id is on
+  the run row, the step start time is on the step row, channel ids come from `channel.started`
+  events, and `testerkit_sessions` does not map a run to its session. It also states the `limit`,
+  `last_n`, scalar `observe()` and run-id prefix semantics.
 - Step and vector queries, reports and run detail no longer fail when a vector is retried inside
   a step ("Map keys must be unique"). Each attempt keeps its own inputs, and step rows now carry
   `vector_retry`. The local index rebuilds once after upgrading.

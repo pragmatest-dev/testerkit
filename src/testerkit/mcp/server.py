@@ -580,6 +580,7 @@ def create_mcp_server() -> FastMCP:
         top_n: int = 10,
         min_samples: int = 10,
         project: str | None = None,
+        lot: str | None = None,
     ) -> dict[str, Any]:
         """Query manufacturing-test analytics (DuckDB SQL aggregated from parquet rows).
 
@@ -595,6 +596,7 @@ def create_mcp_server() -> FastMCP:
             action: One of: summary, pareto, ppk, trend, retest, time_loss.
             part: Filter by part/part number.
             station: Filter by station name.
+            lot: Filter by lot number (``uut_lot_number``).
             phase: Test phase. With none, development is hidden only when the other filters
                 leave data from another phase; 'all' = no filter.
             since: Start date (ISO 8601 date or UTC timestamp, inclusive). The server
@@ -618,6 +620,7 @@ def create_mcp_server() -> FastMCP:
             top_n=top_n,
             min_samples=min_samples,
             project=project,
+            lot=lot,
         )
 
     @mcp.tool(name="testerkit_input_set_cells")

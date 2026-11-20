@@ -1808,6 +1808,7 @@ def metrics_tool(
     top_n: int = 10,
     min_samples: int = 10,
     project: str | None = None,
+    lot: str | None = None,
 ) -> dict[str, Any]:
     """Query manufacturing-test analytics (DuckDB SQL aggregated from parquet rows).
 
@@ -1818,6 +1819,7 @@ def metrics_tool(
             million step opportunities), and DPPM (defective parts per million).
         part: Filter by part/part number.
         station: Filter by station name.
+        lot: Filter by lot number (``uut_lot_number``).
         phase: Filter by test phase. With none, development is hidden only when the other
             filters leave data from another phase; 'all' = no filter.
         since: Start date (ISO 8601 date or UTC timestamp, inclusive). The server is
@@ -1843,6 +1845,7 @@ def metrics_tool(
         "phase": phase,
         "since": since,
         "until": until,
+        "lot": lot,
     }
 
     with MeasurementsQuery(_data_dir=data_dir) as store:

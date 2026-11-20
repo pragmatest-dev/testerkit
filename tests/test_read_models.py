@@ -1144,6 +1144,7 @@ def _synthetic_run(
     phase: str = "production",
     output_dir: Path | None = None,
     outcome: str | None = None,
+    lot: str | None = None,
 ) -> tuple[Path, pa.Table]:
     """One real run Parquet (event pipeline, ``ParquetBackend`` on ``tmp_path`` — no daemon)
     holding exactly `measurements`: its path and the Arrow table read back from it. `outcome`
@@ -1157,6 +1158,7 @@ def _synthetic_run(
             "uut_part_number": part,
             "station_hostname": station,
             "test_phase": phase,
+            **({"uut_lot_number": lot} if lot else {}),
         }
     )
     acc.on_event(started_event)
