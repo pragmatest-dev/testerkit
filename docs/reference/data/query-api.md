@@ -236,6 +236,24 @@ Limit envelope from the most recent run, keyed by the chart's X.
 
 Cells of one measurement identity over a window of UTC days.
 
+### `MeasurementsQuery.input_set_days` {#measurementsquery-input_set_days}
+
+`input_set_days(request: InputSetCellsRequest) → list[MeasurementDaySummaryRow]`
+
+The cells of :meth:`input_set_cells` one UTC day at a time: the day rows of the local ``measurements_day_summary`` view under the same filters (no default phase filter, final attempts unless ``request.include_retried``), unfolded, oldest day first. A cell's trend is its rows across the days.
+
+### `MeasurementsQuery.input_sets` {#measurementsquery-input_sets}
+
+`input_sets(identity: MeasurementIdentity) → list[InputSetsCatalogRow]`
+
+The input sets seen on one measurement identity: each one's short code (the ``input_set_code`` a cell carries) and its full canonical set, a JSON list of input entries (name, pin, typed value, unit). Read from the local ``input_sets_catalog`` view; count-free and all-time.
+
+### `MeasurementsQuery.measurement_identities` {#measurementsquery-measurement_identities}
+
+`measurement_identities(*, part: str | None = None, station: str | None = None) → list[MeasurementCombinationsCatalogRow]`
+
+The measurement identities (step, name, characteristic ID, pin) seen on each part and station, narrowed to ``part`` and ``station`` when given. Count-free and all-time; the picker's catalog.
+
 ### `MeasurementsQuery.input_set_values` {#measurementsquery-input_set_values}
 
 `input_set_values(request: InputSetValuesRequest) → list[InputSetValueRow]`

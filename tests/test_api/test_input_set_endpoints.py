@@ -7,6 +7,7 @@ Storage: the canonical singleton runs daemon, isolated by a unique ``uut_part_nu
 from __future__ import annotations
 
 import asyncio
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from uuid import uuid4
@@ -22,8 +23,12 @@ from testerkit.data.data_dir import resolve_data_dir
 from testerkit.data.read_models import (
     InputSetCell,
     InputSetCellsRequest,
+    InputSetsCatalogRow,
     InputSetValueRow,
     InputSetValuesRequest,
+    MeasurementCombinationsCatalogRow,
+    MeasurementDaySummaryRow,
+    MeasurementIdentity,
 )
 from testerkit.data.run_store import RunStore
 from testerkit.mcp.server import create_mcp_server
@@ -163,7 +168,13 @@ def _call_registered_tool(name: str, arguments: dict) -> dict:
             result = await mcp_client.call_tool(name, arguments)
             return result.data
 
-    return asyncio.run(call())
+    # asyncio.run() in the test's own thread clears that thread's current loop when it
+    # finishes. After an earlier async test (tests/test_ui) the current loop is one pytest-asyncio
+    # parked there and never closes, so dropping it fires its "unclosed event loop" warning in
+    # whichever test GC reaches. A worker thread has its own current loop: asyncio.run() there
+    # still cancels leftover tasks and closes its loop, and leaves the main thread's alone.
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        return pool.submit(asyncio.run, call()).result()
 
 
 def test_mcp_cells_tool_matches_the_http_route(client: TestClient, endpoint_part: str) -> None:
@@ -289,3 +300,94 @@ def test_cell_drill_down_reaches_both_surfaces(client: TestClient, endpoint_part
     assert "error" in _call_registered_tool(
         "testerkit_input_set_values", {**body, "uut_part_number": endpoint_part}
     )
+
+
+# ---------------------------------------------------------------------------
+# D28 P7 reads: input sets, measurement identities, per-day cells
+# ---------------------------------------------------------------------------
+
+_IDENTITY = {"step_path": "sum/step", "measurement_name": "v_out"}
+
+
+def test_input_sets_route_returns_the_catalog_rows(client: TestClient, endpoint_part: str) -> None:
+    cells = client.post("/api/metrics/input-set-cells", json=_cells_body(endpoint_part)).json()
+    codes = {c["input_set_code"] for c in cells["data"]}
+    resp = client.post("/api/metrics/input-sets", json=_IDENTITY)
+    assert resp.status_code == 200
+    got = [InputSetsCatalogRow.model_validate(r) for r in resp.json()["data"]]
+    assert codes <= {r.input_set_code for r in got}
+    assert all(r.measurement_name == "v_out" and r.step_path == "sum/step" for r in got)
+    assert any('"vin"' in r.input_set for r in got)
+    with MeasurementsQuery() as q:
+        expected = q.input_sets(MeasurementIdentity.model_validate(_IDENTITY))
+    assert sorted(got, key=lambda r: r.input_set_code) == sorted(
+        expected, key=lambda r: r.input_set_code
+    )
+    mcp = _call_registered_tool("testerkit_input_sets", _IDENTITY)
+    by_code = lambda body: sorted(body["data"], key=lambda r: r["input_set_code"])  # noqa: E731
+    assert by_code(mcp) == by_code(resp.json())
+
+
+def test_input_sets_route_rejects_an_unknown_field(client: TestClient) -> None:
+    assert client.post("/api/metrics/input-sets", json={**_IDENTITY, "bogus": 1}).status_code == 422
+
+
+def test_measurement_identities_route_narrows_by_part_and_station(
+    client: TestClient, endpoint_part: str
+) -> None:
+    resp = client.get("/api/metrics/measurement-identities", params={"part": endpoint_part})
+    assert resp.status_code == 200
+    got = [MeasurementCombinationsCatalogRow.model_validate(r) for r in resp.json()["data"]]
+    assert [(r.step_path, r.measurement_name, r.uut_part_number) for r in got] == [
+        ("sum/step", "v_out", endpoint_part)
+    ]
+    assert got[0].station_hostname == "bench-sum"
+    with MeasurementsQuery() as q:
+        assert q.measurement_identities(part=endpoint_part) == got
+        assert q.measurement_identities(part=endpoint_part, station="nowhere") == []
+    none = client.get(
+        "/api/metrics/measurement-identities",
+        params={"part": endpoint_part, "station": "nowhere"},
+    )
+    assert none.json()["data"] == []
+    mcp = _call_registered_tool("testerkit_measurement_identities", {"part": endpoint_part})
+    assert mcp == resp.json()
+
+
+def test_input_set_days_are_the_cells_before_the_day_fold(
+    client: TestClient, endpoint_part: str
+) -> None:
+    resp = client.post("/api/metrics/input-set-days", json=_cells_body(endpoint_part))
+    assert resp.status_code == 200
+    got = [MeasurementDaySummaryRow.model_validate(r) for r in resp.json()["data"]]
+    assert len(got) == 6  # three input sets on two days (final attempts)
+    assert [r.day for r in got] == sorted(r.day for r in got)  # ordered by day
+    assert {str(r.day) for r in got} == {"2026-09-26", "2026-09-27"}
+    cells = {
+        c["input_set_code"]: c
+        for c in client.post(
+            "/api/metrics/input-set-cells", json=_cells_body(endpoint_part)
+        ).json()["data"]
+    }
+    for code, cell in cells.items():
+        days = [r for r in got if r.input_set_code == code]
+        assert sum(r.n for r in days) == cell["n"]
+        assert sum(r.row_count for r in days) == cell["row_count"]
+    with MeasurementsQuery() as q:
+        expected = q.input_set_days(InputSetCellsRequest.model_validate(_cells_body(endpoint_part)))
+    assert got == expected
+    mcp = _call_registered_tool("testerkit_input_set_days", _cells_body(endpoint_part))
+    assert mcp == resp.json()
+
+
+def test_input_set_days_take_the_cells_filters(client: TestClient, endpoint_part: str) -> None:
+    body = {**_cells_body(endpoint_part), "until": "2026-09-26"}
+    days = client.post("/api/metrics/input-set-days", json=body).json()["data"]
+    assert {r["day"] for r in days} == {"2026-09-26"}
+    retried = {**_cells_body(endpoint_part), "include_retried": True}
+    more = client.post("/api/metrics/input-set-days", json=retried).json()["data"]
+    assert {r["attempt"] for r in more} == {"final", "retried"}
+    wrong = client.post(
+        "/api/metrics/input-set-days", json={**_cells_body(endpoint_part), "test_phase": ["x"]}
+    )
+    assert wrong.json()["data"] == []

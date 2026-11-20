@@ -1066,12 +1066,55 @@ def _phase_in(column: str, phases: list[str], dialect: Dialect) -> str:
     return f"{column} IN ({', '.join(_string_literal(p, dialect) for p in phases)})"
 
 
-def input_set_cells_select(
-    request: InputSetCellsRequest, source_table: str, *, dialect: Dialect = "duckdb"
+class MeasurementIdentity(BaseModel):
+    """One measurement identity: step, name, characteristic ID and UUT pin. `characteristic_id`
+    and `uut_pin` match exactly (none matches a measurement that has none)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    step_path: str
+    measurement_name: str
+    characteristic_id: str | None = None
+    uut_pin: str | None = None
+
+
+def input_sets_for_identity_select(identity: MeasurementIdentity, source_table: str) -> str:
+    """The input sets of one measurement identity, from `source_table` (the local
+    `input_sets_catalog` view)."""
+    table = _table_ref(source_table, "duckdb", what="source_table")
+    return f"""
+        SELECT step_path, measurement_name, characteristic_id, uut_pin, input_set_code, input_set
+        FROM {table}
+        WHERE step_path = {_string_literal(identity.step_path, "duckdb")}
+          AND measurement_name = {_string_literal(identity.measurement_name, "duckdb")}
+          AND characteristic_id IS NOT DISTINCT FROM
+              {_nullable_literal(identity.characteristic_id, "duckdb")}
+          AND uut_pin IS NOT DISTINCT FROM {_nullable_literal(identity.uut_pin, "duckdb")}
+        ORDER BY input_set_code"""
+
+
+def local_measurement_combinations_select(
+    *, part: str | None, station: str | None, measurements: str, runs: str
 ) -> str:
-    """The cell query: `source_table` (day rows: the local `measurements_day_summary` view, or
-    the cloud day table) filtered by `request` and folded across days into one row per cell.
-    Values are literals, so the date filter prunes a day-partitioned table."""
+    """The measurement identities seen on a part and station, narrowed to `part` and
+    `station` when given, over the local index's own tables (the rows the summaries read)."""
+    narrowed = [
+        f"{column} = {_string_literal(value, 'duckdb')}"
+        for column, value in (("uut_part_number", part), ("station_hostname", station))
+        if value is not None
+    ]
+    where = f" WHERE {' AND '.join(narrowed)}" if narrowed else ""
+    rows = local_measurement_rows_select(measurements=measurements, runs=runs)
+    return (
+        "SELECT * FROM ("
+        + measurement_combinations_catalog_over(rows)
+        + f"){where} ORDER BY step_path, measurement_name, characteristic_id, uut_pin, "
+        "uut_part_number, station_hostname"
+    )
+
+
+def _cells_source(request: InputSetCellsRequest, source_table: str, dialect: Dialect) -> str:
+    """The day rows of `source_table` that `request` names, as a parenthesized subquery."""
     table = _table_ref(source_table, dialect, what="source_table")
     where = [
         f"step_path = {_string_literal(request.step_path, dialect)}",
@@ -1091,9 +1134,26 @@ def input_set_cells_select(
         where.append(_phase_in("test_phase", request.test_phase, dialect))
     if not request.include_retried:
         where.append("attempt = 'final'")
-    return measurements_cells_fold_select(
-        f"(SELECT * FROM {table} WHERE {' AND '.join(where)})", dialect
-    )
+    return f"(SELECT * FROM {table} WHERE {' AND '.join(where)})"
+
+
+def input_set_cells_select(
+    request: InputSetCellsRequest, source_table: str, *, dialect: Dialect = "duckdb"
+) -> str:
+    """The cell query: `source_table` (day rows: the local `measurements_day_summary` view, or
+    the cloud day table) filtered by `request` and folded across days into one row per cell.
+    Values are literals, so the date filter prunes a day-partitioned table."""
+    return measurements_cells_fold_select(_cells_source(request, source_table, dialect), dialect)
+
+
+def input_set_days_select(
+    request: InputSetCellsRequest, source_table: str, *, dialect: Dialect = "duckdb"
+) -> str:
+    """The per-day query: the day rows `input_set_cells_select` folds, unfolded, ordered by
+    day (the same filters as the cells query)."""
+    order = "day, input_set_code, uut_part_number, station_hostname, test_phase, attempt"
+    order += ", measurement_outcome, limit_low, limit_high, limit_comparator"
+    return f"SELECT * FROM {_cells_source(request, source_table, dialect)} ORDER BY {order}"
 
 
 class InputSetValuesRequest(InputSetCellsRequest):

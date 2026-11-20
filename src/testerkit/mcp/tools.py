@@ -1931,6 +1931,119 @@ def input_set_cells_tool(
         return {"data": [c.model_dump(mode="json") for c in store.input_set_cells(request)]}
 
 
+def input_set_days_tool(
+    step_path: str,
+    measurement_name: str,
+    since: str,
+    until: str | None = None,
+    characteristic_id: str | None = None,
+    uut_pin: str | None = None,
+    uut_part_number: str | None = None,
+    station_hostname: str | None = None,
+    test_phase: list[str] | None = None,
+    include_retried: bool = False,
+    project: str | None = None,
+) -> dict[str, Any]:
+    """The cells of ``testerkit_input_set_cells`` one UTC day at a time, oldest day first.
+
+    The same arguments and filters; a cell's trend is its rows across the days.
+    ``characteristic_id`` and ``uut_pin`` match exactly: leave them out to match
+    measurements that have none.
+
+    Args:
+        step_path: Step path of the measurement.
+        measurement_name: Measurement name.
+        since: First UTC day of the window (``YYYY-MM-DD``).
+        until: Last UTC day of the window (default: no upper bound).
+        characteristic_id: Characteristic ID of the measurement (default: none).
+        uut_pin: UUT pin of the measurement (default: none).
+        uut_part_number: Narrow to one part number.
+        station_hostname: Narrow to one station hostname.
+        test_phase: Narrow to these test phases, a list (an empty list or none means every
+            phase).
+        include_retried: Also return retried (superseded) attempts.
+        project: Project root path.
+    """
+    from testerkit.analysis.measurements_query import MeasurementsQuery
+    from testerkit.data.read_models import InputSetCellsRequest
+
+    try:
+        request = InputSetCellsRequest.model_validate(
+            {
+                "step_path": step_path,
+                "measurement_name": measurement_name,
+                "characteristic_id": characteristic_id,
+                "uut_pin": uut_pin,
+                "since": since,
+                "until": until,
+                "uut_part_number": uut_part_number,
+                "station_hostname": station_hostname,
+                "test_phase": test_phase,
+                "include_retried": include_retried,
+            }
+        )
+    except ValidationError as exc:
+        return {"error": str(exc)}
+    with MeasurementsQuery(_data_dir=_resolve_data_dir(project)) as store:
+        return {"data": [d.model_dump(mode="json") for d in store.input_set_days(request)]}
+
+
+def input_sets_tool(
+    step_path: str,
+    measurement_name: str,
+    characteristic_id: str | None = None,
+    uut_pin: str | None = None,
+    project: str | None = None,
+) -> dict[str, Any]:
+    """The input sets seen on one measurement: each one's ``input_set_code`` (as a cell of
+    ``testerkit_input_set_cells`` carries it) and its full canonical set, a JSON list of
+    input entries (name, pin, typed value, unit).
+
+    Args:
+        step_path: Step path of the measurement.
+        measurement_name: Measurement name.
+        characteristic_id: Characteristic ID of the measurement (default: none).
+        uut_pin: UUT pin of the measurement (default: none).
+        project: Project root path.
+    """
+    from testerkit.analysis.measurements_query import MeasurementsQuery
+    from testerkit.data.read_models import MeasurementIdentity
+
+    try:
+        identity = MeasurementIdentity.model_validate(
+            {
+                "step_path": step_path,
+                "measurement_name": measurement_name,
+                "characteristic_id": characteristic_id,
+                "uut_pin": uut_pin,
+            }
+        )
+    except ValidationError as exc:
+        return {"error": str(exc)}
+    with MeasurementsQuery(_data_dir=_resolve_data_dir(project)) as store:
+        return {"data": [r.model_dump(mode="json") for r in store.input_sets(identity)]}
+
+
+def measurement_identities_tool(
+    part: str | None = None,
+    station: str | None = None,
+    project: str | None = None,
+) -> dict[str, Any]:
+    """The measurement identities (step, name, characteristic ID, pin) seen on each part and
+    station, narrowed to ``part`` and ``station`` when given.
+
+    Args:
+        part: Narrow to one part number.
+        station: Narrow to one station hostname.
+        project: Project root path.
+    """
+    from testerkit.analysis.measurements_query import MeasurementsQuery
+
+    with MeasurementsQuery(_data_dir=_resolve_data_dir(project)) as store:
+        rows = store.measurement_identities(part=part, station=station)
+        return {"data": [r.model_dump(mode="json") for r in rows]}
+
+
 def input_set_values_tool(
     step_path: str,
     measurement_name: str,

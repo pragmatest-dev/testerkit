@@ -162,8 +162,8 @@ MANIFEST: list[Shot] = [
     ),
     Shot(
         url="/explore",
-        selector="[data-testid='explore-plot-controls']",
-        output_path="explore/plot-controls.png",
+        selector="[data-testid='explore-presets']",
+        output_path="explore/presets.png",
     ),
     Shot(
         url="/explore",

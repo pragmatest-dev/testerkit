@@ -32,11 +32,14 @@ from testerkit.api.responses import (
     DialogsListResponse,
     GenericObjectResponse,
     InputSetCellsResponse,
+    InputSetDaysResponse,
+    InputSetsResponse,
     InputSetValuesResponse,
     InstrumentAssetsResponse,
     InstrumentTypesResponse,
     MatchAllResponse,
     MatchSingleResponse,
+    MeasurementIdentitiesResponse,
     MeasurementsListResponse,
     MetricsResponse,
     PartRequirementsResponse,
@@ -52,7 +55,11 @@ from testerkit.api.schemas import CapabilitySummary, RequirementSummary, RunView
 from testerkit.data.backends.parquet import ParquetBackend, is_file_reference, load_ref
 from testerkit.data.data_dir import resolve_data_dir
 from testerkit.data.models import Waveform
-from testerkit.data.read_models import InputSetCellsRequest, InputSetValuesRequest
+from testerkit.data.read_models import (
+    InputSetCellsRequest,
+    InputSetValuesRequest,
+    MeasurementIdentity,
+)
 from testerkit.models.catalog import InstrumentCatalogEntry
 from testerkit.models.instrument_asset import InstrumentAssetFile
 from testerkit.models.part import Part
@@ -1041,6 +1048,41 @@ def create_api_router() -> APIRouter:
             return {
                 "data": [c.model_dump(mode="json") for c in q.input_set_cells(request)],
             }
+
+    @router.post(
+        "/metrics/input-set-days",
+        response_model=InputSetDaysResponse,
+        response_class=ORJSONResponse,
+    )
+    def metrics_input_set_days(request: InputSetCellsRequest):
+        """The cells of ``/metrics/input-set-cells`` one UTC day at a time (same request and
+        filters, no cross-day fold), oldest day first: a cell's trend is its rows across
+        the days."""
+        with _measurements_query() as q:
+            return {"data": [d.model_dump(mode="json") for d in q.input_set_days(request)]}
+
+    @router.post(
+        "/metrics/input-sets",
+        response_model=InputSetsResponse,
+        response_class=ORJSONResponse,
+    )
+    def metrics_input_sets(identity: MeasurementIdentity):
+        """The input sets seen on one measurement identity: each one's ``input_set_code`` (as a
+        cell carries it) and its full canonical set, a JSON list of input entries."""
+        with _measurements_query() as q:
+            return {"data": [r.model_dump(mode="json") for r in q.input_sets(identity)]}
+
+    @router.get(
+        "/metrics/measurement-identities",
+        response_model=MeasurementIdentitiesResponse,
+        response_class=ORJSONResponse,
+    )
+    def metrics_measurement_identities(part: str | None = None, station: str | None = None):
+        """The measurement identities (step, name, characteristic ID, pin) seen on each part
+        and station, narrowed to ``part`` and ``station`` when given."""
+        with _measurements_query() as q:
+            rows = q.measurement_identities(part=part, station=station)
+            return {"data": [r.model_dump(mode="json") for r in rows]}
 
     @router.post(
         "/metrics/input-set-values",

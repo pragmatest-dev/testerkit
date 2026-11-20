@@ -25,7 +25,13 @@ from pydantic import BaseModel, Field
 from testerkit.analysis.runs_query import RunRow
 from testerkit.analysis.steps_query import StepNode, StepRow
 from testerkit.api.schemas import CapabilitySummary, RequirementSummary
-from testerkit.data.read_models import InputSetCell, InputSetValueRow
+from testerkit.data.read_models import (
+    InputSetCell,
+    InputSetsCatalogRow,
+    InputSetValueRow,
+    MeasurementCombinationsCatalogRow,
+    MeasurementDaySummaryRow,
+)
 
 # ---------------------------------------------------------------------------
 # Runs
@@ -189,6 +195,27 @@ class InputSetCellsResponse(BaseModel):
     and limit set over the requested window."""
 
     data: list[InputSetCell]
+
+
+class InputSetDaysResponse(BaseModel):
+    """``POST /metrics/input-set-days`` — the day rows behind the cells of the requested
+    window, oldest day first."""
+
+    data: list[MeasurementDaySummaryRow]
+
+
+class InputSetsResponse(BaseModel):
+    """``POST /metrics/input-sets`` — the input sets of one measurement identity: short code
+    and full canonical set."""
+
+    data: list[InputSetsCatalogRow]
+
+
+class MeasurementIdentitiesResponse(BaseModel):
+    """``GET /metrics/measurement-identities`` — the measurement identities seen on each part
+    and station."""
+
+    data: list[MeasurementCombinationsCatalogRow]
 
 
 class InputSetValuesResponse(BaseModel):

@@ -69,11 +69,14 @@ def ui_subscribe(
     session_id: UUID | None = None,
     run_id: UUID | None = None,
     since: datetime | None = None,
+    replay: str = "matching",
 ) -> Callable[[], None]:
     """Subscribe to EventStore events, delivering on the NiceGUI UI thread.
 
     Wraps ``store.on_event()`` so the callback always runs on the UI
-    event loop — safe to mutate any NiceGUI element directly.
+    event loop — safe to mutate any NiceGUI element directly. ``replay``
+    is ``on_event``'s catch-up strategy (``"none"`` delivers only future
+    events).
 
     Returns an unsubscribe callable.
     """
@@ -84,6 +87,7 @@ def ui_subscribe(
         session_id=session_id,
         run_id=run_id,
         since=since,
+        replay=replay,
     )
 
 

@@ -24,6 +24,7 @@ class _FakeEventStore:
 
     def __init__(self) -> None:
         self._subs: list[tuple[str | None, Callable[[dict], None]]] = []
+        self.replays: list[str] = []
 
     def on_event(
         self,
@@ -34,8 +35,10 @@ class _FakeEventStore:
         session_id: Any = None,
         run_id: Any = None,
         since: Any = None,
+        replay: str = "matching",
     ) -> Callable[[], None]:
         _ = role, session_id, run_id, since
+        self.replays.append(replay)
         entry = (event_type, callback)
         self._subs.append(entry)
 
@@ -93,6 +96,17 @@ class TestSubscribeWithRefresh:
             assert 1 <= len(calls) < 25, calls
         finally:
             unsub()
+
+    async def test_replay_choice_reaches_the_store(self):
+        """A page that draws once on load asks for no replay, so past events do not redraw it."""
+        from testerkit.ui.shared.components import subscribe_with_refresh
+
+        store = _FakeEventStore()
+        unsub = subscribe_with_refresh(store, ["run.ended"], lambda: None, replay="none")
+        unsub()
+        default = subscribe_with_refresh(store, ["run.ended"], lambda: None)
+        default()
+        assert store.replays == ["none", "matching"]
 
     async def test_only_subscribed_event_types_fire_refresh(self):
         """Events the page didn't ask for don't trigger refresh."""

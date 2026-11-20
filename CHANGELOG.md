@@ -10,7 +10,34 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ## [Unreleased]
 
+### Changed
+
+- The Measurements page (`/explore`) is rebuilt around input-set cells. It draws one measurement
+  across runs as one summary cell per input set (min-max bar, mean ± standard deviation box, mean
+  tick, failure count, limits), with four presets (Conditions, Multi-vari, Trend, Stations),
+  Group by station, part, outcome or phase, panels by an input with a shared Y range, a
+  worst-first table with a margin column, a "narrow by" prompt, a drill-down from a cell to its
+  trend by day, a day's raw values and the run, a "development hidden" chip, and an "Include
+  retried attempts" switch. It reads through `MeasurementsQuery` and replaces the old raw-row
+  scatter, line, bar and histogram chart, so the raw-row Y/X/Chart/Bins/Limit controls and their
+  URL parameters are gone; the facet filters are replaced by Measurement, Part, Station, Phase,
+  Since, Until, Outcome and a Conditions picker. See `docs/reference/operator-ui/measurements.md`.
+
+- `testerkit.ui.subscribe` takes a `replay=` argument (default `"matching"`, as before; `"none"`
+  delivers only events that arrive after subscribing). `testerkit.ui.data_table`'s `on_row_click`
+  accepts any `Callable[[dict], Any]`, and a click in the row-selection cell of a table with
+  selection on now ticks the row without firing `on_row_click`.
+
 ### Added
+
+- Three read-only Query API calls for the Measurements page, each with an HTTP route and an MCP
+  tool: `MeasurementsQuery.input_sets(identity)` (`POST /api/metrics/input-sets`,
+  `testerkit_input_sets`: each input set of a measurement as its `input_set_code` and full
+  set), `MeasurementsQuery.measurement_identities(part=, station=)`
+  (`GET /api/metrics/measurement-identities`, `testerkit_measurement_identities`: the
+  measurements seen on each part and station) and `MeasurementsQuery.input_set_days(request)`
+  (`POST /api/metrics/input-set-days`, `testerkit_input_set_days`: the cells of
+  `input_set_cells` one UTC day at a time, oldest first). The MCP server now has 18 tools.
 
 - HTTP and MCP access to input-set cells, and raw values of one input set over the local index:
   `POST /api/metrics/input-set-cells`, `POST /api/metrics/input-set-values`, the MCP tools
