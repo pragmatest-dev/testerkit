@@ -57,13 +57,14 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
 from pathlib import Path
-from typing import Literal, TypeVar
+from typing import Any, Literal, TypeVar
 
 import duckdb
 import pyarrow as pa
 import pyarrow.parquet as pq
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from testerkit.analysis.measurement_facets import FieldRef, FieldRole
 from testerkit.data import measurement_projection as mp
 from testerkit.data import run_projection as rp
 from testerkit.data.schema_versions import CURRENT_SCHEMA_VERSION, SchemaStore
@@ -912,6 +913,12 @@ def _nullable_literal(value: str | None, dialect: Dialect) -> str:
     return "NULL" if value is None else _string_literal(value, dialect)
 
 
+def _nullable_double(value: float | None) -> str:
+    # A quoted literal parses straight to DOUBLE (exact round trip, incl. inf); a bare
+    # number parses as DECIMAL first and can land one ulp off for 16-17 digit values.
+    return "NULL" if value is None else f"CAST('{value!r}' AS DOUBLE)"
+
+
 def _date_literal(value: date) -> str:
     return f"DATE '{value.isoformat()}'"
 
@@ -1037,7 +1044,9 @@ def merge_stats(parts: Sequence[StatsPart]) -> StatsPart:
 
 class InputSetCellsRequest(BaseModel):
     """Which cells to read: one measurement identity over a window of UTC days, optionally
-    narrowed to a part, station and phase. Final attempts only unless `include_retried`."""
+    narrowed to a part, station and a list of phases (a cell folded across phases drills down
+    with exactly those phases; an empty list or none is every phase). Final attempts only
+    unless `include_retried`."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -1049,8 +1058,12 @@ class InputSetCellsRequest(BaseModel):
     until: date | None = None
     uut_part_number: str | None = None
     station_hostname: str | None = None
-    test_phase: str | None = None
+    test_phase: list[str] | None = None
     include_retried: bool = False
+
+
+def _phase_in(column: str, phases: list[str], dialect: Dialect) -> str:
+    return f"{column} IN ({', '.join(_string_literal(p, dialect) for p in phases)})"
 
 
 def input_set_cells_select(
@@ -1070,15 +1083,285 @@ def input_set_cells_select(
     ]
     if request.until is not None:
         where.append(f"day <= {_date_literal(request.until)}")
-    for column in ("uut_part_number", "station_hostname", "test_phase"):
+    for column in ("uut_part_number", "station_hostname"):
         value = getattr(request, column)
         if value is not None:
             where.append(f"{column} = {_string_literal(value, dialect)}")
+    if request.test_phase:
+        where.append(_phase_in("test_phase", request.test_phase, dialect))
     if not request.include_retried:
         where.append("attempt = 'final'")
     return measurements_cells_fold_select(
         f"(SELECT * FROM {table} WHERE {' AND '.join(where)})", dialect
     )
+
+
+class InputSetValuesRequest(InputSetCellsRequest):
+    """Which raw values to read: the cells request plus one input set (its `input_set_code`),
+    over the whole window or, with `day`, one UTC day of it. `include` names input and output
+    fields (role and name) whose value on each row's vector comes back beside the measurement.
+
+    A cell's other key fields narrow the rows to exactly that cell's: `outcome` (the
+    measurement outcome) and its limit set. Naming any of `limit_low`, `limit_high` or
+    `limit_comparator` (a null counts as named) matches all three exactly, NULL-safe: a
+    cell with no upper limit is `limit_high: null`, a cell with no limits names all three as
+    null. Naming none leaves the limit set unfiltered. The cell's attempt is
+    `include_retried` (final attempts only, by default) and each row says which it is.
+
+    Or give `cell`, a row of the cells call exactly as it returned it: every key field of the
+    cell (part, station, phase, outcome, attempt, limit set) is then matched exactly, null
+    matching null, and only that attempt's rows come back. `cell` replaces the separate
+    filters above, so naming any of them with it is an error, and its identity fields
+    (`step_path`, `measurement_name`, `characteristic_id`, `uut_pin`, `input_set_code`) must
+    equal the request's."""
+
+    input_set_code: str
+    day: date | None = None
+    include: list[FieldRef] | None = None
+    outcome: str | None = None
+    limit_low: float | None = Field(default=None, allow_inf_nan=False)
+    limit_high: float | None = Field(default=None, allow_inf_nan=False)
+    limit_comparator: str | None = None
+    cell: InputSetCell | None = None
+
+    @property
+    def filters_limit_set(self) -> bool:
+        """Whether the request names a limit set (any of its three fields, null included)."""
+        return bool(self.model_fields_set & {"limit_low", "limit_high", "limit_comparator"})
+
+    @model_validator(mode="after")
+    def _cell_replaces_the_separate_filters(self) -> InputSetValuesRequest:
+        cell = self.cell
+        if cell is None:
+            return self
+        named = [
+            name
+            for name, given in (
+                ("uut_part_number", self.uut_part_number is not None),
+                ("station_hostname", self.station_hostname is not None),
+                ("test_phase", self.test_phase is not None),
+                ("include_retried", self.include_retried),
+                ("outcome", self.outcome is not None),
+                ("limit_low / limit_high / limit_comparator", self.filters_limit_set),
+            )
+            if given
+        ]
+        if named:
+            raise ValueError(f"cell is given, so the separate filters must not be: {named}")
+        mismatched = [
+            name
+            for name in (
+                "step_path",
+                "measurement_name",
+                "characteristic_id",
+                "uut_pin",
+                "input_set_code",
+            )
+            if getattr(cell, name) != getattr(self, name)
+        ]
+        if mismatched:
+            raise ValueError(f"cell disagrees with the request on {mismatched}")
+        return self
+
+    @field_validator("include", mode="before")
+    @classmethod
+    def _include_entries_known_keys_only(cls, entries: Any) -> Any:
+        """Like the rest of the request, an `include` entry rejects an unknown key (the
+        shared `FieldRef` would ignore it)."""
+        if isinstance(entries, list):
+            for entry in entries:
+                if isinstance(entry, dict):
+                    unknown = sorted(set(entry) - set(FieldRef.model_fields))
+                    if unknown:
+                        raise ValueError(f"include entry has unknown keys {unknown}: {entry}")
+        return entries
+
+    @field_validator("include")
+    @classmethod
+    def _include_inputs_and_outputs_only(cls, refs: list[FieldRef] | None) -> list[FieldRef] | None:
+        for ref in refs or []:
+            if ref.role is FieldRole.MEASUREMENT:
+                raise ValueError(
+                    f"include takes input and output fields; got measurement {ref.name!r}"
+                )
+        return refs
+
+
+_PICKED_CARRIER = (
+    "run_id, file_path, step_path, step_retry, vector_outer_index, vector_index, "
+    "vector_retry, ordinal"
+)
+
+
+# The `MeasurementRow` columns over `measurements_materialized AS m`, `runs_materialized AS r`,
+# `steps_materialized AS st` and `vectors_materialized AS ve`: the same select list as the
+# materialized branch of the daemon's `measurements` view (a test holds the two equal), so a
+# drill-down reads only its picked rows instead of the whole view.
+_MEASUREMENT_ROW_COLUMNS = """
+            m.file_path, m.run_id,
+            r.session_id, r.site_index, r.site_name,
+            r.started_at AS run_started_at, r.ended_at AS run_ended_at,
+            CAST(r.outcome AS VARCHAR) AS run_outcome,
+            r.uut_serial_number, r.uut_part_number, r.uut_revision, r.uut_lot_number,
+            r.part_id, r.part_name, r.part_revision,
+            r.station_id, r.station_name, r.station_hostname, r.station_type, r.station_location,
+            r.fixture_id, r.test_phase, r.project_name, r.operator_id, r.operator_name,
+            r.git_commit, r.git_branch, r.git_remote,
+            r.python_version, r.testerkit_version, r.env_fingerprint,
+            st.step_name, m.step_index, m.step_path, m.step_retry,
+            CAST(st.outcome AS VARCHAR) AS step_outcome,
+            st.started_at AS step_started_at, st.ended_at AS step_ended_at,
+            m.vector_index, m.vector_outer_index, m.vector_retry,
+            CAST(ve.outcome AS VARCHAR) AS vector_outcome,
+            m.ordinal, m."index",
+            m.measurement_name, m.measurement_value, m.measurement_outcome,
+            m.measurement_unit, m.measurement_timestamp,
+            m.limit_low, m.limit_high, m.limit_nominal, m.limit_comparator,
+            m.characteristic_id, m.spec_ref, m.uut_pin, m.fixture_connection,
+            m.instrument_name, m.instrument_resource, m.instrument_channel"""
+
+
+def _input_set_picked_ctes(request: InputSetValuesRequest) -> str:
+    """The CTEs `best AS (...), picked AS (...)`: `picked` holds the carrier keys of the rows
+    of one input set (the identity, set, window, optional day and filters of `request`, final
+    attempts unless `request.include_retried`), read from the materialized tables only. `best`
+    ranks attempts over just the runs and step that hold the set, not the whole index."""
+    key = "run_id, step_path, vector_outer_index, vector_index"
+    on_point = (
+        "b.run_id = mm.run_id AND b.step_path = mm.step_path "
+        "AND b.vector_outer_index IS NOT DISTINCT FROM mm.vector_outer_index "
+        "AND b.vector_index IS NOT DISTINCT FROM mm.vector_index"
+    )
+    day_expr = "CAST(timezone('UTC', r.started_at) AS DATE)"
+    where = [
+        f"mm.step_path = {_string_literal(request.step_path, 'duckdb')}",
+        f"mm.measurement_name = {_string_literal(request.measurement_name, 'duckdb')}",
+        "mm.characteristic_id IS NOT DISTINCT FROM "
+        f"{_nullable_literal(request.characteristic_id, 'duckdb')}",
+        f"mm.uut_pin IS NOT DISTINCT FROM {_nullable_literal(request.uut_pin, 'duckdb')}",
+        f"mm.input_set_code = {_string_literal(request.input_set_code, 'duckdb')}",
+        f"{day_expr} >= {_date_literal(request.since)}",
+    ]
+    if request.until is not None:
+        where.append(f"{day_expr} <= {_date_literal(request.until)}")
+    if request.day is not None:
+        where.append(f"{day_expr} = {_date_literal(request.day)}")
+    cell = request.cell
+    if cell is not None:
+        # every key field of the cell, exactly and NULL-safe
+        for column, value in (
+            ("r.uut_part_number", cell.uut_part_number),
+            ("r.station_hostname", cell.station_hostname),
+            ("r.test_phase", cell.test_phase),
+            ("mm.measurement_outcome", cell.measurement_outcome),
+            ("mm.limit_comparator", cell.limit_comparator),
+        ):
+            where.append(f"{column} IS NOT DISTINCT FROM {_nullable_literal(value, 'duckdb')}")
+        where.append(
+            f"mm.limit_low IS NOT DISTINCT FROM {_nullable_double(cell.limit_low)} "
+            f"AND mm.limit_high IS NOT DISTINCT FROM {_nullable_double(cell.limit_high)}"
+        )
+        if cell.attempt == "final":
+            where.append(f"(b.best IS NULL OR {_attempt_rank('mm.')} >= b.best)")
+        else:
+            where.append(f"(b.best IS NOT NULL AND {_attempt_rank('mm.')} < b.best)")
+    else:
+        for column in ("uut_part_number", "station_hostname"):
+            value = getattr(request, column)
+            if value is not None:
+                where.append(f"r.{column} = {_string_literal(value, 'duckdb')}")
+        if request.test_phase:
+            where.append(_phase_in("r.test_phase", request.test_phase, "duckdb"))
+        if request.outcome is not None:
+            where.append(f"mm.measurement_outcome = {_string_literal(request.outcome, 'duckdb')}")
+        if request.filters_limit_set:
+            where.append(
+                f"mm.limit_low IS NOT DISTINCT FROM {_nullable_double(request.limit_low)} "
+                f"AND mm.limit_high IS NOT DISTINCT FROM {_nullable_double(request.limit_high)} "
+                "AND mm.limit_comparator IS NOT DISTINCT FROM "
+                f"{_nullable_literal(request.limit_comparator, 'duckdb')}"
+            )
+        if not request.include_retried:
+            where.append(f"(b.best IS NULL OR {_attempt_rank('mm.')} >= b.best)")
+    set_runs = (
+        "SELECT run_id FROM measurements_materialized "
+        f"WHERE step_path = {_string_literal(request.step_path, 'duckdb')} "
+        f"AND input_set_code = {_string_literal(request.input_set_code, 'duckdb')}"
+    )
+    return f"""best AS (
+            SELECT {key}, MAX({_attempt_rank()}) AS best
+            FROM vectors_materialized
+            WHERE step_path = {_string_literal(request.step_path, "duckdb")}
+                AND run_id IN ({set_runs})
+            GROUP BY {key}
+        ),
+        picked AS (
+            SELECT {", ".join("mm." + c for c in _PICKED_CARRIER.split(", "))},
+                CASE WHEN b.best IS NOT NULL AND {_attempt_rank("mm.")} < b.best
+                    THEN 'retried' ELSE 'final' END AS attempt
+            FROM measurements_materialized AS mm
+            JOIN runs_materialized AS r ON r.run_id = mm.run_id
+            LEFT JOIN best AS b ON {on_point}
+            WHERE {" AND ".join(where)}
+        )"""
+
+
+def local_input_set_values_select(
+    request: InputSetValuesRequest, *, extra_select: str = "", extra_joins: str = ""
+) -> str:
+    """The raw rows of one input set: the local `measurements` view's rows (the
+    `MeasurementRow` shape) for the measurement identity, input set, window and optional day,
+    over the ingested index. Final attempts only unless `request.include_retried`, by the rule
+    the summaries use (an attempt is superseded by a higher `(vector_retry, step_retry)` of the
+    same point among the run's vector records). Finalized rows only, like the cells.
+    `extra_select` (a leading-comma column list) and `extra_joins` (LEFT JOINs onto the view
+    alias `m`) carry the `request.include` fields, which the caller resolves."""
+    carrier_on = " AND ".join(
+        f"p.{c} IS NOT DISTINCT FROM m.{c}" for c in _PICKED_CARRIER.split(", ")
+    )
+    return f"""
+        WITH {_input_set_picked_ctes(request)}
+        SELECT {_MEASUREMENT_ROW_COLUMNS}, p.attempt{extra_select}
+        FROM picked AS p
+        JOIN measurements_materialized AS m ON {carrier_on}
+        LEFT JOIN runs_materialized AS r ON r.run_id = m.run_id
+        LEFT JOIN steps_materialized AS st
+            ON st.run_id = m.run_id AND st.step_path = m.step_path
+            AND st.step_retry = m.step_retry
+            AND st.vector_outer_index_key = COALESCE(m.vector_outer_index, -1)
+        LEFT JOIN vectors_materialized AS ve
+            ON ve.run_id = m.run_id AND ve.step_path = m.step_path
+            AND ve.step_retry = m.step_retry
+            AND ve.vector_outer_index_key = COALESCE(m.vector_outer_index, -1)
+            AND ve.vector_index = m.vector_index AND ve.vector_retry = m.vector_retry
+        {extra_joins}
+        ORDER BY r.started_at, m.run_id, m.step_retry, m.vector_outer_index, m.vector_index,
+            m.vector_retry, m.ordinal"""
+
+
+def local_input_set_include_types_select(
+    request: InputSetValuesRequest, *, table: Literal["inputs", "outputs"], name: str
+) -> str:
+    """The `value_type`s (with row counts) that field `name` holds in `table` on the vectors of
+    the rows `request` picks: the scope of one `include` field's type lookup."""
+    on_vector = " AND ".join(
+        f"t.{c} IS NOT DISTINCT FROM p.{c}"
+        for c in (
+            "run_id",
+            "step_path",
+            "step_retry",
+            "vector_outer_index",
+            "vector_index",
+            "vector_retry",
+        )
+    )
+    return f"""
+        WITH {_input_set_picked_ctes(request)}
+        SELECT t.value_type, COUNT(*) AS cnt
+        FROM {table} AS t
+        JOIN picked AS p ON {on_vector}
+        WHERE t.name = {_string_literal(name, "duckdb")}
+        GROUP BY t.value_type"""
 
 
 def local_measurement_rows_select(*, measurements: str, runs: str) -> str:
@@ -1350,6 +1633,16 @@ class MeasurementRow(BaseModel):
     python_version: str | None = None
     testerkit_version: str | None = None
     env_fingerprint: str | None = None
+
+
+class InputSetValueRow(MeasurementRow):
+    """One row of the raw-values call: a :class:`MeasurementRow` plus the `inputs` and
+    `outputs` values of its vector that the request's `include` named (only those; empty
+    otherwise), keyed by field name like `MeasurementView` and `StepRow`."""
+
+    attempt: Literal["final", "retried"]
+    inputs: dict[str, Any] = {}
+    outputs: dict[str, Any] = {}
 
 
 class InputRow(BaseModel):

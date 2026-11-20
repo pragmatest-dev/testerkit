@@ -12,6 +12,14 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Added
 
+- HTTP and MCP access to input-set cells, and raw values of one input set over the local index:
+  `POST /api/metrics/input-set-cells`, `POST /api/metrics/input-set-values`, the MCP tools
+  `testerkit_input_set_cells` and `testerkit_input_set_values`, and
+  `MeasurementsQuery.input_set_values`. The raw-values request takes an input set code, an
+  optional UTC `day` and an optional `include` list of `{role, name}` input and output fields
+  whose values on each row's vector come back in the row's `inputs` / `outputs`. In both
+  requests `test_phase` is a list of phases, so a cell folded across phases drills down to
+  exactly those rows. These routes and tools apply no default phase filter.
 - Read models: measurement summaries for the measurements chart. `measurements_run_summary`
   holds one run's statistics (`row_count`, `n`, `mean`, `m2`, `vmin`, `vmax`) per measurement
   identity (step, name, characteristic ID, pin), input set, UTC day, part, station, phase,
@@ -107,6 +115,16 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Changed
 
+- Measurement analytics (`MeasurementsQuery` yield, pareto, Ppk, trend, retest and time loss;
+  `RunsQuery.pareto` and `StepsQuery.pareto`, the Part and Step lenses; the `GET /api/metrics/`
+  routes summary, pareto, ppk, trend, retest and time-loss; `testerkit_metrics`;
+  `testerkit metrics`; the Metrics page) now hide the `development` phase by default only when
+  the data in view (under the part, station and date filters) holds another phase. A view with
+  only `development` runs shows them, so development-only projects no longer get empty metrics.
+  An explicit `phase` is unchanged and `phase="all"` still includes everything. The Metrics
+  page no longer forces `production` when no Phase is picked, and shows a "development hidden"
+  chip when the rule hid development. `testerkit metrics pareto --phase all` now works for the
+  Part and Step lenses (it matched no runs before).
 - Read models: the `measurements_catalog` and `inputs_measurements_catalog` identity grows from step and name to step, name, characteristic ID and pin (`measurements_catalog` rows gain `characteristic_id` and `uut_pin`; `inputs_measurements_catalog` rows gain `step_path`, `characteristic_id` and `uut_pin`). Both fingerprints move, so a server that keys catalog collections by fingerprint writes new collections and flips its pointer. Every other read model's fingerprint is unchanged.
 - Live runs: each push of a run with many collected-but-not-yet-run vectors (a long sweep, or a
   run with `-k`/`-m` deselecting most of it) now costs much less. The rows for items that have

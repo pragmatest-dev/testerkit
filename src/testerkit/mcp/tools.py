@@ -17,6 +17,8 @@ from pathlib import Path
 from typing import Any, Literal, cast
 from uuid import UUID
 
+from pydantic import ValidationError
+
 from testerkit.data.models import ensure_utc
 from testerkit.utils.enum_meta import lookup_enum as _lookup_enum_fn
 from testerkit.utils.enum_meta import render_enum_reference as _render_enum_reference_fn
@@ -519,8 +521,6 @@ def _validate_against_schema(
 
     Returns a list of validation error strings (empty if valid).
     """
-    from pydantic import ValidationError
-
     from testerkit.schema_export import SCHEMA_MAP, FileType
 
     model = SCHEMA_MAP.get(cast(FileType, entity_type))
@@ -1818,7 +1818,8 @@ def metrics_tool(
             million step opportunities), and DPPM (defective parts per million).
         part: Filter by part/part number.
         station: Filter by station name.
-        phase: Filter by test phase (default: exclude development, 'all' = no filter).
+        phase: Filter by test phase. With none, development is hidden only when the other
+            filters leave data from another phase; 'all' = no filter.
         since: Start date (ISO 8601 date or UTC timestamp, inclusive). The server is
             UTC-only; date-only values (e.g. ``"2024-01-01"``) are compared against UTC
             dates in DuckDB. Timestamps with explicit offsets are converted to UTC.
@@ -1866,3 +1867,163 @@ def metrics_tool(
                 return {"data": [r.model_dump() for r in rows]}
             case _:
                 return {"error": f"Unknown action '{action}'"}
+
+
+# ---------------------------------------------------------------------------
+# Tools: testerkit_input_set_cells / testerkit_input_set_values
+# ---------------------------------------------------------------------------
+
+
+def input_set_cells_tool(
+    step_path: str,
+    measurement_name: str,
+    since: str,
+    until: str | None = None,
+    characteristic_id: str | None = None,
+    uut_pin: str | None = None,
+    uut_part_number: str | None = None,
+    station_hostname: str | None = None,
+    test_phase: list[str] | None = None,
+    include_retried: bool = False,
+    project: str | None = None,
+) -> dict[str, Any]:
+    """Cells of one measurement over a window of UTC days.
+
+    A cell is the measurements sharing one input set, scope (part, station, phase), outcome,
+    attempt and limit set. ``characteristic_id`` and ``uut_pin`` match exactly: leave them
+    out to match measurements that have none.
+
+    Args:
+        step_path: Step path of the measurement.
+        measurement_name: Measurement name.
+        since: First UTC day of the window (``YYYY-MM-DD``).
+        until: Last UTC day of the window (default: no upper bound).
+        characteristic_id: Characteristic ID of the measurement (default: none).
+        uut_pin: UUT pin of the measurement (default: none).
+        uut_part_number: Narrow to one part number.
+        station_hostname: Narrow to one station hostname.
+        test_phase: Narrow to these test phases, a list (no default phase filter; an empty
+            list or none means every phase).
+        include_retried: Also return retried (superseded) attempts.
+        project: Project root path.
+    """
+    from testerkit.analysis.measurements_query import MeasurementsQuery
+    from testerkit.data.read_models import InputSetCellsRequest
+
+    try:
+        request = InputSetCellsRequest.model_validate(
+            {
+                "step_path": step_path,
+                "measurement_name": measurement_name,
+                "characteristic_id": characteristic_id,
+                "uut_pin": uut_pin,
+                "since": since,
+                "until": until,
+                "uut_part_number": uut_part_number,
+                "station_hostname": station_hostname,
+                "test_phase": test_phase,
+                "include_retried": include_retried,
+            }
+        )
+    except ValidationError as exc:
+        return {"error": str(exc)}
+    with MeasurementsQuery(_data_dir=_resolve_data_dir(project)) as store:
+        return {"data": [c.model_dump(mode="json") for c in store.input_set_cells(request)]}
+
+
+def input_set_values_tool(
+    step_path: str,
+    measurement_name: str,
+    since: str,
+    input_set_code: str,
+    until: str | None = None,
+    day: str | None = None,
+    characteristic_id: str | None = None,
+    uut_pin: str | None = None,
+    uut_part_number: str | None = None,
+    station_hostname: str | None = None,
+    test_phase: list[str] | None = None,
+    include_retried: bool = False,
+    include: list[dict[str, str]] | None = None,
+    outcome: str | None = None,
+    limit_low: float | None = None,
+    limit_high: float | None = None,
+    limit_comparator: str | None = None,
+    cell: dict[str, Any] | None = None,
+    project: str | None = None,
+) -> dict[str, Any]:
+    """Raw measurement rows of one cell, from a ``testerkit_input_set_cells`` row.
+
+    Pass the whole cell row as ``cell`` to get exactly that cell's rows (part, station, phase,
+    outcome, attempt and limit set all matched exactly, null included). Or, for a hand-written
+    query, pass the separate filters (``outcome``, the limit set, ...); each row says whether
+    it is the ``final`` or a ``retried`` attempt. ``characteristic_id`` and ``uut_pin`` match
+    exactly: leave them out to match measurements that have none.
+
+    Args:
+        step_path: Step path of the measurement.
+        measurement_name: Measurement name.
+        since: First UTC day of the window (``YYYY-MM-DD``).
+        input_set_code: The input set's code, from ``testerkit_input_set_cells``.
+        until: Last UTC day of the window (default: no upper bound).
+        day: Narrow to one UTC day of the window (``YYYY-MM-DD``).
+        characteristic_id: Characteristic ID of the measurement (default: none).
+        uut_pin: UUT pin of the measurement (default: none).
+        uut_part_number: Narrow to one part number.
+        station_hostname: Narrow to one station hostname.
+        test_phase: Narrow to these test phases, a list (no default phase filter; an empty
+            list or none means every phase).
+        include_retried: Also return retried (superseded) attempts.
+        include: Input / output fields to read back per row, as ``{"role": "output" |
+            "input", "name": ...}`` objects; their values come back in each row's
+            ``outputs`` / ``inputs``.
+        outcome: Narrow to this measurement outcome (the cell's).
+        limit_low: The cell's lower limit. Give the cell's non-null limit values (any of
+            ``limit_low`` / ``limit_high`` / ``limit_comparator``) to match its limit set
+            exactly; one left out matches null.
+        limit_high: The cell's upper limit (see ``limit_low``).
+        limit_comparator: The cell's limit comparator (see ``limit_low``).
+        cell: One row of ``testerkit_input_set_cells`` exactly as returned. Replaces
+            ``uut_part_number``, ``station_hostname``, ``test_phase``, ``include_retried``,
+            ``outcome`` and the limit fields, which must then be left out; its identity
+            fields must equal this call's ``step_path``, ``measurement_name``,
+            ``characteristic_id``, ``uut_pin`` and ``input_set_code``.
+        project: Project root path.
+    """
+    from testerkit.analysis.measurements_query import IncludeFieldTypeError, MeasurementsQuery
+    from testerkit.data.read_models import InputSetValuesRequest
+
+    limit_set = {
+        "limit_low": limit_low,
+        "limit_high": limit_high,
+        "limit_comparator": limit_comparator,
+    }
+    try:
+        request = InputSetValuesRequest.model_validate(
+            {
+                **(limit_set if any(v is not None for v in limit_set.values()) else {}),
+                "outcome": outcome,
+                "step_path": step_path,
+                "measurement_name": measurement_name,
+                "characteristic_id": characteristic_id,
+                "uut_pin": uut_pin,
+                "since": since,
+                "until": until,
+                "day": day,
+                "input_set_code": input_set_code,
+                "uut_part_number": uut_part_number,
+                "station_hostname": station_hostname,
+                "test_phase": test_phase,
+                "include_retried": include_retried,
+                "include": include,
+                "cell": cell,
+            }
+        )
+    except ValidationError as exc:
+        return {"error": str(exc)}
+    with MeasurementsQuery(_data_dir=_resolve_data_dir(project)) as store:
+        try:
+            rows = store.input_set_values(request)
+        except IncludeFieldTypeError as exc:
+            return {"error": str(exc)}
+        return {"data": [r.model_dump(mode="json", exclude={"file_path"}) for r in rows]}

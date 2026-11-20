@@ -1117,6 +1117,7 @@ class _Meas:
     vector_index: int | None = 0
     vector_retry: int = 0
     inputs: dict[str, Any] = dataclasses.field(default_factory=dict)
+    outputs: dict[str, Any] = dataclasses.field(default_factory=dict)
     outcome: str = "passed"
     unit: str | None = "V"
     pin: str | None = None
@@ -1142,9 +1143,12 @@ def _synthetic_run(
     station: str = "bench-sum",
     phase: str = "production",
     output_dir: Path | None = None,
+    outcome: str | None = None,
 ) -> tuple[Path, pa.Table]:
     """One real run Parquet (event pipeline, ``ParquetBackend`` on ``tmp_path`` — no daemon)
-    holding exactly `measurements`: its path and the Arrow table read back from it."""
+    holding exactly `measurements`: its path and the Arrow table read back from it. `outcome`
+    sets the run, step and vector outcomes (default: passed, or errored for a vector that
+    recorded nothing)."""
     acc = EventAccumulator()
     run_id, session_id = uuid4(), uuid4()
     started_event = _run_started(run_id, session_id).model_copy(
@@ -1190,10 +1194,20 @@ def _synthetic_run(
                             step, m, vector_index=vector_index, retry=retry, step_retry=step_retry
                         )
                     )
-            outcome = "passed" if any(m.records for m in vgroup) else "errored"
-            acc.on_event(VectorEnded(**step, **vec, outcome=outcome, inputs=inputs))
-        acc.on_event(StepEnded(**step, retry=step_retry, outcome="passed"))
-    path = materialize_run_to_parquet(acc, output_dir or tmp_path / "runs", outcome="passed")
+            vector_outcome = outcome or ("passed" if any(m.records for m in vgroup) else "errored")
+            acc.on_event(
+                VectorEnded(
+                    **step,
+                    **vec,
+                    outcome=vector_outcome,
+                    inputs=inputs,
+                    outputs=vgroup[0].outputs,
+                )
+            )
+        acc.on_event(StepEnded(**step, retry=step_retry, outcome=outcome or "passed"))
+    path = materialize_run_to_parquet(
+        acc, output_dir or tmp_path / "runs", outcome=outcome or "passed"
+    )
     assert path is not None
     return path, pq.read_table(path)
 

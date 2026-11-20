@@ -19,9 +19,10 @@ from typing import Any
 from pydantic import BaseModel, Field
 
 from testerkit.analysis.measurement_facets import ColumnSchema, FixedColumnDescriptor
+from testerkit.analysis.measurements_query import other_phase_in_view
 from testerkit.data import runs_duckdb_manager
 from testerkit.data._flight_query import FlightQueryClient
-from testerkit.data._sql_helpers import multi_filter_clauses, sql_escape
+from testerkit.data._sql_helpers import multi_filter_clauses, phase_clauses, sql_escape
 from testerkit.data.backends._row_helpers import _decode_io_maps
 from testerkit.data.data_dir import resolve_data_dir
 
@@ -292,7 +293,11 @@ class StepsQuery:
 
         ``failed_count`` includes ``failed`` + ``errored`` outcomes.
         Optional filters scope to part / phase / station / time
-        window — same shape the rest of the metrics tabs use.
+        window — same shape the rest of the metrics tabs use. With no
+        ``phase``, ``development`` runs are hidden only when the other
+        filters leave measurements from another phase (``"all"`` = no
+        phase filter), like :meth:`MeasurementsQuery.pareto`. ``until``
+        is the inclusive day.
 
         Note: filters apply to the runs context (joined via
         ``run_id``), not to the steps directly, so a "production
@@ -306,7 +311,6 @@ class StepsQuery:
         run_filters.extend(
             multi_filter_clauses(
                 {
-                    "runs.test_phase": phase,
                     "runs.uut_part_number": part,
                     "runs.station_hostname": station,
                 }
@@ -315,7 +319,17 @@ class StepsQuery:
         if since:
             run_filters.append(f"runs.started_at >= '{sql_escape(since)}'")
         if until:
-            run_filters.append(f"runs.started_at <= '{sql_escape(until)}'")
+            # ``until`` is a day, inclusive — like the measurement tabs.
+            run_filters.append(f"CAST(runs.started_at AS DATE) <= '{sql_escape(until)}'")
+
+        def other_phase_exists() -> bool:
+            return other_phase_in_view(
+                self._query_dicts, part=part, station=station, since=since, until=until
+            )
+
+        run_filters.extend(
+            phase_clauses("runs.test_phase", phase, other_phase_exists=other_phase_exists)
+        )
         where = " AND ".join(run_filters)
         return self._query_dicts(f"""
             SELECT

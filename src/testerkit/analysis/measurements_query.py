@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import logging
 import re
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -45,9 +46,21 @@ from testerkit.data._sql_helpers import (
     sql_escape,
 )
 from testerkit.data.data_dir import resolve_data_dir
-from testerkit.data.read_models import InputSetCell, InputSetCellsRequest, input_set_cells_select
+from testerkit.data.read_models import (
+    InputSetCell,
+    InputSetCellsRequest,
+    InputSetValueRow,
+    InputSetValuesRequest,
+    input_set_cells_select,
+    local_input_set_include_types_select,
+    local_input_set_values_select,
+)
 
 _IDENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+
+
+class IncludeFieldTypeError(ValueError):
+    """An ``include`` field is stored under more than one ``value_type`` on the requested rows."""
 
 
 def _safe_ident(name: str) -> str:
@@ -324,7 +337,9 @@ def _build_filter_clauses(
     values become ``= ...`` clauses.
 
     Phase filtering:
-      - phase=None (default): excludes ``development`` phase
+      - phase=None (default): excludes ``development`` phase (the
+        ``MeasurementsQuery`` methods resolve ``None`` to ``'all'`` first when
+        the data in view holds only ``development``)
       - phase='all' or ['all']: no phase filter (includes development)
       - phase='<value>' or list: filters to those specific phases
 
@@ -451,6 +466,31 @@ def _build_and_clauses(
         date_expr="CAST(run_started_at AS DATE)",
     )
     return ("\n    AND " + "\n    AND ".join(clauses)) if clauses else ""
+
+
+def other_phase_in_view(
+    query_dicts: Callable[[str], list[dict[str, Any]]],
+    *,
+    part: str | list[str] | None = None,
+    station: str | list[str] | None = None,
+    since: str | None = None,
+    until: str | None = None,
+) -> bool:
+    """Whether the measurements under the part / station / date filters hold a phase other
+    than ``development``.
+
+    The one existence check behind the development rule on every metrics tab (the Pareto by
+    Part and by Step lenses call it too): it reads measurement rows, so a run that recorded
+    none does not count, and ``until`` is the inclusive day.
+    """
+    other_filters = _build_and_clauses(
+        part=part, station=station, phase="all", since=since, until=until
+    )
+    rows = query_dicts(
+        "SELECT EXISTS (SELECT 1 FROM measurement_facts "
+        f"WHERE COALESCE(test_phase, 'unknown') != 'development'{other_filters}) AS has_other"
+    )
+    return bool(rows and rows[0]["has_other"])
 
 
 def _period_col(period: str) -> str:
@@ -902,6 +942,67 @@ class MeasurementsQuery:
         """Execute SQL via Flight and return list of dicts."""
         return self._flight.query(sql)
 
+    def _effective_phase(
+        self,
+        part: str | list[str] | None,
+        station: str | list[str] | None,
+        phase: str | list[str] | None,
+        since: str | None,
+        until: str | None,
+    ) -> str | list[str] | None:
+        """The phase filter the analytics apply.
+
+        A given phase is returned unchanged. With none given, ``development`` is hidden only
+        when the data in view (the other filters) holds another phase: one existence check
+        resolves ``None`` (hide development) or ``"all"`` (the view holds only development).
+        """
+        if _coerce_filter_values(phase):
+            return phase
+        if other_phase_in_view(
+            self._query_dicts, part=part, station=station, since=since, until=until
+        ):
+            return None
+        return "all"
+
+    def development_hidden(
+        self,
+        *,
+        part: str | list[str] | None = None,
+        station: str | list[str] | None = None,
+        phase: str | list[str] | None = None,
+        since: str | None = None,
+        until: str | None = None,
+    ) -> bool:
+        """Whether the analytics hide ``development`` for these filters: no phase given and
+        the data in view holds another phase (what a "development hidden" chip reports)."""
+        return self._effective_phase(part, station, phase, since, until) is None
+
+    def only_development_in_view(
+        self,
+        *,
+        part: str | list[str] | None = None,
+        station: str | list[str] | None = None,
+        phase: str | list[str] | None = None,
+        since: str | None = None,
+        until: str | None = None,
+    ) -> bool:
+        """Whether, with no phase given, the analytics show ``development`` because it is the
+        only phase the data in view holds (and the view holds some)."""
+        if _coerce_filter_values(phase):
+            return False  # a phase was given: the rule is not in play
+        if other_phase_in_view(
+            self._query_dicts, part=part, station=station, since=since, until=until
+        ):
+            return False  # another phase exists: development is hidden, not shown alone
+        other_filters = _build_and_clauses(
+            part=part, station=station, phase="all", since=since, until=until
+        )
+        rows = self._query_dicts(
+            "SELECT EXISTS (SELECT 1 FROM measurement_facts "
+            f"WHERE COALESCE(test_phase, 'unknown') = 'development'{other_filters}) AS has_dev"
+        )
+        return bool(rows and rows[0]["has_dev"])
+
     def close(self) -> None:
         """Release daemon ref and close Flight client."""
         self._flight.close()
@@ -930,7 +1031,7 @@ class MeasurementsQuery:
         where = _build_where(
             part=part,
             station=station,
-            phase=phase,
+            phase=self._effective_phase(part, station, phase, since, until),
             since=since,
             until=until,
         )
@@ -965,7 +1066,7 @@ class MeasurementsQuery:
         where = _build_where(
             part=part,
             station=station,
-            phase=phase,
+            phase=self._effective_phase(part, station, phase, since, until),
             since=since,
             until=until,
         )
@@ -993,7 +1094,7 @@ class MeasurementsQuery:
             and_clauses=_build_and_clauses(
                 part=part,
                 station=station,
-                phase=phase,
+                phase=self._effective_phase(part, station, phase, since, until),
                 since=since,
                 until=until,
             ),
@@ -1041,7 +1142,7 @@ class MeasurementsQuery:
         base_and = _build_and_clauses(
             part=part,
             station=station,
-            phase=phase,
+            phase=self._effective_phase(part, station, phase, since, until),
             since=since,
             until=until,
         )
@@ -1068,7 +1169,7 @@ class MeasurementsQuery:
         where = _build_where(
             part=part,
             station=station,
-            phase=phase,
+            phase=self._effective_phase(part, station, phase, since, until),
             since=since,
             until=until,
         )
@@ -1095,7 +1196,7 @@ class MeasurementsQuery:
         where = _build_where(
             part=part,
             station=station,
-            phase=phase,
+            phase=self._effective_phase(part, station, phase, since, until),
             since=since,
             until=until,
         )
@@ -1122,7 +1223,7 @@ class MeasurementsQuery:
         where = _build_where(
             part=part,
             station=station,
-            phase=phase,
+            phase=self._effective_phase(part, station, phase, since, until),
             since=since,
             until=until,
         )
@@ -1413,6 +1514,62 @@ class MeasurementsQuery:
         ``request.include_retried``."""
         sql = input_set_cells_select(request, "measurements_day_summary")
         return [InputSetCell.model_validate(row) for row in self._query_dicts(sql)]
+
+    def _include_value_type(self, request: InputSetValuesRequest, ref: FieldRef) -> str | None:
+        """The ``value_type`` of an ``include`` field on the vectors the request picks: ``None``
+        when none of them holds the field. Raises :class:`IncludeFieldTypeError` when they hold
+        it under more than one type."""
+        table = "inputs" if ref.role is FieldRole.INPUT else "outputs"
+        rows = self._query_dicts(
+            local_input_set_include_types_select(request, table=table, name=ref.name)
+        )
+        if len(rows) > 1:
+            breakdown = ", ".join(f"{r['value_type']} ({r['cnt']})" for r in rows)
+            raise IncludeFieldTypeError(
+                f"include {ref.role.value} {ref.name!r} has {len(rows)} value_types on the "
+                f"requested rows: {breakdown}. Give a value_type on that include entry."
+            )
+        vt = rows[0]["value_type"] if rows else None
+        return str(vt) if vt else None
+
+    def input_set_values(self, request: InputSetValuesRequest) -> list[InputSetValueRow]:
+        """The raw measurement rows of one input set (``request.input_set_code``).
+
+        The rows behind one cell of :meth:`input_set_cells` (its input set, outcome and limit
+        set), in the local ``measurements`` view's row shape, read from the ingested tables
+        over the window or, with ``request.day``, one UTC day of it. Final attempts only
+        unless ``request.include_retried``; each row's ``attempt`` is ``final`` or
+        ``retried``. Finalized runs only.
+        ``request.include`` adds each named input / output value of the row's vector to the
+        row's ``inputs`` / ``outputs`` (the typed ``inputs`` / ``outputs`` tables, joined per
+        field like :meth:`parametric`)."""
+        joins = _EAVJoins()
+        included: list[tuple[str, FieldRef]] = []  # (result column, ref)
+        select = ""
+        for i, ref in enumerate(request.include or []):
+            column = f"include_{i}"
+            vt = ref.value_type or self._include_value_type(request, ref)
+            if vt is None:  # the field is on none of the picked rows: null, key present
+                expr = "CAST(NULL AS DOUBLE)"
+            else:
+                typed = ref.model_copy(update={"value_type": vt})
+                expr = _eav_typed_expr(typed, joins.register(typed))
+            select += f", {expr} AS {column}"
+            included.append((column, ref))
+        sql = local_input_set_values_select(
+            request, extra_select=select, extra_joins=joins.join_sql()
+        )
+        rows: list[InputSetValueRow] = []
+        for raw in self._query_dicts(sql):
+            values: dict[str, dict[str, Any]] = {"input": {}, "output": {}}
+            for column, ref in included:
+                values[ref.role.value][ref.name] = raw.pop(column)
+            rows.append(
+                InputSetValueRow.model_validate(
+                    {**raw, "inputs": values["input"], "outputs": values["output"]}
+                )
+            )
+        return rows
 
     def distinct_values(
         self,
