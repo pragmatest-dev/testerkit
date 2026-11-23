@@ -1,61 +1,114 @@
-# TesterKit configuration — current design
+# TesterKit configuration — final design
 
-**This page is the single current statement of the config redesign.** It
-replaces the "Working model", "Open questions" and decision rows of
-`sequences-and-yaml.md` (kept as history). Every older ID maps to a section
-here in the retirement table at the end. Nothing below is built yet unless it
-says *stays* (current behaviour kept); the code still has sidecars, facets,
-profile `extends` and numpy-named generators.
+**This page is the single current statement of the config redesign.** It is
+built from the decision log `sequences-and-yaml.md` (rows Y1–Y116; later rows
+win where they say amends / replaces / retires). That log is history. The
+companion `config-before-after.md` has the full rename table and before/after
+examples; this page cross-references it instead of repeating them.
+
+Every claim cites a row, like (Y96). Nothing below is built yet. The code still
+has sidecars, facets, profile `extends`, `catalog/`, role-name joins and
+numpy-named generators.
 
 **Scope of this pass (Y49):** YAML/config, data records and engine behaviour.
-Test code keeps today's API; its simplification is a later pass (§8).
+Test code keeps today's API; its simplification is a later pass (§9).
 
-Status words: **Settled** (owner decided), **Open** (owner call pending),
-**Deferred** (roadmap or later, not part of this redesign).
+**Status:** all owner decisions are made (Y86, Y112). There are no open owner
+decisions. What remains is build-time checking (§10) and the "Conflicts found"
+list at the end (§12), which only flags places where rows disagree or are
+silent.
 
 ---
 
 ## 1. One page
 
+### 1.1 Vocabulary
+
+| Word | Means | Row |
+|---|---|---|
+| role | a test's named need ("dmm_in"); the abstraction tests code against | Y60, Y46 |
+| type | a category only (`dmm`, `smu`; pin `signal`/`ground`) | Y56, Y60, Y114 |
+| definition | the exact model/design file: instrument, fixture, station, part | Y60, Y64 |
+| asset | one physical copy of an instrument, fixture or station | Y59, Y60 |
+| family | a definition others build on with `base:` (prose word only, no key) | Y56, Y69 |
+| `name` | what a person wrote: step name, dict key | Y76, Y80, Y103 |
+| `_id` | one thing, never a label: generated, assigned outside, or a config file name (`sequence_id`, `profile_id`) | Y80 |
+| params / inputs / conditions | what a step gives a test / what the run records / spec side only (`when:`) | Y53 |
+| sweeps / vectors | the loop definition / the expanded rows | Y3 |
+
+### 1.2 File kinds (by folder, never by suffix, Y10)
+
+| Folder | Holds | Row |
+|---|---|---|
+| `tests/*.py` | HOW to measure; markers are code defaults | Y15 |
+| `sequences/<id>.yaml` | WHAT runs, in order: steps (`test` / `sequence` / `prompt`) | Y14, Y75 |
+| `profiles/<name>.yaml` | WHICH RUN: phase, fixture, stations, overrides | Y16, Y18 |
+| `parts/<id>.yaml` | the product's numbers: characteristics, bands, pins (definition; a unit is never a file) | Y64 |
+| `instruments/<id>.yaml` | instrument definitions (was `catalog/`) | Y59 |
+| `fixtures/<id>.yaml` | fixture definitions: wiring per pin and site | Y59, Y69 |
+| `stations/<id>.yaml` | station definitions: roles and defaults | Y37, Y63 |
+| `assets/<any>.yaml` | one physical copy of an instrument, fixture or station | Y59, Y65 |
+| `testerkit.yaml` | project defaults, phase policy, dimensions, units | §6 |
+| `.testerkit/` | tool state, git-ignored (`recent:`); never changes a verdict | Y33, Y62 |
+
+Subfolders inside a kind folder are free; file name = id, unique per kind
+(Y59, Y64). Shipped definitions live in `testerkit/instruments/` beside the
+code (Y116).
+
+### 1.3 Selection — "only one" for hardware, never for instructions (Y96)
+
+Order per kind: explicit flag → what the hardware says → `default_<kind>` →
+the only one that exists → stop.
+
+| Kind | Order |
+|---|---|
+| Part | `--uut-part-number` → unit-reported → (no default) → only part file (Y31) |
+| Station | `--station` / `--station-serial` → hostname match → `default_station` → only station definition → error |
+| Fixture | `--fixture` → profile `fixture:` → `default_fixture` → no step needs one: none → only fitting definition → several: ask (UI) or error (development) → none: error |
+| Sequence | `--sequence` → `default_sequence` → never auto |
+| Profile | `--test-profile` → `default_profile` → never auto |
+
+Every choice is announced in one session line naming what and why. Adding a
+second file never changes the answer silently: the command becomes an error
+listing the files (Y96). Off switches: `--no-test-profile`, `--no-sequence`
+(Y97). A scan never selects a fixture definition (Y67).
+
+### 1.4 The mapping chain
+
 ```
-FILES — each answers one question
- tests/*.py           HOW to measure. Reusable code; markers are its defaults.
- sequences/<id>.yaml  WHAT runs, in order. Steps (id + test or sequence call),
-                      each with its own limits, params, sweeps, requires, on_fail.
- parts/<id>.yaml      The product's NUMBERS (characteristics, bands, pins).
- profiles/<n>.yaml    WHICH RUN: test_phase, fixture, station type, and
-                      overrides addressed to step ids.
- fixtures/<id>.yaml   WIRING: product pin <-> station role, channel, route, per site.
- stations/<id>.yaml   EQUIPMENT: roles = aliases -> address. A station can be
-                      a design that benches build on with `base:`.
- catalog/, instruments/   Optional: model specs; unit records (assets) with
-                      serial + calibration.
- testerkit.yaml       Project defaults + phase policy + extra dimension names/units.
- .testerkit/ and ~/.testerkit/   Tool state, git-ignored: which bench this PC
-                      is; per-role addresses; recent inputs. Never change a verdict.
-
-ONE CHAIN
- step -> characteristic (part) -> pin -> connection (fixture) -> role (station) -> driver
- The profile picks fixture + station type; the PC's local file picks the station.
-
-ONE OVERRIDE ORDER — later wins, values replace
- (assembled from Y13, Y15, Y21; grain and exceptions open — O10, O12)
- code default < sequence default < calling step < step < profile < command line
- Part files are never patched by sequences or profiles; a limit refers to
- them (Y15, Y21).
-
-REFERENCE FORMS
- characteristic: rail_3v3            limit numbers come from the part
- {param: name}                       a value from the sequence's declared params
- {linear: {start, stop, count|step}} also logarithmic, repeat; same in Python
+step -> characteristic (part) -> pin -> connection (fixture)
+     -> instrument_role (station / fixture `instruments:`) -> definition -> driver
+asset = found at connect by definition + serial (§7.5)
 ```
+
+### 1.5 Override order — later wins, keyed maps replace whole entries (Y79)
+
+```
+code default < sequence default < calling step < step < profile < command line
+```
+
+Exceptions, stated once (Y79, Y82): innermost spec band wins (Y34); `base:`
+merge (Y78); asset overlay of per-asset fields (Y59, Y64). Part files are never
+patched by sequences or profiles (Y15, Y21). Profile top-level `params:` sets a
+sequence's defaults, the lowest tier (Y74, Y94, §4).
+
+### 1.6 Reference forms
+
+| Form | Meaning | Row |
+|---|---|---|
+| `characteristic: rail_3v3` | limit numbers come from the part | Y77 |
+| `{param: name}` | a value from the sequence's declared params | Y21, Y55 |
+| `{output: step_name}` | an earlier prompt answer; implies `requires:` | Y75 |
+| `{linear: {start, stop, count\|step}}` | generators; also `logarithmic`, `repeat`; same in Python | Y11 |
+| `uut_pin`, `fixture_connection`, `instrument_role`, `switch_role` | entry kind with owner in front | Y80, Y60 |
 
 ```yaml
 # sequences/buck.yaml
-steps:                    # `steps:` key name not yet decided (O18)
-  - id: rail
+params: {vin: 5.0}                       # the interface (Y54)
+steps:
+  - name: rail
     test: tests/test_rail.py::test_rail
-    params: {vin: 5.0}
+    params: {vin: {param: vin}}
     sweeps:
       - load: {linear: {start: 0, stop: 1, count: 3}}
     limits: {v_rail: {characteristic: rail_3v3}}
@@ -68,172 +121,276 @@ steps:                    # `steps:` key name not yet decided (O18)
 
 | ID | Principle |
 |---|---|
-| P1 | Every key works or is rejected; every mistake fails with file, field and the fix. Named exceptions that warn: unbound param (§3.4), synonym and near-synonym (§5.3), uncovered range in matching outside production (§5.2). Recorded, not warned: unchecked identity when nothing is declared (§6d). |
-| P2 | Nothing typed twice. |
-| P3 | One vocabulary, matching the data model and UI. |
-| P4 | Simple first: each concept has a one-line form; complexity is opt-in (Y2). |
-| P5 | **Code ⇔ config parity:** anything a marker expresses, YAML expresses the same way — same names, arguments, meaning (Y11). |
-| P6 | Behaviour-changing information lives in file content; a filename or folder carries only what fails loudly when wrong (id, file kind) (Y10). |
-| P7 | Specs and generators are keys and values only — no string grammars; generator arguments are always named (Y22, Y11). |
-| P8 | Nothing flows by name between independently written tests; every value a test receives is bound by its own step (Y21). Station roles are the one named alias (§6d). |
-| P9 | No automatic uncertainty: TesterKit adds no uncertainty, TUR or range logic the user didn't ask for; TUR and matching are opt-in (Y28). |
-
----
+| P1 | Every key works or is rejected; every mistake fails with file, field and the fix (Y71: old keys fail at load with did-you-mean). Warnings: unbound param (§3.4), synonym and near-synonym (§5.3), uncovered range in matching outside production (§5.2). Recorded, not warned: unchecked identity (§7.6). |
+| P2 | Nothing typed twice (Y50: no demotion-reason field, derivable from `git_commit` + `instruments[].mocked`). |
+| P3 | One vocabulary, matching data model and UI (Y60, Y80). |
+| P4 | Simple first; complexity is opt-in (Y2). |
+| P5 | **Code ⇔ config parity:** anything a marker expresses, YAML expresses the same way — same names, arguments, meaning (Y11, Y13). |
+| P6 | Behaviour-changing information lives in file content; a filename or folder carries only what fails loudly when wrong (Y10). |
+| P7 | Specs and generators are keys and values only — no string grammars; generator arguments always named (Y22, Y11). |
+| P8 | Nothing flows by name between independently written tests; a test argument gets a value only from its own step (Y21). Station roles are the one named alias (Y46). |
+| P9 | No automatic uncertainty, TUR or range logic; matching is opt-in (Y28). |
+| P10 | Plural key = map keyed by name (`limits`, `prompts`, `params`, `sweeps`); singular = one value (`prompt`, `test`, `sequence`, `limit`). List when position means something; dict when items are named (Y75, Y89). |
+| P11 | The dict key is the name, written once: no `name:` inside a dict entry (load error); lists keep `name:` (Y103). |
+| P12 | Duplicate map keys in any YAML are a load error naming file, line, key (Y88). |
 
 ### What "simpler" means here (owner, 2026-11-16)
 
 Judge every change by these five, not by counting features:
 
-1. **Flat over nested** — read top to bottom (flat bands, flat profiles).
+1. **Flat over nested** — read top to bottom.
 2. **Consolidated terminology** — one word per idea (`low`/`high`, `count`, one bound shape).
 3. **Fewer lines** — measured on real files under the settled design.
 4. **More readable** — measured by reading/writing tests, not asserted.
-5. **Reused concepts** — one mechanism serves many places (`params`, `sweeps`, `{param:}`, the bound shape, the band list).
+5. **Reused concepts** — one mechanism serves many places (`params`, `sweeps`, `{param:}`, the bound shape, the band list, the definition/asset pattern).
 
-The scorecard measures these on today's real files vs the settled design.
+**Implementation complexity is not a cost here** (owner, 2026-11-16). A
+capability is judged by the user's path: the simple problem stays simple, each
+harder problem gets an opt-in addition that reuses existing concepts.
 
-**Implementation complexity is not a cost here** (owner, 2026-11-16: "I don't care if our implementation is more complicated. We're adding to support progressively simple to complicated user problems."). A capability is judged by the user's path, not the code: the simple problem must stay simple (nothing forced on it), and each harder problem gets an opt-in addition that reuses existing concepts.
+---
 
-## 3. Sequences — Settled
+## 3. Sequences
 
-**3.1 File.** A sequence is `sequences/<id>.yaml`, a list of step instances,
-run with `pytest --sequence <id>`. Not a pytest module, never generated at run
-time. *Gated on the prototype in §10.* (A1, Y14)
+**3.1 File.** `sequences/<id>.yaml`, run with `pytest --sequence <id>`. Not a
+pytest module, never generated at run time. Gated on the prototype (§10).
+(Y14)
 
-**3.2 Step.** `id` (required, unique in the sequence, stable across code
-refactors) plus either `test:` (a pytest node id; `package.module::name` for an
-installed library — unproven) or `sequence:` (a call). A step carries today's
-marker fields unchanged — `limits`, `params`, `sweeps`, `mocks`, `retry`,
-`prompts`, `characteristics`, `connections` (wiring stays as it is; its
-simplification is §8) — plus `requires`, `on_fail`, `gate`, and `roles`
-(re-point a station role, §6d). (Y12, Y13, Y14, Y46, Y49)
+**3.2 Step.** `steps:` (Y51) is a list of `- name:` items; order is run order
+(Y89). A step is exactly one of (Y75):
 
-**3.3 Classes are sequences written in code.** Class ⇔ sequence, method ⇔
-step (`id` = method name), class markers ⇔ sequence fields. A class can't hold
-two instances of one method — use YAML for that. Classes keep pytest's by-name
-argument behaviour (one author). (Y13, Y21)
+| Step type | Key | Run column `step_type` |
+|---|---|---|
+| test | `test:` pytest node id (`package.module::name` for an installed library, unproven) | `test` |
+| call | `sequence:` another sequence | `sequence` |
+| prompt | `prompt:` operator dialog | `prompt` |
 
-**3.4 Parameters.**
-- `params:` on a step, a call, or a whole sequence; marker
-  `@pytest.mark.testerkit_params(...)`. (Y13)
-- A sequence's top-level `params:`, with defaults, is its interface. A caller may set only declared names. (Y21)
+A test or call step carries today's marker fields — `limits`, `params`,
+`sweeps`, `mocks`, `retry`, `prompts`, `characteristics`, `connections` — plus
+`requires`, `on_fail`, `roles`, `description`, `auto_answers`, `runner` (Y12,
+Y13, Y46, Y49, Y92, Y110, Y112). Wiring keys stay as today (Y49).
+
+**3.3 Names.** `name:` is identifier-style, unique per level (a sequence's
+top-level steps, or one group's children), no `/` (Y76, Y88, Y89). `description:`
+is optional readable text, shown in the local UI and reports, never referenced,
+no run column (Y110). `requires:` and `{output:}` use plain local names,
+resolved at the step's own level then outward, never into another group's
+children (Y88). Paths exist only in data (`step_path`) and as profile keys
+(Y88, Y89).
+
+**3.4 Params and references.** (Y13, Y21, Y54, Y55)
+- `params:` at step, call or sequence level; marker `testerkit_params(...)`.
+- A sequence's top-level `params:` is its interface (names + defaults, type
+  inferred from the default). Callers, profiles and its own sweeps may use only
+  declared names; others are a load error listing the declared names. A step's
+  or call's `params:` assigns values. `testerkit sequences list` shows the
+  interface, e.g. `buck(temp=25, vin=5.0)` (Y54).
 - A test argument gets a value only from its own step: a constant or
-  `{param: name}`. An argument with no source and no code default is a load
-  error; an unbound declared param or loop value is a warning. (Y21)
-- The same name in `params` and `sweeps` at one level is an error; an unknown
-  name is an error that lists the accepted names. (Y13)
-- `{param: name}` can stand anywhere a value goes in `params:`/`sweeps:` —
-  a generator argument (O7 proposes deferral), a list element, or a whole
-  sweep list. Type-checked; never allowed in limits. (Y21)
-- Open (prototype): overriding a test argument that has a code default needs a
-  supported pytest route — pytest refuses to parametrize defaulted arguments.
+  `{param: name}`. No source and no code default = load error; an unbound
+  declared param or loop value = warning (Y21).
+- Same name in `params` and `sweeps` at one level = error; unknown name = error
+  listing accepted names (Y13).
+- `{param: name}` has one form for five uses: test argument, sub-sequence
+  argument, list element, whole list, generator argument
+  (`{linear: {start: {param: vmin}, stop: {param: vmax}, step: 0.1}}`).
+  References resolve before generators expand; results are type-checked; the
+  vector preview shows the expanded list. Never allowed in limits (Y21, Y55).
+- Sweep and loop values are recorded as `inputs` (Y53).
+- Prototype item: overriding a test argument that has a code default needs a
+  supported pytest route (§10).
 
 **3.5 Sweeps.** (Y3, Y6, Y11, Y12, Y47)
-- `sweeps` = the loop definition; vectors = the expanded rows. (Y3)
 - `sweeps:` is a list of layers. Keys in one layer step together (equal
-  lengths; a mismatch is an error naming both lengths); separate layers
-  multiply, outer to inner. (Y6)
-- Allowed on a test step, a sequence call, and a whole sequence. On a call,
-  sweep keys must be the called sequence's declared params. (Y21)
-- Retry applies per pass. (Y12)
+  lengths; mismatch = error naming both); separate layers multiply, outer to
+  inner (Y6).
+- Allowed on a test step, a call, a whole sequence; on a call, keys must be
+  the called sequence's declared params (Y12, Y21). A prompt step may take
+  `sweeps:` too (Y75).
+- Retry applies per pass (Y12).
 - Values: a list, a generator, or `{param:}`. Generators, identical in Python
-  and YAML, arguments always named:
-  - `linear(start, stop, step=… | count=…)` — keyword-only; exactly one of
-    step/count; both ends included; `count` ≥ 2 is the total; `step` is a
-    positive size, direction comes from start/stop; a step that doesn't land
-    on stop is a load error.
+  and YAML, arguments always named (Y11):
+  - `linear(start, stop, step=… | count=…)` — exactly one of step/count; both
+    ends included; `count` ≥ 2 is the total; `step` is a positive size; a step
+    that doesn't land on stop = load error.
   - `logarithmic(start, stop, count=…)` — real values, both > 0, both ends.
   - `repeat(value, count)`.
-  Arithmetic uses the typed decimals. `linspace`/`arange`/`logspace`/
-  `geomspace`/`range`, the positional-list generator form
-  (`{linspace: [a, b, n]}`) and `"start:stop:step"` strings are removed; old
-  names error with the replacement. Plain lists (incl. numpy output inline)
-  stay valid.
+  - Arithmetic uses typed decimals. `linspace`/`arange`/`logspace`/`geomspace`/
+    `range`, positional-list form and `"start:stop:step"` strings are removed;
+    old names error with the replacement. Plain lists (numpy inline) stay valid.
 - References and generators resolve first; then the equal-length check and a
-  vector-count preview (`vin(3) × load(2) = 6 vectors, outer: vin`).
-- **Who walks the vectors** (existing behaviour, recorded): a test that takes
-  `vectors` runs once and walks them itself; otherwise pytest makes one item
-  per vector. There is no `loop:` key. (Y47)
+  vector-count preview (`vin(3) × load(2) = 6 vectors, outer: vin`) (Y21).
+- **Who walks the vectors** (existing behaviour, Y47): a test that takes
+  `vectors` runs once and walks them; otherwise pytest makes one item per
+  vector. No `loop:` key.
 
-**3.6 Flow control.** (Y8, Y19, Y20)
-- `requires: [ids]` — running X also runs what X requires, transitively, in
-  sequence order, in this run; it may name a sub-sequence call, which must
-  pass whole. A failed requirement → X SKIPPED with the reason. Requiring a
-  later step, a cycle, or a profile-skipped step = load error.
-- `on_fail: continue` (default) | `stop`, at sequence, step or profile-by-id.
-  `stop` = pytest `-x` (current step finishes, teardown runs, unstarted steps
-  recorded not-started), after retries;
-  inside a loop or call it ends the run unless the calling step says `continue`.
-- `gate:` = operator prompt in the `PromptConfig` shape before a step; declined
-  → run TERMINATED, cleanup runs.
+**3.6 Sequence-wide defaults.** A sequence's top level accepts the marker
+fields a step does — `limits`, `retry`, `prompts`, `mocks`, `runner`, plus
+`params`, `sweeps` — as defaults for its test steps. Keyed maps merge by key;
+a step's `v_rail` replaces the sequence's whole. A call step carries the same
+fields; they apply to the callee's test steps at the "calling step" tier. The
+caller's own sequence-level defaults do not flow into the callee. Prompt steps
+keep their own singular `limit:`. (Y111, Y78, Y79)
 
-**3.7 Sub-sequences.** A step calls another sequence (or class — a YAML step
-calling a class: O7 proposes deferral) with `params:`
-and optional `sweeps:`; data shows a group row with steps under it (decisions
-doc B4); profiles address inner steps by path `call_id/step`. Built after the
-prototype. (Y21)
+**3.7 Flow control.** (Y8, Y19, Y20, Y75)
+- `requires: [names]` — running X also runs what X requires, transitively, in
+  sequence order, in this run; may name a call step, which must pass whole.
+  A failed requirement → X SKIPPED with the reason. Requiring a later step, a
+  cycle, or a profile-skipped step = load error.
+- `on_fail: continue` (default for every step type) | `stop`, at sequence, step
+  or profile-by-name. `stop` = pytest `-x` semantics, after retries; inside a
+  loop or call it ends the run unless the calling step says `continue`.
+- `gate:` is retired: an operator prompt is a `prompt:` step (Y75).
 
-**3.8 Bare pytest / IDE runs.** (Y21, Y29, Y30)
+**3.8 Prompt steps and dialogs.** (Y75, Y112, Y113)
+- One dialog shape (`PromptConfig`): `message`, `prompt_type` =
+  `confirm | choice | text | number`, `choices`, `unit`, `timeout_seconds`,
+  `limit`. A one-line string = confirm. Two placements: a `prompt:` step (the
+  sequence asks) and the test's `prompts:` map (the test asks via
+  `prompt("key")`).
+- One judging mechanism: singular `limit:` inside the prompt, same shape as one
+  `limits:` entry. Text answers use `EQ`/`NE` with a text `nominal`, checked
+  against `choices`. A `limit:` in a `prompts:` entry plus the same name in the
+  test's `limits:` = load error.
+- Outcomes: no limit → DONE; meets → PASSED; misses → FAILED (default
+  `on_fail: continue`; steps that `require:` it are SKIPPED); operator
+  Stop/cancel/timeout → TERMINATED, cleanup runs.
+- Recorded: every answer as a typed output; a judged number also as a
+  measurement named by the step name (or the `prompts:` key); text answers are
+  not measurements.
+- A prompt step with its own `sweeps:` cannot be referenced by `{output:}`
+  (use a looped sub-sequence). Message placeholders are bare `{name}` from the
+  step's own params only; unknown placeholder = load error.
+- Keys a prompt step accepts: `name`, `prompt`, `params`, `sweeps`, `requires`,
+  `on_fail`, `description`, `auto_answer`; anything else = load error (Y113).
+- Multi-site: each site's run asks, titled with the site.
+- Bare yes/no in YAML 1.1 reads as booleans — choices need quoting.
+
+```yaml
+- {name: lid, prompt: "Close the lid"}
+- name: lux
+  prompt: {message: "Read lux", prompt_type: number, unit: lx, limit: {low: 90, high: 110}}
+  auto_answer: 100
+```
+
+**3.9 CI stand-in answers.** (Y75, Y112)
+- Prompt step: `auto_answer: <value>`. Test step: `auto_answers: {<prompt name>: <value>}`.
+  Usable as sequence defaults; a profile overrides them by step name/path as
+  plain values. Code form: `testerkit_auto_answers(...)`.
+- Switch `auto_confirm:` in profiles; order `--auto-confirm` →
+  `TESTERKIT_AUTO_CONFIRM` → profile. Off = stand-ins ignored, operator asked.
+- Value may be `{param: name}` from the step's own params. A plain value
+  applies to every vector and site.
+- Auto-confirm only presses Continue on confirms; other prompts without a
+  stand-in = error naming the step; stand-ins are judged; any run with an
+  automatic answer is stamped `development`.
+- Load checks: an `auto_answers:` key naming no prompt in the step = error; a
+  choice answer must be in `choices`.
+
+**3.10 Classes are sequences written in code.** Class ⇔ sequence, method ⇔
+step (name = method name), class markers ⇔ sequence fields. A class can't hold
+two instances of one method — use YAML. Classes keep pytest's by-name argument
+behaviour (one author). A YAML step calling a class is deferred (Y86); bare
+pytest shows a class as a group row (Y76). (Y13, Y21)
+
+**3.11 Sub-sequences.** A call step passes `params:` and optional `sweeps:`;
+data shows a group row with steps under it. Callers never reach inside a called
+sequence; only profiles can (§4). Built after the prototype. (Y21, Y88, Y89)
+
+**3.12 Bare pytest / IDE runs.** (Y21, Y29, Y30)
 - A sequence applies with `--sequence`, or with no test paths and
-  `default_sequence` set. Otherwise code defaults, always; TesterKit never
-  picks a sequence step automatically. A missing sequence may become an
-  error in `production` if operators misuse it (Y21).
+  `default_sequence`. Otherwise code defaults, always; never an automatic step
+  pick.
 - One friendly line per pytest session, at start, never per test, in every
-  project — a tip, not a warning:
-  `Running without a sequence.` and, when sequences exist,
-  `Running without a sequence. Available: <ids> — use pytest --sequence <name>`.
-- Bare runs **count toward Latest**, with `sequence_id` empty in the Latest
-  key, so they never hide a sequenced run; the UI groups by sequence.
+  project — a tip, not a warning: `Running without a sequence.` and, when
+  sequences exist, `Running without a sequence. Available: <ids> — use pytest --sequence <name>`.
+- Bare runs **count toward Latest** with empty `sequence_id` (§8.5).
 
-**3.9 Sidecars retire.** YAML limits for one test without a sequence = a
-one-step sequence. No sidecar migration (no users); O5's migration item
-excludes sidecars. (Y15)
+**3.13 Sidecars retire.** YAML limits for one test without a sequence = a
+one-step sequence. No sidecar migration (no users). (Y15)
 
 ---
 
-## 4. Profiles — Settled
+## 4. Profiles
 
-- **Files** `profiles/<name>.yaml`, flat; the name is only a name. (Y16)
-- **Scope in the file:** `sequences: [...]`. With `steps:` the list is required
-  and every step id must exist in each listed sequence. Without it, only
-  non-step fields (`test_phase`, `fixture`, station type, default `on_fail`).
-  (Y18; station type: Y16)
+- **Files** `profiles/<name>.yaml`, flat; the name is only a name. Facets and
+  profile `extends` are gone. (Y7, Y16, Y17)
+- **Keys:**
+
+| Key | Meaning | Row |
+|---|---|---|
+| `test_phase` | the run's phase | Y35 |
+| `sequences: [...]` | scope; required when `steps:` or `params:` is present | Y18, Y74 |
+| `params:` | sets the sequence interface's defaults (lowest tier); a call site's value or a sweep over that param still wins; undeclared name = load error | Y74, Y94 |
+| `steps:` | dict of overrides, see below | Y89, Y95 |
+| `fixture:` | selects the fixture definition | Y16, Y67 |
+| `stations: [...]` | station definitions the profile may run on (a `base:` child counts); a check at run start, not a selector; omitted = any | Y90 |
+| `mock_instruments:` | whole-run mock switch | Y73 |
+| `auto_confirm:` | CI switch (§3.9) | Y112 |
+| `on_fail:` | default | Y18 |
+| `runner:` | escape hatch, `runner.addopts`; `markexpr`/`keyword` stay forbidden | Y92, Y18 |
+
+- **Profile `steps:`** is a dict keyed by a step **name** (no `/`: that step
+  wherever its sequence runs) or a step **path** (with `/`: from the top level
+  of a scoped sequence through call steps to one call site; same string as data
+  `step_path`). When both match, the path wins. Each entry replaces whole
+  (Y79); a path entry must restate what it keeps (Y94). No nested `steps:`; the
+  path string is the only spelling for depth (Y95). Every key must match at
+  least one step in scope; unresolved path or no match = load error;
+  `profiles show` lists what each key matched (Y89, Y94).
+- A profile is the only place that may reach inside a called sequence (Y89).
 - **May:** change any step field; `skip: true` (SKIPPED with reason); override
-  `on_fail`; set `test_phase`, fixture, station type. **May not:** add or
-  reorder steps; skip a required step; use `markexpr`/`keyword`. Values
-  replace; every target must exist. (Y18)
-- **Selection:** `--sequence <id>` + `--test-profile <name>` (or
-  `default_profile`). Facets and profile `extends` are gone. (Y7, Y17)
-- **Phase of a run:** the profile's `test_phase:` → else `--test-phase`/
+  `on_fail`; override a prompt's whole `prompt:` (Y79, Y113). **May not:** add
+  or reorder steps; skip a required step; use `markexpr`/`keyword`. Every
+  target must exist. (Y18, Y113)
+- `limits:`/`params:`/`prompts:` entries merge by key: a named entry replaces
+  whole, unnamed untouched, `name: null` removes (a removed limit = measurement
+  recorded, not judged, DONE) (Y79).
+- **Phase of a run:** profile `test_phase:` → else `--test-phase` /
   `TESTERKIT_TEST_PHASE` → else `development`; profile + a different flag =
-  error; today's demotion to `development` (dirty git, mocks) stays and the
-  reason is recorded. Sequences carry no phase. `test_phase` is the name
-  everywhere (run column, flag, env var, profile key): a bare `phase` would
-  collide with `MeasurementFunction.PHASE`, so it is the one exception to the
-  entity-prefix column pattern. The `phases:` policy block keeps its name.
-  (Y18 C6, Y35)
-- **Listing:** `testerkit sequences list [--test-phase]`, `testerkit profiles list
-  [--test-phase] [--sequence]`, `testerkit profiles show <name> --sequence <id>`
-  (resolved values with origin), with MCP tools and HTTP routes. (Y18 C5)
+  error; demotion to `development` (dirty git, mocks, automatic answers) stays,
+  with no reason field (Y18 C6, Y50, Y75). `test_phase` is the name everywhere
+  (bare `phase` would collide with `MeasurementFunction.PHASE`) (Y35).
+- **Listing:** `testerkit sequences list [--test-phase]`,
+  `testerkit profiles list [--test-phase] [--sequence]`,
+  `testerkit profiles show <name> --sequence <id>` (resolved values with origin),
+  with MCP tools and HTTP routes (Y18).
+
+```yaml
+# profiles/production.yaml  (illustrative)
+test_phase: production
+sequences: [buck]
+fixture: buck_3v3_bench
+stations: [bench]
+params: {vin: 12.0}
+steps:
+  lid: {skip: true}
+  temp_points/rail: {limits: {v_rail: null}}
+```
+
+See `config-before-after.md` §3.9 for full profile examples.
 
 ---
 
-## 5. Specs and limits — Settled
+## 5. Specs, limits and bands
 
-**5.1 Shapes.** (Y22, Y24)
-- Keys and numbers only.
-- One bound shape for limits, `when:` conditions and instrument ranges:
-  `{low, high, comparator, unit}`; `comparator` = the existing ATML/IEEE 1671
-  codes (`Comparator` enum), default `GELE`; a one-sided code takes only its own
-  bound (wrong side = error — today `{low: 5, comparator: LT}` passes every
-  value). `min`/`max`/`above`/`below` give a did-you-mean error.
+**5.1 Bound shape.** (Y22, Y24)
+- Keys and numbers only. One shape for limits, `when:` conditions and
+  instrument ranges: `{low, high, comparator, unit}`; `comparator` = the
+  existing ATML/IEEE 1671 `Comparator` codes, default `GELE`; a one-sided code
+  takes only its own bound (wrong side = error — today `{low: 5, comparator: LT}`
+  passes every value). `min`/`max`/`above`/`below` give a did-you-mean error.
 - Tolerance shape `{nominal, tolerance_pct | tolerance_abs}`.
 - Tool output words each role: "limit 3.20 ≤ x ≤ 3.45 V", "applies when…",
-  "range 1 mV to 750 V".
-- Data columns `limit_low`/`limit_high`/`limit_comparator`; Cpk/metrics pages
-  may label LSL/USL; `lower`/`upper` not used (Y24).
+  "range 1 mV to 750 V". Data columns `limit_low`/`limit_high`/`limit_comparator`.
 
-**5.2 Bands — covered subsets, no order.** (Y22, Y34)
+**5.2 Guardband and limit forms.** (Y81, Y82)
+- Guardband is per limit: `guardband_pct` on the limit. The phase-level
+  `guardband_pct`, `tur_min` and `--guardband` are removed; phase differences
+  come from profiles overriding specific limits by key (Y79).
+- `lookup` and `steps` forms are retired (declared, never wired); bands express
+  both. `expr` is deferred (ROADMAP Later). `callable` stays (Y81, amends Y2).
+
+**5.3 Bands — covered subsets, no order.** (Y22, Y34)
 ```yaml
 accuracy:
   pct_reading: 0.5                      # optional fallback
@@ -241,404 +398,650 @@ accuracy:
     - {when: {frequency: {low: 1e6, high: 3e9, unit: Hz}}, pct_reading: 0.6}
     - {when: {frequency: {low: 1e8, high: 1e9, unit: Hz}, attenuator: mech}, pct_reading: 0.3}
 ```
-- Each row is a box in condition space: a range is an interval with
-  comparator edges, a value or list is a finite set, an unmentioned dimension
-  is the whole axis.
-- Overlapping rows must be nested: the row inside another (every dimension
-  within the other's) wins. A partial overlap, or identical rows, is a load
-  error naming the overlapping region and the fixes. Checked pairwise at load,
-  exactly (standard units, decimals).
-- Top-level values are the fallback; a row states only differing fields.
-  Tools can print each row's effective region.
-- Dense lists: one keyed row per line. No positional tables.
-- Every `when:` value is a bound, a single value or a list (any-of).
-- Every `when:` name used anywhere in the list needs a value source, even for
-  rows that don't name it; units checked.
+- Each row is a box in condition space: a range = interval with comparator
+  edges, a value or list = finite set, an unmentioned dimension = whole axis.
+- Overlapping rows must be nested; the row inside another wins. A partial
+  overlap, or identical rows, = load error naming the region and fixes. Checked
+  pairwise at load, exactly (standard units, decimals).
+- Top-level values are the fallback; a row states only differing fields. Tools
+  can print each row's effective region. Dense lists: one keyed row per line;
+  no positional tables.
+- Every `when:` value is a bound, a single value or a list (any-of). Every
+  `when:` name used anywhere in the list needs a value source; units checked.
 - Gaps allowed; a planned vector in a gap = load error; at run time = step
-  ERRORED, never "no limit"; in instrument matching = "unspecified" (warning
-  outside production, error in production).
+  ERRORED, never "no limit"; in matching = "unspecified" (warning outside
+  production, error in production). (Y23, Y34)
 
-**5.3 Names and units.** (Y24, Y25)
-- Shipped dimension list seeded from `ConditionKey` + catalog names; one unit
-  or value list per name; one data file generates the Python enum, schema enum
-  and docs table. Projects/companies add names and synonyms under
-  `dimensions:`; can't redefine shipped names. Each dimension declares a
-  quantity (Y25).
-- Names close to a shipped name get a did-you-mean warning (e.g. `freq` →
-  `frequency`) (Y24).
-- Synonyms (each carrying a removal date, Y25) load with a warning + autofix (error in CI) (autofix/CI mode: O7
-  proposes deferral); data always stores the standard name; one synonym → two
-  names = error.
-- Units: one case-sensitive symbol each, with a quantity; SI prefixes; a small
+**5.4 Names and units.** (Y24, Y25, Y72, Y99)
+- A shipped names-and-units file (seeded from `ConditionKey` + catalog names)
+  generates the Python enum, schema enum and docs table. Each dimension has one
+  standard unit or a value list. Names near a shipped name get a did-you-mean
+  warning (Y24).
+- Shipped synonyms carry removal dates; a synonym loads with a warning; data
+  stores the standard name; one synonym → two names = error. `when:` keys match
+  on the standard name after synonyms apply. Autofix and CI mode are deferred
+  (Y86). (Y25, Y99)
+- Units: one case-sensitive symbol each with a quantity; SI prefixes; a small
   closed list of typographic variants (`Ω`, `°C`, `µ`, l/L); no ambiguous
   aliases (no `C`, no `sec`). Compatible units convert; dB/dBm don't without a
-  reference. Incompatible units = error; projects may add units with a
-  quantity, not redefine or alias them. Conversion via pint if its import time
-  passes, else a prefix table (pint: O7 proposes deferral).
+  reference; incompatible = error. pint deferred; a built-in table meanwhile
+  (Y86).
+- **An unknown unit in config = load error** naming file, field and fix
+  (did-you-mean, or add under `units:`), checked before the run starts (Y72).
 - Test arguments and sequence params may use any names; standard names matter
-  only where two files must agree (`when:` keys, part ↔ instrument).
+  only where two files must agree (`when:` keys, part ↔ instrument) (Y25).
+- Project shapes in `testerkit.yaml`: see §6.
 
-**5.4 Direction.** `direction` stays on parts and instruments, each from its own
-file's perspective; matching inverts it. Apply vs measure comes from step usage
-(limit → measured; setpoint → applied). Electrical rule: per net at most one
-active driver; receivers unlimited; two drivers only through a declared switch.
-The load check on it: O7 proposes deferral. (Y27)
+**5.5 Direction.** `direction` stays on parts and instruments, each from its
+own file's perspective; matching inverts it. Apply vs measure comes from step
+usage (limit → measured; setpoint → applied). Electrical rule: per net at most
+one active driver; receivers unlimited; two drivers only through a declared
+switch. The load check on it is deferred (Y86). (Y27)
 
-**5.5 Advanced limit forms** (`expr`, `lookup`, `steps`, `callable`) stay and get
-wired (today `expr`/`lookup`/`steps` are declared but not resolved), opt-in. (Y2)
+**5.6 Families and `base:`.** `base:` is available on every definition kind
+(parts, instruments, fixtures, stations); chains allowed, cycle = error. One
+merge rule (Y78): keyed maps merge by key — same name replaces the inherited
+entry WHOLE, new name adds, `name: null` removes (removing a name the base
+lacks = load error); plain values and lists replace whole. `base:` links
+definitions only; a physical copy of a design is an asset, never a `base:`
+file (Y63). (Y56, Y63, Y78)
 
-**5.6 Families.** Part and catalog `base:` stay. (Y7) The merge grain is not
-decided; the grain is open (row O3 in §9).
-
----
-
-## 6. Environment — Settled
-
-- **Profile** picks fixture and station type (§4; key: ST). (Y16, Y18)
-- **Phase policy** in `testerkit.yaml`:
-  `phases: {production: {guardband_pct: 5, calibration: required}}`; the run's
-  phase selects it; profiles can't loosen it; `--guardband` may only tighten.
-  `calibration` is §6e. (Y26, Y28, Y44)
-- **No automatic uncertainty.** Range is an ordinary param/condition. TUR and
-  instrument matching stay opt-in (`testerkit match` — today only the MCP tool
-  `testerkit_match`; CLI not built). (Y28)
-- **Machine-local files**, git-ignored, never verdict-changing, listed in a
-  session-start banner: `~/.testerkit/config.yaml` (which bench this PC is,
-  server URL, fallback data dir) and `.testerkit/local.yaml` (non-discoverable
-  per-role addresses, `data_dir` override, recent inputs). Of a station
-  role's keys they override only the address — never `instrument_id:` or
-  `serial:`. (Y9, Y33, Y39)
-  `mock_instruments` leaves `testerkit.yaml` and becomes a run mode (CLI flag
-  or `pytest.ini`) (decisions doc A4; Y9 does not restate this item — owner
-  to confirm A4 was adopted whole).
-- **`.testerkit/` is TesterKit's own state folder** (like `.git/`): written by
-  the tool through the store layer, git-ignored, not project configuration;
-  `local.yaml` is tool state, not a hand-maintained file. (Y33)
-- **File kinds by folder**, not filename suffix. (Y10)
+**5.7 Part pins.** Pin key = logical name (`VOUT`); `designator:` (was `name:`)
+= board designator ("J1.1", "TP5"); `type:` (was `role:`) =
+`signal|ground|power|reference` (Y114).
 
 ---
 
-## 6a. Part identity — Settled (Y31)
+## 6. `testerkit.yaml`
 
-- The unit's `--uut-part-number` (+ `--uut-revision`) is the only selector; the spec file is looked up from them (case-insensitive part number, then revision). `--part` is removed.
-- A part file's part number is `part_number:` else its `id`; `revision:` limits it to that revision, absent = all revisions.
-- One part file and nothing given → used, with a session line. Several → error in development, prompt in other phases.
-- Duplicate (part number, revision) = load error; a broken part file = error, not skipped.
-- Run records the part file's spelling of the part number; multi-site = one part number + revision per session, one serial per site.
-- The operator UI runner passes the part number, not `--part=<id>`.
-- No `default_part` key.
+| Key | Meaning | Row |
+|---|---|---|
+| `default_sequence`, `default_profile`, `default_fixture`, `default_station` | selection defaults (§1.3); no `default_part` | Y96, Y31 |
+| `mock_instruments` | whole-run mock default. Order: `--mock-instruments`/`--no-mock-instruments` → `TESTERKIT_MOCK_INSTRUMENTS` → profile → this key → off. Not in sequences. | Y73 |
+| `required_inputs` | identity inputs always asked | Y32 |
+| `phases:` | repo-wide policy, once (Y93); exactly three keys per phase, below | Y44, Y91, Y98 |
+| `dimensions:` | project condition names | Y99 |
+| `units:` | project units | Y99 |
 
-## 6b. Prompts and recent inputs — Settled (Y32, Y33)
+**Phase policy** (`phases: {<phase>: {...}}`; the run's phase selects it;
+profiles can't loosen it) (Y93):
 
-- Identity values resolve once at session start: flag → env → prompt, one prompt path (terminal or UI dialog).
-- Development never prompts (missing = error listing choices). Other phases: serial always (one per site); part number / revision only when ambiguous; anything in `required_inputs` always. Auto-confirm never supplies an identity value.
-- Order: operator, part number, revision, lot, other inputs, serial last. Headless: flag/env or an error naming both.
-- Prompts offer the last 3 values per field (newest first) + "Enter new" (never serials), stored as `recent:` in `.testerkit/local.yaml`, read only when a prompt shows; no expiry key. The UI shows the same as a dropdown.
-
-## 6c. Asset model — Settled
-
-Each kind has a class (the reusable definition), an instance (one real
-thing) and a mapping (how a run finds the instance). (Y37–Y46)
-
-| Kind | Class | Instance | Mapping |
+| Key | Values (default first) | Effect | Row |
 |---|---|---|---|
-| Part | part file (part number, revision) | unit, by serial | `--uut-part-number`/`--uut-revision` find the file (Y31) |
-| Instrument | catalog model | asset record: model + serial, options, calibration (optional) | role address answers `*IDN?`; model + serial find the asset (Y38) |
-| Station | station file used as a design (`base:`) | bench file: addresses and bench facts | the PC's local file picks the bench; profile picks the design (Y16, Y37; key name: ST in §9) |
-| Fixture | fixture file (wiring per pin and site) | fixture serial, if `serialized: true` | profile picks the fixture; `--fixture-serial` names the unit (Y45) |
+| `calibration` | `warn` \| `required` | `required`: §7.10 | Y44 |
+| `limits` | `required` \| `optional` | `required`: a `verify()` with no limit = error naming it; `optional`: recorded unjudged (DONE) | Y91 |
+| `traceability` | `optional` \| `required` | `required`: unit serial + part number asked or reported; serialized fixture scanned; every measurement linked to the active part (`characteristic` or `uut_pin`) else that test FAILED naming it. `optional`: serials asked only if configured; link not checked | Y98 |
 
-Class/instance/mapping per kind is a summary of the rows cited; the rows
-below are the rules.
+`--strict-traceability`, `verify_requires_limit` and phase `guardband_pct` /
+`tur_min` are retired (Y98, Y91, Y82). No per-part or per-sequence policy (Y93).
 
-## 6d. Stations, instruments and roles — Settled
-
-- **Station designs (Y37).** One station schema. A bench names its design
-  with `base:` and adds only bench facts (addresses). `stations/types/`,
-  `StationType` and `validate_station_against_type` go. A station without
-  `base:` is its own design. Same `base:` inheritance as parts and catalog.
-  Role `type:` stays (`switch` changes behaviour; matching reads it).
-- **Station says where, instrument says who (Y38).** Station roles are
-  aliases mapping role → address, with no asset reference. At connect, what
-  answers reports manufacturer/model/serial, which finds the asset record
-  (model + serial). Asset records hold only the class pointer (manufacturer +
-  model → catalog), serial and unit facts (options, calibration);
-  `resource`, `driver`, `protocol`, `catalog_ref` leave them. The role-name
-  join is removed everywhere. Two identical models with neither address nor
-  serial pinned = session-start error. Asset records are optional.
-- **Role keys (Y39, Y43).** `instrument_id:` (a catalog id; was `catalog_ref`)
-  says which kind of instrument belongs in the role, written on the station
-  design. `serial:` pins one exact unit, written on the bench file, used only
-  where the address can't identify the unit or one unit is required.
-- **Driver (Y40).** `driver:` is optional on both: the catalog model gives the
-  default class; a role may override it; a bench with no catalog entry writes
-  it on the role only. Resolution: role → catalog default. (The import-error
-  rule for interface hints is in §8.)
-- **Identity mismatch stops the run, every phase (Y41).** Compared: model
-  (via the catalog entry) and the pinned `serial:` if any; manufacturer is
-  recorded, never compared. Nothing declared → recorded `unchecked`. The
-  session-start error names role, expected, found, address and fix. In
-  development, edit the file locally to try another instrument.
-- **Roles are the aliases (Y46).** A test's role-named argument binds to the
-  same-named station role (role fixtures); this is the intended simple path.
-  A step re-points it with `roles: {<test role name>: <station role>}`,
-  checked at load (target role exists, test uses that name); role fixtures
-  and `instrument("…")` both honour it. Lets one library test run against two
-  identical meters as two steps.
-
+**`dimensions:` / `units:`** — dicts keyed by name. A dimension has exactly one
+of `unit:` or `values: [...]`, plus optional `synonyms: [...]` (no removal date
+for project synonyms). A project unit declares `quantity:` from a closed shipped
+list mapped one-to-one onto pint dimensionalities; no conversion factors and no
+SI prefixes on project units. Load errors: a name/synonym colliding with any
+shipped or project name; a project unit equal to a shipped unit or reading as
+prefix + shipped unit (`mV`); a dimension's `unit:` that doesn't exist;
+comparing two different project units. (Y99)
 ```yaml
-# stations/two-meters.yaml  (design; role key `instruments:` as today)
-instruments:
-  dmm:  {type: dmm, instrument_id: example-dmm-model}
-  dmm2: {type: dmm, instrument_id: example-dmm-model}
-# stations/bench-a.yaml
-base: two-meters
-instruments:
-  dmm:  {resource: "USB0::...::A"}                      # bench: addresses
-  dmm2: {resource: "USB0::...::B", serial: "MY123"}     # serial only if needed
-# sequence step
-- {id: rail_b, test: tests/test_rail.py::test_rail, roles: {dmm: dmm2}}
+dimensions: {load_current: {unit: A, synonyms: [iload]}, attenuator: {values: [mech, elec]}}
+units: {LSB: {quantity: dimensionless}}
 ```
 
-**Run record entries (Y42, Y43).** One instrument entry per role, derived as
-a field-level cascade: both events (run start = declared catalog → role →
-asset; connect = live `*IDN?` + asset by live serial) stay in the append-only
-log; the run row's `instruments[]` takes each field's latest non-empty value.
-State `declared` → `observed`; a run that stops before connect keeps the
-declared entry. Each entry has `instrument_id` (the catalog id; today the
-field wrongly holds the role name), `identity_source` and `cal_source`, both
-`instrument | config | none` (`config` = from configuration/records, local or
-cloud). No `asset_id`. Existing `manufacturer`, `model`, `serial_number`,
-`cal_*` stay. Identity-check detail goes in the existing, never-emitted
-`IdentityVerified` event. Additive within the schema epoch; null-fill across
-old/new parquet to be verified before building.
+**`.testerkit/`** is TesterKit's own state folder (like `.git/`): written by
+the tool through the store layer, git-ignored, not project configuration. It
+holds `recent:` (§7.12). `machine_id` is the only machine-wide station fact;
+no machine-wide station/bench file, no bench facts in `local.yaml` (names and
+schema are per project) (Y33, Y62). See §12 for `data_dir`/server URL.
 
-## 6e. Calibration gate and fixture serial — Settled
+---
 
-- **Calibration (Y44).** `phases: {<phase>: {calibration: warn | required}}`,
-  default `warn`. `required` covers every non-mocked station role (shared
-  multi-site roles included), all connected before step 1; stops on no
-  record, past due date, or an instrument-reported cal date conflicting with
-  the record; the error lists the roles. Profiles can't loosen it; no CLI
-  override. Workaround = a committed policy change (visible in git) or a
-  local edit, which dirties git and demotes the run to `development`.
-- **Fixture serial (Y45).** Opt-in per fixture file: `serialized: true`.
-  Typed input `--fixture-serial` → env → prompt (same rules as the unit
-  serial); asked only when the selected fixture is serialized and never in
-  development; never in the recent list. New `RunStarted` field + run column
-  `fixture_serial_number` beside `fixture_id`. Not a `required_inputs` entry.
-  Reading a fixture ID is an ordinary step that checks it equals the entered
-  serial.
+## 7. Hardware model
 
-## 6f. Switch protection — Settled (Y48)
+### 7.1 Four words, one job each (Y60)
+
+- **role** — the test's named need; the key in a station/fixture `instruments:`
+  map.
+- **type** — instrument class from `InstrumentType` (canonical names; advisory;
+  synonyms normalised at load).
+- **definition** — the exact model/design file.
+- **asset** — one physical unit.
+
+Station/fixture map key is `instruments:`; entry fields `type`, `definition`,
+`driver`, `resource_name`, `mock`, `mock_config`, `description`; `type` may be
+omitted when `definition` gives it (Y60, Y105). `description:` is optional free
+text, never in run data (Y105). Role `channels:` is retired (Y105).
+
+### 7.2 One definition/asset pattern for every kind (Y64)
+
+| Kind | Definition | Asset (`assets/`) | Run columns |
+|---|---|---|---|
+| Instrument | `instruments/<id>.yaml` | `instrument:` | `instruments[].definition`, `.serial_number` |
+| Fixture | `fixtures/<id>.yaml` | `fixture:` | `fixture_definition`, `fixture_serial_number` |
+| Station | `stations/<id>.yaml` | `station:` | `station_definition`, `station_serial_number` |
+| Product | `parts/<id>.yaml` | none (a unit is never a file) | `part_definition`, `uut_serial_number` |
+
+Definitions hold only facts true of every asset (`resource_name` is an
+overridable default); `serial_number`, `hostname`, `location`, `cal_*` live
+only in asset records (Y64). Class names: `PartDefinition`,
+`InstrumentDefinition`, `FixtureDefinition`, `StationDefinition`,
+`InstrumentAsset`, `FixtureAsset`, `StationAsset` (Y65).
+
+**Ids.** File name = id for every definition kind; no `id:` key (a stray one is
+a load error); unique per kind within a project; any duplicate, including
+shadowing a shipped definition, = load error naming both sources (vary a
+shipped one via a new id + `base:`) (Y64, Y56). **Definition roots:** any
+directory holding kind-named folders — a project root, a Python package root,
+TesterKit's package root; lookup is a union; the loader does not descend into
+code subfolders (`observers/`, `discovery/`) (Y116).
+
+### 7.3 Natural keys (Y66)
+
+id = file name (project-scoped references); natural key = what the thing
+reports or has printed (meaningful across repos, cloud, MES).
+
+| Class | Natural key |
+|---|---|
+| Equipment (instrument, fixture, station) | `manufacturer` + `model` + optional `revision`; optional on fixture/station definitions |
+| Product | `part_number` + `revision` |
+
+An active fixture's reported identity is checked like an instrument model (Y41).
+New run columns `fixture_manufacturer`, `fixture_model`, `station_manufacturer`,
+`station_model`, filled only when set (Y66). Part file: `part_number:` else its
+file name; `revision:` present = that revision only, absent = all (Y31, Y87).
+
+### 7.4 Asset records (Y65)
+
+- One schema per kind, chosen by which definition key is present (exactly one
+  of `instrument:` / `fixture:` / `station:`; no `type` field). Each model
+  forbids extra keys; errors name the kind and where the field is allowed.
+- Fields: `serial_number` (required, free text), `location`; station only
+  `hostname`; station/fixture `instruments.<role>.{resource_name, serial_number}`;
+  active fixture `resource_name`; fixture `uut_resource_name` (and per-site
+  values) as a per-copy override (Y101); instrument/fixture `cal_due`,
+  `cal_last`, `cal_certificate`, `cal_lab`. Instrument assets carry no
+  `resource_name`/`driver`.
+- File name free; identity = definition + serial. Cross-file checks at load:
+  definition exists; definition + serial unique; `instruments:` keys are roles
+  of that definition; `resource_name` only on a fixture whose definition has
+  `driver:`.
+- Asset `options` is not added now (ROADMAP Later) (Y107).
+- Assets are optional (Y38).
+
+```yaml
+# stations/bench.yaml  (definition)
+instruments:
+  dmm:  {type: dmm, definition: example_dmm, resource_name: "USB0::...::A"}
+# assets/bench_07.yaml  (one physical copy)
+station: bench
+serial_number: BENCH-07
+hostname: lab-pc-07
+instruments: {dmm: {resource_name: "USB0::...::B"}}
+```
+Full examples: `config-before-after.md` §3.4–3.6.
+
+### 7.5 Identification and asset lookup (Y61, Y41, Y84, Y42, Y115, Y43)
+
+At connect, the driver reports identity (`manufacturer`, `model`, `serial`,
+`firmware`; optional `cal_due`) and the run:
+1. checks model against the role's `definition` (manufacturer is recorded,
+   never compared) and any pinned `serial_number:` — a mismatch stops the run in
+   every phase; the error names role, expected, found, resource name and fix;
+2. finds the asset record in `assets/` by definition + serial and records its
+   cal facts;
+3. no report + pin → `identity_source: config`; no report, no pin →
+   `identity_source: none` (the calibration gate stops production).
+
+Two identical models with neither resource name nor serial pinned = session-start
+error. Asset lookup follows the `base:` chain: an asset matches if it names the
+chosen definition or any it builds on; a physically different variant sets its
+own `model` (Y69). Driver `driver:` is optional on definition and role; role
+overrides the catalog default; a bench with no definition writes it on the role
+(Y40). Runs verify declared roles at connect; full discovery scans only in
+`setup` (Y59).
+
+The same rule applies to units and fixtures: if the part's `driver:` (or an
+active fixture's) reports a serial, there is no prompt; if one was also given,
+both must match or the run stops (Y61).
+
+### 7.6 Stations (Y37, Y62, Y63, Y64, Y104)
+
+- One station schema. A design is a station definition; `base:` makes a variant
+  design (e.g. adds an HV supply). A physical copy is a station asset.
+  `stations/types/`, `StationType` and `validate_station_against_type` go.
+- Per-bench facts live in project files, written by `setup`: one bench =
+  `hostname` and role `resource_name`s in the station definition; further copies
+  = asset records. Station asset lookup: `--station-serial` → `hostname` match →
+  single definition with no assets; ambiguity = error; two files naming one
+  hostname = load error (Y62, Y64, Y96).
+- `supported_phases` is retired (unenforced); compatibility is stated by
+  profile `stations:` and fixture `stations:` (Y104).
+- Committing assets is the team's choice (git-ignore `assets/` to avoid
+  setup-induced demotion) (Y62).
+
+### 7.7 Roles are the aliases (Y46)
+
+A test's role-named argument binds to the same-named station role (role
+fixtures) — the intended simple path. A step re-points it with
+`roles: {<test role name>: <station role>}`, checked at load; role fixtures and
+`instrument("…")` both honour it. One library test can run against two identical
+meters as two steps.
+```yaml
+- {name: rail_b, test: tests/test_rail.py::test_rail, roles: {dmm: dmm2}}
+```
+
+### 7.8 Fixtures (Y45, Y67, Y69, Y70, Y100, Y101, Y103)
+
+- Selection: §1.3. A step needs a fixture when its test uses `pins`/connections
+  or its limits name a `characteristic` needing wiring — derived and checked
+  before the run starts; no `requires_fixture` flag (Y67).
+- Fit: `parts: [...]` and `stations: [...]` (plural lists; a family is a
+  definition id; covers every definition that `base:`s on it). Omitted = any;
+  `[]` = load error. Every `uut_pin` must exist on the selected/listed parts;
+  every `instrument_role` must exist on the station (Y69, Y100).
+- Connections: dict keyed by name (no `name:` inside); `instrument_role:`;
+  routes use `switch_role:` (Y60, Y103). `uut_resource_name` (and per site)
+  stays on the fixture; an asset may override it (Y101).
+- `serialized: true` (opt-in): `--fixture-serial` → env
+  `TESTERKIT_FIXTURE_SERIAL` → prompt; asked only when the selected fixture is
+  serialized and the phase requires traceability; never in development; never in
+  the recent list; not a `required_inputs` entry. The scanned serial must belong
+  to an asset of that definition (or be new). An active fixture (`driver:`)
+  reports model + serial, checked, no prompt. Wiring-only fixtures need no asset
+  (Y45, Y67, Y98).
+- An active fixture carries `driver:`, `resource_name`, built-in `instruments:`.
+  Where an instrument belongs = what physically carries it: stays on the bench
+  → station `instruments:`; leaves with the fixture → fixture `instruments:`;
+  one role namespace, duplicate = load error. Instruments a fixture needs are
+  derived from its connections + built-ins, checked at load (Y70, Y69).
+- `part_id`, `part_family`, `part_revision`, `station_types` are retired (Y69).
+
+### 7.9 Setup and discovery (Y68, Y70, Y106, Y71)
+
+- `testerkit station setup` (replaces `station init` and `station update`; not
+  `testerkit setup`): scans every installed discovery plugin; asks only what a
+  scan can't know (role names, which station, cal dates — skippable). Writes
+  `stations/<id>.yaml`; `instruments/<id>.yaml` with `manufacturer`, `model`,
+  `type` only when an answering model has no definition; `assets/<any>.yaml`
+  only for per-asset facts. A re-run shows differences and writes only those
+  after confirm.
+- `testerkit station check` (replaces `station validate`): connect-time checks
+  without tests. `testerkit fixture setup <id>`: same for an active fixture.
+- `DiscoveryProtocol` gains class attribute `kind` = `instrument` (default) |
+  `fixture`; no `unit` kind. Fixtures with instruments/controllers are an
+  advanced tier; docs lead with station instruments + fixture wiring (Y70).
+- Instrument definitions use optional `datasheet:` (path or URL): present =
+  checked against it; absent = not checked; no verdict effect. `scaffold:` is
+  retired (Y106).
+- No config migration tool; old keys fail at load; a tool is a ROADMAP follow-on
+  (Y71).
+
+### 7.10 Calibration gate (Y44, Y84)
+
+`phases.<phase>.calibration: required` covers every non-mocked station role
+(shared multi-site roles included), all connected before step 1; stops on no
+record, past due date, or an instrument-reported cal date conflicting with the
+record; the error lists the roles. Profiles can't loosen it; no CLI override.
+Workaround = a committed policy change or a local edit, which dirties git and
+demotes the run to `development`. A driver may report `cal_due` (optional
+attribute); no fallback query (Y84).
+
+### 7.11 Part identity (Y31, Y66, Y96)
+
+- `--uut-part-number` (+ `--uut-revision`) is the only selector; the part file
+  is looked up case-insensitively. `--part` is removed.
+- Duplicate (part number, revision) = load error; a broken part file = error,
+  not skipped. Multi-site = one part number + revision per session, one serial
+  per site.
+- Unit says nothing → values copied from the part file (`uut_identity_source:
+  config`); a unit-reported revision mismatch stops the run (Y66, Y108).
+- The operator UI runner passes the part number, not `--part=<id>` (Y31).
+
+### 7.12 Prompts and recent inputs (Y32, Y33, Y61, Y98)
+
+- Identity values resolve once at session start: flag → env → prompt, one prompt
+  path (terminal or UI dialog). Development never prompts (missing = error
+  listing choices). Serial is not prompted when the hardware reports it (Y61);
+  a prompt for part number / revision only when ambiguous; anything in
+  `required_inputs` always. Auto-confirm never supplies an identity value.
+- Order: operator, part number, revision, lot, other inputs, serial last.
+  Headless: flag/env or an error naming both.
+- Prompts offer the last 3 values per field (newest first) + "Enter new" (never
+  serials), stored as `recent:` in `.testerkit/local.yaml`, read only when a
+  prompt shows; no expiry key. The UI shows the same as a dropdown.
+
+### 7.13 Switch protection (Y48)
 
 Engine behaviour; 16 tests first (5 characterize today, 11 prove the rule).
-- A closed route is owned per channel, across processes, from just before
-  close to just after open. Key = (switch address, channel), never role name.
+- A closed route is owned per channel, across processes, from just before close
+  to just after open. Key = (switch address, channel), never role name.
 - A route takes all its channels in sorted order, all or nothing; a conflict
   waits, then errors naming the owner (pid, station, site, connection, since).
 - A short per-switch command gate serializes `close_channels`/`open_channels`/
   `open_all` (not held while measuring).
-- Switch-wide use (`open_all`, or a test taking the switch's role fixture)
-  only when no other process owns a channel on that switch.
+- Switch-wide use only when no other process owns a channel on that switch.
 - Teardown opens only this process's own routes, never `open_all`.
 - Crash: the lock self-frees, the channel is recorded as orphaned, the next
-  acquirer opens it first, a new session opens orphans at start; recovery
-  never uses `open_all`.
-- The routed instrument stays covered by its step reservation (keyed by
-  address); a route may close only while the step holds it.
-- Limits: only `open_all`/role-fixture use is gated (driver-internal resets
-  aren't); single PC; orphan recovery could open a power-holding relay.
+  acquirer opens it first, a new session opens orphans at start; recovery never
+  uses `open_all`.
+- The routed instrument stays covered by its step reservation; a route may close
+  only while the step holds it.
+- Limits: only `open_all`/role-fixture use is gated; single PC; orphan recovery
+  could open a power-holding relay.
 
-## 7. Run records — Settled in part
+### 7.14 `testerkit init` (Y85)
 
-- Each run records `test_phase` and the demotion reason. (Y17, Y18, Y35)
-- Columns `sequence_id` and `profile_id`, named like `fixture_id`/`station_id`,
-  filled from `--sequence`/`default_sequence` and `--test-profile`/
-  `default_profile`; empty on bare runs; the Latest key includes
-  `sequence_id`. Flags use hyphens, columns underscores. A CLI flag may be a
-  shortened form of its column (`--uut-serial` → `uut_serial_number`,
-  `--operator` → `operator_id`). (Y29, Y36)
-- `fixture_serial_number` (§6e) and per-role instrument entries (§6d).
-- Step instances get their own identity (prototype item 1). *Open:* new
-  `step_id` column vs reusing `step_path` (O5).
-- Params and loop values are recorded as conditions on every measurement in
-  the call or loop (Y12, Y21; name: O13). **Naming note:** the
-  diary says "inputs" (Y13) and "conditions" (Y21); the data model has
-  `inputs`/`outputs` (O13).
+Tiers `bringup` / `bench` / `factory` match the progression. `bringup`:
+`tests/test_example.py` with inline limits, mock fixtures, `testerkit.yaml`
+`mock_instruments: true`. `bench`: + `stations/starter.yaml`, `parts/example_part.yaml`,
+`fixtures/example_fixture.yaml`, `sequences/example.yaml` (one step),
+`default_sequence`, `default_fixture`. `factory`: bench + `profiles/production.yaml`,
+`profiles/characterization.yaml`, `phases:` (`calibration: required` for
+production). Nothing written to `assets/` or project `instruments/`; no
+sidecars. Every tier passes `pytest` on a fresh clone with no hardware.
+Starter `addopts` drop `--station` and `--uut-serial` (Y113).
 
 ---
 
-## 8. Deferred to the test-code pass (Y49)
+## 8. Run records
 
-Owner: tackle test code holistically, after config, not piecemeal. This pass
-leaves test code's API as is: a step carries today's marker fields
-(`characteristics:`, `connections:`), and tests keep the `context.connections`
-loop. Research is kept in `.tmp/yaml-sweep/fable-asset-model.md` §3A–3C′.
+### 8.1 Run columns (Y64, Y66, Y36, Y45, Y108)
 
-Moved:
-- Asset decisions 10, 11, 13: typed connection values, `vectors.values()`,
-  scan/loop patterns, channel delivery, retiring `context.connections`,
-  markers, `pins`, `routes` and `fixture_manager`.
-- Asset decisions 17, 18, 20.
-- The hint part of asset decision 19: interface type hints, mocks from the
-  driver class, and the import-error rule (Y40 D19): when a test states an
-  interface hint and the bound driver can't be imported, a load error on real
-  hardware (not a warning or raw-VISA fallback); under mocks the binding is
-  listed unchecked.
-- Setpoint taken from a characteristic in `params` (old O17, first half),
-  tied to the deferred connection values.
-- New marker helpers: `testerkit_roles`, `characteristic()`, `connection()`.
-- The six binding-mixture errors (Y47's guardrails).
-- Fixture connections as test arguments (`{connection: name}`, old O4).
-  Owner requirement: test code names no vendor, model or channel, and a test
-  written against a HAL learns its instrument at run time. Adapt only if it
-  becomes the single way a step binds wiring, the connection supplies its own
-  characteristic, and the bound object carries the driver. Old T1, T2, T4
-  travel with it; T3 is the config question in §9.
-- The vector preview and `profiles show` printing the mode and retry grain
-  per step (Y47).
-
-Stays in this pass: step `roles:` (Y46), switch protection (Y48), and all
-other config decisions above. Y47 only records existing behaviour (§3.5).
-
----
-
-## 9. Open — owner calls pending
-
-**Asset decisions** (still in this pass):
-
-| ID | Question |
+| Column | Notes |
 |---|---|
-| AD12 | Exactly one connection per pin, and the role exists on the station. |
-| AD14 | Fixture `instrument:` → `role:` (source pick ties it to decision 10, now §8). |
-| AD15 | Sites state only what differs (`yaml-schema-proposals.md` P4.1). |
-| AD16 | Wiring check = an ordinary first step. |
-| AD22 | Folder layout: `catalog/` (definitions) + `assets/` (instances) with kind subfolders, vs by kind; at minimum, whether asset records stay in `instruments/` (original asset decision 22: keep; see N1). Owner, 2026-11-17 (parked): can't decide now. |
+| `part_definition`, `part_name`, `part_revision` | from the part file |
+| `uut_serial_number`, `uut_part_number`, `uut_revision`, `uut_lot_number` | what the unit said |
+| `uut_identity_source` | `reported` \| `entered` \| `config` (Y108) |
+| `station_definition`, `station_serial_number`, `station_name`, `station_hostname`, `station_location`, `station_manufacturer`, `station_model` | |
+| `fixture_definition`, `fixture_serial_number`, `fixture_manufacturer`, `fixture_model` | |
+| `sequence_id`, `profile_id` | from `--sequence`/`default_sequence`, `--test-profile`/`default_profile`; empty on bare runs |
+| `test_phase`, `machine_id`, `operator_id` | |
 
-**Config decisions:**
+Retired: `station_id`, `station_type`/`station_family`, `fixture_id`, `part_id`
+(Y64). No demotion-reason column (Y50). Flags use hyphens, columns underscores;
+a CLI flag may be a shortened column name (Y36).
 
-| ID | Question | Recommendation |
-|---|---|---|
-| O3 | `base:` merge grain (doc A7); also whether station roles merge per role (§6d) | Merge characteristics/pins/station roles by name; `name: null` removes. |
-| T3 | May a profile set a sequence's top-level params? (a hole in Y18/Y21; Y21's cascade already lists profile) | Open. |
-| ST | How a profile names a station design now that station types are station files with `base:` (Y37) | Keep the key names (`station_type:` in profiles, `station_types:` in fixtures); the value is a station design id. |
-| O5 | Validator-first release (E1), YAML reader (E2), step key + resolved-config record (E3; `sequence_id`/`profile_id` columns are settled, Y36), migration (E4), expected-vs-found instruments (E5) | As in the decisions doc §E. |
-| O6 | Cut: `tur_min` key, reserved `{setting:}` form | Cut — no requirement served. |
-| O7 | Defer (reopens settled Y13/Y21/Y25/Y27 scope): net driver-contention check (Y27), synonym autofix/CI mode (Y25), pint (Y25), YAML steps calling classes (Y13), `{param:}` inside generator args (Y21) | Recommendation: defer to after the first sequence release. |
-| O8 | (reopens Y20's `gate:` key) Home of `gate:` — separate key (Y20, `PromptConfig` shape) or an entry in `prompts` | Reuse the `prompts` shape; one home. |
-| O10 | Override grain | "Values replace" at one measurement's limit; state it once. |
-| O11 | First-week path | `testerkit init` writes a one-step sequence + `default_sequence`; the missing-limit error names the sequence and the command. |
-| O12 | "One override rule" vs its exceptions | State the order once with named exceptions: tighter guardband wins; bands innermost-wins; `base:` merge; local files. |
-| O13 | Run-record name for params and loop values: `inputs` (data model) vs "inputs" (Y13) / "conditions" (Y21) | Recommendation: use `inputs`. |
-| O14 | Is an unknown unit (`counts`, `LSB`, `%`) an error? | Open. |
-| O15 | The `steps` limit form still uses `below:`, which Y22 retires | Rewrite it with the bound shape, or fold `steps`/`lookup` into bands (reopens Y2). |
-| O16 | May a per-limit `guardband_pct` loosen the phase policy? | Open (or fold into O12). |
-| O18 | Key name for the step list (`steps:`) | Open. |
-| O19 | Vocabulary cleanup: fixture connection `instrument:` holds a role name (see AD14); reference spelling (`characteristic:` vs `*_id` vs one-key maps); UUT/DUT/part; fixture connection key + `name:` typed twice | See cohesion review §2.5. |
+### 8.2 Step columns — 13 → 10 (Y76)
 
-**Naming items:**
-
-| ID | Item |
+| Column | Notes |
 |---|---|
-| N1 | Local `uut_*` vs cloud "unit"; the local `instruments/` folder holds assets (Y43). |
-| N2 | Event field `serial` vs run column `serial_number`. |
+| `step_name` | the name as written (bare pytest: function/class name) |
+| `step_path` | names through sub-sequence calls (`temp_points/rail`); same string profiles use |
+| `step_type` | `test` \| `sequence` \| `prompt` (extensible) |
+| `step_target` | the value of `test:`/`sequence:`/`prompt:` (a prompt step's = its message text, Y87) |
+| `step_index`, start/end, `step_retry`, `step_markers`, outcome | kept |
 
-**Resolved or moved from the earlier list:** O1 → §6d (Y37); O2 → §6d (Y38);
-O4 → §8 (Y49), its T3 → §9; O9 → §4 (Y35); O17 → §8 (setpoint half);
-switching location → Deferred with D11 (Y27, Y28); switch protection → §6f
-(Y48). O3 stays open (§9).
+Dropped: `step_node_id`, `step_module`, `step_file`, `step_class`,
+`step_function`. Unique key `(step_path, step_retry, vector_outer_index)`
+unchanged.
 
-**Deferred (roadmap Later):** measurement uncertainty & signal path, including
-paired heads (power sensors, probes, preamps) — derived from each
-measurement's recorded route, nothing in sequences or tests. Also deferred:
-an always-run cleanup step (`always: true`, Y20); the friend's all-of / absent
-keyed forms (Y22); where switching is declared (Y27; designed with D11, now
-roadmap Later).
+### 8.3 Measurement columns (Y58, Y77)
 
-**Outside this redesign**, still open in `yaml-schema-proposals.md` §10:
-Proposal D6, D9, D11, D12; Fable 8.
+`name`, `characteristic` (was `characteristic_id`), `instrument_role` (was
+`instrument_name`), `instrument_channel`, `uut_pin`, `fixture_connection`,
+`spec_ref`, `limit_low`, `limit_high`, `limit_comparator`. The instrument's
+resource and all instrument data live once in `instruments[role]`
+(`instrument_resource` is removed).
+
+### 8.4 Instrument entry — one per role (Y42, Y52, Y60, Y108, Y109, Y115)
+
+Both events (run start: declared definition → role → asset; connect: live
+identity + asset by live serial) stay in the append-only log; the run row's
+`instruments[]` takes each field's latest non-empty value.
+
+| Field | Notes |
+|---|---|
+| `role` | was `name` |
+| `definition` | the definition id (was `id`, which duplicated the role) |
+| `manufacturer`, `model`, `serial_number`, `firmware`, `cal_*`, `resource_name`, `protocol`, `driver`, `mocked` | instance fields, bare (nested rule) |
+| `identity_source`, `cal_source` | `reported` \| `config` \| `none` |
+| `connected` | `true` \| `false`; a run that stops before connect keeps the declared entry with `false` |
+
+`*_source` values are the same words everywhere; the unit adds `entered`
+(Y108, Y109). Identity-check detail goes in the existing `IdentityVerified`
+event (Y43). Events follow: `InstrumentConnected`, `InstrumentDisconnected`,
+`CalibrationWarning`, `RunStarted`, step events (`step_type`/`step_target`),
+`ChannelStarted`/`ChannelDescriptor` (`instrument_resource_name`,
+`source_method`) (Y102, Y113).
+
+### 8.5 Latest key (Y83)
+
+First/latest run per `(uut_part_number, uut_serial_number, test_phase,
+sequence_id)`: adds sequence, drops station. A bare run's empty `sequence_id`
+forms its own group and never hides a sequenced run; the UI groups by sequence
+(Y29, Y83).
+
+### 8.6 Naming rule (Y80)
+
+1. `_id` identifies one thing and is not a label (generated, assigned outside,
+   or a config file name).
+2. `<kind>_definition` + `<kind>_serial_number` for hardware only.
+3. `name` = what a person named it; with a file, the thing has an id and `name`
+   is a label (`station_name`, `part_name`); with no file, the name is also the
+   reference (`step_name`, `site_name`, measurement `name`).
+4. A reference to a named entry inside a file = entry kind with owner in front
+   (`uut_pin`, `fixture_connection`, `instrument_role`; `characteristic` short
+   form, Y77).
+5. Prefix names the thing described (`uut_` = the unit and its connection
+   points); nested record fields are bare (Y52).
+6. Industry words stay whole (`serial_number`, `part_number`, `lot_number`,
+   `revision`, `manufacturer`, `model`, `hostname`, `resource_name`).
+
+Named exceptions: `test_phase` (Y35), `spec_ref`, `--test-profile`. No older
+data is kept; the schema stamp moves to the next pre-1.0 epoch (Y52).
+`resource_name` is the one word for the string a driver uses to reach a device;
+the unit's is `uut_resource_name` (Y57, Y101, Y102).
 
 ---
 
-## 10. Prototype gate (before building on §3)
+## 9. Deferred
 
-1. Two instances of one test record as two steps (not a retry).
+**To the test-code pass (Y49):** typed connection values, `vectors.values()`,
+scan/loop patterns, channel delivery, retiring `context.connections`, markers,
+`pins`, `routes`, `fixture_manager`; interface type hints, mocks from the driver
+class and the import-error rule (a stated hint with an unimportable driver =
+load error on real hardware, listed unchecked under mocks, Y40); setpoint taken
+from a characteristic in `params`; marker helpers (`testerkit_roles`,
+`characteristic()`, `connection()`); the six binding-mixture errors; fixture
+connections as test arguments; `verify(..., unit=)` units (Y72); `verify(str)`
+typed text measurements (Y75); the vector preview / `profiles show` printing
+mode and retry grain (Y47). Research kept in `.tmp/yaml-sweep/fable-asset-model.md`
+§3A–3C′.
+
+**ROADMAP Later:**
+- Net driver-contention check (Y27, Y86).
+- Synonym autofix + CI mode; pint (Y25, Y86).
+- YAML step calling a test class (Y13, Y86).
+- Inline loop step (`sweeps:` + inline `steps:`); exposing values from a group
+  (Y88).
+- `expr` formula limits (Y81); auto-answer fallback to a limit's exact `EQ`
+  nominal (Y112).
+- Asset `options:` + `*OPT?` reading + definition capability per option (Y107).
+- `testerkit.definitions` entry point for vendor packages, with id namespacing
+  (Y116).
+- Config migration tool, if needed (Y71).
+- `step_description` column if cloud reports need it (Y110).
+- Always-run cleanup step (`always: true`) (Y20); the friend's all-of / absent
+  keyed forms (Y22).
+- Measurement uncertainty & signal path, paired heads; where switching is
+  declared (Y27, Y28).
+- Cross-repo bench linking (cloud follow-up) (Y64).
+
+---
+
+## 10. Open decisions and verify during build
+
+**Open owner decisions: none.** (Y86, Y112, Y113–Y116). Unknowns that remain
+are build-time checks:
+
+**Prototype gate (before building on §3), from Y14** (start from the unmerged
+`feat/sequence-hierarchy` branch):
+1. Two instances of one test record as two steps (distinct `step_name` /
+   `step_path`), not a retry.
 2. `params` overrides a test argument that has a code default, via a supported
    pytest route.
 3. A step runs a test from an installed package.
 
-(The former item 4, a connection bound as an argument, moved with O4 to §8.)
-Start from the unmerged `feat/sequence-hierarchy` branch as reference code.
+**Other checks:**
+- Today's part `base:` merge vs the Y78 rule, so existing variants don't change
+  silently (Y78).
+- Store duplicate-key check built before profiles rely on dict keys (Y88, Y89).
+- Shipped names-and-units file exists before the dimension/unit checks (Y99).
+- `pydantic>=2.5` for the callable discriminator: verify on PyPI before bumping
+  (Y65).
+- Wheel includes the shipped YAML after the `instruments/` move; loader skips
+  code subfolders; `find_catalog_dirs` path updated (Y116).
+- Nested-struct null-fill across old/new parquet for new instrument-entry fields
+  (Y43).
+- Switch protection: the 16 tests first (Y48).
+- Fixture `pins` inherited through `base:` for the load check (Y69).
+- Fixture selection (`find_fixture_file`) and station single-file step
+  (`find_station_file`) need building; part already has `_autodiscover_part`
+  (Y96).
+- Shipped definitions use synonyms (`scope`, `fgen`, `eload`): rewrite to
+  canonical `InstrumentType` names; drop `scaffold` from six shipped generics;
+  rename the datasheets skill's fast path (Y60, Y106).
+- Session-line wording settled at build time (Y113).
+- Both auto-answer paths change (`prompts/core.py`, `api/dialogs/manager.py`)
+  (Y112).
 
 ---
 
-## 11. Retirement table
+## 11. Retirement tables
+
+### 11.1 Retired keys, folders, columns, flags
+
+| Retired | Replacement | Row |
+|---|---|---|
+| `catalog/` folder | `instruments/` | Y59 |
+| asset files `instruments/<role>.yaml` | `assets/<any>.yaml` | Y59, Y65 |
+| `src/testerkit/catalog/generic/` | `src/testerkit/instruments/` | Y116 |
+| `stations/types/`, `StationType`, `validate_station_against_type`, `settings: dict` | station definition + `base:` | Y37, Y53 |
+| sidecars `tests/<module>.yaml` | one-step sequence | Y15 |
+| profile `extends`, `facets` | sequence step, `test_phase:` | Y7, Y17 |
+| profile `phase:` | `test_phase:` | Y35 |
+| profile `tests:` | `steps:` dict | Y89 |
+| profile `station_type:`, fixture `station_types`, `station_family` | `stations: [...]` | Y90, Y69, Y64 |
+| profile `verify_requires_limit` | `phases.<p>.limits` | Y91 |
+| `--strict-traceability` | `phases.<p>.traceability` | Y98 |
+| phase `guardband_pct`, `tur_min`, `--guardband` | per-limit `guardband_pct` | Y82 |
+| `--part` | `--uut-part-number` | Y31 |
+| facet flags | `--test-profile`, `--test-phase` | Y17 |
+| `gate:`, `expect:`, `confirm:` step, `prompt_type: input` | `prompt:` step, singular `limit:`, `text` | Y75 |
+| step key `id:` | `name:` | Y76 |
+| `aliases:` (dormant) | `roles:` | Y46 |
+| `id:` key on definitions; `name:` in dict entries | file name; dict key | Y64, Y103 |
+| `catalog_ref`, interim `model:` / `instrument_id:` | `definition:` | Y60 |
+| role `resource:` / `resource` | `resource_name` | Y57 |
+| role `channels:`; station `supported_phases` | fixture `instrument_channel`; profile/fixture `stations:` | Y105, Y104 |
+| asset `id`, `protocol`, `driver`, `resource`, `info.*`, `calibration.*` | per-kind asset fields | Y65, Y38 |
+| `scaffold:` | optional `datasheet:` | Y106 |
+| role-name join of asset to station | lookup by definition + serial | Y38, Y61 |
+| fixture `part_id`, `part_family`, `part_revision`; connection `instrument:`; route `switch:`; `uut_resource` | `parts:`, (none), `instrument_role`, `switch_role`, `uut_resource_name` | Y69, Y60, Y101 |
+| part pin `name:`, `role:` | `designator:`, `type:` | Y114 |
+| `min`/`max`/`above`/`below` | `low`/`high` + `comparator` | Y22, Y24 |
+| limit forms `lookup`, `steps`; `expr` | bands; `expr` deferred | Y81 |
+| bands first-match order | covered subsets | Y34 |
+| `linspace`/`arange`/`logspace`/`geomspace`/`range`, positional lists, `"a:b:c"` | `linear`/`logarithmic`/`repeat` | Y11 |
+| run `part_id`, `station_id`, `fixture_id`, `station_type` | `*_definition` | Y64 |
+| step `step_node_id`, `step_module`, `step_file`, `step_class`, `step_function` | `step_target`, `step_type` | Y76 |
+| measurement `characteristic_id`, `instrument_name`, `instrument_resource` | `characteristic`, `instrument_role`, read from `instruments[role]` | Y77, Y52, Y58 |
+| `instruments[].name`, `.id`, `.resource` | `role`, `definition`, `resource_name` | Y52, Y60, Y57 |
+| `ChannelStarted.resource`, `.method` | `instrument_resource_name`, `source_method` | Y102 |
+| `TESTERKIT_UUT_RESOURCE` | `TESTERKIT_UUT_RESOURCE_NAME` | Y113 |
+| `~/.testerkit/config.yaml` station setting; `.testerkit/local.yaml` bench facts | project files written by `setup` | Y62 |
+| `A4` ("`mock_instruments` leaves `testerkit.yaml`") | stays; profiles may set it | Y73 |
+| `testerkit station init` / `update` / `validate` | `station setup` / `station check` | Y68 |
+| demotion-reason field | derivable from existing columns | Y50 |
+| `_auto_confirm` first choice / empty string | `auto_answer(s)` | Y75, Y112 |
+
+### 11.2 Old IDs
 
 | Old ID | Now |
 |---|---|
-| S1, S2 | §3.1, §3.2 (tests reusable; step instances) |
-| S3 | §4 (profiles override the sequence) |
-| Y1, Y4, Y5 | Context; Y4 narrowed by Y22 (keys only; friend's model kept via sparse bands, §5.2) |
-| Y2 | P4, §5.5 |
-| Y3, Y6 | §3.5 |
-| Y7 | §4 (no profile `extends`), §5.6 |
-| Y8, Y19 | §3.6 |
-| Y9 | §6 |
-| Y10 | P6, §6 |
-| Y11 | P5, §3.5 |
-| Y12 | §3.2, §3.5, §3.7 — its by-name flow is **retired** by Y21 / P8 |
-| Y13 | §3.3, §3.4 |
+| S1, S2, S3 | §3.1, §3.2, §4 |
+| Y1, Y5 | context |
+| Y2 | P4, §5.2 (narrowed by Y81) |
+| Y3, Y6, Y11, Y12, Y47 | §3.5 |
+| Y4 | context; keys only (Y22), friend's model via bands (§5.3) |
+| Y7, Y16, Y17, Y18 | §4 |
+| Y8, Y19, Y20 | §3.7 (`gate:` replaced by Y75) |
+| Y9, Y33 | §6 (`.testerkit/`), §7.12; Y9 amended by Y62, Y73 |
+| Y10 | P6, §1.2 |
+| Y13, Y21 | §3.3, §3.4, §3.10–3.12; profile-path clause replaced by Y88/Y89 |
 | Y14 | §3.1, §10 |
-| Y15 | §3.9 |
-| Y16, Y17, Y18 | §4 |
-| Y20 | §3.6; always-run cleanup → Deferred |
-| Y21 | P8, §3.4, §3.7, §3.8 |
-| Y22 | §5.1, §5.2 |
-| Y23 | First-match rule **replaced** by Y34 (covered subsets); its flat sparse list, fallback and gap rules stand — §5.2 |
-| Y24 | §5.1, §5.3 — its dimension-name "no aliases" is **retired** by Y25 (`min`/`max` stay rejected, §5.1) |
-| Y25 | §5.3 |
-| Y26 | §6; its `tur_min` check retired by Y28; the key itself is O6; signal-path item → Deferred |
-| Y27 | §5.4 (incl. electrical rule); net check → O7; setpoint reference → §8 |
-| Y28 | P9, §6, Deferred; withdraws D7 and D11 |
-| Y29, Y30 | §3.8 |
-| Y31 | §6a |
-| Y32, Y33 | §6b, §6 (`.testerkit/`) |
-| Y34 | §5.2 |
-| Y35 | §4, §7 |
-| Y36 | §7 |
-| Y37, Y38, Y39 | §6c, §6d |
-| Y40 | §6d (driver location); its D19 part → §8 (Y49) |
-| Y41, Y42, Y43 | §6d; Y43 naming item → N1 |
-| Y44, Y45 | §6e (and §6 phase policy) |
-| Y46 | §3.2, §6d |
-| Y47 | §3.5 (existing behaviour only); guardrails → §8 |
-| Y48 | §6f |
-| Y49 | §8 and the scope line at the top |
-| Doc A1 / A2 / A4 / A6 | §3.1 / §3.9 / §6 / §6 |
-| Doc A3 / A5 | §6d (Y37 / Y38) |
-| Doc A7 | O3 (§9); §5.6 |
-| Doc B1 / B2 / B3 / B4 / B5 / B6 | §3.4 / §3.6 / §3.6 / §3.7 / §3.8 / §3.1 (name "sequence", used by Y12/Y14) |
-| Doc C1–C5 | §4 |
-| Doc C6 | §4 (key is `test_phase`, Y35) |
-| Doc D1, D3, D5 | §5.1 / §5.1 / §5.2 |
-| Doc D2 | §5.2 (replaced by covered subsets, Y34) |
-| Doc D4, D10 | §5.3 |
-| Doc D6 | §5.5 |
-| Doc D7 | Withdrawn (Y28) |
-| Doc D8 | §6 |
-| Doc D9 | §5.4 |
-| Doc D11 | Withdrawn from this pass (Y28); Deferred (roadmap Later) |
-| Doc E1, E2, E4, E5 | O5 |
-| Doc E3 | §7 (`sequence_id`, `profile_id`, Y36); rest in O5 |
-| Asset 1 | §6d (Y37) |
-| Asset 2 | §6d (Y38) |
-| Asset 3 | §6d (Y38, Y39) |
-| Asset 4, 5, 6 | §6d (Y41, Y42, Y43) |
-| Asset 7, 8 | §6e (Y44, Y45) |
-| Asset 9 | §6d (Y46) |
-| Asset 10, 11, 13, 17, 18, 20 | §8 (Y49) |
-| Asset 12, 14, 15, 16, 22 | §9 (AD12, AD14, AD15, AD16, AD22) |
-| Asset 19 | §8 (Y40 D19, moved by Y49) |
-| Asset 21 | Replaced by Y46 → §6d |
-| Proposal D1–D14 (`yaml-schema-proposals.md` §10) | Mapped in the decisions doc's retirement table; superseded by this page, except items the decisions doc marks "not here" (Proposal D6, D9, D11, D12; Fable 8), which stay open in `yaml-schema-proposals.md` §10 |
-| Fable decisions 1–15 | Mapped in the decisions doc's retirement table; superseded by this page |
+| Y15 | §3.13 |
+| Y22–Y25 | §5.1, §5.3, §5.4 (Y23 first-match replaced by Y34) |
+| Y26 | §6 (guardband/`tur_min` retired by Y28, Y82) |
+| Y27 | §5.5 |
+| Y28 | P9, §9 |
+| Y29, Y30 | §3.12, §8.5 |
+| Y31, Y96 | §1.3, §7.11 |
+| Y32, Y61 | §7.5, §7.12 |
+| Y34 | §5.3 |
+| Y35, Y36 | §4, §8.1 |
+| Y37, Y56, Y63 | §5.6, §7.6 |
+| Y38, Y39, Y40, Y41 | §7.4–§7.5 (key names replaced by Y60) |
+| Y42, Y43, Y52, Y115 | §8.4 |
+| Y44, Y84 | §7.10 |
+| Y45, Y67, Y69, Y70, Y100, Y101 | §7.8 |
+| Y46 | §3.2, §7.7 |
+| Y48 | §7.13 |
+| Y49 | scope line, §9 |
+| Y50 | P2, §8.1 |
+| Y51, Y76 | §3.2, §3.3, §8.2 |
+| Y53 | §1.1, §3.4 |
+| Y54, Y55, Y74, Y94 | §3.4, §4 |
+| Y57, Y58, Y102 | §8.3, §8.6 |
+| Y59, Y60, Y64, Y65, Y66, Y116 | §1.2, §7.1–§7.4 |
+| Y62 | §7.6 |
+| Y68, Y70, Y71, Y106, Y107 | §7.9, §9 |
+| Y72, Y99 | §5.4, §6 |
+| Y73 | §6 |
+| Y75, Y112, Y113 | §3.8, §3.9 |
+| Y77, Y80, Y108, Y109 | §8.3, §8.6, §8.4 |
+| Y78, Y79 | §1.5, §5.6, §4 |
+| Y81, Y82, Y91, Y93, Y98 | §5.2, §6 |
+| Y83 | §8.5 |
+| Y85, Y87 | §7.14, §10 |
+| Y86 | §9 |
+| Y88, Y89, Y95 | §3.3, §4 |
+| Y90, Y92, Y97, Y104, Y105, Y110, Y111, Y114 | §4, §3.6, §7.1, §5.7 |
+| Decisions-doc A/B/C/D/E rows, Asset 1–22, O/T/AD ids | mapped by the rows above; see the decisions doc's retirement table. AD12, AD15, AD16 and O5 E1/E2 have no row (§12) |
+| Proposal D1–D14, Fable 1–15 | mapped in the decisions doc; superseded by this page except Proposal D6, D9, D11, D12 and Fable 8 (§12) |
+
+---
+
+## 12. Conflicts found
+
+Where rows disagree or are silent. Not resolved here.
+
+1. **Profile step-name matching across sequences.** Y88: a key matching steps
+   in more than one scoped sequence = load error ("one profile per sequence").
+   Y89: a name (no `/`) matches "that step wherever its sequence runs"; Y94
+   requires only at least one match. No row says whether Y88's error survives.
+2. **Serial prompting by phase.** Y32: other phases prompt the serial always.
+   Y98: `traceability: optional` asks serials "only if configured"; `required`
+   asks them. No row says which phases keep today's always-ask or what
+   "configured" means (Y113 only says development needs no serial).
+3. **Machine-local files.** Y9/Y33 give `.testerkit/local.yaml` a `data_dir`
+   override and `~/.testerkit/config.yaml` a server URL and fallback data dir.
+   Y62 removes only station/bench facts and says `machine_id` is the only
+   machine-wide fact. Whether `data_dir`, server URL and the session-start
+   banner (Y9) survive is not stated.
+4. **Asset decisions with no row.** AD12 (exactly one connection per pin;
+   Y69/Y100 cover only "role exists on the station"), AD15 (sites state only
+   what differs; Y101 covers only `uut_resource_name` per site), AD16 (wiring
+   check as an ordinary first step).
+5. **Old O5 items.** E1 (validator-first release) and E2 (YAML reader) have no
+   row; E3 is covered by Y36/Y76, E4 by Y71, E5 by Y41.
+6. **Proposal D9 / D6.** The decisions doc says Proposal D6, D9, D11, D12 and
+   Fable 8 stay open in `yaml-schema-proposals.md` §10, yet D9 maps to Y27
+   (direction settled) and D6 to the advanced limit forms (Y81). Not reconciled
+   in any row.
+7. **Command-line tier of the override order.** Y79 ends the order with
+   "command line", but no row lists which options override step/profile fields
+   (only `--sequence`, `--test-profile`, `--test-phase`, `--mock-instruments`,
+   `--auto-confirm`, identity inputs, `--fixture`, `--station` exist).
+8. **CLI/MCP command names.** Y87 says CLI commands and MCP kinds follow the
+   folder renames but no row lists the exact names.

@@ -31,7 +31,16 @@ Columns: old → new, kind, decision row, note. "removed" = retired.
 |---|---|---|---|
 | `catalog/` → `instruments/` | folder | Y59 | holds instrument definitions |
 | `instruments/<role>.yaml` (asset files) → `assets/<any>.yaml` | folder | Y59, Y65 | one file per physical copy; file name free |
-| `src/testerkit/catalog/generic/` → shipped instrument library | folder | Y59 (implied) | package folder name not stated |
+| `src/testerkit/catalog/generic/*.yaml` → `src/testerkit/instruments/*.yaml` | folder | Y116 | `catalog/` and `generic/` gone; `generic_` file prefix stays; Python imports unchanged (`from testerkit.instruments.base import Instrument`); wheel must include the YAML |
+| definition-root convention: any directory holding kind-named folders (`instruments/`, `parts/`, `fixtures/`, `stations/`) — project root, Python package root, TesterKit's package root | convention | Y116 | lookup = union (project + registered packages + TesterKit); duplicate id anywhere = load error naming both sources (Y64); loader does not descend into code subfolders (`observers/`, `discovery/`) |
+| part `pins:` entry `name:` → `designator:` | key | Y114 | the board's pin designator ("J1.1", "TP5"); the dict key stays the logical pin name |
+| part `pins:` entry `role:` → `type:` | key | Y114 | `signal\|ground\|power\|reference` (`PinRole`); type = category (Y56, Y60) |
+| ← new `instruments[].connected: true\|false` (run entry) | nested field | Y115 | Y42's declared → observed state; independent of `identity_source`; run that stops before connect keeps the entry with `false` |
+| event `RunStarted` `part_id`/`station_id`/`fixture_id` → `part_definition`/`station_definition`/`fixture_definition`; `station_type` dropped | event field | Y113 (Y64) | |
+| event `InstrumentDisconnected` / `CalibrationWarning` `instrument_id` → follow the instrument entry (`role`, `definition`, `serial_number`) | event field | Y113 | |
+| step events: code-identity fields (`node_id`, `file`, `module`, `class_name`, `function`) dropped; carry `step_type` / `step_target` | event field | Y113 (Y76) | |
+| starter `pyproject.toml` `addopts`: `--station` and `--uut-serial` removed | key | Y113 (Y96, Y98) | one station used automatically; development needs no serial |
+| env `TESTERKIT_UUT_RESOURCE` → `TESTERKIT_UUT_RESOURCE_NAME` | env | Y113 (Y87, Y101) | set per site by `execution/site_runner.py` |
 | `stations/types/` → removed | folder | Y37 | a design is a station file; benches use `base:` |
 | `tests/<module>.yaml` sidecar → removed | file kind | Y15 | replaced by a (one-step) sequence |
 | ← new `sequences/<id>.yaml` | file kind | Y14 | `pytest --sequence <id>` |
@@ -371,9 +380,9 @@ name: Demo 3.3 V Buck Converter    # label (Y80)
 revision: A                        # present = this revision only (Y31)
 description: 5 V to 3.3 V buck converter, 500 mA max.
 pins:                              # dict by name; no `name:` inside an entry (Y103)
-  TP_VIN:  {net: VIN_5V}           # the board label `name: TP1` has no key now: section 6
-  TP_VOUT: {net: VOUT_3V3}
-  TP_GND:  {net: GND}
+  TP_VIN:  {designator: TP1, net: VIN_5V}     # was `name: TP1` (Y114)
+  TP_VOUT: {designator: TP2, net: VOUT_3V3}
+  TP_GND:  {designator: TP3, net: GND, type: ground}   # `type:` was `role:` (Y114); default signal
 characteristics:
   input_voltage:
     function: dc_voltage
@@ -392,6 +401,7 @@ characteristics:
 ```
 
 - `pins:` / `characteristics:` entries: the dict key is the name, written once; a `name:` inside an entry = load error naming the key (Y103).
+- Pin fields: `name:` → `designator:` (the board's pin label, kept), `role:` → `type:` (`signal|ground|power|reference`) (Y114).
 - `id:` removed; the file name `buck_3v3` is the id (Y64). Run column `part_id` → `part_definition` (Y64).
 - `part_number` + `revision` are the natural key; two files claiming one pair = load error (Y31, Y66). A file without `part_number:` falls back to its file name, not `id` (Y87).
 - Class `Part` → `PartDefinition` (Y65, implied).
@@ -1138,7 +1148,7 @@ steps:
 - Plural = map keyed by name (`limits`, `prompts`, `params`, `sweeps`); singular = one value (`prompt`, `test`, `sequence`, `limit`) (Y75).
 - `gate:` and `expect:` are retired; plural `limits:` on a prompt step is retired; "declined → TERMINATED" is retired: a wrong answer is FAILED, operator Stop/cancel/timeout is TERMINATED with cleanup (Y75).
 - No limit → DONE; meets → PASSED; misses → FAILED with the default `on_fail: continue`; protection is `requires:` (Y75).
-- A prompt step accepts only `name`, `prompt`, `params`, `sweeps`, `requires`, `on_fail` (Y75, Y76), plus `description` (Y110) and `auto_answer` (Y112); anything else = load error. (No row restates the full key list after Y110/Y112; section 6.)
+- A prompt step accepts only `name`, `prompt`, `params`, `sweeps`, `requires`, `on_fail`, `description`, `auto_answer`; anything else = load error (Y113 = Y75(9) + `description` Y110 + `auto_answer` Y112).
 - Recorded: every answer as a typed output; a judged number also as a measurement named by the step name (or the `prompts:` key). Text answers are not measurements (Y75).
 - A `limit:` in a `prompts:` entry plus the same name in the test's `limits:` = load error (Y75).
 - A prompt step with its own `sweeps:` cannot be an `{output:}` source; use a looped sub-sequence (Y75).
@@ -1289,6 +1299,7 @@ steps:
 - `verify_requires_limit` is gone; the phase brings it: `phases.<phase>.limits: required | optional` (Y91). `runner:` stays with `addopts`; `markexpr`/`keyword` stay forbidden (Y92, Y18).
 - `auto_confirm:` is the CI switch (Y112); `auto_answer:` / `auto_answers:` are plain-value step overrides (Y112, Y79).
 - A profile may change any step field, `skip: true` (SKIPPED with reason), override `on_fail`, set `test_phase`/`fixture`. It may not add or reorder steps, skip a required step (error), or use `markexpr`/`keyword` (Y18).
+- A profile override of a prompt step's dialog replaces the whole `prompt:` value; only `auto_answer` sits outside it as a plain step-level value (Y113, Y79).
 - Override grain: a keyed map (`limits`, `params`, `prompts`) merges by key; a named entry replaces whole (cannot change only `high`); unnamed entries untouched; `name: null` removes (Y79). Hence the sequence supplies a default limit for the profile to replace (every target must exist, Y18).
 - Phase of a run: profile `test_phase` → `--test-phase`/`TESTERKIT_TEST_PHASE` → `development`; a profile plus a different flag = error (Y18 C6, Y35). Demotion to `development` (dirty git, mocks) stays; no reason field is recorded (Y50).
 - Selection: `--sequence <id>` + `--test-profile <name>` (or `default_profile`) (Y17).
@@ -1302,7 +1313,7 @@ Today (`src/testerkit/init.py`, `src/testerkit/cli/project.py`):
 | Tier | Writes today |
 |---|---|
 | `bringup` | dirs `tests/`, `reports/`; `pyproject.toml`; `tests/conftest.py` (MagicMock `dmm`/`psu`); `testerkit.yaml` (`name:` only); `.gitignore`, `README.md`, `.vscode/`; `tests/test_smoke.py` + sidecar `tests/test_smoke.yaml` |
-| `bench` | bringup's base plus dirs `parts/ stations/ fixtures/ instruments/`; `stations/starter_station.yaml`; `parts/example_part.yaml`; `fixtures/example_fixture.yaml`; per-role asset files `instruments/psu.yaml`, `instruments/dmm.yaml`; `tests/test_example.py` (inline `testerkit_sweeps` + `testerkit_limits` markers); `testerkit.yaml` with `data_dir`, `default_station`, `default_fixture`, `mock_instruments: true`; `pyproject.toml` `addopts = "-v --station=starter_station --mock-instruments --uut-serial=STARTER001"` |
+| `bench` | bringup's base plus dirs `parts/ stations/ fixtures/ instruments/`; `stations/starter_station.yaml`; `parts/example_part.yaml`; `fixtures/example_fixture.yaml`; per-role asset files `instruments/psu.yaml`, `instruments/dmm.yaml`; `tests/test_example.py` (inline `testerkit_sweeps` + `testerkit_limits` markers); `testerkit.yaml` with `data_dir`, `default_station`, `default_fixture`, `mock_instruments: true`; `pyproject.toml` `addopts = "-v --station=starter_station --mock-instruments --uut-serial=STARTER001"` (the `bringup` tier's `pyproject.toml` is the base) |
 | `factory` | as read from the code, `--tier factory` writes only the base scaffold: the starter files are written when `tier == "bench"` or `--starter`, and no code writes profiles. The CLI help and docstring say "bench + profiles" |
 
 After (Y85): tiers `bringup` / `bench` / `factory` keep their names; each passes
@@ -1358,7 +1369,7 @@ steps:
 ```yaml
 # parts/example_part.yaml            # as today minus `id:` (Y64)
 name: Example Part
-pins: {TP_VOUT: {net: VOUT_3V3}}   # no inner `name:` (Y103)
+pins: {TP_VOUT: {designator: TP2, net: VOUT_3V3, type: signal}}   # `designator:` / `type:` (Y114); no inner `name:` (Y103)
 characteristics:
   output_voltage:
     function: dc_voltage
@@ -1386,7 +1397,7 @@ phases:
 - Placeholder resource names such as `TCPIP::192.168.1.100::INSTR` would be `resource_name:` if kept (Y57); illustrative placeholders stay (Y87).
 - `fixtures/example_fixture.yaml`: `part_id` → `parts:` (Y69); `instrument:` → `instrument_role:` (Y60); no `stations:` = any station (Y100).
 - Today the `bringup` tier writes `tests/test_smoke.py` + `test_smoke.yaml`; `init` writes `tests/test_example.py` with inline markers and no sidecar (Y85, Y87). The one-step `sequences/example.yaml` shown above restates nothing; Y85 says only "one-step sequence", so the markers stay in code (cascade: code default < sequence, Y15).
-- Where today's `pyproject.toml` `addopts = "... --station=starter_station --uut-serial=STARTER001"` go: section 6.
+- Starter `pyproject.toml` (all tiers): `addopts` drop `--station=starter_station` (one station used automatically, Y96) and `--uut-serial=STARTER001` (development needs no serial, Y98); `-v --mock-instruments` stay (Y113).
 - Selection on a fresh `bench` clone: one station file, one fixture file, one sequence; the session lines are in 3.11 (Y96).
 
 ---
@@ -1586,6 +1597,7 @@ cal_due: "2027-01-01"
 cal_last: "2026-01-01"
 cal_certificate: CAL-PSU-2026-001
 cal_lab: In-house
+connected: true                      # new: true | false, observed state (Y115, was Y42's declared → observed); independent of identity_source
 identity_source: reported            # new: reported | config | none (Y43; value `instrument` became `reported`, Y108)
 cal_source: config                   # new: reported | config | none (Y43, Y109)
 mocked: false
@@ -1593,6 +1605,7 @@ mocked: false
 
 - Both events stay in the append-only log: run start = declared (definition → role → asset); connect = live identity + asset by live serial. The run row's entry takes each field's latest non-empty value (Y42).
 - `identity_source: config` = a pin existed but nothing reported; `none` = no report and no pin (Y61). `cal_source: reported` only when the driver has the optional attribute `cal_due` (Y84, Y109); a conflict with the asset record stops the run under the cal gate (Y44).
+- `connected: true` after connect; a run that stops before connect keeps the declared entry with `connected: false`; `identity_source: config` + `connected: true` = connected but cannot report identity (Y115).
 - No `asset_id`; identity is manufacturer + model + serial_number (Y43).
 - Identity-check detail goes in the existing, never-emitted `IdentityVerified` event (Y43).
 
@@ -1639,6 +1652,25 @@ definition: generic_dmm              # Y52 ("same renames on the event"), Y60 (i
 resource_name: TCPIP::192.168.1.102::INSTR   # Y57
 serial_number: MY53001234            # Y52 bare instance field; run entry uses `serial_number` (Y87)
 ```
+
+Other events (Y113):
+
+```yaml
+# before: RunStarted
+part_id: buck_3v3
+station_id: bench_07
+station_type: bench
+fixture_id: buck_3v3_bench
+# after
+part_definition: buck_3v3            # Y113, Y64
+station_definition: bench_07         # Y113, Y64
+fixture_definition: buck_3v3_bench   # Y113, Y64
+                                     # station_type dropped (Y113, Y64)
+```
+
+- `InstrumentDisconnected` / `CalibrationWarning`: `instrument_id` → the instrument entry's `role`, `definition`, `serial_number` (Y113).
+- Step events: carry `step_type` / `step_target`; the code-identity fields (`node_id`, `file`, `module`, `class_name`, `function`) are dropped (Y113, Y64, Y76).
+- `TESTERKIT_UUT_RESOURCE` (set per site) → `TESTERKIT_UUT_RESOURCE_NAME` (Y113, Y87, Y101).
 
 Channel events (Y102). Channels can stream with no run, so the source is kept
 on the channel itself:
@@ -1730,15 +1762,11 @@ names, env vars → Y87. 13 class names → Y87. 14 `auto_answer` placement →
 Y112. 15, 16, 17 → Y87 (placeholders stay; `test_example.py`; canonical
 `type:` names).
 
-**Still undecided:**
+**Resolved by Y113-Y116.** Part pin label → Y114 (`designator:`). Events other
+than channels, Y42's state field → Y113, Y115 (`connected`). Prompt step key
+list, profile override of a prompt dialog, starter `addopts`, session-line
+wording, `TESTERKIT_UUT_RESOURCE` → Y113. Shipped package folder → Y116.
 
-1. **Part pin label.** Today `pins:` entries carry `name: TP1` (the board label). Y103 makes any `name:` inside a dict entry a load error, including `pins:`. No row says where the label goes (a `description:`? nowhere?).
-2. **Events other than channels.** Y102 renames `ChannelStarted`/`ChannelDescriptor` only. No row renames `InstrumentDisconnected`/`CalibrationWarning` `instrument_id`, `RunStarted` (`part_id`, `station_id`, `station_type`, `fixture_id`), or the step events' code-identity fields (`node_id`, `file`, `module`, `class_name`, `function`) against Y76's dropped columns. Y42's "entry state `declared` → `observed`" still has no named field.
-3. **Prompt step key list.** Y75(9) lists the keys a prompt step accepts; Y110 (`description`) and Y112 (`auto_answer`) add two. No row restates the list. 3.8 assumes the union.
-4. **Profile override of a prompt step's dialog fields** (`message`, `limit`, `choices`). Y75 says "profile overrides prompt fields by step id"; Y112 shows only `auto_answer` as a plain step-level value. The shape for overriding the dialog itself is not stated.
-5. **Starter `addopts`.** Today's `pyproject.toml` writes `--station=starter_station --uut-serial=STARTER001`; Y85 does not say whether they stay (Y96 makes `--station` unnecessary with one station file).
-6. **Session-line wording.** Y96 fixes what a line says (what and why), not its text; 3.11 is illustrative.
-7. **Shipped package folder** `src/testerkit/catalog/generic/`: Y59 names only the project folder; Y87 covers CLI and env names, not this.
-8. **Env var `TESTERKIT_UUT_RESOURCE`** (set per site by `execution/site_runner.py:67`): Y101 renames the key; no row renames the env var (Y87 says `TESTERKIT_<FLAG>` for flags only).
+**Still undecided:** none.
 
 Not open, but stale: `config-design.md` still shows `gate:` (§3.2/§3.6), role keys `instrument_id:`/`serial:` (§6d), `station_type:` on profiles (§4, §6), `mock_instruments` leaving `testerkit.yaml` (§6), and `guardband_pct`/`tur_min` in `phases:` (§6). The log wins: Y75, Y60, Y64, Y73, Y82.
