@@ -1,7 +1,7 @@
 # TesterKit configuration — final design
 
 **This page is the single current statement of the config redesign.** It is
-built from the decision log `sequences-and-yaml.md` (rows Y1–Y128; later rows
+built from the decision log `sequences-and-yaml.md` (rows Y1–Y132; later rows
 win where they say amends / replaces / retires). That log is history. The
 companion `config-before-after.md` has the full rename table and before/after
 examples; this page cross-references it instead of repeating them.
@@ -13,7 +13,7 @@ numpy-named generators.
 **Scope of this pass (Y49):** YAML/config, data records and engine behaviour.
 Test code keeps today's API; its simplification is a later pass (§9).
 
-**Status:** all owner decisions are made (Y86, Y112, Y117–Y128). There are no
+**Status:** all owner decisions are made (Y86, Y112, Y117–Y132). There are no
 open owner decisions. What remains is build-time checking (§10). The
 "Conflicts found" list (§12) is fully resolved; no conflicts remain.
 
@@ -65,7 +65,7 @@ the only one that exists → stop.
 | Station | `--station` / `--station-serial` → hostname match → `default_station` → only station definition → error |
 | Fixture | `--fixture` → profile `fixture:` → `default_fixture` → no step needs one: none → only fitting definition → several: ask (UI) or error (development) → none: error |
 | Sequence | `--sequence` → the profile's `sequence:` → `default_sequence` → no sequence (plain pytest run); never auto. `--sequence X` with a profile bound to another sequence = error naming both (Y119, Y118); `--no-sequence` with a profile bound to a sequence = error naming the profile (Y125) |
-| Profile | `--test-profile` → `default_profile` → never auto |
+| Profile | `--test-profile` → `default_profile` → never auto; profiles present but none selected = run with no profile + a tip line, not an error (Y132) |
 
 Every choice is announced in one session line naming what and why, e.g.
 `sequence buck (from profile buck_characterization)` (Y119). Adding a
@@ -173,8 +173,15 @@ pytest module, never generated at run time. Gated on the prototype (§10).
 
 A test or call step carries today's marker fields — `limits`, `params`,
 `sweeps`, `mocks`, `retry`, `prompts`, `characteristics`, `connections` — plus
-`requires`, `on_fail`, `roles`, `description`, `auto_answers`, `runner` (Y12,
-Y13, Y46, Y49, Y92, Y110, Y112). Wiring keys stay as today (Y49).
+`requires`, `on_fail`, `roles`, `description`, `auto_answers`, `marks` (Y12,
+Y13, Y46, Y49, Y110, Y112, Y128–Y131). `marks:` is a list of single-key plugin
+marks (e.g. `[{timeout: 600}]`); a TesterKit mark or `parametrize` = load error;
+reference "escape hatch" only (Y128, Y129, Y130). Config marks are prepended, so
+for single-valued marks (`timeout`, `flaky`) they beat the code's decorators;
+accumulating marks (`usefixtures`, `filterwarnings`) add up; config vs config:
+the list replaces whole across sequence default → step → profile (Y131, Y78,
+Y79). `profiles show` and the step's run-report entry list the effective marks
+per test (Y131). Wiring keys stay as today (Y49).
 
 **3.3 Names.** `name:` is identifier-style, unique per level (a sequence's
 top-level steps, or one group's children), no `/` (Y76, Y88, Y89). `description:`
@@ -231,12 +238,12 @@ children (Y88). Paths exist only in data (`step_path`) and as profile keys
   vector. No `loop:` key.
 
 **3.6 Sequence-wide defaults.** A sequence's top level accepts the marker
-fields a step does — `limits`, `retry`, `prompts`, `mocks`, `runner`, plus
+fields a step does — `limits`, `retry`, `prompts`, `mocks`, `marks`, plus
 `params`, `sweeps` — as defaults for its test steps. Keyed maps merge by key;
 a step's `v_rail` replaces the sequence's whole. A call step carries the same
 fields; they apply to the callee's test steps at the "calling step" tier. The
 caller's own sequence-level defaults do not flow into the callee. Prompt steps
-keep their own singular `limit:`. (Y111, Y78, Y79)
+keep their own singular `limit:`. (Y111, Y129, Y130, Y78, Y79)
 
 **3.7 Flow control.** (Y8, Y19, Y20, Y75)
 - `requires: [names]` — running X also runs what X requires, transitively, in
@@ -244,7 +251,7 @@ keep their own singular `limit:`. (Y111, Y78, Y79)
   A failed requirement → X SKIPPED with the reason. Requiring a later step, a
   cycle, or a profile-skipped step = load error.
 - `on_fail: continue` (default for every step type) | `stop`, at sequence, step
-  or profile-by-name. `stop` = pytest `-x` semantics, after retries; inside a
+  or profile by step path (Y118). `stop` = pytest `-x` semantics, after retries; inside a
   loop or call it ends the run unless the calling step says `continue`.
 - `gate:` is retired: an operator prompt is a `prompt:` step (Y75).
 
@@ -259,7 +266,7 @@ keep their own singular `limit:`. (Y111, Y78, Y79)
   against `choices`. A `limit:` in a `prompts:` entry plus the same name in the
   test's `limits:` = load error.
 - Outcomes: no limit → DONE; meets → PASSED; misses → FAILED (default
-  `on_fail: continue`; steps that `require:` it are SKIPPED); operator
+  `on_fail: continue`; steps that `requires:` it are SKIPPED); operator
   Stop/cancel/timeout → TERMINATED, cleanup runs.
 - Recorded: every answer as a typed output; a judged number also as a
   measurement named by the step name (or the `prompts:` key); text answers are
@@ -334,7 +341,14 @@ one-step sequence. No sidecar migration (no users). (Y15)
 | `mock_instruments:` | whole-run mock switch | Y73 |
 | `auto_confirm:` | CI switch (§3.9) | Y112 |
 | `on_fail:` | default | Y18 |
-| `runner:` | one key, `addopts`, written as on the command line / in `pytest.ini`; `-m`/`-k`/paths inside it allowed only in a profile without `sequence:` (`markexpr`/`keyword` are not keys) | Y92, Y120, Y128 |
+| `description:` | optional readable text (internal) | Y110 |
+
+No `runner:` and no `addopts:` in a profile (Y129, Y130). A profile containing
+`addopts:` = load error naming where the option goes: `pytest.ini` /
+`pyproject.toml` for project-wide options, the command line for per-run options
+(CI `--junitxml`, `-n`, `-x`, `-m`) (Y130). The only pytest-related TesterKit key
+is step / sequence-default `marks:` (§3.2); nothing pytest-related in
+`testerkit.yaml` (Y130).
 
 - **One profile, one sequence** (Y118). A profile names at most one
   `sequence:`. Running it against a different sequence = error naming both.
@@ -350,19 +364,19 @@ one-step sequence. No sidecar migration (no users). (Y15)
   what each key matched (Y118, Y94). Y88's cross-sequence error and Y89's
   name-vs-path meanings no longer exist (Y118).
 - **A profile without `sequence:`** carries run settings (`test_phase`,
-  `stations`, `fixture`, `mock_instruments`, `auto_confirm`, `runner`,
+  `stations`, `fixture`, `mock_instruments`, `auto_confirm`,
   `description`) and works with any sequence; it selects nothing (Y118, Y119).
   `params:` there = load error (Y118). It may have `steps:` for discovered
   tests: keys are the plain run's step paths (test name, `Class/method`, Y76) or
   a pytest node id (`tests/psu/test_rail.py::test_rail`); a name matching more
   than one collected test = load error naming the node ids to use; a key
   matching nothing = load error, except a test excluded by the run's selection,
-  which is simply unmatched and `profiles show` lists (Y120, Y94).
-- **Selection** — without a sequence, pytest's own selection is allowed
-  (`-m`, `-k`, test paths inside `runner.addopts`); command-line selection
-  combines as pytest combines `addopts`. In a profile WITH `sequence:`, `-m`,
-  `-k` or test paths inside `addopts` = load error: the sequence decides what
-  runs (Y120, Y128, Y18).
+  which is simply unmatched and `profiles show` lists (Y120, Y94). Its step
+  settings for discovered tests stay; "a sequence-less profile may bundle pytest
+  selection" is dropped (Y130).
+- **Selection** — a profile never carries pytest selection (Y130). A named,
+  repeatable selection is a sequence; an ad hoc one is `pytest -m` / `-k` / paths
+  on the command line (Y130, Y18).
 - A profile is the only place that may reach inside a called sequence (Y89,
   Y118).
 - **May:** change any step field; `skip: true` (SKIPPED with reason); override
@@ -371,6 +385,15 @@ one-step sequence. No sidecar migration (no users). (Y15)
 - `limits:`/`params:`/`prompts:` entries merge by key: a named entry replaces
   whole, unnamed untouched, `name: null` removes (a removed limit = measurement
   recorded, not judged, DONE) (Y79).
+- **No profile selected (Y132):** profiles present but none selected (no
+  `--test-profile`, no `default_profile`) → the run uses flags and `testerkit.yaml`
+  defaults only, with one session line `testerkit: no profile (available:
+  production, characterization — use --test-profile <name>)` (same pattern as the
+  no-sequence tip, §3.12); no profile files → no tip. This replaces today's error.
+  `default_profile` still applies; `--no-test-profile` skips it (Y97). Facet flags
+  are retired with facets (Y17); profiles are picked only by `--test-profile` or
+  `default_profile`. A profile is never required; an instruction is never
+  auto-picked (Y96).
 - **Phase of a run:** profile `test_phase:` → else `--test-phase` /
   `TESTERKIT_TEST_PHASE` → else `development`; profile + a different flag =
   error; demotion to `development` (dirty git, mocks, automatic answers) stays,
@@ -378,7 +401,7 @@ one-step sequence. No sidecar migration (no users). (Y15)
   stamped phase (Y124). Profiles pick the phase, never change its requirement
   list (Y124). `test_phase` is the name everywhere
   (bare `phase` would collide with `MeasurementFunction.PHASE`) (Y35).
-- **Listing:** `testerkit sequences list [--test-phase]`,
+- **Listing:** `testerkit sequences list` (sequences carry no phase, Y18),
   `testerkit profiles list [--test-phase] [--sequence]` (the command list is
   written in the execution plan, Y117),
   `testerkit profiles show <name>` (resolved values with origin; no `--sequence`: a bound profile names its sequence, a sequence-less one shows plain-run matches and unmatched keys, Y125),
@@ -397,10 +420,9 @@ steps:
 ```
 
 ```yaml
-# profiles/bench_quick.yaml  (no sequence: discovered tests, pytest selection)
+# profiles/bench_quick.yaml  (no sequence: settings for discovered tests)
 test_phase: development
-runner: {addopts: "-m 'not slow'"}   # Y128
-steps:
+steps:   # Y120; pytest selection stays on the command line (Y130)
   tests/psu/test_rail.py::test_rail: {limits: {v_rail: {low: 3.0, high: 3.6}}}
 ```
 
@@ -579,7 +601,7 @@ which-station and resource names (Y117).
 - **asset** — one physical unit.
 
 Station/fixture map key is `instruments:`; entry fields `type`, `definition`,
-`driver`, `resource_name`, `mock`, `mock_config`, `description`; `type` may be
+`driver`, `resource_name`, `serial_number` (optional pin, Y39, Y61), `mock`, `mock_config`, `description`; `type` may be
 omitted when `definition` gives it (Y60, Y105). `description:` is optional free
 text, never in run data (Y105). Role `channels:` is retired (Y105).
 
@@ -661,7 +683,8 @@ At connect, the driver reports identity (`manufacturer`, `model`, `serial`,
 2. finds the asset record in `assets/` by definition + serial and records its
    cal facts;
 3. no report + pin → `identity_source: config`; no report, no pin →
-   `identity_source: none` (the calibration gate stops production).
+   `identity_source: none` (this stops the run only when the phase requires
+   `instruments_in_calibration`; otherwise a warning, Y124).
 
 Two identical models with neither resource name nor serial pinned = session-start
 error. Asset lookup follows the `base:` chain: an asset matches if it names the
@@ -760,7 +783,8 @@ meters as two steps.
 - `testerkit station check` (replaces `station validate`; one command, `--strict` retired, Y126): connect-time checks
   without tests. "validate" = config files are correct, no hardware (`testerkit validate`); "check" = the hardware is what the files say (Y126). `testerkit fixture setup <id>`: same for an active fixture.
 - `DiscoveryProtocol` gains class attribute `kind` = `instrument` (default) |
-  `fixture`; no `unit` kind. Fixtures with instruments/controllers are an
+  `fixture`; no `unit` kind; `get_info(resource)` → `get_info(resource_name)`
+  (Y102). Fixtures with instruments/controllers are an
   advanced tier; docs lead with station instruments + fixture wiring (Y70).
 - Instrument definitions use optional `datasheet:` (path or URL): present =
   checked against it; absent = not checked; no verdict effect. `scaffold:` is
@@ -771,7 +795,8 @@ meters as two steps.
 ### 7.10 Calibration gate (Y44, Y84)
 
 `instruments_in_calibration` in a phase's `require:` (§6, Y124) covers every
-non-mocked station role (shared multi-site roles included), all connected before
+non-mocked declared instrument (station roles and fixture `instruments:`, Y70;
+shared multi-site roles included), all connected before
 step 1; stops on no record, past due date, or an instrument-reported cal date
 conflicting with the record; the error lists the roles. Not required = warning
 only. Profiles can't loosen it; no CLI override.
@@ -849,7 +874,7 @@ Starter `addopts` drop `--station` and `--uut-serial` (Y113).
 | `uut_identity_source` | `reported` \| `entered` \| `config` (Y108) |
 | `station_definition`, `station_serial_number`, `station_name`, `station_hostname`, `station_location`, `station_manufacturer`, `station_model` | |
 | `fixture_definition`, `fixture_serial_number`, `fixture_manufacturer`, `fixture_model` | |
-| `sequence_id`, `profile_id` | from `--sequence`/`default_sequence`, `--test-profile`/`default_profile`; empty on bare runs |
+| `sequence_id`, `profile_id` | from `--sequence` / profile `sequence:` / `default_sequence` (Y119), `--test-profile`/`default_profile`; empty on bare runs |
 | `test_phase`, `machine_id`, `operator_id` | |
 
 Retired: `station_id`, `station_type`/`station_family`, `fixture_id`, `part_id`
@@ -874,7 +899,7 @@ unchanged.
 
 `name`, `characteristic` (was `characteristic_id`), `instrument_role` (was
 `instrument_name`), `instrument_channel`, `uut_pin`, `fixture_connection`,
-`spec_ref`, `limit_low`, `limit_high`, `limit_comparator`. The instrument's
+`spec_ref`, `limit_low`, `limit_nominal`, `limit_high`, `limit_comparator`. The instrument's
 resource and all instrument data live once in `instruments[role]`
 (`instrument_resource` is removed).
 
@@ -897,7 +922,7 @@ identity + asset by live serial) stay in the append-only log; the run row's
 event (Y43). Events follow: `InstrumentConnected`, `InstrumentDisconnected`,
 `CalibrationWarning`, `RunStarted`, step events (`step_type`/`step_target`),
 `ChannelStarted`/`ChannelDescriptor` (`instrument_resource_name`,
-`source_method`) (Y102, Y113). Instrument events carry bare fields that follow the run `instruments[]` entry: `InstrumentReserved`/`InstrumentReleased` `instrument_id` → `role`; `InstrumentSet`/`InstrumentConfigure` `resource_name` (Y125).
+`source_method`) (Y102, Y113). Instrument events carry bare fields that follow the run `instruments[]` entry: `InstrumentReserved`/`InstrumentReleased` `instrument_id` → `role` and `resource` → `resource_name` (Y57, Y125); `InstrumentSet`/`InstrumentConfigure` `resource` → `resource_name` (Y125).
 
 ### 8.5 Latest key (Y83)
 
@@ -925,7 +950,8 @@ forms its own group and never hides a sequenced run; the UI groups by sequence
 Named exceptions: `test_phase` (Y35), `spec_ref`, `--test-profile`. No older
 data is kept; the schema stamp moves to the next pre-1.0 epoch (Y52).
 `resource_name` is the one word for the string a driver uses to reach a device;
-the unit's is `uut_resource_name` (Y57, Y101, Y102).
+the unit's is `uut_resource_name` (Y57, Y101, Y102). The `--operator` help text
+reads "Operator id (badge or login)" (Y80).
 
 ---
 
@@ -970,7 +996,7 @@ mode and retry grain (Y47). Research kept in `.tmp/yaml-sweep/fable-asset-model.
 
 ## 10. Open decisions and verify during build
 
-**Open owner decisions: none.** (Y86, Y112, Y113–Y128; Y119, Y120 and Y124
+**Open owner decisions: none.** (Y86, Y112, Y113–Y132; Y119, Y120 and Y124
 closed the last open decisions 1, 2, 6, 7). Unknowns that remain are build-time
 checks. Build-process items (validator-first release, YAML reader, the renamed
 CLI/MCP command list) are written in the execution plan, not here (Y117).
@@ -1023,10 +1049,14 @@ CLI/MCP command list) are written in the execution plan, not here (Y117).
 | profile `phase:` | `test_phase:` | Y35 |
 | profile `tests:` | `steps:` dict keyed by `step_path` (or test name / node id without a sequence) | Y118, Y120 |
 | profile `sequences: [...]` list, cross-sequence error, name-vs-path meanings | profile `sequence:` (singular); `steps:` keys are `step_path`s | Y118 |
-| profile `markexpr`/`keyword` always forbidden | not keys; `-m`/`-k`/paths inside `addopts` allowed only in a profile without `sequence:` | Y120, Y128 |
-| step/sequence `runner.markers` | `runner.marks` (plugin marks only; `testerkit_*` mark or `parametrize` = load error; reference "escape hatches" only, never in examples) | Y128 |
+| profile `markexpr`/`keyword` | removed; a profile carries no pytest selection (Y120's "sequence-less profile may bundle pytest selection" dropped); `-m`/`-k`/paths on the command line | Y128, Y130 |
+| profile `runner:` (`addopts`, `plugins`, `parallelism`, `timeout`, `markers`) and any profile `addopts:` | removed; a profile containing `addopts:` = load error naming the home: project-wide `pytest.ini` / `pyproject.toml`, per-run command line (`-p` plugins, `-n` parallelism). Timeout → step/sequence `marks: [{timeout: N}]` | Y92, Y128, Y129, Y130 |
+| step/sequence `runner.markers` | top-level `marks:` (list of single-key plugin marks; `testerkit_*` mark or `parametrize` = load error; reference "escape hatches" only, never in examples); config marks prepended so they beat decorators for single-valued marks | Y128, Y129, Y131 |
 | `testerkit.yaml` inline `profiles:`, top-level `runner:` | profiles only in `profiles/`; project-wide pytest options in `pytest.ini` / `pyproject.toml` | Y127 |
-| `InstrumentReserved` / `InstrumentReleased` `instrument_id`; `InstrumentSet` / `InstrumentConfigure` `resource` | `role`; `resource_name` | Y125 |
+| error "Profiles are declared … but no profile was selected" | run with no profile + a tip line | Y132 |
+| `apply_profile_addopts_env` and its header line | removed (profile addopts never took effect) | Y130 |
+| `InstrumentReserved` / `InstrumentReleased` `instrument_id`, `resource`; `InstrumentSet` / `InstrumentConfigure` `resource` | `role`, `resource_name`; `resource_name` | Y57, Y125 |
+| `DiscoveryProtocol.get_info(resource)`; `--operator` help "Operator name" | `get_info(resource_name)`; "Operator id (badge or login)" | Y102, Y80 |
 | profile `station_type:`, fixture `station_types`, `station_family` | `stations: [...]` | Y90, Y69, Y64 |
 | profile `verify_requires_limit` | `verify_limit_configured` in `phases.<p>.require` | Y124 |
 | phase keys `calibration`, `limits`, `traceability` and values `warn`/`required`/`optional` | `phases.<p>.require: [...]` | Y124 |
@@ -1035,7 +1065,7 @@ CLI/MCP command list) are written in the execution plan, not here (Y117).
 | Python generator helpers in this pass | deferred to the test-code pass | Y117 |
 | phase `guardband_pct`, `tur_min`, `--guardband` | per-limit `guardband_pct` | Y82 |
 | `--part` | `--uut-part-number` | Y31 |
-| facet flags | `--test-profile`, `--test-phase` | Y17 |
+| facet flags | `--test-profile` / `default_profile`, `--test-phase` | Y17, Y132 |
 | `gate:`, `expect:`, `confirm:` step, `prompt_type: input` | `prompt:` step, singular `limit:`, `text` | Y75 |
 | step key `id:` | `name:` | Y76 |
 | `aliases:` (dormant) | `roles:` | Y46 |
@@ -1116,7 +1146,14 @@ CLI/MCP command list) are written in the execution plan, not here (Y117).
 | Y86 | §9 |
 | Y88, Y89, Y95 | §3.3, §4 (profile-key parts replaced by Y118) |
 | Y117 | §1.5, §3.5, §6, §9, §10 |
-| Y118, Y119, Y120 | §1.3, §3.12, §4 |
+| Y118, Y119, Y120 | §1.3, §3.12, §4 (Y120's pytest-selection clause dropped by Y130) |
+| Y103 | P11, §7.8 |
+| Y125 | §1.3, §4, §8.4 |
+| Y126 | §7.9 |
+| Y127 | §6, §11.1 |
+| Y128, Y129, Y130 | §3.2, §3.6, §4, §11.1 (Y129 amends Y92/Y128; Y130 amends Y120/Y128/Y129: no `runner:`, no profile `addopts:`, only `marks:`) |
+| Y131 | §3.2 |
+| Y132 | §1.3, §4, §11.1 |
 | Y90, Y92, Y97, Y104, Y105, Y110, Y111, Y114 | §4, §3.6, §7.1, §5.7 |
 | Decisions-doc A/B/C/D/E rows, Asset 1–22, O/T/AD ids | mapped by the rows above; see the decisions doc's retirement table. AD12 → Y121, AD15 → Y122, AD16 → Y123; O5 E1/E2 → execution plan (Y117) |
 | Proposal D1–D14, Fable 1–15 | mapped in the decisions doc; superseded by this page; D6, D9 settled by Y81, Y27 (Y117) |

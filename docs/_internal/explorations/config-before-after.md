@@ -1,8 +1,8 @@
 # Config redesign: before and after
 
 Illustration of the decided redesign. Nothing here is a new decision. Source of
-truth: the decision log `sequences-and-yaml.md` (rows Y1–Y128; later rows win)
-and `config-design.md` (as of Y49). Where the log is silent or two rows
+truth: the decision log `sequences-and-yaml.md` (rows Y1–Y132; later rows win)
+and `config-design.md` (through Y132). Where the log is silent or two rows
 disagree, the example stops and the gap is listed in section 6 (none remain).
 Section 3.11 "Selection, start to finish" shows the Y96 session lines.
 
@@ -94,10 +94,11 @@ Columns: old → new, kind, decision row, note. "removed" = retired.
 | ← new marker `@pytest.mark.testerkit_auto_answers(...)` | marker | Y112 (after Y49) | code form of test-step `auto_answers:` |
 | Python generators `from testerkit import linspace, arange, logspace, geomspace` → `linear`/`logarithmic`/`repeat` in test code | generator | Y11, Y117 | deferred to the test-code pass (Y49); only the YAML generators change in this pass |
 | ← new `description:` on a step (free text) | key | Y110 | never referenced; shown in UI/reports; no run column |
-| ← new sequence top-level `limits`, `retry`, `prompts`, `mocks`, `runner` (defaults for its test steps) | key | Y111 | keyed maps merge by key (Y78/Y79); a call step carries the same fields |
+| ← new sequence top-level `limits`, `retry`, `prompts`, `mocks`, `marks` (defaults for its test steps) | key | Y111, Y129 | keyed maps merge by key (Y78/Y79); a call step carries the same fields |
 | ← new prompt step `auto_answer: <value>` | key | Y112 | CI stand-in |
 | ← new test step `auto_answers: {<prompt name>: <value>}` | key | Y112 | plural dict; may be a sequence default (Y111) |
-| per-step (and sequence-default) `runner.markers` → `runner.marks` | key | Y92, Y128 | pytest's word for applying marks; plugin marks only (e.g. `timeout`); a TesterKit mark (`testerkit_*`) = load error pointing to the real key, `parametrize` = load error pointing to `sweeps:`; documented only under reference "escape hatches", never in examples (Y128) |
+| per-step (and sequence-default) `runner.markers` → top-level `marks:` (list of single-key plugin marks) | key | Y92, Y128, Y129 | pytest's word for applying marks; plugin marks only (e.g. `[{timeout: 600}]`); a TesterKit mark (`testerkit_*`) = load error pointing to the real key, `parametrize` = load error pointing to `sweeps:`; documented only under reference "escape hatches", never in examples (Y128) |
+| config `marks:` are prepended; `profiles show` lists effective marks | rule | Y131 | for single-valued marks (`timeout`, `flaky`) config beats the code's decorators (today config appends, so code wins, contradicting Y79); accumulating marks (`usefixtures`, `filterwarnings`) add up; config vs config: the list replaces whole across sequence default → step → profile |
 | step names: identifier-style, unique per level, no `/` | rule | Y88, Y89, Y110 | `description:` carries readable text |
 | step `requires:` / `{output:}` resolve as local names, nearest level outward | rule | Y88 | never into another group's children |
 | duplicate map keys in any YAML = load error naming file, line, key | rule | Y88, Y89 | today PyYAML keeps the last silently |
@@ -129,9 +130,9 @@ Columns: old → new, kind, decision row, note. "removed" = retired.
 | `tests:` (by test function name) → `steps:` dict keyed by `step_path` in the profile's sequence | key | Y118 (amends Y88, Y89, Y94), Y95 | a bare name = a one-segment path from the top; `call/child` reaches inside a call; same string as data `step_path`; each entry replaces whole; no nested `steps:`; name-vs-path meanings and tie-break gone |
 | profile `steps:` key matching nothing, or an unresolved path → load error | rule | Y94(1), Y118 | `profiles show` lists what each key matched |
 | ← new `sequence:` (singular, one profile = one sequence) | key | Y118 (replaces Y16/Y18 `sequences: [...]`) | selects that sequence (Y119); running the profile against another = error naming both |
-| profile without `sequence:` = run settings only (`test_phase`, `stations`, `fixture`, `mock_instruments`, `auto_confirm`, `runner`, `description`), works with any sequence; `params:` there = load error | rule | Y118 | amended for `steps:` and pytest selection by Y120, next two rows |
+| profile without `sequence:` = run settings only (`test_phase`, `stations`, `fixture`, `mock_instruments`, `auto_confirm`, `description`), works with any sequence; `params:` there = load error | rule | Y118 | amended for `steps:` by Y120, next row |
 | profile without `sequence:`: `steps:` keyed by plain-pytest step paths (test name, `Class/method`) or pytest node ids | key | Y120 (amends Y118) | a name matching more than one collected test = load error naming the node ids; a key matching nothing = load error, except a test excluded by the run's selection is unmatched and `profiles show` lists it |
-| profile without `sequence:`: `-m`, `-k`, test paths inside `runner.addopts` allowed; in a profile WITH `sequence:` = load error | key | Y120 (amends Y18, Y92), Y128 | no sequence = selection is plain pytest's job; command-line selection combines as pytest combines `addopts`; `markexpr`/`keyword` are not keys (Y128) |
+| Y120's "sequence-less profile may bundle pytest selection" → dropped | rule | Y130 (amends Y120, Y128) | a named repeatable selection is a sequence; an ad hoc one is `pytest -m` / `-k` / paths on the command line; a profile's step settings for discovered tests (previous row) stay |
 | ← new `params:` | key | Y74, Y94, Y118 | sets the profile's sequence interface defaults (lowest tier); a call site or sweep still wins |
 | ← new `mock_instruments:` | key | Y73 | |
 | ← new `auto_confirm:` | key | Y112 | |
@@ -139,7 +140,8 @@ Columns: old → new, kind, decision row, note. "removed" = retired.
 | `station_type:` → `stations: [...]` | key | Y90 | same shape as fixture `stations:`; a check at run start, not a selector; omitted = any |
 | `fixture:` stays | key | Y16, Y67 | |
 | `verify_requires_limit` → removed; requirement `verify_limit_configured` in `phases.<phase>.require` in `testerkit.yaml` | key | Y91, Y124 | see 2.2 |
-| profile `runner:` stays with one key, `addopts` (as on the command line / in `pytest.ini`); `markexpr` and `keyword` → removed | key | Y92, Y128 | `-m`/`-k`/paths inside `addopts` = load error in a profile with `sequence:` (Y120, Y128); allowed without one |
+| profile `runner:` → removed (`addopts`, `plugins`, `parallelism`, `timeout`, `markers`); `markexpr` and `keyword` → removed; no profile `addopts:` either | key | Y92, Y128, Y129, Y130 | a profile containing `addopts:` = load error naming where the option goes: `pytest.ini` / `pyproject.toml` project-wide, the command line per run (`-p` plugins, `-n` parallelism, CI `--junitxml`, `-x`, `-m`); timeout → step `marks: [{timeout: N}]`. Profile addopts never took effect today (set too late in `pytest_load_initial_conftests`); `apply_profile_addopts_env` and its header line are removed (Y130) |
+| profiles present, none selected → run with no profile + tip line (replaces today's error) | rule | Y132 | `testerkit: no profile (available: production, characterization — use --test-profile <name>)`; no profile files → no tip; `default_profile` still applies; `--no-test-profile` skips it (Y97); a profile is never required, an instruction never auto-picked (Y96) |
 | `testerkit.yaml` inline `profiles:` → removed; top-level `runner:` → removed | key | Y127 | every profile is a file in `profiles/` (Y59); project-wide pytest options go in `pytest.ini` / `pyproject.toml` `[tool.pytest.ini_options]` `addopts`; loading either retired key = error naming the new home |
 | `--strict-traceability` → removed; requirement `measurements_linked_to_spec` | flag | Y98, Y124 | see 2.2 |
 | `--no-test-profile` stays; ← new `--no-sequence` | flag | Y97, Y125 | off switches for `default_profile` / `default_sequence`; `--no-sequence` with a profile bound to a sequence = error naming the profile (Y118, Y125) |
@@ -264,7 +266,7 @@ Columns: old → new, kind, decision row, note. "removed" = retired.
 | ← new `--fixture-serial` | flag | Y45, Y87 | env `TESTERKIT_FIXTURE_SERIAL` |
 | ← new `--station-serial` | flag | Y64 | |
 | `--guardband` → removed | flag | Y82 | |
-| facet flags → removed | flag | Y17 | `--test-profile`, `--test-phase`, `--no-test-profile` stay (Y97) |
+| facet flags → removed | flag | Y17, Y132 | `--test-profile`, `--test-phase`, `--no-test-profile` stay (Y97); profiles are picked only by `--test-profile` or `default_profile` (Y132) |
 | ← new `--no-sequence` | flag | Y97, Y125 | off switch for `default_sequence`; with a sequence-bound profile = error naming the profile (Y125) |
 | `--strict-traceability` → removed | flag | Y98, Y124 | requirement `measurements_linked_to_spec` |
 | ← new `--auto-confirm` | flag | Y112 | env `TESTERKIT_AUTO_CONFIRM`; profile `auto_confirm:` |
@@ -360,7 +362,8 @@ units:                             # dict by name (Y99)
 - `dimensions:` / `units:` shape (Y99): a dimension has one `unit:` (band maths in that unit) or `values: [...]`, plus optional `synonyms:`; a unit declares `quantity:` from a closed shipped list. No conversion factors, no SI prefixes on project units. A name colliding with a shipped one, or a unit like `mV`, = load error. `when:` keys match the standard name after synonyms (with a warning).
 - `default_station` is the station fallback after `--station`/`--station-serial` and the hostname match; with exactly one station definition it is not needed (Y96).
 - `default_sequence` is third in the sequence order: `--sequence` → the profile's `sequence:` → `default_sequence` → none (Y119).
-- Inline `profiles:` and top-level `runner:` are removed from this file (Y127): every profile is a file in `profiles/`; project-wide pytest options live in `pytest.ini` / `pyproject.toml`. Loading either key = error naming the new home.
+- Inline `profiles:` and top-level `runner:` are removed from this file (Y127): every profile is a file in `profiles/`; project-wide pytest options live in `pytest.ini` / `pyproject.toml`. Loading either key = error naming the new home. Nothing pytest-related lives in `testerkit.yaml` (Y130).
+- Profiles present but none selected (no `--test-profile`, no `default_profile`): the run uses flags and this file's defaults, with one tip line, not an error (Y132).
 - `mock_instruments` stays here and a profile may also set it; order
   `--mock-instruments`/`--no-mock-instruments` → `TESTERKIT_MOCK_INSTRUMENTS` →
   profile → `testerkit.yaml` → off (Y73). The `pytest.ini` `addopts` route is not required.
@@ -1081,8 +1084,8 @@ steps:
 
 - File `sequences/<id>.yaml`; run with `pytest --sequence rail`, or bare `pytest` with `default_sequence: rail` (Y14, Y21).
 - A step is one of `test:` / `sequence:` / `prompt:`; `test:` is a pytest node id (Y12, Y75). Step `name:` is unique in the sequence (Y76, amends Y51's `id`).
-- A step carries today's marker fields unchanged — `limits`, `sweeps`, `mocks`, `retry`, `prompts`, `characteristics`, `connections` — plus `params`, `requires`, `on_fail`, `roles`, `description`, `auto_answers`, `runner` (Y13, Y46, Y49, Y92, Y110, Y112).
-- Sequence top level accepts the same marker fields as defaults for its test steps: `limits`, `retry`, `prompts`, `mocks`, `runner` (plus `params`, `sweeps`). Keyed maps merge by key: a step's `v_rail` replaces the sequence's `v_rail` whole, other names inherited. A call step carries the same fields; they apply to the callee's test steps at the "calling step" tier. The caller's own defaults do not flow into the callee (Y111).
+- A step carries today's marker fields unchanged — `limits`, `sweeps`, `mocks`, `retry`, `prompts`, `characteristics`, `connections` — plus `params`, `requires`, `on_fail`, `roles`, `description`, `auto_answers`, `marks` (plugin marks only; Y13, Y46, Y49, Y110, Y112, Y129, Y131).
+- Sequence top level accepts the same marker fields as defaults for its test steps: `limits`, `retry`, `prompts`, `mocks`, `marks` (plus `params`, `sweeps`). Keyed maps merge by key: a step's `v_rail` replaces the sequence's `v_rail` whole, other names inherited. A call step carries the same fields; they apply to the callee's test steps at the "calling step" tier. The caller's own defaults do not flow into the callee (Y111).
 - Step names are identifiers: unique per level, no `/`; readable text goes in `description:` (Y88, Y89, Y110). Sequence `steps:` is a list (order = run order). Duplicate keys anywhere in YAML = load error naming file, line, key (Y88).
 - `requires:` and `{output:}` are local names, resolved at the step's own level then outward; never into another group's children (Y88).
 - `sequence_id` = the config file's file name (Y80).
@@ -1091,7 +1094,7 @@ steps:
 - Same test twice in a sequence = two steps with their own config (S2, Y14).
 - Limits: `characteristic_id` → `characteristic` (Y77); `{min, max}` → `{low, high}` (Y22).
 - Part files are never patched by sequences or profiles (Y15, Y79).
-- Bare pytest prints one friendly line: `Running without a sequence. Available: rail — use pytest --sequence <name>` (Y30).
+- With no `default_sequence` (this project's `testerkit.yaml` sets `default_sequence: rail`, so bare `pytest` runs `rail`), bare pytest prints one friendly line: `Running without a sequence. Available: rail — use pytest --sequence <name>` (Y21, Y30).
 - Bare runs count toward Latest with empty `sequence_id`; the Latest key is `(uut_part_number, uut_serial_number, test_phase, sequence_id)` (Y29, Y83).
 
 ### 3.8 Sequence patterns
@@ -1106,8 +1109,10 @@ Before (`docs/how-to/execution/vector-expansion.md`, YAML sweep generators today
 ```yaml
 sweeps:
   - {vin: {linspace: [3.3, 5.5, 11]}}
-  - {load: {arange: [0.0, 1.0, 0.1]}}
+  - {freq: {logspace: [1, 6, 6]}}
 ```
+
+(The `arange` form appears in that page's Python example only; the After below also maps it.)
 
 After:
 
@@ -1125,7 +1130,7 @@ steps:
     on_fail: stop                  # Y20
 ```
 
-- Generators: `linear(start, stop, step= | count=)`, `logarithmic(start, stop, count=)`, `repeat(value, count)`; arguments always named; the same names in YAML now, in Python when the deferred test-code pass lands (Y11, Y117, Y49). `{linspace: [a, b, n]}` → `{linear: {start: a, stop: b, count: n}}`; `{arange: [a, b, s]}` → `{linear: {start: a, stop: b, step: s}}` (both ends now included; a step that does not land on `stop` is a load error).
+- Generators: `linear(start, stop, step= | count=)`, `logarithmic(start, stop, count=)`, `repeat(value, count)`; arguments always named; the same names in YAML now, in Python when the deferred test-code pass lands (Y11, Y117, Y49). `{linspace: [a, b, n]}` → `{linear: {start: a, stop: b, count: n}}`; `{arange: [a, b, s]}` → `{linear: {start: a, stop: b, step: s}}`; `{logspace: [a, b, n]}` → `{logarithmic: {start: a, stop: b, count: n}}` (Y11; both ends now included; a step that does not land on `stop` is a load error).
 - Same layer keys step together (equal lengths); separate layers multiply, outer to inner (Y6). `sweeps` = the loop definition; vectors = the expanded rows (Y3).
 - `{param: name}` is allowed in `params:`, `sweeps:` values, list elements, a whole list, and generator arguments; resolved before generators expand; type-checked; never inside limits (Y21, Y55).
 - A test argument gets a value only from its own step: a constant or `{param:}`. No by-name flow between steps (Y21).
@@ -1355,7 +1360,6 @@ sequence: buck                     # Y118
 test_phase: development
 mock_instruments: true             # Y73
 auto_confirm: true                 # Y112: stand-ins are used
-runner: {addopts: "-p no:cacheprovider"}   # Y92: passed to pytest unchanged (illustrative option; selection options here = load error, Y120)
 steps:                             # every key is a step_path in `buck` (Y118)
   lid_state:                       # one-segment path: a top-level step of buck
     auto_answer: "closed"          # plain value, one line (Y112, Y79)
@@ -1364,13 +1368,11 @@ steps:                             # every key is a step_path in `buck` (Y118)
       v_rail: {characteristic: rail_3v3, tolerance_pct: 5}   # replaces the step's limit entry whole (Y79)
 ```
 
-A profile without `sequence:` (Y118, Y120), here with pytest's own selection and a step setting keyed by plain-pytest test name (illustrative):
+A profile without `sequence:` (Y118, Y120), here with step settings keyed by plain-pytest test name; pytest selection (`-m 'not slow'`) stays on the command line (Y130) (illustrative):
 
 ```yaml
 # profiles/quick.yaml
 test_phase: development
-runner:
-  addopts: "-m 'not slow'"         # Y120, Y128: -m/-k/paths in addopts allowed without a sequence
 steps:                             # keys: plain-pytest step paths or node ids (Y120)
   test_rail_within_spec:           # a test name; two tests of that name = load error naming the node ids
     limits:
@@ -1384,16 +1386,16 @@ steps:                             # keys: plain-pytest step paths or node ids (
 - One profile, one sequence (Y118): `sequence:` is singular. It selects that sequence (Y119): `pytest --test-profile buck_characterization` runs buck; `--sequence X` with a profile bound to a different sequence = error naming both. The earlier `sequences: [...]` list and the name-wherever-it-runs keys are gone (Y118).
 - Every `steps:` key is a `step_path` in the profile's sequence, so each key means exactly one known step: a bare name = a one-segment path from the top, `call/child` reaches inside a call (the same string as data `step_path`). An unresolved key = load error naming where it stopped; `profiles show` lists what each key matched (Y118, Y94(1), Y95). No nested `steps:` inside an entry; the path string is the only spelling for depth (Y95).
 - Profile `steps:` is a dict (an override layer is always a dict keyed by what it refers to) (Y89).
-- A profile without `sequence:` carries run settings (`test_phase`, `stations`, `fixture`, `mock_instruments`, `auto_confirm`, `runner`, `description`) and works with any sequence; `params:` there = load error (Y118). It may also have `steps:` keyed by plain-pytest step paths (test name, `Class/method`) or node ids, and pytest selection via `-m` / `-k` / paths in `runner.addopts`; in a profile WITH `sequence:` those in `addopts` = load error (Y120, Y128).
+- A profile without `sequence:` carries run settings (`test_phase`, `stations`, `fixture`, `mock_instruments`, `auto_confirm`, `description`) and works with any sequence; `params:` there = load error (Y118). It may also have `steps:` keyed by plain-pytest step paths (test name, `Class/method`) or node ids (Y120). No profile carries pytest selection or `addopts:` (= load error naming `pytest.ini` / `pyproject.toml` or the command line, Y130).
 - Profile `params:` set that sequence's interface defaults (Y74, Y118). Changing a called sequence's step everywhere it runs is done in that sequence (defaults/params, Y111, Y54), not in a profile (Y118).
 - `stations: [...]` replaces `station_type:`: station definitions the profile may run on (one that `base:`s on a listed one counts); checked at run start, error names station and list; omitted = any; the station is still picked by hostname / `--station` (Y90).
-- `verify_requires_limit` is gone; the phase brings the requirement `verify_limit_configured` (Y91, Y124). Profile `runner:` has only `addopts` (Y92, Y128); `-m`/`-k`/paths in it are allowed only without `sequence:` (Y120).
+- `verify_requires_limit` is gone; the phase brings the requirement `verify_limit_configured` (Y91, Y124). There is no profile `runner:` and no profile `addopts:` (Y129, Y130; amends Y92, Y128).
 - `auto_confirm:` is the CI switch (Y112); `auto_answer:` / `auto_answers:` are plain-value step overrides (Y112, Y79).
-- A profile may change any step field, `skip: true` (SKIPPED with reason), override `on_fail`, set `test_phase`/`fixture`. It may not add or reorder steps, skip a required step (error), or, with `sequence:`, put `-m`/`-k`/paths in `runner.addopts` (Y18, Y120, Y128).
+- A profile may change any step field, `skip: true` (SKIPPED with reason), override `on_fail`, set `test_phase`/`fixture`. It may not add or reorder steps, skip a required step (error), or carry pytest options (Y18, Y130).
 - A profile override of a prompt step's dialog replaces the whole `prompt:` value; only `auto_answer` sits outside it as a plain step-level value (Y113, Y79).
 - Override grain: a keyed map (`limits`, `params`, `prompts`) merges by key; a named entry replaces whole (cannot change only `high`); unnamed entries untouched; `name: null` removes (Y79). Hence the sequence supplies a default limit for the profile to replace (every target must exist, Y18).
 - Phase of a run: profile `test_phase` → `--test-phase`/`TESTERKIT_TEST_PHASE` → `development`; a profile plus a different flag = error (Y18 C6, Y35). Demotion to `development` (dirty git, mocks) stays; no reason field is recorded (Y50).
-- Selection: `--test-profile <name>` (or `default_profile`) (Y17); the sequence follows (`--sequence` → the profile's `sequence:` → `default_sequence` → none, Y119; full order in 3.11).
+- Selection: `--test-profile <name>` (or `default_profile`) (Y17); profiles present but none selected = run with no profile plus a tip line (Y132); the sequence follows (`--sequence` → the profile's `sequence:` → `default_sequence` → none, Y119; full order in 3.11).
 - `testerkit profiles list [--test-phase] [--sequence]` and `profiles show <name>` print resolved values with their origin (Y18 C5; `--test-phase` per Y35). `show` has no `--sequence`: a bound profile names its sequence; a sequence-less profile shows plain-run matches and unmatched keys (Y118, Y120, Y125).
 - A profile picks the phase; it cannot change the phase's requirement list (Y124). Phase-level guardband was dropped; guardband lives on the limit as `guardband_pct` (Y82).
 
@@ -1578,7 +1580,7 @@ are unchanged by any row.
 
 ### 4.1 Run row (`record_type = run`)
 
-Run on the second bench (asset `bench_02`, 3.5), production profile, sequence `buck`.
+Run on the second bench (asset `bench_02`, 3.5), a `production` profile bound to `sequence: buck` (a different, buck-bound profile than 3.9's rail-bound `profiles/production.yaml`; one profile, one sequence, Y118).
 
 ```yaml
 # before
@@ -1766,7 +1768,7 @@ station_serial_number: "07"          # Y64 (implied RunStarted field, see 2.1)
 fixture_definition: buck_3v3_bench   # Y113, Y64
 fixture_serial_number: FX-0007       # Y45: new RunStarted field
 sequence_id: buck                    # Y36 (implied)
-profile_id: production               # Y36 (implied)
+profile_id: production               # Y36 (implied); the buck-bound production profile of 4.1 (Y118)
 uut_identity_source: entered         # Y108 (implied)
                                      # station_type dropped (Y113, Y64)
                                      # station_/fixture_manufacturer, _model: when set on the definition (Y66, implied)
@@ -1840,12 +1842,13 @@ instrument events `resource_name` (incl. `InstrumentSet`, `InstrumentConfigure`,
 | `*_source` | where a value came from: `reported` (the driver said it) / `entered` (typed or scanned; units only) / `config` (copied from a file) / `none` | Y108, Y109 |
 | selection | one rule per kind: flag → what the hardware says → `default_<kind>` → the only one that exists → stop; "only one" for hardware, never for instructions; always announced | Y96 |
 | phase policy | `phases.<phase>.require: [...]` (five named requirements, shipped defaults per phase), repo-wide; profiles pick the phase, cannot change its list; retired: `calibration`/`limits`/`traceability` keys | Y93, Y124 (amends Y44, Y91, Y98) |
-| one profile, one sequence | profile `sequence:` (singular) selects the sequence; `steps:` keys are step paths in it; without `sequence:` a profile is run settings (+ plain-pytest `steps:` and pytest selection, Y120) | Y118, Y119, Y120 |
+| one profile, one sequence | profile `sequence:` (singular) selects the sequence; `steps:` keys are step paths in it; without `sequence:` a profile is run settings (+ plain-pytest `steps:`, Y120; no pytest selection, Y130) | Y118, Y119, Y120 |
 | connection uniqueness | one connection per (pin, function) per site; ambiguity = error | Y121 |
 | wiring check | an ordinary test step with `on_fail: stop` + `requires:` on dependents | Y123 |
 | stand-ins (CI) | `auto_confirm` = switch; `auto_answer` / `auto_answers` = values | Y112 |
 | profile `stations:` | stations the profile may run on; a check, not a selector | Y90 |
-| `runner:` | profile: `addopts` only, as on the command line; `-m`/`-k`/paths in it = load error in a profile with `sequence:`, allowed without one. Step/sequence `runner.marks`: plugin marks only, reference "escape hatches" only. Not in `testerkit.yaml` (project-wide options go in `pytest.ini` / `pyproject.toml`) | Y92, Y120, Y127, Y128 |
+| pytest options | no `runner:` key anywhere and no profile `addopts:` (a profile containing `addopts:` = load error naming `pytest.ini` / `pyproject.toml` project-wide, the command line per run). The only pytest-related key: step / sequence-default `marks:` (plugin marks only, reference "escape hatches" only; config marks beat decorators for single-valued marks). Nothing pytest-related in `testerkit.yaml` | Y127, Y128, Y129, Y130, Y131 |
+| profile selection | `--test-profile` / `default_profile`; profiles present but none selected = no profile + tip line | Y132 |
 | resource name | the string a driver uses to reach a device: `resource_name`; `uut_resource_name` for the unit; `instrument_resource_name` on channels | Y57, Y101, Y102 |
 | `scaffold` | retired; "scaffold" now means only the `testerkit init` skeleton; instrument definition `datasheet:` present = checked | Y106 |
 
@@ -1858,7 +1861,7 @@ decided by this document. Items 1-17 of the earlier version of this section
 are resolved (map below); the list that follows is what is still undecided.
 
 **Resolved (old item → row).** 1 profile `steps:` shape → Y89, Y94, Y95.
-2 `station_type` → Y90; `verify_requires_limit` → Y91; `runner:` → Y92.
+2 `station_type` → Y90; `verify_requires_limit` → Y91; `runner:` → Y92 (superseded by Y129, Y130: no `runner:`, no profile `addopts:`).
 3 sequence defaults → Y111. 4 `default_station` → Y96; `--no-test-profile` →
 Y97; `--strict-traceability` → Y98. 5 `dimensions:`/`units:` → Y99; phase
 policy keys → Y91, Y98. 6 fixture `uut_resource` → Y101; connection `name:` →
@@ -1877,8 +1880,8 @@ wording, `TESTERKIT_UUT_RESOURCE` → Y113. Shipped package folder → Y116.
 
 **Resolved by Y117-Y124.** Machine/tool state, command-line tier, Python generators (deferred) → Y117. One profile = one sequence → Y118; sequence selection → Y119; profiles without a sequence → Y120. Connection uniqueness → Y121; sites → Y122; wiring check → Y123; phase policy and the three limit states → Y124.
 
-**Resolved by Y125-Y128.** Former items 1-5 of the open list: 1 `InstrumentReserved` / `InstrumentReleased` `instrument_id` and the `InstrumentSet` / `InstrumentConfigure` field name -> Y125. 2 `station validate` -> Y126. 3 `testerkit.yaml` inline `profiles:` and top-level `runner:` -> Y127. 4 `--no-sequence` with a sequence-bound profile -> Y125. 5 `profiles show <name> --sequence` -> Y125. Y128 also reshapes profile `runner:` (`addopts` only) and step `runner.marks`.
+**Resolved by Y125-Y128.** Former items 1-5 of the open list: 1 `InstrumentReserved` / `InstrumentReleased` `instrument_id` and the `InstrumentSet` / `InstrumentConfigure` field name -> Y125. 2 `station validate` -> Y126. 3 `testerkit.yaml` inline `profiles:` and top-level `runner:` -> Y127. 4 `--no-sequence` with a sequence-bound profile -> Y125. 5 `profiles show <name> --sequence` -> Y125. Y128 also reshaped profile `runner:` (`addopts` only) and step `runner.marks`; superseded by Y129 (flat `addopts:` / `marks:`) and then Y130 (no `runner:`, no profile `addopts:`; only step / sequence-default `marks:`; Y131 marks precedence).
+
+**Resolved by Y129-Y132.** Pytest-runner settings → Y129, Y130 (Y130 wins). Marks vs decorators → Y131. Profiles present but none selected → Y132.
 
 **Still undecided:** none.
-
-Not open, but stale: `config-design.md` still shows `gate:` (§3.2/§3.6), role keys `instrument_id:`/`serial:` (§6d), `station_type:` on profiles (§4, §6), `mock_instruments` leaving `testerkit.yaml` (§6), and `guardband_pct`/`tur_min` in `phases:` (§6), and the three-key `phases:` shape. The log wins: Y75, Y60, Y64, Y73, Y82, Y124.
