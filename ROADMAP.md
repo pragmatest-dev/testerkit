@@ -116,6 +116,9 @@ to confirm direction.
 | Split into `pytest-testerkit` + `testerkit` | high | 2 | 0.5 | 4.0 | Packaging refactor; only worth it once API surfaces stabilize |
 | Switch-matrix routing | low (specialized) | 2 | 0.5 | 4.0 | Needed by some shops, irrelevant to many |
 | Sequences for fine-grained execution control | low | 1 | 0.4 | 4.0 | Was deleted in v1; revisit if pytest's primitives prove insufficient |
+| `include` / `fields` across the query surfaces | medium | 2 | 0.6 | 3.0 | One convention for every row-returning call (Query API, HTTP, MCP, cloud API): `include: [{role, name}]` adds related values inline as `inputs`/`outputs` maps (first used by D28's raw-values call); `fields` (and `omit`) narrows to chosen columns. Prior art: JSON:API, Stripe v2, Google AIP-157/161, OData (owner 2026-11-19) |
+| Production-day start for summary days | medium | 1.5 | 0.6 | 2.0 | Owner 2026-11-21. Summary days are the station's local calendar date (per-run `utc_offset`); many plants count a "production day" from the first shift (e.g. 06:00) instead of midnight (Sepasoft "Day (production)", Vorne, SAP ME, Evocon; defaults stay at midnight). Add a per-station day start, default 00:00; changing it re-cuts that station's history from per-run rows. Evidence: testerkit-server `.tmp/prior-art-plant-local-days-2026-11-20.md` |
+| Correct a station's past UTC offsets | low | 1 | 0.5 | 1.5 | Owner 2026-11-21: zone changes are forward-only; a run's summary day is the local date of the offset recorded at its start. When a station recorded a wrong zone (e.g. a bench PC left on headquarters time), a command rewrites `station_utc_offset_minutes` for that station over a date range, then re-derives locally and in the cloud. Prior art: Siemens/PTC forbid zone changes; Oracle MOC effective-dates; MachineMetrics recalculates |
 | Transports — read side (download / fetch / replay) | medium | 1.5 | 0.6 | 2.0 | Wait until storage layer settles |
 | `@testerkit.judges` marker | low (escape hatch) | 0.5 | 0.7 | 0.5 | Only if the runtime `pytest_assertion_pass` + measurement-with-limits inference proves insufficient in practice |
 | `execution_index` global pre-order counter on step rows | medium | 1 | 0.7 | 0.5 | Today `step_started_at` is enough for total ordering; revisit if hierarchical-sequence reports need a stable pre-order key independent of timing. |
@@ -647,6 +650,15 @@ Display:
   filters, plugin list, collected/deselected counts.
 - **Filter on /results** — facet by Scope so analytics surfaces can
   exclude ad-hoc reruns from yield calculations.
+
+Related open question (owner to rule, raised 2026-11-14): items
+deselected by `-k`/`-m` are recorded as never-ran step rows. A paced
+`-k` run of 100 vectors carried about 930 never-ran rows, 901 of them
+deselected tests (testerkit-server
+`.tmp/plan-option-f-cheaper-fold-2026-11-14.md`). Should a deselected
+item count as planned-but-never-ran, or not appear in the run at all?
+Changing it changes the at-rest runs model, so it is decided here with
+scope capture, not in the live pusher.
 
 Out-of-scope for this entry but likely follow-up: similar capture
 for non-pytest runners (OpenHTF, ``with conn:``) once the runner-

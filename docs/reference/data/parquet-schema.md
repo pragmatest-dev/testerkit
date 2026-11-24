@@ -107,6 +107,10 @@ To list steps: `WHERE record_type = 'step'`. To list vectors: `WHERE record_type
 | `station_type` | string | Station type (template) |
 | `station_location` | string | Physical location |
 | `station_hostname` | string | Operator-facing identifier for the physical bench |
+| `station_utc_offset_minutes` | int32 | The station's local-time offset from UTC when the run started, in minutes, east positive (Los Angeles in summer is `-420`, Nepal `+345`); between `-720` and `+840`. TesterKit computes it from the station YAML [`timezone:`](../configuration.md#station-yaml) zone when the station sets one, and otherwise from the machine's clock at the run's start. A CI runner or container whose clock is on UTC records `0` unless the station sets `timezone:`. Run, step, and vector rows all carry the same value. It decides the run's [station day](../operator-ui/measurements.md#station-days): the date of `run_started_at` shifted by this many minutes, or the UTC date of `run_started_at` when the offset is NULL. Compute the shift on the UTC instant, for example `CAST(timezone('UTC', run_started_at) + INTERVAL (COALESCE(station_utc_offset_minutes, 0)) MINUTE AS DATE)` in DuckDB. A plain `CAST(run_started_at AS DATE)` follows the DuckDB session time zone and can return a different day. Empty (NULL) on runs recorded before this column was added. |
+| `station_timezone` | string | IANA name of the station's time zone (for example `America/Los_Angeles`), used only to label days. TesterKit takes it from the station's [`timezone:`](../configuration.md#station-yaml) setting when the station has one (an unknown zone name fails station validation), and otherwise from the machine's own setting. With `timezone:` set, the name is always stored and `station_utc_offset_minutes` comes from that same zone. Without it, the value is NULL when the machine's zone name can't be determined or its offset at the run's start disagrees with `station_utc_offset_minutes`. Run, step, and vector rows all carry the same value. Empty (NULL) on runs recorded before this column was added. A `timezone:` change applies only to runs that start afterward. |
+
+Files recorded before these two columns existed lack them. A bare `read_parquet('data/runs/**/*.parquet')` over old and new files needs `union_by_name=true` to fill the missing columns with NULL; the [Query API](query-api.md) fills them automatically. The same applies to `machine_id` below.
 
 ## Where — machine
 
@@ -339,7 +343,7 @@ The Query API projects all `inputs` and `outputs` lane entries into two long EAV
 | `vector_index` | int64 | 0-based index within the step's sweep (NULL for a step-scope entry) |
 | `vector_retry` | int64 | Vector retry (NULL for a step-scope entry) |
 | `ordinal` | int64 | 0-based position within the carrier's entry list — discriminates a name that repeats on one carrier |
-| `index` | int64 | Run-wide, per-name, retry-stable occurrence ordinal (the `/explore` X axis) |
+| `index` | int64 | Run-wide, per-name, retry-stable occurrence ordinal |
 
 Querying these tables directly is rarely needed — use the [Query API](query-api.md) (`FieldRef.input("vin")`, `FieldRef.output("v_rail")`) which joins the right one for you and handles type coherence (fails loud if a name carries mixed `value_type`s in scope; auto-resolves when unambiguous).
 

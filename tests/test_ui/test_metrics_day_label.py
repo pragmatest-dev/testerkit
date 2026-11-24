@@ -1,0 +1,117 @@
+"""/metrics names its station days with the Measurements page's label (docs/48, 2026-11-23).
+
+The label shows as the Yield trend's x-axis name and the Period column / axis name on the
+Retest and Time loss tabs. Assets reads UTC event timestamps, so it keeps its "UTC dates"
+caption and carries no station label.
+"""
+
+from __future__ import annotations
+
+from types import SimpleNamespace
+from typing import Any
+from unittest.mock import MagicMock
+
+import pytest
+
+from testerkit.ui.pages import metrics_page
+
+_LABELS = [
+    "Day (station time, America/Los_Angeles)",
+    "Day (station time, America/Los_Angeles; older runs in UTC)",
+    "UTC day",
+]
+
+
+class _Capture:
+    def __init__(self) -> None:
+        self.charts: list[dict[str, Any]] = []
+        self.columns: list[list[dict[str, Any]]] = []
+
+
+@pytest.fixture
+def capture(monkeypatch: pytest.MonkeyPatch) -> _Capture:
+    cap = _Capture()
+    fake_ui = MagicMock()
+    fake_ui.echart.side_effect = lambda options, *a, **k: cap.charts.append(options) or MagicMock()
+    monkeypatch.setattr(metrics_page, "ui", fake_ui)
+    monkeypatch.setattr(
+        metrics_page, "data_table", lambda **kwargs: cap.columns.append(kwargs["columns"])
+    )
+    return cap
+
+
+def _period_label(columns: list[dict[str, Any]]) -> str:
+    return next(c["label"] for c in columns if c["name"] == "period")
+
+
+@pytest.mark.parametrize("label", _LABELS)
+def test_yield_trend_axis_is_named_with_the_label(capture: _Capture, label: str) -> None:
+    trend = [SimpleNamespace(period="2026-09-26", yield_pct=90.0)]
+    metrics_page._render_trend_chart(MagicMock(), trend, label)
+    assert capture.charts[0]["xAxis"]["name"] == label
+
+
+@pytest.mark.parametrize("label", _LABELS)
+def test_retest_period_is_named_with_the_label(capture: _Capture, label: str) -> None:
+    rows = [
+        SimpleNamespace(
+            period="2026-09-26",
+            total_serials=2,
+            retested_count=1,
+            retest_rate=50.0,
+            avg_retries=1.0,
+        )
+    ]
+    metrics_page._render_retest_body(MagicMock(), rows, label)
+    assert capture.charts[0]["xAxis"]["name"] == label
+    assert _period_label(capture.columns[0]) == label
+
+
+@pytest.mark.parametrize("label", _LABELS)
+def test_time_loss_period_is_named_with_the_label(capture: _Capture, label: str) -> None:
+    rows = [
+        SimpleNamespace(
+            period="2026-09-26",
+            total_time_s=3.0,
+            pass_time_s=1.0,
+            fail_time_s=1.0,
+            error_time_s=1.0,
+        )
+    ]
+    metrics_page._render_time_loss_body(MagicMock(), rows, label)
+    assert capture.charts[0]["xAxis"]["name"] == label
+    assert _period_label(capture.columns[0]) == label
+
+
+def test_assets_carries_no_station_label(capture: _Capture) -> None:
+    pairs: list[dict[str, Any]] = [
+        {"role": "dmm", "resource": "TCPIP::1", "sessions": 1, "connected_s": 10.0}
+    ]
+    metrics_page._render_assets_body(MagicMock(), pairs)
+    shown = repr(capture.columns) + repr(capture.charts)
+    assert "station time" not in shown and "UTC day" not in shown
+
+
+def test_label_is_read_for_the_filters(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: list[dict[str, Any]] = []
+
+    class _Q:
+        def __init__(self, **_: Any) -> None: ...
+
+        def __enter__(self) -> _Q:
+            return self
+
+        def __exit__(self, *_: Any) -> None: ...
+
+        def station_day_label(self, **kw: Any) -> Any:
+            seen.append(kw)
+            return SimpleNamespace(label="UTC day")
+
+    monkeypatch.setattr(metrics_page, "MeasurementsQuery", _Q)
+    one = metrics_page._fetch_day_label("d", ["PN"], ["bench"], "2026-09-01", "2026-09-30")
+    many = metrics_page._fetch_day_label("d", ["A", "B"], None, None, None)
+    assert one == many == "UTC day"
+    assert seen == [
+        {"part": ["PN"], "station": ["bench"], "since": "2026-09-01", "until": "2026-09-30"},
+        {"part": ["A", "B"], "station": None, "since": None, "until": None},
+    ]

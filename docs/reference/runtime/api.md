@@ -69,14 +69,20 @@ All tools are prefixed `testerkit_`. Each tool's parameter shape and full docstr
 | `testerkit_discover` | `protocols` | Scan for connected instruments across all protocols. |
 | `testerkit_events` | `session_id`, `event_type`, `role`, `since`, `limit`, `project` | Query events from the event store. |
 | `testerkit_files` | `uri`, `session_id`, `run_id`, `limit`, `project` | List FileStore artifacts (blobs, waveforms, streaming captures). |
+| `testerkit_input_set_cells` | `step_path`, `measurement_name`, `since`, `until`, `characteristic_id`, `uut_pin`, `uut_part_number`, `station_hostname`, `test_phase`, `include_retried`, `project` | Cells of one measurement over a window of station days (each station's local calendar date; ``since`` and ``until`` are those dates, passed through unconverted). |
+| `testerkit_input_set_days` | `step_path`, `measurement_name`, `since`, `until`, `characteristic_id`, `uut_pin`, `uut_part_number`, `station_hostname`, `test_phase`, `include_retried`, `project` | The cells of ``testerkit_input_set_cells`` one station day at a time, oldest first. |
+| `testerkit_input_set_values` | `step_path`, `measurement_name`, `since`, `input_set_code`, `until`, `day`, `characteristic_id`, `uut_pin`, `uut_part_number`, `station_hostname`, `test_phase`, `include_retried`, `include`, `outcome`, `limit_low`, `limit_high`, `limit_comparator`, `cell`, `project` | Raw measurement rows of one cell, from a ``testerkit_input_set_cells`` row. |
+| `testerkit_input_sets` | `step_path`, `measurement_name`, `characteristic_id`, `uut_pin`, `project` | The input sets seen on one measurement. |
 | `testerkit_match` | `part_id`, `station_id`, `fixture_id`, `requirements`, `project` | Check compatibility between parts, stations, and fixtures. |
-| `testerkit_metrics` | `action`, `part`, `station`, `phase`, `since`, `until`, `period`, `top_n`, `min_samples`, `project` | Query manufacturing-test analytics (DuckDB SQL aggregated from parquet rows). |
+| `testerkit_measurement_identities` | `part`, `station`, `project` | The measurement identities (step, name, characteristic ID, pin) seen on each part and station, narrowed to ``part`` and ``station`` when given. |
+| `testerkit_metrics` | `action`, `part`, `station`, `phase`, `since`, `until`, `period`, `top_n`, `min_samples`, `project`, `lot` | Query manufacturing-test analytics (DuckDB SQL aggregated from parquet rows). |
 | `testerkit_open` | `type`, `id`, `base_url` | Get URL to view/edit an entity in the browser UI. |
 | `testerkit_project` | `action`, `type`, `id`, `path`, `content`, `create`, `scaffold`, `project` | Unified TesterKit operations: init, list, get, save, read. |
 | `testerkit_run` | `test`, `station`, `serial`, `project` | Execute tests and return results. |
 | `testerkit_runs` | `action`, `run_id`, `limit`, `project` | Query the runs table — denormalized run-level summaries. |
 | `testerkit_schema` | `yaml_type` | Get JSON Schema for a TesterKit YAML file type. |
 | `testerkit_sessions` | `project` | List known sessions with metadata. |
+| `testerkit_station_day_label` | `part`, `station`, `since`, `until`, `project` | The label for the station days of the runs of ``part`` and ``station``. |
 | `testerkit_steps` | `run_id`, `action`, `project` | Query the steps table for one run. |
 <!-- GENERATED:api-mcp-tools:end -->
 
@@ -193,6 +199,12 @@ Every route is mounted under the `/api/` prefix. Field shapes for request / resp
 | `GET` | `/api/metrics/ppk` | `MetricsResponse` | Process performance (DuckDB SQL). |
 | `GET` | `/api/metrics/trend` | `MetricsResponse` | Yield trend (DuckDB SQL). |
 | `GET` | `/api/metrics/retest` | `MetricsResponse` | Retest rates (DuckDB SQL). |
+| `POST` | `/api/metrics/input-set-cells` | `InputSetCellsResponse` | Cells of one measurement identity over a window of station days (final attempts only unless ``include_retried``): one row per input set, scope, outcome, attempt and limit set, from the local measurements day summary. A station day is the local calendar date at the station that ran it; ``since`` and ``until`` are those dates, passed through unconverted. |
+| `POST` | `/api/metrics/input-set-days` | `InputSetDaysResponse` | The cells of ``/metrics/input-set-cells`` one station day at a time (same request and filters, no cross-day fold), oldest day first: a cell's trend is its rows across the days. |
+| `POST` | `/api/metrics/input-sets` | `InputSetsResponse` | The input sets seen on one measurement identity: each one's ``input_set_code`` (as a cell carries it) and its full canonical set, a JSON list of input entries. |
+| `GET` | `/api/metrics/measurement-identities` | `MeasurementIdentitiesResponse` | The measurement identities (step, name, characteristic ID, pin) seen on each part and station, narrowed to ``part`` and ``station`` when given. |
+| `GET` | `/api/metrics/station-day-label` | `StationDayLabelResponse` | The label for the station days of the runs of ``part`` and ``station`` (each repeatable, as ``?station=a&station=b``; each narrows when given) whose station day falls in ``since`` .. ``until`` (``YYYY-MM-DD``, inclusive, station days like the view's window): ``Day (station time, America/Los_Angeles)`` for one zone name, ``Day (station time, UTC−07:00)`` for one offset and no name, ``Day (station time)`` for offsets that differ across a DST change, ``Day (each station's local time)`` for several zones, and ``UTC day`` when none of the runs recorded an offset. When only some runs recorded one, ``; older runs in UTC`` ends the parenthesis (``Day (station time, America/Los_Angeles; older runs in UTC)``). |
+| `POST` | `/api/metrics/input-set-values` | `InputSetValuesResponse` | Raw measurement rows of one cell: its ``input_set_code``, ``outcome`` and limit set (``limit_low`` / ``limit_high`` / ``limit_comparator``, matched exactly, null included) over the window or, with ``day``, one station day of it. Final attempts only unless ``include_retried``; each row says whether it is ``final`` or ``retried``. ``include`` (``{role, name}`` objects, role ``input`` or ``output``) adds those values of each row's vector to its ``inputs`` / ``outputs``. Give ``cell`` (a cells row as returned) instead of the separate filters to match every key field of that cell exactly, including its attempt. |
 | `GET` | `/api/metrics/time-loss` | `MetricsResponse` | Time lost to failures/errors (DuckDB SQL). |
 
 ### MCP-parity tools

@@ -28,8 +28,37 @@ instruments:
 | `id` | Defaults to filename stem | Unique identifier — must match the filename stem if declared explicitly |
 | `name` | Yes | Display name |
 | `location` | No | Physical location |
+| `timezone` | No | Standard IANA zone name of the station's site (`Region/City`), for example `America/Los_Angeles`. It decides each run's [station day](../../reference/operator-ui/measurements.md#station-days). See [Setting the station's time zone](#setting-the-stations-time-zone) |
 | `description` | No | Description |
 | `supported_phases` | No | Documents which phases this bench is set up for — shown in the stations UI |
+
+## Setting the station's time zone
+
+`timezone` decides which station day each run lands on, wherever TesterKit groups runs by day (Measurements, Metrics, daily summaries). Set it on a station whose machine clock is not on site time, such as a container or CI machine on UTC:
+
+```yaml
+# stations/bench_1.yaml
+id: bench_1
+name: "Production Bench 1"
+timezone: America/Los_Angeles
+```
+
+- **Name format.** Use a standard IANA zone name in `Region/City` form, such as `America/Los_Angeles` or `Europe/Berlin`. Write names exactly as listed, with this capitalization: on Linux `america/los_angeles` fails.
+- **Bad name.** pytest stops before any test runs with a usage error that contains the validation message:
+
+  ```
+  ERROR: Failed to load station config stations/bench_1.yaml: 1 validation error for StationConfig
+  timezone
+    Value error, timezone 'america/los_angeles' is not a known IANA zone name
+  ```
+
+- **Daylight saving.** TesterKit works out the offset from the zone at each run's start time, so `America/Los_Angeles` follows daylight saving with no YAML change. Fixed-offset names (`Etc/GMT+8`, `EST`) are accepted but do not follow daylight saving. Use a `Region/City` name.
+- **Forward only.** The offset is recorded when a run starts. Setting or changing `timezone` affects runs started afterward; runs already recorded keep the offset they have.
+- **Check it.** Run one test, then look at the run's `station_utc_offset_minutes` and `station_timezone` fields ([parquet schema](../../reference/data/parquet-schema.md)), or at the Measurements trend axis label, for example `Day (station time, America/Los_Angeles)`.
+
+Leave `timezone` unset when the machine's own zone is already the site's zone. With it unset, TesterKit records the offset from the machine clock and, when it can determine it, the zone name. When it cannot, day labels show `UTC±hh:mm` without a name; set `timezone` to give them one.
+
+A wrong zone overrides a correct machine clock. When you copy a station YAML from another site, change or remove its `timezone`, or every run from the new station lands on the wrong station day.
 
 ## Instrument Fields
 
@@ -230,6 +259,7 @@ instruments:
 id: ci_station
 name: "CI Environment"
 description: "For automated testing with --mock-instruments"
+timezone: UTC  # CI machines run on UTC; set the site's zone instead if station days should follow it
 
 instruments:
   dmm:

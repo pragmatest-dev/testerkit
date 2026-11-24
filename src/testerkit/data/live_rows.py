@@ -79,6 +79,8 @@ RUN_CONTEXT: dict[str, str] = {
             "station_id",
             "station_name",
             "station_hostname",
+            "station_utc_offset_minutes",
+            "station_timezone",
             "fixture_id",
             "test_phase",
             "part_id",
@@ -444,13 +446,45 @@ def _vector_index_of(row: BaseModel) -> int | None:
     return getattr(row, "vector_index", None)
 
 
+def _step_ran(doc: LiveDoc) -> bool:
+    """Whether a step doc describes a step that ran (it has a start, an end or an outcome),
+    as opposed to a collected item that never started."""
+    step = doc.step or {}
+    return any(step.get(c) is not None for c in ("started_at", "ended_at", "outcome"))
+
+
+def doc_replaces(existing: LiveDoc | None, new: LiveDoc) -> bool:
+    """Whether ``new`` may take the place of ``existing`` under one ``row_id``. A never-ran
+    step shares its ``row_id`` with an executed step of the same path (it has no
+    ``vector_outer_index``), and an executed step's doc must win; otherwise the later doc
+    replaces the earlier one."""
+    return not (
+        existing is not None and new.kind == "step" and _step_ran(existing) and not _step_ran(new)
+    )
+
+
+def step_doc(step: StepRow, step_fields: set[str] | None = None) -> LiveDoc:
+    """The step doc of one step row: its step-scope columns, run context stripped. The one
+    builder behind :func:`to_live_docs` and the live projection's never-ran docs."""
+    fields = _step_fields() if step_fields is None else step_fields
+    dumped = step.model_dump(mode="json")
+    key = _key_of(step)
+    return LiveDoc(
+        row_id=row_id_for("step", key),
+        kind="step",
+        key=key,
+        step={c: dumped[c] for c in StepRow.model_fields if c in fields},
+    )
+
+
 def to_live_docs(
     detail: RunDetail, *, vector_bucket_width: int = DEFAULT_VECTOR_BUCKET_WIDTH
 ) -> LiveDocSet:
     """Split ``detail`` into live docs: one step doc per step attempt, chunk docs of
     ``vector_bucket_width`` sweep points per ``(attempt, bucket)`` (docs/41 §2.2), context stripped
     (§2.3), size-guarded (§2.4): a chunk over the soft budget splits per vector, and a
-    doc over the hard budget is omitted (``truncated``)."""
+    doc over the hard budget is omitted (``truncated``). Of several step rows with one
+    ``row_id``, an executed one wins over a never-ran one (:func:`doc_replaces`)."""
     run_id = detail.run.run_id
     detail = sort_detail(detail)
     step_fields = _step_fields()
@@ -461,18 +495,11 @@ def to_live_docs(
         nonlocal truncated
         if size > HARD_DOC_BYTES:
             truncated = True
-        else:
+        elif doc_replaces(docs.get(doc.row_id), doc):
             docs[doc.row_id] = doc
 
     for step in detail.steps:
-        dumped = step.model_dump(mode="json")
-        key = _key_of(step)
-        doc = LiveDoc(
-            row_id=row_id_for("step", key),
-            kind="step",
-            key=key,
-            step={c: dumped[c] for c in StepRow.model_fields if c in step_fields},
-        )
+        doc = step_doc(step, step_fields)
         admit(doc, estimate_doc_size(run_id, doc))
 
     groups: dict[tuple[LiveKey, str], dict[str, list[BaseModel]]] = {}

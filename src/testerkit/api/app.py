@@ -5,16 +5,17 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Iterator
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any
 from uuid import UUID
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.openapi.docs import get_redoc_html, get_swagger_ui_html
 from fastapi.openapi.utils import get_openapi
 from fastapi.responses import HTMLResponse, ORJSONResponse, Response, StreamingResponse
 from pydantic import BaseModel
 
 from testerkit import __version__ as _testerkit_version_str
+from testerkit.analysis.measurements_query import IncludeFieldTypeError
 from testerkit.api._mime import sniff_mime
 from testerkit.api.dialogs.models import Dialog, DialogResponse
 from testerkit.api.models import (
@@ -30,10 +31,15 @@ from testerkit.api.responses import (
     DialogRespondAck,
     DialogsListResponse,
     GenericObjectResponse,
+    InputSetCellsResponse,
+    InputSetDaysResponse,
+    InputSetsResponse,
+    InputSetValuesResponse,
     InstrumentAssetsResponse,
     InstrumentTypesResponse,
     MatchAllResponse,
     MatchSingleResponse,
+    MeasurementIdentitiesResponse,
     MeasurementsListResponse,
     MetricsResponse,
     PartRequirementsResponse,
@@ -41,6 +47,7 @@ from testerkit.api.responses import (
     RunLaunchResponse,
     RunsListResponse,
     StationCapabilitiesResponse,
+    StationDayLabelResponse,
     StationsListResponse,
     StepsListResponse,
     StepsTreeResponse,
@@ -49,6 +56,11 @@ from testerkit.api.schemas import CapabilitySummary, RequirementSummary, RunView
 from testerkit.data.backends.parquet import ParquetBackend, is_file_reference, load_ref
 from testerkit.data.data_dir import resolve_data_dir
 from testerkit.data.models import Waveform
+from testerkit.data.read_models import (
+    InputSetCellsRequest,
+    InputSetValuesRequest,
+    MeasurementIdentity,
+)
 from testerkit.models.catalog import InstrumentCatalogEntry
 from testerkit.models.instrument_asset import InstrumentAssetFile
 from testerkit.models.part import Part
@@ -903,6 +915,7 @@ def create_api_router() -> APIRouter:
     def metrics_summary(
         part: str | None = None,
         station: str | None = None,
+        lot: str | None = None,
         phase: str | None = None,
         since: str | None = None,
         until: str | None = None,
@@ -916,6 +929,7 @@ def create_api_router() -> APIRouter:
                     for r in q.yield_summary(
                         part=part,
                         station=station,
+                        lot=lot,
                         phase=phase,
                         since=since,
                         until=until,
@@ -928,6 +942,7 @@ def create_api_router() -> APIRouter:
     def metrics_pareto(
         part: str | None = None,
         station: str | None = None,
+        lot: str | None = None,
         phase: str | None = None,
         since: str | None = None,
         until: str | None = None,
@@ -941,6 +956,7 @@ def create_api_router() -> APIRouter:
                     for r in q.pareto(
                         part=part,
                         station=station,
+                        lot=lot,
                         phase=phase,
                         since=since,
                         until=until,
@@ -953,6 +969,7 @@ def create_api_router() -> APIRouter:
     def metrics_ppk(
         part: str | None = None,
         station: str | None = None,
+        lot: str | None = None,
         phase: str | None = None,
         since: str | None = None,
         until: str | None = None,
@@ -966,6 +983,7 @@ def create_api_router() -> APIRouter:
                     for r in q.ppk(
                         part=part,
                         station=station,
+                        lot=lot,
                         phase=phase,
                         since=since,
                         until=until,
@@ -978,6 +996,7 @@ def create_api_router() -> APIRouter:
     def metrics_trend(
         part: str | None = None,
         station: str | None = None,
+        lot: str | None = None,
         phase: str | None = None,
         since: str | None = None,
         until: str | None = None,
@@ -991,6 +1010,7 @@ def create_api_router() -> APIRouter:
                     for r in q.trend(
                         part=part,
                         station=station,
+                        lot=lot,
                         phase=phase,
                         since=since,
                         until=until,
@@ -1003,6 +1023,7 @@ def create_api_router() -> APIRouter:
     def metrics_retest(
         part: str | None = None,
         station: str | None = None,
+        lot: str | None = None,
         phase: str | None = None,
         since: str | None = None,
         until: str | None = None,
@@ -1016,6 +1037,7 @@ def create_api_router() -> APIRouter:
                     for r in q.retest(
                         part=part,
                         station=station,
+                        lot=lot,
                         phase=phase,
                         since=since,
                         until=until,
@@ -1024,10 +1046,109 @@ def create_api_router() -> APIRouter:
                 ]
             }
 
+    @router.post(
+        "/metrics/input-set-cells",
+        response_model=InputSetCellsResponse,
+        response_class=ORJSONResponse,
+    )
+    def metrics_input_set_cells(request: InputSetCellsRequest):
+        """Cells of one measurement identity over a window of station days (final attempts only
+        unless ``include_retried``): one row per input set, scope, outcome, attempt and limit
+        set, from the local measurements day summary. A station day is the local calendar date
+        at the station that ran it; ``since`` and ``until`` are those dates, passed through
+        unconverted."""
+        with _measurements_query() as q:
+            return {
+                "data": [c.model_dump(mode="json") for c in q.input_set_cells(request)],
+            }
+
+    @router.post(
+        "/metrics/input-set-days",
+        response_model=InputSetDaysResponse,
+        response_class=ORJSONResponse,
+    )
+    def metrics_input_set_days(request: InputSetCellsRequest):
+        """The cells of ``/metrics/input-set-cells`` one station day at a time (same request and
+        filters, no cross-day fold), oldest day first: a cell's trend is its rows across
+        the days."""
+        with _measurements_query() as q:
+            return {"data": [d.model_dump(mode="json") for d in q.input_set_days(request)]}
+
+    @router.post(
+        "/metrics/input-sets",
+        response_model=InputSetsResponse,
+        response_class=ORJSONResponse,
+    )
+    def metrics_input_sets(identity: MeasurementIdentity):
+        """The input sets seen on one measurement identity: each one's ``input_set_code`` (as a
+        cell carries it) and its full canonical set, a JSON list of input entries."""
+        with _measurements_query() as q:
+            return {"data": [r.model_dump(mode="json") for r in q.input_sets(identity)]}
+
+    @router.get(
+        "/metrics/measurement-identities",
+        response_model=MeasurementIdentitiesResponse,
+        response_class=ORJSONResponse,
+    )
+    def metrics_measurement_identities(part: str | None = None, station: str | None = None):
+        """The measurement identities (step, name, characteristic ID, pin) seen on each part
+        and station, narrowed to ``part`` and ``station`` when given."""
+        with _measurements_query() as q:
+            rows = q.measurement_identities(part=part, station=station)
+            return {"data": [r.model_dump(mode="json") for r in rows]}
+
+    @router.get(
+        "/metrics/station-day-label",
+        response_model=StationDayLabelResponse,
+        response_class=ORJSONResponse,
+    )
+    def metrics_station_day_label(
+        part: Annotated[list[str] | None, Query()] = None,
+        station: Annotated[list[str] | None, Query()] = None,
+        since: str | None = None,
+        until: str | None = None,
+    ):
+        """The label for the station days of the runs of ``part`` and ``station`` (each
+        repeatable, as ``?station=a&station=b``; each narrows when given) whose station day
+        falls in ``since`` .. ``until`` (``YYYY-MM-DD``, inclusive,
+        station days like the view's window): ``Day (station time, America/Los_Angeles)`` for
+        one zone name, ``Day (station time, UTC−07:00)`` for one offset and no name,
+        ``Day (station time)`` for offsets that differ across a DST change,
+        ``Day (each station's local time)`` for several zones,
+        and ``UTC day`` when none of the runs recorded an offset. When only some runs
+        recorded one, ``; older runs in UTC`` ends the parenthesis (``Day (station time,
+        America/Los_Angeles; older runs in UTC)``)."""
+        with _measurements_query() as q:
+            label = q.station_day_label(part=part, station=station, since=since, until=until)
+            return {"data": label.model_dump()}
+
+    @router.post(
+        "/metrics/input-set-values",
+        response_model=InputSetValuesResponse,
+        response_model_exclude={"data": {"__all__": {"file_path"}}},
+        response_class=ORJSONResponse,
+    )
+    def metrics_input_set_values(request: InputSetValuesRequest):
+        """Raw measurement rows of one cell: its ``input_set_code``, ``outcome`` and limit set
+        (``limit_low`` / ``limit_high`` / ``limit_comparator``, matched exactly, null included)
+        over the window or, with ``day``, one station day of it. Final attempts only unless
+        ``include_retried``; each row says whether it is ``final`` or ``retried``. ``include``
+        (``{role, name}`` objects, role ``input`` or ``output``) adds those values of each row's
+        vector to its ``inputs`` / ``outputs``. Give ``cell`` (a cells row as returned) instead
+        of the separate filters to match every key field of that cell exactly, including its
+        attempt."""
+        with _measurements_query() as q:
+            try:
+                rows = q.input_set_values(request)
+            except IncludeFieldTypeError as exc:
+                raise HTTPException(status_code=422, detail=str(exc)) from exc
+            return {"data": [r.model_dump(mode="json", exclude={"file_path"}) for r in rows]}
+
     @router.get("/metrics/time-loss", response_model=MetricsResponse, response_class=ORJSONResponse)
     def metrics_time_loss(
         part: str | None = None,
         station: str | None = None,
+        lot: str | None = None,
         phase: str | None = None,
         since: str | None = None,
         until: str | None = None,
@@ -1041,6 +1162,7 @@ def create_api_router() -> APIRouter:
                     for r in q.time_loss(
                         part=part,
                         station=station,
+                        lot=lot,
                         phase=phase,
                         since=since,
                         until=until,

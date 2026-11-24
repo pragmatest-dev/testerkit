@@ -58,13 +58,14 @@ dependencies = [
     "filelock>=3.12",
     "platformdirs>=4.0",
     "pytz>=2025.2",
-    "duckdb>=1.5.0",
+    "duckdb>=1.5.2",  # 1.5.0: heap corruption on large composite-PK inserts (index rebuild)
     "orjson>=3.9",
     # pytest is a runtime dependency, not a dev tool — TesterKit is a
     # pytest plugin (see [project.entry-points.pytest11]), and the
     # starter project's tests + every tutorial expect `pytest` to be
     # importable + on PATH the moment `pip install testerkit` finishes.
     "pytest>=8.0",
+    "tzlocal>=5.4.5",
 ]
 
 [project.optional-dependencies]

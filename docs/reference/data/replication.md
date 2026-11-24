@@ -44,7 +44,15 @@ The event pass sends every event type in the log, including `run.materialized`; 
 
 ## Live run pushes
 
-While a run executes, `testerkit forward` pushes its rows to the server's live view as they change (`--live`, on by default; not used with `--once`). The runs push groups a sweep's vector rows into chunk documents of `--live-vector-bucket-width` sweep points (`TESTERKIT_LIVE_VECTOR_BUCKET_WIDTH`, default 16). A wider chunk means fewer documents written, which the server bills per document, but each change rewrites a larger document; a narrower one is the reverse. The per-push debug line and the summary logged at exit show the effect in documents and bytes. Set it before a run starts, because a chunk document's id embeds its bucket. The other live run settings are listed in [the CLI reference](../cli.md#testerkit-forward).
+While a run executes, `testerkit forward` pushes its rows to the server's live view as they change (`--live`, on by default; not used with `--once`). The runs push groups a sweep's vector rows into chunk documents of `--live-vector-bucket-width` sweep points (`TESTERKIT_LIVE_VECTOR_BUCKET_WIDTH`, default 16). A wider chunk means fewer documents written, which the server bills per document, but each change rewrites a larger document; a narrower one is the reverse. The per-push debug line and the summary logged at exit show the effect in documents and bytes. Set it before a run starts, because a chunk document's id embeds its bucket. Each push is followed by a wait before the same run is pushed again, so projecting a run normally takes no more than a set share of the bench's time: the wait is the last projection's wall time divided by the CPU share (20 times the cost at the default 0.05), capped at the maximum wait and raised to the minimum interval if that is longer. Above a 0.25 second projection the cap applies and the pusher's share rises to projection time divided by the cap. The per-push debug line shows `projection_ms` and `gate_ms`, and the summary at exit shows `gate_capped`, the number of pushes whose wait hit the cap. Settings, each also readable from an environment variable:
+
+| Flag | Environment | Default | Reason |
+|---|---|---|---|
+| `--live-cpu-share` | `TESTERKIT_LIVE_CPU_SHARE` | 0.05 | Share of the time between pushes the pusher may spend projecting a run; between 0 and 1. |
+| `--live-max-gate-s` | `TESTERKIT_LIVE_MAX_GATE_S` | 5 | Longest wait between two pushes of a run that the CPU share may impose, in seconds. |
+| `--live-min-interval-s` | `TESTERKIT_LIVE_MIN_INTERVAL_S` | 3.5 | Shortest wait between two pushes of a run, in seconds; 0 turns the floor off. Bounds the push rate, and so the cloud write cost per watched run, however fast the bench folds. A lone change after a quiet period still goes out at once. |
+
+The other live run settings are listed in [the CLI reference](../cli.md#testerkit-forward).
 
 ## Forwarding files
 
@@ -92,7 +100,7 @@ Each send logs one line at debug level (events, bytes, send time, events written
 
 ### Live channels
 
-With `--channels` and live enabled (the defaults; not with `--once`), `testerkit forward` also tells the server about channel samples the moment the bench produces them, on its own thread. It sends to `POST /ingest/live/channels`. Channels are streaming data, and nothing in the feed is new: there is no new event, field or polling. The forwarder subscribes to the channels daemon's live batches for every channel (starting the daemon if needed and holding it while `forward` runs), so it sees only samples produced after it attached; earlier samples arrive through the upload.
+With `--channels` and live enabled (the defaults; not with `--once`), `testerkit forward` also tells the server about channel samples as the bench produces them (batched about once a second by default), on its own thread. It sends to `POST /ingest/live/channels`. Channels are streaming data, and nothing in the feed is new: there is no new event, field or polling. The forwarder subscribes to the channels daemon's live batches for every channel (starting the daemon if needed and holding it while `forward` runs), so it sees only samples produced after it attached; earlier samples arrive through the upload.
 
 A request carries three lists, all under local names:
 
@@ -102,11 +110,11 @@ A request carries three lists, all under local names:
 
 Every sample belongs to a session. A row with no `session_id` is logged and skipped, never sent as null.
 
-Samples go out as soon as they are produced. While a request is in flight, new samples accumulate, adjacent samples of one channel and session join one chunk, and the lot goes out the moment it returns. Each descriptor and each chunk is one document on the server; a request holds at most 400 documents and 4 MiB. Settings, each also readable from an environment variable:
+Samples wait up to the linger (1 second by default; 0 sends as soon as produced) after the first unsent one, so a request carries about a second of samples. While a request is in flight, new samples accumulate, adjacent samples of one channel and session join one chunk, and the lot goes out the moment it returns. Each descriptor and each chunk is one document on the server; a request holds at most 400 documents and 4 MiB. Settings, each also readable from an environment variable:
 
 | Flag | Environment | Default | Reason |
 |---|---|---|---|
-| `--live-channels-linger-ms` | `TESTERKIT_LIVE_CHANNELS_LINGER_MS` | 0 | Wait this long after the first unsent sample to pack more per request; trades latency for fewer requests and fuller documents. |
+| `--live-channels-linger-ms` | `TESTERKIT_LIVE_CHANNELS_LINGER_MS` | 1000 | Wait this long after the first unsent sample to pack more per request; trades latency for fewer requests and fuller documents. 0 sends as soon as produced. |
 | `--live-channels-max-in-flight` | `TESTERKIT_LIVE_CHANNELS_MAX_IN_FLIGHT` | 1 | Requests go out in order, so only 1 is supported; larger values are treated as 1. |
 | `--live-channels-max-writes` | `TESTERKIT_LIVE_CHANNELS_MAX_WRITES` | 400 | Documents per request (the server's cap); a larger backlog goes out as sequential requests. |
 | `--live-channels-chunk-max-bytes` | `TESTERKIT_LIVE_CHANNELS_CHUNK_MAX_BYTES` | 524288 | Largest encoded chunk; the server's per-document limit. Smaller chunks mean more documents per sample. |

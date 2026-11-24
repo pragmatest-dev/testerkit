@@ -10,8 +10,124 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ## [Unreleased]
 
+### Changed
+
+- `/metrics` daily, weekly and monthly buckets and its Since / Until (and the Pareto by Part and
+  by Step bounds) follow station days. Before, the buckets were the date in the runs daemon's
+  own operating-system time zone while the pickers sent a UTC date, so the two disagreed.
+  Assets reads its dates as UTC dates. The Yield trend axis and the Retest and Time loss
+  Period column and axis now show the same day label as the Measurements page, such as
+  `Day (station time, America/Los_Angeles)` or `UTC day`.
+
+- The Measurements page (`/explore`) is rebuilt around input-set cells. It draws one measurement
+  across runs as one summary cell per input set (min-max bar, mean ± standard deviation box, mean
+  tick, failure count, limits), with four presets (Conditions, Multi-vari, Trend, Stations),
+  Group by station, part, outcome or phase, panels by an input with a shared Y range, a
+  worst-first table with a margin column, a "narrow by" prompt, a drill-down from a cell to its
+  trend by day, a day's raw values and the run, a "development hidden" chip, and an "Include
+  retried attempts" switch. It reads through `MeasurementsQuery` and replaces the old raw-row
+  scatter, line, bar and histogram chart, so the raw-row Y/X/Chart/Bins/Limit controls and their
+  URL parameters are gone; the facet filters are replaced by Measurement, Part, Station, Phase,
+  Since, Until, Outcome and a Conditions picker. See `docs/reference/operator-ui/measurements.md`.
+
+- `testerkit.ui.subscribe` takes a `replay=` argument (default `"matching"`, as before; `"none"`
+  delivers only events that arrive after subscribing). `testerkit.ui.data_table`'s `on_row_click`
+  accepts any `Callable[[dict], Any]`, and a click in the row-selection cell of a table with
+  selection on now ticks the row without firing `on_row_click`.
+
 ### Added
 
+- Three read-only Query API calls for the Measurements page, each with an HTTP route and an MCP
+  tool: `MeasurementsQuery.input_sets(identity)` (`POST /api/metrics/input-sets`,
+  `testerkit_input_sets`: each input set of a measurement as its `input_set_code` and full
+  set), `MeasurementsQuery.measurement_identities(part=, station=)`
+  (`GET /api/metrics/measurement-identities`, `testerkit_measurement_identities`: the
+  measurements seen on each part and station) and `MeasurementsQuery.input_set_days(request)`
+  (`POST /api/metrics/input-set-days`, `testerkit_input_set_days`: the cells of
+  `input_set_cells` one station day at a time, oldest first). With these the MCP server had 18
+  tools (19 with `testerkit_station_day_label`, below).
+
+- HTTP and MCP access to input-set cells, and raw values of one input set over the local index:
+  `POST /api/metrics/input-set-cells`, `POST /api/metrics/input-set-values`, the MCP tools
+  `testerkit_input_set_cells` and `testerkit_input_set_values`, and
+  `MeasurementsQuery.input_set_values`. The raw-values request takes an input set code, an
+  optional station `day` and an optional `include` list of `{role, name}` input and output fields
+  whose values on each row's vector come back in the row's `inputs` / `outputs`. In both
+  requests `test_phase` is a list of phases, so a cell folded across phases drills down to
+  exactly those rows. These routes and tools apply no default phase filter.
+- Read models: measurement summaries for the measurements chart. `measurements_run_summary`
+  holds one run's statistics (`row_count`, `n`, `mean`, `m2`, `vmin`, `vmax`) per measurement
+  identity (step, name, characteristic ID, pin), input set, station day, part, station, phase,
+  outcome, attempt (`final` or `retried`) and limit set, built over the per-attempt rows so an
+  in-body retry keeps each attempt's own inputs. A vector attempt is `retried` when the run's
+  vector records hold the same point with a strictly higher (vector retry, step retry), so a
+  retry that errored before measuring still supersedes. Step-scope rows have no vector record
+  to rank against, so they are always `final`.
+  NULL, NaN and infinite values stay out of the statistics and are counted in `row_count`.
+  `m2` is a two-pass sum of squared deviations, so a spread beyond about 1e154 gives `+inf`
+  instead of failing the run with "VARPOP is out of range".
+  `measurements_day_summary` folds those rows across runs by day, exactly (pairwise merge, no
+  sum of squares), in DuckDB and BigQuery dialects, with a BigQuery constant-false `MERGE`
+  that replaces a list of distinct (org, day) pairs in one statement (a single org-day is a
+  list of one; an empty or duplicate list is refused). An input set is carried as a
+  16-hex-digit code; the new
+  `input_sets_catalog` holds the full set behind each code, and
+  `measurement_combinations_catalog` lists the part and station each measurement was seen on.
+  `derive_run` returns `measurements_run_summary` and the two catalogs' rows
+  (`CatalogDelta.input_sets`, `CatalogDelta.measurement_combinations`). `merge_stats` merges
+  summary statistics in Python, and `input_set_cells_select` builds the cell query.
+- Local runs index: three plain views, `measurements_run_summary`, `measurements_day_summary`
+  and `input_sets_catalog`, over the existing measurement, vector and run tables (no new
+  summary table). The index stores each measurement's input set and its code as two new
+  columns of its measurement rows, computed once at ingest. `MeasurementsQuery.input_set_cells`
+  reads cells (one measurement identity over a window of days, final attempts unless asked)
+  from the views. The local runs index rebuilds once on upgrade.
+- Read models: three at-rest models for the cloud's BigQuery tables (`runs_at_rest`,
+  `steps_at_rest`, `measurements_at_rest`), each the full local read model minus the bench-local
+  `file_path`. `measurements_at_rest` rows nest the carrier's inputs joined per attempt
+  (including `vector_retry`), so an in-body vector retry keeps each attempt's own inputs.
+  `steps_at_rest` carries the run's own `run_started_at`. `derive_run` returns their rows on
+  `DerivedRun` (`runs_at_rest`, `steps_at_rest`, `measurements_at_rest`). Every existing model's
+  fingerprint is pinned by a test; the station-time fields below moved fifteen of them.
+- Station days. Summary days are now each station's local calendar date, not the UTC date, on
+  the Measurements page and on `/metrics`. A run records `station_utc_offset_minutes` (minutes
+  east of UTC, from the run's own start time; validated -720 to +840) and `station_timezone`
+  (IANA name, a label only) on `RunStarted`, the run Parquet and the run read models; a run
+  with no offset counts on its UTC day, and runs written before this release (their Parquet has
+  neither column, and is read as having no offset; files from before `machine_id` likewise read
+  it as empty, where a batch of only such files used to fail) keep their UTC
+  days (a later change of zone affects runs started afterwards only). The name comes from the new
+  core dependency `tzlocal` and is left empty when it cannot be found or disagrees with the
+  offset. A station file's new optional `timezone:` (an IANA name, checked with `zoneinfo`)
+  overrides the machine's clock for both fields. `read_models.station_day_expr` is the one day
+  expression (DuckDB and BigQuery) behind the per-run summary day, the raw-values day, `since`
+  and `until`, and the `/metrics` daily, weekly and monthly buckets. The per-run summary, the
+  run, step, vector and measurement read models, their slim and at-rest forms and the
+  catalogs that read run context have new fingerprints, so the local runs index rebuilds once
+  and the cloud re-derives. `MeasurementsQuery.station_day_label(part=, station=, since=, until=)`
+  (`GET /api/metrics/station-day-label`, the MCP tool `testerkit_station_day_label`, now 19
+  tools) returns the axis label (`Day (station time, America/Los_Angeles)`, `UTC day`, ...);
+  when only some runs in view recorded an offset the label ends `; older runs in UTC`
+  (`Day (station time, America/Los_Angeles; older runs in UTC)`). `since` and `until`
+  (station days) scope the label to the view's window, so older runs outside it add no
+  suffix; the Measurements page passes its window. The Assets tab keeps UTC dates and its
+  caption and empty state now say "On this tab Since and Until are UTC dates."
+  Since and Until on the Measurements page and `/metrics` use a plain station-date input
+  (`station_date_input`) that passes the date through unconverted.
+  `station_day_label` takes a value or a list for `part` and `station` (the HTTP route takes
+  repeated `part` / `station` parameters), so `/metrics` labels exactly the parts and stations
+  picked; the MCP tool returns `{"error": ...}` for a malformed `since` or `until`.
+- Live runs: the wait between two pushes of a run (the last projection's wall time divided by
+  the CPU share, 20 times the cost at the default) is now capped at 5 seconds, so a slow run
+  projection on a busy machine no longer holds the live view back for up to about 20 seconds.
+  New flags `--live-cpu-share` (default 0.05) and `--live-max-gate-s` (default 5), env
+  `TESTERKIT_LIVE_CPU_SHARE` and `TESTERKIT_LIVE_MAX_GATE_S`. The per-push debug line adds
+  `projection_ms` and `gate_ms`; the summary at exit adds `gate_capped`.
+- Live runs: new setting `--live-min-interval-s` (default 3.5 seconds, 0 turns it off), env
+  `TESTERKIT_LIVE_MIN_INTERVAL_S`: the shortest wait between two pushes of a run. It bounds the
+  push rate, and so the cloud write cost per watched run, however fast the bench folds. A lone
+  change after a quiet period still goes out at once; the floor only constrains the next push
+  after one went out. `gate_ms` in the per-push debug line shows the wait actually set.
 - Live channels: `testerkit forward` (with `--channels` and live on, not `--once`) sends the
   server channel samples the moment the bench produces them (`POST /ingest/live/channels`), from
   the channels daemon's batch fan-out (`ChannelClient.on_channel_batch("*")`), live from now, with
@@ -64,6 +180,28 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Changed
 
+- Measurement analytics (`MeasurementsQuery` yield, pareto, Ppk, trend, retest and time loss;
+  `RunsQuery.pareto` and `StepsQuery.pareto`, the Part and Step lenses; the `GET /api/metrics/`
+  routes summary, pareto, ppk, trend, retest and time-loss; `testerkit_metrics`;
+  `testerkit metrics`; the Metrics page) now hide the `development` phase by default only when
+  the data in view (under the part, station and date filters) holds another phase. A view with
+  only `development` runs shows them, so development-only projects no longer get empty metrics.
+  An explicit `phase` is unchanged and `phase="all"` still includes everything. The Metrics
+  page no longer forces `production` when no Phase is picked, and shows a "development hidden"
+  chip when the rule hid development. `testerkit metrics pareto --phase all` now works for the
+  Part and Step lenses (it matched no runs before).
+- Read models: the `measurements_catalog` and `inputs_measurements_catalog` identity grows from step and name to step, name, characteristic ID and pin (`measurements_catalog` rows gain `characteristic_id` and `uut_pin`; `inputs_measurements_catalog` rows gain `step_path`, `characteristic_id` and `uut_pin`). Both fingerprints move, so a server that keys catalog collections by fingerprint writes new collections and flips its pointer. Every other read model's fingerprint is unchanged.
+- Live runs: each push of a run with many collected-but-not-yet-run vectors (a long sweep, or a
+  run with `-k`/`-m` deselecting most of it) now costs much less. The rows for items that have
+  not run are projected once and reused instead of rebuilt on every push, only one step doc per
+  step path is built for them, and the live pusher keeps one in-memory DuckDB connection instead
+  of opening one per query batch. What is sent is unchanged. Measured in `projection_ms`, which
+  sets the wait between pushes, so the live view of such a run updates sooner.
+- Live channels now wait 1 second after the first unsent sample before sending (default
+  `--live-channels-linger-ms 1000`), so a request carries about a second of samples instead of
+  one batch. Set it to 0 to send as soon as produced. An explicit 0 now also works for
+  `--live-linger-ms`, `--live-files-linger-ms` and `--live-events-linger-ms`, and beats a
+  non-zero environment value.
 - Channel display reduction is M4 everywhere, replacing LTTB. `max_points` on
   `ChannelStore.query` / `ChannelIndex.query` / `channels.query` / `testerkit_channels` and the
   operator UI channel chart now reduce a window with M4 (`m4_table` in
@@ -103,9 +241,35 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Fixed
 
+- The Lot filter on the Metrics page now applies. It was never read, so every tab ignored it.
+  `MeasurementsQuery` (every analytics method, including the development-rule checks),
+  `RunsQuery.pareto` and `StepsQuery.pareto` take an optional `lot` (matched on
+  `uut_lot_number`); the Yield, Pareto, Ppk, Retest and Time loss tabs and the "development
+  hidden" chip pass it, and Assets stays unfiltered. The same filter is available as `--lot` on
+  the `testerkit metrics` subcommands, a `lot` query parameter on the `/api/metrics/*` routes
+  and a `lot` argument on `testerkit_metrics`.
+- The "Debug failures via MCP" recipe now says where the facts come from: an errored step's
+  exception text is not stored in any event (read it in the pytest output), the session id is on
+  the run row, the step start time is on the step row, channel ids come from `channel.started`
+  events, and `testerkit_sessions` does not map a run to its session. It also states the `limit`,
+  `last_n`, scalar `observe()` and run-id prefix semantics.
+- Step and vector queries, reports and run detail no longer fail when a vector is retried inside
+  a step ("Map keys must be unique"). Each attempt keeps its own inputs, and step rows now carry
+  `vector_retry`. The local index rebuilds once after upgrading.
+- Events and channels: a row's offset is now taken at the moment it is written. Event offsets are
+  taken under the same lock as the append, so rows from several threads emitting into one log
+  (the channel checkpoint timer, the runs daemon's sweeps) reach the file in offset order; before,
+  a higher offset could be written first and `testerkit forward` then skipped the lower one for
+  good. An event that fails to build, or a channel write refused for a type or unit conflict, no
+  longer uses up offsets, so each writer's offsets have no holes.
 - Live view: the run header is sent whenever the current step changes, so the banner and
   "Running now" show the step that is actually running (without the old fixed heartbeat it
   could lag by up to the keep-alive period).
+- Live view: a step that has run is no longer shown as never started. A collected test that did
+  not run (for example one parametrized variant, or a test deselected with `-k`) has the same
+  live row as an executed step of the same path, and it used to overwrite that step's row, so a
+  running parametrized step showed no outcome or start time. The executed step's row now wins; a
+  path with only never-run tests is sent as before.
 - Tests: set `AWS_EC2_METADATA_DISABLED` so constructing an S3 file backend no longer waits ~14 s
   probing the EC2 metadata endpoint for credentials off AWS.
 

@@ -285,6 +285,8 @@ class EventAccumulator:
             "station_name": s.station_name,
             "station_hostname": s.station_hostname,
             "machine_id": s.machine_id,
+            "station_utc_offset_minutes": s.station_utc_offset_minutes,
+            "station_timezone": s.station_timezone,
             "station_type": s.station_type,
             "station_location": s.station_location,
             "fixture_id": s.fixture_id,

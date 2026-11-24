@@ -35,8 +35,9 @@ testerkit metrics time-loss
 Every subcommand shares one filter set: `--since`/`--until` (relative
 `7d`/`4h`/`30m` or ISO, `--utc` for UTC interpretation), `--part`
 (`uut_part_number`), `--station` (`station_hostname` — never
-`station_id`/`station_name`), `--phase` (omitted excludes `development`,
-`all` = no filter), `--json`.
+`station_id`/`station_name`), `--phase` (omitted hides `development` only
+when the other filters leave data from another phase; `all` = no filter),
+`--json`.
 
 ## 3. Query API (scripted)
 
@@ -69,7 +70,8 @@ testerkit grafana export -o <dir>                            # dump dashboard JS
 
 ## Best-practice defaults
 
-- **Metrics already exclude `development`-phase noise** and stay stable across
+- **Metrics hide `development`-phase noise** when the filters leave data from
+  another phase (pass a phase, or `all`, to choose) and stay stable across
   schema changes — reach for `testerkit metrics` or the Query API, never a
   hand-rolled aggregate over the data files.
 - **`testerkit serve` → `/metrics`** for a human — the same `MeasurementsQuery`

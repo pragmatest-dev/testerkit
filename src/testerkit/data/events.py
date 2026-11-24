@@ -319,6 +319,13 @@ class RunStarted(EventBase):
     site_index: int = 0
     site_name: str | None = None
 
+    # Station local time at the run's start. The offset is minutes EAST of UTC (local = UTC +
+    # offset; Los Angeles in summer is -420, Nepal +345) and decides the run's summary day;
+    # the IANA name is a label only. Both None when not recorded (the run counts on its UTC
+    # day). Run-scoped: a session with no run has no day.
+    station_utc_offset_minutes: int | None = Field(default=None, ge=-720, le=840)
+    station_timezone: str | None = None
+
     # Machine — a random uuid4 identifying the physical controller (one per
     # machine, shared across every project on it), sourced from
     # ``get_or_create_machine_id()``. Distinct from ``station_id`` (the

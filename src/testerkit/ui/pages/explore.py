@@ -1,193 +1,424 @@
-"""Parametric viewer — compare measurements across runs.
+"""Measurements — one measurement across runs, drawn cell by cell (D28).
 
-Filter-first UX: scope the data with chip multi-selects, then ask a
-question with Y / X / group_by. ENUM facet options come straight from
-the data-model enums (zero DB queries); STRING facet options come from
-cross-filtered DISTINCT queries against the current filter set
-(Tableau-style). All selections live in the URL query string so the
-view is shareable by copy-paste.
+Pick a measurement, narrow the window, then read it through one of four presets:
+Conditions (one cell per input set, the default when the inputs vary), Multi-vari (panels by a
+second input), Trend (calendar days of the selected input sets, the default when only one
+exists) and Stations. Every cell is drawn from its stored summary (min-max bar, ±std box, mean
+tick, failure count) and the table beneath lists the cells worst first, with margin. Clicking
+a cell opens its trend by day, a day opens its raw values, and a raw row opens its run.
+
+Everything is read through ``MeasurementsQuery`` (cells, per-day cells, input sets,
+measurement identities, raw values); the page never reads the index directly. All state is
+mirrored into the URL.
 """
 
 from __future__ import annotations
 
-import datetime
+import json
 import logging
-import traceback
-from collections import defaultdict
-from datetime import date
+import math
+from dataclasses import dataclass
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 from fastapi import Request
 from nicegui import run, ui
 
-from testerkit.analysis.measurement_facets import (
-    MEASUREMENT_FACETS,
-    ColumnSchema,
-    DynamicFieldDescriptor,
-    FacetKind,
-    FacetSpec,
-    FieldRef,
-    FieldRole,
-    FilterSet,
-    LimitBandRow,
-)
-from testerkit.analysis.measurements_query import MeasurementsQuery
+from testerkit.analysis.measurement_facets import FieldRef, FieldRole
+from testerkit.analysis.measurements_query import IncludeFieldTypeError, MeasurementsQuery
 from testerkit.data._flight_errors import FlightPermanentError
 from testerkit.data.data_dir import resolve_data_dir
 from testerkit.data.event_store import EventStore
+from testerkit.data.models import Outcome
+from testerkit.data.read_models import (
+    InputSetCell,
+    InputSetCellsRequest,
+    InputSetValueRow,
+    InputSetValuesRequest,
+    MeasurementCombinationsCatalogRow,
+    MeasurementDaySummaryRow,
+    MeasurementIdentity,
+)
+from testerkit.ui.pages.explore_chart import (
+    ChartPlan,
+    build_option,
+    build_parametric_plan,
+    build_trend_plan,
+    raw_box_option,
+)
+from testerkit.ui.pages.explore_model import (
+    CONNECT_LABELS,
+    DEFAULT_WINDOW_DAYS,
+    DEVELOPMENT_HIDDEN_LABEL,
+    DEVELOPMENT_ONLY_NOTE,
+    GROUP_BY_LABELS,
+    NO_VALUE,
+    OVERLAY_LIMIT,
+    PHASE_ALL,
+    PRESET_LABELS,
+    PRESETS,
+    Cell,
+    DevelopmentView,
+    ExploreState,
+    InputSetInfo,
+    Prompt,
+    apply_selection,
+    cell_limit_prompt,
+    default_x,
+    development_view,
+    drop_development,
+    effective_group,
+    facet_prompt,
+    format_value,
+    is_numeric,
+    keep_outcomes,
+    margin,
+    merge_cells,
+    no_match_prompt,
+    overlay_day_cells,
+    parse_input_set,
+    phases_from_storage,
+    phases_to_storage,
+    picked_phases,
+    preset_availability,
+    rematch_cell,
+    resolve_preset,
+    rows_of_group,
+    set_label,
+    state_from_query,
+    state_to_params,
+    trend_prompt,
+    value_options,
+    varying_inputs,
+    worst_first,
+)
 from testerkit.ui.shared.components import (
+    data_table,
+    format_datetime,
+    multi_select_filter,
     page_header,
     page_layout,
     push_url_state,
-    render_empty_card,
+    render_no_data_card,
     render_skeleton,
+    station_date_input,
     subscribe_with_refresh,
-    utc_date_input,
+    table_col,
 )
 from testerkit.ui.shared.layout import create_layout
 
 logger = logging.getLogger(__name__)
 
-CHART_TYPES = ["scatter", "line", "bar", "histogram"]
-DEFAULT_BINS = 30
-DEFAULT_LIMIT = 5000
-
-_NUMERIC_TYPES = {
-    "DOUBLE",
-    "FLOAT",
-    "REAL",
-    "DECIMAL",
-    "INTEGER",
-    "BIGINT",
-    "SMALLINT",
-    "TINYINT",
-    "HUGEINT",
-}
+_KNOWN_PHASES = ["development", "validation", "characterization", "production"]
+# The browser-storage key of the viewer's Phase choice (the URL still wins when it names one).
+_PHASE_STORAGE_KEY = "testerkit.explore.phases"
 
 
 # ---------------------------------------------------------------------------
-# Selector helpers — map display label ↔ str | FieldRef
+# Identities
 # ---------------------------------------------------------------------------
 
 
-def _selector_label(sel: str | FieldRef) -> str:
-    """Display label for a selector."""
-    if isinstance(sel, FieldRef):
-        return f"{sel.name} ({sel.role.value})"
-    return sel
+def identity_key(identity: MeasurementIdentity) -> str:
+    """A stable text key for a measurement identity (step + name + characteristic + pin)."""
+    return "\x1f".join(
+        [
+            identity.step_path,
+            identity.measurement_name,
+            identity.characteristic_id or "",
+            identity.uut_pin or "",
+        ]
+    )
 
 
-def _build_axis_options(
-    schema: ColumnSchema,
-) -> tuple[
-    dict[str, str | FieldRef],
-    dict[str, str | FieldRef],
-    dict[str, str | FieldRef],
-    dict[str, DynamicFieldDescriptor],
-]:
-    """Build label→selector maps and a polymorphism index from a ColumnSchema.
+def identity_options(rows: list[MeasurementCombinationsCatalogRow]) -> dict[str, str]:
+    """The picker's options, ``{key: label}``, sorted by label: ``v_out · OUT1`` (name, then
+    pin, then characteristic). A name that is not unique across steps carries its step."""
+    seen: dict[str, MeasurementIdentity] = {}
+    for r in rows:
+        if r.step_path is None or r.measurement_name is None:
+            continue
+        ident = MeasurementIdentity(
+            step_path=r.step_path,
+            measurement_name=r.measurement_name,
+            characteristic_id=r.characteristic_id,
+            uut_pin=r.uut_pin,
+        )
+        seen[identity_key(ident)] = ident
 
-    Returns (y_map, x_map, group_map, field_descriptor_index).
-    - y_map: numeric-eligible selectors (Y axis)
-    - x_map: X-eligible selectors (numeric + str + date)
-    - group_map: group_by-eligible selectors (string fixed + any dynamic)
-    - field_descriptor_index: label → DynamicFieldDescriptor for value_type picker
-    """
-    y_map: dict[str, str | FieldRef] = {}
-    x_map: dict[str, str | FieldRef] = {}
-    group_map: dict[str, str | FieldRef] = {}
-    field_desc: dict[str, DynamicFieldDescriptor] = {}
+    def base(i: MeasurementIdentity) -> str:
+        return " · ".join(p for p in (i.measurement_name, i.uut_pin, i.characteristic_id) if p)
 
-    for col in schema.fixed:
-        col_type = (col.column_type or "").upper()
-        is_numeric = any(t in col_type for t in _NUMERIC_TYPES)
-        is_string = "VARCHAR" in col_type or "CHAR" in col_type
-        is_date = "DATE" in col_type or "TIMESTAMP" in col_type
-        label = col.name
-        if is_numeric:
-            y_map[label] = col.name
-        if is_numeric or is_string or is_date:
-            x_map[label] = col.name
-        if is_string:
-            group_map[label] = col.name
-
-    for fd in schema.fields:
-        label = f"{fd.name} ({fd.role.value})"
-        ref = FieldRef(role=fd.role, name=fd.name)
-        # All dynamic fields are Y candidates (presume numeric until proven otherwise)
-        y_map[label] = ref
-        x_map[label] = ref
-        group_map[label] = ref
-        field_desc[label] = fd
-
-    return y_map, x_map, group_map, field_desc
+    labels: dict[str, list[str]] = {}
+    for key, ident in seen.items():
+        labels.setdefault(base(ident), []).append(key)
+    options = {
+        key: base(ident) if len(labels[base(ident)]) == 1 else f"{base(ident)} ({ident.step_path})"
+        for key, ident in seen.items()
+    }
+    return dict(sorted(options.items(), key=lambda kv: (kv[1], kv[0])))
 
 
-def _default_y(y_map: dict[str, str | FieldRef]) -> str:
-    """Default Y label — measurement_value, then the first measurement-role field."""
-    if "measurement_value" in y_map:
-        return "measurement_value"
-    for label, sel in y_map.items():
-        if isinstance(sel, FieldRef) and sel.role is FieldRole.MEASUREMENT:
-            return label
-    return next(iter(y_map), "")
+def identity_from_key(key: str) -> MeasurementIdentity:
+    step, name, char, pin = key.split("\x1f")
+    return MeasurementIdentity(
+        step_path=step, measurement_name=name, characteristic_id=char or None, uut_pin=pin or None
+    )
 
 
-def _default_x(x_map: dict[str, str | FieldRef]) -> str:
-    """Default X label — the per-measurement occurrence ``index``, then
-    ``vector_index``, then ``run_started_at``.
+def state_identity(state: ExploreState) -> MeasurementIdentity:
+    return MeasurementIdentity(
+        step_path=state.step_path,
+        measurement_name=state.measurement_name,
+        characteristic_id=state.characteristic_id,
+        uut_pin=state.uut_pin,
+    )
 
-    ``index`` is defined for every measurement (0 for a once-per-run
-    measurement, 0..N-1 across a sweep or repeats), so it never leaves the
-    chart blank the way ``vector_index`` does for non-swept measurements.
-    """
-    for candidate in ("index", "vector_index", "run_started_at"):
-        if candidate in x_map:
-            return candidate
-    return next(iter(x_map), "")
+
+def pick_identity(state: ExploreState, options: dict[str, str]) -> MeasurementIdentity | None:
+    """The identity the page shows: the URL's when it exists, else the first by label (the
+    picker's catalog is count-free, so the default is alphabetical)."""
+    if state.step_path and state.measurement_name:
+        if identity_key(state_identity(state)) in options:
+            return state_identity(state)
+    return identity_from_key(next(iter(options))) if options else None
 
 
 # ---------------------------------------------------------------------------
-# URL encode / decode for selectors
+# Fetch — Query API only; safe to call through run.io_bound
 # ---------------------------------------------------------------------------
 
 
-def _encode_selector_to_url(prefix: str, sel: str | FieldRef) -> dict[str, str]:
-    """Encode a selector to flat URL params with the given prefix."""
-    if isinstance(sel, FieldRef):
-        params: dict[str, str] = {
-            f"{prefix}_name": sel.name,
-            f"{prefix}_role": sel.role.value,
-        }
-        if sel.value_type:
-            params[f"{prefix}_value_type"] = sel.value_type
-        return params
-    return {prefix: sel}
+@dataclass
+class CatalogData:
+    identities: list[MeasurementCombinationsCatalogRow]
+    phases: list[str]
 
 
-def _decode_selector_from_url(
-    prefix: str,
-    qp: Any,
-    label_map: dict[str, str | FieldRef],
-) -> str:
-    """Decode a selector from URL params, returning the display label."""
-    name = qp.get(f"{prefix}_name", "")
-    role = qp.get(f"{prefix}_role", "")
-    if name and role:
-        value_type = qp.get(f"{prefix}_value_type") or None
-        ref = FieldRef(role=FieldRole(role), name=name, value_type=value_type)
-        expected_label = _selector_label(ref)
-        if expected_label in label_map:
-            return expected_label
-        return ""
-    flat = qp.get(prefix, "")
-    if flat and flat in label_map:
-        return flat
-    return ""
+@dataclass
+class ViewData:
+    """What one fetch brings: the window's cells, the input sets they refer to, and the
+    development rule's state."""
+
+    sets: dict[str, InputSetInfo]
+    rows: list[InputSetCell]  # the cells to draw: development already dropped when hidden
+    development: DevelopmentView
+    window: tuple[str, str | None]
+    request: InputSetCellsRequest
+    day_label: str  # the trend axis name: how the stations in view cut their days
+
+
+def _fetch_catalog(data_dir: str):
+    """Every measurement identity (with the parts and stations that recorded it) and the
+    phases seen. The picker narrows these rows on the page."""
+    with MeasurementsQuery(_data_dir=data_dir) as q:
+        identities = q.measurement_identities()
+        phases = [o.value for o in q.distinct_values("test_phase")]
+    return CatalogData(identities=identities, phases=sorted({*phases, *_KNOWN_PHASES}))
+
+
+def identity_rows_for(
+    rows: list[MeasurementCombinationsCatalogRow], part: str, station: str
+) -> list[MeasurementCombinationsCatalogRow]:
+    """The catalog rows recorded under ``part`` and ``station`` (either may be empty)."""
+    return [
+        r
+        for r in rows
+        if (not part or r.uut_part_number == part)
+        and (not station or r.station_hostname == station)
+    ]
+
+
+def window_of(state: ExploreState, today: date | None = None) -> tuple[str, str | None]:
+    """The window every preset shares: Since defaults to 90 days back (D7)."""
+    since = (
+        state.since
+        or ((today or datetime.now(UTC).date()) - timedelta(days=DEFAULT_WINDOW_DAYS)).isoformat()
+    )
+    return since, state.until or None
+
+
+def cells_request(
+    state: ExploreState, window: tuple[str, str | None], phases: list[str] | None
+) -> InputSetCellsRequest:
+    return InputSetCellsRequest(
+        step_path=state.step_path,
+        measurement_name=state.measurement_name,
+        characteristic_id=state.characteristic_id,
+        uut_pin=state.uut_pin,
+        since=date.fromisoformat(window[0]),
+        until=date.fromisoformat(window[1]) if window[1] else None,
+        uut_part_number=state.part or None,
+        station_hostname=state.station or None,
+        test_phase=phases,
+        include_retried=state.include_retried,
+    )
+
+
+def _fetch_view(data_dir: str, state: ExploreState, today: date | None = None) -> ViewData:
+    """Read the cells and input sets of the state's measurement. The reads apply no default
+    phase filter, so with no phase picked the page reads every phase and applies the
+    development rule to this measurement's own cells (docs/48, 2026-11-17)."""
+    window = window_of(state, today)
+    request = cells_request(state, window, picked_phases(state.phases))
+    with MeasurementsQuery(_data_dir=data_dir) as q:
+        read = q.input_set_cells(request)
+        sets = {s.code: s for s in map(parse_input_set, q.input_sets(state_identity(state)))}
+        day_label = q.station_day_label(
+            part=state.part or None,
+            station=state.station or None,
+            since=window[0],
+            until=window[1],
+        ).label
+    development = development_view(state.phases, (r.test_phase for r in read))
+    return ViewData(
+        sets=sets,
+        rows=drop_development(read, development),
+        development=development,
+        window=window,
+        request=request,
+        day_label=day_label,
+    )
+
+
+def _fetch_days(data_dir: str, request: InputSetCellsRequest) -> list[MeasurementDaySummaryRow]:
+    with MeasurementsQuery(_data_dir=data_dir) as q:
+        return q.input_set_days(request)
+
+
+def fetch_day_rows(data_dir: str, view: ViewData) -> list[MeasurementDaySummaryRow]:
+    """The per-day rows of the view's cells, with the development rule applied the same way."""
+    return drop_development(_fetch_days(data_dir, view.request), view.development)
+
+
+def raw_request(
+    view: ViewData,
+    state: ExploreState,
+    cell: Cell,
+    *,
+    day: date | None,
+    include: list[FieldRef],
+    group_by: str | None = None,
+) -> InputSetValuesRequest:
+    """The raw-values request for a drawn cell: its input set and exact limit set, the
+    window or one day, the page's filters, and the cell's group (a named group only: a
+    ``(none)`` group is narrowed on the page, see :func:`fetch_cell_rows`). ``group_by`` is
+    the grouping the chart drew; it defaults to the state's own."""
+    group_by = group_by or state.group_by
+    base = view.request
+    fields: dict[str, Any] = {
+        "step_path": base.step_path,
+        "measurement_name": base.measurement_name,
+        "characteristic_id": base.characteristic_id,
+        "uut_pin": base.uut_pin,
+        "since": base.since,
+        "until": base.until,
+        "uut_part_number": base.uut_part_number,
+        "station_hostname": base.station_hostname,
+        "test_phase": base.test_phase,
+        "include_retried": base.include_retried,
+        "input_set_code": cell.code,
+        "day": day,
+        "include": include or None,
+        # the limit set, named exactly (a null limit is part of it)
+        "limit_low": cell.limit_low,
+        "limit_high": cell.limit_high,
+        "limit_comparator": cell.limit_comparator,
+    }
+    if cell.group is not None and cell.group != NO_VALUE:
+        group = {
+            "station": "station_hostname",
+            "part": "uut_part_number",
+            "outcome": "outcome",
+        }.get(group_by)
+        if group:
+            fields[group] = cell.group
+        elif group_by == "phase":
+            fields["test_phase"] = [cell.group]
+    return InputSetValuesRequest.model_validate(fields)
+
+
+def _fetch_raw(data_dir: str, request: InputSetValuesRequest) -> list[InputSetValueRow] | str:
+    """The raw rows, or a message when an included field holds several types."""
+    with MeasurementsQuery(_data_dir=data_dir) as q:
+        try:
+            return q.input_set_values(request)
+        except IncludeFieldTypeError as exc:
+            return str(exc)
+
+
+def fetch_cell_rows(
+    data_dir: str,
+    view: ViewData,
+    state: ExploreState,
+    cell: Cell,
+    *,
+    day: date | None,
+    include: list[FieldRef],
+    group_by: str | None = None,
+) -> list[InputSetValueRow] | str:
+    """A cell's raw rows, exactly: the request narrows to its input set, limit set and named
+    group; the page then drops development rows the rule hides, keeps only the rows of a
+    ``(none)`` group (a null part, station, phase or outcome) and applies the Outcome filter,
+    the same predicates the chart's cells went through. A message when an included field
+    holds several types."""
+    group_by = group_by or state.group_by or None
+    result = _fetch_raw(
+        data_dir, raw_request(view, state, cell, day=day, include=include, group_by=group_by)
+    )
+    if isinstance(result, str):
+        return result
+    rows = drop_development(result, view.development)
+    rows = rows_of_group(rows, group_by, cell.group)
+    return keep_outcomes(rows, state.outcomes)
+
+
+def _sig(value: float | None, digits: int = 6) -> float | None:
+    """A value rounded to ``digits`` significant digits, still a number; ``None`` for no value
+    (or one that is not finite, which a table cell cannot hold)."""
+    return None if value is None or not math.isfinite(value) else float(f"{value:.{digits}g}")
+
+
+def cell_table_row(c: Cell, info: InputSetInfo | None) -> dict[str, Any]:
+    """One table row for a cell. Numeric columns hold numbers (not formatted text), so the
+    table sorts them as numbers; the margin's unit is in the column header."""
+    low, high = c.limit_low, c.limit_high
+    return {
+        "key": c.key,
+        "set": set_label(info) if info else c.code,
+        "group": c.group or "",
+        "n": c.stats.n,
+        "mean": _sig(c.mean),
+        "std": _sig(c.std, 3),
+        "vmin": _sig(c.stats.vmin),
+        "vmax": _sig(c.stats.vmax),
+        "failed": c.failures,
+        "margin": _sig(margin(c), 4),
+        "limits": (
+            f"{format_limit(low)} … {format_limit(high)}"
+            if low is not None or high is not None
+            else "none"
+        ),
+    }
+
+
+def format_limit(value: float | None) -> str:
+    return "" if value is None else format(value, ".6g")
+
+
+def _fetch_include_options(data_dir: str) -> dict[str, FieldRef]:
+    """The input and output fields a raw row can include, by label."""
+    with MeasurementsQuery(_data_dir=data_dir) as q:
+        schema = q.describe_columns()
+    return {
+        f"{f.name} ({f.role.value})": FieldRef(role=f.role, name=f.name)
+        for f in schema.fields
+        if f.role in (FieldRole.INPUT, FieldRole.OUTPUT)
+    }
 
 
 # ---------------------------------------------------------------------------
-# Empty state + page handler
+# Empty states
 # ---------------------------------------------------------------------------
 
 
@@ -199,9 +430,9 @@ def _render_no_measurements_state() -> None:
             with ui.card_section():
                 ui.label("No measurements recorded yet.").classes("text-lg text-slate-700")
                 ui.label(
-                    "This page plots numeric measurements across runs — "
-                    "yield trends, drift, distributions. It needs at "
-                    "least one test that recorded a value via "
+                    "This page draws each measurement across runs, one cell per set of test "
+                    "conditions — drift, spread, failures against limits. It needs at "
+                    "least one finished run that recorded a value via "
                     "``logger.measure()`` or the ``verify`` fixture."
                 ).classes("text-sm text-slate-500 mt-1")
             ui.separator()
@@ -222,887 +453,890 @@ def _render_no_measurements_state() -> None:
 
 
 def _query_dict_from_request(request: Request) -> dict[str, list[str]]:
-    """Multi-value query string → ``{key: [v1, v2, ...]}``.
-
-    FastAPI's ``request.query_params`` is a multi-dict; ``getlist`` is
-    the way to recover repeated keys (e.g. ``?part=A&part=B``).
-    """
+    """Multi-value query string → ``{key: [v1, v2, ...]}``."""
     return {k: request.query_params.getlist(k) for k in set(request.query_params)}
 
 
+# ---------------------------------------------------------------------------
+# Page
+# ---------------------------------------------------------------------------
+
+
 @ui.page("/explore")
-async def explore_page(request: Request):
-    """Parametric measurement viewer — filter-first, model-driven.
-
-    Page handler returns immediately with chrome + skeletons. Schema and
-    data queries run off the event loop via run.io_bound. The chart renders
-    via ui.timer after the page is connected.
-
-    URL state encodes the full view: filter facets as repeated query keys,
-    plus ``y``/``y_name``/``y_role``/``y_value_type``, ``x``/``x_name``/
-    ``x_role``/``x_value_type``, ``group_by``/``group_by_name``/
-    ``group_by_role``, ``chart_type``, ``bins``, ``limit``, ``since``,
-    and ``until``.
-    """
+async def explore_page(request: Request):  # noqa: PLR0915
+    """Measurements page: filters above, presets and drawing controls, chart, table, drill-down."""
     data_dir = str(resolve_data_dir())
     create_layout("Measurements")
 
-    qp = request.query_params
-    qd = _query_dict_from_request(request)
-    is_bare_url = not qd
-    initial_filters = FilterSet.from_url_params(qd)
-    initial_chart_type = qp.get("chart_type", "scatter")
+    state = state_from_query(_query_dict_from_request(request))
     try:
-        initial_bins = int(qp.get("bins") or DEFAULT_BINS)
-    except ValueError:
-        initial_bins = DEFAULT_BINS
-    try:
-        initial_limit = int(qp.get("limit") or DEFAULT_LIMIT)
-    except ValueError:
-        initial_limit = DEFAULT_LIMIT
-
-    init_result = await run.io_bound(
-        _fetch_initial_schema,
-        data_dir,
-        is_bare_url,
-        initial_filters,
-        initial_chart_type,
-    )
-    if init_result is None:
+        catalog: CatalogData = await run.io_bound(_fetch_catalog, data_dir)
+    except FlightPermanentError:
         _render_no_measurements_state()
         return
-    if isinstance(init_result, str):
+    except (OSError, ValueError, RuntimeError) as exc:
         with page_layout():
             page_header("Measurements", icon="scatter_plot")
-            error_container = ui.column().classes("w-full")
-            render_empty_card(error_container, "Schema unavailable", init_result)
+            render_no_data_card(
+                ui.column().classes("w-full"),
+                title="Measurements are unavailable",
+                reason=f"The query failed: {exc}. Check the data daemon, then reload.",
+                emphasis="warning",
+            )
         return
+    if not identity_options(catalog.identities):
+        _render_no_measurements_state()
+        return
+    options = identity_options(identity_rows_for(catalog.identities, state.part, state.station))
+    chosen = pick_identity(state, options)
+    if chosen is None:  # the URL's part and station recorded no measurement
+        options = identity_options(catalog.identities)
+        chosen = pick_identity(state, options)
+    assert chosen is not None
+    state.step_path, state.measurement_name = chosen.step_path, chosen.measurement_name
+    state.characteristic_id, state.uut_pin = chosen.characteristic_id, chosen.uut_pin
+    state.phases = [p for p in state.phases if p in [PHASE_ALL, *catalog.phases]]
 
-    (
-        y_map,
-        x_map,
-        group_map,
-        field_desc,
-        initial_y_label,
-        initial_x_label,
-        initial_chart_type,
-        initial_filters,
-    ) = init_result
+    parts = sorted({r.uut_part_number for r in catalog.identities if r.uut_part_number})
+    stations = sorted({r.station_hostname for r in catalog.identities if r.station_hostname})
+    include_options: dict[str, FieldRef] = {}
+    try:
+        include_options = await run.io_bound(_fetch_include_options, data_dir)
+    except (OSError, ValueError, RuntimeError):
+        include_options = {}
 
-    # Decode Y / X / group_by from URL after the maps are known.
-    url_y = _decode_selector_from_url("y", qp, y_map) if not is_bare_url else ""
-    url_x = _decode_selector_from_url("x", qp, x_map) if not is_bare_url else ""
-    url_group = _decode_selector_from_url("group_by", qp, group_map) if not is_bare_url else ""
-    initial_y_label = url_y or initial_y_label
-    initial_x_label = url_x or initial_x_label
-    initial_group_label = url_group
-
-    state: dict[str, Any] = {
-        "filter_set": initial_filters,
-        "y_label": initial_y_label,
-        "x_label": initial_x_label,
-        "chart_type": initial_chart_type,
-        "group_label": initial_group_label,
-        "bins": initial_bins,
-        "limit": initial_limit,
-        # value_type overrides when user picks from the picker
-        "y_value_type": qp.get("y_value_type") or None,
-        "x_value_type": qp.get("x_value_type") or None,
-    }
-
-    facet_widgets: dict[str, Any] = {}
-    cardinality_label: Any = None
-    chart_container: Any = None
-    chart_widget: Any = None
-    chart_status: Any = None
-    y_vtype_widget: Any = None
-    x_vtype_widget: Any = None
-
-    def _new_query() -> MeasurementsQuery:
-        return MeasurementsQuery(_data_dir=data_dir)
-
-    def _effective_selector(
-        label: str,
-        label_map: dict[str, str | FieldRef],
-        value_type_override: str | None,
-    ) -> str | FieldRef:
-        sel = label_map.get(label, label)
-        if isinstance(sel, FieldRef) and value_type_override:
-            return FieldRef(role=sel.role, name=sel.name, value_type=value_type_override)
-        return sel
+    # ── runtime holders (closure cells) ────────────────────────────────
+    view: dict[str, ViewData | None] = {"data": None}
+    days_cache: dict[str, list[MeasurementDaySummaryRow]] = {}
+    drawn: dict[str, list[Cell]] = {"cells": []}
+    # ``overlay`` holds the whole-window cells ticked in the table
+    selected: dict[str, Any] = {"cell": None, "day": None, "all_days": False, "overlay": []}
+    include_fields: dict[str, list[FieldRef]] = {"refs": []}
+    widgets: dict[str, Any] = {"cond_sig": None, "group_by": None}
+    busy = {"active": False, "dirty": False}
 
     def _push_url() -> None:
-        grouped: dict[str, list[str]] = {}
-        for key, value in state["filter_set"].to_url_params():
-            grouped.setdefault(key, []).append(value)
-        params: dict[str, Any] = dict(grouped)
+        push_url_state("/explore", state_to_params(state))
 
-        y_sel = _effective_selector(state["y_label"], y_map, state["y_value_type"])
-        x_sel = _effective_selector(state["x_label"], x_map, state["x_value_type"])
-        group_sel = _effective_selector(state["group_label"], group_map, None)
+    def _clear_selection() -> None:
+        selected.update(cell=None, day=None, all_days=False, overlay=[])
 
-        if state["y_label"]:
-            params.update(_encode_selector_to_url("y", y_sel))
-        if state["x_label"] and state["chart_type"] != "histogram":
-            params.update(_encode_selector_to_url("x", x_sel))
-        if state["chart_type"] != "scatter":
-            params["chart_type"] = state["chart_type"]
-        if state["group_label"]:
-            params.update(_encode_selector_to_url("group_by", group_sel))
-        if state["bins"] != DEFAULT_BINS:
-            params["bins"] = str(state["bins"])
-        if state["limit"] != DEFAULT_LIMIT:
-            params["limit"] = str(state["limit"])
-        push_url_state("/explore", params)
+    # ── refresh loop ───────────────────────────────────────────────────
+    async def _reload() -> None:
+        """Re-fetch cells for the data filters, then redraw. An open drill-down stays open
+        when its cell is still there (a run that finishes does not close it)."""
+        days_cache.clear()
+        await _refresh(fetch=True)
 
-    async def _refresh_string_facets() -> None:
-        def _fetch() -> list[tuple[str, list, list]]:
-            results = []
-            with _new_query() as q:
-                for facet in MEASUREMENT_FACETS:
-                    if facet.kind is not FacetKind.STRING:
-                        continue
-                    if facet_widgets.get(facet.column) is None:
-                        continue
-                    opts = q.distinct_values(
-                        facet.column, filters=state["filter_set"], exclude_self=True
-                    )
-                    current = state["filter_set"].string_filters.get(facet.column, [])
-                    still_valid = [v for v in current if any(o.value == v for o in opts)]
-                    results.append((facet.column, opts, still_valid))
-            return results
+    async def _rerender() -> None:
+        await _refresh(fetch=False)
 
-        updates = await run.io_bound(_fetch)
-        for column, opts, still_valid in updates:
-            widget = facet_widgets.get(column)
-            if widget is None:
-                continue
-            widget.options = {o.value: f"{o.value} ({o.count:,})" for o in opts}
-            current = state["filter_set"].string_filters.get(column, [])
-            if still_valid != current:
-                widget.value = still_valid
-                state["filter_set"].string_filters[column] = still_valid
-            widget.update()
-
-    async def _refresh_cardinality() -> None:
-        def _fetch():
-            with _new_query() as q:
-                return q.summary_counts(filters=state["filter_set"])
-
-        counts = await run.io_bound(_fetch)
-        cardinality_label.text = (
-            f"{counts.total_rows:,} measurements · "
-            f"{counts.distinct_runs:,} runs · "
-            f"{counts.distinct_measurements:,} measurement names · "
-            f"{counts.distinct_parts:,} parts"
-        )
-
-    def _update_vtype_widgets() -> None:
-        """Show/hide value_type pickers based on current Y/X selections."""
-        if y_vtype_widget is None or x_vtype_widget is None:
+    async def _refresh(*, fetch: bool) -> None:
+        if busy["active"]:
+            busy["dirty"] = busy["dirty"] or fetch
             return
-        y_fd = field_desc.get(state["y_label"])
-        x_fd = field_desc.get(state["x_label"])
-        if y_fd is not None and len(y_fd.value_types) > 1:
-            y_vtype_widget.options = y_fd.value_types
-            y_vtype_widget.set_visibility(True)
-        else:
-            y_vtype_widget.set_visibility(False)
-            state["y_value_type"] = None
-        if x_fd is not None and len(x_fd.value_types) > 1:
-            x_vtype_widget.options = x_fd.value_types
-            x_vtype_widget.set_visibility(True)
-        else:
-            x_vtype_widget.set_visibility(False)
-            state["x_value_type"] = None
-
-    async def _refresh_chart() -> None:
-        render_skeleton(chart_status, "h-[28rem]")
-        y_label = state["y_label"]
-        x_label = state["x_label"]
-        ct = state["chart_type"]
-        if not y_label or (not x_label and ct != "histogram"):
-            chart_status.clear()
-            with chart_status:
-                ui.label("Pick a Y and X column").classes("text-slate-500 italic")
-            return
-
-        y_sel = _effective_selector(y_label, y_map, state["y_value_type"])
-        x_sel = _effective_selector(x_label, x_map, state["x_value_type"])
-        group_label = state["group_label"]
-        group_sel: str | FieldRef | None = (
-            _effective_selector(group_label, group_map, None) if group_label else None
-        )
-
-        def _fetch():
-            with _new_query() as q:
-                if ct == "histogram":
-                    return q.histogram(
-                        field=y_sel,
-                        bins=state["bins"],
-                        group_by=group_sel,
-                        filters=state["filter_set"],
-                    )
-                return q.parametric(
-                    y=y_sel,
-                    x=x_sel,
-                    filters=state["filter_set"],
-                    group_by=group_sel,
-                    limit=state["limit"],
-                )
-
+        busy["active"] = True
         try:
-            rows = await run.io_bound(_fetch)
-        except (OSError, ValueError, RuntimeError) as exc:
-            chart_status.clear()
-            with chart_status:
-                ui.label(f"Query failed: {exc}").classes("text-red-600")
-                with ui.expansion("Stack trace", icon="bug_report").classes("w-full"):
-                    ui.code(traceback.format_exc()).classes("text-xs")
-            return
-
-        row_dicts = [r.model_dump() for r in rows]
-        # Bar: aggregate client-side — average Y per distinct X, per group
-        if ct == "bar":
-            row_dicts = _aggregate_bar(row_dicts)
-
-        option = _build_chart_option(row_dicts, ct, y_label, x_label)
-
-        meas = _single_scoped_measurement(state["filter_set"])
-        plotting_value = y_label == "measurement_value"
-        if option is not None and ct in ("scatter", "line") and plotting_value and meas:
-
-            def _fetch_limits() -> list[LimitBandRow]:
-                with _new_query() as q:
-                    return q.latest_run_limits(x=x_sel, filters=state["filter_set"])
-
-            try:
-                bounds = await run.io_bound(_fetch_limits)
-            except (OSError, ValueError, RuntimeError):
-                bounds = []
-            _add_limit_series(option, bounds)
-
-        chart_status.clear()
-        chart_widget.options.clear()
-        if option is None:
-            chart_widget.update()
-            with chart_status:
-                ui.label("No data matches these selections").classes("text-slate-500 italic")
-            return
-        chart_widget.options.update(option)
-        chart_widget.update()
-        ui.timer(0.1, lambda: chart_widget.run_chart_method("resize"), once=True)
-
-    _refreshing: dict[str, bool] = {"active": False}
-
-    async def _refresh_all() -> None:
-        if cardinality_label is None or chart_container is None:
-            return
-        if _refreshing["active"]:
-            return
-        _refreshing["active"] = True
-        try:
-            _push_url()
-            _update_vtype_widgets()
-            await _refresh_cardinality()
-            await _refresh_string_facets()
-            await _refresh_chart()
+            do_fetch = fetch
+            while True:
+                busy["dirty"] = False
+                if do_fetch or view["data"] is None:
+                    render_skeleton(chart_status, "h-64")
+                    try:
+                        view["data"] = await run.io_bound(_fetch_view, data_dir, state)
+                    except (OSError, ValueError, RuntimeError) as exc:
+                        view["data"] = None
+                        chart_status.clear()
+                        render_no_data_card(
+                            chart_status,
+                            title="The measurement could not be read",
+                            reason=f"{exc}. Try Refresh; if it persists, check the data daemon.",
+                            emphasis="warning",
+                        )
+                        return
+                await _render()
+                if not busy["dirty"]:
+                    break
+                do_fetch = True
         finally:
-            _refreshing["active"] = False
+            busy["active"] = False
 
-    async def _on_string_facet_change(facet: FacetSpec, e: Any) -> None:
-        values = list(e.value or [])
-        if values:
-            state["filter_set"].string_filters[facet.column] = values
-        else:
-            state["filter_set"].string_filters.pop(facet.column, None)
-        await _refresh_all()
+    # ── derived view ───────────────────────────────────────────────────
+    def _sets_in_view(data: ViewData) -> list[InputSetInfo]:
+        codes = {r.input_set_code for r in data.rows}
+        return [s for c, s in data.sets.items() if c in codes]
 
-    async def _on_enum_facet_change(facet: FacetSpec, e: Any) -> None:
-        values = list(e.value or [])
-        if values:
-            state["filter_set"].enum_filters[facet.column] = values
-        else:
-            state["filter_set"].enum_filters.pop(facet.column, None)
-        await _refresh_all()
-
-    async def _on_since_change(e: Any) -> None:
-        # e.args is the UTC string already converted in the browser by
-        # utc_date_input's js_handler — Python never calls back to JS for this.
-        args = e.args
-        utc_str = (args[0] if isinstance(args, list) else args) or ""
-        utc_str = str(utc_str) if utc_str is not None else ""
-        if utc_str and _parse_iso_date(utc_str) is None:
-            ui.notify("Invalid date format — use YYYY-MM-DD", type="warning")
+    async def _render() -> None:
+        data = view["data"]
+        assert data is not None
+        _push_url()
+        _sync_development(data)
+        rows = keep_outcomes(data.rows, state.outcomes)
+        in_view = _sets_in_view(data)
+        if not in_view:
+            _render_empty_window(data)
             return
-        state["filter_set"].since = _parse_iso_date(utc_str)
-        await _refresh_all()
+        varying = varying_inputs(in_view)
+        stations_in_view = {r.station_hostname for r in data.rows if r.station_hostname}
+        availability = preset_availability(varying, len(stations_in_view), len(in_view))
+        preset = resolve_preset(state.preset, varying, availability)
+        _sync_presets(preset, availability)
+        _sync_conditions(in_view, varying)
+        _sync_drawing_controls(preset, in_view, varying)
 
-    async def _on_until_change(e: Any) -> None:
-        args = e.args
-        utc_str = (args[0] if isinstance(args, list) else args) or ""
-        utc_str = str(utc_str) if utc_str is not None else ""
-        if utc_str and _parse_iso_date(utc_str) is None:
-            ui.notify("Invalid date format — use YYYY-MM-DD", type="warning")
+        group_by = effective_group(preset, state.group_by)
+        widgets["group_by"] = group_by
+        selected_sets = apply_selection(in_view, state.selection)
+        codes = {s.code for s in selected_sets}
+        cells = merge_cells(rows, group_by=group_by, codes=codes)
+        drawn["cells"] = cells
+        selected["cell"] = rematch_cell(cells, selected["cell"])
+        if selected["cell"] is None:
+            selected.update(day=None, all_days=False)
+        selected["overlay"] = [
+            c for c in (rematch_cell(cells, old) for old in selected["overlay"]) if c is not None
+        ]
+        unit = next((c.unit for c in cells if c.unit), None)
+        y_name = f"{state.measurement_name} ({unit})" if unit else state.measurement_name
+
+        plan: ChartPlan | None = None
+        prompt: Prompt | None = None
+        x_input = state.x if state.x in varying else default_x(varying)
+        facet_by = state.facet if state.facet in varying and state.facet != x_input else None
+        if preset == "multivari" and facet_by is None:
+            facet_by = next((v for v in varying if v != x_input), None)
+        if state.selection and not selected_sets:
+            prompt = no_match_prompt(state.selection)
+        elif preset == "trend":
+            prompt = trend_prompt(in_view, state.selection, varying)
+            if prompt is None:
+                plan = await _trend_plan(data, codes, group_by, y_name)
+        else:
+            if preset == "multivari" or state.facet:
+                prompt = facet_prompt(in_view, state.selection, varying, facet_by or "")
+            prompt = prompt or cell_limit_prompt(len(cells), in_view, state.selection, varying)
+            if prompt is None and x_input is not None and cells:
+                plan = build_parametric_plan(
+                    cells,
+                    data.sets,
+                    x_input=x_input,
+                    facet_by=facet_by,
+                    group_by=group_by,
+                    y_name=y_name,
+                    connect=state.connect,
+                )
+        _draw_chart(plan, prompt)
+        _draw_table(cells, data, unit)
+        await _draw_overlay(data)
+        await _draw_detail(data)
+
+    async def _trend_plan(
+        data: ViewData, codes: set[str], group_by: str | None, y_name: str
+    ) -> ChartPlan | None:
+        day_rows = await _days_for(data)
+        day_cells = merge_cells(day_rows, group_by=group_by, by_day=True, codes=codes)
+        if not day_cells:
+            return None
+        return build_trend_plan(
+            day_cells, data.sets, group_by=group_by, y_name=y_name, day_label=data.day_label
+        )
+
+    async def _days_for(data: ViewData) -> list[MeasurementDaySummaryRow]:
+        """The per-day rows every trend folds, with the Outcome filter applied here, once, so
+        the Trend preset, a cell's trend and the overlay all add up to the cells."""
+        key = repr(data.request.model_dump(mode="json"))
+        if key not in days_cache:
+            days_cache[key] = await run.io_bound(fetch_day_rows, data_dir, data)
+        return keep_outcomes(days_cache[key], state.outcomes)
+
+    # ── widgets that reflect the view ─────────────────────────────────
+    def _sync_development(data: ViewData) -> None:
+        chip.set_visibility(data.development == "hidden")
+        note.set_visibility(data.development == "only")
+
+    def _sync_presets(active: str, availability: dict[str, str | None]) -> None:
+        for name, (button, holder) in preset_buttons.items():
+            reason = availability[name]
+            button.props(remove="disable color outline")
+            button.props("color=primary" if name == active else "outline color=primary")
+            if reason:
+                button.props("disable")
+            holder.tooltip(reason or f"Show {PRESET_LABELS[name]}")
+
+    def _sync_drawing_controls(
+        preset: str, in_view: list[InputSetInfo], varying: list[str]
+    ) -> None:
+        x_options = {v: v for v in varying}
+        x_select.options = x_options
+        widgets["x_resolved"] = state.x if state.x in x_options else (default_x(varying) or None)
+        x_select.value = widgets["x_resolved"]
+        x_select.set_visibility(preset != "trend" and bool(varying))
+        facet_options = {"": "(none)", **{v: v for v in varying if v != x_select.value}}
+        facet_select.options = facet_options
+        widgets["facet_resolved"] = state.facet if state.facet in facet_options else ""
+        facet_select.value = widgets["facet_resolved"]
+        facet_select.set_visibility(preset in ("conditions", "multivari", "stations"))
+        group_choice = state.group_by if state.group_by in GROUP_BY_LABELS else ""
+        widgets["group_resolved"] = effective_group(preset, group_choice) or ""
+        # Trend always groups (Outcome unless chosen), so it offers no "(none)"
+        group_select.options = (
+            dict(GROUP_BY_LABELS) if preset == "trend" else {"": "(none)", **GROUP_BY_LABELS}
+        )
+        group_select.value = widgets["group_resolved"]  # Trend shows its Outcome default
+        group_select.update()
+        group_select.set_visibility(preset != "stations")
+        numeric_x = bool(x_select.value) and is_numeric(in_view, str(x_select.value))
+        connect_select.set_visibility(preset != "trend" and numeric_x)
+        x_select.update()
+        facet_select.update()
+
+    def _sync_conditions(in_view: list[InputSetInfo], varying: list[str]) -> None:
+        signature = (tuple(varying), tuple(tuple(value_options(in_view, v)) for v in varying))
+        if widgets["cond_sig"] == signature:
             return
-        state["filter_set"].until = _parse_iso_date(utc_str)
-        await _refresh_all()
-
-    # ── Layout ──────────────────────────────────────────────────────
-    with ui.column().classes("w-full p-6 gap-4"):
-        with ui.row().classes("items-center gap-2"):
-            ui.icon("scatter_plot").classes("text-slate-600")
-            ui.label("Measurements").classes("text-2xl font-semibold text-slate-700")
-
-        # FILTER section
-        with ui.card().classes("w-full").props('data-testid="explore-filters"'):
-            ui.label("FILTER").classes("text-xs font-semibold text-slate-500 tracking-wider")
-            with ui.row().classes("w-full gap-3 flex-wrap items-end"):
-                for facet in MEASUREMENT_FACETS:
-                    facet_widgets[facet.column] = _build_facet_widget(
-                        facet,
-                        state["filter_set"],
-                        on_string_change=_on_string_facet_change,
-                        on_enum_change=_on_enum_facet_change,
-                        on_since_change=_on_since_change,
-                        on_until_change=_on_until_change,
-                    )
-            cardinality_label = ui.label("…").classes("text-sm text-slate-600 italic mt-2")
-
-        # PLOT section
-        with ui.card().classes("w-full").props('data-testid="explore-plot-controls"'):
-            ui.label("PLOT").classes("text-xs font-semibold text-slate-500 tracking-wider")
-            with ui.row().classes("items-end gap-3 flex-wrap w-full"):
-
-                async def _on_y_change(e: Any) -> None:
-                    state["y_label"] = str(e.value or "")
-                    state["y_value_type"] = None
-                    await _refresh_all()
-
-                async def _on_x_change(e: Any) -> None:
-                    state["x_label"] = str(e.value or "")
-                    state["x_value_type"] = None
-                    await _refresh_all()
-
-                async def _on_chart_type_change(e: Any) -> None:
-                    state["chart_type"] = str(e.value or "scatter")
-                    await _refresh_all()
-
-                async def _on_group_by_change(e: Any) -> None:
-                    state["group_label"] = str(e.value or "")
-                    await _refresh_all()
-
-                async def _on_bins_change(e: Any) -> None:
-                    state["bins"] = int(e.value or DEFAULT_BINS)
-                    await _refresh_chart()
-                    _push_url()
-
-                async def _on_limit_change(e: Any) -> None:
-                    state["limit"] = int(e.value or DEFAULT_LIMIT)
-                    await _refresh_chart()
-                    _push_url()
-
-                async def _on_y_vtype_change(e: Any) -> None:
-                    state["y_value_type"] = str(e.value or "") or None
-                    await _refresh_chart()
-                    _push_url()
-
-                async def _on_x_vtype_change(e: Any) -> None:
-                    state["x_value_type"] = str(e.value or "") or None
-                    await _refresh_chart()
-                    _push_url()
-
-                ui.select(
-                    list(y_map),
-                    value=state["y_label"],
-                    label="Y axis",
-                    with_input=True,
-                    on_change=_on_y_change,
-                ).classes("w-56")
-
-                # Value-type picker for Y (hidden unless Y is polymorphic)
-                y_fd_init = field_desc.get(state["y_label"])
-                y_has_multi = y_fd_init is not None and len(y_fd_init.value_types) > 1
-                y_vtype_init = y_fd_init.value_types if y_has_multi else []
-                y_vtype_widget = (
-                    ui.select(
-                        y_vtype_init,
-                        value=state["y_value_type"],
-                        label="Y type",
-                        on_change=_on_y_vtype_change,
-                    )
-                    .classes("w-40")
-                    .props("dense outlined")
+        widgets["cond_sig"] = signature
+        cond_row.clear()
+        with cond_row:
+            if not varying:
+                ui.label("This measurement ran at one input set; nothing varies.").classes(
+                    "text-sm text-slate-500"
                 )
-                y_vtype_widget.set_visibility(bool(y_vtype_init))
+            for name in varying:
 
-                ui.select(
-                    list(x_map),
-                    value=state["x_label"],
-                    label="X axis",
-                    with_input=True,
-                    on_change=_on_x_change,
-                ).classes("w-56")
+                async def _on_change(e: Any, input_name: str = name) -> None:
+                    chosen_values = list(e.value or [])
+                    if chosen_values:
+                        state.selection[input_name] = chosen_values
+                    else:
+                        state.selection.pop(input_name, None)
+                    _clear_selection()
+                    await _rerender()
 
-                # Value-type picker for X (hidden unless X is polymorphic)
-                x_fd_init = field_desc.get(state["x_label"])
-                x_has_multi = x_fd_init is not None and len(x_fd_init.value_types) > 1
-                x_vtype_init = x_fd_init.value_types if x_has_multi else []
-                x_vtype_widget = (
-                    ui.select(
-                        x_vtype_init,
-                        value=state["x_value_type"],
-                        label="X type",
-                        on_change=_on_x_vtype_change,
-                    )
-                    .classes("w-40")
-                    .props("dense outlined")
-                )
-                x_vtype_widget.set_visibility(bool(x_vtype_init))
-
-                ui.select(
-                    CHART_TYPES,
-                    value=state["chart_type"],
-                    label="Chart",
-                    on_change=_on_chart_type_change,
-                ).classes("w-32")
-                ui.select(
-                    [""] + list(group_map),
-                    value=state["group_label"],
-                    label="Group by",
-                    with_input=True,
-                    on_change=_on_group_by_change,
-                ).classes("w-48")
-                ui.number(
-                    label="Bins",
-                    value=state["bins"],
-                    format="%d",
-                    min=2,
-                    max=200,
-                    on_change=_on_bins_change,
-                ).classes("w-24")
-                ui.number(
-                    label="Limit",
-                    value=state["limit"],
-                    format="%d",
-                    min=10,
-                    max=100_000,
-                    on_change=_on_limit_change,
-                ).classes("w-28")
-                ui.button("Refresh", icon="refresh", on_click=lambda: _refresh_all()).props(
-                    "outline"
+                multi_select_filter(
+                    name,
+                    value_options(in_view, name),
+                    state.selection.get(name, []),
+                    on_change=_on_change,
+                    classes="w-44",
+                    placeholder="All values",
                 )
 
-        # Chart container
-        chart_container = ui.column().classes("w-full").props('data-testid="explore-chart"')
-        with chart_container:
-            chart_status = ui.column().classes("w-full")
-            chart_widget = ui.echart({}).classes("w-full h-[28rem]")
-        render_skeleton(chart_status, "h-[28rem]")
+    # ── empty / prompt / chart / table / drill-down ───────────────────
+    def _render_empty_window(data: ViewData) -> None:
+        chart_status.clear()
+        chart_host.clear()
+        table_host.clear()
+        overlay_host.clear()
+        detail_host.clear()
+        cond_row.clear()
+        widgets["cond_sig"] = None
+        since, until = data.window
+        render_no_data_card(
+            chart_status,
+            title=f"No readings of {state.measurement_name} in this window",
+            reason=(
+                f"{since} to {until or 'now'}"
+                f"{', part ' + state.part if state.part else ''}"
+                f"{', station ' + state.station if state.station else ''}. "
+                "Widen Since, clear Part or Station, pick Phase 'all', or turn on "
+                "Include retried attempts."
+            ),
+            icon="search_off",
+        )
 
-    ui.timer(0.0, _refresh_all, once=True)
-
-    try:
-        event_store = EventStore.get_shared(resolve_data_dir())
-        subscribe_with_refresh(event_store, ["run.ended"], _refresh_all)
-    except (OSError, RuntimeError) as exc:
-        logger.warning("Live updates unavailable: %s", exc)
-
-
-def _fetch_initial_schema(
-    data_dir: str,
-    is_bare_url: bool,
-    initial_filters: FilterSet,
-    initial_chart_type: str,
-) -> tuple | None | str:
-    """Pure data fetch for explore page init. Returns None (no data), str (error), or tuple."""
-    try:
-        with MeasurementsQuery(_data_dir=data_dir) as q:
-            schema: ColumnSchema = q.describe_columns()
-            initial_counts = q.summary_counts()
-    except FlightPermanentError:
-        return None
-    except (OSError, ValueError, RuntimeError) as exc:
-        return str(exc)
-
-    if initial_counts.total_rows == 0:
-        return None
-
-    y_map, x_map, group_map, field_desc = _build_axis_options(schema)
-
-    initial_y_label = _default_y(y_map)
-    initial_x_label = _default_x(x_map)
-
-    if is_bare_url:
-        try:
-            with MeasurementsQuery(_data_dir=data_dir) as q:
-                top_names = q.distinct_values("measurement_name", filters=FilterSet(), limit=20)
-        except (OSError, ValueError, RuntimeError, FlightPermanentError):
-            top_names = []
-        real_names = [o for o in top_names if not o.value.startswith("_")]
-        if real_names:
-            initial_filters = FilterSet(string_filters={"measurement_name": [real_names[0].value]})
-
-    if initial_chart_type not in CHART_TYPES:
-        initial_chart_type = "scatter"
-
-    return (
-        y_map,
-        x_map,
-        group_map,
-        field_desc,
-        initial_y_label,
-        initial_x_label,
-        initial_chart_type,
-        initial_filters,
-    )
-
-
-def _parse_iso_date(value: Any) -> date | None:
-    """Parse an ISO date string from a date picker, or ``None`` for blanks."""
-    if not value:
-        return None
-    try:
-        return date.fromisoformat(str(value))
-    except ValueError:
-        return None
-
-
-def _build_facet_widget(  # noqa: PLR0913
-    facet: FacetSpec,
-    filter_set: FilterSet,
-    *,
-    on_string_change: Any,
-    on_enum_change: Any,
-    on_since_change: Any,
-    on_until_change: Any,
-) -> Any:
-    """Render one compact facet block and return its primary widget."""
-    if facet.kind is FacetKind.DATE:
-        with ui.row().classes("gap-2 items-end"):
-            since_handle = utc_date_input(
-                "Since",
-                value=filter_set.since.isoformat() if filter_set.since else None,
-                on_change=on_since_change,
-                classes="w-36",
+    def _draw_chart(plan: ChartPlan | None, prompt: Prompt | None) -> None:
+        chart_status.clear()
+        chart_host.clear()
+        if prompt is not None:
+            _render_prompt(prompt)
+            return
+        if plan is None or not plan.cells:
+            render_no_data_card(
+                chart_status,
+                title="Nothing to draw for these selections",
+                reason=(
+                    "The selected input sets have no values to draw in the window: their "
+                    "rows are empty or NaN, or the Outcome filter removed them. Clear the "
+                    "Outcome filter or widen the window."
+                ),
+                icon="insights",
             )
-            utc_date_input(
-                "Until",
-                value=filter_set.until.isoformat() if filter_set.until else None,
-                on_change=on_until_change,
-                classes="w-36",
-            )
-        return since_handle
+            return
+        option = build_option(plan)
+        rows_n = -(-len(plan.panels) // min(len(plan.panels), 3))
+        with chart_host:
+            ui.echart(option, on_point_click=_on_point_click).classes("w-full").style(
+                f"height: {max(rows_n * 320, 360)}px"
+            ).props('data-testid="explore-chart"')
+        widgets["plan"] = plan
 
-    if facet.kind is FacetKind.ENUM:
-        assert facet.enum_class is not None
-        options = [m.value for m in facet.enum_class.__members__.values()]
-        current = filter_set.enum_filters.get(facet.column, [])
-        sel = (
+    def _render_prompt(prompt: Prompt) -> None:
+        with chart_status, ui.card().classes("w-full").props('data-testid="explore-prompt"'):
+            ui.label(prompt.title).classes("text-lg font-semibold text-slate-700")
+            ui.label(prompt.message).classes("text-sm text-slate-500")
+            for name, counts in prompt.narrow_by:
+                with ui.row().classes("items-center gap-2 flex-wrap"):
+                    ui.label(name).classes("text-xs uppercase text-slate-500 w-28")
+                    for key, label, count in counts:
+
+                        async def _pick(input_name: str = name, picked: str = key) -> None:
+                            state.selection.setdefault(input_name, []).append(picked)
+                            widgets["cond_sig"] = None
+                            await _rerender()
+
+                        ui.button(
+                            f"{label} ({count} {'set' if count == 1 else 'sets'})", on_click=_pick
+                        ).props("outline dense no-caps size=sm")
+
+    async def _on_point_click(e: Any) -> None:
+        data = e.data if isinstance(e.data, dict) else {}
+        plan = widgets.get("plan")
+        if plan is None or "cell" not in data:
+            return
+        picked: Cell = plan.cells[int(data["cell"])].cell
+        view_data = view["data"]
+        assert view_data is not None
+        if picked.day is not None:
+            selected.update(cell=_whole_cell_of(picked), day=picked.day, all_days=False)
+        else:
+            selected.update(cell=picked, day=None, all_days=False)
+        await _draw_detail(view_data)
+
+    def _whole_cell_of(day_cell: Cell) -> Cell:
+        """The whole-window cell a day cell belongs to (same set, group and limit set)."""
+        return rematch_cell(drawn["cells"], day_cell) or day_cell
+
+    def _draw_table(cells: list[Cell], data: ViewData, unit: str | None) -> None:
+        table_host.clear()
+        ordered = worst_first(cells)
+        with table_host:
+            ui.label(f"{len(ordered):,} cells, worst first").classes(
+                "text-xs uppercase tracking-wider text-slate-500"
+            )
+            if not ordered:
+                render_no_data_card(
+                    ui.column().classes("w-full"),
+                    title="No cells match the selection",
+                    reason="Clear a Conditions value or the Outcome filter.",
+                )
+                return
+            rows = [cell_table_row(c, data.sets.get(c.code)) for c in ordered]
+            # numbers stay numbers (the browser sorts them as numbers); the unit is in the header
+            columns = [
+                {**table_col("set", "Input set"), "sortable": True},
+                {**table_col("group", "Group"), "sortable": True},
+                {**table_col("n", "n", align="right"), "sortable": True},
+                {**table_col("mean", "Mean", align="right"), "sortable": True},
+                {**table_col("std", "Std", align="right"), "sortable": True},
+                {**table_col("vmin", "Min", align="right"), "sortable": True},
+                {**table_col("vmax", "Max", align="right"), "sortable": True},
+                {**table_col("failed", "Failed", align="right"), "sortable": True},
+                {
+                    **table_col("margin", f"Margin ({unit})" if unit else "Margin", align="right"),
+                    "sortable": True,
+                },
+                table_col("limits", "Limits"),
+            ]
+            by_key = {c.key: c for c in ordered}
+
+            async def _row_click(row: dict) -> None:
+                selected.update(cell=by_key.get(row["key"]), day=None, all_days=False)
+                await _draw_detail(data)
+
+            async def _on_select(e: Any) -> None:
+                selected["overlay"] = [by_key[r["key"]] for r in e.selection if r["key"] in by_key]
+                await _draw_overlay(data)
+
+            table = data_table(columns, rows, row_key="key", on_row_click=_row_click)
+            table.selection = "multiple"
+            table.selected = [r for r in rows if by_key[r["key"]] in selected["overlay"]]
+            table.on_select(_on_select)
+
+    async def _draw_overlay(data: ViewData) -> None:
+        """The days of the cells ticked in the table, overlaid on one trend."""
+        overlay_host.clear()
+        cells: list[Cell] = selected["overlay"]
+        if not cells:
+            return
+        ticked = len(cells)
+        cells = cells[:OVERLAY_LIMIT]
+        day_cells = overlay_day_cells(await _days_for(data), widgets["group_by"], cells)
+        unit = next((c.unit for c in cells if c.unit), None)
+        y_name = f"{state.measurement_name} ({unit})" if unit else state.measurement_name
+        with (
+            overlay_host,
+            ui.card()
+            .classes("w-full")
+            .props('data-testid="explore-overlay"')
+            .mark("explore-overlay"),
+        ):
+            ui.label(f"{ticked} selected, over the days").classes(
+                "text-base font-semibold text-slate-700"
+            )
+            if ticked > OVERLAY_LIMIT:
+                ui.label(
+                    f"Drawing the first {OVERLAY_LIMIT} of {ticked} ticked cells, one colour "
+                    "each. Untick some to compare others."
+                ).classes("text-sm text-amber-700").props('data-testid="explore-overlay-cap"').mark(
+                    "explore-overlay-cap"
+                )
+            plan = build_trend_plan(
+                day_cells,
+                data.sets,
+                group_by=None,
+                y_name=y_name,
+                color_by_series=True,
+                day_label=data.day_label,
+            )
+            if not plan.cells:
+                ui.label("The selected cells have no values on any day in the window.").classes(
+                    "text-sm text-slate-500"
+                )
+                return
+            ui.echart(build_option(plan)).classes("w-full").style("height: 320px")
+
+    # ── drill-down: cell → trend by day → raw values → run ────────────
+    async def _draw_detail(data: ViewData) -> None:
+        detail_host.clear()
+        cell: Cell | None = selected["cell"]
+        if cell is None:
+            return
+        info = data.sets.get(cell.code)
+        with (
+            detail_host,
+            ui.card()
+            .classes("w-full")
+            .props('data-testid="explore-detail"')
+            .mark("explore-detail"),
+        ):
+            ui.label(
+                f"{set_label(info) if info else cell.code}"
+                + (f" · {cell.group}" if cell.group else "")
+            ).classes("text-base font-semibold text-slate-700")
+            ui.label(
+                f"{cell.stats.n:,} values in {cell.stats.row_count:,} rows · "
+                f"{cell.failures:,} failed"
+            ).classes("text-sm text-slate-500")
+            trend_host = ui.column().classes("w-full")
+            raw_host = ui.column().classes("w-full")
+        await _fill_detail(data, cell, trend_host, raw_host)
+
+    async def _fill_detail(data: ViewData, cell: Cell, trend_host: Any, raw_host: Any) -> None:
+        day_cells = overlay_day_cells(await _days_for(data), widgets["group_by"], [cell])
+        with trend_host:
+            if day_cells:
+                unit = f" ({cell.unit})" if cell.unit else ""
+                plan = build_trend_plan(
+                    day_cells,
+                    data.sets,
+                    group_by=None,
+                    y_name=f"{state.measurement_name}{unit}",
+                    day_label=data.day_label,
+                )
+                ui.echart(build_option(plan), on_point_click=_on_day_click).classes("w-full").style(
+                    "height: 280px"
+                ).props('data-testid="explore-trend"')
+                widgets["detail_plan"] = plan
+            with ui.row().classes("items-center gap-2"):
+
+                async def _all(_: Any = None) -> None:
+                    selected.update(day=None, all_days=True)
+                    await _fill_raw(data, cell, raw_host)
+
+                ui.button("All days", on_click=_all).props("outline dense no-caps")
+                ui.label("Click a day on the trend to read its raw values.").classes(
+                    "text-xs text-slate-400"
+                )
+        if selected["day"] is not None or selected["all_days"]:
+            await _fill_raw(data, cell, raw_host)
+
+    async def _on_day_click(e: Any) -> None:
+        plan = widgets.get("detail_plan")
+        data = e.data if isinstance(e.data, dict) else {}
+        if plan is None or "cell" not in data:
+            return
+        day = plan.cells[int(data["cell"])].cell.day
+        selected.update(day=day, all_days=False)
+        view_data = view["data"]
+        assert view_data is not None
+        await _draw_detail(view_data)
+
+    async def _fill_raw(data: ViewData, cell: Cell, raw_host: Any) -> None:
+        raw_host.clear()
+        day: date | None = selected["day"]
+        with raw_host:
+            ui.label(f"Raw values{f' on {day}' if day else ' in the window'}").classes(
+                "text-xs uppercase tracking-wider text-slate-500"
+            )
+
+            async def _on_include(e: Any) -> None:
+                include_fields["refs"] = [include_options[v] for v in (e.value or [])]
+                await _fill_raw(data, cell, raw_host)
+
             ui.select(
-                options,
+                list(include_options),
                 multiple=True,
-                value=current,
-                label=facet.label,
-                with_input=False,
-                on_change=lambda e, f=facet: on_enum_change(f, e),
+                value=[
+                    label for label, ref in include_options.items() if ref in include_fields["refs"]
+                ],
+                label="Include input / output values",
+                on_change=_on_include,
+            ).classes("w-72").props("use-chips dense outlined")
+        result = await run.io_bound(
+            lambda: fetch_cell_rows(
+                data_dir,
+                data,
+                state,
+                cell,
+                day=day,
+                include=include_fields["refs"],
+                group_by=widgets["group_by"],
             )
-            .classes("w-56")
-            .props("use-chips dense outlined")
         )
-        if facet.description:
-            # Nest (not sibling .tooltip()) so it anchors implicitly to a
-            # DOM parent that is guaranteed mounted — avoids the Quasar
-            # "Anchor: target not found" console warning on initial render.
-            with sel:
-                ui.tooltip(facet.description)
-        return sel
+        with raw_host:
+            if isinstance(result, str):
+                ui.notify(result, type="warning")
+                render_no_data_card(
+                    ui.column().classes("w-full"),
+                    title="Those fields cannot be included together",
+                    reason=result,
+                    emphasis="warning",
+                )
+                return
+            rows_ = result
+            if not rows_:
+                render_no_data_card(
+                    ui.column().classes("w-full"),
+                    title="No raw values for this selection",
+                    reason="Pick another day, or clear the Outcome filter.",
+                )
+                return
+            values = [r.measurement_value for r in rows_ if r.measurement_value is not None]
+            if values:
+                ui.echart(
+                    raw_box_option(
+                        values,
+                        name=f"{len(values):,} values",
+                        unit=cell.unit,
+                        limits=(cell.limit_low, cell.limit_high),
+                    )
+                ).classes("w-full").style("height: 220px").props('data-testid="explore-box"')
+            columns = [
+                table_col("run_started_at", "Run started"),
+                table_col("serial", "UUT"),
+                table_col("value", "Value", align="right"),
+                table_col("outcome", "Outcome"),
+                table_col("attempt", "Attempt"),
+                table_col("vector", "Vector", align="right"),
+                *[
+                    table_col(f"in_{r.name}", f"{r.name} (in)", align="right")
+                    for r in include_fields["refs"]
+                    if r.role is FieldRole.INPUT
+                ],
+                *[
+                    table_col(f"out_{r.name}", f"{r.name} (out)", align="right")
+                    for r in include_fields["refs"]
+                    if r.role is FieldRole.OUTPUT
+                ],
+            ]
+            table_rows = []
+            runs_by_key: dict[str, str] = {}
+            for i, r in enumerate(rows_):
+                key = f"{r.run_id}-{i}"
+                runs_by_key[key] = r.run_id
+                row = {
+                    "key": key,
+                    "run_started_at": format_datetime(r.run_started_at),
+                    "serial": r.uut_serial_number or "",
+                    "value": "" if r.measurement_value is None else f"{r.measurement_value:.6g}",
+                    "outcome": r.measurement_outcome or "",
+                    "attempt": r.attempt,
+                    "vector": "" if r.vector_index is None else str(r.vector_index),
+                }
+                for name, value in r.inputs.items():
+                    row[f"in_{name}"] = format_value(value)
+                for name, value in r.outputs.items():
+                    row[f"out_{name}"] = format_value(value)
+                table_rows.append(row)
+            ui.label("Click a row to open its run.").classes("text-xs text-slate-400")
+            data_table(
+                columns,
+                table_rows,
+                row_key="key",
+                time_columns=["run_started_at"],
+                on_row_click=lambda row: ui.navigate.to(f"/results/{runs_by_key[row['key']]}"),
+            )
 
-    # FacetKind.STRING
-    current = filter_set.string_filters.get(facet.column, [])
-    sel = (
-        ui.select(
-            {v: v for v in current},
-            multiple=True,
-            value=current,
-            label=facet.label,
-            with_input=True,
-            on_change=lambda e, f=facet: on_string_change(f, e),
+    # ── filter handlers ───────────────────────────────────────────────
+    async def _on_identity(e: Any) -> None:
+        if not e.value:
+            return  # no measurement is offered for this part and station
+        ident = identity_from_key(str(e.value))
+        if identity_key(ident) == identity_key(state_identity(state)):
+            return  # the page set the picker itself (narrowing kept or changed the choice)
+        _switch_identity(ident)
+        await _reload()
+
+    def _switch_identity(ident: MeasurementIdentity) -> None:
+        state.step_path, state.measurement_name = ident.step_path, ident.measurement_name
+        state.characteristic_id, state.uut_pin = ident.characteristic_id, ident.uut_pin
+        state.selection.clear()
+        state.x = state.facet = ""
+        widgets["cond_sig"] = None
+        _clear_selection()
+
+    async def _on_part(e: Any) -> None:
+        state.part = str(e.value or "")
+        _narrow_identities()
+        await _reload()
+
+    async def _on_station(e: Any) -> None:
+        state.station = str(e.value or "")
+        _narrow_identities()
+        await _reload()
+
+    def _narrow_identities() -> None:
+        """The picker follows Part and Station, from the catalog rows already loaded (no
+        read): it keeps the measurement when it is still offered, else takes the first by
+        label."""
+        opts = identity_options(identity_rows_for(catalog.identities, state.part, state.station))
+        identity_select.options = opts
+        if identity_key(state_identity(state)) not in opts and opts:
+            _switch_identity(identity_from_key(next(iter(opts))))
+        identity_select.value = identity_key(state_identity(state)) if opts else None
+        identity_select.update()
+
+    async def _on_phase(values: list[str]) -> None:
+        if values == state.phases:
+            return  # the page restored the remembered choice itself
+        state.phases = values
+        await _remember_phases(values)
+        await _reload()
+
+    async def _on_since(_e: Any) -> None:
+        new = since_input.value or ""  # the parsed YYYY-MM-DD, never the typed text
+        if new == (state.since or window_of(state)[0]):
+            return  # the date input echoes its own initial value on mount: not a change
+        state.since = new
+        await _reload()
+
+    async def _on_until(_e: Any) -> None:
+        new = until_input.value or ""
+        if new == state.until:
+            return
+        state.until = new
+        await _reload()
+
+    async def _on_retried(e: Any) -> None:
+        state.include_retried = bool(e.value)
+        await _reload()
+
+    async def _on_outcome(values: list[str]) -> None:
+        state.outcomes = values
+        _clear_selection()
+        await _rerender()
+
+    async def _on_preset(name: str) -> None:
+        state.preset = name
+        _clear_selection()
+        await _rerender()
+
+    async def _on_x(e: Any) -> None:
+        # setting the select from the page (the resolved default) is not a choice
+        if e.value and e.value != widgets.get("x_resolved"):
+            state.x = str(e.value)
+            await _rerender()
+
+    async def _on_facet(e: Any) -> None:
+        if (e.value or "") != widgets.get("facet_resolved", ""):
+            state.facet = str(e.value or "")
+            await _rerender()
+
+    async def _on_group(e: Any) -> None:
+        # setting the select from the page (the preset's default group) is not a choice
+        if (e.value or "") != widgets.get("group_resolved", ""):
+            state.group_by = str(e.value or "")
+            await _rerender()
+
+    async def _on_connect(e: Any) -> None:
+        state.connect = str(e.value or "")
+        await _rerender()
+
+    async def _include_development() -> None:
+        phase_filter.value = [PHASE_ALL]  # its change handler records the choice and reloads
+
+    async def _remember_phases(phases: list[str]) -> None:
+        """Store the Phase choice in this browser; storage that is blocked or full, or a
+        browser that has gone, is ignored."""
+        script = (
+            f"const key = {json.dumps(_PHASE_STORAGE_KEY)};"
+            f" try {{ localStorage.setItem(key, {json.dumps(phases_to_storage(phases))}); }}"
+            " catch (e) {}"
         )
-        .classes("w-56")
-        .props("use-chips dense outlined")
-    )
-    if facet.description:
-        # Nest (not sibling .tooltip()) so it anchors implicitly to a
-        # DOM parent that is guaranteed mounted — avoids the Quasar
-        # "Anchor: target not found" console warning on initial render.
-        with sel:
-            ui.tooltip(facet.description)
-    return sel
+        try:
+            await ui.run_javascript(script)
+        except (TimeoutError, RuntimeError):
+            pass
 
-
-# ── Chart helpers ──────────────────────────────────────────────────────
-
-
-def _aggregate_bar(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Client-side bar aggregation: average Y per distinct (group, x)."""
-    buckets: dict[tuple[str, Any], list[float]] = defaultdict(list)
-    for r in rows:
-        key = (str(r.get("group", "")), r.get("x"))
-        y = r.get("y")
-        if y is not None:
-            buckets[key].append(float(y))
-    result: list[dict[str, Any]] = []
-    seen_x: dict[str, list[Any]] = defaultdict(list)
-    for (grp, x_val), ys in buckets.items():
-        seen_x[grp].append(x_val)
-        result.append({"group": grp, "x": x_val, "y": sum(ys) / len(ys)})
-    result.sort(key=lambda r: (str(r["group"]), str(r["x"])))
-    return result
-
-
-def _coerce_x(value: Any) -> Any:
-    """Convert a Python value to something ECharts can plot."""
-    if isinstance(value, datetime.datetime):
-        return int(value.timestamp() * 1000)
-    if isinstance(value, datetime.date):
-        return int(
-            datetime.datetime.combine(value, datetime.time.min, tzinfo=datetime.UTC).timestamp()
-            * 1000
+    async def _remembered_phases() -> list[str]:
+        """This browser's stored Phase choice, limited to phases the page offers; none when
+        storage is blocked, empty or damaged."""
+        script = (
+            f"const key = {json.dumps(_PHASE_STORAGE_KEY)};"
+            " try { return localStorage.getItem(key); } catch (e) { return null; }"
         )
-    return value
+        try:
+            raw = await ui.run_javascript(script)
+        except (TimeoutError, RuntimeError):
+            return []
+        return [p for p in phases_from_storage(raw) if p in [PHASE_ALL, *catalog.phases]]
 
+    # ── layout ────────────────────────────────────────────────────────
+    with page_layout():
+        page_header("Measurements", icon="scatter_plot")
 
-def _single_scoped_measurement(filter_set: FilterSet) -> str | None:
-    """The lone measurement_name in scope, or None."""
-    names = filter_set.string_filters.get("measurement_name", [])
-    return names[0] if len(names) == 1 else None
+        # FILTERS — above everything they filter
+        with ui.card().classes("w-full").props('data-testid="explore-filters"'):
+            with ui.row().classes("w-full gap-3 flex-wrap items-end"):
+                identity_select = (
+                    ui.select(
+                        options,
+                        value=identity_key(state_identity(state)),
+                        label="Measurement",
+                        with_input=True,
+                        on_change=_on_identity,
+                    )
+                    .classes("w-72")
+                    .props("dense outlined")
+                )
+                ui.select(
+                    parts,
+                    value=state.part if state.part in parts else None,
+                    label="Part",
+                    clearable=True,
+                    on_change=_on_part,
+                ).classes("w-48").props("dense outlined")
+                ui.select(
+                    stations,
+                    value=state.station if state.station in stations else None,
+                    label="Station",
+                    clearable=True,
+                    on_change=_on_station,
+                ).classes("w-48").props("dense outlined")
+                phase_filter = multi_select_filter(
+                    "Phase",
+                    [PHASE_ALL, *catalog.phases],
+                    state.phases,
+                    on_change=_on_phase,
+                    classes="w-56",
+                    placeholder="Development hidden when other phases exist",
+                )
+                since_default = window_of(state)[0]
+                since_input = station_date_input(
+                    "Since", value=state.since or since_default, on_change=_on_since, classes="w-36"
+                )
+                until_input = station_date_input(
+                    "Until", value=state.until or None, on_change=_on_until, classes="w-36"
+                )
+                multi_select_filter(
+                    "Outcome",
+                    [o.value for o in Outcome],
+                    state.outcomes,
+                    on_change=_on_outcome,
+                    classes="w-44",
+                    placeholder="All outcomes",
+                )
+                ui.switch(
+                    "Include retried attempts", value=state.include_retried, on_change=_on_retried
+                )
+                chip = (
+                    ui.chip(
+                        DEVELOPMENT_HIDDEN_LABEL,
+                        icon="visibility_off",
+                        on_click=_include_development,
+                    )
+                    .props('data-testid="explore-development-hidden"')
+                    .classes("self-center")
+                )
+                chip.tooltip("Click to include development runs")
+                chip.set_visibility(False)
+                note = (
+                    ui.label(DEVELOPMENT_ONLY_NOTE)
+                    .props('data-testid="explore-development-only"')
+                    .classes("self-center text-sm text-slate-600")
+                )
+                note.set_visibility(False)
+                ui.button("Refresh", icon="refresh", on_click=_reload).props("outline")
+            ui.label("CONDITIONS").classes(
+                "text-xs font-semibold text-slate-500 tracking-wider mt-2"
+            )
+            cond_row = ui.row().classes("w-full gap-3 flex-wrap items-end")
 
+        # PRESETS and drawing controls
+        with (
+            ui.row()
+            .classes("w-full items-center gap-3 flex-wrap")
+            .props('data-testid="explore-presets"')
+        ):
+            preset_buttons: dict[str, tuple[Any, Any]] = {}
+            for name in PRESETS:
+                holder = ui.element("div")
+                with holder:
+                    button = ui.button(
+                        PRESET_LABELS[name], on_click=lambda _, n=name: _on_preset(n)
+                    ).props("outline color=primary dense no-caps")
+                preset_buttons[name] = (button, holder)
+            x_select = (
+                ui.select({}, label="X", on_change=_on_x).classes("w-44").props("dense outlined")
+            )
+            facet_select = (
+                ui.select({"": "(none)"}, value="", label="Panels by", on_change=_on_facet)
+                .classes("w-44")
+                .props("dense outlined")
+            )
+            group_select = (
+                ui.select(
+                    {"": "(none)", **GROUP_BY_LABELS},
+                    value=state.group_by if state.group_by in GROUP_BY_LABELS else "",
+                    label="Group by",
+                    on_change=_on_group,
+                )
+                .classes("w-40")
+                .props("dense outlined")
+            )
+            connect_select = (
+                ui.select(
+                    {"": "(off)", **CONNECT_LABELS},
+                    value=state.connect if state.connect in CONNECT_LABELS else "",
+                    label="Connect",
+                    on_change=_on_connect,
+                )
+                .classes("w-48")
+                .props("dense outlined")
+            )
+            connect_select.set_visibility(False)
 
-_LIMIT_COLOR = "#1f2937"
+        chart_status = ui.column().classes("w-full")
+        chart_host = ui.column().classes("w-full")
+        table_host = ui.column().classes("w-full").style("flex: none; height: 400px")
+        overlay_host = ui.column().classes("w-full")
+        detail_host = ui.column().classes("w-full")
+        render_skeleton(chart_status, "h-64")
 
+    async def _first_load() -> None:
+        """Draw once, then follow finished runs (subscribing first would re-draw the page
+        while it is still loading)."""
+        if not state.phases:  # a phase in the URL wins over the one this browser remembers
+            remembered = await _remembered_phases()
+            if remembered:
+                state.phases = remembered
+                phase_filter.value = remembered  # same as the state: no reload from the handler
+        await _reload()
+        try:
+            event_store = EventStore.get_shared(resolve_data_dir())
+            # no replay: the load just drew the page, so past run.ended events must not redraw it
+            subscribe_with_refresh(event_store, ["run.ended"], _reload, replay="none")
+        except (OSError, RuntimeError) as exc:
+            logger.warning("Live updates unavailable: %s", exc)
 
-def _add_limit_series(option: dict[str, Any], bounds: list[LimitBandRow]) -> None:
-    """Overlay the latest run's low/high envelope as step lines."""
-    sides = (
-        ("Limit low", [[_coerce_x(b.x), b.low] for b in bounds if b.low is not None]),
-        ("Limit high", [[_coerce_x(b.x), b.high] for b in bounds if b.high is not None]),
-    )
-    for name, points in sides:
-        if not points:
-            continue
-        option["series"].append(
-            {
-                "type": "line",
-                "name": name,
-                "data": points,
-                "step": "middle",
-                "showSymbol": False,
-                "silent": True,
-                "lineStyle": {"type": "dashed", "color": _LIMIT_COLOR, "width": 1.5},
-                "itemStyle": {"color": _LIMIT_COLOR},
-                "z": 1,
-            }
-        )
-        option["legend"]["data"].append(name)
-
-
-def _x_axis_type(rows: list[dict[str, Any]]) -> str:
-    """Pick the ECharts xAxis type based on the first non-null x value."""
-    for r in rows:
-        xv = r.get("x")
-        if xv is None:
-            continue
-        if isinstance(xv, datetime.datetime | datetime.date):
-            return "time"
-        if isinstance(xv, str):
-            return "category"
-        return "value"
-    return "value"
-
-
-def _x_axis_opt(label: str, x_type: str, *, data: list[Any] | None = None) -> dict[str, Any]:
-    """Standard X-axis with centered name."""
-    opt: dict[str, Any] = {
-        "type": x_type,
-        "name": label,
-        "nameLocation": "middle",
-        "nameGap": 32,
-        "nameTextStyle": {"fontSize": 13, "fontWeight": "bold"},
-        "axisLine": {"show": True},
-        "axisTick": {"show": True},
-    }
-    if x_type == "value":
-        opt["scale"] = True
-    if data is not None:
-        opt["data"] = data
-    return opt
-
-
-def _center_single_value_x(x_axis: dict[str, Any], rows: list[dict[str, Any]]) -> None:
-    """Center the plot when a numeric X spans a single distinct value.
-
-    A value axis with one distinct X (index=0 for a once-per-run measurement,
-    a constant condition, a filtered-to-one-value sweep) otherwise pins the
-    lone column to an edge. Symmetric ``min``/``max`` padding puts it in the
-    middle. General to ANY value-axis X with one distinct value — not specific
-    to ``index``. Mutates ``x_axis`` in place; a no-op when X varies or isn't
-    numeric.
-    """
-    if x_axis.get("type") != "value":
-        return
-    xs = {r.get("x") for r in rows if r.get("x") is not None}
-    if len(xs) != 1:
-        return
-    val = next(iter(xs))
-    if val is None:
-        return
-    try:
-        v = float(val)
-    except (TypeError, ValueError):
-        return
-    # Symmetric unit pad → v sits at the exact midpoint (min+max)/2.
-    x_axis["min"] = v - 1
-    x_axis["max"] = v + 1
-
-
-def _y_axis_opt(label: str) -> dict[str, Any]:
-    """Standard Y-axis with rotated centered name."""
-    return {
-        "type": "value",
-        "name": label,
-        "nameLocation": "middle",
-        "nameRotate": 90,
-        "nameGap": 50,
-        "nameTextStyle": {"fontSize": 13, "fontWeight": "bold"},
-        "scale": True,
-        "axisLine": {"show": True},
-        "axisTick": {"show": True},
-    }
-
-
-_GRID = {"left": 70, "right": 30, "top": 50, "bottom": 80, "containLabel": True}
-_DATA_ZOOM_XY = [
-    {"type": "inside", "xAxisIndex": 0},
-    {"type": "inside", "yAxisIndex": 0},
-    {"type": "slider", "xAxisIndex": 0, "bottom": 10, "height": 18},
-]
-_DATA_ZOOM_X = [
-    {"type": "inside", "xAxisIndex": 0},
-    {"type": "slider", "xAxisIndex": 0, "bottom": 10, "height": 18},
-]
-
-
-def _toolbox(*, allow_y_zoom: bool) -> dict[str, Any]:
-    """ECharts toolbox: box-zoom, restore, save image, raw data view."""
-    return {
-        "right": 20,
-        "top": 0,
-        "feature": {
-            "dataZoom": {
-                "yAxisIndex": False if allow_y_zoom else "none",
-                "title": {"zoom": "Box zoom", "back": "Reset zoom"},
-            },
-            "restore": {"title": "Reset"},
-            "saveAsImage": {"title": "Save PNG", "name": "testerkit_explore"},
-            "dataView": {"title": "View data", "readOnly": True, "lang": ["Data", "Close", ""]},
-        },
-    }
-
-
-def _series_label(group_key: str, fallback: str) -> str:
-    """Display name for a series."""
-    if group_key == "":
-        return fallback
-    if group_key in ("None", "null"):
-        return "(no value)"
-    return group_key
-
-
-def _build_chart_option(  # noqa: PLR0912
-    rows: list[dict[str, Any]],
-    chart_type: str,
-    y_label: str,
-    x_label: str,
-) -> dict[str, Any] | None:
-    """Build an ECharts option dict from rows (long-format → grouped series)."""
-    if not rows:
-        return None
-
-    by_group: dict[str, list[dict[str, Any]]] = {}
-    for r in rows:
-        by_group.setdefault(str(r.get("group", "")), []).append(r)
-
-    legend_names = [_series_label(g, y_label) for g in by_group]
-
-    if chart_type == "histogram":
-        first = next(iter(by_group.values()))
-        x_axis = [round(float(r["x"]), 4) for r in first]
-        series = [
-            {
-                "type": "bar",
-                "name": _series_label(grp, y_label),
-                "data": [r["y"] for r in items],
-                "stack": "histogram",
-                "barCategoryGap": "5%",
-            }
-            for grp, items in by_group.items()
-        ]
-        option: dict[str, Any] = {
-            "tooltip": {"trigger": "axis", "axisPointer": {"type": "shadow"}},
-            "legend": {"data": legend_names, "top": 0},
-            "toolbox": _toolbox(allow_y_zoom=False),
-            "grid": _GRID,
-            "xAxis": _x_axis_opt(y_label, "category", data=x_axis),
-            "yAxis": _y_axis_opt("count"),
-            "series": series,
-            "dataZoom": _DATA_ZOOM_X,
-        }
-    elif chart_type == "bar":
-        first = next(iter(by_group.values()))
-        x_axis = [r["x"] for r in first]
-        series = [
-            {
-                "type": "bar",
-                "name": _series_label(grp, y_label),
-                "data": [r["y"] for r in items],
-            }
-            for grp, items in by_group.items()
-        ]
-        option = {
-            "tooltip": {"trigger": "axis", "axisPointer": {"type": "shadow"}},
-            "legend": {"data": legend_names, "top": 0},
-            "toolbox": _toolbox(allow_y_zoom=False),
-            "grid": _GRID,
-            "xAxis": _x_axis_opt(x_label, "category", data=x_axis),
-            "yAxis": _y_axis_opt(y_label),
-            "series": series,
-            "dataZoom": _DATA_ZOOM_X,
-        }
-    else:  # scatter or line
-        series_type = "line" if chart_type == "line" else "scatter"
-        x_type = _x_axis_type(rows)
-        series = [
-            {
-                "type": series_type,
-                "name": _series_label(grp, y_label),
-                "data": [[_coerce_x(r["x"]), r["y"]] for r in items],
-                "symbolSize": 6,
-                "showSymbol": True,
-            }
-            for grp, items in by_group.items()
-        ]
-        x_axis_cfg = _x_axis_opt(x_label, x_type)
-        _center_single_value_x(x_axis_cfg, rows)
-        option = {
-            "tooltip": {"trigger": "item"},
-            "legend": {"data": legend_names, "top": 0},
-            "toolbox": _toolbox(allow_y_zoom=True),
-            "grid": _GRID,
-            "xAxis": x_axis_cfg,
-            "yAxis": _y_axis_opt(y_label),
-            "series": series,
-            "dataZoom": _DATA_ZOOM_XY,
-        }
-
-    return option
+    ui.timer(0.0, _first_load, once=True)

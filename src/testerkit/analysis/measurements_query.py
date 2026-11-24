@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import logging
 import re
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -45,8 +46,34 @@ from testerkit.data._sql_helpers import (
     sql_escape,
 )
 from testerkit.data.data_dir import resolve_data_dir
+from testerkit.data.read_models import (
+    InputSetCell,
+    InputSetCellsRequest,
+    InputSetsCatalogRow,
+    InputSetValueRow,
+    InputSetValuesRequest,
+    MeasurementCombinationsCatalogRow,
+    MeasurementDaySummaryRow,
+    MeasurementIdentity,
+    StationDayLabel,
+    StationTimeRow,
+    input_set_cells_select,
+    input_set_days_select,
+    input_sets_for_identity_select,
+    local_input_set_include_types_select,
+    local_input_set_values_select,
+    local_measurement_combinations_select,
+    local_station_time_select,
+    station_day_expr,
+    station_day_label,
+    station_local_expr,
+)
 
 _IDENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+
+
+class IncludeFieldTypeError(ValueError):
+    """An ``include`` field is stored under more than one ``value_type`` on the requested rows."""
 
 
 def _safe_ident(name: str) -> str:
@@ -265,7 +292,7 @@ def _filter_clauses(filters: FilterSet | None) -> list[str]:
     """Build SQL WHERE-clause fragments from a ``FilterSet``.
 
     Multi-value filters become ``col IN ('a','b','c')``. Date range
-    bounds become ``CAST(run_started_at AS DATE) >= 'YYYY-MM-DD'``.
+    bounds become ``<station day> >= 'YYYY-MM-DD'`` (the station's local date).
     Empty / None filter sets contribute nothing.
     """
     if filters is None:
@@ -278,9 +305,9 @@ def _filter_clauses(filters: FilterSet | None) -> list[str]:
         col_expr = facet_sql_expr(col) or _safe_ident(col)
         clauses.append(f"{col_expr} IN ({escaped})")
     if filters.since is not None:
-        clauses.append(f"CAST(run_started_at AS DATE) >= '{filters.since.isoformat()}'")
+        clauses.append(f"{_STATION_DAY} >= '{filters.since.isoformat()}'")
     if filters.until is not None:
-        clauses.append(f"CAST(run_started_at AS DATE) <= '{filters.until.isoformat()}'")
+        clauses.append(f"{_STATION_DAY} <= '{filters.until.isoformat()}'")
     return clauses
 
 
@@ -311,9 +338,11 @@ def _build_filter_clauses(
     phase: str | list[str] | None = None,
     since: str | None = None,
     until: str | None = None,
+    lot: str | list[str] | None = None,
     part_expr: str = "part",
     station_expr: str = "station",
     phase_expr: str = "phase",
+    lot_expr: str = "lot",
     date_expr: str = "period_day",
 ) -> list[str]:
     """Build SQL filter clauses from parameters.
@@ -323,7 +352,9 @@ def _build_filter_clauses(
     values become ``= ...`` clauses.
 
     Phase filtering:
-      - phase=None (default): excludes ``development`` phase
+      - phase=None (default): excludes ``development`` phase (the
+        ``MeasurementsQuery`` methods resolve ``None`` to ``'all'`` first when
+        the data in view holds only ``development``)
       - phase='all' or ['all']: no phase filter (includes development)
       - phase='<value>' or list: filters to those specific phases
 
@@ -350,6 +381,9 @@ def _build_filter_clauses(
     station_values = _coerce_filter_values(station)
     if station_values:
         clauses.append(_in_or_eq(station_expr, station_values, wildcards=True))
+    lot_values = _coerce_filter_values(lot)
+    if lot_values:
+        clauses.append(_in_or_eq(lot_expr, lot_values))
     if since:
         clauses.append(f"{date_expr} >= '{sql_escape(since)}'")
     if until:
@@ -407,10 +441,11 @@ def _build_where(
     phase: str | list[str] | None = None,
     since: str | None = None,
     until: str | None = None,
+    lot: str | list[str] | None = None,
 ) -> str:
     """Build a SQL ``WHERE`` clause for subquery-based queries.
 
-    Uses aliased column names (part, station, phase, period_day).
+    Uses aliased column names (part, station, phase, lot, period_day).
     """
     clauses = _build_filter_clauses(
         part=part,
@@ -418,6 +453,7 @@ def _build_where(
         phase=phase,
         since=since,
         until=until,
+        lot=lot,
     )
     return (" WHERE " + " AND ".join(clauses)) if clauses else ""
 
@@ -429,6 +465,7 @@ def _build_and_clauses(
     phase: str | list[str] | None = None,
     since: str | None = None,
     until: str | None = None,
+    lot: str | list[str] | None = None,
 ) -> str:
     """Build SQL ``AND`` clauses for inline queries (pareto, ppk).
 
@@ -440,6 +477,8 @@ def _build_and_clauses(
         phase=phase,
         since=since,
         until=until,
+        lot=lot,
+        lot_expr="uut_lot_number",
         part_expr="COALESCE(uut_part_number, 'unknown')",
         # Match the same column the operator's dropdown is built
         # from (``station_hostname`` first; see ``get_runs_filter_options``
@@ -447,18 +486,50 @@ def _build_and_clauses(
         # facing — never used as a filter target.
         station_expr="COALESCE(station_hostname, 'unknown')",
         phase_expr="COALESCE(test_phase, 'unknown')",
-        date_expr="CAST(run_started_at AS DATE)",
+        date_expr=_STATION_DAY,
     )
     return ("\n    AND " + "\n    AND ".join(clauses)) if clauses else ""
 
 
+def other_phase_in_view(
+    query_dicts: Callable[[str], list[dict[str, Any]]],
+    *,
+    part: str | list[str] | None = None,
+    station: str | list[str] | None = None,
+    since: str | None = None,
+    until: str | None = None,
+    lot: str | list[str] | None = None,
+) -> bool:
+    """Whether the measurements under the part / station / lot / date filters hold a phase
+    other than ``development``.
+
+    The one existence check behind the development rule on every metrics tab (the Pareto by
+    Part and by Step lenses call it too): it reads measurement rows, so a run that recorded
+    none does not count, and ``until`` is the inclusive day.
+    """
+    other_filters = _build_and_clauses(
+        part=part, station=station, phase="all", since=since, until=until, lot=lot
+    )
+    rows = query_dicts(
+        "SELECT EXISTS (SELECT 1 FROM measurement_facts "
+        f"WHERE COALESCE(test_phase, 'unknown') != 'development'{other_filters}) AS has_other"
+    )
+    return bool(rows and rows[0]["has_other"])
+
+
+_STATION_DAY = station_day_expr("run_started_at", "station_utc_offset_minutes")
+_STATION_LOCAL = station_local_expr("run_started_at", "station_utc_offset_minutes")
+
+
 def _period_col(period: str) -> str:
-    """Return the SQL expression for a period bucket (measurements view column: run_started_at)."""
+    """Return the SQL expression for a period bucket over the measurement views' columns
+    ``run_started_at`` and ``station_utc_offset_minutes``: the station's local day, or the
+    week or month that day falls in (a run counts on its start day)."""
     if period == "week":
-        return "DATE_TRUNC('week', run_started_at::TIMESTAMP)::DATE"
+        return f"DATE_TRUNC('week', {_STATION_LOCAL})::DATE"
     if period == "month":
-        return "DATE_TRUNC('month', run_started_at::TIMESTAMP)::DATE"
-    return "CAST(run_started_at AS DATE)"
+        return f"DATE_TRUNC('month', {_STATION_LOCAL})::DATE"
+    return _STATION_DAY
 
 
 # ---------------------------------------------------------------------------
@@ -476,6 +547,7 @@ WITH runs AS (
         COALESCE(uut_part_number, 'unknown') AS part,
         COALESCE(station_hostname, 'unknown') AS station,
         COALESCE(test_phase, 'unknown') AS phase,
+        uut_lot_number AS lot,
         uut_serial_number,
         run_outcome,
         run_started_at,
@@ -617,11 +689,12 @@ WITH runs AS (
         COALESCE(uut_part_number, 'unknown') AS part,
         COALESCE(station_hostname, 'unknown') AS station,
         COALESCE(test_phase, 'unknown') AS phase,
+        uut_lot_number AS lot,
         uut_serial_number,
         run_outcome,
         run_started_at,
         run_ended_at,
-        CAST(run_started_at AS DATE) AS period_day
+        {day_expr} AS period_day
     FROM measurement_facts
     ORDER BY run_id
 ),
@@ -776,6 +849,7 @@ WITH runs AS (
         COALESCE(uut_part_number, 'unknown') AS part,
         COALESCE(station_hostname, 'unknown') AS station,
         COALESCE(test_phase, 'unknown') AS phase,
+        uut_lot_number AS lot,
         run_outcome,
         {period_expr} AS period_day
     FROM measurement_facts
@@ -806,6 +880,8 @@ WITH runs AS (
         uut_serial_number,
         {period_expr} AS period_day
     FROM measurement_facts
+    WHERE TRUE
+        {lot_and}
     ORDER BY run_id
 ),
 serial_counts AS (
@@ -838,6 +914,7 @@ WITH runs AS (
         COALESCE(uut_part_number, 'unknown') AS part,
         COALESCE(station_hostname, 'unknown') AS station,
         COALESCE(test_phase, 'unknown') AS phase,
+        uut_lot_number AS lot,
         run_outcome,
         EPOCH(run_ended_at::TIMESTAMP - run_started_at::TIMESTAMP) AS duration_s,
         {period_expr} AS period_day
@@ -901,6 +978,70 @@ class MeasurementsQuery:
         """Execute SQL via Flight and return list of dicts."""
         return self._flight.query(sql)
 
+    def _effective_phase(
+        self,
+        part: str | list[str] | None,
+        station: str | list[str] | None,
+        phase: str | list[str] | None,
+        since: str | None,
+        until: str | None,
+        lot: str | list[str] | None = None,
+    ) -> str | list[str] | None:
+        """The phase filter the analytics apply.
+
+        A given phase is returned unchanged. With none given, ``development`` is hidden only
+        when the data in view (the other filters) holds another phase: one existence check
+        resolves ``None`` (hide development) or ``"all"`` (the view holds only development).
+        """
+        if _coerce_filter_values(phase):
+            return phase
+        if other_phase_in_view(
+            self._query_dicts, part=part, station=station, since=since, until=until, lot=lot
+        ):
+            return None
+        return "all"
+
+    def development_hidden(
+        self,
+        *,
+        part: str | list[str] | None = None,
+        station: str | list[str] | None = None,
+        phase: str | list[str] | None = None,
+        since: str | None = None,
+        until: str | None = None,
+        lot: str | list[str] | None = None,
+    ) -> bool:
+        """Whether the analytics hide ``development`` for these filters: no phase given and
+        the data in view holds another phase (what a "development hidden" chip reports)."""
+        return self._effective_phase(part, station, phase, since, until, lot) is None
+
+    def only_development_in_view(
+        self,
+        *,
+        part: str | list[str] | None = None,
+        station: str | list[str] | None = None,
+        phase: str | list[str] | None = None,
+        since: str | None = None,
+        until: str | None = None,
+        lot: str | list[str] | None = None,
+    ) -> bool:
+        """Whether, with no phase given, the analytics show ``development`` because it is the
+        only phase the data in view holds (and the view holds some)."""
+        if _coerce_filter_values(phase):
+            return False  # a phase was given: the rule is not in play
+        if other_phase_in_view(
+            self._query_dicts, part=part, station=station, since=since, until=until, lot=lot
+        ):
+            return False  # another phase exists: development is hidden, not shown alone
+        other_filters = _build_and_clauses(
+            part=part, station=station, phase="all", since=since, until=until, lot=lot
+        )
+        rows = self._query_dicts(
+            "SELECT EXISTS (SELECT 1 FROM measurement_facts "
+            f"WHERE COALESCE(test_phase, 'unknown') = 'development'{other_filters}) AS has_dev"
+        )
+        return bool(rows and rows[0]["has_dev"])
+
     def close(self) -> None:
         """Release daemon ref and close Flight client."""
         self._flight.close()
@@ -921,6 +1062,7 @@ class MeasurementsQuery:
         since: str | None = None,
         until: str | None = None,
         period: str = "day",
+        lot: str | list[str] | None = None,
     ) -> list[YieldRow]:
         """Yield summary: FPY, final yield, run counts, duration stats.
 
@@ -929,9 +1071,10 @@ class MeasurementsQuery:
         where = _build_where(
             part=part,
             station=station,
-            phase=phase,
+            phase=self._effective_phase(part, station, phase, since, until, lot),
             since=since,
             until=until,
+            lot=lot,
         )
         sql = _YIELD_SQL.format(
             period_expr=_period_col(period),
@@ -947,6 +1090,7 @@ class MeasurementsQuery:
         phase: str | list[str] | None = None,
         since: str | None = None,
         until: str | None = None,
+        lot: str | list[str] | None = None,
     ) -> YieldRow | None:
         """Pooled yield metrics over the entire filtered set — no part/station/period grouping.
 
@@ -964,11 +1108,12 @@ class MeasurementsQuery:
         where = _build_where(
             part=part,
             station=station,
-            phase=phase,
+            phase=self._effective_phase(part, station, phase, since, until, lot),
             since=since,
             until=until,
+            lot=lot,
         )
-        sql = _YIELD_OVERALL_SQL.format(where=where)
+        sql = _YIELD_OVERALL_SQL.format(where=where, day_expr=_period_col("day"))
         rows = self._query_dicts(sql)
         if not rows:
             return None
@@ -983,6 +1128,7 @@ class MeasurementsQuery:
         since: str | None = None,
         until: str | None = None,
         top_n: int = 10,
+        lot: str | list[str] | None = None,
     ) -> list[ParetoRow]:
         """Failure pareto analysis: top failure modes by count.
 
@@ -992,9 +1138,10 @@ class MeasurementsQuery:
             and_clauses=_build_and_clauses(
                 part=part,
                 station=station,
-                phase=phase,
+                phase=self._effective_phase(part, station, phase, since, until, lot),
                 since=since,
                 until=until,
+                lot=lot,
             ),
             top_n=int(top_n),
         )
@@ -1010,6 +1157,7 @@ class MeasurementsQuery:
         since: str | None = None,
         until: str | None = None,
         min_samples: int = 10,
+        lot: str | list[str] | None = None,
     ) -> list[PpkRow]:
         """Process performance (Ppk/Pp) per measurement.
 
@@ -1040,9 +1188,10 @@ class MeasurementsQuery:
         base_and = _build_and_clauses(
             part=part,
             station=station,
-            phase=phase,
+            phase=self._effective_phase(part, station, phase, since, until, lot),
             since=since,
             until=until,
+            lot=lot,
         )
         sql = _PPK_SQL.format(
             and_clauses=base_and + name_clause,
@@ -1059,6 +1208,7 @@ class MeasurementsQuery:
         since: str | None = None,
         until: str | None = None,
         period: str = "day",
+        lot: str | list[str] | None = None,
     ) -> list[TrendRow]:
         """Yield trend over time.
 
@@ -1067,9 +1217,10 @@ class MeasurementsQuery:
         where = _build_where(
             part=part,
             station=station,
-            phase=phase,
+            phase=self._effective_phase(part, station, phase, since, until, lot),
             since=since,
             until=until,
+            lot=lot,
         )
         sql = _TREND_SQL.format(
             period_expr=_period_col(period),
@@ -1086,21 +1237,26 @@ class MeasurementsQuery:
         since: str | None = None,
         until: str | None = None,
         period: str = "day",
+        lot: str | list[str] | None = None,
     ) -> list[RetestRow]:
         """Retest rates: how often UUTs require multiple attempts.
 
-        Returns one row per (part, station, phase, period).
+        Returns one row per (part, station, phase, period). ``lot`` narrows the runs counted
+        before they are grouped by serial.
         """
         where = _build_where(
             part=part,
             station=station,
-            phase=phase,
+            phase=self._effective_phase(part, station, phase, since, until, lot),
             since=since,
             until=until,
         )
+        lot_values = _coerce_filter_values(lot)
+        lot_and = f"AND {_in_or_eq('uut_lot_number', lot_values)}" if lot_values else ""
         sql = _RETEST_SQL.format(
             period_expr=_period_col(period),
             where=where,
+            lot_and=lot_and,
         )
         return [RetestRow(**r) for r in self._query_dicts(sql)]
 
@@ -1113,6 +1269,7 @@ class MeasurementsQuery:
         since: str | None = None,
         until: str | None = None,
         period: str = "day",
+        lot: str | list[str] | None = None,
     ) -> list[TimeLossRow]:
         """Time lost to failures and errors.
 
@@ -1121,9 +1278,10 @@ class MeasurementsQuery:
         where = _build_where(
             part=part,
             station=station,
-            phase=phase,
+            phase=self._effective_phase(part, station, phase, since, until, lot),
             since=since,
             until=until,
+            lot=lot,
         )
         sql = _TIME_LOSS_SQL.format(
             period_expr=_period_col(period),
@@ -1402,6 +1560,134 @@ class MeasurementsQuery:
         ORDER BY {x_col}
         """
         return [LimitBandRow(**row) for row in self._query_dicts(sql)]
+
+    def input_set_cells(self, request: InputSetCellsRequest) -> list[InputSetCell]:
+        """Cells of one measurement identity over a window of station days.
+
+        A station day is the local calendar date at the station that ran the measurement;
+        ``request.since`` and ``request.until`` are those dates, passed through unconverted
+        (a run with no recorded offset counts on its UTC day).
+
+        Reads the local ``measurements_day_summary`` view (a plain view over the ingested
+        measurement rows) and folds its day rows across the window, one cell per input set,
+        scope, outcome, attempt and limit set. Final attempts only unless
+        ``request.include_retried``."""
+        sql = input_set_cells_select(request, "measurements_day_summary")
+        return [InputSetCell.model_validate(row) for row in self._query_dicts(sql)]
+
+    def input_set_days(self, request: InputSetCellsRequest) -> list[MeasurementDaySummaryRow]:
+        """The cells of :meth:`input_set_cells` one station day at a time: the day rows of the
+        local ``measurements_day_summary`` view under the same filters (no default phase
+        filter, final attempts unless ``request.include_retried``), unfolded, oldest day
+        first. A cell's trend is its rows across the days."""
+        sql = input_set_days_select(request, "measurements_day_summary")
+        return [MeasurementDaySummaryRow.model_validate(row) for row in self._query_dicts(sql)]
+
+    def input_sets(self, identity: MeasurementIdentity) -> list[InputSetsCatalogRow]:
+        """The input sets seen on one measurement identity: each one's short code (the
+        ``input_set_code`` a cell carries) and its full canonical set, a JSON list of
+        input entries (name, pin, typed value, unit). Read from the local
+        ``input_sets_catalog`` view; count-free and all-time."""
+        sql = input_sets_for_identity_select(identity, "input_sets_catalog")
+        return [InputSetsCatalogRow.model_validate(row) for row in self._query_dicts(sql)]
+
+    def measurement_identities(
+        self, *, part: str | None = None, station: str | None = None
+    ) -> list[MeasurementCombinationsCatalogRow]:
+        """The measurement identities (step, name, characteristic ID, pin) seen on each part
+        and station, narrowed to ``part`` and ``station`` when given. Count-free and
+        all-time; the picker's catalog."""
+        sql = local_measurement_combinations_select(
+            part=part,
+            station=station,
+            measurements="measurements_materialized",
+            runs="runs_materialized",
+        )
+        return [
+            MeasurementCombinationsCatalogRow.model_validate(row) for row in self._query_dicts(sql)
+        ]
+
+    def station_day_label(
+        self,
+        *,
+        part: str | list[str] | None = None,
+        station: str | list[str] | None = None,
+        since: str | None = None,
+        until: str | None = None,
+    ) -> StationDayLabel:
+        """The label for the station days of the runs of ``part`` and ``station`` (each a value
+        or a list of values; each narrows when given and non-empty; exact match) whose
+        station day falls in ``since`` .. ``until``
+        (``YYYY-MM-DD``, inclusive; the same station days as the view's window):
+        ``Day (station time, America/Los_Angeles)`` for one zone name,
+        ``Day (station time, UTC−07:00)`` for one offset and no name, ``Day (station
+        time)`` for offsets that differ across a DST change, ``Day (each station's local
+        time)`` for several zones, and ``UTC day`` when none of the runs recorded an offset.
+        When only some runs recorded one, ``; older runs in UTC`` ends the parenthesis
+        (``Day (station time, America/Los_Angeles; older runs in UTC)``). Runs outside the window
+        add nothing, so older runs before ``since`` do not add that suffix. All-time when no
+        bound is given."""
+        sql = local_station_time_select(
+            part=part, station=station, runs="runs", since=since, until=until
+        )
+        rows = [StationTimeRow.model_validate(row) for row in self._query_dicts(sql)]
+        return station_day_label(rows)
+
+    def _include_value_type(self, request: InputSetValuesRequest, ref: FieldRef) -> str | None:
+        """The ``value_type`` of an ``include`` field on the vectors the request picks: ``None``
+        when none of them holds the field. Raises :class:`IncludeFieldTypeError` when they hold
+        it under more than one type."""
+        table = "inputs" if ref.role is FieldRole.INPUT else "outputs"
+        rows = self._query_dicts(
+            local_input_set_include_types_select(request, table=table, name=ref.name)
+        )
+        if len(rows) > 1:
+            breakdown = ", ".join(f"{r['value_type']} ({r['cnt']})" for r in rows)
+            raise IncludeFieldTypeError(
+                f"include {ref.role.value} {ref.name!r} has {len(rows)} value_types on the "
+                f"requested rows: {breakdown}. Give a value_type on that include entry."
+            )
+        vt = rows[0]["value_type"] if rows else None
+        return str(vt) if vt else None
+
+    def input_set_values(self, request: InputSetValuesRequest) -> list[InputSetValueRow]:
+        """The raw measurement rows of one input set (``request.input_set_code``).
+
+        The rows behind one cell of :meth:`input_set_cells` (its input set, outcome and limit
+        set), in the local ``measurements`` view's row shape, read from the ingested tables
+        over the window or, with ``request.day``, one station day of it. Final attempts only
+        unless ``request.include_retried``; each row's ``attempt`` is ``final`` or
+        ``retried``. Finalized runs only.
+        ``request.include`` adds each named input / output value of the row's vector to the
+        row's ``inputs`` / ``outputs`` (the typed ``inputs`` / ``outputs`` tables, joined per
+        field like :meth:`parametric`)."""
+        joins = _EAVJoins()
+        included: list[tuple[str, FieldRef]] = []  # (result column, ref)
+        select = ""
+        for i, ref in enumerate(request.include or []):
+            column = f"include_{i}"
+            vt = ref.value_type or self._include_value_type(request, ref)
+            if vt is None:  # the field is on none of the picked rows: null, key present
+                expr = "CAST(NULL AS DOUBLE)"
+            else:
+                typed = ref.model_copy(update={"value_type": vt})
+                expr = _eav_typed_expr(typed, joins.register(typed))
+            select += f", {expr} AS {column}"
+            included.append((column, ref))
+        sql = local_input_set_values_select(
+            request, extra_select=select, extra_joins=joins.join_sql()
+        )
+        rows: list[InputSetValueRow] = []
+        for raw in self._query_dicts(sql):
+            values: dict[str, dict[str, Any]] = {"input": {}, "output": {}}
+            for column, ref in included:
+                values[ref.role.value][ref.name] = raw.pop(column)
+            rows.append(
+                InputSetValueRow.model_validate(
+                    {**raw, "inputs": values["input"], "outputs": values["output"]}
+                )
+            )
+        return rows
 
     def distinct_values(
         self,

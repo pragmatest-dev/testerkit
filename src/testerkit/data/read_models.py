@@ -50,21 +50,25 @@ testerkit-server.
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
-from collections.abc import Callable
+import re
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
-from typing import TypeVar
+from typing import Any, Literal, TypeVar
 
 import duckdb
 import pyarrow as pa
 import pyarrow.parquet as pq
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from testerkit.analysis.measurement_facets import FieldRef, FieldRole
 from testerkit.data import measurement_projection as mp
 from testerkit.data import run_projection as rp
 from testerkit.data.schema_versions import CURRENT_SCHEMA_VERSION, SchemaStore
+from testerkit.data.schemas import _SCHEMA_DICT, ADDITIVE_RUN_COLUMNS
 
 # A read-model column's declared type: either a scalar BigQuery type name
 # (e.g. "STRING", "INTEGER" — every column so far), or — for a nested
@@ -100,6 +104,8 @@ RUNS_COLUMNS: tuple[tuple[str, str], ...] = (
     ("station_id", "STRING"),
     ("station_name", "STRING"),
     ("station_hostname", "STRING"),
+    ("station_utc_offset_minutes", "INTEGER"),
+    ("station_timezone", "STRING"),
     ("machine_id", "STRING"),
     ("fixture_id", "STRING"),
     ("outcome", "STRING"),
@@ -290,25 +296,72 @@ MEASUREMENTS_SLIM_COLUMNS: tuple[tuple[str, ColumnType], ...] = tuple(
 ) + (("inputs", MEASUREMENT_INPUT_ENTRY_COLUMNS),)
 
 
-def _measurement_input_entries_select(source_sql: str) -> str:
+_SLIM_CARRIER_KEY: tuple[str, ...] = (
+    "run_id",
+    "step_path",
+    "step_retry",
+    "vector_index",
+    "vector_outer_index",
+)
+# The at-rest key is local `MeasurementsQuery`'s `_VECTOR_KEY` (docs/48 D27):
+# the slim key plus `step_index` and `vector_retry`, so a vector re-executed
+# in-body (`testerkit_retry`) whose attempts each record measurements keeps
+# each attempt's inputs on its own measurements.
+_AT_REST_CARRIER_KEY: tuple[str, ...] = (*_SLIM_CARRIER_KEY, "step_index", "vector_retry")
+
+
+def _measurement_input_entries_select(
+    source_sql: str, key: tuple[str, ...] = _SLIM_CARRIER_KEY
+) -> str:
     """One row per measurement carrier, with its `inputs` entries aggregated
     into a single ordered list — built entirely from the existing shared
     `inputs_projection_select` builder (no hand-copied SQL shape).
 
-    Grouped by the carrier key `measurements_projection_select`'s rows join
-    to (`run_id, step_path, step_retry, vector_index, vector_outer_index` —
-    the same key `steps_query._step_io_join` uses, byte-identical
+    Grouped by the carrier key `key` (default :data:`_SLIM_CARRIER_KEY`,
+    `run_id, step_path, step_retry, vector_index, vector_outer_index` — the
+    step-grain key `steps_query._step_io_join` uses, byte-identical
     normalization per `io_table_select`'s docstring), so a step-scope
     carrier (`vector_index IS NULL`) groups its entries just as cleanly as a
     vector-scope one. Each entry keeps exactly `MEASUREMENT_INPUT_ENTRY_
     COLUMNS`'s fields, ordered by `ordinal` (the same UNNEST-WITH-ORDINALITY
     position the local `inputs` table stores)."""
     entry_struct = ", ".join(f'"{name}" := "{name}"' for name in _MEASUREMENT_INPUT_ENTRY_NAMES)
+    key_cols = ", ".join(key)
     return f"""
-        SELECT run_id, step_path, step_retry, vector_index, vector_outer_index,
+        SELECT {key_cols},
             LIST(STRUCT_PACK({entry_struct}) ORDER BY ordinal) AS inputs
         FROM ({mp.inputs_projection_select(source_sql)})
-        GROUP BY run_id, step_path, step_retry, vector_index, vector_outer_index"""
+        GROUP BY {key_cols}"""
+
+
+def _measurements_with_nested_inputs(
+    source_sql: str, select_list: str, *, per_attempt: bool = False
+) -> str:
+    """`measurements_projection_select` (aliased `ms`) LEFT JOINed to each
+    carrier's nested `inputs` list, selecting `select_list` plus `inputs`.
+    Shared by :func:`measurements_slim_select` and
+    :func:`measurements_at_rest_select` so the join is written once. LEFT JOIN
+    so a measurement with no inputs (a plain, unswept step) gets an empty list
+    rather than dropping the row. `per_attempt` joins on
+    :data:`_AT_REST_CARRIER_KEY` (adds `step_index`, `vector_retry`) instead of
+    the slim key."""
+    key = _AT_REST_CARRIER_KEY if per_attempt else _SLIM_CARRIER_KEY
+    extra = (
+        """
+           AND io.step_index IS NOT DISTINCT FROM ms.step_index
+           AND io.vector_retry IS NOT DISTINCT FROM ms.vector_retry"""
+        if per_attempt
+        else ""
+    )
+    return f"""
+        SELECT {select_list}, COALESCE(io.inputs, []) AS inputs
+        FROM ({mp.measurements_projection_select(source_sql)}) AS ms
+        LEFT JOIN ({_measurement_input_entries_select(source_sql, key)}) AS io
+            ON io.run_id = ms.run_id
+           AND io.step_path = ms.step_path
+           AND io.step_retry = ms.step_retry
+           AND io.vector_index IS NOT DISTINCT FROM ms.vector_index
+           AND io.vector_outer_index IS NOT DISTINCT FROM ms.vector_outer_index{extra}"""
 
 
 def measurements_slim_select(source_sql: str) -> str:
@@ -318,19 +371,9 @@ def measurements_slim_select(source_sql: str) -> str:
     nested as a list (docs/48 §4b track A1), so parametric/multivari need no
     join. Built from the two existing shared builders
     (`measurements_projection_select` + `inputs_projection_select`, via
-    :func:`_measurement_input_entries_select`) — no hand-copied SQL shape.
-    LEFT JOIN so a measurement with no inputs (a plain, unswept step) gets an
-    empty list rather than dropping the row."""
+    :func:`_measurement_input_entries_select`) — no hand-copied SQL shape."""
     slim_cols = ", ".join(f"ms.{name}" for name in _MEASUREMENTS_SLIM_NAMES)
-    return f"""
-        SELECT {slim_cols}, COALESCE(io.inputs, []) AS inputs
-        FROM ({mp.measurements_projection_select(source_sql)}) AS ms
-        LEFT JOIN ({_measurement_input_entries_select(source_sql)}) AS io
-            ON io.run_id = ms.run_id
-           AND io.step_path = ms.step_path
-           AND io.step_retry = ms.step_retry
-           AND io.vector_index IS NOT DISTINCT FROM ms.vector_index
-           AND io.vector_outer_index IS NOT DISTINCT FROM ms.vector_outer_index"""
+    return _measurements_with_nested_inputs(source_sql, slim_cols)
 
 
 # --------------------------------------------------------------------------- #
@@ -410,6 +453,75 @@ def steps_slim_select(source_sql: str) -> str:
 
 
 # --------------------------------------------------------------------------- #
+# At-rest models — docs/48 D27. The three BigQuery tables (`measurements` with  #
+# `inputs` nested, `runs`, `steps`), each the FULL local read model minus the   #
+# bench-local `file_path`. `steps` also carries the run's own `run_started_at`  #
+# (a copy of the run's value) as the physical partition/cluster column (D27     #
+# execution decision 1); `runs` has `started_at` and `measurements` has         #
+# `run_started_at` already. Registry names are `<local name>_at_rest`; the      #
+# existing full and slim models stay untouched (their fingerprints name the     #
+# Firestore `runs` collection and the live BigQuery tables).                    #
+# --------------------------------------------------------------------------- #
+
+_RUN_STARTED_AT_COLUMN: tuple[str, str] = ("run_started_at", "TIMESTAMP")
+
+
+def _without_file_path(
+    columns: tuple[tuple[str, ColumnType], ...],
+) -> tuple[tuple[str, ColumnType], ...]:
+    return tuple(column for column in columns if column[0] != "file_path")
+
+
+RUNS_AT_REST_COLUMNS: tuple[tuple[str, ColumnType], ...] = _without_file_path(RUNS_COLUMNS)
+STEPS_AT_REST_COLUMNS: tuple[tuple[str, ColumnType], ...] = (
+    *_without_file_path(mp.STEPS_COLUMNS),
+    _RUN_STARTED_AT_COLUMN,
+)
+# `inputs` is the nested REPEATED RECORD, exactly as in `measurements_slim`.
+MEASUREMENTS_AT_REST_COLUMNS: tuple[tuple[str, ColumnType], ...] = (
+    *_without_file_path(mp.MEASUREMENTS_COLUMNS),
+    ("inputs", MEASUREMENT_INPUT_ENTRY_COLUMNS),
+)
+
+
+def _without_file_path_select(select_sql: str) -> str:
+    return f"SELECT * EXCLUDE (file_path) FROM ({select_sql})"
+
+
+def _with_run_started_at_select(source_sql: str, select_sql: str) -> str:
+    """`select_sql` (one of the full per-run builders) minus `file_path`, plus
+    the run's own `run_started_at` — read from the shared runs projection
+    (`started_at`) and joined on `run_id`, so it is the run row's value."""
+    return f"""
+        SELECT t.* EXCLUDE (file_path), r.run_started_at
+        FROM ({select_sql}) AS t
+        LEFT JOIN (
+            SELECT run_id, started_at AS run_started_at
+            FROM ({rp.runs_projection_select(source_sql)})
+        ) AS r ON r.run_id = t.run_id"""
+
+
+def runs_at_rest_select(source_sql: str) -> str:
+    """`runs_select` minus `file_path`."""
+    return _without_file_path_select(runs_select(source_sql))
+
+
+def steps_at_rest_select(source_sql: str) -> str:
+    """`steps_projection_select` minus `file_path`, plus `run_started_at`."""
+    return _with_run_started_at_select(source_sql, mp.steps_projection_select(source_sql))
+
+
+def measurements_at_rest_select(source_sql: str) -> str:
+    """`measurements_projection_select` minus `file_path`, with the carrier's
+    `inputs` nested, every column instead of the D3 subset. Unlike the slim
+    model it joins inputs on local `MeasurementsQuery`'s full vector key
+    (including `step_index` and `vector_retry`)."""
+    return _measurements_with_nested_inputs(
+        source_sql, "ms.* EXCLUDE (file_path)", per_attempt=True
+    )
+
+
+# --------------------------------------------------------------------------- #
 # Catalogs — plan-ingest-derivation.md §1.2. Each is a per-run DISTINCT       #
 # projection; the cloud derive task set-unions these into org-wide Firestore #
 # catalogs (no counts — monotone set-union, docs/48 §3). Naming: docs/44 §1  #
@@ -432,18 +544,22 @@ MEASUREMENTS_CATALOG_COLUMNS: tuple[tuple[str, str], ...] = (
     ("step_path", "STRING"),
     ("step_name", "STRING"),
     ("measurement_name", "STRING"),
+    ("characteristic_id", "STRING"),
+    ("uut_pin", "STRING"),
     ("measurement_unit", "STRING"),
 )
 
 
 def measurements_catalog_select(source_sql: str) -> str:
-    """Distinct (step_path, step_name, measurement_name, measurement_unit) —
-    serves `/measurements/series`; `/measurements/names` is a further
-    DISTINCT over `measurement_name` on top of this (plan-ingest-derivation.md
-    §1.2: "names = distinct over series"), not a separate catalog here."""
+    """Distinct (step_path, step_name, measurement_name, characteristic_id,
+    uut_pin, measurement_unit) — serves `/measurements/series`; the measurement
+    identity is step + name + characteristic ID + pin (docs/48 D28).
+    `/measurements/names` is a further DISTINCT over `measurement_name` on top
+    of this (plan-ingest-derivation.md §1.2: "names = distinct over series"),
+    not a separate catalog here."""
     return (
-        "SELECT DISTINCT step_path, step_name, measurement_name, measurement_unit "
-        f"FROM ({mp.measurements_projection_select(source_sql)})"
+        "SELECT DISTINCT step_path, step_name, measurement_name, characteristic_id, "
+        f"uut_pin, measurement_unit FROM ({mp.measurements_projection_select(source_sql)})"
     )
 
 
@@ -513,7 +629,10 @@ def runs_catalog_select(source_sql: str) -> str:
 
 INPUTS_MEASUREMENTS_CATALOG_COLUMNS: tuple[tuple[str, str], ...] = (
     ("input_name", "STRING"),
+    ("step_path", "STRING"),
     ("measurement_name", "STRING"),
+    ("characteristic_id", "STRING"),
+    ("uut_pin", "STRING"),
 )
 
 
@@ -526,12 +645,15 @@ def inputs_measurements_catalog_select(inputs_src: str, measurements_src: str) -
     function: `(run_id, step_path, step_retry, COALESCE(vector_index, -1),
     COALESCE(vector_outer_index, -1))`, no value filters ("missing is valid"
     — co-occurrence answers "did they ever share a carrier row", not "did
-    they both have a value"). ``inputs_src`` is expected to already be the
-    INPUTS projection (`measurement_projection.inputs_projection_select`'s
-    output) — no ``role`` column/filter needed, docs/44 §1: the source IS
-    inputs."""
+    they both have a value"). The measurement side carries the full identity
+    (step + name + characteristic ID + pin, docs/48 D28). ``inputs_src`` is
+    expected to already be the INPUTS projection
+    (`measurement_projection.inputs_projection_select`'s output) — no ``role``
+    column/filter needed, docs/44 §1: the source IS inputs."""
     return f"""
-        SELECT DISTINCT L.name AS input_name, M.measurement_name AS measurement_name
+        SELECT DISTINCT L.name AS input_name, M.step_path AS step_path,
+            M.measurement_name AS measurement_name,
+            M.characteristic_id AS characteristic_id, M.uut_pin AS uut_pin
         FROM ({inputs_src}) AS L
         JOIN ({measurements_src}) AS M
             ON L.run_id = M.run_id
@@ -539,6 +661,868 @@ def inputs_measurements_catalog_select(inputs_src: str, measurements_src: str) -
            AND L.step_retry = M.step_retry
            AND COALESCE(L.vector_index, -1) = COALESCE(M.vector_index, -1)
            AND COALESCE(L.vector_outer_index, -1) = COALESCE(M.vector_outer_index, -1)"""
+
+
+# --------------------------------------------------------------------------- #
+# Measurement summaries and input sets — docs/48 D28. Built over the     #
+# per-attempt at-rest rows (`measurements_at_rest`), never slim: slim fans an #
+# in-body retry's inputs onto both attempts.                                  #
+# --------------------------------------------------------------------------- #
+
+Dialect = Literal["duckdb", "bigquery"]
+
+# The measurement identity: step + name + characteristic ID + pin (docs/48 D28).
+_IDENTITY_COLUMNS: tuple[str, ...] = (
+    "step_path",
+    "measurement_name",
+    "characteristic_id",
+    "uut_pin",
+)
+# The summary key after the identity and the input-set code: scope (part, station, phase),
+# outcome, attempt (final | retried), and the limit set. The limits stay FLOAT64 columns, so
+# grouping on them is lossless (no rounded string key).
+_SUMMARY_KEY_TAIL: tuple[str, ...] = (
+    "uut_part_number",
+    "station_hostname",
+    "test_phase",
+    "measurement_outcome",
+    "attempt",
+    "limit_low",
+    "limit_high",
+    "limit_comparator",
+)
+_SUMMARY_STAT_COLUMNS: tuple[str, ...] = ("row_count", "n", "mean", "m2", "vmin", "vmax")
+
+# `row_count` counts every row of the cell, including NULL and NaN values; `n`, `mean`, `m2`,
+# `vmin`, `vmax` cover only the values that can be drawn, so `row_count - n` is the number of
+# rows without one. The column is not `rows`, which BigQuery reserves.
+MEASUREMENTS_RUN_SUMMARY_COLUMNS: tuple[tuple[str, str], ...] = (
+    ("run_id", "STRING"),
+    ("day", "DATE"),
+    ("step_path", "STRING"),
+    ("measurement_name", "STRING"),
+    ("characteristic_id", "STRING"),
+    ("uut_pin", "STRING"),
+    ("input_set_code", "STRING"),
+    ("uut_part_number", "STRING"),
+    ("station_hostname", "STRING"),
+    ("test_phase", "STRING"),
+    ("measurement_outcome", "STRING"),
+    ("attempt", "STRING"),
+    ("limit_low", "FLOAT64"),
+    ("limit_high", "FLOAT64"),
+    ("limit_comparator", "STRING"),
+    ("measurement_unit", "STRING"),
+    ("row_count", "INTEGER"),
+    ("n", "INTEGER"),
+    ("mean", "FLOAT64"),
+    ("m2", "FLOAT64"),
+    ("vmin", "FLOAT64"),
+    ("vmax", "FLOAT64"),
+)
+# One row per station day (the local date of `run_started_at` at the run's recorded offset)
+# and key: the per-run rows folded across runs.
+MEASUREMENTS_DAY_SUMMARY_COLUMNS: tuple[tuple[str, str], ...] = tuple(
+    column for column in MEASUREMENTS_RUN_SUMMARY_COLUMNS if column[0] != "run_id"
+)
+# One row per key over a window of days: the day rows folded across days.
+MEASUREMENTS_CELLS_COLUMNS: tuple[tuple[str, str], ...] = tuple(
+    column for column in MEASUREMENTS_DAY_SUMMARY_COLUMNS if column[0] != "day"
+)
+_DAY_KEY: tuple[str, ...] = ("day", *_IDENTITY_COLUMNS, "input_set_code", *_SUMMARY_KEY_TAIL)
+_CELL_KEY: tuple[str, ...] = tuple(column for column in _DAY_KEY if column != "day")
+_RUN_KEY: tuple[str, ...] = ("run_id", *_DAY_KEY)
+
+INPUT_SETS_CATALOG_COLUMNS: tuple[tuple[str, str], ...] = (
+    ("step_path", "STRING"),
+    ("measurement_name", "STRING"),
+    ("characteristic_id", "STRING"),
+    ("uut_pin", "STRING"),
+    ("input_set_code", "STRING"),
+    ("input_set", "STRING"),
+)
+
+MEASUREMENT_COMBINATIONS_CATALOG_COLUMNS: tuple[tuple[str, str], ...] = (
+    ("step_path", "STRING"),
+    ("measurement_name", "STRING"),
+    ("characteristic_id", "STRING"),
+    ("uut_pin", "STRING"),
+    ("uut_part_number", "STRING"),
+    ("station_hostname", "STRING"),
+)
+
+
+def input_set_text_expr(inputs: str) -> str:
+    """The canonical text of an input set: `inputs` (a nested list of input entries) as JSON.
+
+    Ten fields of each entry (the twelve of `MEASUREMENT_INPUT_ENTRY_COLUMNS` minus `ordinal`
+    and `index`), entries sorted by `name` then `uut_pin`. `-0.0` is `0.0`, every NaN is one
+    `NaN`, and a timestamp is its UTC text, so equal sets give equal text whatever the
+    session's time zone. DuckDB dialect (the per-run builders run in DuckDB)."""
+    return (
+        f"CAST(to_json(list_sort(list_transform({inputs}, e -> {{"
+        "'name': e.name, 'uut_pin': e.uut_pin, 'value_type': e.value_type, "
+        "'value_int': e.value_int, "
+        "'value_double': CAST(e.value_double AS DOUBLE) + 0.0, "
+        "'value_bool': e.value_bool, 'value_text': e.value_text, "
+        "'value_timestamp': strftime(timezone('UTC', e.value_timestamp), "
+        "'%Y-%m-%dT%H:%M:%S.%fZ'), "
+        "'value_json': e.value_json, 'unit': e.unit}))) AS VARCHAR)"
+    )
+
+
+def input_set_code_expr(text_expr: str) -> str:
+    """The short code of an input set: the first 16 hex digits of the MD5 of its canonical
+    text. The summary carries the code; the input-sets catalog holds the full set."""
+    return f"substr(md5({text_expr}), 1, 16)"
+
+
+def station_local_expr(started_at: str, offset_minutes: str, dialect: Dialect = "duckdb") -> str:
+    """The station's local wall-clock time of a run's start: the UTC instant `started_at`
+    shifted by the run's recorded `offset_minutes` (east of UTC; UTC when NULL). A naive
+    timestamp, computed on the instant itself, so it never depends on the session time zone.
+
+    Zone-safe only when `started_at` is stored with a time zone (TIMESTAMPTZ): on a naive
+    TIMESTAMP, `timezone('UTC', x)` yields a TIMESTAMPTZ and the cast follows the session zone."""
+    shift = f"INTERVAL COALESCE({offset_minutes}, 0) MINUTE"
+    if dialect == "bigquery":
+        return f"TIMESTAMP_ADD({started_at}, {shift})"
+    return f"(timezone('UTC', {started_at}) + INTERVAL (COALESCE({offset_minutes}, 0)) MINUTE)"
+
+
+def station_day_expr(started_at: str, offset_minutes: str, dialect: Dialect = "duckdb") -> str:
+    """The summary day of a run: the date of :func:`station_local_expr`. The one expression
+    every station-day cut uses (per-run summary, raw values, the /metrics buckets) in both
+    dialects."""
+    return f"CAST({station_local_expr(started_at, offset_minutes, dialect)} AS DATE)"
+
+
+# A vector attempt is superseded when the same run holds the same point (step, outer vector,
+# vector) with a strictly higher (vector_retry, step_retry) among the run's VECTOR rows, so an
+# attempt that errored before measuring still supersedes (web/lib/final-attempt.ts). A step-scope
+# measurement (no vector) has no vector rows to be ranked against: every such row is final.
+# Real ties (equal rank) leave both final.
+
+
+def _attempt_rank(prefix: str = "") -> str:
+    return (
+        f"struct_pack(v := COALESCE({prefix}vector_retry, 0), s := COALESCE({prefix}step_retry, 0))"
+    )
+
+
+def with_input_set(rows_sql: str) -> str:
+    """`rows_sql` (per-attempt measurement rows with a nested `inputs` list: the
+    `measurements_at_rest` shape) as the rows the summaries read: the nested `inputs` replaced
+    by each row's `input_set` text and its `input_set_code`, each computed once."""
+    return f"""
+        SELECT * EXCLUDE (text), text AS input_set,
+            {input_set_code_expr("text")} AS input_set_code
+        FROM (
+            SELECT * EXCLUDE (inputs), {input_set_text_expr("inputs")} AS text
+            FROM ({rows_sql})
+        )"""
+
+
+def vector_attempts_select(source_sql: str) -> str:
+    """One run's vector records (`run_id, step_path, step_retry, vector_outer_index,
+    vector_index, vector_retry`) over its Parquet: the attempts the summary ranks against."""
+    return f"SELECT * FROM ({mp.vectors_projection_select(source_sql)})"
+
+
+def measurements_run_summary_over(rows_sql: str, vectors_sql: str) -> str:
+    """One run's summary rows over `rows_sql`: per-attempt measurement rows that carry their
+    `input_set` text and `input_set_code` (see :func:`with_input_set`; DuckDB), ranked against
+    `vectors_sql`, the run's vector records (:func:`vector_attempts_select`). One row per key —
+    the measurement identity, the input set (as its short code), station day (see
+    :func:`station_day_expr`), part, station, phase,
+    outcome, attempt (`final` or `retried`) and limit set — with the run's `row_count`, `n`,
+    `mean`, `m2`, `vmin` and `vmax`. NULL, NaN and infinite values stay out of the statistics.
+    `m2` is the sum of squared deviations from the key's mean (two passes, in DOUBLE), so a
+    spread beyond ~1e154 gives `+inf` rather than the "VARPOP is out of range" error of
+    `var_pop`."""
+    key = ", ".join(_RUN_KEY)
+    return f"""
+        WITH best AS (
+            SELECT run_id, step_path, vector_outer_index, vector_index,
+                MAX({_attempt_rank()}) AS best
+            FROM ({vectors_sql})
+            GROUP BY run_id, step_path, vector_outer_index, vector_index
+        ),
+        ranked AS (
+            SELECT r.run_id,
+                {station_day_expr("r.run_started_at", "r.station_utc_offset_minutes")} AS day,
+                r.step_path, r.measurement_name, r.characteristic_id, r.uut_pin,
+                r.input_set_code,
+                r.uut_part_number, r.station_hostname, r.test_phase, r.measurement_outcome,
+                CASE WHEN b.best IS NOT NULL AND {_attempt_rank("r.")} < b.best
+                    THEN 'retried' ELSE 'final' END AS attempt,
+                r.limit_low, r.limit_high, r.limit_comparator, r.measurement_unit,
+                CASE WHEN r.measurement_value IS NULL OR isnan(r.measurement_value)
+                        OR isinf(r.measurement_value)
+                    THEN NULL ELSE r.measurement_value END AS v
+            FROM ({rows_sql}) AS r
+            LEFT JOIN best AS b
+                ON b.run_id = r.run_id AND b.step_path = r.step_path
+               AND b.vector_outer_index IS NOT DISTINCT FROM r.vector_outer_index
+               AND b.vector_index IS NOT DISTINCT FROM r.vector_index
+        ),
+        centered AS (
+            SELECT *, AVG(v) OVER (PARTITION BY {key}) AS key_mean
+            FROM ranked
+        )
+        SELECT {key}, ANY_VALUE(measurement_unit) AS measurement_unit,
+            CAST(COUNT(*) AS BIGINT) AS row_count, CAST(COUNT(v) AS BIGINT) AS n,
+            AVG(v) AS mean,
+            SUM((v - key_mean) * (v - key_mean)) AS m2,
+            MIN(v) AS vmin, MAX(v) AS vmax
+        FROM centered
+        GROUP BY {key}"""
+
+
+def measurements_run_summary_select(source_sql: str) -> str:
+    """The `measurements_run_summary` model over one run's Parquet: the per-run rows the cloud
+    stages and folds into its day table (docs/48 D28)."""
+    return measurements_run_summary_over(
+        with_input_set(measurements_at_rest_select(source_sql)),
+        vector_attempts_select(source_sql),
+    )
+
+
+def input_sets_catalog_over(rows_sql: str) -> str:
+    """Distinct input sets over per-attempt measurement rows that carry their `input_set`
+    text and `input_set_code` (see :func:`with_input_set`): for each measurement identity, the
+    short code and the full canonical set. A count-free set union."""
+    return f"""
+        SELECT DISTINCT step_path, measurement_name, characteristic_id, uut_pin,
+            input_set_code, input_set
+        FROM ({rows_sql})"""
+
+
+def input_sets_catalog_select(source_sql: str) -> str:
+    """Distinct (measurement identity, input set) — serves the input-set picker
+    (docs/48 D28). Count-free."""
+    return input_sets_catalog_over(with_input_set(measurements_at_rest_select(source_sql)))
+
+
+def measurement_combinations_catalog_over(rows_sql: str) -> str:
+    """Distinct (measurement identity, part, station) over measurement rows that carry those
+    columns (the projection or any shape built on it). Count-free."""
+    return (
+        "SELECT DISTINCT step_path, measurement_name, characteristic_id, uut_pin, "
+        f"uut_part_number, station_hostname FROM ({rows_sql})"
+    )
+
+
+def measurement_combinations_catalog_select(source_sql: str) -> str:
+    """Distinct (measurement identity, part, station) — serves the part- and station-filtered
+    measurement picker without scanning measurement rows (docs/48 D28). Count-free."""
+    return measurement_combinations_catalog_over(mp.measurements_projection_select(source_sql))
+
+
+_IDENT_PATTERN = re.compile(r"^[A-Za-z0-9_.\-]+$")
+
+
+def _table_ref(name: str, dialect: Dialect, *, what: str) -> str:
+    if not _IDENT_PATTERN.match(name):
+        raise ValueError(f"{what} {name!r} is not a plain table name")
+    return f"`{name}`" if dialect == "bigquery" else name
+
+
+def _string_literal(value: str, dialect: Dialect) -> str:
+    if dialect == "bigquery":
+        return "'" + value.replace("\\", "\\\\").replace("'", "\\'") + "'"
+    return "'" + value.replace("'", "''") + "'"
+
+
+def _nullable_literal(value: str | None, dialect: Dialect) -> str:
+    return "NULL" if value is None else _string_literal(value, dialect)
+
+
+def _nullable_double(value: float | None) -> str:
+    # A quoted literal parses straight to DOUBLE (exact round trip, incl. inf); a bare
+    # number parses as DECIMAL first and can land one ulp off for 16-17 digit values.
+    return "NULL" if value is None else f"CAST('{value!r}' AS DOUBLE)"
+
+
+def _date_literal(value: date) -> str:
+    return f"DATE '{value.isoformat()}'"
+
+
+def _fold_select(source_sql: str, key: tuple[str, ...], dialect: Dialect) -> str:
+    """Fold `source_sql` (a table name or a parenthesized subquery) into one row per `key`,
+    exactly. Its rows already carry `row_count, n, mean, m2, vmin, vmax` (per-run rows, day
+    rows, or a union of both).
+
+    `n`, `row_count`, `vmin` and `vmax` combine directly; the mean is Σn·mean / N; and
+    `m2 = Σ(m2ᵢ + nᵢ·(meanᵢ − mean)²)` (the pairwise merge of Chan et al., k ways), so no sum
+    of squares is ever stored. Group by only, never a window: BigQuery rejects a FLOAT64
+    partition, and the limit columns are FLOAT64."""
+    keys = ", ".join(key)
+    integer = "INT64" if dialect == "bigquery" else "BIGINT"
+    if dialect == "bigquery":
+        parts = "ARRAY_AGG(STRUCT(n AS n, mean AS mean, m2 AS m2))"
+        m2_sum = "(SELECT SUM(p.m2 + p.n * POW(p.mean - g.mean, 2)) FROM UNNEST(g.parts) AS p)"
+    else:
+        parts = "list(struct_pack(n := n, mean := mean, m2 := m2))"
+        m2_sum = "list_sum(list_transform(g.parts, p -> p.m2 + p.n * pow(p.mean - g.mean, 2)))"
+    return f"""
+        WITH g AS (
+            SELECT {keys}, ANY_VALUE(measurement_unit) AS measurement_unit,
+                CAST(SUM(row_count) AS {integer}) AS row_count,
+                CAST(SUM(n) AS {integer}) AS n,
+                CASE WHEN SUM(n) > 0 THEN SUM(n * mean) / SUM(n) END AS mean,
+                MIN(vmin) AS vmin, MAX(vmax) AS vmax, {parts} AS parts
+            FROM {source_sql} AS s
+            GROUP BY {keys}
+        )
+        SELECT {keys}, measurement_unit, row_count, n, mean,
+            CASE WHEN n > 0 THEN {m2_sum} END AS m2, vmin, vmax
+        FROM g AS g"""
+
+
+def measurements_day_summary_select(source_sql: str, dialect: Dialect = "duckdb") -> str:
+    """The `measurements_day_summary` model: `source_sql` (a relation of per-run summary rows,
+    or of day rows unioned with new per-run rows) folded to one row per key and station day
+    (docs/48 D28)."""
+    return _fold_select(source_sql, _DAY_KEY, dialect)
+
+
+def measurements_cells_fold_select(source_sql: str, dialect: Dialect = "duckdb") -> str:
+    """Day rows folded across days: one row per key, the cell a window of days draws."""
+    return _fold_select(source_sql, _CELL_KEY, dialect)
+
+
+def _day_summary_fingerprint_select(source_sql: str) -> str:
+    """Both dialects of the day fold, for the model's fingerprint: the cloud's day table is
+    built by the BigQuery fold, the local view by the DuckDB one, and a change to either must
+    move the fingerprint."""
+    return (
+        measurements_day_summary_select(source_sql, "duckdb")
+        + "\n--bigquery--\n"
+        + measurements_day_summary_select(source_sql, "bigquery")
+    )
+
+
+def _checked_pairs(pairs: Sequence[tuple[str, date]]) -> list[tuple[str, date]]:
+    """The distinct (org, day) pairs in a fixed order; an empty list or a repeated pair is an
+    error (either gives a wrong or rejected statement)."""
+    if not pairs:
+        raise ValueError("the day fold needs at least one (org, day) pair")
+    ordered = sorted(pairs)
+    if len(set(ordered)) != len(ordered):
+        raise ValueError("the day fold takes each (org, day) pair once: duplicate pair in the list")
+    return ordered
+
+
+def _day_fold_scope(pairs: Sequence[tuple[str, date]], column_prefix: str = "") -> str:
+    """The one scope text of the combined fold, for the pairs `pairs`: a stand-alone
+    `day IN (...)` (the partition column alone, which prunes partitions), `org_id IN (...)` (the
+    first cluster column), and the exact (org, day) pairs, so org-days that got no new rows are
+    never touched. Used three times by the MERGE: the existing-rows branch, the staged branch and,
+    with `column_prefix` (the target alias), the delete predicate. BigQuery literals."""
+    ordered = _checked_pairs(pairs)
+    days = ", ".join(_date_literal(day) for day in sorted({day for _, day in ordered}))
+    orgs = ", ".join(_string_literal(org, "bigquery") for org in sorted({o for o, _ in ordered}))
+    exact = " OR ".join(
+        f"({column_prefix}org_id = {_string_literal(org, 'bigquery')} "
+        f"AND {column_prefix}day = {_date_literal(day)})"
+        for org, day in ordered
+    )
+    return f"{column_prefix}day IN ({days}) AND {column_prefix}org_id IN ({orgs}) AND ({exact})"
+
+
+def _day_fold_select(
+    *,
+    day_table: str,
+    new_rows_sql: str,
+    pairs: Sequence[tuple[str, date]],
+    dialect: Dialect = "bigquery",
+) -> str:
+    """The USING query of the combined fold: fold(the day table's rows in scope ∪ the new
+    per-run rows of `new_rows_sql` in scope), one row per org, day and key. `dialect` is
+    "bigquery" for the statement; "duckdb" runs the same fold in tests."""
+    table = _table_ref(day_table, dialect, what="day_table")
+    scope = _day_fold_scope(pairs)
+    columns = ", ".join(("org_id", *(name for name, _ in MEASUREMENTS_DAY_SUMMARY_COLUMNS)))
+    source = (
+        f"SELECT {columns} FROM {table} WHERE {scope} "
+        f"UNION ALL SELECT {columns} FROM ({new_rows_sql}) AS new_rows WHERE {scope}"
+    )
+    return _fold_select(f"({source})", ("org_id", *_DAY_KEY), dialect)
+
+
+def measurements_day_summary_merge_bigquery(
+    *, day_table: str, new_rows_sql: str, pairs: Sequence[tuple[str, date]]
+) -> str:
+    """BigQuery MERGE that replaces the org-days `pairs` of `day_table` with
+    fold(their existing day rows ∪ the new per-run rows of `new_rows_sql`), in one statement.
+    A single org-day is a list of one.
+
+    A constant-false MERGE: `ON FALSE` matches nothing, so the old org-day rows are deleted by
+    `WHEN NOT MATCHED BY SOURCE` and the folded rows inserted by `WHEN NOT MATCHED`, in one
+    atomic statement. `pairs` are distinct (org, day) pairs (an empty list or a duplicate is a
+    ValueError); the caller keeps a statement's pairs to about 2,500 (BigQuery's 1 MB query
+    text). Literals carry the scope on every input (a subquery would not prune partitions); see
+    :func:`_day_fold_scope`. `new_rows_sql` must expose `org_id` and the per-run summary
+    columns. The result of the statement is exact whenever each upload is folded exactly once
+    (a deterministic job id per upload is the caller's lock)."""
+    table = _table_ref(day_table, "bigquery", what="day_table")
+    columns = ", ".join(("org_id", *(name for name, _ in MEASUREMENTS_DAY_SUMMARY_COLUMNS)))
+    folded = _day_fold_select(
+        day_table=day_table, new_rows_sql=new_rows_sql, pairs=pairs, dialect="bigquery"
+    )
+    return f"""MERGE {table} AS T
+USING ({folded}) AS S
+ON FALSE
+WHEN NOT MATCHED BY SOURCE AND {_day_fold_scope(pairs, "T.")} THEN DELETE
+WHEN NOT MATCHED THEN INSERT ({columns}) VALUES ({columns})"""
+
+
+class StatsPart(BaseModel):
+    """The statistics of one summary row or cell: what a fold merges."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    row_count: int
+    n: int
+    mean: float | None = None
+    m2: float | None = None
+    vmin: float | None = None
+    vmax: float | None = None
+
+
+def merge_stats(parts: Sequence[StatsPart]) -> StatsPart:
+    """Merge summary statistics exactly, as the SQL fold does: `n`, `row_count`, `vmin`, `vmax`
+    directly, `mean = Σn·mean / N`, `m2 = Σ(m2ᵢ + nᵢ·(meanᵢ − mean)²)`. Parts without values
+    (`n == 0`) add only to `row_count`."""
+    valued = [p for p in parts if p.n > 0 and p.mean is not None]
+    row_count = sum(p.row_count for p in parts)
+    total = sum(p.n for p in valued)
+    if total == 0:
+        return StatsPart(row_count=row_count, n=0)
+    mean = sum(p.n * (p.mean or 0.0) for p in valued) / total
+    m2 = sum((p.m2 or 0.0) + p.n * ((p.mean or 0.0) - mean) ** 2 for p in valued)
+    return StatsPart(
+        row_count=row_count,
+        n=total,
+        mean=mean,
+        m2=m2,
+        vmin=min(p.vmin for p in valued if p.vmin is not None),
+        vmax=max(p.vmax for p in valued if p.vmax is not None),
+    )
+
+
+class InputSetCellsRequest(BaseModel):
+    """Which cells to read: one measurement identity over a window of station days (`since` and
+    `until` are the stations' local dates, not converted), optionally
+    narrowed to a part, station and a list of phases (a cell folded across phases drills down
+    with exactly those phases; an empty list or none is every phase). Final attempts only
+    unless `include_retried`."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    step_path: str
+    measurement_name: str
+    characteristic_id: str | None = None
+    uut_pin: str | None = None
+    since: date
+    until: date | None = None
+    uut_part_number: str | None = None
+    station_hostname: str | None = None
+    test_phase: list[str] | None = None
+    include_retried: bool = False
+
+
+def _phase_in(column: str, phases: list[str], dialect: Dialect) -> str:
+    return f"{column} IN ({', '.join(_string_literal(p, dialect) for p in phases)})"
+
+
+class MeasurementIdentity(BaseModel):
+    """One measurement identity: step, name, characteristic ID and UUT pin. `characteristic_id`
+    and `uut_pin` match exactly (none matches a measurement that has none)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    step_path: str
+    measurement_name: str
+    characteristic_id: str | None = None
+    uut_pin: str | None = None
+
+
+def input_sets_for_identity_select(identity: MeasurementIdentity, source_table: str) -> str:
+    """The input sets of one measurement identity, from `source_table` (the local
+    `input_sets_catalog` view)."""
+    table = _table_ref(source_table, "duckdb", what="source_table")
+    return f"""
+        SELECT step_path, measurement_name, characteristic_id, uut_pin, input_set_code, input_set
+        FROM {table}
+        WHERE step_path = {_string_literal(identity.step_path, "duckdb")}
+          AND measurement_name = {_string_literal(identity.measurement_name, "duckdb")}
+          AND characteristic_id IS NOT DISTINCT FROM
+              {_nullable_literal(identity.characteristic_id, "duckdb")}
+          AND uut_pin IS NOT DISTINCT FROM {_nullable_literal(identity.uut_pin, "duckdb")}
+        ORDER BY input_set_code"""
+
+
+def local_measurement_combinations_select(
+    *, part: str | None, station: str | None, measurements: str, runs: str
+) -> str:
+    """The measurement identities seen on a part and station, narrowed to `part` and
+    `station` when given, over the local index's own tables (the rows the summaries read)."""
+    narrowed = [
+        f"{column} = {_string_literal(value, 'duckdb')}"
+        for column, value in (("uut_part_number", part), ("station_hostname", station))
+        if value is not None
+    ]
+    where = f" WHERE {' AND '.join(narrowed)}" if narrowed else ""
+    rows = local_measurement_rows_select(measurements=measurements, runs=runs)
+    return (
+        "SELECT * FROM ("
+        + measurement_combinations_catalog_over(rows)
+        + f"){where} ORDER BY step_path, measurement_name, characteristic_id, uut_pin, "
+        "uut_part_number, station_hostname"
+    )
+
+
+def _cells_source(request: InputSetCellsRequest, source_table: str, dialect: Dialect) -> str:
+    """The day rows of `source_table` that `request` names, as a parenthesized subquery."""
+    table = _table_ref(source_table, dialect, what="source_table")
+    where = [
+        f"step_path = {_string_literal(request.step_path, dialect)}",
+        f"measurement_name = {_string_literal(request.measurement_name, dialect)}",
+        "characteristic_id IS NOT DISTINCT FROM "
+        f"{_nullable_literal(request.characteristic_id, dialect)}",
+        f"uut_pin IS NOT DISTINCT FROM {_nullable_literal(request.uut_pin, dialect)}",
+        f"day >= {_date_literal(request.since)}",
+    ]
+    if request.until is not None:
+        where.append(f"day <= {_date_literal(request.until)}")
+    for column in ("uut_part_number", "station_hostname"):
+        value = getattr(request, column)
+        if value is not None:
+            where.append(f"{column} = {_string_literal(value, dialect)}")
+    if request.test_phase:
+        where.append(_phase_in("test_phase", request.test_phase, dialect))
+    if not request.include_retried:
+        where.append("attempt = 'final'")
+    return f"(SELECT * FROM {table} WHERE {' AND '.join(where)})"
+
+
+def input_set_cells_select(
+    request: InputSetCellsRequest, source_table: str, *, dialect: Dialect = "duckdb"
+) -> str:
+    """The cell query: `source_table` (day rows: the local `measurements_day_summary` view, or
+    the cloud day table) filtered by `request` and folded across days into one row per cell.
+    Values are literals, so the date filter prunes a day-partitioned table."""
+    return measurements_cells_fold_select(_cells_source(request, source_table, dialect), dialect)
+
+
+def input_set_days_select(
+    request: InputSetCellsRequest, source_table: str, *, dialect: Dialect = "duckdb"
+) -> str:
+    """The per-day query: the day rows `input_set_cells_select` folds, unfolded, ordered by
+    day (the same filters as the cells query)."""
+    order = "day, input_set_code, uut_part_number, station_hostname, test_phase, attempt"
+    order += ", measurement_outcome, limit_low, limit_high, limit_comparator"
+    return f"SELECT * FROM {_cells_source(request, source_table, dialect)} ORDER BY {order}"
+
+
+class InputSetValuesRequest(InputSetCellsRequest):
+    """Which raw values to read: the cells request plus one input set (its `input_set_code`),
+    over the whole window or, with `day`, one station day of it. `include` names input and output
+    fields (role and name) whose value on each row's vector comes back beside the measurement.
+
+    A cell's other key fields narrow the rows to exactly that cell's: `outcome` (the
+    measurement outcome) and its limit set. Naming any of `limit_low`, `limit_high` or
+    `limit_comparator` (a null counts as named) matches all three exactly, NULL-safe: a
+    cell with no upper limit is `limit_high: null`, a cell with no limits names all three as
+    null. Naming none leaves the limit set unfiltered. The cell's attempt is
+    `include_retried` (final attempts only, by default) and each row says which it is.
+
+    Or give `cell`, a row of the cells call exactly as it returned it: every key field of the
+    cell (part, station, phase, outcome, attempt, limit set) is then matched exactly, null
+    matching null, and only that attempt's rows come back. `cell` replaces the separate
+    filters above, so naming any of them with it is an error, and its identity fields
+    (`step_path`, `measurement_name`, `characteristic_id`, `uut_pin`, `input_set_code`) must
+    equal the request's."""
+
+    input_set_code: str
+    day: date | None = None
+    include: list[FieldRef] | None = None
+    outcome: str | None = None
+    limit_low: float | None = Field(default=None, allow_inf_nan=False)
+    limit_high: float | None = Field(default=None, allow_inf_nan=False)
+    limit_comparator: str | None = None
+    cell: InputSetCell | None = None
+
+    @property
+    def filters_limit_set(self) -> bool:
+        """Whether the request names a limit set (any of its three fields, null included)."""
+        return bool(self.model_fields_set & {"limit_low", "limit_high", "limit_comparator"})
+
+    @model_validator(mode="after")
+    def _cell_replaces_the_separate_filters(self) -> InputSetValuesRequest:
+        cell = self.cell
+        if cell is None:
+            return self
+        named = [
+            name
+            for name, given in (
+                ("uut_part_number", self.uut_part_number is not None),
+                ("station_hostname", self.station_hostname is not None),
+                ("test_phase", self.test_phase is not None),
+                ("include_retried", self.include_retried),
+                ("outcome", self.outcome is not None),
+                ("limit_low / limit_high / limit_comparator", self.filters_limit_set),
+            )
+            if given
+        ]
+        if named:
+            raise ValueError(f"cell is given, so the separate filters must not be: {named}")
+        mismatched = [
+            name
+            for name in (
+                "step_path",
+                "measurement_name",
+                "characteristic_id",
+                "uut_pin",
+                "input_set_code",
+            )
+            if getattr(cell, name) != getattr(self, name)
+        ]
+        if mismatched:
+            raise ValueError(f"cell disagrees with the request on {mismatched}")
+        return self
+
+    @field_validator("include", mode="before")
+    @classmethod
+    def _include_entries_known_keys_only(cls, entries: Any) -> Any:
+        """Like the rest of the request, an `include` entry rejects an unknown key (the
+        shared `FieldRef` would ignore it)."""
+        if isinstance(entries, list):
+            for entry in entries:
+                if isinstance(entry, dict):
+                    unknown = sorted(set(entry) - set(FieldRef.model_fields))
+                    if unknown:
+                        raise ValueError(f"include entry has unknown keys {unknown}: {entry}")
+        return entries
+
+    @field_validator("include")
+    @classmethod
+    def _include_inputs_and_outputs_only(cls, refs: list[FieldRef] | None) -> list[FieldRef] | None:
+        for ref in refs or []:
+            if ref.role is FieldRole.MEASUREMENT:
+                raise ValueError(
+                    f"include takes input and output fields; got measurement {ref.name!r}"
+                )
+        return refs
+
+
+_PICKED_CARRIER = (
+    "run_id, file_path, step_path, step_retry, vector_outer_index, vector_index, "
+    "vector_retry, ordinal"
+)
+
+
+# The `MeasurementRow` columns over `measurements_materialized AS m`, `runs_materialized AS r`,
+# `steps_materialized AS st` and `vectors_materialized AS ve`: the same select list as the
+# materialized branch of the daemon's `measurements` view (a test holds the two equal), so a
+# drill-down reads only its picked rows instead of the whole view.
+_MEASUREMENT_ROW_COLUMNS = """
+            m.file_path, m.run_id,
+            r.session_id, r.site_index, r.site_name,
+            r.started_at AS run_started_at, r.ended_at AS run_ended_at,
+            CAST(r.outcome AS VARCHAR) AS run_outcome,
+            r.uut_serial_number, r.uut_part_number, r.uut_revision, r.uut_lot_number,
+            r.part_id, r.part_name, r.part_revision,
+            r.station_id, r.station_name, r.station_hostname,
+            r.station_utc_offset_minutes, r.station_timezone,
+            r.station_type, r.station_location,
+            r.fixture_id, r.test_phase, r.project_name, r.operator_id, r.operator_name,
+            r.git_commit, r.git_branch, r.git_remote,
+            r.python_version, r.testerkit_version, r.env_fingerprint,
+            st.step_name, m.step_index, m.step_path, m.step_retry,
+            CAST(st.outcome AS VARCHAR) AS step_outcome,
+            st.started_at AS step_started_at, st.ended_at AS step_ended_at,
+            m.vector_index, m.vector_outer_index, m.vector_retry,
+            CAST(ve.outcome AS VARCHAR) AS vector_outcome,
+            m.ordinal, m."index",
+            m.measurement_name, m.measurement_value, m.measurement_outcome,
+            m.measurement_unit, m.measurement_timestamp,
+            m.limit_low, m.limit_high, m.limit_nominal, m.limit_comparator,
+            m.characteristic_id, m.spec_ref, m.uut_pin, m.fixture_connection,
+            m.instrument_name, m.instrument_resource, m.instrument_channel"""
+
+
+def _input_set_picked_ctes(request: InputSetValuesRequest) -> str:
+    """The CTEs `best AS (...), picked AS (...)`: `picked` holds the carrier keys of the rows
+    of one input set (the identity, set, window, optional day and filters of `request`, final
+    attempts unless `request.include_retried`), read from the materialized tables only. `best`
+    ranks attempts over just the runs and step that hold the set, not the whole index."""
+    key = "run_id, step_path, vector_outer_index, vector_index"
+    on_point = (
+        "b.run_id = mm.run_id AND b.step_path = mm.step_path "
+        "AND b.vector_outer_index IS NOT DISTINCT FROM mm.vector_outer_index "
+        "AND b.vector_index IS NOT DISTINCT FROM mm.vector_index"
+    )
+    day_expr = station_day_expr("r.started_at", "r.station_utc_offset_minutes")
+    where = [
+        f"mm.step_path = {_string_literal(request.step_path, 'duckdb')}",
+        f"mm.measurement_name = {_string_literal(request.measurement_name, 'duckdb')}",
+        "mm.characteristic_id IS NOT DISTINCT FROM "
+        f"{_nullable_literal(request.characteristic_id, 'duckdb')}",
+        f"mm.uut_pin IS NOT DISTINCT FROM {_nullable_literal(request.uut_pin, 'duckdb')}",
+        f"mm.input_set_code = {_string_literal(request.input_set_code, 'duckdb')}",
+        f"{day_expr} >= {_date_literal(request.since)}",
+    ]
+    if request.until is not None:
+        where.append(f"{day_expr} <= {_date_literal(request.until)}")
+    if request.day is not None:
+        where.append(f"{day_expr} = {_date_literal(request.day)}")
+    cell = request.cell
+    if cell is not None:
+        # every key field of the cell, exactly and NULL-safe
+        for column, value in (
+            ("r.uut_part_number", cell.uut_part_number),
+            ("r.station_hostname", cell.station_hostname),
+            ("r.test_phase", cell.test_phase),
+            ("mm.measurement_outcome", cell.measurement_outcome),
+            ("mm.limit_comparator", cell.limit_comparator),
+        ):
+            where.append(f"{column} IS NOT DISTINCT FROM {_nullable_literal(value, 'duckdb')}")
+        where.append(
+            f"mm.limit_low IS NOT DISTINCT FROM {_nullable_double(cell.limit_low)} "
+            f"AND mm.limit_high IS NOT DISTINCT FROM {_nullable_double(cell.limit_high)}"
+        )
+        if cell.attempt == "final":
+            where.append(f"(b.best IS NULL OR {_attempt_rank('mm.')} >= b.best)")
+        else:
+            where.append(f"(b.best IS NOT NULL AND {_attempt_rank('mm.')} < b.best)")
+    else:
+        for column in ("uut_part_number", "station_hostname"):
+            value = getattr(request, column)
+            if value is not None:
+                where.append(f"r.{column} = {_string_literal(value, 'duckdb')}")
+        if request.test_phase:
+            where.append(_phase_in("r.test_phase", request.test_phase, "duckdb"))
+        if request.outcome is not None:
+            where.append(f"mm.measurement_outcome = {_string_literal(request.outcome, 'duckdb')}")
+        if request.filters_limit_set:
+            where.append(
+                f"mm.limit_low IS NOT DISTINCT FROM {_nullable_double(request.limit_low)} "
+                f"AND mm.limit_high IS NOT DISTINCT FROM {_nullable_double(request.limit_high)} "
+                "AND mm.limit_comparator IS NOT DISTINCT FROM "
+                f"{_nullable_literal(request.limit_comparator, 'duckdb')}"
+            )
+        if not request.include_retried:
+            where.append(f"(b.best IS NULL OR {_attempt_rank('mm.')} >= b.best)")
+    set_runs = (
+        "SELECT run_id FROM measurements_materialized "
+        f"WHERE step_path = {_string_literal(request.step_path, 'duckdb')} "
+        f"AND input_set_code = {_string_literal(request.input_set_code, 'duckdb')}"
+    )
+    return f"""best AS (
+            SELECT {key}, MAX({_attempt_rank()}) AS best
+            FROM vectors_materialized
+            WHERE step_path = {_string_literal(request.step_path, "duckdb")}
+                AND run_id IN ({set_runs})
+            GROUP BY {key}
+        ),
+        picked AS (
+            SELECT {", ".join("mm." + c for c in _PICKED_CARRIER.split(", "))},
+                CASE WHEN b.best IS NOT NULL AND {_attempt_rank("mm.")} < b.best
+                    THEN 'retried' ELSE 'final' END AS attempt
+            FROM measurements_materialized AS mm
+            JOIN runs_materialized AS r ON r.run_id = mm.run_id
+            LEFT JOIN best AS b ON {on_point}
+            WHERE {" AND ".join(where)}
+        )"""
+
+
+def local_input_set_values_select(
+    request: InputSetValuesRequest, *, extra_select: str = "", extra_joins: str = ""
+) -> str:
+    """The raw rows of one input set: the local `measurements` view's rows (the
+    `MeasurementRow` shape) for the measurement identity, input set, window and optional day,
+    over the ingested index. Final attempts only unless `request.include_retried`, by the rule
+    the summaries use (an attempt is superseded by a higher `(vector_retry, step_retry)` of the
+    same point among the run's vector records). Finalized rows only, like the cells.
+    `extra_select` (a leading-comma column list) and `extra_joins` (LEFT JOINs onto the view
+    alias `m`) carry the `request.include` fields, which the caller resolves."""
+    carrier_on = " AND ".join(
+        f"p.{c} IS NOT DISTINCT FROM m.{c}" for c in _PICKED_CARRIER.split(", ")
+    )
+    return f"""
+        WITH {_input_set_picked_ctes(request)}
+        SELECT {_MEASUREMENT_ROW_COLUMNS}, p.attempt{extra_select}
+        FROM picked AS p
+        JOIN measurements_materialized AS m ON {carrier_on}
+        LEFT JOIN runs_materialized AS r ON r.run_id = m.run_id
+        LEFT JOIN steps_materialized AS st
+            ON st.run_id = m.run_id AND st.step_path = m.step_path
+            AND st.step_retry = m.step_retry
+            AND st.vector_outer_index_key = COALESCE(m.vector_outer_index, -1)
+        LEFT JOIN vectors_materialized AS ve
+            ON ve.run_id = m.run_id AND ve.step_path = m.step_path
+            AND ve.step_retry = m.step_retry
+            AND ve.vector_outer_index_key = COALESCE(m.vector_outer_index, -1)
+            AND ve.vector_index = m.vector_index AND ve.vector_retry = m.vector_retry
+        {extra_joins}
+        ORDER BY r.started_at, m.run_id, m.step_retry, m.vector_outer_index, m.vector_index,
+            m.vector_retry, m.ordinal"""
+
+
+def local_input_set_include_types_select(
+    request: InputSetValuesRequest, *, table: Literal["inputs", "outputs"], name: str
+) -> str:
+    """The `value_type`s (with row counts) that field `name` holds in `table` on the vectors of
+    the rows `request` picks: the scope of one `include` field's type lookup."""
+    on_vector = " AND ".join(
+        f"t.{c} IS NOT DISTINCT FROM p.{c}"
+        for c in (
+            "run_id",
+            "step_path",
+            "step_retry",
+            "vector_outer_index",
+            "vector_index",
+            "vector_retry",
+        )
+    )
+    return f"""
+        WITH {_input_set_picked_ctes(request)}
+        SELECT t.value_type, COUNT(*) AS cnt
+        FROM {table} AS t
+        JOIN picked AS p ON {on_vector}
+        WHERE t.name = {_string_literal(name, "duckdb")}
+        GROUP BY t.value_type"""
+
+
+def local_measurement_rows_select(*, measurements: str, runs: str) -> str:
+    """The per-attempt measurement rows the summaries read (carrying `input_set` and
+    `input_set_code`) over the local index's own tables: `measurements` ⋈ `runs` for the run
+    context. Each row's input set and code are the columns the index stored when it ingested
+    the measurement (computed once per carrier there), so the views never recompute them.
+    Finalized rows only (the tables are the ingested index)."""
+    return f"""
+        SELECT m.run_id, r.started_at AS run_started_at, r.station_utc_offset_minutes,
+            r.uut_part_number, r.station_hostname, r.test_phase,
+            m.step_path, m.step_index, m.step_retry,
+            m.vector_index, m.vector_outer_index, m.vector_retry,
+            m.measurement_name, m.measurement_value, m.measurement_outcome,
+            m.measurement_unit, m.limit_low, m.limit_high, m.limit_comparator,
+            m.characteristic_id, m.uut_pin,
+            m.input_set, m.input_set_code
+        FROM {measurements} AS m
+        LEFT JOIN {runs} AS r ON r.run_id = m.run_id"""
+
+
+def local_vector_attempts_select(*, vectors: str) -> str:
+    """The run's vector records over the local index's own table (`vectors_materialized`):
+    the attempts :func:`measurements_run_summary_over` ranks against."""
+    return (
+        "SELECT run_id, step_path, step_retry, vector_outer_index, vector_index, vector_retry "
+        f"FROM {vectors}"
+    )
 
 
 # --------------------------------------------------------------------------- #
@@ -567,6 +1551,8 @@ class RunRow(BaseModel):
     station_id: str | None = None
     station_name: str | None = None
     station_hostname: str | None = None
+    station_utc_offset_minutes: int | None = None
+    station_timezone: str | None = None
     machine_id: str | None = None
     fixture_id: str | None = None
     outcome: str | None = None
@@ -628,6 +1614,8 @@ class StepRow(BaseModel):
     station_id: str | None = None
     station_name: str | None = None
     station_hostname: str | None = None
+    station_utc_offset_minutes: int | None = None
+    station_timezone: str | None = None
     fixture_id: str | None = None
     test_phase: str | None = None
     part_id: str | None = None
@@ -691,6 +1679,8 @@ class VectorRow(BaseModel):
     station_id: str | None = None
     station_name: str | None = None
     station_hostname: str | None = None
+    station_utc_offset_minutes: int | None = None
+    station_timezone: str | None = None
     fixture_id: str | None = None
     test_phase: str | None = None
     part_id: str | None = None
@@ -734,6 +1724,8 @@ class MeasurementRow(BaseModel):
     station_id: str | None = None
     station_name: str | None = None
     station_hostname: str | None = None
+    station_utc_offset_minutes: int | None = None
+    station_timezone: str | None = None
     fixture_id: str | None = None
     test_phase: str | None = None
     part_id: str | None = None
@@ -782,6 +1774,16 @@ class MeasurementRow(BaseModel):
     python_version: str | None = None
     testerkit_version: str | None = None
     env_fingerprint: str | None = None
+
+
+class InputSetValueRow(MeasurementRow):
+    """One row of the raw-values call: a :class:`MeasurementRow` plus the `inputs` and
+    `outputs` values of its vector that the request's `include` named (only those; empty
+    otherwise), keyed by field name like `MeasurementView` and `StepRow`."""
+
+    attempt: Literal["final", "retried"]
+    inputs: dict[str, Any] = {}
+    outputs: dict[str, Any] = {}
 
 
 class InputRow(BaseModel):
@@ -905,6 +1907,163 @@ class MeasurementSlimRow(BaseModel):
     inputs: list[MeasurementInputEntry]
 
 
+class RunAtRestRow(BaseModel):
+    """One row of :data:`RUNS_AT_REST_COLUMNS` (docs/48 D27) — :class:`RunRow` minus `file_path`."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    run_id: str
+    session_id: str | None = None
+    site_index: int | None = None
+    site_name: str | None = None
+    uut_serial_number: str | None = None
+    uut_part_number: str | None = None
+    uut_revision: str | None = None
+    uut_lot_number: str | None = None
+    station_id: str | None = None
+    station_name: str | None = None
+    station_hostname: str | None = None
+    station_utc_offset_minutes: int | None = None
+    station_timezone: str | None = None
+    machine_id: str | None = None
+    fixture_id: str | None = None
+    outcome: str | None = None
+    started_at: datetime | None = None
+    ended_at: datetime | None = None
+    num_measurements: int | None = None
+    num_steps: int | None = None
+    test_phase: str | None = None
+    part_id: str | None = None
+    part_name: str | None = None
+    part_revision: str | None = None
+    station_type: str | None = None
+    station_location: str | None = None
+    operator_id: str | None = None
+    operator_name: str | None = None
+    project_name: str | None = None
+    git_commit: str | None = None
+    git_branch: str | None = None
+    git_remote: str | None = None
+    python_version: str | None = None
+    testerkit_version: str | None = None
+    env_fingerprint: str | None = None
+    duration_s: float | None = None
+
+
+class StepAtRestRow(BaseModel):
+    """One row of :data:`STEPS_AT_REST_COLUMNS` (docs/48 D27) — :class:`StepRow` minus `file_path`,
+    plus the run's own `run_started_at`."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    run_id: str
+    session_id: str | None = None
+    site_index: int | None = None
+    site_name: str | None = None
+    uut_serial_number: str | None = None
+    uut_part_number: str | None = None
+    uut_revision: str | None = None
+    uut_lot_number: str | None = None
+    station_id: str | None = None
+    station_name: str | None = None
+    station_hostname: str | None = None
+    station_utc_offset_minutes: int | None = None
+    station_timezone: str | None = None
+    fixture_id: str | None = None
+    test_phase: str | None = None
+    part_id: str | None = None
+    part_name: str | None = None
+    part_revision: str | None = None
+    station_type: str | None = None
+    station_location: str | None = None
+    operator_id: str | None = None
+    operator_name: str | None = None
+    project_name: str | None = None
+    run_outcome: str | None = None
+    step_path: str | None = None
+    step_retry: int | None = None
+    vector_outer_index: int | None = None
+    step_index: int | None = None
+    step_name: str | None = None
+    outcome: str | None = None
+    started_at: datetime | None = None
+    ended_at: datetime | None = None
+    duration_s: float | None = None
+    measurement_count: int | None = None
+    markers: str | None = None
+    run_started_at: datetime | None = None
+
+
+class MeasurementAtRestRow(BaseModel):
+    """One row of :data:`MEASUREMENTS_AT_REST_COLUMNS` (docs/48 D27) — :class:`MeasurementRow`
+    minus `file_path`, with the carrier's `inputs` nested."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    run_id: str
+    session_id: str | None = None
+    site_index: int | None = None
+    site_name: str | None = None
+    uut_serial_number: str | None = None
+    uut_part_number: str | None = None
+    uut_revision: str | None = None
+    uut_lot_number: str | None = None
+    station_id: str | None = None
+    station_name: str | None = None
+    station_hostname: str | None = None
+    station_utc_offset_minutes: int | None = None
+    station_timezone: str | None = None
+    fixture_id: str | None = None
+    test_phase: str | None = None
+    part_id: str | None = None
+    part_name: str | None = None
+    part_revision: str | None = None
+    station_type: str | None = None
+    station_location: str | None = None
+    operator_id: str | None = None
+    operator_name: str | None = None
+    project_name: str | None = None
+    run_started_at: datetime | None = None
+    run_ended_at: datetime | None = None
+    run_outcome: str | None = None
+    step_index: int | None = None
+    step_path: str | None = None
+    step_retry: int | None = None
+    step_name: str | None = None
+    step_outcome: str | None = None
+    step_started_at: datetime | None = None
+    step_ended_at: datetime | None = None
+    vector_index: int | None = None
+    vector_outer_index: int | None = None
+    vector_retry: int | None = None
+    vector_outcome: str | None = None
+    ordinal: int | None = None
+    index: int | None = None
+    measurement_name: str | None = None
+    measurement_value: float | None = None
+    measurement_outcome: str | None = None
+    measurement_unit: str | None = None
+    measurement_timestamp: datetime | None = None
+    limit_low: float | None = None
+    limit_high: float | None = None
+    limit_nominal: float | None = None
+    limit_comparator: str | None = None
+    characteristic_id: str | None = None
+    spec_ref: str | None = None
+    uut_pin: str | None = None
+    fixture_connection: str | None = None
+    instrument_name: str | None = None
+    instrument_resource: str | None = None
+    instrument_channel: str | None = None
+    git_commit: str | None = None
+    git_branch: str | None = None
+    git_remote: str | None = None
+    python_version: str | None = None
+    testerkit_version: str | None = None
+    env_fingerprint: str | None = None
+    inputs: list[MeasurementInputEntry]
+
+
 class StepsCatalogRow(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -918,6 +2077,8 @@ class MeasurementsCatalogRow(BaseModel):
     step_path: str | None = None
     step_name: str | None = None
     measurement_name: str | None = None
+    characteristic_id: str | None = None
+    uut_pin: str | None = None
     measurement_unit: str | None = None
 
 
@@ -960,7 +2121,220 @@ class InputsMeasurementsCatalogRow(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     input_name: str | None = None
+    step_path: str | None = None
     measurement_name: str | None = None
+    characteristic_id: str | None = None
+    uut_pin: str | None = None
+
+
+class InputSetsCatalogRow(BaseModel):
+    """One row of :data:`INPUT_SETS_CATALOG_COLUMNS`: an input set seen on a measurement
+    identity, as its short code and its full canonical text. Count-free."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    step_path: str | None = None
+    measurement_name: str | None = None
+    characteristic_id: str | None = None
+    uut_pin: str | None = None
+    input_set_code: str
+    input_set: str
+
+
+class MeasurementCombinationsCatalogRow(BaseModel):
+    """One row of :data:`MEASUREMENT_COMBINATIONS_CATALOG_COLUMNS`: a measurement identity seen
+    on a part and station. Count-free."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    step_path: str | None = None
+    measurement_name: str | None = None
+    characteristic_id: str | None = None
+    uut_pin: str | None = None
+    uut_part_number: str | None = None
+    station_hostname: str | None = None
+
+
+class MeasurementDaySummaryRow(BaseModel):
+    """One row of :data:`MEASUREMENTS_DAY_SUMMARY_COLUMNS`: the statistics of one key (a
+    measurement identity, input set, scope, outcome, attempt and limit set) on one station day."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    day: date
+    step_path: str | None = None
+    measurement_name: str | None = None
+    characteristic_id: str | None = None
+    uut_pin: str | None = None
+    input_set_code: str
+    uut_part_number: str | None = None
+    station_hostname: str | None = None
+    test_phase: str | None = None
+    measurement_outcome: str | None = None
+    attempt: Literal["final", "retried"]
+    limit_low: float | None = None
+    limit_high: float | None = None
+    limit_comparator: str | None = None
+    measurement_unit: str | None = None
+    row_count: int
+    n: int
+    mean: float | None = None
+    m2: float | None = None
+    vmin: float | None = None
+    vmax: float | None = None
+
+
+class MeasurementRunSummaryRow(BaseModel):
+    """One row of :data:`MEASUREMENTS_RUN_SUMMARY_COLUMNS`: one run's share of a day row."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    run_id: str
+    day: date
+    step_path: str | None = None
+    measurement_name: str | None = None
+    characteristic_id: str | None = None
+    uut_pin: str | None = None
+    input_set_code: str
+    uut_part_number: str | None = None
+    station_hostname: str | None = None
+    test_phase: str | None = None
+    measurement_outcome: str | None = None
+    attempt: Literal["final", "retried"]
+    limit_low: float | None = None
+    limit_high: float | None = None
+    limit_comparator: str | None = None
+    measurement_unit: str | None = None
+    row_count: int
+    n: int
+    mean: float | None = None
+    m2: float | None = None
+    vmin: float | None = None
+    vmax: float | None = None
+
+
+class InputSetCell(BaseModel):
+    """One row of :data:`MEASUREMENTS_CELLS_COLUMNS`: the statistics of one cell over a window
+    of days (a day row folded across days)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    step_path: str | None = None
+    measurement_name: str | None = None
+    characteristic_id: str | None = None
+    uut_pin: str | None = None
+    input_set_code: str
+    uut_part_number: str | None = None
+    station_hostname: str | None = None
+    test_phase: str | None = None
+    measurement_outcome: str | None = None
+    attempt: Literal["final", "retried"]
+    limit_low: float | None = None
+    limit_high: float | None = None
+    limit_comparator: str | None = None
+    measurement_unit: str | None = None
+    row_count: int
+    n: int
+    mean: float | None = None
+    m2: float | None = None
+    vmin: float | None = None
+    vmax: float | None = None
+
+
+class StationTimeRow(BaseModel):
+    """One distinct (station, UTC offset, zone name) among the runs of a view: what the day
+    label is worked out from. Offset and name are NULL for a run that recorded none."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    station_hostname: str | None = None
+    station_utc_offset_minutes: int | None = None
+    station_timezone: str | None = None
+
+
+class StationDayLabel(BaseModel):
+    """The axis label for the station days of a view, e.g. `Day (station time,
+    America/Los_Angeles)`; `UTC day` when none of its runs recorded an offset."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    label: str
+
+
+def local_station_time_select(
+    *,
+    part: str | list[str] | None,
+    station: str | list[str] | None,
+    runs: str,
+    since: str | None = None,
+    until: str | None = None,
+) -> str:
+    """The distinct (station, offset, zone name) of the runs of `part` and `station` (each a
+    value or a list of values; each narrows when given and non-empty, exact match) over the
+    local index's `runs` relation. `since` and `until` (`YYYY-MM-DD`, inclusive) bound the
+    runs' station days, so runs outside the view's window do not count."""
+    narrowed = []
+    for column, selected in (("uut_part_number", part), ("station_hostname", station)):
+        values = [selected] if isinstance(selected, str) else [v for v in selected or []]
+        values = [v for v in values if v]
+        if values:
+            literals = ", ".join(_string_literal(v, "duckdb") for v in values)
+            narrowed.append(f"{column} IN ({literals})")
+    day = station_day_expr("started_at", "station_utc_offset_minutes")
+    for op, bound in ((">=", since), ("<=", until)):
+        if bound is not None:
+            narrowed.append(f"{day} {op} CAST({_string_literal(bound, 'duckdb')} AS DATE)")
+    where = f" WHERE {' AND '.join(narrowed)}" if narrowed else ""
+    return (
+        "SELECT DISTINCT station_hostname, station_utc_offset_minutes, station_timezone "
+        f"FROM {runs}{where} ORDER BY station_hostname, station_utc_offset_minutes"
+    )
+
+
+def _utc_offset_text(minutes: int) -> str:
+    sign = "+" if minutes >= 0 else "−"
+    hours, rest = divmod(abs(minutes), 60)
+    return f"UTC{sign}{hours:02d}:{rest:02d}"
+
+
+def station_day_label(rows: Sequence[StationTimeRow]) -> StationDayLabel:
+    """The day label of a view whose runs are `rows`.
+
+    With no run that has a recorded offset: `UTC day`. Otherwise the label describes the runs
+    that have one: one zone name in view names it (`Day (station time, America/Los_Angeles)`,
+    however many offsets it had) when every run with an offset carries it; else one offset in
+    view shows it (`Day (station time, UTC−07:00)`); several offsets are one station's offsets
+    across a DST change (`Day (station time)`) unless each station has one offset, which then
+    differ between stations; several zones read `Day (each station's local time)`. When some
+    runs in view have no offset (they sit on UTC days), `; older runs in UTC` ends the
+    parenthesis: `Day (station time, America/Los_Angeles; older runs in UTC)`."""
+    recorded = [row for row in rows if row.station_utc_offset_minutes is not None]
+    if not recorded:
+        return StationDayLabel(label="UTC day")
+    text = _station_time_text(recorded)
+    if len(recorded) < len(rows):
+        text += "; older runs in UTC"
+    return StationDayLabel(label=f"Day ({text})")
+
+
+def _station_time_text(recorded: Sequence[StationTimeRow]) -> str:
+    """The text inside the parentheses of the day label for runs that all have an offset."""
+    names = {row.station_timezone for row in recorded if row.station_timezone}
+    offsets = {row.station_utc_offset_minutes for row in recorded}
+    if len(names) > 1:
+        return "each station's local time"
+    if len(names) == 1 and all(row.station_timezone for row in recorded):
+        return f"station time, {next(iter(names))}"
+    if len(offsets) == 1:
+        (offset,) = offsets
+        assert offset is not None
+        return f"station time, {_utc_offset_text(offset)}"
+    per_station: dict[str | None, set[int | None]] = {}
+    for row in recorded:
+        per_station.setdefault(row.station_hostname, set()).add(row.station_utc_offset_minutes)
+    if all(len(found) == 1 for found in per_station.values()):
+        return "each station's local time"
+    return "station time"
 
 
 class CatalogDelta(BaseModel):
@@ -977,6 +2351,8 @@ class CatalogDelta(BaseModel):
     outputs: list[OutputsCatalogRow]
     runs: list[RunsCatalogRow]
     inputs_measurements: list[InputsMeasurementsCatalogRow]
+    input_sets: list[InputSetsCatalogRow]
+    measurement_combinations: list[MeasurementCombinationsCatalogRow]
 
 
 class RunDetail(BaseModel):
@@ -1007,8 +2383,8 @@ class RunDetail(BaseModel):
 class DerivedRun(BaseModel):
     """The read-model rows plan-ingest-derivation.md §1.2 lists for cloud
     ingest: a run row (1 row), slim measurements rows (docs/48 D3), slim
-    runs/steps rows for the BigQuery run/step fact tables (docs/48 D19), and
-    this run's catalog deltas.
+    runs/steps rows for the BigQuery run/step fact tables (docs/48 D19), this
+    run's catalog deltas, and the three at-rest tables' rows (docs/48 D27).
 
     ``runs``/``steps`` are ``list[...]`` — the SAME shape as ``.measurements``
     — even though ``runs_slim`` is always exactly one row per run (the same
@@ -1027,6 +2403,14 @@ class DerivedRun(BaseModel):
     measurements: list[MeasurementSlimRow]
     steps: list[StepSlimRow]
     catalog: CatalogDelta
+    # The three at-rest tables' rows (docs/48 D27) — every row to append to the
+    # BigQuery `runs`/`steps`/`measurements` tables, in the registry's
+    # `*_at_rest` shapes.
+    runs_at_rest: list[RunAtRestRow]
+    steps_at_rest: list[StepAtRestRow]
+    measurements_at_rest: list[MeasurementAtRestRow]
+    # This run's share of the day summary (docs/48 D28), built over `measurements_at_rest`.
+    measurements_run_summary: list[MeasurementRunSummaryRow]
 
 
 # --------------------------------------------------------------------------- #
@@ -1036,16 +2420,29 @@ class DerivedRun(BaseModel):
 # --------------------------------------------------------------------------- #
 
 
+def pad_additive_columns(table: pa.Table) -> pa.Table:
+    """`table` with every additive run column it lacks (`ADDITIVE_RUN_COLUMNS`) added as a typed
+    NULL column. A run Parquet written before such a column existed reads as "not recorded"
+    (a run with no offset is on its UTC day) instead of failing the projections."""
+    for name in ADDITIVE_RUN_COLUMNS:
+        if name not in table.column_names:
+            arrow_type = _SCHEMA_DICT[name]
+            table = table.append_column(
+                pa.field(name, arrow_type), pa.nulls(table.num_rows, type=arrow_type)
+            )
+    return table
+
+
 def _as_table(source: pa.Table | str | Path) -> tuple[pa.Table, str]:
     """Normalize `source` into `(table, default_file_path)` — a path reads
     the Parquet off disk and its own path becomes the default `file_path`; an
     already-in-memory `pa.Table` has no path of its own, so the default is
     empty (the caller passes `file_path=` explicitly when one is known, e.g.
-    the object's GCS key)."""
+    the object's GCS key). Additive columns the source predates are added as NULLs."""
     if isinstance(source, pa.Table):
-        return source, ""
+        return pad_additive_columns(source), ""
     path = Path(source)
-    return pq.read_table(path), str(path)
+    return pad_additive_columns(pq.read_table(path)), str(path)
 
 
 def _source_sql(con: duckdb.DuckDBPyConnection, table: pa.Table, file_path: str) -> str:
@@ -1061,10 +2458,13 @@ def _source_sql(con: duckdb.DuckDBPyConnection, table: pa.Table, file_path: str)
 _ModelT = TypeVar("_ModelT", bound=BaseModel)
 
 
+def _validated(table: pa.Table, model: type[_ModelT]) -> list[_ModelT]:
+    return [model.model_validate(row) for row in table.to_pylist()]
+
+
 def _rows(con: duckdb.DuckDBPyConnection, select_sql: str, model: type[_ModelT]) -> list[_ModelT]:
     """Execute `select_sql` and validate every row into `model`."""
-    arrow_table = con.sql(select_sql).to_arrow_table()
-    return [model.model_validate(row) for row in arrow_table.to_pylist()]
+    return _validated(con.sql(select_sql).to_arrow_table(), model)
 
 
 def run_detail(source: pa.Table | str | Path, *, file_path: str | None = None) -> RunDetail:
@@ -1121,16 +2521,24 @@ def run_detail_parts(
     *,
     file_path: str | None = None,
     only: frozenset[str] = _ALL_PARTS,
+    con: duckdb.DuckDBPyConnection | None = None,
 ) -> RunDetailParts:
     """The shared projections behind :func:`run_detail`, optionally limited to the
     lists named in ``only`` (a subset of ``runs, steps, vectors, measurements,
     inputs, outputs``): each is one DuckDB query with a fixed planning cost, so a
     caller that knows some can't have rows (the live pusher re-projecting one sweep
     bucket) skips them. Same SQL, same models — only fewer of them run. The IO lists
-    also skip their query when no carrier row has an entry."""
+    also skip their query when no carrier row has an entry.
+
+    ``con``: a caller-owned in-memory connection to run the queries on, for a caller that
+    projects many small tables (the live pusher) and would otherwise pay a connect each
+    time. It is left open, with ``source`` unregistered; the caller closes it and should
+    drop it after an error. Omitted, a connection is opened and closed per call."""
     table, default_file_path = _as_table(source)
     resolved_file_path = default_file_path if file_path is None else file_path
-    con = duckdb.connect(":memory:")
+    owned = con is None
+    if con is None:
+        con = duckdb.connect(":memory:")
     try:
         src = _source_sql(con, table, resolved_file_path)
         out = RunDetailParts()
@@ -1148,7 +2556,11 @@ def run_detail_parts(
             out.outputs = _rows(con, mp.outputs_projection_select(src), OutputRow)
         return out
     finally:
-        con.close()
+        if owned:
+            con.close()
+        else:
+            with contextlib.suppress(duckdb.Error):
+                con.unregister("run_src")
 
 
 def derive_run(source: pa.Table | str | Path, *, file_path: str | None = None) -> DerivedRun:
@@ -1172,6 +2584,17 @@ def derive_run(source: pa.Table | str | Path, *, file_path: str | None = None) -
         steps_slim = _rows(con, steps_slim_select(src), StepSlimRow)
         inputs_src = mp.inputs_projection_select(src)
         measurements_src = mp.measurements_projection_select(src)
+        # The per-attempt rows are projected once, and each row's input set text and code
+        # computed once into a second Arrow table (without the nested inputs) that the run
+        # summary and the input-set catalog both read (registered, not copied into a DuckDB
+        # table).
+        at_rest_table = con.sql(measurements_at_rest_select(src)).to_arrow_table()
+        con.register("at_rest_rows", at_rest_table)
+        con.register(
+            "summary_rows",
+            con.sql(with_input_set("SELECT * FROM at_rest_rows")).to_arrow_table(),
+        )
+        summary_rows = "SELECT * FROM summary_rows"
         catalog = CatalogDelta(
             steps=_rows(con, steps_catalog_select(src), StepsCatalogRow),
             measurements=_rows(con, measurements_catalog_select(src), MeasurementsCatalogRow),
@@ -1183,6 +2606,12 @@ def derive_run(source: pa.Table | str | Path, *, file_path: str | None = None) -
                 inputs_measurements_catalog_select(inputs_src, measurements_src),
                 InputsMeasurementsCatalogRow,
             ),
+            input_sets=_rows(con, input_sets_catalog_over(summary_rows), InputSetsCatalogRow),
+            measurement_combinations=_rows(
+                con,
+                measurement_combinations_catalog_over(summary_rows),
+                MeasurementCombinationsCatalogRow,
+            ),
         )
         return DerivedRun(
             run=run_rows[0],
@@ -1190,6 +2619,14 @@ def derive_run(source: pa.Table | str | Path, *, file_path: str | None = None) -
             measurements=measurements,
             steps=steps_slim,
             catalog=catalog,
+            runs_at_rest=_rows(con, runs_at_rest_select(src), RunAtRestRow),
+            steps_at_rest=_rows(con, steps_at_rest_select(src), StepAtRestRow),
+            measurements_at_rest=_validated(at_rest_table, MeasurementAtRestRow),
+            measurements_run_summary=_rows(
+                con,
+                measurements_run_summary_over(summary_rows, vector_attempts_select(src)),
+                MeasurementRunSummaryRow,
+            ),
         )
     finally:
         con.close()
@@ -1277,10 +2714,54 @@ READ_MODELS: dict[str, ReadModelSpec] = {
         columns=STEPS_SLIM_COLUMNS,
         mapping_version="1",
     ),
+    "runs_at_rest": ReadModelSpec(
+        name="runs_at_rest",
+        builder=runs_at_rest_select,
+        columns=RUNS_AT_REST_COLUMNS,
+        mapping_version="1",
+    ),
+    "steps_at_rest": ReadModelSpec(
+        name="steps_at_rest",
+        builder=steps_at_rest_select,
+        columns=STEPS_AT_REST_COLUMNS,
+        mapping_version="1",
+    ),
+    "measurements_at_rest": ReadModelSpec(
+        name="measurements_at_rest",
+        builder=measurements_at_rest_select,
+        columns=MEASUREMENTS_AT_REST_COLUMNS,
+        mapping_version="1",
+    ),
     "steps_catalog": ReadModelSpec(
         name="steps_catalog",
         builder=steps_catalog_select,
         columns=STEPS_CATALOG_COLUMNS,
+        mapping_version="1",
+    ),
+    "measurements_run_summary": ReadModelSpec(
+        name="measurements_run_summary",
+        builder=measurements_run_summary_select,
+        columns=MEASUREMENTS_RUN_SUMMARY_COLUMNS,
+        mapping_version="1",
+    ),
+    # The source is a per-run summary relation, not a run's Parquet; the fingerprint covers
+    # both dialects of the fold.
+    "measurements_day_summary": ReadModelSpec(
+        name="measurements_day_summary",
+        builder=_day_summary_fingerprint_select,
+        columns=MEASUREMENTS_DAY_SUMMARY_COLUMNS,
+        mapping_version="1",
+    ),
+    "input_sets_catalog": ReadModelSpec(
+        name="input_sets_catalog",
+        builder=input_sets_catalog_select,
+        columns=INPUT_SETS_CATALOG_COLUMNS,
+        mapping_version="1",
+    ),
+    "measurement_combinations_catalog": ReadModelSpec(
+        name="measurement_combinations_catalog",
+        builder=measurement_combinations_catalog_select,
+        columns=MEASUREMENT_COMBINATIONS_CATALOG_COLUMNS,
         mapping_version="1",
     ),
     "measurements_catalog": ReadModelSpec(

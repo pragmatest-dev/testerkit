@@ -15,12 +15,12 @@ workflow — "the run failed, why?"
 
 | Tool | What it surfaces |
 |---|---|
-| `testerkit_runs(action="get", run_id=...)` | Run-level summary — outcome, station, part, started / ended timestamps |
-| `testerkit_steps(run_id=..., action="list")` | Every step the run executed, in order, with outcome + measurement count |
+| `testerkit_runs(action="get", run_id=...)` | Run-level summary — outcome, station, part, started / ended timestamps, and the `session_id` the run ran in |
+| `testerkit_steps(run_id=..., action="list")` | Every step the run executed, in order, with outcome, measurement count and `started_at` |
 | `testerkit_steps(run_id=..., action="tree")` | Same data as a step_path hierarchy (better for cluster / parametrize layouts) |
-| `testerkit_events(session_id=..., event_type=..., role=..., since=..., limit=...)` | Events around the failure — dialogs, instrument connects, errors |
-| `testerkit_sessions()` | List of sessions; useful to map a run back to the session it ran in |
-| `testerkit_channels(channel_id=..., session_id=..., last_n=..., max_points=...)` | Time-series channel data — supply rails, temperatures, anything logged via `context.observe()` |
+| `testerkit_events(session_id=..., event_type=..., role=..., since=..., limit=...)` | Events of one session — dialogs, instrument connects, channel starts. `session_id` is the full UUID, not a prefix |
+| `testerkit_sessions()` | The `session.started` event of every session. It does not link a run to its session; read `session_id` off the run row |
+| `testerkit_channels(channel_id=..., session_id=..., last_n=..., max_points=...)` | Time-series channel data — waveforms and numeric arrays logged with `context.observe()`. Scalar observations stay on the step, not in a channel |
 | `testerkit_open(type="run", id=...)` | Returns a browser URL to the operator UI's Results detail — fallback when you need to see the rendered view |
 
 ## Recipe — "Why did this run fail?"
@@ -30,7 +30,8 @@ workflow — "the run failed, why?"
 > Show me run a4f8b201.
 
 Assistant calls `testerkit_runs(action="get", run_id="a4f8b201")`
-and reports outcome, station, part, started time. If
+and reports outcome, station, part, started time. The row also
+carries `session_id`, which step 3 needs. If
 outcome != `failed`, redirect — TesterKit distinguishes `failed`
 (measurement crossed a limit or assertion failed), `errored`
 (exception during the step), `terminated` (operator or harness
@@ -43,23 +44,36 @@ different next step.
 > Which step failed?
 
 `testerkit_steps(run_id="a4f8b201", action="list")` returns the flat
-step list with outcomes. The assistant scans for the first
-`failed` or `errored` row. From there:
+step list with outcomes, each row with its `started_at`. The
+assistant scans for the first `failed` or `errored` row and notes
+that row's `started_at`. From there:
 
-- **failed**: a measurement crossed a limit. Drill into that step's
-  measurements (see Recipe step 4 below).
-- **errored**: an exception was raised. The error message lives in
-  the event log — jump to step 3.
+- **failed**: a measurement crossed a limit, or a bare `assert`
+  failed (that step may have no failing measurement). Drill into the
+  step's measurements (see Recipe step 4 below).
+- **errored**: a non-assertion exception was raised. TesterKit
+  records the `errored` outcome but not the exception type or
+  message: neither the step events (`test.step_ended`) nor the step
+  row carries it. Read the traceback in the pytest output of that
+  run (terminal, or the report you configured for pytest). Step 3
+  shows what happened around it.
 
 ### 3. Pull the events around the failure
 
-When the step errored, the exception is in the event log. Get the
-run's session id from step 1, then:
+Take the `session_id` from the run row (step 1) and the step's
+`started_at` (step 2), then:
 
 `testerkit_events(session_id="<session_id>", since="<step_started_at>",
-limit=100)` returns the events in order. The assistant scans the
-`test.step_ended` and `diagnostic.error` events for the step's
-error; the event body carries the exception type and message.
+limit=100)` returns the session's events in time order: dialogs,
+instrument connects, channel starts. Two things to know:
+
+- `limit` keeps the **most recent** matching events, not the first
+  ones after `since`. If the session has more than `limit` events
+  after `since`, the ones closest to the step are dropped. Raise
+  `limit` or narrow with `event_type`.
+- Events are filtered by session, not by run. In a multi-site
+  session the events of sibling UUT runs come back too; each event
+  carries its own `run_id`.
 
 When the step failed (limit violation), events are less useful
 than the measurement table itself — skip to step 4.
@@ -81,15 +95,22 @@ DuckDB join you'd run.
 ### 5. Cross-check environment with channels
 
 If the measurement is wild but the UUT is fine, the cause is
-usually environmental. Get the channel ids the run logged:
+usually environmental. No tool lists channels, so get the channel ids
+from the session's `channel.started` events:
 
-> Show me the supply-rail channels from session <session_id> over
-> the last 5 minutes.
+`testerkit_events(session_id="<session_id>", event_type="channel.started")`
+returns one event per channel, each with its `channel_id`.
+
+> Show me the last 300 rows of the supply-rail channel from session
+> <session_id>.
 
 `testerkit_channels(channel_id="<rail_name>", session_id="<session_id>",
-last_n=300)` returns timestamped values. The assistant inspects for
-brown-outs, glitches, or thermal drift coincident with the failure
-window. `max_points` reduces a large series to at most that many rows
+last_n=300)` returns the last 300 timestamped rows of that channel. The
+tool has no time-window filter, so `last_n` is a row count: it covers 5
+minutes only if the channel logs once per second. The assistant
+inspects for brown-outs, glitches, or thermal drift coincident with the
+failure window, matching row timestamps against the step's `started_at`.
+`max_points` reduces a large series to at most that many rows
 ([details](querying-channels.md)) when it has too many points to
 return in one response.
 
@@ -104,13 +125,18 @@ opens it.
 
 ## Tips that compound
 
-- **Prefix run IDs.** All run-id parameters accept the 8-char
-  prefix TesterKit uses in human-readable contexts. No need to
-  copy/paste the full UUID.
-- **Phase filter on metrics.** `testerkit_metrics` excludes
-  `development` runs by default. Pass `phase="production"` to be
-  explicit, or `phase="all"` to include development noise when you
-  want to see everything.
+- **Prefix run IDs.** `testerkit_runs`, `testerkit_steps` and
+  `testerkit_open` accept the 8-char prefix TesterKit uses in
+  human-readable contexts, so you need not copy the full UUID.
+  `testerkit_channels` matches a session by its first 8 characters, so a
+  prefix works there too. `testerkit_events(session_id=...)` and
+  `testerkit_files(run_id=...)` need the full value.
+- **Phase filter on metrics.** With no `phase`, `testerkit_metrics`
+  excludes `development` runs only when the other filters (part,
+  station, dates) leave data from another phase; if `development` is
+  the only phase in view, it is returned. Pass `phase="production"` to
+  narrow to one phase, or `phase="all"` to include development noise
+  when you want to see everything.
 - **Channel queries return raw rows by default.** Setting
   `max_points` reduces a large waveform to at most that many rows (M4:
   first, last, min and max per time bucket, so spikes survive) —

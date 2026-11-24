@@ -3,7 +3,7 @@
 import logging
 import traceback
 from datetime import UTC, datetime, timedelta
-from typing import Any, TypedDict
+from typing import Any, Literal, TypedDict
 
 from fastapi import Request
 from nicegui import run, ui
@@ -21,8 +21,8 @@ from testerkit.ui.shared.components import (
     push_url_state,
     render_empty_card,
     render_skeleton,
+    station_date_input,
     subscribe_with_refresh,
-    utc_date_input,
 )
 from testerkit.ui.shared.layout import create_layout
 from testerkit.ui.shared.services import get_runs_filter_options
@@ -67,18 +67,13 @@ async def metrics_page(
         pareto_group: Pareto group-by lens (part / step /
             measurement) — only meaningful on the Pareto tab.
     """
-    phase = request.query_params.getlist("phase")
     part = request.query_params.getlist("part")
     station = request.query_params.getlist("station")
 
-    # Metrics are per-phase. Default to production — the phase yield / Ppk /
-    # pareto are actually meaningful for (development is mock/dirty-git data;
-    # characterization deliberately drives out-of-spec) — and to a recent
-    # window rather than all of history. Both stay overridable via filters/URL.
-    if not phase:
-        phase = ["production"]
-    if not since:
-        since = (datetime.now(UTC) - timedelta(days=30)).date().isoformat()
+    # With no phase picked the query hides development only when the data in
+    # view holds another phase (development is mock/dirty-git data). Default to
+    # a recent window rather than all of history; overridable via filters/URL.
+    initial_phase, since = _initial_filter_state(request.query_params.getlist("phase"), since)
 
     data_dir = str(resolve_data_dir())
 
@@ -102,6 +97,9 @@ async def metrics_page(
     lot_filter: Any = None
     since_filter: Any = None
     until_filter: Any = None
+    development_chip: Any = None
+    development_note: Any = None
+    development_view: dict[str, DevelopmentView] = {"value": "none"}
     pareto_group_select: Any = None
     tabs: Any = None
     summary_container: Any = None
@@ -160,17 +158,14 @@ async def metrics_page(
 
     def _filter_args() -> tuple:
         return (
-            # Empty phase selection = ALL phases (the query's ``["all"]``
-            # sentinel), not ``None`` — ``None`` means "exclude development",
-            # which surfaces nothing for dev/starter data. Clearing the filter
-            # should widen to everything, not narrow to none.
-            list(phase_filter.value or []) or ["all"],
+            _phase_query_arg(list(phase_filter.value or [])),
             list(part_filter.value or []) or None,
             list(station_filter.value or []) or None,
-            # since_filter.value / until_filter.value are UTC strings from the
-            # UtcDateHandle — the JS layer converts before Python ever sees them.
+            # since_filter.value / until_filter.value are station days (YYYY-MM-DD, as
+            # picked) from the StationDateHandle — compared to the stations' local dates.
             since_filter.value,
             until_filter.value,
+            (lot_filter.value or "").strip() or None,
         )
 
     # ---------------------------------------------------------------------------
@@ -179,16 +174,29 @@ async def metrics_page(
     # containers are assigned inside the chrome-building block below).
     # ---------------------------------------------------------------------------
 
+    day_label_cache: dict[str, Any] = {"key": None, "value": ""}
+
+    async def _day_label() -> str:
+        """The station-day label for the current filters, read once per filter change."""
+        _, part_, station_, since_, until_, _ = _filter_args()
+        key = (tuple(part_ or ()), tuple(station_ or ()), since_, until_)
+        if day_label_cache["key"] != key:
+            day_label_cache["value"] = await run.io_bound(
+                _fetch_day_label, data_dir, part_, station_, since_, until_
+            )
+            day_label_cache["key"] = key
+        return day_label_cache["value"]
+
     async def _load_yield() -> None:
         if summary_container is None:
             return
         render_skeleton(summary_container, "h-24")
         render_skeleton(trend_chart_container, "h-64")
         render_skeleton(time_stats_container, "h-32")
-        phase_, part_, station_, since_, until_ = _filter_args()
+        phase_, part_, station_, since_, until_, lot_ = _filter_args()
         try:
             data = await run.io_bound(
-                _fetch_yield_data, data_dir, phase_, part_, station_, since_, until_
+                _fetch_yield_data, data_dir, phase_, part_, station_, since_, until_, lot_
             )
         except (OSError, ValueError, RuntimeError) as exc:
             summary_container.clear()
@@ -202,14 +210,11 @@ async def metrics_page(
             outcomes = await run.io_bound(_fetch_run_level_counts, data_dir)
             summary_container.clear()
             _render_run_level_fallback_body(summary_container, outcomes)
-            if phase_ == ["all"]:
-                scope_msg = "No runs in the selected window (all phases). Widen the date range."
+            if phase_ is None or _PHASE_ALL in phase_:
+                scope_msg = "No runs in the selected window. Widen the date range."
             else:
-                phase_label = ", ".join(phase_) if phase_ else "production"
                 scope_msg = (
-                    f"No {phase_label} runs in the selected window. Metrics are "
-                    "per-phase — development is mock / dirty-git data, excluded "
-                    "unless you clear the Phase filter (= all phases). Change the "
+                    f"No {', '.join(phase_)} runs in the selected window. Change the "
                     "Phase filter or widen the date range."
                 )
             render_empty_card(trend_chart_container, "Yield trend", scope_msg)
@@ -230,16 +235,16 @@ async def metrics_page(
             data["dpmo"],
             data["dppm"],
         )
-        _render_trend_chart(trend_chart_container, data["trend_data"])
+        _render_trend_chart(trend_chart_container, data["trend_data"], await _day_label())
         _render_time_stats(time_stats_container, data["time_stats"])
 
     async def _load_ppk() -> None:
         if ppk_table_container is None:
             return
         render_skeleton(ppk_table_container, "h-48")
-        phase_, part_, station_, since_, until_ = _filter_args()
+        phase_, part_, station_, since_, until_, lot_ = _filter_args()
         data = await run.io_bound(
-            _fetch_yield_data, data_dir, phase_, part_, station_, since_, until_
+            _fetch_yield_data, data_dir, phase_, part_, station_, since_, until_, lot_
         )
         if data is None:
             render_empty_card(
@@ -255,10 +260,10 @@ async def metrics_page(
         if pareto_chart_container is None or pareto_group_select is None:
             return
         render_skeleton(pareto_chart_container, "h-64")
-        phase_, part_, station_, since_, until_ = _filter_args()
+        phase_, part_, station_, since_, until_, lot_ = _filter_args()
         group_by = pareto_group_select.value or "part"
         rows, title, subtitle, bucket_label = await run.io_bound(
-            _fetch_pareto_data, data_dir, group_by, phase_, part_, station_, since_, until_
+            _fetch_pareto_data, data_dir, group_by, phase_, part_, station_, since_, until_, lot_
         )
         _render_pareto_chart(
             pareto_chart_container,
@@ -272,17 +277,17 @@ async def metrics_page(
         if retest_container is None:
             return
         render_skeleton(retest_container, "h-48")
-        phase_, part_, station_, since_, until_ = _filter_args()
+        phase_, part_, station_, since_, until_, lot_ = _filter_args()
         rows = await run.io_bound(
-            _safe_metric_query, data_dir, phase_, part_, station_, since_, until_, "retest"
+            _safe_metric_query, data_dir, phase_, part_, station_, since_, until_, "retest", lot_
         )
-        _render_retest_body(retest_container, rows)
+        _render_retest_body(retest_container, rows, await _day_label())
 
     async def _load_time_loss() -> None:
         if time_loss_container is None:
             return
         render_skeleton(time_loss_container, "h-48")
-        phase_, part_, station_, since_, until_ = _filter_args()
+        phase_, part_, station_, since_, until_, lot_ = _filter_args()
         rows = await run.io_bound(
             _safe_metric_query,
             data_dir,
@@ -292,14 +297,15 @@ async def metrics_page(
             since_,
             until_,
             "time_loss",
+            lot_,
         )
-        _render_time_loss_body(time_loss_container, rows)
+        _render_time_loss_body(time_loss_container, rows, await _day_label())
 
     async def _load_assets() -> None:
         if assets_container is None:
             return
         render_skeleton(assets_container, "h-32")
-        _, _, _, since_, until_ = _filter_args()
+        _, _, _, since_, until_, _ = _filter_args()
         pairs = await run.io_bound(_compute_instrument_utilization, data_dir, since_, until_)
         _render_assets_body(assets_container, pairs)
 
@@ -345,8 +351,32 @@ async def metrics_page(
         }
     )
 
+    def _apply_development_banner() -> None:
+        """Show the chip or the note for the rule's state and the active tab."""
+        if development_chip is None or development_note is None or tabs is None:
+            return
+        chip, note = _development_banner_visibility(
+            development_view["value"], str(tabs.value or "Yield")
+        )
+        development_chip.set_visibility(chip)
+        development_note.set_visibility(note)
+
+    async def _update_development_chip() -> None:
+        """Read what the development rule does for the current filters, then show it."""
+        phase_, part_, station_, since_, until_, lot_ = _filter_args()
+        development_view["value"] = await run.io_bound(
+            _fetch_development_view, data_dir, phase_, part_, station_, since_, until_, lot_
+        )
+        _apply_development_banner()
+
+    async def _include_development_click() -> None:
+        """The chip's click: include development by setting Phase to every phase (its change
+        handler refreshes the URL, the chip and the tab)."""
+        phase_filter.value = _include_development()
+
     async def _do_refresh() -> None:
         update_url()
+        await _update_development_chip()
         await _load_active_tab()
 
     # Event handlers — async def so NiceGUI preserves client/slot context.
@@ -359,6 +389,11 @@ async def metrics_page(
 
     async def _on_tab_change(_: Any) -> None:
         update_url()
+        _apply_development_banner()
+        await _load_active_tab()
+
+    async def _first_load() -> None:
+        await _update_development_chip()
         await _load_active_tab()
 
     # ---------------------------------------------------------------------------
@@ -377,15 +412,13 @@ async def metrics_page(
         # screenshots.py). Don't drop them without updating that
         # script's MANIFEST.
         with ui.row().classes("gap-4 flex-wrap w-full").props('data-testid="metrics-filters"'):
-            valid_phases = ["development", "validation", "characterization", "production"]
-            initial_phase = [p for p in phase if p in valid_phases]
             phase_filter = multi_select_filter(
                 "Phase",
-                valid_phases,
+                _PHASE_OPTIONS,
                 initial_phase,
                 on_change=_on_filter_change,
                 classes="w-56",
-                placeholder="Phase (defaults to production)",
+                placeholder="Phase (development hidden when other phases exist)",
             )
 
             initial_part = [p for p in part if p in parts]
@@ -408,20 +441,25 @@ async def metrics_page(
                 placeholder="All stations",
             )
 
-            lot_filter = ui.input(
-                label="Lot (optional)",
-                value=lot,
-                placeholder="Leave blank for all",
-            ).classes("w-40")
+            lot_filter = (
+                ui.input(
+                    label="Lot (optional)",
+                    value=lot,
+                    placeholder="Leave blank for all",
+                    on_change=_on_filter_change,
+                )
+                .classes("w-40")
+                .props("debounce=500")
+            )
 
-            since_filter = utc_date_input(
+            since_filter = station_date_input(
                 "Since (optional)",
                 value=since or None,
                 on_change=_on_filter_change,
                 classes="w-40",
             )
 
-            until_filter = utc_date_input(
+            until_filter = station_date_input(
                 "Until (optional)",
                 value=until or None,
                 on_change=_on_filter_change,
@@ -429,6 +467,24 @@ async def metrics_page(
             )
 
             ui.button("Refresh", icon="refresh", on_click=_on_filter_change).props("outline")
+
+            development_chip = (
+                ui.chip(
+                    _DEVELOPMENT_HIDDEN_LABEL,
+                    icon="visibility_off",
+                    on_click=_include_development_click,
+                )
+                .props('data-testid="metrics-development-hidden"')
+                .classes("self-center")
+            )
+            development_chip.tooltip("Click to include development runs")
+            development_chip.set_visibility(False)
+            development_note = (
+                ui.label(_DEVELOPMENT_ONLY_NOTE)
+                .props('data-testid="metrics-development-only"')
+                .classes("self-center text-sm text-slate-600")
+            )
+            development_note.set_visibility(False)
 
         with ui.tabs(on_change=_on_tab_change).classes("w-full") as tabs:
             yield_tab = ui.tab("Yield", icon="check_circle")
@@ -487,7 +543,7 @@ async def metrics_page(
         render_skeleton(container, height)
 
     # First data load fires after the page renders.
-    ui.timer(0.0, _load_active_tab, once=True)
+    ui.timer(0.0, _first_load, once=True)
 
     # Live updates: only run.ended matters — aggregations are over completed runs.
     try:
@@ -502,6 +558,76 @@ async def metrics_page(
 # ---------------------------------------------------------------------------
 
 
+_PHASES = ["development", "validation", "characterization", "production"]
+# The Phase filter's "every phase" value: what the chip sets, and what the URL carries as
+# ``phase=all``. The queries read it as no phase filter.
+_PHASE_ALL = "all"
+_PHASE_OPTIONS = [_PHASE_ALL, *_PHASES]
+_DEVELOPMENT_HIDDEN_LABEL = "development hidden"
+_DEVELOPMENT_ONLY_NOTE = "Showing development runs. None are production or validation yet."
+
+DevelopmentView = Literal["hidden", "only", "none"]
+"""What the development rule does for the current filters: ``hidden`` (development runs are
+left out), ``only`` (development is all the view holds, so it is shown) or ``none`` (a phase
+is picked, or the view is empty)."""
+
+
+def _initial_filter_state(
+    phases: list[str], since: str, now: datetime | None = None
+) -> tuple[list[str], str]:
+    """The Phase and Since the page opens with: the URL's phases (known ones only; none is
+    forced, so the development rule decides) and its Since, defaulting to 30 days ago."""
+    if not since:
+        since = ((now or datetime.now(UTC)) - timedelta(days=30)).date().isoformat()
+    return [p for p in phases if p in _PHASE_OPTIONS], since
+
+
+def _include_development() -> list[str]:
+    """The Phase the chip's click sets: every phase, development included."""
+    return [_PHASE_ALL]
+
+
+def _development_banner_visibility(view: DevelopmentView, active_tab: str) -> tuple[bool, bool]:
+    """(chip shown, note shown) for the rule's state and the active tab. The Assets tab does
+    not use the Phase filter, so it shows neither."""
+    if active_tab == "Assets":
+        return False, False
+    return view == "hidden", view == "only"
+
+
+def _fetch_development_view(
+    data_dir: str,
+    phase: str | list[str] | None,
+    part: str | list[str] | None,
+    station: str | list[str] | None,
+    since: str | None,
+    until: str | None,
+    lot: str | list[str] | None = None,
+) -> DevelopmentView:
+    """What the development rule does for these filters (the chip's and the note's state)."""
+    try:
+        with MeasurementsQuery(_data_dir=data_dir) as q:
+            filters = {
+                "part": part,
+                "station": station,
+                "phase": phase,
+                "since": since,
+                "until": until,
+                "lot": lot,
+            }
+            if q.development_hidden(**filters):
+                return "hidden"
+            return "only" if q.only_development_in_view(**filters) else "none"
+    except (OSError, ValueError, RuntimeError):
+        return "none"
+
+
+def _phase_query_arg(selected: list[str]) -> list[str] | None:
+    """The phase argument of a metrics query: the picked phases, or ``None`` when none are
+    picked so the query's own rule applies (development hidden only when other phases exist)."""
+    return selected or None
+
+
 def _fetch_yield_data(
     data_dir: str,
     phase: str | list[str] | None,
@@ -509,6 +635,7 @@ def _fetch_yield_data(
     station: str | list[str] | None,
     since: str | None,
     until: str | None,
+    lot: str | list[str] | None = None,
 ) -> MetricsDashboardData | None:
     """Compute all yield dashboard data. Returns None when filters match no data."""
     with MeasurementsQuery(_data_dir=data_dir) as store:
@@ -518,6 +645,7 @@ def _fetch_yield_data(
             phase=phase,
             since=since,
             until=until,
+            lot=lot,
         )
         if overall is None:
             return None
@@ -536,6 +664,7 @@ def _fetch_yield_data(
             phase=phase,
             since=since,
             until=until,
+            lot=lot,
         )
 
         trend_data = store.trend(
@@ -545,6 +674,7 @@ def _fetch_yield_data(
             since=since,
             until=until,
             period="day",
+            lot=lot,
         )
 
     time_stats = {
@@ -586,6 +716,7 @@ def _fetch_pareto_data(
     station: str | list[str] | None,
     since: str | None,
     until: str | None,
+    lot: str | list[str] | None = None,
 ) -> tuple[list[dict[str, Any]], str, str, str]:
     """Fetch pareto rows for the selected lens. Returns (rows, title, subtitle, bucket_label).
 
@@ -601,6 +732,7 @@ def _fetch_pareto_data(
                     phase=phase,
                     part=part,
                     station=station,
+                    lot=lot,
                     since=since,
                     until=until,
                 )
@@ -622,6 +754,7 @@ def _fetch_pareto_data(
                     since=since,
                     until=until,
                     top_n=15,
+                    lot=lot,
                 )
         except (OSError, ValueError, RuntimeError):
             raw = []
@@ -640,6 +773,7 @@ def _fetch_pareto_data(
                     phase=phase,
                     part=part,
                     station=station,
+                    lot=lot,
                     since=since,
                     until=until,
                 )
@@ -661,6 +795,7 @@ def _safe_metric_query(
     since: str | None,
     until: str | None,
     method: str,
+    lot: str | list[str] | None = None,
 ) -> list[Any]:
     """Run a MeasurementsQuery method, returning [] on any failure."""
     try:
@@ -673,6 +808,7 @@ def _safe_metric_query(
                 since=since,
                 until=until,
                 period="day",
+                lot=lot,
             )
     except (OSError, ValueError, RuntimeError):
         return []
@@ -958,7 +1094,24 @@ def _render_ppk_table(container: Any, ppk_data: list[Any]) -> None:
             )
 
 
-def _render_trend_chart(container: Any, trend_data: list[Any]) -> None:
+def _fetch_day_label(
+    data_dir: str,
+    part: list[str] | None,
+    station: list[str] | None,
+    since: str | None,
+    until: str | None,
+) -> str:
+    """The station-day label for the page's filters: the picked parts and stations narrow it."""
+    with MeasurementsQuery(_data_dir=data_dir) as q:
+        return q.station_day_label(
+            part=part,
+            station=station,
+            since=since or None,
+            until=until or None,
+        ).label
+
+
+def _render_trend_chart(container: Any, trend_data: list[Any], day_label: str) -> None:
     """Render yield trend over time."""
     container.clear()
 
@@ -976,7 +1129,13 @@ def _render_trend_chart(container: Any, trend_data: list[Any]) -> None:
             ui.echart(
                 {
                     "tooltip": {"trigger": "axis"},
-                    "xAxis": {"type": "category", "data": dates},
+                    "xAxis": {
+                        "type": "category",
+                        "data": dates,
+                        "name": day_label,
+                        "nameLocation": "middle",
+                        "nameGap": 28,
+                    },
                     "yAxis": {
                         "type": "value",
                         "min": 0,
@@ -1025,7 +1184,7 @@ def _time_stat_card(label: str, value: str) -> None:
         ui.label(value).classes("text-xl font-bold text-slate-800 mt-1")
 
 
-def _render_retest_body(container: Any, rows: list[Any]) -> None:
+def _render_retest_body(container: Any, rows: list[Any], day_label: str) -> None:
     """Render the Retest tab from pre-fetched rows."""
     container.clear()
     if not rows:
@@ -1051,7 +1210,7 @@ def _render_retest_body(container: Any, rows: list[Any]) -> None:
                 "xAxis": {
                     "type": "category",
                     "data": [str(r.period) for r in rows],
-                    "name": "period",
+                    "name": day_label,
                     "nameLocation": "middle",
                     "nameGap": 28,
                 },
@@ -1070,7 +1229,7 @@ def _render_retest_body(container: Any, rows: list[Any]) -> None:
             }
         ).classes("w-full h-72")
         columns = [
-            {"name": "period", "label": "Period", "field": "period", "align": "left"},
+            {"name": "period", "label": day_label, "field": "period", "align": "left"},
             {"name": "serials", "label": "Serials", "field": "serials", "align": "right"},
             {"name": "retested", "label": "Retested", "field": "retested", "align": "right"},
             {"name": "rate", "label": "Rate", "field": "rate", "align": "right"},
@@ -1098,7 +1257,7 @@ def _render_retest_body(container: Any, rows: list[Any]) -> None:
         )
 
 
-def _render_time_loss_body(container: Any, rows: list[Any]) -> None:
+def _render_time_loss_body(container: Any, rows: list[Any], day_label: str) -> None:
     """Render the Time-loss tab from pre-fetched rows."""
     container.clear()
     if not rows:
@@ -1124,7 +1283,7 @@ def _render_time_loss_body(container: Any, rows: list[Any]) -> None:
                 "xAxis": {
                     "type": "category",
                     "data": [str(r.period) for r in rows],
-                    "name": "period",
+                    "name": day_label,
                     "nameLocation": "middle",
                     "nameGap": 28,
                 },
@@ -1155,7 +1314,7 @@ def _render_time_loss_body(container: Any, rows: list[Any]) -> None:
             }
         ).classes("w-full h-72")
         columns = [
-            {"name": "period", "label": "Period", "field": "period", "align": "left"},
+            {"name": "period", "label": day_label, "field": "period", "align": "left"},
             {"name": "total", "label": "Total (s)", "field": "total", "align": "right"},
             {"name": "pass", "label": "Pass (s)", "field": "pass_s", "align": "right"},
             {"name": "fail", "label": "Fail (s)", "field": "fail_s", "align": "right"},
@@ -1186,6 +1345,7 @@ def _render_assets_body(container: Any, pairs: list[dict[str, Any]]) -> None:
             container,
             "Asset utilization",
             "No instrument lifecycle events recorded in the selected window. "
+            "On this tab Since and Until are UTC dates. "
             "Pages that drive instruments emit ``InstrumentConnected`` / "
             "``InstrumentDisconnected`` events automatically.",
         )
@@ -1196,7 +1356,8 @@ def _render_assets_body(container: Any, pairs: list[dict[str, Any]]) -> None:
             ui.label("Asset utilization").classes("font-semibold")
             ui.label(
                 "Instrument time-connected over the selected window. "
-                "Filters Phase / Part / Station don't apply here — "
+                "On this tab Since and Until are UTC dates. "
+                "Filters Phase / Part / Station / Lot don't apply here — "
                 "instruments are keyed by role + resource, not by run context."
             ).classes("text-xs text-slate-500")
         columns = [

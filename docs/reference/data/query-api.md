@@ -58,7 +58,7 @@ Return all runs sharing a ``session_id`` (multi-UUT siblings).
 
 ### `RunsQuery.pareto` {#runsquery-pareto}
 
-`pareto(*, group_by: str = 'uut_part_number', top_n: int = 10, phase: str | list[str] | None = None, part: str | list[str] | None = None, station: str | list[str] | None = None, since: str | None = None, until: str | None = None) → list[dict[str, Any]]`
+`pareto(*, group_by: str = 'uut_part_number', top_n: int = 10, phase: str | list[str] | None = None, part: str | list[str] | None = None, station: str | list[str] | None = None, since: str | None = None, until: str | None = None, lot: str | list[str] | None = None) → list[dict[str, Any]]`
 
 Pareto of failing runs grouped by ``group_by`` column.
 
@@ -118,7 +118,7 @@ Return the condition-point (vector) rows for a run.
 
 ### `StepsQuery.pareto` {#stepsquery-pareto}
 
-`pareto(*, top_n: int = 10, phase: str | list[str] | None = None, part: str | list[str] | None = None, station: str | list[str] | None = None, since: str | None = None, until: str | None = None) → list[dict[str, Any]]`
+`pareto(*, top_n: int = 10, phase: str | list[str] | None = None, part: str | list[str] | None = None, station: str | list[str] | None = None, since: str | None = None, until: str | None = None, lot: str | list[str] | None = None) → list[dict[str, Any]]`
 
 Failure pareto of failing steps grouped by ``step_path``.
 
@@ -146,6 +146,18 @@ Read-only client over the runs DuckDB daemon's ``measurements`` view.
 
 Source: `testerkit.analysis.measurements_query`. Import: `from testerkit.queries import MeasurementsQuery`.
 
+### `MeasurementsQuery.development_hidden` {#measurementsquery-development_hidden}
+
+`development_hidden(*, part: str | list[str] | None = None, station: str | list[str] | None = None, phase: str | list[str] | None = None, since: str | None = None, until: str | None = None, lot: str | list[str] | None = None) → bool`
+
+Whether the analytics hide ``development`` for these filters: no phase given and the data in view holds another phase (what a "development hidden" chip reports).
+
+### `MeasurementsQuery.only_development_in_view` {#measurementsquery-only_development_in_view}
+
+`only_development_in_view(*, part: str | list[str] | None = None, station: str | list[str] | None = None, phase: str | list[str] | None = None, since: str | None = None, until: str | None = None, lot: str | list[str] | None = None) → bool`
+
+Whether, with no phase given, the analytics show ``development`` because it is the only phase the data in view holds (and the view holds some).
+
 ### `MeasurementsQuery.close` {#measurementsquery-close}
 
 `close() → None`
@@ -154,43 +166,43 @@ Release daemon ref and close Flight client.
 
 ### `MeasurementsQuery.yield_summary` {#measurementsquery-yield_summary}
 
-`yield_summary(*, part: str | list[str] | None = None, station: str | list[str] | None = None, phase: str | list[str] | None = None, since: str | None = None, until: str | None = None, period: str = 'day') → list[YieldRow]`
+`yield_summary(*, part: str | list[str] | None = None, station: str | list[str] | None = None, phase: str | list[str] | None = None, since: str | None = None, until: str | None = None, period: str = 'day', lot: str | list[str] | None = None) → list[YieldRow]`
 
 Yield summary: FPY, final yield, run counts, duration stats.
 
 ### `MeasurementsQuery.yield_overall` {#measurementsquery-yield_overall}
 
-`yield_overall(*, part: str | list[str] | None = None, station: str | list[str] | None = None, phase: str | list[str] | None = None, since: str | None = None, until: str | None = None) → YieldRow | None`
+`yield_overall(*, part: str | list[str] | None = None, station: str | list[str] | None = None, phase: str | list[str] | None = None, since: str | None = None, until: str | None = None, lot: str | list[str] | None = None) → YieldRow | None`
 
 Pooled yield metrics over the entire filtered set — no part/station/period grouping.
 
 ### `MeasurementsQuery.pareto` {#measurementsquery-pareto}
 
-`pareto(*, part: str | list[str] | None = None, station: str | list[str] | None = None, phase: str | list[str] | None = None, since: str | None = None, until: str | None = None, top_n: int = 10) → list[ParetoRow]`
+`pareto(*, part: str | list[str] | None = None, station: str | list[str] | None = None, phase: str | list[str] | None = None, since: str | None = None, until: str | None = None, top_n: int = 10, lot: str | list[str] | None = None) → list[ParetoRow]`
 
 Failure pareto analysis: top failure modes by count.
 
 ### `MeasurementsQuery.ppk` {#measurementsquery-ppk}
 
-`ppk(field: str | FieldRef | None = None, *, part: str | list[str] | None = None, station: str | list[str] | None = None, phase: str | list[str] | None = None, since: str | None = None, until: str | None = None, min_samples: int = 10) → list[PpkRow]`
+`ppk(field: str | FieldRef | None = None, *, part: str | list[str] | None = None, station: str | list[str] | None = None, phase: str | list[str] | None = None, since: str | None = None, until: str | None = None, min_samples: int = 10, lot: str | list[str] | None = None) → list[PpkRow]`
 
 Process performance (Ppk/Pp) per measurement.
 
 ### `MeasurementsQuery.trend` {#measurementsquery-trend}
 
-`trend(*, part: str | list[str] | None = None, station: str | list[str] | None = None, phase: str | list[str] | None = None, since: str | None = None, until: str | None = None, period: str = 'day') → list[TrendRow]`
+`trend(*, part: str | list[str] | None = None, station: str | list[str] | None = None, phase: str | list[str] | None = None, since: str | None = None, until: str | None = None, period: str = 'day', lot: str | list[str] | None = None) → list[TrendRow]`
 
 Yield trend over time.
 
 ### `MeasurementsQuery.retest` {#measurementsquery-retest}
 
-`retest(*, part: str | list[str] | None = None, station: str | list[str] | None = None, phase: str | list[str] | None = None, since: str | None = None, until: str | None = None, period: str = 'day') → list[RetestRow]`
+`retest(*, part: str | list[str] | None = None, station: str | list[str] | None = None, phase: str | list[str] | None = None, since: str | None = None, until: str | None = None, period: str = 'day', lot: str | list[str] | None = None) → list[RetestRow]`
 
 Retest rates: how often UUTs require multiple attempts.
 
 ### `MeasurementsQuery.time_loss` {#measurementsquery-time_loss}
 
-`time_loss(*, part: str | list[str] | None = None, station: str | list[str] | None = None, phase: str | list[str] | None = None, since: str | None = None, until: str | None = None, period: str = 'day') → list[TimeLossRow]`
+`time_loss(*, part: str | list[str] | None = None, station: str | list[str] | None = None, phase: str | list[str] | None = None, since: str | None = None, until: str | None = None, period: str = 'day', lot: str | list[str] | None = None) → list[TimeLossRow]`
 
 Time lost to failures and errors.
 
@@ -217,6 +229,42 @@ Distribution of one field's values, bucketed into ``bins`` bins.
 `latest_run_limits(*, x: str | FieldRef, filters: FilterSet | None = None) → list[LimitBandRow]`
 
 Limit envelope from the most recent run, keyed by the chart's X.
+
+### `MeasurementsQuery.input_set_cells` {#measurementsquery-input_set_cells}
+
+`input_set_cells(request: InputSetCellsRequest) → list[InputSetCell]`
+
+Cells of one measurement identity over a window of station days.
+
+### `MeasurementsQuery.input_set_days` {#measurementsquery-input_set_days}
+
+`input_set_days(request: InputSetCellsRequest) → list[MeasurementDaySummaryRow]`
+
+The cells of :meth:`input_set_cells` one station day at a time: the day rows of the local ``measurements_day_summary`` view under the same filters (no default phase filter, final attempts unless ``request.include_retried``), unfolded, oldest day first. A cell's trend is its rows across the days.
+
+### `MeasurementsQuery.input_sets` {#measurementsquery-input_sets}
+
+`input_sets(identity: MeasurementIdentity) → list[InputSetsCatalogRow]`
+
+The input sets seen on one measurement identity: each one's short code (the ``input_set_code`` a cell carries) and its full canonical set, a JSON list of input entries (name, pin, typed value, unit). Read from the local ``input_sets_catalog`` view; count-free and all-time.
+
+### `MeasurementsQuery.measurement_identities` {#measurementsquery-measurement_identities}
+
+`measurement_identities(*, part: str | None = None, station: str | None = None) → list[MeasurementCombinationsCatalogRow]`
+
+The measurement identities (step, name, characteristic ID, pin) seen on each part and station, narrowed to ``part`` and ``station`` when given. Count-free and all-time; the picker's catalog.
+
+### `MeasurementsQuery.station_day_label` {#measurementsquery-station_day_label}
+
+`station_day_label(*, part: str | list[str] | None = None, station: str | list[str] | None = None, since: str | None = None, until: str | None = None) → StationDayLabel`
+
+The label for the station days of the runs of ``part`` and ``station`` (each a value or a list of values; each narrows when given and non-empty; exact match) whose station day falls in ``since`` .. ``until`` (``YYYY-MM-DD``, inclusive; the same station days as the view's window): ``Day (station time, America/Los_Angeles)`` for one zone name, ``Day (station time, UTC−07:00)`` for one offset and no name, ``Day (station time)`` for offsets that differ across a DST change, ``Day (each station's local time)`` for several zones, and ``UTC day`` when none of the runs recorded an offset. When only some runs recorded one, ``; older runs in UTC`` ends the parenthesis (``Day (station time, America/Los_Angeles; older runs in UTC)``). Runs outside the window add nothing, so older runs before ``since`` do not add that suffix. All-time when no bound is given.
+
+### `MeasurementsQuery.input_set_values` {#measurementsquery-input_set_values}
+
+`input_set_values(request: InputSetValuesRequest) → list[InputSetValueRow]`
+
+The raw measurement rows of one input set (``request.input_set_code``).
 
 ### `MeasurementsQuery.distinct_values` {#measurementsquery-distinct_values}
 

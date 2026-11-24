@@ -1,6 +1,8 @@
 """Tests for EventLog writer and subscriber dispatch."""
 
 import json
+import sys
+import threading
 from uuid import uuid4
 
 import pyarrow as pa
@@ -174,3 +176,58 @@ class TestEventLog:
         assert date_dirs == [expected_date], (
             f"Expected UTC date dir '{expected_date}', got {date_dirs}"
         )
+
+
+class TestEventOffsets:
+    """event_offset is this writer's position in its file: dense and in file order.
+
+    The forwarder's cursor and the server's per-writer high-water mark both
+    advance past everything at or below the last offset they saw, so a row
+    written after a higher offset, or an offset with no row, is lost.
+    """
+
+    def test_concurrent_emits_reach_the_file_in_offset_order(self, tmp_path):
+        log = EventLog(tmp_path / "events", uuid4(), flush_threshold=3)
+        threads, per_thread = 8, 100
+        old_interval = sys.getswitchinterval()
+        sys.setswitchinterval(1e-6)  # force thread switches between offset and append
+        try:
+            workers = [
+                threading.Thread(
+                    target=lambda: [
+                        log.emit(RunStarted(station_id="st1", uut_serial_number="SN"))
+                        for _ in range(per_thread)
+                    ]
+                )
+                for _ in range(threads)
+            ]
+            for w in workers:
+                w.start()
+            for w in workers:
+                w.join()
+        finally:
+            sys.setswitchinterval(old_interval)
+        log.close()
+
+        table = ipc.open_stream(pa.OSFile(str(log.path), "rb")).read_all()
+        offsets = table.column("event_offset").to_pylist()
+        assert offsets == list(range(threads * per_thread))
+
+    def test_event_that_fails_to_build_takes_no_offset(self, tmp_path, monkeypatch):
+        log = EventLog(tmp_path / "events", uuid4())
+        log.emit(RunStarted(station_id="st1", uut_serial_number="SN1"))
+
+        def boom(self):
+            raise RuntimeError("payload failed")
+
+        with monkeypatch.context() as m:
+            m.setattr(RunStarted, "typed_payload_values", boom)
+            try:
+                log.emit(RunStarted(station_id="st1", uut_serial_number="SN2"))
+            except RuntimeError:
+                pass
+        log.emit(RunStarted(station_id="st1", uut_serial_number="SN3"))
+        log.close()
+
+        table = ipc.open_stream(pa.OSFile(str(log.path), "rb")).read_all()
+        assert table.column("event_offset").to_pylist() == [0, 1]

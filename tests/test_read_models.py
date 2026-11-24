@@ -22,6 +22,7 @@ daemon).
 from __future__ import annotations
 
 import dataclasses
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -342,6 +343,24 @@ _RAW_SOURCE = "(SELECT *, CAST(NULL AS VARCHAR) AS filename FROM run_src)"
         (read_models.runs_catalog_select(_RAW_SOURCE), read_models.RUNS_CATALOG_COLUMNS),
         (mp.inputs_projection_select(_RAW_SOURCE), mp.IO_TABLE_COLUMNS),
         (mp.outputs_projection_select(_RAW_SOURCE), mp.IO_TABLE_COLUMNS),
+        (read_models.runs_at_rest_select(_RAW_SOURCE), read_models.RUNS_AT_REST_COLUMNS),
+        (read_models.steps_at_rest_select(_RAW_SOURCE), read_models.STEPS_AT_REST_COLUMNS),
+        (
+            read_models.measurements_at_rest_select(_RAW_SOURCE),
+            read_models.MEASUREMENTS_AT_REST_COLUMNS,
+        ),
+        (
+            read_models.measurements_run_summary_select(_RAW_SOURCE),
+            read_models.MEASUREMENTS_RUN_SUMMARY_COLUMNS,
+        ),
+        (
+            read_models.input_sets_catalog_select(_RAW_SOURCE),
+            read_models.INPUT_SETS_CATALOG_COLUMNS,
+        ),
+        (
+            read_models.measurement_combinations_catalog_select(_RAW_SOURCE),
+            read_models.MEASUREMENT_COMBINATIONS_CATALOG_COLUMNS,
+        ),
         (
             # inputs_measurements_catalog_select's two args must already be
             # projected relations (inputs_projection_select /
@@ -713,3 +732,1082 @@ def test_fingerprint_changes_when_columns_change(monkeypatch: pytest.MonkeyPatch
 
     after = read_models.read_model_fingerprint("runs_catalog")
     assert before != after
+
+
+# --------------------------------------------------------------------------- #
+# At-rest models (docs/48 D27)                                                #
+# --------------------------------------------------------------------------- #
+
+# Fingerprints of every pre-existing model, pinned in full. The Firestore
+# `runs` collection is keyed by the full `runs` model's fingerprint and the live
+# BigQuery tables by the slim models', so none of these may move when at-rest
+# models are added (a change forks the collection / orphans the tables).
+_PINNED_FINGERPRINTS: dict[str, str] = {
+    "runs": "83cda8c792ba0906141ab33cfb1eeba8f477daeebb215cf138044bd2255aa70e",
+    "steps": "6a7dbc6eba4c6bd4128b8fce27bff18c198a4863368268b239d3beea09a6cded",
+    "vectors": "f364b5011a251a1c0eedc15c7cb26536d2288575ca6897831df4ec32a044e9bf",
+    "measurements": "9a6326405d55a222ab942fe9eaf1c15cd53ba8fac3cfc65f50a86cae8665f94e",
+    "inputs": "3e277baa5d9baa5bb2900b316e4ed04ae31e27ed7104d41729a67ac733a8f6e5",
+    "outputs": "6963fdadb864cc78abe0eb4705e0ecba15de3d7cd4dadaf0c9af18e36f75b434",
+    "measurements_slim": "a9c309e73775cff718e9f0e74a4964af122ef9471802d94212f17b40c0572210",
+    "runs_slim": "2ad84d27a7aa39cf90ad0a284f0dd964ce8de6a3c9737138bd1183862c37c499",
+    "steps_slim": "f457fd34e6c1e9b327c28a686a561b4eab58c5b171f9251c6c26c75113c6ae6a",
+    "steps_catalog": "152fa4cb2c8d89d07c34b32e420caa3f84a925bcb1035bbed8b65d7799f6a0ff",
+    "inputs_catalog": "f806c24493dd077259dc484852951621b9010a28addcf9a57c49c30522605715",
+    "outputs_catalog": "7b5002cf6939f295fbfbf85fcf223c54a4b7934b23a8a19c955bade553e2dcd3",
+    "runs_catalog": "f0341048639c0e236820e37d1a925b66411fbaaaf9e567b3ab17d662f28e18fd",
+}
+# D28 P1b: the two run fields `station_utc_offset_minutes` and `station_timezone` joined the
+# run projection and the shared run-context columns (owner ruling, docs/48 2026-11-21), so these
+# models' SQL and columns moved on purpose; the pins above were updated with them (before:
+# runs c232ac22..., steps bfd8f86e..., vectors 5d7c0777..., measurements 7234e02e...,
+# measurements_slim af777c5f..., runs_slim d0b22fd7..., steps_slim 94f5d398..., steps_catalog
+# d6fbe233...). Fifteen models moved in all: those eight, `measurements_catalog`, the three D28
+# models below that read run context, and the three at-rest models (not pinned). Each forks its
+# server store (`X__{fp8}`), so the cloud re-derives at the P3a rollout; the local index
+# rebuilds once.
+
+# D28 P1: these two catalogs' identity grew `characteristic_id` and `uut_pin` (the
+# four-field measurement identity: step + name + characteristic ID + pin), so their
+# fingerprints moved on purpose. Before: measurements_catalog
+# fbc00ed9c65c34c7b9c9b04997ebeb9291f3fdd54c879206b67cf49b983828fa, inputs_measurements_catalog
+# fcd721687d49fc08b379ff5cc4a649854634af5510e2a3782c39569db700e1dc. Each forks its Firestore
+# collection (`X__{fp8}`), so the server backfills and flips a pointer.
+_MOVED_FINGERPRINTS: dict[str, str] = {
+    "measurements_catalog": "6bc308d9e5b744a9710b06dae8f315571e8fd7bd76cd6b99d8813f6a9e178a40",
+    "inputs_measurements_catalog": (
+        "4e76b7140a458c7f122f856e3ef6d5b897bcfed550bed9aa92162bb095bc5110"
+    ),
+}
+
+# D28 P1's new models, pinned in full.
+_D28_MODELS: dict[str, str] = {
+    "measurements_run_summary": "ab58efb95083aacce35c4be3fbfe0335d783d2f0e230319b65361df11e4bdacf",
+    "measurements_day_summary": "470134e587c2a5dc38ac3607bb1f0e3b27697732539fbdfa50b7368e53d1608c",
+    "input_sets_catalog": "e8fb45dfbf6719e384526112b78be727fa0ad5028c2ea82418df456b77ab2c75",
+    "measurement_combinations_catalog": (
+        "bc5010031a5f1d67eb52372029b0830b2ac37813996179a52c6824164efff77f"
+    ),
+}
+
+_AT_REST_MODELS = (
+    "runs_at_rest",
+    "steps_at_rest",
+    "measurements_at_rest",
+)
+
+
+@pytest.mark.parametrize("name", sorted(_PINNED_FINGERPRINTS))
+def test_existing_read_model_fingerprints_are_pinned(name: str) -> None:
+    assert read_models.read_model_fingerprint(name) == _PINNED_FINGERPRINTS[name]
+
+
+@pytest.mark.parametrize("name", sorted(_MOVED_FINGERPRINTS))
+def test_moved_read_model_fingerprints_are_pinned(name: str) -> None:
+    assert read_models.read_model_fingerprint(name) == _MOVED_FINGERPRINTS[name]
+
+
+@pytest.mark.parametrize("name", sorted(_D28_MODELS))
+def test_d28_read_model_fingerprints_are_pinned(name: str) -> None:
+    assert read_models.read_model_fingerprint(name) == _D28_MODELS[name]
+
+
+def test_registry_holds_pinned_models_plus_the_three_at_rest_models() -> None:
+    assert set(read_models.READ_MODELS) == (
+        set(_PINNED_FINGERPRINTS)
+        | set(_AT_REST_MODELS)
+        | set(_MOVED_FINGERPRINTS)
+        | set(_D28_MODELS)
+    )
+
+
+def test_at_rest_fingerprints_are_distinct_from_every_existing_model() -> None:
+    at_rest = {name: read_models.read_model_fingerprint(name) for name in _AT_REST_MODELS}
+    assert len(set(at_rest.values())) == len(_AT_REST_MODELS)
+    assert not set(at_rest.values()) & set(_PINNED_FINGERPRINTS.values())
+
+
+def test_at_rest_columns_are_local_columns_minus_file_path() -> None:
+    def _names(columns: Any) -> list[str]:
+        return [name for name, _ in columns]
+
+    def _minus_file_path(names: list[str]) -> list[str]:
+        return [name for name in names if name != "file_path"]
+
+    assert _names(read_models.RUNS_AT_REST_COLUMNS) == _minus_file_path(
+        _names(read_models.RUNS_COLUMNS)
+    )
+    assert _names(read_models.STEPS_AT_REST_COLUMNS) == [
+        *_minus_file_path(_names(mp.STEPS_COLUMNS)),
+        "run_started_at",
+    ]
+    assert _names(read_models.MEASUREMENTS_AT_REST_COLUMNS) == [
+        *_minus_file_path(_names(mp.MEASUREMENTS_COLUMNS)),
+        "inputs",
+    ]
+    for columns in (
+        read_models.RUNS_AT_REST_COLUMNS,
+        read_models.STEPS_AT_REST_COLUMNS,
+        read_models.MEASUREMENTS_AT_REST_COLUMNS,
+    ):
+        assert "file_path" not in _names(columns)
+
+    # Types carry over unchanged from the local tuples.
+    runs_types = dict(read_models.RUNS_COLUMNS)
+    for name, kind in read_models.RUNS_AT_REST_COLUMNS:
+        assert kind == runs_types[name]
+    measurement_types = dict(mp.MEASUREMENTS_COLUMNS)
+    for name, kind in read_models.MEASUREMENTS_AT_REST_COLUMNS:
+        if name != "inputs":
+            assert kind == measurement_types[name]
+    assert dict(read_models.MEASUREMENTS_AT_REST_COLUMNS)["inputs"] == (
+        read_models.MEASUREMENT_INPUT_ENTRY_COLUMNS
+    )
+    assert dict(read_models.STEPS_AT_REST_COLUMNS)["run_started_at"] == "TIMESTAMP"
+
+
+def test_at_rest_row_models_match_their_column_tuples() -> None:
+    pairs = (
+        (read_models.RunAtRestRow, read_models.RUNS_AT_REST_COLUMNS),
+        (read_models.StepAtRestRow, read_models.STEPS_AT_REST_COLUMNS),
+        (read_models.MeasurementAtRestRow, read_models.MEASUREMENTS_AT_REST_COLUMNS),
+    )
+    for model, columns in pairs:
+        assert list(model.model_fields) == [name for name, _ in columns]
+
+
+def _dump_without_file_path(row: Any) -> dict[str, Any]:
+    dumped = row.model_dump()
+    dumped.pop("file_path", None)
+    return dumped
+
+
+def _sorted_by(rows: list[dict[str, Any]], key: Any) -> list[dict[str, Any]]:
+    return sorted(rows, key=lambda row: tuple(-1 if v is None else v for v in key(row)))
+
+
+def _grain_key(row: dict[str, Any]) -> tuple:
+    return (
+        row["step_path"],
+        row.get("step_retry"),
+        row.get("vector_index"),
+        row.get("ordinal", 0),
+    )
+
+
+def _assert_rows_equal(actual: list[dict[str, Any]], expected: list[dict[str, Any]], key: Any):
+    assert len(actual) == len(expected)
+    for got, want in zip(_sorted_by(actual, key), _sorted_by(expected, key), strict=True):
+        assert got.keys() == want.keys()
+        _assert_shared_fields_equal(want, got)
+
+
+def test_at_rest_runs_match_run_detail_and_runs_query(scenario: _Scenario) -> None:
+    derived = read_models.derive_run(scenario.path)
+    detail = read_models.run_detail(scenario.path)
+    assert len(derived.runs_at_rest) == 1
+    assert _dump_without_file_path(derived.runs_at_rest[0]) == _dump_without_file_path(detail.run)
+
+    with RunsQuery() as q:
+        local_run = q.get(scenario.run_id)
+    assert local_run is not None
+    _assert_shared_fields_equal(
+        local_run.model_dump(),
+        derived.runs_at_rest[0].model_dump(),
+        ignore=frozenset({"duration_s"}),
+    )
+
+
+def test_at_rest_steps_match_run_detail_and_steps_query(scenario: _Scenario) -> None:
+    derived = read_models.derive_run(scenario.path)
+    detail = read_models.run_detail(scenario.path)
+    expected = [
+        {**_dump_without_file_path(step), "run_started_at": detail.run.started_at}
+        for step in detail.steps
+    ]
+    actual = [row.model_dump() for row in derived.steps_at_rest]
+    assert len(actual) == 4
+    _assert_rows_equal(actual, expected, lambda r: (r["step_path"], r["step_retry"]))
+
+    with StepsQuery() as q:
+        local_steps = q.list_for_run(scenario.run_id)
+    by_key = {(r["step_path"], r["step_retry"]): r for r in actual}
+    assert set(by_key) == {(s.step_path, s.step_retry) for s in local_steps}
+    for local_step in local_steps:
+        _assert_shared_fields_equal(
+            local_step.model_dump(),
+            by_key[(local_step.step_path, local_step.step_retry)],
+            ignore=frozenset({"parent_path", "inputs", "outputs"}),
+        )
+
+
+def test_at_rest_measurements_match_run_detail_with_inputs_nested(scenario: _Scenario) -> None:
+    derived = read_models.derive_run(scenario.path)
+    detail = read_models.run_detail(scenario.path)
+    entry_names = [name for name, _ in read_models.MEASUREMENT_INPUT_ENTRY_COLUMNS]
+
+    def _carrier(row: Any) -> tuple:
+        return (row.step_path, row.step_retry, row.vector_index, row.vector_outer_index)
+
+    inputs_by_carrier: dict[tuple, list[dict[str, Any]]] = {}
+    for input_row in sorted(detail.inputs, key=lambda r: r.ordinal or 0):
+        entry = {name: getattr(input_row, name) for name in entry_names}
+        inputs_by_carrier.setdefault(_carrier(input_row), []).append(entry)
+
+    expected = [
+        {**_dump_without_file_path(m), "inputs": inputs_by_carrier.get(_carrier(m), [])}
+        for m in detail.measurements
+    ]
+    actual = [row.model_dump() for row in derived.measurements_at_rest]
+    assert len(actual) == 5
+    _assert_rows_equal(actual, expected, _grain_key)
+    assert sum(1 for row in actual if row["inputs"]) == 2  # the swept step's two vectors
+
+
+def test_at_rest_measurements_match_local_measurements_and_inputs(scenario: _Scenario) -> None:
+    derived = read_models.derive_run(scenario.path)
+    with RunStore() as store:
+        local_facts = store.get_measurements(scenario.run_id)
+    local_inputs = _query_io_table("inputs", scenario.run_id)
+
+    by_key = {_grain_key(m.model_dump()): m.model_dump() for m in derived.measurements_at_rest}
+    assert set(by_key) == {_grain_key({"step_retry": 0, **fact}) for fact in local_facts}
+    for fact in local_facts:
+        row = by_key[_grain_key({"step_retry": 0, **fact})]
+        _assert_shared_fields_equal(fact, row, ignore=frozenset({"inputs", "outputs"}))
+        carrier = (fact["step_path"], fact.get("vector_index"))
+        want = sorted(
+            (r for r in local_inputs if (r["step_path"], r["vector_index"]) == carrier),
+            key=lambda r: r["ordinal"],
+        )
+        assert [e["ordinal"] for e in row["inputs"]] == [r["ordinal"] for r in want]
+        for entry, local_row in zip(row["inputs"], want, strict=True):
+            _assert_shared_fields_equal(local_row, entry)
+
+
+def test_at_rest_run_started_at_is_the_runs_own_value_on_every_table(
+    scenario: _Scenario,
+) -> None:
+    derived = read_models.derive_run(scenario.path)
+    started_at = derived.runs_at_rest[0].started_at
+    assert started_at is not None
+    for rows in (
+        derived.steps_at_rest,
+        derived.measurements_at_rest,
+    ):
+        assert rows
+        assert {row.run_started_at for row in rows} == {started_at}
+
+
+def test_at_rest_rows_carry_session_id_where_the_local_model_has_it(
+    scenario: _Scenario,
+) -> None:
+    """`session_id` is on the local runs/steps/measurements models (and so on
+    their at-rest rows, never null)."""
+    derived = read_models.derive_run(scenario.path)
+    for rows in (
+        derived.runs_at_rest,
+        derived.steps_at_rest,
+        derived.measurements_at_rest,
+    ):
+        assert rows
+        assert {row.session_id for row in rows} == {scenario.session_id}
+
+
+@pytest.fixture(scope="module")
+def vector_retry_scenario() -> _Scenario:
+    """A run with one in-body retried vector (`vector_index` 0, `retry` 0 then
+    1) whose attempts EACH record a measurement and carry DIFFERENT inputs
+    (vin 3.3 then 5.0) — the case where a key without `vector_retry` fans both
+    attempts' inputs onto both measurements."""
+    acc = EventAccumulator()
+    run_id, session_id = uuid4(), uuid4()
+    acc.on_event(_run_started(run_id, session_id))
+    step = {
+        "session_id": session_id,
+        "run_id": run_id,
+        "step_name": "settle",
+        "step_index": 0,
+        "step_path": "retry/settle",
+    }
+    acc.on_event(StepStarted(**step))
+    for retry, vin, outcome, value in ((0, 3.3, "failed", 0.9), (1, 5.0, "passed", 0.1)):
+        acc.on_event(VectorStarted(**step, vector_index=0, retry=retry, inputs={"vin": vin}))
+        acc.on_event(
+            MeasurementRecorded(
+                **step,
+                vector_index=0,
+                retry=retry,
+                measurement_name="ripple",
+                value=value,
+                unit="V",
+                outcome=outcome,
+            )
+        )
+        acc.on_event(
+            VectorEnded(**step, vector_index=0, retry=retry, outcome=outcome, inputs={"vin": vin})
+        )
+    acc.on_event(StepEnded(**step, outcome="passed"))
+    path = materialize_run_to_parquet(
+        acc, resolve_data_dir() / "runs" / "test-read-models", outcome="passed"
+    )
+    assert path is not None
+    notifier = RunStore()
+    try:
+        notifier.notify_new_run(path)
+    finally:
+        notifier.close()
+    return _Scenario(
+        run_id=str(run_id), session_id=str(session_id), path=path, table=pq.read_table(path)
+    )
+
+
+def test_at_rest_measurements_carry_only_their_own_retry_attempts_inputs(
+    vector_retry_scenario: _Scenario,
+) -> None:
+    """Each retried attempt's measurement row nests only that attempt's inputs,
+    and equals what the local `inputs` table holds for the same vector key
+    (`run_id, step_index, step_path, step_retry, vector_index,
+    vector_outer_index, vector_retry`) — the key local `MeasurementsQuery`
+    joins on."""
+    scenario = vector_retry_scenario
+    derived = read_models.derive_run(scenario.path)
+    rows = sorted(derived.measurements_at_rest, key=lambda r: r.vector_retry or 0)
+    assert [r.vector_retry for r in rows] == [0, 1]
+
+    local_inputs = _query_io_table("inputs", scenario.run_id)
+    assert {r["vector_retry"] for r in local_inputs} == {0, 1}
+    for row in rows:
+        want = [
+            r
+            for r in local_inputs
+            if r["step_index"] == row.step_index
+            and r["step_path"] == row.step_path
+            and r["step_retry"] == row.step_retry
+            and r["vector_index"] == row.vector_index
+            and r["vector_outer_index"] == row.vector_outer_index
+            and r["vector_retry"] == row.vector_retry
+        ]
+        assert len(row.inputs) == len(want) == 1
+        _assert_shared_fields_equal(want[0], row.inputs[0].model_dump())
+    assert [r.inputs[0].value_double for r in rows] == [3.3, 5.0]
+
+
+def test_slim_measurements_fan_out_retry_inputs_known_limitation(
+    vector_retry_scenario: _Scenario,
+) -> None:
+    """Documents slim's known fan-out: `measurements_slim` joins inputs without
+    `vector_retry`, so an in-body retried vector's two attempts put BOTH
+    attempts' inputs on EACH measurement. `measurements_at_rest` fixes this
+    (see the test above); slim keeps it because its fingerprint names live
+    tables. If this fails, slim's join changed and its fingerprint moved."""
+    derived = read_models.derive_run(vector_retry_scenario.path)
+    rows = sorted(derived.measurements, key=lambda r: r.vector_retry or 0)
+    assert [r.vector_retry for r in rows] == [0, 1]
+    for row in rows:
+        assert sorted(e.value_double or 0.0 for e in row.inputs) == [3.3, 5.0]
+
+
+# --------------------------------------------------------------------------- #
+# D28 P1 — input-set catalog, per-run summary, day fold, cell query        #
+# --------------------------------------------------------------------------- #
+
+
+@dataclasses.dataclass
+class _Meas:
+    """One recorded measurement of a synthetic run: its carrier (step, vector,
+    retry counters), its inputs, and its own fields."""
+
+    name: str = "v_out"
+    value: float | None = 1.0
+    step_path: str = "sum/step"
+    step_index: int = 0
+    step_retry: int = 0
+    vector_index: int | None = 0
+    vector_retry: int = 0
+    inputs: dict[str, Any] = dataclasses.field(default_factory=dict)
+    outputs: dict[str, Any] = dataclasses.field(default_factory=dict)
+    outcome: str = "passed"
+    unit: str | None = "V"
+    pin: str | None = None
+    characteristic: str | None = None
+    low: float | None = None
+    high: float | None = None
+    comparator: str | None = None
+    # False: the carrier's vector runs (VectorStarted/VectorEnded) but records no measurement,
+    # like an attempt that errored before measuring.
+    records: bool = True
+
+
+def _synthetic_run_table(tmp_path: Path, measurements: list[_Meas], **run: Any) -> pa.Table:
+    return _synthetic_run(tmp_path, measurements, **run)[1]
+
+
+def _synthetic_run(
+    tmp_path: Path,
+    measurements: list[_Meas],
+    *,
+    started: datetime = _T0,
+    part: str = "PN-SUM",
+    station: str = "bench-sum",
+    phase: str = "production",
+    output_dir: Path | None = None,
+    outcome: str | None = None,
+    lot: str | None = None,
+    offset: int | None = None,
+    zone: str | None = None,
+) -> tuple[Path, pa.Table]:
+    """One real run Parquet (event pipeline, ``ParquetBackend`` on ``tmp_path`` — no daemon)
+    holding exactly `measurements`: its path and the Arrow table read back from it. `outcome`
+    sets the run, step and vector outcomes (default: passed, or errored for a vector that
+    recorded nothing)."""
+    acc = EventAccumulator()
+    run_id, session_id = uuid4(), uuid4()
+    started_event = _run_started(run_id, session_id).model_copy(
+        update={
+            "occurred_at": started,
+            "uut_part_number": part,
+            "station_hostname": station,
+            "test_phase": phase,
+            **({"uut_lot_number": lot} if lot else {}),
+            "station_utc_offset_minutes": offset,
+            "station_timezone": zone,
+        }
+    )
+    acc.on_event(started_event)
+    carriers: dict[tuple[str, int, int], list[_Meas]] = {}
+    for m in measurements:
+        carriers.setdefault((m.step_path, m.step_index, m.step_retry), []).append(m)
+    for (step_path, step_index, step_retry), group in carriers.items():
+        step: dict[str, Any] = {
+            "session_id": session_id,
+            "run_id": run_id,
+            "step_name": step_path.rsplit("/", 1)[-1],
+            "step_index": step_index,
+            "step_path": step_path,
+        }
+        acc.on_event(StepStarted(**step, retry=step_retry))
+        vectors: dict[tuple[int, int], list[_Meas]] = {}
+        for m in group:
+            if m.vector_index is not None:
+                vectors.setdefault((m.vector_index, m.vector_retry), []).append(m)
+        for m in group:
+            if m.vector_index is None:
+                acc.on_event(_recorded(step, m, vector_index=None, retry=0, step_retry=step_retry))
+        for (vector_index, retry), vgroup in vectors.items():
+            inputs = vgroup[0].inputs
+            vec: dict[str, Any] = {
+                "vector_index": vector_index,
+                "retry": retry,
+                "step_retry": step_retry,
+            }
+            acc.on_event(VectorStarted(**step, **vec, inputs=inputs))
+            for m in vgroup:
+                if m.records:
+                    acc.on_event(
+                        _recorded(
+                            step, m, vector_index=vector_index, retry=retry, step_retry=step_retry
+                        )
+                    )
+            vector_outcome = outcome or ("passed" if any(m.records for m in vgroup) else "errored")
+            acc.on_event(
+                VectorEnded(
+                    **step,
+                    **vec,
+                    outcome=vector_outcome,
+                    inputs=inputs,
+                    outputs=vgroup[0].outputs,
+                )
+            )
+        acc.on_event(StepEnded(**step, retry=step_retry, outcome=outcome or "passed"))
+    path = materialize_run_to_parquet(
+        acc, output_dir or tmp_path / "runs", outcome=outcome or "passed"
+    )
+    assert path is not None
+    return path, pq.read_table(path)
+
+
+def _recorded(
+    step: dict[str, Any], m: _Meas, *, vector_index: int | None, retry: int, step_retry: int
+) -> MeasurementRecorded:
+    return MeasurementRecorded(
+        **step,
+        vector_index=vector_index,
+        retry=retry,
+        step_retry=step_retry,
+        measurement_name=m.name,
+        value=m.value,
+        unit=m.unit,
+        outcome=m.outcome,
+        uut_pin=m.pin,
+        characteristic_id=m.characteristic,
+        limit_low=m.low,
+        limit_high=m.high,
+        limit_comparator=m.comparator,
+    )
+
+
+def _summary(
+    tmp_path: Path, measurements: list[_Meas], **run: Any
+) -> list[read_models.MeasurementRunSummaryRow]:
+    return read_models.derive_run(
+        _synthetic_run_table(tmp_path, measurements, **run)
+    ).measurements_run_summary
+
+
+_ARROW_TYPES = {
+    "STRING": pa.string(),
+    "DATE": pa.date32(),
+    "FLOAT64": pa.float64(),
+    "INTEGER": pa.int64(),
+}
+
+
+def _rows_table(rows: list[Any], columns: tuple[tuple[str, Any], ...]) -> pa.Table:
+    schema = pa.schema([(name, _ARROW_TYPES[kind]) for name, kind in columns])
+    return pa.Table.from_pylist([row.model_dump() for row in rows], schema=schema)
+
+
+def _duck_select(table: pa.Table, build: Callable[[str], str]) -> list[dict[str, Any]]:
+    """Run `build(relation)` in a fresh in-memory DuckDB (session time zone NOT UTC, so any
+    accidental session-time-zone dependence shows) over `table`."""
+    con = duckdb.connect()
+    try:
+        con.execute("SET TimeZone='America/Denver'")
+        con.register("src_rows", table)
+        return con.sql(build("src_rows")).to_arrow_table().to_pylist()
+    finally:
+        con.close()
+
+
+def _fold_days(rows: list[read_models.MeasurementRunSummaryRow]) -> list[dict[str, Any]]:
+    table = _rows_table(rows, read_models.MEASUREMENTS_RUN_SUMMARY_COLUMNS)
+    return _duck_select(table, read_models.measurements_day_summary_select)
+
+
+def test_run_summary_in_body_retry_keeps_each_attempts_own_set(
+    vector_retry_scenario: _Scenario,
+) -> None:
+    derived = read_models.derive_run(vector_retry_scenario.table)
+    rows = {r.attempt: r for r in derived.measurements_run_summary}
+    assert set(rows) == {"retried", "final"}
+    assert rows["retried"].input_set_code != rows["final"].input_set_code
+    # The catalog holds the full set behind each code: attempt 0 carried vin 3.3, attempt 1 vin 5.0.
+    sets = {s.input_set_code: s.input_set for s in derived.catalog.input_sets}
+    assert '"value_double":3.3' in sets[rows["retried"].input_set_code]
+    assert '"value_double":5.0' in sets[rows["final"].input_set_code]
+    assert rows["retried"].measurement_outcome == "failed"
+    assert rows["final"].measurement_outcome == "passed"
+
+
+def test_run_summary_pytest_rerun_marks_earlier_attempt_retried(tmp_path: Path) -> None:
+    # Three vectors; vector 1 is rerun (step and vector counters both increment). The other
+    # vectors of attempt 0 stay final.
+    ms = [
+        _Meas(value=1.0, vector_index=0, inputs={"vin": 1.0}),
+        _Meas(value=2.0, vector_index=1, inputs={"vin": 2.0}, outcome="failed"),
+        _Meas(value=3.0, vector_index=2, inputs={"vin": 3.0}),
+        _Meas(value=2.1, vector_index=1, step_retry=1, vector_retry=1, inputs={"vin": 2.0}),
+    ]
+    rows = _summary(tmp_path, ms)
+    by_value = {r.vmin: r.attempt for r in rows}
+    assert by_value == {1.0: "final", 2.0: "retried", 3.0: "final", 2.1: "final"}
+
+
+def test_run_summary_step_scope_rows_have_no_vector_to_rank_and_are_final(
+    tmp_path: Path,
+) -> None:
+    # Step-scope measurements (no vector) run twice with no retry counter between: there is no
+    # vector record to rank them against, so neither is superseded.
+    ms = [
+        _Meas(value=1.0, step_index=0, vector_index=None, inputs={"vin": 5.0}),
+        _Meas(value=2.0, step_index=1, vector_index=None, inputs={"vin": 5.0}),
+    ]
+    rows = _summary(tmp_path, ms)
+    assert len(rows) == 1
+    assert rows[0].attempt == "final"
+    assert rows[0].n == 2
+
+
+def test_run_summary_retry_that_errored_before_measuring_still_supersedes(
+    tmp_path: Path,
+) -> None:
+    # Attempt 0 of the point recorded a failed value; the retry has a vector record but no
+    # measurement. Ranked over vector records, attempt 0 is `retried` (the web does the same).
+    ms = [
+        _Meas(value=2.0, outcome="failed", inputs={"vin": 2.0}),
+        _Meas(value=None, step_retry=1, vector_retry=1, inputs={"vin": 2.0}, records=False),
+    ]
+    rows = _summary(tmp_path, ms)
+    assert [(r.vmin, r.attempt) for r in rows] == [(2.0, "retried")]
+
+
+def test_run_summary_infinite_values_are_excluded_like_nan(tmp_path: Path) -> None:
+    inf = float("inf")
+    ms = [
+        _Meas(value=1.0, step_index=0, inputs={"vin": 5.0}),
+        _Meas(value=inf, step_index=1, inputs={"vin": 5.0}),
+        _Meas(value=-inf, step_index=2, inputs={"vin": 5.0}),
+        _Meas(value=3.0, step_index=3, inputs={"vin": 5.0}),
+    ]
+    (row,) = _summary(tmp_path, ms)
+    assert (row.row_count, row.n, row.mean, row.vmin, row.vmax) == (4, 2, 2.0, 1.0, 3.0)
+    assert row.m2 == pytest.approx(2.0)
+
+
+def test_run_summary_variance_overflow_is_infinity_not_an_error(tmp_path: Path) -> None:
+    # A spread beyond ~1e154 overflows the squared deviation; DuckDB's `var_pop` raised
+    # "VARPOP is out of range". The sum of squared deviations is +inf instead.
+    ms = [
+        _Meas(value=1e200, step_index=0, inputs={"vin": 5.0}),
+        _Meas(value=-1e200, step_index=1, inputs={"vin": 5.0}),
+    ]
+    (row,) = _summary(tmp_path, ms)
+    assert (row.row_count, row.n, row.mean, row.vmin, row.vmax) == (2, 2, 0.0, -1e200, 1e200)
+    assert row.m2 == float("inf")
+
+
+@pytest.mark.parametrize("value", [float("inf"), float("-inf")])
+def test_run_summary_values_that_are_all_infinite_have_no_statistics(
+    tmp_path: Path, value: float
+) -> None:
+    # `[1.0, inf]` used to raise VARPOP out of range; a run of only infinities is a key with
+    # rows but no values.
+    (row,) = _summary(
+        tmp_path,
+        [
+            _Meas(value=1.0, step_index=0, inputs={"vin": 5.0}),
+            _Meas(value=value, step_index=1, inputs={"vin": 5.0}),
+        ],
+    )
+    assert (row.row_count, row.n, row.mean, row.m2) == (2, 1, 1.0, 0.0)
+    (only,) = _summary(tmp_path, [_Meas(value=value, inputs={"vin": 5.0})])
+    assert (only.row_count, only.n, only.mean, only.m2, only.vmin, only.vmax) == (
+        1,
+        0,
+        None,
+        None,
+        None,
+        None,
+    )
+
+
+def test_infinite_values_fold_and_merge_like_missing_ones(tmp_path: Path) -> None:
+    # Only the per-run builder reads raw values; the fold (either dialect) and `merge_stats`
+    # take statistics, which an infinity never reaches, so every merged number stays finite.
+    inf = float("inf")
+    ms = [
+        _Meas(value=1.0, step_index=0, inputs={"vin": 5.0}),
+        _Meas(value=inf, step_index=1, inputs={"vin": 5.0}),
+    ]
+    rows = _summary(tmp_path, ms) + _summary(tmp_path, _single_set(value=3.0))
+    (cell,) = _fold_days(rows)
+    assert (cell["row_count"], cell["n"], cell["mean"]) == (3, 2, 2.0)
+    assert cell["m2"] == pytest.approx(2.0)
+    merged = read_models.merge_stats(
+        [
+            read_models.StatsPart(**{k: getattr(r, k) for k in read_models.StatsPart.model_fields})
+            for r in rows
+        ]
+    )
+    assert (merged.row_count, merged.n, merged.mean) == (3, 2, 2.0)
+
+
+def test_sql_fold_of_a_key_with_empty_and_valued_parts(tmp_path: Path) -> None:
+    # One run's key holds only a missing value (n = 0), another's holds values: the fold adds the
+    # first only to `row_count`, and its NULL mean and m2 do not poison the sums.
+    empty = _summary(tmp_path, _single_set(value=None))
+    valued = _summary(tmp_path, [_Meas(value=2.0, step_index=0, inputs={"vin": 5.0})]) + _summary(
+        tmp_path, [_Meas(value=4.0, step_index=0, inputs={"vin": 5.0})]
+    )
+    assert [r.n for r in empty] == [0]
+    (cell,) = _fold_days(empty + valued)
+    assert (cell["row_count"], cell["n"], cell["mean"], cell["vmin"], cell["vmax"]) == (
+        3,
+        2,
+        3.0,
+        2.0,
+        4.0,
+    )
+    assert cell["m2"] == pytest.approx(2.0)
+
+
+def _single_set(**kw: Any) -> list[_Meas]:
+    return [_Meas(inputs={"vin": 5.0}, **kw)]
+
+
+def test_run_summary_key_keeps_pins_apart(tmp_path: Path) -> None:
+    ms = [_Meas(pin="OUT1", vector_index=0), _Meas(pin="OUT2", vector_index=1)]
+    assert sorted(r.uut_pin or "" for r in _summary(tmp_path, ms)) == ["OUT1", "OUT2"]
+
+
+def test_run_summary_key_keeps_characteristics_apart(tmp_path: Path) -> None:
+    ms = [
+        _Meas(characteristic="CH-A", vector_index=0),
+        _Meas(characteristic="CH-B", vector_index=1),
+    ]
+    assert sorted(r.characteristic_id or "" for r in _summary(tmp_path, ms)) == ["CH-A", "CH-B"]
+
+
+def test_run_summary_key_keeps_phases_apart(tmp_path: Path) -> None:
+    rows = _summary(tmp_path, _single_set(), phase="production") + _summary(
+        tmp_path, _single_set(), phase="validation"
+    )
+    cells = _fold_days(rows)
+    assert sorted(c["test_phase"] for c in cells) == ["production", "validation"]
+    assert all(c["n"] == 1 for c in cells)
+
+
+def test_run_summary_key_keeps_limit_sets_apart(tmp_path: Path) -> None:
+    ms = [
+        _Meas(low=4.9, high=5.1, comparator="GELE", vector_index=0),
+        _Meas(low=4.8, high=5.2, comparator="GELE", vector_index=1),
+        # 0.1 + 0.2 and 0.3 differ in the last bit: grouping is lossless, never a rounded key.
+        _Meas(low=0.1 + 0.2, high=1.0, comparator="GELE", vector_index=2),
+        _Meas(low=0.3, high=1.0, comparator="GELE", vector_index=3),
+    ]
+    rows = _summary(tmp_path, ms)
+    assert len(rows) == 4
+    assert len(_fold_days(rows)) == 4
+
+
+def test_run_summary_key_keeps_outcomes_apart(tmp_path: Path) -> None:
+    ms = [
+        _Meas(outcome="passed", vector_index=0, inputs={"vin": 5.0}),
+        _Meas(outcome="failed", vector_index=1, inputs={"vin": 5.0}),
+    ]
+    rows = _summary(tmp_path, ms)
+    assert sorted(r.measurement_outcome or "" for r in rows) == ["failed", "passed"]
+
+
+def test_run_summary_carries_unit(tmp_path: Path) -> None:
+    rows = _summary(tmp_path, _single_set(unit="mV"))
+    assert [r.measurement_unit for r in rows] == ["mV"]
+    assert [c["measurement_unit"] for c in _fold_days(rows)] == ["mV"]
+
+
+def test_run_summary_n1_has_m2_zero(tmp_path: Path) -> None:
+    (row,) = _summary(tmp_path, _single_set(value=4.25))
+    assert (row.row_count, row.n, row.mean, row.m2, row.vmin, row.vmax) == (
+        1,
+        1,
+        4.25,
+        0.0,
+        4.25,
+        4.25,
+    )
+
+
+def test_run_summary_null_and_nan_excluded_and_rows_counted(tmp_path: Path) -> None:
+    ms = [
+        _Meas(value=2.0, step_index=0, inputs={"vin": 5.0}),
+        _Meas(value=4.0, step_index=1, inputs={"vin": 5.0}),
+        _Meas(value=None, step_index=2, inputs={"vin": 5.0}, outcome="failed"),
+        _Meas(value=float("nan"), step_index=3, inputs={"vin": 5.0}),
+    ]
+    rows = _summary(tmp_path, ms)
+    by_outcome = {r.measurement_outcome: r for r in rows}
+    ok = by_outcome["passed"]  # the passed row holds 2.0, 4.0 and the NaN
+    assert (ok.row_count, ok.n, ok.mean, ok.vmin, ok.vmax) == (3, 2, 3.0, 2.0, 4.0)
+    assert ok.m2 == pytest.approx(2.0)
+    bad = by_outcome["failed"]  # a failed check with no value still counts, with no statistics
+    assert (bad.row_count, bad.n, bad.mean, bad.m2, bad.vmin, bad.vmax) == (
+        1,
+        0,
+        None,
+        None,
+        None,
+        None,
+    )
+    (cell,) = [c for c in _fold_days(rows) if c["measurement_outcome"] == "failed"]
+    assert (cell["row_count"], cell["n"], cell["mean"], cell["m2"]) == (1, 0, None, None)
+
+
+def test_run_summary_negative_zero_equals_zero(tmp_path: Path) -> None:
+    ms = [
+        _Meas(vector_index=0, inputs={"offset": -0.0}),
+        _Meas(vector_index=1, inputs={"offset": 0.0}),
+    ]
+    rows = _summary(tmp_path, ms)
+    assert len({r.input_set_code for r in rows}) == 1
+    assert rows[0].n == 2
+
+
+def test_run_summary_nan_inputs_are_one_set(tmp_path: Path) -> None:
+    ms = [
+        _Meas(vector_index=0, inputs={"x": float("nan")}),
+        _Meas(vector_index=1, inputs={"x": -float("nan")}),
+    ]
+    assert len({r.input_set_code for r in _summary(tmp_path, ms)}) == 1
+
+
+def test_run_summary_day_is_the_utc_day_whatever_the_session_time_zone(tmp_path: Path) -> None:
+    late = datetime(2026, 9, 26, 23, 30, tzinfo=UTC)
+    (row,) = _summary(tmp_path, _single_set(), started=late)
+    assert row.day.isoformat() == "2026-09-26"
+    table = _synthetic_run_table(tmp_path, _single_set(), started=late)
+    con = duckdb.connect()
+    try:
+        con.execute("SET TimeZone='Asia/Tokyo'")  # +9: local day would be 09-27
+        con.register("run_src", table)
+        src = "(SELECT *, '' AS filename FROM run_src)"
+        day = con.sql(read_models.measurements_run_summary_select(src)).to_arrow_table()
+        assert day.column("day").to_pylist()[0].isoformat() == "2026-09-26"
+    finally:
+        con.close()
+
+
+def test_run_summary_input_set_code_is_pinned() -> None:
+    """The short code is a hash of the canonical set text; pin one so a DuckDB change to
+    `to_json` or a rule change shows up here, not as silently split cells."""
+    con = duckdb.connect()
+    try:
+        entries = (
+            "[{'ordinal': 0, 'index': 0, 'name': 'vin', 'value_type': 'double', 'value_int': NULL,"
+            " 'value_double': 5.0, 'value_bool': NULL, 'value_text': NULL,"
+            " 'value_timestamp': NULL::TIMESTAMPTZ, 'value_json': NULL, 'unit': 'V',"
+            " 'uut_pin': NULL}]"
+        )
+        con.execute(f"CREATE TABLE s AS SELECT {entries} AS inputs")
+        text, code = con.execute(
+            "SELECT "
+            f"{read_models.input_set_text_expr('inputs')}, "
+            f"{read_models.input_set_code_expr(read_models.input_set_text_expr('inputs'))}"
+            " FROM s"
+        ).fetchone()  # type: ignore[misc]
+    finally:
+        con.close()
+    assert text == (
+        '[{"name":"vin","uut_pin":null,"value_type":"double","value_int":null,'
+        '"value_double":5.0,"value_bool":null,"value_text":null,"value_timestamp":null,'
+        '"value_json":null,"unit":"V"}]'
+    )
+    assert code == "6c1e4d58287efd8b"
+
+
+def test_run_summary_continuous_input_behaviour_is_not_stated() -> None:
+    pytest.skip("D28 §3.3 open item O8: the behaviour for a continuous input is not stated yet.")
+
+
+def _random_runs(tmp_path: Path, n_runs: int) -> list[list[read_models.MeasurementRunSummaryRow]]:
+    import random
+
+    rng = random.Random(7)
+    out = []
+    for r in range(n_runs):
+        ms = [
+            _Meas(
+                value=1000.0 + rng.gauss(0, 0.001) * (1 + k),
+                vector_index=k,
+                inputs={"vin": 5.0},
+                step_index=0,
+            )
+            for k in range(7)
+        ]
+        # every vector shares one set (vin 5.0) so all fold into one cell
+        out.append(_summary(tmp_path, ms, started=_T0.replace(hour=1 + (r % 3))))
+    return out
+
+
+def _direct_stats(values: list[float]) -> tuple[int, float, float, float, float]:
+    import statistics
+
+    mean = statistics.fmean(values)
+    return (
+        len(values),
+        mean,
+        sum((v - mean) ** 2 for v in values),
+        min(values),
+        max(values),
+    )
+
+
+def test_day_fold_equals_direct_stats(tmp_path: Path) -> None:
+    runs = _random_runs(tmp_path, 6)
+    flat = [row for run in runs for row in run]
+    (cell,) = _fold_days(flat)
+    # Rebuild the raw values by re-deriving them from each run (rows carry n/mean/m2 only, so
+    # recompute the direct stats from the same synthetic inputs).
+    import random
+
+    rng = random.Random(7)
+    values = [1000.0 + rng.gauss(0, 0.001) * (1 + k) for _ in range(6) for k in range(7)]
+    n, mean, m2, vmin, vmax = _direct_stats(values)
+    assert cell["n"] == n
+    assert cell["vmin"] == vmin
+    assert cell["vmax"] == vmax
+    assert cell["mean"] == pytest.approx(mean, rel=1e-15)
+    assert cell["m2"] == pytest.approx(m2, rel=1e-9)
+    assert cell["row_count"] == n
+
+
+def test_merge_days_equals_whole_window(tmp_path: Path) -> None:
+    runs = _random_runs(tmp_path, 6)  # three UTC hours, one day: split across days below
+    flat = [row for run in runs for row in run]
+    shifted = [
+        row.model_copy(update={"day": row.day.replace(day=row.day.day + (i % 3))})
+        for i, row in enumerate(flat)
+    ]
+    day_cells = _fold_days(shifted)
+    assert len(day_cells) == 3
+    parts = [
+        read_models.StatsPart.model_validate({k: c[k] for k in read_models.StatsPart.model_fields})
+        for c in day_cells
+    ]
+    merged = read_models.merge_stats(parts)
+    table = _rows_table(
+        [read_models.MeasurementDaySummaryRow.model_validate(c) for c in day_cells],
+        read_models.MEASUREMENTS_DAY_SUMMARY_COLUMNS,
+    )
+    (whole,) = _duck_select(
+        table,
+        lambda rel: read_models.measurements_cells_fold_select(rel),
+    )
+    assert merged.n == whole["n"]
+    assert merged.row_count == whole["row_count"]
+    assert merged.vmin == whole["vmin"] and merged.vmax == whole["vmax"]
+    assert merged.mean == pytest.approx(whole["mean"], rel=1e-15)
+    assert merged.m2 == pytest.approx(whole["m2"], rel=1e-12)
+
+
+def test_merge_stats_skips_parts_without_values() -> None:
+    empty = read_models.StatsPart(row_count=2, n=0, mean=None, m2=None, vmin=None, vmax=None)
+    one = read_models.StatsPart(row_count=1, n=1, mean=3.0, m2=0.0, vmin=3.0, vmax=3.0)
+    merged = read_models.merge_stats([empty, one])
+    assert (merged.row_count, merged.n, merged.mean, merged.m2) == (3, 1, 3.0, 0.0)
+    assert read_models.merge_stats([empty]).n == 0
+
+
+def test_input_sets_catalog_is_count_free_set_union(tmp_path: Path) -> None:
+    ms = [
+        _Meas(vector_index=0, inputs={"vin": 3.3}),
+        _Meas(vector_index=1, inputs={"vin": 3.3}, step_index=1),  # same set again
+        _Meas(vector_index=2, inputs={"vin": 5.0}),
+    ]
+    derived = read_models.derive_run(_synthetic_run_table(tmp_path, ms))
+    sets = derived.catalog.input_sets
+    assert len(sets) == 2
+    assert set(read_models.InputSetsCatalogRow.model_fields) == {
+        name for name, _ in read_models.INPUT_SETS_CATALOG_COLUMNS
+    }
+    assert "count" not in read_models.InputSetsCatalogRow.model_fields
+
+
+def test_measurements_catalog_identity_includes_characteristic_and_pin(tmp_path: Path) -> None:
+    ms = [
+        _Meas(pin="OUT1", characteristic="CH-A", vector_index=0),
+        _Meas(pin="OUT2", characteristic="CH-A", vector_index=1),
+    ]
+    derived = read_models.derive_run(_synthetic_run_table(tmp_path, ms))
+    keys = {
+        (m.measurement_name, m.characteristic_id, m.uut_pin) for m in derived.catalog.measurements
+    }
+    assert keys == {("v_out", "CH-A", "OUT1"), ("v_out", "CH-A", "OUT2")}
+
+
+def test_inputs_measurements_catalog_identity_includes_characteristic_and_pin(
+    tmp_path: Path,
+) -> None:
+    ms = [
+        _Meas(pin="OUT1", characteristic="CH-A", vector_index=0, inputs={"vin": 5.0}),
+        _Meas(pin="OUT2", characteristic="CH-B", vector_index=1, inputs={"vin": 5.0}),
+    ]
+    derived = read_models.derive_run(_synthetic_run_table(tmp_path, ms))
+    keys = {
+        (p.input_name, p.step_path, p.measurement_name, p.characteristic_id, p.uut_pin)
+        for p in derived.catalog.inputs_measurements
+    }
+    assert keys == {
+        ("vin", "sum/step", "v_out", "CH-A", "OUT1"),
+        ("vin", "sum/step", "v_out", "CH-B", "OUT2"),
+    }
+
+
+def test_measurement_part_station_combination_catalog(tmp_path: Path) -> None:
+    ms = [_Meas(pin="OUT1", characteristic="CH-A")]
+    derived = read_models.derive_run(
+        _synthetic_run_table(tmp_path, ms, part="PN-X", station="bench-x")
+    )
+    (row,) = derived.catalog.measurement_combinations
+    assert (row.step_path, row.measurement_name, row.characteristic_id, row.uut_pin) == (
+        "sum/step",
+        "v_out",
+        "CH-A",
+        "OUT1",
+    )
+    assert (row.uut_part_number, row.station_hostname) == ("PN-X", "bench-x")
+
+
+# -- BigQuery fold -------------------------------------------------------------------------
+
+
+def test_bigquery_fold_has_no_float_partition_and_no_rounded_key() -> None:
+    sql = read_models.measurements_day_summary_select("`t`", dialect="bigquery")
+    assert "OVER" not in sql.upper()
+    assert "ROUND(" not in sql.upper()
+    assert "FORMAT(" not in sql.upper()
+    assert "ARRAY_AGG" in sql and "UNNEST" in sql
+    assert "row_count" in sql
+
+
+def test_cells_select_filters_by_identity_window_and_attempt() -> None:
+    request = read_models.InputSetCellsRequest(
+        step_path="sum/step",
+        measurement_name="v_out",
+        since=datetime(2026, 9, 1, tzinfo=UTC).date(),
+        until=datetime(2026, 9, 30, tzinfo=UTC).date(),
+        uut_part_number="PN-X",
+        include_retried=False,
+    )
+    for dialect in ("duckdb", "bigquery"):
+        sql = read_models.input_set_cells_select(request, "day_rows", dialect=dialect)
+        assert "attempt = 'final'" in sql
+        assert "DATE '2026-09-01'" in sql and "DATE '2026-09-30'" in sql
+        assert "uut_part_number = 'PN-X'" in sql
+        assert "IS NOT DISTINCT FROM" in sql
+    with_retried = read_models.input_set_cells_select(
+        request.model_copy(update={"include_retried": True}), "day_rows"
+    )
+    assert "attempt = 'final'" not in with_retried
+
+
+def test_d28_row_models_match_their_column_tuples() -> None:
+    pairs = (
+        (read_models.MeasurementsCatalogRow, read_models.MEASUREMENTS_CATALOG_COLUMNS),
+        (read_models.InputsMeasurementsCatalogRow, read_models.INPUTS_MEASUREMENTS_CATALOG_COLUMNS),
+        (read_models.InputSetsCatalogRow, read_models.INPUT_SETS_CATALOG_COLUMNS),
+        (
+            read_models.MeasurementCombinationsCatalogRow,
+            read_models.MEASUREMENT_COMBINATIONS_CATALOG_COLUMNS,
+        ),
+        (read_models.MeasurementRunSummaryRow, read_models.MEASUREMENTS_RUN_SUMMARY_COLUMNS),
+        (read_models.MeasurementDaySummaryRow, read_models.MEASUREMENTS_DAY_SUMMARY_COLUMNS),
+    )
+    for model, columns in pairs:
+        assert list(model.model_fields) == [name for name, _ in columns]
+
+
+def test_day_summary_columns_are_run_summary_columns_minus_run_id() -> None:
+    assert [n for n, _ in read_models.MEASUREMENTS_DAY_SUMMARY_COLUMNS] == [
+        n for n, _ in read_models.MEASUREMENTS_RUN_SUMMARY_COLUMNS if n != "run_id"
+    ]
+
+
+@pytest.mark.parametrize("dialect", ["duckdb"])
+def test_day_summary_and_cells_selects_output_their_declared_columns(dialect: str) -> None:
+    empty_runs = _rows_table([], read_models.MEASUREMENTS_RUN_SUMMARY_COLUMNS)
+    (con,) = (duckdb.connect(),)
+    try:
+        con.register("src_rows", empty_runs)
+        day = con.execute(read_models.measurements_day_summary_select("src_rows"))
+        assert tuple(d[0] for d in day.description) == tuple(
+            n for n, _ in read_models.MEASUREMENTS_DAY_SUMMARY_COLUMNS
+        )
+        empty_days = _rows_table([], read_models.MEASUREMENTS_DAY_SUMMARY_COLUMNS)
+        con.register("day_rows", empty_days)
+        cells = con.execute(read_models.measurements_cells_fold_select("day_rows"))
+        assert tuple(d[0] for d in cells.description) == tuple(
+            n for n, _ in read_models.MEASUREMENTS_CELLS_COLUMNS
+        )
+    finally:
+        con.close()

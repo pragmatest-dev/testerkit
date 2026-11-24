@@ -25,6 +25,14 @@ from pydantic import BaseModel, Field
 from testerkit.analysis.runs_query import RunRow
 from testerkit.analysis.steps_query import StepNode, StepRow
 from testerkit.api.schemas import CapabilitySummary, RequirementSummary
+from testerkit.data.read_models import (
+    InputSetCell,
+    InputSetsCatalogRow,
+    InputSetValueRow,
+    MeasurementCombinationsCatalogRow,
+    MeasurementDaySummaryRow,
+    StationDayLabel,
+)
 
 # ---------------------------------------------------------------------------
 # Runs
@@ -181,6 +189,47 @@ class MetricsResponse(BaseModel):
     """
 
     data: list[dict[str, Any]] = Field(default_factory=list)
+
+
+class InputSetCellsResponse(BaseModel):
+    """``POST /metrics/input-set-cells`` — one cell per input set, scope, outcome, attempt
+    and limit set over the requested window."""
+
+    data: list[InputSetCell]
+
+
+class InputSetDaysResponse(BaseModel):
+    """``POST /metrics/input-set-days`` — the day rows behind the cells of the requested
+    window, oldest day first."""
+
+    data: list[MeasurementDaySummaryRow]
+
+
+class InputSetsResponse(BaseModel):
+    """``POST /metrics/input-sets`` — the input sets of one measurement identity: short code
+    and full canonical set."""
+
+    data: list[InputSetsCatalogRow]
+
+
+class MeasurementIdentitiesResponse(BaseModel):
+    """``GET /metrics/measurement-identities`` — the measurement identities seen on each part
+    and station."""
+
+    data: list[MeasurementCombinationsCatalogRow]
+
+
+class StationDayLabelResponse(BaseModel):
+    """``GET /metrics/station-day-label`` — the label for the station days of the runs in view."""
+
+    data: StationDayLabel
+
+
+class InputSetValuesResponse(BaseModel):
+    """``POST /metrics/input-set-values`` — the raw measurement rows of one input set, with the
+    requested ``include`` fields in each row's ``inputs`` / ``outputs`` (``file_path`` omitted)."""
+
+    data: list[InputSetValueRow]
 
 
 # ---------------------------------------------------------------------------

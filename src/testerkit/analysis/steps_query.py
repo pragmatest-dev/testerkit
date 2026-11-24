@@ -19,11 +19,13 @@ from typing import Any
 from pydantic import BaseModel, Field
 
 from testerkit.analysis.measurement_facets import ColumnSchema, FixedColumnDescriptor
+from testerkit.analysis.measurements_query import other_phase_in_view
 from testerkit.data import runs_duckdb_manager
 from testerkit.data._flight_query import FlightQueryClient
-from testerkit.data._sql_helpers import multi_filter_clauses, sql_escape
+from testerkit.data._sql_helpers import multi_filter_clauses, phase_clauses, sql_escape
 from testerkit.data.backends._row_helpers import _decode_io_maps
 from testerkit.data.data_dir import resolve_data_dir
+from testerkit.data.read_models import station_day_expr
 
 logger = logging.getLogger(__name__)
 
@@ -54,18 +56,23 @@ _STEP_IO_VALUE_EXPR = """CASE value_type
 def _step_io_join(alias: str, table: str) -> str:
     """LEFT JOIN clause aggregating ``table`` (``inputs``/``outputs``) into
     ``{alias}.io_map`` per (run_id, step_path, step_retry, vector_index,
-    vector_outer_index), joined onto the ``s`` alias."""
+    vector_outer_index, vector_retry), joined onto the ``s`` alias. A vector's
+    own ``vector_retry`` is part of its grain: an in-body retry re-records the
+    same input names, so omitting it yields duplicate map keys."""
     return f"""
         LEFT JOIN (
             SELECT run_id, step_path, step_retry, vector_index, vector_outer_index,
+                   vector_retry,
                    MAP(list(name), list({_STEP_IO_VALUE_EXPR})) AS io_map
             FROM {table}
-            GROUP BY run_id, step_path, step_retry, vector_index, vector_outer_index
+            GROUP BY run_id, step_path, step_retry, vector_index, vector_outer_index,
+                     vector_retry
         ) AS {alias} ON {alias}.run_id = s.run_id
             AND {alias}.step_path = s.step_path
             AND {alias}.step_retry = s.step_retry
             AND {alias}.vector_index IS NOT DISTINCT FROM s.vector_index
             AND {alias}.vector_outer_index IS NOT DISTINCT FROM s.vector_outer_index
+            AND {alias}.vector_retry IS NOT DISTINCT FROM s.vector_retry
     """
 
 
@@ -110,6 +117,8 @@ class StepRow(BaseModel):
     # outer (class) vector index for method steps nested inside a swept class.
     vector_index: int | None = None
     vector_outer_index: int | None = None
+    # The vector's own 0-based in-body retry; NULL on a logical-step row.
+    vector_retry: int | None = None
     outcome: str | None = None
     started_at: datetime | None = None
     ended_at: datetime | None = None
@@ -273,6 +282,7 @@ class StepsQuery:
         station: str | list[str] | None = None,
         since: str | None = None,
         until: str | None = None,
+        lot: str | list[str] | None = None,
     ) -> list[dict[str, Any]]:
         """Failure pareto of failing steps grouped by ``step_path``.
 
@@ -285,7 +295,11 @@ class StepsQuery:
 
         ``failed_count`` includes ``failed`` + ``errored`` outcomes.
         Optional filters scope to part / phase / station / time
-        window — same shape the rest of the metrics tabs use.
+        window — same shape the rest of the metrics tabs use. With no
+        ``phase``, ``development`` runs are hidden only when the other
+        filters leave measurements from another phase (``"all"`` = no
+        phase filter), like :meth:`MeasurementsQuery.pareto`. ``until``
+        is the inclusive day.
 
         Note: filters apply to the runs context (joined via
         ``run_id``), not to the steps directly, so a "production
@@ -299,16 +313,28 @@ class StepsQuery:
         run_filters.extend(
             multi_filter_clauses(
                 {
-                    "runs.test_phase": phase,
                     "runs.uut_part_number": part,
                     "runs.station_hostname": station,
+                    "runs.uut_lot_number": lot,
                 }
             )
         )
+        # ``since`` / ``until`` are station days (the stations' local dates), inclusive — like
+        # the measurement tabs.
+        station_day = station_day_expr("runs.started_at", "runs.station_utc_offset_minutes")
         if since:
-            run_filters.append(f"runs.started_at >= '{sql_escape(since)}'")
+            run_filters.append(f"{station_day} >= '{sql_escape(since)}'")
         if until:
-            run_filters.append(f"runs.started_at <= '{sql_escape(until)}'")
+            run_filters.append(f"{station_day} <= '{sql_escape(until)}'")
+
+        def other_phase_exists() -> bool:
+            return other_phase_in_view(
+                self._query_dicts, part=part, station=station, since=since, until=until, lot=lot
+            )
+
+        run_filters.extend(
+            phase_clauses("runs.test_phase", phase, other_phase_exists=other_phase_exists)
+        )
         where = " AND ".join(run_filters)
         return self._query_dicts(f"""
             SELECT
