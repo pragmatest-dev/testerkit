@@ -2,7 +2,8 @@
 
 from nicegui import ui
 
-from testerkit.ui.shared.components import data_table
+from testerkit.config_errors import ConfigError
+from testerkit.ui.shared.components import data_table, render_definition_error
 from testerkit.ui.shared.layout import create_layout
 from testerkit.ui.shared.services import (
     discover_parts,
@@ -19,7 +20,12 @@ def requirements_page(part_id: str):
     This helps with procurement - know what to order early,
     mock tests while waiting for hardware.
     """
-    parts = discover_parts()
+    try:
+        parts = discover_parts()
+    except ConfigError as exc:
+        create_layout("Parts")
+        render_definition_error(exc)
+        return
     part = next((p for p in parts if p["id"] == part_id), None)
 
     if part:
@@ -29,7 +35,10 @@ def requirements_page(part_id: str):
 
     with ui.column().classes("w-full p-6 gap-6"):
         if part:
-            _render_requirements(part_id, part)
+            try:
+                _render_requirements(part_id, part)
+            except ConfigError as exc:
+                render_definition_error(exc)
         else:
             _render_not_found()
 

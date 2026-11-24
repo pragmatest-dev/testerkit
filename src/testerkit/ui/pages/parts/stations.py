@@ -2,6 +2,8 @@
 
 from nicegui import ui
 
+from testerkit.config_errors import ConfigError
+from testerkit.ui.shared.components import render_definition_error
 from testerkit.ui.shared.layout import create_layout
 from testerkit.ui.shared.services import (
     discover_parts,
@@ -17,7 +19,12 @@ def part_stations_page(part_id: str):
     Shows which stations can fully or partially test this part.
     Helps with procurement planning and test execution decisions.
     """
-    parts = discover_parts()
+    try:
+        parts = discover_parts()
+    except ConfigError as exc:
+        create_layout("Parts")
+        render_definition_error(exc)
+        return
     part = next((p for p in parts if p["id"] == part_id), None)
 
     if part:
@@ -27,7 +34,10 @@ def part_stations_page(part_id: str):
 
     with ui.column().classes("w-full p-6 gap-6"):
         if part:
-            _render_station_compatibility(part_id, part)
+            try:
+                _render_station_compatibility(part_id, part)
+            except ConfigError as exc:
+                render_definition_error(exc)
         else:
             _render_not_found()
 

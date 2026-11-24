@@ -64,6 +64,22 @@ async def test_launch_page_refuses_to_launch_and_shows_why(broken_project: Path)
         await user.should_not_see("Start Test")
 
 
+async def test_part_requirements_page_shows_the_card(broken_project: Path) -> None:
+    main = Path(__file__).parent / "definition_error_pages_main.py"
+    async with user_simulation(main_file=main) as user:
+        await user.open("/parts/p1/requirements")
+        await user.should_see(_CARD_TITLE, retries=50)
+        await user.should_see(str(broken_project / "stations" / "bad.yaml"))
+
+
+async def test_part_stations_page_shows_the_card(broken_project: Path) -> None:
+    main = Path(__file__).parent / "definition_error_pages_main.py"
+    async with user_simulation(main_file=main) as user:
+        await user.open("/parts/p1/stations")
+        await user.should_see(_CARD_TITLE, retries=50)
+        await user.should_see(str(broken_project / "stations" / "bad.yaml"))
+
+
 def test_match_tool_returns_the_422_problem_object(broken_project: Path) -> None:
     result = mcp_tools.match_tool(part_id="p1", project=str(broken_project))
 
