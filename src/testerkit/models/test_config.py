@@ -769,6 +769,7 @@ class MeasurementLimitConfig(BaseModel):
                 unit=self.unit or "",
                 characteristic_id=self.characteristic_id,
                 spec_ref=self.spec_ref,
+                comparator=self.comparator or Comparator.GELE,
             )
         return None
 
