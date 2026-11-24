@@ -234,10 +234,12 @@ def build_trend_plan(
     group_by: str | None,
     y_name: str,
     color_by_series: bool = False,
+    day_label: str = "UTC day",
 ) -> ChartPlan:
     """Day cells against calendar days: one series per input set (and group). Colours follow
     the group, else the input set; ``color_by_series`` gives every series its own colour (the
-    overlay of several selected cells)."""
+    overlay of several selected cells). ``day_label`` names the X axis: how the stations in
+    view cut their days (see ``MeasurementsQuery.station_day_label``)."""
     drawn: list[DrawCell] = []
     for c in cells:
         info = sets.get(c.code)
@@ -257,7 +259,7 @@ def build_trend_plan(
             )
         )
     return ChartPlan(
-        x_kind="time", x_name="UTC day", y_name=y_name, panels=[""], cells=drawn, connect=""
+        x_kind="time", x_name=day_label, y_name=y_name, panels=[""], cells=drawn, connect=""
     )
 
 

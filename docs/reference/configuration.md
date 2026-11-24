@@ -89,6 +89,7 @@ name: "Bench 1"                   # required — display name
 station_type: thermal_bench       # optional — names a StationType template (resolver cross-checks)
 hostname: bench-01.lab            # optional — auto-matches socket.gethostname() at session start
 location: "Lab 3, Rack B"
+timezone: America/Denver          # optional — IANA zone of the site; new runs take their UTC offset from it instead of the machine's clock (see Operator UI → Measurements, station days)
 description: "RF + thermal characterization bench"
 supported_phases: [validation, production]
 

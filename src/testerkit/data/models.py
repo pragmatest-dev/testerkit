@@ -477,6 +477,11 @@ class TestRun(BaseModel):
     station_type: str | None = None
     station_location: str | None = None
     station_hostname: str | None = None
+    # The station's local time at ``started_at``: minutes EAST of UTC (local = UTC + offset;
+    # Los Angeles in summer is -420, Nepal +345) and the IANA zone name (a label only). The
+    # offset decides the run's summary day; both None when not recorded (UTC day).
+    station_utc_offset_minutes: int | None = Field(default=None, ge=-720, le=840)
+    station_timezone: str | None = None
 
     # Machine identity — a random UUID4 assigned once per physical
     # controller (docs/_internal/explorations/paths-storage-and-dotfolder.md

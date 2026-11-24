@@ -25,7 +25,7 @@ servers in a multi-server agent setup. Within the prefix:
   entity multiplexer (init, list, get, save, read, lookup_enum,
   enum_reference) operating on a project root.
 
-Tools shipped (18 + 1 prompt):
+Tools shipped (19 + 1 prompt):
 - ``testerkit_project`` — Unified project CRUD (init, list, get,
   save, read, lookup_enum, enum_reference)
 - ``testerkit_discover`` — Scan for VISA instruments
@@ -41,9 +41,10 @@ Tools shipped (18 + 1 prompt):
 - ``testerkit_metrics`` — Query manufacturing-test analytics
 - ``testerkit_input_set_cells`` — Cells of one measurement: one row per input set, scope,
   outcome, attempt and limit set
-- ``testerkit_input_set_days`` — The same cells one UTC day at a time (a cell's trend)
+- ``testerkit_input_set_days`` — The same cells one station day at a time (a cell's trend)
 - ``testerkit_input_sets`` — The input sets of one measurement: code and full set
 - ``testerkit_measurement_identities`` — Measurement identities seen on each part and station
+- ``testerkit_station_day_label`` — The label for the station days of the runs in view
 - ``testerkit_input_set_values`` — Raw rows of one cell
 - ``testerkit_runs`` — Query the runs summary table
 - ``testerkit_steps`` — Query the steps table for one run
@@ -76,6 +77,7 @@ from testerkit.mcp.tools import (
     runs_tool,
     schema_tool,
     sessions_tool,
+    station_day_label_tool,
     steps_tool,
     testerkit_tool,
 )
@@ -643,7 +645,8 @@ def create_mcp_server() -> FastMCP:
         include_retried: bool = False,
         project: str | None = None,
     ) -> dict[str, Any]:
-        """Cells of one measurement over a window of UTC days.
+        """Cells of one measurement over a window of station days (each station's local
+        calendar date; ``since`` and ``until`` are those dates, passed through unconverted).
 
         A cell is the measurements sharing one input set, scope (part, station, phase),
         outcome, attempt and limit set; it carries its ``input_set_code`` and statistics
@@ -653,8 +656,8 @@ def create_mcp_server() -> FastMCP:
         Args:
             step_path: Step path of the measurement.
             measurement_name: Measurement name.
-            since: First UTC day of the window (``YYYY-MM-DD``).
-            until: Last UTC day of the window (default: no upper bound).
+            since: First station day of the window (``YYYY-MM-DD``).
+            until: Last station day of the window (default: no upper bound).
             characteristic_id: Characteristic ID of the measurement.
             uut_pin: UUT pin of the measurement.
             uut_part_number: Narrow to one part number.
@@ -692,7 +695,7 @@ def create_mcp_server() -> FastMCP:
         include_retried: bool = False,
         project: str | None = None,
     ) -> dict[str, Any]:
-        """The cells of ``testerkit_input_set_cells`` one UTC day at a time, oldest first.
+        """The cells of ``testerkit_input_set_cells`` one station day at a time, oldest first.
 
         The same arguments and filters (no default phase filter); a cell's trend is its rows
         across the days. ``characteristic_id`` and ``uut_pin`` match exactly: leave them out
@@ -701,8 +704,8 @@ def create_mcp_server() -> FastMCP:
         Args:
             step_path: Step path of the measurement.
             measurement_name: Measurement name.
-            since: First UTC day of the window (``YYYY-MM-DD``).
-            until: Last UTC day of the window (default: no upper bound).
+            since: First station day of the window (``YYYY-MM-DD``).
+            until: Last station day of the window (default: no upper bound).
             characteristic_id: Characteristic ID of the measurement.
             uut_pin: UUT pin of the measurement.
             uut_part_number: Narrow to one part number.
@@ -772,6 +775,38 @@ def create_mcp_server() -> FastMCP:
         """
         return measurement_identities_tool(part=part, station=station, project=project)
 
+    @mcp.tool(name="testerkit_station_day_label")
+    def query_station_day_label(
+        part: str | list[str] | None = None,
+        station: str | list[str] | None = None,
+        since: str | None = None,
+        until: str | None = None,
+        project: str | None = None,
+    ) -> dict[str, Any]:
+        """The label for the station days of the runs of ``part`` and ``station``.
+
+        Summary days are each station's local calendar date. The label names the zone of the
+        stations in view: ``Day (station time, America/Los_Angeles)`` for one zone name,
+        ``Day (station time, UTC−07:00)`` for one offset and no name, ``Day (station time)``
+        for offsets that differ across a DST change, ``Day (each station's local time)`` for
+        several zones, and ``UTC day`` when none of the runs recorded an offset. When only some
+        runs recorded one, ``; older runs in UTC`` ends the parenthesis. Only runs whose
+        station day is in ``since`` .. ``until`` count. A malformed ``since`` or ``until``
+        returns ``{"error": ...}``.
+
+        Args:
+            part: Narrow to one part number or a list of them (an empty list or none means
+                every part).
+            station: Narrow to one station hostname or a list of them (an empty list or none
+                means every station).
+            since: First station day, ``YYYY-MM-DD`` (inclusive).
+            until: Last station day, ``YYYY-MM-DD`` (inclusive).
+            project: Project root path.
+        """
+        return station_day_label_tool(
+            part=part, station=station, since=since, until=until, project=project
+        )
+
     @mcp.tool(name="testerkit_input_set_values")
     def query_input_set_values(
         step_path: str,
@@ -806,10 +841,10 @@ def create_mcp_server() -> FastMCP:
         Args:
             step_path: Step path of the measurement.
             measurement_name: Measurement name.
-            since: First UTC day of the window (``YYYY-MM-DD``).
+            since: First station day of the window (``YYYY-MM-DD``).
             input_set_code: The input set's code, from ``testerkit_input_set_cells``.
-            until: Last UTC day of the window (default: no upper bound).
-            day: Narrow to one UTC day of the window (``YYYY-MM-DD``).
+            until: Last station day of the window (default: no upper bound).
+            day: Narrow to one station day of the window (``YYYY-MM-DD``).
             characteristic_id: Characteristic ID of the measurement.
             uut_pin: UUT pin of the measurement.
             uut_part_number: Narrow to one part number.

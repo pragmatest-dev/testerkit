@@ -87,6 +87,7 @@ from testerkit.data.measurement_projection import (
 )
 from testerkit.data.models import Outcome
 from testerkit.data.read_models import (
+    RUNS_COLUMNS,
     input_set_code_expr,
     input_set_text_expr,
     input_sets_catalog_over,
@@ -109,6 +110,7 @@ from testerkit.data.schema_versions import (
     KNOWN_SCHEMA_VERSIONS,
     SchemaStore,
 )
+from testerkit.data.schemas import ADDITIVE_RUN_COLUMNS
 from testerkit.models.data_options import resolve_orphan_timeout
 from testerkit.models.enums import Comparator
 
@@ -747,6 +749,8 @@ _RUNS_PERSISTED_COLUMNS: tuple[tuple[str, str], ...] = (
     ("station_id", "VARCHAR"),
     ("station_name", "VARCHAR"),
     ("station_hostname", "VARCHAR"),
+    ("station_utc_offset_minutes", "INTEGER"),
+    ("station_timezone", "VARCHAR"),
     ("machine_id", "VARCHAR"),
     ("fixture_id", "VARCHAR"),
     ("outcome", "outcome_kind"),
@@ -876,6 +880,26 @@ def _file_list_sql(paths: list[str]) -> str:
     return "[" + ", ".join(f"'{_sql_escape(p)}'" for p in paths) + "]"
 
 
+def _runs_parquet_source(paths: list[str], *, filename: bool = False) -> str:
+    """The relation every ingest reads the run Parquet files of `paths` through.
+
+    ``union_by_name`` pads a column missing from SOME files, but a batch made only of files
+    written before an additive column existed has no such column at all; those are added here
+    as typed NULLs (`ADDITIVE_RUN_COLUMNS`), read from the file footers. `filename` adds the
+    per-row source path column."""
+    flist = _file_list_sql(paths)
+    options = "filename=true, union_by_name=true" if filename else "union_by_name=true"
+    present: set[str] = set()
+    for path in paths:
+        present.update(pq.read_schema(path).names)
+    missing = [name for name in ADDITIVE_RUN_COLUMNS if name not in present]
+    if not missing:
+        return f"read_parquet({flist}, {options})"
+    sql_types = dict(RUNS_COLUMNS)
+    nulls = ", ".join(f"CAST(NULL AS {sql_types[name]}) AS {name}" for name in missing)
+    return f"(SELECT *, {nulls} FROM read_parquet({flist}, {options}))"
+
+
 def _mark_ingested(
     conn: duckdb.DuckDBPyConnection,
     path_str: str,
@@ -924,8 +948,7 @@ def _index_io_and_refs(conn: duckdb.DuckDBPyConnection, fkey: str) -> str | None
     ``(role, name, value_type)`` per step_index; ``refs`` extracts
     ``channel://`` URIs from the outputs' ``uri``-value_type values.
     """
-    escaped = _sql_escape(fkey)
-    src = f"read_parquet('{escaped}')"
+    src = _runs_parquet_source([fkey])
     try:
         io_parts = [
             f"SELECT DISTINCT step_index, '{role}' AS role, "
@@ -990,7 +1013,7 @@ def _batch_index_io_and_refs(conn: duckdb.DuckDBPyConnection, paths: list[str]) 
     """
     if not paths:
         return
-    src = f"read_parquet({_file_list_sql(paths)}, filename=true, union_by_name=true)"
+    src = _runs_parquet_source(paths, filename=True)
     try:
         io_parts = [
             f"SELECT DISTINCT filename, step_index, '{role}' AS role, "
@@ -1201,7 +1224,7 @@ def _bulk_insert_measurements(conn: duckdb.DuckDBPyConnection, meas_paths: list[
     that don't need raw values (yield, pareto, distinct measurement
     names per file, etc.).
     """
-    flist = _file_list_sql(meas_paths)
+    source = _runs_parquet_source(meas_paths, filename=True)
 
     # ``INSERT BY NAME`` matches SELECT output column names to destination
     # column names — aliases are load-bearing. Measurements are UNNESTed from
@@ -1225,7 +1248,7 @@ def _bulk_insert_measurements(conn: duckdb.DuckDBPyConnection, meas_paths: list[
             MIN(m.value) AS min_value,
             MAX(m.value) AS max_value,
             AVG(m.value) AS mean_value
-        FROM read_parquet({flist}, filename=true, union_by_name=true) AS v,
+        FROM {source} AS v,
              UNNEST(v.measurements) AS t(m)
         WHERE v.record_type = 'vector'
         GROUP BY
@@ -1245,7 +1268,7 @@ def _bulk_insert_measurement_rows(conn: duckdb.DuckDBPyConnection, fkey: str) ->
     re-scanning parquet footers.
     """
     escaped = _sql_escape(fkey)
-    src = f"read_parquet('{escaped}', union_by_name=true)"
+    src = _runs_parquet_source([fkey])
 
     # DELETE first so re-ingest is idempotent (file granularity — measurement
     # rows have no single-column unique key across files).
@@ -1304,7 +1327,7 @@ def _bulk_insert_instrument_rows(conn: duckdb.DuckDBPyConnection, fkey: str) -> 
     so re-ingest is safe.
     """
     escaped = _sql_escape(fkey)
-    src = f"read_parquet('{escaped}', union_by_name=true)"
+    src = _runs_parquet_source([fkey])
     conn.execute("DELETE FROM instruments_materialized WHERE file_path = ?", [fkey])
     conn.execute(_instrument_unnest_insert(src, file_path_expr=f"'{escaped}'"))
 
@@ -1318,8 +1341,7 @@ def _bulk_insert_runs(conn: duckdb.DuckDBPyConnection, parquet_paths: list[str])
     construction. Aggregates are only the actual rollups
     (``num_measurements``, ``num_steps``).
     """
-    flist = _file_list_sql(parquet_paths)
-    source = f"read_parquet({flist}, filename=true, union_by_name=true)"
+    source = _runs_parquet_source(parquet_paths, filename=True)
     # Projection SELECT is shared with the cloud query service (run_projection.py),
     # so the bench and the cloud can never derive a different runs shape.
     conn.execute(f"""
@@ -1337,6 +1359,8 @@ ON CONFLICT (run_id) DO UPDATE SET
             station_id = excluded.station_id,
             station_name = excluded.station_name,
             station_hostname = excluded.station_hostname,
+            station_utc_offset_minutes = excluded.station_utc_offset_minutes,
+            station_timezone = excluded.station_timezone,
             machine_id = excluded.machine_id,
             fixture_id = excluded.fixture_id,
             outcome = excluded.outcome,
@@ -1432,7 +1456,7 @@ def _bulk_insert_steps(conn: duckdb.DuckDBPyConnection, parquet_paths: list[str]
     ``inputs``/``outputs`` views for the inline maps (see _create_views).
     ``step_retry`` stays in each grain key so a rerun is a distinct row.
     """
-    flist = _file_list_sql(parquet_paths)
+    source = _runs_parquet_source(parquet_paths, filename=True)
     conn.execute(f"""
         INSERT INTO steps_materialized BY NAME
         WITH vector_counts AS (
@@ -1442,7 +1466,7 @@ def _bulk_insert_steps(conn: duckdb.DuckDBPyConnection, parquet_paths: list[str]
                 COALESCE(step_retry, 0) AS step_retry,
                 COALESCE(vector_outer_index, -1) AS vector_outer_index_key,
                 CAST(COALESCE(SUM(len(measurements)), 0) AS INTEGER) AS vector_measurement_count
-            FROM read_parquet({flist}, filename=true, union_by_name=true)
+            FROM {source}
             WHERE run_id IS NOT NULL AND record_type = 'vector'
             GROUP BY run_id, step_path, COALESCE(step_retry, 0), COALESCE(vector_outer_index, -1)
         ),
@@ -1461,7 +1485,7 @@ def _bulk_insert_steps(conn: duckdb.DuckDBPyConnection, parquet_paths: list[str]
                 MAX(step_ended_at) AS ended_at,
                 CAST(COALESCE(SUM(len(measurements)), 0) AS INTEGER) AS own_measurement_count,
                 ANY_VALUE(step_markers) AS markers
-            FROM read_parquet({flist}, filename=true, union_by_name=true)
+            FROM {source}
             WHERE run_id IS NOT NULL AND record_type = 'step'
             GROUP BY
                 filename, run_id, step_path, COALESCE(step_retry, 0),
@@ -1508,7 +1532,7 @@ def _bulk_insert_steps(conn: duckdb.DuckDBPyConnection, parquet_paths: list[str]
                 ANY_VALUE(vector_started_at) AS started_at,
                 ANY_VALUE(vector_ended_at) AS ended_at,
                 CAST(COALESCE(SUM(len(measurements)), 0) AS INTEGER) AS measurement_count
-            FROM read_parquet({flist}, filename=true, union_by_name=true)
+            FROM {source}
             WHERE run_id IS NOT NULL AND record_type = 'vector'
             GROUP BY
                 filename, run_id, step_path, COALESCE(step_retry, 0),
@@ -1904,7 +1928,9 @@ def _create_views(conn: duckdb.DuckDBPyConnection) -> None:
             CAST(r.outcome AS VARCHAR) AS run_outcome,
             r.uut_serial_number, r.uut_part_number, r.uut_revision, r.uut_lot_number,
             r.part_id, r.part_name, r.part_revision,
-            r.station_id, r.station_name, r.station_hostname, r.station_type, r.station_location,
+            r.station_id, r.station_name, r.station_hostname,
+            r.station_utc_offset_minutes, r.station_timezone,
+            r.station_type, r.station_location,
             r.fixture_id, r.test_phase, r.project_name, r.operator_id, r.operator_name,
             r.git_commit, r.git_branch, r.git_remote,
             r.python_version, r.testerkit_version, r.env_fingerprint,
@@ -1936,7 +1962,9 @@ def _create_views(conn: duckdb.DuckDBPyConnection) -> None:
             run_started_at, run_ended_at, run_outcome,
             uut_serial_number, uut_part_number, uut_revision, uut_lot_number,
             part_id, part_name, part_revision,
-            station_id, station_name, station_hostname, station_type, station_location,
+            station_id, station_name, station_hostname,
+            station_utc_offset_minutes, station_timezone,
+            station_type, station_location,
             fixture_id, test_phase, project_name, operator_id, operator_name,
             git_commit, git_branch, git_remote,
             python_version, testerkit_version, env_fingerprint,
@@ -1978,7 +2006,9 @@ def _create_views(conn: duckdb.DuckDBPyConnection) -> None:
             CAST(r.outcome AS VARCHAR) AS run_outcome,
             r.uut_serial_number, r.uut_part_number, r.uut_revision, r.uut_lot_number,
             r.part_id, r.part_name, r.part_revision,
-            r.station_id, r.station_name, r.station_hostname, r.station_type, r.station_location,
+            r.station_id, r.station_name, r.station_hostname,
+            r.station_utc_offset_minutes, r.station_timezone,
+            r.station_type, r.station_location,
             r.fixture_id, r.test_phase, r.project_name, r.operator_id, r.operator_name,
             r.git_commit, r.git_branch, r.git_remote,
             r.python_version, r.testerkit_version, r.env_fingerprint,
@@ -1997,7 +2027,9 @@ def _create_views(conn: duckdb.DuckDBPyConnection) -> None:
             run_started_at, run_ended_at, run_outcome,
             uut_serial_number, uut_part_number, uut_revision, uut_lot_number,
             part_id, part_name, part_revision,
-            station_id, station_name, station_hostname, station_type, station_location,
+            station_id, station_name, station_hostname,
+            station_utc_offset_minutes, station_timezone,
+            station_type, station_location,
             fixture_id, test_phase, project_name, operator_id, operator_name,
             git_commit, git_branch, git_remote,
             python_version, testerkit_version, env_fingerprint,
@@ -2027,7 +2059,9 @@ def _create_views(conn: duckdb.DuckDBPyConnection) -> None:
         SELECT
             run_id, file_path, session_id, site_index, site_name,
             uut_serial_number, uut_part_number, uut_revision, uut_lot_number,
-            station_id, station_name, station_hostname, machine_id, station_type, station_location,
+            station_id, station_name, station_hostname,
+            station_utc_offset_minutes, station_timezone,
+            machine_id, station_type, station_location,
             fixture_id,
             TRY_CAST(outcome AS outcome_kind) AS outcome,
             started_at, ended_at,
@@ -2202,8 +2236,6 @@ def _batch_insert_measurement_rows(
     vector grain, each row keeping its own ``filename`` so multiple files
     coexist in one statement.
     """
-    flist = "[" + ", ".join(f"'{_sql_escape(p)}'" for p in paths) + "]"
-
     # Remove any existing rows for these files (idempotent re-ingest)
     placeholders = ", ".join("?" for _ in paths)
     conn.execute(
@@ -2217,7 +2249,7 @@ def _batch_insert_measurement_rows(
     # so we trust RUN_ROW_SCHEMA rather than null-coalescing per-column.
     # Measurements are UNNESTed from the vector row's nested ``measurements``
     # list; ``filename`` (on the read) is the per-row file_path.
-    src = f"read_parquet({flist}, union_by_name=true, filename=true)"
+    src = _runs_parquet_source(paths, filename=True)
 
     conn.execute(_measurement_unnest_insert(src, file_path_expr="v.filename"))
 
@@ -2234,13 +2266,12 @@ def _batch_insert_instrument_rows(
     Idempotent: DELETEs existing rows for each file before inserting. Mirrors
     the ``_batch_insert_measurement_rows`` pattern.
     """
-    flist = "[" + ", ".join(f"'{_sql_escape(p)}'" for p in paths) + "]"
     placeholders = ", ".join("?" for _ in paths)
     conn.execute(
         f"DELETE FROM instruments_materialized WHERE file_path IN ({placeholders})",
         paths,
     )
-    src = f"read_parquet({flist}, union_by_name=true, filename=true)"
+    src = _runs_parquet_source(paths, filename=True)
     conn.execute(_instrument_unnest_insert(src, file_path_expr="r.filename"))
 
 

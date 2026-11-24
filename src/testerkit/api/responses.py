@@ -31,6 +31,7 @@ from testerkit.data.read_models import (
     InputSetValueRow,
     MeasurementCombinationsCatalogRow,
     MeasurementDaySummaryRow,
+    StationDayLabel,
 )
 
 # ---------------------------------------------------------------------------
@@ -216,6 +217,12 @@ class MeasurementIdentitiesResponse(BaseModel):
     and station."""
 
     data: list[MeasurementCombinationsCatalogRow]
+
+
+class StationDayLabelResponse(BaseModel):
+    """``GET /metrics/station-day-label`` — the label for the station days of the runs in view."""
+
+    data: StationDayLabel
 
 
 class InputSetValuesResponse(BaseModel):

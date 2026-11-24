@@ -101,9 +101,9 @@ from testerkit.ui.shared.components import (
     push_url_state,
     render_no_data_card,
     render_skeleton,
+    station_date_input,
     subscribe_with_refresh,
     table_col,
-    utc_date_input,
 )
 from testerkit.ui.shared.layout import create_layout
 
@@ -205,6 +205,7 @@ class ViewData:
     development: DevelopmentView
     window: tuple[str, str | None]
     request: InputSetCellsRequest
+    day_label: str  # the trend axis name: how the stations in view cut their days
 
 
 def _fetch_catalog(data_dir: str):
@@ -263,6 +264,12 @@ def _fetch_view(data_dir: str, state: ExploreState, today: date | None = None) -
     with MeasurementsQuery(_data_dir=data_dir) as q:
         read = q.input_set_cells(request)
         sets = {s.code: s for s in map(parse_input_set, q.input_sets(state_identity(state)))}
+        day_label = q.station_day_label(
+            part=state.part or None,
+            station=state.station or None,
+            since=window[0],
+            until=window[1],
+        ).label
     development = development_view(state.phases, (r.test_phase for r in read))
     return ViewData(
         sets=sets,
@@ -270,6 +277,7 @@ def _fetch_view(data_dir: str, state: ExploreState, today: date | None = None) -
         development=development,
         window=window,
         request=request,
+        day_label=day_label,
     )
 
 
@@ -629,7 +637,9 @@ async def explore_page(request: Request):  # noqa: PLR0915
         day_cells = merge_cells(day_rows, group_by=group_by, by_day=True, codes=codes)
         if not day_cells:
             return None
-        return build_trend_plan(day_cells, data.sets, group_by=group_by, y_name=y_name)
+        return build_trend_plan(
+            day_cells, data.sets, group_by=group_by, y_name=y_name, day_label=data.day_label
+        )
 
     async def _days_for(data: ViewData) -> list[MeasurementDaySummaryRow]:
         """The per-day rows every trend folds, with the Outcome filter applied here, once, so
@@ -871,7 +881,12 @@ async def explore_page(request: Request):  # noqa: PLR0915
                     "explore-overlay-cap"
                 )
             plan = build_trend_plan(
-                day_cells, data.sets, group_by=None, y_name=y_name, color_by_series=True
+                day_cells,
+                data.sets,
+                group_by=None,
+                y_name=y_name,
+                color_by_series=True,
+                day_label=data.day_label,
             )
             if not plan.cells:
                 ui.label("The selected cells have no values on any day in the window.").classes(
@@ -912,7 +927,11 @@ async def explore_page(request: Request):  # noqa: PLR0915
             if day_cells:
                 unit = f" ({cell.unit})" if cell.unit else ""
                 plan = build_trend_plan(
-                    day_cells, data.sets, group_by=None, y_name=f"{state.measurement_name}{unit}"
+                    day_cells,
+                    data.sets,
+                    group_by=None,
+                    y_name=f"{state.measurement_name}{unit}",
+                    day_label=data.day_label,
                 )
                 ui.echart(build_option(plan), on_point_click=_on_day_click).classes("w-full").style(
                     "height: 280px"
@@ -1094,17 +1113,15 @@ async def explore_page(request: Request):  # noqa: PLR0915
         await _remember_phases(values)
         await _reload()
 
-    async def _on_since(e: Any) -> None:
-        raw = e.args[0] if isinstance(e.args, list) else e.args
-        new = str(raw or "")
+    async def _on_since(_e: Any) -> None:
+        new = since_input.value or ""  # the parsed YYYY-MM-DD, never the typed text
         if new == (state.since or window_of(state)[0]):
             return  # the date input echoes its own initial value on mount: not a change
         state.since = new
         await _reload()
 
-    async def _on_until(e: Any) -> None:
-        raw = e.args[0] if isinstance(e.args, list) else e.args
-        new = str(raw or "")
+    async def _on_until(_e: Any) -> None:
+        new = until_input.value or ""
         if new == state.until:
             return
         state.until = new
@@ -1215,10 +1232,10 @@ async def explore_page(request: Request):  # noqa: PLR0915
                     placeholder="Development hidden when other phases exist",
                 )
                 since_default = window_of(state)[0]
-                utc_date_input(
+                since_input = station_date_input(
                     "Since", value=state.since or since_default, on_change=_on_since, classes="w-36"
                 )
-                utc_date_input(
+                until_input = station_date_input(
                     "Until", value=state.until or None, on_change=_on_until, classes="w-36"
                 )
                 multi_select_filter(

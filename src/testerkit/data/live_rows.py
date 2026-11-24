@@ -79,6 +79,8 @@ RUN_CONTEXT: dict[str, str] = {
             "station_id",
             "station_name",
             "station_hostname",
+            "station_utc_offset_minutes",
+            "station_timezone",
             "fixture_id",
             "test_phase",
             "part_id",

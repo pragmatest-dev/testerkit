@@ -55,12 +55,18 @@ from testerkit.data.read_models import (
     MeasurementCombinationsCatalogRow,
     MeasurementDaySummaryRow,
     MeasurementIdentity,
+    StationDayLabel,
+    StationTimeRow,
     input_set_cells_select,
     input_set_days_select,
     input_sets_for_identity_select,
     local_input_set_include_types_select,
     local_input_set_values_select,
     local_measurement_combinations_select,
+    local_station_time_select,
+    station_day_expr,
+    station_day_label,
+    station_local_expr,
 )
 
 _IDENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
@@ -286,7 +292,7 @@ def _filter_clauses(filters: FilterSet | None) -> list[str]:
     """Build SQL WHERE-clause fragments from a ``FilterSet``.
 
     Multi-value filters become ``col IN ('a','b','c')``. Date range
-    bounds become ``CAST(run_started_at AS DATE) >= 'YYYY-MM-DD'``.
+    bounds become ``<station day> >= 'YYYY-MM-DD'`` (the station's local date).
     Empty / None filter sets contribute nothing.
     """
     if filters is None:
@@ -299,9 +305,9 @@ def _filter_clauses(filters: FilterSet | None) -> list[str]:
         col_expr = facet_sql_expr(col) or _safe_ident(col)
         clauses.append(f"{col_expr} IN ({escaped})")
     if filters.since is not None:
-        clauses.append(f"CAST(run_started_at AS DATE) >= '{filters.since.isoformat()}'")
+        clauses.append(f"{_STATION_DAY} >= '{filters.since.isoformat()}'")
     if filters.until is not None:
-        clauses.append(f"CAST(run_started_at AS DATE) <= '{filters.until.isoformat()}'")
+        clauses.append(f"{_STATION_DAY} <= '{filters.until.isoformat()}'")
     return clauses
 
 
@@ -480,7 +486,7 @@ def _build_and_clauses(
         # facing — never used as a filter target.
         station_expr="COALESCE(station_hostname, 'unknown')",
         phase_expr="COALESCE(test_phase, 'unknown')",
-        date_expr="CAST(run_started_at AS DATE)",
+        date_expr=_STATION_DAY,
     )
     return ("\n    AND " + "\n    AND ".join(clauses)) if clauses else ""
 
@@ -511,13 +517,19 @@ def other_phase_in_view(
     return bool(rows and rows[0]["has_other"])
 
 
+_STATION_DAY = station_day_expr("run_started_at", "station_utc_offset_minutes")
+_STATION_LOCAL = station_local_expr("run_started_at", "station_utc_offset_minutes")
+
+
 def _period_col(period: str) -> str:
-    """Return the SQL expression for a period bucket (measurements view column: run_started_at)."""
+    """Return the SQL expression for a period bucket over the measurement views' columns
+    ``run_started_at`` and ``station_utc_offset_minutes``: the station's local day, or the
+    week or month that day falls in (a run counts on its start day)."""
     if period == "week":
-        return "DATE_TRUNC('week', run_started_at::TIMESTAMP)::DATE"
+        return f"DATE_TRUNC('week', {_STATION_LOCAL})::DATE"
     if period == "month":
-        return "DATE_TRUNC('month', run_started_at::TIMESTAMP)::DATE"
-    return "CAST(run_started_at AS DATE)"
+        return f"DATE_TRUNC('month', {_STATION_LOCAL})::DATE"
+    return _STATION_DAY
 
 
 # ---------------------------------------------------------------------------
@@ -682,7 +694,7 @@ WITH runs AS (
         run_outcome,
         run_started_at,
         run_ended_at,
-        CAST(run_started_at AS DATE) AS period_day
+        {day_expr} AS period_day
     FROM measurement_facts
     ORDER BY run_id
 ),
@@ -1101,7 +1113,7 @@ class MeasurementsQuery:
             until=until,
             lot=lot,
         )
-        sql = _YIELD_OVERALL_SQL.format(where=where)
+        sql = _YIELD_OVERALL_SQL.format(where=where, day_expr=_period_col("day"))
         rows = self._query_dicts(sql)
         if not rows:
             return None
@@ -1550,7 +1562,11 @@ class MeasurementsQuery:
         return [LimitBandRow(**row) for row in self._query_dicts(sql)]
 
     def input_set_cells(self, request: InputSetCellsRequest) -> list[InputSetCell]:
-        """Cells of one measurement identity over a window of UTC days.
+        """Cells of one measurement identity over a window of station days.
+
+        A station day is the local calendar date at the station that ran the measurement;
+        ``request.since`` and ``request.until`` are those dates, passed through unconverted
+        (a run with no recorded offset counts on its UTC day).
 
         Reads the local ``measurements_day_summary`` view (a plain view over the ingested
         measurement rows) and folds its day rows across the window, one cell per input set,
@@ -1560,7 +1576,7 @@ class MeasurementsQuery:
         return [InputSetCell.model_validate(row) for row in self._query_dicts(sql)]
 
     def input_set_days(self, request: InputSetCellsRequest) -> list[MeasurementDaySummaryRow]:
-        """The cells of :meth:`input_set_cells` one UTC day at a time: the day rows of the
+        """The cells of :meth:`input_set_cells` one station day at a time: the day rows of the
         local ``measurements_day_summary`` view under the same filters (no default phase
         filter, final attempts unless ``request.include_retried``), unfolded, oldest day
         first. A cell's trend is its rows across the days."""
@@ -1591,6 +1607,32 @@ class MeasurementsQuery:
             MeasurementCombinationsCatalogRow.model_validate(row) for row in self._query_dicts(sql)
         ]
 
+    def station_day_label(
+        self,
+        *,
+        part: str | list[str] | None = None,
+        station: str | list[str] | None = None,
+        since: str | None = None,
+        until: str | None = None,
+    ) -> StationDayLabel:
+        """The label for the station days of the runs of ``part`` and ``station`` (each a value
+        or a list of values; each narrows when given and non-empty; exact match) whose
+        station day falls in ``since`` .. ``until``
+        (``YYYY-MM-DD``, inclusive; the same station days as the view's window):
+        ``Day (station time, America/Los_Angeles)`` for one zone name,
+        ``Day (station time, UTC−07:00)`` for one offset and no name, ``Day (station
+        time)`` for offsets that differ across a DST change, ``Day (each station's local
+        time)`` for several zones, and ``UTC day`` when none of the runs recorded an offset.
+        When only some runs recorded one, ``; older runs in UTC`` ends the parenthesis
+        (``Day (station time, America/Los_Angeles; older runs in UTC)``). Runs outside the window
+        add nothing, so older runs before ``since`` do not add that suffix. All-time when no
+        bound is given."""
+        sql = local_station_time_select(
+            part=part, station=station, runs="runs", since=since, until=until
+        )
+        rows = [StationTimeRow.model_validate(row) for row in self._query_dicts(sql)]
+        return station_day_label(rows)
+
     def _include_value_type(self, request: InputSetValuesRequest, ref: FieldRef) -> str | None:
         """The ``value_type`` of an ``include`` field on the vectors the request picks: ``None``
         when none of them holds the field. Raises :class:`IncludeFieldTypeError` when they hold
@@ -1613,7 +1655,7 @@ class MeasurementsQuery:
 
         The rows behind one cell of :meth:`input_set_cells` (its input set, outcome and limit
         set), in the local ``measurements`` view's row shape, read from the ingested tables
-        over the window or, with ``request.day``, one UTC day of it. Final attempts only
+        over the window or, with ``request.day``, one station day of it. Final attempts only
         unless ``request.include_retried``; each row's ``attempt`` is ``final`` or
         ``retried``. Finalized runs only.
         ``request.include`` adds each named input / output value of the row's vector to the

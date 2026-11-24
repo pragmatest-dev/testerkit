@@ -5,10 +5,10 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Iterator
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any
 from uuid import UUID
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.openapi.docs import get_redoc_html, get_swagger_ui_html
 from fastapi.openapi.utils import get_openapi
 from fastapi.responses import HTMLResponse, ORJSONResponse, Response, StreamingResponse
@@ -47,6 +47,7 @@ from testerkit.api.responses import (
     RunLaunchResponse,
     RunsListResponse,
     StationCapabilitiesResponse,
+    StationDayLabelResponse,
     StationsListResponse,
     StepsListResponse,
     StepsTreeResponse,
@@ -1051,9 +1052,11 @@ def create_api_router() -> APIRouter:
         response_class=ORJSONResponse,
     )
     def metrics_input_set_cells(request: InputSetCellsRequest):
-        """Cells of one measurement identity over a window of UTC days (final attempts only
+        """Cells of one measurement identity over a window of station days (final attempts only
         unless ``include_retried``): one row per input set, scope, outcome, attempt and limit
-        set, from the local measurements day summary."""
+        set, from the local measurements day summary. A station day is the local calendar date
+        at the station that ran it; ``since`` and ``until`` are those dates, passed through
+        unconverted."""
         with _measurements_query() as q:
             return {
                 "data": [c.model_dump(mode="json") for c in q.input_set_cells(request)],
@@ -1065,7 +1068,7 @@ def create_api_router() -> APIRouter:
         response_class=ORJSONResponse,
     )
     def metrics_input_set_days(request: InputSetCellsRequest):
-        """The cells of ``/metrics/input-set-cells`` one UTC day at a time (same request and
+        """The cells of ``/metrics/input-set-cells`` one station day at a time (same request and
         filters, no cross-day fold), oldest day first: a cell's trend is its rows across
         the days."""
         with _measurements_query() as q:
@@ -1094,6 +1097,31 @@ def create_api_router() -> APIRouter:
             rows = q.measurement_identities(part=part, station=station)
             return {"data": [r.model_dump(mode="json") for r in rows]}
 
+    @router.get(
+        "/metrics/station-day-label",
+        response_model=StationDayLabelResponse,
+        response_class=ORJSONResponse,
+    )
+    def metrics_station_day_label(
+        part: Annotated[list[str] | None, Query()] = None,
+        station: Annotated[list[str] | None, Query()] = None,
+        since: str | None = None,
+        until: str | None = None,
+    ):
+        """The label for the station days of the runs of ``part`` and ``station`` (each
+        repeatable, as ``?station=a&station=b``; each narrows when given) whose station day
+        falls in ``since`` .. ``until`` (``YYYY-MM-DD``, inclusive,
+        station days like the view's window): ``Day (station time, America/Los_Angeles)`` for
+        one zone name, ``Day (station time, UTC−07:00)`` for one offset and no name,
+        ``Day (station time)`` for offsets that differ across a DST change,
+        ``Day (each station's local time)`` for several zones,
+        and ``UTC day`` when none of the runs recorded an offset. When only some runs
+        recorded one, ``; older runs in UTC`` ends the parenthesis (``Day (station time,
+        America/Los_Angeles; older runs in UTC)``)."""
+        with _measurements_query() as q:
+            label = q.station_day_label(part=part, station=station, since=since, until=until)
+            return {"data": label.model_dump()}
+
     @router.post(
         "/metrics/input-set-values",
         response_model=InputSetValuesResponse,
@@ -1103,7 +1131,7 @@ def create_api_router() -> APIRouter:
     def metrics_input_set_values(request: InputSetValuesRequest):
         """Raw measurement rows of one cell: its ``input_set_code``, ``outcome`` and limit set
         (``limit_low`` / ``limit_high`` / ``limit_comparator``, matched exactly, null included)
-        over the window or, with ``day``, one UTC day of it. Final attempts only unless
+        over the window or, with ``day``, one station day of it. Final attempts only unless
         ``include_retried``; each row says whether it is ``final`` or ``retried``. ``include``
         (``{role, name}`` objects, role ``input`` or ``output``) adds those values of each row's
         vector to its ``inputs`` / ``outputs``. Give ``cell`` (a cells row as returned) instead

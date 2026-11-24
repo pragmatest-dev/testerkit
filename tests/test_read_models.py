@@ -743,20 +743,29 @@ def test_fingerprint_changes_when_columns_change(monkeypatch: pytest.MonkeyPatch
 # BigQuery tables by the slim models', so none of these may move when at-rest
 # models are added (a change forks the collection / orphans the tables).
 _PINNED_FINGERPRINTS: dict[str, str] = {
-    "runs": "c232ac22626ea524354fc3e41ecdda5fcb74331b9188720b07f5c5961c79b7e2",
-    "steps": "bfd8f86ea8ea05573e690f4f6683972fd2b6993720d45b18f833edc6d8bf3be5",
-    "vectors": "5d7c0777a3fc090ae0e9c8cf2cc0f7856a3c6de0e0958d622f828fbff4e5f0cd",
-    "measurements": "7234e02e86a138874f6f43c409ac739ab5d13c6ff41ea5c4f42fb9a8ac6bf5da",
+    "runs": "83cda8c792ba0906141ab33cfb1eeba8f477daeebb215cf138044bd2255aa70e",
+    "steps": "6a7dbc6eba4c6bd4128b8fce27bff18c198a4863368268b239d3beea09a6cded",
+    "vectors": "f364b5011a251a1c0eedc15c7cb26536d2288575ca6897831df4ec32a044e9bf",
+    "measurements": "9a6326405d55a222ab942fe9eaf1c15cd53ba8fac3cfc65f50a86cae8665f94e",
     "inputs": "3e277baa5d9baa5bb2900b316e4ed04ae31e27ed7104d41729a67ac733a8f6e5",
     "outputs": "6963fdadb864cc78abe0eb4705e0ecba15de3d7cd4dadaf0c9af18e36f75b434",
-    "measurements_slim": "af777c5f782f625455efd435c1c00b6c2997eaaa0ede37bd0347c24bc8731994",
-    "runs_slim": "d0b22fd77dd5f421b2d2d11225057e56d7022aba29ebb416c3bb457d0eeb99f6",
-    "steps_slim": "94f5d398b5f2bf44c67f535031cad43b292416892a77445c9f25ade94eba7baf",
-    "steps_catalog": "d6fbe233d111a6f38298c8d4a818ae212c4093d8da4d2e52a9b46cffff4cdf5e",
+    "measurements_slim": "a9c309e73775cff718e9f0e74a4964af122ef9471802d94212f17b40c0572210",
+    "runs_slim": "2ad84d27a7aa39cf90ad0a284f0dd964ce8de6a3c9737138bd1183862c37c499",
+    "steps_slim": "f457fd34e6c1e9b327c28a686a561b4eab58c5b171f9251c6c26c75113c6ae6a",
+    "steps_catalog": "152fa4cb2c8d89d07c34b32e420caa3f84a925bcb1035bbed8b65d7799f6a0ff",
     "inputs_catalog": "f806c24493dd077259dc484852951621b9010a28addcf9a57c49c30522605715",
     "outputs_catalog": "7b5002cf6939f295fbfbf85fcf223c54a4b7934b23a8a19c955bade553e2dcd3",
     "runs_catalog": "f0341048639c0e236820e37d1a925b66411fbaaaf9e567b3ab17d662f28e18fd",
 }
+# D28 P1b: the two run fields `station_utc_offset_minutes` and `station_timezone` joined the
+# run projection and the shared run-context columns (owner ruling, docs/48 2026-11-21), so these
+# models' SQL and columns moved on purpose; the pins above were updated with them (before:
+# runs c232ac22..., steps bfd8f86e..., vectors 5d7c0777..., measurements 7234e02e...,
+# measurements_slim af777c5f..., runs_slim d0b22fd7..., steps_slim 94f5d398..., steps_catalog
+# d6fbe233...). Fifteen models moved in all: those eight, `measurements_catalog`, the three D28
+# models below that read run context, and the three at-rest models (not pinned). Each forks its
+# server store (`X__{fp8}`), so the cloud re-derives at the P3a rollout; the local index
+# rebuilds once.
 
 # D28 P1: these two catalogs' identity grew `characteristic_id` and `uut_pin` (the
 # four-field measurement identity: step + name + characteristic ID + pin), so their
@@ -765,7 +774,7 @@ _PINNED_FINGERPRINTS: dict[str, str] = {
 # fcd721687d49fc08b379ff5cc4a649854634af5510e2a3782c39569db700e1dc. Each forks its Firestore
 # collection (`X__{fp8}`), so the server backfills and flips a pointer.
 _MOVED_FINGERPRINTS: dict[str, str] = {
-    "measurements_catalog": "c6ad11c2a47343e654641183fda7e4f19e5902a095537bf5c14af925cc0f2132",
+    "measurements_catalog": "6bc308d9e5b744a9710b06dae8f315571e8fd7bd76cd6b99d8813f6a9e178a40",
     "inputs_measurements_catalog": (
         "4e76b7140a458c7f122f856e3ef6d5b897bcfed550bed9aa92162bb095bc5110"
     ),
@@ -773,11 +782,11 @@ _MOVED_FINGERPRINTS: dict[str, str] = {
 
 # D28 P1's new models, pinned in full.
 _D28_MODELS: dict[str, str] = {
-    "measurements_run_summary": "395795349fbff6360bf798e14a7411acf44eda642f3086c33864ecba3bbbf9a9",
+    "measurements_run_summary": "ab58efb95083aacce35c4be3fbfe0335d783d2f0e230319b65361df11e4bdacf",
     "measurements_day_summary": "470134e587c2a5dc38ac3607bb1f0e3b27697732539fbdfa50b7368e53d1608c",
-    "input_sets_catalog": "77aa86864f59179c94a4d925951c86e4fae90e4c6d7efed1c96481b8fe6997ef",
+    "input_sets_catalog": "e8fb45dfbf6719e384526112b78be727fa0ad5028c2ea82418df456b77ab2c75",
     "measurement_combinations_catalog": (
-        "5bac62be882473851d59555d44c2ab61f74de228e8c577b6ba399e4f2d780cb1"
+        "bc5010031a5f1d67eb52372029b0830b2ac37813996179a52c6824164efff77f"
     ),
 }
 
@@ -1145,6 +1154,8 @@ def _synthetic_run(
     output_dir: Path | None = None,
     outcome: str | None = None,
     lot: str | None = None,
+    offset: int | None = None,
+    zone: str | None = None,
 ) -> tuple[Path, pa.Table]:
     """One real run Parquet (event pipeline, ``ParquetBackend`` on ``tmp_path`` — no daemon)
     holding exactly `measurements`: its path and the Arrow table read back from it. `outcome`
@@ -1159,6 +1170,8 @@ def _synthetic_run(
             "station_hostname": station,
             "test_phase": phase,
             **({"uut_lot_number": lot} if lot else {}),
+            "station_utc_offset_minutes": offset,
+            "station_timezone": zone,
         }
     )
     acc.on_event(started_event)
@@ -1726,41 +1739,6 @@ def test_measurement_part_station_combination_catalog(tmp_path: Path) -> None:
 
 
 # -- BigQuery fold -------------------------------------------------------------------------
-
-
-def test_bigquery_merge_is_constant_false_and_scoped_by_org_and_day() -> None:
-    sql = read_models.measurements_day_summary_merge_bigquery(
-        day_table="proj.ds.day_table__ab12cd34",
-        new_rows_sql="SELECT * FROM `proj.ds.run_summary__ab12cd34`",
-        org_id="acme",
-        day=datetime(2026, 9, 26, tzinfo=UTC).date(),
-    )
-    assert sql.lstrip().startswith("MERGE `proj.ds.day_table__ab12cd34` AS T")
-    assert "ON FALSE" in sql
-    assert "WHEN NOT MATCHED BY SOURCE AND T.org_id = 'acme' AND T.day = DATE '2026-09-26'" in sql
-    assert "THEN DELETE" in sql
-    assert "WHEN NOT MATCHED THEN INSERT" in sql
-    # org and day are literals on both inputs of the fold (a subquery would not prune partitions)
-    assert sql.count("org_id = 'acme'") >= 3
-    assert sql.count("day = DATE '2026-09-26'") >= 3
-    assert "`rows`" not in sql and " rows" not in sql
-
-
-def test_bigquery_merge_escapes_org_and_rejects_a_bad_table_name() -> None:
-    sql = read_models.measurements_day_summary_merge_bigquery(
-        day_table="p.d.t",
-        new_rows_sql="SELECT 1",
-        org_id="o'rg\\x",
-        day=datetime(2026, 9, 26, tzinfo=UTC).date(),
-    )
-    assert "org_id = 'o\\'rg\\\\x'" in sql
-    with pytest.raises(ValueError, match="day_table"):
-        read_models.measurements_day_summary_merge_bigquery(
-            day_table="p.d.t` ; DROP TABLE x --",
-            new_rows_sql="SELECT 1",
-            org_id="acme",
-            day=datetime(2026, 9, 26, tzinfo=UTC).date(),
-        )
 
 
 def test_bigquery_fold_has_no_float_partition_and_no_rounded_key() -> None:

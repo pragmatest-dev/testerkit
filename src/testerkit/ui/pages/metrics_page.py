@@ -21,8 +21,8 @@ from testerkit.ui.shared.components import (
     push_url_state,
     render_empty_card,
     render_skeleton,
+    station_date_input,
     subscribe_with_refresh,
-    utc_date_input,
 )
 from testerkit.ui.shared.layout import create_layout
 from testerkit.ui.shared.services import get_runs_filter_options
@@ -161,8 +161,8 @@ async def metrics_page(
             _phase_query_arg(list(phase_filter.value or [])),
             list(part_filter.value or []) or None,
             list(station_filter.value or []) or None,
-            # since_filter.value / until_filter.value are UTC strings from the
-            # UtcDateHandle — the JS layer converts before Python ever sees them.
+            # since_filter.value / until_filter.value are station days (YYYY-MM-DD, as
+            # picked) from the StationDateHandle — compared to the stations' local dates.
             since_filter.value,
             until_filter.value,
             (lot_filter.value or "").strip() or None,
@@ -173,6 +173,19 @@ async def metrics_page(
     # reference them safely. Each guards against None containers (the
     # containers are assigned inside the chrome-building block below).
     # ---------------------------------------------------------------------------
+
+    day_label_cache: dict[str, Any] = {"key": None, "value": ""}
+
+    async def _day_label() -> str:
+        """The station-day label for the current filters, read once per filter change."""
+        _, part_, station_, since_, until_, _ = _filter_args()
+        key = (tuple(part_ or ()), tuple(station_ or ()), since_, until_)
+        if day_label_cache["key"] != key:
+            day_label_cache["value"] = await run.io_bound(
+                _fetch_day_label, data_dir, part_, station_, since_, until_
+            )
+            day_label_cache["key"] = key
+        return day_label_cache["value"]
 
     async def _load_yield() -> None:
         if summary_container is None:
@@ -222,7 +235,7 @@ async def metrics_page(
             data["dpmo"],
             data["dppm"],
         )
-        _render_trend_chart(trend_chart_container, data["trend_data"])
+        _render_trend_chart(trend_chart_container, data["trend_data"], await _day_label())
         _render_time_stats(time_stats_container, data["time_stats"])
 
     async def _load_ppk() -> None:
@@ -268,7 +281,7 @@ async def metrics_page(
         rows = await run.io_bound(
             _safe_metric_query, data_dir, phase_, part_, station_, since_, until_, "retest", lot_
         )
-        _render_retest_body(retest_container, rows)
+        _render_retest_body(retest_container, rows, await _day_label())
 
     async def _load_time_loss() -> None:
         if time_loss_container is None:
@@ -286,7 +299,7 @@ async def metrics_page(
             "time_loss",
             lot_,
         )
-        _render_time_loss_body(time_loss_container, rows)
+        _render_time_loss_body(time_loss_container, rows, await _day_label())
 
     async def _load_assets() -> None:
         if assets_container is None:
@@ -439,14 +452,14 @@ async def metrics_page(
                 .props("debounce=500")
             )
 
-            since_filter = utc_date_input(
+            since_filter = station_date_input(
                 "Since (optional)",
                 value=since or None,
                 on_change=_on_filter_change,
                 classes="w-40",
             )
 
-            until_filter = utc_date_input(
+            until_filter = station_date_input(
                 "Until (optional)",
                 value=until or None,
                 on_change=_on_filter_change,
@@ -1081,7 +1094,24 @@ def _render_ppk_table(container: Any, ppk_data: list[Any]) -> None:
             )
 
 
-def _render_trend_chart(container: Any, trend_data: list[Any]) -> None:
+def _fetch_day_label(
+    data_dir: str,
+    part: list[str] | None,
+    station: list[str] | None,
+    since: str | None,
+    until: str | None,
+) -> str:
+    """The station-day label for the page's filters: the picked parts and stations narrow it."""
+    with MeasurementsQuery(_data_dir=data_dir) as q:
+        return q.station_day_label(
+            part=part,
+            station=station,
+            since=since or None,
+            until=until or None,
+        ).label
+
+
+def _render_trend_chart(container: Any, trend_data: list[Any], day_label: str) -> None:
     """Render yield trend over time."""
     container.clear()
 
@@ -1099,7 +1129,13 @@ def _render_trend_chart(container: Any, trend_data: list[Any]) -> None:
             ui.echart(
                 {
                     "tooltip": {"trigger": "axis"},
-                    "xAxis": {"type": "category", "data": dates},
+                    "xAxis": {
+                        "type": "category",
+                        "data": dates,
+                        "name": day_label,
+                        "nameLocation": "middle",
+                        "nameGap": 28,
+                    },
                     "yAxis": {
                         "type": "value",
                         "min": 0,
@@ -1148,7 +1184,7 @@ def _time_stat_card(label: str, value: str) -> None:
         ui.label(value).classes("text-xl font-bold text-slate-800 mt-1")
 
 
-def _render_retest_body(container: Any, rows: list[Any]) -> None:
+def _render_retest_body(container: Any, rows: list[Any], day_label: str) -> None:
     """Render the Retest tab from pre-fetched rows."""
     container.clear()
     if not rows:
@@ -1174,7 +1210,7 @@ def _render_retest_body(container: Any, rows: list[Any]) -> None:
                 "xAxis": {
                     "type": "category",
                     "data": [str(r.period) for r in rows],
-                    "name": "period",
+                    "name": day_label,
                     "nameLocation": "middle",
                     "nameGap": 28,
                 },
@@ -1193,7 +1229,7 @@ def _render_retest_body(container: Any, rows: list[Any]) -> None:
             }
         ).classes("w-full h-72")
         columns = [
-            {"name": "period", "label": "Period", "field": "period", "align": "left"},
+            {"name": "period", "label": day_label, "field": "period", "align": "left"},
             {"name": "serials", "label": "Serials", "field": "serials", "align": "right"},
             {"name": "retested", "label": "Retested", "field": "retested", "align": "right"},
             {"name": "rate", "label": "Rate", "field": "rate", "align": "right"},
@@ -1221,7 +1257,7 @@ def _render_retest_body(container: Any, rows: list[Any]) -> None:
         )
 
 
-def _render_time_loss_body(container: Any, rows: list[Any]) -> None:
+def _render_time_loss_body(container: Any, rows: list[Any], day_label: str) -> None:
     """Render the Time-loss tab from pre-fetched rows."""
     container.clear()
     if not rows:
@@ -1247,7 +1283,7 @@ def _render_time_loss_body(container: Any, rows: list[Any]) -> None:
                 "xAxis": {
                     "type": "category",
                     "data": [str(r.period) for r in rows],
-                    "name": "period",
+                    "name": day_label,
                     "nameLocation": "middle",
                     "nameGap": 28,
                 },
@@ -1278,7 +1314,7 @@ def _render_time_loss_body(container: Any, rows: list[Any]) -> None:
             }
         ).classes("w-full h-72")
         columns = [
-            {"name": "period", "label": "Period", "field": "period", "align": "left"},
+            {"name": "period", "label": day_label, "field": "period", "align": "left"},
             {"name": "total", "label": "Total (s)", "field": "total", "align": "right"},
             {"name": "pass", "label": "Pass (s)", "field": "pass_s", "align": "right"},
             {"name": "fail", "label": "Fail (s)", "field": "fail_s", "align": "right"},
@@ -1309,6 +1345,7 @@ def _render_assets_body(container: Any, pairs: list[dict[str, Any]]) -> None:
             container,
             "Asset utilization",
             "No instrument lifecycle events recorded in the selected window. "
+            "On this tab Since and Until are UTC dates. "
             "Pages that drive instruments emit ``InstrumentConnected`` / "
             "``InstrumentDisconnected`` events automatically.",
         )
@@ -1319,6 +1356,7 @@ def _render_assets_body(container: Any, pairs: list[dict[str, Any]]) -> None:
             ui.label("Asset utilization").classes("font-semibold")
             ui.label(
                 "Instrument time-connected over the selected window. "
+                "On this tab Since and Until are UTC dates. "
                 "Filters Phase / Part / Station / Lot don't apply here — "
                 "instruments are keyed by role + resource, not by run context."
             ).classes("text-xs text-slate-500")

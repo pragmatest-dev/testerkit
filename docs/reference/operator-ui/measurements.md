@@ -13,7 +13,8 @@ When no measurements have been recorded yet, the page shows a quick-start card w
 - **Input set**: the input values a measurement was recorded at, such as `vin=5 V, load=1 A`, taken from the vector it ran in (see [vector expansion](../../how-to/execution/vector-expansion.md)). A measurement with no sweep has one input set.
 - **Cell**: the readings of one input set (and, if you choose, one group such as a station) over the window, with the same limit set. A cell is never merged with another input set.
 - **Limit set**: `limit_low`, `limit_high` and the comparator a reading was checked against. A cell never spans two limit sets; a limit change inside the window gives two cells.
-- **Window**: the span of UTC days set by Since / Until. A reading's day is the UTC day its run started. Since defaults to 90 days back.
+- **Station day**: the calendar date at the station that ran the reading, not the UTC date. See [Station days](#station-days).
+- **Window**: the span of [station days](#station-days) set by Since / Until. A reading's day is the station day its run started on. Since defaults to 90 days back.
 - **Preset**: one of four ways to draw the cells, listed under [Presets](#presets).
 - **Margin**: how far a cell's readings sit inside their limits; defined under [Table](#table).
 
@@ -36,7 +37,7 @@ The filters sit above the chart and the table.
 | Part | Reads only that part number. |
 | Station | Reads only that station hostname. |
 | Phase | Reads only these [test phases](../cli.md#test-phase). `all` includes every phase. With none picked, the development rule below applies. The page remembers your choice in this browser; a phase in the URL takes precedence over the remembered one. |
-| Since / Until | The window, in UTC days. Since defaults to 90 days back and is not written to the URL while it is the default, so a bookmark's window moves forward with time. Until is inclusive. One window applies to every preset. |
+| Since / Until | The window, in [station days](#station-days): the page compares the dates you pick to each station's local dates as they are, without converting them to your own time zone. Since defaults to 90 days back from today's UTC date, so near UTC midnight the default can be a day off from your date or the station's. The page leaves Since out of the URL while it is the default, so a bookmark's window moves forward with time. Until is inclusive; blank Until has no upper bound. One window applies to every preset. Typing: the field accepts `YYYY-MM-DD` and `YYYY/MM/DD`; text that is not yet a whole, real date is ignored and the last accepted value stays. Clearing Since brings back the 90-day default. Until before Since is not checked: the window holds no runs and the page shows "No readings of `<measurement>` in this window" with the dates it used. |
 | Outcome | Keeps only readings with these [measurement outcomes](../../concepts/execution/outcomes.md#measurement-level): `passed`, `failed`, `skipped`, `errored`, `terminated`, `aborted`, `done`. Applies to the chart, the table, every trend and the drill-down. |
 | Include retried attempts | Adds readings from vector attempts that a later retry superseded. Retries come from [`@pytest.mark.testerkit_retry`](../pytest/markers.md#testerkit_retry). Off by default, so each vector counts once, as its final attempt. |
 | Conditions | One picker per input that varies. Choosing values keeps only the input sets with those values; the values of one input are alternatives. |
@@ -44,6 +45,30 @@ The filters sit above the chart and the table.
 Single units and runs are not filters. Open a cell and read its raw values to find one unit or run.
 
 Input values are compared exactly: `1000000` and `1000001` are two values, and an integer `5` is not the float `5.0`, so a sweep that recorded `vin=5` and one that recorded `vin=5.0` show as two conditions. The Conditions pickers and cell labels show a short form (`1e+06`); when two short forms would read the same, the picker shows the exact value instead.
+
+### Station days
+
+Every day on this page is a station day: the calendar date at the station that ran the reading. Each run records its station's offset from UTC when it starts (and, when it can, the station's time zone name), and the run's day is the date of its start time shifted by that offset. A run that crosses local midnight stays on the day it started. A run recorded before TesterKit captured the offset, or one with no offset, counts on its UTC date. [Station time](../../concepts/data/sessions.md#station-time) explains where the offset comes from.
+
+A station's zone comes from the machine's own setting, or from the `timezone:` key in its station file when the machine's clock is not on site time (a container or CI machine on UTC). See [Setting the station's time zone](../../how-to/configuration/configuring-stations.md#setting-the-stations-time-zone). A change to either affects runs started afterwards only; the page does not correct runs already recorded.
+
+To check what a run recorded, read its `station_utc_offset_minutes` and `station_timezone` fields ([parquet schema](../data/parquet-schema.md)), or read the axis label below after running one test.
+
+**Runs in view.** The axis label below is worked out from the runs whose station day is inside the Since / Until window and that match Part and Station. It ignores the selected measurement, Phase, Outcome and Include retried attempts. A run the chart hides, or one that never recorded this measurement, can still change the label, including adding `; older runs in UTC`. Runs without an offset that fall before Since add no suffix; widen Since to include them and it appears.
+
+The day axis of the [Trend preset](#presets) says how the runs in view cut their days. Each row below applies to the runs that have an offset:
+
+| Axis label | When |
+|---|---|
+| `Day (station time, America/Los_Angeles)` | Exactly one zone name, and every run with an offset carries it. |
+| `Day (station time, UTC−07:00)` | Not that case, at most one zone name, and one offset across all runs. |
+| `Day (station time)` | At most one zone name, several offsets, and at least one station has more than one (a daylight-saving change). |
+| `Day (each station's local time)` | More than one zone name; or no single usable zone name and each station has exactly one offset, with offsets differing between stations. |
+| `UTC day` | None of the runs in view recorded an offset. |
+
+When some runs in view have no offset, they sit on their UTC date and the label ends with `; older runs in UTC` inside the parentheses, for example `Day (station time, America/Los_Angeles; older runs in UTC)`. The page adds this suffix to any of the station-time labels above.
+
+When stations in different zones share a chart without a group, one day combines each station's readings from its own local date, so one day can cover more than 24 hours of real time. The label `Day (each station's local time)` marks this case. [Group by](#drawing-controls) Station keeps the stations apart.
 
 ### Development hidden
 
@@ -59,7 +84,7 @@ Four presets read the same window. A preset that does not apply is dimmed, and h
 |---|---|---|
 | Conditions | One cell per input set. X is an input's value (numbers on a number axis, other values as categories); the other inputs become coloured series. | No input varies (one input set, or several that do not differ in any shared input). |
 | Multi-vari | Conditions with a panel per value of a second input (see Panels by below) and series by the remaining inputs. Needs at least one condition value chosen. | Fewer than three inputs vary. |
-| Trend | The selected input sets over calendar days (UTC), one cell per day, coloured pass or fail (Group by Outcome, see below) unless you choose another group. Needs at least one condition value chosen when several input sets differ, and at most 10 input sets selected. | No input sets in the window. |
+| Trend | The selected input sets over [station days](#station-days), one cell per day, coloured pass or fail (Group by Outcome, see below) unless you choose another group. Needs at least one condition value chosen when several input sets differ, and at most 10 input sets selected. | No input sets in the window. |
 | Stations | Conditions with the series split by station. | Only one station recorded the measurement in the window. |
 
 If the URL asks for a dimmed preset, the page falls back to the default. The prompts that ask you to narrow the selection are described under [Narrow by](#narrow-by).
@@ -123,7 +148,7 @@ Margin uses each cell's own limits.
 Click a cell on the chart, or a row in the table, to open it:
 
 1. **Its trend by day.** The cell's days against its limits.
-2. **A day's raw values.** Click a day on the trend, or **All days** for the whole window. A box plot with exact median and quartiles is drawn from these values; box plots appear only here. The table lists each reading: run start, UUT serial, value, outcome, attempt (`final` or `retried`) and vector. **Include input / output values** adds the vector's chosen inputs or outputs as columns. When a chosen field holds values of several types, the area shows "Those fields cannot be included together" with the reason, and a warning notification; choose different fields.
+2. **A day's raw values.** Click a day on the trend, or **All days** for the whole window. A box plot with exact median and quartiles is drawn from these values; box plots appear only here. The day is a station day, but the **Run started** column shows each start time in your browser's time zone, so a time can fall on a different date than the day you clicked. The table lists each reading: run start, UUT serial, value, outcome, attempt (`final` or `retried`) and vector. **Include input / output values** adds the vector's chosen inputs or outputs as columns. When a chosen field holds values of several types, the area shows "Those fields cannot be included together" with the reason, and a warning notification; choose different fields.
 3. **A run.** Click a raw row to open its run.
 
 Choosing a day on a Trend preset cell works the same way. The drill-down shows exactly the rows of the cell you opened, including a cell whose group has no value (a run with no part number, for example, shows only those runs). It follows the Outcome filter and the development rule like the chart, and it groups the way the chart you opened it from is grouped.
@@ -143,7 +168,7 @@ The URL does not carry the drill-down's **Include input / output values**, the t
 | `step`, `measurement`, `characteristic`, `pin` | The measurement. |
 | `part`, `station` | Part number and station hostname. |
 | `phase` | A test phase; repeat for several. `all` includes every phase. |
-| `since`, `until` | The window, `YYYY-MM-DD` (UTC). |
+| `since`, `until` | The window, `YYYY-MM-DD`, in [station days](#station-days), not converted to a time zone. |
 | `outcome` | A measurement outcome; repeat for several. |
 | `retried` | `1` to include retried attempts. |
 | `preset` | `conditions`, `multivari`, `trend` or `stations`. |
@@ -174,6 +199,8 @@ The URL does not carry the drill-down's **Include input / output values**, the t
 - [Operator UI tour](../../how-to/overview/operator-ui-tour.md) — how this page fits with the others
 - [Concepts → Outcomes](../../concepts/execution/outcomes.md) — measurement outcome values
 - [Results detail → Measurements tab](results/detail.md#measurements) — per-run measurement view
+- [How-to → Setting the station's time zone](../../how-to/configuration/configuring-stations.md#setting-the-stations-time-zone) — the `timezone:` key that decides station days
+- [Concepts → Station time](../../concepts/data/sessions.md#station-time) — what a run records and why station days are forward only
 - [Metrics → Ppk](metrics.md#ppk) — process performance across the same data
 - [Query API reference](../data/query-api.md) — the `MeasurementsQuery` calls (`input_set_cells` and related) this page reads
 - [MCP integration → reading a measurement by test condition](../../how-to/overview/mcp-integration.md#reading-a-measurement-by-test-condition) — the same cells for an agent

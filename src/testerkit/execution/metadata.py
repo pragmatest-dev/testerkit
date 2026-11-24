@@ -62,8 +62,9 @@ def build_run_metadata(
         fixture_id = getattr(fixture_config, "id", None) or getattr(fixture_config, "name", None)
 
     # Station info
-    station_name = station_type = station_location = None
+    station_name = station_type = station_location = station_timezone = None
     if station_config is not None:
+        station_timezone = station_config.timezone
         station_name = station_config.name
         station_type = getattr(station_config, "station_type", None) or getattr(
             station_config, "type", None
@@ -85,6 +86,7 @@ def build_run_metadata(
         "station_name": station_name,
         "station_type": station_type,
         "station_location": station_location,
+        "station_timezone": station_timezone,
         "operator_id": operator_id,
         "part_id": part_id,
         "part_name": part_name,

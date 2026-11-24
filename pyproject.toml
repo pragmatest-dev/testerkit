@@ -65,6 +65,7 @@ dependencies = [
     # starter project's tests + every tutorial expect `pytest` to be
     # importable + on PATH the moment `pip install testerkit` finishes.
     "pytest>=8.0",
+    "tzlocal>=5.4.5",
 ]
 
 [project.optional-dependencies]

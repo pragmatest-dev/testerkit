@@ -10,7 +10,7 @@ import re
 import time
 import uuid
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from functools import lru_cache
 from typing import TYPE_CHECKING, Any
 
@@ -533,6 +533,89 @@ def utc_date_input(
 
         _inp.on("update:model-value", _py_handler, js_handler=_text_js)
 
+    return handle
+
+
+class StationDateHandle(UtcDateHandle):
+    """Handle returned by :func:`station_date_input`: ``.value`` is the date exactly as picked
+    (``YYYY-MM-DD``), or ``None`` when no date is set. It is a station day, not a UTC date."""
+
+
+_STATION_DATE = re.compile(r"^(\d{4})[-/](\d{2})[-/](\d{2})$")
+
+
+def parse_station_date(text: str) -> str | None:
+    """A typed or picked date as ``YYYY-MM-DD``, unconverted; ``None`` for blank text.
+    ``YYYY/MM/DD`` is accepted. Anything else, including a date that does not exist, raises
+    ``ValueError``."""
+    text = text.strip()
+    if not text:
+        return None
+    match = _STATION_DATE.match(text)
+    if match is None:
+        raise ValueError(f"not a date (YYYY-MM-DD): {text!r}")
+    year, month, day = (int(part) for part in match.groups())
+    try:
+        return date(year, month, day).isoformat()
+    except ValueError as exc:
+        raise ValueError(f"not a date (YYYY-MM-DD): {text!r}") from exc
+
+
+def station_date_input(
+    label: str,
+    *,
+    value: str | None = None,
+    on_change: Callable[..., Any] | None = None,
+    classes: str = "w-40",
+) -> StationDateHandle:
+    """Date input for a **station day**: ``.value`` is the date as picked or typed
+    (``YYYY-MM-DD``) or ``None``, never converted by the viewer's time zone.
+
+    Summary days are each station's local calendar date, so a Since / Until picked here is
+    compared to those days as it stands (unlike :func:`utc_date_input`, which turns the
+    viewer's local date into the UTC date). Text that is not yet a whole date, while typing, is
+    ignored and does not fire ``on_change``.
+
+    Args:
+        label: Input field label shown to the operator.
+        value: Initial ``YYYY-MM-DD`` date (e.g. from a URL query param); ``None`` leaves the
+            input blank.
+        on_change: Called after each accepted change; ``handle.value`` already holds the new
+            date. May be a plain callable or an ``async def``.
+        classes: Tailwind width class (default ``w-40``).
+    """
+    handle = StationDateHandle()
+    handle.value = value or None
+
+    async def _accept(e: Any, *, from_picker: bool) -> None:
+        args = e.args[0] if isinstance(e.args, list) and e.args else e.args
+        try:
+            parsed = parse_station_date(str(args or ""))
+        except ValueError:
+            return  # a partial date while typing: keep the last accepted value
+        handle.value = parsed
+        # Keep the text box and the calendar showing the same date.
+        if from_picker:
+            _inp.set_value(parsed or "")
+        else:
+            _date_picker.set_value(parsed)
+        await _invoke_change_callback(on_change, e)
+
+    async def _from_picker(e: Any) -> None:
+        await _accept(e, from_picker=True)
+
+    async def _from_text(e: Any) -> None:
+        await _accept(e, from_picker=False)
+
+    _inp = ui.input(label, value=value or "").classes(classes)
+    handle._input = _inp
+    with _inp:
+        with _inp.add_slot("append"):
+            ui.icon("event").on("click", lambda: _date_menu.open()).classes("cursor-pointer")
+        with ui.menu() as _date_menu:
+            _date_picker = ui.date(value=value or None).props("mask='YYYY-MM-DD'")
+            _date_picker.on("update:model-value", _from_picker)
+    _inp.on("update:model-value", _from_text)
     return handle
 
 

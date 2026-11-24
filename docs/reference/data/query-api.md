@@ -234,13 +234,13 @@ Limit envelope from the most recent run, keyed by the chart's X.
 
 `input_set_cells(request: InputSetCellsRequest) → list[InputSetCell]`
 
-Cells of one measurement identity over a window of UTC days.
+Cells of one measurement identity over a window of station days.
 
 ### `MeasurementsQuery.input_set_days` {#measurementsquery-input_set_days}
 
 `input_set_days(request: InputSetCellsRequest) → list[MeasurementDaySummaryRow]`
 
-The cells of :meth:`input_set_cells` one UTC day at a time: the day rows of the local ``measurements_day_summary`` view under the same filters (no default phase filter, final attempts unless ``request.include_retried``), unfolded, oldest day first. A cell's trend is its rows across the days.
+The cells of :meth:`input_set_cells` one station day at a time: the day rows of the local ``measurements_day_summary`` view under the same filters (no default phase filter, final attempts unless ``request.include_retried``), unfolded, oldest day first. A cell's trend is its rows across the days.
 
 ### `MeasurementsQuery.input_sets` {#measurementsquery-input_sets}
 
@@ -253,6 +253,12 @@ The input sets seen on one measurement identity: each one's short code (the ``in
 `measurement_identities(*, part: str | None = None, station: str | None = None) → list[MeasurementCombinationsCatalogRow]`
 
 The measurement identities (step, name, characteristic ID, pin) seen on each part and station, narrowed to ``part`` and ``station`` when given. Count-free and all-time; the picker's catalog.
+
+### `MeasurementsQuery.station_day_label` {#measurementsquery-station_day_label}
+
+`station_day_label(*, part: str | list[str] | None = None, station: str | list[str] | None = None, since: str | None = None, until: str | None = None) → StationDayLabel`
+
+The label for the station days of the runs of ``part`` and ``station`` (each a value or a list of values; each narrows when given and non-empty; exact match) whose station day falls in ``since`` .. ``until`` (``YYYY-MM-DD``, inclusive; the same station days as the view's window): ``Day (station time, America/Los_Angeles)`` for one zone name, ``Day (station time, UTC−07:00)`` for one offset and no name, ``Day (station time)`` for offsets that differ across a DST change, ``Day (each station's local time)`` for several zones, and ``UTC day`` when none of the runs recorded an offset. When only some runs recorded one, ``; older runs in UTC`` ends the parenthesis (``Day (station time, America/Los_Angeles; older runs in UTC)``). Runs outside the window add nothing, so older runs before ``since`` do not add that suffix. All-time when no bound is given.
 
 ### `MeasurementsQuery.input_set_values` {#measurementsquery-input_set_values}
 

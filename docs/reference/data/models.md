@@ -330,6 +330,7 @@ Schema for stations/*.yaml files — all fields at root.
 | `station_type` | `str \| None` | `None` |
 | `hostname` | `str \| None` | `None` |
 | `location` | `str \| None` | `None` |
+| `timezone` | `str \| None` | `None` |
 | `description` | `str \| None` | `None` |
 | `instruments` | `dict[str, StationInstrumentConfig]` | `{}` |
 | `supported_phases` | `list[str]` | `[]` |
@@ -1128,6 +1129,8 @@ A complete test run with steps and measurements.
 | `station_type` | `str \| None` | `None` |
 | `station_location` | `str \| None` | `None` |
 | `station_hostname` | `str \| None` | `None` |
+| `station_utc_offset_minutes` | `int \| None` | `None` |
+| `station_timezone` | `str \| None` | `None` |
 | `machine_id` | `str \| None` | `None` |
 | `fixture_id` | `str \| None` | `None` |
 | `test_phase` | `str \| None` | `None` |
@@ -1494,6 +1497,14 @@ Shared shape for ``GET /metrics/*`` endpoints.
 |---|---|---|
 | `data` | `list[MeasurementCombinationsCatalogRow]` | *required* |
 
+#### `StationDayLabelResponse` {#model-stationdaylabelresponse}
+
+``GET /metrics/station-day-label`` — the label for the station days of the runs in view.
+
+| Field | Type | Default |
+|---|---|---|
+| `data` | `StationDayLabel` | *required* |
+
 #### `InputSetValuesResponse` {#model-inputsetvaluesresponse}
 
 ``POST /metrics/input-set-values`` — the raw measurement rows of one input set, with the requested ``include`` fields in each row's ``inputs`` / ``outputs`` (``file_path`` omitted).
@@ -1528,6 +1539,8 @@ One row from the ``runs`` table — denormalized run-level summary.
 | `station_id` | `str \| None` | `None` |
 | `station_name` | `str \| None` | `None` |
 | `station_hostname` | `str \| None` | `None` |
+| `station_utc_offset_minutes` | `int \| None` | `None` |
+| `station_timezone` | `str \| None` | `None` |
 | `machine_id` | `str \| None` | `None` |
 | `fixture_id` | `str \| None` | `None` |
 | `outcome` | `str \| None` | `None` |
