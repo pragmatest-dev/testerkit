@@ -3,20 +3,21 @@
 Turns the decided design into task cards for Sonnet and Haiku, with a
 coordinator reviewing every phase.
 
-- **Contract:** [`config-design.md`](config-design.md) (the design, Y1–Y137),
+- **Contract:** [`config-design.md`](config-design.md) (the design, Y1–Y142),
   [`config-before-after.md`](config-before-after.md) (rename table, before/after
   files), [`sequences-and-yaml.md`](sequences-and-yaml.md) (decision log; later
   rows win). `CLAUDE.md` is binding on every card.
 - **This file** is the execution diary: cards are the contract, the progress
   log (§21) records what happened.
 - **Status:** draft for owner approval. Nothing here is built.
-- **Written:** 2026-11-23 against `design/sequences-and-yaml-sweep` at
-  `5c35f43f`; `testerkit-server` read at `312236a`. Replaces the 2026-11-18
+- **Written:** 2026-11-23, revised 2026-11-24 against
+  `design/sequences-and-yaml-sweep` at `947f3458` (decision log Y1–Y142);
+  `testerkit-server` read at `312236a`. Replaces the 2026-11-18
   draft (written before Y57). Paths are relative to the repo root unless they
   start with `testerkit-server/`.
 - **Marks:** ‡ = wording drafted here from the content a row requires; the
   coordinator shows ‡ texts to the owner at the phase review. "(create)" = a
-  file the card adds. Line numbers are as of `5c35f43f`; find the function by
+  file the card adds. Line numbers are as of `947f3458`; find the function by
   name if they moved.
 
 ---
@@ -32,13 +33,13 @@ user docs, AI skills and onboarding text are updated in the same phase.
 | G | — | Gates and baselines: prototype spike, timings, merge characterization | 7 | sonnet 6, haiku 1 | — |
 | F | — | Strict loader and known fixes (the validator-first release) | 11 | sonnet 8, haiku 3 | — |
 | N | — | Names and layout: kind folders, id = file name, class names, shipped definitions | 6 | sonnet 3, haiku 3 | F |
-| D | — | Data epoch: run / step / measurement / instrument / event / channel names, Latest key, server pair, docs sweep for N + D | 11 | sonnet 7, haiku 4 | N |
+| D | — | Data epoch: run / step / measurement / instrument / event / channel names, Latest key, golden corpus, daemon respawn, server pair, docs sweep for N + D | 11 | sonnet 8, haiku 3 | N |
 | L0 | one pytest test | `init --tier bringup`, first-test docs | 4 | sonnet 3, haiku 1 | D |
-| L1 | roles and a station | station definition, `base:` rule, station selection, session lines | 8 | sonnet 6, haiku 2 | L0 |
+| L1 | roles and a station | station definition, `base:` rule, station selection, session lines | 8 | sonnet 7, haiku 1 | L0 |
 | L2 | a part | part definition, part identity, names and units, bands, limit forms | 9 | sonnet 8, haiku 1 | L1 |
-| L3a | a sequence | sequence file, `--sequence`, steps, params, sweeps, generators, step identity, sidecars retire | 12 | sonnet 11, haiku 1 | G passed, L2 |
+| L3a | a sequence | sequence file, `--sequence`, steps, params, sweeps, generators, step identity, sidecars retire | 12 | sonnet 12 | G passed, L2 |
 | L3b | a sequence with flow | `requires`, `on_fail`, prompt steps, stand-in answers, sub-sequences, `{output:}` | 7 | sonnet 7 | L3a |
-| L4 | fixture wiring | fixture definition, connection rules, sites, fixture selection, switch protection | 11 | sonnet 10, haiku 1 | L3a |
+| L4 | fixture wiring | fixture definition, connection rules, sites, fixture selection, switch protection | 11 | sonnet 11 | L3a |
 | L5 | instrument definitions | definition shape, identity check stops the run, matching words, observer "driver library" rename (Y135) | 7 | sonnet 5, haiku 2 | L4 |
 | L6 | assets | asset records, lookup by definition + serial, station/fixture copies, `station setup` / `check` | 10 | sonnet 10 | L5 |
 | L7 | profiles | one profile = one sequence, step overrides by path, `profile list` / `show` (Y136) | 8 | sonnet 7, haiku 1 | L3b, L6 |
@@ -93,9 +94,11 @@ For whoever executes a card (Sonnet or Haiku) and for the coordinator.
 8. **Top-level imports.** In-function imports only to break a real cycle or
    defer a heavy optional dependency.
 9. **Errors.** Every new config failure is a `ConfigError` (card F-1) naming
-   file, field and fix. Only the warnings the design names may warn (P1):
-   unbound param, synonym, near-synonym, uncovered range in matching outside
-   production.
+   file, field and fix. Only the warnings the design names may warn (P1;
+   six): unbound param, synonym, near-synonym, uncovered range in matching
+   outside production, a measurement with no limit set when the phase does not
+   require `verify_limit_configured` (L8-2, Y124), and a calibration problem
+   when the phase does not require `instruments_in_calibration` (L8-6, Y124).
 10. **Tests.** Write to the project data dir (`resolve_data_dir()`); isolate by
     identifier (`uuid4` `run_id` / `session_id`, unique `--uut-serial`). Never
     `RunStore(_data_dir=tmp_path)`, `EventStore(_data_dir=tmp_path)`,
@@ -207,7 +210,7 @@ Cards reuse these. If a card finds a row untrue, that is a STOP.
 | Serial prompt | `pytest_plugin/helpers.py` `prompt_for_serial` | Bare `input()` |
 | Locks and routes | `src/testerkit/instruments/locks.py`; `instruments/route_manager.py` `RouteManager`; `pool.py` `reserve`, `release_reservation` | Switch lock keyed by role name; channel ownership in memory only |
 | Discovery | `src/testerkit/instruments/discovery/_base.py` `DiscoveryProtocol.get_info(self, resource)`; module `get_info(protocol, resource)` | No `kind` attribute; one base class (renamed `InstrumentDiscovery`, plus new `FixtureDiscovery`, by Y133 in L6-8) |
-| Observers | `src/testerkit/instruments/observer.py` (`DriverObserver`, `detect_protocol`, `get_observer_class(protocol)`), `instruments/observers/` (`observer_protocols` attribute) | Keys on driver-library names but calls them "protocol" (renamed by Y135 in L5-7) |
+| Observers | `src/testerkit/instruments/observer.py` (`DriverObserver`), `instruments/observers/_base.py` (`detect_protocol` line 57, `get_observer_class(protocol)` line 66), re-exported by `instruments/observers/__init__.py` (lines 25, 36) and used in `instruments/pool.py` (lines 38, 350–351); `instruments/observers/` plugins (`observer_protocols` attribute) | Keys on driver-library names but calls them "protocol" (renamed by Y135 in L5-7) |
 | `testerkit init` | `src/testerkit/init.py` `init_project`, `_create_bringup_files`, `_create_starter_files`; `src/testerkit/cli/project.py` | `bringup` writes `tests/test_smoke.py` + sidecar; `bench` writes per-role asset files and `--station` / `--uut-serial` addopts; `factory` writes only the base scaffold |
 | `station` commands | `src/testerkit/cli/station.py` `station_init` (line 23), `station_validate` (line 125), `station_update` (line 237) | `station init` writes `station:` / `resources:` keys the station model forbids |
 | CLI groups | `src/testerkit/cli/` | `catalog datasheet`; `instrument list|show|cal` (asset files); `station init|validate|update`; `validate --type catalog|part|station|fixture|instrument_asset|project`; no `sequences`, `profiles`, `stations`, `fixture`, `assets` groups |
@@ -267,6 +270,13 @@ a rename, never both.
 `server-compat` hook runs the server's suite against the staged tree and fails
 the commit otherwise.
 
+- **BLOCKED until the `testerkit-server` repository is repaired.** Its git
+  object store is corrupt today (`git -C ../testerkit-server log -1` fails with
+  "bad object HEAD"); the repair is being done outside this plan. Until it is
+  done and the coordinator records it in the progress log, every S card
+  (S-0 … S-5, L9-1, L9-2) and the `server-compat` hook gate cannot run, so no
+  card with a server pair other than "none" can be committed (rule 19). G-1
+  step 6 checks the repair.
 - The server work happens in a `testerkit-server` worktree on a branch paired
   with the build branch. Export `TESTERKIT_SERVER_DIR=<that worktree>` in the
   shell that commits.
@@ -277,16 +287,31 @@ the commit otherwise.
   `timeout 300 uv run python scripts/generate_server_compat_list.py` and update
   `_SERVER_IMPORTED_SYMBOLS` in `tests/test_server_contract.py`.
 - `testerkit-server` is private: nothing from it is copied into this repo.
+- **Release order (the server refuses other stamps).** The server's ingest
+  refuses any parquet whose stamp differs from `testerkit.data.schemas.SCHEMA_VERSION`
+  by exact equality (`testerkit_server/run_ingest.py`). The server built at
+  S-2 … S-5 is therefore deployed (an owner-approved cloud operation, §20 risk
+  12) **before** the post-L9 testerkit release is published; otherwise every
+  forwarded run from an upgraded client is refused by the live server. Older
+  clients' uploads are refused by the new server (Y52); the CHANGELOG entry for
+  the release says so. The L9-6 release step checks this order.
 
 ### 4.4 Worktrees and parallel work
 
 - Phase G runs in a throwaway worktree on `spike/sequence-prototype`; it never
-  merges.
+  merges, except G-6, which runs in the build worktree and commits its two
+  baseline test files (no source change) so L2-2 and L5-2 can edit them.
 - Phases F–L9 run in one build worktree, one card at a time. Parallel-safe
   (each in its own worktree, merged by the coordinator): L4-7 … L4-11 (switch
   protection; touches only `instruments/locks.py`, `route_manager.py`,
-  `switch.py`), every docs card once its phase's code cards are committed, and
-  every server card.
+  `switch.py`) and every server card once the server repository is repaired.
+- **Docs cards are serial.** A phase's docs cards (`F-10`, `D-10`, `L0-3`,
+  `L1-8`, …) never run at the same time as the next phase's code cards, and
+  never at the same time as another docs card. They share pages (tutorial,
+  `docs/reference/configuration.md`, `markers.md`), skills
+  (`testerkit-tests`), `tests/test_e2e/test_examples.py` and generated blocks
+  that code cards regenerate. The coordinator starts the next phase's first
+  code card only after the previous phase's docs card is committed.
 - No git surgery (rebase, reset, stash) in a worktree while an agent is live
   in it.
 
@@ -336,7 +361,7 @@ plural. The plural spellings `stations`, `sequences`, `profiles`, `assets`,
 
 | Today | After | Row | Card |
 |---|---|---|---|
-| `--part` | removed; pytest's unknown-option error | Y31 | L2-3 |
+| `--part` | removed; a hidden `--part` option is kept only so that using it raises an error naming `--uut-part-number` | Y31 | L2-3 |
 | `--guardband` | removed | Y82 | L2-7 |
 | `--strict-traceability` | removed | Y98, Y124 | L8-1 |
 | facet flags (one per profile facet key) | removed | Y17, Y132 | L7-1 |
@@ -365,18 +390,28 @@ No environment variable is added for `--sequence`, `--no-sequence` or
 
 | Today | After | Source | Card |
 |---|---|---|---|
-| — | `GET /sequences`, `GET /profiles`, `GET /profiles/{name}` | Y18 ("with MCP tools and HTTP routes") | L3a-10, L7-6 |
+| — | `GET /sequences`, `GET /sequences/{name}`, `GET /profiles`, `GET /profiles/{name}` | Y18 ("with MCP tools and HTTP routes") | L3a-10, L7-6 |
+| — | `GET /fixtures`, `GET /fixtures/{name}` | CLAUDE.md (every CLI/MCP read has an HTTP route); Y136 | L4-4 |
+| — | `GET /instruments` (definitions list; `GET /instruments/{id}` comes from N-5) | CLAUDE.md; Y136 | L5-1 |
+| `GET /stations`, `/stations/{station_id}`, `/parts`, `/parts/{part_id}`, `/assets/{asset_id}` | already exist; they back `station list|show`, `part list|show`, `asset show` — no new route | CLAUDE.md | L1-4, L2-1, L6-2 |
 | `/save/{entity_type}/…`, `/schema/{yaml_type}` | same paths; type values as §5.3 | folder rule | N-5 |
 | `/instruments/catalog/{entry_id}` | `/instruments/{id}` (definitions) | Y134 (1), Y59 | N-5 |
 | `/instruments/assets`, `/instruments/assets/{asset_id}` | `/assets`, `/assets/{asset_id}` | Y134 (1), Y59 | N-5, L6-2 |
 | `/instruments/types` | unchanged | Y134 (1) | — |
 | every other route | same path; JSON field names follow phase D | Y87 | D-8 |
 
+### 5.5 Python client (results API)
+
+| Today | After | Source | Card |
+|---|---|---|---|
+| `TesterKitClient.start_run(station_id=…)` (`client.py`; `connect.py` line 147) | `station_definition=…`, following the run column (Y64); passing `station_id` raises an error naming `station_definition` | Y64, Y87 | D-8 |
+
 ---
 
 ## 6. Phase G — Gates and baselines
 
-Nothing in this phase merges except the progress-log entries. G-2 … G-5 and
+Nothing in this phase merges except the progress-log entries and G-6's two
+baseline test files. G-2 … G-5 and
 G-7 are the prototype gate of design §10 (Y14): phases L3a, L3b and L7 do not
 start until it passes. Everything else in the plan is independent of it.
 
@@ -404,9 +439,14 @@ and `…:litmus/execution/plugin.py`; copy nothing wholesale.
   5. `timeout 300 uv build --wheel -o <scratch dir>` then list the wheel with
      `uv run python -m zipfile -l <wheel>`; record that
      `testerkit/catalog/generic/*.yaml` are inside.
+  6. Record whether the server repository is usable:
+     `git -C $TESTERKIT_SERVER_DIR status` must run and show a clean tree (§4.3
+     says all S cards are blocked until it does). Step 3's timing needs it;
+     if the repository is still corrupt, record "blocked" and skip step 3.
 - **Do not:** change any file; fix any failing test.
 - **Done when:** the progress log holds the chunk list (every chunk under 300 s),
-  the hook timings, the pydantic versions, and the wheel listing.
+  the hook timings (or "blocked"), the server repository status, the pydantic
+  versions, and the wheel listing.
 - **Depends on:** nothing.
 - **STOP if:** a single test directory cannot finish in 300 s, or any test
   fails on the untouched tree — report which.
@@ -485,6 +525,9 @@ and `…:litmus/execution/plugin.py`; copy nothing wholesale.
   definitions.
 - **Files:** `tests/test_parts/test_base_merge_today.py` (create),
   `tests/test_catalog/test_base_merge_today.py` (create). No source change.
+  This card runs in the **build worktree**, not the spike worktree, and the
+  coordinator commits exactly these two test files (they pass on today's code),
+  so L1-2, L2-2 and L5-2 find them there and edit them.
 - **Steps:** write tests that pass on today's code and pin: (a) a part variant
   that restates `characteristics:` drops base characteristics it does not
   restate (`_merge_dicts_with_sections`); (b) an instrument variant's
@@ -496,7 +539,7 @@ and `…:litmus/execution/plugin.py`; copy nothing wholesale.
 - **Do not:** change the merge.
 - **Run:** `timeout 300 uv run pytest tests/test_parts/test_base_merge_today.py tests/test_catalog/test_base_merge_today.py -q`
 - **Done when:** the progress log lists each `base:` file with "same" or the
-  exact difference.
+  exact difference, and the two test files are committed in the build branch.
 - **STOP if:** any in-repo file would load differently — the coordinator shows
   the list to the owner before L1-2 / L2-2 / L5-2 run.
 
@@ -539,7 +582,8 @@ No key or folder is renamed in this phase. Each card ships alone.
 
 ### F-2 · Strict YAML reader: duplicate keys are an error — sonnet
 - **Goal:** P12, Y88, Y89; §4.2.
-- **Files:** `src/testerkit/store.py`; `tests/test_config/test_yaml_reader.py` (create).
+- **Files:** `src/testerkit/store.py`; `tests/test_config/test_yaml_reader.py` (create);
+  `tests/test_config/test_expander_wiring.py` (it imports `_read_yaml`, lines 9–42).
 - **Steps:**
   1. Add a `yaml.SafeLoader` subclass in `store.py` whose `construct_mapping`
      raises `ConfigError(file, line=<key node start_mark.line + 1>, field=<key>,
@@ -547,16 +591,25 @@ No key or folder is renamed in this phase. Each card ships alone.
      repeats a key at one level.
   2. Rename `_read_yaml` to `read_yaml`, use the subclass, keep the
      `expand_ranges` call, add `"read_yaml"` to `__all__`. Update every caller
-     in `store.py`.
+     in `store.py` and in `tests/test_config/test_expander_wiring.py`.
   3. `format_file_inplace` (line 1422) reads through `read_yaml`'s loader, not
      `yaml.safe_load`.
+  4. **Line numbers for any key.** Add `store.read_yaml_line(path, key_path) -> int | None`:
+     it composes the file with the same loader (`yaml.compose`, which returns
+     the node tree without constructing values), walks `key_path` (a list of
+     mapping keys and list indexes, e.g. `["phases", "production", "require", 2]`)
+     through the `MappingNode` / `SequenceNode` children, and returns the
+     target node's `start_mark.line + 1`, or `None` when the path is absent.
+     This is not a source-text or round-trip reader (§4.2): it reads PyYAML's
+     own nodes. L8-1 uses it for "the `testerkit.yaml` line that turned it on".
 - **Do not:** switch to ruamel for reading; change YAML 1.1 scalar rules.
 - **Tests:** duplicate top-level key; duplicate nested key (line number is the
   second occurrence); same key in two different mappings loads; an empty file
-  still returns `{}`.
+  still returns `{}`; `read_yaml_line` returns the line of a nested key and of
+  a list entry, and `None` for an absent path.
 - **Run:** `timeout 300 uv run pytest tests/test_config tests/test_cli -q`
 - **Done when:** `testerkit validate` on a file with a duplicate key prints
-  file, line and key.
+  file, line and key; `read_yaml_line` is tested; `tests/test_config/test_expander_wiring.py` passes.
 - **Server pair:** S-0 (run the server suite; `testerkit.store` is gated).
 - **STOP if:** any YAML file in `src/`, `examples/` or `tests/` has a duplicate
   key today — list them; the coordinator decides which side to keep.
@@ -714,6 +767,9 @@ No key or folder is renamed in this phase. Each card ships alone.
 - **Also:** fix every fenced YAML snippet under `docs/` (outside `_internal/`)
   that repeats a key — find them by loading each fenced `yaml` block with
   `store.read_yaml` in a test added to `tests/test_ai_surfaces_accuracy.py`.
+  A fenced block whose info string is `yaml invalid` (a page showing a
+  deliberately broken file, e.g. an error example) is skipped by that test;
+  mark such blocks that way and say in the page what is wrong with them.
 - **Skills:** `src/testerkit/skills/testerkit-profiles/SKILL.md` — remove any
   profile-addopts advice.
 - **Generated (haiku):** `timeout 300 uv run python scripts/generate_reference_docs.py --all`;
@@ -742,6 +798,12 @@ level phase changes a file's keys. User docs for N are swept together with D
 (card D-10); examples, `init` and skills that tests execute are fixed in the
 card that breaks them.
 
+**N extra chunks.** Inline YAML with `id:` and `catalog` paths also lives in
+`tests/test_execution`, `tests/test_data`, `tests/test_e2e` and the top-level
+`tests/test_*.py`. Every Run line in N-1 … N-4 and the N-6 gate therefore adds
+"the G-1 chunks for those four" (the "N extra chunks" below), so breakage shows
+in the card that causes it.
+
 ### N-1 · Definition class names — haiku
 - **Goal:** Y65: `InstrumentCatalogEntry` → `InstrumentDefinition`, `Part` →
   `PartDefinition`, `FixtureConfig` → `FixtureDefinition`, `StationConfig` →
@@ -756,7 +818,7 @@ card that breaks them.
   `FixtureSite`, `StationInstrumentConfig`; leave an alias behind.
 - **Run:** `timeout 300 uv run pyright` then
   `timeout 300 uv run pytest tests/test_config tests/test_parts tests/test_catalog tests/test_fixtures tests/test_schemas.py -q`,
-  then `timeout 300 uv run python scripts/generate_reference_docs.py --all`.
+  the N extra chunks, then `timeout 300 uv run python scripts/generate_reference_docs.py --all`.
 - **Done when:** `timeout 300 grep -rnw "InstrumentCatalogEntry\|FixtureConfig\|StationConfig" src tests scripts` returns nothing, and no bare class `Part` remains.
 - **Server pair:** S-1. **Depends on:** F.
 - **STOP if:** `\bPart\b` matches something that is not the model class and you cannot tell them apart.
@@ -767,7 +829,8 @@ card that breaks them.
   `_check_id_matches_filename`, `_find_yaml_files`, `_load_with_inheritance`,
   `load_part` `find_base`, `_write_model` callers); the four definition models;
   every YAML file with a top-level `id:` in `src/`, `examples/`, `tests/`;
-  `src/testerkit/init.py` templates; `tests/test_config/test_store_strict.py`.
+  `src/testerkit/init.py` templates; `tests/test_config/test_store_strict.py`;
+  the skills that teach `id:` (list below).
 - **Steps:**
   1. `_validate_with_filename_id`: an `id` key in the YAML data raises
      `ConfigError(field="id", problem="definitions have no id key; the file name is the id", fix="delete the 'id:' line — this file's id is '<stem>'")` ‡;
@@ -783,13 +846,23 @@ card that breaks them.
   4. Delete the `id:` line from every YAML file found by
      `timeout 300 grep -rln "^id:" src examples tests --include=*.yaml`
      (haiku sub-step; edit each file directly).
+  5. Skills: remove the `id:` line from every definition example and the advice
+     to write one in `src/testerkit/skills/testerkit-datasheets/SKILL.md`,
+     `testerkit-datasheets/references/test-pipeline.md`, `references/scaffold.md`,
+     `references/process-queue.md`, `testerkit-datasheets/agents/scaffold-writer.md`,
+     `testerkit-stations/SKILL.md`, `testerkit-parts/SKILL.md`,
+     `testerkit-debug/SKILL.md`, `src/testerkit/skills/templates/project-instructions.md`
+     (find with `timeout 300 grep -rn "^id:\|id: " src/testerkit/skills`). Add a
+     `_DEAD_TOKEN_PATTERNS` entry for a definition `id:` line to
+     `tests/test_ai_surfaces_accuracy.py` (line 168).
 - **Do not:** apply this to asset files — their schema changes in L6-1; until
   then `InstrumentAssetFile` keeps today's `id` handling.
 - **Tests:** a file with `id:` fails with the text; a definition in
   `stations/line2/bench.yaml` is found as `bench`; dumping a loaded definition
   writes no `id`; the exported schema has no `id` property.
-- **Run:** `timeout 300 uv run pytest tests/test_config tests/test_parts tests/test_catalog tests/test_fixtures tests/test_init.py tests/test_schemas.py -q`, then the examples chapters.
-- **Done when:** the grep in step 4 returns only asset fixtures.
+- **Run:** `timeout 300 uv run pytest tests/test_config tests/test_parts tests/test_catalog tests/test_fixtures tests/test_init.py tests/test_schemas.py tests/test_ai_surfaces_accuracy.py -q`, the N extra chunks, then the examples chapters.
+- **Done when:** the grep in step 4 returns only asset fixtures; no skill teaches
+  a definition `id:`.
 - **Server pair:** S-1.
 - **STOP if:** any code writes a definition and depends on `id` being in the dumped YAML.
 
@@ -803,7 +876,8 @@ card that breaks them.
   delete `src/testerkit/catalog/__init__.py`;
   `git mv examples/06-station-catalog/catalog examples/06-station-catalog/instruments`;
   `git mv examples/07-profiles/catalog examples/07-profiles/instruments`;
-  `src/testerkit/init.py`; `tests/test_catalog/`, `tests/test_init.py`.
+  `src/testerkit/init.py`; `tests/test_catalog/`, `tests/test_init.py`; the
+  skills that teach `catalog/` (list in step 5).
 - **Steps:**
   1. `ResourceType`: add `ASSETS = "assets"`; `INSTRUMENTS` keeps the value
      `"instruments"` and now means definitions. `get_instrument_paths` serves
@@ -819,6 +893,17 @@ card that breaks them.
   4. `init.py`: the bench tier stops writing `instruments/psu.yaml` and
      `instruments/dmm.yaml` (Y85: nothing is written to `assets/`); it creates
      no `instruments/` or `assets/` folder.
+  5. Skills: replace the `catalog/` folder with `instruments/` (and the asset
+     folder with `assets/`) in `src/testerkit/skills/testerkit-datasheets/SKILL.md`,
+     `references/test-pipeline.md`, `references/scaffold.md`,
+     `references/process-queue.md`, `agents/scaffold-writer.md`,
+     `testerkit-stations/SKILL.md`, `testerkit-parts/SKILL.md`,
+     `testerkit-debug/SKILL.md` and `templates/project-instructions.md` (find
+     with `timeout 300 grep -rn "catalog/" src/testerkit/skills`). Add a
+     `_DEAD_TOKEN_PATTERNS` entry for `catalog/` to
+     `tests/test_ai_surfaces_accuracy.py` (line 168). Later phases rewrite
+     these skills' content (L1-8, L2-9, L5-5); this step only removes the dead
+     folder name now.
 - **Do not:** rename the Python package `testerkit.instruments` or any import
   (Y116); change the asset schema (L6-1).
 - **Tests:** shipped `generic_dmm` resolves from a project with no
@@ -826,10 +911,12 @@ card that breaks them.
   duplicate-id error; a YAML file placed under a subfolder with `__init__.py`
   is not loaded; `Path(testerkit.__file__).parent / "instruments" / "generic_dmm.yaml"`
   exists.
-- **Run:** `timeout 300 uv run pytest tests/test_catalog tests/test_instruments tests/test_init.py tests/test_matching -q`;
+- **Run:** `timeout 300 uv run pytest tests/test_catalog tests/test_instruments tests/test_init.py tests/test_matching tests/test_ai_surfaces_accuracy.py -q`,
+  the N extra chunks;
   `timeout 300 uv build --wheel -o <scratch dir>` and list it — the six
   `testerkit/instruments/generic_*.yaml` are inside.
-- **Done when:** `timeout 300 grep -rn "catalog/generic\|\"catalog\"" src/testerkit` shows no path use.
+- **Done when:** `timeout 300 grep -rn "catalog/generic\|\"catalog\"" src/testerkit` shows no path use;
+  `timeout 300 grep -rn "catalog/" src/testerkit/skills` returns nothing.
 - **Server pair:** S-1 (`config_scan.py` reads `find_catalog_dirs`).
 - **STOP if:** the role-name join stops finding assets after the path move, or
   the wheel lacks the YAML.
@@ -847,7 +934,7 @@ card that breaks them.
   globs `instruments/**/*.yaml`, `assets/**/*.yaml`. `validate --type` choices
   follow. `sidecar` stays until L3a-9.
 - **Do not:** add `sequence` yet (L3a-2).
-- **Run:** `timeout 300 uv run pytest tests/test_cli tests/test_schemas.py tests/test_config -q`
+- **Run:** `timeout 300 uv run pytest tests/test_cli tests/test_schemas.py tests/test_config -q`, the N extra chunks
 - **Done when:** `testerkit validate examples/07-profiles` reports each file
   under its folder's kind; a station-shaped file placed in `parts/` fails as a
   part.
@@ -870,30 +957,38 @@ card that breaks them.
   `/instruments/assets/{asset_id}` → `/assets/{asset_id}`; `/instruments/types`
   stays); every caller of the old routes under `src/testerkit/` (found with
   `timeout 300 grep -rn "instruments/catalog\|instruments/assets" src/testerkit`);
-  `tests/test_cli/`, `tests/test_api/`.
+  `tests/test_cli/test_kind_commands.py` (create: the two renamed groups and
+  the unknown old names), `tests/test_api/test_kind_routes.py` (create: the
+  three renamed routes and the 404 on the old ones).
 - **Steps:** rename the two CLI groups, the two kind strings and the three
   routes exactly as §5 lists. Help text says "instrument definitions" and
   "assets" (before/after §5). Rename the asset group first, then the catalog
   group, so the name `instrument` is never held by two groups.
 - **Do not:** add commands (the definition `list` / `show` come in L5-1).
-- **Run:** `timeout 300 uv run pytest tests/test_cli tests/test_api -q`;
+- **Run:** `timeout 300 uv run pytest tests/test_cli tests/test_api tests/test_ai_surfaces_accuracy.py -q`;
   `timeout 300 uv run python scripts/generate_reference_docs.py --all`.
 - **Done when:** `testerkit instrument datasheet --help` and
   `testerkit asset list --help` work; `testerkit catalog` is an unknown
   command and `testerkit instrument list` / `cal` no longer read asset files
   (`cal` lives only under `asset`); `GET /assets` answers and
   `GET /instruments/assets` is 404.
-- **STOP if:** FastAPI matches `/instruments/types` as an `/instruments/{id}`
-  value — declare `types` first and report.
+- **If** FastAPI matches `/instruments/types` as an `/instruments/{id}` value,
+  **then** declare the `types` route first and say so in the report.
+- **If** a skill, docs page or example invokes the old command names
+  (`testerkit catalog datasheet`, `testerkit instrument list|cal` on assets),
+  **then** fix the invocation in the same card (skills: the same files as N-3
+  step 5) and say so in the report.
 - **Server pair:** none.
-- **STOP if:** a skill or example invokes the old command names — fix the
-  invocation in the same card and say so.
+- **STOP if:** the new group names collide with an existing command you were
+  not told about — report it and change nothing further.
 
 ### N-6 · Phase gate — haiku
 - **Steps:** G-1 chunks for `tests/test_config`, `test_parts`, `test_catalog`,
   `test_fixtures`, `test_instruments`, `test_matching`, `test_cli`, `test_api`,
   `test_ui`, `test_init.py`, `test_schemas.py`, `test_ai_surfaces_accuracy.py`,
-  `test_server_contract.py`, the examples chapters.
+  `test_server_contract.py`, the N extra chunks (`tests/test_execution`,
+  `tests/test_data`, `tests/test_e2e`, top-level `tests/test_*.py`), the
+  examples chapters.
 - **Done when:** all green and §18 is signed for N.
 - **STOP if:** any chunk fails.
 
@@ -906,6 +1001,15 @@ no read adapter, next pre-1.0 epoch). Every renamed, removed and new field of
 before/after §2.10 and §4 lands here. Later phases only *fill* fields that this
 phase adds as nullable; they never change a schema. Each card has a server
 pair (§17) and follows §4.3.
+
+**D-1 … D-6 are one commit.** The cards run in order in the build worktree, but
+the coordinator commits D-1 … D-6 together (with S-2 and S-3) after D-6, so the
+data directory never holds new-shape files under the old `0.1` stamp, and
+DuckDB's `union_by_name` (which null-fills renamed nested fields without
+error) never reads a mix. Before the Run line of every D card run
+`timeout 300 uv run testerkit daemon stop --all` in the build worktree. The
+golden-corpus test (`tests/test_data/test_golden_corpus.py`) is expected red in
+D-1 … D-5 and is left out of their Run lines; D-6 makes it green.
 
 **Rename table for D-1 … D-5** (old → new; "—" = removed; "+" = new, nullable):
 
@@ -956,8 +1060,9 @@ Kept unchanged: every other column and field, including `step_name`,
   `tests/test_read_models.py`, `tests/test_schemas.py`; add one test that a run
   made with `--test-profile` reads back `profile_id` through `RunsQuery`.
 - **Run:** `timeout 300 uv run pytest tests/test_schemas.py tests/test_read_models.py tests/test_runs_query tests/test_conventions.py -q`, then the G-1 chunk(s) for `tests/test_data`.
-- **Done when:** the grep above returns only config-side hits (`models/`,
-  `execution/profiles.py`, `execution/sites.py`, `pytest_plugin/helpers.py`).
+- **Done when:** the grep above (it searches `data`, `analysis`, `execution`
+  and `pytest_plugin`; `models/` is not searched) returns only config-side hits
+  in `execution/profiles.py`, `execution/sites.py` and `pytest_plugin/helpers.py`.
 - **Server pair:** S-2.
 - **STOP if:** a run column is read by name somewhere the grep did not show
   (dynamic SQL built from a list) — report the list.
@@ -1078,19 +1183,55 @@ Kept unchanged: every other column and field, including `step_name`,
 ### D-6 · Epoch bump — sonnet
 - **Goal:** Y52 ("the schema stamp moves to the next pre-1.0 epoch"; no older data kept).
 - **Files:** `src/testerkit/data/schema_versions.py`;
+  the daemon identity checks (`src/testerkit/data/_daemon_lifecycle.py` lines
+  300–311; `data/runs_duckdb_manager.py` lines 47–58; `data/duckdb_manager.py`
+  lines 41–50; the channels and files daemon managers found with
+  `timeout 300 grep -rn "_daemon_lifecycle" src/testerkit/data`);
+  `tests/test_data/test_golden_corpus.py`, `tests/test_data/golden/schema_v0_2/` (create),
+  `tests/test_data/golden/schema_v0_1/` (kept as is),
+  `tests/test_data/test_daemon_respawn_on_epoch.py` (create),
   `tests/test_data/` (the schema-version tests);
   `docs/reference/data/parquet-schema.md`, `events-schema.md`, `channels-schema.md` (via D-10).
-- **Steps:** set `CURRENT_SCHEMA_VERSION` to `"0.2"` for `RUNS`,
-  `EVENT_CATALOG`, `CHANNELS` and `FILES` (the file record's `resource` field
-  was renamed in D-5, Y134 (2); a changed shape moves the stamp, Y52 ‡).
-  `EVENTS_ENVELOPE` stays `"0.1"` (its shape did not change).
-  `_LEGACY_READABLE` stays empty.
-- **Tests:** a `0.1`-stamped runs parquet, event log and channel file in the
-  data dir are each refused with the existing "unsupported schema version"
-  path and do not crash the daemon; a fresh run writes `0.2`; the derived index
-  opens under a new fingerprint file and the old index file is left alone.
-- **Run:** `timeout 300 uv run pytest tests/test_data -q -k "schema_version or epoch or index"`
-- **Done when:** the tests pass with old-epoch files present in the project data dir.
+  Reference: `docs/_internal/explorations/pre-1.0-epoch-strategy.md` (each epoch
+  bump freezes a new `golden/schema_v<epoch>/` and keeps the old one as the
+  real refusal input).
+- **Steps:**
+  1. Set `CURRENT_SCHEMA_VERSION` to `"0.2"` for `RUNS`,
+     `EVENT_CATALOG`, `CHANNELS` and `FILES` (the file record's `resource` field
+     was renamed in D-5, Y134 (2); a changed shape moves the stamp, Y52 ‡).
+     `EVENTS_ENVELOPE` stays `"0.1"` (its shape did not change).
+     `_LEGACY_READABLE` stays empty.
+  2. **Golden corpus.** Keep `golden/schema_v0_1/` and its dispatch test
+     unchanged in content; they are now the real input to the "refused cleanly"
+     tests (the 0.1 bytes are read from the corpus folder, never copied into
+     the canonical data dir). Freeze `golden/schema_v0_2/` from a fresh run
+     (runs parquet, event log, channel file, file record) the way the
+     strategy doc describes. Update `test_golden_corpus.py`: the 0.2 corpus
+     asserts `set(golden columns) <= RUN_ROW_SCHEMA`, stamp `0.2`, dispatch and
+     a valid `FileArtifactMetadata` with `instrument_resource_name`; the 0.1
+     corpus asserts each file is refused with the existing "unsupported schema
+     version" path.
+  3. **Every daemon is replaced across the bump.** The runs and events daemons
+     respawn on a projection fingerprint; confirm that fingerprint includes the
+     schema stamp. The channels and files daemons are reused whenever the
+     running version is greater than or equal to ours, and the package version
+     does not change between N and L9, so a daemon started before the bump
+     would keep serving the old shape. Make their identity include the stamp
+     the same way (a fingerprint compared on reuse, or the ratchet value
+     raised) so a daemon from before the bump is stopped and replaced.
+- **Tests:** a `0.1`-stamped runs parquet, event log and channel file from the
+  golden corpus are each refused with the existing "unsupported schema version"
+  path and do not crash the daemon (where a daemon must see the file, place one
+  frozen file under a `uuid4` name in the project data dir and unlink it in the
+  test's teardown); a fresh run writes `0.2`; the derived index
+  opens under a new fingerprint file and the old index file is left alone;
+  `test_daemon_respawn_on_epoch.py` calls each manager's reuse decision with the
+  pre-bump identity and asserts "replace" (no extra daemon is spawned).
+- **Run:** `timeout 300 uv run pytest tests/test_data/test_golden_corpus.py tests/test_data/test_schema_dispatch.py tests/test_data/test_daemon_respawn_on_epoch.py -q`, then `timeout 300 uv run pytest tests/test_data -q -k "schema_version or epoch or index"`
+- **Done when:** the tests pass; the golden-corpus test is green; the
+  respawn test shows a daemon whose identity predates the bump is replaced — and,
+  with a daemon left running from the commit before D-1, the first
+  `testerkit` command after D-6 replaces it (record this in the report).
 - **Server pair:** S-2 (`EXPECTED_SCHEMA_VERSION` is imported, so it follows).
 - **STOP if:** an old-epoch artifact crashes a daemon instead of being refused.
 
@@ -1101,9 +1242,8 @@ Kept unchanged: every other column and field, including `step_name`,
   (`timeout 300 grep -rn "PARTITION BY" src/testerkit/analysis src/testerkit/data`);
   the UI views that show first/latest (`ui/pages/uuts`, `ui/pages/metrics_page.py`).
 - **Steps:** replace both partitions with the four-column key. A null
-  `sequence_id` is its own group. The UI views that show first/latest add
-  `sequence_id` as a group column and a filter (above the content, mirrored in
-  the URL).
+  `sequence_id` is its own group. The UI views that show first/latest group by
+  sequence (a `sequence_id` column); no new filter is added (no row states one).
 - **Do not:** keep station in the key; add a "sequence" page.
 - **Tests:** a later run of another sequence does not replace an earlier
   sequence's result; a bare run (null `sequence_id`) does not hide a sequenced
@@ -1116,7 +1256,7 @@ Kept unchanged: every other column and field, including `step_name`,
 - **STOP if:** more first/latest views exist than the two named — list them
   and apply the same key.
 
-### D-8 · Readers: UI, exporters, reports, MCP, HTTP, client — haiku
+### D-8 · Readers: UI, exporters, reports, MCP, HTTP, client — sonnet
 - **Goal:** every reader uses the new names (Y87).
 - **Files:** found by
   `timeout 300 grep -rlw "part_id\|station_id\|fixture_id\|station_type\|characteristic_id\|instrument_name\|instrument_resource\|step_node_id" src/testerkit/ui src/testerkit/data/exporters src/testerkit/reports src/testerkit/grafana src/testerkit/mcp src/testerkit/api src/testerkit/client.py src/testerkit/connect.py src/testerkit/cli`.
@@ -1125,11 +1265,17 @@ Kept unchanged: every other column and field, including `step_name`,
   fixture's `part_id` key) are not run data: leave them for their level card.
   Column headers in tables follow before/after §5 words ("definition",
   "serial number").
+  The Python results API writes run data, so it follows the column (§5.5):
+  `TesterKitClient.start_run(station_id=…)` (`client.py` lines 287, 304,
+  396–423; `connect.py` line 147) becomes `station_definition=…`; passing
+  `station_id` raises an error naming `station_definition`. Add both cases to
+  `tests/test_client.py`.
 - **Do not:** change a page's layout; rename a route path.
 - **Run:** `timeout 300 uv run pyright`; `timeout 300 uv run pytest tests/test_ui tests/test_api tests/test_exporters.py tests/test_reports.py tests/test_client.py -q`;
   `timeout 300 uv run python scripts/generate_reference_docs.py --all`.
-- **Done when:** the tests pass and each remaining grep hit is listed in the
-  report with "config-side, card <id>".
+- **Done when:** the tests pass, `start_run` accepts `station_definition` and
+  rejects `station_id` with the named error, and each remaining grep hit is
+  listed in the report with "config-side, card <id>".
 - **Server pair:** none.
 - **STOP if:** you cannot tell whether a hit is run data or config.
 
@@ -1160,16 +1306,19 @@ Kept unchanged: every other column and field, including `step_name`,
 - **Do not:** restructure a page; describe features of later phases.
 - **Done when:** the grep returns nothing outside `docs/_internal/`; each
   touched page has an audit report with 0 critical; the drift check passes.
-- **STOP if:** `CLAUDE.md` needs the same token fix — report the lines; the
-  owner edits `CLAUDE.md`.
+  This card starts after D-9 is committed and runs alone (§4.4: docs cards are
+  serial); no L0 card starts until it is committed.
+- **If** `CLAUDE.md` needs the same token fix, **then** report the lines and
+  leave it; the owner edits `CLAUDE.md`.
 
 ### D-11 · Phase gate — haiku
 - **Steps:** G-1 chunks for `tests/test_data`, `test_runs_query`,
   `test_steps_query`, `test_measurements_query`, `test_yield`, `test_execution`,
   `test_instruments`, `test_ui`, `test_api`, `test_exporters.py`,
   `test_reports.py`, `test_read_models.py`, `test_conventions.py`,
-  `test_server_contract.py`, examples chapters; in the server worktree
-  `timeout 300 uv run pytest -q` in the chunks S-0 recorded.
+  `test_server_contract.py`, `test_golden_corpus.py`, examples chapters; in
+  the server worktree `timeout 300 uv run pytest -q` in the chunks S-0
+  recorded (blocked until the server repository is repaired, §4.3).
 - **Done when:** all green on both repos; §18 signed for D.
 - **STOP if:** any chunk fails.
 
@@ -1189,20 +1338,25 @@ machine and the first-test docs describe exactly that.
 - **Steps:** bringup writes `tests/test_example.py` (one test with inline
   `@pytest.mark.testerkit_limits(...)`), `tests/conftest.py` with the mock
   `dmm` / `psu` fixtures as today, and `testerkit.yaml` with `name:` and
-  `mock_instruments: true`. It writes no `tests/test_smoke.py` and no sidecar
-  YAML. `--operator` help reads "Operator id (badge or login)". The `--tier`
+  `mock_instruments: true` and `data_dir: data` (Y140: first runs stay in
+  `<project>/data/`; `testerkit data promote` moves them to the global store
+  later). It writes no `tests/test_smoke.py` and no sidecar YAML. `--operator` help reads "Operator id (badge or login)". The `--tier`
   help describes the three tiers in the design's words (bringup: one test, mock
   fixtures; bench: + station, part, fixture, sequence; factory: + profiles and
   phase policy).
-- **Do not:** change the bench or factory tier (L1-6, L2-8, L3a-11, L4-5, L7-7, L8-7).
+- **Do not:** change the bench or factory tier (L1-6, L2-8, L3a-11, L4-5, L7-7, L8-7);
+  they already write `data_dir: data` (`init.py` lines 234–247).
 - **Tests:** `tests/test_init.py` — a fresh bringup scaffold contains exactly
   the listed files. `tests/test_e2e/test_init_tiers.py` (create) — scaffold a
   tier, then run `pytest` in it as a subprocess the way
-  `tests/test_e2e/test_examples.py` runs a chapter; exit code 0. Later `init`
-  cards add their tier's case to this file.
+  `tests/test_e2e/test_examples.py` runs a chapter; exit code 0, and the run's
+  files appear under `<scaffold>/data/` (the scaffold's own `data_dir`, so
+  nothing reaches the global store). Later `init` cards add their tier's case
+  to this file; every tier's scaffold carries `data_dir: data`.
 - **Run:** `timeout 300 uv run pytest tests/test_init.py -q`;
   `timeout 300 uv run pytest tests/test_e2e/test_init_tiers.py -q -o addopts=""`
-- **Done when:** both tests pass.
+- **Done when:** both tests pass; a fresh bringup scaffold's `testerkit.yaml`
+  has `data_dir: data`.
 - **Server pair:** none. **Depends on:** D.
 - **STOP if:** the bringup test cannot pass without a sidecar (a limit only the sidecar supplied).
 
@@ -1237,7 +1391,8 @@ machine and the first-test docs describe exactly that.
   Cite only doc paths that exist.
 - **Run:** `timeout 300 uv run pytest tests/test_ai_surfaces_accuracy.py -q`
 - **Done when:** the test passes.
-- **STOP if:** the accuracy test's dead-token list needs a new entry — add it and say so.
+- **If** the accuracy test's dead-token list needs a new entry, **then** add it
+  and say so in the report.
 
 ---
 
@@ -1289,8 +1444,8 @@ arguments; the station is chosen by rule and announced.
   `name: null` removes (removing a name the base lacks = `ConfigError`); every
   other key (plain values, lists) replaces whole. Station keyed map:
   `instruments`. `load_station` resolves `base:` through
-  `_load_with_inheritance` with it. Remove `_MAX_INHERIT_DEPTH`'s role as a
-  rule only if it is hit by a legitimate chain; a cycle is the error.
+  `_load_with_inheritance` with it. `_MAX_INHERIT_DEPTH` stays as it is, a
+  safety cap only; a cycle is the error (Y78), reported naming the chain.
 - **Reuse:** `_load_with_inheritance` (depth check, cycle guard, recursion).
 - **Do not:** switch parts or instrument definitions to the new rule here
   (L2-2, L5-2); use `base:` for a physical copy (Y63).
@@ -1332,7 +1487,9 @@ arguments; the station is chosen by rule and announced.
   and `show <name>`),
   `src/testerkit/execution/_state.py` (one ContextVar holding the selection
   lines, `_selection_lines_var` + `get_/add_selection_line`),
-  `tests/test_pytest_plugin_helpers.py`, `tests/test_cli/`.
+  `tests/test_pytest_plugin_helpers.py`,
+  `tests/test_cli/test_station_list_show.py` (create). The HTTP reads for
+  `station list|show` already exist (`GET /stations`, `GET /stations/{station_id}`).
 - **Steps:**
   1. Order: `--station` → hostname match (today's behaviour, unchanged until
      L6-5) → `default_station` → the only station definition → several and
@@ -1353,20 +1510,21 @@ arguments; the station is chosen by rule and announced.
 - **Tests:** each step of the order; two station files and no selector errors
   listing both; zero files runs; the header shows the line; `station list`
   and `station show` output; `stations` is an unknown command.
-- **Run:** `timeout 300 uv run pytest tests/test_pytest_plugin_helpers.py tests/test_cli tests/test_execution/test_pytest_native_plugin.py -q`
-- **Done when:** the tests pass.
+- **Run:** `timeout 300 uv run pytest tests/test_pytest_plugin_helpers.py tests/test_cli/test_station_list_show.py tests/test_execution/test_pytest_native_plugin.py -q`
+- **Done when:** the tests pass; `tests/test_cli/test_station_list_show.py` exists.
 - **Server pair:** none.
 - **STOP if:** multi-site child processes would print the lines once per site (they must print once per session).
 
-### L1-5 · Station UI and API fields — haiku
+### L1-5 · Station UI and API fields — sonnet
 - **Files:** `src/testerkit/ui/pages/stations/` (list, detail, edit forms),
   `src/testerkit/ui/shared/services.py`, `src/testerkit/api/app.py`
-  (`/stations` responses), `tests/test_ui/`, `tests/test_api/`.
+  (`/stations` responses), `tests/test_ui/test_stations_provenance.py`
+  (extend), `tests/test_api/test_stations_api.py` (create).
 - **Steps:** the pages and responses show `definition`, `resource_name`,
   `serial_number`, `base`; they no longer show `catalog_ref`, `resource`,
   `channels`, `supported_phases`, station type. Dropdowns for `definition`
   (from `list_catalog_entries`) and `type` (from `InstrumentType`).
-- **Run:** `timeout 300 uv run pytest tests/test_ui tests/test_api -q -k station`
+- **Run:** `timeout 300 uv run pytest tests/test_ui/test_stations_provenance.py tests/test_api/test_stations_api.py -q`
 - **Done when:** tests pass; the page renders with a real empty state when no station exists.
 - **STOP if:** a page has a station-type concept with nothing to map it to (other than `base:`).
 
@@ -1412,7 +1570,8 @@ arguments; the station is chosen by rule and announced.
   station file; `station list`). `evals/golden/stations_scaffold_bench`.
 - **Run:** `timeout 300 uv run pytest tests/test_ai_surfaces_accuracy.py -q`
 - **Done when:** each page 0 critical; the test passes.
-- **STOP if:** a page documents `station init` — say it is replaced in L6 and leave that section for L6-10.
+- **If** a page documents `station init`, **then** leave that section for
+  L6-10 and say in the report that it is replaced in L6.
 
 ---
 
@@ -1434,10 +1593,12 @@ input; names and units are checked at load.
   naming the key.
   New commands (Y136): `testerkit part list` and `part show <name>` in a new
   `src/testerkit/cli/part.py` (registered in `cli/__init__.py`), `--json` like
-  the other list commands; `part show` prints the resolved definition.
+  the other list commands; `part show` prints the resolved definition. Tests
+  in `tests/test_cli/test_part_cmd.py` (create). The HTTP reads already exist
+  (`GET /parts`, `GET /parts/{part_id}`).
 - **Do not:** rename `BusSignal.role` (a signal's role in a bus, not a pin
   category); change the characteristic body.
-- **Run:** `timeout 300 uv run pytest tests/test_parts tests/test_ui tests/test_cli -q -k part`
+- **Run:** `timeout 300 uv run pytest tests/test_parts tests/test_ui tests/test_cli/test_part_cmd.py -q -k part`
 - **Done when:** old keys error; the parts UI page shows designator and type;
   `part list` and `part show` print in a test.
 - **Server pair:** S-0.
@@ -1458,8 +1619,10 @@ input; names and units are checked at load.
 
 ### L2-3 · Part identity: one input — sonnet
 - **Goal:** Y31, Y96 (part order), Y66, Y108 (`uut_identity_source`).
-- **Files:** `src/testerkit/pytest_plugin/hooks.py` (`pytest_addoption`: remove
-  `--part`), `src/testerkit/store.py` (`find_part(part_number, revision)`),
+- **Files:** `src/testerkit/pytest_plugin/hooks.py` (`pytest_addoption`: replace
+  `--part` with a hidden option, see step 6), `src/testerkit/store.py` (`find_part(part_number, revision)`),
+  `src/testerkit/skills/testerkit-profiles/SKILL.md` and any other skill line
+  that shows `--part` (`timeout 300 grep -rn -- "--part" src/testerkit/skills`),
   `src/testerkit/pytest_plugin/__init__.py` (`part` fixture,
   `_autodiscover_part`), `src/testerkit/execution/metadata.py`,
   `src/testerkit/execution/connections.py` (the message naming `--part`),
@@ -1480,9 +1643,19 @@ input; names and units are checked at load.
      the flag gave the part number, `config` when it was copied from the only
      part file.
   5. The UI runner passes `--uut-part-number=<part number>`.
+  6. `--part` is kept as a hidden option (`help=argparse.SUPPRESS`) whose only
+     job is the error: if it is given, raise `pytest.UsageError` (this is
+     an option-parsing boundary, so pytest's own usage error is the right
+     carrier) with the text `--part was removed; use --uut-part-number
+     <number> (and --uut-revision <rev>)` ‡. It has no default, no env var and
+     no other reader (Y31).
+  7. Skills: replace `--part` with `--uut-part-number` in the skill lines found
+     above, so `testerkit-profiles` does not teach a flag that errors.
 - **Do not:** touch `testerkit metrics --part` (a different command's filter).
-- **Run:** `timeout 300 uv run pytest tests/test_execution/test_part_resolution.py tests/test_uut_options.py tests/test_api -q`
-- **Done when:** tests cover each rule above and `--part` is an unknown option.
+- **Run:** `timeout 300 uv run pytest tests/test_execution/test_part_resolution.py tests/test_uut_options.py tests/test_api tests/test_ai_surfaces_accuracy.py -q`
+- **Done when:** tests cover each rule above; `--part` on the command line
+  fails with the error naming `--uut-part-number` (tested in
+  `tests/test_uut_options.py`); `--help` does not list `--part`.
 - **Server pair:** none.
 - **STOP if:** multi-site runs resolve the part per site (it must be once per session).
 
@@ -1491,17 +1664,35 @@ input; names and units are checked at load.
   before the dimension/unit checks"), design §5.4.
 - **Files:** `src/testerkit/models/names_and_units.yaml` (create),
   `src/testerkit/models/names_and_units.py` (create: `Dimension`, `Unit`,
-  `NamesAndUnits` models and `load_names_and_units()` reading through
-  `store.read_yaml`), `src/testerkit/models/capability.py` (`ConditionKey`
+  `NamesAndUnits` models, pure resolvers that take a `NamesAndUnits`, and one
+  accessor `get_names_and_units()` that caches the loaded model),
+  `src/testerkit/store.py` (`load_names_and_units()` — the loader lives in the
+  store like every other YAML loader, rule 7, and reads through `read_yaml`),
+  `src/testerkit/models/capability.py` (`ConditionKey`
   members between generator markers), `scripts/generate_reference_docs.py`
   (generate the `ConditionKey` block and a dimensions/units table in
   `docs/reference/configuration.md`), `tests/test_config/test_names_and_units.py` (create).
 - **Steps:**
-  1. The file has `dimensions:` (dict by name; each has one of `unit:` or
-     `values:`, optional `synonyms:` each with a `remove_after:` date) and
-     `units:` (dict by symbol; each has `quantity:`; a flag for SI-prefixable),
-     plus the closed `quantities:` list and the closed list of typographic
-     variants (`Ω` → `ohm`, `°C` → `degC`, `µ` → `u`, `l`/`L`).
+  0. **Import cycle.** `store.py` imports `models`, so a model cannot import
+     `store` at module level. `get_names_and_units()` imports `store` inside
+     the function body and caches the result; model validators for unit fields
+     call that accessor. This is the cycle-breaking exception CLAUDE.md allows
+     for in-function imports, and it is the only one in this card.
+  1. The file uses the same shapes as the project's `testerkit.yaml`
+     `dimensions:` / `units:` (Y99): `dimensions:` is a dict keyed by name;
+     each has exactly one of `unit:` or `values:`, and an optional `synonyms:`
+     list; `units:` is a dict keyed by symbol; each has `quantity:`. The shipped
+     file adds only: `si_prefix: true` on each SI unit that takes prefixes; a
+     `removed_after: <date>` on each shipped synonym (Y25: the synonym is
+     dropped after that date); a top-level closed `quantities:` list; and a
+     top-level `typographic:` mapping (‡) of the closed typographic variants to
+     the standard symbol (`Ω` → `ohm`, `°C` → `degC`, `µ` → `u`, `l`/`L`).
+     Conversion rule (the only one): two shipped units convert only when they
+     have the same `quantity`, by their SI prefixes (`mV` ↔ `V` is ×10⁻³) — and
+     only a unit marked `si_prefix: true` takes a prefix; `dB` and `dBm` carry
+     no `si_prefix` and never convert to or from anything; a request between
+     different quantities is a `ConfigError`. L2-6 uses that conversion to put
+     a value in the dimension's standard unit.
   2. Seed dimensions from every `ConditionKey` member, then add the condition
      names used in `src/testerkit/instruments/*.yaml`, `examples/**/*.yaml` and
      the 102-name list in the main checkout's `.tmp/yaml-sweep/spec-audit.md`
@@ -1515,18 +1706,20 @@ input; names and units are checked at load.
 - **Do not:** add pint; add conversion factors for project units; add synonym autofix (Y86).
 - **Run:** `timeout 300 uv run pytest tests/test_config/test_names_and_units.py tests/test_matching tests/test_ui -q -k "unit or dimension or matching"`; `timeout 300 uv run python scripts/generate_reference_docs.py --all --check`
 - **Done when:** every dimension has exactly one of unit/values; every synonym
-  is unique across the file; the drift check passes.
+  is unique across the file and carries `removed_after`; conversion is tested
+  (`mV` → `V`; `dBm` refuses; different quantities error); the drift check passes.
 - **Server pair:** none.
-- **STOP if:** the generator cannot write between markers in a `.py` file; or
-  the 102-name source is missing — then seed from `ConditionKey` and in-repo
-  YAML only and report.
+- **If** the 102-name source is missing, **then** seed from `ConditionKey` and
+  in-repo YAML only and say so in the report.
+- **STOP if:** the generator cannot write between markers in a `.py` file.
 
 ### L2-5 · Project `dimensions:` / `units:`; unknown names and units — sonnet
 - **Goal:** Y99, Y72 (unknown unit = load error), Y24 / Y25 (near-name
   warning, synonym warning, standard name stored).
 - **Files:** `src/testerkit/models/project.py` (`ProjectConfig.dimensions`,
   `.units`), `src/testerkit/models/names_and_units.py`
-  (`resolve_dimension`, `resolve_unit`), the unit fields of
+  (`resolve_dimension`, `resolve_unit`, `convert`; pure functions over a loaded
+  `NamesAndUnits` merged with the project's entries), the unit fields of
   `models/test_config.py`, `models/capability.py`, `models/part.py`;
   `tests/test_config/test_names_and_units.py`.
 - **Steps:** load checks, each a `ConfigError` naming file, field and fix: a
@@ -1541,7 +1734,8 @@ input; names and units are checked at load.
 - **Run:** `timeout 300 uv run pytest tests/test_config/test_names_and_units.py tests/test_parts tests/test_catalog -q`
 - **Done when:** each check has a test; shipped definitions and examples load without a warning.
 - **Server pair:** S-0.
-- **STOP if:** a shipped definition or example uses a unit or name the file lacks — add it to the data file in this card and list it.
+- **If** a shipped definition or example uses a unit or name the file lacks,
+  **then** add it to the data file in this card and list it in the report.
 
 ### L2-6 · Bound shape in `when:`; bands as covered subsets — sonnet
 - **Goal:** Y22 / Y24 (`{low, high, comparator, unit}` in `when:`; `min`/`max`
@@ -1599,7 +1793,8 @@ input; names and units are checked at load.
   `examples/07-profiles/parts/buck_3v3.yaml`, `tests/test_init.py`.
 - **Run:** `timeout 300 uv run pytest tests/test_init.py -q`; examples chapters 05, 06, 07.
 - **Done when:** all pass and the header shows `part:  …   (the only part file)`.
-- **STOP if:** an example passes `--part` in its `pytest.ini` — replace with `--uut-part-number` and say so.
+- **If** an example passes `--part` in its `pytest.ini`, **then** replace it
+  with `--uut-part-number` and say so in the report.
 
 ### L2-9 · Part docs and skill — sonnet (docs-writer)
 - **Pages:** `docs/concepts/configuration/parts.md`,
@@ -1611,7 +1806,9 @@ input; names and units are checked at load.
 - **Skill:** `src/testerkit/skills/testerkit-parts/SKILL.md`; `evals/golden/parts_spec_buck`.
 - **Run:** `timeout 300 uv run pytest tests/test_ai_surfaces_accuracy.py -q`
 - **Done when:** each page 0 critical; the test passes.
-- **STOP if:** a page still needs sidecars to show a part-driven limit — write it with the inline `characteristic` form and leave the sequence form to L3a-12.
+- **If** a page still needs sidecars to show a part-driven limit, **then**
+  write it with the inline `characteristic` form and leave the sequence form
+  to L3a-12.
 
 ---
 
@@ -1836,10 +2033,14 @@ limits, params and sweeps; `pytest --sequence <id>` runs it; sidecars are gone.
 - **Files:** `src/testerkit/execution/_state.py`
   (`set_current_step_aliases`), `src/testerkit/pytest_plugin/hooks.py`
   (`pytest_runtest_setup`, role fixtures in `pytest_configure`),
-  `src/testerkit/pytest_plugin/markers.py` (the marks loop reads `marks`
-  instead of `runner.markers`; delete the `parametrize` skip),
-  `src/testerkit/models/test_config.py` (`TestEntry.runner` removed),
-  `tests/test_execution/test_sequence_roles.py` (create).
+  `src/testerkit/pytest_plugin/markers.py` (the marks loop also reads a
+  sequence step's `marks`; delete the `parametrize` skip),
+  `tests/test_execution/test_sequence_roles.py` (create). `TestEntry.runner`
+  stays in this card: `ProfileConfig(TestEntry)` still reads `profile.runner`
+  (`execution/profiles.py` lines 200–234, 424) until L7-1, so the
+  `runner.markers` read stays for profiles and is removed with the field in
+  L7-3 (order: L3a-8 adds `marks`; L7-1 reshapes `ProfileConfig`; L7-3 deletes
+  `TestEntry.runner` and `TestEntry.tests`).
 - **Steps:**
   1. `roles: {<test role name>: <station role>}` fills the existing alias map
      for that step; both the role fixture and `instrument("…")` honour it.
@@ -1847,12 +2048,17 @@ limits, params and sweeps; `pytest --sequence <id>` runs it; sidecars are gone.
      name.
   2. `marks:` entries are applied prepended (F-8). Config vs config: the list
      replaces whole across sequence default → step.
-  3. `description:` is read from the sequence file and shown beside the step
-     name in the results detail and live pages and in reports; it is not
-     written to run data.
+  3. `description:` is read from the sequence file as of the version being
+     viewed (Y142) and shown only where config is viewed: `testerkit sequence
+     show`, MCP `get` and `GET /sequences/{name}` (L3a-10) print it beside the
+     step name. It is never written to run data and never shown on a results
+     or live page, in a report or in an export — those show only `step_name`.
+     (The run's `git_commit` leads to the sequence file as it was.) No
+     lookup from a stored run to its sequence file is built.
 - **Do not:** add a `testerkit_roles` marker (test-code pass); add a
-  `step_description` column (ROADMAP).
-- **Run:** `timeout 300 uv run pytest tests/test_execution/test_sequence_roles.py tests/test_execution/test_markers_sidecar.py tests/test_ui -q -k "role or mark or description or step"`
+  `step_description` column (ROADMAP); show `description:` on a results page,
+  live page, report or export.
+- **Run:** `timeout 300 uv run pytest tests/test_execution/test_sequence_roles.py tests/test_execution/test_markers_sidecar.py tests/test_ui -q -k "role or mark or step"`
 - **Done when:** one test runs against two roles as two steps and each
   measurement records its own `instrument_role`.
 - **STOP if:** the session-scoped role fixtures cannot be re-pointed per step.
@@ -1862,8 +2068,10 @@ limits, params and sweeps; `pytest --sequence <id>` runs it; sidecars are gone.
 - **Files:** `src/testerkit/execution/sidecar.py` (delete `load_sidecar`,
   `merged_test_entry` and the sidecar merge helpers; `resolve_limit` and
   `_resolve_single` stay), `src/testerkit/execution/cascade.py`,
-  `src/testerkit/models/test_config.py` (delete `SidecarConfig`,
-  `TestEntry.tests`), `src/testerkit/schema_export.py` (`sidecar` kind),
+  `src/testerkit/models/test_config.py` (delete `SidecarConfig`; `TestEntry.tests`
+  stays until L7-3, because `execution/cascade.py` lines 75–80 still read
+  `profile.tests` and all four example-07 profiles use `tests:`),
+  `src/testerkit/schema_export.py` (`sidecar` kind),
   `src/testerkit/cli/schema_cmd.py`, `src/testerkit/pytest_plugin/hooks.py`,
   `pytest_plugin/autouse.py` and `pytest_plugin/retry.py` (docstrings),
   `execution/verify.py` (the message
@@ -1885,17 +2093,21 @@ limits, params and sweeps; `pytest --sequence <id>` runs it; sidecars are gone.
 - **Files:** `src/testerkit/cli/sequence.py` (create; group `sequence`),
   `src/testerkit/cli/__init__.py`, `src/testerkit/mcp/tools.py` (type
   `sequence` in list / get / save), `src/testerkit/mcp/server.py`,
-  `src/testerkit/api/app.py` (`GET /sequences`), `tests/test_cli/`, `tests/test_api/`.
+  `src/testerkit/api/app.py` (`GET /sequences`, `GET /sequences/{name}`; the
+  save path is the existing `/save/{entity_type}`),
+  `tests/test_cli/test_sequence_cmd.py` (create),
+  `tests/test_api/test_sequences_api.py` (create).
 - **Steps:** `sequence list` prints each id with its interface, e.g.
   `buck(temp=25, vin=5.0)`; `--json` like the other list commands.
-  `sequence show <name>` prints the sequence's steps and params. The MCP list
-  and the HTTP route return the same data from one service function.
+  `sequence show <name>` prints the sequence's steps (each with its
+  `description:` when it has one, Y142) and params. MCP list / get and the two
+  HTTP routes return the same data from one service function.
 - **Do not:** add a `--phase` filter (sequences carry no phase, Y18); add a UI page.
-- **Run:** `timeout 300 uv run pytest tests/test_cli tests/test_api -q -k sequence`; regenerate reference docs.
-- **Done when:** the three surfaces agree in a test.
+- **Run:** `timeout 300 uv run pytest tests/test_cli/test_sequence_cmd.py tests/test_api/test_sequences_api.py -q`; regenerate reference docs.
+- **Done when:** CLI, MCP and HTTP agree in a test, including a step's description.
 - **STOP if:** the HTTP app has no shared service layer to reuse for the listing.
 
-#### L3a-11 · `init --tier bench`: sequence; examples — haiku
+#### L3a-11 · `init --tier bench`: sequence; examples — sonnet
 - **Files:** `src/testerkit/init.py` (`sequences/example.yaml` with one step
   `- name: output_voltage` / `test: tests/test_example.py::test_output_voltage`;
   `default_sequence: example` in `testerkit.yaml`), `tests/test_init.py`;
@@ -1932,7 +2144,8 @@ limits, params and sweeps; `pytest --sequence <id>` runs it; sidecars are gone.
   (rename to the sequence form; update `evals/tasks.py`, `grader.py`).
 - **Run:** `timeout 300 uv run pytest tests/test_ai_surfaces_accuracy.py -q`; `timeout 300 uv run python evals/check_grader.py`
 - **Done when:** `timeout 300 grep -rli "sidecar" docs src/testerkit/skills examples --include=*.md` shows only `docs/_internal/` and file-artifact pages; each page 0 critical.
-- **STOP if:** a page needs flow control or prompts to make sense — leave that section to L3b-7.
+- **If** a page needs flow control or prompts to make sense, **then** leave
+  that section to L3b-7.
 
 ### 13.2 Phase L3b — flow control, prompt steps, sub-sequences
 
@@ -1942,8 +2155,11 @@ limits, params and sweeps; `pytest --sequence <id>` runs it; sidecars are gone.
   (`CallStep`, `PromptStep`, the step union), `src/testerkit/models/test_config.py`
   (`PromptConfig`, `Limit`), `tests/test_config/test_sequence_models.py`.
 - **Steps:**
-  1. Rule 13 for pydantic; raise the constraint to `>=2.5` only if PyPI shows
-     it and the callable discriminator needs it.
+  1. Rule 13 for pydantic: run `timeout 300 uv run pip index versions pydantic`,
+     quote its output, then raise the constraint in `pyproject.toml` (line 42,
+     `pydantic>=2.0`) to `>=2.5`, unconditionally — callable discriminators
+     need 2.5, and L6-1 (asset kinds) relies on them too. STOP only if the
+     output shows no 2.5 or later release.
   2. A step is exactly one of `test:` / `sequence:` / `prompt:`, chosen by a
      callable discriminator on which key is present; none or more than one =
      `ConfigError` naming the step.
@@ -2169,12 +2385,23 @@ processes.
 - **Files:** `src/testerkit/pytest_plugin/helpers.py` (`find_fixture_file`),
   `src/testerkit/pytest_plugin/__init__.py` (`_require_fixture_and_instruments`,
   lines 137–143; `fixture_config`), `src/testerkit/pytest_plugin/hooks.py`,
-  `src/testerkit/execution/metadata.py`, `tests/test_execution/test_fixture_selection.py` (create).
+  `src/testerkit/execution/metadata.py`, `src/testerkit/api/app.py`
+  (`GET /fixtures`, `GET /fixtures/{name}`), `src/testerkit/cli/fixture.py` (create),
+  `tests/test_execution/test_fixture_selection.py` (create),
+  `tests/test_cli/test_fixture_cmd.py` (create),
+  `tests/test_api/test_fixtures_api.py` (create).
 - **Steps:**
-  1. After collection, decide whether any selected step needs a fixture: its
-     test takes `pins`, `connections`, `routes` or `fixture_manager`, or its
-     effective config has `connections:` / `characteristics:`, or a limit
-     names a `characteristic` that has a pin.
+  1. After collection, decide whether any selected step needs a fixture (Y139):
+     only when its test takes the `pins` or `fixture_manager` fixture, or
+     carries the `testerkit_connections` marker in a form that needs a
+     fixture today — `connections=[names]`, or `instrument_channels` with
+     `"all"` (`execution/connections.py:295-298, 335-339`; a sequence
+     step's `connections:` is that marker). `instrument_channels` with
+     explicit channels and the `routes` / `connections` fixtures yield
+     stubs or `None` without a fixture today and stay that way. A limit that names a `characteristic`
+     never needs a fixture, even when the characteristic has a `pin:` — its
+     numbers come from the part, and a pin on a characteristic is a product
+     fact, not a wiring demand. Nothing else triggers it.
   2. Order: `--fixture` → profile `fixture:` → `default_fixture` → no step
      needs one: none → the only definition that fits the part and station
      (L4-3) → several fit: in `development`, `ConfigError` listing them and
@@ -2185,13 +2412,17 @@ processes.
   4. This check replaces the mid-run failure in `_require_fixture_and_instruments`.
   5. New commands (Y136): `testerkit fixture list` and `fixture show <name>`
      in `src/testerkit/cli/fixture.py` (L6-9 adds `setup` and `check` to the
-     same group); `tests/test_cli/`.
+     same group), with the HTTP equivalents `GET /fixtures` and
+     `GET /fixtures/{name}` from the same service function.
 - **Do not:** add a `requires_fixture` key; pick by scanned serial.
-- **Run:** `timeout 300 uv run pytest tests/test_execution/test_fixture_selection.py tests/test_pytest_plugin_helpers.py tests/test_cli -q -k "fixture"`
-- **Done when:** the before/after §3.11 cases 1 and 2 are tests; `fixture list` / `show` print in a test.
+- **Run:** `timeout 300 uv run pytest tests/test_execution/test_fixture_selection.py tests/test_pytest_plugin_helpers.py tests/test_cli/test_fixture_cmd.py tests/test_api/test_fixtures_api.py -q`; examples chapters 05 and 06 with the G-1 command.
+- **Done when:** the before/after §3.11 cases 1 and 2 are tests; a step whose
+  limit names a pinned characteristic runs with no fixture selected; example 05
+  (a part with pins, no fixture) still runs with no fixture; `fixture list` /
+  `show` and both HTTP routes answer in a test.
 - **STOP if:** "needs a fixture" cannot be derived before the first step runs for a test that asks for a connection by a computed name.
 
-#### L4-5 · `init` bench fixture, examples, fixtures UI — haiku
+#### L4-5 · `init` bench fixture, examples, fixtures UI — sonnet
 - **Files:** `src/testerkit/init.py` (`fixtures/example_fixture.yaml` per
   before/after §3.10; `default_fixture`), `tests/test_init.py`;
   `examples/06-station-catalog/fixtures/buck_3v3_bench.yaml`,
@@ -2212,7 +2443,8 @@ processes.
   `docs/how-to/execution/traceability.md` (the pin / connection / role columns).
 - **Skill:** `src/testerkit/skills/testerkit-sites/SKILL.md`.
 - **Done when:** each page 0 critical; `tests/test_ai_surfaces_accuracy.py` passes.
-- **STOP if:** L4-11 is not merged yet — hold the switch section until it is.
+- **If** L4-11 is not merged yet, **then** write everything except the switch
+  section and hold that section until it is.
 
 **Switch protection (Y48, design §7.13) — L4-7 … L4-11.** Parallel-safe with
 the cards above. Tests are written before the code in each card. Multi-process
@@ -2231,6 +2463,7 @@ timestamp to a file, and isolate by unique fake resource names
   channel with no error; (5) a process killed with a route closed leaves the
   relay closed and nothing another process acts on.
 - **Run:** `timeout 300 uv run pytest tests/test_instruments/test_switch_protection_today.py -q`
+- **Done when:** the five tests exist and pass on today's code.
 - **STOP if:** any of the five does not hold today — report what happens instead.
 
 #### L4-8 · Per-channel ownership and the command gate — sonnet
@@ -2265,6 +2498,9 @@ timestamp to a file, and isolate by unique fake resource names
   commands), 13 and 14 (two resource names under one role name do not block;
   one resource name under two role names does), 16.
 - **Run:** `timeout 300 uv run pytest tests/test_instruments/test_switch_protection.py tests/test_instruments/test_route_manager.py tests/test_instruments/test_locks.py tests/test_config/test_switch_route.py -q`
+- **Done when:** tests 6, 7, 8, 13, 14 and 16 exist in
+  `test_switch_protection.py` and pass, and the existing route-manager, lock
+  and switch-route tests still pass.
 - **STOP if:** the switch is served to site workers by the instrument server
   (`instruments/server.py`) — how the gate travels through the remote proxy was
   not designed; build the local path, prove tests 6–8, report the gap.
@@ -2288,6 +2524,7 @@ timestamp to a file, and isolate by unique fake resource names
   Fix: run it when those steps have finished. To open only your own routes, no call is needed: they open at step end.
   ```
 - **Run:** `timeout 300 uv run pytest tests/test_instruments/test_switch_protection.py -q -k "open_all or whole_switch"`
+- **Done when:** tests 9 and 10 exist and pass, with error texts (a) and (b) asserted verbatim (values filled in).
 - **STOP if:** wrapping the switch breaks `RouteManager._is_switch` or the observer / proxy wrapping in `verify_and_wrap`.
 
 #### L4-10 · Teardown and crash recovery — sonnet
@@ -2300,6 +2537,7 @@ timestamp to a file, and isolate by unique fake resource names
   every orphaned channel on each switch this session uses. Emit the existing
   `RouteOpened` event for each recovered channel.
 - **Run:** `timeout 300 uv run pytest tests/test_instruments/test_switch_protection.py -q -k "teardown or orphan"`
+- **Done when:** tests 11 and 12 exist and pass; a recovered channel emits `RouteOpened`.
 - **STOP if:** a killed child's key file is not readable after its lock frees.
 
 #### L4-11 · Close out switch protection — sonnet
@@ -2333,10 +2571,14 @@ checked against it and a mismatch stops the run.
   New commands (Y136): `testerkit instrument list` and `instrument show <name>`
   print definitions (not assets) in `src/testerkit/cli/catalog_cmd.py`
   (the group N-5 renamed to `instrument`); `--json` like the other list commands.
+  HTTP equivalents: `GET /instruments` (the list) in `src/testerkit/api/app.py`
+  beside `GET /instruments/{id}` (N-5), from the same service function. Tests:
+  `tests/test_cli/test_instrument_definitions_cmd.py` (create),
+  `tests/test_api/test_instruments_api.py` (create).
 - **Do not:** rename the `generic_` files; make `type` enforced (it is advisory).
-- **Run:** `timeout 300 uv run pytest tests/test_catalog tests/test_matching tests/test_config tests/test_cli -q`
+- **Run:** `timeout 300 uv run pytest tests/test_catalog tests/test_matching tests/test_config tests/test_cli/test_instrument_definitions_cmd.py tests/test_api/test_instruments_api.py -q`
 - **Done when:** shipped and example definitions load with no warning;
-  `instrument list` / `show` print in a test.
+  `instrument list` / `show` and `GET /instruments` answer in a test.
 - **Server pair:** S-0.
 - **STOP if:** something in Python reads `scaffold` (Y106 says nothing does).
 
@@ -2349,6 +2591,8 @@ checked against it and a mismatch stops the run.
 - **Steps:** `merge_definition` with keyed maps `channels`, `attributes`;
   `capabilities` is a list and replaces whole.
 - **Run:** `timeout 300 uv run pytest tests/test_catalog tests/test_matching -q`
+- **Done when:** the Run line passes; `test_base_merge_today.py` (committed by
+  G-6) is replaced by Y78 cases; none of the deleted merge helpers remains.
 - **Depends on:** L1-2; G-6 list shown to the owner.
 - **STOP if:** an in-repo variant definition relied on field-level capability merging.
 
@@ -2385,6 +2629,9 @@ checked against it and a mismatch stops the run.
   value that falls in a band gap during matching is reported "unspecified".
 - **Do not:** add automatic uncertainty, TUR or range logic (P9).
 - **Run:** `timeout 300 uv run pytest tests/test_matching tests/test_config/test_models.py tests/test_execution/test_verify_cascade.py -q`
+- **Done when:** the Run line passes; tests exist for each of the three output
+  forms, for `<` vs `≤` edges, and for a gap reported "unspecified" (warning
+  outside production, error in production).
 - **STOP if:** matching has no notion of the run's phase to choose warning vs error.
 
 #### L5-5 · Examples, datasheets skill, docs folders — haiku
@@ -2397,7 +2644,8 @@ checked against it and a mismatch stops the run.
   entry", never "scaffold", Y106).
 - **Run:** examples chapter 06; `timeout 300 uv run pytest tests/test_ai_surfaces_accuracy.py tests/test_datasheet.py -q`; `timeout 300 grep -rn "reference/catalog\|how-to/catalog\|06-station-catalog" docs src examples tests README.md`
 - **Done when:** the grep returns only `docs/_internal/`.
-- **STOP if:** `CLAUDE.md` names a moved path — report the line for the owner.
+- **If** `CLAUDE.md` names a moved path, **then** report the line for the owner
+  and do not edit it.
 
 #### L5-6 · Instrument-definition docs — sonnet (docs-writer)
 - **Pages:** `docs/reference/instruments/schema.md`, `cookbook.md`, `index.md`,
@@ -2409,12 +2657,15 @@ checked against it and a mismatch stops the run.
 
 #### L5-7 · Observers: "protocol" → "driver library" — haiku
 - **Goal:** Y135. Run it before L5-6 so the docs card describes the final names.
-- **Files:** `src/testerkit/instruments/observer.py` (`detect_protocol` →
-  `detect_driver_library`; `get_observer_class(protocol)` →
+- **Files:** `src/testerkit/instruments/observers/_base.py` (`detect_protocol`
+  line 57 → `detect_driver_library`; `get_observer_class(protocol)` line 66 →
   `get_observer_class(driver_library)`; docstrings and comments "observer
-  protocol name" → "driver library name"), `src/testerkit/instruments/observers/`
-  (every plugin's `observer_protocols` attribute → `driver_libraries`; same
-  docstring wording), every caller (find with
+  protocol name" → "driver library name"), its re-exports in
+  `src/testerkit/instruments/observers/__init__.py` (lines 25, 36),
+  `src/testerkit/instruments/pool.py` (lines 38, 350–351),
+  `src/testerkit/instruments/observer.py` (docstrings only), every plugin in
+  `src/testerkit/instruments/observers/` (`observer_protocols` attribute →
+  `driver_libraries`; same docstring wording), every other caller (find with
   `timeout 300 grep -rn "observer_protocols\|detect_protocol\|get_observer_class\|observer protocol" src tests docs examples`),
   `tests/test_instruments/` (observer tests).
 - **Steps:** rename exactly the three identifiers and the phrase above. The
@@ -2470,7 +2721,7 @@ the files.
   (`resolve_station_instruments`, `find_instruments_dir`),
   `src/testerkit/instruments/lifecycle.py`, `instruments/pool.py`,
   `src/testerkit/cli/instrument.py` (the `asset` group reads the new models;
-  `asset show <serial>`, Y136),
+  `asset show <serial>`, Y136; its HTTP read is the existing `GET /assets/{asset_id}`),
   `src/testerkit/ui/pages/instruments/*`, `src/testerkit/mcp/tools.py`
   (type `asset`), `src/testerkit/api/app.py` (asset responses on `/assets`,
   Y134 (1)),
@@ -2490,6 +2741,8 @@ the files.
 - **Steps:** if the driver has an attribute `cal_due`, read it at connect like
   the identity attributes. No attribute → nothing is read; no fallback query.
 - **Run:** `timeout 300 uv run pytest tests/test_instruments/test_lifecycle.py -q`
+- **Done when:** tests cover a driver with `cal_due` (read) and one without
+  (nothing read, no query); the Run line passes.
 - **STOP if:** reading the attribute triggers instrument I/O in a mock.
 
 #### L6-4 · `identity_source` and `cal_source` — sonnet
@@ -2501,6 +2754,8 @@ the files.
   `reported` (driver `cal_due`), `config` (asset record), `none`. Both events
   carry the values; D-4's projection keeps the latest non-empty.
 - **Run:** `timeout 300 uv run pytest tests/test_instruments/test_pool.py tests/test_data -q -k instrument`
+- **Done when:** every combination of the three `identity_source` and three
+  `cal_source` words is tested and read back through the run's `instruments[]`.
 - **Server pair:** S-0.
 - **STOP if:** a value other than the three words is needed.
 
@@ -2568,7 +2823,8 @@ the files.
   set none; one registry; module `get_info(protocol, resource_name)`),
   `instruments/discovery/visa.py`, `lxi.py`, `ni.py`, `serial.py`,
   `src/testerkit/cli/discover_cmd.py`, `src/testerkit/mcp/tools.py`
-  (`discover_tool`), `tests/test_cli/`, `tests/test_discovery/`.
+  (`discover_tool`), `tests/test_cli/test_station_setup.py` (create),
+  `tests/test_discovery/`.
 - **Steps:** `station setup` scans every registered discovery plugin that is
   an `InstrumentDiscovery` subclass (`isinstance` filter; entry point group
   `testerkit.discovery` unchanged); the type of each answering model comes
@@ -2580,7 +2836,7 @@ the files.
   `assets/<any>.yaml` only for per-copy facts. A re-run shows the differences
   and writes only those after confirmation; it never rewrites a whole file.
 - **Do not:** write `station:` / `resources:` wrapper keys; write a `scaffold` flag; name the command `testerkit setup`; add a `kind`, `type`, `discovers` or `types` attribute to a plugin.
-- **Run:** `timeout 300 uv run pytest tests/test_cli tests/test_discovery tests/test_instruments/test_discovery.py -q`
+- **Run:** `timeout 300 uv run pytest tests/test_cli/test_station_setup.py tests/test_discovery tests/test_instruments/test_discovery.py -q`
 - **Done when:** every file `station setup` writes passes `testerkit validate`; `station init` and `station update` are unknown commands; a plugin subclassing `InstrumentDiscovery` with a `name` appears in `testerkit discover`; `DiscoveryProtocol` and `.kind` appear nowhere in `src/`.
 - **STOP if:** a third-party discovery plugin signature is part of a published entry-point contract with keyword use of `resource=`.
 
@@ -2588,14 +2844,18 @@ the files.
 - **Goal:** Y126, Y68.
 - **Files:** `src/testerkit/cli/station.py` (`station_validate` → `check`; no
   `--strict`), `src/testerkit/cli/fixture.py` (exists from L4-4; add `setup`
-  and `check` to group `fixture`), `tests/test_cli/`.
+  and `check` to group `fixture`), `tests/test_cli/test_station_check.py` (create),
+  `tests/test_cli/test_fixture_setup_check.py` (create).
 - **Steps:** `station check` runs the connect-time checks without tests:
   identity vs definition, pins, asset lookup, calibration facts. `fixture setup <name>`
   does for an active fixture what `station setup` does (the `FixtureDiscovery`
   plugins, then the `InstrumentDiscovery` plugins for its built-in
   instruments; Y133). `fixture check <name>` is the fixture's `station check`.
   All four are subcommands of the singular groups (Y136).
-- **Run:** `timeout 300 uv run pytest tests/test_cli -q -k "station or fixture"`; regenerate reference docs.
+- **Run:** `timeout 300 uv run pytest tests/test_cli/test_station_check.py tests/test_cli/test_fixture_setup_check.py -q`; regenerate reference docs.
+- **Done when:** `station check`, `fixture setup` and `fixture check` each have
+  a passing test with a mock instrument; `station validate` is an unknown
+  command and `station check --strict` is rejected.
 - **STOP if:** `fixture check` needs behaviour no row describes beyond "the hardware is what the files say".
 
 #### L6-10 · Asset docs, example and skill — sonnet (docs-writer)
@@ -2611,6 +2871,7 @@ the files.
   (create, as before/after §3.4); it must pass `testerkit validate`.
 - **Skill:** `src/testerkit/skills/testerkit-stations/SKILL.md`.
 - **Done when:** each page 0 critical; `tests/test_ai_surfaces_accuracy.py` passes; examples chapter 06 passes.
+  The L6 code cards are committed before this card starts (§4.4).
 - **STOP if:** the example's mock run tries to match the asset and fails.
 
 ---
@@ -2639,7 +2900,11 @@ fixture and sequence and overrides that sequence's steps by path.
 - **Steps:**
   1. `ProfileConfig` is its own model (no longer a `TestEntry`), `extra="forbid"`:
      `test_phase`, `sequence`, `params`, `steps`, `fixture`, `stations`,
-     `mock_instruments`, `auto_confirm`, `on_fail`, `description`.
+     `mock_instruments`, `auto_confirm`, `on_fail`, `description`. This
+     removes `ProfileConfig`'s use of `TestEntry.runner`; the `runner.markers`
+     read in `pytest_plugin/markers.py` is deleted here, so the marks loop reads
+     only `marks`. `TestEntry.tests` is still read by `execution/cascade.py`
+     until L7-3.
   2. Load errors naming the new home: `facets` (→ `test_phase:`), `extends`
      (→ "put the shared part in the sequence"), `phase` (→ `test_phase`),
      `tests` (→ `steps:`), `sequences` (→ `sequence:`), `station_type`
@@ -2691,8 +2956,15 @@ fixture and sequence and overrides that sequence's steps by path.
      `on_fail` may be overridden. A prompt step's `prompt:` is replaced whole;
      `auto_answer` / `auto_answers` are overridden as plain values.
   3. A profile may not add or reorder steps.
-- **Run:** `timeout 300 uv run pytest tests/test_execution/test_profile_steps.py tests/test_execution/test_sequence_calls.py -q`
-- **Done when:** the design §4 `production.yaml` example runs as written (`lid` skipped; `temp_points/rail` limit removed → DONE).
+  4. Delete `TestEntry.runner` and `TestEntry.tests` from
+     `src/testerkit/models/test_config.py` (and `TestEntry` itself if nothing
+     else uses it). Order: L7-1 removed the last use of `runner` (profile
+     reshape) and this card removes the last use of `tests`
+     (`cascade.py` lines 58–80 read profile steps by path instead), so the
+     deletion belongs here and nowhere earlier (L3a-8 and L3a-9 leave both
+     fields in place).
+- **Run:** `timeout 300 uv run pytest tests/test_execution/test_profile_steps.py tests/test_execution/test_sequence_calls.py tests/test_config/test_models.py -q`; examples chapter 07.
+- **Done when:** the design §4 `production.yaml` example runs as written (`lid` skipped; `temp_points/rail` limit removed → DONE); `timeout 300 grep -rn "\.runner\b\|TestEntry" src/testerkit` shows no use of the deleted fields.
 - **STOP if:** a looped call makes one path mean several step rows in a way an override cannot address.
 
 #### L7-4 · Profiles without a sequence: settings for discovered tests — sonnet
@@ -2706,6 +2978,9 @@ fixture and sequence and overrides that sequence's steps by path.
   run's own selection (`-k`, `-m`, paths), which is simply unmatched.
 - **Do not:** let such a profile select tests.
 - **Run:** `timeout 300 uv run pytest tests/test_execution/test_profile_steps.py -q -k discovered`
+- **Done when:** tests cover a matching name, an ambiguous name (error naming
+  the node ids), a key matching nothing (error) and a key excluded only by
+  this run's `-k` (unmatched, no error).
 - **STOP if:** "excluded by selection" cannot be told apart from "does not exist" after collection.
 
 #### L7-5 · Run settings from a profile — sonnet
@@ -2720,9 +2995,15 @@ fixture and sequence and overrides that sequence's steps by path.
   → off. Auto-confirm order: `--auto-confirm` → `TESTERKIT_AUTO_CONFIRM` →
   profile `auto_confirm:`. Profile `on_fail:` is the run's default. Session
   line `profile:  <name>   (--test-profile | default_profile)`; with no
-  profile, F-9's tip when profile files exist, else `profile:  none` ‡;
-  `profile_id` filled.
-- **Run:** `timeout 300 uv run pytest tests/test_execution/test_phase_and_mocks.py tests/test_execution/test_auto_answers.py -q`
+  profile, F-9's tip when profile files exist, and no profile line at all when
+  no profile files exist (Y132: no profile files, no tip — a project without
+  profiles, bringup included, prints nothing about profiles); `profile_id` filled.
+- **Run:** `timeout 300 uv run pytest tests/test_execution/test_phase_and_mocks.py tests/test_execution/test_auto_answers.py tests/test_execution/test_profiles.py -q`
+- **Done when:** the Run line passes; tests cover: the profile line with
+  `--test-profile` and with `default_profile`; F-9's tip with profile files and
+  no selection; no profile line in a project with no profile files; and the
+  phase, mock and auto-confirm orders above, including the
+  profile-plus-different-flag error.
 - **STOP if:** demotion to `development` would let a profile's stricter settings be skipped silently.
 
 #### L7-6 · `profile list` / `show`; MCP, HTTP, UI — sonnet
@@ -2730,7 +3011,8 @@ fixture and sequence and overrides that sequence's steps by path.
 - **Files:** `src/testerkit/cli/profile.py` (create; group `profile`), `src/testerkit/cli/__init__.py`,
   `src/testerkit/mcp/tools.py` (type `profile`), `src/testerkit/api/app.py`
   (`GET /profiles`, `GET /profiles/{name}`), `src/testerkit/ui/pages/profiles/*`,
-  `tests/test_cli/`, `tests/test_api/`, `tests/test_ui/`.
+  `tests/test_cli/test_profile_cmd.py` (create), `tests/test_api/test_profiles_api.py`
+  (create), `tests/test_ui/test_profile_detail.py` (create).
 - **Steps:** `profile list [--test-phase] [--sequence]`. `profile show <name>`
   takes no `--sequence`: for a bound profile it prints the sequence, each
   step's resolved values with their origin (code / sequence default / calling
@@ -2739,8 +3021,11 @@ fixture and sequence and overrides that sequence's steps by path.
   unmatched keys. One service function feeds CLI, MCP, HTTP and the UI detail
   page.
 - **Do not:** print the walking mode or retry grain (Y47).
-- **Run:** `timeout 300 uv run pytest tests/test_cli tests/test_api tests/test_ui -q -k profile`; regenerate reference docs.
-- **STOP if:** the UI profile page shows an inheritance chain view with nothing to replace it (Y7 accepts its loss — remove it and say so).
+- **Run:** `timeout 300 uv run pytest tests/test_cli/test_profile_cmd.py tests/test_api/test_profiles_api.py tests/test_ui/test_profile_detail.py -q`; regenerate reference docs.
+- **Done when:** the Run line passes; CLI, MCP, `GET /profiles`,
+  `GET /profiles/{name}` and the UI detail page agree in a test.
+- **If** the UI profile page shows an inheritance chain view with nothing to
+  replace it, **then** remove it (Y7 accepts its loss) and say so in the report.
 
 #### L7-7 · `init --tier factory` profiles; example 07 — haiku
 - **Files:** `src/testerkit/init.py` (factory = bench +
@@ -2785,12 +3070,17 @@ production run cannot start without what it lists.
   naming any built-in requirement a written list leaves out. Old phase keys
   `calibration`, `limits`, `traceability`, `guardband_pct`, `tur_min` error
   with the `require:` form.
-- **Reuse:** F-2's line numbers for "the file line that turned it on".
+- **Reuse:** `store.read_yaml_line(path, key_path)` from F-2 step 4 for "the
+  file line that turned it on" (e.g. `["phases", "production", "require", 2]`
+  in `testerkit.yaml`); the banner and every error of L8-2, L8-3, L8-4 and L8-6
+  name `testerkit.yaml:<line>` from it. A built-in requirement has no line and
+  says "built in".
 - **Do not:** add per-part, per-sequence or per-profile policy.
 - **Run:** `timeout 300 uv run pytest tests/test_execution/test_phase_policy.py tests/test_execution/test_phase_and_mocks.py -q`
-- **Done when:** defaults, replacement, unknown entry and banner are tested.
+- **Done when:** defaults, replacement, unknown entry and banner (with line
+  numbers from `read_yaml_line`) are tested.
 - **Server pair:** S-0.
-- **STOP if:** the reader cannot give the line of a list entry.
+- **STOP if:** `read_yaml_line` cannot return the line of a list entry.
 
 #### L8-2 · Three limit states; `verify_limit_configured` — sonnet
 - **Goal:** Y124 (limit states), Y91.
@@ -2803,19 +3093,29 @@ production run cannot start without what it lists.
   message names the requirement, the line that turned it on, the measurement
   and the fix; otherwise DONE plus one warning per name. `measure()` always
   records. A run where nothing was judged rolls up DONE.
-- **Run:** `timeout 300 uv run pytest tests/test_execution/test_verify_cascade.py tests/test_execution/test_verify_polymorphic.py tests/test_execution/test_outcome_cascade.py -q`
+- **Run:** `timeout 300 uv run pytest tests/test_execution/test_verify_cascade.py tests/test_execution/test_verify_polymorphic.py tests/test_execution/test_outcome_cascade.py tests/test_execution/test_limit_states.py -q`
+- **Done when:** `tests/test_execution/test_limit_states.py` (create) covers
+  configured, explicit `null`, and nothing-set with and without the
+  requirement (ERRORED with the named message vs DONE plus exactly one
+  warning), and a run where nothing was judged rolls up DONE.
 - **STOP if:** ERRORED and FAILED roll up the same way in yield metrics today.
 
 #### L8-3 · `measurements_linked_to_spec` — sonnet
 - **Goal:** Y98, Y124.
 - **Files:** `src/testerkit/execution/audit.py` (`audit_traceability`),
   `src/testerkit/pytest_plugin/hooks.py` (`_audit_traceability`),
-  `tests/test_execution/` (the traceability tests).
+  `tests/test_execution/test_traceability_requirement.py` (create; no
+  traceability test file exists today).
 - **Steps:** when required and a part is in use, at the end of each step every
   measurement must name a `characteristic` or a `uut_pin`; else that test is
   FAILED naming the measurement, the requirement and its line. Not required =
   not checked. The `strict` parameter goes.
-- **Run:** `timeout 300 uv run pytest tests/test_execution -q -k "traceab or audit"`
+- **Run:** `timeout 300 uv run pytest tests/test_execution/test_traceability_requirement.py -q`
+- **Done when:** the Run line passes with tests for required (a measurement
+  with neither `characteristic` nor `uut_pin` FAILS the test, naming the
+  measurement, the requirement and its line), not required (not checked), and
+  no part in use (not checked); `--strict-traceability` and the `strict`
+  parameter are gone.
 - **STOP if:** today's audit checks more fields than these two — list them; do not drop a check silently.
 
 #### L8-4 · Identity inputs resolve once — sonnet
@@ -2852,9 +3152,9 @@ production run cannot start without what it lists.
 - **STOP if:** the unit's driver is only connected after session start, so "reported" cannot be known when prompts are decided — report the ordering; do not move the connect.
 
 #### L8-5 · Recent inputs — sonnet
-- **Goal:** Y33, Y117(3); design §6 `.testerkit/`, §7.12.
+- **Goal:** Y33, Y141; design §6 `.testerkit/`, §7.12.
 - **Files:** `src/testerkit/models/local_state.py` (create: `LocalState` with
-  `data_dir`, `recent`), `src/testerkit/store.py` (`load_local_state`,
+  one field, `recent`), `src/testerkit/store.py` (`load_local_state`,
   `save_local_state` for `.testerkit/local.yaml`), `src/testerkit/prompts/core.py`,
   `src/testerkit/api/dialogs/` (the dialog offers the list as a dropdown),
   `src/testerkit/init.py` (`.gitignore` has `.testerkit/`), `tests/test_execution/test_recent_inputs.py` (create).
@@ -2862,9 +3162,14 @@ production run cannot start without what it lists.
   plus "Enter new"; never for a serial. The file is read only when a prompt is
   shown and written only after an answer. No expiry key. Nothing in it changes
   a verdict.
-- **Do not:** store which-station or resource names there (Y62).
+- **Do not:** store which-station or resource names there (Y62); add a
+  `data_dir` field or any data-location override — there is none (Y141; the
+  data location order is `--data-dir` → `testerkit.yaml` `data_dir:` →
+  `TESTERKIT_HOME` → user-data default, unchanged).
 - **Run:** `timeout 300 uv run pytest tests/test_execution/test_recent_inputs.py tests/test_dialogs -q`
-- **STOP if:** `.testerkit/local.yaml` already exists with a different shape (`data_dir` override) — keep that key working and report its reader.
+- **Done when:** the Run line passes; tests cover the last-3 list newest
+  first, "Enter new", never offered for a serial, read only when a prompt is
+  shown and written only after an answer.
 
 #### L8-6 · Calibration gate — sonnet
 - **Goal:** Y44, Y84, Y124; design §7.10.
@@ -2877,7 +3182,8 @@ production run cannot start without what it lists.
   run when any has no calibration record, a past due date, an
   instrument-reported date that conflicts with the record, or
   `identity_source: none`; the error lists each role with the reason, the
-  requirement and its line. Not required = a warning only.
+  requirement and its line. Not required = a warning only (`ConfigWarning`;
+  one of the six allowed warnings, rule 9).
 - **Do not:** add a CLI override; let a profile loosen it.
 - **Run:** `timeout 300 uv run pytest tests/test_instruments/test_lifecycle.py tests/test_execution/test_phase_policy.py -q`
 - **STOP if:** connecting all instruments before step 1 conflicts with lazy connection in multi-site workers.
@@ -2914,8 +3220,9 @@ production run cannot start without what it lists.
 - **Also:** `ROADMAP.md` — move "Sequences for fine-grained execution control"
   to Completed (no strikethroughs); `CHANGELOG.md` entry for the release.
 - **Done when:** each page 0 critical; a reader following `tiers.md` reaches every level's page.
-- **STOP if:** `CLAUDE.md` still names `catalog/`, sidecars or
-  `docs/reference/catalog/schema.md` — report the lines; the owner edits it.
+- **If** `CLAUDE.md` still names `catalog/`, sidecars or
+  `docs/reference/catalog/schema.md`, **then** report the lines and leave the
+  file alone; the owner edits it.
 
 #### L9-4 · Whole-site read — sonnet
 - **Steps:** run the `docs-reader` agent over the rendered docs and the
@@ -2935,12 +3242,18 @@ production run cannot start without what it lists.
 #### L9-6 · Final gate — haiku
 - **Steps:** (1) the full suite in the G-1 chunks; (2) every examples chapter;
   (3) for each tier: `testerkit init <scratch dir> --tier <tier>` then `pytest`
-  in it — exit 0, no hardware; (4)
+  in it — exit 0, no hardware, and the run's files are under that scaffold's
+  `data/` folder (every tier writes `data_dir: data`, Y140; the bringup
+  scaffold included); (4)
   `timeout 300 uv run python scripts/generate_reference_docs.py --all --check`;
   (5) `timeout 300 uv run testerkit validate` in each example; (6) the server
   suite in its chunks; (7) `timeout 300 uv build --wheel` and confirm the
-  shipped YAML and docs are inside.
-- **Done when:** everything is green and recorded in the progress log; §18 is signed for every phase.
+  shipped YAML and docs are inside; (8) release order (§4.3): record that the
+  server built at S-2 … S-5 has been deployed by the owner **before** the
+  post-L9 testerkit release is tagged, and that the CHANGELOG says older
+  clients' uploads are refused. If the server is not deployed, the release does
+  not proceed.
+- **Done when:** everything is green and recorded in the progress log; §18 is signed for every phase; step (8) is recorded.
 - **STOP if:** anything fails — report; do not fix inside this card.
 
 ---
@@ -2990,7 +3303,11 @@ not rewritten; the later card re-audits the whole page.
 
 The server repo is private; these cards run in its own worktree and follow its
 own `CLAUDE.md` (the server mirrors the local data story; grain and identity
-are imported from testerkit, never restated). No card deploys anything, runs a
+are imported from testerkit, never restated). **Every S card below, and the
+`server-compat` hook gate, is BLOCKED until the `testerkit-server` repository
+is repaired** (its git object store is corrupt; another agent is repairing it;
+§4.3). The coordinator records the repair in the progress log before any S card
+or any commit with a server pair starts. No card deploys anything, runs a
 billed BigQuery job, or changes a Firestore index in a live project — those
 are owner-approved cloud operations outside this plan.
 
@@ -2999,13 +3316,18 @@ are owner-approved cloud operations outside this plan.
 | S-0 | every card whose pair says S-0 | — | Run the server's targeted suite against the staged testerkit tree (what the hook runs). No change expected; a failure is a STOP on the testerkit card. First use: record the server suite's chunk list and timings. |
 | S-1 | N-1 … N-4 | `testerkit_server/config_scan.py`, `tests/` for it | The scan reads project `instruments/` through `find_catalog_dirs` and still skips the bundled root; definitions carry no `id` key in their dump (use the returned id); kind names `instrument` / `asset`. |
 | S-2 | D-1 … D-4, D-6, D-7 | `testerkit_server/runs_backend.py`, `firestore_serving.py`, `firestore_store.py`, `firestore_indexes.py`, `metric_views.py`, `metrics_views_parity.py`, `query_service.py`, `menus_serving.py`, `bq_loader.py`, `bq_schema.py`, `saas_app.py`, `app.py`, `run_ingest.py`, `steps_backend.py`, `measurements_backend.py`, `facts_derive.py`, `test_scan.py`; `web/lib/server-data.ts`, `web/lib/run-detail-map.ts`, `web/lib/demo-data.ts`, `web/lib/live/live-rows.ts`, `web/lib/live/live-list.ts`, `web/app/runs/`, `web/app/page.tsx`, `web/app/measurements/`, `web/app/tests/`, `web/components/`; `tests/` | Apply the phase-D rename table wherever the server names a column or field itself (most shapes are imported and follow). First/latest key = `(uut_part_number, uut_serial_number, test_phase, sequence_id)`. Old-epoch objects are refused the same way the local store refuses them. `test_scan.py` keeps `step_path` as the join. |
-| S-3 | D-5 | `testerkit_server/channels_backend.py`, `channels_firestore.py`, `live_channels.py`, `channels_display.py`; `web/lib/live/live-channels.ts`, `web/app/channels/` | Channel column `resource` → `instrument_resource_name`; the files table's `resource` column → `instrument_resource_name` too (Y134 (2)), and the files store follows `FILES` `"0.2"` (D-6). |
+| S-3 | D-5 | `testerkit_server/channels_backend.py`, `channels_firestore.py`, `live_channels.py`, `channels_display.py`; the files-table modules `testerkit_server/files_backend.py` (lines 63, 104), `files_firestore.py` (lines 30, 323, 364), `live_files.py` (lines 20, 131), `object_ingest.py` (lines 160–235); `web/lib/live/live-channels.ts`, `web/lib/live/live-files.ts`, `web/app/channels/` | Channel column `resource` → `instrument_resource_name`; the files table's `resource` column → `instrument_resource_name` too (Y134 (2)), and the files store follows `FILES` `"0.2"` (D-6). |
 | S-4 | L7-1, L9-1 | `testerkit_server/config_scan.py`, `config_cache_firestore.py`, `saas_app.py` (`/config/*`); `web/app/profiles/`, `web/app/instruments/`, `web/app/fixtures/`, `web/components/ConfigDetailTabs.tsx` | Config pages read the new shapes: profiles (flat keys, `sequence`, `steps` by path), instrument definitions, fixtures; add sequences to the scan only if the existing config model has a kind for them — otherwise STOP and report. |
 | S-5 | L9-2 | `web/app/runs/`, `web/app/runs/[runId]/page.tsx`, `web/lib/server-data.ts` | Show `sequence_id`, `profile_id`, `*_definition` + `*_serial_number`, `uut_identity_source`, `step_type`; group first/latest by sequence. |
 
 Every S card: targeted tests with `timeout 300`; STOP if the server would have
 to restate a key or shape that testerkit should export instead — report it and
 add the export on the testerkit side under the paired card.
+
+**Deploy order.** The server built by S-2 … S-5 is deployed by the owner before
+the post-L9 testerkit release is published (§4.3); the server refuses any
+stamp other than the one in `testerkit.data.schemas.SCHEMA_VERSION`. L9-6
+step (8) checks this.
 
 ---
 
@@ -3041,7 +3363,9 @@ the owner before anything else.
    per-test daemon; no hard-coded `platformdirs`; UI primitives and rules;
    generated blocks not hand-edited.
 5. **Errors.** Each new failure names file, field and fix; nothing the design
-   calls an error only warns; only the four named warnings warn.
+   calls an error only warns; only the six named warnings warn (rule 9: unbound
+   param, synonym, near-synonym, unspecified range in matching outside
+   production, no-limit-set when not required, calibration when not required).
 6. **Tests.** Each behaviour has a test that fails without the change; unique
    identifiers; no `tmp_path` daemon; no skip / flaky; conventions green.
 7. **No compatibility residue.** No alias, dual key, deprecation path or
@@ -3057,21 +3381,21 @@ the owner before anything else.
 
 | Phase | Check |
 |---|---|
-| G | Nothing merged; the spike used no private pytest API; G-6's list was shown to the owner. |
+| G | Nothing merged except G-6's two baseline test files (committed in the build branch, no source change); the spike used no private pytest API; G-6's list was shown to the owner; G-1 recorded the server repository status. |
 | F | No key or folder was renamed; the assertion-pass hook still fires; profile `markexpr` / `keyword` untouched. |
 | N | Python imports of `testerkit.instruments.*` unchanged; the wheel holds the shipped YAML; asset schema untouched. |
-| D | Schema is final — every column of before/after §2.10 exists; in-flight and materialized columns match; both `InstrumentConnected` emissions remain; stamps `0.2` only on runs, event catalog, channels. |
-| L0 | Bringup writes no sidecar and no station; `pytest` passes in a fresh scaffold. |
+| D | Schema is final — every column of before/after §2.10 exists; in-flight and materialized columns match; both `InstrumentConnected` emissions remain; stamps `0.2` on runs, event catalog, channels **and files** (`EVENTS_ENVELOPE` stays `0.1`); D-1 … D-6 are one commit; `golden/schema_v0_1/` kept and `golden/schema_v0_2/` frozen; a daemon from before the bump is replaced (respawn test); `TesterKitClient.start_run` takes `station_definition`. |
+| L0 | Bringup writes no sidecar and no station and writes `data_dir: data`; `pytest` passes in a fresh scaffold and its runs land in `<scaffold>/data/`. |
 | L1 | `hostname` / `location` still on the station (they move in L6-5); `merge_definition` is the only merge added. |
 | L2 | `expand.py` untouched; no pint; band checks error rather than warn; G-6 differences approved. |
 | L3a | The proven route only; no generated modules; no by-name value flow; `marks:` absent from examples, `init`, tutorial and skills. |
 | L3b | One default `on_fail` for every step type; stand-ins are judged; no nominal fallback. |
-| L4 | No `requires_fixture` key; no auto-pick among several fitting fixtures; switch keys use the resource name, never the role. |
+| L4 | No `requires_fixture` key; no auto-pick among several fitting fixtures; a fixture is needed only when a test uses `pins`, `fixture_manager` or `testerkit_connections` (Y139) and example 05 still runs with no fixture; switch keys use the resource name, never the role. |
 | L5 | Identity mismatch stops in `development` too; manufacturer never compared; no uncertainty logic. |
 | L6 | No role-name join anywhere; assets optional; `init` writes none; `station setup` writes no wrapper keys. |
 | L7 | One profile, one sequence; no nested `steps:`; nothing pytest-related in a profile or `testerkit.yaml`. |
-| L8 | Policy is repo-wide only; requirements follow the stamped phase; auto-confirm supplies no identity value. |
-| L9 | Server repo holds no restated key or shape; no cloud operation was run. |
+| L8 | Policy is repo-wide only; requirements follow the stamped phase; auto-confirm supplies no identity value; `.testerkit/local.yaml` holds only recent inputs (no `data_dir`, Y141). |
+| L9 | Server repo holds no restated key or shape; no cloud operation was run; the server deploy precedes the testerkit release (L9-6 step 8). |
 
 ---
 
@@ -3146,7 +3470,11 @@ is kept below as the record.
     L5-5, L9-3); only the owner edits it.
 12. **Cloud operations.** BigQuery tables, Firestore indexes and deploys for
     the server side are owner-approved operations after L9; the plan stops at
-    green suites.
+    green suites. The server deploy comes **before** the testerkit release
+    (§4.3), because the server refuses any other stamp.
+14. **Server repository.** `testerkit-server` has a corrupt git object store
+    today; every S card and the `server-compat` hook gate are blocked until it
+    is repaired (§4.3, §17).
 13. **Design page vs log.** Two places where the design page lags the log are
     resolved by the later-row rule (§3, end); if the owner prefers the page's
     wording, L6-5 and D-6 change.
@@ -3172,4 +3500,5 @@ is kept below as the record.
 | Date | Card | Who | Result |
 |---|---|---|---|
 | 2026-11-23 | — | planner | Plan rewritten against Y1–Y132; awaiting owner approval. 5 gaps listed in §19. |
+| 2026-11-24 | — | planner | Plan revised against Y1–Y142 at `947f3458` after the one-pass review (35 findings): Y139 (fixture needed only for `pins` / `fixture_manager` / `testerkit_connections`, L4-4), Y140 (bringup `data_dir: data`, L0-1, L9-6), Y141 (no `local.yaml` `data_dir`, L8-5), Y142 (step `description` only on config pages, L3a-8, L3a-10); hidden `--part` error (L2-3); `TestEntry.runner` / `.tests` deleted in L7-3; G-6 files committed; golden corpus, daemon respawn and one-commit D-1 … D-6; server BLOCKED note and release order; tiers of D-8, L1-5, L3a-11, L4-5 now sonnet. |
 | 2026-11-23 | — | planner | Owner resolved GAP-1 … GAP-5 (Y133–Y137). Cards updated: §5.1, §5.4, N-5, D-2, D-5, D-6, S-3, L1-4, L2-1, L3a-3, L3a-10, L3b-2, L4-4, L5-1, L6-2, L6-8, L6-9, L6-10, L7-6; new card L5-7 (observer rename, Y135; total 125). No open gaps. Y133 (discovery base classes) is in L6-8. |
