@@ -1,8 +1,8 @@
 # Config redesign: before and after
 
 Illustration of the decided redesign. Nothing here is a new decision. Source of
-truth: the decision log `sequences-and-yaml.md` (rows Y1–Y132; later rows win)
-and `config-design.md` (through Y132). Where the log is silent or two rows
+truth: the decision log `sequences-and-yaml.md` (rows Y1–Y137; later rows win)
+and `config-design.md` (through Y137). Where the log is silent or two rows
 disagree, the example stops and the gap is listed in section 6 (none remain).
 Section 3.11 "Selection, start to finish" shows the Y96 session lines.
 
@@ -41,6 +41,7 @@ Columns: old → new, kind, decision row, note. "removed" = retired.
 | event `RunStarted` ← new `station_serial_number`, `sequence_id`, `profile_id`, `uut_identity_source`, `station_manufacturer`, `station_model`, `fixture_manufacturer`, `fixture_model` | event field | Y64, Y36, Y108, Y66 (implied) | the run columns of 2.10 are filled from the start event; the log names the columns, not the event fields |
 | event `InstrumentDisconnected` / `CalibrationWarning` `instrument_id` → follow the instrument entry (`role`, `definition`, `serial_number`) | event field | Y113 | |
 | step events: code-identity fields (`node_id`, `file`, `module`, `class_name`, `function`) dropped; carry `step_type` / `step_target` | event field | Y113 (Y76) | |
+| events `VectorStarted` / `VectorEnded` `node_id` → `step_target`; `StepsDiscovered` item keys: `node_id` → `step_target`, `file` / `module` / `class_name` / `function` dropped | event field | Y134 (3) (Y113) | same rule as the step events above |
 | starter `pyproject.toml` `addopts`: `--station` and `--uut-serial` removed | key | Y113 (Y96, Y98) | one station used automatically; development needs no serial |
 | env `TESTERKIT_UUT_RESOURCE` → `TESTERKIT_UUT_RESOURCE_NAME` | env | Y113 (Y87, Y101) | set per site by `execution/site_runner.py` |
 | `stations/types/` → removed | folder | Y37 | a design is a station file; benches use `base:` |
@@ -98,7 +99,7 @@ Columns: old → new, kind, decision row, note. "removed" = retired.
 | ← new prompt step `auto_answer: <value>` | key | Y112 | CI stand-in |
 | ← new test step `auto_answers: {<prompt name>: <value>}` | key | Y112 | plural dict; may be a sequence default (Y111) |
 | per-step (and sequence-default) `runner.markers` → top-level `marks:` (list of single-key plugin marks) | key | Y92, Y128, Y129 | pytest's word for applying marks; plugin marks only (e.g. `[{timeout: 600}]`); a TesterKit mark (`testerkit_*`) = load error pointing to the real key, `parametrize` = load error pointing to `sweeps:`; documented only under reference "escape hatches", never in examples (Y128) |
-| config `marks:` are prepended; `profiles show` lists effective marks | rule | Y131 | for single-valued marks (`timeout`, `flaky`) config beats the code's decorators (today config appends, so code wins, contradicting Y79); accumulating marks (`usefixtures`, `filterwarnings`) add up; config vs config: the list replaces whole across sequence default → step → profile |
+| config `marks:` are prepended; `profile show` lists effective marks | rule | Y131 | for single-valued marks (`timeout`, `flaky`) config beats the code's decorators (today config appends, so code wins, contradicting Y79); accumulating marks (`usefixtures`, `filterwarnings`) add up; config vs config: the list replaces whole across sequence default → step → profile |
 | step names: identifier-style, unique per level, no `/` | rule | Y88, Y89, Y110 | `description:` carries readable text |
 | step `requires:` / `{output:}` resolve as local names, nearest level outward | rule | Y88 | never into another group's children |
 | duplicate map keys in any YAML = load error naming file, line, key | rule | Y88, Y89 | today PyYAML keeps the last silently |
@@ -128,7 +129,7 @@ Columns: old → new, kind, decision row, note. "removed" = retired.
 |---|---|---|---|
 | `facets: {test_phase: X}` → `test_phase: X` | key | Y17, Y35 | `test_phase` everywhere; never bare `phase` |
 | `tests:` (by test function name) → `steps:` dict keyed by `step_path` in the profile's sequence | key | Y118 (amends Y88, Y89, Y94), Y95 | a bare name = a one-segment path from the top; `call/child` reaches inside a call; same string as data `step_path`; each entry replaces whole; no nested `steps:`; name-vs-path meanings and tie-break gone |
-| profile `steps:` key matching nothing, or an unresolved path → load error | rule | Y94(1), Y118 | `profiles show` lists what each key matched |
+| profile `steps:` key matching nothing, or an unresolved path → load error | rule | Y94(1), Y118 | `profile show` lists what each key matched |
 | ← new `sequence:` (singular, one profile = one sequence) | key | Y118 (replaces Y16/Y18 `sequences: [...]`) | selects that sequence (Y119); running the profile against another = error naming both |
 | profile without `sequence:` = run settings only (`test_phase`, `stations`, `fixture`, `mock_instruments`, `auto_confirm`, `description`), works with any sequence; `params:` there = load error | rule | Y118 | amended for `steps:` by Y120, next row |
 | profile without `sequence:`: `steps:` keyed by plain-pytest step paths (test name, `Class/method`) or pytest node ids | key | Y120 (amends Y118) | a name matching more than one collected test = load error naming the node ids; a key matching nothing = load error, except a test excluded by the run's selection is unmatched and `profiles show` lists it |
@@ -253,6 +254,7 @@ Columns: old → new, kind, decision row, note. "removed" = retired.
 | event `MeasurementRecorded` mirrors the measurement columns | event field | Y52, Y58, Y77 (implied) | `instrument_name`, `instrument_resource`, `characteristic_id` |
 | event `ChannelStarted.resource` / `ChannelDescriptor.resource` → `instrument_resource_name` | event field | Y102 | null for non-instrument channels |
 | event `ChannelStarted.method` → `source_method` | event field | Y102 | the word channel samples already use |
+| local file record `FileArtifactMetadata.resource` → `instrument_resource_name` | field | Y134 (2) (Y57, Y102) | same shape and rule as channels; sits beside `instrument_role` |
 | step `step_target` of a prompt step = its message text | column | Y87 | |
 | every `*_source` value set: `reported\|config\|none` (unit adds `entered`) | semantics | Y108, Y109 | run data only; nobody types it |
 | demotion-reason field → not added | none | Y50 | derivable from `git_commit` ending `-dirty` + `instruments[].mocked` |
@@ -277,12 +279,18 @@ Columns: old → new, kind, decision row, note. "removed" = retired.
 | `testerkit station init` → `testerkit station setup` | command | Y68 | |
 | `testerkit station update` → folded into `station setup` | command | Y68 | |
 | `testerkit station validate` → `testerkit station check` (one command; `--strict` removed) | command | Y126 (Y68, Y41) | "validate" = config files are correct, no hardware (`testerkit validate`); "check" = the hardware is what the files say (`station check`, `fixture check`); any identity mismatch is already an error (Y41) |
-| ← new `testerkit fixture setup <id>` | command | Y68 | |
-| ← new `testerkit sequences list`, `profiles list [--test-phase] [--sequence]`, `profiles show <name>` | command | Y18, Y35, Y54, Y125 | `show` prints resolved values with origin and takes no `--sequence`: a bound profile names its sequence (Y118/Y119); for a sequence-less profile it shows the plain-run matches and unmatched keys (Y120, Y125) |
-| ← new `testerkit stations list` shows `ft_bench (base of bench_07, bench_08)` | command | Y56 | |
-| `DiscoveryProtocol` ← new class attribute `kind` (`instrument`\|`fixture`) | plugin | Y70 | default `instrument` |
-| `DiscoveryProtocol.get_info(resource)` → `get_info(resource_name)` | plugin | Y102 | docstrings say "resource names" |
-| CLI commands and MCP kinds follow the folder renames (`catalog` → `instruments`, asset kinds) | command | Y87, Y117 | the renamed command list is written in the execution plan |
+| ← new `testerkit fixture setup <name>` | command | Y68, Y136 | |
+| ← new `testerkit sequence list`, `sequence show <name>`, `profile list [--test-phase] [--sequence]`, `profile show <name>` | command | Y18, Y35, Y54, Y125, Y136 | `show` prints resolved values with origin and takes no `--sequence`: a bound profile names its sequence (Y118/Y119); for a sequence-less profile it shows the plain-run matches and unmatched keys (Y120, Y125) |
+| ← new `testerkit station list` shows `ft_bench (base of bench_07, bench_08)`; `station show <name>` | command | Y56, Y136 | singular group, not `stations` |
+| ← new `testerkit fixture list` / `show <name>` / `check <name>`; `part list` / `show <name>`; `instrument list` / `show <name>` (definitions); `asset list` / `show <serial>` | command | Y136 | one singular group per kind, verbs as subcommands; folders stay plural |
+| `testerkit catalog datasheet` → `testerkit instrument datasheet`; `testerkit instrument list` / `show` / `cal` (asset files) → `testerkit asset list` / `show` / `cal` | command | Y87, Y136 | the old `instrument` group's meaning moves to `asset`; `instrument` now means definitions |
+| `DiscoveryProtocol` → `InstrumentDiscovery`; ← new `FixtureDiscovery`; no `kind`, no `types` list | plugin | Y133 (replaces Y70's `kind`) | a subclass that sets `name` registers itself; setup filters by class; entry point group `testerkit.discovery` unchanged |
+| `DiscoveryProtocol.get_info(resource)` → `InstrumentDiscovery.get_info(resource_name)` | plugin | Y102, Y133 | docstrings say "resource names" |
+| observer `observer_protocols` → `driver_libraries`; `detect_protocol` → `detect_driver_library`; `get_observer_class(protocol)` → `get_observer_class(driver_library)`; "observer protocol name" → "driver library name" | plugin | Y135 | `DriverObserver`, "observer" and the `testerkit.observers` entry point stay |
+| HTTP routes `/instruments/catalog/{entry_id}` → `/instruments/{id}`; `/instruments/assets…` → `/assets…` | route | Y134 (1) (Y59) | routes follow the folders; `/instruments/types` unchanged |
+| test class's own group row in a plain pytest run: `step_type: sequence`, `step_target` = the class's node id | column value | Y134 (4) (Y13, Y76) | see 4.2 |
+| `pytest --sequence X` with test paths / `-k` / `-m` → narrows X to the matching steps plus their `requires:`; others recorded not selected | rule | Y137 (Y21, Y8) | session line: `sequence buck, narrowed by tests/test_rail.py`; narrowing only removes steps |
+| CLI commands and MCP kinds follow the folder renames (`catalog` → `instrument`, asset kinds → `asset`) | command | Y87, Y117, Y136 | the renamed command list is written in the execution plan |
 | fixture "only one fitting" ask (Y67) → one selection rule per kind; every choice announced in one session line | semantics | Y96 (amends Y67) | flag → what the hardware says → `default_<kind>` → only one that exists → stop; see 3.11. Sequence: `--sequence` → profile `sequence:` → `default_sequence` → none (Y119) |
 
 ### 2.12 Concept words (full list in section 5)
@@ -770,7 +778,7 @@ instruments:
 - Role keys: `catalog_ref` → `definition`; `resource` → `resource_name` (Y57, Y60). `type`, `driver`, `mock`, `mock_config` unchanged (Y60, Y73). `type` may be omitted when `definition` gives it (Y60).
 - `hostname` and `location` move off the definition into the asset record (Y64).
 - `base:` merge (Y78): keyed maps merge by key; the same name replaces the entry whole (no field-level merge); a new name adds; `name: null` removes (a name the base lacks = load error); plain values and lists replace whole; chains allowed; a cycle = load error.
-- A station family shows in tools: `testerkit stations list` → `ft_bench (base of bench_07, bench_08)` (Y56). No `abstract` marker (Y56).
+- A station family shows in tools: `testerkit station list` → `ft_bench (base of bench_07, bench_08)` (Y56, Y136). No `abstract` marker (Y56).
 - Station says where, the instrument says who (Y38): roles are aliases role → `resource_name`; the identity that answers finds the asset.
 - Identity mismatch stops the run in every phase (Y41); nothing declared is recorded `unchecked`.
 - Two identical models with neither `resource_name` nor `serial_number` pinned = session-start error (Y38).
@@ -989,7 +997,7 @@ cal_due: 2027-06-01
 - `manufacturer` + `model` (+ `revision`) are optional on fixture/station definitions; when set, new run columns `fixture_manufacturer`, `fixture_model` fill (Y66).
 - Fixture selection, no profile needed: `--fixture` → profile `fixture:` → `default_fixture` → none if no step needs one → the only fitting definition; several = ask (operator UI) or error listing them (development); none = error (Y96, amends Y67). A scan never selects a definition (Y67).
 - `uut_resource` → `uut_resource_name`, on the fixture and per site; stays on the fixture; a fixture asset may override it (Y101). The multi-site example above shows it.
-- `testerkit fixture setup <id>` writes the active-fixture file; passive wiring is typed by hand or by an AI agent (Y68). Discovery plugins gain `kind = "fixture"` (Y70).
+- `testerkit fixture setup <name>` writes the active-fixture file; passive wiring is typed by hand or by an AI agent (Y68, Y136). A fixture that identifies itself is found by a `FixtureDiscovery` plugin (Y133; Y70's `kind` attribute is retired).
 
 ### 3.7 Sidecar → sequence
 
@@ -1134,7 +1142,7 @@ steps:
 - Same layer keys step together (equal lengths); separate layers multiply, outer to inner (Y6). `sweeps` = the loop definition; vectors = the expanded rows (Y3).
 - `{param: name}` is allowed in `params:`, `sweeps:` values, list elements, a whole list, and generator arguments; resolved before generators expand; type-checked; never inside limits (Y21, Y55).
 - A test argument gets a value only from its own step: a constant or `{param:}`. No by-name flow between steps (Y21).
-- A sequence's top-level `params:` is its interface; callers and profiles may set only declared names (Y54, Y74). `testerkit sequences list` shows `line_reg(vmin=3.0, vmax=6.0)` (Y54).
+- A sequence's top-level `params:` is its interface; callers and profiles may set only declared names (Y54, Y74). `testerkit sequence list` shows `line_reg(vmin=3.0, vmax=6.0)` (Y54, Y136).
 - A vector-count preview is shown before running (config-design §3.5 example: `vin(3) × load(2) = 6 vectors, outer: vin`); the equal-length check runs after references and generators resolve (Y21, Y55).
 - `on_fail: continue` is the default; `stop` = pytest `-x` semantics (Y20).
 - Who walks the vectors follows the test signature (Y47, existing behaviour).
@@ -1384,7 +1392,7 @@ steps:                             # keys: plain-pytest step paths or node ids (
 - `facets:` removed; `test_phase:` is the typed key, recorded on every run (Y17, Y35).
 - `extends:` removed; a delta shared by two profiles but not in the sequence is repeated (Y7); repeating run settings across profiles is not significant (Y118).
 - One profile, one sequence (Y118): `sequence:` is singular. It selects that sequence (Y119): `pytest --test-profile buck_characterization` runs buck; `--sequence X` with a profile bound to a different sequence = error naming both. The earlier `sequences: [...]` list and the name-wherever-it-runs keys are gone (Y118).
-- Every `steps:` key is a `step_path` in the profile's sequence, so each key means exactly one known step: a bare name = a one-segment path from the top, `call/child` reaches inside a call (the same string as data `step_path`). An unresolved key = load error naming where it stopped; `profiles show` lists what each key matched (Y118, Y94(1), Y95). No nested `steps:` inside an entry; the path string is the only spelling for depth (Y95).
+- Every `steps:` key is a `step_path` in the profile's sequence, so each key means exactly one known step: a bare name = a one-segment path from the top, `call/child` reaches inside a call (the same string as data `step_path`). An unresolved key = load error naming where it stopped; `profile show` lists what each key matched (Y118, Y94(1), Y95). No nested `steps:` inside an entry; the path string is the only spelling for depth (Y95).
 - Profile `steps:` is a dict (an override layer is always a dict keyed by what it refers to) (Y89).
 - A profile without `sequence:` carries run settings (`test_phase`, `stations`, `fixture`, `mock_instruments`, `auto_confirm`, `description`) and works with any sequence; `params:` there = load error (Y118). It may also have `steps:` keyed by plain-pytest step paths (test name, `Class/method`) or node ids (Y120). No profile carries pytest selection or `addopts:` (= load error naming `pytest.ini` / `pyproject.toml` or the command line, Y130).
 - Profile `params:` set that sequence's interface defaults (Y74, Y118). Changing a called sequence's step everywhere it runs is done in that sequence (defaults/params, Y111, Y54), not in a profile (Y118).
@@ -1396,7 +1404,7 @@ steps:                             # keys: plain-pytest step paths or node ids (
 - Override grain: a keyed map (`limits`, `params`, `prompts`) merges by key; a named entry replaces whole (cannot change only `high`); unnamed entries untouched; `name: null` removes (Y79). Hence the sequence supplies a default limit for the profile to replace (every target must exist, Y18).
 - Phase of a run: profile `test_phase` → `--test-phase`/`TESTERKIT_TEST_PHASE` → `development`; a profile plus a different flag = error (Y18 C6, Y35). Demotion to `development` (dirty git, mocks) stays; no reason field is recorded (Y50).
 - Selection: `--test-profile <name>` (or `default_profile`) (Y17); profiles present but none selected = run with no profile plus a tip line (Y132); the sequence follows (`--sequence` → the profile's `sequence:` → `default_sequence` → none, Y119; full order in 3.11).
-- `testerkit profiles list [--test-phase] [--sequence]` and `profiles show <name>` print resolved values with their origin (Y18 C5; `--test-phase` per Y35). `show` has no `--sequence`: a bound profile names its sequence; a sequence-less profile shows plain-run matches and unmatched keys (Y118, Y120, Y125).
+- `testerkit profile list [--test-phase] [--sequence]` and `profile show <name>` (Y136) print resolved values with their origin (Y18 C5; `--test-phase` per Y35). `show` has no `--sequence`: a bound profile names its sequence; a sequence-less profile shows plain-run matches and unmatched keys (Y118, Y120, Y125).
 - A profile picks the phase; it cannot change the phase's requirement list (Y124). Phase-level guardband was dropped; guardband lives on the limit as `guardband_pct` (Y82).
 
 ### 3.10 What `testerkit init` writes
@@ -1516,7 +1524,7 @@ silently: the command becomes an error listing the files and the fix.
 | Part | `--uut-part-number` → unit-reported part number → (no default: it would mislabel units) → the only part file (Y31) |
 | Station | `--station` / `--station-serial` → hostname match (asset record) → `default_station` → the only station definition → error |
 | Fixture | `--fixture` → profile `fixture:` → `default_fixture` → no step needs one: no fixture → a step needs one: the only fitting definition; several = ask (operator UI) or error listing them (development); none = error. A scan never selects a definition (Y67) |
-| Sequence | `--sequence` → the profile's `sequence:` → `default_sequence` → no sequence (plain pytest run, tip). `--sequence` with a profile bound to a different sequence = error naming both (Y118, Y119) |
+| Sequence | `--sequence` → the profile's `sequence:` → `default_sequence` → no sequence (plain pytest run, tip). `--sequence` with a profile bound to a different sequence = error naming both (Y118, Y119). `--sequence` with test paths / `-k` / `-m` narrows the sequence to the matching steps plus their `requires:`; session line `sequence buck, narrowed by tests/test_rail.py` (Y137) |
 | Profile | `--test-profile` → `default_profile` → never auto |
 
 The log fixes the content of the session line (what and why), not its exact
@@ -1654,6 +1662,11 @@ step_name: test_idle_current
 step_path: TestIdle/test_idle_current
 step_type: test
 step_target: tests/test_rail.py::TestIdle::test_idle_current
+# the class's own group row in the same plain pytest run (Y134 (4))
+step_name: TestIdle
+step_path: TestIdle
+step_type: sequence
+step_target: tests/test_rail.py::TestIdle
 ```
 
 - `step_node_id` → `step_target`; new `step_type` (Y76). `step_module`, `step_file`, `step_class`, `step_function` are dropped: pieces of the node id, writers only (Y76).
@@ -1883,5 +1896,7 @@ wording, `TESTERKIT_UUT_RESOURCE` → Y113. Shipped package folder → Y116.
 **Resolved by Y125-Y128.** Former items 1-5 of the open list: 1 `InstrumentReserved` / `InstrumentReleased` `instrument_id` and the `InstrumentSet` / `InstrumentConfigure` field name -> Y125. 2 `station validate` -> Y126. 3 `testerkit.yaml` inline `profiles:` and top-level `runner:` -> Y127. 4 `--no-sequence` with a sequence-bound profile -> Y125. 5 `profiles show <name> --sequence` -> Y125. Y128 also reshaped profile `runner:` (`addopts` only) and step `runner.marks`; superseded by Y129 (flat `addopts:` / `marks:`) and then Y130 (no `runner:`, no profile `addopts:`; only step / sequence-default `marks:`; Y131 marks precedence).
 
 **Resolved by Y129-Y132.** Pytest-runner settings → Y129, Y130 (Y130 wins). Marks vs decorators → Y131. Profiles present but none selected → Y132.
+
+**Resolved by Y133-Y137.** Discovery plugin shape (two base classes, no `kind`) → Y133. File-record `resource` → `instrument_resource_name`, vector events and `StepsDiscovered` keys, a class's group row, HTTP routes → Y134. Observer "protocol" → "driver library" → Y135. CLI group spelling → Y136. `--sequence` with test paths / `-k` / `-m` → Y137.
 
 **Still undecided:** none.

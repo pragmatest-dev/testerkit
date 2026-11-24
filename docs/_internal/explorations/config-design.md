@@ -1,7 +1,7 @@
 # TesterKit configuration — final design
 
 **This page is the single current statement of the config redesign.** It is
-built from the decision log `sequences-and-yaml.md` (rows Y1–Y132; later rows
+built from the decision log `sequences-and-yaml.md` (rows Y1–Y137; later rows
 win where they say amends / replaces / retires). That log is history. The
 companion `config-before-after.md` has the full rename table and before/after
 examples; this page cross-references it instead of repeating them.
@@ -13,7 +13,7 @@ numpy-named generators.
 **Scope of this pass (Y49):** YAML/config, data records and engine behaviour.
 Test code keeps today's API; its simplification is a later pass (§9).
 
-**Status:** all owner decisions are made (Y86, Y112, Y117–Y132). There are no
+**Status:** all owner decisions are made (Y86, Y112, Y117–Y137). There are no
 open owner decisions. What remains is build-time checking (§10). The
 "Conflicts found" list (§12) is fully resolved; no conflicts remain.
 
@@ -72,6 +72,15 @@ Every choice is announced in one session line naming what and why, e.g.
 second file never changes the answer silently: the command becomes an error
 listing the files (Y96). Off switches: `--no-test-profile`, `--no-sequence`
 (Y97). A scan never selects a fixture definition (Y67).
+
+**`--sequence` with test paths, `-k` or `-m` narrows the sequence (Y137).**
+`pytest --sequence buck tests/test_rail.py` runs only buck's steps whose
+`test:` is in the given paths, plus every step they `requires:` (Y8); `-k` and
+`-m` narrow the same way. The sequence still decides order, params, limits
+and which steps exist; narrowing can only remove steps. Steps not run are
+recorded as not selected, and the session line says
+`sequence buck, narrowed by tests/test_rail.py`. Phase rules are unchanged.
+Paths and `-k` narrow a run in pytest and never redefine it.
 
 ### 1.4 The mapping chain
 
@@ -180,7 +189,7 @@ reference "escape hatch" only (Y128, Y129, Y130). Config marks are prepended, so
 for single-valued marks (`timeout`, `flaky`) they beat the code's decorators;
 accumulating marks (`usefixtures`, `filterwarnings`) add up; config vs config:
 the list replaces whole across sequence default → step → profile (Y131, Y78,
-Y79). `profiles show` and the step's run-report entry list the effective marks
+Y79). `profile show` (Y136) and the step's run-report entry list the effective marks
 per test (Y131). Wiring keys stay as today (Y49).
 
 **3.3 Names.** `name:` is identifier-style, unique per level (a sequence's
@@ -196,7 +205,7 @@ children (Y88). Paths exist only in data (`step_path`) and as profile keys
 - A sequence's top-level `params:` is its interface (names + defaults, type
   inferred from the default). Callers, profiles and its own sweeps may use only
   declared names; others are a load error listing the declared names. A step's
-  or call's `params:` assigns values. `testerkit sequences list` shows the
+  or call's `params:` assigns values. `testerkit sequence list` (Y136) shows the
   interface, e.g. `buck(temp=25, vin=5.0)` (Y54).
 - A test argument gets a value only from its own step: a constant or
   `{param: name}`. No source and no code default = load error; an unbound
@@ -360,7 +369,7 @@ is step / sequence-default `marks:` (§3.2); nothing pytest-related in
   `call/child` reaches inside a call; same string as data `step_path`. Each key
   means exactly one step. Each entry replaces whole (Y79); a path entry must
   restate what it keeps (Y94). No nested `steps:`; the path string is the only
-  spelling for depth (Y95). Unresolved key = load error; `profiles show` lists
+  spelling for depth (Y95). Unresolved key = load error; `profile show` lists
   what each key matched (Y118, Y94). Y88's cross-sequence error and Y89's
   name-vs-path meanings no longer exist (Y118).
 - **A profile without `sequence:`** carries run settings (`test_phase`,
@@ -371,7 +380,7 @@ is step / sequence-default `marks:` (§3.2); nothing pytest-related in
   a pytest node id (`tests/psu/test_rail.py::test_rail`); a name matching more
   than one collected test = load error naming the node ids to use; a key
   matching nothing = load error, except a test excluded by the run's selection,
-  which is simply unmatched and `profiles show` lists (Y120, Y94). Its step
+  which is simply unmatched and `profile show` lists (Y120, Y94). Its step
   settings for discovered tests stay; "a sequence-less profile may bundle pytest
   selection" is dropped (Y130).
 - **Selection** — a profile never carries pytest selection (Y130). A named,
@@ -401,10 +410,11 @@ is step / sequence-default `marks:` (§3.2); nothing pytest-related in
   stamped phase (Y124). Profiles pick the phase, never change its requirement
   list (Y124). `test_phase` is the name everywhere
   (bare `phase` would collide with `MeasurementFunction.PHASE`) (Y35).
-- **Listing:** `testerkit sequences list` (sequences carry no phase, Y18),
-  `testerkit profiles list [--test-phase] [--sequence]` (the command list is
-  written in the execution plan, Y117),
-  `testerkit profiles show <name>` (resolved values with origin; no `--sequence`: a bound profile names its sequence, a sequence-less one shows plain-run matches and unmatched keys, Y125),
+- **Listing:** `testerkit sequence list` / `show <name>` (sequences carry no
+  phase, Y18), `testerkit profile list [--test-phase] [--sequence]` (the
+  command list is written in the execution plan, Y117; every kind has one
+  singular group with verbs as subcommands, Y136 — see §7.9),
+  `testerkit profile show <name>` (resolved values with origin; no `--sequence`: a bound profile names its sequence, a sequence-less one shows plain-run matches and unmatched keys, Y125),
   with MCP tools and HTTP routes (Y18).
 
 ```yaml
@@ -771,21 +781,46 @@ meters as two steps.
   derived from its connections + built-ins, checked at load (Y70, Y69).
 - `part_id`, `part_family`, `part_revision`, `station_types` are retired (Y69).
 
-### 7.9 Setup and discovery (Y68, Y70, Y106, Y71)
+### 7.9 Setup and discovery (Y68, Y70, Y133, Y136, Y106, Y71)
 
+- **Command groups (Y136):** one singular group per kind, verbs as
+  subcommands: `station list | show <name> | setup | check`,
+  `fixture list | show <name> | setup <name> | check <name>`,
+  `instrument list | show <name>` (definitions), `asset list | show <serial>`,
+  `part list | show <name>`, `sequence list | show <name>`,
+  `profile list | show <name>`. Folders stay plural (a folder holds many; a
+  command acts on a kind). This replaces plural `stations list` (Y56) and
+  `sequences list` / `profiles list|show` (Y18).
 - `testerkit station setup` (replaces `station init` and `station update`; not
-  `testerkit setup`): scans every installed discovery plugin; asks only what a
+  `testerkit setup`): scans every installed instrument discovery plugin; asks only what a
   scan can't know (role names, which station, cal dates — skippable). Writes
   `stations/<id>.yaml`; `instruments/<id>.yaml` with `manufacturer`, `model`,
   `type` only when an answering model has no definition; `assets/<any>.yaml`
   only for per-asset facts. A re-run shows differences and writes only those
   after confirm.
 - `testerkit station check` (replaces `station validate`; one command, `--strict` retired, Y126): connect-time checks
-  without tests. "validate" = config files are correct, no hardware (`testerkit validate`); "check" = the hardware is what the files say (Y126). `testerkit fixture setup <id>`: same for an active fixture.
-- `DiscoveryProtocol` gains class attribute `kind` = `instrument` (default) |
-  `fixture`; no `unit` kind; `get_info(resource)` → `get_info(resource_name)`
-  (Y102). Fixtures with instruments/controllers are an
+  without tests. "validate" = config files are correct, no hardware (`testerkit validate`); "check" = the hardware is what the files say (Y126). `testerkit fixture setup <name>`: same for an active fixture.
+- **Discovery plugins are two base classes, no attribute (Y133, amends Y70):**
+  `DiscoveryProtocol` is renamed `InstrumentDiscovery`; a new
+  `FixtureDiscovery` is for fixtures that identify themselves. Both have the
+  same two methods: `discover() -> list[str]` (resource names) and
+  `get_info(resource_name) -> InstrumentInfo | None` (the `resource_name`
+  rename is Y102). A subclass that sets `name` registers itself; the base
+  classes set no `name`. One registry; setup filters by class (`isinstance`);
+  entry point group `testerkit.discovery` unchanged. Y70's `kind` attribute is
+  retired (every candidate attribute name collided: `kind` with Y60, `type`
+  with instrument `type: dmm`, `discovers` reads as "discovers DMMs"). There
+  is no `types = [...]` list: setup learns the type from the reported model's
+  definition; add one only if setup must skip plugins before scanning. No
+  `unit` kind. Fixtures with instruments/controllers are an
   advanced tier; docs lead with station instruments + fixture wiring (Y70).
+- **Observers (Y135):** an observer adapts a driver library and records what
+  passes through. The strings it keys on name driver libraries (PyMeasure,
+  nidaqmx, pymodbus…), not protocols: `observer_protocols` →
+  `driver_libraries`; `detect_protocol` → `detect_driver_library`;
+  `get_observer_class(protocol)` → `get_observer_class(driver_library)`; "observer
+  protocol name" → "driver library name". `DriverObserver`, the word
+  "observer" and the `testerkit.observers` entry point stay.
 - Instrument definitions use optional `datasheet:` (path or URL): present =
   checked against it; absent = not checked; no verdict effect. `scaffold:` is
   retired (Y106).
@@ -895,6 +930,11 @@ Dropped: `step_node_id`, `step_module`, `step_file`, `step_class`,
 `step_function`. Unique key `(step_path, step_retry, vector_outer_index)`
 unchanged.
 
+In a plain pytest run a test class's own group row has `step_type: sequence`
+and `step_target:` the class's node id (Y134 (4), Y13, Y76). `VectorStarted` /
+`VectorEnded` `node_id` and the item keys of `StepsDiscovered` follow Y113 the
+same way as step events: `step_target`, code-identity fields dropped (Y134 (3)).
+
 ### 8.3 Measurement columns (Y58, Y77)
 
 `name`, `characteristic` (was `characteristic_id`), `instrument_role` (was
@@ -922,7 +962,9 @@ identity + asset by live serial) stay in the append-only log; the run row's
 event (Y43). Events follow: `InstrumentConnected`, `InstrumentDisconnected`,
 `CalibrationWarning`, `RunStarted`, step events (`step_type`/`step_target`),
 `ChannelStarted`/`ChannelDescriptor` (`instrument_resource_name`,
-`source_method`) (Y102, Y113). Instrument events carry bare fields that follow the run `instruments[]` entry: `InstrumentReserved`/`InstrumentReleased` `instrument_id` → `role` and `resource` → `resource_name` (Y57, Y125); `InstrumentSet`/`InstrumentConfigure` `resource` → `resource_name` (Y125).
+`source_method`) (Y102, Y113); the local file record
+`FileArtifactMetadata.resource` (beside `instrument_role`) →
+`instrument_resource_name`, same shape and rule as channels (Y134 (2)). Instrument events carry bare fields that follow the run `instruments[]` entry: `InstrumentReserved`/`InstrumentReleased` `instrument_id` → `role` and `resource` → `resource_name` (Y57, Y125); `InstrumentSet`/`InstrumentConfigure` `resource` → `resource_name` (Y125).
 
 ### 8.5 Latest key (Y83)
 
@@ -967,7 +1009,7 @@ load error on real hardware, listed unchecked under mocks, Y40); setpoint taken
 from a characteristic in `params`; marker helpers (`testerkit_roles`,
 `characteristic()`, `connection()`); the six binding-mixture errors; fixture
 connections as test arguments; `verify(..., unit=)` units (Y72); `verify(str)`
-typed text measurements (Y75); the vector preview / `profiles show` printing
+typed text measurements (Y75); the vector preview / `profile show` printing
 mode and retry grain (Y47). Research kept in `.tmp/yaml-sweep/fable-asset-model.md`
 §3A–3C′.
 
@@ -996,7 +1038,7 @@ mode and retry grain (Y47). Research kept in `.tmp/yaml-sweep/fable-asset-model.
 
 ## 10. Open decisions and verify during build
 
-**Open owner decisions: none.** (Y86, Y112, Y113–Y132; Y119, Y120 and Y124
+**Open owner decisions: none.** (Y86, Y112, Y113–Y137; Y133–Y137 closed the five gaps found while writing the execution plan; Y119, Y120 and Y124
 closed the last open decisions 1, 2, 6, 7). Unknowns that remain are build-time
 checks. Build-process items (validator-first release, YAML reader, the renamed
 CLI/MCP command list) are written in the execution plan, not here (Y117).
@@ -1056,7 +1098,16 @@ CLI/MCP command list) are written in the execution plan, not here (Y117).
 | error "Profiles are declared … but no profile was selected" | run with no profile + a tip line | Y132 |
 | `apply_profile_addopts_env` and its header line | removed (profile addopts never took effect) | Y130 |
 | `InstrumentReserved` / `InstrumentReleased` `instrument_id`, `resource`; `InstrumentSet` / `InstrumentConfigure` `resource` | `role`, `resource_name`; `resource_name` | Y57, Y125 |
-| `DiscoveryProtocol.get_info(resource)`; `--operator` help "Operator name" | `get_info(resource_name)`; "Operator id (badge or login)" | Y102, Y80 |
+| `DiscoveryProtocol.get_info(resource)`; `--operator` help "Operator name" | `InstrumentDiscovery.get_info(resource_name)`; "Operator id (badge or login)" | Y102, Y133, Y80 |
+| `DiscoveryProtocol` (and Y70's `kind` attribute) | `InstrumentDiscovery` + new `FixtureDiscovery`; no `kind`, no `types` list | Y133 (amends Y70) |
+| observer `observer_protocols`, `detect_protocol`, `get_observer_class(protocol)`, "observer protocol name" | `driver_libraries`, `detect_driver_library`, `get_observer_class(driver_library)`, "driver library name" | Y135 |
+| `testerkit stations list` (plural group) | `testerkit station list` / `show <name>` | Y136 (replaces Y56's spelling) |
+| `testerkit sequences list`; `profiles list|show` | `testerkit sequence list|show`; `profile list|show` | Y136 (replaces Y18's spelling) |
+| `testerkit catalog datasheet`; `testerkit instrument list|show|cal` (asset files) | `testerkit instrument datasheet`; `testerkit asset list|show|cal` | Y87, Y136 |
+| HTTP `/instruments/catalog/…`; `/instruments/assets…` | `/instruments/…` (definitions); `/assets…` | Y134 (1), Y59 |
+| `FileArtifactMetadata.resource` | `instrument_resource_name` | Y134 (2), Y102 |
+| `VectorStarted` / `VectorEnded` `node_id`; `StepsDiscovered` item `node_id`, `file`, `module`, `class_name`, `function` | `step_target`; code-identity keys dropped | Y134 (3), Y113 |
+| `--sequence X` plus test paths / `-k` / `-m` (undefined) | narrows the sequence's steps (plus their `requires:`); others recorded not selected | Y137 |
 | profile `station_type:`, fixture `station_types`, `station_family` | `stations: [...]` | Y90, Y69, Y64 |
 | profile `verify_requires_limit` | `verify_limit_configured` in `phases.<p>.require` | Y124 |
 | phase keys `calibration`, `limits`, `traceability` and values `warn`/`required`/`optional` | `phases.<p>.require: [...]` | Y124 |
@@ -1091,6 +1142,7 @@ CLI/MCP command list) are written in the execution plan, not here (Y117).
 | `~/.testerkit/config.yaml` station setting; `.testerkit/local.yaml` bench facts | project files written by `setup` | Y62 |
 | `A4` ("`mock_instruments` leaves `testerkit.yaml`") | stays; profiles may set it | Y73 |
 | `testerkit station init` / `update` / `validate` | `station setup` / `station check` (`--strict` retired) | Y68, Y126 |
+| test class's own group row (unspecified) | `step_type: sequence`, `step_target` = the class's node id | Y134 (4) |
 | demotion-reason field | derivable from existing columns | Y50 |
 | `_auto_confirm` first choice / empty string | `auto_answer(s)` | Y75, Y112 |
 
@@ -1154,6 +1206,11 @@ CLI/MCP command list) are written in the execution plan, not here (Y117).
 | Y128, Y129, Y130 | §3.2, §3.6, §4, §11.1 (Y129 amends Y92/Y128; Y130 amends Y120/Y128/Y129: no `runner:`, no profile `addopts:`, only `marks:`) |
 | Y131 | §3.2 |
 | Y132 | §1.3, §4, §11.1 |
+| Y133 | §7.9, §11.1 (amends Y70: no `kind`) |
+| Y134 | §8.2, §8.4, §11.1 (routes: §11.1 only) |
+| Y135 | §7.9, §11.1 |
+| Y136 | §4, §7.9, §11.1 (replaces the plural spellings of Y18, Y56) |
+| Y137 | §1.3, §11.1 |
 | Y90, Y92, Y97, Y104, Y105, Y110, Y111, Y114 | §4, §3.6, §7.1, §5.7 |
 | Decisions-doc A/B/C/D/E rows, Asset 1–22, O/T/AD ids | mapped by the rows above; see the decisions doc's retirement table. AD12 → Y121, AD15 → Y122, AD16 → Y123; O5 E1/E2 → execution plan (Y117) |
 | Proposal D1–D14, Fable 1–15 | mapped in the decisions doc; superseded by this page; D6, D9 settled by Y81, Y27 (Y117) |

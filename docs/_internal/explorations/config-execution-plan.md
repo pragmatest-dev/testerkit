@@ -3,7 +3,7 @@
 Turns the decided design into task cards for Sonnet and Haiku, with a
 coordinator reviewing every phase.
 
-- **Contract:** [`config-design.md`](config-design.md) (the design, Y1–Y132),
+- **Contract:** [`config-design.md`](config-design.md) (the design, Y1–Y137),
   [`config-before-after.md`](config-before-after.md) (rename table, before/after
   files), [`sequences-and-yaml.md`](sequences-and-yaml.md) (decision log; later
   rows win). `CLAUDE.md` is binding on every card.
@@ -39,19 +39,19 @@ user docs, AI skills and onboarding text are updated in the same phase.
 | L3a | a sequence | sequence file, `--sequence`, steps, params, sweeps, generators, step identity, sidecars retire | 12 | sonnet 11, haiku 1 | G passed, L2 |
 | L3b | a sequence with flow | `requires`, `on_fail`, prompt steps, stand-in answers, sub-sequences, `{output:}` | 7 | sonnet 7 | L3a |
 | L4 | fixture wiring | fixture definition, connection rules, sites, fixture selection, switch protection | 11 | sonnet 10, haiku 1 | L3a |
-| L5 | instrument definitions | definition shape, identity check stops the run, matching words | 6 | sonnet 5, haiku 1 | L4 |
+| L5 | instrument definitions | definition shape, identity check stops the run, matching words, observer "driver library" rename (Y135) | 7 | sonnet 5, haiku 2 | L4 |
 | L6 | assets | asset records, lookup by definition + serial, station/fixture copies, `station setup` / `check` | 10 | sonnet 10 | L5 |
-| L7 | profiles | one profile = one sequence, step overrides by path, `profiles list` / `show` | 8 | sonnet 7, haiku 1 | L3b, L6 |
+| L7 | profiles | one profile = one sequence, step overrides by path, `profile list` / `show` (Y136) | 8 | sonnet 7, haiku 1 | L3b, L6 |
 | L8 | phases and production | `phases.<phase>.require`, limit states, identity inputs, calibration gate, `init --tier factory` | 8 | sonnet 7, haiku 1 | L7 |
 | L9 | server | `testerkit-server` reads the new config and shows the new columns; final gate | 6 | sonnet 5, haiku 1 | L8 |
-| | | **Total** | **124** | | |
+| | | **Total** | **125** | | |
 
 Two release boundaries: after **F** (validator-first release, §4.1) and after
 **L9** (the first sequence release, Y86). Phases N–L9 merge to the build branch
 without a release in between.
 
-**Owner gates:** none. **Gaps found: 5** (§19) — each blocks only the
-named line of one card; nothing else waits.
+**Owner gates:** none. **Open gaps: none** (§19) — GAP-1 … GAP-5 were
+resolved by Y133–Y137 and the cards below carry the answers.
 
 **Out of scope (do not build):** everything in design §9 — the test-code pass
 (Y49: Python generator helpers, typed connection values, new marker helpers,
@@ -206,7 +206,8 @@ Cards reuse these. If a card finds a row untrue, that is a STOP.
 | Prompts | `src/testerkit/prompts/core.py` `ask`, `set_prompt_handler`, `_auto_confirm` (line 104); `src/testerkit/api/dialogs/manager.py` (auto path at lines 162–181) | Auto mode takes the first choice / empty string |
 | Serial prompt | `pytest_plugin/helpers.py` `prompt_for_serial` | Bare `input()` |
 | Locks and routes | `src/testerkit/instruments/locks.py`; `instruments/route_manager.py` `RouteManager`; `pool.py` `reserve`, `release_reservation` | Switch lock keyed by role name; channel ownership in memory only |
-| Discovery | `src/testerkit/instruments/discovery/_base.py` `DiscoveryProtocol.get_info(self, resource)`; module `get_info(protocol, resource)` | No `kind` attribute |
+| Discovery | `src/testerkit/instruments/discovery/_base.py` `DiscoveryProtocol.get_info(self, resource)`; module `get_info(protocol, resource)` | No `kind` attribute; one base class (renamed `InstrumentDiscovery`, plus new `FixtureDiscovery`, by Y133 in L6-8) |
+| Observers | `src/testerkit/instruments/observer.py` (`DriverObserver`, `detect_protocol`, `get_observer_class(protocol)`), `instruments/observers/` (`observer_protocols` attribute) | Keys on driver-library names but calls them "protocol" (renamed by Y135 in L5-7) |
 | `testerkit init` | `src/testerkit/init.py` `init_project`, `_create_bringup_files`, `_create_starter_files`; `src/testerkit/cli/project.py` | `bringup` writes `tests/test_smoke.py` + sidecar; `bench` writes per-role asset files and `--station` / `--uut-serial` addopts; `factory` writes only the base scaffold |
 | `station` commands | `src/testerkit/cli/station.py` `station_init` (line 23), `station_validate` (line 125), `station_update` (line 237) | `station init` writes `station:` / `resources:` keys the station model forbids |
 | CLI groups | `src/testerkit/cli/` | `catalog datasheet`; `instrument list|show|cal` (asset files); `station init|validate|update`; `validate --type catalog|part|station|fixture|instrument_asset|project`; no `sequences`, `profiles`, `stations`, `fixture`, `assets` groups |
@@ -309,20 +310,27 @@ before the first commit of phase F; agents never bypass the hook.
 |---|---|---|---|
 | `testerkit init --tier bringup\|bench\|factory` | unchanged names; new contents | Y85 | L0-1, L1-6, L2-8, L3a-11, L4-5, L7-7, L8-7 |
 | `testerkit validate --type catalog\|part\|station\|fixture\|instrument_asset\|project` | `--type instrument\|part\|station\|fixture\|asset\|sequence\|profile\|project` | folder rule; kinds stay singular as today | N-4, L3a-2, L7-1 |
-| `testerkit catalog datasheet <file>` | `testerkit instruments datasheet <file>` | folder rule | N-5 |
-| `testerkit instrument list` / `show` / `cal` | `testerkit assets list` / `show` / `cal` | folder rule (these read asset files) | N-5, L6-2 |
+| `testerkit catalog datasheet <file>` | `testerkit instrument datasheet <file>` | folder rule; singular group (Y136) | N-5 |
+| `testerkit instrument list` / `show` / `cal` (read asset files) | `testerkit asset list` / `show <serial>` / `cal` | folder rule; singular group (Y136) | N-5, L6-2 |
+| — | `testerkit instrument list` / `show <name>` (definitions) | Y136 | L5-1 |
 | `testerkit station init` | `testerkit station setup` | Y68 | L6-8 |
 | `testerkit station update` | folded into `station setup` | Y68 | L6-8 |
 | `testerkit station validate [--strict]` | `testerkit station check` (no `--strict`) | Y126 | L6-9 |
-| — | `testerkit stations list` | Y56 | L1-4 |
-| — | `testerkit fixture setup <id>`, `testerkit fixture check` | Y68, Y126 | L6-9 |
-| — | `testerkit sequences list` | Y18, Y54 | L3a-10 |
-| — | `testerkit profiles list [--test-phase] [--sequence]`, `testerkit profiles show <name>` | Y18, Y35, Y125 | L7-6 |
+| — | `testerkit station list` / `show <name>` | Y56, Y136 | L1-4 |
+| — | `testerkit fixture list` / `show <name>` | Y136 | L4-4 |
+| — | `testerkit fixture setup <name>`, `testerkit fixture check <name>` | Y68, Y126, Y136 | L6-9 |
+| — | `testerkit part list` / `show <name>` | Y136 | L2-1 |
+| — | `testerkit sequence list` / `show <name>` | Y18, Y54, Y136 | L3a-10 |
+| — | `testerkit profile list [--test-phase] [--sequence]`, `testerkit profile show <name>` | Y18, Y35, Y125, Y136 | L7-6 |
 | `testerkit schema export` / `refresh` | same commands; kinds follow `SCHEMA_MAP` (`instrument`, `asset`, `sequence`, `profile`; `sidecar` gone) | folder rule | N-4, L3a-9 |
 | `discover`, `runs`, `show`, `serve`, `mcp serve`, `data …`, `metrics …`, `docs …`, `daemon …`, `setup <tool>`, `connect`, `forward`, `benchmark`, `new-test` | unchanged | no row | — |
 
-GAP-1 (§19) covers the singular/plural mix above (`station setup` beside
-`stations list`). Cards use the names exactly as the design writes them.
+One singular group per kind, verbs as subcommands (Y136, resolves GAP-1):
+`station list|show|setup|check`, `fixture list|show|setup|check`,
+`instrument list|show` (+ `datasheet`), `asset list|show` (+ `cal`),
+`part list|show`, `sequence list|show`, `profile list|show`. Folders stay
+plural. The plural spellings `stations`, `sequences`, `profiles`, `assets`,
+`instruments` appear nowhere as command groups.
 
 ### 5.2 pytest flags and environment variables
 
@@ -349,7 +357,7 @@ No environment variable is added for `--sequence`, `--no-sequence` or
 | Today | After | Source | Card |
 |---|---|---|---|
 | `testerkit_project` types `station`, `part`, `fixture`, `catalog`, `instrument_asset`, `run` (+ `test` on save) | `station`, `part`, `fixture`, `instrument`, `asset`, `sequence`, `profile`, `run` (+ `test` on save) | folder rule; Y18 | N-5, L3a-10, L7-6 |
-| `testerkit_project(action="get", type="profile")` | returns the resolved view `profiles show` prints | Y18, Y125 | L7-6 |
+| `testerkit_project(action="get", type="profile")` | returns the resolved view `profile show` prints | Y18, Y125 | L7-6 |
 | `testerkit_schema` `yaml_type` values | follow `SCHEMA_MAP` | folder rule | N-4 |
 | other tools (`testerkit_discover`, `_match`, `_run`, `_open`, `_events`, `_sessions`, `_channels`, `_files`, `_metrics`, `_runs`, `_steps`) | same names; arguments and result fields follow the data renames of phase D | Y87 | D-8 |
 
@@ -359,7 +367,9 @@ No environment variable is added for `--sequence`, `--no-sequence` or
 |---|---|---|---|
 | — | `GET /sequences`, `GET /profiles`, `GET /profiles/{name}` | Y18 ("with MCP tools and HTTP routes") | L3a-10, L7-6 |
 | `/save/{entity_type}/…`, `/schema/{yaml_type}` | same paths; type values as §5.3 | folder rule | N-5 |
-| `/instruments/catalog/{entry_id}`, `/instruments/assets`, `/instruments/assets/{asset_id}`, `/instruments/types` | **GAP-1** — unchanged until answered | — | — |
+| `/instruments/catalog/{entry_id}` | `/instruments/{id}` (definitions) | Y134 (1), Y59 | N-5 |
+| `/instruments/assets`, `/instruments/assets/{asset_id}` | `/assets`, `/assets/{asset_id}` | Y134 (1), Y59 | N-5, L6-2 |
+| `/instruments/types` | unchanged | Y134 (1) | — |
 | every other route | same path; JSON field names follow phase D | Y87 | D-8 |
 
 ---
@@ -846,22 +856,35 @@ card that breaks them.
   folder and needs an answer.
 
 ### N-5 · Command and tool-kind names follow the folders — haiku
-- **Goal:** §5.1, §5.3 rows marked "folder rule" (Y87).
+- **Goal:** §5.1, §5.3, §5.4 rows marked "folder rule" (Y87), plus the HTTP
+  routes of Y134 (1) and the singular groups of Y136.
 - **Files:** `src/testerkit/cli/catalog_cmd.py` (group `catalog` →
-  `instruments`), `src/testerkit/cli/instrument.py` (group `instrument` →
-  `assets`), `src/testerkit/cli/__init__.py`; `src/testerkit/mcp/tools.py`
+  `instrument`; keeps `datasheet`), `src/testerkit/cli/instrument.py` (group
+  `instrument` → `asset`; keeps `list`, `show`, `cal`), `src/testerkit/cli/__init__.py`;
+  `src/testerkit/mcp/tools.py`
   (`ENTITY_TYPES`, `SAVEABLE_TYPES`, the three handler dicts),
   `src/testerkit/mcp/server.py` (type lists in tool descriptions);
   `src/testerkit/api/app.py` (`/save/{entity_type}` and `/schema/{yaml_type}`
-  accepted values only); `tests/test_cli/`, `tests/test_api/`.
-- **Steps:** rename the two CLI groups and the two kind strings exactly as §5
-  lists. Help text says "instrument definitions" and "assets" (before/after §5).
-- **Do not:** change HTTP paths under `/instruments/…` (GAP-1); add commands.
+  accepted values; routes `/instruments/catalog/{entry_id}` →
+  `/instruments/{id}`, `/instruments/assets` → `/assets`,
+  `/instruments/assets/{asset_id}` → `/assets/{asset_id}`; `/instruments/types`
+  stays); every caller of the old routes under `src/testerkit/` (found with
+  `timeout 300 grep -rn "instruments/catalog\|instruments/assets" src/testerkit`);
+  `tests/test_cli/`, `tests/test_api/`.
+- **Steps:** rename the two CLI groups, the two kind strings and the three
+  routes exactly as §5 lists. Help text says "instrument definitions" and
+  "assets" (before/after §5). Rename the asset group first, then the catalog
+  group, so the name `instrument` is never held by two groups.
+- **Do not:** add commands (the definition `list` / `show` come in L5-1).
 - **Run:** `timeout 300 uv run pytest tests/test_cli tests/test_api -q`;
   `timeout 300 uv run python scripts/generate_reference_docs.py --all`.
-- **Done when:** `testerkit instruments datasheet --help` and
-  `testerkit assets list --help` work; `testerkit catalog` and
-  `testerkit instrument` are unknown commands.
+- **Done when:** `testerkit instrument datasheet --help` and
+  `testerkit asset list --help` work; `testerkit catalog` is an unknown
+  command and `testerkit instrument list` / `cal` no longer read asset files
+  (`cal` lives only under `asset`); `GET /assets` answers and
+  `GET /instruments/assets` is 404.
+- **STOP if:** FastAPI matches `/instruments/types` as an `/instruments/{id}`
+  value — declare `types` first and report.
 - **Server pair:** none.
 - **STOP if:** a skill or example invokes the old command names — fix the
   invocation in the same card and say so.
@@ -940,8 +963,9 @@ Kept unchanged: every other column and field, including `step_name`,
   (dynamic SQL built from a list) — report the list.
 
 ### D-2 · Step columns and step events — sonnet
-- **Goal:** step rows of the table (Y76, Y113); the join key from G-3.
-- **Files:** `data/events.py` (`StepStarted`, `StepEnded`), `data/models.py`,
+- **Goal:** step rows of the table (Y76, Y113, Y134 (3), (4)); the join key from G-3.
+- **Files:** `data/events.py` (`StepStarted`, `StepEnded`, `VectorStarted`,
+  `VectorEnded`, `StepsDiscovered`), `data/models.py`,
   `data/schemas.py`, `data/backends/_row_helpers.py`,
   `data/backends/_event_accumulator.py`, `data/backends/parquet.py`,
   `data/read_models.py`, `data/_runs_duckdb_daemon.py`, `data/live_rows.py`,
@@ -953,20 +977,23 @@ Kept unchanged: every other column and field, including `step_name`,
      code-identity columns.
   2. Values for today's runs (no sequences yet): a test function's row has
      `step_type = "test"` and `step_target` = its pytest node id (before/after
-     §4.2). A class container row: **GAP-4** — leave `step_type` and
-     `step_target` null on container rows until answered.
+     §4.2). A test class's own group row has `step_type = "sequence"` and
+     `step_target` = the class's node id (Y134 (4), Y13, Y76).
   3. `StepStarted` / `StepEnded`: drop the five code-identity fields, add
      `step_type`, `step_target`.
+  3a. `VectorStarted` / `VectorEnded`: `node_id` → `step_target`; the
+     code-identity fields are dropped, none added. `StepsDiscovered.items`:
+     each item's keys follow Y113 the same way — `step_target` replaces
+     `node_id`; `file`, `module`, `class_name`, `function` are dropped
+     (Y134 (3)); the other item keys (name, path, markers) are unchanged.
   4. Internal joins that used `node_id` use the key G-3 reported. The unique
      key `(step_path, step_retry, vector_outer_index)` does not change.
-- **Do not:** touch `VectorStarted.node_id`, `VectorEnded.node_id` or the
-  `StepsDiscovered.items` keys — **GAP-3**; change `step_name` / `step_path`
-  values for plain pytest runs.
+- **Do not:** change `step_name` / `step_path` values for plain pytest runs.
 - **Tests:** update `tests/test_steps_query`, `tests/test_execution/test_class_step_containers.py`,
   `test_class_keying.py`, `test_vector_step_index_emit.py`, `test_outcome_cascade.py`;
   add: a parametrized test and a retried test still roll up exactly as before.
 - **Run:** `timeout 300 uv run pytest tests/test_steps_query tests/test_execution/test_class_step_containers.py tests/test_execution/test_class_keying.py tests/test_execution/test_vector_step_index_emit.py tests/test_execution/test_outcome_cascade.py tests/test_conventions.py -q`
-- **Done when:** `timeout 300 grep -rn "step_node_id\|step_module\|step_file\|step_class\|step_function" src/testerkit` returns nothing.
+- **Done when:** `timeout 300 grep -rn "step_node_id\|step_module\|step_file\|step_class\|step_function" src/testerkit` returns nothing; a test class's group row reads `step_type == "sequence"` and the class node id; `VectorStarted` / `VectorEnded` / `StepsDiscovered` items carry `step_target` and no `node_id`.
 - **Server pair:** S-2. **Depends on:** G-3's join-key table (the spike need not have passed all three criteria).
 - **STOP if:** dropping `node_id` from the step events breaks not-started-step
   detection or retry rollup and the G-3 key does not cover it.
@@ -1029,17 +1056,21 @@ Kept unchanged: every other column and field, including `step_name`,
   per field" the same way the at-rest one does.
 
 ### D-5 · Channel fields — haiku
-- **Goal:** Y102.
+- **Goal:** Y102, Y134 (2).
 - **Files:** `data/events.py` (`ChannelStarted`), `data/channels/models.py`
-  (`ChannelDescriptor`), every reader found by
+  (`ChannelDescriptor`), `data/files/models.py` (`FileArtifactMetadata`),
+  the files store and its readers
+  (`timeout 300 grep -rn "\.resource\b\|\"resource\"" src/testerkit/data/files src/testerkit/files* src/testerkit/ui/pages/files src/testerkit/mcp/tools.py`),
+  every reader found by
   `timeout 300 grep -rn "\.resource\b\|\"resource\"\|\.method\b" src/testerkit/data/channels src/testerkit/data/live_channels.py src/testerkit/channels.py src/testerkit/ui/pages/channels src/testerkit/mcp/tools.py`.
 - **Steps:** `ChannelStarted.resource` and `ChannelDescriptor.resource` →
   `instrument_resource_name`; `ChannelStarted.method` → `source_method`. Null
-  for channels with no instrument source.
-- **Do not:** touch `FileArtifactMetadata.resource` or the files store —
-  **GAP-2**; touch `InstrumentConfigure.method` (a different field).
+  for channels with no instrument source. `FileArtifactMetadata.resource`
+  (beside `instrument_role`) → `instrument_resource_name`, same shape and
+  rule as channels (Y134 (2)).
+- **Do not:** touch `InstrumentConfigure.method` (a different field).
 - **Run:** `timeout 300 uv run pytest tests/test_data -q -k "channel"`, `tests/test_conventions.py`.
-- **Done when:** channel tests pass and the channels UI page shows the value under the new name.
+- **Done when:** channel and file-artifact tests pass and the channels UI page shows the value under the new name; `timeout 300 grep -rn "\.resource\b" src/testerkit/data/channels src/testerkit/data/files` returns nothing.
 - **Server pair:** S-3.
 - **STOP if:** the channel `.arrow` file stores the descriptor under a fixed
   key name that old readers of the same epoch would need.
@@ -1050,9 +1081,10 @@ Kept unchanged: every other column and field, including `step_name`,
   `tests/test_data/` (the schema-version tests);
   `docs/reference/data/parquet-schema.md`, `events-schema.md`, `channels-schema.md` (via D-10).
 - **Steps:** set `CURRENT_SCHEMA_VERSION` to `"0.2"` for `RUNS`,
-  `EVENT_CATALOG` and `CHANNELS`. `EVENTS_ENVELOPE` and `FILES` stay `"0.1"`
-  (their shapes did not change; `FILES` waits on GAP-2). `_LEGACY_READABLE`
-  stays empty.
+  `EVENT_CATALOG`, `CHANNELS` and `FILES` (the file record's `resource` field
+  was renamed in D-5, Y134 (2); a changed shape moves the stamp, Y52 ‡).
+  `EVENTS_ENVELOPE` stays `"0.1"` (its shape did not change).
+  `_LEGACY_READABLE` stays empty.
 - **Tests:** a `0.1`-stamped runs parquet, event log and channel file in the
   data dir are each refused with the existing "unsupported schema version"
   path and do not crash the daemon; a fresh run writes `0.2`; the derived index
@@ -1292,11 +1324,12 @@ arguments; the station is chosen by rule and announced.
 
 ### L1-4 · Station selection and the session lines — sonnet
 - **Goal:** Y96 (station order; every choice announced; a second file never
-  changes the answer silently), Y56 (`testerkit stations list`), Y113 (wording
-  settled at build time).
+  changes the answer silently), Y56 / Y136 (`testerkit station list` /
+  `show`), Y113 (wording settled at build time).
 - **Files:** `src/testerkit/pytest_plugin/helpers.py` (`find_station_file`),
   `src/testerkit/pytest_plugin/hooks.py` (`pytest_report_header`),
-  `src/testerkit/cli/station.py` (new group `stations` with `list`),
+  `src/testerkit/cli/station.py` (the singular `station` group gains `list`
+  and `show <name>`),
   `src/testerkit/execution/_state.py` (one ContextVar holding the selection
   lines, `_selection_lines_var` + `get_/add_selection_line`),
   `tests/test_pytest_plugin_helpers.py`, `tests/test_cli/`.
@@ -1311,13 +1344,15 @@ arguments; the station is chosen by rule and announced.
      `the only station definition`. `pytest_report_header` prints the lines.
      Later cards add `part`, `fixture`, `sequence`, `profile` lines through the
      same function.
-  3. `testerkit stations list` prints each definition id and, for a definition
-     others build on, `<id> (base of <a>, <b>)`.
+  3. `testerkit station list` prints each definition id and, for a definition
+     others build on, `<id> (base of <a>, <b>)`. `station show <name>` prints
+     the resolved definition (roles with `type`, `definition`, `resource_name`)
+     (Y136).
   4. Fill run column `station_definition` from the chosen file.
 - **Do not:** add `--station-serial` (L6-5); change `resolve_id_or_path`.
 - **Tests:** each step of the order; two station files and no selector errors
-  listing both; zero files runs; the header shows the line; `stations list`
-  output.
+  listing both; zero files runs; the header shows the line; `station list`
+  and `station show` output; `stations` is an unknown command.
 - **Run:** `timeout 300 uv run pytest tests/test_pytest_plugin_helpers.py tests/test_cli tests/test_execution/test_pytest_native_plugin.py -q`
 - **Done when:** the tests pass.
 - **Server pair:** none.
@@ -1374,7 +1409,7 @@ arguments; the station is chosen by rule and announced.
   `docs/reference/operator-ui/stations.md`, the station part of
   `docs/tutorial/05-configuration.md`.
 - **Skill:** `src/testerkit/skills/testerkit-stations/SKILL.md` (hand-written
-  station file; `stations list`). `evals/golden/stations_scaffold_bench`.
+  station file; `station list`). `evals/golden/stations_scaffold_bench`.
 - **Run:** `timeout 300 uv run pytest tests/test_ai_surfaces_accuracy.py -q`
 - **Done when:** each page 0 critical; the test passes.
 - **STOP if:** a page documents `station init` — say it is replaced in L6 and leave that section for L6-10.
@@ -1397,10 +1432,14 @@ input; names and units are checked at load.
   with the new key. `PartDefinition.part_number` defaults to the file name
   when absent. A `name:` inside a `characteristics:` entry is a load error
   naming the key.
+  New commands (Y136): `testerkit part list` and `part show <name>` in a new
+  `src/testerkit/cli/part.py` (registered in `cli/__init__.py`), `--json` like
+  the other list commands; `part show` prints the resolved definition.
 - **Do not:** rename `BusSignal.role` (a signal's role in a bus, not a pin
   category); change the characteristic body.
-- **Run:** `timeout 300 uv run pytest tests/test_parts tests/test_ui -q -k part`
-- **Done when:** old keys error; the parts UI page shows designator and type.
+- **Run:** `timeout 300 uv run pytest tests/test_parts tests/test_ui tests/test_cli -q -k part`
+- **Done when:** old keys error; the parts UI page shows designator and type;
+  `part list` and `part show` print in a test.
 - **Server pair:** S-0.
 - **STOP if:** `PinRole` values are used for routing decisions under the name "role" in fixture code.
 
@@ -1635,7 +1674,8 @@ limits, params and sweeps; `pytest --sequence <id>` runs it; sidecars are gone.
 
 #### L3a-3 · Selecting a sequence; the bare-run tip — sonnet
 - **Goal:** Y96 / Y119 (order), Y97 / Y125 (`--no-sequence`), Y21 (applies with
-  `--sequence`, or with no test paths and `default_sequence`), Y29 / Y30 (tip),
+  `--sequence`, or with no test paths and `default_sequence`), Y137
+  (`--sequence` with test paths / `-k` / `-m` narrows), Y29 / Y30 (tip),
   Y36 (`sequence_id`).
 - **Files:** `src/testerkit/pytest_plugin/hooks.py` (`pytest_addoption`,
   `pytest_report_header`), `src/testerkit/models/project.py`
@@ -1653,11 +1693,19 @@ limits, params and sweeps; `pytest --sequence <id>` runs it; sidecars are gone.
      `Running without a sequence.` when the project has none, else
      `Running without a sequence. Available: <ids> — use pytest --sequence <name>`.
   5. Fill run column `sequence_id` (empty on bare runs).
-- **Do not:** add an env var for the flag; decide what explicit test paths
-  together with `--sequence` mean — **GAP-5**: write no rule and no test for
-  that combination, and report what the proven route does with it.
+  6. Narrowing (Y137): `--sequence <id>` together with test paths, `-k` or
+     `-m` keeps only the sequence's steps whose `test:` is in the given paths
+     (or that match `-k` / `-m`), plus every step they `requires:` (Y8).
+     Narrowing only removes steps: the sequence still decides order, params,
+     limits and which steps exist. Steps not run are recorded as not
+     selected (Y137); the `requires:` closure comes from L3b-2, so until
+     L3b-2 lands the narrowed run keeps only the matching steps. The
+     session line becomes `sequence:  <id>   (--sequence, narrowed by <paths | -k expr | -m expr>)` ‡
+     (e.g. `sequence buck, narrowed by tests/test_rail.py`). Phase rules unchanged.
+- **Do not:** add an env var for the flag; let narrowing add a step, change a
+  step's params or limits, or error on explicit paths (they narrow, never redefine).
 - **Run:** `timeout 300 uv run pytest tests/test_execution/test_sequence_selection.py -q`
-- **Done when:** each rule is tested; the tip prints once per session, including a multi-site session.
+- **Done when:** each rule is tested; the tip prints once per session, including a multi-site session; tests: `--sequence buck tests/test_rail.py` runs only matching steps plus their `requires:`, the others are recorded not selected, and the session line says narrowed; the same for `-k` and `-m`.
 - **Server pair:** none.
 - **STOP if:** pytest's public API cannot tell "no test paths were given".
 
@@ -1830,14 +1878,15 @@ limits, params and sweeps; `pytest --sequence <id>` runs it; sidecars are gone.
 - **Server pair:** S-0.
 - **STOP if:** `testerkit new-test` or any other command writes a sidecar.
 
-#### L3a-10 · `testerkit sequences list`; MCP and HTTP — sonnet
-- **Goal:** Y18, Y54; CLAUDE.md "MCP tools have HTTP equivalents".
-- **Files:** `src/testerkit/cli/sequences.py` (create; group `sequences`),
+#### L3a-10 · `testerkit sequence list` / `show`; MCP and HTTP — sonnet
+- **Goal:** Y18, Y54, Y136; CLAUDE.md "MCP tools have HTTP equivalents".
+- **Files:** `src/testerkit/cli/sequence.py` (create; group `sequence`),
   `src/testerkit/cli/__init__.py`, `src/testerkit/mcp/tools.py` (type
   `sequence` in list / get / save), `src/testerkit/mcp/server.py`,
   `src/testerkit/api/app.py` (`GET /sequences`), `tests/test_cli/`, `tests/test_api/`.
-- **Steps:** `sequences list` prints each id with its interface, e.g.
-  `buck(temp=25, vin=5.0)`; `--json` like the other list commands. The MCP list
+- **Steps:** `sequence list` prints each id with its interface, e.g.
+  `buck(temp=25, vin=5.0)`; `--json` like the other list commands.
+  `sequence show <name>` prints the sequence's steps and params. The MCP list
   and the HTTP route return the same data from one service function.
 - **Do not:** add a `--phase` filter (sequences carry no phase, Y18); add a UI page.
 - **Run:** `timeout 300 uv run pytest tests/test_cli tests/test_api -q -k sequence`; regenerate reference docs.
@@ -1927,7 +1976,9 @@ limits, params and sweeps; `pytest --sequence <id>` runs it; sidecars are gone.
   required call step must pass whole.
 - **Do not:** count passes from an earlier run; use a third-party dependency plugin.
 - **Run:** `timeout 300 uv run pytest tests/test_execution/test_sequence_requires.py -q`
-- **Done when:** each rule is tested, including `-k` pulling in a requirement.
+- **Done when:** each rule is tested, including `-k` pulling in a requirement
+  and `--sequence <id>` with test paths / `-k` / `-m` pulling in the
+  requirements of the steps that match (Y137, L3a-3 step 6).
 - **STOP if:** deselected items cannot be restored with public pytest API.
 
 #### L3b-3 · `on_fail` — sonnet
@@ -2130,9 +2181,12 @@ processes.
      same error → none fits: `ConfigError` naming the step that needs one.
   3. Session line `fixture:  <id>   (<why>)`; fill `fixture_definition`.
   4. This check replaces the mid-run failure in `_require_fixture_and_instruments`.
+  5. New commands (Y136): `testerkit fixture list` and `fixture show <name>`
+     in `src/testerkit/cli/fixture.py` (L6-9 adds `setup` and `check` to the
+     same group); `tests/test_cli/`.
 - **Do not:** add a `requires_fixture` key; pick by scanned serial.
-- **Run:** `timeout 300 uv run pytest tests/test_execution/test_fixture_selection.py tests/test_pytest_plugin_helpers.py -q`
-- **Done when:** the before/after §3.11 cases 1 and 2 are tests.
+- **Run:** `timeout 300 uv run pytest tests/test_execution/test_fixture_selection.py tests/test_pytest_plugin_helpers.py tests/test_cli -q -k "fixture"`
+- **Done when:** the before/after §3.11 cases 1 and 2 are tests; `fixture list` / `show` print in a test.
 - **STOP if:** "needs a fixture" cannot be derived before the first step runs for a test that asks for a connection by a computed name.
 
 #### L4-5 · `init` bench fixture, examples, fixtures UI — haiku
@@ -2274,9 +2328,13 @@ checked against it and a mismatch stops the run.
   definition was checked against one". Type synonyms in a file load with the
   synonym warning and are stored canonical (Y60, Y25). A role with neither
   `type` nor a `definition` that gives one = `ConfigError`.
+  New commands (Y136): `testerkit instrument list` and `instrument show <name>`
+  print definitions (not assets) in `src/testerkit/cli/catalog_cmd.py`
+  (the group N-5 renamed to `instrument`); `--json` like the other list commands.
 - **Do not:** rename the `generic_` files; make `type` enforced (it is advisory).
-- **Run:** `timeout 300 uv run pytest tests/test_catalog tests/test_matching tests/test_config -q`
-- **Done when:** shipped and example definitions load with no warning.
+- **Run:** `timeout 300 uv run pytest tests/test_catalog tests/test_matching tests/test_config tests/test_cli -q`
+- **Done when:** shipped and example definitions load with no warning;
+  `instrument list` / `show` print in a test.
 - **Server pair:** S-0.
 - **STOP if:** something in Python reads `scaffold` (Y106 says nothing does).
 
@@ -2347,6 +2405,28 @@ checked against it and a mismatch stops the run.
 - **Done when:** each page 0 critical; no page says "catalog" for a definition.
 - **STOP if:** a page documents option codes on an asset (Y107: not built).
 
+#### L5-7 · Observers: "protocol" → "driver library" — haiku
+- **Goal:** Y135. Run it before L5-6 so the docs card describes the final names.
+- **Files:** `src/testerkit/instruments/observer.py` (`detect_protocol` →
+  `detect_driver_library`; `get_observer_class(protocol)` →
+  `get_observer_class(driver_library)`; docstrings and comments "observer
+  protocol name" → "driver library name"), `src/testerkit/instruments/observers/`
+  (every plugin's `observer_protocols` attribute → `driver_libraries`; same
+  docstring wording), every caller (find with
+  `timeout 300 grep -rn "observer_protocols\|detect_protocol\|get_observer_class\|observer protocol" src tests docs examples`),
+  `tests/test_instruments/` (observer tests).
+- **Steps:** rename exactly the three identifiers and the phrase above. The
+  word "observer", `DriverObserver`, the `testerkit.observers` entry point and
+  all behaviour stay.
+- **Do not:** rename `DriverObserver`; change the entry point group; touch
+  discovery plugins (`DiscoveryProtocol` is a different thing, renamed in L6-8);
+  edit a page under `docs/` other than a literal rename of these names (L5-6 /
+  L6-10 own the prose).
+- **Run:** `timeout 300 uv run pytest tests/test_instruments -q -k "observer"`, then `tests/test_conventions.py`.
+- **Done when:** `timeout 300 grep -rn "observer_protocols\|detect_protocol\|observer protocol" src tests docs examples` returns nothing outside `docs/_internal/`; observer tests pass unchanged apart from the names.
+- **Server pair:** none.
+- **STOP if:** a published third-party observer plugin sets `observer_protocols` — report it (Y135 gives no alias).
+
 ### 14.3 Phase L6 — Assets
 
 After this phase: one physical copy of an instrument, fixture or station is an
@@ -2387,9 +2467,11 @@ the files.
 - **Files:** `src/testerkit/instruments/loader.py`
   (`resolve_station_instruments`, `find_instruments_dir`),
   `src/testerkit/instruments/lifecycle.py`, `instruments/pool.py`,
-  `src/testerkit/cli/instrument.py` (the `assets` group reads the new models),
+  `src/testerkit/cli/instrument.py` (the `asset` group reads the new models;
+  `asset show <serial>`, Y136),
   `src/testerkit/ui/pages/instruments/*`, `src/testerkit/mcp/tools.py`
-  (type `asset`), `src/testerkit/api/app.py` (asset responses),
+  (type `asset`), `src/testerkit/api/app.py` (asset responses on `/assets`,
+  Y134 (1)),
   `tests/test_instruments/test_loader.py`.
 - **Steps:** at connect, after L5-3's check, look up the asset whose
   `instrument:` is the role's definition or a definition it builds on, and
@@ -2473,38 +2555,44 @@ the files.
 - **Run:** `timeout 300 uv run pytest tests/test_fixtures tests/test_execution/test_sites.py -q`
 - **STOP if:** multi-site workers need the fixture's own instruments shared across sites.
 
-#### L6-8 · `testerkit station setup`; discovery `kind` — sonnet
-- **Goal:** Y68, Y70, Y102; the `station init` forbidden-shape fix.
+#### L6-8 · `testerkit station setup`; discovery base classes — sonnet
+- **Goal:** Y68, Y70 (behaviour), Y133 (two base classes, no `kind`), Y102; the `station init` forbidden-shape fix.
 - **Files:** `src/testerkit/cli/station.py` (replace `station_init` and
   `station_update` with `setup`), `src/testerkit/instruments/discovery/_base.py`
-  (`DiscoveryProtocol.kind = "instrument"`; `get_info(self, resource_name)`;
-  module `get_info(protocol, resource_name)`),
+  (`DiscoveryProtocol` → `InstrumentDiscovery`; new `FixtureDiscovery`; same
+  two methods `discover() -> list[str]` and `get_info(self, resource_name)
+  -> InstrumentInfo | None`; no `kind` attribute and no `types` list;
+  `__init_subclass__` registers a subclass that sets `name`, the base classes
+  set none; one registry; module `get_info(protocol, resource_name)`),
   `instruments/discovery/visa.py`, `lxi.py`, `ni.py`, `serial.py`,
   `src/testerkit/cli/discover_cmd.py`, `src/testerkit/mcp/tools.py`
   (`discover_tool`), `tests/test_cli/`, `tests/test_discovery/`.
-- **Steps:** `station setup` scans every installed discovery plugin of kind
-  `instrument`; asks only what a scan cannot know (role names, which station,
+- **Steps:** `station setup` scans every registered discovery plugin that is
+  an `InstrumentDiscovery` subclass (`isinstance` filter; entry point group
+  `testerkit.discovery` unchanged); the type of each answering model comes
+  from its definition (no `types` list); asks only what a scan cannot know (role names, which station,
   calibration dates — each skippable). It writes through the store:
   `stations/<id>.yaml` (roles with `type`, `definition`, `resource_name`);
   `instruments/<id>.yaml` with `manufacturer`, `model`, `type` only when an
   answering model has no definition in the project or shipped; an
   `assets/<any>.yaml` only for per-copy facts. A re-run shows the differences
   and writes only those after confirmation; it never rewrites a whole file.
-- **Do not:** write `station:` / `resources:` wrapper keys; write a `scaffold` flag; name the command `testerkit setup`.
+- **Do not:** write `station:` / `resources:` wrapper keys; write a `scaffold` flag; name the command `testerkit setup`; add a `kind`, `type`, `discovers` or `types` attribute to a plugin.
 - **Run:** `timeout 300 uv run pytest tests/test_cli tests/test_discovery tests/test_instruments/test_discovery.py -q`
-- **Done when:** every file `station setup` writes passes `testerkit validate`; `station init` and `station update` are unknown commands.
+- **Done when:** every file `station setup` writes passes `testerkit validate`; `station init` and `station update` are unknown commands; a plugin subclassing `InstrumentDiscovery` with a `name` appears in `testerkit discover`; `DiscoveryProtocol` and `.kind` appear nowhere in `src/`.
 - **STOP if:** a third-party discovery plugin signature is part of a published entry-point contract with keyword use of `resource=`.
 
 #### L6-9 · `station check`, `fixture setup`, `fixture check` — sonnet
 - **Goal:** Y126, Y68.
 - **Files:** `src/testerkit/cli/station.py` (`station_validate` → `check`; no
-  `--strict`), `src/testerkit/cli/fixture.py` (create; group `fixture`),
-  `src/testerkit/cli/__init__.py`, `tests/test_cli/`.
+  `--strict`), `src/testerkit/cli/fixture.py` (exists from L4-4; add `setup`
+  and `check` to group `fixture`), `tests/test_cli/`.
 - **Steps:** `station check` runs the connect-time checks without tests:
-  identity vs definition, pins, asset lookup, calibration facts. `fixture setup <id>`
-  does for an active fixture what `station setup` does (plugins of kind
-  `fixture`, then instrument plugins for its built-in instruments).
-  `fixture check` is the fixture's `station check`.
+  identity vs definition, pins, asset lookup, calibration facts. `fixture setup <name>`
+  does for an active fixture what `station setup` does (the `FixtureDiscovery`
+  plugins, then the `InstrumentDiscovery` plugins for its built-in
+  instruments; Y133). `fixture check <name>` is the fixture's `station check`.
+  All four are subcommands of the singular groups (Y136).
 - **Run:** `timeout 300 uv run pytest tests/test_cli -q -k "station or fixture"`; regenerate reference docs.
 - **STOP if:** `fixture check` needs behaviour no row describes beyond "the hardware is what the files say".
 
@@ -2514,7 +2602,8 @@ the files.
   `docs/concepts/configuration/stations.md` (definition vs asset; where an
   instrument belongs), `docs/concepts/configuration/fixtures.md` (serialized
   and active fixtures — the advanced tier, after the wiring content),
-  `docs/integration/runtime/instruments.md` (discovery `kind`),
+  `docs/integration/runtime/instruments.md` (the two discovery base classes,
+  Y133; observers say "driver library", Y135),
   `docs/reference/operator-ui/instruments.md`.
 - **Example:** `examples/06-station-instruments/assets/generic_psu_SIM-PSU-001.yaml`
   (create, as before/after §3.4); it must pass `testerkit validate`.
@@ -2634,13 +2723,13 @@ fixture and sequence and overrides that sequence's steps by path.
 - **Run:** `timeout 300 uv run pytest tests/test_execution/test_phase_and_mocks.py tests/test_execution/test_auto_answers.py -q`
 - **STOP if:** demotion to `development` would let a profile's stricter settings be skipped silently.
 
-#### L7-6 · `profiles list` / `show`; MCP, HTTP, UI — sonnet
-- **Goal:** Y18, Y35, Y125, Y131 (effective marks listed), Y94 (what each key matched).
-- **Files:** `src/testerkit/cli/profiles.py` (create), `src/testerkit/cli/__init__.py`,
+#### L7-6 · `profile list` / `show`; MCP, HTTP, UI — sonnet
+- **Goal:** Y18, Y35, Y125, Y131 (effective marks listed), Y94 (what each key matched), Y136 (singular group).
+- **Files:** `src/testerkit/cli/profile.py` (create; group `profile`), `src/testerkit/cli/__init__.py`,
   `src/testerkit/mcp/tools.py` (type `profile`), `src/testerkit/api/app.py`
   (`GET /profiles`, `GET /profiles/{name}`), `src/testerkit/ui/pages/profiles/*`,
   `tests/test_cli/`, `tests/test_api/`, `tests/test_ui/`.
-- **Steps:** `profiles list [--test-phase] [--sequence]`. `profiles show <name>`
+- **Steps:** `profile list [--test-phase] [--sequence]`. `profile show <name>`
   takes no `--sequence`: for a bound profile it prints the sequence, each
   step's resolved values with their origin (code / sequence default / calling
   step / step / profile), the effective marks per test, and what each `steps:`
@@ -2908,7 +2997,7 @@ are owner-approved cloud operations outside this plan.
 | S-0 | every card whose pair says S-0 | — | Run the server's targeted suite against the staged testerkit tree (what the hook runs). No change expected; a failure is a STOP on the testerkit card. First use: record the server suite's chunk list and timings. |
 | S-1 | N-1 … N-4 | `testerkit_server/config_scan.py`, `tests/` for it | The scan reads project `instruments/` through `find_catalog_dirs` and still skips the bundled root; definitions carry no `id` key in their dump (use the returned id); kind names `instrument` / `asset`. |
 | S-2 | D-1 … D-4, D-6, D-7 | `testerkit_server/runs_backend.py`, `firestore_serving.py`, `firestore_store.py`, `firestore_indexes.py`, `metric_views.py`, `metrics_views_parity.py`, `query_service.py`, `menus_serving.py`, `bq_loader.py`, `bq_schema.py`, `saas_app.py`, `app.py`, `run_ingest.py`, `steps_backend.py`, `measurements_backend.py`, `facts_derive.py`, `test_scan.py`; `web/lib/server-data.ts`, `web/lib/run-detail-map.ts`, `web/lib/demo-data.ts`, `web/lib/live/live-rows.ts`, `web/lib/live/live-list.ts`, `web/app/runs/`, `web/app/page.tsx`, `web/app/measurements/`, `web/app/tests/`, `web/components/`; `tests/` | Apply the phase-D rename table wherever the server names a column or field itself (most shapes are imported and follow). First/latest key = `(uut_part_number, uut_serial_number, test_phase, sequence_id)`. Old-epoch objects are refused the same way the local store refuses them. `test_scan.py` keeps `step_path` as the join. |
-| S-3 | D-5 | `testerkit_server/channels_backend.py`, `channels_firestore.py`, `live_channels.py`, `channels_display.py`; `web/lib/live/live-channels.ts`, `web/app/channels/` | Channel column `resource` → `instrument_resource_name`. The files table's `resource` column waits on GAP-2. |
+| S-3 | D-5 | `testerkit_server/channels_backend.py`, `channels_firestore.py`, `live_channels.py`, `channels_display.py`; `web/lib/live/live-channels.ts`, `web/app/channels/` | Channel column `resource` → `instrument_resource_name`; the files table's `resource` column → `instrument_resource_name` too (Y134 (2)), and the files store follows `FILES` `"0.2"` (D-6). |
 | S-4 | L7-1, L9-1 | `testerkit_server/config_scan.py`, `config_cache_firestore.py`, `saas_app.py` (`/config/*`); `web/app/profiles/`, `web/app/instruments/`, `web/app/fixtures/`, `web/components/ConfigDetailTabs.tsx` | Config pages read the new shapes: profiles (flat keys, `sequence`, `steps` by path), instrument definitions, fixtures; add sequences to the scan only if the existing config model has a kind for them — otherwise STOP and report. |
 | S-5 | L9-2 | `web/app/runs/`, `web/app/runs/[runId]/page.tsx`, `web/lib/server-data.ts` | Show `sequence_id`, `profile_id`, `*_definition` + `*_serial_number`, `uut_identity_source`, `step_type`; group first/latest by sequence. |
 
@@ -2988,16 +3077,18 @@ the owner before anything else.
 
 **Owner gates: none.** Every design decision is made (design §10).
 
-**Gaps found — owner decision needed.** Each blocks only the line named; the
-cards leave that line untouched and do not choose.
+**Open gaps: none.** GAP-1 … GAP-5 were found while writing this plan and
+resolved by the owner on 2026-11-23 (decision-log rows Y133–Y137); each card
+named in the "Applied in" column carries the answer. The original gap text
+is kept below as the record.
 
-| # | Gap | Evidence | Blocks |
-|---|---|---|---|
-| GAP-1 | **Command and route spelling.** The design writes `testerkit station setup` / `station check` / `fixture setup` / `fixture check` (singular group, Y68, Y126) and `testerkit stations list`, `sequences list`, `profiles list` (plural group, Y56, Y18). Following both literally gives two groups, `station` and `stations`. Separately, no row names the HTTP paths that today sit under `/instruments/catalog/…` and `/instruments/assets…` (Y87 covers CLI commands and MCP kinds only), and the folder rule would put definitions at `/instruments/{id}` beside the existing `/instruments/types`. | Y56, Y68, Y126, Y18, Y87, Y117(8); `src/testerkit/api/app.py` | The plural/singular choice in L1-4, L6-8, L6-9 (cards use the design's literal names meanwhile); the four HTTP paths in §5.4 (unchanged meanwhile). |
-| GAP-2 | **File-artifact `resource` field.** Y57 lists "cloud files column" under `resource_name`; Y102 names the identically shaped channel field `instrument_resource_name` because it sits beside `instrument_role`. The local file record (`FileArtifactMetadata.resource`, beside `instrument_role`) is named by neither row. | Y57, Y102; `src/testerkit/data/files/models.py:50-51`; `testerkit-server/testerkit_server/files_backend.py` | The file-record rename in D-5 / S-3 and whether `FILES` joins the epoch bump in D-6. |
-| GAP-3 | **Vector events and the discovered-steps list.** Y113 says step events drop the code-identity fields (`node_id`, `file`, `module`, `class_name`, `function`). `VectorStarted.node_id`, `VectorEnded.node_id` and the per-item keys of `StepsDiscovered.items` (the same five names plus markers) are not step events and are not named. | Y113, Y76; `src/testerkit/data/events.py:654-726` | Those three shapes in D-2. |
-| GAP-4 | **A class's group row.** Y76 adds `step_type` (`test` / `sequence` / `prompt`) and `step_target`; before/after §4.2 gives values for a class *method* in a plain pytest run but not for the class's own group row. Y13 ("a class is a sequence written in code") suggests `sequence` with the class's node id, but no row says so. | Y13, Y76; before/after §4.2 | `step_type` / `step_target` on class container rows in D-2 (null meanwhile). |
-| GAP-5 | **`--sequence` together with explicit test paths.** Y21 says a sequence applies with `--sequence`, or with no test paths and `default_sequence`. It does not say what `pytest --sequence buck tests/test_x.py` does (error, ignore the paths, or run both). `-k` with a sequence is covered (Y8). | Y21, Y8, Y119 | One rule and its test in L3a-3. |
+| # | Gap | Evidence | Blocks (before) | Resolved by | Applied in |
+|---|---|---|---|---|---|
+| GAP-1 | **Command and route spelling.** The design writes `testerkit station setup` / `station check` / `fixture setup` / `fixture check` (singular group, Y68, Y126) and `testerkit stations list`, `sequences list`, `profiles list` (plural group, Y56, Y18). Following both literally gives two groups, `station` and `stations`. Separately, no row names the HTTP paths that today sit under `/instruments/catalog/…` and `/instruments/assets…` (Y87 covers CLI commands and MCP kinds only), and the folder rule would put definitions at `/instruments/{id}` beside the existing `/instruments/types`. | Y56, Y68, Y126, Y18, Y87, Y117(8); `src/testerkit/api/app.py` | The plural/singular choice in L1-4, L6-8, L6-9 (cards use the design's literal names meanwhile); the four HTTP paths in §5.4 (unchanged meanwhile). | **Resolved.** Y136 (one singular group per kind, verbs as subcommands), Y134 (1) (routes follow the folders) | §5.1, §5.4, N-5, L1-4, L2-1, L3a-10, L4-4, L5-1, L6-2, L6-9, L7-6 |
+| GAP-2 | **File-artifact `resource` field.** Y57 lists "cloud files column" under `resource_name`; Y102 names the identically shaped channel field `instrument_resource_name` because it sits beside `instrument_role`. The local file record (`FileArtifactMetadata.resource`, beside `instrument_role`) is named by neither row. | Y57, Y102; `src/testerkit/data/files/models.py:50-51`; `testerkit-server/testerkit_server/files_backend.py` | The file-record rename in D-5 / S-3 and whether `FILES` joins the epoch bump in D-6. | **Resolved.** Y134 (2): `instrument_resource_name` (the `FILES` stamp move is ‡, from Y52) | D-5, D-6, S-3 |
+| GAP-3 | **Vector events and the discovered-steps list.** Y113 says step events drop the code-identity fields (`node_id`, `file`, `module`, `class_name`, `function`). `VectorStarted.node_id`, `VectorEnded.node_id` and the per-item keys of `StepsDiscovered.items` (the same five names plus markers) are not step events and are not named. | Y113, Y76; `src/testerkit/data/events.py:654-726` | Those three shapes in D-2. | **Resolved.** Y134 (3): `step_target`, code-identity fields dropped | D-2 |
+| GAP-4 | **A class's group row.** Y76 adds `step_type` (`test` / `sequence` / `prompt`) and `step_target`; before/after §4.2 gives values for a class *method* in a plain pytest run but not for the class's own group row. Y13 ("a class is a sequence written in code") suggests `sequence` with the class's node id, but no row says so. | Y13, Y76; before/after §4.2 | `step_type` / `step_target` on class container rows in D-2 (null meanwhile). | **Resolved.** Y134 (4): `step_type: sequence`, `step_target` = the class's node id | D-2 |
+| GAP-5 | **`--sequence` together with explicit test paths.** Y21 says a sequence applies with `--sequence`, or with no test paths and `default_sequence`. It does not say what `pytest --sequence buck tests/test_x.py` does (error, ignore the paths, or run both). `-k` with a sequence is covered (Y8). | Y21, Y8, Y119 | One rule and its test in L3a-3. | **Resolved.** Y137: paths / `-k` / `-m` narrow the sequence | L3a-3, L3b-2 |
 
 ---
 
@@ -3039,7 +3130,7 @@ cards leave that line untouched and do not choose.
 7. **Names-and-units contents.** L2-4 authors data (‡); the 102-name source is
    a git-ignored research note in the main checkout.
 8. **Where the vector preview prints.** L3a-7 puts it in `testerkit validate`
-   output and L7-6 in `profiles show`; the design fixes the content, not the
+   output and L7-6 in `profile show`; the design fixes the content, not the
    place (‡).
 9. **Example and docs folder names.** `04-sequence`, `06-station-instruments`,
    `docs/reference/instruments/`, `docs/how-to/instruments/` are chosen here
@@ -3079,3 +3170,4 @@ cards leave that line untouched and do not choose.
 | Date | Card | Who | Result |
 |---|---|---|---|
 | 2026-11-23 | — | planner | Plan rewritten against Y1–Y132; awaiting owner approval. 5 gaps listed in §19. |
+| 2026-11-23 | — | planner | Owner resolved GAP-1 … GAP-5 (Y133–Y137). Cards updated: §5.1, §5.4, N-5, D-2, D-5, D-6, S-3, L1-4, L2-1, L3a-3, L3a-10, L3b-2, L4-4, L5-1, L6-2, L6-8, L6-9, L6-10, L7-6; new card L5-7 (observer rename, Y135; total 125). No open gaps. Y133 (discovery base classes) is in L6-8. |
