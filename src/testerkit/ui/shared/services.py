@@ -1,6 +1,6 @@
 """Data services for UI - business logic wrappers over testerkit.store.
 
-NO direct yaml.safe_load or Path I/O here — all persistence goes through testerkit.store.
+NO direct YAML parsing or Path I/O here — all persistence goes through testerkit.store.
 """
 
 from datetime import datetime
@@ -37,6 +37,7 @@ from testerkit.store import (
     load_part,
     load_project_config,
     normalize_and_check_instrument_types,
+    read_yaml,
 )
 from testerkit.store import (
     get_catalog_entry as store_get_catalog_entry,
@@ -885,9 +886,7 @@ def _sidecar_test_names(yaml_path: Path) -> set[str]:
     if not yaml_path.exists():
         return set()
     try:
-        import yaml as _yaml
-
-        data = _yaml.safe_load(yaml_path.read_text()) or {}
+        data = read_yaml(yaml_path)
     except (OSError, ValueError):
         return set()
     tests_block = data.get("tests") if isinstance(data, dict) else None

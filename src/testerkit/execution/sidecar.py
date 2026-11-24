@@ -23,8 +23,6 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-import yaml
-
 from testerkit.execution._state import (
     get_active_part_context,
     get_active_profile,
@@ -36,7 +34,7 @@ from testerkit.models.test_config import (
     SidecarConfig,
     TestEntry,
 )
-from testerkit.store import expand_ranges
+from testerkit.store import read_yaml
 
 if TYPE_CHECKING:
     from testerkit.models.project import ProfileConfig
@@ -55,13 +53,11 @@ def load_sidecar(module_file: Path) -> SidecarConfig | None:
     yaml_path = module_file.with_suffix(".yaml")
     if not yaml_path.exists():
         return None
-    with yaml_path.open() as fh:
-        data = yaml.safe_load(fh) or {}
+    data = read_yaml(yaml_path)
     if not isinstance(data, dict):
         raise ValueError(
             f"{yaml_path} must contain a mapping at the top level; got {type(data).__name__}"
         )
-    data = expand_ranges(data)
     return SidecarConfig.model_validate(data)
 
 

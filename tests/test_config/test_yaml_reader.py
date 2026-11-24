@@ -9,7 +9,7 @@ from click.testing import CliRunner
 
 from testerkit.cli.validate import validate
 from testerkit.config_errors import ConfigError
-from testerkit.store import format_file_inplace, read_yaml, read_yaml_line
+from testerkit.store import format_file_inplace, read_yaml, read_yaml_line, remove_project_key
 
 
 def _write(path: Path, content: str) -> Path:
@@ -73,3 +73,18 @@ class TestReadYamlLine:
         assert read_yaml_line(path, ["l", 5]) is None
         assert read_yaml_line(path, ["a", "b", "c"]) is None
         assert read_yaml_line(path, ["missing"]) is None
+
+
+class TestRemoveProjectKey:
+    def test_removes_key_and_keeps_comments(self, tmp_path: Path) -> None:
+        path = _write(tmp_path / "testerkit.yaml", "# keep me\nname: p\ndata_dir: data\n")
+        assert remove_project_key(path, "data_dir") is True
+        text = path.read_text()
+        assert "# keep me" in text
+        assert "data_dir" not in text
+        assert "name: p" in text
+
+    def test_absent_key_leaves_file_untouched(self, tmp_path: Path) -> None:
+        path = _write(tmp_path / "testerkit.yaml", "name: p\n")
+        assert remove_project_key(path, "data_dir") is False
+        assert path.read_text() == "name: p\n"

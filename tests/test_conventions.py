@@ -125,6 +125,30 @@ def test_no_hardcoded_platformdirs_paths():
         )
 
 
+_RAW_YAML_IO = re.compile(r"yaml\.(safe_load|load\(|dump|safe_dump)|\bYAML\(")
+
+
+def test_all_yaml_io_goes_through_store():
+    """No module under ``src/testerkit`` reads or writes YAML except ``store.py``.
+
+    Every read goes through ``store.read_yaml`` (strict: duplicate keys
+    are an error) and every write through ``store.dump_yaml``.
+    """
+    store_path = (_REPO_ROOT / "src" / "testerkit" / "store.py").resolve()
+    offenders: list[tuple[Path, int, str]] = []
+    for path in sorted((_REPO_ROOT / "src" / "testerkit").rglob("*.py")):
+        if path.resolve() == store_path:
+            continue
+        for lineno, line in enumerate(path.read_text().splitlines(), start=1):
+            if _is_doc_line(line):
+                continue
+            if _RAW_YAML_IO.search(line):
+                offenders.append((path.relative_to(_REPO_ROOT), lineno, line.strip()))
+    if offenders:
+        msg = "\n".join(f"  {p}:{n}  {line}" for p, n, line in offenders)
+        pytest.fail("YAML must be read and written through testerkit.store:\n" + msg)
+
+
 def test_query_clients_read_daemon_not_parquet():
     """Query clients read the daemon index — never re-read parquet.
 

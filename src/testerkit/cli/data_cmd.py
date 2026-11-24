@@ -210,9 +210,8 @@ def data_promote(include_starter: bool, dry_run: bool, with_events: bool) -> Non
     """
     import shutil
 
-    from ruamel.yaml import YAML
-
     from testerkit.connect import _find_project_config
+    from testerkit.store import remove_project_key
 
     found = _find_project_config()
     if not found:
@@ -300,17 +299,10 @@ def data_promote(include_starter: bool, dry_run: bool, with_events: bool) -> Non
         click.echo("Carried each run's session event timeline (--with-events).")
 
     # Update testerkit.yaml — drop the data_dir override so future runs
-    # and queries from this project use the global store. Uses ruamel
-    # to preserve formatting + comments.
+    # and queries from this project use the global store. The store
+    # preserves formatting + comments.
     testerkit_yaml = project_root / "testerkit.yaml"
-    yaml = YAML()
-    yaml.preserve_quotes = True
-    with testerkit_yaml.open() as f:
-        doc = yaml.load(f)
-    if "data_dir" in doc:
-        del doc["data_dir"]
-        with testerkit_yaml.open("w") as f:
-            yaml.dump(doc, f)
+    if remove_project_key(testerkit_yaml, "data_dir"):
         try:
             display_path = testerkit_yaml.relative_to(Path.cwd())
         except ValueError:

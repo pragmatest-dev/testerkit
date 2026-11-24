@@ -6,9 +6,9 @@ using an ECharts interactive graph as the design surface.
 
 from __future__ import annotations
 
-import yaml
 from nicegui import ui
 
+from testerkit.store import dump_yaml
 from testerkit.ui.pages.designer.graph import build_graph_option
 from testerkit.ui.pages.designer.matching import (
     auto_suggest_connections,
@@ -448,7 +448,7 @@ def _rebuild_station_type_tab(state, container) -> None:
             return
 
         data = state.to_station_type_yaml()
-        yaml_str = yaml.dump(data, default_flow_style=False, sort_keys=False)
+        yaml_str = dump_yaml(data)
         ui.code(yaml_str, language="yaml").classes("w-full")
 
 
@@ -461,7 +461,7 @@ def _rebuild_yaml_tab(state, container) -> None:
             return
 
         data = state.to_fixture_yaml()
-        yaml_str = yaml.dump(data, default_flow_style=False, sort_keys=False)
+        yaml_str = dump_yaml(data)
         ui.code(yaml_str, language="yaml").classes("w-full")
 
 

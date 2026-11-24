@@ -1,8 +1,8 @@
 """Profile detail page — view one profile's resolved YAML + extends chain."""
 
-import yaml
 from nicegui import ui
 
+from testerkit.store import dump_yaml
 from testerkit.ui.shared.components import page_layout
 from testerkit.ui.shared.layout import create_layout
 from testerkit.ui.shared.services import discover_profiles, load_profile_config
@@ -78,11 +78,7 @@ def profile_detail_page(name: str):
                     "text-xs text-slate-500"
                 )
             with ui.card_section():
-                yaml_text = yaml.safe_dump(
-                    profile.model_dump(exclude_none=True),
-                    sort_keys=False,
-                    default_flow_style=False,
-                )
+                yaml_text = dump_yaml(profile.model_dump(exclude_none=True))
                 ui.code(yaml_text, language="yaml").classes("w-full")
 
         with ui.row().classes("mt-2"):

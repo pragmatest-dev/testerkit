@@ -164,6 +164,7 @@ __all__ = [
     "format_file_inplace",
     "read_yaml",
     "read_yaml_line",
+    "remove_project_key",
     # Generic helpers
     "detect_file_type",
     "expand_ranges",
@@ -1636,6 +1637,23 @@ def _fmt_apply_style(data: Any, key: str | None = None) -> Any:
             cs.fa.set_flow_style()
         return cs
     return _fmt_quote_if_needed(data)
+
+
+def remove_project_key(path: Path, key: str) -> bool:
+    """Remove a top-level ``key`` from a project YAML file, keeping comments.
+
+    Returns True if the key was present (and the file was rewritten).
+    """
+    ry = YAML()
+    ry.preserve_quotes = True
+    with path.open() as f:
+        doc = ry.load(f)
+    if key not in doc:
+        return False
+    del doc[key]
+    with path.open("w") as f:
+        ry.dump(doc, f)
+    return True
 
 
 def dump_yaml(data: dict[str, Any]) -> str:

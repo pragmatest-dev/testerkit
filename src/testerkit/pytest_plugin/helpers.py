@@ -18,9 +18,11 @@ from typing import Any
 import pytest
 import yaml
 
+from testerkit.config_errors import ConfigError
 from testerkit.execution._state import get_active_profile
 from testerkit.execution.profiles import load_project_defaults
 from testerkit.execution.site_runner import is_worker_mode
+from testerkit.store import read_yaml
 
 
 def config_search_roots(config) -> list[Path]:
@@ -79,9 +81,8 @@ def _hostname_match_station(config) -> Path | None:
             continue
         for yaml_path in stations_dir.glob("*.yaml"):
             try:
-                with yaml_path.open() as fh:
-                    data = yaml.safe_load(fh) or {}
-            except (OSError, yaml.YAMLError):
+                data = read_yaml(yaml_path)
+            except (OSError, yaml.YAMLError, ConfigError):
                 continue
             if not isinstance(data, dict):
                 continue
@@ -162,9 +163,8 @@ def _read_id_from_yaml(path: Path) -> str:
     bugs.
     """
     try:
-        with path.open() as fh:
-            data = yaml.safe_load(fh) or {}
-    except (OSError, yaml.YAMLError) as exc:
+        data = read_yaml(path)
+    except (OSError, yaml.YAMLError, ConfigError) as exc:
         warnings.warn(
             f"Could not read {path}: {exc}. Falling back to file stem {path.stem!r} as id.",
             stacklevel=2,
