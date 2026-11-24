@@ -57,7 +57,6 @@ from testerkit.execution.audit import audit_traceability
 from testerkit.execution.cascade import cascade_for, find_unmatched_profile_keys
 from testerkit.execution.profiles import (
     ProfileError,
-    apply_profile_addopts_env,
     collect_profile_facet_keys,
     facet_key_to_cli_flag,
     install_active_profile,
@@ -291,7 +290,7 @@ def pytest_configure(config):
 
 
 def pytest_report_header(config):
-    """Show testerkit results location (and active profile's composed addopts) in the header."""
+    """Show testerkit results location and the active profile in the header."""
     from testerkit.data.data_dir import resolve_data_dir
 
     data_dir = config.getoption("--data-dir", default=None)
@@ -306,11 +305,7 @@ def pytest_report_header(config):
 
     profile_name = get_active_profile_name()
     if profile_name:
-        composed = os.environ.get("PYTEST_ADDOPTS", "").strip()
-        if composed:
-            lines.append(f"testerkit: profile={profile_name} addopts={composed!r}")
-        else:
-            lines.append(f"testerkit: profile={profile_name}")
+        lines.append(f"testerkit: profile={profile_name}")
 
     return lines
 
@@ -996,7 +991,7 @@ def pytest_sessionfinish(session, exitstatus):  # noqa: ARG001
 
 
 def pytest_load_initial_conftests(early_config, parser, args):
-    """Apply ``profile.pytest.addopts`` and force-on the assertion-pass hook.
+    """Force-on the assertion-pass hook.
 
     ``enable_assertion_pass_hook`` is an INI option that pytest's
     assertion rewriter consults to decide whether to fire
@@ -1027,8 +1022,6 @@ def pytest_load_initial_conftests(early_config, parser, args):
     _ = parser
     early_config._inicache["enable_assertion_pass_hook"] = True
     _enable_hook_in_rewriter_cache_key()
-    with _profile_errors_as_usage():
-        apply_profile_addopts_env(args)
 
 
 _TESTERKIT_REWRITER_TAG = "testerkit-asserthook-v1"

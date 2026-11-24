@@ -6,11 +6,13 @@ Unit tests for the pure resolver (``flatten_profile_chain``) and for
 
 from __future__ import annotations
 
+import textwrap
 from pathlib import Path
 from typing import Any
 
 import pytest
 
+from testerkit.config_errors import ConfigError
 from testerkit.execution.profiles import (
     ProfileError,
     flatten_profile_chain,
@@ -19,6 +21,8 @@ from testerkit.execution.profiles import (
 from testerkit.models.project import ProfileConfig, ProjectConfig
 from testerkit.models.test_config import MeasurementLimitConfig, SweepEntry, TestEntry
 from testerkit.store import load_project
+
+pytest_plugins = ["pytester"]
 
 
 def _make_project(profiles: dict[str, ProfileConfig]) -> ProjectConfig:
@@ -130,15 +134,18 @@ class TestFlattenProfileChain:
         merged = flatten_profile_chain("leaf", project)
         _assert_v_rail(merged.limits, tolerance_pct=1.0)
 
-    def test_runner_addopts_child_appends_to_parent(self) -> None:
-        parent = ProfileConfig(runner={"addopts": "--strict-markers"})
-        child = ProfileConfig(
-            extends="family",
-            runner={"addopts": "-p no:cacheprovider"},
-        )
-        project = _make_project({"family": parent, "leaf": child})
-        merged = flatten_profile_chain("leaf", project)
-        assert merged.runner.get("addopts") == "--strict-markers -p no:cacheprovider"
+    def test_profile_with_addopts_is_a_load_error(self) -> None:
+        profile = ProfileConfig(runner={"addopts": "--strict-markers"})
+        project = _make_project({"p": profile})
+        with pytest.raises(ConfigError) as exc:
+            flatten_profile_chain("p", project)
+        message = str(exc.value)
+        assert "addopts: a profile cannot carry pytest options" in message
+        assert (
+            "project-wide options go in pytest.ini or pyproject.toml "
+            "[tool.pytest.ini_options] addopts; per-run options "
+            "(-m, -k, -n, -x, --junitxml) go on the command line"
+        ) in message
 
     def test_runner_markexpr_and_keyword_child_wins_when_set(self) -> None:
         parent = ProfileConfig(runner={"markexpr": "not slow", "keyword": "rail"})
@@ -301,3 +308,24 @@ class TestProfilesDirLoader:
         assert leaf.extends == "family"
         merged = flatten_profile_chain("leaf", project)
         _assert_v_rail(merged.tests["test_rail"].limits, low=3.2, high=3.4)
+
+
+def test_report_header_profile_line_has_no_pytest_options(pytester: pytest.Pytester) -> None:
+    pytester.makeini(
+        textwrap.dedent(
+            """
+            [pytest]
+            addopts = -p no:testerkit -p testerkit.pytest_plugin
+            asyncio_default_fixture_loop_scope = function
+            """
+        )
+    )
+    pytester.makefile(
+        ".yaml",
+        testerkit="name: p\nprofiles:\n  prod:\n    facets: {test_phase: production}\n",
+    )
+    pytester.makepyfile(test_a="def test_a():\n    assert True\n")
+    result = pytester.runpytest("--test-profile=prod")
+    result.assert_outcomes(passed=1)
+    profile_lines = [line for line in result.stdout.lines if line.startswith("testerkit: profile")]
+    assert profile_lines == ["testerkit: profile=prod"]

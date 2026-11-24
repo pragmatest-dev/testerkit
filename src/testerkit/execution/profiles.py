@@ -25,6 +25,7 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from testerkit.config_errors import ConfigError
 from testerkit.execution._state import (
     set_active_facets,
     set_active_profile,
@@ -53,21 +54,20 @@ class PytestRunner(BaseModel):
     ``runner:`` block as ``dict[str, Any]`` (opaque, structurally
     validated only); the active runner plugin owns content validation
     via this Pydantic model. ``extra="forbid"`` catches typos in field
-    names (``addopst:`` instead of ``addopts:``) at session start with
+    names (``markexp:`` instead of ``markexpr:``) at session start with
     a clear error pointing at the offending field.
 
     Per-test scope (a future per-test ``runner:`` overlay thread) will
-    add policy that rejects session-only fields (``addopts``,
-    ``markexpr``, ``keyword``, ``plugins``, ``parallelism``) at
-    sub-profile scopes; for v1 the model just defines all valid
-    fields. ``markers`` is a list of single-key dicts (each entry is
-    one ecosystem marker like ``parametrize`` / ``flaky`` / ``skip``)
-    — pytest's stacking semantic stays for these.
+    add policy that rejects session-only fields (``markexpr``,
+    ``keyword``, ``plugins``, ``parallelism``) at sub-profile scopes;
+    for v1 the model just defines all valid fields. ``markers`` is a
+    list of single-key dicts (each entry is one ecosystem marker like
+    ``parametrize`` / ``flaky`` / ``skip``) — pytest's stacking
+    semantic stays for these.
     """
 
     model_config = ConfigDict(extra="forbid")
 
-    addopts: str | None = None
     markexpr: str | None = None
     keyword: str | None = None
     plugins: list[str] = Field(default_factory=list)
@@ -84,6 +84,16 @@ def validate_pytest_runner(block: dict[str, Any]) -> PytestRunner:
     block to fix. Empty input returns an empty (all-defaults)
     PytestRunner.
     """
+    if "addopts" in block:
+        raise ConfigError(
+            field="addopts",
+            problem="a profile cannot carry pytest options",
+            fix=(
+                "project-wide options go in pytest.ini or pyproject.toml "
+                "[tool.pytest.ini_options] addopts; per-run options "
+                "(-m, -k, -n, -x, --junitxml) go on the command line"
+            ),
+        )
     try:
         return PytestRunner.model_validate(block)
     except Exception as exc:  # pydantic.ValidationError — surface to user as UsageError
@@ -181,7 +191,6 @@ def flatten_profile_chain(leaf_name: str, project: ProjectConfig) -> ProfileConf
     chain.reverse()
 
     merged = ProfileConfig()
-    addopts_parts: list[str] = []
     markexpr: str | None = None
     keyword: str | None = None
     for profile in chain:
@@ -198,10 +207,8 @@ def flatten_profile_chain(leaf_name: str, project: ProjectConfig) -> ProfileConf
         if profile.verify_requires_limit is not None:
             merged.verify_requires_limit = profile.verify_requires_limit
         runner_block = dict(profile.runner)
-        # Validate to catch typos early; addopts is concatenated specially.
+        # Validate to catch typos early.
         runner = validate_pytest_runner(runner_block)
-        if runner.addopts:
-            addopts_parts.append(runner.addopts)
         if runner.markexpr is not None:
             markexpr = runner.markexpr
         if runner.keyword is not None:
@@ -209,7 +216,7 @@ def flatten_profile_chain(leaf_name: str, project: ProjectConfig) -> ProfileConf
         # Strip flat session fields we handle specially; remaining keys
         # (markers, timeout, plugins, parallelism) go through the
         # generic last-wins runner merge.
-        for k in ("addopts", "markexpr", "keyword"):
+        for k in ("markexpr", "keyword"):
             runner_block.pop(k, None)
         # Merge marker fields directly onto the ProfileConfig (it shares
         # TestEntry's flat shape); runner/tests merge separately.
@@ -226,8 +233,6 @@ def flatten_profile_chain(leaf_name: str, project: ProjectConfig) -> ProfileConf
         _merge_entry_into(merged, scratch)
         merged.tests = _merge_test_entries(merged.tests, profile.tests)
 
-    if addopts_parts:
-        merged.runner["addopts"] = " ".join(addopts_parts)
     if markexpr is not None:
         merged.runner["markexpr"] = markexpr
     if keyword is not None:
@@ -438,52 +443,6 @@ def parse_flag_from_args(args, flag: str) -> str | None:
         if tok.startswith(f"{flag}="):
             return tok.split("=", 1)[1]
     return None
-
-
-def apply_profile_addopts_env(args) -> None:
-    """Apply ``profile.runner.addopts`` via ``PYTEST_ADDOPTS`` before collection.
-
-    Setting ``PYTEST_ADDOPTS`` at this stage is the pytest-blessed path
-    for injecting CLI tokens — equivalent to exporting the variable in
-    the shell. Downstream plugins (pytest-rerunfailures, pytest-xdist,
-    pytest-timeout) see the tokens during their own configure phase.
-    Mutating ``config.option.*`` later is too fragile when plugins
-    register their own option handlers.
-    """
-    # Scan args directly — our options aren't registered on early_config yet.
-    profile_name = parse_flag_from_args(args, "--test-profile") or os.environ.get(
-        "TESTERKIT_TEST_PROFILE"
-    )
-    no_profile = "--no-test-profile" in args
-
-    project = load_project_defaults()
-    facet_flags: dict[str, str] = {}
-    for key in collect_profile_facet_keys(project):
-        value = parse_flag_from_args(args, facet_key_to_cli_flag(key))
-        if value:
-            facet_flags[key] = value
-
-    # Apply default_profile when nothing else selected one. We don't raise
-    # here on missing default — pytest_configure surfaces that with a
-    # cleaner traceback.
-    if not profile_name and not facet_flags and not no_profile and project.default_profile:
-        profile_name = project.default_profile
-
-    if not profile_name and not facet_flags:
-        return
-    try:
-        _, profile, _ = resolve_active_profile(profile_name, facet_flags, project)
-    except ProfileError:
-        # Let pytest_configure surface the error with a clean stacktrace.
-        return
-    if profile is None:
-        return
-    runner = validate_pytest_runner(profile.runner)
-    if not runner.addopts:
-        return
-    existing = os.environ.get("PYTEST_ADDOPTS", "").strip()
-    merged = f"{existing} {runner.addopts}".strip()
-    os.environ["PYTEST_ADDOPTS"] = merged
 
 
 def required_input_key_to_cli_flag(key: str) -> str:
