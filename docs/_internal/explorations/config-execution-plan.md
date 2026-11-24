@@ -1698,7 +1698,9 @@ limits, params and sweeps; `pytest --sequence <id>` runs it; sidecars are gone.
      (or that match `-k` / `-m`), plus every step they `requires:` (Y8).
      Narrowing only removes steps: the sequence still decides order, params,
      limits and which steps exist. Steps not run are recorded as not
-     selected (Y137); the `requires:` closure comes from L3b-2, so until
+     selected (Y137): each appears as a step row with outcome `SKIPPED`
+     and reason `not selected (narrowed by <what>)` — no new outcome, no
+     new column (Y138); the `requires:` closure comes from L3b-2, so until
      L3b-2 lands the narrowed run keeps only the matching steps. The
      session line becomes `sequence:  <id>   (--sequence, narrowed by <paths | -k expr | -m expr>)` ‡
      (e.g. `sequence buck, narrowed by tests/test_rail.py`). Phase rules unchanged.
