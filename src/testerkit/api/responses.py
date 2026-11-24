@@ -174,7 +174,6 @@ class InstrumentAssetsResponse(BaseModel):
     """``GET /instruments/assets`` — physical-device asset files."""
 
     assets: list[dict[str, Any]]
-    count: int
     problems: list[ConfigProblem]
 
 

@@ -2,10 +2,12 @@
 
 from nicegui import ui
 
+from testerkit.config_errors import ConfigError
 from testerkit.ui.shared.components import (
     AutoSaver,
     labeled_input,
     labeled_textarea,
+    render_definition_error,
     setup_hash_sync_for_tabs,
 )
 from testerkit.ui.shared.layout import create_layout
@@ -18,7 +20,12 @@ from testerkit.ui.shared.services import (
 @ui.page("/instruments/{instrument_type}/edit")
 def instrument_edit_page(instrument_type: str):
     """Instrument definition edit page."""
-    entry = load_catalog_entry_by_type(instrument_type)
+    try:
+        entry = load_catalog_entry_by_type(instrument_type)
+    except ConfigError as exc:
+        create_layout("Edit Instrument")
+        render_definition_error(exc)
+        return
 
     if entry:
         create_layout(f"Edit {entry.name or instrument_type}")

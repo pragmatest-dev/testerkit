@@ -4,7 +4,8 @@ from collections.abc import Callable
 
 from nicegui import ui
 
-from testerkit.ui.shared.components import validate_resource_id
+from testerkit.config_errors import ConfigError
+from testerkit.ui.shared.components import render_definition_error, validate_resource_id
 from testerkit.ui.shared.layout import create_layout
 from testerkit.ui.shared.services import (
     create_station,
@@ -20,10 +21,12 @@ def new_station_page():
     create_layout("New Station")
 
     # Get existing station IDs to check for duplicates
-    existing_ids = {s.id for s in discover_stations()}
-
-    # Get available instrument types
-    instrument_types = discover_instrument_types()
+    try:
+        existing_ids = {s.id for s in discover_stations()}
+        instrument_types = discover_instrument_types()
+    except ConfigError as exc:
+        render_definition_error(exc)
+        return
     type_options = {t.type: t.name or t.type for t in instrument_types}
 
     # Form state

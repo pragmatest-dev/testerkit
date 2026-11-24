@@ -6,7 +6,8 @@ from nicegui import ui
 
 from testerkit.api.models import LaunchRequest
 from testerkit.api.runner import get_runner
-from testerkit.ui.shared.components import push_url_state
+from testerkit.config_errors import ConfigError
+from testerkit.ui.shared.components import push_url_state, render_definition_error
 from testerkit.ui.shared.layout import create_layout
 from testerkit.ui.shared.services import (
     discover_parts,
@@ -33,10 +34,15 @@ def launch_page(part: str = "", station: str = "", test_profile: str = "", mock:
     """
     create_layout("Launch Test")
 
-    parts = discover_parts()
-    all_stations = discover_stations()
-    tests = discover_tests()
-    profiles = discover_profiles()
+    try:
+        parts = discover_parts()
+        all_stations = discover_stations()
+        tests = discover_tests()
+        profiles = discover_profiles()
+    except ConfigError as exc:
+        # A definition the launch needs did not load: refuse to launch and say why.
+        render_definition_error(exc)
+        return
 
     # Form state - use dict for NiceGUI binding
     # Pre-fill from query params if provided
@@ -98,7 +104,11 @@ def launch_page(part: str = "", station: str = "", test_profile: str = "", mock:
             station_hint.update()
 
     # Initialize station options
-    update_station_options()
+    try:
+        update_station_options()
+    except ConfigError as exc:
+        render_definition_error(exc)
+        return
 
     def _mirror_to_url() -> None:
         """Mirror the current form's URL-shareable fields back to the URL.

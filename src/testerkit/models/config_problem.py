@@ -64,3 +64,9 @@ class DefinitionProblemResponse(BaseModel):
     status: int = 422
     detail: str
     problems: list[ConfigProblem]
+
+    @classmethod
+    def from_error(cls, exc: ConfigError) -> DefinitionProblemResponse:
+        """The body for the definition file *exc* names."""
+        problem = ConfigProblem.from_error(exc, exc.file or Path(""))
+        return cls(detail=f"{problem.file} did not load", problems=[problem])

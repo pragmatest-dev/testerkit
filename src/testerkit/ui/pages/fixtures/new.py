@@ -2,7 +2,8 @@
 
 from nicegui import ui
 
-from testerkit.ui.shared.components import validate_resource_id
+from testerkit.config_errors import ConfigError
+from testerkit.ui.shared.components import render_definition_error, validate_resource_id
 from testerkit.ui.shared.layout import create_layout
 from testerkit.ui.shared.services import (
     create_fixture,
@@ -17,10 +18,12 @@ def new_fixture_page():
     create_layout("New Fixture")
 
     # Get existing fixture IDs to check for duplicates
-    existing_ids = {f.id for f in discover_fixtures()}
-
-    # Get available parts
-    parts = discover_parts()
+    try:
+        existing_ids = {f.id for f in discover_fixtures()}
+        parts = discover_parts()
+    except ConfigError as exc:
+        render_definition_error(exc)
+        return
     part_options = {"": "-- Select Part --"}
     part_options.update({p["id"]: p.get("name", p["id"]) for p in parts})
 

@@ -5,7 +5,13 @@ from collections.abc import Callable
 from nicegui import ui
 from pydantic import ValidationError
 
-from testerkit.ui.shared.components import AutoSaver, labeled_input, labeled_textarea
+from testerkit.config_errors import ConfigError
+from testerkit.ui.shared.components import (
+    AutoSaver,
+    labeled_input,
+    labeled_textarea,
+    render_definition_error,
+)
 from testerkit.ui.shared.layout import create_layout
 from testerkit.ui.shared.services import (
     discover_parts,
@@ -19,7 +25,14 @@ from testerkit.ui.shared.services import (
 def fixture_edit_page(fixture_id: str):
     """Fixture edit/create page."""
     is_new = fixture_id == "new"
-    config = None if is_new else load_fixture_config(fixture_id)
+    try:
+        config = None if is_new else load_fixture_config(fixture_id)
+        parts = discover_parts()
+        stations = discover_stations()
+    except ConfigError as exc:
+        create_layout("Edit Fixture")
+        render_definition_error(exc)
+        return
 
     if is_new:
         create_layout("New Fixture")
@@ -51,10 +64,8 @@ def fixture_edit_page(fixture_id: str):
         return
 
     # Get available parts and stations for dropdowns
-    parts = discover_parts()
     part_options = {p["id"]: p.get("name", p["id"]) for p in parts}
 
-    stations = discover_stations()
     # Collect all instrument names across all stations
     all_instruments = set()
     for station in stations:

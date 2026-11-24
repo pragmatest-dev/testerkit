@@ -4,6 +4,8 @@ import re
 
 from nicegui import ui
 
+from testerkit.config_errors import ConfigError
+from testerkit.ui.shared.components import render_definition_error
 from testerkit.ui.shared.layout import create_layout
 from testerkit.ui.shared.services import (
     create_catalog_entry,
@@ -17,7 +19,11 @@ def new_instrument_page():
     create_layout("New Instrument")
 
     # Get existing instrument types to check for duplicates
-    existing_types = {i.type for i in discover_instrument_types()}
+    try:
+        existing_types = {i.type for i in discover_instrument_types()}
+    except ConfigError as exc:
+        render_definition_error(exc)
+        return
 
     # Common Material icons for instruments
     icon_options = {

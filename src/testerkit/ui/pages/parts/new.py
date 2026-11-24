@@ -2,7 +2,8 @@
 
 from nicegui import ui
 
-from testerkit.ui.shared.components import validate_resource_id
+from testerkit.config_errors import ConfigError
+from testerkit.ui.shared.components import render_definition_error, validate_resource_id
 from testerkit.ui.shared.layout import create_layout
 from testerkit.ui.shared.services import create_part, discover_parts
 
@@ -13,7 +14,11 @@ def new_part_page():
     create_layout("New Part")
 
     # Get existing part IDs to check for duplicates
-    existing_ids = {p["id"] for p in discover_parts()}
+    try:
+        existing_ids = {p["id"] for p in discover_parts()}
+    except ConfigError as exc:
+        render_definition_error(exc)
+        return
 
     # Form state
     form = {

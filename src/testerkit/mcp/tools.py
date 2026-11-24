@@ -19,15 +19,18 @@ from uuid import UUID
 
 from pydantic import TypeAdapter, ValidationError
 
+from testerkit.api.config_lists import (
+    list_instrument_assets_response,
+    list_parts_response,
+    list_stations_response,
+)
+from testerkit.config_errors import ConfigError
 from testerkit.data.models import ensure_utc
-from testerkit.models.config_problem import ConfigProblem
+from testerkit.models.config_problem import ConfigProblem, DefinitionProblemResponse
 from testerkit.store import (
     list_stations,
     scan_catalog_entries,
     scan_fixtures,
-    scan_instrument_assets,
-    scan_parts,
-    scan_stations,
 )
 from testerkit.utils.enum_meta import lookup_enum as _lookup_enum_fn
 from testerkit.utils.enum_meta import render_enum_reference as _render_enum_reference_fn
@@ -283,9 +286,9 @@ SAVEABLE_TYPES = [
 def _list_entities(entity_type: str, project: str) -> dict[str, Any]:
     """List entities of a given type.
 
-    Config kinds (station, part, fixture, catalog, instrument_asset) list every
-    definition file found: ``items`` are the ones that loaded and ``problems``
-    (always present) names each file that did not.
+    Config kinds list every definition file found; ``problems`` (always present)
+    names each file that did not load. Stations, parts and instrument assets return
+    the HTTP list route's object (``{"<kind>": [...], "problems": [...]}``).
     """
     if entity_type not in ENTITY_TYPES:
         return {"error": f"Unknown type '{entity_type}'. Valid: {ENTITY_TYPES}"}
@@ -294,12 +297,18 @@ def _list_entities(entity_type: str, project: str) -> dict[str, Any]:
         items = _list_runs(project)
         return {"type": entity_type, "count": len(items), "items": items}
 
+    root = get_project_root(project)
+    # Kinds with an HTTP list route call the route's own function and return its object (Y144).
+    if entity_type == "station":
+        return list_stations_response(root).model_dump(mode="json")
+    if entity_type == "part":
+        return list_parts_response(root).model_dump(mode="json")
+    if entity_type == "instrument_asset":
+        return list_instrument_assets_response(root).model_dump(mode="json")
+
     handlers = {
-        "station": _list_stations,
-        "part": _list_parts,
         "fixture": _list_fixtures,
         "catalog": _list_catalog_entries,
-        "instrument_asset": _list_instrument_assets,
     }
     items, problems = handlers[entity_type](project)
     return {
@@ -308,29 +317,6 @@ def _list_entities(entity_type: str, project: str) -> dict[str, Any]:
         "items": items,
         "problems": [p.model_dump(mode="json") for p in problems],
     }
-
-
-def _list_stations(project: str) -> tuple[list[dict[str, Any]], list[ConfigProblem]]:
-    """List all station configurations."""
-    scan = scan_stations(project_root=get_project_root(project))
-    items = [{"id": s.id, "name": s.name, "location": s.location} for s in scan.items]
-    return items, scan.problems
-
-
-def _list_parts(project: str) -> tuple[list[dict[str, Any]], list[ConfigProblem]]:
-    """List all part specifications from parts/ directory."""
-    scan = scan_parts(project_root=get_project_root(project))
-    items = [
-        {
-            "id": p.id,
-            "name": p.name,
-            "description": p.description,
-            "revision": p.revision,
-            "characteristics_count": len(p.characteristics),
-        }
-        for p in scan.items
-    ]
-    return items, scan.problems
 
 
 def _list_fixtures(project: str) -> tuple[list[dict[str, Any]], list[ConfigProblem]]:
@@ -353,12 +339,6 @@ def _list_catalog_entries(project: str) -> tuple[list[dict[str, Any]], list[Conf
     scan = scan_catalog_entries(project_root=get_project_root(project))
     items = [{"id": e.id, "type": e.type, "name": e.name} for e in scan.items]
     return items, scan.problems
-
-
-def _list_instrument_assets(project: str) -> tuple[list[dict[str, Any]], list[ConfigProblem]]:
-    """List instrument asset files (physical devices you own)."""
-    scan = scan_instrument_assets(project_root=get_project_root(project))
-    return [a.model_dump() for a in scan.items], scan.problems
 
 
 def _list_runs(project: str) -> list[dict[str, Any]]:
@@ -975,6 +955,20 @@ def match_tool(
         requirements: Ad-hoc capability requirements for catalog recommendations
         project: Project root path (required for fixture/requirements matching)
     """
+    try:
+        return _match(part_id, station_id, fixture_id, requirements, project)
+    except ConfigError as exc:
+        # A definition the match needs did not load: the HTTP route's 422 problem object.
+        return DefinitionProblemResponse.from_error(exc).model_dump(mode="json")
+
+
+def _match(
+    part_id: str | None,
+    station_id: str | None,
+    fixture_id: str | None,
+    requirements: list[dict[str, Any]] | None,
+    project: str | None,
+) -> dict[str, Any]:
     from testerkit.matching.service import (
         check_station_compatibility,
         find_compatible_stations,

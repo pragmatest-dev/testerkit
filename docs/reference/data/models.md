@@ -1466,7 +1466,6 @@ Request body for saving an entity via the unified save endpoint.
 | Field | Type | Default |
 |---|---|---|
 | `assets` | `list[dict[str, Any]]` | *required* |
-| `count` | `int` | *required* |
 | `problems` | `list[ConfigProblem]` | *required* |
 
 #### `MetricsResponse` {#model-metricsresponse}

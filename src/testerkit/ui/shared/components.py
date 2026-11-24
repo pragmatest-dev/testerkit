@@ -1865,6 +1865,32 @@ def problems_chip(count: int, *, active: bool, on_click: Callable[[], Any]) -> u
     return chip
 
 
+# The list page that shows each kind of definition file, keyed by the folder holding it.
+_LIST_PAGE_BY_FOLDER = {
+    "stations": "/stations",
+    "parts": "/parts",
+    "fixtures": "/fixtures",
+    "profiles": "/profiles",
+    "instruments": "/instruments",
+    "catalog": "/instruments",
+}
+
+
+def problems_list_link(file: str) -> str | None:
+    """The list page's ``?status=problems`` URL for the folder holding *file*, if it has one."""
+    for folder in Path(file).parents:
+        page = _LIST_PAGE_BY_FOLDER.get(folder.name)
+        if page:
+            return f"{page}?status={_PROBLEMS_FILTER_VALUE}"
+    return None
+
+
+def render_definition_error(exc: ConfigError) -> None:
+    """A page that needs a definition which did not load: the error card instead of the page."""
+    with ui.column().classes("w-full p-6 gap-6"):
+        config_error_card([ConfigProblem.from_error(exc, exc.file or Path("definition"))])
+
+
 def config_error_card_for(exc: ConfigError, name: str) -> None:
     """:func:`config_error_card` for the ``ConfigError`` a detail page caught loading *name*."""
     config_error_card([ConfigProblem.from_error(exc, exc.file or Path(name))])
@@ -1890,6 +1916,9 @@ def config_error_card(problems: list[ConfigProblem]) -> None:
                 _field("Problem", problem.problem)
                 if problem.fix:
                     _field("Fix", problem.fix)
+        links = {link for p in problems if (link := problems_list_link(p.file))}
+        for link in sorted(links):
+            ui.link("Show the files with problems", link).classes("text-blue-600 hover:underline")
 
 
 # ---------------------------------------------------------------------------

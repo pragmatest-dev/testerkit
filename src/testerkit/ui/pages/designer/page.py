@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from nicegui import ui
 
+from testerkit.config_errors import ConfigError
 from testerkit.store import dump_yaml
 from testerkit.ui.pages.designer.graph import build_graph_option
 from testerkit.ui.pages.designer.matching import (
@@ -21,7 +22,7 @@ from testerkit.ui.pages.designer.properties import (
     show_instrument_properties,
 )
 from testerkit.ui.pages.designer.state import DesignerState
-from testerkit.ui.shared.components import data_table
+from testerkit.ui.shared.components import data_table, render_definition_error
 from testerkit.ui.shared.layout import create_layout
 from testerkit.ui.shared.services import (
     discover_fixtures,
@@ -48,10 +49,13 @@ def designer_page(part: str = "", station: str = "", fixture: str = ""):
     state = DesignerState()
     drawer = create_properties_drawer()
 
-    parts = discover_parts()
+    try:
+        parts = discover_parts()
+        stations = discover_stations()
+    except ConfigError as exc:
+        render_definition_error(exc)
+        return
     part_options = {p["id"]: p["name"] for p in parts}
-
-    stations = discover_stations()
     station_options = {s.id: s.name or s.id for s in stations}
 
     # Container references — populated inside the layout below
@@ -97,20 +101,24 @@ def designer_page(part: str = "", station: str = "", fixture: str = ""):
     initial_station = (
         station if station in station_options else (stations[0].id if stations else None)
     )
-    if initial_station:
-        config = load_station_config(initial_station)
-        if config:
-            state.load_station(config.model_dump())
+    try:
+        if initial_station:
+            config = load_station_config(initial_station)
+            if config:
+                state.load_station(config.model_dump())
 
-    # Load part from URL if provided
-    if part and part in part_options:
-        _on_part_change(part, state, lambda: None)  # Don't rebuild yet
+        # Load part from URL if provided
+        if part and part in part_options:
+            _on_part_change(part, state, lambda: None)  # Don't rebuild yet
 
-    # Load fixture from URL if provided
-    if fixture:
-        fixture_config = load_fixture_config(fixture)
-        if fixture_config:
-            state.load_fixture(fixture_config)
+        # Load fixture from URL if provided
+        if fixture:
+            fixture_config = load_fixture_config(fixture)
+            if fixture_config:
+                state.load_fixture(fixture_config)
+    except ConfigError as exc:
+        render_definition_error(exc)
+        return
 
     def on_part_change(part_id: str) -> None:
         """Handle part selection change."""

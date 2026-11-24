@@ -24,6 +24,11 @@ from pydantic import BaseModel
 from testerkit import __version__ as _testerkit_version_str
 from testerkit.analysis.measurements_query import IncludeFieldTypeError
 from testerkit.api._mime import sniff_mime
+from testerkit.api.config_lists import (
+    list_instrument_assets_response,
+    list_parts_response,
+    list_stations_response,
+)
 from testerkit.api.dialogs.models import Dialog, DialogResponse
 from testerkit.api.models import (
     DialogCreate,
@@ -70,11 +75,10 @@ from testerkit.data.read_models import (
     MeasurementIdentity,
 )
 from testerkit.models.catalog import InstrumentCatalogEntry
-from testerkit.models.config_problem import ConfigProblem, DefinitionProblemResponse
+from testerkit.models.config_problem import DefinitionProblemResponse
 from testerkit.models.instrument_asset import InstrumentAssetFile
 from testerkit.models.part import Part
 from testerkit.models.station import StationConfig
-from testerkit.store import scan_instrument_assets, scan_parts, scan_stations
 
 # Chunk size for streaming a file artifact body out of the blob backend —
 # big enough to amortize per-read overhead, small enough to bound memory.
@@ -253,11 +257,7 @@ class _DefinitionAwareRoute(APIRoute):
             try:
                 return await handler(request)
             except ConfigError as exc:
-                path = exc.file or Path("")
-                problem = ConfigProblem.from_error(exc, path)
-                body = DefinitionProblemResponse(
-                    detail=f"{problem.file} did not load", problems=[problem]
-                )
+                body = DefinitionProblemResponse.from_error(exc)
                 return JSONResponse(
                     body.model_dump(mode="json"),
                     status_code=body.status,
@@ -774,10 +774,7 @@ def create_api_router() -> APIRouter:
     @router.get("/parts", response_model=PartsListResponse)
     def list_parts():
         """List every part file: the parts that loaded and the files that did not."""
-        from testerkit.matching.service import summarize_part
-
-        scan = scan_parts()
-        return {"parts": [summarize_part(p) for p in scan.items], "problems": scan.problems}
+        return list_parts_response()
 
     @router.get("/parts/{part_id}", response_model=Part)
     def get_part(part_id: str):
@@ -817,8 +814,7 @@ def create_api_router() -> APIRouter:
     @router.get("/stations", response_model=StationsListResponse)
     def list_all_stations():
         """List every station file: the stations that loaded and the files that did not."""
-        scan = scan_stations()
-        return {"stations": [s.model_dump() for s in scan.items], "problems": scan.problems}
+        return list_stations_response()
 
     @router.get("/stations/{station_id}", response_model=StationConfig)
     def get_station(station_id: str):
@@ -919,12 +915,7 @@ def create_api_router() -> APIRouter:
     @router.get("/instruments/assets", response_model=InstrumentAssetsResponse)
     def list_instrument_assets():
         """List instrument asset files (physical devices you own) and those that did not load."""
-        scan = scan_instrument_assets()
-        return {
-            "assets": [a.model_dump() for a in scan.items],
-            "count": len(scan.items),
-            "problems": scan.problems,
-        }
+        return list_instrument_assets_response()
 
     @router.get("/instruments/assets/{asset_id}", response_model=InstrumentAssetFile)
     def get_instrument_asset(asset_id: str):

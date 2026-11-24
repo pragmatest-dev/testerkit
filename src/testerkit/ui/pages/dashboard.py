@@ -4,11 +4,13 @@ import logging
 
 from nicegui import run, ui
 
+from testerkit.config_errors import ConfigError
 from testerkit.ui.shared.components import (
     attach_status_chip,
     data_table,
     display_status,
     format_datetime,
+    render_definition_error,
     render_no_data_card,
     render_skeleton,
     status_chip_classes,
@@ -48,14 +50,19 @@ async def dashboard_page():
         render_skeleton(runs_container, "h-48")
 
     async def _load_dashboard() -> None:
-        stations = await run.io_bound(discover_stations)
+        stations: list = []
+        station_error: ConfigError | None = None
+        try:
+            stations = await run.io_bound(discover_stations)
+        except ConfigError as exc:
+            station_error = exc
         try:
             recent_runs = await run.io_bound(get_recent_runs, 10)
         except (OSError, ValueError) as exc:
             logger.warning("Failed to load recent runs: %s", exc)
             recent_runs = []
 
-        if not stations and not recent_runs:
+        if not stations and not recent_runs and station_error is None:
             stations_container.delete()
             runs_container.delete()
             _getting_started_card()
@@ -63,7 +70,9 @@ async def dashboard_page():
 
         stations_container.clear()
         with stations_container:
-            if stations:
+            if station_error is not None:
+                render_definition_error(station_error)
+            elif stations:
                 for station in stations:
                     _station_card(station)
             else:

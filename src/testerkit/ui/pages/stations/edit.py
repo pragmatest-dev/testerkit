@@ -4,10 +4,12 @@ from collections.abc import Callable
 
 from nicegui import ui
 
+from testerkit.config_errors import ConfigError
 from testerkit.ui.shared.components import (
     AutoSaver,
     labeled_input,
     labeled_textarea,
+    render_definition_error,
     setup_hash_sync_for_tabs,
 )
 from testerkit.ui.shared.layout import create_layout
@@ -21,7 +23,13 @@ from testerkit.ui.shared.services import (
 @ui.page("/stations/{station_id}/edit")
 def station_edit_page(station_id: str):
     """Station edit page with form interface."""
-    config = load_station_config(station_id)
+    try:
+        config = load_station_config(station_id)
+        instrument_types = discover_instrument_types() if config else []
+    except ConfigError as exc:
+        create_layout("Edit Station")
+        render_definition_error(exc)
+        return
 
     if config:
         create_layout(f"Edit {config.name or station_id}")
@@ -46,7 +54,6 @@ def station_edit_page(station_id: str):
     }
 
     # Get available instrument types for the dropdown
-    instrument_types = discover_instrument_types()
     type_options = {t.type: t.name or t.type for t in instrument_types}
 
     # Auto-save

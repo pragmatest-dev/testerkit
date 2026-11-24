@@ -4,11 +4,13 @@ from collections.abc import Callable
 
 from nicegui import ui
 
+from testerkit.config_errors import ConfigError
 from testerkit.ui.shared.components import (
     AutoSaver,
     data_table,
     labeled_input,
     labeled_textarea,
+    render_definition_error,
     setup_hash_sync_for_tabs,
 )
 from testerkit.ui.shared.layout import create_layout
@@ -18,7 +20,12 @@ from testerkit.ui.shared.services import discover_parts, save_part
 @ui.page("/parts/{part_id}/edit")
 def part_edit_page(part_id: str):
     """Part edit page with form interface."""
-    parts = discover_parts()
+    try:
+        parts = discover_parts()
+    except ConfigError as exc:
+        create_layout("Edit Part")
+        render_definition_error(exc)
+        return
     part = next((p for p in parts if p["id"] == part_id), None)
 
     create_layout(f"Edit {part['name']}" if part else "Edit Part")

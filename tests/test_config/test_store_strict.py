@@ -321,7 +321,7 @@ class TestHttpAndMcp:
 
         result = mcp_tools.testerkit_tool(action="list", type="station", project=str(tmp_path))
 
-        assert [s["id"] for s in result["items"]] == ["good"]
+        assert [s["id"] for s in result["stations"]] == ["good"]
         assert [p["file"] for p in result["problems"]] == [str(bad)]
 
     def test_mcp_list_clean_has_empty_problems(self, tmp_path):
@@ -330,3 +330,4 @@ class TestHttpAndMcp:
         result = mcp_tools.testerkit_tool(action="list", type="station", project=str(tmp_path))
 
         assert result["problems"] == []
+        assert set(result) == {"stations", "problems"}
