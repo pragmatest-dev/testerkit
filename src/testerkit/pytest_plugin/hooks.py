@@ -21,6 +21,7 @@ import pytest
 import yaml
 from pydantic import ValidationError
 
+from testerkit.config_errors import ConfigError
 from testerkit.data import runs_duckdb_manager
 from testerkit.data._collection_indices import StepKey, assign_indices
 from testerkit.data.models import (
@@ -199,6 +200,20 @@ def _profile_errors_as_usage() -> Iterator[None]:
         raise pytest.UsageError(str(exc)) from exc
 
 
+@contextmanager
+def _config_errors_as_usage() -> Iterator[None]:
+    """Context manager: re-raise any ``ConfigError`` as ``pytest.UsageError``.
+
+    Used in the startup hooks that load configuration, so a configuration
+    mistake prints its file, field, problem and fix instead of an
+    ``INTERNALERROR`` traceback.
+    """
+    try:
+        yield
+    except ConfigError as exc:
+        raise pytest.UsageError(str(exc)) from exc
+
+
 def pytest_configure(config):
     """Register TesterKit markers and auto-register instrument role fixtures."""
     for marker in (
@@ -239,12 +254,13 @@ def pytest_configure(config):
         "markers concatenates their lists.",
     ):
         config.addinivalue_line("markers", marker)
-    with _profile_errors_as_usage():
+    with _config_errors_as_usage(), _profile_errors_as_usage():
         install_active_profile(config)
         install_session_inputs(load_project_defaults(), config)
 
     # Auto-register instrument role fixtures from station config
-    station_path = find_station_file(config)
+    with _config_errors_as_usage():
+        station_path = find_station_file(config)
     if station_path is None:
         return
 
@@ -252,6 +268,8 @@ def pytest_configure(config):
         from testerkit.store import load_station
 
         station_model = load_station(station_path)
+    except ConfigError as exc:
+        raise pytest.UsageError(str(exc)) from exc
     except (ValidationError, yaml.YAMLError, OSError, ValueError) as exc:
         # Fail fast on station config errors — same posture as profile
         # load failures. A typo'd station path silently warning would
@@ -429,7 +447,8 @@ def pytest_sessionstart(session):
         register_as_prompt_handler(server_url=server_url)
 
     config = session.config
-    _resolve_and_install_site(config)
+    with _config_errors_as_usage():
+        _resolve_and_install_site(config)
 
     # Open the correlation-root session here (not in the run fixture). Collect-only
     # runs produce no data, so they open no session.
@@ -1063,7 +1082,8 @@ def _enable_hook_in_rewriter_cache_key() -> None:
 
 def pytest_addoption(parser):
     """Add TesterKit command-line options."""
-    project = load_project_defaults()
+    with _config_errors_as_usage():
+        project = load_project_defaults()
     group = parser.getgroup("testerkit")
     group.addoption("--uut-serial", default="UUT001", help="UUT serial number")
     group.addoption(

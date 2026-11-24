@@ -106,6 +106,8 @@ def load_project_defaults() -> ProjectConfig:
         from testerkit.store import load_project_config
 
         return load_project_config()
+    except ConfigError:
+        raise
     except Exception:  # noqa: BLE001 — any load failure falls back to defaults
         # Bad or missing testerkit.yaml — don't crash pytest over config
         return ProjectConfig(name="testerkit")
