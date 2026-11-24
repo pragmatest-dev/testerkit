@@ -1,1096 +1,2229 @@
 # Config redesign — execution plan
 
-Turns [`config-design.md`](config-design.md) (the decided design) into task
-cards. Decision wording comes from [`sequences-and-yaml.md`](sequences-and-yaml.md)
-(rows Y1–Y49). This file is the execution diary: the cards are the contract,
-the progress log at the end records what happened.
+Turns the decided design into task cards for Sonnet and Haiku, with a
+coordinator reviewing every phase.
 
-**Status:** draft for owner approval. Nothing here is built.
-**Written:** 2026-11-18, against branch `design/sequences-and-yaml-sweep` at `ed129166`.
-All paths are relative to the worktree root.
+- **Contract:** [`config-design.md`](config-design.md) (the design, Y1–Y132),
+  [`config-before-after.md`](config-before-after.md) (rename table, before/after
+  files), [`sequences-and-yaml.md`](sequences-and-yaml.md) (decision log; later
+  rows win). `CLAUDE.md` is binding on every card.
+- **This file** is the execution diary: cards are the contract, the progress
+  log (§21) records what happened.
+- **Status:** draft for owner approval. Nothing here is built.
+- **Written:** 2026-11-23 against `design/sequences-and-yaml-sweep` at
+  `5c35f43f`; `testerkit-server` read at `312236a`. Replaces the 2026-11-18
+  draft (written before Y57). Paths are relative to the repo root unless they
+  start with `testerkit-server/`.
+- **Marks:** ‡ = wording drafted here from the content a row requires; the
+  coordinator shows ‡ texts to the owner at the phase review. "(create)" = a
+  file the card adds. Line numbers are as of `5c35f43f`; find the function by
+  name if they moved.
 
 ---
 
 ## 1. One screen
 
-| Phase | What | Cards | Blocked | Part-blocked | Tier | Depends on |
-|---|---|---|---|---|---|---|
-| 0 | Prototype gate (throwaway spike, design §10) | 5 | 0 | 0 | sonnet | — |
-| 1 | Error type, sweep generators, limit bound checks | 8 | 0 | 0 | sonnet 6, haiku 2 | — |
-| 2 | Spec shapes: ranges, dimension names, units, bands | 4 | 2 | 0 | sonnet (YAML edits haiku) | 1 |
-| 3 | Sequences: model, loader, `--sequence`, steps, params, sweeps, roles | 10 | 2 | 2 | sonnet | 0 passed, 1 |
-| 4 | Flow control and sub-sequences | 4 | 1 | 0 | sonnet | 3 |
-| 5 | Profiles, test phase, phase policy | 5 | 0 | 2 | sonnet 4, haiku 1 | 3 (P5-3, P5-4: none) |
-| 6 | Part identity, prompts, local files, fixture serial | 5 | 2 | 0 | sonnet | — |
-| 7 | Stations, assets, instrument identity, calibration gate | 7 | 1 | 2 | sonnet | P5-4 for P7-6 |
-| 8 | Switch protection | 5 | 0 | 1 (one test excluded) | sonnet | — |
-| 9 | Run record columns | 2 | 1 | 0 | sonnet | 3, 5 |
-| 10 | CLI, MCP, HTTP, operator UI | 4 | 0 | 0 | sonnet | 3, 5, 7 |
-| 11 | User docs, examples, skills | 4 | 0 | 0 | sonnet (docs-writer), haiku | each phase |
-| 12 | Retirements | 4 | 2 | 0 | sonnet 1, haiku 1 | all |
-| | **Total** | **67** | **11** | **7** | | |
+The spine is the user's progression. After each level phase the product works
+end to end at that level, and that level's example, `testerkit init` tier,
+user docs, AI skills and onboarding text are updated in the same phase.
 
-**Blocked** = the card cannot start until an owner answer (section 4).
-**Part-blocked** = the card runs; one named part waits for an answer.
-49 cards need no owner answer. Phases 1, 2, 6, 7, 8 and cards P5-3, P5-4 do
-not depend on the prototype; phases 3, 4, 9, 10 and the rest of 5 do.
+| Phase | Level reached | What lands | Cards | Tier mix | Depends on |
+|---|---|---|---|---|---|
+| G | — | Gates and baselines: prototype spike, timings, merge characterization | 7 | sonnet 6, haiku 1 | — |
+| F | — | Strict loader and known fixes (the validator-first release) | 11 | sonnet 8, haiku 3 | — |
+| N | — | Names and layout: kind folders, id = file name, class names, shipped definitions | 6 | sonnet 3, haiku 3 | F |
+| D | — | Data epoch: run / step / measurement / instrument / event / channel names, Latest key, server pair, docs sweep for N + D | 11 | sonnet 7, haiku 4 | N |
+| L0 | one pytest test | `init --tier bringup`, first-test docs | 4 | sonnet 3, haiku 1 | D |
+| L1 | roles and a station | station definition, `base:` rule, station selection, session lines | 8 | sonnet 6, haiku 2 | L0 |
+| L2 | a part | part definition, part identity, names and units, bands, limit forms | 9 | sonnet 8, haiku 1 | L1 |
+| L3a | a sequence | sequence file, `--sequence`, steps, params, sweeps, generators, step identity, sidecars retire | 12 | sonnet 11, haiku 1 | G passed, L2 |
+| L3b | a sequence with flow | `requires`, `on_fail`, prompt steps, stand-in answers, sub-sequences, `{output:}` | 7 | sonnet 7 | L3a |
+| L4 | fixture wiring | fixture definition, connection rules, sites, fixture selection, switch protection | 11 | sonnet 10, haiku 1 | L3a |
+| L5 | instrument definitions | definition shape, identity check stops the run, matching words | 6 | sonnet 5, haiku 1 | L4 |
+| L6 | assets | asset records, lookup by definition + serial, station/fixture copies, `station setup` / `check` | 10 | sonnet 10 | L5 |
+| L7 | profiles | one profile = one sequence, step overrides by path, `profiles list` / `show` | 8 | sonnet 7, haiku 1 | L3b, L6 |
+| L8 | phases and production | `phases.<phase>.require`, limit states, identity inputs, calibration gate, `init --tier factory` | 8 | sonnet 7, haiku 1 | L7 |
+| L9 | server | `testerkit-server` reads the new config and shows the new columns; final gate | 6 | sonnet 5, haiku 1 | L8 |
+| | | **Total** | **124** | | |
 
-**Out of scope (do not build):**
-- Design §8 — everything deferred to the test-code pass (Y49): typed connection
-  values, `vectors.values()`, interface hints and the import-error rule, new
-  marker helpers `testerkit_roles` / `characteristic()` / `connection()`, the
-  six binding-mixture errors, `{connection: name}`, printing mode and retry
-  grain in previews.
-- Design §9 — every Open row (AD12, AD14, AD15, AD16, AD22, O3, T3, ST, O5–O8,
-  O10–O16, O18, O19, N1, N2).
-- Roadmap-deferred items: signal path and uncertainty, `always: true` cleanup
-  step, all-of / absent keyed forms, where switching is declared.
-- `tur_min` (O6), `default_part` (§6a says none), a `loop:` key (§3.5 says none).
+Two release boundaries: after **F** (validator-first release, §4.1) and after
+**L9** (the first sequence release, Y86). Phases N–L9 merge to the build branch
+without a release in between.
 
-**Blocked cards (11):** P2-3, P2-4, P3-1, P3-6, P4-3, P6-2, P6-4, P7-7, P9-2,
-P12-1, P12-3.
-**Part-blocked cards (7):** P3-2 (`{param:}` in generator arguments), P3-8
-(sequence-level sweep names), P5-1 (profile `limits` grain), P5-3 (recording
-the demotion reason), P7-5 (at-rest field name), P7-6 (instrument-reported
-cal date), P8-5 (test 15). See section 4.
+**Owner gates:** none. **Gaps found: 5** (§19) — each blocks only the
+named line of one card; nothing else waits.
 
-**Biggest consequence of the open rows:** sequences (phase 3) cannot ship
-until O18 and O5 are answered, and bands (§5.2) cannot be built until O7
-settles unit conversion.
-
-**Three test-code-visible changes are in scope because the design settles them:**
-the generator functions (`linear`, `logarithmic`, `repeat`; Y11), the
-`testerkit_params` marker (Y13), and removal of `--part` (Y31). Nothing else
-about test code changes (Y49).
+**Out of scope (do not build):** everything in design §9 — the test-code pass
+(Y49: Python generator helpers, typed connection values, new marker helpers,
+`pins` / `routes` / `fixture_manager` changes) and every ROADMAP Later row.
+Test code keeps today's API. The only test-code-visible additions are the two
+markers the design names: `testerkit_params` (Y13) and
+`testerkit_auto_answers` (Y112); the only removals are the flags in §5.2.
 
 ---
 
 ## 2. Rules for every card
 
-These apply to whoever executes a card (Sonnet or Haiku) and to the coordinator.
+For whoever executes a card (Sonnet or Haiku) and for the coordinator.
 
-1. **Build only what the card says.** No extra fields, keys, flags, helpers or
-   abstractions. If something needed is missing from the card, STOP and report;
-   do not substitute.
-2. **What the design does not mention stays exactly as it is today.** Example:
-   the profile `runner:` block, `description` and `verify_requires_limit` are
-   not mentioned in the design, so they are untouched.
-3. **Names.** User-visible names (YAML keys, flags, env vars, columns, event
-   fields, CLI commands, error text) come only from the design. Names for
-   internal code (modules, classes, private helpers) are fixed in the cards.
-   Where a card's error text is marked ‡ it was drafted here from the content
-   the design requires and is not the owner's wording; the coordinator shows
-   ‡ texts to the owner at the phase review.
-4. **Pydantic everywhere.** New shapes are Pydantic models in
+1. **Build only what the card says.** No extra keys, flags, env vars, model
+   fields, events, columns, commands, fixtures, helpers or abstractions.
+2. **STOP rule (every card).** If the design is silent, if two rows disagree,
+   if the code is not as the card or §3 describes, or if a step cannot be done
+   as written: stop, change nothing further, and report what you found with
+   file and line. Do not substitute, do not pick between alternatives. The
+   coordinator escalates to the owner.
+3. **What the design does not mention stays exactly as it is today.**
+4. **Names.** User-visible names (YAML keys, flags, env vars, columns, event
+   fields, commands, error text) come only from the design, §5 of this plan, or
+   a ‡ text in the card. Internal code names are fixed in the cards. Internal
+   class and function names that users never type keep today's names unless a
+   card renames them (Y87).
+5. **No backward compatibility.** No aliases, no deprecation paths, no dual
+   handling, no migration tool (Y71). A removed name errors with the
+   replacement where the design says so (did-you-mean, P1); otherwise it is
+   gone. No comments or doc text narrating a removal.
+6. **Pydantic everywhere.** New shapes are Pydantic models in
    `src/testerkit/models/`. Functions take and return models. `model_dump()`
    only when writing YAML or a JSON response.
-5. **All YAML through `src/testerkit/store.py`.** No `yaml.safe_load` /
-   `yaml.dump` anywhere else. New file kinds get `load_*` / `get_*` / `list_*`
-   functions there, an entry in `FILE_LOADERS`, a branch in `detect_file_type`,
-   and entries in `SCHEMA_MAP` and `GLOB_MAP` in `src/testerkit/schema_export.py`.
-6. **Top-level imports.** In-function imports only to break a real cycle or to
-   defer numpy-class dependencies.
-7. **No backward compatibility.** No aliases, no deprecation paths, no dual
-   handling. A removed name errors with the replacement where the design says
-   so; otherwise it is simply gone. No comments or doc text narrating a removal.
-8. **Tests.** Tests write to the project data dir (`resolve_data_dir()`), never
-   a `tmp_path` daemon. Isolation is by identifier: a `uuid4` `run_id` /
-   `session_id` and a unique `--uut-serial` per test. Pytester tests follow
-   `tests/test_execution/test_markers_sidecar.py` (`pytest_plugins = ["pytester"]`,
-   `pytester.makepyfile`, `pytester.runpytest`) and never pass `--data-dir`.
-   `tests/test_conventions.py` must stay green. No flaky markers.
-9. **Commands.** Every command runs under `timeout 300`. One command, one
-   purpose. The full suite runs once, as the last gate of a phase, in chunks
-   that each fit the limit. Before a card is reported done:
-   `timeout 300 uv run ruff check .`, `timeout 300 uv run ruff format --check .`,
-   `timeout 300 uv run pyright src/testerkit/<touched package>`.
-10. **Generated reference docs.** Never hand-edit between `<!-- GENERATED:… -->`
-    markers. After any change to a model in `src/testerkit/models/`, an event in
-    `src/testerkit/data/events.py`, a CLI command, a pytest option or an HTTP
-    route, run `timeout 300 uv run python scripts/generate_reference_docs.py --all`
-    and include the diff.
-11. **User docs.** Each card lists the pages it makes wrong. Page edits follow
-    the per-page rule: fix one page, audit it (`audit-accuracy` agent), reach
-    zero critical findings, then the next page. No file:line citations, private
-    names or internal class names in pages outside `docs/_internal/`.
-12. **Commits.** Foreground only, hooks on, never `--no-verify`. One card, one
-    commit, unless the card says otherwise.
-13. **Concurrent agents** each work in their own git worktree.
+7. **All YAML through `src/testerkit/store.py`.** New file kinds get
+   `load_*` / `get_*` / `list_*` there, an entry in `FILE_LOADERS`, a branch in
+   `detect_file_type`, and entries in `SCHEMA_MAP` and `GLOB_MAP`
+   (`src/testerkit/schema_export.py`).
+8. **Top-level imports.** In-function imports only to break a real cycle or
+   defer a heavy optional dependency.
+9. **Errors.** Every new config failure is a `ConfigError` (card F-1) naming
+   file, field and fix. Only the warnings the design names may warn (P1):
+   unbound param, synonym, near-synonym, uncovered range in matching outside
+   production.
+10. **Tests.** Write to the project data dir (`resolve_data_dir()`); isolate by
+    identifier (`uuid4` `run_id` / `session_id`, unique `--uut-serial`). Never
+    `RunStore(_data_dir=tmp_path)`, `EventStore(_data_dir=tmp_path)`,
+    `ChannelStore(tmp_path, serve=True)`, `StationConnection(data_dir=tmp_path)`
+    or `--data-dir=<tmp_path>` to a pytester run. Pytester tests follow
+    `tests/test_execution/test_markers_sidecar.py` (renamed
+    `test_sequence_markers.py` by L3a-9). `tests/test_conventions.py`
+    stays green. No flaky or skip markers. Every behaviour in a card has a test
+    that fails without the change.
+11. **Commands.** Every command runs under `timeout 300`. Targeted tests only;
+    the full suite runs once, at the final gate (L9-6), in the chunks G-1
+    records. Before reporting a card done:
+    `timeout 300 uv run ruff check .`, `timeout 300 uv run ruff format --check .`,
+    `timeout 300 uv run pyright` (the hook's own invocation).
+12. **Files.** Read, Write and Edit tools only — no `cat`, heredoc, `echo >`
+    or `sed` for file content. No throwaway scripts that generate YAML: edit
+    YAML directly. Delete with
+    `uv run python -c "from pathlib import Path; Path('…').unlink()"`, never
+    `rm`. Move tracked files with `git mv`. Never `pkill -f`; never kill or
+    restart the local `--reload` server.
+13. **Dependencies.** Before writing any version constraint run
+    `timeout 300 uv run pip index versions <pkg>` and quote the output in the
+    card report.
+14. **Generated reference docs.** Never hand-edit between
+    `<!-- GENERATED:…:start -->` / `:end` markers. After any change to a model
+    in `src/testerkit/models/`, `src/testerkit/data/events.py`, a CLI command,
+    a pytest option or an HTTP route run
+    `timeout 300 uv run python scripts/generate_reference_docs.py --all` and
+    include the diff.
+15. **User docs** (anything under `docs/` outside `docs/_internal/`). Open the
+    source and read it before writing a claim. No file:line citations, private
+    attribute names, internal class names or implementation narration; the
+    Pydantic class names users see in schema errors may appear. One page at a
+    time: write (docs-writer agent, sonnet) → audit (audit-coordinator agent on
+    that page; report in `.tmp/page-audits/<slug>.md`) → fix → re-audit until 0
+    critical → next page. A mechanical token replacement counts as a rewrite
+    and is re-audited. Say "vectors", never "points" (Y3). Lead with the
+    simplest form; `marks:` appears only on the reference page under "escape
+    hatches" (Y128).
+16. **UI.** `page_layout()`, `page_header()`, `data_table()`,
+    `format_datetime()` from `testerkit.ui.shared.components`; data through
+    `RunsQuery` / `StepsQuery` / `MeasurementsQuery`; filters above content and
+    mirrored into the URL; one-word sidebar labels; real empty states; no
+    hard-coded or fake data; no new pages unless a card names one.
+17. **Commits.** The coordinator commits, in the foreground, hooks on, never
+    `--no-verify`. One card, one commit unless the card says otherwise. Agents
+    stage nothing and commit nothing unless the coordinator says so. Commit
+    trailers follow the session's attribution reminder.
+18. **Concurrent agents** each work in their own git worktree. Cards in one
+    phase run one at a time unless §4.4 lists them as parallel-safe.
+19. **Server pairing.** A card whose "Server pair" line is not "none" is not
+    committed until its paired `testerkit-server` change is ready (§4.3).
 
 ---
 
-## 3. What exists today (checked in source on 2026-11-18)
+## 3. What exists today (checked in source on 2026-11-23)
 
-Cards reuse these. If a card finds any row untrue, that is a STOP.
+Cards reuse these. If a card finds a row untrue, that is a STOP.
 
 | Thing | Where | Fact |
 |---|---|---|
-| Inline generators | `src/testerkit/expand.py` | `linspace`, `arange`, `logspace`, `geomspace`, `repeat(value, n)`; numpy floats |
-| YAML generators | `src/testerkit/store.py` `_RANGE_EXPANDERS`, `expand_ranges`, called by `_read_yaml` | Positional lists: `{linspace: [a, b, n]}`, also `range` |
-| Range strings | `src/testerkit/utils/ranges.py` `expand_numeric_range`, `generate_numeric_range`; used by `src/testerkit/execution/vectors.py` `_expand_values` | `"start:stop:step"` for sweep values |
-| Channel/pin range strings | `src/testerkit/utils/ranges.py` `expand_range`; used by `InstrumentCapability.resolved_channels`, `PartCharacteristic.resolved_pins`, `ui/pages/designer/matching.py` | `"1:4"`, `"CH[1:4]"` — a different feature; not touched by this plan |
-| Marker-field models | `src/testerkit/models/test_config.py` | `SweepEntry`, `MockEntry`, `RetryConfig`, `PromptConfig`, `MeasurementLimitConfig`, `Limit`, `TestEntry`, `SidecarConfig` |
-| Same-layer length check | `SweepEntry._validate_zip_dim_coherent` | Already errors; message prints a dict of lengths |
-| Limit check | `Limit.__contains__`, `_COMPARATOR_CHECKS` | One-sided codes ignore the other bound; a missing own bound passes every value |
-| Limit resolution | `src/testerkit/execution/sidecar.py` `resolve_limit`, `_resolve_single` | Bands: first match wins. `expr`, `lookup`, `steps` not resolved. Reads `profile.guardband_pct`, a field `ProfileConfig` does not have (always 0) |
-| Spec bands | `src/testerkit/models/capability.py` `RangeSpec` (`min`/`max`/`unit`), `PointSpec`, `ListSpec`, `SpecBand`, `band_matches`, `ConditionKey`, `Capability._validate_band_when_keys` | Inclusive both ends; first match in `PartCharacteristic.get_spec_at` |
-| Sidecar | `src/testerkit/execution/sidecar.py` `load_sidecar` (reads YAML directly), `merged_test_entry`; `src/testerkit/execution/cascade.py` `cascade_for` | Sidecar then profile, last wins |
-| Markers from config | `src/testerkit/pytest_plugin/markers.py` `apply_entry_markers(item, entry)` | Turns a `TestEntry` into `testerkit_*` markers on an item |
-| Sweep → parametrize | `src/testerkit/pytest_plugin/sweeps.py`; `hooks.py` `pytest_generate_tests` | A test taking `vectors` gets the matrix and runs once; otherwise one item per vector |
-| Class sweep order | `hooks.py` `_reorder_class_sweep_items`, `_ensure_class_container` | Class-level sweep runs the class once per outer value |
-| Step identity | `hooks.py` `_build_collected_items` | `step_path` = `Class/function` from `func.__name__`; two instances of one test collide |
-| Step inputs | `hooks.py` `_step_vector_for_item` | `callspec.params` become the step's `inputs` |
-| Profiles | `src/testerkit/models/project.py` `ProfileConfig(TestEntry)`; `src/testerkit/execution/profiles.py` | `facets`, `extends`, `station_type`, `fixture`, `verify_requires_limit`; `load_project` merges `profiles/*.yaml` into `ProjectConfig.profiles` |
-| Phase | `execution/profiles.py` `resolve_test_phase` | Demotes to `development` on mocks or dirty git; no reason recorded |
-| Options | `hooks.py` `pytest_addoption` | `--uut-serial` (default `UUT001`), `--uut-part-number`, `--uut-revision`, `--part`, `--guardband`, `--fixture`, `--station`, `--test-phase`, `--test-profile`, `--no-test-profile`, auto facet flags, `required_inputs` flags |
-| Part selection | `pytest_plugin/__init__.py` `part` fixture, `_autodiscover_part` | `--part` first, then part number; broken part files are skipped |
-| Serial prompt | `pytest_plugin/helpers.py` `prompt_for_serial` | Bare `input()` |
-| Prompt path | `src/testerkit/prompts/core.py` `ask`, `set_prompt_handler`, `_auto_confirm` | UI bridge registered in `pytest_sessionstart` when `TESTERKIT_API_URL` is set |
-| Required inputs | `execution/profiles.py` `resolve_required_inputs` | Runs in `pytest_configure`, before the UI bridge is registered |
-| Step alias map | `src/testerkit/execution/accessors.py` `InstrumentAccessor.__call__`; `execution/_state.py` `get/set_current_step_aliases` | Read on every `instrument("…")` call; `pytest_runtest_setup` clears it; nothing fills it |
-| Role fixtures | `hooks.py` `pytest_configure` (`_InstrumentFixtures`) | Session-scoped, one per station role, returns `instruments.get(role)` |
-| Station model | `src/testerkit/models/station.py` | `StationInstrumentConfig` (`type`, `driver`, `resource`, `catalog_ref`, `mock`, `channels`, `description`, `mock_config`); `StationType`, `validate_station_against_type` |
+| YAML reader | `src/testerkit/store.py` `_read_yaml` (line 175) | `yaml.safe_load` then `expand_ranges`; a duplicate map key keeps the last value silently |
+| YAML writer | `store.py` `dump_yaml`, `_write_model`, `format_file_inplace` | ruamel-based formatter; `format_file_inplace` re-reads with `yaml.safe_load` (line 1422) |
+| YAML read outside the store | `execution/sidecar.py:59`, `pytest_plugin/helpers.py:83` and `:166`, `ui/shared/services.py:890`, `ontology/__init__.py:38`; ruamel round-trip in `cli/data_cmd.py:306`; dumps in `ui/pages/designer/page.py:451,464`, `ui/pages/profiles/detail.py:81` | Bypass the store |
+| id from file name | `store.py` `_validate_with_filename_id`, `_check_id_matches_filename` | Fills `id` from the stem; an `id:` key is allowed when it matches |
+| Lookup and listing | `store.py` `_get_by_id`, `_list_all`, `get_part`, `list_parts`, `_iter_loaded_catalog_entries`, `load_catalog_from_directory`, `load_instrument_files` | A file that fails to load is skipped (some warn); a duplicate id keeps the first seen (`_list_all`) or the last (`load_catalog_from_directory`); project `catalog/` shadows the shipped one (`find_catalog_dirs`) |
+| File-kind detection | `store.py` `detect_file_type` | By content (`capabilities`, `id` + `characteristics`, …), not by folder |
+| `base:` loading | `store.py` `_load_with_inheritance`, `_merge_dicts_with_sections`, `_merge_part_data`, `_merge_catalog_data`, `_merge_capabilities`, `_deep_merge_cap` | Parts: a section present in the variant replaces the base section whole. Instrument definitions: capabilities merge field by field. Stations and fixtures: no `base:` |
+| Search paths | `src/testerkit/utils/paths.py` `ResourceType`, `get_*_paths` | `INSTRUMENTS = "instruments"` is the asset folder today |
+| Shipped definitions | `src/testerkit/catalog/generic/*.yaml` (6 files), found by `store.find_catalog_dirs` | Each has `id:`, `scaffold: true`; types `scope`, `fgen`, `eload` on three of them. `src/testerkit/catalog/__init__.py` is a docstring only |
+| YAML generators | `store.py` `_RANGE_EXPANDERS`, `expand_ranges` | Positional lists: `{linspace: [a, b, n]}`, `arange`, `logspace`, `geomspace`, `repeat`, `range` |
+| Inline generators | `src/testerkit/expand.py` | `linspace`, `arange`, `logspace`, `geomspace`, `repeat` — **not touched in this pass** (Y117) |
+| Range strings | `src/testerkit/utils/ranges.py` `expand_numeric_range`, `generate_numeric_range`; used by `execution/vectors.py` `_expand_values` | `"start:stop:step"` sweep values |
+| Channel / pin range strings | `utils/ranges.py` `expand_range` | `"CH[1:4]"` — a different feature; not touched |
+| Marker-field models | `src/testerkit/models/test_config.py` | `SweepEntry`, `MockEntry`, `RetryConfig`, `TestEntry` (with `runner: dict`, `tests: dict`), `SidecarConfig`, `Limit`, `MeasurementLimitConfig` (has both `characteristic_id` and `characteristic`), `LimitLookupConfig`, `LimitStepConfig`, `PromptConfig` (`prompt_type` `confirm`/`choice`/`input`) |
+| Limit check | `Limit.__contains__`, `_COMPARATOR_CHECKS` | A one-sided code ignores the other bound; `{low: 5, comparator: LT}` passes every value |
+| Limit resolution | `src/testerkit/execution/sidecar.py` `resolve_limit`, `_resolve_single`; `execution/limits.py` `derive_limit`, `_apply_guardband` | Bands: first match wins. `expr`, `lookup`, `steps` are declared, not resolved |
+| Spec bands | `src/testerkit/models/capability.py` `RangeSpec` (`min`/`max`), `PointSpec`, `ListSpec`, `SpecBand`, `band_matches`, `ConditionKey` | Inclusive both ends; first match |
+| Unit table | `src/testerkit/ui/pages/designer/matching.py` `_BASE_UNITS`, `_SI_PREFIXES` | The only unit table; lives in a UI page |
+| Sidecar | `execution/sidecar.py` `load_sidecar`, `merged_test_entry`; `execution/cascade.py` `cascade_for`, `find_unmatched_profile_keys` | Sidecar then profile, last wins |
+| Markers from config | `src/testerkit/pytest_plugin/markers.py` `apply_entry_markers` | Turns a `TestEntry` into `testerkit_*` marks; `runner.markers` entries are added with `item.add_marker(...)` (default `append=True`, lines 87–100) |
+| Sweep → parametrize | `pytest_plugin/sweeps.py`; `hooks.py` `pytest_generate_tests` | A test taking `vectors` runs once and walks the matrix; otherwise one item per vector |
+| Class containers | `hooks.py` `_reorder_class_sweep_items`, `_ensure_class_container` | Class-level sweep runs the class once per outer value; a class is a group row |
+| Step identity | `hooks.py` `_build_collected_items`, `_extract_code_identity`, `_find_step_for_nodeid`; `data/backends/_event_accumulator.py` (`_markers_by_node`, `executed_node_ids`); `data/models.py` retry rollup | `step_path` = `Class/function`; `node_id` is the internal join key for markers, retries and not-started steps |
+| Step alias map | `src/testerkit/execution/accessors.py` `InstrumentAccessor`; `execution/_state.py` `get_current_step_aliases` | Read on every `instrument("…")`; nothing fills it |
+| Profiles | `src/testerkit/models/project.py` `ProfileConfig(TestEntry)`; `src/testerkit/execution/profiles.py` | `facets`, `extends`, `station_type`, `fixture`, `verify_requires_limit`, `runner`; `store.load_project` merges `profiles/*.yaml` into `ProjectConfig.profiles` alongside inline `profiles:` |
+| Profile addopts | `execution/profiles.py` `apply_profile_addopts_env` (line 443); called from `hooks.py` `pytest_load_initial_conftests` (lines 998–1031); header line `hooks.py:307–313` | Sets `PYTEST_ADDOPTS` too late; never takes effect |
+| No profile selected | `execution/profiles.py` `resolve_default_profile` (lines 560–588) | Raises "Profiles are declared … but no profile was selected" |
+| Phase | `execution/profiles.py` `resolve_test_phase`, `validate_phase_wiring` | Demotes to `development` on mocks or dirty git; wiring check uses `station_type` |
+| Options | `hooks.py` `pytest_addoption` (line 1064) | `--uut-serial` (default `UUT001`, treated as "not given" at `hooks.py:449`), `--part`, `--guardband`, `--strict-traceability`, `--test-profile`, `--no-test-profile`, facet flags, `required_inputs` flags; `--operator` help "Operator name" |
+| Station selection | `pytest_plugin/helpers.py` `find_station_file`, `_hostname_match_station` | `--station` → hostname on the station file → `default_station` → none. No "only one" step; no announcement |
+| Fixture selection | `pytest_plugin/helpers.py` `find_fixture_file` | `--fixture` → profile → `default_fixture` → a lone file, without fit check or announcement |
+| Part selection | `pytest_plugin/__init__.py` `part` fixture, `_autodiscover_part` | `--part` first, then part number; broken part files skipped |
+| Fixture model | `models/test_config.py` `FixtureConfig`, `FixtureSite`, `FixtureConnection`, `SwitchRoute` | `part_id`, `part_family`, `part_revision`, `station_types`, `uut_resource`; connection `name` (required), `instrument`; route `switch`; `connections` XOR `sites` (`_validate_connections_or_sites`) |
+| Connection pick | `src/testerkit/execution/connections.py` `_pick_connection_for_pin` (lines 164–196) | First function-less connection wins silently |
+| Fixture manager pin map | `src/testerkit/fixtures/manager.py` (lines 71–80) | Last entry per pin wins |
+| Fixture → station role check | `src/testerkit/execution/sites.py` `resolve_fixture_sites(fixture_config, station_instruments=None)`; callers `hooks.py:543`, `execution/site_runner.py:668` | Both callers omit `station_instruments`, so the check never runs |
+| Station model | `src/testerkit/models/station.py` | `StationInstrumentConfig` (`type`, `driver`, `resource`, `catalog_ref`, `mock`, `channels`, `description`, `mock_config`); `StationConfig` (`id`, `station_type`, `hostname`, `location`, `supported_phases`); `InstrumentConfig`, `StationType`, `validate_station_against_type` |
 | Asset model | `src/testerkit/models/instrument_asset.py` `InstrumentAssetFile` | `id`, `protocol`, `driver`, `resource`, `catalog_ref`, `info`, `calibration` |
 | Role-name join | `src/testerkit/instruments/loader.py` `resolve_station_instruments` | `instrument_files.get(role)`; sets `instrument_id=role` |
-| Driver resolution | `src/testerkit/instruments/pool.py` `_resolve_driver_class` | Role `driver` → catalog entry `driver` |
-| Identity check | `src/testerkit/instruments/lifecycle.py` `verify_and_wrap` → `verify_instrument_identity(..., strict=False)` | Warns only |
-| Calibration | `lifecycle.py` `check_calibration` | Warns only |
-| Instrument events | `src/testerkit/data/events.py` `InstrumentConnected`, `IdentityVerified` (defined, never emitted), `CalibrationWarning` | `InstrumentConnected` is emitted twice per role: `execution/instrument_events.py` at run start and `pool.py` `_emit_connected` at connect |
-| Instrument entry at rest | `src/testerkit/data/schemas.py` `_INSTRUMENT_STRUCT`; `data/backends/_row_helpers.py` `INSTRUMENT_STRUCT_FIELDS` | Fields `name`, `id`, `driver`, `resource`, `protocol`, `manufacturer`, `model`, `serial_number`, `firmware`, `cal_*`, `mocked`. The struct field is `id`, not `instrument_id` |
-| Run start | `events.py` `RunStarted`; built in `pytest_plugin/__init__.py` `_emit_run_start_events` from `run_scope.test_run`; projected by `_row_helpers.run_context_from_run_started` | Has `fixture_id`, `test_phase`; no sequence, profile or fixture serial |
-| Additive columns | `src/testerkit/data/schema_versions.py` docstring | A nullable column may be added inside an epoch without a version bump |
-| Locks | `src/testerkit/instruments/locks.py` `acquire_resource`, `release_resource`, `lock_holder`, `ResourceMeta`, `ResourceInUse` | One exclusive OS file lock per key string; frees on process death; holder details stay in the file |
-| Step reservations | `pool.py` `InstrumentPool.reserve`, `release_reservation` | Keyed by resource address |
-| Routes | `src/testerkit/instruments/route_manager.py` `RouteManager` | Switch lock keyed by role name (`_acquire_lock_if_needed`); channel ownership in memory (`_channel_owners`); nothing in `src/` calls `open_all` |
-| Global config | `src/testerkit/models/global_config.py` `GlobalConfig` (`url`); `store.load_global_config` / `save_global_config`; `data/data_dir.py` `_global_home` | Home is `TESTERKIT_HOME` or the platform data dir, not `~/.testerkit` |
-| Validation | `src/testerkit/validation.py` `validate_yaml`; `src/testerkit/cli/validate.py` | Returns `list[str]` |
-| CLI | `src/testerkit/cli/__init__.py` imports each command module | No `sequences` or `profiles` commands; no `match` command |
-| MCP | `src/testerkit/mcp/tools.py` `_list_entities`, `_get_entity`, `match_tool`; `mcp/server.py` | `testerkit_project(action=list/get)` covers stations, parts, fixtures, catalog, assets |
-| HTTP | `src/testerkit/api/app.py` | `/stations`, `/parts`, `/match`, …; no `/sequences` or `/profiles` |
-| UI runner | `src/testerkit/api/runner.py` `_run_tests`; `api/models.py` `LaunchRequest` | Passes `--part={req.part_id}` |
-| Reference branch | `feat/sequence-hierarchy` | Predates the rename: its code is under `litmus/` (`litmus/execution/plan.py`, `plugin.py`). Read for ideas only; nothing merges |
-| Catalog files in this worktree | `src/testerkit/catalog/generic/` (6), `examples/06-station-catalog/catalog/` (2), `examples/07-profiles/catalog/` (2) | No root `catalog/` folder here |
+| Driver resolution | `src/testerkit/instruments/pool.py` `_resolve_driver_class` | Role `driver` → definition `driver` |
+| Identity and calibration | `src/testerkit/instruments/lifecycle.py` `verify_instrument_identity(..., strict=False)` (called at line 186), `check_calibration`, `get_instrument_info` | Both warn only |
+| Instrument events | `src/testerkit/data/events.py` `InstrumentConnected`, `IdentityVerified` (never emitted), `CalibrationWarning`, `InstrumentDisconnected`, `InstrumentSet`, `InstrumentConfigure`, `InstrumentReserved`, `InstrumentReleased` | `InstrumentConnected` is emitted twice per role: `execution/instrument_events.py` at run start and `pool.py` `_emit_connected` |
+| At-rest schema | `src/testerkit/data/schemas.py` `RUN_ROW_SCHEMA`, `_MEASUREMENT_STRUCT`, `_INSTRUMENT_STRUCT`; `data/backends/_row_helpers.py` `MEASUREMENT_STRUCT_FIELDS`, `INSTRUMENT_STRUCT_FIELDS`, `run_context_from_run_started` | Guarded by asserts between the two modules and by `tests/test_conventions.py::test_inflight_schemas_carry_materialized_data_columns` |
+| Schema versions | `src/testerkit/data/schema_versions.py` `CURRENT_SCHEMA_VERSION` (all stores `"0.1"`), `_LEGACY_READABLE` (empty); `data/schema_dispatch.py`; `data/_index_epoch.py` | Pre-1.0 the minor is the epoch; an unknown stamp is refused ("regenerate"); the derived index file is named by projection fingerprint |
+| First / latest run | `src/testerkit/analysis/measurements_query.py` lines 493, 501 (`PARTITION BY uut_serial_number, part, station, phase`) and 634, 642 (`PARTITION BY uut_serial_number`) | No sequence in the key |
+| Channel and file records | `src/testerkit/data/channels/models.py` `ChannelDescriptor.resource` (line 61); `data/files/models.py` `FileArtifactMetadata.resource` (line 51); `events.py` `ChannelStarted.method`, `.resource` | |
+| Prompts | `src/testerkit/prompts/core.py` `ask`, `set_prompt_handler`, `_auto_confirm` (line 104); `src/testerkit/api/dialogs/manager.py` (auto path at lines 162–181) | Auto mode takes the first choice / empty string |
+| Serial prompt | `pytest_plugin/helpers.py` `prompt_for_serial` | Bare `input()` |
+| Locks and routes | `src/testerkit/instruments/locks.py`; `instruments/route_manager.py` `RouteManager`; `pool.py` `reserve`, `release_reservation` | Switch lock keyed by role name; channel ownership in memory only |
+| Discovery | `src/testerkit/instruments/discovery/_base.py` `DiscoveryProtocol.get_info(self, resource)`; module `get_info(protocol, resource)` | No `kind` attribute |
+| `testerkit init` | `src/testerkit/init.py` `init_project`, `_create_bringup_files`, `_create_starter_files`; `src/testerkit/cli/project.py` | `bringup` writes `tests/test_smoke.py` + sidecar; `bench` writes per-role asset files and `--station` / `--uut-serial` addopts; `factory` writes only the base scaffold |
+| `station` commands | `src/testerkit/cli/station.py` `station_init` (line 23), `station_validate` (line 125), `station_update` (line 237) | `station init` writes `station:` / `resources:` keys the station model forbids |
+| CLI groups | `src/testerkit/cli/` | `catalog datasheet`; `instrument list|show|cal` (asset files); `station init|validate|update`; `validate --type catalog|part|station|fixture|instrument_asset|project`; no `sequences`, `profiles`, `stations`, `fixture`, `assets` groups |
+| MCP | `src/testerkit/mcp/tools.py` `ENTITY_TYPES`, `SAVEABLE_TYPES`, `_list_entities`, `_get_entity`, `_save_entity`; `mcp/server.py` `testerkit_project` | Types `station`, `part`, `fixture`, `catalog`, `instrument_asset`, `run` (+ `test` for save) |
+| HTTP | `src/testerkit/api/app.py` | `/stations`, `/parts`, `/instruments/assets`, `/instruments/catalog/{entry_id}`, `/instruments/types`, `/save/{entity_type}/{entity_id}`, `/schema/{yaml_type}`; no `/sequences`, `/profiles` |
+| UI runner | `src/testerkit/api/runner.py` (lines 60–82), `api/models.py` `LaunchRequest` | Passes `--part={req.part_id}`, `--station={req.station_id}` |
+| Schema export | `src/testerkit/schema_export.py` `SCHEMA_MAP`, `GLOB_MAP` | Kinds `catalog`, `part`, `station`, `fixture`, `instrument_asset`, `project`, `profile`, `sidecar` |
+| Docs in the wheel | `pyproject.toml` `[tool.hatch.build.targets.wheel.force-include]` | `docs/{tutorial,integration,concepts,how-to,reference,_assets}` ship as `testerkit/_docs/…`; skills point at them with `testerkit docs show <path>` |
+| Skills | `src/testerkit/skills/testerkit-*/SKILL.md` (12), `templates/project-instructions.md`; guarded by `tests/test_ai_surfaces_accuracy.py`; eval goldens in `evals/golden/` | Projected into a project by `testerkit setup <tool>` |
+| Examples | `examples/01-vanilla` … `12-parallel-sites`; run by `tests/test_e2e/test_examples.py` (`CHAPTERS`) | Sidecars in 04, 05, 06, 07, 12; `catalog/` in 06, 07; `stations/types/` in 07 |
+| Pre-commit | `.pre-commit-config.yaml` | Hooks run `pyright`, the whole `pytest` suite, `reference-docs-drift`, and `server-compat` (`scripts/check-server-compat.sh`, gated by `scripts/server_compat_modules.txt`) |
+| Server coupling | `testerkit-server/pyproject.toml` (editable `../testerkit`); `tests/test_server_contract.py` | The server imports `testerkit.store` (`find_catalog_dirs`, `load_catalog_from_directory`, `load_project`), `testerkit.data.schemas`, `read_models`, projections, accumulators, `ChannelDescriptor` |
+| Reference branch | `feat/sequence-hierarchy` (local) | Predates the rename (`litmus/…`); read for ideas, merge nothing |
+| The word "sidecar" in `src/testerkit/data/files/` | `FileArtifactMetadata` | The file-artifact metadata sidecar — unrelated to config sidecars; never touch it in a sidecar-retirement card |
 
-**Mismatches between the design and the code** (each is raised in a gate or a card):
+**Where the design page and the log disagree — the later row wins, and the
+cards follow it:**
 
-1. The design says each run instrument entry has `instrument_id`. At rest the
-   struct field is `id`; `instrument_id` is the event field. See gate G-ID.
-2. The design says "the Latest key includes `sequence_id`". No Latest key
-   exists in this repo. The nearest thing is the first/last-run partition
-   `(uut_serial_number, part, station, phase)` in
-   `src/testerkit/analysis/measurements_query.py`. See gate G-LATEST.
-3. Switch test 15 in the research list depends on `switching: step`, which
-   Y49 moved to the test-code pass. See P8-5.
-4. The design's station example merges a bench role into its design role
-   (`dmm: {resource: …}` over `dmm: {type, instrument_id}`). Today's `base:`
-   merge replaces a whole section. Role-level merge is open row O3. See P7-6.
-5. `linspace`-family removal says "retire after usage trace" for
-   `utils/ranges.py`. The trace (above) shows `expand_range` serves channel and
-   pin lists, which the design does not discuss. This plan leaves it alone.
-
----
-
-## 4. Owner gates
-
-A blocked card does not start until its gate has a written answer in the
-decision log. The coordinator asks; agents never pick.
-
-| Gate | Question (design reference) | Blocks |
-|---|---|---|
-| G-O18 | Key name for the step list (O18). The design's examples use `steps:`. | P3-1 uses the answer; everything in phases 3–5 that reads the key |
-| G-O5 | Step identity in data: a new `step_id` column or reuse `step_path` (O5, §7). | P3-6 |
-| G-O7 | Deferral of: `{param:}` inside generator arguments, YAML steps calling classes, synonym autofix / CI mode, pint, net driver check (O7). | P2-3 (pint or prefix table); the `{param:}`-in-generator item in P3-2 |
-| G-O14 | Is an unknown unit an error (O14)? | P2-3 |
-| G-O8 | Home of `gate:` — own key or a `prompts` entry (O8). | P4-3 |
-| G-O10 | Override grain for a profile changing a step's `limits` (O10, O12). | The `limits` part of P5-1 |
-| G-T3 | May a profile set a sequence's top-level params (T3)? | No card; P5-1 rejects it until answered |
-| G-REASON | Field name for the recorded demotion reason (§4, §7 say it is recorded; no name given). | The record part of P5-3 |
-| G-LOCAL | Key names in `~/.testerkit/config.yaml` for "which bench this PC is" and "fallback data dir", and the shape of per-role addresses in `.testerkit/local.yaml` (§6 names only `data_dir` and `recent:`). Also whether the global home moves to `~/.testerkit` (today `TESTERKIT_HOME` or the platform dir). | P6-2, P6-4 |
-| G-A4 | Was A4 adopted whole: does `mock_instruments` leave `testerkit.yaml` (§6)? | P12-3 |
-| G-O3 | `base:` merge grain for stations, per role or whole section (O3). | P7-6 |
-| G-ST | How a profile names a station design (ST). | P7-6 |
-| G-ID | At-rest instrument struct field `id`: keep the name and store the catalog id in it, or rename to `instrument_id` (not additive). | The at-rest part of P7-4 |
-| G-LATEST | Which query is "Latest", so `sequence_id` can join its key (§3.8, §7). | P9-2 |
-| G-SWEEPKEY | Must a sequence-level sweep name also be declared in the sequence's top-level `params:`? (§3.4–3.5 do not say.) | The sequence-level half of P3-8 |
-| G-CALREAD | How is a calibration date read from an instrument (§6e "an instrument-reported cal date")? No reader exists. | That one condition in P7-6 |
-| G-O11 | What `testerkit init` writes once sidecars are gone (O11). | P12-1 |
-| G-O15 | The `steps` limit form still uses `below:` (O15). The design also gives no evaluation rule for `expr`. | §5.5 wiring — no card exists; see section 19 |
-| G-E4 | Migration of config outside this repo (O5 E4). | Nothing in this plan; in-repo files are edited by hand in each card |
+1. Design §7.6 says one bench keeps `hostname` in the station definition; Y64
+   and before/after §2.6 move `hostname` and `location` to the asset record
+   only. Cards follow Y64 (card L6-5).
+2. Design §10 lists a nested-struct null-fill check (Y43). Under Y52 no older
+   data is kept and every struct field lands in one epoch (phase D), so the
+   check becomes "old-epoch files are refused cleanly" (card D-6).
 
 ---
 
-## 5. Phase 0 — Prototype gate (design §10, Y14)
+## 4. Build-process items (Y117)
 
-A throwaway spike. It proves three things before anything is built on §3. It
-never merges.
+### 4.1 Validator-first release (old O5 E1)
 
-**Where:** a new worktree and branch `spike/sequence-prototype` cut from
-`design/sequences-and-yaml-sweep`. The spike may edit anything in `src/` on
-that branch. Spike test files live in `tests/test_spike_sequence/`.
-**Hard rule for the spike:** no private pytest API. No attribute starting with
-`_` on any pytest object, no `import _pytest`. `timeout 300 grep -rnE "\._[a-z]|import _pytest|from _pytest" <new spike files>` must return nothing for pytest objects.
-**Reference only:** `git show feat/sequence-hierarchy:litmus/execution/plan.py`
-and `…:litmus/execution/plugin.py`. That branch used a synthetic call-site
-parametrize; read it, copy nothing wholesale.
+Phase F is that release. It changes how strictly files are read and fixes the
+known wrong behaviours, without renaming a key or a folder: duplicate keys,
+duplicate ids, broken files, wrong-side limit bounds, mismatched sweep lengths,
+the profile `addopts` that never worked, config marks losing to decorators, and
+the "no profile selected" error. `testerkit validate` (`src/testerkit/cli/validate.py`)
+is the one validator; no new command. Phase F is cut as its own release — the
+next contiguous version after the last published tag — before phase N starts
+renaming anything, so a behaviour change can be attributed to strictness or to
+a rename, never both.
 
-### P0-1 · Collect a two-step sequence file — sonnet
-- **Goal:** a YAML file yields pytest items (§3.1).
-- **Do:** in the spike branch add a `pytest_collect_file` hook in
-  `src/testerkit/pytest_plugin/hooks.py` that returns a `pytest.File` subclass
-  for `sequences/*.yaml` when `--sequence <id>` is given. Its `collect()` reads
-  the file through a spike-only `store.load_sequence` and yields one
-  `pytest.Function.from_parent(parent, name=<step id>, callobj=<callable>)` per
-  step. Resolve `test: tests/test_rail.py::test_rail` by importing the module
-  from the path with `importlib` and taking the attribute. (Route A.)
-- **If Route A cannot get fixtures injected** into those items using public
-  API only, switch to Route B: pass the referenced node ids to pytest as
-  ordinary arguments and distinguish instances with
-  `metafunc.parametrize("_testerkit_step", [...], ids=[<step ids>], indirect=True)`
-  in `pytest_generate_tests`. Record which route was used.
-- **Fixture file:** `tests/test_spike_sequence/` with a pytester test that
-  writes `tests/test_rail.py` (one test `test_rail(context, verify)` calling
+### 4.2 YAML reader (old O5 E2)
+
+- Reading stays on **PyYAML, YAML 1.1** (design §3.8 depends on it: bare
+  `yes`/`no` are booleans and choices need quoting). One reader,
+  `store.read_yaml`, built on a `yaml.SafeLoader` subclass that rejects a
+  duplicate map key with file, line and key (card F-2).
+- No source-text or round-trip reader. Where exact arithmetic is needed
+  (generators Y11, band overlap Y34) values become `Decimal(str(value))` from
+  the parsed number.
+- Writing stays on the existing ruamel formatter (`store.dump_yaml`).
+- `pyyaml` and `ruamel-yaml` constraints do not change.
+
+### 4.3 Server pairing
+
+`testerkit-server` must stay compatible with every testerkit commit; the
+`server-compat` hook runs the server's suite against the staged tree and fails
+the commit otherwise.
+
+- The server work happens in a `testerkit-server` worktree on a branch paired
+  with the build branch. Export `TESTERKIT_SERVER_DIR=<that worktree>` in the
+  shell that commits.
+- Order for a card with a server pair: testerkit change ready and targeted
+  tests green → paired server card (§17) ready and its targeted tests green →
+  commit testerkit (hook passes) → commit server.
+- When a card adds or removes a testerkit symbol the server imports, run
+  `timeout 300 uv run python scripts/generate_server_compat_list.py` and update
+  `_SERVER_IMPORTED_SYMBOLS` in `tests/test_server_contract.py`.
+- `testerkit-server` is private: nothing from it is copied into this repo.
+
+### 4.4 Worktrees and parallel work
+
+- Phase G runs in a throwaway worktree on `spike/sequence-prototype`; it never
+  merges.
+- Phases F–L9 run in one build worktree, one card at a time. Parallel-safe
+  (each in its own worktree, merged by the coordinator): L4-7 … L4-11 (switch
+  protection; touches only `instruments/locks.py`, `route_manager.py`,
+  `switch.py`), every docs card once its phase's code cards are committed, and
+  every server card.
+- No git surgery (rebase, reset, stash) in a worktree while an agent is live
+  in it.
+
+### 4.5 Commit cost
+
+The pre-commit hook runs the whole suite. G-1 measures it. If it takes longer
+than five minutes the coordinator asks the owner how commits are to be made
+before the first commit of phase F; agents never bypass the hook.
+
+---
+
+## 5. Renamed commands, flags and tool kinds (Y87, Y117)
+
+"Source" says where the name comes from: **design** = written in a row;
+**folder rule** = Y87 "commands follow the folder renames" (`catalog` →
+`instruments`, asset files → `assets`).
+
+### 5.1 `testerkit` commands
+
+| Today | After | Source | Card |
+|---|---|---|---|
+| `testerkit init --tier bringup\|bench\|factory` | unchanged names; new contents | Y85 | L0-1, L1-6, L2-8, L3a-11, L4-5, L7-7, L8-7 |
+| `testerkit validate --type catalog\|part\|station\|fixture\|instrument_asset\|project` | `--type instrument\|part\|station\|fixture\|asset\|sequence\|profile\|project` | folder rule; kinds stay singular as today | N-4, L3a-2, L7-1 |
+| `testerkit catalog datasheet <file>` | `testerkit instruments datasheet <file>` | folder rule | N-5 |
+| `testerkit instrument list` / `show` / `cal` | `testerkit assets list` / `show` / `cal` | folder rule (these read asset files) | N-5, L6-2 |
+| `testerkit station init` | `testerkit station setup` | Y68 | L6-8 |
+| `testerkit station update` | folded into `station setup` | Y68 | L6-8 |
+| `testerkit station validate [--strict]` | `testerkit station check` (no `--strict`) | Y126 | L6-9 |
+| — | `testerkit stations list` | Y56 | L1-4 |
+| — | `testerkit fixture setup <id>`, `testerkit fixture check` | Y68, Y126 | L6-9 |
+| — | `testerkit sequences list` | Y18, Y54 | L3a-10 |
+| — | `testerkit profiles list [--test-phase] [--sequence]`, `testerkit profiles show <name>` | Y18, Y35, Y125 | L7-6 |
+| `testerkit schema export` / `refresh` | same commands; kinds follow `SCHEMA_MAP` (`instrument`, `asset`, `sequence`, `profile`; `sidecar` gone) | folder rule | N-4, L3a-9 |
+| `discover`, `runs`, `show`, `serve`, `mcp serve`, `data …`, `metrics …`, `docs …`, `daemon …`, `setup <tool>`, `connect`, `forward`, `benchmark`, `new-test` | unchanged | no row | — |
+
+GAP-1 (§19) covers the singular/plural mix above (`station setup` beside
+`stations list`). Cards use the names exactly as the design writes them.
+
+### 5.2 pytest flags and environment variables
+
+| Today | After | Row | Card |
+|---|---|---|---|
+| `--part` | removed; pytest's unknown-option error | Y31 | L2-3 |
+| `--guardband` | removed | Y82 | L2-7 |
+| `--strict-traceability` | removed | Y98, Y124 | L8-1 |
+| facet flags (one per profile facet key) | removed | Y17, Y132 | L7-1 |
+| — | `--sequence <id>`, `--no-sequence` | Y14, Y97, Y125 | L3a-3 |
+| — | `--station-serial` | Y64 | L6-5 |
+| — | `--fixture-serial`; env `TESTERKIT_FIXTURE_SERIAL` | Y45, Y87 | L6-6 |
+| — | `--auto-confirm`; env `TESTERKIT_AUTO_CONFIRM` (exists) | Y112 | L3b-5 |
+| env `TESTERKIT_UUT_RESOURCE` | `TESTERKIT_UUT_RESOURCE_NAME` | Y113 | L4-1 |
+| `--operator` help "Operator name" | "Operator id (badge or login)" | Y80 | L0-1 |
+| `--test-profile` help mentions inline profiles | names `profiles/` only | Y127 | L7-1 |
+| `--uut-serial`, `--uut-serials`, `--site`, `--uut-part-number`, `--uut-revision`, `--uut-lot-number`, `--station`, `--fixture`, `--data-dir`, `--mock-instruments`, `--no-mock-instruments`, `--test-phase`, `--test-profile`, `--no-test-profile`, `required_inputs` flags | unchanged | Y36, Y97 | — |
+
+No environment variable is added for `--sequence`, `--no-sequence` or
+`--station-serial`: no row names one.
+
+### 5.3 MCP
+
+| Today | After | Source | Card |
+|---|---|---|---|
+| `testerkit_project` types `station`, `part`, `fixture`, `catalog`, `instrument_asset`, `run` (+ `test` on save) | `station`, `part`, `fixture`, `instrument`, `asset`, `sequence`, `profile`, `run` (+ `test` on save) | folder rule; Y18 | N-5, L3a-10, L7-6 |
+| `testerkit_project(action="get", type="profile")` | returns the resolved view `profiles show` prints | Y18, Y125 | L7-6 |
+| `testerkit_schema` `yaml_type` values | follow `SCHEMA_MAP` | folder rule | N-4 |
+| other tools (`testerkit_discover`, `_match`, `_run`, `_open`, `_events`, `_sessions`, `_channels`, `_files`, `_metrics`, `_runs`, `_steps`) | same names; arguments and result fields follow the data renames of phase D | Y87 | D-8 |
+
+### 5.4 HTTP
+
+| Today | After | Source | Card |
+|---|---|---|---|
+| — | `GET /sequences`, `GET /profiles`, `GET /profiles/{name}` | Y18 ("with MCP tools and HTTP routes") | L3a-10, L7-6 |
+| `/save/{entity_type}/…`, `/schema/{yaml_type}` | same paths; type values as §5.3 | folder rule | N-5 |
+| `/instruments/catalog/{entry_id}`, `/instruments/assets`, `/instruments/assets/{asset_id}`, `/instruments/types` | **GAP-1** — unchanged until answered | — | — |
+| every other route | same path; JSON field names follow phase D | Y87 | D-8 |
+
+---
+
+## 6. Phase G — Gates and baselines
+
+Nothing in this phase merges except the progress-log entries. G-2 … G-5 and
+G-7 are the prototype gate of design §10 (Y14): phases L3a, L3b and L7 do not
+start until it passes. Everything else in the plan is independent of it.
+
+**Spike rules.** Worktree and branch `spike/sequence-prototype`, cut from the
+design branch. The spike may edit anything under `src/` on that branch. Spike
+tests live in `tests/test_spike_sequence/` (create). **No private pytest API:**
+no attribute starting with `_` on a pytest object, no `import _pytest`.
+Reference only: `git show feat/sequence-hierarchy:litmus/execution/plan.py`
+and `…:litmus/execution/plugin.py`; copy nothing wholesale.
+
+### G-1 · Baselines — haiku
+- **Goal:** numbers the later cards rely on (§4.5; Y65, Y116 checks in design §10).
+- **Steps:**
+  1. For each directory directly under `tests/` and each top-level
+     `tests/test_*.py`, run `timeout 300 uv run pytest <path> -q` and record
+     wall time and pass/fail.
+  2. Run the examples one chapter at a time:
+     `timeout 300 uv run pytest tests/test_e2e/test_examples.py -q -o addopts="" -k "<chapter>"`.
+     Record the exact command that collects (the default `addopts` ignores
+     `tests/test_e2e`).
+  3. Time `scripts/check-server-compat.sh` with one gated file staged, then
+     unstage it.
+  4. `timeout 300 uv run pip index versions pydantic` — record the available
+     versions and the installed one.
+  5. `timeout 300 uv build --wheel -o <scratch dir>` then list the wheel with
+     `uv run python -m zipfile -l <wheel>`; record that
+     `testerkit/catalog/generic/*.yaml` are inside.
+- **Do not:** change any file; fix any failing test.
+- **Done when:** the progress log holds the chunk list (every chunk under 300 s),
+  the hook timings, the pydantic versions, and the wheel listing.
+- **Depends on:** nothing.
+- **STOP if:** a single test directory cannot finish in 300 s, or any test
+  fails on the untouched tree — report which.
+
+### G-2 · Spike: collect a two-step sequence file — sonnet
+- **Goal:** a YAML file yields pytest items (design §3.1, Y14).
+- **Steps:** on the spike branch add a `pytest_collect_file` hook in
+  `src/testerkit/pytest_plugin/hooks.py` returning a `pytest.File` subclass for
+  `sequences/*.yaml` when `--sequence <id>` is given. Its `collect()` reads the
+  file through a spike-only `store.load_sequence` and yields one
+  `pytest.Function.from_parent(parent, name=<step name>, callobj=<callable>)`
+  per step, resolving `test: tests/test_rail.py::test_rail` with `importlib`
+  (Route A). If Route A cannot get fixtures injected with public API, switch to
+  Route B: pass the referenced node ids to pytest as ordinary arguments and
+  distinguish instances with
+  `metafunc.parametrize("_testerkit_step", [...], ids=[<step names>], indirect=True)`.
+  Record the route.
+- **Test:** a pytester test writes `tests/test_rail.py` (one test
+  `test_rail(context, verify)` calling
   `verify("v_rail", 3.3, limit={"low": 3.2, "high": 3.4, "unit": "V"})`) and
-  `sequences/buck.yaml` with two steps `rail_a` and `rail_b`, both
+  `sequences/buck.yaml` with steps `- name: rail_a` and `- name: rail_b`, both
   `test: tests/test_rail.py::test_rail`.
 - **Run:** `timeout 300 uv run pytest tests/test_spike_sequence -q`
-- **Done when:** `pytester.runpytest("--sequence", "buck", "-v")` reports 2 passed and the two item names contain `rail_a` and `rail_b`.
+- **Done when:** `pytester.runpytest("--sequence", "buck", "-v")` reports 2
+  passed and the item names contain `rail_a` and `rail_b`.
 - **STOP if:** neither route yields two fixture-injected items with public API.
 
-### P0-2 · Criterion 1: two instances record as two steps — sonnet
-- **Goal:** §10 item 1.
-- **Do:** in the spike branch make `_build_collected_items` and the step naming
-  in `pytest_runtest_call` use the step id for `step_path` when the item came
-  from a sequence.
-- **Pass:** for a run with a unique `--uut-serial` (uuid4 hex), reading the run
-  back through `StepsQuery` (`src/testerkit/analysis/steps_query.py`) gives
-  exactly two step rows, `step_path` values `rail_a` and `rail_b`, both
-  `step_retry == 0`, distinct `step_index`, each with one measurement `v_rail`.
-- **Fail:** one row, or the second instance appears as `step_retry == 1`, or a vector of the first.
+### G-3 · Spike criterion 1: two instances record as two steps — sonnet
+- **Goal:** design §10 item 1; also the join key that replaces `node_id` (card D-2).
+- **Steps:** make `_build_collected_items` and the step naming in
+  `pytest_runtest_call` use the step name for `step_name` / `step_path` when the
+  item came from a sequence. Then list every place that joins on `node_id`
+  (`hooks.py` `_find_step_for_nodeid`, `data/backends/_event_accumulator.py`
+  `_markers_by_node` and `executed_node_ids`, the retry rollup in
+  `data/models.py`) and report which key each needs so two instances of one
+  test stay apart.
+- **Pass:** with a unique `--uut-serial`, `StepsQuery` returns exactly two step
+  rows, `step_path` `rail_a` and `rail_b`, both `step_retry == 0`, distinct
+  `step_index`, one `v_rail` measurement each.
+- **Fail:** one row; or the second instance shows as `step_retry == 1` or as a
+  vector of the first.
 - **Run:** `timeout 300 uv run pytest tests/test_spike_sequence -q -k two_steps`
+- **STOP if:** a join cannot be re-keyed without changing the unique key
+  `(step_path, step_retry, vector_outer_index)` (Y76 says it is unchanged).
 
-### P0-3 · Criterion 2: `params` overrides a defaulted argument — sonnet
-- **Goal:** §10 item 2; the open item in §3.4.
-- **Do:** test function `def test_rail(context, verify, vin=5.0)` records
-  `context.observe("vin", vin)`. Step `rail_a` has no params; step `rail_b` has
-  `params: {vin: 3.3}`. Deliver the value by wrapping: the item's `callobj` is a
-  new function whose signature omits `vin` and which calls the original with
-  `vin=3.3` (build the signature with `inspect.signature(...).replace(...)` and
-  set `__signature__`). Do not call `metafunc.parametrize` for `vin`.
-- **Also prove the marker form** (needed by P3-7): a plain collected test
-  (no sequence) decorated `@pytest.mark.testerkit_params(vin=3.3)` receives
-  3.3, using the same wrapping through the public `pytest_pycollect_makeitem`
-  hook.
-- **Pass:** step `rail_a` observes 5.0, step `rail_b` observes 3.3; the
-  marker test observes 3.3; other fixtures still inject; the private-API grep
-  is clean.
-- **Fail:** any private attribute needed, or pytest raises on the defaulted argument.
+### G-4 · Spike criterion 2: `params` overrides a defaulted argument — sonnet
+- **Goal:** design §10 item 2; the prototype item in §3.4.
+- **Steps:** `def test_rail(context, verify, vin=5.0)` records
+  `context.observe("vin", vin)`. Step `rail_a` has no params; `rail_b` has
+  `params: {vin: 3.3}`. Deliver the value by wrapping: the item's `callobj` is
+  a new function whose signature omits `vin` and which calls the original with
+  `vin=3.3` (`inspect.signature(...).replace(...)`, set `__signature__`). Do
+  not call `metafunc.parametrize` for `vin`. Also prove the marker form: a
+  plain collected test decorated `@pytest.mark.testerkit_params(vin=3.3)`
+  receives 3.3 through the public `pytest_pycollect_makeitem` hook.
+- **Pass:** `rail_a` observes 5.0, `rail_b` 3.3, the marker test 3.3; other
+  fixtures still inject; the private-API grep is clean.
 - **Run:** `timeout 300 uv run pytest tests/test_spike_sequence -q -k params_default`
+- **STOP if:** a private attribute is needed, or pytest raises on the defaulted argument.
 
-### P0-4 · Criterion 3: a step runs a test from an installed package — sonnet
-- **Goal:** §10 item 3; the `package.module::name` form in §3.2.
-- **Do:** in the pytester directory create a package `spikelib/` with
-  `spikelib/checks.py::test_rail`, make it importable (`pytester.syspathinsert()`),
-  and reference it as `test: spikelib.checks::test_rail`. Resolve with
-  `importlib.import_module`. A reference containing `/` or ending `.py` before
-  `::` is a path; otherwise it is a module.
+### G-5 · Spike criterion 3: a step runs a test from an installed package — sonnet
+- **Goal:** design §10 item 3; the `package.module::name` form in §3.2.
+- **Steps:** in the pytester directory create package `spikelib/` with
+  `spikelib/checks.py::test_rail`, `pytester.syspathinsert()`, reference it as
+  `test: spikelib.checks::test_rail`, resolve with `importlib.import_module`. A
+  reference containing `/` or ending `.py` before `::` is a path; otherwise a
+  module.
 - **Pass:** the step runs, records one step row, and fixtures from the
   project's `conftest.py` inject.
-- **Fail:** fixtures do not inject for a test defined outside the rootdir.
 - **Run:** `timeout 300 uv run pytest tests/test_spike_sequence -q -k installed_package`
+- **STOP if:** fixtures do not inject for a test defined outside the rootdir.
 
-### P0-5 · Report — sonnet
-- **Do:** append to this file's progress log: route used (A or B); for each
-  criterion pass or fail with the test name; the exact public pytest API relied
-  on; anything in `hooks.py` that had to change and why; whether class
-  containers, retry (`testerkit_retry` → `flaky`) and the `vectors` fixture
-  still work on sequence items (run
-  `timeout 300 uv run pytest tests/test_execution/test_class_step_containers.py tests/test_execution/test_vectors_fixture.py -q`).
-- **Gate result:** all three pass → phase 3 may start, and its cards use the
-  proven route. Any fail → **stop everything in phases 3–5 and report to the
-  owner** (Y14: "re-plan before building on A1"). Phases 1, 2, 6, 7, 8 and
-  cards P5-3, P5-4 do not depend on the gate.
-- The spike branch stays unmerged as reference. Delete its worktree after the report.
+### G-6 · Characterize today's `base:` merge against Y78 — sonnet
+- **Goal:** design §10 "today's part `base:` merge vs the Y78 rule, so existing
+  variants don't change silently" (Y78); same question for instrument
+  definitions.
+- **Files:** `tests/test_parts/test_base_merge_today.py` (create),
+  `tests/test_catalog/test_base_merge_today.py` (create). No source change.
+- **Steps:** write tests that pass on today's code and pin: (a) a part variant
+  that restates `characteristics:` drops base characteristics it does not
+  restate (`_merge_dicts_with_sections`); (b) an instrument variant's
+  capabilities merge field by field (`_merge_capabilities`, `_deep_merge_cap`).
+  Then list every YAML file in `src/`, `examples/` and `tests/` that has a
+  `base:` key (`timeout 300 grep -rln "^base:" src examples tests --include=*.yaml`)
+  and, for each, state whether its loaded result would differ under Y78 (keyed
+  maps merge by key, a named entry replaces whole, lists replace whole).
+- **Do not:** change the merge.
+- **Run:** `timeout 300 uv run pytest tests/test_parts/test_base_merge_today.py tests/test_catalog/test_base_merge_today.py -q`
+- **Done when:** the progress log lists each `base:` file with "same" or the
+  exact difference.
+- **STOP if:** any in-repo file would load differently — the coordinator shows
+  the list to the owner before L1-2 / L2-2 / L5-2 run.
+
+### G-7 · Spike report and gate — sonnet
+- **Steps:** append to the progress log: route used; pass/fail per criterion
+  with the test name; the exact public pytest API relied on; the join-key table
+  from G-3; what in `hooks.py` had to change and why; whether class containers,
+  retry and the `vectors` fixture still work on sequence items
+  (`timeout 300 uv run pytest tests/test_execution/test_class_step_containers.py tests/test_execution/test_vectors_fixture.py -q`
+  on the spike branch).
+- **Gate:** all three criteria pass → L3a may start and uses the proven route.
+  Any fail → stop L3a, L3b and L7 and report to the owner (Y14: "re-plan before
+  building"). The spike branch stays unmerged; delete its worktree after the
+  report.
 
 ---
 
-## 6. Phase 1 — Error type, generators, limit bounds
+## 7. Phase F — Strict loader and known fixes (validator-first release)
 
-No dependency on the prototype. Each card ships alone.
+No key or folder is renamed in this phase. Each card ships alone.
 
-### P1-1 · One error type for config mistakes — sonnet
-- **Goal:** P1 ("file, field and the fix").
-- **Create:** `src/testerkit/config_errors.py` with
-  `class ConfigError(ValueError)` taking keyword arguments `file: Path | None`,
-  `field: str | None`, `problem: str`, `fix: str | None`, and
-  `class ConfigWarning(UserWarning)`. `str(ConfigError)` renders
-  `"<file>: <field>: <problem>\n  Fix: <fix>"`, omitting absent parts.
-- **Change:** `src/testerkit/validation.py` `_run_loader` — no code change
-  needed (it already catches `ValueError`); add a test proving a `ConfigError`
-  comes back as one string.
-- **Reuse:** `validation._format_validation_error` stays for Pydantic errors.
-- **Tests:** `tests/test_config/test_config_errors.py` — rendering with all
-  parts, with no fix, with no file; `validate_yaml` returns the rendered text.
+### F-1 · One error type for config mistakes — sonnet
+- **Goal:** P1 "file, field and the fix"; Y71 did-you-mean.
+- **Files:** `src/testerkit/config_errors.py` (create);
+  `tests/test_config/test_config_errors.py` (create).
+- **Steps:** `class ConfigError(ValueError)` with keyword arguments
+  `file: Path | None`, `line: int | None`, `field: str | None`, `problem: str`,
+  `fix: str | None`; `str()` renders `"<file>:<line>: <field>: <problem>\n  Fix: <fix>"`,
+  omitting absent parts. `class ConfigWarning(UserWarning)`. One helper
+  `did_you_mean(word, choices) -> str | None` built on
+  `difflib.get_close_matches`.
+- **Reuse:** `src/testerkit/validation.py` `_run_loader` already catches
+  `ValueError`; `_format_validation_error` stays for Pydantic errors.
+- **Do not:** change `validate_yaml`'s return type (`list[str]`).
 - **Run:** `timeout 300 uv run pytest tests/test_config/test_config_errors.py -q`
-- **Docs:** none.
-- **Done when:** tests pass; no other module changed.
-- **STOP if:** you want to change `validate_yaml`'s return type. It stays `list[str]`.
+- **Done when:** rendering with all parts / no fix / no file is tested, and
+  `validate_yaml` returns the rendered text as one string.
+- **Server pair:** none. **Depends on:** nothing.
+- **STOP if:** another module already defines a config error type you would duplicate.
 
-### P1-2 · Python generators `linear`, `logarithmic`, `repeat` — sonnet
-- **Goal:** §3.5, Y11.
-- **Change:** `src/testerkit/expand.py` — replace the five functions with:
-  - `linear(start, stop, *, step=None, count=None) -> list`
-  - `logarithmic(start, stop, *, count) -> list`
-  - `repeat(value, count) -> list`
-  Update `src/testerkit/__init__.py` exports. Delete `linspace`, `arange`,
-  `logspace`, `geomspace` from both.
-- **Behaviour (all from §3.5):**
-  - `linear`: keyword-only `step`/`count`; exactly one of them; both ends
-    included; `count` ≥ 2 is the total; `step` is a positive size and direction
-    comes from start/stop; a step that does not land on stop is an error.
-  - `logarithmic`: real values, both > 0, both ends included, `count` ≥ 2.
-  - `repeat(value, count)`: `count` copies.
-  - Arithmetic uses `decimal.Decimal` built from `str()` of each typed
-    argument; results are returned as `float` (or `int` when every value is
-    integral and the inputs were ints).
-- **Errors (‡), each a `ConfigError` with `field` = the generator name:**
-  - both or neither of step/count: `linear needs exactly one of step or count.`
-  - `linear(0, 1, step=0.3)`: `linear step 0.3 does not land on stop 1 (last value 0.9).` Fix: `use step=0.25, or count=<n>, or change stop to 0.9.`
-  - `step <= 0`: `linear step must be a positive size; direction comes from start and stop.`
-  - `count < 2`: `count must be at least 2 (it is the total number of values, both ends included).`
-  - `logarithmic` with a value ≤ 0: `logarithmic start and stop must both be greater than 0 (real values, not exponents).`
-- **Tests:** rewrite `tests/test_config/test_expand_helpers.py`: `linear(0, 1, count=3) == [0, 0.5, 1]`; `linear(0, 1, step=0.1)` has 11 values and the last is exactly `1.0`; descending `linear(5, 1, step=1)`; each error above; `logarithmic(10, 1e6, count=6) == [10, 100, 1e3, 1e4, 1e5, 1e6]`; `repeat("a", 3)`; positional `linear(0, 1, 3)` raises `TypeError`.
-- **Run:** `timeout 300 uv run pytest tests/test_config/test_expand_helpers.py -q`
-- **Docs:** P1-8.
-- **Done when:** `timeout 300 grep -rn "linspace\|arange\|logspace\|geomspace" src/testerkit/expand.py src/testerkit/__init__.py` returns nothing.
-- **STOP if:** any caller in `src/` imports the removed names other than `store.py` (handled in P1-3). `data/exporters/mdf4.py` and `data/channels/window.py` use numpy's own functions; leave them.
+### F-2 · Strict YAML reader: duplicate keys are an error — sonnet
+- **Goal:** P12, Y88, Y89; §4.2.
+- **Files:** `src/testerkit/store.py`; `tests/test_config/test_yaml_reader.py` (create).
+- **Steps:**
+  1. Add a `yaml.SafeLoader` subclass in `store.py` whose `construct_mapping`
+     raises `ConfigError(file, line=<key node start_mark.line + 1>, field=<key>,
+     problem="duplicate key", fix="keep one '<key>:' entry")` ‡ when a mapping
+     repeats a key at one level.
+  2. Rename `_read_yaml` to `read_yaml`, use the subclass, keep the
+     `expand_ranges` call, add `"read_yaml"` to `__all__`. Update every caller
+     in `store.py`.
+  3. `format_file_inplace` (line 1422) reads through `read_yaml`'s loader, not
+     `yaml.safe_load`.
+- **Do not:** switch to ruamel for reading; change YAML 1.1 scalar rules.
+- **Tests:** duplicate top-level key; duplicate nested key (line number is the
+  second occurrence); same key in two different mappings loads; an empty file
+  still returns `{}`.
+- **Run:** `timeout 300 uv run pytest tests/test_config tests/test_cli -q`
+- **Done when:** `testerkit validate` on a file with a duplicate key prints
+  file, line and key.
+- **Server pair:** S-0 (run the server suite; `testerkit.store` is gated).
+- **STOP if:** any YAML file in `src/`, `examples/` or `tests/` has a duplicate
+  key today — list them; the coordinator decides which side to keep.
 
-### P1-3 · YAML generators with named arguments; old names error — sonnet
-- **Goal:** §3.5, Y11, P5 (same names in Python and YAML), P7 (keys only).
-- **Change:** `src/testerkit/store.py` — replace `_RANGE_EXPANDERS` and
-  `expand_ranges` so that a single-key mapping whose key is `linear`,
-  `logarithmic` or `repeat` and whose value is a **mapping** is expanded by
-  calling the P1-2 function with those keys as keyword arguments
-  (`{linear: {start: 0, stop: 1, count: 3}}`, `{repeat: {value: 5, count: 3}}`).
-  Keep the function name `expand_ranges` and its call in `_read_yaml`.
-- **Errors (‡):**
-  - old name (`linspace`, `arange`, `logspace`, `geomspace`, `range`) as a
-    single key with a list value: `'<old>' was removed.` Fix:
-    `use {linear: {start, stop, count}}` (for `linspace`),
-    `{linear: {start, stop, step}}` (`arange`, `range`),
-    `{logarithmic: {start, stop, count}}` (`logspace`, `geomspace`).
-  - new name with a list value: `'linear' takes named arguments, not a list.` Fix: `write {linear: {start: …, stop: …, count: …}}.`
-  - unknown argument name: list the accepted names.
-  - Add the file path: `_read_yaml(path)` catches `ConfigError` with `file=None` and re-raises with `file=path`.
-- **Reuse:** the tree walk in today's `expand_ranges`.
-- **Tests:** rewrite `tests/test_config/test_expander_wiring.py`; update the
-  generator cases in `tests/test_config/test_markers.py` and
-  `tests/test_execution/test_markers_sidecar.py` to the new names.
-- **Run:** `timeout 300 uv run pytest tests/test_config tests/test_execution/test_markers_sidecar.py -q`
-- **Docs:** P1-8.
-- **Done when:** a YAML file with `{linspace: [0, 1, 3]}` fails `testerkit validate` with the replacement text.
-- **STOP if:** `tests/test_server_contract.py` fails — it mentions these names; report what it asserts before changing it.
+### F-3 · All YAML goes through the store — sonnet
+- **Goal:** CLAUDE.md "All YAML through `store.py`"; makes F-2 cover every read.
+- **Files:** `src/testerkit/pytest_plugin/helpers.py` (lines 83, 166),
+  `src/testerkit/execution/sidecar.py` (line 59),
+  `src/testerkit/ui/shared/services.py` (line 890),
+  `src/testerkit/ontology/__init__.py` (line 38),
+  `src/testerkit/cli/data_cmd.py` (lines 306–313),
+  `src/testerkit/ui/pages/designer/page.py` (lines 451, 464),
+  `src/testerkit/ui/pages/profiles/detail.py` (line 81),
+  `tests/test_conventions.py`.
+- **Steps:** replace each direct read with `store.read_yaml` (or the typed
+  loader that already exists, e.g. `load_station` in `_hostname_match_station`);
+  replace each direct dump with `store.dump_yaml`. For `cli/data_cmd.py` (it
+  removes `data_dir` from `testerkit.yaml` keeping comments) add
+  `store.remove_project_key(path, key)` that does the ruamel round-trip inside
+  the store, and call it. Add a convention test: no `yaml.safe_load`,
+  `yaml.load(`, `yaml.dump`, `yaml.safe_dump` or `YAML(` in `src/testerkit/`
+  outside `store.py`.
+- **Do not:** change what any caller does with the data.
+- **Run:** `timeout 300 uv run pytest tests/test_conventions.py tests/test_pytest_plugin_helpers.py tests/test_ontology.py tests/test_cli -q`
+- **Done when:** the new convention test passes.
+- **Server pair:** S-0. **Depends on:** F-2.
+- **STOP if:** routing `ontology/__init__.py` through the store creates an import cycle.
 
-### P1-4 · Remove `"start:stop:step"` strings for sweep values — sonnet
-- **Goal:** §3.5, Y11.
-- **Change:** `src/testerkit/execution/vectors.py` `_expand_values` — a string
-  value is no longer expanded; a string containing two `:` separators that
-  parses as numbers raises `ConfigError` (‡): `range strings were removed.`
-  Fix: `use linear(start, stop, step=…) or a list.` Delete
-  `expand_numeric_range`, `generate_numeric_range` and `_generate_float_range`
-  from `src/testerkit/utils/ranges.py` and the `expand_numeric_range` export
-  from `src/testerkit/utils/__init__.py`.
-- **Leave alone:** `expand_range` and `_expand_int_range` (channel and pin lists).
-- **Tests:** update `tests/test_execution/test_vectors.py` and `tests/test_utils/`
-  cases that use numeric range strings; add the error case.
-- **Run:** `timeout 300 uv run pytest tests/test_execution/test_vectors.py tests/test_utils -q`
-- **Done when:** `timeout 300 grep -rn "expand_numeric_range\|generate_numeric_range" src tests` returns nothing.
-- **STOP if:** any caller other than `execution/vectors.py` uses the deleted functions.
+### F-4 · Duplicate ids and broken files fail — sonnet
+- **Goal:** Y64 (duplicate id, including shadowing a shipped definition = load
+  error naming both sources), Y31 (a broken part file is an error, not
+  skipped), P1.
+- **Files:** `src/testerkit/store.py` (`_get_by_id`, `_list_all`, `get_part`,
+  `list_parts`, `_try_load_catalog_entry`, `_iter_loaded_catalog_entries`,
+  `load_catalog_from_directory`, `find_catalog_dirs`, `load_instrument_files`);
+  `tests/test_config/test_store_strict.py` (create).
+- **Steps:**
+  1. A file that fails to load raises `ConfigError` with the file path and the
+     loader's message; nothing is skipped and nothing only warns.
+  2. Two files that resolve to one id within a kind raise `ConfigError` naming
+     both paths, fix ‡ "rename one file; to vary a shipped definition give it a
+     new file name and `base: <id>`". This includes a project definition with
+     the id of a shipped one.
+  3. UI and MCP list callers do not swallow the error: they show its text in
+     the page's existing error card / the tool's `error` field.
+- **Do not:** add an "ignore" switch; change id rules (card N-2).
+- **Tests:** two station files with one id; a project instrument definition
+  named like a shipped one; a part file with a schema error makes `list_parts`
+  raise; the UI services list function surfaces the text.
+- **Run:** `timeout 300 uv run pytest tests/test_config/test_store_strict.py tests/test_parts tests/test_catalog tests/test_ui -q`
+- **Done when:** the tests pass and `examples/*` still validate
+  (`timeout 300 uv run testerkit validate examples/07-profiles`).
+- **Server pair:** S-0. **Depends on:** F-1.
+- **STOP if:** an example or test fixture relies on shadowing or on a skipped
+  broken file — list it.
 
-### P1-5 · Same-layer mismatch names both lengths — haiku
-- **Goal:** §3.5, Y6.
-- **Change:** `src/testerkit/models/test_config.py`
-  `SweepEntry._validate_zip_dim_coherent` — replace the message with (‡):
-  `keys in one sweep layer step together and must have equal lengths: <a> has <n>, <b> has <m>. Put them in separate layers to multiply them.`
-  Name the first two keys whose lengths differ.
-- **Tests:** `tests/test_config/test_models.py` — one case asserting both names and both lengths appear.
-- **Run:** `timeout 300 uv run pytest tests/test_config/test_models.py -q`
-- **STOP if:** the validator is not as described in section 3.
-
-### P1-6 · Bound shape checks on limits — sonnet
-- **Goal:** §5.1, Y22, Y24.
-- **Change:** `src/testerkit/models/test_config.py`:
-  - add one module-level function `check_bound_sides(low, high, comparator)`
-    and call it from a `model_validator(mode="after")` on `Limit` and on
-    `MeasurementLimitConfig` (only when its `comparator` is set).
-  - add a `model_validator(mode="before")` on both that rejects the keys
-    `min`, `max`, `above`, `below`.
-- **Behaviour:** `LT`/`LE` take only `high`; `GT`/`GE` take only `low`; the
-  wrong side present, or the own side missing, is an error.
-  `GELE`/`GELT`/`GTLE`/`GTLT` are unchanged. `EQ`/`NE` are unchanged.
-- **Errors (‡):**
-  - `{low: 5, comparator: LT}`: `comparator LT uses only 'high'; 'low' is not allowed.` Fix: `write {high: 5, comparator: LT}, or use GT/GE for a lower bound.`
-  - `min` / `max`: `'min' is not a limit key. Did you mean 'low'?` / `… 'max' … 'high'?`
-  - `above` / `below`: `'above' is not a limit key. Did you mean {low: <value>, comparator: GT}?` / `'below' … {high: <value>, comparator: LT}?`
-- **Leave alone:** `LimitStepConfig` (its `below:` is open row O15).
-- **Tests:** `tests/test_config/test_models.py` — each error; the case from
-  Y24 (`{low: 5, comparator: LT}` must now fail to load); valid one-sided and two-sided limits still load; `Limit.from_row` with a one-sided comparator and only its own bound still works.
+### F-5 · Bound-shape checks on limits — sonnet
+- **Goal:** design §5.1, Y22, Y24 (`{low: 5, comparator: LT}` passes every value today).
+- **Files:** `src/testerkit/models/test_config.py`; `tests/test_config/test_models.py`.
+- **Steps:** one module-level `check_bound_sides(low, high, comparator)` called
+  from a `model_validator(mode="after")` on `Limit` and on
+  `MeasurementLimitConfig` (only when its `comparator` is set); a
+  `model_validator(mode="before")` on both that rejects `min`, `max`, `above`,
+  `below`. `LT`/`LE` take only `high`; `GT`/`GE` take only `low`; wrong side
+  present or own side missing = error. Two-sided codes, `EQ`, `NE` unchanged.
+- **Errors (‡):** `comparator LT uses only 'high'; 'low' is not allowed.` Fix:
+  `write {high: 5, comparator: LT}, or use GT/GE for a lower bound.` ·
+  `'min' is not a limit key. Did you mean 'low'?` (`max` → `high`) ·
+  `'above' is not a limit key. Did you mean {low: <value>, comparator: GT}?`
+  (`below` → `{high: <value>, comparator: LT}`).
+- **Do not:** touch `LimitLookupConfig` / `LimitStepConfig` (retired in L2-7).
 - **Run:** `timeout 300 uv run pytest tests/test_config/test_models.py tests/test_execution/test_limits.py tests/test_execution/test_when_limits.py -q`
-- **Docs:** `docs/how-to/execution/limits.md` (one-sided limits), via P11.
-- **STOP if:** existing stored rows are rebuilt through `Limit.from_row` with a wrong-side bound in any test fixture — report the fixture; do not loosen the check.
+- **Done when:** each error is tested; valid one- and two-sided limits load;
+  `Limit.from_row` with a one-sided code and only its own bound still works.
+- **Server pair:** S-0 (`testerkit.models.test_config` is gated).
+- **STOP if:** a stored-row fixture rebuilds a `Limit` with a wrong-side bound.
 
-### P1-7 · Role wording in tool output — sonnet
-- **Goal:** §5.1 ("Tool output words each role").
-- **Change:** add `describe_bound(low, high, comparator, unit, role)` in
-  `src/testerkit/models/test_config.py`, `role` one of `"limit"`, `"when"`,
-  `"range"`. Output forms, copied from the design:
-  `limit 3.20 ≤ x ≤ 3.45 V`, `applies when …`, `range 1 mV to 750 V`.
-  One-sided: `limit x < 5 V`. Use `≤` for inclusive and `<` for exclusive edges.
-  Use it in one place: the failure text built in
-  `src/testerkit/execution/verify.py` (the exception that today renders
-  `fails {self.limit!r}`). `Limit.__repr__` itself is unchanged.
-- **Tests:** `tests/test_config/test_models.py` — the three design examples verbatim, plus each comparator.
-- **Run:** `timeout 300 uv run pytest tests/test_config/test_models.py tests/test_execution/test_verify_cascade.py -q`
-- **STOP if:** that failure text is not built in `verify.py`; then add the function and its tests only, and report.
+### F-6 · Same-layer sweep mismatch names both lengths — haiku
+- **Goal:** design §3.5, Y6.
+- **Files:** `src/testerkit/models/test_config.py`
+  (`SweepEntry._validate_zip_dim_coherent`); `tests/test_config/test_models.py`.
+- **Steps:** replace the message with (‡)
+  `keys in one sweep layer step together and must have equal lengths: <a> has <n>, <b> has <m>. Put them in separate layers to multiply them.`
+  naming the first two keys whose lengths differ.
+- **Run:** `timeout 300 uv run pytest tests/test_config/test_models.py -q`
+- **Done when:** one test asserts both names and both lengths appear.
+- **Server pair:** S-0.
+- **STOP if:** the validator is not as §3 describes.
 
-### P1-8 · Docs and examples for phase 1 — sonnet (docs-writer), then haiku
-- **Pages (one at a time, audit each):** `docs/how-to/execution/vector-expansion.md`
-  (new generator names and named arguments; say "vectors", never "points";
-  define `sweeps` = the loop definition and vectors = the expanded rows, Y3),
-  `docs/reference/pytest/markers.md` (the unequal-length example is an error,
-  Y6), `docs/tutorial/03-fixtures.md`, `docs/tutorial/05-configuration.md`,
-  `docs/how-to/execution/writing-tests.md`.
-- **Example:** `examples/03-inline-limits/tests/test_rail.py` — new generator names.
-- **Generated (haiku):** `timeout 300 uv run python scripts/generate_reference_docs.py --all`; this also fixes the "cross-products" comment in `docs/reference/configuration.md` only if it sits inside generated markers — if it is hand-written text, the docs-writer fixes it (Y6).
-- **Run:** `timeout 300 uv run pytest examples/03-inline-limits -q` and `timeout 300 uv run pytest tests/test_ai_surfaces_accuracy.py -q`
-- **Done when:** `timeout 300 grep -rn "linspace\|arange\|logspace\|geomspace" docs examples src/testerkit/skills --include=*.md --include=*.py --include=*.yaml` shows only `docs/_internal/`.
+### F-7 · Remove the profile `addopts` injection — sonnet
+- **Goal:** Y130 (profile addopts never take effect; remove
+  `apply_profile_addopts_env` and its header line).
+- **Files:** `src/testerkit/execution/profiles.py` (`apply_profile_addopts_env`,
+  line 443; `PytestRunner.addopts`); `src/testerkit/pytest_plugin/hooks.py`
+  (import at line 60, call at lines 1030–1031, header at lines 307–313);
+  `tests/test_execution/test_profile_facets.py`.
+- **Steps:**
+  1. Delete `apply_profile_addopts_env` and its import.
+  2. In `pytest_load_initial_conftests` delete only the two lines that call it;
+     the assertion-pass hook lines stay exactly as they are.
+  3. `pytest_report_header`: delete the `addopts=` branch; the line reads
+     `testerkit: profile=<name>`.
+  4. A profile that contains `addopts` (today under `runner:`) is a load error:
+     `ConfigError(field="addopts", problem="a profile cannot carry pytest options", fix="project-wide options go in pytest.ini or pyproject.toml [tool.pytest.ini_options] addopts; per-run options (-m, -k, -n, -x, --junitxml) go on the command line")` ‡.
+- **Do not:** touch the profile's other `runner` keys (`markexpr`, `keyword`,
+  `markers`, …) — they go with the profile reshape (L7-1).
+- **Tests:** a profile with addopts fails to load with that text; the header
+  has no `addopts`; the assertion-pass hook still fires
+  (`tests/test_execution/test_outcome_cascade.py` stays green).
+- **Run:** `timeout 300 uv run pytest tests/test_execution/test_profile_facets.py tests/test_execution/test_outcome_cascade.py tests/test_execution/test_pytest_native_plugin.py -q`
+- **Done when:** `timeout 300 grep -rn "apply_profile_addopts_env\|PYTEST_ADDOPTS" src/testerkit` returns nothing.
+- **Server pair:** none.
+- **STOP if:** an example or init template uses profile addopts — list it; do not rewrite it here.
 
----
+### F-8 · Config marks are prepended — haiku
+- **Goal:** Y131 (config marks must beat decorators for single-valued marks).
+- **Files:** `src/testerkit/pytest_plugin/markers.py` (the `runner.markers`
+  loop, lines 87–100 and the lines that follow it);
+  `tests/test_execution/test_markers_sidecar.py`.
+- **Steps:** every `item.add_marker(...)` inside that loop becomes
+  `item.add_marker(..., append=False)`. Nothing else in the file changes.
+- **Tests:** a test decorated `@pytest.mark.timeout(5)` with config mark
+  `timeout: 60` → `item.get_closest_marker("timeout").args == (60,)`; with
+  `usefixtures` on both sides, both fixtures are present. Register the mark in
+  the pytester ini so `--strict-markers` passes; do not add a plugin dependency.
+- **Run:** `timeout 300 uv run pytest tests/test_execution/test_markers_sidecar.py -q`
+- **Done when:** both tests pass.
+- **Server pair:** none.
+- **STOP if:** the `testerkit_*` marks added earlier in `apply_entry_markers`
+  would also need a new order — they do not change in this card.
 
-## 7. Phase 2 — Spec shapes
+### F-9 · Profiles present, none selected: run with no profile and a tip — sonnet
+- **Goal:** Y132.
+- **Files:** `src/testerkit/execution/profiles.py` (`resolve_default_profile`,
+  lines 560–588); `src/testerkit/pytest_plugin/hooks.py`
+  (`pytest_report_header`); `tests/test_execution/test_profile_facets.py`.
+- **Steps:** `resolve_default_profile` returns `None` instead of raising when
+  profiles exist, none is selected and `default_profile` is unset. In that case
+  the header gets one line, exactly:
+  `testerkit: no profile (available: <names, comma-separated, sorted> — use --test-profile <name>)`.
+  No profile files → no line. `default_profile` and `--no-test-profile` behave
+  as today.
+- **Do not:** remove facet flags (L7-1).
+- **Run:** `timeout 300 uv run pytest tests/test_execution/test_profile_facets.py -q`
+- **Done when:** tests cover: tip shown; no tip without profiles; no tip when a
+  profile is selected; no tip with `--no-test-profile`.
+- **Server pair:** none.
+- **STOP if:** another caller depends on the raised `ProfileError`.
 
-### P2-1 · `RangeSpec` uses `low` / `high` / `comparator` — sonnet, YAML edits haiku
-- **Goal:** §5.1, Y22, Y24 ("`RangeSpec` `min`/`max` → `low`/`high` + comparator").
-- **Change:** `src/testerkit/models/capability.py` `RangeSpec` — fields `low`,
-  `high`, `comparator: Comparator = Comparator.GELE`, `unit`; same `before`
-  validator as P1-6 for `min`/`max`/`above`/`below`; same `check_bound_sides`.
-  `band_matches` honours the comparator edges (reuse `_COMPARATOR_CHECKS`'
-  logic through one shared function; do not write a second table).
-  Update every reader of `.min` / `.max` on a `RangeSpec`: find them with
-  `timeout 300 grep -rnE "\.range\.(min|max)|RangeSpec\(|spec\.(min|max)|range_max" src/testerkit`
-  (expected in `matching/service.py`, `models/capability.py`, `models/part.py`,
-  `execution/limits.py`, `parts/context.py`, `reports/datasheet.py`,
-  `ui/pages/designer/`, `ui/pages/parts/`, `mcp/tools.py`).
-- **YAML (haiku, by hand, no script):** the 6 files in
-  `src/testerkit/catalog/generic/`, the catalog and parts files under
-  `examples/`, and YAML embedded in `src/testerkit/init.py` and
-  `src/testerkit/mcp/tools.py` templates: `min:` → `low:`, `max:` → `high:`
-  inside `range:` and `when:` mappings only.
-- **Tests:** update `tests/test_config/test_models.py`, `tests/test_matching/`,
-  `tests/test_catalog/`, `tests/test_parts/`; add: half-open band
-  `{low: 1, high: 2, comparator: GELT}` does not match 2; `{min: 1}` gives the
-  did-you-mean error.
-- **Run:** `timeout 300 uv run pytest tests/test_config tests/test_matching tests/test_catalog tests/test_parts -q`
-- **Docs:** `docs/reference/catalog/schema.md`, `docs/concepts/configuration/capabilities.md`, `docs/concepts/configuration/parts.md`, `docs/tutorial/06-specifications.md`, `docs/tutorial/08-capabilities.md`; the `testerkit-datasheets` and `testerkit-parts` skills (`src/testerkit/skills/`); regenerate reference docs.
-- **Done when:** `timeout 300 grep -rnE "\{min:|^\s+min:|^\s+max:" src/testerkit examples --include=*.yaml` returns nothing.
-- **STOP if:** a catalog outside this worktree must be migrated (gate G-E4), or `Attribute` / `Control` use `min`/`max` under a different model than `RangeSpec` — report which.
+### F-10 · Docs, skills and changelog for phase F — sonnet (docs-writer), then haiku
+- **Pages (one at a time, audit each):** `docs/how-to/execution/profiles.md`
+  (no profile addopts; no-selection tip), `docs/how-to/execution/limits.md`
+  (one-sided limits), `docs/reference/pytest/markers.md` (the unequal-length
+  example is an error, Y6; config marks beat decorators).
+- **Also:** fix every fenced YAML snippet under `docs/` (outside `_internal/`)
+  that repeats a key — find them by loading each fenced `yaml` block with
+  `store.read_yaml` in a test added to `tests/test_ai_surfaces_accuracy.py`.
+- **Skills:** `src/testerkit/skills/testerkit-profiles/SKILL.md` — remove any
+  profile-addopts advice.
+- **Generated (haiku):** `timeout 300 uv run python scripts/generate_reference_docs.py --all`;
+  add a `CHANGELOG.md` entry listing the eight behaviour changes of F-2 … F-9.
+- **Run:** `timeout 300 uv run pytest tests/test_ai_surfaces_accuracy.py -q`
+- **Done when:** each page's audit shows 0 critical; the drift check passes.
+- **STOP if:** a page describes profile addopts as a recommended workflow that
+  has no command-line equivalent.
 
-### P2-2 · Dimension names: one data file, project additions, near-name warning — sonnet
-- **Goal:** §5.3, Y24, Y25.
-- **Create:** `src/testerkit/models/dimensions.yaml` — one row per shipped
-  name: `name`, `quantity`, `unit` or `values`, optional `synonyms`
-  (each `{name, remove_after: <date>}`). Seed it from the 27 members of
-  `ConditionKey` and their notes in `CONDITION_KEY_META`
-  (`src/testerkit/utils/enum_meta.py`). Model `DimensionEntry` /
-  `DimensionList` in `src/testerkit/models/dimensions.py`; loader
-  `load_dimensions()` in `store.py`.
-- **Change:**
-  - `ConditionKey` in `capability.py` is generated from the file: add a
-    `dimensions` section to `scripts/generate_reference_docs.py` that writes the
-    enum members between generated markers in `capability.py` and the docs
-    table in `docs/reference/catalog/schema.md`; a test asserts the enum equals
-    the file.
-  - `ProjectConfig` (`models/project.py`) gains `dimensions: list[DimensionEntry]`.
-    A project entry whose `name` or synonym equals a shipped name or synonym is
-    an error; one synonym mapped to two names is an error.
-  - `Capability._validate_band_when_keys`: a `when:` name within edit distance
-    2 of a shipped name (and not itself known) warns with `ConfigWarning` (‡):
-    `'freq' is close to the standard name 'frequency'. Did you mean 'frequency'?`
-  - A synonym in a file loads, warns (‡ `'<syn>' is a synonym for '<name>' and will be removed after <date>; use '<name>'.`), and the loaded model holds the standard name.
-- **Not in this card:** autofix and CI-error mode (G-O7); catalog-wide name reconciliation outside this worktree.
-- **Tests:** `tests/test_config/test_dimensions.py` — enum equals file; project adds a name; redefinition error; double-mapped synonym error; near-name warning; synonym stored as the standard name.
-- **Run:** `timeout 300 uv run pytest tests/test_config/test_dimensions.py tests/test_catalog -q`
-- **Docs:** `docs/reference/catalog/schema.md` (generated table), `docs/reference/configuration.md` (generated).
-- **STOP if:** the generator cannot write into a `.py` file with the existing marker mechanism without a new mechanism — report; do not hand-maintain two lists.
-
-### P2-3 · Units — BLOCKED (G-O7, G-O14)
-- **Goal:** §5.3 units paragraph (Y25).
-- **Why blocked:** the conversion engine (pint or a prefix table) is in O7; whether an unknown unit is an error is O14.
-- **When unblocked, the card is:** shipped units list (symbol, quantity, SI
-  prefixes) beside `dimensions.yaml`; the closed variant list (`Ω`→`ohm`,
-  `°C`→`degC`, `µ`→`u`, `l`/`L`); no `C`, no `sec`; incompatible units error;
-  dB/dBm do not convert without a reference; projects add units with a
-  quantity and cannot redefine or alias. Tests in `tests/test_config/test_units.py`.
-
-### P2-4 · Bands as covered subsets — BLOCKED by P2-3
-- **Goal:** §5.2, Y34 (replaces first-match).
-- **Why blocked:** the overlap check is "exact (standard units, decimals)", which needs P2-3's conversion.
-- **When unblocked, the card is:**
-  - `src/testerkit/models/capability.py`: a pairwise check on every band list
-    (`Signal.bands`, `Condition.bands`, `Control.bands`, `Attribute.bands`,
-    `Capability.bands`, and `MeasurementLimitConfig.bands`): each pair is
-    disjoint, or one is inside the other; a partial overlap or identical rows
-    is a `ConfigError` naming the overlapping region and the fixes.
-  - one lookup function `innermost_band(bands, params)` replacing first-match
-    in `PartCharacteristic.get_spec_at` and `sidecar.resolve_limit`.
-  - gap rules: planned vector in a gap = load error; at run time the step is
-    ERRORED; in matching the result is "unspecified" (warning outside
-    production, error in production).
-  - every `when:` name used anywhere in a list needs a value source.
-  - whether `PointSpec` / `ListSpec` stay as `when:` value forms is not stated in the design ("a bound, a single value or a list") — ask before starting.
+### F-11 · Phase gate — haiku
+- **Steps:** run the G-1 chunks that cover `tests/test_config`,
+  `tests/test_execution`, `tests/test_cli`, `tests/test_parts`,
+  `tests/test_catalog`, `tests/test_ui`, `tests/test_conventions.py`,
+  `tests/test_server_contract.py`, and the examples chapters. Record results in
+  the progress log.
+- **Done when:** all green; the coordinator's checklist (§18) is signed for F;
+  the release is the owner's to tag (RELEASING.md).
+- **STOP if:** any chunk fails — report; do not fix inside this card.
 
 ---
 
-## 8. Phase 3 — Sequences
+## 8. Phase N — Names and layout
 
-Starts only after P0-5 reports all three criteria passed. Cards use the route
-P0 proved; where a card says "the proven route" read the P0-5 entry in the
-progress log. **Phase 3 cannot ship before G-O18 and G-O5 are answered.**
+Mechanical. Folders, ids and class names move to their final form before any
+level phase changes a file's keys. User docs for N are swept together with D
+(card D-10); examples, `init` and skills that tests execute are fixed in the
+card that breaks them.
 
-Interim rule until P12-1: an item that came from a sequence never reads a
-sidecar. Bare runs keep reading sidecars until P12-1 removes them.
+### N-1 · Definition class names — haiku
+- **Goal:** Y65: `InstrumentCatalogEntry` → `InstrumentDefinition`, `Part` →
+  `PartDefinition`, `FixtureConfig` → `FixtureDefinition`, `StationConfig` →
+  `StationDefinition`.
+- **Files:** `src/testerkit/models/catalog.py`, `models/part.py`,
+  `models/test_config.py`, `models/station.py`, `models/__init__.py`, and every
+  importer (`timeout 300 grep -rln "InstrumentCatalogEntry\|FixtureConfig\|StationConfig\|\bPart\b" src tests scripts`).
+- **Steps:** rename the four classes and every reference. Module file names,
+  function names (`load_catalog_entry`, `find_catalog_dirs`, …) and other class
+  names stay (Y87: internal names unchanged).
+- **Do not:** rename `PartCharacteristic`, `PartManifest`, `FixtureConnection`,
+  `FixtureSite`, `StationInstrumentConfig`; leave an alias behind.
+- **Run:** `timeout 300 uv run pyright` then
+  `timeout 300 uv run pytest tests/test_config tests/test_parts tests/test_catalog tests/test_fixtures tests/test_schemas.py -q`,
+  then `timeout 300 uv run python scripts/generate_reference_docs.py --all`.
+- **Done when:** `timeout 300 grep -rnw "InstrumentCatalogEntry\|FixtureConfig\|StationConfig" src tests scripts` returns nothing, and no bare class `Part` remains.
+- **Server pair:** S-1. **Depends on:** F.
+- **STOP if:** `\bPart\b` matches something that is not the model class and you cannot tell them apart.
 
-### P3-1 · Sequence models — sonnet — key name BLOCKED (G-O18)
-- **Goal:** §3.1, §3.2, §3.4, Y12–Y14, Y21, Y46.
-- **Change:** `src/testerkit/models/test_config.py` — move the seven marker
-  fields (`limits`, `sweeps`, `mocks`, `characteristics`, `connections`,
-  `retry`, `prompts`) into a new base `MarkerFields(BaseModel)`
-  (`extra="forbid"`); `TestEntry(MarkerFields)` keeps `runner` and `tests`.
-  No behaviour change to `TestEntry`.
-- **Create:** `src/testerkit/models/sequence.py`:
-  - `ParamRef(BaseModel)`: one field `param: str` (`extra="forbid"`) — the `{param: name}` form.
-  - `SequenceStep(MarkerFields)`: `id: str`; exactly one of `test: str | None`
-    and `sequence: str | None` (validator; ‡ `step '<id>' needs exactly one of 'test' or 'sequence'.`);
-    `params: dict[str, Any]`; `requires: list[str]`;
-    `on_fail: Literal["continue", "stop"] | None`; `roles: dict[str, str]`.
-    `sweeps` on a step may hold `ParamRef` where a list or a list element goes.
-  - `SequenceConfig(BaseModel)`: `id: str`; `params: dict[str, Any]` (the
-    declared interface with defaults); `sweeps: list[SweepEntry]`;
-    `on_fail: Literal["continue", "stop"] = "continue"`; the step list under
-    the key G-O18 names, typed `list[SequenceStep]`; validator: step ids unique
-    (‡ `step id '<id>' appears twice in sequence '<seq>'; ids must be unique.`).
-- **Not added:** `gate` (G-O8), `skip` (profile-only, P5-1), any phase or
-  environment field (§4: "Sequences carry no phase").
-- **Tests:** `tests/test_config/test_sequence_models.py` — the §1 example file
-  validates; duplicate id; both/neither of test/sequence; unknown key rejected.
-- **Run:** `timeout 300 uv run pytest tests/test_config/test_sequence_models.py tests/test_config/test_models.py -q`
-- **Docs:** regenerate reference docs (`models.md`).
-- **STOP if:** moving the fields changes `TestEntry`'s JSON schema (compare `TestEntry.model_json_schema()` before and after; they must be equal apart from `$defs` ordering).
+### N-2 · File name is the id; an `id:` key is a load error — sonnet
+- **Goal:** Y64, Y59 (id = file name, unique per kind, free subfolders).
+- **Files:** `src/testerkit/store.py` (`_validate_with_filename_id`,
+  `_check_id_matches_filename`, `_find_yaml_files`, `_load_with_inheritance`,
+  `load_part` `find_base`, `_write_model` callers); the four definition models;
+  every YAML file with a top-level `id:` in `src/`, `examples/`, `tests/`;
+  `src/testerkit/init.py` templates; `tests/test_config/test_store_strict.py`.
+- **Steps:**
+  1. `_validate_with_filename_id`: an `id` key in the YAML data raises
+     `ConfigError(field="id", problem="definitions have no id key; the file name is the id", fix="delete the 'id:' line — this file's id is '<stem>'")` ‡;
+     otherwise validate `{"id": path.stem} | data`. Delete
+     `_check_id_matches_filename`.
+  2. On each definition model declare `id` so it is filled by the loader, left
+     out of `model_dump()` and left out of the JSON Schema
+     (`SkipJsonSchema[str]` with `Field(exclude=True)`); code keeps reading
+     `.id`.
+  3. `_find_yaml_files` walks subfolders (`rglob`) for every kind; the
+     duplicate-id check of F-4 covers the whole tree. Remove the
+     "scan for a file whose `id:` equals the base" fallbacks.
+  4. Delete the `id:` line from every YAML file found by
+     `timeout 300 grep -rln "^id:" src examples tests --include=*.yaml`
+     (haiku sub-step; edit each file directly).
+- **Do not:** apply this to asset files — their schema changes in L6-1; until
+  then `InstrumentAssetFile` keeps today's `id` handling.
+- **Tests:** a file with `id:` fails with the text; a definition in
+  `stations/line2/bench.yaml` is found as `bench`; dumping a loaded definition
+  writes no `id`; the exported schema has no `id` property.
+- **Run:** `timeout 300 uv run pytest tests/test_config tests/test_parts tests/test_catalog tests/test_fixtures tests/test_init.py tests/test_schemas.py -q`, then the examples chapters.
+- **Done when:** the grep in step 4 returns only asset fixtures.
+- **Server pair:** S-1.
+- **STOP if:** any code writes a definition and depends on `id` being in the dumped YAML.
 
-### P3-2 · Sequence file kind in the store — sonnet
-- **Goal:** §3.1; ground rule 5.
-- **Change:**
-  - `src/testerkit/utils/paths.py`: `get_sequence_paths(project_root)` beside `get_station_paths`.
-  - `src/testerkit/store.py`: `load_sequence(path)` (uses `_validate_with_filename_id`), `get_sequence(id)`, `list_sequences()`, built on `_get_by_id` / `_list_all`; `FILE_LOADERS["sequence"]`; `detect_file_type` returns `"sequence"` for a mapping that has the step-list key and no `instruments`; `__all__`.
-  - `src/testerkit/schema_export.py`: `FileType`, `SCHEMA_MAP["sequence"] = SequenceConfig`, `GLOB_MAP["sequence"] = ["sequences/**/*.yaml"]`.
-  - `ProjectConfig` (`models/project.py`): `default_sequence: str | None = None`.
-- **Behaviour:** generators expand in `_read_yaml` (P1-3) before validation.
-  A `{param: name}` mapping is left in place for P3-3 to resolve.
-  A `{param: …}` **inside a generator's arguments** is rejected with (‡)
-  `{param:} inside a generator argument is not supported.` — pending G-O7.
-- **Broken files:** `list_sequences` does not swallow load errors (it must not use `_list_all`'s silent skip): a broken sequence file raises. Write a small strict variant `_list_all_strict` and use it here; do not change `_list_all`.
-- **Tests:** `tests/test_config/test_sequence_store.py` — load, id/filename mismatch, list, broken file raises, `testerkit validate sequences/x.yaml` detects the kind. Use a `tmp_path` project root (no daemon is involved in loading YAML).
-- **Run:** `timeout 300 uv run pytest tests/test_config/test_sequence_store.py tests/test_schemas.py -q`
-- **Docs:** regenerate reference docs (`configuration.md`).
-- **STOP if:** `detect_file_type` cannot tell a sequence from another kind by keys alone.
+### N-3 · Kind folders: `instruments/`, `assets/`, shipped definitions — sonnet
+- **Goal:** Y59 (`catalog/` → `instruments/`; asset files → `assets/`), Y116
+  (shipped definitions in `testerkit/instruments/`; definition roots; the
+  loader does not descend into code subfolders; the wheel includes the YAML).
+- **Files:** `src/testerkit/utils/paths.py` (`ResourceType`, `get_*_paths`);
+  `src/testerkit/store.py` (`find_catalog_dirs`, `_iter_catalog_files`,
+  asset loaders' search path); `git mv src/testerkit/catalog/generic/*.yaml src/testerkit/instruments/`;
+  delete `src/testerkit/catalog/__init__.py`;
+  `git mv examples/06-station-catalog/catalog examples/06-station-catalog/instruments`;
+  `git mv examples/07-profiles/catalog examples/07-profiles/instruments`;
+  `src/testerkit/init.py`; `tests/test_catalog/`, `tests/test_init.py`.
+- **Steps:**
+  1. `ResourceType`: add `ASSETS = "assets"`; `INSTRUMENTS` keeps the value
+     `"instruments"` and now means definitions. `get_instrument_paths` serves
+     definitions; add `get_asset_paths`; the asset loaders
+     (`get_instrument_asset`, `list_instrument_assets`, `save_instrument_asset`,
+     `find_instruments_dir` in `instruments/loader.py`) use it.
+  2. `find_catalog_dirs`: project `instruments/` plus the package root
+     `Path(__file__).parent / "instruments"`. Lookup is a union; a duplicate id
+     across roots is the F-4 error naming both sources.
+  3. `_iter_catalog_files` skips any directory that contains `__init__.py`
+     below the root it was given (so `discovery/` and `observers/` are never
+     walked).
+  4. `init.py`: the bench tier stops writing `instruments/psu.yaml` and
+     `instruments/dmm.yaml` (Y85: nothing is written to `assets/`); it creates
+     no `instruments/` or `assets/` folder.
+- **Do not:** rename the Python package `testerkit.instruments` or any import
+  (Y116); change the asset schema (L6-1).
+- **Tests:** shipped `generic_dmm` resolves from a project with no
+  `instruments/` folder; a project file `instruments/generic_dmm.yaml` is the
+  duplicate-id error; a YAML file placed under a subfolder with `__init__.py`
+  is not loaded; `Path(testerkit.__file__).parent / "instruments" / "generic_dmm.yaml"`
+  exists.
+- **Run:** `timeout 300 uv run pytest tests/test_catalog tests/test_instruments tests/test_init.py tests/test_matching -q`;
+  `timeout 300 uv build --wheel -o <scratch dir>` and list it — the six
+  `testerkit/instruments/generic_*.yaml` are inside.
+- **Done when:** `timeout 300 grep -rn "catalog/generic\|\"catalog\"" src/testerkit` shows no path use.
+- **Server pair:** S-1 (`config_scan.py` reads `find_catalog_dirs`).
+- **STOP if:** the role-name join stops finding assets after the path move, or
+  the wheel lacks the YAML.
 
-### P3-3 · Sequence load checks — sonnet
-- **Goal:** §3.4, §3.5, §3.6 (load errors only), Y13, Y19, Y21.
-- **Create:** `src/testerkit/execution/sequences.py` (runner-neutral, like
-  `execution/profiles.py`) with `class SequenceError(Exception)` and
-  `resolve_sequence(sequence: SequenceConfig, *, signatures: dict[str, StepSignature]) -> ResolvedSequence`.
-  `StepSignature` (model): argument names with/without defaults for a step's
-  test. `ResolvedSequence` (model): ordered `ResolvedStep` list with params and
-  sweeps fully resolved (no `ParamRef` left).
-- **Checks, each a `ConfigError` with file, step id and field (texts ‡):**
-  1. `{param: x}` where `x` is not a declared sequence param: `unknown param 'x'; declared params: a, b.`
-  2. A name in both `params` and `sweeps` at one level: `'vin' is in both params and sweeps of step 'rail'; a name can have only one source.`
-  3. A `params`/`sweeps` name that is not an argument of the step's test: `test_rail has no argument 'vni'; accepted names: vin, load.`
-  4. A test argument (not a pytest fixture) with no source and no code default: `argument 'load' of step 'rail' has no value: add it to params or sweeps, or give it a default in code.`
-  5. `{param:}` type check: the declared default's type must match where it is used (a list where a whole sweep list is expected; a scalar for a list element or a `params` value).
-  6. After resolving: the equal-length check per layer (reuse `SweepEntry`).
-  7. `requires`: an id that does not exist, an id later in the sequence, a cycle.
-- **Warnings (`ConfigWarning`):** a declared sequence param that no step binds; a sequence-level sweep name that no step binds (§3.4 "unbound declared param or loop value is a warning").
-- **Reuse:** `SweepEntry` validation; `ConfigError`.
-- **Tests:** `tests/test_execution/test_sequence_resolve.py` — one case per check and per warning; pure unit tests with hand-built `StepSignature`s.
-- **Run:** `timeout 300 uv run pytest tests/test_execution/test_sequence_resolve.py -q`
-- **STOP if:** check 4 cannot tell a fixture from a plain argument without the pytest session — then move check 4 to P3-5 and say so in the report.
+### N-4 · Kind by folder; kind names in loaders and schema export — sonnet
+- **Goal:** P6 / Y10 (kind by folder, never by content or suffix); §5.1 kind names.
+- **Files:** `src/testerkit/store.py` (`detect_file_type`, `FILE_LOADERS`);
+  `src/testerkit/schema_export.py` (`FileType`, `SCHEMA_MAP`, `GLOB_MAP`);
+  `src/testerkit/cli/validate.py`; `src/testerkit/cli/schema_cmd.py`;
+  `src/testerkit/validation.py`; `tests/test_cli/`, `tests/test_schemas.py`.
+- **Steps:** `detect_file_type(path)` decides from the nearest ancestor folder
+  named `instruments`, `parts`, `stations`, `fixtures`, `assets`, `profiles`
+  (and `testerkit.yaml` by file name); a file under none of them returns
+  `None`. Kind keys: `catalog` → `instrument`, `instrument_asset` → `asset`;
+  globs `instruments/**/*.yaml`, `assets/**/*.yaml`. `validate --type` choices
+  follow. `sidecar` stays until L3a-9.
+- **Do not:** add `sequence` yet (L3a-2).
+- **Run:** `timeout 300 uv run pytest tests/test_cli tests/test_schemas.py tests/test_config -q`
+- **Done when:** `testerkit validate examples/07-profiles` reports each file
+  under its folder's kind; a station-shaped file placed in `parts/` fails as a
+  part.
+- **Server pair:** S-1.
+- **STOP if:** a caller passes `detect_file_type` a path outside any kind
+  folder and needs an answer.
 
-### P3-4 · `--sequence` and when a sequence applies — sonnet
-- **Goal:** §3.8, Y21 B5, Y30.
-- **Change:** `src/testerkit/pytest_plugin/hooks.py` `pytest_addoption`: add
-  `--sequence` (help: `Sequence id (sequences/<id>.yaml).`). Add
-  `resolve_active_sequence_id(config, project) -> str | None` in
-  `execution/sequences.py`: `--sequence` if given; else `default_sequence` when
-  the command line named no test paths; else `None`. Add
-  `get/set_active_sequence` to `src/testerkit/execution/_state.py` following
-  the existing ContextVar pattern there.
-- **Errors (‡):** unknown id → `Unknown --sequence='buk'; available: buck, boost.`
-- **Tests:** `tests/test_execution/test_sequence_selection.py` (pytester): flag wins; `default_sequence` applies with no paths; a path on the command line means no sequence even when `default_sequence` is set; unknown id.
-- **Run:** `timeout 300 uv run pytest tests/test_execution/test_sequence_selection.py -q`
-- **Docs:** regenerate reference docs (`pytest-native.md`).
-- **STOP if:** "no test paths given" cannot be read from `config.invocation_params` — report what is available.
+### N-5 · Command and tool-kind names follow the folders — haiku
+- **Goal:** §5.1, §5.3 rows marked "folder rule" (Y87).
+- **Files:** `src/testerkit/cli/catalog_cmd.py` (group `catalog` →
+  `instruments`), `src/testerkit/cli/instrument.py` (group `instrument` →
+  `assets`), `src/testerkit/cli/__init__.py`; `src/testerkit/mcp/tools.py`
+  (`ENTITY_TYPES`, `SAVEABLE_TYPES`, the three handler dicts),
+  `src/testerkit/mcp/server.py` (type lists in tool descriptions);
+  `src/testerkit/api/app.py` (`/save/{entity_type}` and `/schema/{yaml_type}`
+  accepted values only); `tests/test_cli/`, `tests/test_api/`.
+- **Steps:** rename the two CLI groups and the two kind strings exactly as §5
+  lists. Help text says "instrument definitions" and "assets" (before/after §5).
+- **Do not:** change HTTP paths under `/instruments/…` (GAP-1); add commands.
+- **Run:** `timeout 300 uv run pytest tests/test_cli tests/test_api -q`;
+  `timeout 300 uv run python scripts/generate_reference_docs.py --all`.
+- **Done when:** `testerkit instruments datasheet --help` and
+  `testerkit assets list --help` work; `testerkit catalog` and
+  `testerkit instrument` are unknown commands.
+- **Server pair:** none.
+- **STOP if:** a skill or example invokes the old command names — fix the
+  invocation in the same card and say so.
 
-### P3-5 · Collect a sequence and apply step fields — sonnet
-- **Goal:** §3.1, §3.2; override order "code default < … < step" (§1).
-- **Change:** `src/testerkit/pytest_plugin/hooks.py` — port the proven route
-  from the spike for collecting step items. For each step item build a
-  `TestEntry` from the step's marker fields (explicit keyword construction, as
-  `flatten_profile_chain` does today) and call the existing
-  `apply_entry_markers(item, entry)`. In `_cascade_for_item` and
-  `_cascade_parametrize_for_metafunc`, when the item belongs to a sequence, use
-  the step's entry instead of the sidecar; the profile layer stays where it is
-  until P5-1.
-- **Reuse:** `apply_entry_markers`, `enforce_no_inline_stacking`, `_translate_retry_markers`, `parametrize_calls_for_entry`.
-- **Behaviour:** values replace: a step's `limits` entry for a measurement replaces the marker's entry for that measurement (today's `_merge_entry_into` rule; do not change it).
-- **Tests:** `tests/test_execution/test_sequence_collect.py` (pytester, unique `--uut-serial`): the §1 example runs and passes; a step limit overrides an inline `testerkit_limits` value; a step `retry` reruns; a step `mocks` applies; `test:` naming a missing file or function is a usage error naming the step id.
-- **Run:** `timeout 300 uv run pytest tests/test_execution/test_sequence_collect.py tests/test_execution/test_pytest_native_plugin.py tests/test_execution/test_markers_sidecar.py -q`
-- **STOP if:** the port needs anything P0-5 did not list.
-
-### P3-6 · Step identity in the data — BLOCKED (G-O5)
-- **Goal:** §7 "Step instances get their own identity"; §10 item 1.
-- **When unblocked:** if the answer is "reuse `step_path`", port P0-2's change
-  to `_build_collected_items` and to the step name passed to
-  `RunScope.start_step`. If the answer is "new `step_id` column", add it
-  beside `step_path` in `StepStarted`/`StepEnded` (`events.py`),
-  `RUN_ROW_SCHEMA` (`schemas.py`), `_row_helpers.py`, the daemon tables and
-  `StepRow` — additive and nullable.
-- **Tests:** `tests/test_execution/test_sequence_step_identity.py` — the P0-2 pass criteria, read through `StepsQuery`; a bare run's steps are unchanged.
-
-### P3-7 · `params` and the `testerkit_params` marker — sonnet
-- **Goal:** §3.4, Y13, Y21; §7 (params recorded on every measurement).
-- **Change:**
-  - `hooks.py` `pytest_configure`: register marker
-    `testerkit_params(**kwargs): Fixed argument values for this test.`
-  - `markers.py`: add `"testerkit_params"` to `TESTERKIT_MARKER_NAMES`; `apply_entry_markers` gains no new field — step params are delivered by P3-5's item construction through the proven route.
-  - Deliver values with the proven route (P0-3) for both a step's `params` and an inline marker.
-  - `hooks.py` `_step_vector_for_item`: merge the item's fixed params into the returned `inputs` (sweep values win on a name clash; P3-3 already forbids the clash).
-- **Order:** code default < `testerkit_params` marker < step `params` (§1; profile and command line come in P5-1).
-- **Tests:** `tests/test_execution/test_sequence_params.py` — marker overrides a default; step overrides the marker; an argument with no default gets a step value; the value appears in the step's `inputs` via `StepsQuery`/`MeasurementsQuery`; class-level `testerkit_params` applies to every method (§3.3).
-- **Run:** `timeout 300 uv run pytest tests/test_execution/test_sequence_params.py -q`
-- **Docs:** `docs/reference/pytest/markers.md` (new marker), via P11.
-- **STOP if:** recorded params need a name other than the existing `inputs` (open row O13 is about that name; this card records into `inputs` because that is where sweep values already go).
-
-### P3-8 · Sweeps on a step and on a whole sequence; vector preview — sonnet
-- **Goal:** §3.5, Y6, Y12.
-- **Ask first (coordinator → owner):** must a sequence-level sweep name also
-  be declared in the sequence's top-level `params:`? The design does not say
-  (gate G-SWEEPKEY). Do not start the sequence-level half until answered; the
-  step-level half is unaffected.
-- **Change:** `hooks.py` `pytest_generate_tests` — for a sequence item, step
-  `sweeps` are the inner layers (same path as inline function-level sweeps).
-  Sequence-level `sweeps` are the outer layers: the whole sequence runs once
-  per outer value, and a value reaches a step only through that step's own
-  `{param: name}` binding (principle P8, §3.4). Order the items by outer
-  values, then step order, the way `_reorder_class_sweep_items` orders a class.
-  Add `vector_preview(layers) -> str` in `execution/sequences.py` returning the
-  design's form exactly: `vin(3) × load(2) = 6 vectors, outer: vin`.
-- **Behaviour:** a test that takes `vectors` runs once and walks them (existing); otherwise one item per vector (existing). Retry applies per pass (existing `flaky` translation).
-- **Tests:** `tests/test_execution/test_sequence_sweeps.py` — step sweep of 3 gives 3 vectors; two layers multiply outer to inner; sequence-level sweep of 2 runs both steps twice in sequence order (a, b, a, b); a `vectors`-taking test gets one item; preview text for one, two and paired layers.
-- **Run:** `timeout 300 uv run pytest tests/test_execution/test_sequence_sweeps.py tests/test_execution/test_vectors_fixture.py tests/test_execution/test_class_step_containers.py -q`
-- **STOP if:** a sequence-level sweep needs a container row like the class container (`_ensure_class_container`) — report; the group row is specified only for sub-sequence calls (P4-4).
-
-### P3-9 · Bare-run notice — sonnet
-- **Goal:** §3.8, Y29, Y30.
-- **Change:** `hooks.py` `pytest_report_header` — when no sequence is active
-  append exactly one line:
-  - no sequence files: `Running without a sequence.`
-  - sequence files exist: `Running without a sequence. Available: <ids> — use pytest --sequence <name>`
-  `<ids>` is the comma-separated sorted list from `list_sequences()`.
-- **Not a warning:** do not use `warnings.warn`. One line per session, never per test.
-- **Tests:** `tests/test_execution/test_sequence_selection.py` — both texts verbatim; no line when `--sequence` is given; line count is one with 3 tests collected.
-- **Run:** `timeout 300 uv run pytest tests/test_execution/test_sequence_selection.py -q`
-- **STOP if:** a multi-site orchestrator prints the header once per child; then print only when `is_multi_site_worker()` is false and report.
-
-### P3-10 · Step `roles:` — sonnet
-- **Goal:** §3.2, §6d "Roles are the aliases", Y46.
-- **Change:**
-  - `hooks.py` `pytest_runtest_setup`: for a sequence item call
-    `set_current_step_aliases(step.roles)` instead of `{}`.
-  - Role fixtures (`_InstrumentFixtures` in `pytest_configure`): make them
-    function-scoped and return `instruments.get(get_current_step_aliases().get(r, r))`.
-  - `InstrumentAccessor` (`execution/accessors.py`) already honours the map; no change.
-  - Load check in `resolve_sequence` (P3-3 module): each `roles` value is a role
-    on the active station; each key is an argument name of the step's test.
-- **Errors (‡):** `step 'rail_b': roles maps 'dmm' to 'dmm3', which is not a role on station 'bench-a'; roles: dmm, dmm2, psu.` / `step 'rail_b': roles names 'dmn', which test_rail does not use; its role arguments: dmm.`
-- **Remove:** the comment block and the two `set_test_node_*({})` calls in `pytest_configure` that describe deleted sequences, together with `get/set_test_node_aliases`, `get/set_test_node_configs` in `_state.py` if nothing else reads them (check with grep).
-- **Tests:** `tests/test_execution/test_sequence_roles.py` — the design's two-meter example: one test, two steps, `roles: {dmm: dmm2}` on the second; each step reads its own mock meter (different `mock_config` values); `instrument("dmm")` inside the test follows the map; both load errors.
-- **Run:** `timeout 300 uv run pytest tests/test_execution/test_sequence_roles.py tests/test_execution/test_class_container_reservation.py tests/test_plugin_fixtures.py -q`
-- **STOP if:** making role fixtures function-scoped breaks class-container reservations (`_class_scoped_instrument_roles`) or any existing test — report the failure; do not add a second fixture set.
+### N-6 · Phase gate — haiku
+- **Steps:** G-1 chunks for `tests/test_config`, `test_parts`, `test_catalog`,
+  `test_fixtures`, `test_instruments`, `test_matching`, `test_cli`, `test_api`,
+  `test_ui`, `test_init.py`, `test_schemas.py`, `test_ai_surfaces_accuracy.py`,
+  `test_server_contract.py`, the examples chapters.
+- **Done when:** all green and §18 is signed for N.
+- **STOP if:** any chunk fails.
 
 ---
 
-## 9. Phase 4 — Flow control and sub-sequences
+## 9. Phase D — Data epoch
 
-### P4-1 · `requires` — sonnet
-- **Goal:** §3.6, Y8, Y19.
-- **Change:** `execution/sequences.py`: `required_closure(resolved, selected_ids) -> list[str]` (transitive, in sequence order). `hooks.py` `pytest_collection_modifyitems`: after pytest's own `-k` deselection, add back every required step of each remaining step (keep sequence order). At run time, in `pytest_runtest_setup`, when any required step did not pass in this run, call `pytest.skip` with the reason.
-- **Skip reason (‡):** `requires '<id>', which <failed|was skipped|errored>`.
-- **A required sub-sequence call** must pass whole: every inner step passed.
-- **Load errors:** already in P3-3 (missing id, later step, cycle).
-- **Tests:** `tests/test_execution/test_sequence_requires.py` — `-k b` runs `a` then `b` when `b` requires `a`; transitive; failed `a` → `b` SKIPPED with the reason text; an earlier run's pass does not count (run twice, second run with `-k b` still runs `a`).
-- **Run:** `timeout 300 uv run pytest tests/test_execution/test_sequence_requires.py -q`
-- **STOP if:** re-adding deselected items needs private pytest API; report the hook order you observed.
+The whole at-rest and event vocabulary moves once (Y52: no older data is kept,
+no read adapter, next pre-1.0 epoch). Every renamed, removed and new field of
+before/after §2.10 and §4 lands here. Later phases only *fill* fields that this
+phase adds as nullable; they never change a schema. Each card has a server
+pair (§17) and follows §4.3.
 
-### P4-2 · `on_fail` — sonnet
-- **Goal:** §3.6, Y20.
-- **Change:** `hooks.py` `pytest_runtest_makereport` — when a sequence step's
-  final outcome (after retries) is failed or errored and its effective
-  `on_fail` is `stop`, set `item.session.shouldstop` to (‡)
-  `step '<id>' failed and on_fail is stop`. Effective value: step value, else
-  sequence value, else `continue`.
-- **Behaviour (design):** the current step finishes, teardown runs, unstarted steps are recorded not-started (existing `_append_not_started` path driven by `StepsDiscovered` — do not add a new mechanism).
-- **Tests:** `tests/test_execution/test_sequence_on_fail.py` — default continues; `stop` on step 2 of 4 leaves steps 3–4 not-started in `StepsQuery`; `stop` waits for retries (a step with `retry: {max_retries: 1}` that passes on rerun does not stop); sequence-level `stop` with a step-level `continue` continues.
-- **Run:** `timeout 300 uv run pytest tests/test_execution/test_sequence_on_fail.py tests/test_execution/test_outcome_cascade.py -q`
-- **STOP if:** not-started steps do not appear without new code.
+**Rename table for D-1 … D-5** (old → new; "—" = removed; "+" = new, nullable):
 
-### P4-3 · `gate:` — BLOCKED (G-O8)
-- **Goal:** §3.6, Y20: an operator prompt in the `PromptConfig` shape before a step; declined → run TERMINATED, cleanup runs.
-- **When unblocked:** the key's home is the answer to O8. Use `testerkit.prompts.ask`; a declined confirm ends the run through the same path `pytest_keyboard_interrupt` uses to finalize a terminated run. Tests in `tests/test_execution/test_sequence_gate.py` with a registered prompt handler (`set_prompt_handler`).
+| Where | Old → New | Row |
+|---|---|---|
+| run columns, `RunStarted`, `SessionStarted` | `part_id` → `part_definition`; `station_id` → `station_definition`; `fixture_id` → `fixture_definition`; `station_type` → — | Y64, Y113 |
+| run columns, `RunStarted` | + `station_serial_number`, `fixture_serial_number`, `station_manufacturer`, `station_model`, `fixture_manufacturer`, `fixture_model`, `sequence_id`, `profile_id`, `uut_identity_source` | Y45, Y64, Y66, Y36, Y108 |
+| step columns | `step_node_id` → `step_target`; + `step_type`; `step_module`, `step_file`, `step_class`, `step_function` → — | Y76 |
+| `StepStarted`, `StepEnded` | `node_id`, `file`, `module`, `class_name`, `function` → —; + `step_type`, `step_target` | Y113 |
+| measurement struct, `MeasurementRecorded` | `characteristic_id` → `characteristic`; `instrument_name` → `instrument_role`; `instrument_resource` → — | Y77, Y52, Y58 |
+| `instruments[]` entry | `name` → `role`; `id` → `definition`; `resource` → `resource_name`; + `identity_source`, `cal_source`, `connected` | Y52, Y60, Y57, Y108, Y109, Y115 |
+| `InstrumentConnected` | `instrument_id` → `definition`; `resource` → `resource_name`; `serial` → `serial_number` | Y52, Y57, Y60, Y113 |
+| `InstrumentDisconnected`, `CalibrationWarning` | `instrument_id` → `role`, `definition`, `serial_number` | Y113 |
+| `InstrumentReserved`, `InstrumentReleased` | `instrument_id` → `role`; `resource` → `resource_name` | Y125 |
+| `InstrumentSet`, `InstrumentConfigure` | `resource` → `resource_name` | Y125 |
+| `ChannelStarted` | `resource` → `instrument_resource_name`; `method` → `source_method` | Y102 |
+| `ChannelDescriptor` | `resource` → `instrument_resource_name` | Y102 |
 
-### P4-4 · Sub-sequences — sonnet
-- **Goal:** §3.7, §3.4 (interface), §3.5 (sweeps on a call), Y21.
-- **Change:** `execution/sequences.py` `resolve_sequence`: a step with
-  `sequence: <id>` loads that sequence (`store.get_sequence`), checks the
-  call's `params` keys are declared in the called sequence (‡
-  `step 'cal' passes 'vmax' to sequence 'trim', which does not declare it; declared params: vin, load.`),
-  checks call `sweeps` keys are declared params, resolves inner `{param:}`
-  against (declared default < caller value), and expands inner steps with ids
-  `call_id/step`. Recursion guard: a sequence calling itself, directly or not,
-  is a load error. `hooks.py`: inner items carry the path id; open one group
-  step row per call, reusing the class-container mechanism
-  (`_ensure_class_container` / `_close_open_class_container` /
-  `_stamp_container_outcome`) keyed by the call id instead of a class.
-- **Not in this card:** a YAML step calling a class (G-O7).
-- **Behaviour:** `on_fail: stop` inside a call ends the run unless the calling step says `continue` (§3.6). Every measurement in the call records the call's params and loop values in `inputs` (extend P3-7's merge).
-- **Tests:** `tests/test_execution/test_sequence_calls.py` — a call with params; undeclared param error; sweep on a call runs the inner steps once per value; group row with children in `StepsQuery.tree_for_run`; inner ids are `call/step`; `on_fail` both ways; self-call error; `requires` naming a call (P4-1) passes only when all inner steps pass.
-- **Run:** `timeout 300 uv run pytest tests/test_execution/test_sequence_calls.py tests/test_execution/test_class_step_containers.py -q`
-- **STOP if:** the class-container code cannot be keyed by something other than a class without changing its behaviour for classes (it is a load-bearing mechanism; list its behaviours before touching it).
+Kept unchanged: every other column and field, including `step_name`,
+`step_path`, `step_index`, `step_retry`, `step_markers`, `uut_*`, `part_name`,
+`part_revision`, `station_name`, `station_hostname`, `station_location`,
+`machine_id`, `operator_id`, `operator_name`, `test_phase`, `spec_ref`,
+`limit_*`, `uut_pin`, `fixture_connection`, `instrument_channel`, `protocol`,
+`driver`, `mocked`, `cal_*`.
+
+### D-1 · Run columns and run/session start events — sonnet
+- **Goal:** run rows of the table above (Y64, Y66, Y36, Y45, Y108, Y113).
+- **Files:** `src/testerkit/data/events.py` (`RunStarted`, `SessionStarted`),
+  `data/models.py`, `data/schemas.py` (`RUN_ROW_SCHEMA`),
+  `data/backends/_row_helpers.py`, `data/backends/_event_accumulator.py`,
+  `data/backends/parquet.py`, `data/_runs_duckdb_daemon.py`, `data/live_rows.py`,
+  `data/read_models.py`, `data/run_projection.py`, `data/run_store.py`,
+  `data/_event_reader.py`, `data/_accumulator_pool.py`,
+  `src/testerkit/analysis/runs_query.py`, `execution/metadata.py`,
+  `execution/run_scope.py`, `execution/session_scope.py`,
+  `pytest_plugin/__init__.py` (`_build_run_metadata`, `_emit_run_start_events`).
+  Find every site with
+  `timeout 300 grep -rnw "part_id\|station_id\|fixture_id\|station_type" src/testerkit/data src/testerkit/analysis src/testerkit/execution src/testerkit/pytest_plugin`.
+- **Steps:** rename the three columns and event fields; remove `station_type`
+  from the data path (the *config* key `station_type` is untouched until L1-3);
+  add the nine new nullable columns and event fields in schema order next to
+  their kind. Fill `profile_id` now from the active profile name
+  (`get_active_profile_name()`); the other eight stay null until the card that
+  owns them (L1-4, L2-3, L3a-3, L6-5, L6-6).
+- **Do not:** rename `station_name`, `station_hostname`, `uut_*`; keep an old
+  column beside a new one.
+- **Tests:** update `tests/test_data`, `tests/test_runs_query`,
+  `tests/test_read_models.py`, `tests/test_schemas.py`; add one test that a run
+  made with `--test-profile` reads back `profile_id` through `RunsQuery`.
+- **Run:** `timeout 300 uv run pytest tests/test_schemas.py tests/test_read_models.py tests/test_runs_query tests/test_conventions.py -q`, then the G-1 chunk(s) for `tests/test_data`.
+- **Done when:** the grep above returns only config-side hits (`models/`,
+  `execution/profiles.py`, `execution/sites.py`, `pytest_plugin/helpers.py`).
+- **Server pair:** S-2.
+- **STOP if:** a run column is read by name somewhere the grep did not show
+  (dynamic SQL built from a list) — report the list.
+
+### D-2 · Step columns and step events — sonnet
+- **Goal:** step rows of the table (Y76, Y113); the join key from G-3.
+- **Files:** `data/events.py` (`StepStarted`, `StepEnded`), `data/models.py`,
+  `data/schemas.py`, `data/backends/_row_helpers.py`,
+  `data/backends/_event_accumulator.py`, `data/backends/parquet.py`,
+  `data/read_models.py`, `data/_runs_duckdb_daemon.py`, `data/live_rows.py`,
+  `analysis/steps_query.py`, `execution/run_scope.py`, `execution/harness.py`,
+  `pytest_plugin/hooks.py` (`_extract_code_identity`, `_build_collected_items`,
+  `_find_step_for_nodeid`).
+- **Steps:**
+  1. Columns: `step_node_id` → `step_target`; add `step_type`; drop the four
+     code-identity columns.
+  2. Values for today's runs (no sequences yet): a test function's row has
+     `step_type = "test"` and `step_target` = its pytest node id (before/after
+     §4.2). A class container row: **GAP-4** — leave `step_type` and
+     `step_target` null on container rows until answered.
+  3. `StepStarted` / `StepEnded`: drop the five code-identity fields, add
+     `step_type`, `step_target`.
+  4. Internal joins that used `node_id` use the key G-3 reported. The unique
+     key `(step_path, step_retry, vector_outer_index)` does not change.
+- **Do not:** touch `VectorStarted.node_id`, `VectorEnded.node_id` or the
+  `StepsDiscovered.items` keys — **GAP-3**; change `step_name` / `step_path`
+  values for plain pytest runs.
+- **Tests:** update `tests/test_steps_query`, `tests/test_execution/test_class_step_containers.py`,
+  `test_class_keying.py`, `test_vector_step_index_emit.py`, `test_outcome_cascade.py`;
+  add: a parametrized test and a retried test still roll up exactly as before.
+- **Run:** `timeout 300 uv run pytest tests/test_steps_query tests/test_execution/test_class_step_containers.py tests/test_execution/test_class_keying.py tests/test_execution/test_vector_step_index_emit.py tests/test_execution/test_outcome_cascade.py tests/test_conventions.py -q`
+- **Done when:** `timeout 300 grep -rn "step_node_id\|step_module\|step_file\|step_class\|step_function" src/testerkit` returns nothing.
+- **Server pair:** S-2. **Depends on:** G-3's join-key table (the spike need not have passed all three criteria).
+- **STOP if:** dropping `node_id` from the step events breaks not-started-step
+  detection or retry rollup and the G-3 key does not cover it.
+
+### D-3 · Measurement fields — sonnet
+- **Goal:** measurement rows of the table (Y77, Y52, Y58).
+- **Files:** `data/events.py` (`MeasurementRecorded`), `data/models.py`,
+  `data/schemas.py` (`_MEASUREMENT_STRUCT`), `data/backends/_row_helpers.py`
+  (`MEASUREMENT_STRUCT_FIELDS`), `data/measurement_projection.py`,
+  `data/read_models.py`, `data/_runs_duckdb_daemon.py`, `data/live_rows.py`,
+  `analysis/measurements_query.py`, `analysis/measurement_facets.py`,
+  `execution/verify.py`, `execution/harness.py`, `execution/run_scope.py`,
+  `execution/connections.py`, `execution/limits.py`; `models/test_config.py`
+  (`Limit.characteristic_id` → `characteristic`; on `MeasurementLimitConfig`
+  delete `characteristic_id`, keep `characteristic`).
+- **Steps:** rename the two fields, drop `instrument_resource`. A reader that
+  needs the resource name reads `instruments[role].resource_name` (D-4).
+- **Do not:** rename `spec_ref`, `uut_pin`, `fixture_connection`, `instrument_channel`.
+- **Tests:** update `tests/test_measurements_query`, `tests/test_execution/test_verify_cascade.py`,
+  `test_connections_resolution.py`, `test_limits.py`; add: a measurement taken
+  through a fixture connection reads back `instrument_role` and the run's
+  `instruments[]` entry for that role holds the resource name.
+- **Run:** `timeout 300 uv run pytest tests/test_measurements_query tests/test_execution/test_verify_cascade.py tests/test_execution/test_connections_resolution.py tests/test_execution/test_limits.py tests/test_conventions.py -q`
+- **Done when:** `timeout 300 grep -rnw "characteristic_id\|instrument_name\|instrument_resource" src/testerkit` returns nothing.
+- **Server pair:** S-2.
+- **STOP if:** a YAML file uses the limit key `characteristic_id` — list them
+  and change them to `characteristic` in this card.
+
+### D-4 · Instrument entry and instrument events; one entry per role — sonnet
+- **Goal:** instrument rows of the table (Y52, Y57, Y60, Y115, Y125) and Y42
+  (one entry per role, each field takes its latest non-empty value).
+- **Files:** `data/events.py` (the eight instrument events), `data/schemas.py`
+  (`_INSTRUMENT_STRUCT`), `data/backends/_row_helpers.py`
+  (`INSTRUMENT_STRUCT_FIELDS`), `data/backends/_event_accumulator.py`,
+  `data/_runs_duckdb_daemon.py`, `data/live_rows.py`, `data/read_models.py`,
+  `execution/instrument_events.py`, `instruments/pool.py` (`_emit_connected`,
+  reservation events), `instruments/loader.py`, `instruments/lifecycle.py`,
+  `instruments/observer.py`, `instruments/route_manager.py`.
+- **Steps:**
+  1. Rename fields per the table. `definition` holds the role's definition id
+     (today's `catalog_ref`), null when the role has none — it no longer
+     repeats the role.
+  2. Projection: both `InstrumentConnected` events for a role (run start and
+     connect) fold into one entry; for each field the latest non-empty value
+     wins. `connected` is `false` after the run-start event and `true` after
+     the connect event.
+  3. Add `identity_source` and `cal_source` as nullable strings; they are
+     filled in L6-4.
+- **Do not:** remove either `InstrumentConnected` emission (both stay in the
+  log, Y42); add an `asset_id` (Y43).
+- **Tests:** a two-role run has exactly two `instruments[]` entries (today
+  four); a run stopped before connect keeps both entries with
+  `connected == false`; a field present only in the run-start event survives
+  the connect event.
+- **Run:** `timeout 300 uv run pytest tests/test_instruments tests/test_data -q -k "instrument"`, then `tests/test_conventions.py tests/test_read_models.py`.
+- **Done when:** the three tests pass and the in-flight and materialized
+  instrument tables carry the same columns.
+- **Server pair:** S-2.
+- **STOP if:** the in-flight (live) projection cannot apply "latest non-empty
+  per field" the same way the at-rest one does.
+
+### D-5 · Channel fields — haiku
+- **Goal:** Y102.
+- **Files:** `data/events.py` (`ChannelStarted`), `data/channels/models.py`
+  (`ChannelDescriptor`), every reader found by
+  `timeout 300 grep -rn "\.resource\b\|\"resource\"\|\.method\b" src/testerkit/data/channels src/testerkit/data/live_channels.py src/testerkit/channels.py src/testerkit/ui/pages/channels src/testerkit/mcp/tools.py`.
+- **Steps:** `ChannelStarted.resource` and `ChannelDescriptor.resource` →
+  `instrument_resource_name`; `ChannelStarted.method` → `source_method`. Null
+  for channels with no instrument source.
+- **Do not:** touch `FileArtifactMetadata.resource` or the files store —
+  **GAP-2**; touch `InstrumentConfigure.method` (a different field).
+- **Run:** `timeout 300 uv run pytest tests/test_data -q -k "channel"`, `tests/test_conventions.py`.
+- **Done when:** channel tests pass and the channels UI page shows the value under the new name.
+- **Server pair:** S-3.
+- **STOP if:** the channel `.arrow` file stores the descriptor under a fixed
+  key name that old readers of the same epoch would need.
+
+### D-6 · Epoch bump — sonnet
+- **Goal:** Y52 ("the schema stamp moves to the next pre-1.0 epoch"; no older data kept).
+- **Files:** `src/testerkit/data/schema_versions.py`;
+  `tests/test_data/` (the schema-version tests);
+  `docs/reference/data/parquet-schema.md`, `events-schema.md`, `channels-schema.md` (via D-10).
+- **Steps:** set `CURRENT_SCHEMA_VERSION` to `"0.2"` for `RUNS`,
+  `EVENT_CATALOG` and `CHANNELS`. `EVENTS_ENVELOPE` and `FILES` stay `"0.1"`
+  (their shapes did not change; `FILES` waits on GAP-2). `_LEGACY_READABLE`
+  stays empty.
+- **Tests:** a `0.1`-stamped runs parquet, event log and channel file in the
+  data dir are each refused with the existing "unsupported schema version"
+  path and do not crash the daemon; a fresh run writes `0.2`; the derived index
+  opens under a new fingerprint file and the old index file is left alone.
+- **Run:** `timeout 300 uv run pytest tests/test_data -q -k "schema_version or epoch or index"`
+- **Done when:** the tests pass with old-epoch files present in the project data dir.
+- **Server pair:** S-2 (`EXPECTED_SCHEMA_VERSION` is imported, so it follows).
+- **STOP if:** an old-epoch artifact crashes a daemon instead of being refused.
+
+### D-7 · First / latest key — sonnet
+- **Goal:** Y83, Y29: `(uut_part_number, uut_serial_number, test_phase, sequence_id)`.
+- **Files:** `src/testerkit/analysis/measurements_query.py` (lines 493, 501,
+  634, 642), `analysis/metrics.py` and any other first/latest partition
+  (`timeout 300 grep -rn "PARTITION BY" src/testerkit/analysis src/testerkit/data`);
+  the UI views that show first/latest (`ui/pages/uuts`, `ui/pages/metrics_page.py`).
+- **Steps:** replace both partitions with the four-column key. A null
+  `sequence_id` is its own group. The UI views that show first/latest add
+  `sequence_id` as a group column and a filter (above the content, mirrored in
+  the URL).
+- **Do not:** keep station in the key; add a "sequence" page.
+- **Tests:** a later run of another sequence does not replace an earlier
+  sequence's result; a bare run (null `sequence_id`) does not hide a sequenced
+  run; a retest on another station is a retest, not a second first-pass. (Set
+  `sequence_id` directly on the emitted `RunStarted` in the test — `--sequence`
+  does not exist yet.)
+- **Run:** `timeout 300 uv run pytest tests/test_measurements_query tests/test_yield -q`
+- **Done when:** the three tests pass.
+- **Server pair:** S-2 (`metric_views.py`, `query_service.py` mirror the key).
+- **STOP if:** more first/latest views exist than the two named — list them
+  and apply the same key.
+
+### D-8 · Readers: UI, exporters, reports, MCP, HTTP, client — haiku
+- **Goal:** every reader uses the new names (Y87).
+- **Files:** found by
+  `timeout 300 grep -rlw "part_id\|station_id\|fixture_id\|station_type\|characteristic_id\|instrument_name\|instrument_resource\|step_node_id" src/testerkit/ui src/testerkit/data/exporters src/testerkit/reports src/testerkit/grafana src/testerkit/mcp src/testerkit/api src/testerkit/client.py src/testerkit/connect.py src/testerkit/cli`.
+- **Steps:** apply the rename table to each reader of *run data*. Config-side
+  uses of the same words (a station file's id, `LaunchRequest.station_id`, a
+  fixture's `part_id` key) are not run data: leave them for their level card.
+  Column headers in tables follow before/after §5 words ("definition",
+  "serial number").
+- **Do not:** change a page's layout; rename a route path.
+- **Run:** `timeout 300 uv run pyright`; `timeout 300 uv run pytest tests/test_ui tests/test_api tests/test_exporters.py tests/test_reports.py tests/test_client.py -q`;
+  `timeout 300 uv run python scripts/generate_reference_docs.py --all`.
+- **Done when:** the tests pass and each remaining grep hit is listed in the
+  report with "config-side, card <id>".
+- **Server pair:** none.
+- **STOP if:** you cannot tell whether a hit is run data or config.
+
+### D-9 · Examples, scripts and skills that read data — haiku
+- **Files:** `examples/scripts/demo_queries.sql`, `examples/scripts/query_results.py`,
+  `examples/scripts/demo_duckdb.py`, `examples/11-querying-data/scripts/`,
+  `examples/07-profiles/scripts/`, `scripts/seed-demo-data.py`;
+  `src/testerkit/skills/testerkit-data/SKILL.md`, `testerkit-analysis/SKILL.md`,
+  `testerkit-debug/SKILL.md`; `evals/` tasks that name a column.
+- **Steps:** apply the rename table.
+- **Run:** `timeout 300 uv run pytest tests/test_e2e/test_example_scripts.py -q -o addopts=""`; `timeout 300 uv run pytest tests/test_ai_surfaces_accuracy.py -q`
+- **Done when:** both pass.
+- **STOP if:** an example query has no equivalent after `instrument_resource` was removed.
+
+### D-10 · Docs for N and D — sonnet (docs-writer), generated part haiku
+- **Generated:** `timeout 300 uv run python scripts/generate_reference_docs.py --all`.
+- **Hand-written reference (rewrite, one at a time):**
+  `docs/reference/data/parquet-schema.md`, `events-schema.md`,
+  `channels-schema.md`, `outputs.md`, `docs/concepts/execution/step-hierarchy.md`,
+  `step-manifest.md`, `docs/concepts/data/event-log.md`.
+- **Token sweep (one page at a time, `audit-accuracy` after each):** every
+  other user page that names a folder, command, class, column or event field
+  changed in N or D — list with
+  `timeout 300 grep -rlw "catalog/\|testerkit catalog\|testerkit instrument\|part_id\|station_id\|fixture_id\|station_type\|characteristic_id\|instrument_name\|instrument_resource\|step_node_id" docs --include=*.md`
+  minus `docs/_internal/`. Replace only those tokens; a page a level phase
+  rewrites later (ownership table, §16) still gets the token fix now.
+- **Also:** `README.md`, `examples/README.md`, `CONTRIBUTING.md` where they name `catalog/`.
+- **Do not:** restructure a page; describe features of later phases.
+- **Done when:** the grep returns nothing outside `docs/_internal/`; each
+  touched page has an audit report with 0 critical; the drift check passes.
+- **STOP if:** `CLAUDE.md` needs the same token fix — report the lines; the
+  owner edits `CLAUDE.md`.
+
+### D-11 · Phase gate — haiku
+- **Steps:** G-1 chunks for `tests/test_data`, `test_runs_query`,
+  `test_steps_query`, `test_measurements_query`, `test_yield`, `test_execution`,
+  `test_instruments`, `test_ui`, `test_api`, `test_exporters.py`,
+  `test_reports.py`, `test_read_models.py`, `test_conventions.py`,
+  `test_server_contract.py`, examples chapters; in the server worktree
+  `timeout 300 uv run pytest -q` in the chunks S-0 recorded.
+- **Done when:** all green on both repos; §18 signed for D.
+- **STOP if:** any chunk fails.
 
 ---
 
-## 10. Phase 5 — Profiles, phase, phase policy
+## 10. Phase L0 — One pytest test
 
-### P5-1 · Profile file shape — sonnet — `limits` grain BLOCKED (G-O10)
-- **Goal:** §4, Y7, Y16, Y17, Y18, Y35.
-- **Change:** `src/testerkit/models/project.py` `ProfileConfig`:
-  - stop inheriting `TestEntry`; it becomes a `BaseModel` (`extra="forbid"`).
-  - fields: `description`, `runner`, `verify_requires_limit`, `station_type`,
-    `fixture` (all unchanged); new `sequences: list[str]`,
-    `steps: dict[str, ProfileStep]`, `test_phase: str | None`,
-    `on_fail: Literal["continue", "stop"] | None`.
-  - `ProfileStep(MarkerFields)`: a profile may change any step field (§4), so
-    it carries the same fields as `SequenceStep` except `id`, `test` and
-    `sequence` — that is `params`, `requires`, `on_fail`, `roles` and the
-    marker fields — plus `skip: bool = False`. Every field is optional; a field
-    the profile does not write leaves the step's value alone
-    (use `model_fields_set` to tell "not written" from "written empty").
-  - removed: `facets`, `extends`, the top-level marker fields, `tests`.
-  - validators: `steps` present → `sequences` required (‡ `profile '<name>' has steps but no sequences list.`).
-  - `execution/profiles.py` `PytestRunner`: remove `markexpr` and `keyword`; a profile carrying either gets (‡) `profiles cannot use '<key>'; select steps with a sequence and skip: true.`
-- **Change:** `execution/sequences.py` `apply_profile(resolved, profile) -> ResolvedSequence`:
-  values replace, per field; every step key (a step id, or `call_id/step`)
-  must exist in **each** listed sequence (‡ `profile 'production' overrides step 'rial', which is not in sequence 'buck'; steps: rail, ripple.`); `skip: true` → the step is SKIPPED with reason (‡) `skipped by profile '<name>'`; `skip` on a step another step requires is a load error (‡ `profile '<name>' skips 'a', but 'b' requires it.`); a profile cannot add or reorder steps (there is no key for it — nothing to build).
-  After applying, re-run P3-3's checks (the design: "re-checked per profile").
-- **Blocked part:** whether a profile's `limits` for a step replaces the step's whole `limits` mapping or one measurement's entry is G-O10. Until answered, a profile step with `limits` is rejected with (‡) `profile overrides of step limits are not available yet.`
-- **Also rejected until G-T3:** a top-level `params` key on a profile (it is not a field, so `extra="forbid"` rejects it).
-- **`store.load_project`:** keep loading `profiles/*.yaml` into `ProjectConfig.profiles` (unchanged).
-- **Delete:** `flatten_profile_chain`, `_merge_test_entries`, `_clone_test_entry`, `collect_profile_facet_keys`, `facet_key_to_cli_flag`, `collect_facet_flags_from_config`, the facet branches of `resolve_active_profile`, `resolve_default_profile`'s facet text, `compose_filter_expr`, `apply_profile_addopts_env`'s facet scan (keep its `addopts` handling), `find_unmatched_profile_keys` and `_warn_unmatched_profile_keys` (replaced by the load error above), `get/set_active_facets`, the facet loop in `pytest_addoption`, `profile_facets` in `execution/metadata.py` and `_build_run_metadata`.
-- **Tests:** replace `tests/test_execution/test_profile_facets.py` with `tests/test_execution/test_profiles.py`: non-step profile without `sequences`; `steps` without `sequences` error; unknown step id error; per-field replace of `sweeps`, `params`, `retry`, `mocks`, `on_fail`; `skip: true` → SKIPPED with reason; skip of a required step error; `extends:` / `facets:` / `markexpr` rejected; `--part` facet crash no longer reachable. Update `tests/test_execution/test_phase_wiring.py` and `test_verify_cascade.py` for the removed cascade layer.
-- **Run:** `timeout 300 uv run pytest tests/test_execution/test_profiles.py tests/test_execution/test_phase_wiring.py tests/test_execution/test_verify_cascade.py tests/test_execution/test_required_inputs.py -q`
-- **Docs:** regenerate reference docs; `docs/how-to/execution/profiles.md` rewrite in P11-2.
-- **STOP if:** anything outside the delete list still needs facets or `extends` (UI pages are P10-4; the `testerkit-profiles` skill is P11-4).
+After this phase: `testerkit init --tier bringup`, then `pytest`, passes on any
+machine and the first-test docs describe exactly that.
 
-### P5-2 · Profile selection — sonnet
-- **Goal:** §4 "Selection", Y17.
-- **Change:** `execution/profiles.py` `resolve_active_profile(profile_name, project)` — name lookup only. `resolve_default_profile`: `--test-profile`, else `default_profile`, else none; **no error** when profiles exist and none is selected (the facet-era error goes). A profile whose `sequences` list does not include the active sequence is an error (‡ `profile 'production' is for sequences buck, boost; the active sequence is 'ldo'.`); a profile with no `sequences` applies to any run.
-- **Tests:** in `tests/test_execution/test_profiles.py` — name; default; `--no-test-profile`; unknown name lists known names (existing text); sequence mismatch.
-- **Run:** `timeout 300 uv run pytest tests/test_execution/test_profiles.py -q`
-- **STOP if:** `--no-test-profile` has no remaining purpose after this change — report; do not remove it (the design does not mention it).
+### L0-1 · `init --tier bringup` — sonnet
+- **Goal:** Y85 (bringup), Y80 (`--operator` help), design §7.14.
+- **Files:** `src/testerkit/init.py` (`_create_bringup_files`, the bringup
+  branches of `init_project`), `src/testerkit/cli/project.py` (the `--tier`
+  help text), `src/testerkit/pytest_plugin/hooks.py` (line 1100),
+  `tests/test_init.py`.
+- **Steps:** bringup writes `tests/test_example.py` (one test with inline
+  `@pytest.mark.testerkit_limits(...)`), `tests/conftest.py` with the mock
+  `dmm` / `psu` fixtures as today, and `testerkit.yaml` with `name:` and
+  `mock_instruments: true`. It writes no `tests/test_smoke.py` and no sidecar
+  YAML. `--operator` help reads "Operator id (badge or login)". The `--tier`
+  help describes the three tiers in the design's words (bringup: one test, mock
+  fixtures; bench: + station, part, fixture, sequence; factory: + profiles and
+  phase policy).
+- **Do not:** change the bench or factory tier (L1-6, L2-8, L3a-11, L4-5, L7-7, L8-7).
+- **Tests:** `tests/test_init.py` — a fresh bringup scaffold contains exactly
+  the listed files. `tests/test_e2e/test_init_tiers.py` (create) — scaffold a
+  tier, then run `pytest` in it as a subprocess the way
+  `tests/test_e2e/test_examples.py` runs a chapter; exit code 0. Later `init`
+  cards add their tier's case to this file.
+- **Run:** `timeout 300 uv run pytest tests/test_init.py -q`;
+  `timeout 300 uv run pytest tests/test_e2e/test_init_tiers.py -q -o addopts=""`
+- **Done when:** both tests pass.
+- **Server pair:** none. **Depends on:** D.
+- **STOP if:** the bringup test cannot pass without a sidecar (a limit only the sidecar supplied).
 
-### P5-3 · Phase of a run — sonnet — reason field BLOCKED (G-REASON)
-- **Goal:** §4 "Phase of a run", Y18 C6, Y35.
-- **Change:** `execution/profiles.py` — new
-  `resolve_requested_phase(profile, flag_or_env) -> str | None`: the profile's
-  `test_phase`, else the flag/env value; both set and different is an error (‡
-  `profile 'production' sets test_phase=production but --test-phase=validation was given; remove one.`).
-  `resolve_test_phase` returns the phase **and** the demotion reason
-  (`"mock instruments"` / `"uncommitted changes"` / `None`) as a small model
-  `ResolvedPhase(test_phase, demoted_from, reason)`. Update its three callers:
-  `pytest_sessionstart` and `_warn_method_mocks_in_non_dev_phase` in
-  `hooks.py`, and `_build_run_metadata` in `pytest_plugin/__init__.py`
-  (confirm with `timeout 300 grep -rn "resolve_test_phase" src`).
-- **Blocked part:** writing the reason into the run record needs the field name (G-REASON). Until then the reason is printed in the session header only: (‡) `testerkit: test_phase=development (requested production; demoted: uncommitted changes)`.
-- **Tests:** `tests/test_execution/test_phase_and_mocks.py` — profile phase used; flag used; conflict error; same value in both is fine; demotion reasons; header line.
-- **Run:** `timeout 300 uv run pytest tests/test_execution/test_phase_and_mocks.py -q`
-- **STOP if:** the lazy import of `is_git_clean` (kept for test patching) has to change.
+### L0-2 · Examples 01–03 — haiku
+- **Files:** `examples/01-vanilla`, `examples/02-verify`, `examples/03-inline-limits` (READMEs and `testerkit.yaml`).
+- **Steps:** run each chapter; fix only what phases F–D made wrong in a README
+  (command names, column names). No code change is expected.
+- **Run:** `timeout 300 uv run pytest tests/test_e2e/test_examples.py -q -o addopts="" -k "01 or 02 or 03"`
+- **Done when:** the three chapters pass.
+- **STOP if:** a chapter fails — report; do not change the example's test code.
 
-### P5-4 · `phases:` policy block and guardband — sonnet
-- **Goal:** §6 "Phase policy", Y26, Y28.
-- **Change:** `models/project.py`: `PhasePolicy(BaseModel)` with
-  `guardband_pct: float | None = None` (and `calibration`, added in P7-5);
-  `ProjectConfig.phases: dict[str, PhasePolicy]`. The run's resolved phase
-  selects the policy. The `part` fixture (`pytest_plugin/__init__.py`) takes
-  its guardband from: `--guardband` when given, else the phase policy, else 0.
-  Change `--guardband`'s default from `"0"` to `None` so "not given" is
-  detectable. `--guardband` lower than the phase value is an error (‡
-  `--guardband=2 is looser than the production policy (5); it may only tighten.`).
-- **Not added:** `tur_min` (O6).
-- **Leave alone:** per-limit `guardband_pct` on `MeasurementLimitConfig` (O16) and the dead `getattr(profile, "guardband_pct", …)` read in `sidecar.resolve_limit` — report it; do not fix it here.
-- **Tests:** `tests/test_execution/test_phase_policy.py` — production policy 5 % narrows a part-derived limit; development has none; `--guardband=10` tightens; `--guardband=2` errors in production; no `phases:` block behaves as today.
-- **Run:** `timeout 300 uv run pytest tests/test_execution/test_phase_policy.py tests/test_execution/test_limits.py -q`
-- **Docs:** regenerate reference docs; `docs/how-to/execution/limits.md` via P11.
+### L0-3 · First-test docs — sonnet (docs-writer)
+- **Pages (one at a time, audit each):** `docs/tutorial/quickstart.md`,
+  `docs/tutorial/01-first-test.md`, `02-mock-instruments.md`,
+  `03-fixtures.md`, `04-limits.md`, `docs/tutorial/index.md`,
+  `docs/concepts/overview/tiers.md` (the progression: one test → roles and a
+  station → a part → a sequence → fixture wiring → instrument definitions →
+  assets → profiles → phases → server; each step is opt-in, P4),
+  `docs/overview.md`, the "getting started" part of `README.md`.
+- **Content rule:** limits at this level are inline markers or the `limit=`
+  argument. Do not present sidecars. Links to later levels' pages are added by
+  those levels' docs cards.
+- **Done when:** each page has 0 critical findings.
+- **STOP if:** a page needs a feature that lands in a later phase to make sense.
 
-### P5-5 · Command-line overrides stay last — haiku
-- **Goal:** §1 override order ("… < profile < command line").
-- **Do:** no new flags. Add one test file proving the order end to end with what exists: `tests/test_execution/test_override_order.py` — code default < `testerkit_params` < sequence default < calling step < step < profile, for `params`; and `--fixture` beats the profile's `fixture` (existing behaviour in `find_fixture_file`).
-- **Run:** `timeout 300 uv run pytest tests/test_execution/test_override_order.py -q`
-- **STOP if:** any step in the order fails — report which; fix nothing.
+### L0-4 · Skills front door — sonnet
+- **Files:** `src/testerkit/skills/testerkit-tests/SKILL.md`,
+  `testerkit-mocks/SKILL.md`, `testerkit-interactive/SKILL.md`,
+  `templates/project-instructions.md`; `evals/golden/r0_verify`.
+- **Steps:** the simplest path in each skill is one test with inline limits and
+  mock fixtures; remove sidecar-first advice (a sequence replaces it in L3a-12).
+  Cite only doc paths that exist.
+- **Run:** `timeout 300 uv run pytest tests/test_ai_surfaces_accuracy.py -q`
+- **Done when:** the test passes.
+- **STOP if:** the accuracy test's dead-token list needs a new entry — add it and say so.
 
 ---
 
-## 11. Phase 6 — Part identity, prompts, local files, fixture serial
+## 11. Phase L1 — Roles and a station
 
-### P6-1 · Part identity: one input — sonnet
-- **Goal:** §6a, Y31. Independent of the prototype.
-- **Change:**
-  - `hooks.py` `pytest_addoption`: remove `--part`.
-  - `store.py`: `find_part(part_number, revision, *, project_root) -> Part | None`
-    and `list_parts_strict()` — a part file that fails to load raises (not
-    skipped); two files claiming the same (part number, revision) is a load
-    error; a file's part number is `part_number` else its `id`; `revision`
-    present = that revision only, absent = all revisions; part number match is
-    case-insensitive, then revision.
-  - `pytest_plugin/__init__.py`: the `part` fixture and `_autodiscover_part`
-    call `find_part`. Nothing given and exactly one part file → use it and add
-    a session header line (‡ `testerkit: part <part number> (parts/<file>) — the only part file`).
-    Several and nothing given → error in development listing the part numbers;
-    in other phases the prompt comes from P6-3 (until P6-3 lands: the same error).
-  - The run records the part file's spelling of the part number: set
-    `uut_part_number` from the matched `Part`, in `execution/metadata.py` `build_run_metadata`.
-  - `api/runner.py` `_run_tests`: pass `--uut-part-number=<part number>` instead
-    of `--part=`; `api/models.py` `LaunchRequest.part_id` → `uut_part_number`;
-    `ui/pages/launch.py` sends the part number.
-  - `execution/connections.py`: the message that says `--part=<id-or-path>` names `--uut-part-number`.
-- **Errors (‡):** `--part` now fails as an unknown option (pytest's own error); add nothing. Duplicate: `parts/a.yaml and parts/b.yaml both claim part number 'BUCK-3V3' revision 'B'.` Broken file: the loader's error with the file path.
-- **Tests:** rewrite `tests/test_execution/test_part_resolution.py` — case-insensitive match; revision match; revision-less file serves all revisions; duplicate error; broken file error; single-file use with the header line; several-files error in development; recorded spelling; id-only file records its id as the part number. Update `tests/test_api/` runner test and `tests/test_uut_options.py`.
+After this phase: a project with one station file runs with role-named
+arguments; the station is chosen by rule and announced.
+
+### L1-1 · Station definition keys — sonnet
+- **Goal:** Y57 (`resource_name`), Y60 (`definition`), Y39/Y61 (optional
+  `serial_number` pin), Y105 (role `channels` retired, `description` kept),
+  Y104 (`supported_phases` retired), Y103 (no `name:` inside a role entry).
+- **Files:** `src/testerkit/models/station.py` (`StationInstrumentConfig`,
+  `StationDefinition`); every reader of `.resource` / `.catalog_ref` on a role
+  (`timeout 300 grep -rn "catalog_ref\|\.resource\b\|\"resource\"" src/testerkit/instruments src/testerkit/execution src/testerkit/pytest_plugin src/testerkit/ui src/testerkit/matching src/testerkit/mcp src/testerkit/cli src/testerkit/store.py`),
+  including the internal `InstrumentRecord` fields and error texts (Y102:
+  internal models follow the sweep); `ui/pages/stations/*`;
+  `tests/test_config/test_models.py`, `tests/test_instruments/`.
+- **Steps:** role entry: `resource` → `resource_name`; `catalog_ref` →
+  `definition`; add `serial_number: str | None`; delete `channels`. Station:
+  delete `supported_phases`. `extra="forbid"` on both models with a
+  `model_validator(mode="before")` that turns each old key into a `ConfigError`
+  naming the new key (`resource` → `resource_name`, `catalog_ref` →
+  `definition`, `channels` → "fixture connection `instrument_channel`",
+  `supported_phases` → "profile `stations:` / fixture `stations:`", `name`
+  inside a role → "the key is the name").
+- **Do not:** remove `hostname` / `location` yet (L6-5); make `type` optional
+  yet (L5-1); enforce the `serial_number` pin yet (L5-3).
+- **Tests:** each old key errors with its replacement; a role with
+  `resource_name` reaches the driver unchanged; the stations UI detail page
+  renders the new fields.
+- **Run:** `timeout 300 uv run pytest tests/test_config/test_models.py tests/test_instruments tests/test_ui -q -k "station or instrument"`
+- **Done when:** `timeout 300 grep -rn "catalog_ref" src/testerkit` returns only `models/instrument_asset.py` and asset code (L6-1).
+- **Server pair:** S-0.
+- **STOP if:** `.resource` on a non-instrument object is caught by the sweep and you cannot tell them apart.
+
+### L1-2 · One `base:` merge rule; station `base:`; station types removed — sonnet
+- **Goal:** Y78 (one merge rule), Y37 / Y63 (`stations/types/`, `StationType`,
+  `validate_station_against_type` go; a variant design is a station file with
+  `base:`), Y56 (chains allowed, cycle = error), Y53 (`settings: dict` dies).
+- **Files:** `src/testerkit/store.py` (new `merge_definition(base, variant, keyed_maps)`;
+  `load_station`, `_load_with_inheritance`; delete `load_station_type`,
+  `save_station_type`); `src/testerkit/models/station.py` (add `base`; delete
+  `station_type`, `InstrumentConfig`, `StationType`,
+  `validate_station_against_type`); `tests/test_config/test_station_compliance.py`
+  (delete), `tests/test_config/test_base_merge.py` (create).
+- **Steps:** `merge_definition`: for each key listed in `keyed_maps` merge by
+  entry name — same name replaces the inherited entry whole, a new name adds,
+  `name: null` removes (removing a name the base lacks = `ConfigError`); every
+  other key (plain values, lists) replaces whole. Station keyed map:
+  `instruments`. `load_station` resolves `base:` through
+  `_load_with_inheritance` with it. Remove `_MAX_INHERIT_DEPTH`'s role as a
+  rule only if it is hit by a legitimate chain; a cycle is the error.
+- **Reuse:** `_load_with_inheritance` (depth check, cycle guard, recursion).
+- **Do not:** switch parts or instrument definitions to the new rule here
+  (L2-2, L5-2); use `base:` for a physical copy (Y63).
+- **Tests:** replace-whole; add; `null` removes; `null` on a missing name
+  errors; a three-file chain; a cycle errors naming the chain.
+- **Run:** `timeout 300 uv run pytest tests/test_config/test_base_merge.py tests/test_config tests/test_execution/test_phase_wiring.py -q`
+- **Done when:** `timeout 300 grep -rn "StationType\|station_type\|stations/types" src/testerkit` returns only profile and fixture code handled in L1-3.
+- **Server pair:** S-0. **Depends on:** G-6 result shown to the owner.
+- **STOP if:** G-6 found an in-repo station file whose result would change.
+
+### L1-3 · `stations:` lists on profile and fixture; the wiring check — sonnet
+- **Goal:** Y90 (profile `stations: [...]`, a check not a selector, omitted =
+  any, a `base:` child counts), Y69 / Y100 (fixture `stations: [...]`, omitted
+  = any, `[]` = load error).
+- **Files:** `src/testerkit/models/project.py` (`ProfileConfig.station_type` →
+  `stations: list[str] | None`), `src/testerkit/models/test_config.py`
+  (`FixtureDefinition.station_types` → `stations: list[str] | None`),
+  `src/testerkit/execution/profiles.py` (`validate_phase_wiring`,
+  `flatten_profile_chain`), `tests/test_execution/test_phase_wiring.py`.
+- **Steps:** rewrite `validate_phase_wiring`: the chosen station definition (or
+  any definition it builds on with `base:`) must appear in the profile's
+  `stations:` when that list is given, and in the fixture's `stations:` when
+  that list is given; otherwise `ConfigError` naming the station and the list.
+  An empty list is a load error on either model. Old keys `station_type` /
+  `station_types` error with the new key.
+- **Do not:** make `stations:` select a station; touch other profile keys.
+- **Run:** `timeout 300 uv run pytest tests/test_execution/test_phase_wiring.py tests/test_fixtures -q`
+- **Done when:** tests cover listed / not listed / omitted / `[]` / `base:` child, for both profile and fixture.
+- **Server pair:** S-0.
+- **STOP if:** the check runs before the station is chosen.
+
+### L1-4 · Station selection and the session lines — sonnet
+- **Goal:** Y96 (station order; every choice announced; a second file never
+  changes the answer silently), Y56 (`testerkit stations list`), Y113 (wording
+  settled at build time).
+- **Files:** `src/testerkit/pytest_plugin/helpers.py` (`find_station_file`),
+  `src/testerkit/pytest_plugin/hooks.py` (`pytest_report_header`),
+  `src/testerkit/cli/station.py` (new group `stations` with `list`),
+  `src/testerkit/execution/_state.py` (one ContextVar holding the selection
+  lines, `_selection_lines_var` + `get_/add_selection_line`),
+  `tests/test_pytest_plugin_helpers.py`, `tests/test_cli/`.
+- **Steps:**
+  1. Order: `--station` → hostname match (today's behaviour, unchanged until
+     L6-5) → `default_station` → the only station definition → several and
+     nothing selects: `ConfigError` listing the files and the fix ‡
+     (`pass --station <id>, or set default_station in testerkit.yaml`) → no
+     station files: no station (the bringup case, Y85).
+  2. Each kind's choice appends one line `"<kind>:  <id>   (<why>)"` ‡ — why is
+     one of `--station`, `hostname <host>`, `default_station`,
+     `the only station definition`. `pytest_report_header` prints the lines.
+     Later cards add `part`, `fixture`, `sequence`, `profile` lines through the
+     same function.
+  3. `testerkit stations list` prints each definition id and, for a definition
+     others build on, `<id> (base of <a>, <b>)`.
+  4. Fill run column `station_definition` from the chosen file.
+- **Do not:** add `--station-serial` (L6-5); change `resolve_id_or_path`.
+- **Tests:** each step of the order; two station files and no selector errors
+  listing both; zero files runs; the header shows the line; `stations list`
+  output.
+- **Run:** `timeout 300 uv run pytest tests/test_pytest_plugin_helpers.py tests/test_cli tests/test_execution/test_pytest_native_plugin.py -q`
+- **Done when:** the tests pass.
+- **Server pair:** none.
+- **STOP if:** multi-site child processes would print the lines once per site (they must print once per session).
+
+### L1-5 · Station UI and API fields — haiku
+- **Files:** `src/testerkit/ui/pages/stations/` (list, detail, edit forms),
+  `src/testerkit/ui/shared/services.py`, `src/testerkit/api/app.py`
+  (`/stations` responses), `tests/test_ui/`, `tests/test_api/`.
+- **Steps:** the pages and responses show `definition`, `resource_name`,
+  `serial_number`, `base`; they no longer show `catalog_ref`, `resource`,
+  `channels`, `supported_phases`, station type. Dropdowns for `definition`
+  (from `list_catalog_entries`) and `type` (from `InstrumentType`).
+- **Run:** `timeout 300 uv run pytest tests/test_ui tests/test_api -q -k station`
+- **Done when:** tests pass; the page renders with a real empty state when no station exists.
+- **STOP if:** a page has a station-type concept with nothing to map it to (other than `base:`).
+
+### L1-6 · `init --tier bench`: station — sonnet
+- **Goal:** Y85, Y113 (starter addopts).
+- **Files:** `src/testerkit/init.py` (`_create_starter_files`), `tests/test_init.py`.
+- **Steps:** bench writes `stations/starter.yaml` (no `id:`): `instruments:`
+  with `psu` and `dmm`, each `type`, `definition: generic_psu` / `generic_dmm`,
+  `mock: true`, and today's `mock_config`. `testerkit.yaml` has no
+  `default_station`. The starter `pyproject.toml` `addopts` is
+  `-v --mock-instruments` (drops `--station=…` and `--uut-serial=…`).
+  `--tier factory` writes everything `--tier bench` writes (today it writes
+  only the base scaffold); its own additions come in L7-7 and L8-7.
+- **Run:** `timeout 300 uv run pytest tests/test_init.py -q`
+- **Done when:** a fresh bench scaffold passes `pytest` and its header shows
+  `station:  starter   (the only station definition)`.
+- **STOP if:** the bench test needs a serial other than the default to pass.
+
+### L1-7 · Examples with stations — haiku
+- **Files:** `examples/06-station-catalog/stations/bench_01.yaml`,
+  `examples/07-profiles/stations/bench_01.yaml`,
+  `examples/07-profiles/stations/types/bench.yaml` (delete),
+  `examples/07-profiles/profiles/*.yaml` (`station_type` → `stations`),
+  `examples/09-instrument-streaming/stations/bench_01.yaml`,
+  `examples/10-artifacts-and-byte-streams/stations/bench_01.yaml`,
+  `examples/12-parallel-sites/stations/bench_dual.yaml`,
+  `examples/06-station-catalog/fixtures/buck_3v3_bench.yaml`,
+  `examples/07-profiles/fixtures/buck_3v3_bench.yaml`,
+  `examples/12-parallel-sites/fixtures/dual_site_bench.yaml` (`station_types` → `stations` where present).
+- **Steps:** apply before/after §3.5 to each file by hand.
+- **Run:** the examples chapters 06, 07, 10, 12 with the G-1 command.
+- **Done when:** they pass.
+- **STOP if:** a file has a key before/after does not cover.
+
+### L1-8 · Station docs and skill — sonnet (docs-writer)
+- **Pages:** `docs/concepts/configuration/stations.md` (role, type, definition
+  — the asset word is introduced, detail deferred to L6),
+  `docs/how-to/configuration/mock-mode.md`,
+  `docs/how-to/configuration/custom-drivers.md`,
+  `docs/reference/operator-ui/stations.md`, the station part of
+  `docs/tutorial/05-configuration.md`.
+- **Skill:** `src/testerkit/skills/testerkit-stations/SKILL.md` (hand-written
+  station file; `stations list`). `evals/golden/stations_scaffold_bench`.
+- **Run:** `timeout 300 uv run pytest tests/test_ai_surfaces_accuracy.py -q`
+- **Done when:** each page 0 critical; the test passes.
+- **STOP if:** a page documents `station init` — say it is replaced in L6 and leave that section for L6-10.
+
+---
+
+## 12. Phase L2 — A part
+
+After this phase: limits come from a part file; the part is chosen by one
+input; names and units are checked at load.
+
+### L2-1 · Part definition keys — sonnet
+- **Goal:** Y114 (`designator`, `type`), Y103 (no `name:` inside a dict entry),
+  Y87 / Y31 (`part_number` falls back to the file name), Y66 (natural key).
+- **Files:** `src/testerkit/models/part.py` (`Pin`, `PartDefinition`; the enum
+  class `PinRole` keeps its name, Y87), readers of `pin.name` / `pin.role`
+  (`timeout 300 grep -rn "\.role\b\|PinRole\|pin\.name" src/testerkit`),
+  `ui/pages/parts/*`, `tests/test_parts/`.
+- **Steps:** `Pin.name` → `designator`; `Pin.role` → `type`; old keys error
+  with the new key. `PartDefinition.part_number` defaults to the file name
+  when absent. A `name:` inside a `characteristics:` entry is a load error
+  naming the key.
+- **Do not:** rename `BusSignal.role` (a signal's role in a bus, not a pin
+  category); change the characteristic body.
+- **Run:** `timeout 300 uv run pytest tests/test_parts tests/test_ui -q -k part`
+- **Done when:** old keys error; the parts UI page shows designator and type.
+- **Server pair:** S-0.
+- **STOP if:** `PinRole` values are used for routing decisions under the name "role" in fixture code.
+
+### L2-2 · Part `base:` follows the one merge rule — sonnet
+- **Goal:** Y78, Y56.
+- **Files:** `src/testerkit/store.py` (`load_part`, delete `_merge_part_data`,
+  `_PART_SCALAR_KEYS`, `_PART_SECTION_KEYS`; `_merge_dicts_with_sections` goes
+  when L5-2 removes its last user), `tests/test_parts/test_base_merge_today.py`
+  (replace with Y78 cases).
+- **Steps:** `load_part` uses `merge_definition` (L1-2) with keyed maps `pins`,
+  `signal_groups`, `characteristics`.
+- **Run:** `timeout 300 uv run pytest tests/test_parts -q`
+- **Done when:** a variant that restates one characteristic keeps the base's others.
+- **Depends on:** L1-2; G-6 list shown to the owner.
+- **STOP if:** an in-repo part variant changes meaning (G-6 list) and the owner has not said to proceed.
+
+### L2-3 · Part identity: one input — sonnet
+- **Goal:** Y31, Y96 (part order), Y66, Y108 (`uut_identity_source`).
+- **Files:** `src/testerkit/pytest_plugin/hooks.py` (`pytest_addoption`: remove
+  `--part`), `src/testerkit/store.py` (`find_part(part_number, revision)`),
+  `src/testerkit/pytest_plugin/__init__.py` (`part` fixture,
+  `_autodiscover_part`), `src/testerkit/execution/metadata.py`,
+  `src/testerkit/execution/connections.py` (the message naming `--part`),
+  `src/testerkit/api/runner.py`, `src/testerkit/api/models.py`
+  (`LaunchRequest.part_id` → `uut_part_number`), `src/testerkit/ui/pages/launch.py`,
+  `tests/test_execution/test_part_resolution.py`, `tests/test_uut_options.py`,
+  `tests/test_api/`.
+- **Steps:**
+  1. `find_part`: part number match is case-insensitive, then revision; a file
+     with `revision:` serves only that revision, without it all revisions; two
+     files claiming one (part number, revision) = `ConfigError` naming both.
+  2. Order: `--uut-part-number` (+ `--uut-revision`) → the only part file →
+     several and nothing given: `ConfigError` listing the part numbers and the
+     fix. No default key. (The unit-reported step and the prompt arrive in L8-3.)
+  3. Session line `part:  <id>   (<why>)` through L1-4's function.
+  4. `uut_part_number` is recorded in the part file's spelling;
+     `part_definition` = the file name; `uut_identity_source` = `entered` when
+     the flag gave the part number, `config` when it was copied from the only
+     part file.
+  5. The UI runner passes `--uut-part-number=<part number>`.
+- **Do not:** touch `testerkit metrics --part` (a different command's filter).
 - **Run:** `timeout 300 uv run pytest tests/test_execution/test_part_resolution.py tests/test_uut_options.py tests/test_api -q`
-- **Docs:** regenerate reference docs; pages that show `--part` (11 pages: find with `timeout 300 grep -rln -- "--part" docs --include=*.md`) via P11; skills `testerkit-profiles`, `testerkit-parts`.
-- **STOP if:** `testerkit metrics --part` (`cli/metrics.py`) is confused with this flag — it is a different command's filter and is not touched.
+- **Done when:** tests cover each rule above and `--part` is an unknown option.
+- **Server pair:** none.
+- **STOP if:** multi-site runs resolve the part per site (it must be once per session).
 
-### P6-2 · Machine-local files — BLOCKED (G-LOCAL)
-- **Goal:** §6, Y9, Y33, Y39.
-- **When unblocked:** extend `GlobalConfig` (`models/global_config.py`) with the
-  two named keys; create `LocalState` (`models/local_state.py`) for
-  `.testerkit/local.yaml` with `data_dir`, `recent`, and the per-role address
-  shape; `store.load_local_state` / `save_local_state`; add `.testerkit/` to
-  the project `.gitignore` written by `testerkit init`; a local address
-  overrides only a role's `resource` (never `instrument_id` or `serial`);
-  a session header banner lists every local override in effect. Tests prove a
-  local file never changes a limit or a verdict.
+### L2-4 · Shipped names-and-units file — sonnet
+- **Goal:** Y24, Y25, Y99 prerequisite ("a shipped names-and-units file exists
+  before the dimension/unit checks"), design §5.4.
+- **Files:** `src/testerkit/models/names_and_units.yaml` (create),
+  `src/testerkit/models/names_and_units.py` (create: `Dimension`, `Unit`,
+  `NamesAndUnits` models and `load_names_and_units()` reading through
+  `store.read_yaml`), `src/testerkit/models/capability.py` (`ConditionKey`
+  members between generator markers), `scripts/generate_reference_docs.py`
+  (generate the `ConditionKey` block and a dimensions/units table in
+  `docs/reference/configuration.md`), `tests/test_config/test_names_and_units.py` (create).
+- **Steps:**
+  1. The file has `dimensions:` (dict by name; each has one of `unit:` or
+     `values:`, optional `synonyms:` each with a `remove_after:` date) and
+     `units:` (dict by symbol; each has `quantity:`; a flag for SI-prefixable),
+     plus the closed `quantities:` list and the closed list of typographic
+     variants (`Ω` → `ohm`, `°C` → `degC`, `µ` → `u`, `l`/`L`).
+  2. Seed dimensions from every `ConditionKey` member, then add the condition
+     names used in `src/testerkit/instruments/*.yaml`, `examples/**/*.yaml` and
+     the 102-name list in the main checkout's `.tmp/yaml-sweep/spec-audit.md`
+     if that file is present. ‡ The contents are data the owner reviews.
+  3. `ConditionKey` is generated from the file (same marker and `--check`
+     drift mechanism as the reference docs); the JSON Schema enum follows from
+     the enum.
+  4. Move the unit knowledge out of `ui/pages/designer/matching.py`
+     (`_BASE_UNITS`, `_SI_PREFIXES`) to read from this file; `C` and `K` are
+     not accepted as aliases (Y25).
+- **Do not:** add pint; add conversion factors for project units; add synonym autofix (Y86).
+- **Run:** `timeout 300 uv run pytest tests/test_config/test_names_and_units.py tests/test_matching tests/test_ui -q -k "unit or dimension or matching"`; `timeout 300 uv run python scripts/generate_reference_docs.py --all --check`
+- **Done when:** every dimension has exactly one of unit/values; every synonym
+  is unique across the file; the drift check passes.
+- **Server pair:** none.
+- **STOP if:** the generator cannot write between markers in a `.py` file; or
+  the 102-name source is missing — then seed from `ConditionKey` and in-repo
+  YAML only and report.
 
-### P6-3 · Identity values resolve once, through one prompt path — sonnet
-- **Goal:** §6b, Y32.
-- **Change:** new `resolve_identity_inputs(config, project, phase)` in
-  `execution/profiles.py`, called from `pytest_sessionstart` **after** the UI
-  prompt handler is registered. It replaces `prompt_for_serial`
-  (`pytest_plugin/helpers.py`, delete) and moves `install_session_inputs` out
-  of `pytest_configure` into the same call.
-- **Behaviour (all from §6b):** per value: flag → env → prompt via
-  `testerkit.prompts.ask`. Development never prompts: a missing value is an
-  error listing the choices. Other phases: serial always (one per site);
-  part number / revision only when ambiguous (P6-1); every `required_inputs`
-  entry always. Order: operator, part number, revision, lot, other inputs,
-  serial last. Headless (`PromptUnavailableError`): error naming the flag and
-  the env var. Auto-confirm never supplies an identity value: when
-  `TESTERKIT_AUTO_CONFIRM` is set and an identity value is missing, raise the
-  headless error instead of taking a choice.
-- **Reuse:** `required_input_key_to_cli_flag`, `required_input_key_to_env_var`, `prompts.ask`, `PromptConfig`, `CLIUUTProvider` / `EnvironmentUUTProvider` for the env names.
-- **Errors (‡):** `UUT serial is required for test_phase 'production': pass --uut-serial or set TESTERKIT_UUT_SERIAL.`
-- **Tests:** rewrite `tests/test_execution/test_required_inputs.py` and the serial cases in `tests/test_uut_options.py`: development with a missing required input errors and never calls the handler; production prompts in the stated order (record the handler's call order); auto-confirm does not answer a serial; the operator typed at a prompt is recorded as `operator_id`; multi-site asks one serial per site.
-- **Run:** `timeout 300 uv run pytest tests/test_execution/test_required_inputs.py tests/test_uut_options.py tests/test_execution/test_prompt_fixture.py tests/test_dialogs -q`
-- **STOP if:** the `--uut-serial` default `UUT001` must change to detect "not given" — report; changing a default is visible behaviour.
+### L2-5 · Project `dimensions:` / `units:`; unknown names and units — sonnet
+- **Goal:** Y99, Y72 (unknown unit = load error), Y24 / Y25 (near-name
+  warning, synonym warning, standard name stored).
+- **Files:** `src/testerkit/models/project.py` (`ProjectConfig.dimensions`,
+  `.units`), `src/testerkit/models/names_and_units.py`
+  (`resolve_dimension`, `resolve_unit`), the unit fields of
+  `models/test_config.py`, `models/capability.py`, `models/part.py`;
+  `tests/test_config/test_names_and_units.py`.
+- **Steps:** load checks, each a `ConfigError` naming file, field and fix: a
+  project name or synonym colliding with any shipped or project name; a project
+  unit equal to a shipped unit or reading as prefix + shipped unit (`mV`); a
+  dimension whose `unit:` does not exist; an unknown unit anywhere in config
+  (did-you-mean, or "add it under `units:` in testerkit.yaml"); comparing two
+  different project units. Warnings (`ConfigWarning`): a synonym in a file; a
+  name near a shipped name. `when:` keys match on the standard name after
+  synonyms apply.
+- **Do not:** check units passed from test code (`verify(..., unit=)`, Y72 → test-code pass).
+- **Run:** `timeout 300 uv run pytest tests/test_config/test_names_and_units.py tests/test_parts tests/test_catalog -q`
+- **Done when:** each check has a test; shipped definitions and examples load without a warning.
+- **Server pair:** S-0.
+- **STOP if:** a shipped definition or example uses a unit or name the file lacks — add it to the data file in this card and list it.
 
-### P6-4 · Recent inputs — BLOCKED (G-LOCAL, needs P6-2)
-- **Goal:** §6b, Y33.
-- **When unblocked:** prompts offer the last 3 values per field, newest first, plus "Enter new"; never for serials; stored under `recent:` in `.testerkit/local.yaml`; read only when a prompt is shown; no expiry key; the UI dialog shows the same list as a dropdown.
+### L2-6 · Bound shape in `when:`; bands as covered subsets — sonnet
+- **Goal:** Y22 / Y24 (`{low, high, comparator, unit}` in `when:`; `min`/`max`
+  error with did-you-mean), Y34 (boxes; nested overlap, innermost wins; partial
+  or identical overlap = load error; order meaningless), Y23 (gaps).
+- **Files:** `src/testerkit/models/capability.py` (`RangeSpec`, `SpecBand`,
+  `band_matches`, `Capability._validate_band_when_keys`),
+  `src/testerkit/models/part.py` (`PartCharacteristic.get_spec_at`),
+  `src/testerkit/models/test_config.py` (`MeasurementLimitConfig.bands`),
+  `src/testerkit/execution/sidecar.py` (`_resolve_single`),
+  `src/testerkit/execution/limits.py`; every YAML with `min:` / `max:` in a
+  `when:` (`timeout 300 grep -rln "min:\|max:" src/testerkit/instruments examples tests --include=*.yaml`);
+  `tests/test_execution/test_when_limits.py`, `tests/test_parts/`.
+- **Steps:**
+  1. `RangeSpec`: `min`/`max` → `low`/`high` + `comparator` (default `GELE`),
+     reusing `check_bound_sides` (F-5) and `_COMPARATOR_CHECKS`.
+  2. One function `select_band(bands, values)`: the innermost box containing
+     the values; used by part characteristics and by limit bands (no second
+     copy). Pairwise load check with `Decimal(str(value))` in the dimension's
+     standard unit: overlapping rows must be nested; a partial overlap or two
+     identical rows = `ConfigError` naming the region and the two fixes.
+  3. Every `when:` name used anywhere in a band list needs a value source
+     (load error otherwise).
+  4. A value in a gap at run time = step ERRORED, never "no limit".
+- **Do not:** add all-of or absent forms (Y22, ROADMAP); warn instead of error.
+- **Run:** `timeout 300 uv run pytest tests/test_execution/test_when_limits.py tests/test_execution/test_limits.py tests/test_parts tests/test_matching -q`
+- **Done when:** nested / partial / identical / gap cases are tested; shipped definitions load.
+- **Server pair:** S-0. **Depends on:** L2-5 (standard units).
+- **STOP if:** an in-repo band list has a partial overlap — list the file and rows; do not reorder them yourself.
 
-### P6-5 · Fixture serial — sonnet
-- **Goal:** §6e, Y45; §7.
-- **Change:**
-  - `models/test_config.py` `FixtureConfig`: `serialized: bool = False`.
-  - `hooks.py` `pytest_addoption`: `--fixture-serial`. Env var `TESTERKIT_FIXTURE_SERIAL` (name follows the existing `TESTERKIT_UUT_*` pattern; the design says only "env").
-  - `resolve_identity_inputs` (P6-3): asked only when the selected fixture has `serialized: true`, never in development, same flag → env → prompt rule as the unit serial; never offered from a recent list.
-  - Data: `fixture_serial_number` beside every `fixture_id` on the run path —
-    `RunStarted` (`data/events.py`), `TestRun` (`data/models.py`),
-    `_emit_run_start_events`, `execution/metadata.py`, `RunParquetRow` and
-    `run_context_from_run_started` (`data/backends/_row_helpers.py`),
-    `RUN_ROW_SCHEMA` (`data/schemas.py`), the `runs_materialized` table and its
-    in-flight twin (`data/_runs_duckdb_daemon.py`, `data/live_rows.py`),
-    `data/read_models.py`, `RunRow` (`analysis/runs_query.py`). Find every site
-    with `timeout 300 grep -rn "fixture_id" src/testerkit/data src/testerkit/analysis src/testerkit/execution`.
-    Additive and nullable; no schema version bump (`schema_versions.py` rule).
-- **Not a `required_inputs` entry.** No check that a read-back fixture ID matches — that is an ordinary test step (§6e).
-- **Tests:** `tests/test_execution/test_fixture_serial.py` — serialized fixture in production with the flag records the value (read back through `RunsQuery`); missing in production headless errors naming the flag and env var; development never asks; unserialized fixture ignores it; `tests/test_conventions.py::test_inflight_schemas_carry_materialized_data_columns` stays green.
-- **Run:** `timeout 300 uv run pytest tests/test_execution/test_fixture_serial.py tests/test_conventions.py tests/test_read_models.py tests/test_runs_query -q`
-- **Docs:** regenerate reference docs (`event-types.md`, `models.md`, `configuration.md`, `pytest-native.md`, `query-api.md`); `docs/reference/data/parquet-schema.md`; `docs/concepts/configuration/fixtures.md`.
-- **STOP if:** old parquet without the column does not read back with a null (the additive rule fails) — report before changing anything.
+### L2-7 · Limit forms and guardband — sonnet
+- **Goal:** Y81 (`lookup`, `steps` retired; `expr` deferred; `callable`
+  stays), Y82 (`--guardband` removed; guardband is per limit), Y77
+  (`characteristic:` reference).
+- **Files:** `src/testerkit/models/test_config.py` (delete `LimitLookupConfig`,
+  `LimitStepConfig`, fields `lookup`, `steps`, `expr`),
+  `src/testerkit/execution/sidecar.py`, `src/testerkit/execution/limits.py`
+  (`_apply_guardband` reads only the limit's `guardband_pct`),
+  `src/testerkit/pytest_plugin/hooks.py` (`--guardband`),
+  `tests/test_execution/test_limits.py`.
+- **Steps:** the three keys become load errors: `lookup` and `steps` point to
+  bands ‡ ("use `bands:` with a `when:` per row"), `expr` says ‡ "formula
+  limits are not supported". Remove `--guardband` and every read of it.
+- **Do not:** remove `callable`; add a phase-level guardband.
+- **Run:** `timeout 300 uv run pytest tests/test_execution/test_limits.py tests/test_config/test_models.py -q`
+- **Done when:** the three keys error; a limit's own `guardband_pct` still tightens.
+- **Server pair:** S-0.
+- **STOP if:** any in-repo YAML uses `lookup`, `steps` or `expr`.
 
----
+### L2-8 · `init --tier bench`: part; example 05 — haiku
+- **Files:** `src/testerkit/init.py` (`parts/example_part.yaml` per
+  before/after §3.10: no `id:`, `designator`, `type`),
+  `examples/05-part-spec/parts/buck_3v3.yaml`,
+  `examples/06-station-catalog/parts/buck_3v3.yaml`,
+  `examples/07-profiles/parts/buck_3v3.yaml`, `tests/test_init.py`.
+- **Run:** `timeout 300 uv run pytest tests/test_init.py -q`; examples chapters 05, 06, 07.
+- **Done when:** all pass and the header shows `part:  …   (the only part file)`.
+- **STOP if:** an example passes `--part` in its `pytest.ini` — replace with `--uut-part-number` and say so.
 
-## 12. Phase 7 — Stations, assets, instrument identity
-
-P7-1 to P7-4 do not depend on the prototype. P7-6 needs P5-4.
-
-### P7-1 · Verify nested-struct null-fill before building — sonnet
-- **Goal:** §6d last paragraph: "null-fill across old/new parquet to be verified before building" (Y43).
-- **Do (test only, no product change):** `tests/test_data/test_instrument_struct_additive.py` — write one run parquet with today's `_INSTRUMENT_STRUCT`, then a second with a struct that has two extra nullable string fields; read both through the runs daemon path (`RunsQuery`, and the `instruments_materialized` table via the existing instruments query used by `tests/test_data/test_instruments_per_step.py`). Use `ParquetBackend(data_dir=tmp_path)` for the two files if the test needs isolated files (allowed by the test convention) and unique `run_id`s.
-- **Pass:** both runs read back; the old run's two new fields are null; no error from `union_by_name`; the daemon's `ALTER TABLE instruments_materialized ADD COLUMN IF NOT EXISTS` path adds the columns.
-- **Fail → STOP and report.** P7-5's at-rest part then needs a schema-epoch decision from the owner.
-- **Run:** `timeout 300 uv run pytest tests/test_data/test_instrument_struct_additive.py -q`
-
-### P7-2 · Station role keys `instrument_id` and `serial` — sonnet
-- **Goal:** §6d "Role keys", Y39, Y40, Y43.
-- **Change:**
-  - `models/station.py` `StationInstrumentConfig`: rename `catalog_ref` → `instrument_id`; add `serial: str | None = None`. `driver` stays optional. `type` stays.
-  - `models/instrument.py` `InstrumentRecord`: remove `catalog_ref`; `instrument_id` becomes `str | None` and holds the catalog id; add `pinned_serial: str | None`.
-  - Every reader of `catalog_ref` — 15 files, find with `timeout 300 grep -rln "catalog_ref" src/testerkit`: `connect.py`, `store.py` (`resolve_catalog_ref` keeps its name; it resolves a catalog id), `instruments/loader.py`, `instruments/pool.py` (`_resolve_driver_class`: role `driver` → catalog entry `driver`, unchanged order), `matching/service.py`, `mcp/tools.py`, `mcp/server.py`, `ui/pages/designer/*`, `ui/pages/instruments/new.py`, `models/catalog.py`.
-  - The two places that set `instrument_id=role` (`instruments/loader.py` `resolve_station_instruments`, `connect.py`) set it from the role's `instrument_id` key instead.
-  - YAML by hand: station files under `examples/` and templates in `init.py` / `mcp/tools.py`.
-- **Ask first:** `CalibrationWarning`, `InstrumentDisconnected`, `InstrumentReserved` and `InstrumentReleased` also have an `instrument_id` field that carries the role name today. The design names only the run instrument entry. Do not change those four events without an answer.
-- **Errors (‡):** a station role with `catalog_ref:` → `'catalog_ref' was renamed. Use 'instrument_id'.` (a `before` validator, as P1-6 does for `min`).
-- **Tests:** update `tests/test_instruments/test_loader.py`, `test_pool.py`, `tests/test_config/test_station_compliance.py`, `tests/test_matching/`; add: role with `instrument_id` resolves its driver from the catalog entry; role `driver` wins; `catalog_ref` gives the rename error.
-- **Run:** `timeout 300 uv run pytest tests/test_instruments tests/test_matching tests/test_config -q`
-- **Docs:** regenerate reference docs; `docs/concepts/configuration/stations.md`, `docs/how-to/configuration/configuring-stations.md`, `docs/tutorial/07-real-instruments.md`; skill `testerkit-stations`.
-- **STOP if:** making `InstrumentConnected.instrument_id` optional breaks a reader in `data/` — report the reader.
-
-### P7-3 · Assets found by model + serial; role-name join removed — sonnet
-- **Goal:** §6c, §6d "Station says where, instrument says who", Y38.
-- **Change:**
-  - `models/instrument_asset.py` `InstrumentAssetFile`: remove `protocol`, `driver`, `resource`, `catalog_ref`. Keep `id`, `info`, `calibration`.
-  - `store.py`: `find_instrument_asset(model, serial, *, project_root) -> InstrumentAssetFile | None` over `list_instrument_assets` (model compared case-insensitively, serial exactly); `detect_file_type` recognises an asset by `info` / `calibration`.
-  - `instruments/loader.py` `resolve_station_instruments(station_config)` — drop the `instrument_files` parameter and the `instrument_files.get(role)` join. A role with a pinned `serial` and an `instrument_id` looks its asset up before connect (model from the catalog entry) for the declared entry.
-  - `instruments/lifecycle.py` `verify_and_wrap`: after `get_instrument_info(driver)`, look the asset up by the live model + serial and set `record.calibration` from it.
-  - Callers: `pytest_plugin/__init__.py` `instrument_records`, `cli/station.py` (`station_validate`, `station_update`, `station_init`), `cli/instrument.py`, `connect.py`, `init.py` (the comment and scaffold that rely on asset id = role).
-  - Session-start error: two roles with the same `instrument_id` where either has neither `resource` nor `serial` (‡ `roles 'dmm' and 'dmm2' are both <catalog id> and at least one has no address and no serial; pin a serial or an address on each.`).
-- **Not added:** an `options` field on asset records (the design mentions options as a unit fact but gives no shape).
-- **Asset records stay optional:** no asset found → calibration empty, no error (the gate is P7-6).
-- **Tests:** rewrite `tests/test_instruments/test_loader.py`: no join by role name; asset found by live model + serial; pinned-serial lookup before connect; two-identical-roles error; asset file with `resource:` rejected by `extra="forbid"`.
-- **Run:** `timeout 300 uv run pytest tests/test_instruments tests/test_init.py tests/test_connect.py tests/test_plugin_fixtures.py -q`
-- **Docs:** `docs/concepts/configuration/stations.md`, `docs/reference/operator-ui/instruments.md`, `docs/how-to/configuration/configuring-stations.md`; regenerate reference docs.
-- **STOP if:** the operator UI instrument pages (`ui/pages/instruments/`) edit the removed asset fields — list the fields and stop; UI changes are P10-4.
-
-### P7-4 · Identity mismatch stops the run — sonnet
-- **Goal:** §6d "Identity mismatch stops the run, every phase", Y41.
-- **Change:** `instruments/lifecycle.py`:
-  - `verify_instrument_identity`: remove the `strict` parameter. Compare the
-    live model against the catalog entry's `model` (through the role's
-    `instrument_id`) and the live serial against the role's pinned `serial`.
-    Manufacturer is never compared. Nothing declared → no comparison.
-  - a mismatch raises a new `IdentityMismatchError(Exception)`; the
-    `instruments` fixture lets it propagate as `pytest.UsageError` (remove the
-    `except ValueError: continue` only for this error type).
-  - `verify_and_wrap`: emit the existing `IdentityVerified` event every time —
-    `expected` = declared model / serial, `actual` = live identity, `matches`,
-    `mismatches`; when nothing is declared, `expected={}` and `matches=True`.
-- **Error (‡):** `role 'dmm' at USB0::…::A: expected model 34461A (catalog keysight_34461a), found 34465A serial MY555. Fix: connect the right instrument, or change instrument_id on the role in stations/bench-a.yaml.` (serial variant: `expected serial MY123, found MY555`).
-- **Reuse:** `InstrumentInfo`, `get_instrument_info`, `IdentityVerified`.
-- **Tests:** rewrite the identity cases in `tests/test_instruments/test_lifecycle.py`: model mismatch stops in development and in production; serial pin mismatch stops; manufacturer difference (Agilent vs Keysight) does not; nothing declared passes and emits `IdentityVerified` with empty `expected`; the event is in the event log (`tests/test_data/test_instrument_events.py` pattern).
-- **Run:** `timeout 300 uv run pytest tests/test_instruments/test_lifecycle.py tests/test_data/test_instrument_events.py -q`
-- **Docs:** `docs/how-to/configuration/configuring-stations.md`; regenerate `event-types.md`.
-- **STOP if:** mocked instruments would now fail the check — they must stay unchecked (`if not record.mocked`).
-
-### P7-5 · One run instrument entry per role — sonnet — at-rest field name partial (G-ID)
-- **Goal:** §6d "Run record entries", Y42, Y43.
-- **Change:**
-  - `data/events.py` `InstrumentConnected`: add `identity_source: str | None` and `cal_source: str | None`, values `instrument | config | none`.
-  - Run-start emitter (`execution/instrument_events.py` `emit_instrument_events`): the declared entry — identity and calibration from catalog → role → asset; sources `config` where a value came from files, `none` where empty.
-  - Connect emitter (`instruments/pool.py` `_emit_connected`): the live entry — `identity_source=instrument` when the instrument answered; calibration from the asset found by live serial (`cal_source=config`) or `none`.
-  - Projection (`data/backends/_event_accumulator.py` `_build_instrument_records` and `_reserved_instrument_lookups`): one entry per role; each field takes its latest non-empty value across that role's events (not whole-entry replace). Apply the same rule wherever the in-flight path builds instrument rows (`data/live_rows.py`, `data/live_projection.py` — find with `timeout 300 grep -rn "InstrumentConnected\|instrument_records" src/testerkit/data`).
-  - At rest: add `identity_source`, `cal_source` to `INSTRUMENT_STRUCT_FIELDS` (`_row_helpers.py`), `_INSTRUMENT_STRUCT` (`schemas.py`) and `instruments_materialized` (`_runs_duckdb_daemon.py`). Requires P7-1 passed.
-  - No `asset_id`. No stored `state` field: a run that stops before connect simply keeps the declared entry.
-- **Blocked part (G-ID):** the at-rest struct field that carries the catalog id is named `id` today. Until answered, keep the name `id` and store the event's `instrument_id` value in it (what the code already does).
-- **Tests:** `tests/test_data/test_instruments_per_step.py` and a new `tests/test_data/test_instrument_entry_cascade.py`: a run with two roles yields exactly two entries (today four); the connect event's empty `cal_due` does not wipe the declared one; a run ended before connect keeps the declared entry with `identity_source=config`; the conventions test for in-flight vs materialized columns stays green.
-- **Run:** `timeout 300 uv run pytest tests/test_data/test_instrument_entry_cascade.py tests/test_data/test_instruments_per_step.py tests/test_data/test_instrument_events.py tests/test_conventions.py tests/test_data/test_golden_corpus.py -q`
-- **Docs:** regenerate reference docs; `docs/reference/data/parquet-schema.md`, `docs/how-to/execution/traceability.md`.
-- **STOP if:** the runs daemon or accumulator needs a behaviour change beyond the projection rule (both are load-bearing; list their behaviours first), or the golden corpus changes for runs that have no instruments.
-- **Ask first:** what `identity_source` a mocked role records (the design does not say).
-
-### P7-6 · Calibration gate — sonnet — one condition partial (G-CALREAD)
-- **Goal:** §6e, Y44. Needs P5-4 and P7-3.
-- **Change:** `models/project.py` `PhasePolicy`: `calibration: Literal["warn", "required"] = "warn"`. New `check_calibration_gate(records, policy)` in `instruments/lifecycle.py`. With `required`: an autouse session fixture in `pytest_plugin/autouse.py` requests `instruments` so every station role connects before step 1; then every non-mocked role (shared multi-site roles included) must have a calibration record that is not past due; otherwise the session stops with one error listing every failing role.
-- **Error (‡):** `calibration is required in test_phase 'production' and these roles fail: dmm (no calibration record), psu (due 2026-10-01, 48 days overdue). Fix: add or update the asset records under instruments/, or change phases.production.calibration in testerkit.yaml (a committed change).`
-- **No override:** no CLI flag; a profile cannot change it (there is no profile key).
-- **`warn`:** today's `check_calibration` warnings, unchanged.
-- **Blocked part (G-CALREAD):** "an instrument-reported cal date conflicting with the record" — nothing in the code reads a calibration date from an instrument (`get_instrument_info` returns identity only). Ask how it is read before building that condition.
-- **Tests:** `tests/test_instruments/test_calibration_gate.py` — required + missing record stops; required + overdue stops; both roles listed in one error; mocked role exempt; `warn` only warns; development with no policy unchanged; the local-edit workaround is covered by the existing dirty-git demotion test.
-- **Run:** `timeout 300 uv run pytest tests/test_instruments/test_calibration_gate.py tests/test_instruments/test_lifecycle.py tests/test_execution/test_phase_policy.py -q`
-- **Docs:** regenerate reference docs; `docs/how-to/configuration/configuring-stations.md`.
-- **STOP if:** connecting every role before step 1 changes multi-site orchestration (`execution/site_runner.py`).
-
-### P7-7 · Station designs with `base:`; station types removed — BLOCKED (G-O3, G-ST)
-- **Goal:** §6d "Station designs", Y37.
-- **When unblocked:** `StationConfig.base: str | None`; `store.load_station` goes through `_load_with_inheritance` with a station merge function at the grain O3 decides; delete `StationType`, `InstrumentConfig`, `validate_station_against_type` (`models/station.py`), `load_station_type` / `save_station_type` (`store.py`), check 1 of `validate_phase_wiring`, the `stations/types/` handling in `_build_run_metadata`, `examples/07-profiles/stations/types/bench.yaml`; a profile names a design the way ST decides; `tests/test_config/test_station_compliance.py` is rewritten.
+### L2-9 · Part docs and skill — sonnet (docs-writer)
+- **Pages:** `docs/concepts/configuration/parts.md`,
+  `docs/tutorial/06-specifications.md`,
+  `docs/how-to/execution/spec-driven-testing.md`,
+  `docs/how-to/execution/limits.md` (bound shape, bands, guardband on a limit),
+  `docs/reference/operator-ui/parts.md`, the hand-written part of
+  `docs/reference/configuration.md` on `dimensions:` / `units:`.
+- **Skill:** `src/testerkit/skills/testerkit-parts/SKILL.md`; `evals/golden/parts_spec_buck`.
+- **Run:** `timeout 300 uv run pytest tests/test_ai_surfaces_accuracy.py -q`
+- **Done when:** each page 0 critical; the test passes.
+- **STOP if:** a page still needs sidecars to show a part-driven limit — write it with the inline `characteristic` form and leave the sequence form to L3a-12.
 
 ---
 
-## 13. Phase 8 — Switch protection (design §6f, Y48)
+## 13. Phase L3 — A sequence
 
-Independent of every other phase. The rule, the two error texts and the test
-list come from the research note `.tmp/yaml-sweep/fable-asset-model.md` §3C′ in
-the **main checkout** (git-ignored; copy the error texts from the cards below,
-which quote it). Tests are written before the code in each card.
+Gated on G-7. Every card here uses the collection route and the join key the
+spike proved; where a card says "the proven route", read the G-7 report.
 
-Multi-process tests spawn child processes with `multiprocessing` (spawn
-context) that take keys through `locks.py`; they use a fake switch driver that
-appends each call with a timestamp to a file. They set a unique lock namespace
-per test by using unique fake addresses (`f"FAKE::{uuid4().hex}::INSTR"`), not
-by moving `TESTERKIT_HOME`.
+### 13.1 Phase L3a — sequence file, steps, params, sweeps
 
-### P8-1 · Characterize today (tests 1–5) — sonnet
-- **Goal:** "5 characterize today".
-- **Create:** `tests/test_instruments/test_switch_protection_today.py` with five tests that pass on the current code:
-  1. the switch lock is released at each test's teardown, not at session end;
-  2. two processes sharing a switch: the second waits and fails with `ResourceInUse` (use a short `lock_timeout`, not 30 s);
-  3. two processes calling `close_channels` on one shared switch reach the driver interleaved;
-  4. two processes can each close the same channel with no error;
-  5. a process killed with a route closed leaves the relay closed and nothing another process acts on.
+After this phase: `sequences/<id>.yaml` lists test steps with their own
+limits, params and sweeps; `pytest --sequence <id>` runs it; sidecars are gone.
+
+#### L3a-1 · Sequence models — sonnet
+- **Goal:** design §3.1–3.6; Y14, Y51, Y76, Y12, Y13, Y54, Y110, Y111, Y128–Y130.
+- **Files:** `src/testerkit/models/sequence.py` (create), `models/__init__.py`,
+  `tests/test_config/test_sequence_models.py` (create).
+- **Steps:**
+  1. `SequenceStep` (a test step): `name`, `test`, `limits`, `params`,
+     `sweeps`, `mocks`, `retry`, `prompts`, `characteristics`, `connections`,
+     `requires`, `on_fail`, `roles`, `description`, `auto_answers`, `marks`.
+     `extra="forbid"`.
+  2. `SequenceConfig`: `id` (from the file name, as N-2), `params`, `sweeps`,
+     `limits`, `retry`, `prompts`, `mocks`, `marks`, `auto_answers`, `on_fail`,
+     `steps: list[SequenceStep]`. `extra="forbid"`.
+  3. Field types are the existing models: `MeasurementLimitConfig`,
+     `SweepEntry`, `MockEntry`, `RetryConfig`, `PromptConfig`.
+  4. Validators: `name` is identifier-style (`[A-Za-z_][A-Za-z0-9_]*`), unique
+     among the sequence's top-level steps, no `/`; a step key `id` errors with
+     "use `name:`"; `marks` is a list of single-key mappings, and a key starting
+     `testerkit_` errors pointing to the real key, `parametrize` errors
+     pointing to `sweeps:`; same name in `params` and `sweeps` at one level =
+     error; a `{param: …}` anywhere under `limits` = error; `gate`, `expect`,
+     `confirm`, `aliases`, `runner` error with their replacement (`prompt:`
+     step, `limit:`, `prompt:` step, `roles:`, `marks:`).
+- **Reuse:** the marker-field models in `models/test_config.py`.
+- **Do not:** add call or prompt steps (L3b-1); add a `loop:` key (Y47); add a
+  sequence-level `description` or `test_phase` (sequences carry no phase, Y18).
+- **Run:** `timeout 300 uv run pytest tests/test_config/test_sequence_models.py -q`
+- **Done when:** each validator has a passing and a failing case; the design
+  §1.6 example file validates.
+- **Server pair:** none. **Depends on:** G-7 passed.
+- **STOP if:** a field the design lists for a step has no existing model to reuse.
+
+#### L3a-2 · Sequence file kind in the store — sonnet
+- **Goal:** rule 7; Y14; P6.
+- **Files:** `src/testerkit/store.py` (`load_sequence`, `get_sequence`,
+  `list_sequences`, `FILE_LOADERS`, `detect_file_type`, `__all__`),
+  `src/testerkit/utils/paths.py` (`ResourceType.SEQUENCES`, `get_sequence_paths`),
+  `src/testerkit/schema_export.py` (`sequence` in `FileType`, `SCHEMA_MAP`,
+  `GLOB_MAP` `sequences/**/*.yaml`), `src/testerkit/cli/validate.py`,
+  `tests/test_config/test_sequence_store.py` (create).
+- **Steps:** as the station loaders do it. `load_sequence` keeps generator
+  mappings whose arguments contain a `{param:}` reference unexpanded (L3a-6
+  expands them after references resolve).
+- **Run:** `timeout 300 uv run pytest tests/test_config/test_sequence_store.py tests/test_cli tests/test_schemas.py -q`
+- **Done when:** `testerkit validate sequences/` reports model errors with file and field.
+- **Server pair:** S-0.
+- **STOP if:** `detect_file_type` (N-4) cannot place a file under `sequences/`.
+
+#### L3a-3 · Selecting a sequence; the bare-run tip — sonnet
+- **Goal:** Y96 / Y119 (order), Y97 / Y125 (`--no-sequence`), Y21 (applies with
+  `--sequence`, or with no test paths and `default_sequence`), Y29 / Y30 (tip),
+  Y36 (`sequence_id`).
+- **Files:** `src/testerkit/pytest_plugin/hooks.py` (`pytest_addoption`,
+  `pytest_report_header`), `src/testerkit/models/project.py`
+  (`ProjectConfig.default_sequence`), `src/testerkit/pytest_plugin/helpers.py`
+  (`find_sequence(config)`), `src/testerkit/execution/metadata.py`,
+  `tests/test_execution/test_sequence_selection.py` (create).
+- **Steps:**
+  1. Order: `--sequence <id>` → `default_sequence` when the command line has
+     no test paths → no sequence. (The profile step is added in L7-2.) Never
+     automatic: one sequence file alone is not picked.
+  2. `--no-sequence` turns `default_sequence` off for the run.
+  3. An unknown id = `ConfigError` listing the available ids.
+  4. Session line `sequence:  <id>   (--sequence | default_sequence)` or, with
+     no sequence, exactly one tip line per session:
+     `Running without a sequence.` when the project has none, else
+     `Running without a sequence. Available: <ids> — use pytest --sequence <name>`.
+  5. Fill run column `sequence_id` (empty on bare runs).
+- **Do not:** add an env var for the flag; decide what explicit test paths
+  together with `--sequence` mean — **GAP-5**: write no rule and no test for
+  that combination, and report what the proven route does with it.
+- **Run:** `timeout 300 uv run pytest tests/test_execution/test_sequence_selection.py -q`
+- **Done when:** each rule is tested; the tip prints once per session, including a multi-site session.
+- **Server pair:** none.
+- **STOP if:** pytest's public API cannot tell "no test paths were given".
+
+#### L3a-4 · Collect a sequence; apply step fields; step identity — sonnet
+- **Goal:** design §3.2, §3.6, §1.5 (code default < sequence default < step),
+  Y79 (keyed maps merge by key, a named entry replaces whole, `null` removes),
+  Y76 (step identity), Y111.
+- **Files:** `src/testerkit/pytest_plugin/hooks.py`,
+  `src/testerkit/pytest_plugin/markers.py` (`apply_entry_markers`),
+  `src/testerkit/execution/cascade.py` (`cascade_for`),
+  `src/testerkit/execution/sequence.py` (create: resolve a `SequenceConfig`
+  into per-step effective entries), `tests/test_execution/test_sequence_run.py` (create).
+- **Steps:**
+  1. Collect the selected sequence's steps in file order by the proven route;
+     one pytest item per step instance (before sweep expansion).
+  2. Effective config per step = code markers, then the sequence's top-level
+     defaults, then the step, merged with one function that follows Y79:
+     `limits`, `params`, `prompts`, `auto_answers` merge by key (entry replaces
+     whole; `null` removes; a removed limit = measurement recorded, not judged,
+     DONE); `sweeps`, `mocks`, `marks`, `retry`, `characteristics`,
+     `connections`, `roles` replace whole. Reuse `merge_definition`'s
+     entry-merge (L1-2) — do not write a second merge.
+  3. Apply the effective entry with `apply_entry_markers`.
+  4. Data: `step_name` = the step's name, `step_path` = the name (top level),
+     `step_type = "test"`, `step_target` = the `test:` value.
+  5. A step whose `test:` does not resolve = `ConfigError` naming the step and
+     the target, before any step runs.
+- **Do not:** generate a pytest module at run time (Y14); let a value flow by
+  name between steps (P8).
+- **Tests:** two instances of one test are two step rows; a step limit replaces
+  the sequence default for that name and keeps the others; `v_rail: null`
+  leaves the measurement recorded and DONE; class containers, retry and the
+  `vectors` fixture still work for plain pytest runs.
+- **Run:** `timeout 300 uv run pytest tests/test_execution/test_sequence_run.py tests/test_execution/test_class_step_containers.py tests/test_execution/test_vectors_fixture.py tests/test_execution/test_verify_cascade.py -q`
+- **Done when:** the tests pass and read back through `StepsQuery` / `MeasurementsQuery`.
+- **Server pair:** S-0 (if a gated module changed).
+- **STOP if:** the proven route cannot keep written order, or needs a private pytest attribute.
+
+#### L3a-5 · `params`, `{param:}`, and the `testerkit_params` marker — sonnet
+- **Goal:** design §3.4; Y13, Y21, Y54, Y55, Y53.
+- **Files:** `src/testerkit/execution/sequence.py`,
+  `src/testerkit/pytest_plugin/hooks.py`, `src/testerkit/pytest_plugin/markers.py`
+  (register `testerkit_params`), `tests/test_execution/test_sequence_params.py` (create).
+- **Steps:**
+  1. A sequence's top-level `params:` is its interface: names with defaults.
+     Its own sweeps and its steps may reference only declared names; an
+     undeclared name = `ConfigError` listing the declared names.
+  2. A step's `params:` assigns each test argument a constant or
+     `{param: name}`. References resolve before anything expands and the
+     result is type-checked against the default's type.
+  3. Deliver values by the route G-4 proved, including an argument that has a
+     code default.
+  4. After collection: a test argument that is not a fixture, has no code
+     default and gets no value from its step = `ConfigError`; a declared
+     sequence param no step uses = `ConfigWarning`.
+  5. `@pytest.mark.testerkit_params(name=value, …)` is the code form with the
+     same meaning (P5).
+  6. Params are recorded as the step's `inputs` (Y53).
+- **Do not:** allow `{param:}` in limits; pass a param to a test by matching names (P8).
+- **Run:** `timeout 300 uv run pytest tests/test_execution/test_sequence_params.py tests/test_config/test_markers.py -q`
+- **Done when:** each rule has a test, including the five `{param:}` positions
+  that exist in this phase (test argument, list element, whole list, generator
+  argument; the sub-sequence argument comes in L3b-6).
+- **STOP if:** G-4's route does not carry over to items built from a sequence.
+
+#### L3a-6 · YAML generators with named arguments; old forms error — sonnet
+- **Goal:** design §3.5; Y11, Y55, Y117 (YAML only).
+- **Files:** `src/testerkit/utils/generators.py` (create: `linear`,
+  `logarithmic`, `repeat` — internal, not exported from `testerkit`),
+  `src/testerkit/store.py` (`_RANGE_EXPANDERS`, `expand_ranges`),
+  `src/testerkit/execution/vectors.py` (`_expand_values`),
+  `src/testerkit/utils/ranges.py` (delete `expand_numeric_range`,
+  `generate_numeric_range`, `_generate_float_range`), `src/testerkit/utils/__init__.py`,
+  `tests/test_config/test_expander_wiring.py`, `tests/test_execution/test_vectors.py`,
+  `tests/test_utils/`.
+- **Steps:**
+  1. `{linear: {start, stop, step | count}}`: exactly one of `step` / `count`;
+     both ends included; `count` ≥ 2 is the total; `step` is a positive size,
+     direction from start/stop; a step that does not land on stop = error.
+     `{logarithmic: {start, stop, count}}`: real values, both > 0, both ends.
+     `{repeat: {value, count}}`. Arithmetic in `Decimal(str(value))`; results
+     returned as `float` (or `int` when all values are integral ints).
+  2. `expand_ranges` expands a single-key mapping whose key is one of the three
+     and whose value is a mapping; if any argument is a `{param:}` reference it
+     is left for L3a-5's resolver, which expands it after substitution.
+  3. Errors (‡): an old name (`linspace`, `arange`, `logspace`, `geomspace`,
+     `range`) or a list value → `'<old>' was removed. Fix: use {linear: {start, stop, count}}`
+     (`linspace`), `{linear: {start, stop, step}}` (`arange`, `range`),
+     `{logarithmic: {start, stop, count}}` (`logspace`, `geomspace`);
+     `linear step 0.3 does not land on stop 1 (last value 0.9). Fix: use step 0.25, or count, or stop 0.9`;
+     a `"a:b:c"` string sweep value → `range strings were removed. Fix: use {linear: {start, stop, step}} or a list`.
+- **Do not:** change `src/testerkit/expand.py` or its exports (Y117); touch
+  `expand_range` (channel and pin lists).
+- **Run:** `timeout 300 uv run pytest tests/test_config tests/test_execution/test_vectors.py tests/test_utils -q`
+- **Done when:** `timeout 300 grep -rn "linspace\|arange\|logspace\|geomspace" src/testerkit --include=*.py` shows only `expand.py`, `__init__.py` and numpy's own calls; no YAML in `src/`, `examples/` or `tests/` uses an old form.
+- **Server pair:** S-0.
+- **STOP if:** `tests/test_server_contract.py` pins one of the deleted names.
+
+#### L3a-7 · Sweeps on a step and on a whole sequence; vector preview — sonnet
+- **Goal:** design §3.5; Y3, Y6, Y12, Y21, Y47 (existing behaviour).
+- **Files:** `src/testerkit/execution/sequence.py`,
+  `src/testerkit/pytest_plugin/hooks.py` (`pytest_generate_tests`),
+  `src/testerkit/pytest_plugin/sweeps.py`, `src/testerkit/cli/validate.py`,
+  `tests/test_execution/test_sequence_sweeps.py` (create).
+- **Steps:**
+  1. Step `sweeps:` behave as today's marker (layers; keys in one layer step
+     together; layers multiply outer to inner). A test that takes `vectors`
+     walks them; otherwise one item per vector.
+  2. Sequence-level `sweeps:` loop the whole sequence, outermost, the way a
+     class-level sweep loops its methods today — reuse
+     `_reorder_class_sweep_items` and the class-container mechanism; keys must
+     be declared sequence params.
+  3. After references and generators resolve: the equal-length check, then a
+     one-line vector preview per step,
+     `vin(3) × load(2) = 6 vectors, outer: vin` — printed by
+     `testerkit validate <sequence file>` ‡.
+  4. Retry applies per pass. Sweep values are recorded as `inputs`.
+- **Do not:** add a `loop:` key; print the walking mode or retry grain (Y47 → test-code pass).
+- **Run:** `timeout 300 uv run pytest tests/test_execution/test_sequence_sweeps.py tests/test_execution/test_vectors_fixture.py tests/test_execution/test_class_step_containers.py -q`
+- **Done when:** a sequence-level sweep runs every step once per outer value in
+  order; `vector_outer_index` distinguishes the passes; the preview matches the expansion.
+- **STOP if:** the class-container mechanism cannot host a sequence-level loop without a second copy.
+
+#### L3a-8 · Step `roles:`, `marks:` and `description` — sonnet
+- **Goal:** Y46 (re-point a role per step), Y128–Y131 (`marks:`), Y110.
+- **Files:** `src/testerkit/execution/_state.py`
+  (`set_current_step_aliases`), `src/testerkit/pytest_plugin/hooks.py`
+  (`pytest_runtest_setup`, role fixtures in `pytest_configure`),
+  `src/testerkit/pytest_plugin/markers.py` (the marks loop reads `marks`
+  instead of `runner.markers`; delete the `parametrize` skip),
+  `src/testerkit/models/test_config.py` (`TestEntry.runner` removed),
+  `tests/test_execution/test_sequence_roles.py` (create).
+- **Steps:**
+  1. `roles: {<test role name>: <station role>}` fills the existing alias map
+     for that step; both the role fixture and `instrument("…")` honour it.
+     Load checks: the target role exists on the station; the test uses the
+     name.
+  2. `marks:` entries are applied prepended (F-8). Config vs config: the list
+     replaces whole across sequence default → step.
+  3. `description:` is read from the sequence file and shown beside the step
+     name in the results detail and live pages and in reports; it is not
+     written to run data.
+- **Do not:** add a `testerkit_roles` marker (test-code pass); add a
+  `step_description` column (ROADMAP).
+- **Run:** `timeout 300 uv run pytest tests/test_execution/test_sequence_roles.py tests/test_execution/test_markers_sidecar.py tests/test_ui -q -k "role or mark or description or step"`
+- **Done when:** one test runs against two roles as two steps and each
+  measurement records its own `instrument_role`.
+- **STOP if:** the session-scoped role fixtures cannot be re-pointed per step.
+
+#### L3a-9 · Sidecars retire — sonnet
+- **Goal:** Y15; design §3.13.
+- **Files:** `src/testerkit/execution/sidecar.py` (delete `load_sidecar`,
+  `merged_test_entry` and the sidecar merge helpers; `resolve_limit` and
+  `_resolve_single` stay), `src/testerkit/execution/cascade.py`,
+  `src/testerkit/models/test_config.py` (delete `SidecarConfig`,
+  `TestEntry.tests`), `src/testerkit/schema_export.py` (`sidecar` kind),
+  `src/testerkit/cli/schema_cmd.py`, `src/testerkit/pytest_plugin/hooks.py`,
+  `pytest_plugin/autouse.py` and `pytest_plugin/retry.py` (docstrings),
+  `execution/verify.py` (the message
+  at line 304), `src/testerkit/ui/pages/tests/detail.py` and `list.py` (remove
+  the sidecar badge, tab and column), `src/testerkit/ui/shared/services.py`,
+  `git mv tests/test_execution/test_markers_sidecar.py tests/test_execution/test_sequence_markers.py`.
+- **Steps:** remove sidecar loading and every reference. A `tests/test_*.yaml`
+  file beside a test module is no longer read. Rewrite the moved test file's
+  cases as one-step sequences.
+- **Do not:** touch the file-artifact "sidecar" in `src/testerkit/data/files/`;
+  write a migration.
+- **Run:** `timeout 300 uv run pytest tests/test_execution/test_sequence_markers.py tests/test_execution tests/test_ui -q -k "marker or cascade or tests_page"`
+- **Done when:** `timeout 300 grep -rni "sidecar" src/testerkit --include=*.py` shows only `src/testerkit/data/`, `files.py`, `replication.py`, `benchmark/`, `cli/forward_cmd.py` (file-artifact meaning).
+- **Server pair:** S-0.
+- **STOP if:** `testerkit new-test` or any other command writes a sidecar.
+
+#### L3a-10 · `testerkit sequences list`; MCP and HTTP — sonnet
+- **Goal:** Y18, Y54; CLAUDE.md "MCP tools have HTTP equivalents".
+- **Files:** `src/testerkit/cli/sequences.py` (create; group `sequences`),
+  `src/testerkit/cli/__init__.py`, `src/testerkit/mcp/tools.py` (type
+  `sequence` in list / get / save), `src/testerkit/mcp/server.py`,
+  `src/testerkit/api/app.py` (`GET /sequences`), `tests/test_cli/`, `tests/test_api/`.
+- **Steps:** `sequences list` prints each id with its interface, e.g.
+  `buck(temp=25, vin=5.0)`; `--json` like the other list commands. The MCP list
+  and the HTTP route return the same data from one service function.
+- **Do not:** add a `--phase` filter (sequences carry no phase, Y18); add a UI page.
+- **Run:** `timeout 300 uv run pytest tests/test_cli tests/test_api -q -k sequence`; regenerate reference docs.
+- **Done when:** the three surfaces agree in a test.
+- **STOP if:** the HTTP app has no shared service layer to reuse for the listing.
+
+#### L3a-11 · `init --tier bench`: sequence; examples — haiku
+- **Files:** `src/testerkit/init.py` (`sequences/example.yaml` with one step
+  `- name: output_voltage` / `test: tests/test_example.py::test_output_voltage`;
+  `default_sequence: example` in `testerkit.yaml`), `tests/test_init.py`;
+  `git mv examples/04-sidecar-markers examples/04-sequence`;
+  sidecars → sequences by hand per before/after §3.7:
+  `examples/04-sequence/tests/test_rail.yaml`,
+  `examples/05-part-spec/tests/test_rail.yaml`,
+  `examples/06-station-catalog/tests/test_rail.yaml`,
+  `examples/07-profiles/tests/test_rail.yaml`,
+  `examples/12-parallel-sites/tests/test_dual_rail.yaml` — each becomes
+  `sequences/<id>.yaml` plus `default_sequence` in that example's
+  `testerkit.yaml`; `tests/test_e2e/test_examples.py` (`CHAPTERS`).
+- **Run:** `timeout 300 uv run pytest tests/test_init.py -q`; examples chapters 04, 05, 06, 07; chapter 12 by its README command.
+- **Done when:** all pass; a bench scaffold's header shows `sequence:  example   (default_sequence)`.
+- **STOP if:** a sidecar holds something a sequence step cannot express.
+
+#### L3a-12 · Sequence docs and skills — sonnet (docs-writer)
+- **New pages:** `docs/how-to/execution/sequences.md` (create; write a
+  sequence, run it, params, sweeps, generators, roles),
+  `docs/concepts/execution/sequences.md` (create; step = one of test /
+  sequence / prompt, the override order, classes are sequences written in
+  code, bare runs).
+- **Rewrite:** `docs/tutorial/05-configuration.md` (YAML limits for one test =
+  a one-step sequence), `docs/how-to/execution/vector-expansion.md`,
+  `writing-tests.md`, `test-context.md`, `docs/how-to/configuration/mock-mode.md`,
+  `docs/reference/pytest/markers.md` (`testerkit_params`), the hand-written
+  parts of `docs/reference/configuration.md` (sequence file; an "escape
+  hatches" section that is the only place `marks:` appears),
+  `docs/reference/operator-ui/tests.md`, `docs/how-to/execution/index.md`,
+  `docs/concepts/execution/index.md`, `examples/README.md`, `examples/04-sequence/README.md`.
+- **Add links** from the L0–L2 pages to the sequence pages (one line each; re-run `audit-crosslinks` only).
+- **Skills:** `testerkit-tests`, `testerkit-mocks`, `testerkit-interactive`;
+  eval tasks and goldens `evals/golden/r1_sidecar`, `guardband_sidecar`
+  (rename to the sequence form; update `evals/tasks.py`, `grader.py`).
+- **Run:** `timeout 300 uv run pytest tests/test_ai_surfaces_accuracy.py -q`; `timeout 300 uv run python evals/check_grader.py`
+- **Done when:** `timeout 300 grep -rli "sidecar" docs src/testerkit/skills examples --include=*.md` shows only `docs/_internal/` and file-artifact pages; each page 0 critical.
+- **STOP if:** a page needs flow control or prompts to make sense — leave that section to L3b-7.
+
+### 13.2 Phase L3b — flow control, prompt steps, sub-sequences
+
+#### L3b-1 · Call and prompt step models; one dialog shape — sonnet
+- **Goal:** design §3.2, §3.8; Y75, Y112, Y113, Y65 (pydantic check).
+- **Files:** `pyproject.toml` (pydantic constraint), `src/testerkit/models/sequence.py`
+  (`CallStep`, `PromptStep`, the step union), `src/testerkit/models/test_config.py`
+  (`PromptConfig`, `Limit`), `tests/test_config/test_sequence_models.py`.
+- **Steps:**
+  1. Rule 13 for pydantic; raise the constraint to `>=2.5` only if PyPI shows
+     it and the callable discriminator needs it.
+  2. A step is exactly one of `test:` / `sequence:` / `prompt:`, chosen by a
+     callable discriminator on which key is present; none or more than one =
+     `ConfigError` naming the step.
+  3. `CallStep` carries the same fields as a test step with `sequence` in
+     place of `test`. `PromptStep` accepts exactly `name`, `prompt`, `params`,
+     `sweeps`, `requires`, `on_fail`, `description`, `auto_answer`.
+  4. `PromptConfig`: `prompt_type` = `confirm | choice | text | number`
+     (`input` errors with "use `text`"); add `unit`, `limit` (one limit entry;
+     its `unit` defaults to the prompt's). A one-line string = a confirm
+     prompt. A text answer's limit uses `EQ` / `NE` with a text `nominal` that
+     must be one of `choices` — `Limit.nominal` accepts text for those two
+     comparators only.
+  5. Load errors: a `limit:` in a `prompts:` entry plus the same name in the
+     step's `limits:`; an unknown `{name}` placeholder in a message; an
+     `auto_answers:` key naming no prompt of that step; a choice stand-in not
+     in `choices`.
+- **Do not:** add `auto_answer` to `PromptConfig` (it is a step key, Y112).
+- **Run:** `timeout 300 uv run pytest tests/test_config/test_sequence_models.py tests/test_config/test_models.py tests/test_execution/test_prompt_fixture.py -q`
+- **Done when:** the design §3.8 example validates; each error has a test.
+- **Server pair:** S-0 (`models/test_config.py`).
+- **STOP if:** text `nominal` cannot be added without changing how numeric limits are stored.
+
+#### L3b-2 · `requires:` — sonnet
+- **Goal:** design §3.7; Y8, Y19, Y88.
+- **Files:** `src/testerkit/execution/sequence.py`,
+  `src/testerkit/pytest_plugin/hooks.py` (`pytest_collection_modifyitems`,
+  `pytest_runtest_setup`), `tests/test_execution/test_sequence_requires.py` (create).
+- **Steps:** names resolve at the step's own level, then outward. Load errors:
+  unknown name; a later step; a cycle. Selecting X (`-k`, a node id) also runs
+  everything X requires, transitively, in sequence order, in this run. A failed
+  or errored requirement → X is SKIPPED with the reason naming the step. A
+  required call step must pass whole.
+- **Do not:** count passes from an earlier run; use a third-party dependency plugin.
+- **Run:** `timeout 300 uv run pytest tests/test_execution/test_sequence_requires.py -q`
+- **Done when:** each rule is tested, including `-k` pulling in a requirement.
+- **STOP if:** deselected items cannot be restored with public pytest API.
+
+#### L3b-3 · `on_fail` — sonnet
+- **Goal:** design §3.7; Y20, Y75.
+- **Files:** `src/testerkit/execution/sequence.py`, `src/testerkit/pytest_plugin/hooks.py`
+  (`pytest_runtest_makereport`), `tests/test_execution/test_sequence_on_fail.py` (create).
+- **Steps:** `on_fail: continue` (default, every step type) | `stop`, at
+  sequence or step level. `stop` acts after retries are exhausted and behaves
+  like `-x`: the current step finishes, teardown runs, unstarted steps are
+  recorded not-started through the existing manifest.
+- **Do not:** add `always:` cleanup steps (ROADMAP).
+- **Run:** `timeout 300 uv run pytest tests/test_execution/test_sequence_on_fail.py tests/test_execution/test_outcome_cascade.py -q`
+- **Done when:** stop-after-retries and continue are both tested; not-started steps appear in `StepsQuery`.
+- **STOP if:** a retried step triggers stop before its last attempt.
+
+#### L3b-4 · Prompt steps and judged prompts — sonnet
+- **Goal:** design §3.8; Y75, Y87 (`step_target` = message text).
+- **Files:** `src/testerkit/execution/sequence.py`, `src/testerkit/prompts/core.py`,
+  `src/testerkit/pytest_plugin/__init__.py` (`prompt` fixture),
+  `src/testerkit/pytest_plugin/hooks.py`, `src/testerkit/api/dialogs/manager.py`,
+  `tests/test_execution/test_sequence_prompts.py` (create).
+- **Steps:**
+  1. A prompt step asks through `prompts.ask` (terminal or UI dialog). Message
+     placeholders `{name}` fill from the step's own params; the filled message
+     is recorded in the dialog event.
+  2. Outcome: no limit → DONE; meets → PASSED; misses → FAILED; operator
+     Stop / cancel / timeout → run TERMINATED with cleanup.
+  3. Record every answer as a typed output on the step; a judged number is
+     also a measurement named by the step name (or the `prompts:` key); text
+     answers are not measurements.
+  4. Step row: `step_type = "prompt"`, `step_target` = the message text.
+  5. A prompt step may take `sweeps:` (one ask and one vector row per vector).
+  6. A test-asked prompt (`prompt("key")`) with a `limit:` is judged by the
+     same resolver as `verify`; a miss fails the test.
+  7. Multi-site: each site's run asks, titled with the site.
+- **Reuse:** `resolve_limit`, the `Limit` check, the dialog manager.
+- **Run:** `timeout 300 uv run pytest tests/test_execution/test_sequence_prompts.py tests/test_execution/test_prompt_fixture.py tests/test_dialogs -q`
+- **Done when:** the four outcomes and both placements are tested.
+- **STOP if:** the measurement record cannot be written from a prompt step without a test function.
+
+#### L3b-5 · Stand-in answers for CI — sonnet
+- **Goal:** design §3.9; Y112, Y75(10).
+- **Files:** `src/testerkit/prompts/core.py` (`_auto_confirm`),
+  `src/testerkit/api/dialogs/manager.py` (lines 162–181),
+  `src/testerkit/pytest_plugin/hooks.py` (`--auto-confirm`),
+  `src/testerkit/pytest_plugin/markers.py` (`testerkit_auto_answers`),
+  `src/testerkit/execution/profiles.py` (`resolve_test_phase`),
+  `tests/test_execution/test_auto_answers.py` (create).
+- **Steps:** switch order `--auto-confirm` → `TESTERKIT_AUTO_CONFIRM` (the
+  profile key comes in L7-5); off = stand-ins ignored, the operator is asked.
+  On: a confirm is pressed Continue; any other prompt uses its stand-in
+  (`auto_answer` on a prompt step, `auto_answers[<name>]` on a test step or as
+  a sequence default; a value may be `{param: name}` from the step's own
+  params); no stand-in = `ConfigError` naming the step. Stand-ins are judged
+  like real answers. Any run that used an automatic answer is stamped
+  `development`. Both auto paths change the same way.
+- **Do not:** fall back to the limit's nominal (ROADMAP); supply an identity value automatically.
+- **Run:** `timeout 300 uv run pytest tests/test_execution/test_auto_answers.py tests/test_dialogs tests/test_execution/test_phase_and_mocks.py -q`
+- **Done when:** first-choice / empty-string behaviour is gone from both paths and tested.
+- **STOP if:** an example relies on the old first-choice behaviour — list it.
+
+#### L3b-6 · Sub-sequences and `{output:}` — sonnet
+- **Goal:** design §3.11, §3.6, §1.5 (calling-step tier); Y21, Y88, Y111, Y75(7).
+- **Files:** `src/testerkit/execution/sequence.py`, `src/testerkit/pytest_plugin/hooks.py`,
+  `tests/test_execution/test_sequence_calls.py` (create).
+- **Steps:**
+  1. A call step passes `params:` (declared names of the callee only) and
+     optional `sweeps:` (keys must be the callee's declared params). The call
+     is a group row: `step_type = "sequence"`, `step_target` = the called
+     sequence id; children have `step_path = "<call>/<child>"`. Reuse the
+     class-container mechanism for the group row.
+  2. Tier order: code default < callee's sequence default < calling step <
+     step. The caller's own sequence-level defaults do not flow into the
+     callee. A caller never addresses a step inside the callee.
+  3. Child step names are unique per level; `requires:` never reaches into
+     another group's children; a group can be required whole.
+  4. `{output: step_name}` in a step's `params:` takes an earlier prompt
+     step's answer and implies `requires:`. Referencing a prompt step that has
+     its own `sweeps:` = load error.
+  5. A sequence that calls itself, directly or through others = load error
+     naming the chain.
+- **Do not:** add inline loop steps or a YAML step that calls a class (ROADMAP).
+- **Run:** `timeout 300 uv run pytest tests/test_execution/test_sequence_calls.py tests/test_steps_query -q`
+- **Done when:** the before/after §3.8 `buck` + `temp_points` pair runs and its
+  step rows match before/after §4.2.
+- **STOP if:** the unique key `(step_path, step_retry, vector_outer_index)` collides for a looped call.
+
+#### L3b-7 · Flow docs, example and skill — sonnet (docs-writer)
+- **Pages:** `docs/how-to/execution/operator-prompts.md`,
+  `docs/how-to/execution/sequences.md` (add requires, on_fail, prompt steps,
+  stand-ins, sub-sequences), `docs/concepts/execution/outcomes.md`,
+  `docs/concepts/execution/sequences.md`, `docs/reference/pytest/markers.md`
+  (`testerkit_auto_answers`), `docs/reference/operator-ui/live.md`.
+- **Example:** `examples/04-sequence/sequences/flow.yaml` (create) with a
+  prompt step, `requires:`, `on_fail: stop` and a call; add a second case to
+  `tests/test_e2e/test_examples.py` running it with `--sequence flow --auto-confirm`.
+- **Skill:** `testerkit-tests` (flow section, pointing at the pages).
+- **Run:** examples chapter 04; `timeout 300 uv run pytest tests/test_ai_surfaces_accuracy.py -q`
+- **Done when:** each page 0 critical; the example passes.
+- **STOP if:** a YAML choice value in an example is a bare `yes` / `no` (it must be quoted, design §3.8).
+
+---
+
+## 14. Phases L4–L6 — Fixture wiring, instrument definitions, assets
+
+### 14.1 Phase L4 — Fixture wiring
+
+After this phase: a fixture file maps part pins to station roles, is chosen by
+rule before the run starts, and shared switches are protected across
+processes.
+
+#### L4-1 · Fixture definition keys — sonnet
+- **Goal:** Y69 (`parts:`; `part_family`, `part_revision` retired), Y60
+  (`instrument_role`, `switch_role`), Y101 / Y113 (`uut_resource_name`,
+  `TESTERKIT_UUT_RESOURCE_NAME`), Y103 (no `name:` in a connection), Y45 / Y67
+  (`serialized`), Y66 (optional `manufacturer`, `model`, `revision`), Y56 / Y78
+  (`base:`).
+- **Files:** `src/testerkit/models/test_config.py` (`FixtureDefinition`,
+  `FixtureSite`, `FixtureConnection`, `SwitchRoute`), `src/testerkit/store.py`
+  (`load_fixture` with `merge_definition`, keyed map `connections`),
+  readers found by `timeout 300 grep -rn "part_id\|part_family\|part_revision\|uut_resource\b\|\.instrument\b\|\.switch\b\|TESTERKIT_UUT_RESOURCE" src/testerkit`
+  (`execution/sites.py`, `execution/site_runner.py`, `execution/connections.py`,
+  `fixtures/manager.py`, `instruments/route_manager.py`,
+  `instruments/routed_proxy.py`, `pytest_plugin/__init__.py`, `ui/pages/fixtures/*`,
+  `matching/service.py`, `mcp/tools.py`), `tests/test_fixtures/`,
+  `tests/test_config/test_switch_route.py`, `tests/test_execution/test_sites.py`.
+- **Steps:** rename per before/after §2.7; each old key errors with the new
+  one; `parts: []` = load error (Y100); add `serialized: bool = False`,
+  `manufacturer`, `model`, `revision`, `base`.
+- **Do not:** add `driver`, `resource_name` or `instruments:` on a fixture (L6-7).
+- **Run:** `timeout 300 uv run pytest tests/test_fixtures tests/test_config/test_switch_route.py tests/test_execution/test_sites.py tests/test_execution/test_site_runner.py -q`
+- **Done when:** old keys error; `timeout 300 grep -rn "uut_resource\b" src/testerkit` returns nothing.
+- **Server pair:** S-0.
+- **STOP if:** `fixture.part_id` is used to pick the part (part selection is L2-3's rule only).
+
+#### L4-2 · Connections and sites: one per (pin, function); sites state what differs — sonnet
+- **Goal:** Y121, Y122.
+- **Files:** `src/testerkit/models/test_config.py`
+  (`_validate_connections_or_sites`), `src/testerkit/execution/sites.py`
+  (`resolve_fixture_sites`, `_build_resolved_site`),
+  `src/testerkit/execution/connections.py` (`_pick_connection_for_pin`, lines
+  164–196), `src/testerkit/fixtures/manager.py` (lines 71–80),
+  `tests/test_execution/test_connections_resolution.py`,
+  `tests/test_fixtures/test_manager.py`, `tests/test_execution/test_sites.py`.
+- **Steps:**
+  1. A fixture may have top-level `connections:` and `sites:` together. A
+     site's connection entry overrides only the fields it names on the shared
+     entry of the same key; a site key absent from the shared map adds a
+     site-only connection and must be complete (`uut_pin` or `net`, and
+     `instrument_role`), else `ConfigError` naming it.
+  2. After merging, per site: two connections on one pin with the same
+     `function` (or both without) = `ConfigError` naming both, fix "add
+     `function:`".
+  3. `_pick_connection_for_pin`: when more than one connection could serve a
+     characteristic's pin = `ConfigError` naming the candidates. Entry order
+     never decides.
+  4. `FixtureManager`'s pin and net maps are built from the same rule; a
+     lookup that is ambiguous raises the same error.
+- **Do not:** add the two-drivers-on-one-net check (Y27, ROADMAP); make `sites` a dict (Y89).
+- **Run:** `timeout 300 uv run pytest tests/test_execution/test_connections_resolution.py tests/test_fixtures tests/test_execution/test_sites.py tests/test_execution/test_multi_uut_e2e.py -q`
+- **Done when:** shared + per-site override, site-only, duplicate, and ambiguous cases are tested.
+- **Server pair:** S-0.
+- **STOP if:** a site override needs to remove a shared connection — no row says how.
+
+#### L4-3 · Fit checks: pins on the part, roles on the station — sonnet
+- **Goal:** Y69, Y100; the dead role check.
+- **Files:** `src/testerkit/execution/sites.py`,
+  `src/testerkit/pytest_plugin/hooks.py` (line 543),
+  `src/testerkit/execution/site_runner.py` (line 668),
+  `src/testerkit/store.py` (`check_fixture_fit(fixture, parts, station)`),
+  `tests/test_fixtures/test_fit.py` (create).
+- **Steps:** both callers pass the station's role names to
+  `resolve_fixture_sites` so its existing check runs. `check_fixture_fit`:
+  every `uut_pin` exists on every part in `parts:` (pins inherited through
+  `base:`), or on the selected part when `parts:` is omitted; every
+  `instrument_role` and `switch_role` exists on the station; a part or station
+  outside a given list does not fit (a `base:` child of a listed definition
+  does). Errors name the fixture, the connection and the missing pin or role.
+- **Run:** `timeout 300 uv run pytest tests/test_fixtures tests/test_execution/test_sites.py tests/test_execution/test_site_runner.py -q`
+- **Done when:** each rule is tested; the two callers are covered by a test that fails if the argument is dropped again.
+- **Server pair:** S-0.
+- **STOP if:** a shared multi-site role makes the per-site role check ambiguous.
+
+#### L4-4 · Fixture selection before the run starts — sonnet
+- **Goal:** Y67, Y96 (fixture order; a scan never selects a definition).
+- **Files:** `src/testerkit/pytest_plugin/helpers.py` (`find_fixture_file`),
+  `src/testerkit/pytest_plugin/__init__.py` (`_require_fixture_and_instruments`,
+  lines 137–143; `fixture_config`), `src/testerkit/pytest_plugin/hooks.py`,
+  `src/testerkit/execution/metadata.py`, `tests/test_execution/test_fixture_selection.py` (create).
+- **Steps:**
+  1. After collection, decide whether any selected step needs a fixture: its
+     test takes `pins`, `connections`, `routes` or `fixture_manager`, or its
+     effective config has `connections:` / `characteristics:`, or a limit
+     names a `characteristic` that has a pin.
+  2. Order: `--fixture` → profile `fixture:` → `default_fixture` → no step
+     needs one: none → the only definition that fits the part and station
+     (L4-3) → several fit: in `development`, `ConfigError` listing them and
+     the fix (before/after §3.11 case 2); in other phases ask through
+     `prompts.ask` (choice; terminal or UI dialog, Y32), and headless is the
+     same error → none fits: `ConfigError` naming the step that needs one.
+  3. Session line `fixture:  <id>   (<why>)`; fill `fixture_definition`.
+  4. This check replaces the mid-run failure in `_require_fixture_and_instruments`.
+- **Do not:** add a `requires_fixture` key; pick by scanned serial.
+- **Run:** `timeout 300 uv run pytest tests/test_execution/test_fixture_selection.py tests/test_pytest_plugin_helpers.py -q`
+- **Done when:** the before/after §3.11 cases 1 and 2 are tests.
+- **STOP if:** "needs a fixture" cannot be derived before the first step runs for a test that asks for a connection by a computed name.
+
+#### L4-5 · `init` bench fixture, examples, fixtures UI — haiku
+- **Files:** `src/testerkit/init.py` (`fixtures/example_fixture.yaml` per
+  before/after §3.10; `default_fixture`), `tests/test_init.py`;
+  `examples/06-station-catalog/fixtures/buck_3v3_bench.yaml`,
+  `examples/07-profiles/fixtures/buck_3v3_bench.yaml`,
+  `examples/12-parallel-sites/fixtures/dual_site_bench.yaml` (shared
+  `connections:` + per-site overrides, before/after §3.6);
+  `src/testerkit/ui/pages/fixtures/*`.
+- **Run:** `timeout 300 uv run pytest tests/test_init.py tests/test_ui -q -k "init or fixture"`; examples chapters 06, 07; chapter 12 by its README command.
+- **Done when:** all pass; the fixtures page shows parts, stations and connections by key.
+- **STOP if:** the dual-site example cannot be written as shared + overrides.
+
+#### L4-6 · Fixture docs and skill — sonnet (docs-writer)
+- **Pages:** `docs/concepts/configuration/fixtures.md` (wiring per pin and
+  site; fit; a wiring check is an ordinary step protected with `on_fail: stop`
+  and `requires:`, Y123; the switch rule and its three limits, after L4-11),
+  `docs/how-to/execution/multi-uut-testing.md`,
+  `docs/tutorial/13-parallel-testing.md`, `docs/reference/operator-ui/fixtures.md`,
+  `docs/how-to/execution/traceability.md` (the pin / connection / role columns).
+- **Skill:** `src/testerkit/skills/testerkit-sites/SKILL.md`.
+- **Done when:** each page 0 critical; `tests/test_ai_surfaces_accuracy.py` passes.
+- **STOP if:** L4-11 is not merged yet — hold the switch section until it is.
+
+**Switch protection (Y48, design §7.13) — L4-7 … L4-11.** Parallel-safe with
+the cards above. Tests are written before the code in each card. Multi-process
+tests spawn children with `multiprocessing` (spawn context) that take keys
+through `locks.py`, use a fake switch driver that appends each call with a
+timestamp to a file, and isolate by unique fake resource names
+(`f"FAKE::{uuid4().hex}::INSTR"`), never by moving `TESTERKIT_HOME`.
+
+#### L4-7 · Characterize today (tests 1–5) — sonnet
+- **Files:** `tests/test_instruments/test_switch_protection_today.py` (create).
+- **Steps:** five tests that pass on today's code: (1) the switch lock is
+  released at each test's teardown, not at session end; (2) two processes
+  sharing a switch: the second waits and fails with `ResourceInUse` (short
+  `lock_timeout`); (3) two processes calling `close_channels` on one switch
+  reach the driver interleaved; (4) two processes can each close the same
+  channel with no error; (5) a process killed with a route closed leaves the
+  relay closed and nothing another process acts on.
 - **Run:** `timeout 300 uv run pytest tests/test_instruments/test_switch_protection_today.py -q`
-- **STOP if:** any of the five does not hold today — report what happens instead; the rule was designed against these facts.
+- **STOP if:** any of the five does not hold today — report what happens instead.
 
-### P8-2 · Per-channel ownership and the command gate — sonnet
-- **Goal:** §6f bullets 1–3 and 7; tests 6, 7, 8, 13, 14, 16.
-- **Change:**
-  - `instruments/locks.py`: `ResourceMeta` gains `site: str | None` and `connection: str | None`; add `clear_holder(resource)` (empties the key file), `owned_keys(prefix) -> list[tuple[str, ResourceMeta]]` (key files under the prefix whose lock is held by a live process) and `orphaned_keys(prefix) -> list[tuple[str, ResourceMeta]]` (key files under the prefix that hold details while their lock is free).
-  - `instruments/route_manager.py`: `RouteManager.__init__` takes `switch_addresses: dict[str, str]` (role → `resource`, built in the `_route_manager` fixture from `instrument_records`) and the `InstrumentPool`. Replace `_acquire_lock_if_needed`'s role-name key and the in-memory-only `_channel_owners` check:
-    - key per channel: `f"{address}#ch#{channel}"`; gate key: `f"{address}#gate"`.
-    - `activate`: take the gate; take all of the route's channel keys in sorted order, all or nothing (release what was taken on a conflict); `close_channels`; release the gate. A conflict waits up to `lock_timeout`, then raises `RouteConflictError` with text (a).
-    - `deactivate`: take the gate; `open_channels`; `clear_holder` and release each channel key; release the gate.
-    - a route may close only while this step holds the routed instrument's reservation: add `InstrumentPool.holds_reservation(role) -> bool` reading its existing `_locks`; otherwise raise `RouteConflictError` (‡ `cannot close route '<connection>': this step does not hold instrument '<role>'.`).
-    - a mocked switch takes no keys.
-  - Lock order: instrument reservation → gate → channels sorted.
+#### L4-8 · Per-channel ownership and the command gate — sonnet
+- **Goal:** §7.13 bullets 1–3 and 7; tests 6, 7, 8, 13, 14, 16.
+- **Files:** `src/testerkit/instruments/locks.py`, `instruments/route_manager.py`,
+  `instruments/pool.py`, `pytest_plugin/__init__.py` (`_route_manager`),
+  `tests/test_instruments/test_switch_protection.py` (create).
+- **Steps:**
+  1. `locks.py`: `ResourceMeta` gains `site` and `connection`; add
+     `clear_holder(resource)`, `owned_keys(prefix)`, `orphaned_keys(prefix)`.
+  2. `RouteManager.__init__` takes `switch_resource_names: dict[str, str]`
+     (role → `resource_name`) and the `InstrumentPool`. Keys:
+     `f"{resource_name}#ch#{channel}"` per channel, `f"{resource_name}#gate"`
+     per switch — never the role name.
+  3. `activate`: take the gate; take all the route's channel keys in sorted
+     order, all or nothing; `close_channels`; release the gate. A conflict
+     waits up to `lock_timeout`, then raises `RouteConflictError` with text (a).
+  4. `deactivate`: gate; `open_channels`; `clear_holder` and release each key;
+     release the gate.
+  5. A route may close only while this step holds the routed instrument's
+     reservation: `InstrumentPool.holds_reservation(role) -> bool`; otherwise
+     `RouteConflictError` (‡ `cannot close route '<connection>': this step does not hold instrument '<role>'.`).
+  6. A mocked switch takes no keys. Lock order: reservation → gate → channels sorted.
 - **Error (a), copy exactly (values filled in):**
   ```
   step 'rails' (site right): cannot close route 'rail_3v3' — switch channel 101 on TCPIP::10.0.0.20::INSTR is owned by
   pid 4812 (station bench_07, site left, connection 'rail_5v0', since 14:02:11Z). Waited 30 s.
   Fix: wait for that step to finish, or wire the two connections to different channels (fixtures/buck_mux.yaml).
   ```
-- **Tests:** `tests/test_instruments/test_switch_protection.py` — 6 (B waits then fails with text (a) naming A), 7 (different channels close in parallel from two processes), 8 (driver call log shows no overlapping commands), 13, 14 (two addresses under one role name do not block; one address under two role names does), 16.
+- **Tests:** 6 (B waits then fails with text (a) naming A), 7 (different
+  channels close in parallel), 8 (the driver log shows no overlapping
+  commands), 13 and 14 (two resource names under one role name do not block;
+  one resource name under two role names does), 16.
 - **Run:** `timeout 300 uv run pytest tests/test_instruments/test_switch_protection.py tests/test_instruments/test_route_manager.py tests/test_instruments/test_locks.py tests/test_config/test_switch_route.py -q`
-- **STOP if:** the switch is served to site workers by the instrument server (`instruments/server.py`, `_TESTERKIT_SHARED_ROLES`) — the research note says how the gate travels through `RemoteInstrumentProxy` "was not designed". Build the local path, prove tests 6–8 with direct processes, and report the served-switch gap.
+- **STOP if:** the switch is served to site workers by the instrument server
+  (`instruments/server.py`) — how the gate travels through the remote proxy was
+  not designed; build the local path, prove tests 6–8, report the gap.
 
-### P8-3 · Whole-switch use — sonnet
-- **Goal:** §6f bullet 4; tests 9, 10.
-- **Change:** `instruments/switch.py`: `SwitchGuard`, a wrapper the `instruments` fixture puts around a non-mocked switch driver; it forwards everything and intercepts `open_all`: under the gate, refuse when `owned_keys(address)` (P8-2) shows another process owns a channel on that address — raise `RouteConflictError` with text (b). A step whose test takes the switch's role fixture (the role name is in `item.fixturenames`) takes a whole-switch key `f"{address}#all"` at setup and releases it at teardown; while it is held, `activate` in other processes waits and fails with text (a) naming the holder; taking it fails with text (b) when others own channels.
+#### L4-9 · Whole-switch use — sonnet
+- **Goal:** §7.13 bullet 4; tests 9, 10.
+- **Files:** `src/testerkit/instruments/switch.py`, `route_manager.py`,
+  `pytest_plugin/__init__.py` (`instruments` fixture), the test file of L4-8.
+- **Steps:** `SwitchGuard` wraps a non-mocked switch driver, forwards
+  everything, and intercepts `open_all`: under the gate, refuse when
+  `owned_keys(resource_name)` shows another process owns a channel —
+  `RouteConflictError` with text (b). A step whose test takes the switch's role
+  fixture takes a whole-switch key `f"{resource_name}#all"` at setup and
+  releases it at teardown; while held, other processes' `activate` waits and
+  fails with text (a); taking it fails with text (b) when others own channels.
 - **Error (b), copy exactly:**
   ```
   open_all on switch TCPIP::10.0.0.20::INSTR (role 'mux') refused: 2 routes are owned by other processes:
@@ -1098,184 +2231,851 @@ by moving `TESTERKIT_HOME`.
     channel 201 — pid 4815 (station bench_07, site right, connection 'rail_3v3', since 14:02:12Z)
   Fix: run it when those steps have finished. To open only your own routes, no call is needed: they open at step end.
   ```
-- **Tests:** 9 (`open_all` refused with text (b) while another process owns a channel; allowed when none does), 10 (role-fixture step blocks others' closes and is blocked by their channels).
 - **Run:** `timeout 300 uv run pytest tests/test_instruments/test_switch_protection.py -q -k "open_all or whole_switch"`
-- **STOP if:** wrapping the switch breaks `RouteManager._is_switch` or the observer/proxy wrapping in `verify_and_wrap`.
+- **STOP if:** wrapping the switch breaks `RouteManager._is_switch` or the observer / proxy wrapping in `verify_and_wrap`.
 
-### P8-4 · Teardown and crash recovery — sonnet
-- **Goal:** §6f bullets 5, 6; tests 11, 12.
-- **Change:** `RouteManager.deactivate_all`: open only this process's own routes with `open_channels`; never `open_all` (already true — keep, and add the test). On `activate`, a channel key that is free but still holds details is orphaned: call `open_channels([channel])` first, `clear_holder`, then proceed. At `RouteManager` construction (session start) do the same for every orphaned channel on each switch address this session uses. Emit the existing `RouteOpened` event for each recovered channel.
-- **Tests:** 11 (teardown leaves another process's closed route closed), 12 (kill a child with a route closed: the next acquirer opens it first; a fresh session opens all orphans on that address; the driver log contains no `open_all`).
+#### L4-10 · Teardown and crash recovery — sonnet
+- **Goal:** §7.13 bullets 5, 6; tests 11, 12.
+- **Files:** `src/testerkit/instruments/route_manager.py`, the test file of L4-8.
+- **Steps:** `deactivate_all` opens only this process's own routes with
+  `open_channels`, never `open_all`. On `activate`, a channel key that is free
+  but still holds details is orphaned: `open_channels([channel])` first,
+  `clear_holder`, then proceed. At `RouteManager` construction do the same for
+  every orphaned channel on each switch this session uses. Emit the existing
+  `RouteOpened` event for each recovered channel.
 - **Run:** `timeout 300 uv run pytest tests/test_instruments/test_switch_protection.py -q -k "teardown or orphan"`
-- **STOP if:** a killed child's key file is not readable after its lock frees (the research note states the details stay in the file; test 5 in P8-1 checks it).
+- **STOP if:** a killed child's key file is not readable after its lock frees.
 
-### P8-5 · Close out — sonnet — test 15 excluded
-- **Do:** delete `tests/test_instruments/test_switch_protection_today.py` cases 2–5 (they described behaviour that is now different; case 1 moves into the new file). Update `docs/how-to/execution/multi-uut-testing.md` and `docs/concepts/configuration/fixtures.md` with the rule in user terms and its three stated limits (only `open_all` / role-fixture use is gated; single PC; orphan recovery could open a power-holding relay).
-- **Excluded:** test 15 (`switching: step` owns all its channels for the step). `switching: step` belongs to the binding patterns Y49 moved to the test-code pass. Do not write the key or the test.
+#### L4-11 · Close out switch protection — sonnet
+- **Steps:** delete cases 2–5 of `test_switch_protection_today.py` (case 1
+  moves into the new file). Test 15 of the research list (`switching: step`)
+  belongs to the test-code pass (Y49): do not write the key or the test.
 - **Run:** `timeout 300 uv run pytest tests/test_instruments tests/test_execution/test_multi_uut_e2e.py tests/test_execution/test_site_runner.py -q`
+- **Done when:** 15 of the 16 tests exist and pass; the three stated limits are handed to L4-6.
+- **STOP if:** a multi-site example slows or deadlocks under the new locks.
+
+### 14.2 Phase L5 — Instrument definitions
+
+After this phase: a role names a definition; what answers on the bench is
+checked against it and a mismatch stops the run.
+
+#### L5-1 · Instrument definition keys — sonnet
+- **Goal:** Y106 (`scaffold` retired, optional `datasheet:`), Y66 (`revision`),
+  Y60 (canonical `type`; role `type` may be omitted when `definition` gives it),
+  Y40 (`driver` optional on definition and role).
+- **Files:** `src/testerkit/models/catalog.py` (`InstrumentDefinition`),
+  `src/testerkit/models/station.py` (`StationInstrumentConfig.type` optional),
+  `src/testerkit/store.py` (`load_station` fills a role's `type` from its
+  definition; `normalize_and_check_instrument_types`),
+  `src/testerkit/instruments/generic_*.yaml` (drop `scaffold`; `scope` →
+  `oscilloscope`, `fgen` → `function_generator`, `eload` → `electronic_load`),
+  `examples/*/instruments/*.yaml`, `tests/test_catalog/`.
+- **Steps:** `scaffold` errors with "delete it; add `datasheet:` when the
+  definition was checked against one". Type synonyms in a file load with the
+  synonym warning and are stored canonical (Y60, Y25). A role with neither
+  `type` nor a `definition` that gives one = `ConfigError`.
+- **Do not:** rename the `generic_` files; make `type` enforced (it is advisory).
+- **Run:** `timeout 300 uv run pytest tests/test_catalog tests/test_matching tests/test_config -q`
+- **Done when:** shipped and example definitions load with no warning.
+- **Server pair:** S-0.
+- **STOP if:** something in Python reads `scaffold` (Y106 says nothing does).
+
+#### L5-2 · Instrument `base:` follows the one merge rule — sonnet
+- **Goal:** Y78, Y56.
+- **Files:** `src/testerkit/store.py` (`load_catalog_entry`; delete
+  `_merge_catalog_data`, `_merge_capabilities`, `_deep_merge_cap`, `_cap_key`,
+  `_merge_dicts_with_sections`, `_CATALOG_SCALAR_KEYS`, `_CATALOG_SECTION_KEYS`),
+  `tests/test_catalog/test_base_merge_today.py` (replace with Y78 cases).
+- **Steps:** `merge_definition` with keyed maps `channels`, `attributes`;
+  `capabilities` is a list and replaces whole.
+- **Run:** `timeout 300 uv run pytest tests/test_catalog tests/test_matching -q`
+- **Depends on:** L1-2; G-6 list shown to the owner.
+- **STOP if:** an in-repo variant definition relied on field-level capability merging.
+
+#### L5-3 · Identity mismatch stops the run — sonnet
+- **Goal:** Y41, Y38 (two identical models unpinned), Y43 (`IdentityVerified`), design §7.5 step 1.
+- **Files:** `src/testerkit/instruments/lifecycle.py`
+  (`verify_instrument_identity`, `verify_and_wrap` line 186),
+  `src/testerkit/instruments/pool.py`, `src/testerkit/data/events.py`
+  (`IdentityVerified` is emitted; no field change),
+  `tests/test_instruments/test_lifecycle.py`.
+- **Steps:** at connect compare the reported model with the role's
+  definition's `model`, and the reported serial with the role's
+  `serial_number` pin when set. Manufacturer is recorded, never compared. A
+  mismatch raises in every phase; the error names role, expected, found,
+  resource name and the fix ‡. Remove the `strict` parameter. Nothing declared
+  (no definition, no pin) → recorded as unchecked in `IdentityVerified`, no
+  warning. Two roles with the same definition and neither `resource_name` nor
+  `serial_number` = session-start `ConfigError`. Mocked roles are not checked.
+- **Do not:** look up assets (L6-2); compare manufacturer.
+- **Run:** `timeout 300 uv run pytest tests/test_instruments/test_lifecycle.py tests/test_instruments/test_pool.py -q`
+- **Done when:** mismatch in `development` also stops; the event is emitted once per role.
+- **Server pair:** S-0 if `events.py` changed.
+- **STOP if:** a driver in `examples/` reports a model that differs from its definition.
+
+#### L5-4 · Role words in tool output; unspecified ranges in matching — sonnet
+- **Goal:** design §5.1 ("tool output words each role"), Y23 / Y34 (matching:
+  a gap is "unspecified" — warning outside production, error in production).
+- **Files:** `src/testerkit/models/test_config.py` (`describe_bound(low, high, comparator, unit, role)`),
+  `src/testerkit/execution/verify.py` (the failure text),
+  `src/testerkit/matching/service.py`, `tests/test_matching/`, `tests/test_config/test_models.py`.
+- **Steps:** output forms, copied from the design: `limit 3.20 ≤ x ≤ 3.45 V`,
+  `applies when …`, `range 1 mV to 750 V`; `≤` for inclusive, `<` for exclusive
+  edges. Use it in the verify failure text and the match report. A condition
+  value that falls in a band gap during matching is reported "unspecified".
+- **Do not:** add automatic uncertainty, TUR or range logic (P9).
+- **Run:** `timeout 300 uv run pytest tests/test_matching tests/test_config/test_models.py tests/test_execution/test_verify_cascade.py -q`
+- **STOP if:** matching has no notion of the run's phase to choose warning vs error.
+
+#### L5-5 · Examples, datasheets skill, docs folders — haiku
+- **Files:** `git mv examples/06-station-catalog examples/06-station-instruments`
+  (and `CHAPTERS`, READMEs, links);
+  `git mv docs/reference/catalog docs/reference/instruments`;
+  `git mv docs/how-to/catalog docs/how-to/instruments`;
+  `src/testerkit/skills/testerkit-datasheets/` (`SKILL.md`, `references/`,
+  `agents/`: folder `instruments/`, key names, the fast path is called "quick
+  entry", never "scaffold", Y106).
+- **Run:** examples chapter 06; `timeout 300 uv run pytest tests/test_ai_surfaces_accuracy.py tests/test_datasheet.py -q`; `timeout 300 grep -rn "reference/catalog\|how-to/catalog\|06-station-catalog" docs src examples tests README.md`
+- **Done when:** the grep returns only `docs/_internal/`.
+- **STOP if:** `CLAUDE.md` names a moved path — report the line for the owner.
+
+#### L5-6 · Instrument-definition docs — sonnet (docs-writer)
+- **Pages:** `docs/reference/instruments/schema.md`, `cookbook.md`, `index.md`,
+  `docs/how-to/instruments/datasheet-to-test.md`, `index.md`,
+  `docs/concepts/configuration/capabilities.md`,
+  `docs/tutorial/08-capabilities.md`, `docs/reference/operator-ui/designer.md`.
+- **Done when:** each page 0 critical; no page says "catalog" for a definition.
+- **STOP if:** a page documents option codes on an asset (Y107: not built).
+
+### 14.3 Phase L6 — Assets
+
+After this phase: one physical copy of an instrument, fixture or station is an
+asset record, found at connect by definition + serial; `station setup` writes
+the files.
+
+#### L6-1 · Asset records — sonnet
+- **Goal:** Y59, Y65, Y101, Y107; design §7.4.
+- **Files:** `src/testerkit/models/asset.py` (create: `InstrumentAsset`,
+  `FixtureAsset`, `StationAsset`, the union), delete
+  `src/testerkit/models/instrument_asset.py`; `src/testerkit/store.py`
+  (`load_asset`, `list_assets`, `save_asset` replace the instrument-asset
+  functions; cross-file checks), `src/testerkit/schema_export.py`,
+  `tests/test_config/test_assets.py` (create).
+- **Steps:**
+  1. Kind is chosen by which key is present — exactly one of `instrument:`,
+     `fixture:`, `station:` (callable discriminator); no `type` field. Each
+     model `extra="forbid"`; an error names the kind and where the field
+     belongs (e.g. "`resource_name` belongs to the station role, not an
+     instrument asset").
+  2. Fields: all — `serial_number` (required, free text), `location`.
+     Instrument and fixture — `cal_due`, `cal_last`, `cal_certificate`,
+     `cal_lab`. Station — `hostname`, `instruments.<role>.{resource_name, serial_number}`.
+     Fixture — `instruments.<role>.{resource_name, serial_number}`,
+     `resource_name`, `uut_resource_name`, per-site `uut_resource_name`.
+  3. The file name is free; identity = definition + serial.
+  4. Cross-file checks at load: the definition exists; definition + serial is
+     unique; `instruments:` keys are roles of that definition; `resource_name`
+     only on a fixture whose definition has `driver:`.
+- **Do not:** add `options` (Y107); give an instrument asset `resource_name` or `driver`.
+- **Run:** `timeout 300 uv run pytest tests/test_config/test_assets.py tests/test_cli tests/test_schemas.py -q`
+- **Done when:** the three before/after §3.4 files validate; each wrong-kind field errors with its home.
+- **Server pair:** S-0.
+- **STOP if:** assets are optional (Y38) but some code path requires one.
+
+#### L6-2 · Find the asset by definition + serial; the role-name join goes — sonnet
+- **Goal:** Y38, Y61, Y69 (asset matching follows the `base:` chain); design §7.5 step 2.
+- **Files:** `src/testerkit/instruments/loader.py`
+  (`resolve_station_instruments`, `find_instruments_dir`),
+  `src/testerkit/instruments/lifecycle.py`, `instruments/pool.py`,
+  `src/testerkit/cli/instrument.py` (the `assets` group reads the new models),
+  `src/testerkit/ui/pages/instruments/*`, `src/testerkit/mcp/tools.py`
+  (type `asset`), `src/testerkit/api/app.py` (asset responses),
+  `tests/test_instruments/test_loader.py`.
+- **Steps:** at connect, after L5-3's check, look up the asset whose
+  `instrument:` is the role's definition or a definition it builds on, and
+  whose `serial_number` equals the reported (or pinned) serial; record its
+  calibration facts. No asset → none recorded. Delete the lookup by role name.
+- **Run:** `timeout 300 uv run pytest tests/test_instruments tests/test_cli tests/test_ui -q -k "loader or asset or instrument"`
+- **Done when:** an asset file named anything is found by serial; renaming a role no longer changes which asset is used.
+- **Server pair:** S-0.
+- **STOP if:** a mocked instrument must find an asset (mocks report no serial).
+
+#### L6-3 · Driver-reported calibration date — sonnet
+- **Goal:** Y84.
+- **Files:** `src/testerkit/instruments/lifecycle.py` (`get_instrument_info`), `tests/test_instruments/test_lifecycle.py`.
+- **Steps:** if the driver has an attribute `cal_due`, read it at connect like
+  the identity attributes. No attribute → nothing is read; no fallback query.
+- **Run:** `timeout 300 uv run pytest tests/test_instruments/test_lifecycle.py -q`
+- **STOP if:** reading the attribute triggers instrument I/O in a mock.
+
+#### L6-4 · `identity_source` and `cal_source` — sonnet
+- **Goal:** Y61, Y108, Y109, Y115; design §8.4.
+- **Files:** `src/testerkit/instruments/pool.py` (`_emit_connected`),
+  `src/testerkit/execution/instrument_events.py`, `tests/test_instruments/test_pool.py`.
+- **Steps:** `identity_source`: `reported` (the driver reported identity),
+  `config` (no report, a `serial_number` pin exists), `none`. `cal_source`:
+  `reported` (driver `cal_due`), `config` (asset record), `none`. Both events
+  carry the values; D-4's projection keeps the latest non-empty.
+- **Run:** `timeout 300 uv run pytest tests/test_instruments/test_pool.py tests/test_data -q -k instrument`
+- **Server pair:** S-0.
+- **STOP if:** a value other than the three words is needed.
+
+#### L6-5 · Station copies: hostname, `--station-serial`, overlay — sonnet
+- **Goal:** Y62, Y64, Y96 (station order), Y66; design §7.6.
+- **Files:** `src/testerkit/models/station.py` (delete `hostname`, `location`;
+  add optional `manufacturer`, `model`, `revision`),
+  `src/testerkit/pytest_plugin/helpers.py` (`find_station_file`,
+  `_hostname_match_station`), `src/testerkit/pytest_plugin/hooks.py`
+  (`--station-serial`), `src/testerkit/pytest_plugin/__init__.py`
+  (`station_config`), `src/testerkit/execution/metadata.py`,
+  `tests/test_pytest_plugin_helpers.py`.
+- **Steps:** order `--station` / `--station-serial` → hostname match against
+  station **asset** records → `default_station` → the only station definition
+  → error. Two asset files naming one hostname = load error. The chosen
+  asset's `instruments.<role>` entries override only `resource_name` and
+  `serial_number` of the definition's roles. Run columns: `station_definition`,
+  `station_serial_number`, `station_hostname`, `station_location`,
+  `station_manufacturer`, `station_model`. Session line names the asset
+  (`station:  bench   (hostname FT-PC-02, asset bench_02)` ‡).
+- **Do not:** read any machine-wide station file (Y62); let an asset add or remove a role (Y63).
+- **Run:** `timeout 300 uv run pytest tests/test_pytest_plugin_helpers.py tests/test_execution/test_pytest_native_plugin.py tests/test_runs_query -q`
+- **Done when:** before/after §3.11 case 3's station line is a test.
+- **STOP if:** `station_hostname` today comes from the station file rather than the machine and the two can disagree.
+
+#### L6-6 · Fixture copies: `--fixture-serial`, overlay — sonnet
+- **Goal:** Y45, Y67 (step 2), Y66, Y101.
+- **Files:** `src/testerkit/pytest_plugin/hooks.py` (`--fixture-serial`; env
+  `TESTERKIT_FIXTURE_SERIAL`), `src/testerkit/pytest_plugin/__init__.py`
+  (`fixture_config`), `src/testerkit/execution/metadata.py`,
+  `tests/test_execution/test_fixture_serial.py` (create).
+- **Steps:** a given fixture serial must belong to an asset of the selected
+  definition (or of one it builds on), or be new; a serial that belongs to an
+  asset of another definition = error naming both. The asset overrides
+  `uut_resource_name` (and per-site values). Fill `fixture_serial_number`,
+  `fixture_manufacturer`, `fixture_model`.
+- **Do not:** prompt (L8-4 decides when a serial is asked); offer recent values; select the definition from the serial.
+- **Run:** `timeout 300 uv run pytest tests/test_execution/test_fixture_serial.py tests/test_runs_query -q`
+- **STOP if:** an unserialized fixture is given a serial — no row says whether that is an error.
+
+#### L6-7 · Active fixtures — sonnet
+- **Goal:** Y70, Y66, Y41; design §7.8 last bullets.
+- **Files:** `src/testerkit/models/test_config.py` (`FixtureDefinition.driver`,
+  `.resource_name`, `.instruments`), `src/testerkit/pytest_plugin/__init__.py`
+  (`instruments`, `instrument_records`), `src/testerkit/store.py`
+  (`check_fixture_fit`), `tests/test_fixtures/test_active_fixture.py` (create).
+- **Steps:** a fixture's `instruments:` uses the same role-entry model as a
+  station; station and fixture roles share one namespace (a duplicate = load
+  error naming both files). The roles a fixture needs are derived from its
+  connections; each must exist on the station or the fixture. A fixture with
+  `driver:` is connected like an instrument; its reported model and serial are
+  checked (L5-3) and recorded; no serial prompt.
+- **Do not:** add a `unit` discovery kind.
+- **Run:** `timeout 300 uv run pytest tests/test_fixtures tests/test_execution/test_sites.py -q`
+- **STOP if:** multi-site workers need the fixture's own instruments shared across sites.
+
+#### L6-8 · `testerkit station setup`; discovery `kind` — sonnet
+- **Goal:** Y68, Y70, Y102; the `station init` forbidden-shape fix.
+- **Files:** `src/testerkit/cli/station.py` (replace `station_init` and
+  `station_update` with `setup`), `src/testerkit/instruments/discovery/_base.py`
+  (`DiscoveryProtocol.kind = "instrument"`; `get_info(self, resource_name)`;
+  module `get_info(protocol, resource_name)`),
+  `instruments/discovery/visa.py`, `lxi.py`, `ni.py`, `serial.py`,
+  `src/testerkit/cli/discover_cmd.py`, `src/testerkit/mcp/tools.py`
+  (`discover_tool`), `tests/test_cli/`, `tests/test_discovery/`.
+- **Steps:** `station setup` scans every installed discovery plugin of kind
+  `instrument`; asks only what a scan cannot know (role names, which station,
+  calibration dates — each skippable). It writes through the store:
+  `stations/<id>.yaml` (roles with `type`, `definition`, `resource_name`);
+  `instruments/<id>.yaml` with `manufacturer`, `model`, `type` only when an
+  answering model has no definition in the project or shipped; an
+  `assets/<any>.yaml` only for per-copy facts. A re-run shows the differences
+  and writes only those after confirmation; it never rewrites a whole file.
+- **Do not:** write `station:` / `resources:` wrapper keys; write a `scaffold` flag; name the command `testerkit setup`.
+- **Run:** `timeout 300 uv run pytest tests/test_cli tests/test_discovery tests/test_instruments/test_discovery.py -q`
+- **Done when:** every file `station setup` writes passes `testerkit validate`; `station init` and `station update` are unknown commands.
+- **STOP if:** a third-party discovery plugin signature is part of a published entry-point contract with keyword use of `resource=`.
+
+#### L6-9 · `station check`, `fixture setup`, `fixture check` — sonnet
+- **Goal:** Y126, Y68.
+- **Files:** `src/testerkit/cli/station.py` (`station_validate` → `check`; no
+  `--strict`), `src/testerkit/cli/fixture.py` (create; group `fixture`),
+  `src/testerkit/cli/__init__.py`, `tests/test_cli/`.
+- **Steps:** `station check` runs the connect-time checks without tests:
+  identity vs definition, pins, asset lookup, calibration facts. `fixture setup <id>`
+  does for an active fixture what `station setup` does (plugins of kind
+  `fixture`, then instrument plugins for its built-in instruments).
+  `fixture check` is the fixture's `station check`.
+- **Run:** `timeout 300 uv run pytest tests/test_cli -q -k "station or fixture"`; regenerate reference docs.
+- **STOP if:** `fixture check` needs behaviour no row describes beyond "the hardware is what the files say".
+
+#### L6-10 · Asset docs, example and skill — sonnet (docs-writer)
+- **Pages:** `docs/how-to/configuration/configuring-stations.md` (`station setup`,
+  `station check`), `docs/tutorial/07-real-instruments.md`,
+  `docs/concepts/configuration/stations.md` (definition vs asset; where an
+  instrument belongs), `docs/concepts/configuration/fixtures.md` (serialized
+  and active fixtures — the advanced tier, after the wiring content),
+  `docs/integration/runtime/instruments.md` (discovery `kind`),
+  `docs/reference/operator-ui/instruments.md`.
+- **Example:** `examples/06-station-instruments/assets/generic_psu_SIM-PSU-001.yaml`
+  (create, as before/after §3.4); it must pass `testerkit validate`.
+- **Skill:** `src/testerkit/skills/testerkit-stations/SKILL.md`.
+- **Done when:** each page 0 critical; `tests/test_ai_surfaces_accuracy.py` passes; examples chapter 06 passes.
+- **STOP if:** the example's mock run tries to match the asset and fails.
 
 ---
 
-## 14. Phase 9 — Run record columns
+## 15. Phases L7–L9 — Profiles, phases and production, server
 
-### P9-1 · `sequence_id` and `profile_id` — sonnet
-- **Goal:** §7, Y36.
-- **Change:** add both, nullable strings, beside `fixture_id` on the whole run path — the same file list as P6-5 (`RunStarted`, `TestRun`, `_emit_run_start_events`, `execution/metadata.py`, `_row_helpers.py`, `schemas.py`, daemon tables and in-flight twin, `read_models.py`, `RunRow`). Values: `sequence_id` = the active sequence id (P3-4), empty on bare runs; `profile_id` = the resolved profile name (`get_active_profile_name()`, which already covers `default_profile`), empty when none. Remove the `"profile"` key from `build_run_metadata`'s dict in favour of the new field.
-- **Tests:** `tests/test_execution/test_run_record_ids.py` — `--sequence buck --test-profile production` records both (read through `RunsQuery`); `default_sequence` / `default_profile` record too; a bare run records neither; old parquet reads back null.
-- **Run:** `timeout 300 uv run pytest tests/test_execution/test_run_record_ids.py tests/test_conventions.py tests/test_read_models.py tests/test_runs_query tests/test_data/test_golden_corpus.py -q`
-- **Docs:** regenerate reference docs; `docs/reference/data/parquet-schema.md`; `docs/how-to/execution/traceability.md`.
-- **STOP if:** the cloud contract test (`tests/test_server_contract.py`, `scripts/check-server-compat.sh`) fails — report; the server stores the existing model and is changed separately.
+### 15.1 Phase L7 — Profiles
 
-### P9-2 · Latest key includes `sequence_id`; UI groups by sequence — BLOCKED (G-LATEST)
-- **Goal:** §3.8, §7, Y29.
-- **Why blocked:** no Latest key exists in this repo to extend. The nearest code is the first/last-run partition `(uut_serial_number, part, station, phase)` in `analysis/measurements_query.py`; whether that is "Latest", and which UI page groups by sequence, needs the owner.
+After this phase: a profile is one flat file that picks the run's phase,
+fixture and sequence and overrides that sequence's steps by path.
+
+#### L7-1 · Profile shape; retired keys and flags — sonnet
+- **Goal:** design §4 key table; Y7, Y16, Y17, Y35, Y118, Y127, Y129, Y130, Y132.
+- **Files:** `src/testerkit/models/project.py` (`ProfileConfig`,
+  `ProjectConfig.profiles`, `.runner`), `src/testerkit/store.py`
+  (`load_project`, `load_profile`, `list_profiles`, `FILE_LOADERS`),
+  `src/testerkit/execution/profiles.py` (delete `PytestRunner`,
+  `validate_pytest_runner`, `collect_profile_facet_keys`,
+  `facet_key_to_cli_flag`, `flatten_profile_chain`,
+  `collect_facet_flags_from_config`, `compose_filter_expr`; simplify
+  `resolve_active_profile`, `resolve_default_profile`),
+  `src/testerkit/pytest_plugin/hooks.py` (`pytest_addoption` facet-flag loop;
+  `--test-profile` help; the `markexpr` / `keyword` pass in
+  `pytest_collection_modifyitems`), `tests/test_execution/test_profile_facets.py`
+  (rename to `test_profiles.py` with `git mv`).
+- **Steps:**
+  1. `ProfileConfig` is its own model (no longer a `TestEntry`), `extra="forbid"`:
+     `test_phase`, `sequence`, `params`, `steps`, `fixture`, `stations`,
+     `mock_instruments`, `auto_confirm`, `on_fail`, `description`.
+  2. Load errors naming the new home: `facets` (→ `test_phase:`), `extends`
+     (→ "put the shared part in the sequence"), `phase` (→ `test_phase`),
+     `tests` (→ `steps:`), `sequences` (→ `sequence:`), `station_type`
+     (→ `stations:`), `verify_requires_limit` (→ `phases.<phase>.require` in
+     `testerkit.yaml`), `runner`, `markexpr`, `keyword`, `addopts` (→ F-7's
+     text; timeout → a step's `marks:`).
+  3. `testerkit.yaml`: inline `profiles:` and top-level `runner:` are load
+     errors naming `profiles/<name>.yaml` and `pytest.ini` / `pyproject.toml`.
+     `ProjectConfig.profiles` is filled only from `profiles/`.
+  4. Remove the generated facet flags. A profile is picked only by
+     `--test-profile` or `default_profile`; none selected = F-9's tip.
+  5. `params:` without `sequence:` = load error.
+- **Do not:** add profile inheritance of any kind; let a profile carry pytest selection.
+- **Run:** `timeout 300 uv run pytest tests/test_execution/test_profiles.py tests/test_config tests/test_cli -q`
+- **Done when:** each retired key errors with its home; the design §4 examples validate.
+- **Server pair:** S-4 (the server reads `project.profiles`).
+- **STOP if:** an operator-UI page depends on facets to list or group profiles.
+
+#### L7-2 · A profile's `sequence:` selects it; profile `params:` — sonnet
+- **Goal:** Y118, Y119, Y125, Y74, Y94(2).
+- **Files:** `src/testerkit/pytest_plugin/helpers.py` (`find_sequence`),
+  `src/testerkit/execution/sequence.py`, `tests/test_execution/test_sequence_selection.py`.
+- **Steps:** sequence order becomes `--sequence` → the profile's `sequence:` →
+  `default_sequence` → none. `--sequence X` with a profile bound to another
+  sequence = `ConfigError` naming both. `--no-sequence` with a profile bound to
+  a sequence = `ConfigError` naming the profile. Session line
+  `sequence:  buck   (from profile buck_characterization)`. Profile `params:`
+  set the bound sequence's interface defaults — the lowest tier: a call site's
+  value or a sweep over that param still wins; an undeclared name = load error
+  naming profile and sequence.
+- **Run:** `timeout 300 uv run pytest tests/test_execution/test_sequence_selection.py tests/test_execution/test_sequence_params.py -q`
+- **Done when:** each rule is tested.
+- **STOP if:** the profile is resolved after the sequence is chosen (the order must be profile first).
+
+#### L7-3 · Profile `steps:` override by step path — sonnet
+- **Goal:** Y118, Y94(1), Y95, Y79, Y18 (may / may not), Y113(4), Y131.
+- **Files:** `src/testerkit/execution/sequence.py` (the profile tier of the
+  merge in L3a-4), `src/testerkit/execution/cascade.py`
+  (`find_unmatched_profile_keys`), `tests/test_execution/test_profile_steps.py` (create).
+- **Steps:**
+  1. Every key is a `step_path` in the profile's sequence: a bare name is a
+     one-segment path from its top; `call/child` reaches inside a call. A key
+     that resolves to no step = load error naming where it stopped. No nested
+     `steps:`.
+  2. An entry may change any step field; keyed maps merge by key with whole
+     entry replace and `null` removal (the L3a-4 function, profile as the next
+     tier); lists replace whole. `skip: true` → the step is SKIPPED with the
+     reason; skipping a step another selected step `requires:` = load error.
+     `on_fail` may be overridden. A prompt step's `prompt:` is replaced whole;
+     `auto_answer` / `auto_answers` are overridden as plain values.
+  3. A profile may not add or reorder steps.
+- **Run:** `timeout 300 uv run pytest tests/test_execution/test_profile_steps.py tests/test_execution/test_sequence_calls.py -q`
+- **Done when:** the design §4 `production.yaml` example runs as written (`lid` skipped; `temp_points/rail` limit removed → DONE).
+- **STOP if:** a looped call makes one path mean several step rows in a way an override cannot address.
+
+#### L7-4 · Profiles without a sequence: settings for discovered tests — sonnet
+- **Goal:** Y120 (as amended by Y130).
+- **Files:** `src/testerkit/execution/cascade.py`, `src/testerkit/pytest_plugin/hooks.py`
+  (`_warn_unmatched_profile_keys`), `tests/test_execution/test_profile_steps.py`.
+- **Steps:** a profile with no `sequence:` may have `steps:` whose keys are the
+  plain run's step paths (test name, `Class/method`) or pytest node ids. A name
+  matching more than one collected test = load error naming the node ids to
+  use. A key matching nothing = load error — except a test excluded by this
+  run's own selection (`-k`, `-m`, paths), which is simply unmatched.
+- **Do not:** let such a profile select tests.
+- **Run:** `timeout 300 uv run pytest tests/test_execution/test_profile_steps.py -q -k discovered`
+- **STOP if:** "excluded by selection" cannot be told apart from "does not exist" after collection.
+
+#### L7-5 · Run settings from a profile — sonnet
+- **Goal:** design §4 "Phase of a run"; Y18 (C6), Y73, Y112, Y36.
+- **Files:** `src/testerkit/execution/profiles.py` (`resolve_test_phase`,
+  `install_active_profile`), `src/testerkit/pytest_plugin/helpers.py`
+  (`mocks_active`), `src/testerkit/prompts/core.py`, `tests/test_execution/test_phase_and_mocks.py`.
+- **Steps:** phase = profile `test_phase:` → else `--test-phase` /
+  `TESTERKIT_TEST_PHASE` → else `development`; a profile plus a different flag
+  = error. Mock order: `--mock-instruments` / `--no-mock-instruments` →
+  `TESTERKIT_MOCK_INSTRUMENTS` → profile `mock_instruments:` → `testerkit.yaml`
+  → off. Auto-confirm order: `--auto-confirm` → `TESTERKIT_AUTO_CONFIRM` →
+  profile `auto_confirm:`. Profile `on_fail:` is the run's default. Session
+  line `profile:  <name>   (--test-profile | default_profile)`; with no
+  profile, F-9's tip when profile files exist, else `profile:  none` ‡;
+  `profile_id` filled.
+- **Run:** `timeout 300 uv run pytest tests/test_execution/test_phase_and_mocks.py tests/test_execution/test_auto_answers.py -q`
+- **STOP if:** demotion to `development` would let a profile's stricter settings be skipped silently.
+
+#### L7-6 · `profiles list` / `show`; MCP, HTTP, UI — sonnet
+- **Goal:** Y18, Y35, Y125, Y131 (effective marks listed), Y94 (what each key matched).
+- **Files:** `src/testerkit/cli/profiles.py` (create), `src/testerkit/cli/__init__.py`,
+  `src/testerkit/mcp/tools.py` (type `profile`), `src/testerkit/api/app.py`
+  (`GET /profiles`, `GET /profiles/{name}`), `src/testerkit/ui/pages/profiles/*`,
+  `tests/test_cli/`, `tests/test_api/`, `tests/test_ui/`.
+- **Steps:** `profiles list [--test-phase] [--sequence]`. `profiles show <name>`
+  takes no `--sequence`: for a bound profile it prints the sequence, each
+  step's resolved values with their origin (code / sequence default / calling
+  step / step / profile), the effective marks per test, and what each `steps:`
+  key matched; for a sequence-less profile, the plain-run matches and the
+  unmatched keys. One service function feeds CLI, MCP, HTTP and the UI detail
+  page.
+- **Do not:** print the walking mode or retry grain (Y47).
+- **Run:** `timeout 300 uv run pytest tests/test_cli tests/test_api tests/test_ui -q -k profile`; regenerate reference docs.
+- **STOP if:** the UI profile page shows an inheritance chain view with nothing to replace it (Y7 accepts its loss — remove it and say so).
+
+#### L7-7 · `init --tier factory` profiles; example 07 — haiku
+- **Files:** `src/testerkit/init.py` (factory = bench +
+  `profiles/production.yaml` with `test_phase: production` and
+  `profiles/characterization.yaml` with `test_phase: characterization`),
+  `src/testerkit/cli/project.py`, `tests/test_init.py`;
+  `examples/07-profiles/profiles/*.yaml` per before/after §3.9 (delete
+  `rail_family.yaml`), `examples/07-profiles/testerkit.yaml`, its README.
+- **Run:** `timeout 300 uv run pytest tests/test_init.py -q`; examples chapter 07.
+- **Done when:** `init --tier factory` writes the two profiles and `pytest` passes in the scaffold with the F-9 tip.
+- **STOP if:** the factory scaffold fails under a non-development profile for a reason L8 fixes — leave the scaffold running without a selected profile and report.
+
+#### L7-8 · Profile docs and skill — sonnet (docs-writer)
+- **Pages:** `docs/how-to/execution/profiles.md` (rewrite),
+  `docs/reference/operator-ui/profiles.md`, the hand-written profile part of
+  `docs/reference/configuration.md`, `docs/concepts/execution/sequences.md`
+  (override order with the profile tier).
+- **Skill:** `src/testerkit/skills/testerkit-profiles/SKILL.md`; `evals/` tasks that use profiles.
+- **Done when:** each page 0 critical; no page mentions facets, `extends`, profile `runner` or `addopts` except as "removed" in the changelog.
+
+### 15.2 Phase L8 — Phases and production
+
+After this phase: `testerkit.yaml` states once what each phase requires; a
+production run cannot start without what it lists.
+
+#### L8-1 · Phase policy model, shipped defaults, banner — sonnet
+- **Goal:** Y124, Y93; design §6.
+- **Files:** `src/testerkit/models/project.py` (`ProjectConfig.phases`:
+  `dict[str, PhasePolicy]`, `PhasePolicy.require: list[Requirement]`),
+  `src/testerkit/execution/phase_policy.py` (create: the five requirement
+  names, the shipped defaults, `requirements_for(phase, project)`),
+  `src/testerkit/pytest_plugin/hooks.py` (`pytest_report_header`; remove
+  `--strict-traceability`), `tests/test_execution/test_phase_policy.py` (create).
+- **Steps:** requirements: `unit_serial_recorded`, `fixture_serial_recorded`,
+  `instruments_in_calibration`, `measurements_linked_to_spec`,
+  `verify_limit_configured`; an unknown entry = load error. Shipped defaults:
+  `development: [verify_limit_configured]`; `characterization: [unit_serial_recorded]`;
+  any other name: `[unit_serial_recorded, verify_limit_configured]`. A written
+  list replaces the built-in one for that phase. Requirements follow the
+  *stamped* phase (after demotion). Banner: one line per requirement in force
+  with the `testerkit.yaml` line that turned it on (or "built in"), and a line
+  naming any built-in requirement a written list leaves out. Old phase keys
+  `calibration`, `limits`, `traceability`, `guardband_pct`, `tur_min` error
+  with the `require:` form.
+- **Reuse:** F-2's line numbers for "the file line that turned it on".
+- **Do not:** add per-part, per-sequence or per-profile policy.
+- **Run:** `timeout 300 uv run pytest tests/test_execution/test_phase_policy.py tests/test_execution/test_phase_and_mocks.py -q`
+- **Done when:** defaults, replacement, unknown entry and banner are tested.
+- **Server pair:** S-0.
+- **STOP if:** the reader cannot give the line of a list entry.
+
+#### L8-2 · Three limit states; `verify_limit_configured` — sonnet
+- **Goal:** Y124 (limit states), Y91.
+- **Files:** `src/testerkit/execution/verify.py`, `src/testerkit/execution/sidecar.py`
+  (`resolve_limit`), `src/testerkit/models/project.py`
+  (`verify_requires_limit` already gone in L7-1), `tests/test_execution/test_verify_cascade.py`.
+- **Steps:** configured → judged. Explicit `null` → recorded, DONE, never an
+  error, in any phase. Nothing set → if the stamped phase requires
+  `verify_limit_configured`: step ERRORED (not counted against yield), the
+  message names the requirement, the line that turned it on, the measurement
+  and the fix; otherwise DONE plus one warning per name. `measure()` always
+  records. A run where nothing was judged rolls up DONE.
+- **Run:** `timeout 300 uv run pytest tests/test_execution/test_verify_cascade.py tests/test_execution/test_verify_polymorphic.py tests/test_execution/test_outcome_cascade.py -q`
+- **STOP if:** ERRORED and FAILED roll up the same way in yield metrics today.
+
+#### L8-3 · `measurements_linked_to_spec` — sonnet
+- **Goal:** Y98, Y124.
+- **Files:** `src/testerkit/execution/audit.py` (`audit_traceability`),
+  `src/testerkit/pytest_plugin/hooks.py` (`_audit_traceability`),
+  `tests/test_execution/` (the traceability tests).
+- **Steps:** when required and a part is in use, at the end of each step every
+  measurement must name a `characteristic` or a `uut_pin`; else that test is
+  FAILED naming the measurement, the requirement and its line. Not required =
+  not checked. The `strict` parameter goes.
+- **Run:** `timeout 300 uv run pytest tests/test_execution -q -k "traceab or audit"`
+- **STOP if:** today's audit checks more fields than these two — list them; do not drop a check silently.
+
+#### L8-4 · Identity inputs resolve once — sonnet
+- **Goal:** Y32, Y61, Y45 / Y67 (fixture serial by phase), Y96 (part order's
+  unit-reported step and prompt), Y108; design §7.12.
+- **Files:** `src/testerkit/execution/profiles.py` (`resolve_required_inputs`,
+  `install_session_inputs` → one `resolve_identity_inputs`),
+  `src/testerkit/pytest_plugin/hooks.py` (`pytest_configure`,
+  `pytest_sessionstart`, the `UUT001` check at line 449),
+  `src/testerkit/pytest_plugin/helpers.py` (delete `prompt_for_serial`),
+  `src/testerkit/pytest_plugin/__init__.py` (`uut`),
+  `tests/test_execution/test_required_inputs.py`, `tests/test_uut_options.py`.
+- **Steps:**
+  1. Resolve once at session start, after the UI prompt handler is registered:
+     flag → env → prompt through `prompts.ask`.
+  2. `development` never prompts; a missing required value = error listing the
+     choices. Other phases prompt for: the unit serial when the phase requires
+     `unit_serial_recorded` (one per site); part number / revision only when
+     ambiguous; the fixture serial only when the selected fixture is
+     `serialized: true` and the phase requires `fixture_serial_recorded`;
+     everything in `required_inputs` always.
+  3. Order: operator, part number, revision, lot, other inputs, serial last.
+     Headless: error naming the flag and the env var. Auto-confirm never
+     supplies an identity value.
+  4. When the part's `driver:` reports a serial (or part number / revision),
+     there is no prompt; if a value was also given, both must match or the run
+     stops; a reported revision that differs from the part file stops the run.
+     `uut_identity_source` = `reported` / `entered` / `config`.
+  5. A required serial that is still unknown before step 1 = the run does not
+     start, naming the requirement and its line.
+- **Reuse:** `required_input_key_to_cli_flag`, `required_input_key_to_env_var`, `prompts.ask`, `PromptConfig`.
+- **Do not:** change the `--uut-serial` default; treat `UUT001` as a real serial for `unit_serial_recorded`.
+- **Run:** `timeout 300 uv run pytest tests/test_execution/test_required_inputs.py tests/test_uut_options.py tests/test_execution/test_prompt_fixture.py tests/test_dialogs -q`
+- **STOP if:** the unit's driver is only connected after session start, so "reported" cannot be known when prompts are decided — report the ordering; do not move the connect.
+
+#### L8-5 · Recent inputs — sonnet
+- **Goal:** Y33, Y117(3); design §6 `.testerkit/`, §7.12.
+- **Files:** `src/testerkit/models/local_state.py` (create: `LocalState` with
+  `data_dir`, `recent`), `src/testerkit/store.py` (`load_local_state`,
+  `save_local_state` for `.testerkit/local.yaml`), `src/testerkit/prompts/core.py`,
+  `src/testerkit/api/dialogs/` (the dialog offers the list as a dropdown),
+  `src/testerkit/init.py` (`.gitignore` has `.testerkit/`), `tests/test_execution/test_recent_inputs.py` (create).
+- **Steps:** a prompt offers the last 3 values for its field, newest first,
+  plus "Enter new"; never for a serial. The file is read only when a prompt is
+  shown and written only after an answer. No expiry key. Nothing in it changes
+  a verdict.
+- **Do not:** store which-station or resource names there (Y62).
+- **Run:** `timeout 300 uv run pytest tests/test_execution/test_recent_inputs.py tests/test_dialogs -q`
+- **STOP if:** `.testerkit/local.yaml` already exists with a different shape (`data_dir` override) — keep that key working and report its reader.
+
+#### L8-6 · Calibration gate — sonnet
+- **Goal:** Y44, Y84, Y124; design §7.10.
+- **Files:** `src/testerkit/instruments/lifecycle.py` (`check_calibration`),
+  `src/testerkit/pytest_plugin/__init__.py` (`instruments`),
+  `tests/test_instruments/test_lifecycle.py`.
+- **Steps:** when the stamped phase requires `instruments_in_calibration`:
+  connect every non-mocked declared instrument (station roles and fixture
+  `instruments:`, shared multi-site roles included) before step 1; stop the
+  run when any has no calibration record, a past due date, an
+  instrument-reported date that conflicts with the record, or
+  `identity_source: none`; the error lists each role with the reason, the
+  requirement and its line. Not required = a warning only.
+- **Do not:** add a CLI override; let a profile loosen it.
+- **Run:** `timeout 300 uv run pytest tests/test_instruments/test_lifecycle.py tests/test_execution/test_phase_policy.py -q`
+- **STOP if:** connecting all instruments before step 1 conflicts with lazy connection in multi-site workers.
+
+#### L8-7 · `init --tier factory` phase policy; example 07 — haiku
+- **Files:** `src/testerkit/init.py` (factory `testerkit.yaml` gets the
+  `phases: production: require:` block with all five entries, one comment per
+  line, exactly as before/after §3.10), `tests/test_init.py`;
+  `examples/07-profiles/testerkit.yaml` (before/after §3.1).
+- **Run:** `timeout 300 uv run pytest tests/test_init.py -q`; examples chapter 07.
+- **Done when:** each tier's scaffold passes `pytest` with no hardware.
+
+#### L8-8 · Production docs and skills — sonnet (docs-writer)
+- **Pages:** `docs/tutorial/09-production.md` (rewrite),
+  `docs/how-to/execution/traceability.md`,
+  the hand-written `testerkit.yaml` part of `docs/reference/configuration.md`
+  (`phases:`, `required_inputs`, defaults), `docs/concepts/execution/outcomes.md`
+  (three limit states), `docs/reference/operator-ui/launch.md`.
+- **Skills:** `testerkit-profiles`, `testerkit-debug` (reading a requirement failure).
+- **Done when:** each page 0 critical; `tests/test_ai_surfaces_accuracy.py` passes.
+
+### 15.3 Phase L9 — Server, and the final gate
+
+#### L9-1 · Server reads the new config — sonnet — see S-4
+#### L9-2 · Server shows the new columns — sonnet — see S-5
+
+#### L9-3 · Onboarding pass — sonnet (docs-writer)
+- **Pages:** `docs/concepts/overview/tiers.md` (final, with links to every
+  level), `docs/tutorial/index.md`, `docs/how-to/index.md`,
+  `docs/concepts/configuration/index.md`, `docs/reference/index.md`,
+  `docs/reference/overview/skills.md`, `docs/reference/runtime/connect.md`,
+  `README.md`, `examples/README.md`, `src/testerkit/skills/README.md`,
+  `src/testerkit/skills/templates/project-instructions.md`.
+- **Also:** `ROADMAP.md` — move "Sequences for fine-grained execution control"
+  to Completed (no strikethroughs); `CHANGELOG.md` entry for the release.
+- **Done when:** each page 0 critical; a reader following `tiers.md` reaches every level's page.
+- **STOP if:** `CLAUDE.md` still names `catalog/`, sidecars or
+  `docs/reference/catalog/schema.md` — report the lines; the owner edits it.
+
+#### L9-4 · Whole-site read — sonnet
+- **Steps:** run the `docs-reader` agent over the rendered docs and the
+  `audit-coverage` agent over the corpus; file each finding against the page's
+  owner card; fix one page at a time with re-audit.
+- **Done when:** no critical finding remains; a flat "looks fine" report is re-run.
+
+#### L9-5 · Dead-code sweep — sonnet
+- **Steps:** for each retired name in design §11.1 run a grep over `src/`,
+  `tests/`, `examples/`, `scripts/`, `evals/` and delete what nothing uses
+  (models, helpers, tests of removed behaviour, schema files under any
+  generated `schemas/` folder). No behaviour change.
+- **Run:** `timeout 300 uv run pyright`; `timeout 300 uv run ruff check .`
+- **Done when:** the report lists every §11.1 row with "gone" or the file that still legitimately uses the word.
+- **STOP if:** removing something changes a test's outcome.
+
+#### L9-6 · Final gate — haiku
+- **Steps:** (1) the full suite in the G-1 chunks; (2) every examples chapter;
+  (3) for each tier: `testerkit init <scratch dir> --tier <tier>` then `pytest`
+  in it — exit 0, no hardware; (4)
+  `timeout 300 uv run python scripts/generate_reference_docs.py --all --check`;
+  (5) `timeout 300 uv run testerkit validate` in each example; (6) the server
+  suite in its chunks; (7) `timeout 300 uv build --wheel` and confirm the
+  shipped YAML and docs are inside.
+- **Done when:** everything is green and recorded in the progress log; §18 is signed for every phase.
+- **STOP if:** anything fails — report; do not fix inside this card.
 
 ---
 
-## 15. Phase 10 — CLI, MCP, HTTP, operator UI
+## 16. Verification plan
 
-Every MCP tool has an HTTP equivalent (project rule). MCP and HTTP names below
-follow the existing patterns because the design names only the CLI commands.
+| What | When | How |
+|---|---|---|
+| Targeted tests | every card | the card's **Run** line, under `timeout 300` |
+| Lint and types | every card | `ruff check`, `ruff format --check`, `pyright` |
+| Convention tests | every card that adds a test or touches `data/` | `tests/test_conventions.py` |
+| Server compatibility | every card with a server pair | §4.3; `tests/test_server_contract.py` |
+| Reference docs | every card touching models, events, CLI, options, routes | `scripts/generate_reference_docs.py --all`, then `--all --check` |
+| Skills | every card touching a skill, a doc path a skill cites, or a marker | `tests/test_ai_surfaces_accuracy.py`; `evals/check_grader.py` when a golden changes |
+| Examples | every card touching an example, `init`, or a loader | the chapter(s) through `tests/test_e2e/test_examples.py` |
+| `init` tiers | L0-1, L1-6, L2-8, L3a-11, L4-5, L7-7, L8-7 | `tests/test_init.py` (what is written) and `tests/test_e2e/test_init_tiers.py` (scaffold, then `pytest` in it; run with `-o addopts=""`) |
+| User docs | every docs card | per page: docs-writer → audit-coordinator → fix → re-audit to 0 critical |
+| Phase gate | end of each phase | the gate card, or the phase's listed chunks, plus the §18 checklist |
+| Independent check | end of each phase | a separate reviewer agent re-runs the phase's Run lines and reads each diff against its card |
+| Full suite | once, L9-6 | G-1 chunks, both repos |
 
-### P10-1 · CLI: `sequences list`, `profiles list`, `profiles show` — sonnet
-- **Goal:** §4 "Listing", Y18 C5.
-- **Create:** `src/testerkit/cli/sequences_cmd.py` and `src/testerkit/cli/profiles_cmd.py`, registered in `cli/__init__.py` like `station`. Commands, exactly:
-  `testerkit sequences list [--test-phase]`,
-  `testerkit profiles list [--test-phase] [--sequence]`,
-  `testerkit profiles show <name> --sequence <id>`.
-- **Behaviour:** `sequences list` — id, step count; with `--test-phase`, only sequences that some profile with that `test_phase` lists. `profiles list` — name, `test_phase`, sequences; filters by phase and by sequence. `profiles show` — the resolved sequence after `apply_profile` (P5-1), one row per step field with its **origin** (`code`, `sequence`, `calling step`, `step`, `profile`), followed by the vector preview line (P3-8) for each step that has sweeps. Each command takes `--json` like `testerkit instrument list`.
-- **Service functions:** put the logic in `execution/sequences.py` (`list_sequences_for_phase`, `list_profiles`, `resolved_view(sequence_id, profile_name) -> ResolvedView` model) so MCP and HTTP reuse it.
-- **Not printed:** the mode and retry grain per step (§8).
-- **Tests:** `tests/test_cli/test_sequences_profiles.py` with `click.testing.CliRunner` against a `tmp_path` project.
-- **Run:** `timeout 300 uv run pytest tests/test_cli/test_sequences_profiles.py -q`
-- **Docs:** regenerate reference docs (`cli.md`).
-- **STOP if:** "origin" cannot be produced without recording it during resolution — then add an origin map to `ResolvedStep` in P3-3/P5-1's module and say so.
+**Page ownership** — each user page is rewritten by exactly one card (N/D
+token fixes aside), so no page is audited from scratch twice:
 
-### P10-2 · MCP — sonnet
-- **Change:** `mcp/tools.py` `_list_entities` / `_get_entity`: add types `sequence` and `profile` (`testerkit_project(action="list"|"get", type=…)`), and `action="resolve"` taking `id=<profile>` and `sequence=<id>` returning `resolved_view(...)`. `schema_tool`: `sequence` and `profile` come from `SCHEMA_MAP` already. Update the tool docstrings in `mcp/server.py`.
-- **Tests:** extend the MCP tool tests (find them with `timeout 300 grep -rln "testerkit_tool\|_list_entities" tests`).
-- **Run:** the files that grep finds, under `timeout 300 uv run pytest … -q`.
-- **STOP if:** `testerkit_project` has no place for a `resolve` action without changing its signature — report the signature.
-
-### P10-3 · HTTP — sonnet
-- **Change:** `api/app.py`: `GET /sequences`, `GET /sequences/{sequence_id}`, `GET /profiles`, `GET /profiles/{name}`, `GET /profiles/{name}/resolved?sequence=<id>`, modelled on `/stations` and `/stations/{station_id}`; response models in `api/responses.py`.
-- **Tests:** `tests/test_api/test_sequences_profiles_api.py` with FastAPI's `TestClient`.
-- **Run:** `timeout 300 uv run pytest tests/test_api -q`
-- **Docs:** regenerate reference docs (`api.md`).
-
-### P10-4 · Operator UI — sonnet
-- **Change:** `ui/pages/profiles/list.py` and `detail.py`: remove the Extends and Facets columns, `_resolve_extends_chain` and the chain card; show `test_phase`, sequences, fixture, station type; the detail page shows the resolved view for a sequence picked from a dropdown above the content, with the choice mirrored in the URL. `ui/shared/services.py`: the profile row model loses `extends` / `facets`. `ui/pages/instruments/*` and `ui/pages/stations/*`: field renames from P7-2 and P7-3 only.
-- **Rules:** `page_layout`, `page_header`, `data_table`, `format_datetime`; a real empty state (‡ "No profiles yet. Add a file under profiles/ — see the profiles guide."); no new sidebar entry (the design names no sequences page).
-- **Tests:** no profile tests exist under `tests/test_ui/` today; add `tests/test_ui/test_profiles_service.py` for the row model in `ui/shared/services.py`. Then run the app and check both pages with Playwright (snapshot + console errors).
-- **Run:** `timeout 300 uv run pytest tests/test_ui/test_profiles_service.py tests/test_ui/test_ui_surface.py -q`
-- **Docs:** `docs/reference/operator-ui/profiles.md`, `docs/how-to/overview/operator-ui-tour.md`, screenshots via `scripts/regenerate-ui-screenshots.py`.
-- **STOP if:** the launch page needs a sequence picker to be useful — the design does not ask for one; report it as a gap.
-
----
-
-## 16. Phase 11 — User docs, examples, skills
-
-Each page: write (docs-writer agent, claims checked against source), audit
-(`audit-accuracy`), fix to zero critical, then the next page. Skills are
-single-sourced on the shipped docs, so pages come before skills.
-
-### P11-1 · New and rewritten pages — sonnet (docs-writer), one page per run
-In this order: `docs/how-to/execution/sequences.md` (new: file, step, params, sweeps, requires, on_fail, roles, sub-sequences, bare runs; simple form first, Y2); `docs/how-to/execution/profiles.md` (rewrite); `docs/how-to/execution/vector-expansion.md` (done in P1-8; add sequence sweeps); `docs/how-to/execution/limits.md`; `docs/how-to/execution/operator-prompts.md`; `docs/how-to/execution/spec-driven-testing.md` (part identity); `docs/how-to/configuration/configuring-stations.md`; `docs/concepts/configuration/index.md`, `stations.md`, `fixtures.md`, `parts.md`; `docs/concepts/execution/step-hierarchy.md`; `docs/tutorial/04-limits.md`, `05-configuration.md`, `09-production.md`; `docs/reference/pytest/markers.md`; `docs/integration/runtime/pytest-existing.md`. Add the new page to the how-to index.
-- **Find stale text first:** `timeout 300 grep -rlniE "sidecar|facets|extends:|--part|catalog_ref|stations/types|linspace" docs --include=*.md` excluding `docs/_internal/`.
-
-### P11-2 · Examples — sonnet, YAML edits haiku
-- `examples/04-sidecar-markers` → a sequence example: `sequences/<id>.yaml` replaces `tests/test_rail.yaml`; rename the folder only if the owner says so (the README index and docs link to it).
-- `examples/06-station-catalog`, `07-profiles`, `12-parallel-sites`: sidecar → sequence; `07-profiles/profiles/*.yaml` to the new shape (`rail_family.yaml` existed only as an `extends` parent — its content moves to the sequence steps); station role keys per P7-2.
-- Each example still passes on a clean machine: `timeout 300 uv run pytest examples/<name> -q` for every changed example.
-- Update `examples/README.md` and each example's `README.md`.
-
-### P11-3 · Generated reference and drift check — haiku
-- `timeout 300 uv run python scripts/generate_reference_docs.py --all`
-- `timeout 300 uv run pytest tests/test_ai_surfaces_accuracy.py tests/test_schemas.py -q`
-- Commit in the foreground so the `reference-docs-drift` hook runs.
-
-### P11-4 · Skills — sonnet
-- `src/testerkit/skills/testerkit-profiles/SKILL.md` (uses `--part` as a facet today), `testerkit-tests`, `testerkit-stations`, `testerkit-parts`, `testerkit-sites`, `testerkit-mocks`, `templates/project-instructions.md`, `README.md`: point at the updated pages; remove sidecar, facet, `extends`, `--part`, `catalog_ref` usage. The MCP prompt text in `mcp/server.py` gets the same pass.
-- **Run:** `timeout 300 uv run pytest tests/test_ai_surfaces_accuracy.py -q`
-- Then one `docs-reader` pass over the rendered docs; fix what it finds page by page.
-
----
-
-## 17. Phase 12 — Retirements
-
-### P12-1 · Sidecars retire — BLOCKED (G-O11)
-- **Goal:** §3.9, Y15.
-- **Why blocked:** `testerkit init` scaffolds a test plus a sidecar (`src/testerkit/init.py`, the Tier 0/1 scaffold writing `tests/test_smoke.yaml`). What it writes instead is open row O11.
-- **When unblocked:** delete `execution/sidecar.py`'s `load_sidecar`, `merged_test_entry`, `_merge_*` helpers (move `resolve_limit` / `_resolve_single` to `execution/limits.py` unchanged); delete `execution/cascade.py`; `SidecarConfig`, `TestEntry.tests` and `TestEntry.runner` if nothing else uses them; the sidecar branches of `_cascade_for_item` and `_cascade_parametrize_for_metafunc`; `"sidecar"` in `schema_export.py`; convert the test files that use sidecars (30 files mention them: `timeout 300 grep -rlni sidecar tests`) to one-step sequences; `tests/test_execution/test_markers_sidecar.py` becomes sequence tests. No migration tool (no users).
-
-### P12-2 · Dead-code sweep — sonnet
-- After phases 3–10: `timeout 300 grep -rnE "facets|extends|station_type_template|test_node_aliases|test_node_configs|prompt_for_serial|profile_facets" src tests` — everything left is either removed or reported. Run the `design-review` skill on `src/testerkit/execution/` and `src/testerkit/pytest_plugin/` and hand its findings to the owner; fix nothing it finds without a decision.
-
-### P12-3 · `mock_instruments` leaves `testerkit.yaml` — BLOCKED (G-A4)
-- **Goal:** §6 ("becomes a run mode (CLI flag or `pytest.ini`)").
-- **When unblocked:** remove `ProjectConfig.mock_instruments`; `mocks_active` (`pytest_plugin/helpers.py`) drops step 3 of its resolution; 21 files under `examples/` mention it and `init.py` writes it — each `testerkit.yaml` that sets it moves to `addopts = --mock-instruments` in its `pytest.ini`.
-
-### P12-4 · Final gate — haiku
-Run, each under `timeout 300`, and report every failure without fixing:
-- `uv run ruff check .` and `uv run ruff format --check .`
-- `uv run pyright`
-- `uv run python scripts/generate_reference_docs.py --all` followed by `git status --short docs/reference` (must be clean)
-- the suite in chunks: `uv run pytest tests/test_config tests/test_instruments -q`; `uv run pytest tests/test_execution -q -x` (split by `-k` halves if it exceeds the limit); `uv run pytest tests/test_data -q`; then the remaining top-level `tests/test_*` folders and files in groups that fit.
-- every example: `uv run pytest examples/<name> -q`.
-
----
-
-## 18. Review checklist (coordinator, after every phase)
-
-Read every diff. A "no" on any line sends the card back.
-
-1. **Plan adherence.** Does the diff contain only what its card lists? No extra YAML keys, flags, env vars, model fields, events, columns, CLI commands, fixtures or helper abstractions. Every deviation is escalated to the owner before anything else.
-2. **Names.** Every user-visible name appears in `config-design.md`. Each ‡ error text was shown to the owner.
-3. **Scope.** Nothing from design §8 or §9 crept in. Gated parts are still rejected or untouched, exactly as the card says.
-4. **No test-code API change (Y49)** beyond the three listed in section 1: no new markers besides `testerkit_params`, no new fixtures for tests, `context.connections`, `pins`, `routes`, `fixture_manager` untouched.
-5. **Reuse.** The card's "Reuse" items were used; no second copy of generator expansion, comparator logic, marker application, the class-container mechanism, lock files, or the `fixture_id` column path.
-6. **Pydantic and the store.** New shapes are models; no raw dicts across function boundaries; no `yaml.safe_load` / `yaml.dump` outside `store.py`; new file kinds are registered in `FILE_LOADERS`, `detect_file_type`, `SCHEMA_MAP`, `GLOB_MAP`.
-7. **Errors.** Each new failure names file, field and fix (`ConfigError`); nothing that the design says is an error only warns, and the named warnings (unbound param, synonym, near-synonym, uncovered range outside production) only warn.
-8. **Tests target the change.** Each behaviour in the card has a test that fails without the change. No `tmp_path` daemon, no `--data-dir` to pytester, unique identifiers, no flaky or skip markers, `tests/test_conventions.py` green.
-9. **Data.** New columns and struct fields are additive and nullable; old files read back null; events stay the source and the projection is derived; in-flight and materialized columns match.
-10. **Docs.** The card's pages are updated and audited one at a time; generated reference docs regenerated, not hand-edited; examples run; skills point at the pages.
-11. **Hygiene.** `ruff`, `pyright` clean; top-level imports; no comments narrating removals; no compatibility aliases; commit made in the foreground with hooks.
-12. **One independent check.** Before telling the owner a phase is done, a separate reviewer agent (not the builder) re-runs the card's commands and reads the diff against the card.
-
----
-
-## 19. Not planned, and why
-
-| Design item | Reason |
+| Card | Pages |
 |---|---|
-| §5.5 wiring `expr`, `lookup`, `steps` | `steps` uses `below:` (O15); the design gives no evaluation rule for `expr`. Needs an owner spec. |
-| §5.2 bands, §5.3 units | Cards P2-3, P2-4 exist but are blocked (O7, O14). |
-| §5.3 synonym autofix and CI-error mode; pint | O7. |
-| §5.4 net driver-contention check | O7. |
-| §3.3 / §3.7 a YAML step calling a class | O7. |
-| §3.6 `gate:` | O8 (card P4-3 blocked). |
-| §3.8 "a missing sequence may become an error in production" | Conditional ("if operators misuse it"); not a decision. |
-| `testerkit match` CLI | §6 states it is not built; it does not say to build it. |
-| `testerkit init` writing a sequence | O11. |
-| A launch-page sequence picker; a sequences UI page | Not in the design. |
-| `options` on asset records | Mentioned, no shape given. |
-| Inline `profiles:` in `testerkit.yaml` | The design says profiles are files; it does not say the inline form goes. Left as is. |
-| Catalog files outside this worktree (the design's "~309 lists", "102 names") | Not in this worktree; migration is O5 (E4). |
-| Fixture `instrument:` → `role:`, sites stating only differences, wiring-check step, folder layout | AD14, AD15, AD16, AD22. |
+| F-10 | how-to `profiles.md` (addopts, tip only), `limits.md` (one-sided), reference `markers.md` (lengths, marks order) |
+| D-10 | reference `data/parquet-schema.md`, `events-schema.md`, `channels-schema.md`, `outputs.md`; concepts `step-hierarchy.md`, `step-manifest.md`, `data/event-log.md` |
+| L0-3 | tutorial `quickstart`, `01`, `02`, `03`, `04`, `index`; concepts `overview/tiers.md`; `overview.md` |
+| L1-8 | concepts `stations.md`; how-to `mock-mode.md`, `custom-drivers.md`; reference `operator-ui/stations.md` |
+| L2-9 | concepts `parts.md`; tutorial `06`; how-to `spec-driven-testing.md`, `limits.md`; reference `operator-ui/parts.md` |
+| L3a-12 | how-to `sequences.md` (new), `vector-expansion.md`, `writing-tests.md`, `test-context.md`; concepts `execution/sequences.md` (new); tutorial `05`; reference `markers.md`, `configuration.md` (hand-written), `operator-ui/tests.md` |
+| L3b-7 | how-to `operator-prompts.md`; concepts `outcomes.md`; reference `operator-ui/live.md` |
+| L4-6 | concepts `fixtures.md`; how-to `multi-uut-testing.md`, `traceability.md` (columns); tutorial `13`; reference `operator-ui/fixtures.md` |
+| L5-6 | reference `instruments/*`; how-to `instruments/*`; concepts `capabilities.md`; tutorial `08`; reference `operator-ui/designer.md` |
+| L6-10 | how-to `configuring-stations.md`; tutorial `07`; integration `runtime/instruments.md`; reference `operator-ui/instruments.md` |
+| L7-8 | how-to `profiles.md`; reference `operator-ui/profiles.md` |
+| L8-8 | tutorial `09`; reference `operator-ui/launch.md` |
+| L9-3 | index pages, `README.md`, `examples/README.md`, skills README |
 
-## 20. What was not verified
+A page listed under two cards is extended by the later one (a new section),
+not rewritten; the later card re-audits the whole page.
 
-- **Pytest behaviour in Phase 0** — that `pytest.Function.from_parent(..., callobj=…)` under a custom `pytest.File` gets fixtures injected, and that `pytest_pycollect_makeitem` can substitute a wrapped callable, is from memory of pytest's public API. Proving it is the purpose of Phase 0.
-- **Whether deselected items can be re-added** for `requires` (P4-1) with public API.
-- **`config.invocation_params`** exposing "no test paths were given" (P3-4).
-- **Line numbers** are not cited; functions are named instead. Every named module, class and function was found by reading or grep on 2026-11-18, except: the exact set of `.range.min/.max` readers (P2-1 gives the grep), the in-flight instrument row builders (P7-5 gives the grep), the MCP tool tests' location (P10-2 gives the grep), and the names of tests inside `tests/test_ui/`.
-- **Switch tests 1–5** describe today's behaviour from reading source; none was run (the research note says the same).
-- **The research note** `.tmp/yaml-sweep/fable-asset-model.md` lives in the main checkout, is git-ignored and may disappear; the two error texts and the 16-test list are copied into Phase 8 for that reason.
-- **Card time and size** were not estimated.
-- **The cloud server** (`testerkit-server`) was not read; P9-1 and P6-5 add run columns it will eventually store.
+---
+
+## 17. `testerkit-server` hand-off
+
+The server repo is private; these cards run in its own worktree and follow its
+own `CLAUDE.md` (the server mirrors the local data story; grain and identity
+are imported from testerkit, never restated). No card deploys anything, runs a
+billed BigQuery job, or changes a Firestore index in a live project — those
+are owner-approved cloud operations outside this plan.
+
+| Card | Paired with | Files (in `testerkit-server/`) | Work |
+|---|---|---|---|
+| S-0 | every card whose pair says S-0 | — | Run the server's targeted suite against the staged testerkit tree (what the hook runs). No change expected; a failure is a STOP on the testerkit card. First use: record the server suite's chunk list and timings. |
+| S-1 | N-1 … N-4 | `testerkit_server/config_scan.py`, `tests/` for it | The scan reads project `instruments/` through `find_catalog_dirs` and still skips the bundled root; definitions carry no `id` key in their dump (use the returned id); kind names `instrument` / `asset`. |
+| S-2 | D-1 … D-4, D-6, D-7 | `testerkit_server/runs_backend.py`, `firestore_serving.py`, `firestore_store.py`, `firestore_indexes.py`, `metric_views.py`, `metrics_views_parity.py`, `query_service.py`, `menus_serving.py`, `bq_loader.py`, `bq_schema.py`, `saas_app.py`, `app.py`, `run_ingest.py`, `steps_backend.py`, `measurements_backend.py`, `facts_derive.py`, `test_scan.py`; `web/lib/server-data.ts`, `web/lib/run-detail-map.ts`, `web/lib/demo-data.ts`, `web/lib/live/live-rows.ts`, `web/lib/live/live-list.ts`, `web/app/runs/`, `web/app/page.tsx`, `web/app/measurements/`, `web/app/tests/`, `web/components/`; `tests/` | Apply the phase-D rename table wherever the server names a column or field itself (most shapes are imported and follow). First/latest key = `(uut_part_number, uut_serial_number, test_phase, sequence_id)`. Old-epoch objects are refused the same way the local store refuses them. `test_scan.py` keeps `step_path` as the join. |
+| S-3 | D-5 | `testerkit_server/channels_backend.py`, `channels_firestore.py`, `live_channels.py`, `channels_display.py`; `web/lib/live/live-channels.ts`, `web/app/channels/` | Channel column `resource` → `instrument_resource_name`. The files table's `resource` column waits on GAP-2. |
+| S-4 | L7-1, L9-1 | `testerkit_server/config_scan.py`, `config_cache_firestore.py`, `saas_app.py` (`/config/*`); `web/app/profiles/`, `web/app/instruments/`, `web/app/fixtures/`, `web/components/ConfigDetailTabs.tsx` | Config pages read the new shapes: profiles (flat keys, `sequence`, `steps` by path), instrument definitions, fixtures; add sequences to the scan only if the existing config model has a kind for them — otherwise STOP and report. |
+| S-5 | L9-2 | `web/app/runs/`, `web/app/runs/[runId]/page.tsx`, `web/lib/server-data.ts` | Show `sequence_id`, `profile_id`, `*_definition` + `*_serial_number`, `uut_identity_source`, `step_type`; group first/latest by sequence. |
+
+Every S card: targeted tests with `timeout 300`; STOP if the server would have
+to restate a key or shape that testerkit should export instead — report it and
+add the export on the testerkit side under the paired card.
+
+---
+
+## 18. Coordinator review checklist
+
+Read every diff. A "no" on any line sends the card back. Any deviation goes to
+the owner before anything else.
+
+**Every phase**
+
+1. **Plan adherence.** The diff holds only what its card lists: no extra YAML
+   keys, flags, env vars, model fields, events, columns, commands, fixtures,
+   pages or helpers. Nothing from design §9 crept in. Each GAP line is still
+   untouched.
+2. **Names.** Every user-visible name is in the design, §5, or a ‡ text; each ‡
+   text was shown to the owner.
+3. **No reinvention.** The named helper was reused, with no second copy:
+   - reading / writing YAML → `store.read_yaml`, `store.dump_yaml`, `_write_model`
+   - errors → `ConfigError`, `did_you_mean`, `validation._format_validation_error`
+   - `base:` and every keyed-map override → `merge_definition`, `_load_with_inheritance`
+   - bounds → `check_bound_sides`, `_COMPARATOR_CHECKS`, `describe_bound`
+   - bands → `select_band`
+   - config → marks → `apply_entry_markers`
+   - group rows and outer loops → the class-container mechanism (`_ensure_class_container`, `_reorder_class_sweep_items`)
+   - prompts → `prompts.ask`, `PromptConfig`, the dialog manager
+   - limits → `resolve_limit`, `derive_limit`
+   - selection announcements → `add_selection_line`
+   - locks → `instruments/locks.py`
+   - generated text → `scripts/generate_reference_docs.py` markers
+   - queries → `RunsQuery`, `StepsQuery`, `MeasurementsQuery`
+4. **CLAUDE.md.** Pydantic models across function boundaries; `model_dump()`
+   only at write boundaries; all YAML through the store; top-level imports; no
+   per-test daemon; no hard-coded `platformdirs`; UI primitives and rules;
+   generated blocks not hand-edited.
+5. **Errors.** Each new failure names file, field and fix; nothing the design
+   calls an error only warns; only the four named warnings warn.
+6. **Tests.** Each behaviour has a test that fails without the change; unique
+   identifiers; no `tmp_path` daemon; no skip / flaky; conventions green.
+7. **No compatibility residue.** No alias, dual key, deprecation path or
+   comment narrating a removal.
+8. **Docs.** The card's pages were written one at a time with an audit report
+   at 0 critical each; examples run; skills pass the accuracy test.
+9. **Process.** Commands under five minutes; commit made in the foreground
+   with hooks; server pair committed; no `rm`, no `pkill -f`, no ad-hoc script.
+10. **Independent check.** A reviewer agent that did not build the phase re-ran
+    the Run lines and read the diffs against the cards.
+
+**Per phase — also check**
+
+| Phase | Check |
+|---|---|
+| G | Nothing merged; the spike used no private pytest API; G-6's list was shown to the owner. |
+| F | No key or folder was renamed; the assertion-pass hook still fires; profile `markexpr` / `keyword` untouched. |
+| N | Python imports of `testerkit.instruments.*` unchanged; the wheel holds the shipped YAML; asset schema untouched. |
+| D | Schema is final — every column of before/after §2.10 exists; in-flight and materialized columns match; both `InstrumentConnected` emissions remain; stamps `0.2` only on runs, event catalog, channels. |
+| L0 | Bringup writes no sidecar and no station; `pytest` passes in a fresh scaffold. |
+| L1 | `hostname` / `location` still on the station (they move in L6-5); `merge_definition` is the only merge added. |
+| L2 | `expand.py` untouched; no pint; band checks error rather than warn; G-6 differences approved. |
+| L3a | The proven route only; no generated modules; no by-name value flow; `marks:` absent from examples, `init`, tutorial and skills. |
+| L3b | One default `on_fail` for every step type; stand-ins are judged; no nominal fallback. |
+| L4 | No `requires_fixture` key; no auto-pick among several fitting fixtures; switch keys use the resource name, never the role. |
+| L5 | Identity mismatch stops in `development` too; manufacturer never compared; no uncertainty logic. |
+| L6 | No role-name join anywhere; assets optional; `init` writes none; `station setup` writes no wrapper keys. |
+| L7 | One profile, one sequence; no nested `steps:`; nothing pytest-related in a profile or `testerkit.yaml`. |
+| L8 | Policy is repo-wide only; requirements follow the stamped phase; auto-confirm supplies no identity value. |
+| L9 | Server repo holds no restated key or shape; no cloud operation was run. |
+
+---
+
+## 19. Owner gates and gaps
+
+**Owner gates: none.** Every design decision is made (design §10).
+
+**Gaps found — owner decision needed.** Each blocks only the line named; the
+cards leave that line untouched and do not choose.
+
+| # | Gap | Evidence | Blocks |
+|---|---|---|---|
+| GAP-1 | **Command and route spelling.** The design writes `testerkit station setup` / `station check` / `fixture setup` / `fixture check` (singular group, Y68, Y126) and `testerkit stations list`, `sequences list`, `profiles list` (plural group, Y56, Y18). Following both literally gives two groups, `station` and `stations`. Separately, no row names the HTTP paths that today sit under `/instruments/catalog/…` and `/instruments/assets…` (Y87 covers CLI commands and MCP kinds only), and the folder rule would put definitions at `/instruments/{id}` beside the existing `/instruments/types`. | Y56, Y68, Y126, Y18, Y87, Y117(8); `src/testerkit/api/app.py` | The plural/singular choice in L1-4, L6-8, L6-9 (cards use the design's literal names meanwhile); the four HTTP paths in §5.4 (unchanged meanwhile). |
+| GAP-2 | **File-artifact `resource` field.** Y57 lists "cloud files column" under `resource_name`; Y102 names the identically shaped channel field `instrument_resource_name` because it sits beside `instrument_role`. The local file record (`FileArtifactMetadata.resource`, beside `instrument_role`) is named by neither row. | Y57, Y102; `src/testerkit/data/files/models.py:50-51`; `testerkit-server/testerkit_server/files_backend.py` | The file-record rename in D-5 / S-3 and whether `FILES` joins the epoch bump in D-6. |
+| GAP-3 | **Vector events and the discovered-steps list.** Y113 says step events drop the code-identity fields (`node_id`, `file`, `module`, `class_name`, `function`). `VectorStarted.node_id`, `VectorEnded.node_id` and the per-item keys of `StepsDiscovered.items` (the same five names plus markers) are not step events and are not named. | Y113, Y76; `src/testerkit/data/events.py:654-726` | Those three shapes in D-2. |
+| GAP-4 | **A class's group row.** Y76 adds `step_type` (`test` / `sequence` / `prompt`) and `step_target`; before/after §4.2 gives values for a class *method* in a plain pytest run but not for the class's own group row. Y13 ("a class is a sequence written in code") suggests `sequence` with the class's node id, but no row says so. | Y13, Y76; before/after §4.2 | `step_type` / `step_target` on class container rows in D-2 (null meanwhile). |
+| GAP-5 | **`--sequence` together with explicit test paths.** Y21 says a sequence applies with `--sequence`, or with no test paths and `default_sequence`. It does not say what `pytest --sequence buck tests/test_x.py` does (error, ignore the paths, or run both). `-k` with a sequence is covered (Y8). | Y21, Y8, Y119 | One rule and its test in L3a-3. |
+
+---
+
+## 20. Risks, open-for-build, not planned
+
+**Prototype and verify-during-build items** (design §10, each placed):
+
+| Item | Card |
+|---|---|
+| Prototype gate: two instances = two steps; `params` over a code default; installed-package step | G-2 … G-7 |
+| Today's `base:` merge vs Y78 (parts and instrument definitions) | G-6, then L1-2, L2-2, L5-2 |
+| Duplicate-key check before profiles rely on dict keys | F-2 |
+| Shipped names-and-units file before the checks | L2-4 before L2-5, L2-6 |
+| `pydantic>=2.5` on PyPI before bumping | G-1, L3b-1 |
+| Wheel includes the shipped YAML; loader skips code subfolders | G-1, N-3, L9-6 |
+| Old data across the epoch | D-6 (refused cleanly; no adapter) |
+| Switch protection: tests first | L4-7 |
+| Fixture `pins` through `base:` for the fit check | L4-3 |
+| Fixture selection and the station single-file step | L4-4, L1-4 |
+| Canonical types, `scaffold`, datasheets skill fast path | L5-1, L5-5 |
+| Session-line wording | L1-4 and the later selection cards (‡) |
+| Both auto-answer paths | L3b-5 |
+
+**Risks**
+
+1. **Commit cost.** The pre-commit hook runs the whole suite and the server
+   gate; if G-1 shows more than five minutes the owner decides how commits are
+   made (§4.5).
+2. **The `node_id` join.** Markers, retry rollup and not-started detection key
+   on it today. D-2 depends on G-3's table; if no key covers all three, D-2
+   stops.
+3. **Deselected requirements.** L3b-2 needs to restore items pytest deselected;
+   unproven with public API.
+4. **"No test paths were given."** L3a-3 needs it from pytest's public config.
+5. **Unit-reported identity timing.** L8-4: the unit's driver may connect after
+   prompts are decided.
+6. **Served switches.** L4-8: how the command gate travels through the
+   instrument server's remote proxy was never designed.
+7. **Names-and-units contents.** L2-4 authors data (‡); the 102-name source is
+   a git-ignored research note in the main checkout.
+8. **Where the vector preview prints.** L3a-7 puts it in `testerkit validate`
+   output and L7-6 in `profiles show`; the design fixes the content, not the
+   place (‡).
+9. **Example and docs folder names.** `04-sequence`, `06-station-instruments`,
+   `docs/reference/instruments/`, `docs/how-to/instruments/` are chosen here
+   because the old names use retired words; the coordinator may change them
+   before L3a-11 / L5-5 run.
+10. **Config outside this repo.** `testerkit-sample-monorepo`, `litmus-internal`
+    and any starter repo hold old-shape files that will fail to load. There is
+    no migration tool (Y71); migrating them is not in this plan.
+11. **`CLAUDE.md`** names `catalog/`, `docs/reference/catalog/schema.md`,
+    sidecars and a three-tier examples layout. Agents report the lines (D-10,
+    L5-5, L9-3); only the owner edits it.
+12. **Cloud operations.** BigQuery tables, Firestore indexes and deploys for
+    the server side are owner-approved operations after L9; the plan stops at
+    green suites.
+13. **Design page vs log.** Two places where the design page lags the log are
+    resolved by the later-row rule (§3, end); if the owner prefers the page's
+    wording, L6-5 and D-6 change.
+
+**Not planned, and why**
+
+| Item | Reason |
+|---|---|
+| Everything in design §9 (test-code pass; ROADMAP Later rows) | Deferred by Y49, Y86 and the rows cited there |
+| Python generator helpers (`linear()` in test code); changes to `src/testerkit/expand.py` | Y117 |
+| Internal renames with no user-visible effect (`models/catalog.py`, `load_catalog_entry`, `find_catalog_dirs`, `execution/sidecar.py`, `PinRole`) | Y87: internal names unchanged unless user-facing |
+| A sequences page or a sequence / profile picker in the operator UI | No row; `default_sequence` and `default_profile` cover operator runs; `LaunchRequest.test_profile` stays |
+| `LaunchRequest.station_id` rename | No row names it |
+| Env vars for `--sequence`, `--no-sequence`, `--station-serial` | No row names one |
+| A config migration tool | Y71 |
+| Asset `options`; `expr` limits; pint; synonym autofix; driver-contention check; inline loop steps; YAML step calling a class; `always:` cleanup; `step_description` column; `testerkit.definitions` entry point | ROADMAP Later (Y107, Y81, Y86, Y88, Y20, Y110, Y116) |
+| Step-instance fingerprint or stored resolved config on the run | Old E3 remainder; no row adopts it |
+
+---
 
 ## 21. Progress log
 
 | Date | Card | Who | Result |
 |---|---|---|---|
-| 2026-11-18 | — | planner | Plan drafted; awaiting owner approval and gate answers. |
+| 2026-11-23 | — | planner | Plan rewritten against Y1–Y132; awaiting owner approval. 5 gaps listed in §19. |
