@@ -243,3 +243,44 @@ def test_at_least_one_doc_citation_found() -> None:
     """Sanity check on the scanner itself: skills reference shipped docs
     heavily — if this drops to zero, the citation regex broke, not the docs."""
     assert len(_CITED_DOC_PATHS) > 5
+
+
+# ── Every fenced ``yaml`` block under docs/ loads through the strict reader ────
+
+_PUBLIC_DOCS = Path(__file__).resolve().parent.parent / "docs"
+_YAML_FENCE_RE = re.compile(r"^```yaml[ \t]*\n(.*?)^```[ \t]*$", re.MULTILINE | re.DOTALL)
+
+
+def _fenced_yaml_blocks() -> list[tuple[str, str]]:
+    """``(file:line, text)`` for each fenced ``yaml`` block outside ``docs/_internal``.
+
+    A block whose info string is ``yaml invalid`` (a page showing a deliberately
+    broken file) does not match the pattern and is skipped.
+    """
+    blocks: list[tuple[str, str]] = []
+    for md in sorted(_PUBLIC_DOCS.rglob("*.md")):
+        if "_internal" in md.relative_to(_PUBLIC_DOCS).parts:
+            continue
+        text = md.read_text()
+        for match in _YAML_FENCE_RE.finditer(text):
+            line = text.count("\n", 0, match.start()) + 1
+            blocks.append((f"{md.relative_to(_PUBLIC_DOCS)}:{line}", match.group(1)))
+    return blocks
+
+
+def test_fenced_yaml_blocks_in_docs_load(tmp_path: Path) -> None:
+    """A fenced ``yaml`` block in the public docs loads with ``store.read_yaml``.
+
+    A repeated key at one level is a load error, so a page cannot show it as working.
+    """
+    from testerkit.store import read_yaml
+
+    failures: list[str] = []
+    for where, text in _fenced_yaml_blocks():
+        path = tmp_path / "block.yaml"
+        path.write_text(text)
+        try:
+            read_yaml(path)
+        except Exception as exc:
+            failures.append(f"{where}: {str(exc).splitlines()[0]}")
+    assert not failures, "fenced yaml blocks that do not load:\n" + "\n".join(failures)

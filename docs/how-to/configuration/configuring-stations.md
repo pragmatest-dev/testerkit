@@ -94,15 +94,15 @@ The fixtures are session-scoped — TesterKit connects each instrument once and 
 
 ```yaml
 resource: "TCPIP::192.168.1.100::INSTR"
-resource: "TCPIP::192.168.1.100::5025::SOCKET"  # With port
-resource: "TCPIP::dmm.lab.local::INSTR"  # DNS name
+# With port:  resource: "TCPIP::192.168.1.100::5025::SOCKET"
+# DNS name:   resource: "TCPIP::dmm.lab.local::INSTR"
 ```
 
 ### GPIB
 
 ```yaml
 resource: "GPIB0::5::INSTR"   # Board 0, address 5
-resource: "GPIB1::12::INSTR"  # Board 1, address 12
+# Board 1, address 12:  resource: "GPIB1::12::INSTR"
 ```
 
 ### USB
@@ -116,7 +116,7 @@ resource: "USB0::0x2A8D::0x0101::MY12345::INSTR"
 
 ```yaml
 resource: "ASRL/dev/ttyUSB0::INSTR"  # Linux
-resource: "ASRLCOM3::INSTR"          # Windows
+# Windows:  resource: "ASRLCOM3::INSTR"
 ```
 
 ## Mock Mode Configuration

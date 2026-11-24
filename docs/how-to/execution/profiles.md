@@ -21,24 +21,36 @@ know how to write a profile — same shape, session scope.
 
    ```yaml
    facets: {test_phase: validation}
-   runner:
-     addopts: "-x -vv"
+   sweeps:
+     - {vin: [5.0]}
    ```
 
-2. Run `pytest --test-phase=validation`.
+2. Run `pytest --test-phase=validation -x -vv`.
 
 The file's stem (`validation`) is the profile name. The `facets:` block
 declares the selection tags that `--test-phase=validation` must match.
-Bare `pytest` with no flags runs on `default_profile` from `testerkit.yaml`
-(or no profile if none is declared).
+Bare `pytest` with no flags runs on `default_profile` from `testerkit.yaml`.
+When profiles exist and `default_profile` is not set, bare `pytest` runs with
+no profile and the report header prints a tip:
+
+```cli
+testerkit: no profile (available: production, validation — use --test-profile <name>)
+```
+
+A project with no profile files prints no tip. `--no-test-profile` also
+suppresses it.
+
+Profiles do not carry pytest options (`-x`, `-vv`, `-n`, `--junitxml`). Pass
+those on the command line, or set project-wide ones in `pytest.ini` or
+`pyproject.toml` (see [Pytest options](#pytest-options)).
 
 ## Why profiles?
 
 Hardware test suites run the same tree under many conditions:
 
-- Validation: one voltage, one temperature, fail-fast, skip slow tests.
+- Validation: one voltage, one temperature, skip slow tests.
 - Production: full vectors, corner temperatures, retries on flaky cases.
-- Debug: single test, verbose, `-x -vv`.
+- Debug: single test (verbosity and fail-fast are command-line flags).
 
 Neither CLI flags nor the per-module sidecar fit this:
 
@@ -57,7 +69,7 @@ Profiles declare selection tags under `facets:`; CLI flags query those tags.
 pytest --test-phase=validation                   # one tag
 pytest --test-phase=production --part=tps54302   # two tags
 pytest --test-phase=production --mock-instruments   # tag + other flags
-pytest                                           # no tags → baseline
+pytest                                           # no tags → default_profile, or no profile
 pytest --test-profile=validation               # select by name directly (bypassing facet matching)
 ```
 
@@ -83,7 +95,7 @@ plus these profile-only fields:
 | `station_type`       | `str \| None`                        | Require a matching station type at session start |
 | `fixture`            | `str \| None`                        | Declare the fixture this profile targets    |
 | `verify_requires_limit` | `bool \| None`                    | When `false`, `verify()` records without judging when no limit resolves |
-| `runner`             | `dict[str, Any]`                     | Runner-specific options (e.g. pytest `addopts`, ecosystem markers) |
+| `runner`             | `dict[str, Any]`                     | Runner-specific options: `markexpr`, `keyword`, `markers` (ecosystem markers). `addopts` is a load error |
 | `limits` / `sweeps` / `mocks` / `characteristics` / `connections` / `retry` / `prompts` | (TesterKit marker fields) | Applied to **every** test in the session |
 | `tests`              | `dict[str, TestEntry]`               | Per-class / per-test overrides (recursive)  |
 
@@ -97,11 +109,38 @@ limits:                                    # applies to every test
 sweeps:                                    # nested loops
   - {vin: [4.5, 5.0, 5.5]}
 runner:
-  addopts: "--strict-markers"
   markers:
     - flaky: {reruns: 2, reruns_delay: 1}
     - skipif: "not os.getenv('HAS_BENCH')"
 ```
+
+A config mark beats an inline decorator of the same name for single-valued
+marks: a test decorated `@pytest.mark.timeout(5)` under a profile with
+`runner.markers: [{timeout: 60}]` sees `timeout(60)` as its closest `timeout` mark. See
+[`runner.markers` vs decorators](../../reference/pytest/markers.md#runnermarkers-vs-inline-decorators).
+
+## Pytest options
+
+A profile that contains `addopts` fails to load:
+
+```cli
+$ pytest --test-phase=validation
+ERROR: addopts: a profile cannot carry pytest options
+  Fix: project-wide options go in pytest.ini or pyproject.toml [tool.pytest.ini_options] addopts; per-run options (-m, -k, -n, -x, --junitxml) go on the command line
+```
+
+The error prints as a pytest usage error (exit code 4) at startup. Put
+project-wide options in `pytest.ini`:
+
+```ini
+[pytest]
+addopts = --strict-markers
+```
+
+Per-run options go on the command line next to the profile selection:
+`pytest --test-phase=production -n 4 --junitxml=out.xml`. A profile can
+still set `runner.markexpr` and `runner.keyword` (the `-m` and `-k`
+selections) and `runner.markers`.
 
 Per-test keys disambiguate by class when a file has two classes with
 the same method name:
@@ -155,7 +194,7 @@ see [writing-tests.md](writing-tests.md).
 # profiles/power_family.yaml — shared base, unselectable directly
 description: "Shared base for all tps5430x power converters"
 runner:
-  addopts: "--strict-markers"
+  markexpr: "not slow"
 tests:
   TestRails.test_rail:
     limits: {v_rail: {low: 3.2, high: 3.4}}
@@ -198,7 +237,7 @@ tests:
 - Chain walked parent-first: `power_family` → `production-tps54302`.
 - `test_rail` limits: child's `{low: 3.25, high: 3.35}` wins over
   parent's `{low: 3.2, high: 3.4}`.
-- `runner.addopts: "--strict-markers"` inherited from family.
+- `runner.markexpr: "not slow"` inherited from family.
 
 Cycles and unknown parents raise an error at project load.
 
@@ -229,7 +268,6 @@ default_station: bench_1
 description: "Quick sweep for pre-merge validation"
 facets: {test_phase: validation}
 runner:
-  addopts: "-x -vv"
   markexpr: "not slow and not hardware"
 tests:
   TestRails:
@@ -250,8 +288,6 @@ tests:
 # profiles/production.yaml — full sweep, retries
 description: "Full sweep, production-grade retries"
 facets: {test_phase: production}
-runner:
-  addopts: "--reruns=2 --reruns-delay=1 -n=4"
 tests:
   TestRails:                              # class branch
     runner:
@@ -266,11 +302,10 @@ tests:
 ```
 
 ```yaml
-# profiles/debug.yaml — single test, verbose, fail-fast
-description: "Single test, verbose, fail-fast"
+# profiles/debug.yaml — one test; run with: pytest --test-phase=debug -x -vv -s
+description: "Single test"
 facets: {test_phase: debug}
 runner:
-  addopts: "-x -vv -s"
   keyword: "test_output_voltage"
 ```
 

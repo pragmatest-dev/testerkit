@@ -12,6 +12,40 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Changed
 
+- Every mistake in a definition file fails with the file, the field and the fix. Phase F
+  behaviour changes:
+  - A key repeated at one level of a YAML file is a load error naming the file, line and key
+    (`duplicate key`). Every read of a definition file goes through the same strict reader.
+  - Two definition files that resolve to one id are a load error naming both paths, including a
+    project definition with the id of a shipped one. To vary a shipped definition, give it a new
+    file name and `base: <id>`. A definition file that fails to load is an error, not skipped.
+    Examples 06 and 07 renamed their `generic_dmm` / `generic_psu` catalog files to `bench_dmm` /
+    `bench_psu` with `base:` of the shipped definition.
+  - Limits check their bounds: `LT` / `LE` take only `high`, `GT` / `GE` take only `low`; a
+    wrong-side or missing bound is an error. `min`, `max`, `above` and `below` are not limit
+    keys, and the error names the replacement.
+  - Keys in one sweep layer must have equal lengths; the error names the first two keys that
+    differ and both lengths.
+  - A profile that contains `addopts` fails to load. Profile `runner.addopts` never took
+    effect; project-wide options go in `pytest.ini` or `pyproject.toml`, per-run options on the
+    command line. The report header line is `testerkit: profile=<name>`.
+  - Marks under `runner.markers` are placed ahead of inline decorators, so for a single-valued
+    mark such as `timeout` the config value wins.
+  - When profiles exist, none is selected and `default_profile` is not set, `pytest` runs with
+    no profile (it no longer errors) and the report header prints
+    `testerkit: no profile (available: <names> — use --test-profile <name>)`.
+  - A config error raised while pytest starts prints as a usage error (exit code 4) with the
+    file, field and fix, not as an `INTERNALERROR` traceback.
+  - The operator UI list pages (stations, parts, fixtures, instruments, catalog, profiles) show
+    a definition file that did not load as a row with its one-line problem, and a "N with
+    problems" chip (`?status=problems`). A page that needs the definition (dashboard, launch
+    page, designer, edit pages, part requirements and part stations) shows an error card with
+    the file, field, problem and fix instead of failing, and the launch page refuses to launch.
+  - The HTTP list routes and MCP list tools for stations, parts and instrument assets return
+    `{<kind>: [...], problems: [...]}` (no `count`). The detail route of a definition that did
+    not load answers 422 `application/problem+json` with `type: definition-not-loaded`; the MCP
+    match tool returns that problem object.
+
 - `/metrics` daily, weekly and monthly buckets and its Since / Until (and the Pareto by Part and
   by Step bounds) follow station days. Before, the buckets were the date in the runs daemon's
   own operating-system time zone while the pickers sent a UTC date, so the two disagreed.

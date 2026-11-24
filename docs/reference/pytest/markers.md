@@ -45,6 +45,8 @@ limits:
   output_current: {high: 0.5, unit: A}
 ```
 
+`LT` / `LE` take only `high`; `GT` / `GE` take only `low`. A wrong-side or missing bound, and the keys `min`, `max`, `above` and `below`, are errors; see [One-sided limits](../../how-to/execution/limits.md#one-sided-limits).
+
 **Full shape:** `low`, `high`, `nominal`, `unit`, `comparator`, plus the alternative `characteristic:` / `tolerance_pct:` / `tolerance_abs:` derivation, and the `bands:` list for condition-indexed limits. See [`MeasurementLimitConfig`](../data/models.md) for the full schema and [Test limits](../../how-to/execution/limits.md#condition-indexed-bands) for the band semantics.
 
 ---
@@ -71,6 +73,20 @@ def test_rail_temp_sweep(temperature, vin, psu, dmm, verify): ...
 @pytest.mark.testerkit_sweeps([{"load_a": [0.1, 0.4], "load_b": [10, 20]}])
 def test_zipped(load_a, load_b, ...): ...
 ```
+
+Keys in one entry step together, so their lists must have equal lengths. Unequal lengths are an error at load:
+
+```python
+# Error — load_a has 3 values, load_b has 2
+@pytest.mark.testerkit_sweeps([{"load_a": [0.1, 0.4, 0.8], "load_b": [10, 20]}])
+def test_unequal(load_a, load_b, ...): ...
+```
+
+```text
+keys in one sweep layer step together and must have equal lengths: load_a has 3, load_b has 2. Put them in separate layers to multiply them.
+```
+
+To multiply the two lists instead, put each key in its own entry (`[{"load_a": [...]}, {"load_b": [...]}]`).
 
 **Sidecar equivalent:**
 
@@ -142,7 +158,9 @@ Select which fixture connections the test iterates over. Pairs with `testerkit_c
 
 ```yaml
 connections: [VOUT, VIN]              # list form
-# OR
+```
+
+```yaml
 connections: {dmm: [CH1, CH2]}        # dict form
 ```
 
@@ -248,6 +266,26 @@ Same vocabulary, three delivery channels:
 | Profile YAML (`profiles/*.yaml`) | Same shape; applies session-wide via `--test-profile=<name>` |
 
 Resolution order (least → most specific): inline marker (class then method) → sidecar file-level → sidecar class/method → profile chain. Sidecar overrides inline because sidecar markers are applied after inline decorators and the resolver is last-wins. CLI flags (`-k`, `-m`, `--mock-instruments`, etc.) compose with this chain rather than overriding it wholesale. See [Test configuration](../configuration.md#sidecar-yaml) for the full merge semantics.
+
+## `runner.markers` vs inline decorators
+
+A [profile](../../how-to/execution/profiles.md) or sidecar can attach ecosystem marks (`flaky`, `skip`, `timeout`, ...) under `runner.markers:`. Those marks are placed ahead of the inline decorators on the test, so for a single-valued mark the config value is the closest mark and wins:
+
+```python
+@pytest.mark.timeout(5)
+def test_slow(dmm): ...
+```
+
+```yaml
+# profile or sidecar
+tests:
+  test_slow:
+    runner:
+      markers:
+        - timeout: 60
+```
+
+`item.get_closest_marker("timeout").args` is `(60,)`. When both sides use a mark that accumulates, such as `usefixtures`, the test gets the fixtures from both. The `testerkit_*` markers above are not part of this rule; their order is the resolution order in [Where markers live](#where-markers-live).
 
 ## See also
 

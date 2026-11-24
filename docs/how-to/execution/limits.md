@@ -158,6 +158,39 @@ Use this when the part YAML is the source of truth and tests are thin wrappers.
 | `EQ`             | `value == nominal`       |
 | `NE`             | `value ≠ nominal`        |
 
+### One-sided limits
+
+`LT` / `LE` take only `high`; `GT` / `GE` take only `low`:
+
+```yaml
+limits:
+  startup_current: {high: 50, comparator: LE, unit: mA}    # upper bound only
+  isolation:       {low: 100, comparator: GE, unit: MOhm}  # lower bound only
+```
+
+The other bound, or a missing own bound, is a load error. Each error names
+the fix:
+
+```yaml invalid
+limits:
+  startup_current: {low: 5, comparator: LT}   # wrong side
+  isolation:       {comparator: GE}           # own bound missing
+  ripple:          {max: 20}                  # not a limit key
+```
+
+```text
+comparator LT uses only 'high'; 'low' is not allowed.
+  Fix: write {high: 5, comparator: LT}, or use GT/GE for a lower bound.
+comparator GE uses only 'low'; 'low' is required.
+  Fix: write {low: 5, comparator: GE}.
+'max' is not a limit key. Did you mean 'high'?
+```
+
+`min` and `max` are not limit keys (use `low` and `high`). `above` and
+`below` are not limit keys either: write `{low: <value>, comparator: GT}` and
+`{high: <value>, comparator: LT}`. The two-sided codes, `EQ` and `NE` are not
+checked this way.
+
 ## Characterization mode (no limits)
 
 Omit all sources to record values without pass/fail:

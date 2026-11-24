@@ -35,7 +35,7 @@ profiles:                         # optional — named ProfileConfig blocks (see
     description: "Production line config"
     facets: {phase: production}
     runner:
-      addopts: "--strict-markers -p no:cacheprovider"
+      markexpr: "not slow"
 
 runner: {}                        # optional — dict[str, Any] consumed by the active runner's plugin
 
@@ -65,7 +65,7 @@ profiles:
     station_type: thermal_bench               # bind to a StationType (resolver verifies)
     fixture: thermal_fixture_v2               # bind to a Fixture (CLI --fixture wins)
     runner:
-      addopts: "-m thermal"
+      markexpr: "thermal"
       markers:                                # ecosystem markers applied via the cascade
         - flaky:
             reruns: 2

@@ -320,7 +320,9 @@ limits:
 mock_config:
   measure_dc_voltage: 3.31
   measure_current: 0.102
+```
 
+```yaml
 # Bad — obvious sentinels make every test pass even when limits are wrong
 mock_config:
   measure_dc_voltage: 1234

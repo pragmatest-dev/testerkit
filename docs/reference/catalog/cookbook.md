@@ -130,6 +130,9 @@ signals:
     accuracy: {absolute: 0.8, unit: dB}
     resolution: {value: 0.0001, unit: pct}
 
+```
+
+```yaml
 # Example: signal in watts, accuracy in dBm
 signals:
   power:
@@ -153,9 +156,11 @@ attributes:
 signals:
   frequency:
     accuracy: {pct_reading: 0.01}
-#
-# RIGHT — if no frequency signal exists (subsystem spec), keep as attribute
-# but the name must NOT encode the accuracy type:
+```
+
+If no frequency signal exists (subsystem spec), keep it as an attribute, but the name must NOT encode the accuracy type:
+
+```yaml
 attributes:
   frequency_accuracy: {value: 0.01, unit: pct_reading}
 ```
@@ -316,6 +321,9 @@ The `when` keys reference siblings (signals, conditions, or controls) on the sam
 # WRONG — spec value hidden in a comment:
 accuracy: {absolute: 1.5}  # ±1.5 dB, 100 Hz–20 kHz
 
+```
+
+```yaml
 # RIGHT — frequency range in conditions, not comment:
 accuracy: {absolute: 1.5}
 conditions:
@@ -332,6 +340,9 @@ conditions:
   fundamental_frequency:
     range: {min: 20, max: 20000, unit: Hz}   # 20 Hz is wrong!
 
+```
+
+```yaml
 # RIGHT:
 conditions:
   fundamental_frequency:
@@ -348,6 +359,9 @@ signals:
     range: {min: -120, max: 0, unit: dB}
     resolution: {value: 0.00001, unit: dB}
 
+```
+
+```yaml
 # Signal uses pct → use pct form:
 signals:
   distortion:
@@ -371,6 +385,9 @@ signals:
           fundamental_frequency: {min: 20, max: 20000, unit: Hz}
         accuracy: {absolute: 0.8}  # same as top-level!
 
+```
+
+```yaml
 # RIGHT — just use top-level, no SpecBand needed:
 signals:
   distortion:
