@@ -94,13 +94,13 @@ def apply_entry_markers(item: pytest.Item, entry: TestEntry) -> None:
             continue  # consumed by the runner's parametrize hook
         marker = getattr(pytest.mark, name)
         if isinstance(payload, dict):
-            item.add_marker(marker(**payload))
+            item.add_marker(marker(**payload), append=False)
         elif isinstance(payload, list):
-            item.add_marker(marker(*payload))
+            item.add_marker(marker(*payload), append=False)
         elif payload is None:
-            item.add_marker(marker)
+            item.add_marker(marker, append=False)
         else:
-            item.add_marker(marker(payload))
+            item.add_marker(marker(payload), append=False)
 
 
 def normalize_inline_list_payload(

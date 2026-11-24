@@ -391,3 +391,74 @@ def test_testerkit_retry_rejects_unknown_kwargs(pytester: pytest.Pytester) -> No
     assert result.ret != 0
     combined = "\n".join(result.outlines + result.errlines)
     assert "mystery_kwarg" in combined
+
+
+def test_config_single_valued_mark_beats_decorator(pytester: pytest.Pytester) -> None:
+    """A config ``timeout`` mark is the closest mark; the decorator's loses."""
+    pytester.makeini(_INI + "markers =\n    timeout(seconds): per-test timeout\n")
+    pytester.makepyfile(
+        test_seq=textwrap.dedent(
+            """
+            import pytest
+
+            @pytest.mark.timeout(5)
+            def test_t(request):
+                assert request.node.get_closest_marker("timeout").args == (60,)
+            """
+        )
+    )
+    (pytester.path / "test_seq.yaml").write_text(
+        textwrap.dedent(
+            """
+            tests:
+              test_t:
+                runner:
+                  markers:
+                    - timeout: 60
+            """
+        )
+    )
+    result = pytester.runpytest("-v", "--strict-markers")
+    result.assert_outcomes(passed=1)
+
+
+def test_usefixtures_on_both_sides_are_both_present(pytester: pytest.Pytester) -> None:
+    """Decorator ``usefixtures`` and config ``usefixtures`` both apply."""
+    pytester.makeini(_INI)
+    pytester.makepyfile(
+        test_seq=textwrap.dedent(
+            """
+            import pytest
+
+            @pytest.fixture
+            def from_decorator():
+                return 1
+
+            @pytest.fixture
+            def from_config():
+                return 2
+
+            @pytest.mark.usefixtures("from_decorator")
+            def test_t(request):
+                names = [
+                    arg
+                    for marker in request.node.iter_markers("usefixtures")
+                    for arg in marker.args
+                ]
+                assert sorted(names) == ["from_config", "from_decorator"]
+            """
+        )
+    )
+    (pytester.path / "test_seq.yaml").write_text(
+        textwrap.dedent(
+            """
+            tests:
+              test_t:
+                runner:
+                  markers:
+                    - usefixtures: [from_config]
+            """
+        )
+    )
+    result = pytester.runpytest("-v", "--strict-markers")
+    result.assert_outcomes(passed=1)
