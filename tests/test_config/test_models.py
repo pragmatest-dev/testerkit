@@ -12,6 +12,7 @@ from testerkit.models.test_config import (
     Limit,
     MeasurementLimitConfig,
     RetryConfig,
+    SweepEntry,
 )
 
 
@@ -219,3 +220,13 @@ class TestCapabilityDisjointNamespaces:
                 conditions={"frequency": Condition(range=RangeSpec(min=1, max=1000, unit="Hz"))},
                 controls={"frequency": Control(options=["50", "60"])},
             )
+
+
+class TestSweepEntry:
+    def test_same_layer_length_mismatch_names_both_keys_and_lengths(self):
+        with pytest.raises(ValueError) as exc:
+            SweepEntry.model_validate({"vin": [3.3, 5.0], "vout": [1.0]})
+        message = str(exc.value)
+        assert "vin has 2" in message
+        assert "vout has 1" in message
+        assert "Put them in separate layers to multiply them." in message

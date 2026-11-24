@@ -62,12 +62,14 @@ class SweepEntry(RootModel[dict[str, list[Any]]]):
         if not groups:
             raise ValueError("sweep entry must declare at least one argname")
         if len(groups) > 1:
-            lengths = {name: len(values) for name, values in groups.items()}
-            unique = set(lengths.values())
-            if len(unique) > 1:
-                raise ValueError(
-                    f"sweep zip requires all argvalues to have the same length; got {lengths}"
-                )
+            (first, first_values), *rest = groups.items()
+            for name, values in rest:
+                if len(values) != len(first_values):
+                    raise ValueError(
+                        "keys in one sweep layer step together and must have equal lengths: "
+                        f"{first} has {len(first_values)}, {name} has {len(values)}. "
+                        "Put them in separate layers to multiply them."
+                    )
         return self
 
 
