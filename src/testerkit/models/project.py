@@ -23,8 +23,9 @@ class ProfileConfig(TestEntry):
 
     ``runner:`` is a flat per-runner config block — opaque to TesterKit
     core (validated by the active runner's plugin against its own
-    Pydantic schema). For pytest, fields like ``addopts``, ``markexpr``,
-    ``keyword``, ``markers`` live here. One runner per session means
+    Pydantic schema). For pytest, fields like ``markexpr``, ``keyword``,
+    ``markers`` live here; ``addopts`` is a load error (Y130 — pytest
+    options belong in ``pytest.ini`` or on the command line). One runner per session means
     one schema validates the whole block; profiles authored for a
     different runner fail fast on unknown fields.
 

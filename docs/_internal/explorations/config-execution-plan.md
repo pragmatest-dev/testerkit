@@ -772,6 +772,27 @@ No key or folder is renamed in this phase. Each card ships alone.
 - **Server pair:** none. **Depends on:** F-1, F-2, F-4, F-7.
 - **STOP if:** a startup path raises `ConfigError` somewhere a `UsageError` cannot be raised (report the path).
 
+### F-13 · Config limits keep their comparator — sonnet (runs before F-10's re-audit)
+- **Goal:** owner 2026-11-24 (audit of `limits.md`); Y22, Y79. `MeasurementLimitConfig.to_limit()` (`models/test_config.py`, re-find by name) builds `Limit(...)` without `comparator`, so every marker/sidecar/profile limit is judged as `GELE`: `{high: 50, comparator: LT}` passes 50; `{nominal: 5, comparator: EQ}` passes every value.
+- **Steps:** pass `comparator` through `to_limit()` (and any other config→`Limit` path in `execution/sidecar.py` `resolve_limit` / `_resolve_single`); nothing else.
+- **Tests (create `tests/test_execution/test_config_limit_comparator.py`):** from a `testerkit_limits` marker and from a profile limit: LT fails at the bound, LE passes at it; GT/GE likewise on `low`; EQ passes only the nominal; NE fails only the nominal; a two-sided default still behaves as GELE.
+- **Run:** `timeout 300 uv run pytest tests/test_execution/test_config_limit_comparator.py tests/test_execution -q -k "limit or comparator"`
+- **Done when:** the tests pass. **Server pair:** none. **STOP if:** any example or test relies on the comparator being ignored — list it.
+
+### F-14 · Config TesterKit markers beat the code's decorators — sonnet
+- **Goal:** owner 2026-11-24 (audit of `markers.md`); Y79, Y131. Cascade-applied TesterKit markers are appended after a test's own decorators (`pytest_plugin/markers.py`), and `testerkit_retry` (`retry_markers[0]`), `testerkit_connections` and `testerkit_characteristics` (`next(iter_markers(...))`) read the FIRST marker — so a method decorator beats the sidecar and the profile for these three.
+- **Steps:** add cascade (config) TesterKit markers with `append=False`, as F-8 did for plugin marks, so first-marker readers see config; last-wins readers (`limits`, `prompts`, `mocks`) keep their current result. Update the stale marker help text in `pytest_configure` (`hooks.py`, re-find by name): stacking is rejected (not concatenated), multiple characteristics are supported, and limit precedence is code < sidecar < profile.
+- **Tests (create `tests/test_pytest_plugin/test_config_marker_precedence.py`):** for each of retry, connections, characteristics: method decorator + profile value → the profile value is used; same for sidecar; limits/prompts/mocks unchanged.
+- **Run:** `timeout 300 uv run pytest tests/test_pytest_plugin/test_config_marker_precedence.py tests/test_pytest_plugin -q`
+- **Done when:** the tests pass. **Server pair:** none. **STOP if:** a reader depends on the inline decorator winning.
+
+### F-7b · Every profile file is checked, not only the selected one — sonnet
+- **Goal:** owner 2026-11-24 (audit of `profiles.md`); Y130 ("a profile containing `addopts:` = load error"). Today the `addopts`, cycle and unknown-parent checks run only in `flatten_profile_chain` for the selected chain at `pytest_configure`.
+- **Steps:** run those three checks for every profile at project load (`store.load_project`) and in `testerkit validate`, raising `ConfigError` with file, field and fix; the inline/file name-conflict error becomes a `ConfigError` too (it is a plain `ValueError` today and gets swallowed by `load_project_defaults`).
+- **Tests (extend `tests/test_config/test_store_strict.py`):** an unselected profile with `addopts:`; a cycle between two unselected profiles; an unknown parent; an inline/file name conflict — each fails project load and `testerkit validate` with the file named.
+- **Run:** `timeout 300 uv run pytest tests/test_config/test_store_strict.py tests/test_execution -q -k profile`
+- **Done when:** the tests pass. **Server pair:** S-0 (gated store). **STOP if:** an example has a profile that would now fail.
+
 ### F-10 · Docs, skills and changelog for phase F — sonnet (docs-writer), then haiku
 - **Pages (one at a time, audit each):** `docs/how-to/execution/profiles.md`
   (no profile addopts; no-selection tip), `docs/how-to/execution/limits.md`
