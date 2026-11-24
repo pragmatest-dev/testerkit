@@ -12,6 +12,7 @@ from typing import Any, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, RootModel, model_validator
 
+from testerkit.config_errors import ConfigError
 from testerkit.models.enums import Comparator, MeasurementFunction
 
 # =============================================================================
@@ -231,6 +232,55 @@ _COMPARATOR_CHECKS: dict[str, Callable[[Limit, float], bool]] = {
 }
 
 
+_WRONG_LIMIT_KEYS: dict[str, str] = {
+    "min": "'min' is not a limit key. Did you mean 'low'?",
+    "max": "'max' is not a limit key. Did you mean 'high'?",
+    "above": "'above' is not a limit key. Did you mean {low: <value>, comparator: GT}?",
+    "below": "'below' is not a limit key. Did you mean {high: <value>, comparator: LT}?",
+}
+
+# One-sided comparator -> (own bound, other bound, the codes that use the other bound).
+_ONE_SIDED: dict[str, tuple[str, str, str]] = {
+    "LT": ("high", "low", "GT/GE"),
+    "LE": ("high", "low", "GT/GE"),
+    "GT": ("low", "high", "LT/LE"),
+    "GE": ("low", "high", "LT/LE"),
+}
+
+
+def check_bound_sides(low: float | None, high: float | None, comparator: str | None) -> None:
+    """Raise ``ConfigError`` when a one-sided comparator has the wrong bound.
+
+    ``LT``/``LE`` take only ``high``; ``GT``/``GE`` take only ``low``. Two-sided
+    codes, ``EQ`` and ``NE`` are not checked.
+    """
+    sides = _ONE_SIDED.get(str(comparator)) if comparator is not None else None
+    if sides is None:
+        return
+    own, other, other_codes = sides
+    bounds = {"low": low, "high": high}
+    if bounds[other] is not None:
+        raise ConfigError(
+            problem=f"comparator {comparator} uses only '{own}'; '{other}' is not allowed.",
+            fix=f"write {{{own}: 5, comparator: {comparator}}}, or use {other_codes} "
+            f"for {'a lower' if other == 'low' else 'an upper'} bound.",
+        )
+    if bounds[own] is None:
+        raise ConfigError(
+            problem=f"comparator {comparator} uses only '{own}'; '{own}' is required.",
+            fix=f"write {{{own}: 5, comparator: {comparator}}}.",
+        )
+
+
+def _reject_wrong_limit_keys(data: Any) -> Any:
+    """Reject ``min`` / ``max`` / ``above`` / ``below`` with the replacement."""
+    if isinstance(data, dict):
+        for key, message in _WRONG_LIMIT_KEYS.items():
+            if key in data:
+                raise ConfigError(problem=message)
+    return data
+
+
 class Limit(BaseModel):
     """A test limit with unit and optional spec reference.
 
@@ -269,6 +319,16 @@ class Limit(BaseModel):
             }
         },
     }
+
+    @model_validator(mode="before")
+    @classmethod
+    def _reject_wrong_keys(cls, data: Any) -> Any:
+        return _reject_wrong_limit_keys(data)
+
+    @model_validator(mode="after")
+    def _check_bound_sides(self) -> Self:
+        check_bound_sides(self.low, self.high, self.comparator)
+        return self
 
     def __contains__(self, value: object) -> bool:
         """Return True iff ``value`` satisfies this limit's comparator.
@@ -685,6 +745,17 @@ class MeasurementLimitConfig(BaseModel):
 
     # Python callable
     callable: str | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _reject_wrong_keys(cls, data: Any) -> Any:
+        return _reject_wrong_limit_keys(data)
+
+    @model_validator(mode="after")
+    def _check_bound_sides(self) -> Self:
+        if self.comparator is not None:
+            check_bound_sides(self.low, self.high, self.comparator)
+        return self
 
     def to_limit(self) -> Limit | None:
         """Convert direct limit values to a :class:`Limit`, or ``None`` if no direct values."""

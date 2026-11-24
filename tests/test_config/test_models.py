@@ -1,14 +1,16 @@
 """Tests for TesterKit configuration models."""
 
 import pytest
+from pydantic import ValidationError
 
 from testerkit.models.capability import Capability, Condition, Control, RangeSpec, Signal
-from testerkit.models.enums import Direction, MeasurementFunction
+from testerkit.models.enums import Comparator, Direction, MeasurementFunction
 from testerkit.models.station import InstrumentConfig, StationType
 from testerkit.models.test_config import (
     FixtureConfig,
     FixtureConnection,
     Limit,
+    MeasurementLimitConfig,
     RetryConfig,
 )
 
@@ -38,6 +40,72 @@ class TestLimit:
         assert limit.low is None
         assert limit.high is None
         assert limit.nominal == 3.3
+
+    def test_one_sided_limits_load(self):
+        assert Limit(high=5, comparator=Comparator.LT, unit="V").high == 5
+        assert Limit(high=5, comparator=Comparator.LE, unit="V").high == 5
+        assert Limit(low=5, comparator=Comparator.GT, unit="V").low == 5
+        assert Limit(low=5, comparator=Comparator.GE, unit="V").low == 5
+        assert Limit(low=1, high=2, comparator=Comparator.GTLT, unit="V").high == 2
+
+    def test_from_row_one_sided_with_own_bound(self):
+        limit = Limit.from_row(low=None, high=5.0, nominal=None, unit="V", comparator=Comparator.LT)
+        assert limit is not None
+        assert 4.0 in limit
+        assert 6.0 not in limit
+
+    def test_lt_with_low_is_error(self):
+        with pytest.raises(ValidationError) as exc:
+            Limit(low=5, comparator=Comparator.LT, unit="V")
+        text = str(exc.value)
+        assert "comparator LT uses only 'high'; 'low' is not allowed." in text
+        assert "write {high: 5, comparator: LT}, or use GT/GE for a lower bound." in text
+
+    def test_gt_with_high_is_error(self):
+        with pytest.raises(ValidationError, match="comparator GT uses only 'low'"):
+            Limit(high=5, comparator=Comparator.GT, unit="V")
+
+    def test_one_sided_without_own_bound_is_error(self):
+        with pytest.raises(ValidationError, match="comparator LE uses only 'high'"):
+            Limit(nominal=1, comparator=Comparator.LE, unit="V")
+
+    @pytest.mark.parametrize(
+        ("key", "hint"),
+        [
+            ("min", "'min' is not a limit key. Did you mean 'low'?"),
+            ("max", "'max' is not a limit key. Did you mean 'high'?"),
+            (
+                "above",
+                "'above' is not a limit key. Did you mean {low: <value>, comparator: GT}?",
+            ),
+            (
+                "below",
+                "'below' is not a limit key. Did you mean {high: <value>, comparator: LT}?",
+            ),
+        ],
+    )
+    def test_wrong_keys_rejected_with_replacement(self, key, hint):
+        with pytest.raises(ValidationError) as exc:
+            Limit.model_validate({key: 1, "unit": "V"})
+        assert hint in str(exc.value)
+
+
+class TestMeasurementLimitConfig:
+    def test_without_comparator_is_unchecked(self):
+        assert MeasurementLimitConfig(low=1, high=2, unit="V").low == 1
+
+    def test_one_sided_loads(self):
+        assert MeasurementLimitConfig(high=5, comparator=Comparator.LT, unit="V").high == 5
+
+    def test_wrong_side_is_error(self):
+        with pytest.raises(ValidationError, match="comparator LT uses only 'high'"):
+            MeasurementLimitConfig(low=5, comparator=Comparator.LT, unit="V")
+
+    def test_wrong_keys_rejected(self):
+        with pytest.raises(ValidationError, match="'min' is not a limit key. Did you mean 'low'"):
+            MeasurementLimitConfig.model_validate({"min": 1, "unit": "V"})
+        with pytest.raises(ValidationError, match="'below' is not a limit key"):
+            MeasurementLimitConfig.model_validate({"below": 1})
 
 
 class TestInstrumentConfig:
