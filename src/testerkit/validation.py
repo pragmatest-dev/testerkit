@@ -8,6 +8,7 @@ from pathlib import Path
 import yaml
 from pydantic import ValidationError
 
+from testerkit.config_errors import ConfigError
 from testerkit.schema_export import FileType
 from testerkit.store import FILE_LOADERS, detect_file_type
 
@@ -29,7 +30,10 @@ def validate_yaml(
     Returns:
         List of error strings (empty means valid).
     """
-    resolved_type = file_type or detect_file_type(path)
+    try:
+        resolved_type = file_type or detect_file_type(path)
+    except ConfigError as exc:
+        return [str(exc)]
 
     if resolved_type is None:
         if not path.exists():

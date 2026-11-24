@@ -53,6 +53,7 @@ from ruamel.yaml import YAML
 from ruamel.yaml.comments import CommentedMap, CommentedSeq
 from ruamel.yaml.scalarstring import DoubleQuotedScalarString
 
+from testerkit.config_errors import ConfigError
 from testerkit.models.catalog import InstrumentCatalogEntry
 from testerkit.models.enums import InstrumentType
 from testerkit.models.global_config import GlobalConfig
@@ -161,6 +162,8 @@ __all__ = [
     "dump_yaml",
     "format_file",
     "format_file_inplace",
+    "read_yaml",
+    "read_yaml_line",
     # Generic helpers
     "detect_file_type",
     "expand_ranges",
@@ -172,16 +175,81 @@ __all__ = [
 # =============================================================================
 
 
-def _read_yaml(path: Path) -> dict[str, Any]:
+class _StrictLoader(yaml.SafeLoader):
+    """``SafeLoader`` that rejects a map key repeated at one level."""
+
+    config_file: Path | None = None
+
+    def construct_mapping(self, node: yaml.MappingNode, deep: bool = False) -> dict[Any, Any]:
+        seen: set[Any] = set()
+        for key_node, _ in node.value:
+            if key_node.tag == "tag:yaml.org,2002:merge":
+                continue
+            try:
+                key = self.construct_object(key_node, deep=True)
+                hash(key)
+            except TypeError:
+                continue
+            if key in seen:
+                raise ConfigError(
+                    file=self.config_file,
+                    line=key_node.start_mark.line + 1,
+                    field=str(key),
+                    problem="duplicate key",
+                    fix=f"keep one '{key}:' entry",
+                )
+            seen.add(key)
+        return super().construct_mapping(node, deep=deep)
+
+
+def _load_yaml_text(text: str, file: Path) -> Any:
+    """Parse YAML text with the strict loader."""
+    loader = _StrictLoader(text)
+    loader.config_file = file
+    try:
+        return loader.get_single_data()
+    finally:
+        loader.dispose()
+
+
+def read_yaml(path: Path) -> dict[str, Any]:
     """Read a YAML file and return parsed dict (or empty dict).
 
-    Range-expander dicts (``{linspace: [...]}`` and friends) are expanded
-    in place before the result is handed to callers. See
-    :func:`expand_ranges` below for the supported keys.
+    A map key repeated at one level raises :class:`ConfigError` with the
+    file, line and key. Range-expander dicts (``{linspace: [...]}`` and
+    friends) are expanded in place before the result is handed to callers.
+    See :func:`expand_ranges` below for the supported keys.
     """
-    with open(path) as f:
-        loaded = yaml.safe_load(f) or {}
+    loaded = _load_yaml_text(path.read_text(), path) or {}
     return expand_ranges(loaded)
+
+
+def read_yaml_line(path: Path, key_path: list[str | int]) -> int | None:
+    """Return the 1-based line of the node at ``key_path``, or ``None``.
+
+    ``key_path`` is a list of mapping keys and list indexes, e.g.
+    ``["phases", "production", "require", 2]``. The file is composed with the
+    strict loader's node tree, so no values are constructed.
+    """
+    loader = _StrictLoader(path.read_text())
+    try:
+        node = loader.get_single_node()
+    finally:
+        loader.dispose()
+    for step in key_path:
+        if node is None:
+            return None
+        if isinstance(node, yaml.MappingNode) and isinstance(step, str):
+            found = None
+            for key_node, value_node in node.value:
+                if key_node.value == step:
+                    found = value_node
+            node = found
+        elif isinstance(node, yaml.SequenceNode) and isinstance(step, int):
+            node = node.value[step] if 0 <= step < len(node.value) else None
+        else:
+            return None
+    return None if node is None else node.start_mark.line + 1
 
 
 def detect_file_type(path: Path) -> str | None:
@@ -214,7 +282,7 @@ def detect_file_type(path: Path) -> str | None:
     "catalog", "instrument_asset", "project") or None.
     """
     try:
-        data = _read_yaml(path)
+        data = read_yaml(path)
     except (yaml.YAMLError, OSError):
         return None
     if not isinstance(data, dict):
@@ -370,7 +438,7 @@ def load_project(path: Path) -> ProjectConfig:
     conflict between an inline ``testerkit.yaml: profiles:`` entry and a
     ``profiles/*.yaml`` file raises ``ValueError``.
     """
-    project = ProjectConfig.model_validate(_read_yaml(path))
+    project = ProjectConfig.model_validate(read_yaml(path))
     profiles_dir = path.parent / "profiles"
     if profiles_dir.is_dir():
         for yaml_path in sorted(profiles_dir.glob("*.yaml")):
@@ -379,7 +447,7 @@ def load_project(path: Path) -> ProjectConfig:
                 raise ValueError(
                     f"Profile name conflict: {name!r} is declared both in {path} and {yaml_path}"
                 )
-            project.profiles[name] = ProfileConfig.model_validate(_read_yaml(yaml_path))
+            project.profiles[name] = ProfileConfig.model_validate(read_yaml(yaml_path))
     return project
 
 
@@ -414,7 +482,7 @@ def load_global_config(path: Path) -> GlobalConfig:
     """
     if not path.exists():
         return GlobalConfig()
-    return GlobalConfig.model_validate(_read_yaml(path))
+    return GlobalConfig.model_validate(read_yaml(path))
 
 
 def save_global_config(config: GlobalConfig, path: Path) -> None:
@@ -434,7 +502,7 @@ def load_station(path: Path) -> StationConfig:
     The YAML's ``id`` field is filled from the filename stem if absent,
     and asserted equal to the stem otherwise.
     """
-    return _validate_with_filename_id(StationConfig, _read_yaml(path), path)
+    return _validate_with_filename_id(StationConfig, read_yaml(path), path)
 
 
 def get_station(
@@ -542,7 +610,7 @@ def load_fixture(path: Path) -> FixtureConfig:
     The YAML's ``id`` field is filled from the filename stem if absent,
     and asserted equal to the stem otherwise.
     """
-    return _validate_with_filename_id(FixtureConfig, _read_yaml(path), path)
+    return _validate_with_filename_id(FixtureConfig, read_yaml(path), path)
 
 
 def get_fixture(
@@ -638,7 +706,7 @@ def _load_with_inheritance(
     """
     _check_inherit_depth(depth, label, path)
 
-    data = _read_yaml(path)
+    data = read_yaml(path)
     entity_id = data.get("id", path.stem)
     base_ref = data.get("base")
 
@@ -691,7 +759,7 @@ def load_part(path: Path, parts_dir: Path | None = None) -> Part:
             if candidate.name.startswith("_"):
                 continue
             try:
-                candidate_data = _read_yaml(candidate)
+                candidate_data = read_yaml(candidate)
                 if candidate_data.get("id") == base_ref:
                     return candidate
             except (yaml.YAMLError, OSError):
@@ -874,7 +942,7 @@ def create_part(
 
 def load_manifest(path: Path) -> PartManifest:
     """Load and validate a part manifest YAML file."""
-    return PartManifest.model_validate(_read_yaml(path))
+    return PartManifest.model_validate(read_yaml(path))
 
 
 def save_manifest(manifest: PartManifest, path: Path) -> None:
@@ -1090,7 +1158,7 @@ def _find_catalog_variants(base_path: Path) -> list[Path]:
         if candidate == base_path or ".variants." in candidate.name:
             continue
         try:
-            data = _read_yaml(candidate)
+            data = read_yaml(candidate)
             if data.get("base") == base_id:
                 variants.append(candidate)
         except (yaml.YAMLError, OSError):
@@ -1295,7 +1363,7 @@ def load_instrument_asset(path: Path) -> InstrumentAssetFile:
     The YAML's ``id`` field is filled from the filename stem if absent,
     and asserted equal to the stem otherwise.
     """
-    return _validate_with_filename_id(InstrumentAssetFile, _read_yaml(path), path)
+    return _validate_with_filename_id(InstrumentAssetFile, read_yaml(path), path)
 
 
 def load_instrument_files(instruments_dir: Path) -> dict[str, InstrumentAssetFile]:
@@ -1398,7 +1466,7 @@ def load_station_type(
     if not yaml_file.exists():
         return None
     try:
-        return _validate_with_filename_id(StationType, _read_yaml(yaml_file), yaml_file)
+        return _validate_with_filename_id(StationType, read_yaml(yaml_file), yaml_file)
     except (yaml.YAMLError, ValidationError, OSError):
         return None
 
@@ -1410,7 +1478,7 @@ def load_station_type(
 
 def format_file(path: Path) -> str:
     """Load a YAML file and return it formatted with TesterKit conventions."""
-    return dump_yaml(_read_yaml(path))
+    return dump_yaml(read_yaml(path))
 
 
 def format_file_inplace(path: Path) -> bool:
@@ -1419,7 +1487,7 @@ def format_file_inplace(path: Path) -> bool:
     Returns True if the file content changed.
     """
     original = path.read_text()
-    formatted = dump_yaml(expand_ranges(yaml.safe_load(original) or {}))
+    formatted = dump_yaml(expand_ranges(_load_yaml_text(original, path) or {}))
     if formatted != original:
         path.write_text(formatted)
         return True
