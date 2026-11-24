@@ -1,0 +1,4 @@
+id: bench_dmm
+base: generic_dmm
+model: Bench DMM
+name: Bench Digital Multimeter

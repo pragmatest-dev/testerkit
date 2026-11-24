@@ -20,6 +20,15 @@ from uuid import UUID
 from pydantic import TypeAdapter, ValidationError
 
 from testerkit.data.models import ensure_utc
+from testerkit.models.config_problem import ConfigProblem
+from testerkit.store import (
+    list_stations,
+    scan_catalog_entries,
+    scan_fixtures,
+    scan_instrument_assets,
+    scan_parts,
+    scan_stations,
+)
 from testerkit.utils.enum_meta import lookup_enum as _lookup_enum_fn
 from testerkit.utils.enum_meta import render_enum_reference as _render_enum_reference_fn
 
@@ -272,9 +281,18 @@ SAVEABLE_TYPES = [
 
 
 def _list_entities(entity_type: str, project: str) -> dict[str, Any]:
-    """List entities of a given type."""
+    """List entities of a given type.
+
+    Config kinds (station, part, fixture, catalog, instrument_asset) list every
+    definition file found: ``items`` are the ones that loaded and ``problems``
+    (always present) names each file that did not.
+    """
     if entity_type not in ENTITY_TYPES:
         return {"error": f"Unknown type '{entity_type}'. Valid: {ENTITY_TYPES}"}
+
+    if entity_type == "run":
+        items = _list_runs(project)
+        return {"type": entity_type, "count": len(items), "items": items}
 
     handlers = {
         "station": _list_stations,
@@ -282,65 +300,27 @@ def _list_entities(entity_type: str, project: str) -> dict[str, Any]:
         "fixture": _list_fixtures,
         "catalog": _list_catalog_entries,
         "instrument_asset": _list_instrument_assets,
-        "run": _list_runs,
     }
-    items = handlers[entity_type](project)
+    items, problems = handlers[entity_type](project)
     return {
         "type": entity_type,
         "count": len(items),
         "items": items,
+        "problems": [p.model_dump(mode="json") for p in problems],
     }
 
 
-def _list_yaml_entities(
-    project: str,
-    dir_name: str,
-    loader: Callable[[Path], Any],
-    extractor: Callable[[Any, Path], dict[str, Any]],
-) -> list[dict[str, Any]]:
-    """List entities from a YAML directory.
-
-    Args:
-        project: Project path.
-        dir_name: Subdirectory name (e.g. "stations").
-        loader: Callable that takes a Path and returns a Pydantic model.
-        extractor: Callable that takes (model, yaml_file) and returns a summary dict.
-    """
-    entity_dir = get_project_root(project) / dir_name
-    if not entity_dir.exists():
-        return []
-
-    entities = []
-    for yaml_file in entity_dir.glob("*.yaml"):
-        if yaml_file.name.startswith("_"):
-            continue
-        try:
-            model = loader(yaml_file)
-            entities.append(extractor(model, yaml_file))
-        except (OSError, ValueError) as exc:
-            logger.debug("Skipping %s: %s", yaml_file.name, exc)
-            continue
-    return entities
-
-
-def _list_stations(project: str) -> list[dict[str, Any]]:
+def _list_stations(project: str) -> tuple[list[dict[str, Any]], list[ConfigProblem]]:
     """List all station configurations."""
-    from testerkit.store import load_station
-
-    return _list_yaml_entities(
-        project,
-        "stations",
-        load_station,
-        lambda s, _f: {"id": s.id, "name": s.name, "location": s.location},
-    )
+    scan = scan_stations(project_root=get_project_root(project))
+    items = [{"id": s.id, "name": s.name, "location": s.location} for s in scan.items]
+    return items, scan.problems
 
 
-def _list_parts(project: str) -> list[dict[str, Any]]:
+def _list_parts(project: str) -> tuple[list[dict[str, Any]], list[ConfigProblem]]:
     """List all part specifications from parts/ directory."""
-    from testerkit.store import list_parts
-
-    root = get_project_root(project)
-    return [
+    scan = scan_parts(project_root=get_project_root(project))
+    items = [
         {
             "id": p.id,
             "name": p.name,
@@ -348,45 +328,37 @@ def _list_parts(project: str) -> list[dict[str, Any]]:
             "revision": p.revision,
             "characteristics_count": len(p.characteristics),
         }
-        for p in list_parts(project_root=root)
+        for p in scan.items
     ]
+    return items, scan.problems
 
 
-def _list_fixtures(project: str) -> list[dict[str, Any]]:
+def _list_fixtures(project: str) -> tuple[list[dict[str, Any]], list[ConfigProblem]]:
     """List all fixture configurations."""
-    from testerkit.store import load_fixture
-
-    return _list_yaml_entities(
-        project,
-        "fixtures",
-        load_fixture,
-        lambda f, yf: {
+    scan = scan_fixtures(project_root=get_project_root(project))
+    items = [
+        {
             "id": f.id,
-            "name": f.name or yf.stem,
+            "name": f.name or f.id,
             "part_id": f.part_id,
-            "point_count": len(f.points),
-        },
-    )
+            "point_count": len(f.connections),
+        }
+        for f in scan.items
+    ]
+    return items, scan.problems
 
 
-def _list_catalog_entries(project: str) -> list[dict[str, Any]]:
+def _list_catalog_entries(project: str) -> tuple[list[dict[str, Any]], list[ConfigProblem]]:
     """List available catalog entries (instrument models and capabilities)."""
-    from testerkit.store import find_catalog_dirs, load_catalog_from_directory
-
-    root = get_project_root(project)
-    entries = []
-    for cat_dir in find_catalog_dirs(project_root=root):
-        for entry_id, entry in load_catalog_from_directory(cat_dir).items():
-            entries.append({"id": entry_id, "type": entry.type, "name": entry.name})
-    return entries
+    scan = scan_catalog_entries(project_root=get_project_root(project))
+    items = [{"id": e.id, "type": e.type, "name": e.name} for e in scan.items]
+    return items, scan.problems
 
 
-def _list_instrument_assets(project: str) -> list[dict[str, Any]]:
+def _list_instrument_assets(project: str) -> tuple[list[dict[str, Any]], list[ConfigProblem]]:
     """List instrument asset files (physical devices you own)."""
-    from testerkit.store import list_instrument_assets
-
-    root = get_project_root(project)
-    return [a.model_dump() for a in list_instrument_assets(project_root=root)]
+    scan = scan_instrument_assets(project_root=get_project_root(project))
+    return [a.model_dump() for a in scan.items], scan.problems
 
 
 def _list_runs(project: str) -> list[dict[str, Any]]:
@@ -937,12 +909,10 @@ def discover_tool(protocols: list[str] | None = None) -> dict[str, Any]:
 
         results = discover_and_identify(protocols)
 
-        from testerkit.store import find_catalog_dirs, load_catalog_from_directory
+        from testerkit.store import list_catalog_entries
 
         # Load catalog once for type lookups
-        catalog = {}
-        for cat_dir in find_catalog_dirs():
-            catalog.update(load_catalog_from_directory(cat_dir))
+        catalog = {entry.id: entry for entry in list_catalog_entries()}
 
         discovered = []
         for proto, items in results.items():
@@ -1075,11 +1045,10 @@ def match_tool(
             if point.get("instrument"):
                 required_instruments.add(point["instrument"])
 
-        stations = _list_stations(project)
         compatible = []
 
-        for station in stations:
-            sid = station.get("id", "")
+        for station in list_stations(project_root=get_project_root(project)):
+            sid = station.id
             station_config = _get_station(sid, project)
 
             if "error" not in station_config:

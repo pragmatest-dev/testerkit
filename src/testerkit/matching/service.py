@@ -41,6 +41,7 @@ from testerkit.models.part import Part, PartCharacteristic
 from testerkit.store import (
     get_part,
     get_station,
+    list_catalog_entries,
     list_stations,
     resolve_catalog_ref,
 )
@@ -165,20 +166,22 @@ class PartialStationMatch(BaseModel):
 # -----------------------------------------------------------------------------
 
 
+def summarize_part(part: Part) -> dict[str, Any]:
+    """One part as a summary dict (id and label-only fields)."""
+    return {
+        "id": part.id,
+        "name": part.name,
+        "description": part.description,
+        "revision": part.revision,
+        "characteristics_count": len(part.characteristics),
+    }
+
+
 def list_parts_summary() -> list[dict[str, Any]]:
     """List all available parts as summary dicts (for API compatibility)."""
     from testerkit.store import list_parts
 
-    return [
-        {
-            "id": p.id,
-            "name": p.name,
-            "description": p.description,
-            "revision": p.revision,
-            "characteristics_count": len(p.characteristics),
-        }
-        for p in list_parts()
-    ]
+    return [summarize_part(p) for p in list_parts()]
 
 
 # -----------------------------------------------------------------------------
@@ -776,17 +779,13 @@ def recommend_from_catalog(
         Dict with requirements, recommendations (sorted by coverage), and
         coverage summary.
     """
-    from testerkit.store import find_catalog_dirs, load_catalog_from_directory  # noqa: F811
-
     old_cwd = os.getcwd() if project else None
     if project:
         os.chdir(project)
 
     try:
         # Load all catalog entries
-        all_entries: dict[str, Any] = {}
-        for cat_dir in find_catalog_dirs():
-            all_entries.update(load_catalog_from_directory(cat_dir))
+        all_entries: dict[str, Any] = {entry.id: entry for entry in list_catalog_entries()}
     finally:
         if old_cwd:
             os.chdir(old_cwd)

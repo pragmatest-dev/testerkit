@@ -9,12 +9,16 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
+from testerkit.config_errors import ConfigError
 from testerkit.data.backends.parquet import ParquetBackend
 from testerkit.data.models import RunSummary
 from testerkit.instruments.loader import resolve_station_instruments
 from testerkit.matching import service as matching_service
 from testerkit.models.catalog import InstrumentCatalogEntry
+from testerkit.models.config_problem import ConfigProblem, DefinitionScan
+from testerkit.models.instrument_asset import InstrumentAssetFile
 from testerkit.models.part import Part
+from testerkit.models.project import ProfileEntry
 from testerkit.models.station import StationConfig, StationType
 from testerkit.models.test_config import FixtureConfig
 from testerkit.parts.folder import PartFolder
@@ -31,15 +35,6 @@ from testerkit.store import (
     create_station as store_create_station,
 )
 from testerkit.store import (
-    find_catalog_dirs,
-    load_catalog_from_directory,
-    load_instrument_files,
-    load_part,
-    load_project_config,
-    normalize_and_check_instrument_types,
-    read_yaml,
-)
-from testerkit.store import (
     get_catalog_entry as store_get_catalog_entry,
 )
 from testerkit.store import (
@@ -53,6 +48,15 @@ from testerkit.store import (
 )
 from testerkit.store import (
     get_station as store_get_station,
+)
+from testerkit.store import (
+    list_catalog_entries,
+    load_instrument_files,
+    load_part,
+    load_project_config,
+    load_strict,
+    normalize_and_check_instrument_types,
+    read_yaml,
 )
 from testerkit.store import (
     list_fixtures as store_list_fixtures,
@@ -88,11 +92,14 @@ from testerkit.utils.paths import get_instrument_paths
 # -----------------------------------------------------------------------------
 
 
-def discover_parts() -> list[dict]:
+def discover_parts(broken: list[ConfigProblem] | None = None) -> list[dict]:
     """Discover parts from the parts/ directory.
 
     Flat files (parts/id.yaml) are the canonical convention.
     Manifest-based folders and other nested layouts are also supported via rglob.
+
+    A part file that fails to load raises ``ConfigError``. A browsing view passes
+    *broken* and gets the failures appended to it instead.
     """
     parts = []
     seen_ids: set[str] = set()
@@ -155,11 +162,14 @@ def discover_parts() -> list[dict]:
 
         # 2. Discover all YAML files (flat and nested, no manifest required)
         for yaml_file in sorted(parts_dir.rglob("*.yaml")):
-            if yaml_file.name.startswith("_"):
+            if yaml_file.name.startswith("_") or yaml_file.name == "manifest.yaml":
                 continue
             try:
-                p = load_part(yaml_file)
-            except (OSError, ValueError, KeyError):
+                p = load_strict(load_part, yaml_file)
+            except ConfigError as exc:
+                if broken is None:
+                    raise
+                broken.append(ConfigProblem.from_error(exc, yaml_file))
                 continue
             if p.id in seen_ids:
                 continue
@@ -206,7 +216,7 @@ class PartRow(BaseModel):
     provenance: Literal["configured", "observed_only"]
 
 
-def parts_with_provenance() -> list[PartRow]:
+def parts_with_provenance(problems: list[ConfigProblem] | None = None) -> list[PartRow]:
     """Union of YAML-configured parts and parts observed in runs.
 
     Observation keys on ``uut_part_number`` — the hardware part number
@@ -217,8 +227,13 @@ def parts_with_provenance() -> list[PartRow]:
     by that part number (all the global store knows about it).
 
     See ``docs/_internal/explorations/best-available-identity.md`` (Phase 0).
+
+    A browsing view passes *problems* (from ``scan_parts``): a broken file is then
+    skipped here (it is a row of its own) and so is every id the scan flagged.
     """
-    configured = discover_parts()
+    flagged = {p.id for p in problems} if problems is not None else set()
+    discovered = discover_parts() if problems is None else discover_parts(broken=[])
+    configured = [part for part in discovered if part["id"] not in flagged]
     usage = usage_stats_by("uut_part_number")
 
     rows: list[PartRow] = []
@@ -396,7 +411,9 @@ class StationRow(BaseModel):
     provenance: Literal["configured", "observed_only"]
 
 
-def stations_with_provenance() -> list[StationRow]:
+def stations_with_provenance(
+    scan: DefinitionScan[StationConfig] | None = None,
+) -> list[StationRow]:
     """Union of YAML-configured stations and stations observed in runs.
 
     Two passes: (1) every YAML station becomes a row tagged ``configured``
@@ -404,8 +421,11 @@ def stations_with_provenance() -> list[StationRow]:
     (2) any station id present in run history without a matching YAML
     file becomes an ``observed_only`` row. Run stats come from the
     existing ``usage_stats_by`` SQL aggregation — no extra query.
+
+    A browsing view passes the *scan*; files with problems are rows of their own.
     """
-    configured = {s.id: s for s in discover_stations()}
+    configured = {s.id: s for s in (scan.items if scan is not None else discover_stations())}
+    flagged = {p.id for p in scan.problems} if scan is not None else set()
     usage = usage_stats_by("station_id")
 
     rows: list[StationRow] = []
@@ -427,7 +447,7 @@ def stations_with_provenance() -> list[StationRow]:
         )
 
     for station_id, stats in usage.items():
-        if station_id in configured:
+        if station_id in configured or station_id in flagged:
             continue
         rows.append(
             StationRow(
@@ -493,12 +513,11 @@ def discover_instrument_types():
     """
     entries = []
     seen_types: set[str] = set()
-    for cat_dir in find_catalog_dirs():
-        for _, entry in load_catalog_from_directory(cat_dir).items():
-            if entry.type in seen_types:
-                continue
-            seen_types.add(entry.type)
-            entries.append(entry)
+    for entry in list_catalog_entries():
+        if entry.type in seen_types:
+            continue
+        seen_types.add(entry.type)
+        entries.append(entry)
     return entries
 
 
@@ -659,7 +678,9 @@ class InstrumentAssetRow(BaseModel):
     provenance: Literal["configured", "observed_only"]
 
 
-def instrument_assets_with_provenance() -> list[InstrumentAssetRow]:
+def instrument_assets_with_provenance(
+    scan: DefinitionScan[InstrumentAssetFile] | None = None,
+) -> list[InstrumentAssetRow]:
     """Union of YAML-configured instrument assets and assets observed in runs.
 
     Observed side comes from :func:`_instrument_id_usage_stats` which
@@ -668,7 +689,10 @@ def instrument_assets_with_provenance() -> list[InstrumentAssetRow]:
     """
     from datetime import date as _date
 
-    configured = {a.id: a for a in discover_instrument_assets()}
+    configured = {
+        a.id: a for a in (scan.items if scan is not None else discover_instrument_assets())
+    }
+    flagged = {p.id for p in scan.problems} if scan is not None else set()
     usage = _instrument_id_usage_stats()
 
     rows: list[InstrumentAssetRow] = []
@@ -702,7 +726,7 @@ def instrument_assets_with_provenance() -> list[InstrumentAssetRow]:
         )
 
     for asset_id, stats in usage.items():
-        if asset_id in configured:
+        if asset_id in configured or asset_id in flagged:
             continue
         rows.append(
             InstrumentAssetRow(
@@ -1059,14 +1083,17 @@ class ProfileRow(BaseModel):
     tests_count: int = 0
 
 
-def discover_profiles() -> list[ProfileRow]:
+def discover_profiles(scan: DefinitionScan[ProfileEntry] | None = None) -> list[ProfileRow]:
     """List configured profiles from the project's ``testerkit.yaml`` +
     ``profiles/*.yaml`` files. Per-profile fields are extracted into a
-    typed display row.
+    typed display row. A browsing view passes the *scan* of the profile files.
     """
-    project = load_project_config()
+    if scan is not None:
+        profiles = {entry.id: entry.config for entry in scan.items}
+    else:
+        profiles = load_project_config().profiles or {}
     rows: list[ProfileRow] = []
-    for name, profile in (project.profiles or {}).items():
+    for name, profile in profiles.items():
         facets_str = ", ".join(f"{k}={v}" for k, v in (profile.facets or {}).items())
         rows.append(
             ProfileRow(
@@ -1079,14 +1106,6 @@ def discover_profiles() -> list[ProfileRow]:
             )
         )
     return rows
-
-
-def load_profile_config(name: str):
-    """Load a single profile's ProfileConfig (already merged from
-    inline + per-file sources by ``load_project_config``).
-    """
-    project = load_project_config()
-    return (project.profiles or {}).get(name)
 
 
 class FixtureRow(BaseModel):
@@ -1112,15 +1131,19 @@ class FixtureRow(BaseModel):
     provenance: Literal["configured", "observed_only"]
 
 
-def fixtures_with_provenance() -> list[FixtureRow]:
+def fixtures_with_provenance(
+    scan: DefinitionScan[FixtureConfig] | None = None,
+) -> list[FixtureRow]:
     """Union of YAML-configured fixtures and fixtures observed in runs.
 
     Two passes mirroring :func:`stations_with_provenance`. The display
     ``part`` label is resolved against ``discover_parts`` so the
     operator sees the part name, not just the id.
     """
-    configured = {f.id: f for f in discover_fixtures()}
-    parts = {p["id"]: p for p in discover_parts()}
+    configured = {f.id: f for f in (scan.items if scan is not None else discover_fixtures())}
+    flagged = {p.id for p in scan.problems} if scan is not None else set()
+    discovered_parts = discover_parts() if scan is None else discover_parts(broken=[])
+    parts = {p["id"]: p for p in discovered_parts}
     usage = usage_stats_by("fixture_id")
 
     rows: list[FixtureRow] = []
@@ -1145,7 +1168,7 @@ def fixtures_with_provenance() -> list[FixtureRow]:
         )
 
     for fixture_id, stats in usage.items():
-        if fixture_id in configured:
+        if fixture_id in configured or fixture_id in flagged:
             continue
         rows.append(
             FixtureRow(

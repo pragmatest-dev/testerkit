@@ -2,10 +2,12 @@
 
 from nicegui import ui
 
-from testerkit.store import dump_yaml
-from testerkit.ui.shared.components import page_layout
+from testerkit.models.config_problem import DefinitionScan
+from testerkit.models.project import ProfileEntry
+from testerkit.store import dump_yaml, scan_profiles
+from testerkit.ui.shared.components import config_error_card, page_layout
 from testerkit.ui.shared.layout import create_layout
-from testerkit.ui.shared.services import discover_profiles, load_profile_config
+from testerkit.ui.shared.services import discover_profiles
 
 
 @ui.page("/profiles/{name}")
@@ -18,9 +20,15 @@ def profile_detail_page(name: str):
     """
     create_layout(f"Profile · {name}")
 
-    profile = load_profile_config(name)
+    scan = scan_profiles()
+    profile = next((entry.config for entry in scan.items if entry.id == name), None)
+    broken = [problem for problem in scan.problems if problem.id == name]
 
     with page_layout():
+        if broken:
+            config_error_card(broken)
+            ui.link("← Back to Profiles", "/profiles").classes("text-blue-600 hover:underline")
+            return
         if profile is None:
             with ui.card().classes("w-full p-6 text-center"):
                 ui.label(f"Profile '{name}' not found.").classes("text-xl text-slate-600")
@@ -51,7 +59,7 @@ def profile_detail_page(name: str):
                 _meta_field("Tests", str(len(profile.tests or {})))
 
         # Extends chain — walk parents recursively for the visual map
-        chain = _resolve_extends_chain(name)
+        chain = _resolve_extends_chain(name, scan)
         if len(chain) > 1:
             with ui.card().classes("w-full"):
                 with ui.card_section():
@@ -91,11 +99,11 @@ def _meta_field(label: str, value: str) -> None:
         ui.label(value).classes("text-sm font-medium text-slate-800")
 
 
-def _resolve_extends_chain(name: str) -> list[str]:
+def _resolve_extends_chain(name: str, scan: DefinitionScan[ProfileEntry]) -> list[str]:
     """Walk the ``extends:`` chain from root → leaf. Stops if a parent
     isn't a known profile (silently — the runtime resolver would raise).
     """
-    profiles = {p.name: p for p in discover_profiles()}
+    profiles = {p.name: p for p in discover_profiles(scan)}
     chain: list[str] = []
     current = name
     seen: set[str] = set()

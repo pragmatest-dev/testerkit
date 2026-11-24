@@ -2,7 +2,9 @@
 
 from nicegui import ui
 
+from testerkit.config_errors import ConfigError
 from testerkit.ui.shared.components import (
+    config_error_card_for,
     data_table,
     render_capability_detail,
     setup_hash_sync_for_tabs,
@@ -19,25 +21,32 @@ from testerkit.ui.shared.services import (
 @ui.page("/instruments/{instrument_type}")
 def instrument_detail_page(instrument_type: str):
     """Instrument definition or asset detail page."""
-    entry = load_catalog_entry_by_type(instrument_type)
+    entry = None
     asset = None
+    error: ConfigError | None = None
+    try:
+        entry = load_catalog_entry_by_type(instrument_type)
+        if not entry:
+            asset = load_instrument_asset_by_id(instrument_type)
+    except ConfigError as exc:
+        error = exc
 
     if entry:
         create_layout(entry.name or instrument_type)
+    elif asset:
+        mfr = asset.info.manufacturer or ""
+        model = asset.info.model or ""
+        title = f"{mfr} {model}".strip() if (mfr or model) else instrument_type
+        create_layout(title)
+    elif error:
+        create_layout(instrument_type)
     else:
-        # Try loading as an instrument asset
-        asset = load_instrument_asset_by_id(instrument_type)
-        if asset:
-            mfr = asset.info.manufacturer or ""
-            model = asset.info.model or ""
-            title = f"{mfr} {model}".strip() if (mfr or model) else instrument_type
-            create_layout(title)
-        else:
-            asset = None
-            create_layout("Instrument Not Found")
+        create_layout("Instrument Not Found")
 
     with ui.column().classes("w-full p-6 gap-6"):
-        if entry:
+        if error:
+            config_error_card_for(error, instrument_type)
+        elif entry:
             _render_instrument_detail(instrument_type, entry)
         elif asset:
             _render_asset_detail(instrument_type, asset)

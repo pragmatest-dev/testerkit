@@ -2,9 +2,11 @@
 
 from nicegui import ui
 
+from testerkit.config_errors import ConfigError
 from testerkit.data.backends.parquet import ParquetBackend
 from testerkit.store import load_project_config
 from testerkit.ui.shared.components import (
+    config_error_card_for,
     data_table,
     format_datetime,
     info_field,
@@ -21,15 +23,23 @@ from testerkit.ui.shared.services import (
 @ui.page("/stations/{station_id}")
 def station_detail_page(station_id: str):
     """Station detail page with tabbed interface."""
-    config = load_station_config(station_id)
+    error: ConfigError | None = None
+    try:
+        config = load_station_config(station_id)
+    except ConfigError as exc:
+        config, error = None, exc
 
     if config:
         create_layout(config.name or station_id)
+    elif error:
+        create_layout(station_id)
     else:
         create_layout("Station Not Found")
 
     with ui.column().classes("w-full p-6 gap-6"):
-        if config:
+        if error:
+            config_error_card_for(error, station_id)
+        elif config:
             _render_station_detail(station_id, config)
         else:
             _render_not_found()

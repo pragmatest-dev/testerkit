@@ -264,6 +264,15 @@ A named config set applied to a pytest session.
 | `fixture` | `str \| None` | `None` |
 | `verify_requires_limit` | `bool \| None` | `None` |
 
+#### `ProfileEntry` {#model-profileentry}
+
+A profile with its name, as listed by the browsing scan.
+
+| Field | Type | Default |
+|---|---|---|
+| `id` | `str` | *required* |
+| `config` | `ProfileConfig` | *required* |
+
 #### `MultiSiteConfig` {#model-multisiteconfig}
 
 Multi-site orchestration knobs.
@@ -1394,6 +1403,7 @@ Request body for saving an entity via the unified save endpoint.
 | Field | Type | Default |
 |---|---|---|
 | `parts` | `list[dict[str, Any]]` | *required* |
+| `problems` | `list[ConfigProblem]` | *required* |
 
 #### `PartRequirementsResponse` {#model-partrequirementsresponse}
 
@@ -1411,6 +1421,7 @@ Request body for saving an entity via the unified save endpoint.
 | Field | Type | Default |
 |---|---|---|
 | `stations` | `list[dict[str, Any]]` | *required* |
+| `problems` | `list[ConfigProblem]` | *required* |
 
 #### `StationCapabilitiesResponse` {#model-stationcapabilitiesresponse}
 
@@ -1456,6 +1467,7 @@ Request body for saving an entity via the unified save endpoint.
 |---|---|---|
 | `assets` | `list[dict[str, Any]]` | *required* |
 | `count` | `int` | *required* |
+| `problems` | `list[ConfigProblem]` | *required* |
 
 #### `MetricsResponse` {#model-metricsresponse}
 

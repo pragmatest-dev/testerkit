@@ -33,6 +33,7 @@ from testerkit.data.read_models import (
     MeasurementDaySummaryRow,
     StationDayLabel,
 )
+from testerkit.models.config_problem import ConfigProblem
 
 # ---------------------------------------------------------------------------
 # Runs
@@ -119,6 +120,7 @@ class PartsListResponse(BaseModel):
     """``GET /parts`` — part summaries (id + label-only fields)."""
 
     parts: list[dict[str, Any]]
+    problems: list[ConfigProblem]
 
 
 class PartRequirementsResponse(BaseModel):
@@ -132,6 +134,7 @@ class StationsListResponse(BaseModel):
     """``GET /stations`` — station summaries."""
 
     stations: list[dict[str, Any]]
+    problems: list[ConfigProblem]
 
 
 class StationCapabilitiesResponse(BaseModel):
@@ -172,6 +175,7 @@ class InstrumentAssetsResponse(BaseModel):
 
     assets: list[dict[str, Any]]
     count: int
+    problems: list[ConfigProblem]
 
 
 # ---------------------------------------------------------------------------

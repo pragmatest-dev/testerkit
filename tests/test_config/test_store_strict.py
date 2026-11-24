@@ -1,0 +1,332 @@
+"""Strict loading (Y64, Y31) and browsing scans (Y143, Y144).
+
+Definitions live in ``tmp_path`` project trees; only data dirs are forbidden there.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from testerkit.api.app import create_api_router
+from testerkit.config_errors import ConfigError
+from testerkit.mcp import tools as mcp_tools
+from testerkit.models.config_problem import ConfigProblem
+from testerkit.store import (
+    get_catalog_entry,
+    get_part,
+    get_station,
+    list_catalog_entries,
+    list_instrument_assets,
+    list_parts,
+    list_stations,
+    load_catalog_from_directory,
+    load_instrument_files,
+    resolve_catalog_ref,
+    scan_catalog_entries,
+    scan_parts,
+    scan_profiles,
+    scan_stations,
+)
+from testerkit.ui.shared.components import (
+    problem_one_line,
+    problem_table_rows,
+    problems_toggle_url,
+    with_problem_columns,
+)
+from testerkit.ui.shared.services import stations_with_provenance
+
+_STATION = "id: {id}\nname: {id}\n"
+_PART = "id: {id}\nname: {id}\ncharacteristics: {{}}\n"
+_CATALOG = "id: {id}\nmanufacturer: Acme\nmodel: M1\nname: {id}\ntype: dmm\n"
+
+
+def _write(root: Path, rel: str, text: str) -> Path:
+    path = root / rel
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text)
+    return path
+
+
+class TestStrictLoading:
+    def test_broken_station_file_raises_with_path(self, tmp_path):
+        _write(tmp_path, "stations/good.yaml", _STATION.format(id="good"))
+        bad = _write(tmp_path, "stations/bad.yaml", "id: bad\nname: bad\nbogus_key: 1\n")
+
+        with pytest.raises(ConfigError) as err:
+            list_stations(project_root=tmp_path)
+
+        assert err.value.file == bad
+        assert str(bad) in str(err.value)
+
+    def test_get_station_broken_file_raises(self, tmp_path):
+        bad = _write(tmp_path, "stations/bad.yaml", "id: bad\nname: bad\nbogus_key: 1\n")
+
+        with pytest.raises(ConfigError) as err:
+            get_station("bad", project_root=tmp_path)
+
+        assert err.value.file == bad
+
+    def test_part_file_with_schema_error_makes_list_parts_raise(self, tmp_path):
+        _write(tmp_path, "parts/good.yaml", _PART.format(id="good"))
+        bad = _write(tmp_path, "parts/bad.yaml", "id: bad\nname: bad\ncharacteristics: 3\n")
+
+        with pytest.raises(ConfigError) as err:
+            list_parts(project_root=tmp_path)
+
+        assert err.value.file == bad
+
+    def test_get_part_broken_file_raises(self, tmp_path):
+        _write(tmp_path, "parts/bad.yaml", "id: bad\nname: bad\ncharacteristics: 3\n")
+
+        with pytest.raises(ConfigError):
+            get_part("bad", project_root=tmp_path)
+
+    def test_manifest_file_is_not_a_part(self, tmp_path):
+        _write(tmp_path, "parts/good.yaml", _PART.format(id="good"))
+        _write(tmp_path, "parts/other/manifest.yaml", "id: other\nname: other\n")
+
+        assert [p.id for p in list_parts(project_root=tmp_path)] == ["good"]
+
+    def test_two_part_files_with_one_id_raise_naming_both(self, tmp_path):
+        flat = _write(tmp_path, "parts/dup.yaml", _PART.format(id="dup"))
+        nested = _write(tmp_path, "parts/dup/dup.yaml", _PART.format(id="dup"))
+
+        for call in (
+            lambda: list_parts(project_root=tmp_path),
+            lambda: get_part("dup", project_root=tmp_path),
+        ):
+            with pytest.raises(ConfigError) as err:
+                call()
+            text = str(err.value)
+            assert str(flat) in text
+            assert str(nested) in text
+            assert "give it a new file name and `base: <id>`" in text
+
+    def test_project_catalog_entry_named_like_a_shipped_one_raises(self, tmp_path):
+        shadow = _write(tmp_path, "catalog/generic_dmm.yaml", _CATALOG.format(id="generic_dmm"))
+
+        for call in (
+            lambda: list_catalog_entries(project_root=tmp_path),
+            lambda: resolve_catalog_ref("generic_dmm", project_root=tmp_path),
+            lambda: get_catalog_entry("generic_dmm", project_root=tmp_path),
+        ):
+            with pytest.raises(ConfigError) as err:
+                call()
+            assert str(shadow) in str(err.value)
+            assert "generic_dmm.yaml" in str(err.value)
+            assert "rename one file" in str(err.value)
+
+    def test_project_catalog_entry_can_base_on_a_shipped_one(self, tmp_path):
+        _write(
+            tmp_path,
+            "catalog/bench_dmm.yaml",
+            "id: bench_dmm\nbase: generic_dmm\nmodel: Bench DMM\nname: Bench DMM\n",
+        )
+
+        entry = resolve_catalog_ref("bench_dmm", project_root=tmp_path)
+
+        assert entry is not None
+        assert entry.id == "bench_dmm"
+        assert entry.capabilities, "capabilities come from the shipped base"
+
+    def test_broken_catalog_file_raises(self, tmp_path):
+        bad = _write(tmp_path, "catalog/bad.yaml", "id: bad\nmanufacturer: Acme\n")
+
+        with pytest.raises(ConfigError) as err:
+            list_catalog_entries(project_root=tmp_path)
+        assert err.value.file == bad
+
+        with pytest.raises(ConfigError):
+            load_catalog_from_directory(tmp_path / "catalog")
+
+    def test_broken_instrument_asset_raises(self, tmp_path):
+        bad = _write(tmp_path, "instruments/bad.yaml", "id: bad\nbogus_key: 1\n")
+
+        with pytest.raises(ConfigError) as err:
+            list_instrument_assets(project_root=tmp_path)
+        assert err.value.file == bad
+
+        with pytest.raises(ConfigError):
+            load_instrument_files(tmp_path / "instruments")
+
+
+class TestBrowsingScans:
+    def test_scan_keeps_good_entries_and_lists_broken_files(self, tmp_path):
+        _write(tmp_path, "stations/good.yaml", _STATION.format(id="good"))
+        bad = _write(tmp_path, "stations/bad.yaml", "id: bad\nname: bad\nbogus_key: 1\n")
+
+        scan = scan_stations(project_root=tmp_path)
+
+        assert [s.id for s in scan.items] == ["good"]
+        assert len(scan.problems) == 1
+        problem = scan.problems[0]
+        assert problem.id == "bad"
+        assert problem.file == str(bad)
+        assert problem.field == "bogus_key"
+        assert problem.problem == "Extra inputs are not permitted"
+
+    def test_clean_scan_has_empty_problems(self, tmp_path):
+        _write(tmp_path, "stations/good.yaml", _STATION.format(id="good"))
+
+        assert scan_stations(project_root=tmp_path).problems == []
+
+    def test_duplicate_part_ids_flag_both_files_and_neither_is_good(self, tmp_path):
+        flat = _write(tmp_path, "parts/dup.yaml", _PART.format(id="dup"))
+        nested = _write(tmp_path, "parts/dup/dup.yaml", _PART.format(id="dup"))
+        _write(tmp_path, "parts/ok.yaml", _PART.format(id="ok"))
+
+        scan = scan_parts(project_root=tmp_path)
+
+        assert [p.id for p in scan.items] == ["ok"]
+        assert {p.file for p in scan.problems} == {str(flat), str(nested)}
+        assert all("also defined in" in p.problem for p in scan.problems)
+
+    def test_catalog_scan_flags_the_project_and_the_shipped_file(self, tmp_path):
+        shadow = _write(tmp_path, "catalog/generic_dmm.yaml", _CATALOG.format(id="generic_dmm"))
+
+        scan = scan_catalog_entries(project_root=tmp_path)
+
+        flagged = {Path(p.file).parent.name + "/" + Path(p.file).name for p in scan.problems}
+        assert f"catalog/{shadow.name}" in flagged
+        assert "generic/generic_dmm.yaml" in flagged
+        assert "generic_dmm" not in {e.id for e in scan.items}
+
+    def test_broken_profile_file_is_a_problem(self, tmp_path):
+        _write(tmp_path, "testerkit.yaml", "name: demo\n")
+        _write(tmp_path, "profiles/good.yaml", "description: fine\n")
+        bad = _write(tmp_path, "profiles/bad.yaml", "bogus_key: 1\n")
+
+        scan = scan_profiles(project_root=tmp_path)
+
+        assert [e.id for e in scan.items] == ["good"]
+        assert [p.file for p in scan.problems] == [str(bad)]
+
+    def test_problem_carries_config_error_fields(self):
+        err = ConfigError(problem="bad value", file=Path("a/b.yaml"), line=3, field="x", fix="y")
+
+        problem = ConfigProblem.from_error(err, Path("a/b.yaml"))
+
+        assert problem.model_dump() == {
+            "id": "b",
+            "file": "a/b.yaml",
+            "line": 3,
+            "field": "x",
+            "problem": "bad value",
+            "fix": "y",
+        }
+
+
+class TestListPageServices:
+    def test_stations_with_provenance_takes_the_scan_and_skips_flagged_ids(self, tmp_path):
+        _write(tmp_path, "stations/good.yaml", _STATION.format(id="good"))
+        _write(tmp_path, "stations/bad.yaml", "id: bad\nname: bad\nbogus_key: 1\n")
+        scan = scan_stations(project_root=tmp_path)
+
+        rows = stations_with_provenance(scan)
+
+        configured = {r.id for r in rows if r.provenance == "configured"}
+        assert configured == {"good"}
+        assert "bad" not in {r.id for r in rows}
+
+    def test_problem_rows_name_from_file_name_with_dashes_elsewhere(self, tmp_path):
+        _write(tmp_path, "stations/bad.yaml", "id: bad\nname: bad\nbogus_key: 1\n")
+        scan = scan_stations(project_root=tmp_path)
+        columns = [
+            {"name": "id", "label": "ID", "field": "id"},
+            {"name": "name", "label": "Name", "field": "name"},
+            {"name": "runs", "label": "Runs", "field": "runs"},
+        ]
+
+        columns = with_problem_columns(columns, status_field="status", has_problems=True)
+        rows = problem_table_rows(scan.problems, columns, status_field="status")
+
+        assert [c["field"] for c in columns] == ["status", "id", "name", "runs", "problem"]
+        assert rows[0]["id"] == "bad"
+        assert rows[0]["status"] == "error"
+        assert rows[0]["name"] == "—"
+        assert rows[0]["runs"] == "—"
+        assert rows[0]["problem"] == problem_one_line(scan.problems[0])
+
+    def test_no_problems_adds_no_columns(self):
+        columns = [{"name": "id", "label": "ID", "field": "id"}]
+
+        assert with_problem_columns(columns, status_field="status", has_problems=False) == columns
+
+    def test_chip_url_mirrors_the_filter(self):
+        assert problems_toggle_url("/stations", problems_only=False) == "/stations?status=problems"
+        assert problems_toggle_url("/stations", problems_only=True) == "/stations"
+        assert (
+            problems_toggle_url("/stations", problems_only=False, filter="Observed")
+            == "/stations?status=problems&filter=Observed"
+        )
+
+
+@pytest.fixture
+def api_client(monkeypatch):
+    app = FastAPI()
+    app.include_router(create_api_router())
+    return TestClient(app)
+
+
+class TestHttpAndMcp:
+    def test_list_has_problems_key_always(self, api_client, tmp_path, monkeypatch):
+        _write(tmp_path, "stations/good.yaml", _STATION.format(id="good"))
+        monkeypatch.chdir(tmp_path)
+
+        body = api_client.get("/api/stations").json()
+
+        assert [s["id"] for s in body["stations"]] == ["good"]
+        assert body["problems"] == []
+
+    def test_list_with_a_broken_file_is_200_with_problems(self, api_client, tmp_path, monkeypatch):
+        _write(tmp_path, "stations/good.yaml", _STATION.format(id="good"))
+        bad = _write(tmp_path, "stations/bad.yaml", "id: bad\nname: bad\nbogus_key: 1\n")
+        monkeypatch.chdir(tmp_path)
+
+        response = api_client.get("/api/stations")
+
+        assert response.status_code == 200
+        body = response.json()
+        assert [s["id"] for s in body["stations"]] == ["good"]
+        assert [p["file"] for p in body["problems"]] == [str(bad)]
+        assert set(body["problems"][0]) == {"id", "file", "line", "field", "problem", "fix"}
+
+    def test_detail_of_a_broken_file_is_422_problem_json(self, api_client, tmp_path, monkeypatch):
+        bad = _write(tmp_path, "stations/bad.yaml", "id: bad\nname: bad\nbogus_key: 1\n")
+        monkeypatch.chdir(tmp_path)
+
+        response = api_client.get("/api/stations/bad")
+
+        assert response.status_code == 422
+        assert response.headers["content-type"].startswith("application/problem+json")
+        body = response.json()
+        assert body["type"] == "definition-not-loaded"
+        assert body["title"] == "A definition file did not load"
+        assert body["status"] == 422
+        assert body["detail"] == f"{bad} did not load"
+        assert body["problems"][0]["id"] == "bad"
+
+    def test_missing_detail_is_still_404(self, api_client, tmp_path, monkeypatch):
+        monkeypatch.chdir(tmp_path)
+
+        assert api_client.get("/api/stations/nope").status_code == 404
+
+    def test_mcp_list_has_problems(self, tmp_path):
+        _write(tmp_path, "stations/good.yaml", _STATION.format(id="good"))
+        bad = _write(tmp_path, "stations/bad.yaml", "id: bad\nname: bad\nbogus_key: 1\n")
+
+        result = mcp_tools.testerkit_tool(action="list", type="station", project=str(tmp_path))
+
+        assert [s["id"] for s in result["items"]] == ["good"]
+        assert [p["file"] for p in result["problems"]] == [str(bad)]
+
+    def test_mcp_list_clean_has_empty_problems(self, tmp_path):
+        _write(tmp_path, "stations/good.yaml", _STATION.format(id="good"))
+
+        result = mcp_tools.testerkit_tool(action="list", type="station", project=str(tmp_path))
+
+        assert result["problems"] == []

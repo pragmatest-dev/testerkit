@@ -12,8 +12,8 @@ limits from stage 5 still apply.
 - Deleted ``conftest.py`` — no more hand-written ``psu`` / ``dmm``
   fixtures. The plugin builds them from the station + catalog at
   session start.
-- Added ``catalog/`` — generic instrument capability definitions
-  (referenced from stations).
+- Added ``catalog/`` — ``bench_dmm`` and ``bench_psu``, each a
+  ``base:`` of a shipped generic definition (referenced from stations).
 - Added ``stations/bench_01.yaml`` — a specific bench, wiring driver
   class → catalog entry → mock values.
 - Added ``fixtures/buck_3v3_bench.yaml`` — connections that route UUT

@@ -61,6 +61,13 @@ class ProfileConfig(TestEntry):
     verify_requires_limit: bool | None = None
 
 
+class ProfileEntry(BaseModel):
+    """A profile with its name, as listed by the browsing scan."""
+
+    id: str
+    config: ProfileConfig
+
+
 class MultiSiteConfig(BaseModel):
     """Multi-site orchestration knobs.
 

@@ -4,11 +4,19 @@ from typing import Any
 
 from nicegui import ui
 
+from testerkit.store import scan_parts
 from testerkit.ui.shared.components import (
     data_table,
     format_datetime,
     page_layout,
+    problem_table_rows,
+    problems_chip,
+    problems_filter_active,
+    problems_filter_state,
+    problems_toggle_url,
     push_url_state,
+    status_cell_slot,
+    with_problem_columns,
 )
 from testerkit.ui.shared.layout import create_layout
 from testerkit.ui.shared.services import parts_with_provenance
@@ -24,7 +32,7 @@ _FILTER_TO_PROVENANCE = {
 
 
 @ui.page("/parts")
-def parts_page(filter: str = "All"):
+def parts_page(filter: str = "All", status: str = ""):
     """Parts list — one row per YAML part OR observed part id.
 
     Each row carries a Configured / Observed status chip (Observed =
@@ -34,21 +42,26 @@ def parts_page(filter: str = "All"):
     """
     create_layout("Parts")
 
-    rows_data = parts_with_provenance()
+    scan = scan_parts()
+    rows_data = parts_with_provenance(scan.problems)
     active_filter = filter if filter in _FILTER_OPTIONS else "All"
+    problems_only = problems_filter_active(status)
 
     with page_layout():
         with ui.row().classes("items-center justify-between w-full"):
             with ui.row().classes("items-center gap-2"):
                 ui.icon("inventory_2").classes("text-slate-600")
                 ui.label("Part Specifications").classes("text-lg font-semibold text-slate-700")
+            problems_chip(
+                len(scan.problems), active=problems_only, on_click=lambda: _toggle_problems()
+            )
             ui.button(
                 "New Part",
                 icon="add",
                 on_click=lambda: ui.navigate.to("/parts/new"),
             ).props("color=primary")
 
-        if not rows_data:
+        if not rows_data and not scan.problems:
             with ui.card().classes("w-full p-6 text-center"):
                 ui.label("No parts configured or observed.").classes("text-slate-500")
                 ui.label("Create part folders in parts/ directory.").classes(
@@ -85,6 +98,11 @@ def parts_page(filter: str = "All"):
             },
         ]
 
+        columns = with_problem_columns(
+            columns, status_field="provenance", has_problems=bool(scan.problems)
+        )
+        problem_rows = problem_table_rows(scan.problems, columns, status_field="provenance")
+
         def _to_table_row(r) -> dict:
             return {
                 "id": r.id,
@@ -101,10 +119,17 @@ def parts_page(filter: str = "All"):
         all_rows = [_to_table_row(r) for r in rows_data]
 
         def _filtered(selected: str) -> list[dict]:
+            if problems_only:
+                return problem_rows
             if selected == "All":
-                return all_rows
+                return problem_rows + all_rows
             wanted = _FILTER_TO_PROVENANCE.get(selected)
             return [row for row in all_rows if row["provenance"] == wanted]
+
+        def _toggle_problems() -> None:
+            ui.navigate.to(
+                problems_toggle_url("/parts", problems_only=problems_only, filter=active_filter)
+            )
 
         filter_buttons: dict[str, Any] = {}
 
@@ -118,7 +143,9 @@ def parts_page(filter: str = "All"):
                     btn.props("outline color=primary")
             table.rows = _filtered(selected)
             table.update()
-            push_url_state("/parts", {"filter": selected})
+            push_url_state(
+                "/parts", {"filter": selected, "status": problems_filter_state(problems_only)}
+            )
 
         with ui.card().classes("w-full").props('data-testid="parts-filters"'):
             with ui.row().classes("items-center gap-2"):
@@ -146,15 +173,4 @@ def parts_page(filter: str = "All"):
         )
         table.props('data-testid="parts-table"')
 
-        table.add_slot(
-            "body-cell-provenance",
-            """
-            <q-td :props="props">
-                <q-chip dense square
-                    :color="props.value === 'observed_only' ? 'warning' : 'grey-4'"
-                    :text-color="props.value === 'observed_only' ? 'white' : 'grey-9'">
-                    {{ props.value === 'observed_only' ? 'Observed' : 'Configured' }}
-                </q-chip>
-            </q-td>
-            """,
-        )
+        status_cell_slot(table, "provenance")

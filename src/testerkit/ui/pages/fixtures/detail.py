@@ -2,7 +2,13 @@
 
 from nicegui import ui
 
-from testerkit.ui.shared.components import data_table, info_field, setup_hash_sync_for_tabs
+from testerkit.config_errors import ConfigError
+from testerkit.ui.shared.components import (
+    config_error_card_for,
+    data_table,
+    info_field,
+    setup_hash_sync_for_tabs,
+)
 from testerkit.ui.shared.layout import create_layout
 from testerkit.ui.shared.services import (
     discover_parts,
@@ -14,16 +20,24 @@ from testerkit.ui.shared.services import (
 @ui.page("/fixtures/{fixture_id}")
 def fixture_detail_page(fixture_id: str):
     """Fixture detail page showing pin mappings and compatible stations."""
-    config = load_fixture_config(fixture_id)
-    parts = {p["id"]: p for p in discover_parts()}
+    error: ConfigError | None = None
+    try:
+        config = load_fixture_config(fixture_id)
+    except ConfigError as exc:
+        config, error = None, exc
+    parts = {} if error else {p["id"]: p for p in discover_parts()}
 
     if config:
         create_layout(config.name or fixture_id)
+    elif error:
+        create_layout(fixture_id)
     else:
         create_layout("Fixture Not Found")
 
     with ui.column().classes("w-full p-6 gap-6"):
-        if config:
+        if error:
+            config_error_card_for(error, fixture_id)
+        elif config:
             _render_fixture_detail(fixture_id, config, parts)
         else:
             _render_not_found()

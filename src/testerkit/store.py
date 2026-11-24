@@ -40,7 +40,7 @@ from __future__ import annotations
 import copy
 import os
 import warnings
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from io import StringIO
 from pathlib import Path
 from typing import Any, Protocol, TypeVar
@@ -55,12 +55,13 @@ from ruamel.yaml.scalarstring import DoubleQuotedScalarString
 
 from testerkit.config_errors import ConfigError
 from testerkit.models.catalog import InstrumentCatalogEntry
+from testerkit.models.config_problem import ConfigProblem, DefinitionScan
 from testerkit.models.enums import InstrumentType
 from testerkit.models.global_config import GlobalConfig
 from testerkit.models.instrument_asset import InstrumentAssetFile
 from testerkit.models.part import Part
 from testerkit.models.part_manifest import PartManifest
-from testerkit.models.project import ProfileConfig, ProjectConfig
+from testerkit.models.project import ProfileConfig, ProfileEntry, ProjectConfig
 from testerkit.models.station import StationConfig, StationType
 from testerkit.models.test_config import FixtureConfig
 from testerkit.utils.paths import (
@@ -116,6 +117,14 @@ def _validate_with_filename_id(model_cls: type[_M], data: dict[str, Any], path: 
 
 
 __all__ = [
+    "load_strict",
+    # Browsing scans
+    "scan_catalog_entries",
+    "scan_fixtures",
+    "scan_instrument_assets",
+    "scan_parts",
+    "scan_profiles",
+    "scan_stations",
     # Catalog
     "create_catalog_entry",
     "find_by_model",
@@ -263,7 +272,8 @@ def detect_file_type(path: Path) -> str | None:
     first, since a couple of fields are shared across models):
 
     - ``catalog`` (:class:`~testerkit.models.catalog.InstrumentCatalogEntry`):
-      the only model with a top-level ``capabilities`` list.
+      the only model with a top-level ``capabilities`` list, or a ``base:``
+      file under a ``catalog/`` folder (it inherits its capabilities).
     - ``part`` (:class:`~testerkit.models.part.Part`): ``characteristics``
       dict. Checked before ``instrument_asset`` because ``Part`` also has
       an optional top-level ``driver`` field that would otherwise collide.
@@ -288,7 +298,7 @@ def detect_file_type(path: Path) -> str | None:
         return None
     if not isinstance(data, dict):
         return None
-    if "capabilities" in data:
+    if "capabilities" in data or ("base" in data and "catalog" in path.parent.parts):
         return "catalog"
     if "id" in data and "characteristics" in data:
         return "part"
@@ -356,34 +366,59 @@ def _write_model(path: Path, model_data: dict[str, Any]) -> None:
     path.write_text(dump_yaml(model_data))
 
 
+_DUPLICATE_FIX = (
+    "rename one file; to vary a shipped definition give it a new file name and `base: <id>`"
+)
+
+
+def load_strict(loader: Callable[[Path], _T], path: Path) -> _T:
+    """Load one definition file; any failure is a ``ConfigError`` naming the file."""
+    try:
+        return loader(path)
+    except ConfigError:
+        raise
+    except _YAML_LOAD_ERRORS as exc:
+        raise ConfigError(problem=str(exc), file=path) from exc
+
+
+def _duplicate_error(kind: str, entity_id: str, first: Path, second: Path) -> ConfigError:
+    return ConfigError(
+        problem=f"{kind} id {entity_id!r} is also defined in {second}",
+        file=first,
+        fix=_DUPLICATE_FIX,
+    )
+
+
+def _unique_or_raise(pairs: list[tuple[_T, Path]], kind: str) -> list[_T]:
+    """Return the entities; raise when two files resolve to one id."""
+    first_seen: dict[str, Path] = {}
+    for entity, path in pairs:
+        if entity.id in first_seen:
+            raise _duplicate_error(kind, entity.id, first_seen[entity.id], path)
+        first_seen[entity.id] = path
+    return [entity for entity, _ in pairs]
+
+
 def _get_by_id(
     entity_id: str,
     loader: Callable[[Path], _T],
     search_paths: list[Path],
+    kind: str,
 ) -> _T | None:
     """Look up a YAML-backed entity by id.
 
-    Filename-stem equals id by ``_check_id_matches_filename`` invariant,
-    so we try ``<dir>/<id>.yaml`` directly first as a fast path before
-    walking. The fallback walk handles any layout drift.
+    Filename stem equals id (``_check_id_matches_filename``), so the file is
+    ``<dir>/<id>.yaml``. A file that fails to load raises ``ConfigError``;
+    the same id in two directories raises ``ConfigError`` naming both.
     """
-    for search_dir in search_paths:
-        if not search_dir.exists():
-            continue
-        direct = search_dir / f"{entity_id}.yaml"
-        if direct.exists():
-            try:
-                return loader(direct)
-            except _YAML_LOAD_ERRORS:
-                pass
-    for yaml_file in _find_yaml_files(search_paths):
-        try:
-            entity = loader(yaml_file)
-            if entity.id == entity_id:
-                return entity
-        except _YAML_LOAD_ERRORS:
-            continue
-    return None
+    hits = [
+        search_dir / f"{entity_id}.yaml"
+        for search_dir in search_paths
+        if (search_dir / f"{entity_id}.yaml").exists()
+    ]
+    if len(hits) > 1:
+        raise _duplicate_error(kind, entity_id, hits[0], hits[1])
+    return load_strict(loader, hits[0]) if hits else None
 
 
 def _find_existing_path(
@@ -410,20 +445,11 @@ def _find_existing_path(
 def _list_all(
     loader: Callable[[Path], _T],
     search_paths: list[Path],
+    kind: str,
 ) -> list[_T]:
-    """Discover all entities across *search_paths*, deduplicating by ID."""
-    entities: list[_T] = []
-    seen_ids: set[str] = set()
-    for yaml_file in _find_yaml_files(search_paths):
-        try:
-            entity = loader(yaml_file)
-        except _YAML_LOAD_ERRORS:
-            continue
-        if entity.id in seen_ids:
-            continue
-        seen_ids.add(entity.id)
-        entities.append(entity)
-    return entities
+    """Discover all entities across *search_paths*; any broken file or duplicate id raises."""
+    pairs = [(load_strict(loader, f), f) for f in _find_yaml_files(search_paths)]
+    return _unique_or_raise(pairs, kind)
 
 
 # =============================================================================
@@ -512,12 +538,12 @@ def get_station(
     project_root: Path | None = None,
 ) -> StationConfig | None:
     """Load station configuration by ID."""
-    return _get_by_id(station_id, load_station, get_station_paths(project_root))
+    return _get_by_id(station_id, load_station, get_station_paths(project_root), "station")
 
 
 def list_stations(*, project_root: Path | None = None) -> list[StationConfig]:
     """List all available stations."""
-    return _list_all(load_station, get_station_paths(project_root))
+    return _list_all(load_station, get_station_paths(project_root), "station")
 
 
 def save_station(
@@ -620,12 +646,12 @@ def get_fixture(
     project_root: Path | None = None,
 ) -> FixtureConfig | None:
     """Load fixture configuration by ID."""
-    return _get_by_id(fixture_id, load_fixture, get_fixture_paths(project_root))
+    return _get_by_id(fixture_id, load_fixture, get_fixture_paths(project_root), "fixture")
 
 
 def list_fixtures(*, project_root: Path | None = None) -> list[FixtureConfig]:
     """List all available fixtures."""
-    return _list_all(load_fixture, get_fixture_paths(project_root))
+    return _list_all(load_fixture, get_fixture_paths(project_root), "fixture")
 
 
 def save_fixture(
@@ -825,7 +851,7 @@ def _merge_part_data(
 
 
 def _part_yaml_files(parts_dir: Path, glob: str = "*.yaml") -> Iterator[Path]:
-    """Iterate ``<parts_dir>/**/<glob>``, skipping ``_``-prefixed files.
+    """Iterate ``<parts_dir>/**/<glob>``, skipping ``_``-prefixed files and manifests.
 
     Used by :func:`get_part`, :func:`list_parts`, and
     :func:`save_part` so the underscore-prefix skip is applied
@@ -835,7 +861,7 @@ def _part_yaml_files(parts_dir: Path, glob: str = "*.yaml") -> Iterator[Path]:
     if not parts_dir.exists():
         return
     for yaml_file in sorted(parts_dir.rglob(glob)):
-        if yaml_file.name.startswith("_"):
+        if yaml_file.name.startswith("_") or yaml_file.name == "manifest.yaml":
             continue
         yield yaml_file
 
@@ -845,47 +871,32 @@ def get_part(
     *,
     project_root: Path | None = None,
 ) -> Part | None:
-    """Load a Part model by ID."""
-    for parts_dir in get_part_paths(project_root):
-        flat_file = parts_dir / f"{part_id}.yaml"
-        if flat_file.exists():
-            try:
-                return load_part(flat_file)
-            except _YAML_LOAD_ERRORS as exc:
-                warnings.warn(
-                    f"part: failed to load {flat_file.name}: {exc}",
-                    stacklevel=2,
-                )
-                # Canonical file exists but failed — don't paper over with a
-                # nested duplicate; move on to the next parts_dir.
-                continue
-        for yaml_file in _part_yaml_files(parts_dir, f"{part_id}.yaml"):
-            if yaml_file == flat_file:
-                continue
-            try:
-                return load_part(yaml_file)
-            except _YAML_LOAD_ERRORS:
-                continue
-    return None
+    """Load a Part model by ID.
+
+    A part file that fails to load raises ``ConfigError``; the same id in two
+    files (flat and nested layout) raises ``ConfigError`` naming both.
+    """
+    hits = [
+        yaml_file
+        for parts_dir in get_part_paths(project_root)
+        for yaml_file in _part_yaml_files(parts_dir, f"{part_id}.yaml")
+    ]
+    if len(hits) > 1:
+        raise _duplicate_error("part", part_id, hits[0], hits[1])
+    return load_strict(load_part, hits[0]) if hits else None
 
 
 def list_parts(*, project_root: Path | None = None) -> list[Part]:
-    """List all available parts as Part models."""
-    parts: list[Part] = []
-    seen_ids: set[str] = set()
-    for parts_dir in get_part_paths(project_root):
-        if not parts_dir.exists():
-            continue
-        for yaml_file in _part_yaml_files(parts_dir):
-            try:
-                part = load_part(yaml_file)
-            except _YAML_LOAD_ERRORS:
-                continue
-            if part.id in seen_ids:
-                continue
-            seen_ids.add(part.id)
-            parts.append(part)
-    return parts
+    """List all available parts as Part models.
+
+    A part file that fails to load, or two files with one id, raises ``ConfigError``.
+    """
+    pairs = [
+        (load_strict(load_part, yaml_file), yaml_file)
+        for parts_dir in get_part_paths(project_root)
+        for yaml_file in _part_yaml_files(parts_dir)
+    ]
+    return _unique_or_raise(pairs, "part")
 
 
 def save_part(
@@ -961,6 +972,9 @@ def save_manifest(manifest: PartManifest, path: Path) -> None:
 # =============================================================================
 
 
+_SHIPPED_CATALOG_DIR = Path(__file__).parent / "catalog" / "generic"
+
+
 def load_catalog_entry(
     path: Path,
     catalog_dir: Path | None = None,
@@ -976,6 +990,9 @@ def load_catalog_entry(
         top = resolved_catalog_dir / f"{base_ref}.yaml"
         if top.exists():
             return top
+        shipped = _SHIPPED_CATALOG_DIR / f"{base_ref}.yaml"
+        if shipped.exists():
+            return shipped
         return None
 
     data = _load_with_inheritance(
@@ -1096,42 +1113,33 @@ def _with_catalog_defaults(data: dict[str, Any]) -> dict[str, Any]:
     return {"name": derived} | data
 
 
-def _try_load_catalog_entry(path: Path, cat_dir: Path) -> InstrumentCatalogEntry | None:
-    """Load a catalog entry, warning on failure and returning None.
-
-    Used by every catalog-iteration helper that needs to be lenient with
-    individual unparseable files while still surfacing the failure.
-    """
-    try:
-        return load_catalog_entry(path, catalog_dir=cat_dir)
-    except _YAML_LOAD_ERRORS as exc:
-        warnings.warn(
-            f"catalog: failed to load {path.name}: {exc}",
-            stacklevel=2,
-        )
-        return None
+def _load_catalog_file(path: Path, cat_dir: Path) -> InstrumentCatalogEntry:
+    """Load a catalog entry; any failure is a ``ConfigError`` naming the file."""
+    return load_strict(lambda p: load_catalog_entry(p, catalog_dir=cat_dir), path)
 
 
 def _iter_loaded_catalog_entries(
     cat_dirs: list[Path],
 ) -> Iterator[tuple[InstrumentCatalogEntry, Path]]:
-    """Yield ``(entry, path)`` for every loadable catalog YAML across *cat_dirs*.
+    """Yield ``(entry, path)`` for every catalog YAML across *cat_dirs*.
 
-    Skips files that fail to load (with a warning via ``_try_load_catalog_entry``).
-    No deduplication — callers handle dedup based on their needs.
+    A file that fails to load raises ``ConfigError``. No deduplication — callers
+    check duplicate ids with ``_unique_or_raise`` when they need to.
     """
     for cat_dir in cat_dirs:
         if not cat_dir.exists():
             continue
         for path in _iter_catalog_files(cat_dir):
-            entry = _try_load_catalog_entry(path, cat_dir)
-            if entry is not None:
-                yield entry, path
+            yield _load_catalog_file(path, cat_dir), path
 
 
 def load_catalog_from_directory(catalog_dir: Path) -> dict[str, InstrumentCatalogEntry]:
-    """Load all catalog entries from a directory keyed by entry id."""
-    return {entry.id: entry for entry, _ in _iter_loaded_catalog_entries([catalog_dir])}
+    """Load all catalog entries from a directory keyed by entry id.
+
+    A broken file or a duplicate id raises ``ConfigError``.
+    """
+    pairs = list(_iter_loaded_catalog_entries([catalog_dir]))
+    return {entry.id: entry for entry in _unique_or_raise(pairs, "catalog entry")}
 
 
 def _skip_catalog_file(path: Path) -> bool:
@@ -1184,9 +1192,8 @@ def find_catalog_dirs(*, project_root: Path | None = None) -> list[Path]:
         dirs.append(catalog_dir)
 
     # Bundled generic catalog from site-packages
-    bundled = Path(__file__).parent / "catalog" / "generic"
-    if bundled.is_dir():
-        dirs.append(bundled)
+    if _SHIPPED_CATALOG_DIR.is_dir():
+        dirs.append(_SHIPPED_CATALOG_DIR)
 
     return dirs
 
@@ -1215,6 +1222,26 @@ def _catalog_file_candidates(cat_dir: Path, name: str) -> list[Path]:
     return results
 
 
+def _catalog_id_hits(catalog_id: str, cat_dirs: list[Path]) -> list[tuple[Path, Path]]:
+    """Return ``(cat_dir, path)`` for every catalog file named *catalog_id* in *cat_dirs*."""
+    return [
+        (cat_dir, path)
+        for cat_dir in cat_dirs
+        for path in _catalog_file_candidates(cat_dir, catalog_id)
+    ]
+
+
+def _load_unique_catalog_hit(
+    catalog_id: str, hits: list[tuple[Path, Path]]
+) -> InstrumentCatalogEntry | None:
+    if len(hits) > 1:
+        raise _duplicate_error("catalog entry", catalog_id, hits[0][1], hits[1][1])
+    if not hits:
+        return None
+    cat_dir, path = hits[0]
+    return _load_catalog_file(path, cat_dir)
+
+
 def resolve_catalog_ref(
     catalog_ref: str,
     *,
@@ -1225,13 +1252,10 @@ def resolve_catalog_ref(
     Lookup is **id-only** — matches a catalog file by id (filename stem).
     Use :func:`get_catalog_entry` if you also want a fallback to type-id
     matching (e.g. ``"dmm"`` resolving to the first DMM entry).
+    A broken file, or the same id in two files, raises ``ConfigError``.
     """
-    for cat_dir in find_catalog_dirs(project_root=project_root):
-        for path in _catalog_file_candidates(cat_dir, catalog_ref):
-            entry = _try_load_catalog_entry(path, cat_dir)
-            if entry is not None:
-                return entry
-    return None
+    hits = _catalog_id_hits(catalog_ref, find_catalog_dirs(project_root=project_root))
+    return _load_unique_catalog_hit(catalog_ref, hits)
 
 
 def find_by_model(
@@ -1263,24 +1287,20 @@ def get_catalog_entry(
 ) -> InstrumentCatalogEntry | None:
     """Get a catalog entry by id or by instrument type.
 
-    Tries direct filename match first, then rglob by filename (fast paths).
-    If no filename match is found, falls back to a full directory scan and
-    returns the first entry whose ``type`` equals *catalog_id* (so passing
-    ``"dmm"`` returns the first DMM entry). Use :func:`resolve_catalog_ref`
-    if you want id-only resolution without the type fallback.
+    Tries the filename match first (across all catalog directories). If no
+    filename matches, falls back to a full directory scan and returns the first
+    entry whose ``type`` equals *catalog_id* (so passing ``"dmm"`` returns the
+    first DMM entry). Use :func:`resolve_catalog_ref` for id-only resolution.
 
-    Project-local catalog entries take precedence over bundled ones.
+    A broken file, or the same id in two files, raises ``ConfigError``.
     """
-    for cat_dir in find_catalog_dirs(project_root=project_root):
-        for path in _catalog_file_candidates(cat_dir, catalog_id):
-            entry = _try_load_catalog_entry(path, cat_dir)
-            if entry is not None:
-                return entry
-
-        # Slow path: stream entries to find first type match.
-        for entry, _ in _iter_loaded_catalog_entries([cat_dir]):
-            if entry.type == catalog_id:
-                return entry
+    cat_dirs = find_catalog_dirs(project_root=project_root)
+    entry = _load_unique_catalog_hit(catalog_id, _catalog_id_hits(catalog_id, cat_dirs))
+    if entry is not None:
+        return entry
+    for entry, _ in _iter_loaded_catalog_entries(cat_dirs):
+        if entry.type == catalog_id:
+            return entry
     return None
 
 
@@ -1290,17 +1310,11 @@ def list_catalog_entries(
 ) -> list[InstrumentCatalogEntry]:
     """List all catalog entries across all catalog directories.
 
-    Project-local entries take precedence over bundled ones (first-wins
-    deduplication, matching the order returned by ``find_catalog_dirs``).
+    A broken file, or the same id in a project and a shipped catalog (or twice
+    in one), raises ``ConfigError``.
     """
-    all_entries: list[InstrumentCatalogEntry] = []
-    seen_ids: set[str] = set()
-    for entry, _ in _iter_loaded_catalog_entries(find_catalog_dirs(project_root=project_root)):
-        if entry.id in seen_ids:
-            continue
-        seen_ids.add(entry.id)
-        all_entries.append(entry)
-    return all_entries
+    pairs = list(_iter_loaded_catalog_entries(find_catalog_dirs(project_root=project_root)))
+    return _unique_or_raise(pairs, "catalog entry")
 
 
 def save_catalog_entry(
@@ -1368,18 +1382,18 @@ def load_instrument_asset(path: Path) -> InstrumentAssetFile:
 
 
 def load_instrument_files(instruments_dir: Path) -> dict[str, InstrumentAssetFile]:
-    """Load all instrument asset files from a directory."""
+    """Load all instrument asset files from a directory.
+
+    A broken file or a duplicate id raises ``ConfigError``.
+    """
     if not instruments_dir.exists():
         return {}
 
-    instruments: dict[str, InstrumentAssetFile] = {}
-    for path in instruments_dir.glob("*.yaml"):
-        try:
-            asset = load_instrument_asset(path)
-        except _YAML_LOAD_ERRORS:
-            continue
-        instruments[asset.id] = asset
-    return instruments
+    pairs = [
+        (load_strict(load_instrument_asset, path), path)
+        for path in sorted(instruments_dir.glob("*.yaml"))
+    ]
+    return {asset.id: asset for asset in _unique_or_raise(pairs, "instrument")}
 
 
 def get_instrument_asset(
@@ -1388,7 +1402,9 @@ def get_instrument_asset(
     project_root: Path | None = None,
 ) -> InstrumentAssetFile | None:
     """Load a single instrument asset file by ID."""
-    return _get_by_id(instrument_id, load_instrument_asset, get_instrument_paths(project_root))
+    return _get_by_id(
+        instrument_id, load_instrument_asset, get_instrument_paths(project_root), "instrument"
+    )
 
 
 def list_instrument_assets(
@@ -1396,7 +1412,7 @@ def list_instrument_assets(
     project_root: Path | None = None,
 ) -> list[InstrumentAssetFile]:
     """List all instrument asset files."""
-    return _list_all(load_instrument_asset, get_instrument_paths(project_root))
+    return _list_all(load_instrument_asset, get_instrument_paths(project_root), "instrument")
 
 
 def save_instrument_asset(
@@ -1470,6 +1486,135 @@ def load_station_type(
         return _validate_with_filename_id(StationType, read_yaml(yaml_file), yaml_file)
     except (yaml.YAMLError, ValidationError, OSError):
         return None
+
+
+# =============================================================================
+# Browsing scans — list pages and list endpoints only (Y143, Y144)
+# =============================================================================
+#
+# Runs, ``testerkit validate`` and anything that uses a definition call the
+# strict ``get_*`` / ``list_*`` above. A browsing view lists every file found:
+# the entries that loaded plus one ``ConfigProblem`` per file that did not.
+
+
+def _scan_files(
+    files: Iterable[Path],
+    loader: Callable[[Path], _T],
+    kind: str,
+) -> DefinitionScan[_T]:
+    """Load every file; collect failures and flag every file of a duplicated id."""
+    loaded: list[tuple[_T, Path]] = []
+    problems: list[ConfigProblem] = []
+    for path in files:
+        try:
+            loaded.append((loader(path), path))
+        except _YAML_LOAD_ERRORS as exc:
+            problems.append(ConfigProblem.from_error(exc, path))
+    paths_by_id: dict[str, list[Path]] = {}
+    for entity, path in loaded:
+        paths_by_id.setdefault(entity.id, []).append(path)
+    items: list[_T] = []
+    for entity, path in loaded:
+        same_id = paths_by_id[entity.id]
+        if len(same_id) == 1:
+            items.append(entity)
+            continue
+        others = ", ".join(str(other) for other in same_id if other != path)
+        problems.append(
+            ConfigProblem(
+                id=path.stem,
+                file=str(path),
+                problem=f"{kind} id {entity.id!r} is also defined in {others}",
+                fix=_DUPLICATE_FIX,
+            )
+        )
+    return DefinitionScan(items=items, problems=problems)
+
+
+def scan_stations(*, project_root: Path | None = None) -> DefinitionScan[StationConfig]:
+    """Every station file: the stations that loaded and the files that did not."""
+    files = _find_yaml_files(get_station_paths(project_root))
+    return _scan_files(sorted(files), load_station, "station")
+
+
+def scan_fixtures(*, project_root: Path | None = None) -> DefinitionScan[FixtureConfig]:
+    """Every fixture file: the fixtures that loaded and the files that did not."""
+    files = _find_yaml_files(get_fixture_paths(project_root))
+    return _scan_files(sorted(files), load_fixture, "fixture")
+
+
+def scan_parts(*, project_root: Path | None = None) -> DefinitionScan[Part]:
+    """Every part file: the parts that loaded and the files that did not."""
+    files = [
+        yaml_file
+        for parts_dir in get_part_paths(project_root)
+        for yaml_file in _part_yaml_files(parts_dir)
+    ]
+    return _scan_files(files, load_part, "part")
+
+
+def scan_instrument_assets(
+    *, project_root: Path | None = None
+) -> DefinitionScan[InstrumentAssetFile]:
+    """Every instrument file: the instruments that loaded and the files that did not."""
+    files = _find_yaml_files(get_instrument_paths(project_root))
+    return _scan_files(sorted(files), load_instrument_asset, "instrument")
+
+
+def scan_catalog_entries(
+    *, project_root: Path | None = None
+) -> DefinitionScan[InstrumentCatalogEntry]:
+    """Every catalog file, project and shipped: entries that loaded, files that did not."""
+    dir_of: dict[Path, Path] = {}
+    for cat_dir in find_catalog_dirs(project_root=project_root):
+        for path in _iter_catalog_files(cat_dir):
+            dir_of[path] = cat_dir
+    return _scan_files(
+        dir_of,
+        lambda path: load_catalog_entry(path, catalog_dir=dir_of[path]),
+        "catalog entry",
+    )
+
+
+def scan_profiles(*, project_root: Path | None = None) -> DefinitionScan[ProfileEntry]:
+    """Every profile: inline in ``testerkit.yaml`` and one file each under ``profiles/``."""
+    root = _resolve_root(project_root)
+    project_file = root / "testerkit.yaml"
+    items: list[ProfileEntry] = []
+    problems: list[ConfigProblem] = []
+    if project_file.exists():
+        try:
+            project = ProjectConfig.model_validate(read_yaml(project_file))
+        except _YAML_LOAD_ERRORS as exc:
+            problems.append(ConfigProblem.from_error(exc, project_file))
+        else:
+            for name, cfg in project.profiles.items():
+                items.append(ProfileEntry(id=name, config=cfg))
+    profiles_dir = root / "profiles"
+    if profiles_dir.is_dir():
+        per_file = _scan_files(
+            sorted(profiles_dir.glob("*.yaml")),
+            lambda path: ProfileEntry(
+                id=path.stem, config=ProfileConfig.model_validate(read_yaml(path))
+            ),
+            "profile",
+        )
+        inline_ids = {entry.id for entry in items}
+        for entry in per_file.items:
+            if entry.id in inline_ids:
+                path = profiles_dir / f"{entry.id}.yaml"
+                problems.append(
+                    ConfigProblem(
+                        id=entry.id,
+                        file=str(path),
+                        problem=f"profile {entry.id!r} is also declared in {project_file}",
+                        fix=_DUPLICATE_FIX,
+                    )
+                )
+            else:
+                items.append(entry)
+        problems.extend(per_file.problems)
+    return DefinitionScan(items=items, problems=problems)
 
 
 # =============================================================================

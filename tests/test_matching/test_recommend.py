@@ -91,8 +91,8 @@ FAKE_SCOPE = _make_entry(
 def _patch_catalog(entries: dict[str, InstrumentCatalogEntry]):
     """Patch catalog loading to return given entries."""
     return patch(
-        "testerkit.store.load_catalog_from_directory",
-        return_value=entries,
+        "testerkit.matching.service.list_catalog_entries",
+        return_value=list(entries.values()),
     )
 
 

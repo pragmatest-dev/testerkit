@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Iterator
+from collections.abc import Callable, Coroutine, Iterator
 from pathlib import Path
 from typing import Annotated, Any
 from uuid import UUID
@@ -11,7 +11,14 @@ from uuid import UUID
 from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.openapi.docs import get_redoc_html, get_swagger_ui_html
 from fastapi.openapi.utils import get_openapi
-from fastapi.responses import HTMLResponse, ORJSONResponse, Response, StreamingResponse
+from fastapi.responses import (
+    HTMLResponse,
+    JSONResponse,
+    ORJSONResponse,
+    Response,
+    StreamingResponse,
+)
+from fastapi.routing import APIRoute
 from pydantic import BaseModel
 
 from testerkit import __version__ as _testerkit_version_str
@@ -53,6 +60,7 @@ from testerkit.api.responses import (
     StepsTreeResponse,
 )
 from testerkit.api.schemas import CapabilitySummary, RequirementSummary, RunView, load_run_view
+from testerkit.config_errors import ConfigError
 from testerkit.data.backends.parquet import ParquetBackend, is_file_reference, load_ref
 from testerkit.data.data_dir import resolve_data_dir
 from testerkit.data.models import Waveform
@@ -62,9 +70,11 @@ from testerkit.data.read_models import (
     MeasurementIdentity,
 )
 from testerkit.models.catalog import InstrumentCatalogEntry
+from testerkit.models.config_problem import ConfigProblem, DefinitionProblemResponse
 from testerkit.models.instrument_asset import InstrumentAssetFile
 from testerkit.models.part import Part
 from testerkit.models.station import StationConfig
+from testerkit.store import scan_instrument_assets, scan_parts, scan_stations
 
 # Chunk size for streaming a file artifact body out of the blob backend —
 # big enough to amortize per-read overhead, small enough to bound memory.
@@ -233,9 +243,33 @@ def _create_dialog_from_request(request: DialogCreate):
         )
 
 
+class _DefinitionAwareRoute(APIRoute):
+    """Answers a definition file that did not load with 422 ``application/problem+json``."""
+
+    def get_route_handler(self) -> Callable[[Request], Coroutine[Any, Any, Response]]:
+        handler = super().get_route_handler()
+
+        async def guarded(request: Request) -> Response:
+            try:
+                return await handler(request)
+            except ConfigError as exc:
+                path = exc.file or Path("")
+                problem = ConfigProblem.from_error(exc, path)
+                body = DefinitionProblemResponse(
+                    detail=f"{problem.file} did not load", problems=[problem]
+                )
+                return JSONResponse(
+                    body.model_dump(mode="json"),
+                    status_code=body.status,
+                    media_type="application/problem+json",
+                )
+
+        return guarded
+
+
 def create_api_router() -> APIRouter:
     """Create the JSON API router."""
-    router = APIRouter(prefix="/api", tags=["api"])
+    router = APIRouter(prefix="/api", tags=["api"], route_class=_DefinitionAwareRoute)
 
     from testerkit.store import load_project_config
 
@@ -739,11 +773,11 @@ def create_api_router() -> APIRouter:
 
     @router.get("/parts", response_model=PartsListResponse)
     def list_parts():
-        """List all available part specifications."""
-        from testerkit.matching.service import list_parts_summary
+        """List every part file: the parts that loaded and the files that did not."""
+        from testerkit.matching.service import summarize_part
 
-        parts = list_parts_summary()
-        return {"parts": parts}
+        scan = scan_parts()
+        return {"parts": [summarize_part(p) for p in scan.items], "problems": scan.problems}
 
     @router.get("/parts/{part_id}", response_model=Part)
     def get_part(part_id: str):
@@ -782,11 +816,9 @@ def create_api_router() -> APIRouter:
 
     @router.get("/stations", response_model=StationsListResponse)
     def list_all_stations():
-        """List all available test stations."""
-        from testerkit.store import list_stations
-
-        stations = list_stations()
-        return {"stations": [s.model_dump() for s in stations]}
+        """List every station file: the stations that loaded and the files that did not."""
+        scan = scan_stations()
+        return {"stations": [s.model_dump() for s in scan.items], "problems": scan.problems}
 
     @router.get("/stations/{station_id}", response_model=StationConfig)
     def get_station(station_id: str):
@@ -869,14 +901,9 @@ def create_api_router() -> APIRouter:
     @router.get("/instruments/types", response_model=InstrumentTypesResponse)
     def list_instrument_types():
         """List distinct instrument ``type`` values present in the catalog."""
-        from testerkit.store import find_catalog_dirs, load_catalog_from_directory
+        from testerkit.store import list_catalog_entries
 
-        types = {
-            entry.type
-            for cat_dir in find_catalog_dirs()
-            for entry in load_catalog_from_directory(cat_dir).values()
-            if entry.type
-        }
+        types = {entry.type for entry in list_catalog_entries() if entry.type}
         return {"instrument_types": sorted(types)}
 
     @router.get("/instruments/catalog/{entry_id}", response_model=InstrumentCatalogEntry)
@@ -891,11 +918,13 @@ def create_api_router() -> APIRouter:
 
     @router.get("/instruments/assets", response_model=InstrumentAssetsResponse)
     def list_instrument_assets():
-        """List instrument asset files (physical devices you own)."""
-        from testerkit.store import list_instrument_assets
-
-        assets = list_instrument_assets()
-        return {"assets": [a.model_dump() for a in assets], "count": len(assets)}
+        """List instrument asset files (physical devices you own) and those that did not load."""
+        scan = scan_instrument_assets()
+        return {
+            "assets": [a.model_dump() for a in scan.items],
+            "count": len(scan.items),
+            "problems": scan.problems,
+        }
 
     @router.get("/instruments/assets/{asset_id}", response_model=InstrumentAssetFile)
     def get_instrument_asset(asset_id: str):

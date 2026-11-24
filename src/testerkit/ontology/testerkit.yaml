@@ -1440,3 +1440,9 @@ ontology_ignored:
     reason: Enum on Limit.comparator (GELE, EQ, …).
   - model: testerkit.models.enums.InstrumentType
     reason: String vocabulary for instrument type discriminator.
+  - model: testerkit.models.config_problem.ConfigProblem
+    reason: Browsing-view row for a definition file that did not load; carries ConfigError's fields, not a domain concept.
+  - model: testerkit.models.config_problem.DefinitionProblemResponse
+    reason: RFC 9457 HTTP error body for a definition file that did not load; wire shape, not a domain concept.
+  - model: testerkit.models.project.ProfileEntry
+    reason: A profile paired with its name for the browsing scan; ProfileConfig is the concept.

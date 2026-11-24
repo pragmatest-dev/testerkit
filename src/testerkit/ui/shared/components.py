@@ -12,9 +12,13 @@ import uuid
 from collections.abc import Callable
 from datetime import UTC, date, datetime
 from functools import lru_cache
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from nicegui import ui
+
+from testerkit.config_errors import ConfigError
+from testerkit.models.config_problem import ConfigProblem
 
 if TYPE_CHECKING:
     from testerkit.connect import StationConnection
@@ -1751,6 +1755,141 @@ def data_table(
             ),
         )
     return table
+
+
+# ---------------------------------------------------------------------------
+# Definition files that did not load — list-page rows, chip, status cell, card
+# ---------------------------------------------------------------------------
+
+_PROBLEMS_FILTER_VALUE = "problems"
+_STATUS_SLOT_TEMPLATE = """
+<q-td :props="props">
+    <span v-if="props.value === 'error'" class="text-red-700 font-semibold">
+        <q-icon name="warning" size="xs" class="q-mr-xs" />Error
+    </span>
+    <span v-else-if="props.value === 'ok'" class="text-green-700">
+        <q-icon name="check_circle" size="xs" class="q-mr-xs" />OK
+    </span>
+    <q-chip v-else dense square
+        :color="props.value === 'observed_only' ? 'warning' : 'grey-4'"
+        :text-color="props.value === 'observed_only' ? 'white' : 'grey-9'">
+        {{ props.value === 'observed_only' ? 'Observed' : 'Configured' }}
+    </q-chip>
+</q-td>
+"""
+
+
+def problems_filter_active(status: str) -> bool:
+    """True when the page URL carries ``?status=problems``."""
+    return status == _PROBLEMS_FILTER_VALUE
+
+
+def problems_filter_state(active: bool) -> str:
+    """The ``status`` value to mirror into the URL (empty omits it)."""
+    return _PROBLEMS_FILTER_VALUE if active else ""
+
+
+def problems_toggle_url(path: str, *, problems_only: bool, filter: str = "All") -> str:
+    """The page URL with the ``?status=problems`` filter switched on or off."""
+    params = []
+    if not problems_only:
+        params.append(f"status={_PROBLEMS_FILTER_VALUE}")
+    if filter != "All":
+        params.append(f"filter={filter}")
+    return path + ("?" + "&".join(params) if params else "")
+
+
+def problem_one_line(problem: ConfigProblem) -> str:
+    """The first line of the problem, prefixed with its field."""
+    first = problem.problem.splitlines()[0] if problem.problem else ""
+    return f"{problem.field}: {first}" if problem.field else first
+
+
+def with_problem_columns(
+    columns: list[dict], *, status_field: str, has_problems: bool
+) -> list[dict]:
+    """Add the Status (if missing) and Problem columns; only when some file has problems."""
+    if not has_problems:
+        return columns
+    result = list(columns)
+    if not any(col["field"] == status_field for col in result):
+        result.insert(
+            0,
+            {
+                "name": status_field,
+                "label": "Status",
+                "field": status_field,
+                "align": "left",
+                "sortable": True,
+            },
+        )
+    result.append({"name": "problem", "label": "Problem", "field": "problem", "align": "left"})
+    return result
+
+
+def problem_table_rows(
+    problems: list[ConfigProblem],
+    columns: list[dict],
+    *,
+    status_field: str,
+    id_field: str = "id",
+) -> list[dict]:
+    """One row per broken file: name from its file name, a one-line problem, "—" elsewhere."""
+    rows = []
+    for problem in problems:
+        row: dict[str, Any] = {col["field"]: "—" for col in columns}
+        row[id_field] = problem.id
+        row[status_field] = "error"
+        row["problem"] = problem_one_line(problem)
+        row["file"] = problem.file
+        rows.append(row)
+    return rows
+
+
+def status_cell_slot(table: ui.table, field: str) -> None:
+    """Render the status column: icon + word for Error / OK, chips for provenance values."""
+    table.add_slot(f"body-cell-{field}", _STATUS_SLOT_TEMPLATE)
+
+
+def problems_chip(count: int, *, active: bool, on_click: Callable[[], Any]) -> ui.button | None:
+    """Header chip "⚠ N with problems"; clicking toggles the ``?status=problems`` filter.
+
+    Renders nothing (returns ``None``) when no file has problems.
+    """
+    if count == 0:
+        return None
+    chip = ui.button(f"⚠ {count} with problems", on_click=lambda _e: on_click()).props(
+        "dense no-caps " + ("unelevated color=negative" if active else "outline color=negative")
+    )
+    chip.props('data-testid="problems-chip"')
+    return chip
+
+
+def config_error_card_for(exc: ConfigError, name: str) -> None:
+    """:func:`config_error_card` for the ``ConfigError`` a detail page caught loading *name*."""
+    config_error_card([ConfigProblem.from_error(exc, exc.file or Path(name))])
+
+
+def config_error_card(problems: list[ConfigProblem]) -> None:
+    """Error card for a definition file that did not load: file, field, problem, fix."""
+
+    def _field(label: str, value: str) -> None:
+        with ui.column().classes("gap-0"):
+            ui.label(label).classes("text-xs text-slate-500 uppercase")
+            ui.label(value).classes("font-semibold whitespace-pre-wrap")
+
+    with ui.card().classes("w-full p-6").props('data-testid="config-error-card"'):
+        with ui.row().classes("items-center gap-2"):
+            ui.icon("warning").classes("text-red-700")
+            ui.label("This definition file did not load").classes("text-lg font-semibold")
+        for problem in problems:
+            with ui.column().classes("gap-2 mt-2"):
+                _field("File", f"{problem.file}:{problem.line}" if problem.line else problem.file)
+                if problem.field:
+                    _field("Field", problem.field)
+                _field("Problem", problem.problem)
+                if problem.fix:
+                    _field("Fix", problem.fix)
 
 
 # ---------------------------------------------------------------------------
