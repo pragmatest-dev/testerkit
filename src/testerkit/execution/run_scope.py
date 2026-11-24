@@ -7,9 +7,13 @@ import os
 import socket
 from collections.abc import Callable
 from contextvars import Token
+from datetime import datetime, tzinfo
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from uuid import UUID, uuid4
+from zoneinfo import ZoneInfo
+
+from tzlocal import get_localzone_name
 
 from testerkit.data._json_safe import coerce_dict
 from testerkit.data.backends._row_helpers import build_input_columns, build_output_columns
@@ -370,6 +374,34 @@ class RunContext:
         return dict(self._test_run.custom_metadata)
 
 
+def _offset_minutes(moment: datetime, zone: tzinfo | None) -> int | None:
+    offset = moment.astimezone(zone).utcoffset()
+    return None if offset is None else round(offset.total_seconds() / 60)
+
+
+def station_time_at(
+    started_at: datetime, timezone: str | None = None
+) -> tuple[int | None, str | None]:
+    """The station's local-time offset (minutes east of UTC) and IANA zone name at
+    ``started_at``.
+
+    With ``timezone`` (the station YAML override) both come from that zone. Otherwise the
+    offset is the machine's own at ``started_at`` and the name comes from ``tzlocal``; the
+    name is dropped (None) on any failure, an unknown name, or an offset at ``started_at``
+    that disagrees with the machine's. The offset is kept in every case.
+    """
+    if timezone is not None:
+        return _offset_minutes(started_at, ZoneInfo(timezone)), timezone
+    offset = _offset_minutes(started_at, None)
+    try:
+        name = get_localzone_name()
+        if _offset_minutes(started_at, ZoneInfo(name)) != offset:
+            name = None
+    except Exception:  # tzlocal raises when no zone is configured; the name is a label only
+        name = None
+    return offset, name
+
+
 class RunScope:
     """Accumulates measurements during test run, produces TestRun.
 
@@ -389,6 +421,7 @@ class RunScope:
         station_type: str | None = None,
         station_location: str | None = None,
         station_hostname: str | None = None,
+        station_timezone: str | None = None,
         machine_id: str | None = None,
         operator_id: str | None = None,
         operator_name: str | None = None,
@@ -488,6 +521,13 @@ class RunScope:
             git_remote=git_remote,
             project_name=project_name,
         )
+        # The station's local time at THIS run's start (its own ``started_at``, not a second
+        # clock read, so the offset and the instant it buckets cannot straddle a DST switch).
+        # ``station_timezone`` here is the station YAML override, when set.
+        (
+            self.test_run.station_utc_offset_minutes,
+            self.test_run.station_timezone,
+        ) = station_time_at(self.test_run.started_at, station_timezone)
         # Stamp the execution lane — explicit kwargs win; otherwise fall back
         # to the resolved site ContextVars (0/None when nothing installed
         # one, e.g. non-pytest callers, or whatever a runner adapter resolved

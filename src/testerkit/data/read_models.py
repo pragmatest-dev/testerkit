@@ -68,6 +68,7 @@ from testerkit.analysis.measurement_facets import FieldRef, FieldRole
 from testerkit.data import measurement_projection as mp
 from testerkit.data import run_projection as rp
 from testerkit.data.schema_versions import CURRENT_SCHEMA_VERSION, SchemaStore
+from testerkit.data.schemas import _SCHEMA_DICT, ADDITIVE_RUN_COLUMNS
 
 # A read-model column's declared type: either a scalar BigQuery type name
 # (e.g. "STRING", "INTEGER" — every column so far), or — for a nested
@@ -103,6 +104,8 @@ RUNS_COLUMNS: tuple[tuple[str, str], ...] = (
     ("station_id", "STRING"),
     ("station_name", "STRING"),
     ("station_hostname", "STRING"),
+    ("station_utc_offset_minutes", "INTEGER"),
+    ("station_timezone", "STRING"),
     ("machine_id", "STRING"),
     ("fixture_id", "STRING"),
     ("outcome", "STRING"),
@@ -717,7 +720,8 @@ MEASUREMENTS_RUN_SUMMARY_COLUMNS: tuple[tuple[str, str], ...] = (
     ("vmin", "FLOAT64"),
     ("vmax", "FLOAT64"),
 )
-# One row per UTC day (of `run_started_at`) and key: the per-run rows folded across runs.
+# One row per station day (the local date of `run_started_at` at the run's recorded offset)
+# and key: the per-run rows folded across runs.
 MEASUREMENTS_DAY_SUMMARY_COLUMNS: tuple[tuple[str, str], ...] = tuple(
     column for column in MEASUREMENTS_RUN_SUMMARY_COLUMNS if column[0] != "run_id"
 )
@@ -773,7 +777,26 @@ def input_set_code_expr(text_expr: str) -> str:
     return f"substr(md5({text_expr}), 1, 16)"
 
 
-_UTC_DAY_EXPR = "CAST(timezone('UTC', run_started_at) AS DATE)"
+def station_local_expr(started_at: str, offset_minutes: str, dialect: Dialect = "duckdb") -> str:
+    """The station's local wall-clock time of a run's start: the UTC instant `started_at`
+    shifted by the run's recorded `offset_minutes` (east of UTC; UTC when NULL). A naive
+    timestamp, computed on the instant itself, so it never depends on the session time zone.
+
+    Zone-safe only when `started_at` is stored with a time zone (TIMESTAMPTZ): on a naive
+    TIMESTAMP, `timezone('UTC', x)` yields a TIMESTAMPTZ and the cast follows the session zone."""
+    shift = f"INTERVAL COALESCE({offset_minutes}, 0) MINUTE"
+    if dialect == "bigquery":
+        return f"TIMESTAMP_ADD({started_at}, {shift})"
+    return f"(timezone('UTC', {started_at}) + INTERVAL (COALESCE({offset_minutes}, 0)) MINUTE)"
+
+
+def station_day_expr(started_at: str, offset_minutes: str, dialect: Dialect = "duckdb") -> str:
+    """The summary day of a run: the date of :func:`station_local_expr`. The one expression
+    every station-day cut uses (per-run summary, raw values, the /metrics buckets) in both
+    dialects."""
+    return f"CAST({station_local_expr(started_at, offset_minutes, dialect)} AS DATE)"
+
+
 # A vector attempt is superseded when the same run holds the same point (step, outer vector,
 # vector) with a strictly higher (vector_retry, step_retry) among the run's VECTOR rows, so an
 # attempt that errored before measuring still supersedes (web/lib/final-attempt.ts). A step-scope
@@ -810,7 +833,8 @@ def measurements_run_summary_over(rows_sql: str, vectors_sql: str) -> str:
     """One run's summary rows over `rows_sql`: per-attempt measurement rows that carry their
     `input_set` text and `input_set_code` (see :func:`with_input_set`; DuckDB), ranked against
     `vectors_sql`, the run's vector records (:func:`vector_attempts_select`). One row per key —
-    the measurement identity, the input set (as its short code), UTC day, part, station, phase,
+    the measurement identity, the input set (as its short code), station day (see
+    :func:`station_day_expr`), part, station, phase,
     outcome, attempt (`final` or `retried`) and limit set — with the run's `row_count`, `n`,
     `mean`, `m2`, `vmin` and `vmax`. NULL, NaN and infinite values stay out of the statistics.
     `m2` is the sum of squared deviations from the key's mean (two passes, in DOUBLE), so a
@@ -825,7 +849,8 @@ def measurements_run_summary_over(rows_sql: str, vectors_sql: str) -> str:
             GROUP BY run_id, step_path, vector_outer_index, vector_index
         ),
         ranked AS (
-            SELECT r.run_id, {_UTC_DAY_EXPR} AS day,
+            SELECT r.run_id,
+                {station_day_expr("r.run_started_at", "r.station_utc_offset_minutes")} AS day,
                 r.step_path, r.measurement_name, r.characteristic_id, r.uut_pin,
                 r.input_set_code,
                 r.uut_part_number, r.station_hostname, r.test_phase, r.measurement_outcome,
@@ -957,7 +982,7 @@ def _fold_select(source_sql: str, key: tuple[str, ...], dialect: Dialect) -> str
 
 def measurements_day_summary_select(source_sql: str, dialect: Dialect = "duckdb") -> str:
     """The `measurements_day_summary` model: `source_sql` (a relation of per-run summary rows,
-    or of day rows unioned with new per-run rows) folded to one row per key and UTC day
+    or of day rows unioned with new per-run rows) folded to one row per key and station day
     (docs/48 D28)."""
     return _fold_select(source_sql, _DAY_KEY, dialect)
 
@@ -978,33 +1003,78 @@ def _day_summary_fingerprint_select(source_sql: str) -> str:
     )
 
 
-def measurements_day_summary_merge_bigquery(
-    *, day_table: str, new_rows_sql: str, org_id: str, day: date
-) -> str:
-    """BigQuery MERGE that replaces one org-day of `day_table` with
-    fold(its existing day rows ∪ the new per-run rows of `new_rows_sql`).
+def _checked_pairs(pairs: Sequence[tuple[str, date]]) -> list[tuple[str, date]]:
+    """The distinct (org, day) pairs in a fixed order; an empty list or a repeated pair is an
+    error (either gives a wrong or rejected statement)."""
+    if not pairs:
+        raise ValueError("the day fold needs at least one (org, day) pair")
+    ordered = sorted(pairs)
+    if len(set(ordered)) != len(ordered):
+        raise ValueError("the day fold takes each (org, day) pair once: duplicate pair in the list")
+    return ordered
 
-    A constant-false MERGE: `ON FALSE` matches nothing, so the old org-day rows are deleted by
-    `WHEN NOT MATCHED BY SOURCE` and the folded rows inserted by `WHEN NOT MATCHED`, in one
-    atomic statement. The org and the day are literals on both inputs of the fold and on the
-    delete (a subquery would not prune partitions), so only that org-day partition is read.
-    `new_rows_sql` must expose `org_id` and the per-run summary columns. The result of the
-    statement is exact whenever each upload is folded exactly once (a deterministic job id per
-    upload is the caller's lock)."""
-    table = _table_ref(day_table, "bigquery", what="day_table")
-    org = _string_literal(org_id, "bigquery")
-    day_literal = _date_literal(day)
+
+def _day_fold_scope(pairs: Sequence[tuple[str, date]], column_prefix: str = "") -> str:
+    """The one scope text of the combined fold, for the pairs `pairs`: a stand-alone
+    `day IN (...)` (the partition column alone, which prunes partitions), `org_id IN (...)` (the
+    first cluster column), and the exact (org, day) pairs, so org-days that got no new rows are
+    never touched. Used three times by the MERGE: the existing-rows branch, the staged branch and,
+    with `column_prefix` (the target alias), the delete predicate. BigQuery literals."""
+    ordered = _checked_pairs(pairs)
+    days = ", ".join(_date_literal(day) for day in sorted({day for _, day in ordered}))
+    orgs = ", ".join(_string_literal(org, "bigquery") for org in sorted({o for o, _ in ordered}))
+    exact = " OR ".join(
+        f"({column_prefix}org_id = {_string_literal(org, 'bigquery')} "
+        f"AND {column_prefix}day = {_date_literal(day)})"
+        for org, day in ordered
+    )
+    return f"{column_prefix}day IN ({days}) AND {column_prefix}org_id IN ({orgs}) AND ({exact})"
+
+
+def _day_fold_select(
+    *,
+    day_table: str,
+    new_rows_sql: str,
+    pairs: Sequence[tuple[str, date]],
+    dialect: Dialect = "bigquery",
+) -> str:
+    """The USING query of the combined fold: fold(the day table's rows in scope ∪ the new
+    per-run rows of `new_rows_sql` in scope), one row per org, day and key. `dialect` is
+    "bigquery" for the statement; "duckdb" runs the same fold in tests."""
+    table = _table_ref(day_table, dialect, what="day_table")
+    scope = _day_fold_scope(pairs)
     columns = ", ".join(("org_id", *(name for name, _ in MEASUREMENTS_DAY_SUMMARY_COLUMNS)))
-    scope = f"org_id = {org} AND day = {day_literal}"
     source = (
         f"SELECT {columns} FROM {table} WHERE {scope} "
         f"UNION ALL SELECT {columns} FROM ({new_rows_sql}) AS new_rows WHERE {scope}"
     )
-    folded = _fold_select(f"({source})", ("org_id", *_DAY_KEY), "bigquery")
+    return _fold_select(f"({source})", ("org_id", *_DAY_KEY), dialect)
+
+
+def measurements_day_summary_merge_bigquery(
+    *, day_table: str, new_rows_sql: str, pairs: Sequence[tuple[str, date]]
+) -> str:
+    """BigQuery MERGE that replaces the org-days `pairs` of `day_table` with
+    fold(their existing day rows ∪ the new per-run rows of `new_rows_sql`), in one statement.
+    A single org-day is a list of one.
+
+    A constant-false MERGE: `ON FALSE` matches nothing, so the old org-day rows are deleted by
+    `WHEN NOT MATCHED BY SOURCE` and the folded rows inserted by `WHEN NOT MATCHED`, in one
+    atomic statement. `pairs` are distinct (org, day) pairs (an empty list or a duplicate is a
+    ValueError); the caller keeps a statement's pairs to about 2,500 (BigQuery's 1 MB query
+    text). Literals carry the scope on every input (a subquery would not prune partitions); see
+    :func:`_day_fold_scope`. `new_rows_sql` must expose `org_id` and the per-run summary
+    columns. The result of the statement is exact whenever each upload is folded exactly once
+    (a deterministic job id per upload is the caller's lock)."""
+    table = _table_ref(day_table, "bigquery", what="day_table")
+    columns = ", ".join(("org_id", *(name for name, _ in MEASUREMENTS_DAY_SUMMARY_COLUMNS)))
+    folded = _day_fold_select(
+        day_table=day_table, new_rows_sql=new_rows_sql, pairs=pairs, dialect="bigquery"
+    )
     return f"""MERGE {table} AS T
 USING ({folded}) AS S
 ON FALSE
-WHEN NOT MATCHED BY SOURCE AND T.org_id = {org} AND T.day = {day_literal} THEN DELETE
+WHEN NOT MATCHED BY SOURCE AND {_day_fold_scope(pairs, "T.")} THEN DELETE
 WHEN NOT MATCHED THEN INSERT ({columns}) VALUES ({columns})"""
 
 
@@ -1043,7 +1113,8 @@ def merge_stats(parts: Sequence[StatsPart]) -> StatsPart:
 
 
 class InputSetCellsRequest(BaseModel):
-    """Which cells to read: one measurement identity over a window of UTC days, optionally
+    """Which cells to read: one measurement identity over a window of station days (`since` and
+    `until` are the stations' local dates, not converted), optionally
     narrowed to a part, station and a list of phases (a cell folded across phases drills down
     with exactly those phases; an empty list or none is every phase). Final attempts only
     unless `include_retried`."""
@@ -1158,7 +1229,7 @@ def input_set_days_select(
 
 class InputSetValuesRequest(InputSetCellsRequest):
     """Which raw values to read: the cells request plus one input set (its `input_set_code`),
-    over the whole window or, with `day`, one UTC day of it. `include` names input and output
+    over the whole window or, with `day`, one station day of it. `include` names input and output
     fields (role and name) whose value on each row's vector comes back beside the measurement.
 
     A cell's other key fields narrow the rows to exactly that cell's: `outcome` (the
@@ -1264,7 +1335,9 @@ _MEASUREMENT_ROW_COLUMNS = """
             CAST(r.outcome AS VARCHAR) AS run_outcome,
             r.uut_serial_number, r.uut_part_number, r.uut_revision, r.uut_lot_number,
             r.part_id, r.part_name, r.part_revision,
-            r.station_id, r.station_name, r.station_hostname, r.station_type, r.station_location,
+            r.station_id, r.station_name, r.station_hostname,
+            r.station_utc_offset_minutes, r.station_timezone,
+            r.station_type, r.station_location,
             r.fixture_id, r.test_phase, r.project_name, r.operator_id, r.operator_name,
             r.git_commit, r.git_branch, r.git_remote,
             r.python_version, r.testerkit_version, r.env_fingerprint,
@@ -1292,7 +1365,7 @@ def _input_set_picked_ctes(request: InputSetValuesRequest) -> str:
         "AND b.vector_outer_index IS NOT DISTINCT FROM mm.vector_outer_index "
         "AND b.vector_index IS NOT DISTINCT FROM mm.vector_index"
     )
-    day_expr = "CAST(timezone('UTC', r.started_at) AS DATE)"
+    day_expr = station_day_expr("r.started_at", "r.station_utc_offset_minutes")
     where = [
         f"mm.step_path = {_string_literal(request.step_path, 'duckdb')}",
         f"mm.measurement_name = {_string_literal(request.measurement_name, 'duckdb')}",
@@ -1431,7 +1504,7 @@ def local_measurement_rows_select(*, measurements: str, runs: str) -> str:
     the measurement (computed once per carrier there), so the views never recompute them.
     Finalized rows only (the tables are the ingested index)."""
     return f"""
-        SELECT m.run_id, r.started_at AS run_started_at,
+        SELECT m.run_id, r.started_at AS run_started_at, r.station_utc_offset_minutes,
             r.uut_part_number, r.station_hostname, r.test_phase,
             m.step_path, m.step_index, m.step_retry,
             m.vector_index, m.vector_outer_index, m.vector_retry,
@@ -1478,6 +1551,8 @@ class RunRow(BaseModel):
     station_id: str | None = None
     station_name: str | None = None
     station_hostname: str | None = None
+    station_utc_offset_minutes: int | None = None
+    station_timezone: str | None = None
     machine_id: str | None = None
     fixture_id: str | None = None
     outcome: str | None = None
@@ -1539,6 +1614,8 @@ class StepRow(BaseModel):
     station_id: str | None = None
     station_name: str | None = None
     station_hostname: str | None = None
+    station_utc_offset_minutes: int | None = None
+    station_timezone: str | None = None
     fixture_id: str | None = None
     test_phase: str | None = None
     part_id: str | None = None
@@ -1602,6 +1679,8 @@ class VectorRow(BaseModel):
     station_id: str | None = None
     station_name: str | None = None
     station_hostname: str | None = None
+    station_utc_offset_minutes: int | None = None
+    station_timezone: str | None = None
     fixture_id: str | None = None
     test_phase: str | None = None
     part_id: str | None = None
@@ -1645,6 +1724,8 @@ class MeasurementRow(BaseModel):
     station_id: str | None = None
     station_name: str | None = None
     station_hostname: str | None = None
+    station_utc_offset_minutes: int | None = None
+    station_timezone: str | None = None
     fixture_id: str | None = None
     test_phase: str | None = None
     part_id: str | None = None
@@ -1842,6 +1923,8 @@ class RunAtRestRow(BaseModel):
     station_id: str | None = None
     station_name: str | None = None
     station_hostname: str | None = None
+    station_utc_offset_minutes: int | None = None
+    station_timezone: str | None = None
     machine_id: str | None = None
     fixture_id: str | None = None
     outcome: str | None = None
@@ -1884,6 +1967,8 @@ class StepAtRestRow(BaseModel):
     station_id: str | None = None
     station_name: str | None = None
     station_hostname: str | None = None
+    station_utc_offset_minutes: int | None = None
+    station_timezone: str | None = None
     fixture_id: str | None = None
     test_phase: str | None = None
     part_id: str | None = None
@@ -1926,6 +2011,8 @@ class MeasurementAtRestRow(BaseModel):
     station_id: str | None = None
     station_name: str | None = None
     station_hostname: str | None = None
+    station_utc_offset_minutes: int | None = None
+    station_timezone: str | None = None
     fixture_id: str | None = None
     test_phase: str | None = None
     part_id: str | None = None
@@ -2070,7 +2157,7 @@ class MeasurementCombinationsCatalogRow(BaseModel):
 
 class MeasurementDaySummaryRow(BaseModel):
     """One row of :data:`MEASUREMENTS_DAY_SUMMARY_COLUMNS`: the statistics of one key (a
-    measurement identity, input set, scope, outcome, attempt and limit set) on one UTC day."""
+    measurement identity, input set, scope, outcome, attempt and limit set) on one station day."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -2152,6 +2239,102 @@ class InputSetCell(BaseModel):
     m2: float | None = None
     vmin: float | None = None
     vmax: float | None = None
+
+
+class StationTimeRow(BaseModel):
+    """One distinct (station, UTC offset, zone name) among the runs of a view: what the day
+    label is worked out from. Offset and name are NULL for a run that recorded none."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    station_hostname: str | None = None
+    station_utc_offset_minutes: int | None = None
+    station_timezone: str | None = None
+
+
+class StationDayLabel(BaseModel):
+    """The axis label for the station days of a view, e.g. `Day (station time,
+    America/Los_Angeles)`; `UTC day` when none of its runs recorded an offset."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    label: str
+
+
+def local_station_time_select(
+    *,
+    part: str | list[str] | None,
+    station: str | list[str] | None,
+    runs: str,
+    since: str | None = None,
+    until: str | None = None,
+) -> str:
+    """The distinct (station, offset, zone name) of the runs of `part` and `station` (each a
+    value or a list of values; each narrows when given and non-empty, exact match) over the
+    local index's `runs` relation. `since` and `until` (`YYYY-MM-DD`, inclusive) bound the
+    runs' station days, so runs outside the view's window do not count."""
+    narrowed = []
+    for column, selected in (("uut_part_number", part), ("station_hostname", station)):
+        values = [selected] if isinstance(selected, str) else [v for v in selected or []]
+        values = [v for v in values if v]
+        if values:
+            literals = ", ".join(_string_literal(v, "duckdb") for v in values)
+            narrowed.append(f"{column} IN ({literals})")
+    day = station_day_expr("started_at", "station_utc_offset_minutes")
+    for op, bound in ((">=", since), ("<=", until)):
+        if bound is not None:
+            narrowed.append(f"{day} {op} CAST({_string_literal(bound, 'duckdb')} AS DATE)")
+    where = f" WHERE {' AND '.join(narrowed)}" if narrowed else ""
+    return (
+        "SELECT DISTINCT station_hostname, station_utc_offset_minutes, station_timezone "
+        f"FROM {runs}{where} ORDER BY station_hostname, station_utc_offset_minutes"
+    )
+
+
+def _utc_offset_text(minutes: int) -> str:
+    sign = "+" if minutes >= 0 else "−"
+    hours, rest = divmod(abs(minutes), 60)
+    return f"UTC{sign}{hours:02d}:{rest:02d}"
+
+
+def station_day_label(rows: Sequence[StationTimeRow]) -> StationDayLabel:
+    """The day label of a view whose runs are `rows`.
+
+    With no run that has a recorded offset: `UTC day`. Otherwise the label describes the runs
+    that have one: one zone name in view names it (`Day (station time, America/Los_Angeles)`,
+    however many offsets it had) when every run with an offset carries it; else one offset in
+    view shows it (`Day (station time, UTC−07:00)`); several offsets are one station's offsets
+    across a DST change (`Day (station time)`) unless each station has one offset, which then
+    differ between stations; several zones read `Day (each station's local time)`. When some
+    runs in view have no offset (they sit on UTC days), `; older runs in UTC` ends the
+    parenthesis: `Day (station time, America/Los_Angeles; older runs in UTC)`."""
+    recorded = [row for row in rows if row.station_utc_offset_minutes is not None]
+    if not recorded:
+        return StationDayLabel(label="UTC day")
+    text = _station_time_text(recorded)
+    if len(recorded) < len(rows):
+        text += "; older runs in UTC"
+    return StationDayLabel(label=f"Day ({text})")
+
+
+def _station_time_text(recorded: Sequence[StationTimeRow]) -> str:
+    """The text inside the parentheses of the day label for runs that all have an offset."""
+    names = {row.station_timezone for row in recorded if row.station_timezone}
+    offsets = {row.station_utc_offset_minutes for row in recorded}
+    if len(names) > 1:
+        return "each station's local time"
+    if len(names) == 1 and all(row.station_timezone for row in recorded):
+        return f"station time, {next(iter(names))}"
+    if len(offsets) == 1:
+        (offset,) = offsets
+        assert offset is not None
+        return f"station time, {_utc_offset_text(offset)}"
+    per_station: dict[str | None, set[int | None]] = {}
+    for row in recorded:
+        per_station.setdefault(row.station_hostname, set()).add(row.station_utc_offset_minutes)
+    if all(len(found) == 1 for found in per_station.values()):
+        return "each station's local time"
+    return "station time"
 
 
 class CatalogDelta(BaseModel):
@@ -2237,16 +2420,29 @@ class DerivedRun(BaseModel):
 # --------------------------------------------------------------------------- #
 
 
+def pad_additive_columns(table: pa.Table) -> pa.Table:
+    """`table` with every additive run column it lacks (`ADDITIVE_RUN_COLUMNS`) added as a typed
+    NULL column. A run Parquet written before such a column existed reads as "not recorded"
+    (a run with no offset is on its UTC day) instead of failing the projections."""
+    for name in ADDITIVE_RUN_COLUMNS:
+        if name not in table.column_names:
+            arrow_type = _SCHEMA_DICT[name]
+            table = table.append_column(
+                pa.field(name, arrow_type), pa.nulls(table.num_rows, type=arrow_type)
+            )
+    return table
+
+
 def _as_table(source: pa.Table | str | Path) -> tuple[pa.Table, str]:
     """Normalize `source` into `(table, default_file_path)` — a path reads
     the Parquet off disk and its own path becomes the default `file_path`; an
     already-in-memory `pa.Table` has no path of its own, so the default is
     empty (the caller passes `file_path=` explicitly when one is known, e.g.
-    the object's GCS key)."""
+    the object's GCS key). Additive columns the source predates are added as NULLs."""
     if isinstance(source, pa.Table):
-        return source, ""
+        return pad_additive_columns(source), ""
     path = Path(source)
-    return pq.read_table(path), str(path)
+    return pad_additive_columns(pq.read_table(path)), str(path)
 
 
 def _source_sql(con: duckdb.DuckDBPyConnection, table: pa.Table, file_path: str) -> str:

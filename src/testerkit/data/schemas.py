@@ -193,6 +193,10 @@ RUN_ROW_SCHEMA = pa.schema(
         # nullable — old parquet predates it and null-fills via
         # ``union_by_name`` (schema_versions.py's additive-column note).
         ("machine_id", pa.string()),
+        # Station local time at the run's start: minutes east of UTC (decides the summary
+        # day) and the IANA zone name (label only). Additive, nullable, like ``machine_id``.
+        ("station_utc_offset_minutes", pa.int32()),
+        ("station_timezone", pa.string()),
         # Fixture
         ("fixture_id", pa.string()),
         # Test context
@@ -229,6 +233,16 @@ RUN_ROW_SCHEMA = pa.schema(
 )
 
 _SCHEMA_DICT = {f.name: f.type for f in RUN_ROW_SCHEMA}
+
+# Columns added after the first run Parquet was written, additive and nullable (no schema-version
+# bump). A file written before one existed lacks it, and every read boundary adds it as a typed
+# NULL (`read_models.pad_additive_columns`, the daemon's `_runs_parquet_source`), so an old run
+# reads as "not recorded" (no offset: its UTC day).
+ADDITIVE_RUN_COLUMNS: tuple[str, ...] = (
+    "machine_id",
+    "station_utc_offset_minutes",
+    "station_timezone",
+)
 
 
 def _infer_type_from_value(value: Any) -> pa.DataType:

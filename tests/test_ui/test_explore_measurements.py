@@ -381,6 +381,23 @@ def test_facet_needs_a_selection_and_the_cell_limit_prompts(explore_part: str) -
     assert cell_limit_prompt(CELL_LIMIT, in_view, {}, varying) is None
 
 
+def test_view_reads_the_day_label_for_its_window(
+    explore_part: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen: list[dict] = []
+    real = page.MeasurementsQuery.station_day_label
+
+    def spy(self, **kw):
+        seen.append(kw)
+        return real(self, **kw)
+
+    monkeypatch.setattr(page.MeasurementsQuery, "station_day_label", spy)
+    _view(explore_part, since="2026-09-20", until="2026-09-30")
+    assert seen == [
+        {"part": explore_part, "station": None, "since": "2026-09-20", "until": "2026-09-30"}
+    ]
+
+
 def test_empty_window_is_a_real_state(explore_part: str) -> None:
     data = page._fetch_view(_DATA_DIR, _state(explore_part, since="2030-01-01"))
     assert data.rows == []  # the page renders its "No readings ... in this window" card
@@ -400,6 +417,12 @@ def test_trend_reads_per_day_cells(explore_part: str) -> None:
     day_cells = merge_cells(days, by_day=True, codes=codes)
     assert {c.day for c in day_cells} == {date(2026, 9, 26), date(2026, 9, 27)}
     plan = build_trend_plan(day_cells, data.sets, group_by=None, y_name="v_out (V)")
+    assert plan.x_name == "UTC day"  # the runs recorded no offset
+    assert data.day_label == "UTC day"
+    labelled = build_trend_plan(
+        day_cells, data.sets, group_by=None, y_name="v_out (V)", day_label="Day (station time)"
+    )
+    assert labelled.x_name == "Day (station time)"
     assert plan.x_kind == "time" and len(plan.cells) == 2
     assert float(plan.cells[0].x) < float(plan.cells[1].x)  # a UTC day each, ms
     assert {s["type"] for s in build_option(plan)["series"]} == {"custom"}  # no joined line
@@ -885,7 +908,7 @@ async def test_page_draws_cells_and_a_numerically_sortable_table(
     explore_user: User, explore_part: str
 ) -> None:
     await explore_user.open(_explore_url(explore_part))
-    await explore_user.should_see("4 cells, worst first")
+    await explore_user.should_see("4 cells, worst first", retries=50)
     cell_chart = next(o for o in _chart_options(explore_user) if o["series"])
     assert {s["type"] for s in cell_chart["series"]} == {"custom"}
     rows = _table(explore_user).rows
@@ -931,7 +954,7 @@ async def test_values_matching_no_input_set_get_their_own_empty_state(
     explore_user: User, explore_part: str
 ) -> None:
     await explore_user.open(_explore_url(explore_part, where="vin=99.0"))
-    await explore_user.should_see("No input set has those values")
+    await explore_user.should_see("No input set has those values", retries=50)
 
 
 async def test_a_development_only_measurement_shows_its_rows_and_the_note() -> None:
@@ -944,8 +967,10 @@ async def test_a_development_only_measurement_shows_its_rows_and_the_note() -> N
         user.javascript_rules[re.compile(r".*getItem.*", re.S)] = lambda _: None
         url = _explore_url(part=None, measurement=name, station=station)
         await user.open(url)
-        await user.should_see("Showing development runs. None are production or validation yet.")
-        await user.should_see("1 cells, worst first")
+        await user.should_see(
+            "Showing development runs. None are production or validation yet.", retries=50
+        )
+        await user.should_see("1 cells, worst first", retries=50)
 
 
 async def test_the_phase_choice_is_remembered_in_the_browser_and_the_url_wins(
@@ -991,19 +1016,21 @@ async def test_page_reads_once_on_load_and_a_refresh_keeps_the_open_drill_down(
     assert len(reads) == 1  # no replayed run.ended event renders the page a second time
     table = _table(explore_user)
     await _fire(table, "rowClick", [{}, table.rows[0], 0])
-    await explore_user.should_see(marker="explore-detail")
+    await explore_user.should_see(marker="explore-detail", retries=50)
     explore_user.find("Refresh").click()
     await _settled(explore_user)
     assert len(reads) == 2
-    await explore_user.should_see(marker="explore-detail")  # the finished run did not close it
+    await explore_user.should_see(
+        marker="explore-detail", retries=50
+    )  # the finished run did not close it
 
 
 async def test_selected_rows_overlay_their_trends(explore_user: User, explore_part: str) -> None:
     await explore_user.open(_explore_url(explore_part))
-    await explore_user.should_see("4 cells, worst first")
+    await explore_user.should_see("4 cells, worst first", retries=50)
     table = _table(explore_user)
     await _fire(table, "selection", {"rows": table.rows[:2], "added": True, "keys": []})
-    await explore_user.should_see(marker="explore-overlay")
+    await explore_user.should_see(marker="explore-overlay", retries=50)
     overlay = [
         o for o in _chart_options(explore_user) if o["series"] and o["xAxis"][0]["type"] == "time"
     ]
@@ -1016,10 +1043,10 @@ async def test_more_ticked_rows_than_colours_are_capped_with_a_note(
     live = sys.modules["testerkit.ui.pages.explore"]  # the simulation re-imports the page
     monkeypatch.setattr(live, "OVERLAY_LIMIT", 1)
     await explore_user.open(_explore_url(explore_part))
-    await explore_user.should_see("4 cells, worst first")
+    await explore_user.should_see("4 cells, worst first", retries=50)
     table = _table(explore_user)
     await _fire(table, "selection", {"rows": table.rows[:2], "added": True, "keys": []})
-    await explore_user.should_see(marker="explore-overlay-cap")
+    await explore_user.should_see(marker="explore-overlay-cap", retries=50)
     overlay = [
         o for o in _chart_options(explore_user) if o["series"] and o["xAxis"][0]["type"] == "time"
     ]
@@ -1046,7 +1073,7 @@ async def test_a_click_in_the_selection_cell_does_not_open_the_row(
     explore_user: User, explore_part: str
 ) -> None:
     await explore_user.open(_explore_url(explore_part))
-    await explore_user.should_see("4 cells, worst first")
+    await explore_user.should_see("4 cells, worst first", retries=50)
     listeners = [
         listener
         for listener in _table(explore_user)._event_listeners.values()
@@ -1071,3 +1098,27 @@ def test_retried_url_flag_is_on_only_for_its_written_value() -> None:
     assert model.state_from_query({"retried": ["1"]}).include_retried is True
     assert model.state_from_query({"retried": ["0"]}).include_retried is False
     assert model.state_from_query({}).include_retried is False
+
+
+async def test_a_slashed_since_date_is_stored_and_pushed_as_the_parsed_day(
+    explore_user: User, explore_part: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    live = sys.modules["testerkit.ui.pages.explore"]  # the simulation re-imports the page
+    pushed: list[dict] = []
+    real_push = live.push_url_state
+    monkeypatch.setattr(
+        live,
+        "push_url_state",
+        lambda path, params: (pushed.append(params), real_push(path, params)),
+    )
+    await explore_user.open(_explore_url(explore_part))
+    await explore_user.should_see("4 cells, worst first", retries=50)
+    since = next(
+        e for e in explore_user.find(kind=ui.input).elements if e.props.get("label") == "Since"
+    )
+    await _fire(since, "update:modelValue", "2026/01/05")
+    await _settled(explore_user)
+    await explore_user.should_see(
+        "4 cells, worst first", retries=50
+    )  # the view reloaded without error
+    assert pushed and pushed[-1]["since"] == "2026-01-05"

@@ -322,6 +322,9 @@ class RunParquetRow(BaseModel):
     station_type: str | None = None
     station_location: str | None = None
     station_hostname: str | None = None
+    # Station local time at the run's start (minutes east of UTC; IANA name for labels).
+    station_utc_offset_minutes: int | None = None
+    station_timezone: str | None = None
 
     # Machine — a random uuid4 identifying the physical controller (one per
     # machine, shared across every project on it), sourced from
@@ -493,6 +496,8 @@ def build_run_metadata(test_run: TestRun) -> dict[str, Any]:
         "station_type": test_run.station_type,
         "station_location": test_run.station_location,
         "station_hostname": test_run.station_hostname,
+        "station_utc_offset_minutes": test_run.station_utc_offset_minutes,
+        "station_timezone": test_run.station_timezone,
         # Machine
         "machine_id": test_run.machine_id,
         # Fixture
@@ -563,6 +568,8 @@ def run_context_from_run_started(
             "station_type": None,
             "station_location": None,
             "station_hostname": None,
+            "station_utc_offset_minutes": None,
+            "station_timezone": None,
             "machine_id": None,
             "fixture_id": None,
             "test_phase": None,
@@ -593,6 +600,8 @@ def run_context_from_run_started(
             "station_type": run_started.station_type,
             "station_location": run_started.station_location,
             "station_hostname": run_started.station_hostname,
+            "station_utc_offset_minutes": run_started.station_utc_offset_minutes,
+            "station_timezone": run_started.station_timezone,
             "machine_id": run_started.machine_id,
             "fixture_id": run_started.fixture_id,
             "test_phase": run_started.test_phase,

@@ -12,12 +12,12 @@ import logging
 import subprocess
 import sys
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any, Literal, cast
 from uuid import UUID
 
-from pydantic import ValidationError
+from pydantic import TypeAdapter, ValidationError
 
 from testerkit.data.models import ensure_utc
 from testerkit.utils.enum_meta import lookup_enum as _lookup_enum_fn
@@ -1890,7 +1890,8 @@ def input_set_cells_tool(
     include_retried: bool = False,
     project: str | None = None,
 ) -> dict[str, Any]:
-    """Cells of one measurement over a window of UTC days.
+    """Cells of one measurement over a window of station days (each station's local calendar
+    date; ``since`` and ``until`` are those dates, passed through unconverted).
 
     A cell is the measurements sharing one input set, scope (part, station, phase), outcome,
     attempt and limit set. ``characteristic_id`` and ``uut_pin`` match exactly: leave them
@@ -1899,8 +1900,8 @@ def input_set_cells_tool(
     Args:
         step_path: Step path of the measurement.
         measurement_name: Measurement name.
-        since: First UTC day of the window (``YYYY-MM-DD``).
-        until: Last UTC day of the window (default: no upper bound).
+        since: First station day of the window (``YYYY-MM-DD``).
+        until: Last station day of the window (default: no upper bound).
         characteristic_id: Characteristic ID of the measurement (default: none).
         uut_pin: UUT pin of the measurement (default: none).
         uut_part_number: Narrow to one part number.
@@ -1947,7 +1948,7 @@ def input_set_days_tool(
     include_retried: bool = False,
     project: str | None = None,
 ) -> dict[str, Any]:
-    """The cells of ``testerkit_input_set_cells`` one UTC day at a time, oldest day first.
+    """The cells of ``testerkit_input_set_cells`` one station day at a time, oldest day first.
 
     The same arguments and filters; a cell's trend is its rows across the days.
     ``characteristic_id`` and ``uut_pin`` match exactly: leave them out to match
@@ -1956,8 +1957,8 @@ def input_set_days_tool(
     Args:
         step_path: Step path of the measurement.
         measurement_name: Measurement name.
-        since: First UTC day of the window (``YYYY-MM-DD``).
-        until: Last UTC day of the window (default: no upper bound).
+        since: First station day of the window (``YYYY-MM-DD``).
+        until: Last station day of the window (default: no upper bound).
         characteristic_id: Characteristic ID of the measurement (default: none).
         uut_pin: UUT pin of the measurement (default: none).
         uut_part_number: Narrow to one part number.
@@ -2047,6 +2048,46 @@ def measurement_identities_tool(
         return {"data": [r.model_dump(mode="json") for r in rows]}
 
 
+def station_day_label_tool(
+    part: str | list[str] | None = None,
+    station: str | list[str] | None = None,
+    since: str | None = None,
+    until: str | None = None,
+    project: str | None = None,
+) -> dict[str, Any]:
+    """The label for the station days of the runs of ``part`` and ``station``.
+
+    Summary days are each station's local calendar date. The label names the zone of the
+    stations in view: ``Day (station time, America/Los_Angeles)`` for one zone name,
+    ``Day (station time, UTC−07:00)`` for one offset and no name, ``Day (station time)`` for
+    offsets that differ across a DST change, ``Day (each station's local time)`` for several
+    zones, and ``UTC day`` when none of the runs recorded an offset. When only some runs
+    recorded one, ``; older runs in UTC`` ends the parenthesis. Only runs whose station day
+    is in ``since`` .. ``until`` count. A malformed ``since`` or ``until`` returns
+    ``{"error": ...}``.
+
+    Args:
+        part: Narrow to one part number or a list of them (an empty list or none means every
+            part).
+        station: Narrow to one station hostname or a list of them (an empty list or none
+            means every station).
+        since: First station day, ``YYYY-MM-DD`` (inclusive).
+        until: Last station day, ``YYYY-MM-DD`` (inclusive).
+        project: Project root path.
+    """
+    from testerkit.analysis.measurements_query import MeasurementsQuery
+
+    day = TypeAdapter(date)
+    try:
+        first = str(day.validate_python(since)) if since is not None else None
+        last = str(day.validate_python(until)) if until is not None else None
+    except ValidationError as exc:
+        return {"error": str(exc)}
+    with MeasurementsQuery(_data_dir=_resolve_data_dir(project)) as store:
+        label = store.station_day_label(part=part, station=station, since=first, until=last)
+        return {"data": label.model_dump()}
+
+
 def input_set_values_tool(
     step_path: str,
     measurement_name: str,
@@ -2079,10 +2120,10 @@ def input_set_values_tool(
     Args:
         step_path: Step path of the measurement.
         measurement_name: Measurement name.
-        since: First UTC day of the window (``YYYY-MM-DD``).
+        since: First station day of the window (``YYYY-MM-DD``).
         input_set_code: The input set's code, from ``testerkit_input_set_cells``.
-        until: Last UTC day of the window (default: no upper bound).
-        day: Narrow to one UTC day of the window (``YYYY-MM-DD``).
+        until: Last station day of the window (default: no upper bound).
+        day: Narrow to one station day of the window (``YYYY-MM-DD``).
         characteristic_id: Characteristic ID of the measurement (default: none).
         uut_pin: UUT pin of the measurement (default: none).
         uut_part_number: Narrow to one part number.

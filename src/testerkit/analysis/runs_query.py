@@ -23,6 +23,7 @@ from testerkit.data import runs_duckdb_manager
 from testerkit.data._flight_query import FlightQueryClient
 from testerkit.data._sql_helpers import multi_filter_clauses, phase_clauses, sql_escape
 from testerkit.data.data_dir import resolve_data_dir
+from testerkit.data.read_models import station_day_expr
 
 # Operator-facing group-by dimensions only — internal IDs like
 # ``station_id`` / ``part_id`` are not exposed.
@@ -103,6 +104,8 @@ class RunRow(BaseModel):
     station_id: str | None = None
     station_name: str | None = None
     station_hostname: str | None = None
+    station_utc_offset_minutes: int | None = None
+    station_timezone: str | None = None
     machine_id: str | None = None
     fixture_id: str | None = None
     outcome: str | None = None
@@ -326,11 +329,13 @@ class RunsQuery:
                 }
             )
         )
+        # ``since`` / ``until`` are station days (the stations' local dates), inclusive — like
+        # the measurement tabs.
+        station_day = station_day_expr("started_at", "station_utc_offset_minutes")
         if since:
-            clauses.append(f"started_at >= '{sql_escape(since)}'")
+            clauses.append(f"{station_day} >= '{sql_escape(since)}'")
         if until:
-            # ``until`` is a day, inclusive — like the measurement tabs.
-            clauses.append(f"CAST(started_at AS DATE) <= '{sql_escape(until)}'")
+            clauses.append(f"{station_day} <= '{sql_escape(until)}'")
 
         def other_phase_exists() -> bool:
             return other_phase_in_view(

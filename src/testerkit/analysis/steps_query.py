@@ -25,6 +25,7 @@ from testerkit.data._flight_query import FlightQueryClient
 from testerkit.data._sql_helpers import multi_filter_clauses, phase_clauses, sql_escape
 from testerkit.data.backends._row_helpers import _decode_io_maps
 from testerkit.data.data_dir import resolve_data_dir
+from testerkit.data.read_models import station_day_expr
 
 logger = logging.getLogger(__name__)
 
@@ -318,11 +319,13 @@ class StepsQuery:
                 }
             )
         )
+        # ``since`` / ``until`` are station days (the stations' local dates), inclusive — like
+        # the measurement tabs.
+        station_day = station_day_expr("runs.started_at", "runs.station_utc_offset_minutes")
         if since:
-            run_filters.append(f"runs.started_at >= '{sql_escape(since)}'")
+            run_filters.append(f"{station_day} >= '{sql_escape(since)}'")
         if until:
-            # ``until`` is a day, inclusive — like the measurement tabs.
-            run_filters.append(f"CAST(runs.started_at AS DATE) <= '{sql_escape(until)}'")
+            run_filters.append(f"{station_day} <= '{sql_escape(until)}'")
 
         def other_phase_exists() -> bool:
             return other_phase_in_view(

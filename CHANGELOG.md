@@ -12,6 +12,13 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Changed
 
+- `/metrics` daily, weekly and monthly buckets and its Since / Until (and the Pareto by Part and
+  by Step bounds) follow station days. Before, the buckets were the date in the runs daemon's
+  own operating-system time zone while the pickers sent a UTC date, so the two disagreed.
+  Assets reads its dates as UTC dates. The Yield trend axis and the Retest and Time loss
+  Period column and axis now show the same day label as the Measurements page, such as
+  `Day (station time, America/Los_Angeles)` or `UTC day`.
+
 - The Measurements page (`/explore`) is rebuilt around input-set cells. It draws one measurement
   across runs as one summary cell per input set (min-max bar, mean ± standard deviation box, mean
   tick, failure count, limits), with four presets (Conditions, Multi-vari, Trend, Stations),
@@ -37,19 +44,20 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
   (`GET /api/metrics/measurement-identities`, `testerkit_measurement_identities`: the
   measurements seen on each part and station) and `MeasurementsQuery.input_set_days(request)`
   (`POST /api/metrics/input-set-days`, `testerkit_input_set_days`: the cells of
-  `input_set_cells` one UTC day at a time, oldest first). The MCP server now has 18 tools.
+  `input_set_cells` one station day at a time, oldest first). With these the MCP server had 18
+  tools (19 with `testerkit_station_day_label`, below).
 
 - HTTP and MCP access to input-set cells, and raw values of one input set over the local index:
   `POST /api/metrics/input-set-cells`, `POST /api/metrics/input-set-values`, the MCP tools
   `testerkit_input_set_cells` and `testerkit_input_set_values`, and
   `MeasurementsQuery.input_set_values`. The raw-values request takes an input set code, an
-  optional UTC `day` and an optional `include` list of `{role, name}` input and output fields
+  optional station `day` and an optional `include` list of `{role, name}` input and output fields
   whose values on each row's vector come back in the row's `inputs` / `outputs`. In both
   requests `test_phase` is a list of phases, so a cell folded across phases drills down to
   exactly those rows. These routes and tools apply no default phase filter.
 - Read models: measurement summaries for the measurements chart. `measurements_run_summary`
   holds one run's statistics (`row_count`, `n`, `mean`, `m2`, `vmin`, `vmax`) per measurement
-  identity (step, name, characteristic ID, pin), input set, UTC day, part, station, phase,
+  identity (step, name, characteristic ID, pin), input set, station day, part, station, phase,
   outcome, attempt (`final` or `retried`) and limit set, built over the per-attempt rows so an
   in-body retry keeps each attempt's own inputs. A vector attempt is `retried` when the run's
   vector records hold the same point with a strictly higher (vector retry, step retry), so a
@@ -60,7 +68,9 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
   instead of failing the run with "VARPOP is out of range".
   `measurements_day_summary` folds those rows across runs by day, exactly (pairwise merge, no
   sum of squares), in DuckDB and BigQuery dialects, with a BigQuery constant-false `MERGE`
-  that replaces one org-day. An input set is carried as a 16-hex-digit code; the new
+  that replaces a list of distinct (org, day) pairs in one statement (a single org-day is a
+  list of one; an empty or duplicate list is refused). An input set is carried as a
+  16-hex-digit code; the new
   `input_sets_catalog` holds the full set behind each code, and
   `measurement_combinations_catalog` lists the part and station each measurement was seen on.
   `derive_run` returns `measurements_run_summary` and the two catalogs' rows
@@ -78,7 +88,35 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
   (including `vector_retry`), so an in-body vector retry keeps each attempt's own inputs.
   `steps_at_rest` carries the run's own `run_started_at`. `derive_run` returns their rows on
   `DerivedRun` (`runs_at_rest`, `steps_at_rest`, `measurements_at_rest`). Every existing model's
-  fingerprint is unchanged and now pinned by a test.
+  fingerprint is pinned by a test; the station-time fields below moved fifteen of them.
+- Station days. Summary days are now each station's local calendar date, not the UTC date, on
+  the Measurements page and on `/metrics`. A run records `station_utc_offset_minutes` (minutes
+  east of UTC, from the run's own start time; validated -720 to +840) and `station_timezone`
+  (IANA name, a label only) on `RunStarted`, the run Parquet and the run read models; a run
+  with no offset counts on its UTC day, and runs written before this release (their Parquet has
+  neither column, and is read as having no offset; files from before `machine_id` likewise read
+  it as empty, where a batch of only such files used to fail) keep their UTC
+  days (a later change of zone affects runs started afterwards only). The name comes from the new
+  core dependency `tzlocal` and is left empty when it cannot be found or disagrees with the
+  offset. A station file's new optional `timezone:` (an IANA name, checked with `zoneinfo`)
+  overrides the machine's clock for both fields. `read_models.station_day_expr` is the one day
+  expression (DuckDB and BigQuery) behind the per-run summary day, the raw-values day, `since`
+  and `until`, and the `/metrics` daily, weekly and monthly buckets. The per-run summary, the
+  run, step, vector and measurement read models, their slim and at-rest forms and the
+  catalogs that read run context have new fingerprints, so the local runs index rebuilds once
+  and the cloud re-derives. `MeasurementsQuery.station_day_label(part=, station=, since=, until=)`
+  (`GET /api/metrics/station-day-label`, the MCP tool `testerkit_station_day_label`, now 19
+  tools) returns the axis label (`Day (station time, America/Los_Angeles)`, `UTC day`, ...);
+  when only some runs in view recorded an offset the label ends `; older runs in UTC`
+  (`Day (station time, America/Los_Angeles; older runs in UTC)`). `since` and `until`
+  (station days) scope the label to the view's window, so older runs outside it add no
+  suffix; the Measurements page passes its window. The Assets tab keeps UTC dates and its
+  caption and empty state now say "On this tab Since and Until are UTC dates."
+  Since and Until on the Measurements page and `/metrics` use a plain station-date input
+  (`station_date_input`) that passes the date through unconverted.
+  `station_day_label` takes a value or a list for `part` and `station` (the HTTP route takes
+  repeated `part` / `station` parameters), so `/metrics` labels exactly the parts and stations
+  picked; the MCP tool returns `{"error": ...}` for a malformed `since` or `until`.
 - Live runs: the wait between two pushes of a run (the last projection's wall time divided by
   the CPU share, 20 times the cost at the default) is now capped at 5 seconds, so a slow run
   projection on a busy machine no longer holds the live view back for up to about 20 seconds.

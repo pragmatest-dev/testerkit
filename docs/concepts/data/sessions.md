@@ -28,11 +28,23 @@ Sessions are broader than test runs. A single session might contain multiple tes
 |----------|--------|
 | **UUT** | `uut_serial_number`, `uut_part_number`, `uut_revision`, `uut_lot_number` |
 | **Part** | `part_id`, `part_name`, `part_revision` |
+| **Station time** | `station_utc_offset_minutes`, `station_timezone` (the station's local-time offset from UTC, in minutes east, and its IANA zone name when the run started; see [Station time](#station-time) below) |
 | **Site** | `site_index`, `site_name` |
 | **Test context** | `fixture_id`, `test_phase`, `project_name` |
 | **Git** | `git_commit`, `git_branch`, `git_remote` |
 | **Environment** | `environment_json` (Python version, testerkit version, top-level deps, lockfile hash) |
 | **Custom** | `custom_metadata` dict |
+
+### Station time
+
+A run's *station day* is the date of its start time in station-local time, so a run that crosses local midnight stays on the day it started. `station_utc_offset_minutes` decides it: local time = UTC + offset, so Los Angeles in summer is `-420` and Nepal is `+345`. `station_timezone` is only a label for the day.
+
+- **Per run, not per session.** The offset is recorded on each `RunStarted` because a long session can cross a daylight-saving change. `SessionStarted` carries neither field, so a session with no runs has no station day.
+- **Source.** TesterKit reads the machine's clock and zone. The station YAML `timezone:` setting overrides both; set it on a CI runner or container whose clock is on UTC.
+- **Empty values.** On runs recorded before these fields existed, both are empty and the run counts on its UTC date. `station_timezone` can also be empty while the offset is set, when the machine's zone name can't be determined.
+- **Forward only.** Setting or changing `timezone:` affects runs that start afterward; recorded runs keep their offset and day.
+
+See [station days](../../reference/operator-ui/measurements.md#station-days), the [station YAML reference](../../reference/configuration.md#station-yaml), [Configuring stations](../../how-to/configuration/configuring-stations.md) and the [parquet schema](../../reference/data/parquet-schema.md).
 
 Config files (station, fixture, part spec) are tracked via git — the `git_commit` field on each `RunStarted` identifies the exact code and config state.
 

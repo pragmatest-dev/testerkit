@@ -62,8 +62,9 @@ Add a server entry to your AI client's MCP config pointing at the above. See `te
 | `testerkit_metrics` | Compute yield / Pareto / Ppk / retest / time-loss | Aggregations over a date range |
 | `testerkit_measurement_identities` | List the measurements seen on each part and station | One row per measurement, part and station; optional `part` (a part number) and `station` (a station hostname) narrow the list; [details below](#reading-a-measurement-by-test-condition) |
 | `testerkit_input_sets` | List the input sets of one measurement | Returns each set's `input_set_code` and its full set as JSON text |
-| `testerkit_input_set_cells` | Summarize one measurement by test condition over a window of UTC days | Returns one cell per input set, part, station, phase, outcome, attempt and limit set, with `row_count`, `n`, `mean`, `vmin` and `vmax` |
-| `testerkit_input_set_days` | Return the same cells one UTC day at a time | Takes the arguments of `testerkit_input_set_cells`; a cell's trend is its rows across the days |
+| `testerkit_input_set_cells` | Summarize one measurement by test condition over a window of station days | Returns one cell per input set, part, station, phase, outcome, attempt and limit set, with `row_count`, `n`, `mean`, `vmin` and `vmax` |
+| `testerkit_input_set_days` | Return the same cells one station day at a time | Takes the arguments of `testerkit_input_set_cells`; a cell's trend is its rows across the days |
+| `testerkit_station_day_label` | Return the label for the station days of a part or station | Returns `data.label`, for example `Day (station time, America/Los_Angeles)`, or `UTC day` when no run recorded an offset; optional `part`, `station`, `since` and `until` narrow it; [details below](#station-days-and-the-day-label) |
 | `testerkit_input_set_values` | Return the raw readings behind one cell | Takes a cell row from `testerkit_input_set_cells` as `cell`; optional `include` adds the vector's input or output values to each row |
 | `testerkit_runs` | Query the runs view (filtered, paginated) | Same data the operator-UI runs list reads |
 | `testerkit_steps` | Query the steps view (one row per step execution) | Step-level rollup with outcome and timing |
@@ -76,6 +77,7 @@ Five calls answer "how does this measurement behave at each test condition, and 
 
 - **Input set**: the input values a measurement was recorded at, such as `vin=5 V, load=1 A`, taken from the vector it ran in (see [vector expansion](../execution/vector-expansion.md)). Each set has a short `input_set_code`.
 - **Limit set**: the measurement's `limit_low`, `limit_high` and `limit_comparator` (see [limits](../execution/limits.md)).
+- **Station day**: the calendar date of a run's start at the station that ran it, from the UTC offset the run recorded when it started. A run that crosses local midnight stays on its start day. A run recorded without an offset (before TesterKit stored one) counts on its UTC date. See [station time](../../concepts/data/sessions.md#station-time) and [station days](../../reference/operator-ui/measurements.md#station-days); the zone comes from the machine's clock unless the station sets [`timezone:`](../configuration/configuring-stations.md#setting-the-stations-time-zone).
 - **Cell**: an input set split further by part (`uut_part_number`), station (`station_hostname`), test phase (`test_phase`), outcome (`measurement_outcome`), attempt (`final`, or `retried` for a superseded attempt) and limit set. One input set with two parts, or two limit sets, is two or more cells. Its statistics are `row_count` (every row in the cell), `n` (the rows that hold a value), `mean`, `m2` (the sum of squared deviations from the mean) and `vmin` / `vmax`. See [`MeasurementsQuery.input_set_cells`](../../reference/data/query-api.md#measurementsquery-input_set_cells).
 
 Two read-only calls tell you what to ask the others, and neither takes a time window:
@@ -93,17 +95,17 @@ Two read-only calls tell you what to ask the others, and neither takes a time wi
 
 Because these two discovery calls cover all time, an identity can return an empty `data` from the cells calls when `since` is recent: nothing was measured in that window.
 
-`testerkit_input_set_cells`, `testerkit_input_set_days` and `testerkit_input_set_values` take the window and filters below. `testerkit_input_set_days` takes the same arguments as `testerkit_input_set_cells` and returns its cells split by UTC day, oldest day first, each row carrying a `day`. A cell's trend is its rows across the days. See [`MeasurementsQuery.input_set_days`](../../reference/data/query-api.md#measurementsquery-input_set_days). All three require:
+`testerkit_input_set_cells`, `testerkit_input_set_days` and `testerkit_input_set_values` take the window and filters below. `testerkit_input_set_days` takes the same arguments as `testerkit_input_set_cells` and returns its cells split by station day, oldest day first, each row carrying a `day`. A cell's trend is its rows across the days. See [`MeasurementsQuery.input_set_days`](../../reference/data/query-api.md#measurementsquery-input_set_days). All three require:
 
 - `step_path`: the step's path in the test, such as `vout/regulation` (see [step hierarchy](../../concepts/execution/step-hierarchy.md)).
 - `measurement_name`.
-- `since`: the first UTC day to read, `YYYY-MM-DD`. `until` is the last UTC day, inclusive; leave it out for no upper bound.
+- `since`: the first station day to read, `YYYY-MM-DD`. `until` is the last station day, inclusive; leave it out for no upper bound. Both are station days: the calls do not convert them to UTC. To keep one station's days apart from another's, pass `station_hostname` (see [station days and the day label](#station-days-and-the-day-label)).
 
-`testerkit_input_set_values` also requires `input_set_code`, and takes `day` to narrow to one UTC day of the window.
+`testerkit_input_set_values` also requires `input_set_code`, and takes `day` to narrow to one station day of the window.
 
 `characteristic_id` (the part-spec characteristic the measurement verifies, see [traceability](../execution/traceability.md)) and `uut_pin` (the part pin it was taken at, see [fixtures](../../concepts/configuration/fixtures.md)) match exactly: leave them out and you match only measurements that have none, not any. The same exact match applies to `testerkit_input_sets`. The three calls apply no default phase filter: leave out `test_phase`, or pass `[]`, to include every phase, or pass a list such as `["production", "validation"]`. The window and these filters narrow the cells you get back; they are the same for all three calls, so build them once, but leave `test_phase` out of the arguments you reuse for a drill-down: alongside `cell`, any `test_phase`, even `[]`, is an error.
 
-All five calls return `{"data": [...]}`. The cells, days and values calls return `{"error": "..."}` instead for bad arguments (a malformed `since`, an `include` entry with a measurement role), so check for `error` before you read `data`. An empty `data` list means nothing matched: check `characteristic_id`, `uut_pin` and the window first.
+The five calls return `{"data": [...]}`; the separate [`testerkit_station_day_label`](#station-days-and-the-day-label) returns `{"data": {"label": ...}}`. The cells, days and values calls return `{"error": "..."}` instead for bad arguments (a malformed `since`, an `include` entry with a measurement role), so check for `error` before you read `data`. A `since` later than `until` is not an error: `data` is empty. An empty `data` list means nothing matched: check `characteristic_id`, `uut_pin` and the window first.
 
 One cell, as `testerkit_input_set_cells` returns it (a cell with no limits has `null` for all three limit fields; no part, station, phase or outcome is `null` too):
 
@@ -153,6 +155,26 @@ Each row is a measurement row; `include` entries (`{"role": "input" | "output", 
 ```
 
 The calls return final attempts only. To see the retried attempts as cells, pass `include_retried=True` to `testerkit_input_set_cells`; each retried cell then drills down with `cell` like any other. The HTTP route `POST /api/metrics/input-set-values` takes the same `cell` field.
+
+#### Station days and the day label
+
+A `day` is a station day, as defined above. With stations in different zones in the result, a day groups each station's own local date, so one day can cover more than 24 hours of real time. To keep stations apart, pass `station_hostname` to the cells, days and values calls.
+
+The cells and days rows carry no label. To caption a table or trend chart, call `testerkit_station_day_label` with the same `part` (a part number or a list of them), `station` (a station hostname or a list of them), `since` and `until` you gave the cells call. It returns `{"data": {"label": ...}}`:
+
+| `label` | When |
+|---|---|
+| `Day (station time, America/Los_Angeles)` | every run with an offset carries the one zone name |
+| `Day (station time, UTC−07:00)` | one offset, and not every such run carries a zone name |
+| `Day (station time)` | one station's offsets differ, as across a daylight-saving change |
+| `Day (each station's local time)` | several zone names, or several offsets with each station holding one (stations in different zones) |
+| `UTC day` | no run in the result recorded an offset |
+
+When only some runs recorded an offset, `; older runs in UTC` ends the parenthesis, as in `Day (station time, America/Los_Angeles; older runs in UTC)`. The runs without an offset were recorded before TesterKit stored one; they sit on their UTC dates, so the suffix says the days mix local and UTC dates. Narrow `since` past those runs to drop it.
+
+`part` and `station` each take one value or a list of values, match exactly and narrow the runs the call reads; an empty list narrows nothing. `since` and `until` (`YYYY-MM-DD`, inclusive) keep only runs whose station day is in the window; runs outside it do not add the suffix. A malformed date returns `{"error": ...}`, as in the cells calls. A `since` later than `until` matches no runs. Matching no runs also returns `UTC day`, so a `UTC day` label alone does not tell you whether the runs recorded no offset or the filters matched nothing; check the cells call's `data` for rows.
+
+The HTTP route is `GET /api/metrics/station-day-label`, and the Python call is [`MeasurementsQuery.station_day_label`](../../reference/data/query-api.md#measurementsquery-station_day_label). For where the offset comes from and how to set it, see [station time](../../concepts/data/sessions.md#station-time) and [setting the station's time zone](../configuration/configuring-stations.md#setting-the-stations-time-zone).
 
 ### `testerkit_project`
 
@@ -247,7 +269,9 @@ Then hand the agent the datasheet. See [Datasheet → tests](../catalog/datashee
 
 - [api.md → MCP tools](../../reference/runtime/api.md#tools) — full per-tool reference: parameters, return shapes, every keyword
 - [query-api.md](../../reference/data/query-api.md) — the `MeasurementsQuery` methods behind the five measurement-by-test-condition calls
-- [Measurements page](../../reference/operator-ui/measurements.md) — the operator-UI page that reads the same cells
+- [Measurements page](../../reference/operator-ui/measurements.md) — the operator-UI page that reads the same cells; [station days](../../reference/operator-ui/measurements.md#station-days) defines its window
+- [station time](../../concepts/data/sessions.md#station-time) — the offset each run records and how it sets the station day
+- [setting the station's time zone](../configuration/configuring-stations.md#setting-the-stations-time-zone) — the `timezone:` station setting
 - [cli.md → testerkit setup](../../reference/cli.md#cli-setup) — `testerkit setup show` and the `--print-only` flag
 - [TesterKit fixtures](../../reference/pytest/fixtures.md) — `context`, `verify`, `measure`, and every other fixture this page references
 - [outcomes](../../concepts/execution/outcomes.md) — what each `run_outcome` / `step_outcome` / `measurement_outcome` value means

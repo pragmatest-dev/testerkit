@@ -104,7 +104,9 @@ uv sync --quiet --extra dev
 # it by default, so `uv run pip` falls through to whatever `pip` is first
 # on PATH (a system/externally-managed one on Debian-family hosts), which
 # refuses to touch the venv at all.
-uv pip install --quiet --no-deps -e "${REPO_ROOT}"
+# With deps: a tk change can add a runtime dependency (e.g. tzlocal) that the server's lock
+# does not have yet; uv installs only what is missing.
+uv pip install --quiet -e "${REPO_ROOT}"
 
 # Same list as testerkit-server's scripts/deploy-cloudrun.sh TARGETED_TESTS
 # (the server's own deploy gate) — keep the two in step.

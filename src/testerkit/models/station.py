@@ -15,8 +15,9 @@ active profile's `station_type` matches.
 from __future__ import annotations
 
 from typing import Any, Self
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 
 class StationInstrumentConfig(BaseModel):
@@ -65,9 +66,24 @@ class StationConfig(BaseModel):
     # ``--station=<id>`` on the matching machine.
     hostname: str | None = None
     location: str | None = None
+    # IANA zone name (e.g. "America/Los_Angeles") of the station's site. When set, new runs
+    # take their local-time offset and zone name from it instead of from the machine's clock
+    # settings (a container or CI machine on UTC). Affects runs started after the edit only.
+    timezone: str | None = None
     description: str | None = None
     instruments: dict[str, StationInstrumentConfig] = Field(default_factory=dict)
     supported_phases: list[str] = Field(default_factory=list)
+
+    @field_validator("timezone")
+    @classmethod
+    def _timezone_is_a_known_zone(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        try:
+            ZoneInfo(value)
+        except (ZoneInfoNotFoundError, ValueError, OSError) as exc:
+            raise ValueError(f"timezone {value!r} is not a known IANA zone name") from exc
+        return value
 
 
 class InstrumentConfig(BaseModel):
