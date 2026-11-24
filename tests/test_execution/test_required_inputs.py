@@ -175,7 +175,7 @@ def test_default_profile_applied_when_bare_pytest() -> None:
     assert resolve_default_profile(None, {}, False, project) == "dev"
 
 
-def test_profiles_declared_no_selection_no_default_raises() -> None:
+def test_profiles_declared_no_selection_no_default_returns_none() -> None:
     project = ProjectConfig(
         name="p",
         profiles={
@@ -183,5 +183,4 @@ def test_profiles_declared_no_selection_no_default_raises() -> None:
             "prod": ProfileConfig(facets={"test_phase": "production"}),
         },
     )
-    with pytest.raises(ProfileError, match="default_profile"):
-        resolve_default_profile(None, {}, False, project)
+    assert resolve_default_profile(None, {}, False, project) is None

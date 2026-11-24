@@ -524,9 +524,9 @@ def resolve_default_profile(
 ) -> str | None:
     """Apply ``default_profile`` semantics for bare-``pytest`` invocations.
 
-    Returns the profile name to use, or ``None`` when no profile applies.
-    Raises :class:`ProfileError` when profiles are declared but the
-    operator didn't make a selection and no ``default_profile`` is set.
+    Returns the profile name to use, or ``None`` when no profile applies
+    (including profiles declared but none selected and no
+    ``default_profile`` set — the report header then shows a tip).
     """
     if profile_name or facet_flags or no_profile:
         return profile_name
@@ -534,17 +534,7 @@ def resolve_default_profile(
         return None
     if project.default_profile:
         return project.default_profile
-    combos = sorted(
-        " ".join(f"{k}={v}" for k, v in p.facets.items()) or "(no facets)"
-        for p in project.profiles.values()
-    )
-    raise ProfileError(
-        "Profiles are declared in testerkit.yaml but no profile was "
-        "selected. Pass facet flags (e.g. --test-phase=production), "
-        "--test-profile=<name>, --no-test-profile to skip, or set "
-        "`default_profile:` in testerkit.yaml.\n"
-        f"  Available facet combinations: {'; '.join(combos)}"
-    )
+    return None
 
 
 def resolve_test_phase(requested_phase: str | None, mocks_active: bool = False) -> str:

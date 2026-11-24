@@ -306,6 +306,13 @@ def pytest_report_header(config):
     profile_name = get_active_profile_name()
     if profile_name:
         lines.append(f"testerkit: profile={profile_name}")
+    elif not config.getoption("--no-test-profile", default=False):
+        available = sorted(load_project_defaults().profiles)
+        if available:
+            lines.append(
+                f"testerkit: no profile (available: {', '.join(available)}"
+                " — use --test-profile <name>)"
+            )
 
     return lines
 

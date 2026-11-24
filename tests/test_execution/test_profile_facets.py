@@ -310,7 +310,10 @@ class TestProfilesDirLoader:
         _assert_v_rail(merged.tests["test_rail"].limits, low=3.2, high=3.4)
 
 
-def test_report_header_profile_line_has_no_pytest_options(pytester: pytest.Pytester) -> None:
+def _profile_header_lines(
+    pytester: pytest.Pytester, profiles: dict[str, str], *args: str
+) -> list[str]:
+    """Run a one-test project and return its ``testerkit: ... profile`` header lines."""
     pytester.makeini(
         textwrap.dedent(
             """
@@ -320,12 +323,40 @@ def test_report_header_profile_line_has_no_pytest_options(pytester: pytest.Pytes
             """
         )
     )
-    pytester.makefile(
-        ".yaml",
-        testerkit="name: p\nprofiles:\n  prod:\n    facets: {test_phase: production}\n",
-    )
+    text = "name: p\n"
+    if profiles:
+        text += "profiles:\n" + "".join(
+            f"  {name}:\n    facets: {{test_phase: {phase}}}\n" for name, phase in profiles.items()
+        )
+    pytester.makefile(".yaml", testerkit=text)
     pytester.makepyfile(test_a="def test_a():\n    assert True\n")
-    result = pytester.runpytest("--test-profile=prod")
+    result = pytester.runpytest(*args)
     result.assert_outcomes(passed=1)
-    profile_lines = [line for line in result.stdout.lines if line.startswith("testerkit: profile")]
-    assert profile_lines == ["testerkit: profile=prod"]
+    return [
+        line
+        for line in result.stdout.lines
+        if line.startswith(("testerkit: profile", "testerkit: no profile"))
+    ]
+
+
+_TWO_PROFILES = {"prod": "production", "dev": "development"}
+
+
+def test_report_header_profile_line_has_no_pytest_options(pytester: pytest.Pytester) -> None:
+    lines = _profile_header_lines(pytester, _TWO_PROFILES, "--test-profile=prod")
+    assert lines == ["testerkit: profile=prod"]
+
+
+def test_profiles_present_none_selected_runs_with_a_tip(pytester: pytest.Pytester) -> None:
+    lines = _profile_header_lines(pytester, _TWO_PROFILES)
+    assert lines == [
+        "testerkit: no profile (available: dev, prod \u2014 use --test-profile <name>)"
+    ]
+
+
+def test_no_tip_without_profile_files(pytester: pytest.Pytester) -> None:
+    assert _profile_header_lines(pytester, {}) == []
+
+
+def test_no_tip_with_no_test_profile(pytester: pytest.Pytester) -> None:
+    assert _profile_header_lines(pytester, _TWO_PROFILES, "--no-test-profile") == []
