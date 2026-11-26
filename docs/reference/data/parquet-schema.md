@@ -382,7 +382,7 @@ The query projection is a **snowflake**: each derived table (`runs`, `steps`, `v
 
 All retries are stored. Each retry produces a new row at that execution's grain — a fresh `step` row for a directly-measured step, or a fresh `vector` row for a swept iteration — so measurement-less retries are captured too. Measurements stay nested on the retried row.
 
-**Mode-1 (parametrize / single / unswept):** each attempt is a separate `step` row carrying its own nested measurements; `step_retry` increments per attempt. There are no vector rows. In the query projection, the UNNESTed measurement rows carry the same `step_retry` as their enclosing step.
+**Mode-1 (parametrize / `testerkit_sweeps` / single / unswept):** each attempt is a separate `step` row; `step_retry` increments per attempt. A test with no swept or parametrized inputs has no vector rows, and its measurements are nested on the step row. Every parametrize or sweep point opens a vector row, and each attempt at that point opens a new one with `vector_retry` incremented (0, 1, 2, ...), so its measurements are nested on that vector row. In the query projection, the UNNESTed measurement rows carry the `step_retry` of their enclosing step.
 
 ```
 record_type | step_retry | step_outcome | measurement_name | measurement_value

@@ -47,7 +47,7 @@ limits:
 
 `LT` / `LE` take only `high`; `GT` / `GE` take only `low`. A wrong-side or missing bound, and the keys `min`, `max`, `above` and `below`, are errors; see [One-sided limits](../../how-to/execution/limits.md#one-sided-limits).
 
-**Full shape:** `low`, `high`, `nominal`, `unit`, `comparator`, `characteristic_id`, `spec_ref`; the `characteristic:` derivation with `tolerance_pct:`, `tolerance_abs:` and `guardband_pct:`; and the `bands:` list with a `when:` predicate for condition-indexed limits. `callable:`, `expr:`, `lookup:` and `steps:` are accepted by the model but are not yet applied in pytest tests; a limit that uses only one of them resolves to no limit, so `verify` raises `MissingLimitError`, unless a single test characteristic is in scope, in which case that characteristic's spec band is used. A per-limit `guardband_pct:` is also accepted but not applied yet: in pytest tests no limit from a marker, sidecar or profile gets a guardband. The `--guardband` command-line option applies only when a measurement falls back to the part spec, that is, when no limit entry exists for that name. `comparator:` is honoured the same way whether the limit comes from the inline marker, the sidecar or a profile. See [`MeasurementLimitConfig`](../data/models.md) for the full schema and [Test limits](../../how-to/execution/limits.md#condition-indexed-bands) for the band semantics.
+**Full shape:** `low`, `high`, `nominal`, `unit`, `comparator`, `characteristic_id`, `spec_ref`; the `characteristic:` derivation with `tolerance_pct:`, `tolerance_abs:` and `guardband_pct:`; and the `bands:` list with a `when:` predicate for condition-indexed limits. `callable:`, `expr:`, `lookup:` and `steps:` are accepted by the model but are not yet applied in pytest tests; a limit that uses only one of them resolves to no limit, so `verify` raises `MissingLimitError`, unless a characteristic is active for the measurement, in which case that characteristic's spec band is used. A characteristic is active when the test has exactly one characteristic in scope, when the test body is iterating `ctx.connections`, or when the call passes `verify(..., characteristic=...)`. A per-limit `guardband_pct:` is also accepted but not applied yet: in pytest tests no limit from a marker, sidecar or profile gets a guardband. The `--guardband` command-line option applies only when a measurement falls back to the part spec, that is, when no limit entry exists for that name. `comparator:` is honoured the same way whether the limit comes from the inline marker, the sidecar or a profile. See [`MeasurementLimitConfig`](../data/models.md) for the full schema and [Test limits](../../how-to/execution/limits.md#condition-indexed-bands) for the band semantics.
 
 ---
 
@@ -187,7 +187,7 @@ def test_flaky_settling(dmm, verify): ...
 |---|---|---|---|
 | `max_retries` | `int >= 0` | `0` | 0 = single execution, 2 = up to 2 retries beyond original (3 total) |
 | `delay` | `float >= 0` | `0.0` | Seconds between attempts |
-| `on` | `list[str] \| None` | `None` (any) | Regex patterns (`re.search`) matched against `"<ExceptionClassName>: <message>"`; a failure whose text matches any pattern is retried; chained exceptions (cause and context) are checked too |
+| `on` | `list[str] \| None` | `None` (any) | Regex patterns (`re.search`) matched against `"<ExceptionClassName>: <message>"`; a failure whose text matches any pattern is retried; chained exceptions (cause and context) are checked too, except the context of a `raise ... from None` |
 
 **Sidecar equivalent:**
 
@@ -197,7 +197,7 @@ retry: {max_retries: 2, delay: 0.5, on: [LimitFailure]}
 
 `verify` raises `LimitFailure`, so `on=["LimitFailure"]` retries limit failures. `on=["AssertionError"]` does not: the pattern is matched against the text `LimitFailure: <message>`, which does not contain it. A bare `assert` failure has the text `AssertionError: ...` and is matched by `"AssertionError"`.
 
-Each retry of an unswept test or a `testerkit_sweeps` / `parametrize` item is a new step row with an incremented `step_retry`. A rerun of a swept or parametrized test also records a new vector row with `vector_retry` 1, in addition to the incremented `step_retry`. For tests that loop with the `vectors` fixture, `vector_retry` also increments for retries of one iteration inside the test body. See [Parquet schema → Retries](../data/parquet-schema.md#retries).
+Each retry of an unswept test or a `testerkit_sweeps` / `parametrize` item is a new step row with an incremented `step_retry`. A rerun of a swept or parametrized test also records a new vector row with `vector_retry` incremented (1, 2, ...), in addition to the incremented `step_retry`. For tests that loop with the `vectors` fixture, `vector_retry` also increments for retries of one iteration inside the test body. See [Parquet schema → Retries](../data/parquet-schema.md#retries).
 
 ---
 
@@ -270,7 +270,7 @@ Same vocabulary, three delivery channels:
 | Channel | Example |
 |---|---|
 | Inline decorator | `@pytest.mark.testerkit_limits(output_voltage={"low": 3.135, "high": 3.465, "unit": "V"})` |
-| Sidecar YAML (`tests/test_<module>.yaml`) | `limits: { output_voltage: { low: 3.135, high: 3.465, unit: V } }` |
+| Sidecar YAML (the test module's path with `.yaml` in place of `.py`, for example `tests/test_power.yaml` for `tests/test_power.py`) | `limits: { output_voltage: { low: 3.135, high: 3.465, unit: V } }` |
 | Profile YAML (`profiles/*.yaml`) | Same shape; applies session-wide via `--test-profile=<name>` |
 
 Precedence depends on the marker kind. "Config" below means the sidecar (file-level, then class, then method) and then the profile chain; config markers are attached to each test after collection.
