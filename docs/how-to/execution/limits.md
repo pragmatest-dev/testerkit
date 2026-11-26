@@ -15,7 +15,7 @@ measurement_name:
   characteristic: "..."    # delegate to a part-spec characteristic
 ```
 
-This shape is what a marker, a sidecar `limits:` entry, or a profile accepts. A limit needs at least one policy field that tells `verify` what to check. The flat-scalar shape above (`low` / `high` / `nominal` / `characteristic`) is the common case; the [Condition-indexed bands](#condition-indexed-bands) section below covers the `bands:` shape. To set a window around a part-spec nominal, add `tolerance_pct` or `tolerance_abs` (percent or absolute) alongside a `characteristic:`. Tolerance without a `characteristic:` produces no limit.
+This shape is what a marker, a sidecar `limits:` entry, or a profile accepts. A limit needs at least one policy field that tells `verify` what to check. The flat-scalar shape above (`low` / `high` / `nominal` / `characteristic`) is the common case; the [Condition-indexed bands](#condition-indexed-bands) section below covers the `bands:` shape. To set a window around a part-spec nominal, add `tolerance_pct` or `tolerance_abs` (percent or absolute) alongside a `characteristic:`. Tolerance needs a characteristic: either its own `characteristic:` or the test's single characteristic in scope; with neither, it produces no limit.
 
 The explicit `limit=` argument takes a narrower shape; see [Explicit `limit=` kwarg](#explicit-limit-kwarg).
 
@@ -28,7 +28,7 @@ The explicit `limit=` argument takes a narrower shape; see [Explicit `limit=` kw
 | `comparator`     |          | Comparison type (default `GELE`)                |
 | `spec_ref`       |          | Traceability annotation (free-form string)      |
 | `characteristic` |          | Delegate to `part.<char_name>` (limits and unit come from the part spec) |
-| `tolerance_pct` / `tolerance_abs` |  | Window around the characteristic's nominal; needs `characteristic` |
+| `tolerance_pct` / `tolerance_abs` |  | Window around the characteristic's nominal; needs a characteristic (its own, or the test's single one) |
 | `bands`          |          | Condition-indexed list, see [Condition-indexed bands](#condition-indexed-bands) |
 
 \* At least one policy field is required: `low`, `high`, `nominal`, `characteristic`, `tolerance_pct`, `tolerance_abs`, or `bands`. An entry with none of them fails at load.
@@ -39,7 +39,7 @@ The explicit `limit=` argument takes a narrower shape; see [Explicit `limit=` kw
 
 1. **Explicit `limit=`** — `verify("v", val, limit={"low": ..., "high": ..., "unit": "V"})` (dict literal or `Limit(...)`).
 2. **Active limits for `name`** — merged from the marker / sidecar / profile cascade (precedence below).
-3. **Part spec** — if nothing matched and a part is selected, an unmatched `name` falls back to a part-spec characteristic of the same name. If that characteristic is condition-indexed and no spec band matches the active conditions, the call raises `ValueError("No spec band matches: ...")` instead of falling through. For condition-indexed characteristics, declare `characteristic:` explicitly so sweep values forward correctly (see [Spec-driven testing](spec-driven-testing.md#condition-indexed-example-when-accuracy-varies-with-operating-point)).
+3. **Part spec** — if nothing matched and a part is selected, an unmatched `name` falls back to a part-spec characteristic of the same name. This fallback passes no condition values, so if that characteristic is condition-indexed (its bands use `when:`), the call always raises `ValueError("No spec band matches: ...")` instead of falling through. For condition-indexed characteristics, declare `characteristic:` explicitly so sweep values forward correctly (see [Spec-driven testing](spec-driven-testing.md#condition-indexed-example-when-accuracy-varies-with-operating-point)).
 4. **None** — characterization mode: `measure` records the value with `outcome = DONE` and no limit; `verify` raises `MissingLimitError`. To let `verify` record without a limit, set `verify_requires_limit: false` in the active profile.
 
 **Cascade precedence** (weakest → strongest, last to set a key wins): inline class marker → inline method marker → sidecar file → sidecar class → sidecar per-test → profile chain. So a sidecar entry overrides an inline decorator, and a profile overrides both.
