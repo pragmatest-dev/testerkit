@@ -801,6 +801,12 @@ No key or folder is renamed in this phase. Each card ships alone.
 - **Then:** update `docs/how-to/execution/limits.md` to the new rule (one paragraph; remove the "explicit bounds are ignored" description).
 - **Done when:** the tests pass and the page states the rule. **Server pair:** none. **STOP if:** an example or test relies on explicit bounds being overridden — list it.
 
+### F-17 · `callable:` limits and per-limit `guardband_pct` apply on the pytest path — sonnet — **DEFERRED: run in phase L2 with F-15 (owner 2026-11-25, "Adopt the deferral to l2")**
+- **Goal:** re-audit of `markers.md` (2026-11-25); Y81 (`callable` kept as wired), Y82 (per-limit `guardband_pct` is the guardband mechanism). On the pytest `verify` path, `resolve_limit` / `_resolve_single` (`execution/sidecar.py`, re-find by name) never evaluate `callable:` (resolves to no limit → `MissingLimitError`; only the programmatic harness handles it) and ignore a limit entry's own `guardband_pct` (only the profile-level one is applied).
+- **Steps:** in L2's limit-resolution rebuild, evaluate `callable:` and apply per-limit `guardband_pct` on the pytest path, sharing the harness's evaluation (one implementation, not two).
+- **Tests (create `tests/test_execution/test_limit_callable_guardband.py`):** a `callable:` limit from a marker and from a profile judges `verify`; `{low: 1, high: 3, guardband_pct: 50}` tightens the window; profile-level and per-limit guardband together behave as L2's band rules define.
+- **Done when:** the tests pass and `markers.md` / `limits.md` drop the "not applied yet" notes. **STOP if:** L2's design leaves either rule undefined.
+
 ### F-16 · Retry works for anyone who installs TesterKit — sonnet
 - **Goal:** owner 2026-11-25 (adopt; re-audit of `markers.md`). `pytest-rerunfailures` is only in the `dev` dependency group, so for a `pip install testerkit` user `retry:` / `testerkit_retry` adds a `flaky` mark nothing reads — retries silently never happen. TesterKit reads the plugin's per-item `execution_count` to stamp `step_retry` (`pytest_plugin/hooks.py`, re-find by name); that attribute is not a documented plugin interface.
 - **Steps:** move `pytest-rerunfailures` from the dev group into `[project] dependencies` with a lower bound at the current PyPI version (check with `uv run pip index versions pytest-rerunfailures`); `uv lock`. Nothing else.
