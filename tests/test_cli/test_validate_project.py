@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import click
 from click.testing import CliRunner
 
 import testerkit
@@ -70,3 +71,50 @@ def test_unique_ids_still_pass(tmp_path, monkeypatch):
 
     assert code == 0
     assert "2 passed, 0 failed" in output
+
+
+def test_validate_reports_each_file_under_its_folders_kind(tmp_path, monkeypatch):
+    _write(tmp_path, "testerkit.yaml", "name: demo\n")
+    _write(tmp_path, "profiles/dev.yaml", "description: dev\n")
+    _write(tmp_path, "parts/widget.yaml", "name: Widget\ncharacteristics: {}\n")
+
+    monkeypatch.chdir(tmp_path)
+    result = CliRunner().invoke(validate, [str(tmp_path / "profiles"), str(tmp_path / "parts")])
+
+    assert result.exit_code == 0, result.output
+    assert "2 passed" in result.output
+
+
+def test_station_shaped_file_in_parts_fails_as_a_part(tmp_path, monkeypatch):
+    _write(tmp_path, "parts/bench.yaml", "name: bench\ninstruments: {}\n")
+
+    monkeypatch.chdir(tmp_path)
+    result = CliRunner().invoke(validate, [str(tmp_path / "parts")])
+
+    assert result.exit_code == 1
+    assert "instruments" in result.output
+
+
+def test_validate_type_choices_use_the_kind_names():
+    param = next(p for p in validate.params if p.name == "file_type")
+    assert isinstance(param.type, click.Choice)
+    assert list(param.type.choices) == [
+        "instrument",
+        "part",
+        "station",
+        "fixture",
+        "asset",
+        "profile",
+        "project",
+    ]
+
+
+def test_profile_file_with_unknown_parent_fails(tmp_path, monkeypatch):
+    _write(tmp_path, "testerkit.yaml", "name: demo\n")
+    _write(tmp_path, "profiles/dev.yaml", "extends: nope\n")
+
+    monkeypatch.chdir(tmp_path)
+    result = CliRunner().invoke(validate, [str(tmp_path / "profiles" / "dev.yaml")])
+
+    assert result.exit_code == 1
+    assert "nope" in result.output

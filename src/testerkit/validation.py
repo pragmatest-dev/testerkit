@@ -8,7 +8,6 @@ from pathlib import Path
 import yaml
 from pydantic import ValidationError
 
-from testerkit.config_errors import ConfigError
 from testerkit.schema_export import FileType
 from testerkit.store import FILE_LOADERS, detect_file_type
 
@@ -24,23 +23,23 @@ def validate_yaml(
     Args:
         path: Path to the YAML file.
         file_type: Explicit type to validate as. If None, auto-detects
-            from top-level keys.
+            from the file's folder.
         catalog_dir: Root catalog directory (needed for catalog inheritance).
 
     Returns:
         List of error strings (empty means valid).
     """
-    try:
-        resolved_type = file_type or detect_file_type(path)
-    except ConfigError as exc:
-        return [str(exc)]
+    resolved_type = file_type or detect_file_type(path)
 
     if resolved_type is None:
         if not path.exists():
             return [f"File not found: {path}"]
-        return ["Could not determine file type from YAML structure"]
+        return [
+            "Could not determine the file type: place the file under "
+            "instruments/, parts/, stations/, fixtures/, assets/ or profiles/"
+        ]
 
-    if resolved_type == "catalog":
+    if resolved_type == "instrument":
         return _validate_catalog(path, catalog_dir)
 
     loader = FILE_LOADERS.get(resolved_type)

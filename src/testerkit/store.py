@@ -175,6 +175,7 @@ __all__ = [
     "list_parts",
     "load_manifest",
     "load_part",
+    "load_profile",
     "save_manifest",
     "save_part",
     # Project
@@ -284,68 +285,31 @@ def read_yaml_line(path: Path, key_path: list[str | int]) -> int | None:
     return None if node is None else node.start_mark.line + 1
 
 
-def _in_instruments_folder(path: Path) -> bool:
-    """True when *path* is under the project's ``instruments/`` folder or the shipped one."""
-    resolved = path.resolve()
-    if resolved.is_relative_to(_SHIPPED_CATALOG_DIR.resolve()):
-        return True
-    try:
-        relative = resolved.relative_to(_resolve_root(None).resolve())
-    except ValueError:
-        return False
-    return relative.parts[:1] == ("instruments",)
+_KIND_FOLDERS: dict[str, str] = {
+    "instruments": "instrument",
+    "parts": "part",
+    "stations": "station",
+    "fixtures": "fixture",
+    "assets": "asset",
+    "profiles": "profile",
+}
 
 
 def detect_file_type(path: Path) -> str | None:
-    """Auto-detect the TesterKit file type from YAML structure.
+    """Return the file's kind, decided by its folder and never by its content.
 
-    Real TesterKit YAML files never carry a wrapper key literally named
-    ``station``/``fixture``/``project`` — those are Pydantic model
-    *names*, not YAML keys the models define. Detection instead keys off
-    each model's actual structural signature (checked most-specific
-    first, since a couple of fields are shared across models):
-
-    - ``catalog`` (:class:`~testerkit.models.catalog.InstrumentDefinition`):
-      the only model with a top-level ``capabilities`` list, or a ``base:``
-      file under an ``instruments/`` folder (it inherits its capabilities).
-    - ``part`` (:class:`~testerkit.models.part.PartDefinition`): ``characteristics``
-      dict. Checked before ``instrument_asset`` because ``PartDefinition`` also has
-      an optional top-level ``driver`` field that would otherwise collide.
-    - ``instrument_asset`` (:class:`~testerkit.models.instrument_asset.InstrumentAssetFile`):
-      ``protocol``/``driver`` (connection info) or ``info``/``calibration``
-      (per-unit identity) at the top level.
-    - ``station`` (:class:`~testerkit.models.station.StationDefinition`):
-      ``instruments`` dict — no other model defines this key.
-    - ``fixture`` (:class:`~testerkit.models.test_config.FixtureDefinition`):
-      ``connections`` (single-UUT) or ``sites`` (multi-UUT) — mutually
-      exclusive with each other and unique to fixtures.
-    - ``project`` (:class:`~testerkit.models.project.ProjectConfig`,
-      i.e. ``testerkit.yaml``): the only model with no ``id`` field at all,
-      so "has ``name``, no ``id``" is an unambiguous signature.
-
-    Returns a FILE_LOADERS key ("station", "fixture", "part",
-    "catalog", "instrument_asset", "project") or None.
+    The kind is that of the nearest ancestor folder named ``instruments``,
+    ``parts``, ``stations``, ``fixtures``, ``assets`` or ``profiles``; a file
+    named ``testerkit.yaml`` is the ``project``. A file under none of them
+    returns ``None``. The result is a :data:`FILE_LOADERS` key.
     """
-    try:
-        data = read_yaml(path)
-    except (yaml.YAMLError, OSError):
-        return None
-    if not isinstance(data, dict):
-        return None
-    if "capabilities" in data or ("base" in data and _in_instruments_folder(path)):
-        return "catalog"
-    if "characteristics" in data:
-        return "part"
-    if "id" in data and (
-        "protocol" in data or "driver" in data or "info" in data or "calibration" in data
-    ):
-        return "instrument_asset"
-    if "instruments" in data:
-        return "station"
-    if "connections" in data or "sites" in data:
-        return "fixture"
-    if "id" not in data and "name" in data:
+    resolved = path.resolve()
+    if resolved.name == "testerkit.yaml":
         return "project"
+    for folder in resolved.parents:
+        kind = _KIND_FOLDERS.get(folder.name)
+        if kind is not None:
+            return kind
     return None
 
 
@@ -527,6 +491,21 @@ def load_project(path: Path) -> ProjectConfig:
             profile_files[name] = yaml_path
     _check_profiles(project.profiles, profile_files)
     return project
+
+
+def load_profile(path: Path) -> ProfileConfig:
+    """Load and validate one ``profiles/<name>.yaml`` file, with the project's profile checks.
+
+    The profile joins the profiles of the ``testerkit.yaml`` next to its
+    ``profiles/`` folder, so a name conflict, ``addopts:``, an ``extends:``
+    cycle or an unknown parent raises :class:`ConfigError`.
+    """
+    profile = _validate_yaml_file(ProfileConfig, path)
+    project_file = path.parent.parent / "testerkit.yaml"
+    profiles = dict(load_project(project_file).profiles) if project_file.exists() else {}
+    profiles[path.stem] = profile
+    _check_profiles(profiles, {path.stem: path})
+    return profile
 
 
 def _own_profile_error(name: str, profile: ProfileConfig, file: Path | None) -> ConfigError | None:
@@ -1773,10 +1752,11 @@ def format_file_inplace(path: Path) -> bool:
 FILE_LOADERS: dict[str, Callable[[Path], object]] = {
     "station": load_station,
     "fixture": load_fixture,
-    "instrument_asset": load_instrument_asset,
+    "asset": load_instrument_asset,
     "project": load_project,
+    "profile": load_profile,
     "part": load_part,
-    "catalog": load_catalog_entry,
+    "instrument": load_catalog_entry,
 }
 
 

@@ -86,19 +86,24 @@ def test_find_instruments_dir_finds_the_assets_folder(tmp_path):
     assert find_instruments_dir(tmp_path) == tmp_path / "assets"
 
 
-def test_detect_file_type_uses_the_instruments_folder_relative_to_the_project(
-    tmp_path, monkeypatch
-):
-    monkeypatch.chdir(tmp_path)
-    definition = _write(tmp_path, "instruments/acme_dmm.yaml", "base: generic_dmm\nname: Acme\n")
-    nested = _write(tmp_path, "instruments/acme/acme_dmm2.yaml", "base: generic_dmm\nname: A\n")
-    assert detect_file_type(definition) == "catalog"
-    assert detect_file_type(nested) == "catalog"
+def test_detect_file_type_decides_by_the_nearest_kind_folder(tmp_path):
+    definition = _write(tmp_path, "instruments/acme_dmm.yaml", "name: Acme\n")
+    nested = _write(tmp_path, "instruments/acme/acme_dmm2.yaml", "name: A\n")
+    asset = _write(tmp_path, "assets/dmm_1.yaml", "name: A\n")
+    assert detect_file_type(definition) == "instrument"
+    assert detect_file_type(nested) == "instrument"
+    assert detect_file_type(asset) == "asset"
 
 
-def test_detect_file_type_ignores_instruments_in_an_outer_ancestor(tmp_path, monkeypatch):
-    project = tmp_path / "instruments" / "project"
-    project.mkdir(parents=True)
-    monkeypatch.chdir(project)
-    part = _write(project, "parts/catalog/widget.yaml", "base: other\nname: Widget\n")
-    assert detect_file_type(part) != "catalog"
+def test_detect_file_type_nearest_folder_beats_an_outer_one(tmp_path):
+    part = _write(tmp_path, "instruments/project/parts/widget.yaml", "name: Widget\n")
+    assert detect_file_type(part) == "part"
+
+
+def test_detect_file_type_ignores_content_and_returns_none_outside_kind_folders(tmp_path):
+    station_shaped = _write(tmp_path, "parts/s.yaml", "instruments: {}\n")
+    loose = _write(tmp_path, "loose.yaml", "instruments: {}\n")
+    project = _write(tmp_path, "testerkit.yaml", "name: p\n")
+    assert detect_file_type(station_shaped) == "part"
+    assert detect_file_type(loose) is None
+    assert detect_file_type(project) == "project"

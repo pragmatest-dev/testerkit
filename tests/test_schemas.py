@@ -30,3 +30,20 @@ def test_schemas_are_valid_json(exported: list[Path]):
         data = json.loads(path.read_text())
         assert isinstance(data, dict)
         assert "properties" in data or "$defs" in data
+
+
+def test_schema_kinds_use_the_folder_kind_names():
+    from testerkit.schema_export import GLOB_MAP
+
+    assert set(SCHEMA_MAP) == {
+        "instrument",
+        "part",
+        "station",
+        "fixture",
+        "asset",
+        "project",
+        "profile",
+        "sidecar",
+    }
+    assert GLOB_MAP["instrument"] == ["instruments/**/*.yaml"]
+    assert GLOB_MAP["asset"] == ["assets/**/*.yaml"]

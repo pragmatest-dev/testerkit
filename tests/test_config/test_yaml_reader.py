@@ -48,7 +48,8 @@ class TestDuplicateKeys:
             format_file_inplace(path)
 
     def test_validate_command_prints_file_line_and_key(self, tmp_path: Path) -> None:
-        path = _write(tmp_path / "s.yaml", "id: s\ninstruments: {}\nid: t\n")
+        (tmp_path / "stations").mkdir()
+        path = _write(tmp_path / "stations" / "s.yaml", "id: s\ninstruments: {}\nid: t\n")
         result = CliRunner().invoke(validate, [str(path)])
         assert result.exit_code != 0
         assert f"{path}:3" in result.output

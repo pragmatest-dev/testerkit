@@ -18,11 +18,12 @@ from testerkit.cli.root import main
     "file_type",
     type=click.Choice(
         [
-            "catalog",
+            "instrument",
             "part",
             "station",
             "fixture",
-            "instrument_asset",
+            "asset",
+            "profile",
             "project",
         ]
     ),
@@ -33,7 +34,7 @@ from testerkit.cli.root import main
 def validate(paths, file_type, as_json):
     """Validate YAML configuration files.
 
-    Checks catalog, part, station, fixture, instrument, and
+    Checks instrument, part, station, fixture, asset, profile, and
     project YAML files against their Pydantic schemas and reports errors
     with field paths.
 
@@ -41,7 +42,7 @@ def validate(paths, file_type, as_json):
 
     Examples:
         testerkit validate instruments/keysight_34461a.yaml
-        testerkit validate assets/ --type instrument_asset
+        testerkit validate assets/ --type asset
         testerkit validate instruments/ stations/
         testerkit validate
     """

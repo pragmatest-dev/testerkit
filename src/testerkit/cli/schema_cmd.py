@@ -22,7 +22,7 @@ def schema_export(output_dir: str):
 
     Generates .schema.json files that enable editor validation and
     autocomplete for every TesterKit YAML type — sidecar, profile,
-    project, station, fixture, part, catalog, instrument_asset.
+    project, station, fixture, part, instrument, asset.
 
     Example:
         testerkit schema export

@@ -30,22 +30,22 @@ from testerkit.models.station import StationDefinition
 from testerkit.models.test_config import FixtureDefinition, SidecarConfig
 
 FileType = Literal[
-    "catalog",
+    "instrument",
     "part",
     "station",
     "fixture",
-    "instrument_asset",
+    "asset",
     "project",
     "profile",
     "sidecar",
 ]
 
 SCHEMA_MAP: dict[FileType, type[BaseModel]] = {
-    "catalog": InstrumentDefinition,
+    "instrument": InstrumentDefinition,
     "part": PartDefinition,
     "station": StationDefinition,
     "fixture": FixtureDefinition,
-    "instrument_asset": InstrumentAssetFile,
+    "asset": InstrumentAssetFile,
     "project": ProjectConfig,
     "profile": ProfileConfig,
     "sidecar": SidecarConfig,
@@ -55,10 +55,10 @@ SCHEMA_MAP: dict[FileType, type[BaseModel]] = {
 GLOB_MAP: dict[FileType, list[str]] = {
     "project": ["testerkit.yaml"],
     "part": ["parts/**/*.yaml"],
-    "catalog": ["instruments/**/*.yaml"],
+    "instrument": ["instruments/**/*.yaml"],
     "station": ["stations/**/*.yaml"],
     "fixture": ["fixtures/**/*.yaml"],
-    "instrument_asset": ["assets/**/*.yaml"],
+    "asset": ["assets/**/*.yaml"],
     "profile": ["profiles/**/*.yaml"],
     "sidecar": ["tests/**/test_*.yaml"],
 }
