@@ -36,6 +36,16 @@ def test_save_validates_against_the_kind_schema(tmp_path, kind, content, bad_key
     assert result["schema"]
 
 
+def test_save_validation_takes_the_id_from_the_call():
+    """Content carries no ``id:`` (N-2) — the save call's id satisfies the schema."""
+    errors = mcp_tools._validate_against_schema(
+        "station", "bench1", {"name": "Bench 1", "instruments": {}}
+    )
+
+    assert errors == []
+    assert mcp_tools._validate_against_schema("station", "bench1", {"bogus_key": 1})
+
+
 def test_list_and_get_use_the_kind_names(tmp_path, monkeypatch):
     _write(tmp_path, "instruments/d1.yaml", "manufacturer: Acme\nmodel: M1\nname: d1\ntype: dmm\n")
     _write(tmp_path, "assets/a1.yaml", "id: a1\nprotocol: visa\n")

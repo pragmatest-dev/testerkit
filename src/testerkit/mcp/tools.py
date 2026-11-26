@@ -461,10 +461,13 @@ def _get_run(run_id: str, project: str) -> dict[str, Any]:
 
 def _validate_against_schema(
     entity_type: str,
+    entity_id: str,
     content: dict[str, Any],
 ) -> list[str]:
     """Validate content against the Pydantic model for this entity type.
 
+    The id comes from the save call (the file name), not the content, so it
+    is supplied here the same way the save path supplies it.
     Returns a list of validation error strings (empty if valid).
     """
     from testerkit.schema_export import SCHEMA_MAP, FileType
@@ -474,7 +477,7 @@ def _validate_against_schema(
         return []  # No schema for this type (e.g. test)
 
     try:
-        model.model_validate(content)
+        model.model_validate({"id": entity_id} | content)
         return []
     except ValidationError as e:
         return [f"{'.'.join(str(loc) for loc in err['loc'])}: {err['msg']}" for err in e.errors()]
@@ -516,7 +519,7 @@ def _save_entity(
         return {"error": f"Unknown type '{entity_type}'. Saveable: {SAVEABLE_TYPES}"}
 
     # Validate content against schema before saving
-    schema_errors = _validate_against_schema(entity_type, content)
+    schema_errors = _validate_against_schema(entity_type, id, content)
     if schema_errors:
         result: dict[str, Any] = {
             "success": False,
