@@ -23,12 +23,15 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from pydantic import ValidationError
+
 from testerkit.config_errors import check_no_config_usefixtures
 from testerkit.execution._state import (
     get_active_part_context,
     get_active_profile,
     get_active_vector_params,
 )
+from testerkit.models.config_problem import config_error_from_validation
 from testerkit.models.test_config import (
     Limit,
     MeasurementLimitConfig,
@@ -59,7 +62,10 @@ def load_sidecar(module_file: Path) -> SidecarConfig | None:
         raise ValueError(
             f"{yaml_path} must contain a mapping at the top level; got {type(data).__name__}"
         )
-    sidecar = SidecarConfig.model_validate(data)
+    try:
+        sidecar = SidecarConfig.model_validate(data)
+    except ValidationError as exc:
+        raise config_error_from_validation(exc, yaml_path) from exc
     check_no_config_usefixtures(sidecar, yaml_path)
     return sidecar
 

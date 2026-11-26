@@ -22,6 +22,7 @@ from testerkit.models.part import PartDefinition
 from testerkit.models.station import StationDefinition
 from testerkit.models.test_config import FixtureDefinition
 from testerkit.store import (
+    _find_catalog_variants,
     get_catalog_entry,
     get_part,
     get_station,
@@ -160,6 +161,72 @@ class TestStrictLoading:
 
         with pytest.raises(ConfigError):
             load_instrument_files(tmp_path / "instruments")
+
+
+class TestOneErrorPath:
+    """F-19: a schema error is a ``ConfigError`` with file and field, strict or scanned."""
+
+    def test_schema_error_in_profile_file_names_file_and_field(self, tmp_path):
+        _write(tmp_path, "testerkit.yaml", "name: demo\n")
+        bad = _write(tmp_path, "profiles/prod.yaml", "description: x\nbogus_key: 1\n")
+
+        with pytest.raises(ConfigError) as err:
+            load_project(tmp_path / "testerkit.yaml")
+
+        assert err.value.file == bad
+        assert err.value.field == "bogus_key"
+
+    def test_schema_error_in_project_file_names_file_and_field(self, tmp_path):
+        project = _write(tmp_path, "testerkit.yaml", "name: demo\nbogus_key: 1\n")
+
+        with pytest.raises(ConfigError) as err:
+            load_project(project)
+
+        assert err.value.file == project
+        assert err.value.field == "bogus_key"
+
+    def test_strict_get_and_scan_give_the_same_field_and_message(self, tmp_path):
+        bad = _write(tmp_path, "stations/bad.yaml", "name: bad\nbogus_key: 1\n")
+
+        with pytest.raises(ConfigError) as err:
+            get_station("bad", project_root=tmp_path)
+        (problem,) = scan_stations(project_root=tmp_path).problems
+
+        assert err.value.file == bad
+        assert (err.value.field, err.value.problem) == (problem.field, problem.problem)
+        assert problem.field == "bogus_key"
+
+    def test_config_error_inside_a_validator_is_unwrapped(self, tmp_path):
+        _write(tmp_path, "testerkit.yaml", "name: demo\n")
+        bad = _write(tmp_path, "profiles/prod.yaml", "limits:\n  vout: {low: 1, comparator: LT}\n")
+
+        with pytest.raises(ConfigError) as err:
+            load_project(tmp_path / "testerkit.yaml")
+
+        assert err.value.file == bad
+        assert err.value.field == "limits.vout"
+        assert "comparator LT uses only 'high'" in err.value.problem
+        assert err.value.fix
+
+    def test_valid_part_loads_beside_a_broken_unrelated_sibling(self, tmp_path):
+        _write(tmp_path, "parts/base_board.yaml", _PART.format(id="base_board"))
+        _write(
+            tmp_path,
+            "parts/variant.yaml",
+            "name: variant\nbase: base_board\ncharacteristics: {}\n",
+        )
+        _write(tmp_path, "parts/unrelated.yaml", "name: a\nname: b\ncharacteristics: {}\n")
+
+        variant = get_part("variant", project_root=tmp_path)
+        assert variant is not None
+        assert variant.id == "variant"
+
+    def test_catalog_variant_search_skips_a_broken_sibling(self, tmp_path):
+        base = _write(tmp_path, "catalog/dmm.yaml", _CATALOG.format(id="dmm"))
+        _write(tmp_path, "catalog/broken.yaml", "name: a\nname: b\n")
+        variant = _write(tmp_path, "catalog/dmm_plus.yaml", "base: dmm\nname: plus\n")
+
+        assert _find_catalog_variants(base) == [variant]
 
 
 class TestFileNameIsTheId:

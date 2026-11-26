@@ -62,7 +62,11 @@ from testerkit.config_errors import (
     profile_unknown_parent_problem,
 )
 from testerkit.models.catalog import InstrumentDefinition
-from testerkit.models.config_problem import ConfigProblem, DefinitionScan
+from testerkit.models.config_problem import (
+    ConfigProblem,
+    DefinitionScan,
+    config_error_from_validation,
+)
 from testerkit.models.enums import InstrumentType
 from testerkit.models.global_config import GlobalConfig
 from testerkit.models.instrument_asset import InstrumentAssetFile
@@ -120,7 +124,10 @@ def _validate_with_filename_id(model_cls: type[_M], data: dict[str, Any], path: 
             problem="definitions have no id key; the file name is the id",
             fix=f"delete the 'id:' line — this file's id is '{path.stem}'",
         )
-    return model_cls.model_validate({"id": path.stem} | data)
+    try:
+        return model_cls.model_validate({"id": path.stem} | data)
+    except ValidationError as exc:
+        raise config_error_from_validation(exc, path) from exc
 
 
 def _validate_with_declared_id(model_cls: type[_M], data: dict[str, Any], path: Path) -> _M:
@@ -395,8 +402,18 @@ def load_strict(loader: Callable[[Path], _T], path: Path) -> _T:
         return loader(path)
     except ConfigError:
         raise
+    except ValidationError as exc:
+        raise config_error_from_validation(exc, path) from exc
     except _YAML_LOAD_ERRORS as exc:
         raise ConfigError(problem=str(exc), file=path) from exc
+
+
+def _validate_yaml_file(model_cls: type[_M], path: Path) -> _M:
+    """Read *path* and validate it as *model_cls*; a schema error is a ``ConfigError``."""
+    try:
+        return model_cls.model_validate(read_yaml(path))
+    except ValidationError as exc:
+        raise config_error_from_validation(exc, path) from exc
 
 
 def _duplicate_error(kind: str, entity_id: str, first: Path, second: Path) -> ConfigError:
@@ -481,7 +498,7 @@ def load_project(path: Path) -> ProjectConfig:
     ``addopts:`` key, an ``extends:`` cycle, or an unknown parent each raise
     :class:`ConfigError`.
     """
-    project = ProjectConfig.model_validate(read_yaml(path))
+    project = _validate_yaml_file(ProjectConfig, path)
     profile_files: dict[str, Path] = dict.fromkeys(project.profiles, path)
     profiles_dir = path.parent / "profiles"
     if profiles_dir.is_dir():
@@ -494,7 +511,7 @@ def load_project(path: Path) -> ProjectConfig:
                     problem=f"profile {name!r} is also declared in {path}",
                     fix=_DUPLICATE_FIX,
                 )
-            project.profiles[name] = ProfileConfig.model_validate(read_yaml(yaml_path))
+            project.profiles[name] = _validate_yaml_file(ProfileConfig, yaml_path)
             profile_files[name] = yaml_path
     _check_profiles(project.profiles, profile_files)
     return project
@@ -565,7 +582,7 @@ def load_global_config(path: Path) -> GlobalConfig:
     """
     if not path.exists():
         return GlobalConfig()
-    return GlobalConfig.model_validate(read_yaml(path))
+    return _validate_yaml_file(GlobalConfig, path)
 
 
 def save_global_config(config: GlobalConfig, path: Path) -> None:
@@ -1000,7 +1017,7 @@ def create_part(
 
 def load_manifest(path: Path) -> PartManifest:
     """Load and validate a part manifest YAML file."""
-    return PartManifest.model_validate(read_yaml(path))
+    return _validate_yaml_file(PartManifest, path)
 
 
 def save_manifest(manifest: PartManifest, path: Path) -> None:
@@ -1216,7 +1233,7 @@ def _find_catalog_variants(base_path: Path) -> list[Path]:
             data = read_yaml(candidate)
             if data.get("base") == base_id:
                 variants.append(candidate)
-        except (yaml.YAMLError, OSError):
+        except (yaml.YAMLError, OSError, ConfigError):
             continue
     return variants
 

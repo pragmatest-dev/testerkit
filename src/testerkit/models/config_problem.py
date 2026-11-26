@@ -14,6 +14,31 @@ from testerkit.config_errors import ConfigError
 _T = TypeVar("_T")
 
 
+def config_error_from_validation(exc: ValidationError, path: Path) -> ConfigError:
+    """The ``ConfigError`` for a schema error in *path*: file, field and message.
+
+    A ``ConfigError`` raised inside a model validator reaches here wrapped in
+    the ``ValidationError``; it is unwrapped and given the file and field.
+    """
+    errors = exc.errors()
+    for error in errors:
+        inner = error.get("ctx", {}).get("error")
+        if isinstance(inner, ConfigError):
+            loc = ".".join(str(part) for part in error["loc"]) or None
+            return ConfigError(
+                problem=inner.problem,
+                file=inner.file or path,
+                line=inner.line,
+                field=inner.field or loc,
+                fix=inner.fix,
+            )
+    first = errors[0]
+    more = len(errors) - 1
+    problem = first["msg"] + (f" (and {more} more)" if more else "")
+    field = ".".join(str(part) for part in first["loc"]) or None
+    return ConfigError(problem=problem, file=path, field=field)
+
+
 class ConfigProblem(BaseModel):
     """One definition file that did not load.
 
@@ -40,11 +65,7 @@ class ConfigProblem(BaseModel):
                 fix=exc.fix,
             )
         if isinstance(exc, ValidationError) and exc.errors():
-            first = exc.errors()[0]
-            more = len(exc.errors()) - 1
-            problem = first["msg"] + (f" (and {more} more)" if more else "")
-            field = ".".join(str(part) for part in first["loc"]) or None
-            return cls(id=path.stem, file=str(path), field=field, problem=problem)
+            return cls.from_error(config_error_from_validation(exc, path), path)
         return cls(id=path.stem, file=str(path), problem=str(exc))
 
 

@@ -7,6 +7,7 @@ line, and that no traceback is shown.
 
 from __future__ import annotations
 
+import socket
 import textwrap
 
 import pytest
@@ -76,3 +77,47 @@ def test_broken_profile_file_is_a_usage_error(pytester: pytest.Pytester) -> None
 
     output = _assert_clean_usage_error(result)
     assert "broken.yaml" in output
+
+
+def _assert_names_file_and_field(result: pytest.RunResult, file_name: str, field: str) -> None:
+    assert result.ret == pytest.ExitCode.USAGE_ERROR
+    output = result.stdout.str() + result.stderr.str()
+    assert "Traceback" not in output
+    assert "INTERNALERROR" not in output
+    assert file_name in output
+    assert field in output
+
+
+def test_schema_error_in_profile_file_is_a_usage_error(pytester: pytest.Pytester) -> None:
+    pytester.makeini(_INI)
+    pytester.makepyfile(test_ok=_TEST)
+    (pytester.path / "testerkit.yaml").write_text("name: demo\n")
+    (pytester.path / "profiles").mkdir()
+    (pytester.path / "profiles" / "prod.yaml").write_text(
+        "facets: {phase: production}\nbogus_key: 1\n"
+    )
+
+    _assert_names_file_and_field(pytester.runpytest(), "prod.yaml", "bogus_key")
+
+
+def test_schema_error_in_project_file_is_a_usage_error(pytester: pytest.Pytester) -> None:
+    pytester.makeini(_INI)
+    pytester.makepyfile(test_ok=_TEST)
+    (pytester.path / "testerkit.yaml").write_text("name: demo\nbogus_key: 1\n")
+
+    _assert_names_file_and_field(pytester.runpytest(), "testerkit.yaml", "bogus_key")
+
+
+def test_duplicate_key_station_file_is_not_skipped(pytester: pytest.Pytester) -> None:
+    pytester.makeini(_INI)
+    pytester.makepyfile(test_ok=_TEST)
+    (pytester.path / "stations").mkdir()
+    (pytester.path / "stations" / "bench.yaml").write_text(
+        f"name: a\nname: b\nhostname: {socket.gethostname()}\n"
+    )
+
+    result = pytester.runpytest()
+
+    output = _assert_clean_usage_error(result)
+    assert "bench.yaml" in output
+    assert "duplicate key" in output

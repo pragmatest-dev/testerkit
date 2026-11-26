@@ -167,3 +167,18 @@ def test_sidecar_other_config_marks_still_load(pytester: pytest.Pytester) -> Non
     )
     result = pytester.runpytest("--collect-only", "-p", "no:cacheprovider")
     assert result.ret == 0
+
+
+def test_sidecar_limit_with_bad_one_sided_comparator_is_a_config_error(
+    pytester: pytest.Pytester,
+) -> None:
+    pytester.makeini(_INI)
+    pytester.makepyfile(test_seq=_TEST_FILE)
+    (pytester.path / "test_seq.yaml").write_text(
+        "tests:\n  test_x:\n    limits:\n      m: {low: 1, comparator: LT}\n"
+    )
+    result = pytester.runpytest("--collect-only")
+    output = result.stdout.str() + result.stderr.str()
+    assert result.ret != 0
+    assert "comparator LT uses only 'high'" in output
+    assert "test_seq.yaml" in output

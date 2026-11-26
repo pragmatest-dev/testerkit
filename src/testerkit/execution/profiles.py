@@ -42,6 +42,7 @@ from testerkit.execution.sidecar import _merge_entry_into
 from testerkit.models.project import ProfileConfig, ProjectConfig
 from testerkit.models.test_config import TestEntry
 from testerkit.prompts import ask as ask_prompt
+from testerkit.store import load_project_config
 
 
 class ProfileError(Exception):
@@ -103,16 +104,11 @@ def validate_pytest_runner(block: dict[str, Any]) -> PytestRunner:
 
 
 def load_project_defaults() -> ProjectConfig:
-    """Load :class:`ProjectConfig` from ``testerkit.yaml``, falling back to defaults."""
-    try:
-        from testerkit.store import load_project_config
+    """Load :class:`ProjectConfig` from ``testerkit.yaml``; defaults when the file is absent.
 
-        return load_project_config()
-    except ConfigError:
-        raise
-    except Exception:  # noqa: BLE001 — any load failure falls back to defaults
-        # Bad or missing testerkit.yaml — don't crash pytest over config
-        return ProjectConfig(name="testerkit")
+    A broken ``testerkit.yaml`` or profile file raises :class:`ConfigError`.
+    """
+    return load_project_config()
 
 
 def collect_profile_facet_keys(project: ProjectConfig) -> list[str]:
