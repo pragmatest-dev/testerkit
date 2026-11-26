@@ -47,7 +47,7 @@ limits:
 
 `LT` / `LE` take only `high`; `GT` / `GE` take only `low`. A wrong-side or missing bound, and the keys `min`, `max`, `above` and `below`, are errors; see [One-sided limits](../../how-to/execution/limits.md#one-sided-limits).
 
-**Full shape:** `low`, `high`, `nominal`, `unit`, `comparator`, `characteristic_id`, `spec_ref`; the `characteristic:` derivation with `tolerance_pct:`, `tolerance_abs:` and `guardband_pct:`; and the `bands:` list with a `when:` predicate for condition-indexed limits. `callable:`, `expr:`, `lookup:` and `steps:` are accepted by the model but are not yet applied in pytest tests; a limit that uses only one of them resolves to no limit, so `verify` raises `MissingLimitError`. A per-limit `guardband_pct:` is also accepted but ignored in pytest tests; only the profile-level `guardband_pct` applies. `comparator:` is honoured the same way whether the limit comes from the inline marker, the sidecar or a profile. See [`MeasurementLimitConfig`](../data/models.md) for the full schema and [Test limits](../../how-to/execution/limits.md#condition-indexed-bands) for the band semantics.
+**Full shape:** `low`, `high`, `nominal`, `unit`, `comparator`, `characteristic_id`, `spec_ref`; the `characteristic:` derivation with `tolerance_pct:`, `tolerance_abs:` and `guardband_pct:`; and the `bands:` list with a `when:` predicate for condition-indexed limits. `callable:`, `expr:`, `lookup:` and `steps:` are accepted by the model but are not yet applied in pytest tests; a limit that uses only one of them resolves to no limit, so `verify` raises `MissingLimitError`, unless a single test characteristic is in scope, in which case that characteristic's spec band is used. A per-limit `guardband_pct:` is also accepted but not applied yet: in pytest tests no limit from a marker, sidecar or profile gets a guardband. The `--guardband` command-line option applies only when a measurement falls back to the part spec, that is, when no limit entry exists for that name. `comparator:` is honoured the same way whether the limit comes from the inline marker, the sidecar or a profile. See [`MeasurementLimitConfig`](../data/models.md) for the full schema and [Test limits](../../how-to/execution/limits.md#condition-indexed-bands) for the band semantics.
 
 ---
 
@@ -55,7 +55,7 @@ limits:
 
 TesterKit-native parametrize. Each entry in the list is one **axis-group dict** — single-key dicts run as one independent loop; multi-key dicts inside one entry zip together; stacked entries cross-product (top entry = outermost / slowest loop).
 
-**Signature (inline):** `@pytest.mark.testerkit_sweeps([entries])` — one positional list of axis-group dicts. Single-axis is `[{"name": [values]}]`; cross-product is multiple entries; zipped paired values are multiple keys in one entry.
+**Signature (inline):** `@pytest.mark.testerkit_sweeps([entries])` — one positional list of axis-group dicts; several dicts passed as separate arguments are also accepted. Single-axis is `[{"name": [values]}]`; cross-product is multiple entries; zipped paired values are multiple keys in one entry.
 
 ```python
 # Single axis
@@ -108,7 +108,7 @@ In a single-key axis, argument values can be plain values or `{value: ..., id: "
 
 Install one or more mocks at test entry, unwound at teardown. Each entry has a `target:` and arbitrary `unittest.mock.patch.object` kwargs (`return_value`, `side_effect`, `wraps`, `spec`, etc.).
 
-**Signature:** `@pytest.mark.testerkit_mocks([entries])` where each entry is a `MockEntry` dict.
+**Signature:** `@pytest.mark.testerkit_mocks([entries])` where each entry is a `MockEntry` dict. An entry with only `target:` replaces the attribute with a `MagicMock`, so calls return a `MagicMock`.
 
 ```python
 @pytest.mark.testerkit_mocks([
@@ -126,7 +126,7 @@ mocks:
   - {target: psu.measure_current, side_effect: [0.1, 0.2, 0.3]}
 ```
 
-The target is `"<fixture>.<attr>"` — the pytest fixture name plus the attribute on the resolved fixture value. A stand-in method with no configured value returns `None`. See [Mock mode](../../how-to/configuration/mock-mode.md) for the three mock layers (station `mock_config`, sidecar or marker mocks, `mocker` in the test body); each layer adds to or overrides the previous one, and they are not a strict priority chain.
+The target is `"<fixture>.<attr>"` — the pytest fixture name plus the attribute on the resolved fixture value. In the mock instruments stand-in (station `mock_config`), a method with no configured value returns `None`; that is different from a `testerkit_mocks` entry with only `target:`. See [Mock mode](../../how-to/configuration/mock-mode.md) for the three mock layers (station `mock_config`, sidecar or marker mocks, `mocker` in the test body); each layer adds to or overrides the previous one, and they are not a strict priority chain.
 
 ---
 
@@ -187,7 +187,7 @@ def test_flaky_settling(dmm, verify): ...
 |---|---|---|---|
 | `max_retries` | `int >= 0` | `0` | 0 = single execution, 2 = up to 2 retries beyond original (3 total) |
 | `delay` | `float >= 0` | `0.0` | Seconds between attempts |
-| `on` | `list[str] \| None` | `None` (any) | Regex patterns (`re.search`) matched against `"<ExceptionClassName>: <message>"`; a failure whose text matches any pattern is retried |
+| `on` | `list[str] \| None` | `None` (any) | Regex patterns (`re.search`) matched against `"<ExceptionClassName>: <message>"`; a failure whose text matches any pattern is retried; chained exceptions (cause and context) are checked too |
 
 **Sidecar equivalent:**
 
@@ -197,7 +197,7 @@ retry: {max_retries: 2, delay: 0.5, on: [LimitFailure]}
 
 `verify` raises `LimitFailure`, so `on=["LimitFailure"]` retries limit failures. `on=["AssertionError"]` does not: the pattern is matched against the text `LimitFailure: <message>`, which does not contain it. A bare `assert` failure has the text `AssertionError: ...` and is matched by `"AssertionError"`.
 
-Each retry of an unswept test or a `testerkit_sweeps` / `parametrize` item is a new step row with an incremented `step_retry`. `vector_retry` increments only for tests that loop with the `vectors` fixture: for retries of one iteration inside the test body, and also when the whole test is rerun. See [Parquet schema → Retries](../data/parquet-schema.md#retries).
+Each retry of an unswept test or a `testerkit_sweeps` / `parametrize` item is a new step row with an incremented `step_retry`. A rerun of a swept or parametrized test also records a new vector row with `vector_retry` 1, in addition to the incremented `step_retry`. For tests that loop with the `vectors` fixture, `vector_retry` also increments for retries of one iteration inside the test body. See [Parquet schema → Retries](../data/parquet-schema.md#retries).
 
 ---
 
@@ -301,7 +301,9 @@ tests:
         - timeout: 60
 ```
 
-`item.get_closest_marker("timeout").args` is `(60,)`. When both sides use a mark that accumulates, such as `usefixtures`, the test gets the fixtures from both. The `testerkit_*` markers above are not part of this rule; their order is the resolution order in [Where markers live](#where-markers-live).
+`item.get_closest_marker("timeout").args` is `(60,)`. A `usefixtures` entry in config marks is a load error, because pytest fixes a test's fixtures before config marks apply: put `@pytest.mark.usefixtures(...)` on the test, or use an autouse fixture in conftest.py.
+
+The `testerkit_*` markers above are not part of the closest-mark rule; their order is the resolution order in [Where markers live](#where-markers-live).
 
 ## See also
 
