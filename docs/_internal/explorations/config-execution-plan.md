@@ -821,6 +821,50 @@ No key or folder is renamed in this phase. Each card ships alone.
 - **Run:** `timeout 300 uv run pytest tests/test_pytest_plugin/test_retry_contract.py -q`
 - **Done when:** the tests pass. **Server pair:** none. **STOP if:** the version bump changes any other locked package beyond pytest-rerunfailures itself.
 
+### F-19 · One error path for broken config — sonnet
+- **Goal:** phase-F reviews 2026-11-26 (conformance D1, D5, D6; quality #1, #6, #8); Y64, Y143, F-3, F-12. Today a profile or `testerkit.yaml` with a schema or YAML-syntax error is swallowed at pytest startup (`load_project_defaults` re-raises only `ConfigError`, returns `ProjectConfig(name="testerkit")`); the strict path flattens a Pydantic error into one `problem` string while the scan path extracts field + message; two `ConfigError` swallow sites remain in `pytest_plugin/helpers.py` (hostname match, `_read_id_from_yaml`); `ConfigError` raised inside `Limit` / `MeasurementLimitConfig` validators arrives wrapped as `ValidationError`; three lenient sibling scanners (`detect_file_type`, `load_part.find_base` fallback search, `_find_catalog_variants`) catch only `(yaml.YAMLError, OSError)`, so one unrelated broken sibling breaks a valid load.
+- **Steps:**
+  1. `store.load_project` (and every strict `store` loader) converts a Pydantic `ValidationError` into `ConfigError` with file, field and message, using the same extraction as `models/config_problem.py` (one helper, both paths). `load_project_defaults` no longer swallows: pytest exits 4 with the clean message (F-12 path).
+  2. The two `helpers.py` sites stop swallowing `ConfigError` (F-4 step 1): a broken station file is an error, not a skip / warning.
+  3. Where a `ConfigError` reaches a Pydantic validator, the caller unwraps it so callers catching `ConfigError` see it (one error type for config).
+  4. The three lenient sibling searches skip a sibling that raises `ConfigError` (that file reports its own error when loaded or scanned).
+- **Tests (extend `tests/test_config/test_store_strict.py`, `tests/test_pytest_plugin/test_startup_config_errors.py`):** `bogus_key: 1` in `profiles/prod.yaml` and in `testerkit.yaml` → pytest exit 4 naming file and field; same file via strict get and via scan → same field/message; duplicate-key station file → error, not skipped; a sidecar limit with a bad one-sided comparator → `ConfigError`; a valid part with a broken unrelated sibling loads.
+- **Run:** `timeout 300 uv run pytest tests/test_config tests/test_pytest_plugin/test_startup_config_errors.py -q` + the N extra chunks.
+- **STOP if:** an example or test relies on a broken file being skipped silently.
+
+### F-20 · One implementation of the profile rules; the Profiles page shows them — sonnet
+- **Goal:** reviews D3, quality #4, #5; Y130, Y143, Y146. `scan_profiles` skips `_check_profiles`, so `/profiles` shows a profile with `addopts:`, a cycle, an unknown parent or config `usefixtures` as OK; the addopts/cycle/unknown-parent rules exist twice (`store._check_profiles` and `execution/profiles.py` `validate_pytest_runner` / `flatten_profile_chain`) with different fields and texts.
+- **Steps:** `scan_profiles` runs the same checks and reports failures as problem rows; `execution/profiles.py` calls the store's checks instead of its own (one implementation, one text, `field="runner.addopts"` with the Fix line).
+- **Tests:** each of the four bad profiles appears as a problem row on `GET` of the profiles list and on the Profiles page; `flatten_profile_chain` raises the store's error text.
+- **Run:** `timeout 300 uv run pytest tests/test_config tests/test_execution -q -k profile` and `tests/test_ui` profile tests.
+
+### F-21 · `testerkit validate` checks the project, not only each file — sonnet
+- **Goal:** review D2; Y64, Y143 ("validate stays strict"). `cli/validate.py` validates file by file, so duplicate ids, shipped-definition shadowing and profile-chain errors pass.
+- **Steps:** after per-file checks, `testerkit validate` on a project runs the project-level checks the loaders already have (duplicate ids per kind, shadowing, `_check_profiles`) and reports each as a problem with file, field and fix. Sidecars are not added (they retire in L3).
+- **Tests (`tests/test_cli`):** two station files with one id; a project file shadowing a shipped definition; an unselected bad profile — each fails `testerkit validate` with the file named. (Also the missing F-4 "two station files with one id" test.)
+
+### F-22 · MCP and HTTP agree on broken definitions — sonnet
+- **Goal:** reviews D12, quality #9; Y144. MCP `_get_part`, `_get_catalog_entry` and `discover_tool` let `ConfigError` escape; `_get_station` / `_get_fixture` bypass the store getters; the match tool's problem object is not marked as a tool error; `GET /api/instruments/types` is strict (422) while sibling list endpoints return 200 with `problems`.
+- **Steps:** every MCP get returns the same problem object HTTP returns (422 body), marked as a tool error, through the store getters; `instruments/types` follows the list convention (200 + `problems`).
+- **Tests:** a broken part/station/fixture/catalog entry via MCP get and HTTP get → same problem object; `instruments/types` with one broken file → 200 + `problems`.
+
+### F-23 · UI reads parts through the store — sonnet
+- **Goal:** reviews D10, D11, quality #7 + nits; Y64, Y143. `services.discover_parts` is a second part loader (first-wins on duplicate ids; list pages parse parts twice; designer/launch/requirements never see duplicate-id errors); problem rows have no path cell; duplicate table row keys on the profiles list and instruments catalog tab.
+- **Steps:** `discover_parts` callers use `scan_parts` (delete `discover_parts` if nothing else needs it); problem rows show the file path; table row keys unique.
+- **Tests (`tests/test_ui`):** duplicate part ids show as problems on the parts page and block launch with the error card; problem rows carry the path.
+
+### F-24 · CHANGELOG for phase F — haiku
+- **Goal:** review D8. Add entries for F-13 (config limits honour `comparator`), F-14 (config retry/connections/characteristics beat decorators), F-7b (every profile checked), F-16 (`pytest-rerunfailures` runtime dependency), F-18 (config `usefixtures` is a load error), and F-19 … F-23.
+
+### Notes for later cards (from the phase-F reviews, 2026-11-26)
+- **N-3:** its Done grep also meets `_SHIPPED_CATALOG_DIR`, the `detect_file_type` folder test (review quality #3: the "`catalog` in any ancestor" check misreads parts — fix it there to the kind folder relative to the project root) and `_LIST_PAGE_BY_FOLDER` in `ui/shared/components.py`.
+- **N-4:** the new profile loader must run `_check_profiles`.
+- **N-5:** MCP list dispatch is now an if-chain plus a two-entry dict, not "three handler dicts"; MCP fixture/catalog list shape stays for L4/L5 (already planned).
+- **§2 rules:** every new or changed list, get, page or MCP tool follows Y143–Y145 (scan + `problems`, 422 problem+json, error card) — conformance G2.
+- **L2 (F-17):** the tolerance branch of `_resolve_single` still hard-codes `GELE` and `harness.py`'s comparator patch is now dead (review D7 / quality #10) — handled with the limit rebuild.
+- **L7-3:** `check_no_config_usefixtures` and `_check_profiles` read `TestEntry.runner` / `.tests`; move them to the new shapes when those are deleted.
+- **L8-1:** `read_yaml_line` returns the value node's line (one late for a mapping key) — fix before use.
+
 ### F-10 · Docs, skills and changelog for phase F — sonnet (docs-writer), then haiku
 - **Pages (one at a time, audit each):** `docs/how-to/execution/profiles.md`
   (no profile addopts; no-selection tip), `docs/how-to/execution/limits.md`
