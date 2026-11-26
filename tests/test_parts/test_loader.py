@@ -198,7 +198,7 @@ class TestPartInheritance:
             dir=specs_dir,
             delete=False,
         ) as f:
-            f.write("id: bad_variant\nbase: nonexistent_base\nname: Bad\n")
+            f.write("base: nonexistent_base\nname: Bad\n")
             f.flush()
             tmp_path = Path(f.name)
 

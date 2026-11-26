@@ -29,7 +29,6 @@ def _write_part(pytester: pytest.Pytester) -> None:
     (pytester.path / "parts" / "mini.yaml").write_text(
         textwrap.dedent(
             """
-            id: mini
             name: Mini Part
             revision: A
             characteristics:
@@ -65,7 +64,6 @@ def _write_fixture(pytester: pytest.Pytester) -> None:
     (pytester.path / "fixtures" / "mini.yaml").write_text(
         textwrap.dedent(
             """
-            id: mini
             name: Mini Fixture
             part_id: mini
             connections:
@@ -281,7 +279,6 @@ def _write_two_char_part(pytester: pytest.Pytester) -> None:
     (pytester.path / "parts" / "mini.yaml").write_text(
         textwrap.dedent(
             """
-            id: mini
             name: Mini Part
             revision: A
             characteristics:
@@ -563,7 +560,6 @@ def test_per_function_matching_routes_to_correct_connection(
     (pytester.path / "parts" / "mini.yaml").write_text(
         textwrap.dedent(
             """
-            id: mini
             name: Mini Part
             revision: A
             characteristics:
@@ -592,7 +588,6 @@ def test_per_function_matching_routes_to_correct_connection(
     (pytester.path / "fixtures" / "mini.yaml").write_text(
         textwrap.dedent(
             """
-            id: mini
             name: Mini Fixture
             part_id: mini
             connections:
@@ -651,7 +646,6 @@ def test_function_unset_connection_is_fallback(
     (pytester.path / "parts" / "mini.yaml").write_text(
         textwrap.dedent(
             """
-            id: mini
             name: Mini Part
             revision: A
             characteristics:
@@ -673,7 +667,6 @@ def test_function_unset_connection_is_fallback(
     (pytester.path / "fixtures" / "mini.yaml").write_text(
         textwrap.dedent(
             """
-            id: mini
             name: Mini Fixture
             part_id: mini
             connections:

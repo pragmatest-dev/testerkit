@@ -505,7 +505,7 @@ def _save_generic_yaml(
     project: str,
 ) -> dict[str, Any]:
     """Shared save logic for uniform YAML entities."""
-    obj = model_class.model_validate(content)
+    obj = model_class.model_validate({"id": entity_id} | content)
     root = get_project_root(project)
     save_fn(obj, project_root=root)
     return {"success": True, "path": str(root / dir_name / f"{entity_id}.yaml")}
@@ -540,7 +540,7 @@ def _save_entity(
         from testerkit.models.station import StationDefinition
         from testerkit.store import normalize_and_check_instrument_types, save_station
 
-        station = StationDefinition.model_validate(content)
+        station = StationDefinition.model_validate({"id": id} | content)
         _, type_warnings = normalize_and_check_instrument_types(
             {k: v.model_dump() for k, v in station.instruments.items()}
         )

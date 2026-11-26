@@ -1,4 +1,3 @@
-id: base_board
 part_number: BASE-001
 name: Base Board
 description: Base board for testing inheritance

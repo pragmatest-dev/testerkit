@@ -11,6 +11,7 @@ from collections.abc import Callable
 from typing import Any, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, RootModel, model_validator
+from pydantic.json_schema import SkipJsonSchema
 
 from testerkit.config_errors import ConfigError
 from testerkit.models.enums import Comparator, MeasurementFunction
@@ -549,7 +550,7 @@ class FixtureDefinition(BaseModel):
 
     model_config = {"extra": "forbid"}
 
-    id: str
+    id: SkipJsonSchema[str] = Field(exclude=True)
     name: str | None = None
 
     # Part scope - use one or both

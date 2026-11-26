@@ -12,7 +12,6 @@ from testerkit.store import load_catalog_entry
 
 _BASE = dedent(
     """\
-    id: base_dmm
     manufacturer: Acme
     model: BASE
     type: dmm
@@ -44,7 +43,6 @@ _BASE = dedent(
 
 _VARIANT = dedent(
     """\
-    id: variant_dmm
     base: base_dmm
     manufacturer: Acme
     model: VARIANT
@@ -115,7 +113,6 @@ class TestCatalogBaseMergeToday:
         variant.write_text(
             dedent(
                 """\
-                id: variant_dmm
                 base: base_dmm
                 manufacturer: Acme
                 model: VARIANT

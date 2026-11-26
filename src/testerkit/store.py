@@ -28,11 +28,9 @@ Carve-outs from the four-verb pattern:
 * ``save_instrument_asset`` accepts an explicit ``target_path=`` so callers
   (CLI / MCP) can place files into typed subdirectories.
 
-Filename / id agreement: every loader for an id-keyed entity treats the
-filename stem as the entity id. If the YAML omits ``id:``, the stem fills
-it; if the YAML declares ``id:`` and it disagrees with the stem,
-``_check_id_matches_filename`` raises ``ValueError``. Users can author
-new files without typing ``id:`` at all.
+File name is the id: the loaders for stations, fixtures, parts and catalog
+entries take the filename stem as the entity id. A definition file with an
+``id:`` key raises ``ConfigError``.
 """
 
 from __future__ import annotations
@@ -114,11 +112,19 @@ _M = TypeVar("_M", bound=BaseModel)
 
 
 def _validate_with_filename_id(model_cls: type[_M], data: dict[str, Any], path: Path) -> _M:
-    """Fill ``id`` from filename stem if absent, validate, then assert agreement.
+    """Validate a definition; its id is the file name stem and an ``id:`` key is an error."""
+    if "id" in data:
+        raise ConfigError(
+            file=path,
+            field="id",
+            problem="definitions have no id key; the file name is the id",
+            fix=f"delete the 'id:' line — this file's id is '{path.stem}'",
+        )
+    return model_cls.model_validate({"id": path.stem} | data)
 
-    Single source for the load-time invariant shared by every id-keyed
-    YAML loader.
-    """
+
+def _validate_with_declared_id(model_cls: type[_M], data: dict[str, Any], path: Path) -> _M:
+    """Fill ``id`` from the file name stem if absent, validate, then assert agreement."""
     entity = model_cls.model_validate({"id": path.stem} | data)
     entity_id = entity.id  # type: ignore[attr-defined]
     _check_id_matches_filename(entity_id, path)
@@ -309,7 +315,7 @@ def detect_file_type(path: Path) -> str | None:
         return None
     if "capabilities" in data or ("base" in data and "catalog" in path.parent.parts):
         return "catalog"
-    if "id" in data and "characteristics" in data:
+    if "characteristics" in data:
         return "part"
     if "id" in data and (
         "protocol" in data or "driver" in data or "info" in data or "calibration" in data
@@ -331,14 +337,19 @@ def _find_yaml_files(
 ) -> Iterator[Path]:
     """Iterate over YAML file paths in search paths.
 
+    Walks subfolders. Station-type templates under ``stations/types/`` are not
+    station definitions and are skipped.
+
     Yields:
         Path to each YAML file (skipping files starting with *prefix_skip*).
     """
     for search_dir in search_paths:
         if not search_dir.exists():
             continue
-        for yaml_file in search_dir.glob("*.yaml"):
+        for yaml_file in sorted(search_dir.rglob("*.yaml")):
             if prefix_skip and yaml_file.name.startswith(prefix_skip):
+                continue
+            if search_dir.name == "stations" and "types" in yaml_file.relative_to(search_dir).parts:
                 continue
             yield yaml_file
 
@@ -351,11 +362,9 @@ def _resolve_save_path(
 ) -> Path:
     """Find existing file for entity, or pick a writable directory, or create default."""
     # 1. Find existing file
-    for search_dir in search_paths:
-        if search_dir.exists():
-            existing = search_dir / f"{entity_id}.yaml"
-            if existing.exists():
-                return existing
+    for existing in _find_yaml_files(search_paths):
+        if existing.stem == entity_id:
+            return existing
 
     # 2. Use first existing directory
     for search_dir in search_paths:
@@ -416,15 +425,11 @@ def _get_by_id(
 ) -> _T | None:
     """Look up a YAML-backed entity by id.
 
-    Filename stem equals id (``_check_id_matches_filename``), so the file is
-    ``<dir>/<id>.yaml``. A file that fails to load raises ``ConfigError``;
-    the same id in two directories raises ``ConfigError`` naming both.
+    The file name is the id, so the file is ``<dir>/**/<id>.yaml``. A file that
+    fails to load raises ``ConfigError``; the same id in two files raises
+    ``ConfigError`` naming both.
     """
-    hits = [
-        search_dir / f"{entity_id}.yaml"
-        for search_dir in search_paths
-        if (search_dir / f"{entity_id}.yaml").exists()
-    ]
+    hits = [f for f in _find_yaml_files(search_paths) if f.stem == entity_id]
     if len(hits) > 1:
         raise _duplicate_error(kind, entity_id, hits[0], hits[1])
     return load_strict(loader, hits[0]) if hits else None
@@ -785,7 +790,7 @@ def _load_with_inheritance(
     _check_inherit_depth(depth, label, path)
 
     data = read_yaml(path)
-    entity_id = data.get("id", path.stem)
+    entity_id = path.stem
     base_ref = data.get("base")
 
     if not base_ref:
@@ -832,16 +837,6 @@ def load_part(path: Path, parts_dir: Path | None = None) -> PartDefinition:
         base_path = parts_dir / f"{base_ref}.yaml"
         if base_path.exists():
             return base_path
-        # Fallback: scan for a file whose ``id:`` equals the base_ref.
-        for candidate in parts_dir.rglob("*.yaml"):
-            if candidate.name.startswith("_"):
-                continue
-            try:
-                candidate_data = read_yaml(candidate)
-                if candidate_data.get("id") == base_ref:
-                    return candidate
-            except (yaml.YAMLError, OSError):
-                continue
         return None
 
     data = _load_with_inheritance(
@@ -1429,7 +1424,7 @@ def load_instrument_asset(path: Path) -> InstrumentAssetFile:
     The YAML's ``id`` field is filled from the filename stem if absent,
     and asserted equal to the stem otherwise.
     """
-    return _validate_with_filename_id(InstrumentAssetFile, read_yaml(path), path)
+    return _validate_with_declared_id(InstrumentAssetFile, read_yaml(path), path)
 
 
 def load_instrument_files(instruments_dir: Path) -> dict[str, InstrumentAssetFile]:
@@ -1534,7 +1529,7 @@ def load_station_type(
     if not yaml_file.exists():
         return None
     try:
-        return _validate_with_filename_id(StationType, read_yaml(yaml_file), yaml_file)
+        return _validate_with_declared_id(StationType, read_yaml(yaml_file), yaml_file)
     except (yaml.YAMLError, ValidationError, OSError):
         return None
 

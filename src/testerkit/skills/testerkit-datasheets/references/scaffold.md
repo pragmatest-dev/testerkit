@@ -71,7 +71,6 @@ Read the appropriate generic template for reference:
 Generate the catalog YAML with:
 
 ```yaml
-id: {manufacturer}_{model}  # lowercase, underscores
 manufacturer: {Manufacturer}
 model: {Model}
 name: {Manufacturer} {Model} {brief description}

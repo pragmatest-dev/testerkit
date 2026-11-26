@@ -16,7 +16,6 @@ def _write_fixture_yaml(path, site_count: int = 2) -> None:
     import yaml
 
     fixture = {
-        "id": path.stem,
         "sites": [{"connections": {}} for _ in range(site_count)],
     }
     path.write_text(yaml.safe_dump(fixture))
@@ -27,7 +26,6 @@ def _write_station_yaml(path) -> None:
     import yaml
 
     station = {
-        "id": path.stem,
         "name": "Test Station",
         "instruments": {},
     }

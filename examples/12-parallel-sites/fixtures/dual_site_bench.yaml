@@ -1,4 +1,3 @@
-id: dual_site_bench
 name: Dual-Site Bench Fixture
 description: >-
   Two-UUT parallel fixture — left/right sites share the bench's psu

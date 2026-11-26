@@ -11,7 +11,6 @@ from testerkit.store import load_part
 
 _BASE = dedent(
     """\
-    id: base_part
     name: Base Part
     revision: A
     part_number: BASE-1
@@ -46,7 +45,6 @@ _BASE = dedent(
 
 _VARIANT = dedent(
     """\
-    id: variant_part
     base: base_part
     revision: B
     characteristics:
@@ -96,9 +94,7 @@ class TestPartBaseMergeToday:
 
     def test_variant_without_characteristics_inherits_all_base_entries(self, tmp_path):
         _write(tmp_path, "base_part", _BASE)
-        variant = _write(
-            tmp_path, "variant_part", "id: variant_part\nbase: base_part\nrevision: B\n"
-        )
+        variant = _write(tmp_path, "variant_part", "base: base_part\nrevision: B\n")
 
         part = load_part(variant, parts_dir=tmp_path)
 

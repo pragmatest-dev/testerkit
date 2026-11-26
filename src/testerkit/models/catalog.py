@@ -11,6 +11,7 @@ independent of any particular project, driver, or station configuration.
 """
 
 from pydantic import BaseModel, Field
+from pydantic.json_schema import SkipJsonSchema
 
 from testerkit.models.capability import Attribute, ChannelTopology, InstrumentCapability
 
@@ -55,7 +56,7 @@ class InstrumentDefinition(BaseModel):
 
     model_config = {"extra": "forbid"}
 
-    id: str
+    id: SkipJsonSchema[str] = Field(exclude=True)
     manufacturer: str
     model: str
     name: str | None = None  # Defaults to "{manufacturer} {model}" in loader

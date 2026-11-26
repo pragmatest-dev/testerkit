@@ -48,7 +48,6 @@ class TestLoadPartWiring:
         """A ``when:`` clause with a list-expander resolves to an expanded list
         by the time Pydantic validates, and the part loads without error."""
         yaml_src = """
-        id: demo
         name: Demo Part
         characteristics:
           rail:

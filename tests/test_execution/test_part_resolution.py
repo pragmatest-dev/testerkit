@@ -38,7 +38,6 @@ def _make_part_yaml(pytester: pytest.Pytester, name: str, *, part_number: str = 
     (parts_dir / f"{name}.yaml").write_text(
         textwrap.dedent(
             f"""
-            id: {name}
             name: {name.replace("_", " ").title()}
             revision: A
             part_number: {part_number}

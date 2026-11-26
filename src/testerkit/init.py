@@ -483,7 +483,6 @@ def _create_starter_files(path: Path) -> list[str]:
     station_file = path / "stations" / "starter_station.yaml"
     if not station_file.exists():
         station_content = {
-            "id": "starter_station",
             "name": "Starter Station",
             "description": "Auto-generated starter station with mock instruments",
             "instruments": {
@@ -525,7 +524,6 @@ def _create_starter_files(path: Path) -> list[str]:
     part_file = path / "parts" / "example_part.yaml"
     if not part_file.exists():
         part_content = {
-            "id": "example_part",
             "name": "Example Part",
             "description": "Auto-generated example part specification",
             "pins": {
@@ -559,7 +557,6 @@ def _create_starter_files(path: Path) -> list[str]:
     fixture_file = path / "fixtures" / "example_fixture.yaml"
     if not fixture_file.exists():
         fixture_content = {
-            "id": "example_fixture",
             "name": "Example Fixture",
             "description": "Maps UUT pins to station instrument channels",
             "part_id": "example_part",

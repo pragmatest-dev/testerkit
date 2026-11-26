@@ -44,7 +44,6 @@ def pytester_with_test(pytester):
     pytester.makefile(
         ".yaml",
         station="""
-id: station
 name: Test Station
 instruments: {}
 """,

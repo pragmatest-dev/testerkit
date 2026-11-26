@@ -21,6 +21,7 @@ from enum import StrEnum
 from typing import Any, Self
 
 from pydantic import BaseModel, Field, computed_field, model_validator
+from pydantic.json_schema import SkipJsonSchema
 
 from testerkit.models.capability import Capability, SpecBand, band_matches
 from testerkit.utils.ranges import expand_range
@@ -249,7 +250,7 @@ class PartDefinition(BaseModel):
 
     model_config = {"extra": "forbid"}
 
-    id: str
+    id: SkipJsonSchema[str] = Field(exclude=True)
     name: str
     part_number: str | None = None
     base: str | None = None

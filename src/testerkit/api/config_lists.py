@@ -27,7 +27,7 @@ def list_stations_response(project_root: Path | None = None) -> StationsListResp
     """Every station file: the stations that loaded and the files that did not."""
     scan = scan_stations(project_root=project_root)
     return StationsListResponse(
-        stations=[s.model_dump() for s in scan.items], problems=scan.problems
+        stations=[{"id": s.id, **s.model_dump()} for s in scan.items], problems=scan.problems
     )
 
 

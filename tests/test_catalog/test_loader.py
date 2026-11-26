@@ -146,7 +146,6 @@ class TestCatalogInheritance:
 
     def _base_yaml(self) -> str:
         return """\
-            id: base_dmm
             manufacturer: Acme
             model: "1000"
             name: "Acme 1000 DMM"
@@ -172,7 +171,6 @@ class TestCatalogInheritance:
         _write_yaml(
             tmp_path / "variant_dmm.yaml",
             """\
-            id: variant_dmm
             model: "1001"
             name: "Acme 1001 DMM"
             base: base_dmm
@@ -194,7 +192,6 @@ class TestCatalogInheritance:
         _write_yaml(
             tmp_path / "variant_dmm.yaml",
             """\
-            id: variant_dmm
             model: "1001"
             base: base_dmm
             channels:
@@ -216,7 +213,6 @@ class TestCatalogInheritance:
         _write_yaml(
             tmp_path / "variant_dmm.yaml",
             """\
-            id: variant_dmm
             model: "2000"
             base: base_dmm
             capabilities:
@@ -240,7 +236,6 @@ class TestCatalogInheritance:
         _write_yaml(
             tmp_path / "base_dmm.yaml",
             """\
-            id: base_dmm
             manufacturer: Acme
             model: "1000"
             type: dmm
@@ -263,7 +258,6 @@ class TestCatalogInheritance:
         _write_yaml(
             tmp_path / "variant_dmm.yaml",
             """\
-            id: variant_dmm
             model: "2000"
             base: base_dmm
             capabilities:
@@ -289,7 +283,6 @@ class TestCatalogInheritance:
         _write_yaml(
             tmp_path / "variant_dmm.yaml",
             """\
-            id: variant_dmm
             model: "1001"
             base: base_dmm
         """,
@@ -303,7 +296,6 @@ class TestCatalogInheritance:
         _write_yaml(
             tmp_path / "a.yaml",
             """\
-            id: a
             manufacturer: X
             model: "A"
             name: A
@@ -314,7 +306,6 @@ class TestCatalogInheritance:
         _write_yaml(
             tmp_path / "b.yaml",
             """\
-            id: b
             manufacturer: X
             model: "B"
             name: B
@@ -330,7 +321,6 @@ class TestCatalogInheritance:
         _write_yaml(
             tmp_path / "orphan.yaml",
             """\
-            id: orphan
             manufacturer: X
             model: "O"
             name: Orphan
@@ -346,7 +336,6 @@ class TestCatalogInheritance:
         _write_yaml(
             tmp_path / "c.yaml",
             """\
-            id: c
             manufacturer: Acme
             model: "C"
             name: "Acme C"
@@ -368,7 +357,6 @@ class TestCatalogInheritance:
         _write_yaml(
             tmp_path / "b.yaml",
             """\
-            id: b
             model: "B"
             name: "Acme B"
             base: c
@@ -382,7 +370,6 @@ class TestCatalogInheritance:
         _write_yaml(
             tmp_path / "a.yaml",
             """\
-            id: a
             model: "A"
             name: "Acme A"
             base: b
@@ -439,7 +426,6 @@ class TestCatalogValidation:
         _write_yaml(
             tmp_path / "bad.yaml",
             """\
-            id: bad
             manufacturer: X
             model: "1"
             name: Bad
@@ -459,7 +445,6 @@ class TestCatalogValidation:
         _write_yaml(
             tmp_path / "bad.yaml",
             """\
-            id: bad
             manufacturer: X
             model: "1"
             name: Bad
@@ -475,7 +460,6 @@ class TestCatalogValidation:
         _write_yaml(
             tmp_path / "iface.yaml",
             """\
-            id: iface
             manufacturer: X
             model: "1"
             name: Test

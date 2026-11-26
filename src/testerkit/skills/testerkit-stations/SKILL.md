@@ -26,7 +26,6 @@ Don't scaffold a station for a request that doesn't need one — a bare
 
 ```yaml
 # stations/bench_01.yaml
-id: bench_01
 name: Bench 01
 station_type: bench            # optional — names an abstract stations/types/*.yaml template
 instruments:
@@ -82,7 +81,6 @@ part runs on more than one bench, or a bench runs more than one part:
 
 ```yaml
 # fixtures/buck_3v3_bench.yaml
-id: buck_3v3_bench
 part_id: buck_3v3
 connections:
   vin_source: {name: vin_source, uut_pin: TP_VIN, instrument: psu, instrument_channel: CH1}

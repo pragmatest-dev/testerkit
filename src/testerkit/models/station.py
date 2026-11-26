@@ -18,6 +18,7 @@ from typing import Any, Self
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic.json_schema import SkipJsonSchema
 
 
 class StationInstrumentConfig(BaseModel):
@@ -53,7 +54,7 @@ class StationDefinition(BaseModel):
 
     model_config = {"extra": "forbid"}
 
-    id: str
+    id: SkipJsonSchema[str] = Field(exclude=True)
     name: str
     # Names the StationType template this deployment implements.
     # Load-bearing at session start: the resolver runs

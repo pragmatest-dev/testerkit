@@ -172,6 +172,7 @@ _DEAD_TOKEN_PATTERNS: dict[str, re.Pattern[str]] = {
     "removed out_* prefixed column": re.compile(r"\bout_[a-z][a-z0-9_]*\b"),
     "pre-rename 'slot' terminology": re.compile(r"\bslot\b"),
     "deleted monolith skill name": re.compile(r"name:\s*testerkit-skills\b"),
+    "definition 'id:' line (the file name is the id)": re.compile(r"^id:", re.MULTILINE),
 }
 
 

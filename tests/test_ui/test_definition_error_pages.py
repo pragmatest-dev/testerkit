@@ -19,7 +19,6 @@ from testerkit.ui.pages import dashboard
 
 _CARD_TITLE = "This definition file did not load"
 _PART = """\
-id: p1
 name: p1
 characteristics:
   rail:
@@ -35,8 +34,8 @@ def broken_project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """A project with one good and one broken station file, as the working directory."""
     stations = tmp_path / "stations"
     stations.mkdir()
-    (stations / "good.yaml").write_text("id: good\nname: good\n")
-    (stations / "bad.yaml").write_text("id: bad\nname: bad\nbogus_key: 1\n")
+    (stations / "good.yaml").write_text("name: good\n")
+    (stations / "bad.yaml").write_text("name: bad\nbogus_key: 1\n")
     parts = tmp_path / "parts"
     parts.mkdir()
     (parts / "p1.yaml").write_text(_PART)

@@ -29,7 +29,6 @@ characteristic, then hand off.
 
 ```yaml
 # parts/buck_3v3.yaml
-id: buck_3v3
 part_number: DEMO-BUCK-3V3         # printed/scanned identifier; stamped as
 name: Demo 3.3 V Buck Converter    # uut_part_number on every run
 revision: A
@@ -78,7 +77,6 @@ variant needs an explicit selector.
 
 ```yaml
 # parts/buck_3v3_industrial.yaml
-id: buck_3v3_industrial
 base: buck_3v3           # inherits pins + characteristics from the parent
 characteristics:
   rail_3v3:

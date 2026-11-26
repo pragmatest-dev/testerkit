@@ -1,4 +1,3 @@
-id: power_board_v1
 name: DC-DC Power Board Rev A
 description: 5V to 3.3V buck converter with 1A output capability
 revision: A

@@ -784,7 +784,7 @@ def create_api_router() -> APIRouter:
         part = store_get_part(part_id)
         if not part:
             raise HTTPException(status_code=404, detail=f"Part '{part_id}' not found")
-        return part.model_dump()
+        return part
 
     @router.get(
         "/parts/{part_id}/requirements",
@@ -824,7 +824,7 @@ def create_api_router() -> APIRouter:
         config = store_get_station(station_id)
         if not config:
             raise HTTPException(status_code=404, detail=f"Station '{station_id}' not found")
-        return config.model_dump()
+        return config
 
     @router.get(
         "/stations/{station_id}/capabilities",
@@ -910,7 +910,7 @@ def create_api_router() -> APIRouter:
         result = store_get_catalog_entry(entry_id)
         if not result:
             raise HTTPException(status_code=404, detail=f"Catalog entry '{entry_id}' not found")
-        return result.model_dump()
+        return result
 
     @router.get("/instruments/assets", response_model=InstrumentAssetsResponse)
     def list_instrument_assets():

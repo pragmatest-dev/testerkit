@@ -138,7 +138,6 @@ class TestAutoRegistration:
             ".yaml",
             **{
                 "stations/station": textwrap.dedent("""\
-                    id: station
                     name: Test Station
                     instruments:
                       dmm:
@@ -227,7 +226,6 @@ class TestAutoRegistration:
             ".yaml",
             **{
                 "stations/station": textwrap.dedent("""\
-                    id: station
                     name: Test Station
                     instruments:
                       psu:
@@ -270,7 +268,6 @@ class TestAutoRegistration:
             ".yaml",
             **{
                 "stations/station": textwrap.dedent("""\
-                    id: station
                     name: Test Station
                     instruments:
                       dmm:
@@ -322,7 +319,6 @@ class TestAutoRegistration:
             ".yaml",
             **{
                 "stations/station": textwrap.dedent("""\
-                    id: station
                     name: Test Station
                     instruments: {}
                 """),

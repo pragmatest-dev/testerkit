@@ -16,7 +16,11 @@ from testerkit.api.app import create_api_router
 from testerkit.cli.validate import validate
 from testerkit.config_errors import USEFIXTURES_FIX, USEFIXTURES_PROBLEM, ConfigError
 from testerkit.mcp import tools as mcp_tools
+from testerkit.models.catalog import InstrumentDefinition
 from testerkit.models.config_problem import ConfigProblem
+from testerkit.models.part import PartDefinition
+from testerkit.models.station import StationDefinition
+from testerkit.models.test_config import FixtureDefinition
 from testerkit.store import (
     get_catalog_entry,
     get_part,
@@ -29,6 +33,7 @@ from testerkit.store import (
     load_instrument_files,
     load_project,
     resolve_catalog_ref,
+    save_station,
     scan_catalog_entries,
     scan_parts,
     scan_profiles,
@@ -42,9 +47,9 @@ from testerkit.ui.shared.components import (
 )
 from testerkit.ui.shared.services import stations_with_provenance
 
-_STATION = "id: {id}\nname: {id}\n"
-_PART = "id: {id}\nname: {id}\ncharacteristics: {{}}\n"
-_CATALOG = "id: {id}\nmanufacturer: Acme\nmodel: M1\nname: {id}\ntype: dmm\n"
+_STATION = "name: {id}\n"
+_PART = "name: {id}\ncharacteristics: {{}}\n"
+_CATALOG = "manufacturer: Acme\nmodel: M1\nname: {id}\ntype: dmm\n"
 
 
 def _write(root: Path, rel: str, text: str) -> Path:
@@ -57,7 +62,7 @@ def _write(root: Path, rel: str, text: str) -> Path:
 class TestStrictLoading:
     def test_broken_station_file_raises_with_path(self, tmp_path):
         _write(tmp_path, "stations/good.yaml", _STATION.format(id="good"))
-        bad = _write(tmp_path, "stations/bad.yaml", "id: bad\nname: bad\nbogus_key: 1\n")
+        bad = _write(tmp_path, "stations/bad.yaml", "name: bad\nbogus_key: 1\n")
 
         with pytest.raises(ConfigError) as err:
             list_stations(project_root=tmp_path)
@@ -66,7 +71,7 @@ class TestStrictLoading:
         assert str(bad) in str(err.value)
 
     def test_get_station_broken_file_raises(self, tmp_path):
-        bad = _write(tmp_path, "stations/bad.yaml", "id: bad\nname: bad\nbogus_key: 1\n")
+        bad = _write(tmp_path, "stations/bad.yaml", "name: bad\nbogus_key: 1\n")
 
         with pytest.raises(ConfigError) as err:
             get_station("bad", project_root=tmp_path)
@@ -75,7 +80,7 @@ class TestStrictLoading:
 
     def test_part_file_with_schema_error_makes_list_parts_raise(self, tmp_path):
         _write(tmp_path, "parts/good.yaml", _PART.format(id="good"))
-        bad = _write(tmp_path, "parts/bad.yaml", "id: bad\nname: bad\ncharacteristics: 3\n")
+        bad = _write(tmp_path, "parts/bad.yaml", "name: bad\ncharacteristics: 3\n")
 
         with pytest.raises(ConfigError) as err:
             list_parts(project_root=tmp_path)
@@ -83,7 +88,7 @@ class TestStrictLoading:
         assert err.value.file == bad
 
     def test_get_part_broken_file_raises(self, tmp_path):
-        _write(tmp_path, "parts/bad.yaml", "id: bad\nname: bad\ncharacteristics: 3\n")
+        _write(tmp_path, "parts/bad.yaml", "name: bad\ncharacteristics: 3\n")
 
         with pytest.raises(ConfigError):
             get_part("bad", project_root=tmp_path)
@@ -127,7 +132,7 @@ class TestStrictLoading:
         _write(
             tmp_path,
             "catalog/bench_dmm.yaml",
-            "id: bench_dmm\nbase: generic_dmm\nmodel: Bench DMM\nname: Bench DMM\n",
+            "base: generic_dmm\nmodel: Bench DMM\nname: Bench DMM\n",
         )
 
         entry = resolve_catalog_ref("bench_dmm", project_root=tmp_path)
@@ -137,7 +142,7 @@ class TestStrictLoading:
         assert entry.capabilities, "capabilities come from the shipped base"
 
     def test_broken_catalog_file_raises(self, tmp_path):
-        bad = _write(tmp_path, "catalog/bad.yaml", "id: bad\nmanufacturer: Acme\n")
+        bad = _write(tmp_path, "catalog/bad.yaml", "manufacturer: Acme\n")
 
         with pytest.raises(ConfigError) as err:
             list_catalog_entries(project_root=tmp_path)
@@ -155,6 +160,63 @@ class TestStrictLoading:
 
         with pytest.raises(ConfigError):
             load_instrument_files(tmp_path / "instruments")
+
+
+class TestFileNameIsTheId:
+    @pytest.mark.parametrize(
+        ("rel", "text", "getter"),
+        [
+            ("stations/s1.yaml", "id: s1\nname: s1\n", get_station),
+            ("parts/p1.yaml", "id: p1\nname: p1\ncharacteristics: {}\n", get_part),
+            (
+                "catalog/c1.yaml",
+                "id: c1\nmanufacturer: Acme\nmodel: M1\nname: c1\ntype: dmm\n",
+                get_catalog_entry,
+            ),
+        ],
+    )
+    def test_an_id_key_is_a_load_error_with_the_fix(self, tmp_path, rel, text, getter):
+        path = _write(tmp_path, rel, text)
+
+        with pytest.raises(ConfigError) as err:
+            getter(path.stem, project_root=tmp_path)
+
+        message = str(err.value)
+        assert "definitions have no id key; the file name is the id" in message
+        assert f"delete the 'id:' line \u2014 this file's id is '{path.stem}'" in message
+        assert err.value.field == "id"
+
+    def test_a_definition_in_a_subfolder_is_found_by_its_file_name(self, tmp_path):
+        _write(tmp_path, "stations/line2/bench.yaml", _STATION.format(id="bench"))
+
+        station = get_station("bench", project_root=tmp_path)
+        assert station is not None
+        assert station.id == "bench"
+        assert [s.id for s in list_stations(project_root=tmp_path)] == ["bench"]
+
+    def test_the_same_file_name_in_two_subfolders_is_a_duplicate(self, tmp_path):
+        _write(tmp_path, "stations/line1/bench.yaml", _STATION.format(id="bench"))
+        _write(tmp_path, "stations/line2/bench.yaml", _STATION.format(id="bench"))
+
+        with pytest.raises(ConfigError, match="station id 'bench' is also defined in"):
+            list_stations(project_root=tmp_path)
+
+    def test_saving_a_definition_writes_no_id(self, tmp_path):
+        station = StationDefinition(id="bench", name="Bench")
+
+        save_station(station, project_root=tmp_path)
+
+        assert "id" not in station.model_dump()
+        assert "id:" not in (tmp_path / "stations" / "bench.yaml").read_text()
+        station = get_station("bench", project_root=tmp_path)
+        assert station is not None
+        assert station.id == "bench"
+
+    @pytest.mark.parametrize(
+        "model", [StationDefinition, PartDefinition, FixtureDefinition, InstrumentDefinition]
+    )
+    def test_the_json_schema_has_no_id_property(self, model):
+        assert "id" not in model.model_json_schema()["properties"]
 
 
 class TestEveryProfileIsChecked:
@@ -244,7 +306,7 @@ class TestEveryProfileIsChecked:
 class TestBrowsingScans:
     def test_scan_keeps_good_entries_and_lists_broken_files(self, tmp_path):
         _write(tmp_path, "stations/good.yaml", _STATION.format(id="good"))
-        bad = _write(tmp_path, "stations/bad.yaml", "id: bad\nname: bad\nbogus_key: 1\n")
+        bad = _write(tmp_path, "stations/bad.yaml", "name: bad\nbogus_key: 1\n")
 
         scan = scan_stations(project_root=tmp_path)
 
@@ -310,7 +372,7 @@ class TestBrowsingScans:
 class TestListPageServices:
     def test_stations_with_provenance_takes_the_scan_and_skips_flagged_ids(self, tmp_path):
         _write(tmp_path, "stations/good.yaml", _STATION.format(id="good"))
-        _write(tmp_path, "stations/bad.yaml", "id: bad\nname: bad\nbogus_key: 1\n")
+        _write(tmp_path, "stations/bad.yaml", "name: bad\nbogus_key: 1\n")
         scan = scan_stations(project_root=tmp_path)
 
         rows = stations_with_provenance(scan)
@@ -320,7 +382,7 @@ class TestListPageServices:
         assert "bad" not in {r.id for r in rows}
 
     def test_problem_rows_name_from_file_name_with_dashes_elsewhere(self, tmp_path):
-        _write(tmp_path, "stations/bad.yaml", "id: bad\nname: bad\nbogus_key: 1\n")
+        _write(tmp_path, "stations/bad.yaml", "name: bad\nbogus_key: 1\n")
         scan = scan_stations(project_root=tmp_path)
         columns = [
             {"name": "id", "label": "ID", "field": "id"},
@@ -360,6 +422,17 @@ def api_client(monkeypatch):
 
 
 class TestHttpAndMcp:
+    def test_get_one_definition_is_200_without_an_id_key(self, api_client, tmp_path, monkeypatch):
+        _write(tmp_path, "stations/good.yaml", _STATION.format(id="good"))
+        _write(tmp_path, "parts/p1.yaml", _PART.format(id="p1"))
+        _write(tmp_path, "catalog/c1.yaml", _CATALOG.format(id="c1"))
+        monkeypatch.chdir(tmp_path)
+
+        for url in ("/api/stations/good", "/api/parts/p1", "/api/instruments/catalog/c1"):
+            response = api_client.get(url)
+            assert response.status_code == 200, url
+            assert "id" not in response.json()
+
     def test_list_has_problems_key_always(self, api_client, tmp_path, monkeypatch):
         _write(tmp_path, "stations/good.yaml", _STATION.format(id="good"))
         monkeypatch.chdir(tmp_path)
@@ -371,7 +444,7 @@ class TestHttpAndMcp:
 
     def test_list_with_a_broken_file_is_200_with_problems(self, api_client, tmp_path, monkeypatch):
         _write(tmp_path, "stations/good.yaml", _STATION.format(id="good"))
-        bad = _write(tmp_path, "stations/bad.yaml", "id: bad\nname: bad\nbogus_key: 1\n")
+        bad = _write(tmp_path, "stations/bad.yaml", "name: bad\nbogus_key: 1\n")
         monkeypatch.chdir(tmp_path)
 
         response = api_client.get("/api/stations")
@@ -383,7 +456,7 @@ class TestHttpAndMcp:
         assert set(body["problems"][0]) == {"id", "file", "line", "field", "problem", "fix"}
 
     def test_detail_of_a_broken_file_is_422_problem_json(self, api_client, tmp_path, monkeypatch):
-        bad = _write(tmp_path, "stations/bad.yaml", "id: bad\nname: bad\nbogus_key: 1\n")
+        bad = _write(tmp_path, "stations/bad.yaml", "name: bad\nbogus_key: 1\n")
         monkeypatch.chdir(tmp_path)
 
         response = api_client.get("/api/stations/bad")
@@ -404,7 +477,7 @@ class TestHttpAndMcp:
 
     def test_mcp_list_has_problems(self, tmp_path):
         _write(tmp_path, "stations/good.yaml", _STATION.format(id="good"))
-        bad = _write(tmp_path, "stations/bad.yaml", "id: bad\nname: bad\nbogus_key: 1\n")
+        bad = _write(tmp_path, "stations/bad.yaml", "name: bad\nbogus_key: 1\n")
 
         result = mcp_tools.testerkit_tool(action="list", type="station", project=str(tmp_path))
 

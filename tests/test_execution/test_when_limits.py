@@ -289,7 +289,6 @@ def test_band_with_tolerance_pct_and_characteristic(pytester: pytest.Pytester) -
     (pytester.path / "parts" / "mini.yaml").write_text(
         textwrap.dedent(
             """
-            id: mini
             name: Mini
             revision: A
             characteristics:

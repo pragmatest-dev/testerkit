@@ -68,7 +68,6 @@ def test_context_station_resolves_when_loaded(pytester: pytest.Pytester) -> None
     (pytester.path / "stations" / "alpha.yaml").write_text(
         textwrap.dedent(
             """
-            id: alpha
             name: Alpha Bench
             location: Lab A
             instruments: {}
@@ -111,7 +110,6 @@ def test_context_part_resolves_when_loaded(pytester: pytest.Pytester) -> None:
     (pytester.path / "parts" / "widget.yaml").write_text(
         textwrap.dedent(
             """
-            id: widget
             name: Widget
             revision: A
             characteristics:

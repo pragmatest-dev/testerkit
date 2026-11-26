@@ -35,7 +35,6 @@ from testerkit.analysis.runs_query import RunsQuery
 
 def _write_multi_site_fixture(path: Path, site_count: int) -> None:
     fixture = {
-        "id": path.stem,
         "sites": [{"connections": {}} for _ in range(site_count)],
     }
     path.write_text(yaml.safe_dump(fixture))
@@ -46,7 +45,6 @@ def _write_multi_site_fixture_with_connections(path: Path, channels: list[str]) 
     distinct instrument_channel — lets a test observe which site's
     connections actually got flattened into ``fixture_config``."""
     fixture = {
-        "id": path.stem,
         "sites": [
             {
                 "connections": {
@@ -64,7 +62,7 @@ def _write_multi_site_fixture_with_connections(path: Path, channels: list[str]) 
 
 
 def _write_station(path: Path) -> None:
-    path.write_text(yaml.safe_dump({"id": path.stem, "name": "Test Station", "instruments": {}}))
+    path.write_text(yaml.safe_dump({"name": "Test Station", "instruments": {}}))
 
 
 def _write_pass_test(path: Path) -> None:
