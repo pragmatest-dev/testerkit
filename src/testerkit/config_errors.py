@@ -50,3 +50,24 @@ def did_you_mean(word: str, choices: Iterable[str]) -> str | None:
     """Return the closest choice to ``word``, or ``None`` when none is close."""
     matches = difflib.get_close_matches(word, list(choices), n=1)
     return matches[0] if matches else None
+
+
+PROFILE_ADDOPTS_PROBLEM = "a profile cannot carry pytest options"
+PROFILE_ADDOPTS_FIX = (
+    "project-wide options go in pytest.ini or pyproject.toml "
+    "[tool.pytest.ini_options] addopts; per-run options "
+    "(-m, -k, -n, -x, --junitxml) go on the command line"
+)
+
+PROFILE_CYCLE_FIX = "change one `extends:` in the chain so it ends at a profile with no parent"
+PROFILE_UNKNOWN_PARENT_FIX = "name an existing profile in `extends:`, or remove it"
+
+
+def profile_cycle_problem(chain: list[str]) -> str:
+    """The problem text for a profile ``extends`` chain that loops back on itself."""
+    return f"Cyclic profile extends chain: {' -> '.join(chain)}"
+
+
+def profile_unknown_parent_problem(child: str, parent: str) -> str:
+    """The problem text for a profile that extends a profile that does not exist."""
+    return f"Profile {child!r} extends unknown profile {parent!r}"

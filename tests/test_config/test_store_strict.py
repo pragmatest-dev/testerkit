@@ -8,10 +8,12 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+from click.testing import CliRunner
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from testerkit.api.app import create_api_router
+from testerkit.cli.validate import validate
 from testerkit.config_errors import ConfigError
 from testerkit.mcp import tools as mcp_tools
 from testerkit.models.config_problem import ConfigProblem
@@ -25,6 +27,7 @@ from testerkit.store import (
     list_stations,
     load_catalog_from_directory,
     load_instrument_files,
+    load_project,
     resolve_catalog_ref,
     scan_catalog_entries,
     scan_parts,
@@ -152,6 +155,56 @@ class TestStrictLoading:
 
         with pytest.raises(ConfigError):
             load_instrument_files(tmp_path / "instruments")
+
+
+class TestEveryProfileIsChecked:
+    """Y130/F-7b: each profile file is checked at project load, selected or not."""
+
+    @staticmethod
+    def _fails(root: Path, culprit: Path, *needles: str, monkeypatch) -> None:
+        with pytest.raises(ConfigError) as err:
+            load_project(root / "testerkit.yaml")
+        assert err.value.file == culprit
+        for needle in needles:
+            assert needle in str(err.value)
+        assert err.value.fix
+
+        monkeypatch.chdir(root)
+        result = CliRunner().invoke(validate, [])
+        assert result.exit_code == 1
+        assert needles[0] in result.output
+
+    def test_unselected_profile_with_addopts(self, tmp_path, monkeypatch):
+        _write(tmp_path, "testerkit.yaml", "name: demo\n")
+        _write(tmp_path, "profiles/ok.yaml", "description: fine\n")
+        bad = _write(tmp_path, "profiles/bad.yaml", "runner:\n  addopts: -m smoke\n")
+        self._fails(tmp_path, bad, "addopts", monkeypatch=monkeypatch)
+
+    def test_cycle_between_unselected_profiles(self, tmp_path, monkeypatch):
+        _write(tmp_path, "testerkit.yaml", "name: demo\n")
+        _write(tmp_path, "profiles/a.yaml", "extends: b\n")
+        b = _write(tmp_path, "profiles/b.yaml", "extends: a\n")
+        self._fails(tmp_path, b, "Cyclic profile extends chain", monkeypatch=monkeypatch)
+
+    def test_unknown_parent(self, tmp_path, monkeypatch):
+        _write(tmp_path, "testerkit.yaml", "name: demo\n")
+        bad = _write(tmp_path, "profiles/child.yaml", "extends: nope\n")
+        self._fails(tmp_path, bad, "extends unknown profile 'nope'", monkeypatch=monkeypatch)
+
+    def test_inline_and_file_name_conflict(self, tmp_path, monkeypatch):
+        _write(tmp_path, "testerkit.yaml", "name: demo\nprofiles:\n  dup:\n    description: x\n")
+        dup = _write(tmp_path, "profiles/dup.yaml", "description: y\n")
+        self._fails(tmp_path, dup, "also declared in", monkeypatch=monkeypatch)
+
+    def test_inline_profile_with_addopts_names_testerkit_yaml(self, tmp_path):
+        project = _write(
+            tmp_path,
+            "testerkit.yaml",
+            "name: demo\nprofiles:\n  p:\n    runner:\n      addopts: -x\n",
+        )
+        with pytest.raises(ConfigError) as err:
+            load_project(project)
+        assert err.value.file == project
 
 
 class TestBrowsingScans:

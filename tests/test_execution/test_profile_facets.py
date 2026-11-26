@@ -279,7 +279,7 @@ class TestProfilesDirLoader:
         profiles_dir = tmp_path / "profiles"
         profiles_dir.mkdir()
         (profiles_dir / "prod.yaml").write_text("facets: {test_phase: production}\n")
-        with pytest.raises(ValueError, match="Profile name conflict: 'prod'"):
+        with pytest.raises(ConfigError, match="profile 'prod' is also declared in"):
             load_project(tmp_path / "testerkit.yaml")
 
     def test_no_profiles_dir_is_fine(self, tmp_path: Path) -> None:

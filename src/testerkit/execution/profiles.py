@@ -25,7 +25,13 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from testerkit.config_errors import ConfigError
+from testerkit.config_errors import (
+    PROFILE_ADDOPTS_FIX,
+    PROFILE_ADDOPTS_PROBLEM,
+    ConfigError,
+    profile_cycle_problem,
+    profile_unknown_parent_problem,
+)
 from testerkit.execution._state import (
     set_active_facets,
     set_active_profile,
@@ -87,12 +93,8 @@ def validate_pytest_runner(block: dict[str, Any]) -> PytestRunner:
     if "addopts" in block:
         raise ConfigError(
             field="addopts",
-            problem="a profile cannot carry pytest options",
-            fix=(
-                "project-wide options go in pytest.ini or pyproject.toml "
-                "[tool.pytest.ini_options] addopts; per-run options "
-                "(-m, -k, -n, -x, --junitxml) go on the command line"
-            ),
+            problem=PROFILE_ADDOPTS_PROBLEM,
+            fix=PROFILE_ADDOPTS_FIX,
         )
     try:
         return PytestRunner.model_validate(block)
@@ -179,14 +181,13 @@ def flatten_profile_chain(leaf_name: str, project: ProjectConfig) -> ProfileConf
     current: str | None = leaf_name
     while current is not None:
         if current in visited:
-            cycle = " -> ".join(visited + [current])
-            raise ProfileError(f"Cyclic profile extends chain: {cycle}")
+            raise ProfileError(profile_cycle_problem(visited + [current]))
         profile = project.profiles.get(current)
         if profile is None:
             if not visited:
                 known = ", ".join(sorted(project.profiles)) or "(none defined)"
                 raise ProfileError(f"Unknown profile {current!r}; known profiles: {known}")
-            raise ProfileError(f"Profile {visited[-1]!r} extends unknown profile {current!r}")
+            raise ProfileError(profile_unknown_parent_problem(visited[-1], current))
         visited.append(current)
         chain.append(profile)
         current = profile.extends

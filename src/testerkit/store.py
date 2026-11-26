@@ -53,7 +53,15 @@ from ruamel.yaml import YAML
 from ruamel.yaml.comments import CommentedMap, CommentedSeq
 from ruamel.yaml.scalarstring import DoubleQuotedScalarString
 
-from testerkit.config_errors import ConfigError
+from testerkit.config_errors import (
+    PROFILE_ADDOPTS_FIX,
+    PROFILE_ADDOPTS_PROBLEM,
+    PROFILE_CYCLE_FIX,
+    PROFILE_UNKNOWN_PARENT_FIX,
+    ConfigError,
+    profile_cycle_problem,
+    profile_unknown_parent_problem,
+)
 from testerkit.models.catalog import InstrumentCatalogEntry
 from testerkit.models.config_problem import ConfigProblem, DefinitionScan
 from testerkit.models.enums import InstrumentType
@@ -461,21 +469,62 @@ def load_project(path: Path) -> ProjectConfig:
     """Load and validate a testerkit.yaml project config file.
 
     Also discovers one-file-per-profile YAMLs under ``<project_root>/profiles/``
-    and merges them into ``project.profiles`` keyed by filename stem. A name
-    conflict between an inline ``testerkit.yaml: profiles:`` entry and a
-    ``profiles/*.yaml`` file raises ``ValueError``.
+    and merges them into ``project.profiles`` keyed by filename stem. Every
+    profile is checked, selected or not: a name conflict between an inline
+    ``testerkit.yaml: profiles:`` entry and a ``profiles/*.yaml`` file, an
+    ``addopts:`` key, an ``extends:`` cycle, or an unknown parent each raise
+    :class:`ConfigError`.
     """
     project = ProjectConfig.model_validate(read_yaml(path))
+    profile_files: dict[str, Path] = dict.fromkeys(project.profiles, path)
     profiles_dir = path.parent / "profiles"
     if profiles_dir.is_dir():
         for yaml_path in sorted(profiles_dir.glob("*.yaml")):
             name = yaml_path.stem
             if name in project.profiles:
-                raise ValueError(
-                    f"Profile name conflict: {name!r} is declared both in {path} and {yaml_path}"
+                raise ConfigError(
+                    file=yaml_path,
+                    field="profiles",
+                    problem=f"profile {name!r} is also declared in {path}",
+                    fix=_DUPLICATE_FIX,
                 )
             project.profiles[name] = ProfileConfig.model_validate(read_yaml(yaml_path))
+            profile_files[name] = yaml_path
+    _check_profiles(project.profiles, profile_files)
     return project
+
+
+def _check_profiles(profiles: dict[str, ProfileConfig], files: dict[str, Path]) -> None:
+    """Raise :class:`ConfigError` for a profile with ``addopts:``, a cycle or an unknown parent."""
+    for name, profile in profiles.items():
+        if "addopts" in profile.runner:
+            raise ConfigError(
+                file=files[name],
+                field="runner.addopts",
+                problem=PROFILE_ADDOPTS_PROBLEM,
+                fix=PROFILE_ADDOPTS_FIX,
+            )
+    for name in profiles:
+        visited: list[str] = []
+        current: str | None = name
+        while current is not None:
+            if current in visited:
+                raise ConfigError(
+                    file=files[visited[-1]],
+                    field="extends",
+                    problem=profile_cycle_problem(visited + [current]),
+                    fix=PROFILE_CYCLE_FIX,
+                )
+            visited.append(current)
+            parent = profiles[current].extends
+            if parent is not None and parent not in profiles:
+                raise ConfigError(
+                    file=files[current],
+                    field="extends",
+                    problem=profile_unknown_parent_problem(current, parent),
+                    fix=PROFILE_UNKNOWN_PARENT_FIX,
+                )
+            current = parent
 
 
 def load_project_config(project_root: Path | None = None) -> ProjectConfig:
