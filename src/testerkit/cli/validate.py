@@ -45,10 +45,19 @@ def validate(paths, file_type, as_json):
         testerkit validate catalog/ stations/
         testerkit validate
     """
+    from testerkit.config_errors import ConfigError
+    from testerkit.store import (
+        scan_catalog_entries,
+        scan_fixtures,
+        scan_instrument_assets,
+        scan_parts,
+        scan_stations,
+    )
     from testerkit.validation import validate_yaml
 
     # Collect files
     files: list[Path] = []
+    project_errors: dict[Path, list[str]] = {}
     if paths:
         for p in paths:
             p = Path(p)
@@ -73,6 +82,27 @@ def validate(paths, file_type, as_json):
         project_yaml = Path.cwd() / "testerkit.yaml"
         if project_yaml.exists():
             files.append(project_yaml)
+        # Project-level checks: one id in two files, a project file shadowing a
+        # shipped definition. Profile checks run when testerkit.yaml loads.
+        root = Path.cwd()
+        for scan in (
+            scan_stations(project_root=root),
+            scan_fixtures(project_root=root),
+            scan_parts(project_root=root),
+            scan_instrument_assets(project_root=root),
+            scan_catalog_entries(project_root=root),
+        ):
+            for problem in scan.problems:
+                file = Path(problem.file).resolve()
+                if file.is_relative_to(root.resolve()):
+                    error = ConfigError(
+                        file=Path(problem.file),
+                        line=problem.line,
+                        field=problem.field,
+                        problem=problem.problem,
+                        fix=problem.fix,
+                    )
+                    project_errors.setdefault(file, []).append(str(error))
 
     if not files:
         if as_json:
@@ -88,6 +118,8 @@ def validate(paths, file_type, as_json):
     for f in files:
         rel = f.relative_to(Path.cwd()) if f.is_relative_to(Path.cwd()) else f
         errors = validate_yaml(f, file_type=file_type, catalog_dir=f.parent)
+        if not errors:
+            errors = project_errors.get(f.resolve(), [])
         if errors:
             if as_json:
                 json_results.append({"file": str(rel), "status": "FAIL", "errors": errors})
