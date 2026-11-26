@@ -271,8 +271,8 @@ ENTITY_TYPES = [
     "station",
     "part",
     "fixture",
-    "catalog",
-    "instrument_asset",
+    "instrument",
+    "asset",
     "run",
 ]
 # Everything except "run" (read-only test results) can be saved.
@@ -280,8 +280,8 @@ SAVEABLE_TYPES = [
     "station",
     "part",
     "fixture",
-    "catalog",
-    "instrument_asset",
+    "instrument",
+    "asset",
     "test",
 ]
 
@@ -311,12 +311,12 @@ def _list_entities(entity_type: str, project: str) -> dict[str, Any]:
         return list_stations_response(root).model_dump(mode="json")
     if entity_type == "part":
         return list_parts_response(root).model_dump(mode="json")
-    if entity_type == "instrument_asset":
+    if entity_type == "asset":
         return list_instrument_assets_response(root).model_dump(mode="json")
 
     handlers = {
         "fixture": _list_fixtures,
-        "catalog": _list_catalog_entries,
+        "instrument": _list_catalog_entries,
     }
     items, problems = handlers[entity_type](project)
     return {
@@ -377,8 +377,8 @@ def _get_entity(entity_type: str, id: str, project: str) -> dict[str, Any]:
         "station": _get_station,
         "part": _get_part,
         "fixture": _get_fixture,
-        "catalog": _get_catalog_entry,
-        "instrument_asset": _get_instrument_asset,
+        "instrument": _get_catalog_entry,
+        "asset": _get_instrument_asset,
         "run": _get_run,
     }
     try:
@@ -471,7 +471,7 @@ def _validate_against_schema(
 
     model = SCHEMA_MAP.get(cast(FileType, entity_type))
     if model is None:
-        return []  # No schema for this type (e.g. test, instrument)
+        return []  # No schema for this type (e.g. test)
 
     try:
         model.model_validate(content)
@@ -557,7 +557,7 @@ def _save_entity(
 
         return _save_generic_yaml(FixtureDefinition, save_fixture, "fixtures", id, content, project)
 
-    if entity_type == "catalog":
+    if entity_type == "instrument":
         from testerkit.models.catalog import InstrumentDefinition
         from testerkit.store import save_catalog_entry
 
@@ -565,7 +565,7 @@ def _save_entity(
             InstrumentDefinition, save_catalog_entry, "instruments", id, content, project
         )
 
-    if entity_type == "instrument_asset":
+    if entity_type == "asset":
         from testerkit.models.instrument_asset import InstrumentAssetFile
         from testerkit.store import save_instrument_asset
 
@@ -1712,8 +1712,8 @@ def schema_tool(yaml_type: str | None = None) -> dict[str, Any]:
     before saving it.
 
     Args:
-        yaml_type: A file type from SCHEMA_MAP (e.g. catalog, part,
-            station, fixture, instrument_asset, project).
+        yaml_type: A file type from SCHEMA_MAP (e.g. instrument, part,
+            station, fixture, asset, project).
             If None, returns the list of available types.
 
     Returns:

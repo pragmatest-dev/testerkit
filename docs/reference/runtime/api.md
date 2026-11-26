@@ -186,9 +186,7 @@ Every route is mounted under the `/api/` prefix. Field shapes for request / resp
 | Method | Path | Response model | Summary |
 |---|---|---|---|
 | `GET` | `/api/instruments/types` | `InstrumentTypesResponse` | List distinct instrument ``type`` values present in the catalog. |
-| `GET` | `/api/instruments/catalog/{entry_id}` | `InstrumentDefinition` | Get a catalog entry by type or ID. |
-| `GET` | `/api/instruments/assets` | `InstrumentAssetsResponse` | List instrument asset files (physical devices you own) and those that did not load. |
-| `GET` | `/api/instruments/assets/{asset_id}` | `InstrumentAssetFile` | Get an instrument asset by ID. |
+| `GET` | `/api/instruments/{id}` | `InstrumentDefinition` | Get an instrument definition by type or ID. |
 
 ### Metrics
 
@@ -233,6 +231,8 @@ Every route is mounted under the `/api/` prefix. Field shapes for request / resp
 |---|---|---|---|
 | `GET` | `/api/files/catalog` | `GenericObjectResponse` | List FileStore artifacts from the catalog (MCP-parity with ``testerkit_files``). |
 | `GET` | `/api/files` | — | Serve a FileStore artifact directly by ``file://`` URI. |
+| `GET` | `/api/assets` | `InstrumentAssetsResponse` | List instrument asset files (physical devices you own) and those that did not load. |
+| `GET` | `/api/assets/{asset_id}` | `InstrumentAssetFile` | Get an instrument asset by ID. |
 <!-- GENERATED:api-http-routes:end -->
 
 ### Response format

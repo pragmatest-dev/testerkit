@@ -172,7 +172,7 @@ class InstrumentTypesResponse(BaseModel):
 
 
 class InstrumentAssetsResponse(BaseModel):
-    """``GET /instruments/assets`` — physical-device asset files."""
+    """``GET /assets`` — physical-device asset files."""
 
     assets: list[dict[str, Any]]
     problems: list[ConfigProblem]

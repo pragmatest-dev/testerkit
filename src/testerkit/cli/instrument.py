@@ -1,4 +1,4 @@
-"""Instrument management commands."""
+"""Asset commands."""
 
 from __future__ import annotations
 
@@ -9,16 +9,16 @@ import click
 from testerkit.cli.root import main
 
 
-@main.group()
-def instrument():
-    """Instrument management commands."""
+@main.group("asset")
+def asset_group():
+    """Asset commands (the physical instruments you own)."""
     pass
 
 
-@instrument.command("list")
+@asset_group.command("list")
 @click.option("--json", "as_json", is_flag=True, help="Output as JSON")
 def instrument_list(as_json: bool):
-    """List all instrument configuration files."""
+    """List all asset files."""
     from testerkit.instruments.loader import find_instruments_dir
     from testerkit.store import load_instrument_files
 
@@ -61,11 +61,11 @@ def instrument_list(as_json: bool):
         click.echo(f"{inst_id:<25} {protocol:<10} {model:<30}")
 
 
-@instrument.command("show")
+@asset_group.command("show")
 @click.argument("instrument_id")
 @click.option("--json", "as_json", is_flag=True, help="Output as JSON")
 def instrument_show(instrument_id: str, as_json: bool):
-    """Show details for a specific instrument."""
+    """Show details for an asset."""
     from testerkit.instruments.loader import find_instruments_dir
     from testerkit.store import load_instrument_asset
 
@@ -123,7 +123,7 @@ def instrument_show(instrument_id: str, as_json: bool):
             click.echo(f"  Lab: {cal.lab}")
 
 
-@instrument.command("cal")
+@asset_group.command("cal")
 @click.argument("instrument_id")
 @click.option("--due", "due_date", help="Calibration due date (YYYY-MM-DD)")
 @click.option("--last", "last_cal", help="Last calibration date (YYYY-MM-DD)")
@@ -136,10 +136,10 @@ def instrument_cal(
     certificate: str | None,
     lab: str | None,
 ):
-    """Update calibration information for an instrument.
+    """Update calibration information for an asset.
 
     Example:
-        testerkit instrument cal keithley_dmm_001 --due 2025-12-15 --cert CAL-2025-001
+        testerkit asset cal keithley_dmm_001 --due 2025-12-15 --cert CAL-2025-001
     """
     from testerkit.instruments.loader import find_instruments_dir
     from testerkit.store import load_instrument_asset, save_instrument_asset

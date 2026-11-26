@@ -1,4 +1,4 @@
-"""Catalog commands."""
+"""Instrument definition commands."""
 
 from __future__ import annotations
 
@@ -9,13 +9,13 @@ import click
 from testerkit.cli.root import main
 
 
-@main.group()
-def catalog():
-    """Catalog commands."""
+@main.group("instrument")
+def instrument_group():
+    """Instrument definition commands."""
     pass
 
 
-@catalog.command("datasheet")
+@instrument_group.command("datasheet")
 @click.argument("yaml_path", type=click.Path(exists=True))
 @click.option(
     "-f",
@@ -27,11 +27,11 @@ def catalog():
 )
 @click.option("-o", "--output", "output", default=None, type=click.Path(), help="Output file path")
 def catalog_datasheet(yaml_path: str, fmt: str, output: str | None):
-    """Generate a formatted datasheet from a catalog YAML file.
+    """Generate a formatted datasheet from an instrument definition YAML file.
 
     Example:
 
-        testerkit catalog datasheet instruments/keysight/keysight_e8257d.yaml -o /tmp/e8257d.html
+        testerkit instrument datasheet instruments/keysight/keysight_e8257d.yaml -o /tmp/e8257d.html
     """
     from testerkit.reports.datasheet import generate_datasheet
 

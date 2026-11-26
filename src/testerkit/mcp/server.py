@@ -200,7 +200,7 @@ Do NOT guess field names — if the schema doesn't have it, don't use it.
 - `testerkit_project(action="save", type="part|station|test", id="...",
    content={{...}}, project=...)`
 - `testerkit_project(action="read", path="template:test", project=...)` — Get templates
-- `testerkit_schema(yaml_type="part|station|catalog|fixture")` — **Call FIRST**
+- `testerkit_schema(yaml_type="part|station|instrument|fixture")` — **Call FIRST**
 - `testerkit_discover()` — Scan for connected instruments
 - `testerkit_match(requirements=[...], project=...)` — Recommend catalog instruments
 - `testerkit_run(test="tests/test_x.py", station="...", serial="...", project=...)`
@@ -333,7 +333,7 @@ def create_mcp_server() -> FastMCP:
         Args:
             action: One of: init, list, get, save, read
             type: Entity type for list/get/save
-                (part, station, fixture, catalog, instrument_asset, run, test)
+                (part, station, fixture, instrument, asset, run, test)
             id: Entity ID for get/save
             path: Path for init/read actions
             content: Content dict for save action
@@ -472,8 +472,8 @@ def create_mcp_server() -> FastMCP:
         source of truth for field names, types, enums, and structure.
 
         Args:
-            yaml_type: A file type (e.g. catalog, part, station,
-                fixture, instrument_asset, project). Omit to list available types.
+            yaml_type: A file type (e.g. instrument, part, station,
+                fixture, asset, project). Omit to list available types.
 
         Returns:
             JSON Schema for the requested YAML type.

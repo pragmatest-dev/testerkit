@@ -18,6 +18,39 @@ After install, `testerkit` is on `$PATH`.
 ## Commands
 
 <!-- GENERATED:cli-commands:start -->
+### `testerkit asset` (group) {#cli-asset}
+
+Asset commands (the physical instruments you own).
+
+#### `testerkit asset cal` {#cli-asset-cal}
+
+Update calibration information for an asset.
+
+| Argument / option | Type | Description |
+|---|---|---|
+| `INSTRUMENT_ID` | `text` |  |
+| `--due` | `text` | Calibration due date (YYYY-MM-DD) |
+| `--last` | `text` | Last calibration date (YYYY-MM-DD) |
+| `--cert` | `text` | Certificate number |
+| `--lab` | `text` | Calibration lab name |
+
+#### `testerkit asset list` {#cli-asset-list}
+
+List all asset files.
+
+| Argument / option | Type | Description |
+|---|---|---|
+| `--json` | `flag` | Output as JSON |
+
+#### `testerkit asset show` {#cli-asset-show}
+
+Show details for an asset.
+
+| Argument / option | Type | Description |
+|---|---|---|
+| `INSTRUMENT_ID` | `text` |  |
+| `--json` | `flag` | Output as JSON |
+
 ### `testerkit benchmark` {#cli-benchmark}
 
 Measure this machine's per-store performance.
@@ -28,20 +61,6 @@ Measure this machine's per-store performance.
 | `--rounds` | `integer` | Timed rounds per case (override) |
 | `-o`/`--output` | `text` | Directory for the result folder  *(default: `.benchmarks`)* |
 | `--no-save` | `flag` | Print the summary but don't write a result folder |
-
-### `testerkit catalog` (group) {#cli-catalog}
-
-Catalog commands.
-
-#### `testerkit catalog datasheet` {#cli-catalog-datasheet}
-
-Generate a formatted datasheet from a catalog YAML file.
-
-| Argument / option | Type | Description |
-|---|---|---|
-| `YAML_PATH` | `path` |  |
-| `-f`/`--format` | `{html, pdf}` | Output format (default: html)  *(default: `html`)* |
-| `-o`/`--output` | `path` | Output file path |
 
 ### `testerkit connect` {#cli-connect}
 
@@ -315,36 +334,17 @@ Initialize a new TesterKit project.
 
 ### `testerkit instrument` (group) {#cli-instrument}
 
-Instrument management commands.
+Instrument definition commands.
 
-#### `testerkit instrument cal` {#cli-instrument-cal}
+#### `testerkit instrument datasheet` {#cli-instrument-datasheet}
 
-Update calibration information for an instrument.
-
-| Argument / option | Type | Description |
-|---|---|---|
-| `INSTRUMENT_ID` | `text` |  |
-| `--due` | `text` | Calibration due date (YYYY-MM-DD) |
-| `--last` | `text` | Last calibration date (YYYY-MM-DD) |
-| `--cert` | `text` | Certificate number |
-| `--lab` | `text` | Calibration lab name |
-
-#### `testerkit instrument list` {#cli-instrument-list}
-
-List all instrument configuration files.
+Generate a formatted datasheet from an instrument definition YAML file.
 
 | Argument / option | Type | Description |
 |---|---|---|
-| `--json` | `flag` | Output as JSON |
-
-#### `testerkit instrument show` {#cli-instrument-show}
-
-Show details for a specific instrument.
-
-| Argument / option | Type | Description |
-|---|---|---|
-| `INSTRUMENT_ID` | `text` |  |
-| `--json` | `flag` | Output as JSON |
+| `YAML_PATH` | `path` |  |
+| `-f`/`--format` | `{html, pdf}` | Output format (default: html)  *(default: `html`)* |
+| `-o`/`--output` | `path` | Output file path |
 
 ### `testerkit mcp` (group) {#cli-mcp}
 

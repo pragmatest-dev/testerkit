@@ -903,22 +903,22 @@ def create_api_router() -> APIRouter:
         types = {entry.type for entry in scan.items if entry.type}
         return {"instrument_types": sorted(types), "problems": scan.problems}
 
-    @router.get("/instruments/catalog/{entry_id}", response_model=InstrumentDefinition)
-    def get_catalog_entry(entry_id: str):
-        """Get a catalog entry by type or ID."""
+    @router.get("/instruments/{id}", response_model=InstrumentDefinition)
+    def get_catalog_entry(id: str):
+        """Get an instrument definition by type or ID."""
         from testerkit.store import get_catalog_entry as store_get_catalog_entry
 
-        result = store_get_catalog_entry(entry_id)
+        result = store_get_catalog_entry(id)
         if not result:
-            raise HTTPException(status_code=404, detail=f"Catalog entry '{entry_id}' not found")
+            raise HTTPException(status_code=404, detail=f"Catalog entry '{id}' not found")
         return result
 
-    @router.get("/instruments/assets", response_model=InstrumentAssetsResponse)
+    @router.get("/assets", response_model=InstrumentAssetsResponse)
     def list_instrument_assets():
         """List instrument asset files (physical devices you own) and those that did not load."""
         return list_instrument_assets_response()
 
-    @router.get("/instruments/assets/{asset_id}", response_model=InstrumentAssetFile)
+    @router.get("/assets/{asset_id}", response_model=InstrumentAssetFile)
     def get_instrument_asset(asset_id: str):
         """Get an instrument asset by ID."""
         from testerkit.store import get_instrument_asset

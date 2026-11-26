@@ -1,0 +1,57 @@
+"""MCP tool kinds follow the folders (N-5): ``instrument`` and ``asset``."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from testerkit.mcp import tools as mcp_tools
+
+
+def _write(root: Path, rel: str, text: str) -> None:
+    path = root / rel
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text)
+
+
+@pytest.mark.parametrize(
+    ("kind", "content", "bad_key"),
+    [
+        (
+            "instrument",
+            {"name": "d1", "manufacturer": "Acme", "model": "M1", "type": "dmm", "bogus_key": 1},
+            "bogus_key",
+        ),
+        ("asset", {"protocol": "visa", "bogus_key": 1}, "bogus_key"),
+    ],
+)
+def test_save_validates_against_the_kind_schema(tmp_path, kind, content, bad_key):
+    result = mcp_tools.testerkit_tool(
+        action="save", type=kind, id="x1", content=content, project=str(tmp_path)
+    )
+
+    assert result["success"] is False
+    assert any(bad_key in err for err in result["errors"])
+    assert result["schema"]
+
+
+def test_list_and_get_use_the_kind_names(tmp_path, monkeypatch):
+    _write(tmp_path, "instruments/d1.yaml", "manufacturer: Acme\nmodel: M1\nname: d1\ntype: dmm\n")
+    _write(tmp_path, "assets/a1.yaml", "id: a1\nprotocol: visa\n")
+    monkeypatch.chdir(tmp_path)
+
+    instruments = mcp_tools.testerkit_tool(action="list", type="instrument", project=str(tmp_path))
+    assets = mcp_tools.testerkit_tool(action="list", type="asset", project=str(tmp_path))
+    got = mcp_tools.testerkit_tool(action="get", type="asset", id="a1", project=str(tmp_path))
+
+    assert "d1" in [i["id"] for i in instruments["items"]]
+    assert [a["id"] for a in assets["assets"]] == ["a1"]
+    assert got["id"] == "a1"
+
+
+@pytest.mark.parametrize("old", ["catalog", "instrument_asset"])
+def test_old_kind_names_are_unknown(tmp_path, old):
+    result = mcp_tools.testerkit_tool(action="list", type=old, project=str(tmp_path))
+
+    assert "Unknown type" in result["error"]

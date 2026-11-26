@@ -1462,7 +1462,7 @@ Request body for saving an entity via the unified save endpoint.
 
 #### `InstrumentAssetsResponse` {#model-instrumentassetsresponse}
 
-``GET /instruments/assets`` — physical-device asset files.
+``GET /assets`` — physical-device asset files.
 
 | Field | Type | Default |
 |---|---|---|

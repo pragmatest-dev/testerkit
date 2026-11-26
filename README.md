@@ -157,7 +157,7 @@ testerkit station init             # Interactive station setup
 testerkit new-test <name>          # Scaffold a test file
 testerkit serve [--reload]         # Operator UI
 testerkit runs / show <id>         # Results
-testerkit instrument list / show   # Instrument inventory
+testerkit asset list / show        # Instrument inventory
 testerkit mcp serve                # MCP server
 testerkit setup <tool>             # AI tool integration
 ```

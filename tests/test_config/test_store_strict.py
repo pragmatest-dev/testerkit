@@ -572,7 +572,7 @@ class TestHttpAndMcp:
         _write(tmp_path, "instruments/c1.yaml", _CATALOG.format(id="c1"))
         monkeypatch.chdir(tmp_path)
 
-        for url in ("/api/stations/good", "/api/parts/p1", "/api/instruments/catalog/c1"):
+        for url in ("/api/stations/good", "/api/parts/p1", "/api/instruments/c1"):
             response = api_client.get(url)
             assert response.status_code == 200, url
             assert "id" not in response.json()
@@ -651,10 +651,10 @@ class TestMcpAndHttpAgreeOnBrokenDefinitions:
                 "/api/parts/bad",
             ),
             (
-                "catalog",
+                "instrument",
                 "instruments/bad.yaml",
                 "manufacturer: Acme\nmodel: M1\nname: bad\ntype: dmm\nbogus_key: 1\n",
-                "/api/instruments/catalog/bad",
+                "/api/instruments/bad",
             ),
         ],
     )
