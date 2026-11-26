@@ -28,6 +28,7 @@ CHAPTERS: tuple[str, ...] = (
     "07-profiles",
     "08-waveform-evidence",
     "10-artifacts-and-byte-streams",
+    "12-parallel-sites",
 )
 
 
