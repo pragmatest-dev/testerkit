@@ -344,7 +344,7 @@ class TestCatalogChannelParsing:
 
         from testerkit.store import load_catalog_entry
 
-        catalog_path = Path("catalog/keysight_e36312a.yaml")
+        catalog_path = Path("instruments/keysight_e36312a.yaml")
         if not catalog_path.exists():
             return  # Skip if catalog not available
 

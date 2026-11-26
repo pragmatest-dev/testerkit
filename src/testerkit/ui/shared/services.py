@@ -82,7 +82,7 @@ from testerkit.store import (
 from testerkit.store import (
     save_station_type as store_save_station_type,
 )
-from testerkit.utils.paths import get_instrument_paths
+from testerkit.utils.paths import get_asset_paths
 
 # -----------------------------------------------------------------------------
 # Part Services
@@ -441,7 +441,7 @@ def load_catalog_entry_by_type(instrument_type: str):
 
 
 def save_catalog_entry(instrument_type: str, data: dict) -> None:
-    """Save a catalog entry to catalog/."""
+    """Save a catalog entry to instruments/."""
     inst = data.get("instrument", {})
     entry = InstrumentDefinition.model_validate(
         {
@@ -668,7 +668,7 @@ def resolve_station_instrument_records(station_id: str) -> dict:
         return {}
 
     all_instrument_files: dict = {}
-    for instruments_dir in get_instrument_paths():
+    for instruments_dir in get_asset_paths():
         all_instrument_files.update(load_instrument_files(instruments_dir))
 
     return resolve_station_instruments(config, all_instrument_files)
@@ -679,7 +679,7 @@ def create_catalog_entry(
     name: str,
     description: str = "",
 ):
-    """Create a new catalog entry in catalog/."""
+    """Create a new catalog entry in instruments/."""
     return store_create_catalog_entry(instrument_type, name, description)
 
 

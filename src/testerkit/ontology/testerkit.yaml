@@ -80,7 +80,7 @@
 #
 # CATEGORY VOCABULARY:
 #   definition       YAML-authored on disk — parts/, stations/, fixtures/,
-#                    catalog/, instruments/, testerkit.yaml.
+#                    instruments/, assets/, testerkit.yaml.
 #   primitive        Reusable Pydantic shape — not authored on its own;
 #                    appears as a sub-field of definitions.
 #   config-overlay   Layered config applied at run time (markers, sidecars,
@@ -300,7 +300,7 @@ concepts:
       can do. Channels, attributes, and a list of InstrumentCapability
       entries. Tier 1 of (catalog → asset → record).
     model: testerkit.models.catalog.InstrumentDefinition
-    authored_at: catalog/**/*.yaml
+    authored_at: instruments/**/*.yaml
     docs: docs/reference/catalog/schema.md
     relationships:
       - { kind: offers,  target: channel_topology }
@@ -314,7 +314,7 @@ concepts:
       physical device (serial, calibration) referencing a catalog entry.
       Tier 2 of (catalog → asset → record).
     model: testerkit.models.instrument_asset.InstrumentAssetFile
-    authored_at: instruments/*.yaml
+    authored_at: assets/*.yaml
     relationships:
       - { kind: references, target: instrument_catalog_entry }   # catalog_ref
       - { kind: identifies,  target: instrument_info }

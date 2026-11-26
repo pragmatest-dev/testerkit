@@ -70,8 +70,8 @@ def _find_directory(dirname: str, start_path: Path | None = None) -> Path | None
 
 
 def find_instruments_dir(start_path: Path | None = None) -> Path | None:
-    """Find instruments/ directory by searching up from start path."""
-    return _find_directory("instruments", start_path)
+    """Find the assets/ directory by searching up from start path."""
+    return _find_directory("assets", start_path)
 
 
 def find_stations_dir(start_path: Path | None = None) -> Path | None:

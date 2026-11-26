@@ -53,7 +53,7 @@ def test_parse_parameter_without_specs():
 
 def test_parse_34461a_ac_voltage_bands():
     """Real catalog entry round-trip: 34461A ac_voltage has frequency bands."""
-    catalog_dir = Path(__file__).resolve().parents[2] / "catalog"
+    catalog_dir = Path(__file__).resolve().parents[2] / "instruments"
     path = catalog_dir / "keysight_34461a.yaml"
     if not path.exists():
         return  # Skip if catalog not present

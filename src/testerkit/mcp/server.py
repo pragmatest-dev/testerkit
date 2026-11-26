@@ -217,7 +217,7 @@ Do NOT guess field names — if the schema doesn't have it, don't use it.
 5. **mock_config** in station for default mock values
 6. **Create BOTH test files** — .py AND config.yaml
 7. **_mock in config.yaml** — Per-test/per-vector mock values
-8. **catalog_ref** on instruments resolves capabilities from catalog/
+8. **catalog_ref** on instruments resolves capabilities from instruments/
 9. **Choice format**: ALWAYS use numbered lists (1, 2, 3). NEVER use letter codes.
 """
 

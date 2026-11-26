@@ -139,8 +139,10 @@ class TestInitProject:
         project = tmp_path / "proj"
         project.mkdir()
         init_project(project, git=False)
-        for d in ["parts", "stations", "fixtures", "instruments", "tests"]:
+        for d in ["parts", "stations", "fixtures", "tests"]:
             assert (project / d).is_dir(), f"Missing directory: {d}"
+        for d in ["instruments", "assets"]:
+            assert not (project / d).exists(), f"Unexpected directory: {d}"
 
     def test_creates_testerkit_yaml(self, tmp_path):
         project = tmp_path / "proj"

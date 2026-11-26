@@ -173,6 +173,7 @@ _DEAD_TOKEN_PATTERNS: dict[str, re.Pattern[str]] = {
     "pre-rename 'slot' terminology": re.compile(r"\bslot\b"),
     "deleted monolith skill name": re.compile(r"name:\s*testerkit-skills\b"),
     "definition 'id:' line (the file name is the id)": re.compile(r"^id:", re.MULTILINE),
+    "retired 'catalog/' folder (now instruments/)": re.compile(r"(?<![\w/])catalog/"),
 }
 
 

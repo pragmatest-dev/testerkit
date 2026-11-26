@@ -9,7 +9,7 @@ from click.testing import CliRunner
 import testerkit
 from testerkit.cli.validate import validate
 
-_SHIPPED = Path(testerkit.__file__).parent / "catalog" / "generic" / "generic_dmm.yaml"
+_SHIPPED = Path(testerkit.__file__).parent / "instruments" / "generic_dmm.yaml"
 
 
 def _write(root: Path, rel: str, text: str) -> Path:
@@ -40,12 +40,12 @@ def test_two_station_files_with_one_id_fail(tmp_path, monkeypatch):
 
 
 def test_project_catalog_file_shadowing_a_shipped_definition_fails(tmp_path, monkeypatch):
-    _write(tmp_path, "catalog/generic_dmm.yaml", _SHIPPED.read_text())
+    _write(tmp_path, "instruments/generic_dmm.yaml", _SHIPPED.read_text())
 
     code, output = _validate(tmp_path, monkeypatch)
 
     assert code == 1
-    assert "catalog/generic_dmm.yaml FAIL" in output
+    assert "instruments/generic_dmm.yaml FAIL" in output
     assert "also defined in" in output
 
 

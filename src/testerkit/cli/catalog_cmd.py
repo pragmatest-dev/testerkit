@@ -31,7 +31,7 @@ def catalog_datasheet(yaml_path: str, fmt: str, output: str | None):
 
     Example:
 
-        testerkit catalog datasheet catalog/keysight/keysight_e8257d.yaml -o /tmp/e8257d.html
+        testerkit catalog datasheet instruments/keysight/keysight_e8257d.yaml -o /tmp/e8257d.html
     """
     from testerkit.reports.datasheet import generate_datasheet
 

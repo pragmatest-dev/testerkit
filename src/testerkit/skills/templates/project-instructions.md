@@ -9,7 +9,7 @@ Entity-aligned folders contain YAML configuration files:
 - `stations/` — Bench configurations (instruments + roles); `stations/types/` for abstract station-type templates
 - `fixtures/` — UUT-pin to instrument-channel routing
 - `profiles/` — Named bundles of session-level overrides (limits, sweeps, fixture, station_type)
-- `catalog/` — Instrument capability definitions
+- `instruments/` — Instrument capability definitions
 
 Code folders contain Python scripts:
 - `tests/` — pytest test files (with optional `<test_file>.yaml` sidecars next to each test file)

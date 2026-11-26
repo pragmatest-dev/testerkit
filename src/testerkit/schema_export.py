@@ -55,10 +55,10 @@ SCHEMA_MAP: dict[FileType, type[BaseModel]] = {
 GLOB_MAP: dict[FileType, list[str]] = {
     "project": ["testerkit.yaml"],
     "part": ["parts/**/*.yaml"],
-    "catalog": ["catalog/**/*.yaml"],
+    "catalog": ["instruments/**/*.yaml"],
     "station": ["stations/**/*.yaml"],
     "fixture": ["fixtures/**/*.yaml"],
-    "instrument_asset": ["instruments/**/*.yaml"],
+    "instrument_asset": ["assets/**/*.yaml"],
     "profile": ["profiles/**/*.yaml"],
     "sidecar": ["tests/**/test_*.yaml"],
 }

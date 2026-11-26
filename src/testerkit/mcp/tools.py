@@ -562,7 +562,7 @@ def _save_entity(
         from testerkit.store import save_catalog_entry
 
         return _save_generic_yaml(
-            InstrumentDefinition, save_catalog_entry, "catalog", id, content, project
+            InstrumentDefinition, save_catalog_entry, "instruments", id, content, project
         )
 
     if entity_type == "instrument_asset":
@@ -570,7 +570,7 @@ def _save_entity(
         from testerkit.store import save_instrument_asset
 
         return _save_generic_yaml(
-            InstrumentAssetFile, save_instrument_asset, "instruments", id, content, project
+            InstrumentAssetFile, save_instrument_asset, "assets", id, content, project
         )
 
     return _save_test(id, content, project)

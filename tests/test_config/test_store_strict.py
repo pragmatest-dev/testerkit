@@ -12,6 +12,7 @@ from click.testing import CliRunner
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+import testerkit
 from testerkit.api.app import create_api_router
 from testerkit.cli.validate import validate
 from testerkit.config_errors import USEFIXTURES_FIX, USEFIXTURES_PROBLEM, ConfigError
@@ -117,7 +118,7 @@ class TestStrictLoading:
             assert "give it a new file name and `base: <id>`" in text
 
     def test_project_catalog_entry_named_like_a_shipped_one_raises(self, tmp_path):
-        shadow = _write(tmp_path, "catalog/generic_dmm.yaml", _CATALOG.format(id="generic_dmm"))
+        shadow = _write(tmp_path, "instruments/generic_dmm.yaml", _CATALOG.format(id="generic_dmm"))
 
         for call in (
             lambda: list_catalog_entries(project_root=tmp_path),
@@ -133,7 +134,7 @@ class TestStrictLoading:
     def test_project_catalog_entry_can_base_on_a_shipped_one(self, tmp_path):
         _write(
             tmp_path,
-            "catalog/bench_dmm.yaml",
+            "instruments/bench_dmm.yaml",
             "base: generic_dmm\nmodel: Bench DMM\nname: Bench DMM\n",
         )
 
@@ -144,24 +145,24 @@ class TestStrictLoading:
         assert entry.capabilities, "capabilities come from the shipped base"
 
     def test_broken_catalog_file_raises(self, tmp_path):
-        bad = _write(tmp_path, "catalog/bad.yaml", "manufacturer: Acme\n")
+        bad = _write(tmp_path, "instruments/bad.yaml", "manufacturer: Acme\n")
 
         with pytest.raises(ConfigError) as err:
             list_catalog_entries(project_root=tmp_path)
         assert err.value.file == bad
 
         with pytest.raises(ConfigError):
-            load_catalog_from_directory(tmp_path / "catalog")
+            load_catalog_from_directory(tmp_path / "instruments")
 
     def test_broken_instrument_asset_raises(self, tmp_path):
-        bad = _write(tmp_path, "instruments/bad.yaml", "id: bad\nbogus_key: 1\n")
+        bad = _write(tmp_path, "assets/bad.yaml", "id: bad\nbogus_key: 1\n")
 
         with pytest.raises(ConfigError) as err:
             list_instrument_assets(project_root=tmp_path)
         assert err.value.file == bad
 
         with pytest.raises(ConfigError):
-            load_instrument_files(tmp_path / "instruments")
+            load_instrument_files(tmp_path / "assets")
 
 
 class TestOneErrorPath:
@@ -223,9 +224,9 @@ class TestOneErrorPath:
         assert variant.id == "variant"
 
     def test_catalog_variant_search_skips_a_broken_sibling(self, tmp_path):
-        base = _write(tmp_path, "catalog/dmm.yaml", _CATALOG.format(id="dmm"))
-        _write(tmp_path, "catalog/broken.yaml", "name: a\nname: b\n")
-        variant = _write(tmp_path, "catalog/dmm_plus.yaml", "base: dmm\nname: plus\n")
+        base = _write(tmp_path, "instruments/dmm.yaml", _CATALOG.format(id="dmm"))
+        _write(tmp_path, "instruments/broken.yaml", "name: a\nname: b\n")
+        variant = _write(tmp_path, "instruments/dmm_plus.yaml", "base: dmm\nname: plus\n")
 
         assert _find_catalog_variants(base) == [variant]
 
@@ -237,7 +238,7 @@ class TestFileNameIsTheId:
             ("stations/s1.yaml", "id: s1\nname: s1\n", get_station),
             ("parts/p1.yaml", "id: p1\nname: p1\ncharacteristics: {}\n", get_part),
             (
-                "catalog/c1.yaml",
+                "instruments/c1.yaml",
                 "id: c1\nmanufacturer: Acme\nmodel: M1\nname: c1\ntype: dmm\n",
                 get_catalog_entry,
             ),
@@ -403,13 +404,13 @@ class TestBrowsingScans:
         assert all("also defined in" in p.problem for p in scan.problems)
 
     def test_catalog_scan_flags_the_project_and_the_shipped_file(self, tmp_path):
-        shadow = _write(tmp_path, "catalog/generic_dmm.yaml", _CATALOG.format(id="generic_dmm"))
+        shadow = _write(tmp_path, "instruments/generic_dmm.yaml", _CATALOG.format(id="generic_dmm"))
 
         scan = scan_catalog_entries(project_root=tmp_path)
 
-        flagged = {Path(p.file).parent.name + "/" + Path(p.file).name for p in scan.problems}
-        assert f"catalog/{shadow.name}" in flagged
-        assert "generic/generic_dmm.yaml" in flagged
+        flagged = {Path(p.file) for p in scan.problems}
+        assert shadow in flagged
+        assert Path(testerkit.__file__).parent / "instruments" / "generic_dmm.yaml" in flagged
         assert "generic_dmm" not in {e.id for e in scan.items}
 
     def test_broken_profile_file_is_a_problem(self, tmp_path):
@@ -568,7 +569,7 @@ class TestHttpAndMcp:
     def test_get_one_definition_is_200_without_an_id_key(self, api_client, tmp_path, monkeypatch):
         _write(tmp_path, "stations/good.yaml", _STATION.format(id="good"))
         _write(tmp_path, "parts/p1.yaml", _PART.format(id="p1"))
-        _write(tmp_path, "catalog/c1.yaml", _CATALOG.format(id="c1"))
+        _write(tmp_path, "instruments/c1.yaml", _CATALOG.format(id="c1"))
         monkeypatch.chdir(tmp_path)
 
         for url in ("/api/stations/good", "/api/parts/p1", "/api/instruments/catalog/c1"):
@@ -651,7 +652,7 @@ class TestMcpAndHttpAgreeOnBrokenDefinitions:
             ),
             (
                 "catalog",
-                "catalog/bad.yaml",
+                "instruments/bad.yaml",
                 "manufacturer: Acme\nmodel: M1\nname: bad\ntype: dmm\nbogus_key: 1\n",
                 "/api/instruments/catalog/bad",
             ),
@@ -695,7 +696,7 @@ class TestMcpAndHttpAgreeOnBrokenDefinitions:
     def test_discover_with_a_broken_catalog_file_returns_the_problem_object(
         self, tmp_path, monkeypatch
     ):
-        _write(tmp_path, "catalog/bad.yaml", "name: bad\nbogus_key: 1\n")
+        _write(tmp_path, "instruments/bad.yaml", "name: bad\nbogus_key: 1\n")
         monkeypatch.chdir(tmp_path)
 
         result = mcp_tools.discover_tool(protocols=[])
@@ -705,7 +706,7 @@ class TestMcpAndHttpAgreeOnBrokenDefinitions:
     def test_instrument_types_with_a_broken_file_is_200_with_problems(
         self, api_client, tmp_path, monkeypatch
     ):
-        bad = _write(tmp_path, "catalog/bad.yaml", "name: bad\nbogus_key: 1\n")
+        bad = _write(tmp_path, "instruments/bad.yaml", "name: bad\nbogus_key: 1\n")
         monkeypatch.chdir(tmp_path)
 
         response = api_client.get("/api/instruments/types")

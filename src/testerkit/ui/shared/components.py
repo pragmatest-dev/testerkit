@@ -1884,7 +1884,6 @@ _LIST_PAGE_BY_FOLDER = {
     "fixtures": "/fixtures",
     "profiles": "/profiles",
     "instruments": "/instruments",
-    "catalog": "/instruments",
 }
 
 

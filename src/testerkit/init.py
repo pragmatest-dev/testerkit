@@ -85,7 +85,6 @@ def init_project(
             "parts",
             "stations",
             "fixtures",
-            "instruments",
             "tests",
             "reports",
         ]
@@ -584,35 +583,6 @@ def _create_starter_files(path: Path) -> list[str]:
         )
         fixture_file.write_text(comment_header + dump_yaml(fixture_content))
         created_files.append("fixtures/example_fixture.yaml")
-
-    # Create instruments/ asset files. The asset ``id`` must equal the
-    # station's instrument role — resolve_station_instruments() joins
-    # station instruments to asset files by role via a dict keyed on
-    # asset.id (see load_instrument_files() in store.py), so an id that
-    # doesn't match the role never joins and the asset's info/calibration
-    # sit inert.
-    for role in ["psu", "dmm"]:
-        inst_file = path / "instruments" / f"{role}.yaml"
-        if not inst_file.exists():
-            inst_content = {
-                "id": role,
-                "protocol": "visa",
-                "driver": "testerkit.instruments.visa.VisaInstrument",
-                "resource": f"TCPIP::192.168.1.{100 if role == 'psu' else 101}::INSTR",
-                "info": {
-                    "manufacturer": "Generic",
-                    "model": role.upper(),
-                    "serial": f"SIM-{role.upper()}-001",
-                },
-                "calibration": {
-                    "due_date": "2027-01-01",
-                    "last_cal": "2026-01-01",
-                    "certificate": f"CAL-{role.upper()}-2026-001",
-                    "lab": "In-house",
-                },
-            }
-            inst_file.write_text(dump_yaml(inst_content))
-            created_files.append(f"instruments/{role}.yaml")
 
     # Create tests/test_example.py
     test_file = path / "tests" / "test_example.py"

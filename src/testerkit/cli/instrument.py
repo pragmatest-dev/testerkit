@@ -27,7 +27,7 @@ def instrument_list(as_json: bool):
         if as_json:
             click.echo("[]")
         else:
-            click.echo("No instruments/ directory found")
+            click.echo("No assets/ directory found")
         return
 
     instruments = load_instrument_files(instruments_dir)
@@ -71,7 +71,7 @@ def instrument_show(instrument_id: str, as_json: bool):
 
     instruments_dir = find_instruments_dir()
     if not instruments_dir:
-        click.echo("No instruments/ directory found", err=True)
+        click.echo("No assets/ directory found", err=True)
         raise SystemExit(1)
 
     inst_file = instruments_dir / f"{instrument_id}.yaml"
@@ -146,7 +146,7 @@ def instrument_cal(
 
     instruments_dir = find_instruments_dir()
     if not instruments_dir:
-        click.echo("No instruments/ directory found", err=True)
+        click.echo("No assets/ directory found", err=True)
         raise SystemExit(1)
 
     inst_file = instruments_dir / f"{instrument_id}.yaml"

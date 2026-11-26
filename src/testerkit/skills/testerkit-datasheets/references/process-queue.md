@@ -1,5 +1,5 @@
 ---
-description: Process ALL pending entries in catalog/QUEUE.md using the catalog pipeline (`references/catalog-pipeline.md`) for each one.
+description: Process ALL pending entries in instruments/QUEUE.md using the catalog pipeline (`references/catalog-pipeline.md`) for each one.
 ---
 
 # Process Catalog Queue
@@ -15,7 +15,7 @@ Autonomously process every pending entry in the catalog queue.
 
 <loop>
 
-<step id="1">Read catalog/QUEUE.md</step>
+<step id="1">Read instruments/QUEUE.md</step>
 
 <step id="2">Find the first entry with status pending or pending:redo</step>
 
@@ -24,12 +24,12 @@ Autonomously process every pending entry in the catalog queue.
 <step id="4">Extract the id and pdf columns from that row</step>
 
 <step id="5">
-If pending:redo → delete the existing YAML at catalog/{path matching id}.yaml so the skill starts fresh.
+If pending:redo → delete the existing YAML at instruments/{path matching id}.yaml so the skill starts fresh.
 </step>
 
 <step id="6">
 Run the catalog pipeline (`references/catalog-pipeline.md`) on that entry, with:
-pdf = the entry's `{pdf_column}`, output = catalog/{vendor}/{id_column}.yaml
+pdf = the entry's `{pdf_column}`, output = instruments/{vendor}/{id_column}.yaml
 </step>
 
 <step id="7">

@@ -18,7 +18,8 @@ class ResourceType(StrEnum):
 
     PARTS = "parts"  # Part YAML files
     STATIONS = "stations"  # Station configurations
-    INSTRUMENTS = "instruments"  # Instrument library definitions
+    INSTRUMENTS = "instruments"  # Instrument definitions
+    ASSETS = "assets"  # Physical-unit asset files
     FIXTURES = "fixtures"  # Test fixture definitions
     TESTS = "tests"  # Test configurations
 
@@ -66,8 +67,13 @@ def get_station_paths(project_root: Path | None = None) -> list[Path]:
 
 
 def get_instrument_paths(project_root: Path | None = None) -> list[Path]:
-    """Get search paths for instrument library."""
+    """Get search paths for instrument definitions."""
     return get_search_paths(ResourceType.INSTRUMENTS, project_root)
+
+
+def get_asset_paths(project_root: Path | None = None) -> list[Path]:
+    """Get search paths for instrument asset files."""
+    return get_search_paths(ResourceType.ASSETS, project_root)
 
 
 def get_fixture_paths(project_root: Path | None = None) -> list[Path]:

@@ -16,7 +16,7 @@ from testerkit.reports.datasheet import (
 )
 from testerkit.store import load_catalog_entry
 
-CATALOG_DIR = Path(__file__).parent.parent / "src" / "testerkit" / "catalog" / "generic"
+CATALOG_DIR = Path(__file__).parent.parent / "src" / "testerkit" / "instruments"
 
 
 class TestFmtSi:

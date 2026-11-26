@@ -33,7 +33,7 @@ def station_init(station_id: str, name: str, location: str | None):
 
     # Create directories
     stations_dir = Path("stations")
-    instruments_dir = Path("instruments")
+    instruments_dir = Path("assets")
     stations_dir.mkdir(exist_ok=True)
     instruments_dir.mkdir(exist_ok=True)
 

@@ -92,7 +92,7 @@ identical family — the variant overrides just those sections.
 
 ```bash
 testerkit validate parts/buck_3v3.yaml
-testerkit validate                         # scans parts/, stations/, fixtures/, catalog/
+testerkit validate                         # scans parts/, stations/, fixtures/, instruments/
 ```
 
 MCP equivalent (agent writing on the user's behalf) — call the schema before

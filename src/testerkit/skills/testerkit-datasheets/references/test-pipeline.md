@@ -154,7 +154,7 @@ Handle responses:
 - **Generic type** (e.g., "some DMM", "a power supply") → Use generic_dmm, generic_psu, etc.
 - **Nothing yet** → Use generics for all required types, explain this is for planning/mocking
 
-Generic instruments are in src/testerkit/catalog/generic/:
+Generic instruments are in src/testerkit/instruments/:
 - generic_dmm, generic_psu, generic_oscilloscope, generic_eload
 
 These provide baseline capabilities sufficient for mocked testing and test development.

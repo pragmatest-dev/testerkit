@@ -40,9 +40,9 @@ def validate(paths, file_type, as_json):
     If no paths given, scans standard directories in the current project.
 
     Examples:
-        testerkit validate catalog/keysight_34461a.yaml
-        testerkit validate instruments/ --type instrument_asset
-        testerkit validate catalog/ stations/
+        testerkit validate instruments/keysight_34461a.yaml
+        testerkit validate assets/ --type instrument_asset
+        testerkit validate instruments/ stations/
         testerkit validate
     """
     from testerkit.config_errors import ConfigError
@@ -68,11 +68,11 @@ def validate(paths, file_type, as_json):
     else:
         # Auto-scan standard directories
         scan_dirs = [
-            "catalog",
+            "instruments",
+            "assets",
             "parts",
             "stations",
             "fixtures",
-            "instruments",
         ]
         for dirname in scan_dirs:
             d = Path.cwd() / dirname

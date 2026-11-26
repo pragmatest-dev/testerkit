@@ -9,7 +9,7 @@ from testerkit.models.capability import CATALOG_SCHEMA_VERSION
 from testerkit.models.enums import Direction, MeasurementFunction
 from testerkit.store import load_catalog_entry, load_catalog_from_directory
 
-CATALOG_DIR = Path(__file__).parent.parent.parent / "src" / "testerkit" / "catalog" / "generic"
+CATALOG_DIR = Path(__file__).parent.parent.parent / "src" / "testerkit" / "instruments"
 
 
 class TestSchemaVersion:

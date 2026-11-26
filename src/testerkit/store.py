@@ -77,8 +77,8 @@ from testerkit.models.station import StationDefinition, StationType
 from testerkit.models.test_config import FixtureDefinition
 from testerkit.utils.paths import (
     _resolve_root,
+    get_asset_paths,
     get_fixture_paths,
-    get_instrument_paths,
     get_part_paths,
     get_station_paths,
 )
@@ -284,6 +284,18 @@ def read_yaml_line(path: Path, key_path: list[str | int]) -> int | None:
     return None if node is None else node.start_mark.line + 1
 
 
+def _in_instruments_folder(path: Path) -> bool:
+    """True when *path* is under the project's ``instruments/`` folder or the shipped one."""
+    resolved = path.resolve()
+    if resolved.is_relative_to(_SHIPPED_CATALOG_DIR.resolve()):
+        return True
+    try:
+        relative = resolved.relative_to(_resolve_root(None).resolve())
+    except ValueError:
+        return False
+    return relative.parts[:1] == ("instruments",)
+
+
 def detect_file_type(path: Path) -> str | None:
     """Auto-detect the TesterKit file type from YAML structure.
 
@@ -295,7 +307,7 @@ def detect_file_type(path: Path) -> str | None:
 
     - ``catalog`` (:class:`~testerkit.models.catalog.InstrumentDefinition`):
       the only model with a top-level ``capabilities`` list, or a ``base:``
-      file under a ``catalog/`` folder (it inherits its capabilities).
+      file under an ``instruments/`` folder (it inherits its capabilities).
     - ``part`` (:class:`~testerkit.models.part.PartDefinition`): ``characteristics``
       dict. Checked before ``instrument_asset`` because ``PartDefinition`` also has
       an optional top-level ``driver`` field that would otherwise collide.
@@ -320,7 +332,7 @@ def detect_file_type(path: Path) -> str | None:
         return None
     if not isinstance(data, dict):
         return None
-    if "capabilities" in data or ("base" in data and "catalog" in path.parent.parts):
+    if "capabilities" in data or ("base" in data and _in_instruments_folder(path)):
         return "catalog"
     if "characteristics" in data:
         return "part"
@@ -1059,7 +1071,7 @@ def save_manifest(manifest: PartManifest, path: Path) -> None:
 # =============================================================================
 
 
-_SHIPPED_CATALOG_DIR = Path(__file__).parent / "catalog" / "generic"
+_SHIPPED_CATALOG_DIR = Path(__file__).parent / "instruments"
 
 
 def load_catalog_entry(
@@ -1237,13 +1249,18 @@ def _skip_catalog_file(path: Path) -> bool:
 def _iter_catalog_files(cat_dir: Path) -> Iterator[Path]:
     """Yield all loadable catalog YAML files in a directory tree, sorted.
 
-    Yields nothing if *cat_dir* does not exist.
+    Yields nothing if *cat_dir* does not exist. Folders below *cat_dir* that
+    hold Python code (an ``__init__.py``) are not descended into.
     """
     if not cat_dir.exists():
         return
     for path in sorted(cat_dir.rglob("*.yaml")):
-        if not _skip_catalog_file(path):
-            yield path
+        if _skip_catalog_file(path):
+            continue
+        folders = path.relative_to(cat_dir).parents
+        if any((cat_dir / folder / "__init__.py").exists() for folder in folders if folder.parts):
+            continue
+        yield path
 
 
 def _find_catalog_variants(base_path: Path) -> list[Path]:
@@ -1263,22 +1280,22 @@ def _find_catalog_variants(base_path: Path) -> list[Path]:
 
 
 def find_catalog_dirs(*, project_root: Path | None = None) -> list[Path]:
-    """Find catalog directories relative to project root.
+    """Find instrument-definition directories relative to project root.
 
     Server should be run from the project root (e.g., `cd demo && testerkit serve`),
-    so `catalog/` resolves to that project's catalog.
+    so `instruments/` resolves to that project's definitions.
 
-    Also includes bundled generic catalog from the testerkit package.
+    Also includes the definitions shipped in the testerkit package.
     """
     dirs: list[Path] = []
     root = _resolve_root(project_root)
 
-    # Project-local catalog (takes precedence)
-    catalog_dir = root / "catalog"
+    # Project-local definitions (takes precedence)
+    catalog_dir = root / "instruments"
     if catalog_dir.is_dir():
         dirs.append(catalog_dir)
 
-    # Bundled generic catalog from site-packages
+    # Shipped definitions from site-packages
     if _SHIPPED_CATALOG_DIR.is_dir():
         dirs.append(_SHIPPED_CATALOG_DIR)
 
@@ -1409,9 +1426,9 @@ def save_catalog_entry(
     *,
     project_root: Path | None = None,
 ) -> None:
-    """Save a catalog entry to catalog/."""
+    """Save a catalog entry to instruments/."""
     root = _resolve_root(project_root)
-    catalog_dir = root / "catalog"
+    catalog_dir = root / "instruments"
     catalog_dir.mkdir(exist_ok=True)
 
     target_file = catalog_dir / f"{entry.id}.yaml"
@@ -1426,12 +1443,12 @@ def create_catalog_entry(
     *,
     project_root: Path | None = None,
 ) -> InstrumentDefinition | None:
-    """Create a new catalog entry in catalog/.
+    """Create a new catalog entry in instruments/.
 
     Returns InstrumentDefinition if successful, None if already exists.
     """
     root = _resolve_root(project_root)
-    catalog_dir = root / "catalog"
+    catalog_dir = root / "instruments"
     catalog_dir.mkdir(exist_ok=True)
 
     catalog_file = catalog_dir / f"{instrument_type}.yaml"
@@ -1490,7 +1507,7 @@ def get_instrument_asset(
 ) -> InstrumentAssetFile | None:
     """Load a single instrument asset file by ID."""
     return _get_by_id(
-        instrument_id, load_instrument_asset, get_instrument_paths(project_root), "instrument"
+        instrument_id, load_instrument_asset, get_asset_paths(project_root), "instrument"
     )
 
 
@@ -1499,7 +1516,7 @@ def list_instrument_assets(
     project_root: Path | None = None,
 ) -> list[InstrumentAssetFile]:
     """List all instrument asset files."""
-    return _list_all(load_instrument_asset, get_instrument_paths(project_root), "instrument")
+    return _list_all(load_instrument_asset, get_asset_paths(project_root), "instrument")
 
 
 def save_instrument_asset(
@@ -1512,7 +1529,7 @@ def save_instrument_asset(
 
     Unlike ``save_station`` / ``save_part`` / etc., this function accepts
     an explicit ``target_path``. Instrument assets are organized into typed
-    subdirectories (``instruments/<type>/<id>.yaml``) rather than the flat
+    subdirectories (``assets/<type>/<id>.yaml``) rather than the flat
     layout the other entities use, and CLI / MCP callers compute the
     subdir path themselves. When ``target_path`` is omitted we fall back to
     the standard discovery via ``_resolve_save_path``.
@@ -1529,8 +1546,8 @@ def save_instrument_asset(
     else:
         target_file = _resolve_save_path(
             asset.id,
-            get_instrument_paths(project_root),
-            "instruments",
+            get_asset_paths(project_root),
+            "assets",
             project_root,
         )
 
@@ -1644,7 +1661,7 @@ def scan_instrument_assets(
     *, project_root: Path | None = None
 ) -> DefinitionScan[InstrumentAssetFile]:
     """Every instrument file: the instruments that loaded and the files that did not."""
-    files = _find_yaml_files(get_instrument_paths(project_root))
+    files = _find_yaml_files(get_asset_paths(project_root))
     return _scan_files(sorted(files), load_instrument_asset, "instrument")
 
 

@@ -18,7 +18,7 @@ hand, you're in the wrong skill (see `testerkit-tests`).
 | An **instrument** datasheet PDF (DMM, PSU, scope, load…) — need exact specs, channels, accuracy | catalog pipeline | `references/catalog-pipeline.md` |
 | A **part/DUT** datasheet PDF — need characteristics, pins, and a test that exercises them | test pipeline | `references/test-pipeline.md` |
 | A **well-known instrument, no PDF** (Keysight, Tektronix, Rigol, Fluke…) — fast approximate entry | scaffold | `references/scaffold.md` |
-| A **batch** of pending PDFs already queued in `catalog/QUEUE.md` | queue processor | `references/process-queue.md` |
+| A **batch** of pending PDFs already queued in `instruments/QUEUE.md` | queue processor | `references/process-queue.md` |
 
 If the user's ask doesn't fit any row — e.g. they want a test but have no
 datasheet at all — hand off to `testerkit-tests` instead of forcing a pipeline here.
@@ -70,7 +70,7 @@ recommend the catalog pipeline instead of guessing.
 If the user asks to work through a backlog — "process the queue," "do all the
 pending datasheets" — read `references/process-queue.md` and follow it. It loops
 the catalog pipeline (step 2) over every `pending` / `pending:redo` row in
-`catalog/QUEUE.md`, updating each row's status as it completes, and does not stop
+`instruments/QUEUE.md`, updating each row's status as it completes, and does not stop
 to ask the user between instruments.
 
 ## 6. Validate before declaring done

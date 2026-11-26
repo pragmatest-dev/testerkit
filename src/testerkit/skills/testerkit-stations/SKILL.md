@@ -93,7 +93,7 @@ part (`part_family` shares it across variants).
 
 ## 5. Catalog — optional capability matching
 
-`catalog/<id>.yaml` describes a make/model independent of any project
+`instruments/<id>.yaml` describes a make/model independent of any project
 (capabilities, channels, an optional catalog-level `driver` default).
 `catalog_ref:` on a station instrument links to it, and covers `driver:`
 when the station entry omits one. Skip it for a one-bench project — it
@@ -110,7 +110,7 @@ are `testerkit-mocks`, not this skill.
 ## 7. Save, validate, run
 
 ```bash
-testerkit validate stations/bench_01.yaml   # or: testerkit validate (scans stations/, parts/, fixtures/, catalog/)
+testerkit validate stations/bench_01.yaml   # or: testerkit validate (scans stations/, parts/, fixtures/, instruments/)
 pytest --station=bench_01
 pytest --mock-instruments --station=bench_01
 ```

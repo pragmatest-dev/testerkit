@@ -61,10 +61,10 @@ Ask the user to confirm the instrument type if there's any ambiguity.
 
 <step id="2.1">
 Read the appropriate generic template for reference:
-- DMM: src/testerkit/catalog/generic/generic_dmm.yaml
-- PSU: src/testerkit/catalog/generic/generic_psu.yaml
-- Oscilloscope: src/testerkit/catalog/generic/generic_oscilloscope.yaml
-- Electronic Load: src/testerkit/catalog/generic/generic_eload.yaml
+- DMM: src/testerkit/instruments/generic_dmm.yaml
+- PSU: src/testerkit/instruments/generic_psu.yaml
+- Oscilloscope: src/testerkit/instruments/generic_oscilloscope.yaml
+- Electronic Load: src/testerkit/instruments/generic_eload.yaml
 </step>
 
 <step id="2.2">
@@ -105,7 +105,7 @@ Show the draft to the user for approval before saving.
 <phase id="3" name="Save Entry">
 
 <step id="3.1">
-Save to: catalog/{manufacturer}/{manufacturer}_{model}.yaml
+Save to: instruments/{manufacturer}/{manufacturer}_{model}.yaml
 
 Create the manufacturer directory if it doesn't exist.
 </step>
@@ -113,7 +113,7 @@ Create the manufacturer directory if it doesn't exist.
 <step id="3.2">
 Validate with:
 ```bash
-uv run python -c "from pathlib import Path; from testerkit.store import load_catalog_entry; load_catalog_entry(Path('catalog/{manufacturer}/{manufacturer}_{model}.yaml'))"
+uv run python -c "from pathlib import Path; from testerkit.store import load_catalog_entry; load_catalog_entry(Path('instruments/{manufacturer}/{manufacturer}_{model}.yaml'))"
 ```
 </step>
 
