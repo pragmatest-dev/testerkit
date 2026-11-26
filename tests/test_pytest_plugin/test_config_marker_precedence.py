@@ -146,3 +146,24 @@ def test_limits_keep_last_wins(pytester: pytest.Pytester) -> None:
         "tests:\n  test_x:\n    limits:\n      m: {low: 0, high: 5}\n"
     )
     pytester.runpytest().assert_outcomes(failed=1)
+
+
+def test_sidecar_config_usefixtures_is_a_load_error(pytester: pytest.Pytester) -> None:
+    pytester.makeini(_INI)
+    pytester.makepyfile(test_seq=_TEST_FILE)
+    (pytester.path / "test_seq.yaml").write_text(
+        "tests:\n  test_x:\n    runner:\n      markers:\n        - usefixtures: [dmm]\n"
+    )
+    result = pytester.runpytest("--collect-only")
+    assert result.ret != 0
+    assert "usefixtures` can't be added from config" in result.stdout.str() + result.stderr.str()
+
+
+def test_sidecar_other_config_marks_still_load(pytester: pytest.Pytester) -> None:
+    pytester.makeini(_INI)
+    pytester.makepyfile(test_seq=_TEST_FILE)
+    (pytester.path / "test_seq.yaml").write_text(
+        "tests:\n  test_x:\n    runner:\n      markers:\n        - skip: no bench\n"
+    )
+    result = pytester.runpytest("--collect-only", "-p", "no:cacheprovider")
+    assert result.ret == 0

@@ -14,7 +14,7 @@ from fastapi.testclient import TestClient
 
 from testerkit.api.app import create_api_router
 from testerkit.cli.validate import validate
-from testerkit.config_errors import ConfigError
+from testerkit.config_errors import USEFIXTURES_FIX, USEFIXTURES_PROBLEM, ConfigError
 from testerkit.mcp import tools as mcp_tools
 from testerkit.models.config_problem import ConfigProblem
 from testerkit.store import (
@@ -205,6 +205,40 @@ class TestEveryProfileIsChecked:
         with pytest.raises(ConfigError) as err:
             load_project(project)
         assert err.value.file == project
+
+    def test_profile_with_config_usefixtures_names_file_and_field(self, tmp_path):
+        profile = _write(
+            tmp_path,
+            "profiles/p.yaml",
+            "runner:\n  markers:\n    - usefixtures: [dmm]\n",
+        )
+        _write(tmp_path, "testerkit.yaml", "name: demo\n")
+        with pytest.raises(ConfigError) as err:
+            load_project(tmp_path / "testerkit.yaml")
+        assert err.value.file == profile
+        assert err.value.field == "runner.markers"
+        assert USEFIXTURES_PROBLEM in str(err.value)
+        assert USEFIXTURES_FIX in str(err.value)
+
+    def test_nested_profile_entry_with_config_usefixtures_names_the_path(self, tmp_path):
+        _write(
+            tmp_path,
+            "profiles/p.yaml",
+            "tests:\n  test_x:\n    runner:\n      markers:\n        - usefixtures: [dmm]\n",
+        )
+        _write(tmp_path, "testerkit.yaml", "name: demo\n")
+        with pytest.raises(ConfigError) as err:
+            load_project(tmp_path / "testerkit.yaml")
+        assert err.value.field == "tests.test_x.runner.markers"
+
+    def test_other_config_marks_still_load(self, tmp_path):
+        _write(
+            tmp_path,
+            "profiles/p.yaml",
+            "runner:\n  markers:\n    - timeout: 5\n    - skip: no bench\n",
+        )
+        _write(tmp_path, "testerkit.yaml", "name: demo\n")
+        assert "p" in load_project(tmp_path / "testerkit.yaml").profiles
 
 
 class TestBrowsingScans:

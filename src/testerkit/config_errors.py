@@ -5,6 +5,7 @@ from __future__ import annotations
 import difflib
 from collections.abc import Iterable
 from pathlib import Path
+from typing import Any
 
 
 class ConfigError(ValueError):
@@ -71,3 +72,30 @@ def profile_cycle_problem(chain: list[str]) -> str:
 def profile_unknown_parent_problem(child: str, parent: str) -> str:
     """The problem text for a profile that extends a profile that does not exist."""
     return f"Profile {child!r} extends unknown profile {parent!r}"
+
+
+USEFIXTURES_PROBLEM = (
+    "`usefixtures` can't be added from config \u2014 pytest picks a test's fixtures "
+    "before config marks apply."
+)
+USEFIXTURES_FIX = (
+    "put `@pytest.mark.usefixtures(...)` on the test, or use an autouse fixture in conftest.py."
+)
+
+
+def check_no_config_usefixtures(entry: Any, file: Path | None, path: str = "") -> None:
+    """Raise :class:`ConfigError` when ``entry`` or a nested ``tests:`` entry marks ``usefixtures``.
+
+    ``entry`` is a ``TestEntry`` (or a subclass): ``runner.markers`` holds the marks and
+    ``tests`` the nested entries. ``path`` is the ``tests.<name>.`` prefix of the field.
+    """
+    for marker in entry.runner.get("markers") or []:
+        if isinstance(marker, dict) and "usefixtures" in marker:
+            raise ConfigError(
+                file=file,
+                field=f"{path}runner.markers",
+                problem=USEFIXTURES_PROBLEM,
+                fix=USEFIXTURES_FIX,
+            )
+    for name, child in entry.tests.items():
+        check_no_config_usefixtures(child, file, f"{path}tests.{name}.")

@@ -422,33 +422,37 @@ def test_config_single_valued_mark_beats_decorator(pytester: pytest.Pytester) ->
     result.assert_outcomes(passed=1)
 
 
-def test_usefixtures_on_both_sides_are_both_present(pytester: pytest.Pytester) -> None:
-    """Decorator ``usefixtures`` and config ``usefixtures`` both apply."""
+_USEFIXTURES_TEST = textwrap.dedent(
+    """
+    import pytest
+
+    ran = []
+
+    @pytest.fixture
+    def from_decorator():
+        ran.append("from_decorator")
+
+    @pytest.fixture
+    def from_config():
+        ran.append("from_config")
+
+    @pytest.mark.usefixtures("from_decorator")
+    def test_t():
+        assert ran == ["from_decorator"]
+    """
+)
+
+
+def test_decorator_usefixtures_alone_runs_its_fixture(pytester: pytest.Pytester) -> None:
     pytester.makeini(_INI)
-    pytester.makepyfile(
-        test_seq=textwrap.dedent(
-            """
-            import pytest
+    pytester.makepyfile(test_seq=_USEFIXTURES_TEST)
+    result = pytester.runpytest("-v", "--strict-markers")
+    result.assert_outcomes(passed=1)
 
-            @pytest.fixture
-            def from_decorator():
-                return 1
 
-            @pytest.fixture
-            def from_config():
-                return 2
-
-            @pytest.mark.usefixtures("from_decorator")
-            def test_t(request):
-                names = [
-                    arg
-                    for marker in request.node.iter_markers("usefixtures")
-                    for arg in marker.args
-                ]
-                assert sorted(names) == ["from_config", "from_decorator"]
-            """
-        )
-    )
+def test_config_usefixtures_is_a_load_error(pytester: pytest.Pytester) -> None:
+    pytester.makeini(_INI)
+    pytester.makepyfile(test_seq=_USEFIXTURES_TEST)
     (pytester.path / "test_seq.yaml").write_text(
         textwrap.dedent(
             """
@@ -461,4 +465,5 @@ def test_usefixtures_on_both_sides_are_both_present(pytester: pytest.Pytester) -
         )
     )
     result = pytester.runpytest("-v", "--strict-markers")
-    result.assert_outcomes(passed=1)
+    assert result.ret != 0
+    assert "`usefixtures` can't be added from config" in (result.stdout.str() + result.stderr.str())

@@ -59,6 +59,7 @@ from testerkit.config_errors import (
     PROFILE_CYCLE_FIX,
     PROFILE_UNKNOWN_PARENT_FIX,
     ConfigError,
+    check_no_config_usefixtures,
     profile_cycle_problem,
     profile_unknown_parent_problem,
 )
@@ -504,6 +505,7 @@ def _check_profiles(profiles: dict[str, ProfileConfig], files: dict[str, Path]) 
                 problem=PROFILE_ADDOPTS_PROBLEM,
                 fix=PROFILE_ADDOPTS_FIX,
             )
+        check_no_config_usefixtures(profile, files[name])
     for name in profiles:
         visited: list[str] = []
         current: str | None = name

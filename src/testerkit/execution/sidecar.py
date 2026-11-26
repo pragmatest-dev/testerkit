@@ -23,6 +23,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from testerkit.config_errors import check_no_config_usefixtures
 from testerkit.execution._state import (
     get_active_part_context,
     get_active_profile,
@@ -58,7 +59,9 @@ def load_sidecar(module_file: Path) -> SidecarConfig | None:
         raise ValueError(
             f"{yaml_path} must contain a mapping at the top level; got {type(data).__name__}"
         )
-    return SidecarConfig.model_validate(data)
+    sidecar = SidecarConfig.model_validate(data)
+    check_no_config_usefixtures(sidecar, yaml_path)
+    return sidecar
 
 
 def _merge_marker_fields_into(target: TestEntry, src: TestEntry) -> None:
