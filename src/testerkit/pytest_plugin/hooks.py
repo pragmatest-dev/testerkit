@@ -222,7 +222,8 @@ def pytest_configure(config):
         "payload is a list of sweep dicts; each dict is one nesting "
         "level (top = outer, slowest loop). Single-key dict = one axis; "
         "multi-key dict = zipped axes (paired argvalues). Stacking "
-        "multiple markers concatenates their lists.",
+        "multiple testerkit_sweeps markers on one test is an error; put "
+        "every level in the one list.",
         "testerkit_retry(max_retries=N, delay=S, on=[...]): Declare retry "
         "policy — runner-neutral alias for retry markers. Translates to "
         "pytest-rerunfailures' @pytest.mark.flaky in pytest; OpenHTF / "
@@ -230,13 +231,12 @@ def pytest_configure(config):
         "max_retries is retries beyond the original (0 = no retry); delay "
         "is seconds between retries; on is an optional list of exception "
         "class names to retry on (default: any exception).",
-        "testerkit_limits(**kwargs): Inject limits by measurement name "
-        "(merges with sidecar limits:)",
+        "testerkit_limits(**kwargs): Inject limits by measurement name. "
+        "Precedence per measurement name: code < sidecar < profile.",
         "testerkit_characteristics([<characteristic_id>, ...]): Bind the test to one "
         "or more part characteristics; provides spec-relative limit "
         "context and auto-derives fixture connections from the "
-        "characteristic's pins. v1 supports one binding per test (single "
-        "iteration scope); multi-binding semantics may relax in future.",
+        "characteristic's pins. A test may list several characteristics.",
         "testerkit_connections([<name>, ...] | **{instrument: channels}): "
         "Bind the test to fixture-connection names (positional list, matches "
         "`testerkit_characteristics`) OR to raw instrument channels (kwargs by "
@@ -251,7 +251,8 @@ def pytest_configure(config):
         "Install mocks for the duration of a test. The payload is a list "
         "of mock dicts; each dict's kwargs (excluding `target`) follow "
         "unittest.mock.patch.object(target, ...). Stacking multiple "
-        "markers concatenates their lists.",
+        "testerkit_mocks markers on one test is an error; put every mock "
+        "in the one list.",
     ):
         config.addinivalue_line("markers", marker)
     with _config_errors_as_usage(), _profile_errors_as_usage():

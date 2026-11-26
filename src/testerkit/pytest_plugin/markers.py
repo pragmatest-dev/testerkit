@@ -67,8 +67,13 @@ def apply_entry_markers(item: pytest.Item, entry: TestEntry) -> None:
         item.add_marker(pytest.mark.testerkit_sweeps([s.root for s in entry.sweeps]))
     if entry.mocks:
         item.add_marker(pytest.mark.testerkit_mocks(list(entry.mocks)))
+    # retry / connections / characteristics are read first-marker-wins, so config
+    # markers go in front of the test's own decorators (append=False). limits /
+    # prompts / mocks are read last-wins and keep appending.
     if entry.characteristics:
-        item.add_marker(pytest.mark.testerkit_characteristics(list(entry.characteristics)))
+        item.add_marker(
+            pytest.mark.testerkit_characteristics(list(entry.characteristics)), append=False
+        )
     if entry.connections is not None:
         # ``entry.connections`` is the discriminated one-of: list[str]
         # binds by fixture-connection name (passed positionally to the
@@ -76,11 +81,13 @@ def apply_entry_markers(item: pytest.Item, entry: TestEntry) -> None:
         # dict[str, Any] binds by instrument → channel (passed as
         # kwargs, matching ``testerkit_limits(**by_name)`` shape).
         if isinstance(entry.connections, list):
-            item.add_marker(pytest.mark.testerkit_connections(entry.connections))
+            item.add_marker(pytest.mark.testerkit_connections(entry.connections), append=False)
         else:
-            item.add_marker(pytest.mark.testerkit_connections(**entry.connections))
+            item.add_marker(pytest.mark.testerkit_connections(**entry.connections), append=False)
     if entry.retry is not None:
-        item.add_marker(pytest.mark.testerkit_retry(**entry.retry.model_dump(exclude_none=True)))
+        item.add_marker(
+            pytest.mark.testerkit_retry(**entry.retry.model_dump(exclude_none=True)), append=False
+        )
     if entry.prompts:
         item.add_marker(pytest.mark.testerkit_prompts(**dict(entry.prompts)))
 
