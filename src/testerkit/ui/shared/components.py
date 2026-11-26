@@ -1840,10 +1840,22 @@ def problem_table_rows(
         row: dict[str, Any] = {col["field"]: "—" for col in columns}
         row[id_field] = problem.id
         row[status_field] = "error"
-        row["problem"] = problem_one_line(problem)
-        row["file"] = problem.file
+        path = _project_relative(problem.file)
+        row["problem"] = f"{path}: {problem_one_line(problem)}"
+        row["row_key"] = path
         rows.append(row)
     return rows
+
+
+def _project_relative(file: str) -> str:
+    """*file* relative to the working directory (the project root), or as given outside it."""
+    path = Path(file)
+    return str(path.relative_to(Path.cwd())) if path.is_relative_to(Path.cwd()) else file
+
+
+def with_row_keys(rows: list[dict], id_field: str) -> list[dict]:
+    """Give every row a unique ``row_key``: a problem row's is its file path, others' their id."""
+    return [{**row, "row_key": row.get("row_key", row[id_field])} for row in rows]
 
 
 def status_cell_slot(table: ui.table, field: str) -> None:

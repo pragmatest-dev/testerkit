@@ -12,6 +12,7 @@ from testerkit.ui.shared.components import (
     problems_toggle_url,
     status_cell_slot,
     with_problem_columns,
+    with_row_keys,
 )
 from testerkit.ui.shared.layout import create_layout
 from testerkit.ui.shared.services import discover_profiles
@@ -106,8 +107,8 @@ def profiles_page(status: str = ""):
         ]
         table = data_table(
             columns=columns,
-            rows=problem_rows if problems_only else problem_rows + rows,
-            row_key="name",
+            rows=with_row_keys(problem_rows if problems_only else problem_rows + rows, "name"),
+            row_key="row_key",
             on_row_click=lambda r: ui.navigate.to(f"/profiles/{r['name']}"),
         )
         table.props('data-testid="profiles-table"')

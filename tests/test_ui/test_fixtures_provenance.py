@@ -35,7 +35,7 @@ def _fake_part(part_id: str, name: str = ""):
 
 def test_configured_no_runs(monkeypatch):
     monkeypatch.setattr(services, "discover_fixtures", lambda: [_fake_fixture("fx-01")])
-    monkeypatch.setattr(services, "discover_parts", lambda: [])
+    monkeypatch.setattr(services, "discover_parts", lambda _scan=None: [])
     monkeypatch.setattr(services, "usage_stats_by", lambda _field: {})
 
     rows = services.fixtures_with_provenance()
@@ -48,9 +48,13 @@ def test_configured_with_runs_resolves_part_label(monkeypatch):
     monkeypatch.setattr(
         services,
         "discover_fixtures",
-        lambda: [_fake_fixture("fx-01", name="Bench fixture", part_id="tps54302", n_connections=8)],
+        lambda _scan=None: [
+            _fake_fixture("fx-01", name="Bench fixture", part_id="tps54302", n_connections=8)
+        ],
     )
-    monkeypatch.setattr(services, "discover_parts", lambda: [_fake_part("tps54302", "3A Buck")])
+    monkeypatch.setattr(
+        services, "discover_parts", lambda _scan=None: [_fake_part("tps54302", "3A Buck")]
+    )
     monkeypatch.setattr(
         services,
         "usage_stats_by",
@@ -70,7 +74,7 @@ def test_configured_with_runs_resolves_part_label(monkeypatch):
 
 def test_observed_only_has_no_part_label(monkeypatch):
     monkeypatch.setattr(services, "discover_fixtures", lambda: [])
-    monkeypatch.setattr(services, "discover_parts", lambda: [])
+    monkeypatch.setattr(services, "discover_parts", lambda _scan=None: [])
     monkeypatch.setattr(
         services,
         "usage_stats_by",
@@ -89,9 +93,9 @@ def test_mixed_configured_and_observed(monkeypatch):
     monkeypatch.setattr(
         services,
         "discover_fixtures",
-        lambda: [_fake_fixture("fx-01"), _fake_fixture("fx-02")],
+        lambda _scan=None: [_fake_fixture("fx-01"), _fake_fixture("fx-02")],
     )
-    monkeypatch.setattr(services, "discover_parts", lambda: [])
+    monkeypatch.setattr(services, "discover_parts", lambda _scan=None: [])
     monkeypatch.setattr(
         services,
         "usage_stats_by",

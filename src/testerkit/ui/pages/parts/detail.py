@@ -2,7 +2,7 @@
 
 from nicegui import ui
 
-from testerkit.models.config_problem import ConfigProblem
+from testerkit.store import scan_parts
 from testerkit.ui.shared.components import (
     config_error_card,
     data_table,
@@ -22,10 +22,9 @@ from testerkit.ui.shared.services import (
 @ui.page("/parts/{part_id}")
 def part_detail_page(part_id: str):
     """Part detail page with tabbed interface."""
-    broken: list[ConfigProblem] = []
-    parts = discover_parts(broken=broken)
-    part = next((p for p in parts if p["id"] == part_id), None)
-    broken = [problem for problem in broken if problem.id == part_id]
+    scan = scan_parts()
+    part = next((p for p in discover_parts(scan) if p["id"] == part_id), None)
+    broken = [problem for problem in scan.problems if problem.id == part_id]
 
     if part:
         create_layout(part["name"])

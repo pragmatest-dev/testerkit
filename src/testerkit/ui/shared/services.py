@@ -9,19 +9,17 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
-from testerkit.config_errors import ConfigError
 from testerkit.data.backends.parquet import ParquetBackend
 from testerkit.data.models import RunSummary
 from testerkit.instruments.loader import resolve_station_instruments
 from testerkit.matching import service as matching_service
 from testerkit.models.catalog import InstrumentDefinition
-from testerkit.models.config_problem import ConfigProblem, DefinitionScan
+from testerkit.models.config_problem import DefinitionScan
 from testerkit.models.instrument_asset import InstrumentAssetFile
 from testerkit.models.part import PartDefinition
 from testerkit.models.project import ProfileEntry
 from testerkit.models.station import StationDefinition, StationType
 from testerkit.models.test_config import FixtureDefinition
-from testerkit.parts.folder import PartFolder
 from testerkit.store import (
     create_catalog_entry as store_create_catalog_entry,
 )
@@ -51,10 +49,9 @@ from testerkit.store import (
 )
 from testerkit.store import (
     list_catalog_entries,
+    list_parts,
     load_instrument_files,
-    load_part,
     load_project_config,
-    load_strict,
     normalize_and_check_instrument_types,
     read_yaml,
 )
@@ -92,108 +89,28 @@ from testerkit.utils.paths import get_instrument_paths
 # -----------------------------------------------------------------------------
 
 
-def discover_parts(broken: list[ConfigProblem] | None = None) -> list[dict]:
-    """Discover parts from the parts/ directory.
+def discover_parts(scan: DefinitionScan[PartDefinition] | None = None) -> list[dict]:
+    """The parts as display dicts.
 
-    Flat files (parts/id.yaml) are the canonical convention.
-    Manifest-based folders and other nested layouts are also supported via rglob.
-
-    A part file that fails to load raises ``ConfigError``. A browsing view passes
-    *broken* and gets the failures appended to it instead.
+    A browsing view passes the page's *scan* of the part files. Without one the parts
+    come from the strict list: a part file that fails to load, or one id in two files,
+    raises ``ConfigError``.
     """
-    parts = []
-    seen_ids: set[str] = set()
-
-    parts_dirs = [Path.cwd() / "parts"]
-
-    for parts_dir in parts_dirs:
-        if not parts_dir.exists():
-            continue
-
-        # 1. Check manifest-based folders (full workflow with tracking)
-        for folder in PartFolder.list_all(parts_dir):
-            spec = folder.load_spec()
-            part_id = folder.part_id
-
-            if part_id in seen_ids:
-                continue
-            seen_ids.add(part_id)
-
-            if spec:
-                parts.append(
-                    {
-                        "id": spec.id,
-                        "part_number": spec.part_number,
-                        "name": spec.name,
-                        "description": spec.description or "",
-                        "revision": spec.revision or "",
-                        "pins": None,
-                        "characteristics": {
-                            name: char.model_dump() for name, char in spec.characteristics.items()
-                        },
-                        "file": (
-                            str(folder.path / folder.manifest.files.spec)
-                            if folder.manifest.files.spec
-                            else None
-                        ),
-                        "folder_path": str(folder.path),
-                        "workflow_step": folder.current_step.value if folder.current_step else None,
-                        "completed_steps": [s.value for s in folder.manifest.completed_steps],
-                        "files": folder.manifest.files.model_dump(),
-                    }
-                )
-            else:
-                parts.append(
-                    {
-                        "id": part_id,
-                        "part_number": None,
-                        "name": folder.name,
-                        "description": folder.manifest.description or "",
-                        "revision": "",
-                        "pins": None,
-                        "characteristics": {},
-                        "file": None,
-                        "folder_path": str(folder.path),
-                        "workflow_step": folder.current_step.value if folder.current_step else None,
-                        "completed_steps": [s.value for s in folder.manifest.completed_steps],
-                        "files": folder.manifest.files.model_dump(),
-                    }
-                )
-
-        # 2. Discover all YAML files (flat and nested, no manifest required)
-        for yaml_file in sorted(parts_dir.rglob("*.yaml")):
-            if yaml_file.name.startswith("_") or yaml_file.name == "manifest.yaml":
-                continue
-            try:
-                p = load_strict(load_part, yaml_file)
-            except ConfigError as exc:
-                if broken is None:
-                    raise
-                broken.append(ConfigProblem.from_error(exc, yaml_file))
-                continue
-            if p.id in seen_ids:
-                continue
-            seen_ids.add(p.id)
-            parts.append(
-                {
-                    "id": p.id,
-                    "part_number": p.part_number,
-                    "name": p.name,
-                    "description": p.description or "",
-                    "revision": p.revision or "",
-                    "pins": None,
-                    "characteristics": {
-                        name: char.model_dump() for name, char in p.characteristics.items()
-                    },
-                    "file": str(yaml_file),
-                    "folder_path": str(yaml_file.parent),
-                    "workflow_step": None,
-                    "completed_steps": [],
-                    "files": {},
-                }
-            )
-
-    return parts
+    parts = scan.items if scan is not None else list_parts()
+    return [
+        {
+            "id": p.id,
+            "part_number": p.part_number,
+            "name": p.name,
+            "description": p.description or "",
+            "revision": p.revision or "",
+            "pins": None,
+            "characteristics": {
+                name: char.model_dump() for name, char in p.characteristics.items()
+            },
+        }
+        for p in parts
+    ]
 
 
 class PartRow(BaseModel):
@@ -216,7 +133,7 @@ class PartRow(BaseModel):
     provenance: Literal["configured", "observed_only"]
 
 
-def parts_with_provenance(problems: list[ConfigProblem] | None = None) -> list[PartRow]:
+def parts_with_provenance(scan: DefinitionScan[PartDefinition]) -> list[PartRow]:
     """Union of YAML-configured parts and parts observed in runs.
 
     Observation keys on ``uut_part_number`` — the hardware part number
@@ -228,12 +145,9 @@ def parts_with_provenance(problems: list[ConfigProblem] | None = None) -> list[P
 
     See ``docs/_internal/explorations/best-available-identity.md`` (Phase 0).
 
-    A browsing view passes *problems* (from ``scan_parts``): a broken file is then
-    skipped here (it is a row of its own) and so is every id the scan flagged.
+    *scan* is the page's ``scan_parts``: a file that did not load is a row of its own.
     """
-    flagged = {p.id for p in problems} if problems is not None else set()
-    discovered = discover_parts() if problems is None else discover_parts(broken=[])
-    configured = [part for part in discovered if part["id"] not in flagged]
+    configured = discover_parts(scan)
     usage = usage_stats_by("uut_part_number")
 
     rows: list[PartRow] = []
@@ -1133,17 +1047,17 @@ class FixtureRow(BaseModel):
 
 def fixtures_with_provenance(
     scan: DefinitionScan[FixtureDefinition] | None = None,
+    parts_scan: DefinitionScan[PartDefinition] | None = None,
 ) -> list[FixtureRow]:
     """Union of YAML-configured fixtures and fixtures observed in runs.
 
     Two passes mirroring :func:`stations_with_provenance`. The display
-    ``part`` label is resolved against ``discover_parts`` so the
+    ``part`` label is resolved against the parts (the page's *parts_scan*) so the
     operator sees the part name, not just the id.
     """
     configured = {f.id: f for f in (scan.items if scan is not None else discover_fixtures())}
     flagged = {p.id for p in scan.problems} if scan is not None else set()
-    discovered_parts = discover_parts() if scan is None else discover_parts(broken=[])
-    parts = {p["id"]: p for p in discovered_parts}
+    parts = {p["id"]: p for p in discover_parts(parts_scan)}
     usage = usage_stats_by("fixture_id")
 
     rows: list[FixtureRow] = []

@@ -16,6 +16,7 @@ for _page in (
     "testerkit.ui.pages.parts.requirements",
     "testerkit.ui.pages.parts.stations",
     "testerkit.ui.pages.profiles.list",
+    "testerkit.ui.pages.parts.list",
 ):
     if _page in sys.modules:
         importlib.reload(sys.modules[_page])

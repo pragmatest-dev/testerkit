@@ -3,6 +3,7 @@
 from nicegui import ui
 
 from testerkit.config_errors import ConfigError
+from testerkit.store import scan_parts
 from testerkit.ui.shared.components import (
     config_error_card_for,
     data_table,
@@ -25,7 +26,7 @@ def fixture_detail_page(fixture_id: str):
         config = load_fixture_config(fixture_id)
     except ConfigError as exc:
         config, error = None, exc
-    parts = {} if error else {p["id"]: p for p in discover_parts()}
+    parts = {} if error else {p["id"]: p for p in discover_parts(scan_parts())}
 
     if config:
         create_layout(config.name or fixture_id)

@@ -27,6 +27,7 @@ from testerkit.ui.shared.components import (
     push_url_state,
     status_cell_slot,
     with_problem_columns,
+    with_row_keys,
 )
 from testerkit.ui.shared.layout import create_layout
 from testerkit.ui.shared.services import instrument_assets_with_provenance
@@ -138,8 +139,8 @@ def _render_catalog_tab(scan: DefinitionScan[InstrumentDefinition], problems_onl
         )
     table = data_table(
         columns=columns,
-        rows=rows,
-        row_key="type",
+        rows=with_row_keys(rows, "type"),
+        row_key="row_key",
         on_row_click=lambda r: ui.navigate.to(f"/instruments/{r['type']}"),
     )
     table.props('data-testid="instruments-catalog-table"')
@@ -225,7 +226,7 @@ def _render_inventory_tab(
             "provenance": r.provenance,
         }
 
-    all_rows = [_to_table_row(r) for r in rows_data]
+    all_rows = with_row_keys([_to_table_row(r) for r in rows_data], "id")
 
     def _filtered(selected: str) -> list[dict]:
         if problems_only:
@@ -267,7 +268,7 @@ def _render_inventory_tab(
     table = data_table(
         columns=columns,
         rows=_filtered(active_filter),
-        row_key="id",
+        row_key="row_key",
         on_row_click=lambda r: (
             ui.navigate.to(f"/instruments/{r['id']}")
             if r.get("provenance") != "observed_only"

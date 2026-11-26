@@ -107,6 +107,45 @@ async def test_profiles_page_shows_a_bad_profile_as_a_problem_row(
         assert needle in row_a["problem"]
 
 
+@pytest.fixture
+def duplicate_parts_project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Two part files with one id, and a good station, as the working directory."""
+    (tmp_path / "parts" / "lab").mkdir(parents=True)
+    (tmp_path / "parts" / "dup.yaml").write_text("name: dup\ncharacteristics: {}\n")
+    (tmp_path / "parts" / "lab" / "dup.yaml").write_text("name: dup\ncharacteristics: {}\n")
+    (tmp_path / "stations").mkdir()
+    (tmp_path / "stations" / "good.yaml").write_text("name: good\n")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(dashboard, "get_recent_runs", lambda _limit: [])
+    return tmp_path
+
+
+async def test_parts_page_shows_duplicate_ids_as_problem_rows_with_paths(
+    duplicate_parts_project: Path,
+) -> None:
+    main = Path(__file__).parent / "definition_error_pages_main.py"
+    async with user_simulation(main_file=main) as user:
+        await user.open("/parts")
+        await user.should_see("with problems", retries=50)
+        table = next(iter(user.find(kind=ui.table).elements))
+        bad = [row for row in table.rows if row["provenance"] == "error"]
+        assert sorted(row["row_key"] for row in bad) == ["parts/dup.yaml", "parts/lab/dup.yaml"]
+        assert all(row["problem"].startswith(row["row_key"]) for row in bad)
+        assert all("also defined in" in row["problem"] for row in bad)
+        keys = [row["row_key"] for row in table.rows]
+        assert len(keys) == len(set(keys))
+
+
+async def test_launch_page_refuses_when_part_ids_are_duplicated(
+    duplicate_parts_project: Path,
+) -> None:
+    main = Path(__file__).parent / "definition_error_pages_main.py"
+    async with user_simulation(main_file=main) as user:
+        await user.open("/launch")
+        await user.should_see(_CARD_TITLE, retries=50)
+        await user.should_not_see("Start Test")
+
+
 def test_match_tool_returns_the_422_problem_object(broken_project: Path) -> None:
     result = mcp_tools.match_tool(part_id="p1", project=str(broken_project))
 

@@ -15,6 +15,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
+from testerkit.models.config_problem import DefinitionScan
 from testerkit.ui.shared import services
 
 
@@ -37,11 +38,13 @@ def _fake_part(
 
 def test_configured_no_runs(monkeypatch):
     monkeypatch.setattr(
-        services, "discover_parts", lambda: [_fake_part("tps54302", part_number="TPS54302RGYR")]
+        services,
+        "discover_parts",
+        lambda _scan=None: [_fake_part("tps54302", part_number="TPS54302RGYR")],
     )
     monkeypatch.setattr(services, "usage_stats_by", lambda _field: {})
 
-    rows = services.parts_with_provenance()
+    rows = services.parts_with_provenance(DefinitionScan())
     assert len(rows) == 1
     assert rows[0].id == "tps54302"
     assert rows[0].provenance == "configured"
@@ -56,7 +59,7 @@ def test_configured_with_runs_stays_configured(monkeypatch):
     monkeypatch.setattr(
         services,
         "discover_parts",
-        lambda: [
+        lambda _scan=None: [
             _fake_part(
                 "tps54302", part_number="TPS54302RGYR", name="3A Buck", revision="A", n_chars=4
             )
@@ -75,7 +78,7 @@ def test_configured_with_runs_stays_configured(monkeypatch):
         },
     )
 
-    rows = services.parts_with_provenance()
+    rows = services.parts_with_provenance(DefinitionScan())
     assert len(rows) == 1
     r = rows[0]
     assert r.id == "tps54302"
@@ -89,14 +92,14 @@ def test_configured_with_runs_stays_configured(monkeypatch):
 def test_observed_only(monkeypatch):
     """A uut_part_number appears in runs with no YAML declaring it —
     observed_only row, identified by the part number itself."""
-    monkeypatch.setattr(services, "discover_parts", lambda: [])
+    monkeypatch.setattr(services, "discover_parts", lambda _scan=None: [])
     monkeypatch.setattr(
         services,
         "usage_stats_by",
         lambda _field: {"DEMO-MYSTERY-99": {"runs": 2, "passed": 1, "failed": 1, "last_run": None}},
     )
 
-    rows = services.parts_with_provenance()
+    rows = services.parts_with_provenance(DefinitionScan())
     assert len(rows) == 1
     r = rows[0]
     assert r.id == "DEMO-MYSTERY-99"
@@ -111,7 +114,7 @@ def test_mixed_configured_and_observed(monkeypatch):
     monkeypatch.setattr(
         services,
         "discover_parts",
-        lambda: [
+        lambda _scan=None: [
             _fake_part("tps54302", part_number="TPS54302RGYR", name="One"),
             _fake_part("lm317", part_number="LM317KTTR", name="Two"),
         ],
@@ -125,7 +128,7 @@ def test_mixed_configured_and_observed(monkeypatch):
         },
     )
 
-    rows = services.parts_with_provenance()
+    rows = services.parts_with_provenance(DefinitionScan())
     by_id = {r.id: r for r in rows}
     assert by_id["tps54302"].provenance == "configured"
     assert by_id["tps54302"].runs == 0  # no matching part_number in run history

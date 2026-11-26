@@ -45,6 +45,7 @@ from testerkit.ui.shared.components import (
     problem_table_rows,
     problems_toggle_url,
     with_problem_columns,
+    with_row_keys,
 )
 from testerkit.ui.shared.services import stations_with_provenance
 
@@ -518,7 +519,29 @@ class TestListPageServices:
         assert rows[0]["status"] == "error"
         assert rows[0]["name"] == "—"
         assert rows[0]["runs"] == "—"
-        assert rows[0]["problem"] == problem_one_line(scan.problems[0])
+        assert rows[0]["problem"].endswith(problem_one_line(scan.problems[0]))
+        assert rows[0]["problem"].startswith(scan.problems[0].file)
+        assert rows[0]["row_key"] == scan.problems[0].file
+
+    def test_row_keys_are_unique_when_a_problem_row_shares_an_id(self, tmp_path):
+        _write(tmp_path, "testerkit.yaml", "name: demo\nprofiles:\n  x:\n    description: a\n")
+        _write(tmp_path, "profiles/x.yaml", "description: b\n")
+        scan = scan_profiles(project_root=tmp_path)
+        columns = with_problem_columns(
+            [{"name": "name", "label": "Name", "field": "name"}],
+            status_field="status",
+            has_problems=True,
+        )
+        good = [{"status": "ok", "name": entry.id} for entry in scan.items]
+
+        rows = with_row_keys(
+            problem_table_rows(scan.problems, columns, status_field="status", id_field="name")
+            + good,
+            "name",
+        )
+
+        keys = [row["row_key"] for row in rows]
+        assert len(keys) == len(set(keys)) == 2
 
     def test_no_problems_adds_no_columns(self):
         columns = [{"name": "id", "label": "ID", "field": "id"}]

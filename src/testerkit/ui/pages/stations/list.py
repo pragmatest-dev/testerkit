@@ -17,6 +17,7 @@ from testerkit.ui.shared.components import (
     push_url_state,
     status_cell_slot,
     with_problem_columns,
+    with_row_keys,
 )
 from testerkit.ui.shared.layout import create_layout
 from testerkit.ui.shared.services import stations_with_provenance
@@ -128,7 +129,7 @@ def stations_page(filter: str = "All", status: str = ""):
                 "provenance": r.provenance,
             }
 
-        all_rows = [_to_table_row(r) for r in rows_data]
+        all_rows = with_row_keys([_to_table_row(r) for r in rows_data], "id")
 
         def _filtered(selected: str) -> list[dict]:
             if problems_only:
@@ -181,7 +182,7 @@ def stations_page(filter: str = "All", status: str = ""):
         table = data_table(
             columns=columns,
             rows=_filtered(active_filter),
-            row_key="id",
+            row_key="row_key",
             on_row_click=lambda r: (
                 ui.navigate.to(f"/stations/{r['id']}")
                 if r.get("provenance") != "observed_only"

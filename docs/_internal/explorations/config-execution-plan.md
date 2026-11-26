@@ -850,7 +850,7 @@ No key or folder is renamed in this phase. Each card ships alone.
 
 ### F-23 · UI reads parts through the store — sonnet
 - **Goal:** reviews D10, D11, quality #7 + nits; Y64, Y143. `services.discover_parts` is a second part loader (first-wins on duplicate ids; list pages parse parts twice; designer/launch/requirements never see duplicate-id errors); problem rows have no path cell; duplicate table row keys on the profiles list and instruments catalog tab.
-- **Steps:** `discover_parts` callers use `scan_parts` (delete `discover_parts` if nothing else needs it); problem rows show the file path; table row keys unique.
+- **Steps (coordinator rulings 2026-11-26, Y143/Y145):** `PartFolder` / manifest folders stay as they are. `discover_parts` no longer loads files or de-duplicates: part definitions and duplicate-id problems come from `scan_parts` (browsing pages: parts list, part detail, fixtures list/detail, profiles — each page scans once) or the strict `list_parts` (pages that use parts to do something: launch, designer, parts new/edit/requirements/stations, fixtures new/edit — they show the error card on `ConfigError`). No new column: on a problem row the Problem cell shows the file's project-relative path, then the one-line problem; with no problems there are still no Status/Problem columns. Row keys are the file's project-relative path (unique).
 - **Tests (`tests/test_ui`):** duplicate part ids show as problems on the parts page and block launch with the error card; problem rows carry the path.
 
 ### F-24 · CHANGELOG for phase F — haiku

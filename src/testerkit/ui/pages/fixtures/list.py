@@ -4,7 +4,7 @@ from typing import Any
 
 from nicegui import ui
 
-from testerkit.store import scan_fixtures
+from testerkit.store import scan_fixtures, scan_parts
 from testerkit.ui.shared.components import (
     data_table,
     format_datetime,
@@ -17,6 +17,7 @@ from testerkit.ui.shared.components import (
     push_url_state,
     status_cell_slot,
     with_problem_columns,
+    with_row_keys,
 )
 from testerkit.ui.shared.layout import create_layout
 from testerkit.ui.shared.services import fixtures_with_provenance
@@ -43,7 +44,7 @@ def fixtures_page(filter: str = "All", status: str = ""):
     create_layout("Fixtures")
 
     scan = scan_fixtures()
-    rows_data = fixtures_with_provenance(scan)
+    rows_data = fixtures_with_provenance(scan, scan_parts())
     active_filter = filter if filter in _FILTER_OPTIONS else "All"
     problems_only = problems_filter_active(status)
 
@@ -136,7 +137,7 @@ def fixtures_page(filter: str = "All", status: str = ""):
                 "provenance": r.provenance,
             }
 
-        all_rows = [_to_table_row(r) for r in rows_data]
+        all_rows = with_row_keys([_to_table_row(r) for r in rows_data], "id")
 
         def _filtered(selected: str) -> list[dict]:
             if problems_only:
@@ -183,7 +184,7 @@ def fixtures_page(filter: str = "All", status: str = ""):
         table = data_table(
             columns=columns,
             rows=_filtered(active_filter),
-            row_key="id",
+            row_key="row_key",
             on_row_click=lambda r: (
                 ui.navigate.to(f"/fixtures/{r['id']}")
                 if r.get("provenance") != "observed_only"
