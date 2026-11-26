@@ -430,7 +430,7 @@ def _get_catalog_entry(entry_id: str, project: str) -> dict[str, Any]:
 
     result = load_catalog_entry_by_type(entry_id)
     if not result:
-        return {"error": f"Catalog entry '{entry_id}' not found"}
+        return {"error": f"Instrument definition '{entry_id}' not found"}
     return result.model_dump()
 
 
