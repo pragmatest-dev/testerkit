@@ -3,7 +3,7 @@
 Import directly from the submodule:
 
     from testerkit.utils.ranges import expand_range, expand_numeric_range
-    from testerkit.utils.paths import get_search_paths, get_instrument_paths
+    from testerkit.utils.paths import get_search_paths
 """
 
 from datetime import datetime

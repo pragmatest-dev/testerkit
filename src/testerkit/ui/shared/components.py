@@ -19,6 +19,7 @@ from nicegui import ui
 
 from testerkit.config_errors import ConfigError
 from testerkit.models.config_problem import ConfigProblem
+from testerkit.store import detect_file_type
 
 if TYPE_CHECKING:
     from testerkit.connect import StationConnection
@@ -1877,23 +1878,21 @@ def problems_chip(count: int, *, active: bool, on_click: Callable[[], Any]) -> u
     return chip
 
 
-# The list page that shows each kind of definition file, keyed by the folder holding it.
-_LIST_PAGE_BY_FOLDER = {
-    "stations": "/stations",
-    "parts": "/parts",
-    "fixtures": "/fixtures",
-    "profiles": "/profiles",
-    "instruments": "/instruments",
+# The list page that shows each kind of definition file; assets list on the Instruments page.
+_LIST_PAGE_BY_KIND = {
+    "station": "/stations",
+    "part": "/parts",
+    "fixture": "/fixtures",
+    "profile": "/profiles",
+    "instrument": "/instruments",
+    "asset": "/instruments",
 }
 
 
 def problems_list_link(file: str) -> str | None:
-    """The list page's ``?status=problems`` URL for the folder holding *file*, if it has one."""
-    for folder in Path(file).parents:
-        page = _LIST_PAGE_BY_FOLDER.get(folder.name)
-        if page:
-            return f"{page}?status={_PROBLEMS_FILTER_VALUE}"
-    return None
+    """The list page's ``?status=problems`` URL for the kind of *file*, if it has one."""
+    page = _LIST_PAGE_BY_KIND.get(detect_file_type(Path(file)) or "")
+    return f"{page}?status={_PROBLEMS_FILTER_VALUE}" if page else None
 
 
 def render_definition_error(exc: ConfigError) -> None:

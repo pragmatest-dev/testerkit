@@ -121,3 +121,33 @@ def test_duplicate_key_station_file_is_not_skipped(pytester: pytest.Pytester) ->
     output = _assert_clean_usage_error(result)
     assert "bench.yaml" in output
     assert "duplicate key" in output
+
+
+def test_yaml_syntax_error_in_project_file_is_a_usage_error(pytester: pytest.Pytester) -> None:
+    pytester.makeini(_INI)
+    pytester.makepyfile(test_ok=_TEST)
+    (pytester.path / "testerkit.yaml").write_text("name: [unclosed\n")
+
+    result = pytester.runpytest()
+
+    assert result.ret == pytest.ExitCode.USAGE_ERROR
+    output = result.stdout.str() + result.stderr.str()
+    assert "Traceback" not in output
+    assert "INTERNALERROR" not in output
+    assert "testerkit.yaml" in output
+
+
+def test_yaml_syntax_error_in_profile_file_is_a_usage_error(pytester: pytest.Pytester) -> None:
+    pytester.makeini(_INI)
+    pytester.makepyfile(test_ok=_TEST)
+    (pytester.path / "testerkit.yaml").write_text("name: demo\n")
+    (pytester.path / "profiles").mkdir()
+    (pytester.path / "profiles" / "broken.yaml").write_text("description: [unclosed\n")
+
+    result = pytester.runpytest()
+
+    assert result.ret == pytest.ExitCode.USAGE_ERROR
+    output = result.stdout.str() + result.stderr.str()
+    assert "Traceback" not in output
+    assert "INTERNALERROR" not in output
+    assert "broken.yaml" in output

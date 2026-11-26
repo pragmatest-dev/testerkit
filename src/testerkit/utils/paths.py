@@ -66,11 +66,6 @@ def get_station_paths(project_root: Path | None = None) -> list[Path]:
     return get_search_paths(ResourceType.STATIONS, project_root)
 
 
-def get_instrument_paths(project_root: Path | None = None) -> list[Path]:
-    """Get search paths for instrument definitions."""
-    return get_search_paths(ResourceType.INSTRUMENTS, project_root)
-
-
 def get_asset_paths(project_root: Path | None = None) -> list[Path]:
     """Get search paths for instrument asset files."""
     return get_search_paths(ResourceType.ASSETS, project_root)

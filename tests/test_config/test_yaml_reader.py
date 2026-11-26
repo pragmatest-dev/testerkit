@@ -47,7 +47,10 @@ class TestDuplicateKeys:
         with pytest.raises(ConfigError):
             format_file_inplace(path)
 
-    def test_validate_command_prints_file_line_and_key(self, tmp_path: Path) -> None:
+    def test_validate_command_prints_file_line_and_key(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.chdir(tmp_path)
         (tmp_path / "stations").mkdir()
         path = _write(tmp_path / "stations" / "s.yaml", "id: s\ninstruments: {}\nid: t\n")
         result = CliRunner().invoke(validate, [str(path)])

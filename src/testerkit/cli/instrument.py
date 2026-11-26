@@ -66,20 +66,12 @@ def instrument_list(as_json: bool):
 @click.option("--json", "as_json", is_flag=True, help="Output as JSON")
 def instrument_show(instrument_id: str, as_json: bool):
     """Show details for an asset."""
-    from testerkit.instruments.loader import find_instruments_dir
-    from testerkit.store import load_instrument_asset
+    from testerkit.store import get_instrument_asset
 
-    instruments_dir = find_instruments_dir()
-    if not instruments_dir:
-        click.echo("No assets/ directory found", err=True)
-        raise SystemExit(1)
-
-    inst_file = instruments_dir / f"{instrument_id}.yaml"
-    if not inst_file.exists():
+    asset = get_instrument_asset(instrument_id)
+    if asset is None:
         click.echo(f"Instrument not found: {instrument_id}", err=True)
         raise SystemExit(1)
-
-    asset = load_instrument_asset(inst_file)
 
     if as_json:
         data = {"id": instrument_id, **asset.model_dump(mode="json", exclude_none=True)}
@@ -141,22 +133,14 @@ def instrument_cal(
     Example:
         testerkit asset cal keithley_dmm_001 --due 2025-12-15 --cert CAL-2025-001
     """
-    from testerkit.instruments.loader import find_instruments_dir
-    from testerkit.store import load_instrument_asset, save_instrument_asset
+    from testerkit.store import get_instrument_asset, save_instrument_asset
 
-    instruments_dir = find_instruments_dir()
-    if not instruments_dir:
-        click.echo("No assets/ directory found", err=True)
-        raise SystemExit(1)
-
-    inst_file = instruments_dir / f"{instrument_id}.yaml"
-    if not inst_file.exists():
+    asset = get_instrument_asset(instrument_id)
+    if asset is None:
         click.echo(f"Instrument not found: {instrument_id}", err=True)
         raise SystemExit(1)
 
     from datetime import date as date_type
-
-    asset = load_instrument_asset(inst_file)
 
     if due_date:
         asset.calibration.due_date = date_type.fromisoformat(due_date)
@@ -167,6 +151,6 @@ def instrument_cal(
     if lab:
         asset.calibration.lab = lab
 
-    save_instrument_asset(asset, target_path=inst_file)
+    save_instrument_asset(asset)
 
     click.echo(f"Updated calibration for {instrument_id}")

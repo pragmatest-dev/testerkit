@@ -21,7 +21,7 @@ import yaml
 from testerkit.execution._state import get_active_profile
 from testerkit.execution.profiles import load_project_defaults
 from testerkit.execution.site_runner import is_worker_mode
-from testerkit.store import read_yaml
+from testerkit.store import find_definition_file, kind_yaml_files, read_yaml
 
 
 def config_search_roots(config) -> list[Path]:
@@ -30,10 +30,15 @@ def config_search_roots(config) -> list[Path]:
 
 
 def find_yaml_in_subdir(config, subdir: str, filename: str) -> Path | None:
-    """Return ``<root>/<subdir>/<filename>`` for the first root that has it, or ``None``."""
+    """Return ``<root>/<subdir>/**/<filename>`` for the first root that has it, or ``None``.
+
+    Subfolders are searched like the store's getters do; the same id in two
+    files raises :class:`ConfigError`.
+    """
+    entity_id = Path(filename).stem
     for root in config_search_roots(config):
-        target = root / subdir / filename
-        if target.exists():
+        target = find_definition_file(root / subdir, entity_id)
+        if target is not None:
             return target
     return None
 
@@ -54,7 +59,7 @@ def resolve_id_or_path(config, value: str, subdir: str) -> Path | None:
 
     Path-shaped values (containing ``/`` or ending in ``.yaml`` /
     ``.yml``) are returned as-is. ID-shaped values are looked up under
-    ``<root>/<subdir>/<value>.yaml``. Returns ``None`` when an ID lookup
+    ``<root>/<subdir>/**/<value>.yaml``. Returns ``None`` when an ID lookup
     finds nothing.
     """
     if is_yaml_path(value):
@@ -65,7 +70,7 @@ def resolve_id_or_path(config, value: str, subdir: str) -> Path | None:
 def _hostname_match_station(config) -> Path | None:
     """Find a station YAML whose ``hostname:`` field matches this machine.
 
-    Walks ``stations/*.yaml`` under the project's search roots, parses
+    Walks ``stations/**/*.yaml`` under the project's search roots, parses
     each minimally (just ``id`` + ``hostname``), and returns the file
     with a hostname matching :func:`socket.gethostname`. Single match
     wins. Multiple matches → emit a warning listing the candidates and
@@ -78,7 +83,7 @@ def _hostname_match_station(config) -> Path | None:
         stations_dir = root / "stations"
         if not stations_dir.is_dir():
             continue
-        for yaml_path in stations_dir.glob("*.yaml"):
+        for yaml_path in kind_yaml_files(stations_dir):
             try:
                 data = read_yaml(yaml_path)
             except (OSError, yaml.YAMLError):

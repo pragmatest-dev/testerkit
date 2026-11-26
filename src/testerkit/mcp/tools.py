@@ -31,6 +31,7 @@ from testerkit.store import (
     get_fixture,
     get_part,
     get_station,
+    id_key_error,
     list_stations,
     scan_catalog_entries,
     scan_fixtures,
@@ -467,7 +468,9 @@ def _validate_against_schema(
     """Validate content against the Pydantic model for this entity type.
 
     The id comes from the save call (the file name), not the content, so it
-    is supplied here the same way the save path supplies it.
+    is supplied here the same way the save path supplies it. Content with an
+    ``id`` key is refused: a definition has none, and an asset's must be the
+    call's id.
     Returns a list of validation error strings (empty if valid).
     """
     from testerkit.schema_export import SCHEMA_MAP, FileType
@@ -475,6 +478,14 @@ def _validate_against_schema(
     model = SCHEMA_MAP.get(cast(FileType, entity_type))
     if model is None:
         return []  # No schema for this type (e.g. test)
+    if "id" in content:
+        if entity_type != "asset":
+            return [str(id_key_error(entity_id))]
+        if content["id"] != entity_id:
+            return [
+                f"id: the content's id {content['id']!r} is not the call's id {entity_id!r}; "
+                "the call's id is the file name"
+            ]
 
     try:
         model.model_validate({"id": entity_id} | content)

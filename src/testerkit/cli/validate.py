@@ -48,6 +48,7 @@ def validate(paths, file_type, as_json):
     """
     from testerkit.config_errors import ConfigError
     from testerkit.store import (
+        definition_files,
         scan_catalog_entries,
         scan_fixtures,
         scan_instrument_assets,
@@ -56,36 +57,27 @@ def validate(paths, file_type, as_json):
     )
     from testerkit.validation import validate_yaml
 
-    # Collect files
+    root = Path.cwd()
     files: list[Path] = []
-    project_errors: dict[Path, list[str]] = {}
     if paths:
         for p in paths:
             p = Path(p)
             if p.is_dir():
-                files.extend(sorted(p.rglob("*.yaml")))
+                files.extend(definition_files(p, project_root=root))
             else:
                 files.append(p)
     else:
-        # Auto-scan standard directories
-        scan_dirs = [
-            "instruments",
-            "assets",
-            "parts",
-            "stations",
-            "fixtures",
-        ]
-        for dirname in scan_dirs:
-            d = Path.cwd() / dirname
-            if d.is_dir():
-                files.extend(sorted(d.rglob("*.yaml")))
+        for dirname in ("instruments", "assets", "parts", "stations", "fixtures"):
+            files.extend(definition_files(root / dirname, project_root=root))
         # Also check testerkit.yaml in project root
-        project_yaml = Path.cwd() / "testerkit.yaml"
+        project_yaml = root / "testerkit.yaml"
         if project_yaml.exists():
             files.append(project_yaml)
-        # Project-level checks: one id in two files, a project file shadowing a
-        # shipped definition. Profile checks run when testerkit.yaml loads.
-        root = Path.cwd()
+
+    # Project-level checks: one id in two files, a project file shadowing a
+    # shipped definition. Profile checks run when testerkit.yaml loads.
+    project_errors: dict[Path, list[str]] = {}
+    if not paths or any(Path(p).is_dir() for p in paths):
         for scan in (
             scan_stations(project_root=root),
             scan_fixtures(project_root=root),
@@ -118,7 +110,7 @@ def validate(paths, file_type, as_json):
 
     for f in files:
         rel = f.relative_to(Path.cwd()) if f.is_relative_to(Path.cwd()) else f
-        errors = validate_yaml(f, file_type=file_type, catalog_dir=f.parent)
+        errors = validate_yaml(f, file_type=file_type)
         if not errors:
             errors = project_errors.get(f.resolve(), [])
         if errors:

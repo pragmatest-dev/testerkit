@@ -39,6 +39,7 @@ import copy
 import os
 import warnings
 from collections.abc import Callable, Iterable, Iterator, Mapping
+from dataclasses import dataclass
 from io import StringIO
 from pathlib import Path
 from typing import Any, Protocol, TypeVar
@@ -115,15 +116,20 @@ def _check_id_matches_filename(entity_id: str, path: Path) -> None:
 _M = TypeVar("_M", bound=BaseModel)
 
 
+def id_key_error(entity_id: str, file: Path | None = None) -> ConfigError:
+    """The error for a definition that carries an ``id:`` key; the file name is the id."""
+    return ConfigError(
+        file=file,
+        field="id",
+        problem="definitions have no id key; the file name is the id",
+        fix=f"delete the 'id:' line — this file's id is '{entity_id}'",
+    )
+
+
 def _validate_with_filename_id(model_cls: type[_M], data: dict[str, Any], path: Path) -> _M:
     """Validate a definition; its id is the file name stem and an ``id:`` key is an error."""
     if "id" in data:
-        raise ConfigError(
-            file=path,
-            field="id",
-            problem="definitions have no id key; the file name is the id",
-            fix=f"delete the 'id:' line — this file's id is '{path.stem}'",
-        )
+        raise id_key_error(path.stem, path)
     try:
         return model_cls.model_validate({"id": path.stem} | data)
     except ValidationError as exc:
@@ -198,8 +204,12 @@ __all__ = [
     "read_yaml_line",
     "remove_project_key",
     # Generic helpers
+    "definition_files",
     "detect_file_type",
     "expand_ranges",
+    "find_definition_file",
+    "id_key_error",
+    "kind_yaml_files",
     "normalize_and_check_instrument_types",
 ]
 
@@ -295,46 +305,82 @@ _KIND_FOLDERS: dict[str, str] = {
 }
 
 
-def detect_file_type(path: Path) -> str | None:
+def _is_skipped(kind_folder: str, inside: tuple[str, ...]) -> bool:
+    """Whether the loaders skip a file at *inside* (its path below the kind folder).
+
+    ``_``-prefixed files are never definitions, ``parts/**/manifest.yaml`` is a
+    manifest, and station-type templates under ``stations/types/`` are not
+    station definitions.
+    """
+    name = inside[-1]
+    if name.startswith("_"):
+        return True
+    if kind_folder == "parts" and name == "manifest.yaml":
+        return True
+    return kind_folder == "stations" and "types" in inside[:-1]
+
+
+def kind_yaml_files(kind_dir: Path) -> Iterator[Path]:
+    """Iterate the definition files below one kind folder, sorted, subfolders included.
+
+    The one walk behind every list, get, scan, run lookup and ``validate``.
+    Yields nothing if *kind_dir* does not exist.
+    """
+    if not kind_dir.is_dir():
+        return
+    for yaml_file in sorted(kind_dir.rglob("*.yaml")):
+        if not _is_skipped(kind_dir.name, yaml_file.relative_to(kind_dir).parts):
+            yield yaml_file
+
+
+def definition_files(directory: Path, *, project_root: Path | None = None) -> list[Path]:
+    """The YAML files below *directory* that the loaders would read.
+
+    Files outside every kind folder of the project are kept: ``validate``
+    reports each of them as having no kind.
+    """
+    root = _resolve_root(project_root).resolve()
+    files: list[Path] = []
+    for yaml_file in sorted(directory.rglob("*.yaml")):
+        try:
+            parts = yaml_file.resolve().relative_to(root).parts
+        except ValueError:
+            files.append(yaml_file)
+            continue
+        if parts[0] in _KIND_FOLDERS and _is_skipped(parts[0], parts[1:]):
+            continue
+        files.append(yaml_file)
+    return files
+
+
+def detect_file_type(path: Path, *, project_root: Path | None = None) -> str | None:
     """Return the file's kind, decided by its folder and never by its content.
 
-    The kind is that of the nearest ancestor folder named ``instruments``,
-    ``parts``, ``stations``, ``fixtures``, ``assets`` or ``profiles``; a file
-    named ``testerkit.yaml`` is the ``project``. A file under none of them
+    The kind is that of the folder directly under the project root
+    (``instruments``, ``parts``, ``stations``, ``fixtures``, ``assets`` or
+    ``profiles``); a file named ``testerkit.yaml`` is the ``project``. A file
+    outside the project root, outside those folders, or in ``stations/types/``
     returns ``None``. The result is a :data:`FILE_LOADERS` key.
     """
     resolved = path.resolve()
     if resolved.name == "testerkit.yaml":
         return "project"
-    for folder in resolved.parents:
-        kind = _KIND_FOLDERS.get(folder.name)
-        if kind is not None:
-            return kind
-    return None
+    try:
+        parts = resolved.relative_to(_resolve_root(project_root).resolve()).parts
+    except ValueError:
+        return None
+    if len(parts) < 2:
+        return None
+    kind = _KIND_FOLDERS.get(parts[0])
+    if kind == "station" and "types" in parts[1:-1]:
+        return None
+    return kind
 
 
-def _find_yaml_files(
-    search_paths: list[Path],
-    *,
-    prefix_skip: str = "_",
-) -> Iterator[Path]:
-    """Iterate over YAML file paths in search paths.
-
-    Walks subfolders. Station-type templates under ``stations/types/`` are not
-    station definitions and are skipped.
-
-    Yields:
-        Path to each YAML file (skipping files starting with *prefix_skip*).
-    """
+def _find_yaml_files(search_paths: list[Path]) -> Iterator[Path]:
+    """Iterate the definition files of every kind folder in *search_paths*."""
     for search_dir in search_paths:
-        if not search_dir.exists():
-            continue
-        for yaml_file in sorted(search_dir.rglob("*.yaml")):
-            if prefix_skip and yaml_file.name.startswith(prefix_skip):
-                continue
-            if search_dir.name == "stations" and "types" in yaml_file.relative_to(search_dir).parts:
-                continue
-            yield yaml_file
+        yield from kind_yaml_files(search_dir)
 
 
 def _resolve_save_path(
@@ -385,11 +431,13 @@ def load_strict(loader: Callable[[Path], _T], path: Path) -> _T:
 
 
 def _validate_yaml_file(model_cls: type[_M], path: Path) -> _M:
-    """Read *path* and validate it as *model_cls*; a schema error is a ``ConfigError``."""
+    """Read *path* and validate it as *model_cls*; a schema or syntax error is a ``ConfigError``."""
     try:
         return model_cls.model_validate(read_yaml(path))
     except ValidationError as exc:
         raise config_error_from_validation(exc, path) from exc
+    except yaml.YAMLError as exc:
+        raise ConfigError(problem=str(exc), file=path) from exc
 
 
 def _duplicate_error(kind: str, entity_id: str, first: Path, second: Path) -> ConfigError:
@@ -410,6 +458,23 @@ def _unique_or_raise(pairs: list[tuple[_T, Path]], kind: str) -> list[_T]:
     return [entity for entity, _ in pairs]
 
 
+def _unique_hit(search_paths: list[Path], entity_id: str, kind: str) -> Path | None:
+    """The one file ``<dir>/**/<entity_id>.yaml`` in *search_paths*; two raise ``ConfigError``."""
+    hits = [f for f in _find_yaml_files(search_paths) if f.stem == entity_id]
+    if len(hits) > 1:
+        raise _duplicate_error(kind, entity_id, hits[0], hits[1])
+    return hits[0] if hits else None
+
+
+def find_definition_file(kind_dir: Path, entity_id: str) -> Path | None:
+    """Return the file ``<kind_dir>/**/<entity_id>.yaml``, or ``None``.
+
+    The file name is the id. The same id in two files raises ``ConfigError``
+    naming both. Runs use it to resolve ``--station`` / ``--fixture`` / ``--part``.
+    """
+    return _unique_hit([kind_dir], entity_id, _KIND_FOLDERS.get(kind_dir.name, "definition"))
+
+
 def _get_by_id(
     entity_id: str,
     loader: Callable[[Path], _T],
@@ -418,14 +483,11 @@ def _get_by_id(
 ) -> _T | None:
     """Look up a YAML-backed entity by id.
 
-    The file name is the id, so the file is ``<dir>/**/<id>.yaml``. A file that
-    fails to load raises ``ConfigError``; the same id in two files raises
-    ``ConfigError`` naming both.
+    A file that fails to load raises ``ConfigError``; the same id in two files
+    raises ``ConfigError`` naming both.
     """
-    hits = [f for f in _find_yaml_files(search_paths) if f.stem == entity_id]
-    if len(hits) > 1:
-        raise _duplicate_error(kind, entity_id, hits[0], hits[1])
-    return load_strict(loader, hits[0]) if hits else None
+    hit = _unique_hit(search_paths, entity_id, kind)
+    return load_strict(loader, hit) if hit else None
 
 
 def _find_existing_path(
@@ -464,6 +526,50 @@ def _list_all(
 # =============================================================================
 
 
+@dataclass
+class _MergedProfiles:
+    """The profiles of one project: inline and per file, with the files that did not merge."""
+
+    profiles: dict[str, ProfileConfig]
+    files: dict[str, Path]
+    errors: list[ConfigError]
+
+
+def _merge_profiles(project_file: Path, inline: Mapping[str, ProfileConfig]) -> _MergedProfiles:
+    """Merge the *inline* profiles of ``testerkit.yaml`` with ``profiles/<name>.yaml`` beside it.
+
+    A profile file that does not load, or whose name an inline profile already
+    has, is an error and is left out of the merge.
+    """
+    merged = _MergedProfiles(dict(inline), dict.fromkeys(inline, project_file), [])
+    profiles_dir = project_file.parent / "profiles"
+    if not profiles_dir.is_dir():
+        return merged
+    for yaml_path in sorted(profiles_dir.glob("*.yaml")):
+        name = yaml_path.stem
+        if name in inline:
+            merged.errors.append(
+                ConfigError(
+                    file=yaml_path,
+                    field="profiles",
+                    problem=f"profile {name!r} is also declared in {project_file}",
+                    fix=_DUPLICATE_FIX,
+                )
+            )
+            continue
+        try:
+            merged.profiles[name] = _validate_yaml_file(ProfileConfig, yaml_path)
+        except _YAML_LOAD_ERRORS as exc:
+            merged.errors.append(
+                exc
+                if isinstance(exc, ConfigError)
+                else ConfigError(problem=str(exc), file=yaml_path)
+            )
+            continue
+        merged.files[name] = yaml_path
+    return merged
+
+
 def load_project(path: Path) -> ProjectConfig:
     """Load and validate a testerkit.yaml project config file.
 
@@ -475,21 +581,11 @@ def load_project(path: Path) -> ProjectConfig:
     :class:`ConfigError`.
     """
     project = _validate_yaml_file(ProjectConfig, path)
-    profile_files: dict[str, Path] = dict.fromkeys(project.profiles, path)
-    profiles_dir = path.parent / "profiles"
-    if profiles_dir.is_dir():
-        for yaml_path in sorted(profiles_dir.glob("*.yaml")):
-            name = yaml_path.stem
-            if name in project.profiles:
-                raise ConfigError(
-                    file=yaml_path,
-                    field="profiles",
-                    problem=f"profile {name!r} is also declared in {path}",
-                    fix=_DUPLICATE_FIX,
-                )
-            project.profiles[name] = _validate_yaml_file(ProfileConfig, yaml_path)
-            profile_files[name] = yaml_path
-    _check_profiles(project.profiles, profile_files)
+    merged = _merge_profiles(path, project.profiles)
+    if merged.errors:
+        raise merged.errors[0]
+    project.profiles.update(merged.profiles)
+    _check_profiles(project.profiles, merged.files)
     return project
 
 
@@ -497,14 +593,27 @@ def load_profile(path: Path) -> ProfileConfig:
     """Load and validate one ``profiles/<name>.yaml`` file, with the project's profile checks.
 
     The profile joins the profiles of the ``testerkit.yaml`` next to its
-    ``profiles/`` folder, so a name conflict, ``addopts:``, an ``extends:``
-    cycle or an unknown parent raises :class:`ConfigError`.
+    ``profiles/`` folder. Only this file's problems are raised: a name
+    conflict, a schema or syntax error, ``addopts:``, config ``usefixtures``,
+    or an ``extends:`` cycle or unknown parent on its own chain.
     """
-    profile = _validate_yaml_file(ProfileConfig, path)
     project_file = path.parent.parent / "testerkit.yaml"
-    profiles = dict(load_project(project_file).profiles) if project_file.exists() else {}
-    profiles[path.stem] = profile
-    _check_profiles(profiles, {path.stem: path})
+    inline = (
+        _validate_yaml_file(ProjectConfig, project_file).profiles if project_file.exists() else {}
+    )
+    merged = _merge_profiles(project_file, inline)
+    resolved = path.resolve()
+    for error in merged.errors:
+        if error.file is not None and error.file.resolve() == resolved:
+            raise error
+    profile = merged.profiles.get(path.stem) or _validate_yaml_file(ProfileConfig, path)
+    profiles = {**merged.profiles, path.stem: profile}
+    files = {**merged.files, path.stem: path}
+    error = _own_profile_error(path.stem, profile, path) or _profile_chain_error(
+        path.stem, profiles, files
+    )
+    if error is not None:
+        raise error
     return profile
 
 
@@ -859,17 +968,10 @@ def load_part(path: Path, parts_dir: Path | None = None) -> PartDefinition:
         parts_dir: Directory to search for base parts.
     """
     if parts_dir is None:
-        # Nested layout (`parts/foo/foo.yaml`) → grandparent is the parts
-        # root; flat layout (`parts/foo.yaml`) → parent is.
-        candidate = path.parent.parent
-        parts_dir = candidate if candidate.name == "parts" else path.parent
+        parts_dir = next((folder for folder in path.parents if folder.name == "parts"), path.parent)
 
     def find_base(base_ref: str, _current: Path) -> Path | None:
-        # Direct hit by filename stem.
-        base_path = parts_dir / f"{base_ref}.yaml"
-        if base_path.exists():
-            return base_path
-        return None
+        return find_definition_file(parts_dir, base_ref)
 
     data = _load_with_inheritance(
         path,
@@ -928,22 +1030,6 @@ def _merge_part_data(
     return _merge_dicts_with_sections(base, variant, _PART_SCALAR_KEYS, _PART_SECTION_KEYS)
 
 
-def _part_yaml_files(parts_dir: Path, glob: str = "*.yaml") -> Iterator[Path]:
-    """Iterate ``<parts_dir>/**/<glob>``, skipping ``_``-prefixed files and manifests.
-
-    Used by :func:`get_part`, :func:`list_parts`, and
-    :func:`save_part` so the underscore-prefix skip is applied
-    consistently. Sorted output for deterministic iteration. Yields
-    nothing if *parts_dir* does not exist.
-    """
-    if not parts_dir.exists():
-        return
-    for yaml_file in sorted(parts_dir.rglob(glob)):
-        if yaml_file.name.startswith("_") or yaml_file.name == "manifest.yaml":
-            continue
-        yield yaml_file
-
-
 def get_part(
     part_id: str,
     *,
@@ -954,14 +1040,7 @@ def get_part(
     A part file that fails to load raises ``ConfigError``; the same id in two
     files (flat and nested layout) raises ``ConfigError`` naming both.
     """
-    hits = [
-        yaml_file
-        for parts_dir in get_part_paths(project_root)
-        for yaml_file in _part_yaml_files(parts_dir, f"{part_id}.yaml")
-    ]
-    if len(hits) > 1:
-        raise _duplicate_error("part", part_id, hits[0], hits[1])
-    return load_strict(load_part, hits[0]) if hits else None
+    return _get_by_id(part_id, load_part, get_part_paths(project_root), "part")
 
 
 def list_parts(*, project_root: Path | None = None) -> list[PartDefinition]:
@@ -969,12 +1048,7 @@ def list_parts(*, project_root: Path | None = None) -> list[PartDefinition]:
 
     A part file that fails to load, or two files with one id, raises ``ConfigError``.
     """
-    pairs = [
-        (load_strict(load_part, yaml_file), yaml_file)
-        for parts_dir in get_part_paths(project_root)
-        for yaml_file in _part_yaml_files(parts_dir)
-    ]
-    return _unique_or_raise(pairs, "part")
+    return _list_all(load_part, get_part_paths(project_root), "part")
 
 
 def save_part(
@@ -988,7 +1062,7 @@ def save_part(
         if not parts_dir.exists():
             continue
         # Preserve existing file location (flat or nested) by matching id.
-        target_file = _find_existing_path(part.id, load_part, _part_yaml_files(parts_dir))
+        target_file = _find_existing_path(part.id, load_part, kind_yaml_files(parts_dir))
         if target_file is not None:
             break
 
@@ -1058,20 +1132,19 @@ def load_catalog_entry(
     catalog_dir: Path | None = None,
 ) -> InstrumentDefinition:
     """Load a single catalog entry from a YAML file, resolving inheritance."""
-    resolved_catalog_dir = catalog_dir if catalog_dir is not None else path.parent
+    resolved_catalog_dir = (
+        catalog_dir
+        if catalog_dir is not None
+        else next((folder for folder in path.parents if folder.name == "instruments"), path.parent)
+    )
 
-    def find_base(base_ref: str, current: Path) -> Path | None:
-        # Sibling file first, then catalog-dir top-level.
-        sibling = current.parent / f"{base_ref}.yaml"
-        if sibling.exists():
-            return sibling
-        top = resolved_catalog_dir / f"{base_ref}.yaml"
-        if top.exists():
-            return top
-        shipped = _SHIPPED_CATALOG_DIR / f"{base_ref}.yaml"
-        if shipped.exists():
-            return shipped
-        return None
+    def find_base(base_ref: str, _current: Path) -> Path | None:
+        hits = _catalog_id_hits(
+            base_ref, list(dict.fromkeys([resolved_catalog_dir, _SHIPPED_CATALOG_DIR]))
+        )
+        if len(hits) > 1:
+            raise _duplicate_error("catalog entry", base_ref, hits[0][1], hits[1][1])
+        return hits[0][1] if hits else None
 
     data = _load_with_inheritance(
         path,
@@ -1465,7 +1538,7 @@ def load_instrument_asset(path: Path) -> InstrumentAssetFile:
 
 
 def load_instrument_files(instruments_dir: Path) -> dict[str, InstrumentAssetFile]:
-    """Load all instrument asset files from a directory.
+    """Load all instrument asset files from a directory, subfolders included.
 
     A broken file or a duplicate id raises ``ConfigError``.
     """
@@ -1474,7 +1547,7 @@ def load_instrument_files(instruments_dir: Path) -> dict[str, InstrumentAssetFil
 
     pairs = [
         (load_strict(load_instrument_asset, path), path)
-        for path in sorted(instruments_dir.glob("*.yaml"))
+        for path in kind_yaml_files(instruments_dir)
     ]
     return {asset.id: asset for asset in _unique_or_raise(pairs, "instrument")}
 
@@ -1628,11 +1701,7 @@ def scan_fixtures(*, project_root: Path | None = None) -> DefinitionScan[Fixture
 
 def scan_parts(*, project_root: Path | None = None) -> DefinitionScan[PartDefinition]:
     """Every part file: the parts that loaded and the files that did not."""
-    files = [
-        yaml_file
-        for parts_dir in get_part_paths(project_root)
-        for yaml_file in _part_yaml_files(parts_dir)
-    ]
+    files = _find_yaml_files(get_part_paths(project_root))
     return _scan_files(files, load_part, "part")
 
 
@@ -1663,43 +1732,19 @@ def scan_profiles(*, project_root: Path | None = None) -> DefinitionScan[Profile
     """Every profile: inline in ``testerkit.yaml`` and one file each under ``profiles/``."""
     root = _resolve_root(project_root)
     project_file = root / "testerkit.yaml"
-    items: list[ProfileEntry] = []
-    files: dict[str, Path] = {}
+    inline: dict[str, ProfileConfig] = {}
     problems: list[ConfigProblem] = []
     if project_file.exists():
         try:
-            project = ProjectConfig.model_validate(read_yaml(project_file))
+            inline = _validate_yaml_file(ProjectConfig, project_file).profiles
         except _YAML_LOAD_ERRORS as exc:
             problems.append(ConfigProblem.from_error(exc, project_file))
-        else:
-            for name, cfg in project.profiles.items():
-                items.append(ProfileEntry(id=name, config=cfg))
-                files[name] = project_file
-    profiles_dir = root / "profiles"
-    if profiles_dir.is_dir():
-        per_file = _scan_files(
-            sorted(profiles_dir.glob("*.yaml")),
-            lambda path: ProfileEntry(
-                id=path.stem, config=ProfileConfig.model_validate(read_yaml(path))
-            ),
-            "profile",
-        )
-        inline_ids = {entry.id for entry in items}
-        for entry in per_file.items:
-            if entry.id in inline_ids:
-                path = profiles_dir / f"{entry.id}.yaml"
-                problems.append(
-                    ConfigProblem(
-                        id=entry.id,
-                        file=str(path),
-                        problem=f"profile {entry.id!r} is also declared in {project_file}",
-                        fix=_DUPLICATE_FIX,
-                    )
-                )
-            else:
-                items.append(entry)
-                files[entry.id] = profiles_dir / f"{entry.id}.yaml"
-        problems.extend(per_file.problems)
+    merged = _merge_profiles(project_file, inline)
+    problems.extend(
+        ConfigProblem.from_error(error, error.file or project_file) for error in merged.errors
+    )
+    items = [ProfileEntry(id=name, config=cfg) for name, cfg in merged.profiles.items()]
+    files = merged.files
     profiles = {entry.id: entry.config for entry in items}
     failed: set[str] = set()
     for entry in items:

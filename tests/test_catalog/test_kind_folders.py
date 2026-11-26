@@ -16,7 +16,7 @@ from testerkit.store import (
     list_instrument_assets,
     scan_catalog_entries,
 )
-from testerkit.utils.paths import get_asset_paths, get_instrument_paths
+from testerkit.utils.paths import get_asset_paths
 
 _DEFINITION = "manufacturer: Acme\nmodel: M1\nname: Acme M1\ntype: dmm\ncapabilities: []\n"
 _ASSET = "id: dmm_1\nprotocol: visa\ndriver: testerkit.instruments.visa.VisaInstrument\n"
@@ -46,7 +46,6 @@ def test_definition_roots_are_project_instruments_then_the_package(tmp_path):
     dirs = find_catalog_dirs(project_root=tmp_path)
     assert dirs[0] == tmp_path / "instruments"
     assert dirs[-1] == Path(testerkit.__file__).parent / "instruments"
-    assert get_instrument_paths(tmp_path) == [tmp_path / "instruments"]
     assert "acme_m1" in {e.id for e in list_catalog_entries(project_root=tmp_path)}
 
 
@@ -66,10 +65,11 @@ def test_yaml_under_a_code_subfolder_is_not_loaded(tmp_path):
     assert "acme_m2" not in ids
 
 
-def test_shipped_package_subfolders_are_not_walked():
-    root = Path(testerkit.__file__).parent / "instruments"
-    scanned = {p.name for p in find_catalog_dirs() if p == root}
-    assert scanned == {"instruments"}
+def test_shipped_definitions_are_exactly_the_package_top_level_files(tmp_path):
+    shipped = Path(testerkit.__file__).parent / "instruments"
+    scan = scan_catalog_entries(project_root=tmp_path)
+    assert scan.problems == []
+    assert {e.id for e in scan.items} == {p.stem for p in shipped.glob("*.yaml")}
 
 
 def test_asset_files_are_read_from_assets_not_instruments(tmp_path):
@@ -86,24 +86,19 @@ def test_find_instruments_dir_finds_the_assets_folder(tmp_path):
     assert find_instruments_dir(tmp_path) == tmp_path / "assets"
 
 
-def test_detect_file_type_decides_by_the_nearest_kind_folder(tmp_path):
+def test_detect_file_type_decides_by_the_folder_under_the_project_root(tmp_path):
     definition = _write(tmp_path, "instruments/acme_dmm.yaml", "name: Acme\n")
     nested = _write(tmp_path, "instruments/acme/acme_dmm2.yaml", "name: A\n")
     asset = _write(tmp_path, "assets/dmm_1.yaml", "name: A\n")
-    assert detect_file_type(definition) == "instrument"
-    assert detect_file_type(nested) == "instrument"
-    assert detect_file_type(asset) == "asset"
-
-
-def test_detect_file_type_nearest_folder_beats_an_outer_one(tmp_path):
-    part = _write(tmp_path, "instruments/project/parts/widget.yaml", "name: Widget\n")
-    assert detect_file_type(part) == "part"
+    assert detect_file_type(definition, project_root=tmp_path) == "instrument"
+    assert detect_file_type(nested, project_root=tmp_path) == "instrument"
+    assert detect_file_type(asset, project_root=tmp_path) == "asset"
 
 
 def test_detect_file_type_ignores_content_and_returns_none_outside_kind_folders(tmp_path):
     station_shaped = _write(tmp_path, "parts/s.yaml", "instruments: {}\n")
     loose = _write(tmp_path, "loose.yaml", "instruments: {}\n")
     project = _write(tmp_path, "testerkit.yaml", "name: p\n")
-    assert detect_file_type(station_shaped) == "part"
-    assert detect_file_type(loose) is None
-    assert detect_file_type(project) == "project"
+    assert detect_file_type(station_shaped, project_root=tmp_path) == "part"
+    assert detect_file_type(loose, project_root=tmp_path) is None
+    assert detect_file_type(project, project_root=tmp_path) == "project"

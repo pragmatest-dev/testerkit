@@ -56,9 +56,11 @@ window. Pick names deliberately the first time.
 """
 
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeVar
 
 from fastmcp import FastMCP
+from fastmcp.tools.tool import ToolResult
+from mcp.types import CallToolResult
 
 from testerkit.mcp.tools import (
     channels_tool,
@@ -81,7 +83,28 @@ from testerkit.mcp.tools import (
     steps_tool,
     testerkit_tool,
 )
+from testerkit.models.config_problem import DefinitionProblemResponse
 from testerkit.schema_export import SCHEMA_MAP
+
+
+class _ToolError(ToolResult):
+    """A tool result the client sees as an error; the problem object is its structured content."""
+
+    def to_mcp_result(self) -> CallToolResult:  # type: ignore[override]
+        return CallToolResult(
+            content=self.content, structuredContent=self.structured_content, isError=True
+        )
+
+
+_R = TypeVar("_R")
+_PROBLEM_TYPE = DefinitionProblemResponse.model_fields["type"].default
+
+
+def _marked(result: _R) -> _R | ToolResult:
+    """Mark the problem object of a definition that did not load as a tool error (Y144)."""
+    if isinstance(result, dict) and result.get("type") == _PROBLEM_TYPE:
+        return _ToolError(structured_content=result)
+    return result
 
 
 def _load_example_snippet(relative_path: str, max_lines: int = 40) -> str:
@@ -302,7 +325,7 @@ def create_mcp_server() -> FastMCP:
         create: bool = True,
         scaffold: bool = True,
         project: str | None = None,
-    ) -> list[dict[str, Any]] | dict[str, Any]:
+    ) -> list[dict[str, Any]] | dict[str, Any] | ToolResult:
         """Unified TesterKit operations: init, list, get, save, read.
 
         Actions:
@@ -345,14 +368,14 @@ def create_mcp_server() -> FastMCP:
         Returns:
             Action-specific results.
         """
-        return testerkit_tool(action, type, id, path, content, create, scaffold, project)
+        return _marked(testerkit_tool(action, type, id, path, content, create, scaffold, project))
 
     # -------------------------------------------------------------------------
     # Tool 2: testerkit_discover
     # -------------------------------------------------------------------------
 
     @mcp.tool(name="testerkit_discover")
-    def discover(protocols: list[str] | None = None) -> dict[str, Any]:
+    def discover(protocols: list[str] | None = None) -> dict[str, Any] | ToolResult:
         """Scan for connected instruments across all protocols.
 
         Discovers instruments using the pluggable discovery system
@@ -365,7 +388,7 @@ def create_mcp_server() -> FastMCP:
         Returns:
             List of discovered resources with addresses, identity, and protocol.
         """
-        return discover_tool(protocols)
+        return _marked(discover_tool(protocols))
 
     # -------------------------------------------------------------------------
     # Tool 3: testerkit_match
@@ -378,7 +401,7 @@ def create_mcp_server() -> FastMCP:
         fixture_id: str | None = None,
         requirements: list[dict[str, Any]] | None = None,
         project: str | None = None,
-    ) -> dict[str, Any]:
+    ) -> dict[str, Any] | ToolResult:
         """Check compatibility between parts, stations, and fixtures.
 
         Usage patterns:
@@ -416,7 +439,7 @@ def create_mcp_server() -> FastMCP:
         Returns:
             Compatibility results with requirements and matches.
         """
-        return match_tool(part_id, station_id, fixture_id, requirements, project)
+        return _marked(match_tool(part_id, station_id, fixture_id, requirements, project))
 
     # -------------------------------------------------------------------------
     # Tool 4: testerkit_run
