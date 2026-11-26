@@ -793,6 +793,14 @@ No key or folder is renamed in this phase. Each card ships alone.
 - **Run:** `timeout 300 uv run pytest tests/test_config/test_store_strict.py tests/test_execution -q -k profile`
 - **Done when:** the tests pass. **Server pair:** S-0 (gated store). **STOP if:** an example has a profile that would now fail.
 
+### F-15 · Explicit limit bounds are never overridden by the test-wide characteristic — sonnet — **DEFERRED: run in phase L2 (owner 2026-11-25, "we can wait for L2"); partial work saved in `.tmp/config-build/F-15-partial/` (sidecar.diff + test file)**
+- **Goal:** owner 2026-11-25 ("Fix"); Y79 (what a step/profile states wins), P1. Today, when exactly one characteristic is in a test's scope, it becomes the test-wide default (`pytest_plugin/autouse.py`, `execution/sidecar.py` `resolve_limit` / `_resolve_single` — re-find by name) and every limit entry without `tolerance_*` resolves from it **even when the entry states `low` / `high` / `nominal`** — the stated numbers are ignored, and with no part selected the limit becomes no limit.
+- **Rule:** a limit entry that states any of `low`, `high`, `nominal` is a direct limit and is judged by exactly those values (and its `comparator`, F-13). The test-wide characteristic is used only for an entry that states no bound itself (e.g. `tolerance_pct` / `tolerance_abs` alone). An entry's own `characteristic:` still wins over the test-wide one.
+- **Tests (create `tests/test_execution/test_limit_explicit_bounds.py`):** one characteristic in scope + entry `{low: 3.2, high: 3.4}` → judged by 3.2–3.4 with and without a part; entry `{tolerance_pct: 2}` → derived from the test-wide characteristic; entry with its own `characteristic:` → that one; no part + explicit bounds → still a limit.
+- **Run:** `timeout 300 uv run pytest tests/test_execution/test_limit_explicit_bounds.py tests/test_execution -q -k "limit or characteristic"`
+- **Then:** update `docs/how-to/execution/limits.md` to the new rule (one paragraph; remove the "explicit bounds are ignored" description).
+- **Done when:** the tests pass and the page states the rule. **Server pair:** none. **STOP if:** an example or test relies on explicit bounds being overridden — list it.
+
 ### F-10 · Docs, skills and changelog for phase F — sonnet (docs-writer), then haiku
 - **Pages (one at a time, audit each):** `docs/how-to/execution/profiles.md`
   (no profile addopts; no-selection tip), `docs/how-to/execution/limits.md`
