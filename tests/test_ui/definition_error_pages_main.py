@@ -1,6 +1,7 @@
 """NiceGUI simulation entry point for the definition-error page tests.
 
-Registers ``/`` (dashboard), ``/launch`` and the part requirements/stations pages; see
+Registers ``/`` (dashboard), ``/launch``, ``/profiles`` and the part requirements/stations
+pages; see
 ``explore_page_main.py`` for why each page module is imported fresh or reloaded.
 """
 
@@ -14,6 +15,7 @@ for _page in (
     "testerkit.ui.pages.launch",
     "testerkit.ui.pages.parts.requirements",
     "testerkit.ui.pages.parts.stations",
+    "testerkit.ui.pages.profiles.list",
 ):
     if _page in sys.modules:
         importlib.reload(sys.modules[_page])

@@ -38,7 +38,7 @@ from __future__ import annotations
 import copy
 import os
 import warnings
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from io import StringIO
 from pathlib import Path
 from typing import Any, Protocol, TypeVar
@@ -517,38 +517,62 @@ def load_project(path: Path) -> ProjectConfig:
     return project
 
 
-def _check_profiles(profiles: dict[str, ProfileConfig], files: dict[str, Path]) -> None:
-    """Raise :class:`ConfigError` for a profile with ``addopts:``, a cycle or an unknown parent."""
-    for name, profile in profiles.items():
+def _own_profile_error(name: str, profile: ProfileConfig, file: Path | None) -> ConfigError | None:
+    """The ``addopts:`` or config ``usefixtures`` error of one profile, if it has one."""
+    try:
         if "addopts" in profile.runner:
             raise ConfigError(
-                file=files[name],
+                file=file,
                 field="runner.addopts",
                 problem=PROFILE_ADDOPTS_PROBLEM,
                 fix=PROFILE_ADDOPTS_FIX,
             )
-        check_no_config_usefixtures(profile, files[name])
+        check_no_config_usefixtures(profile, file)
+    except ConfigError as exc:
+        return exc
+    return None
+
+
+def _profile_chain_error(
+    name: str, profiles: Mapping[str, ProfileConfig], files: Mapping[str, Path]
+) -> ConfigError | None:
+    """The cycle or unknown-parent error on the ``extends`` chain starting at *name*."""
+    visited: list[str] = []
+    current: str | None = name
+    while current is not None:
+        if current in visited:
+            return ConfigError(
+                file=files.get(visited[-1]),
+                field="extends",
+                problem=profile_cycle_problem(visited + [current]),
+                fix=PROFILE_CYCLE_FIX,
+            )
+        visited.append(current)
+        parent = profiles[current].extends
+        if parent is not None and parent not in profiles:
+            return ConfigError(
+                file=files.get(current),
+                field="extends",
+                problem=profile_unknown_parent_problem(current, parent),
+                fix=PROFILE_UNKNOWN_PARENT_FIX,
+            )
+        current = parent
+    return None
+
+
+def _check_profiles(
+    profiles: Mapping[str, ProfileConfig], files: Mapping[str, Path] | None = None
+) -> None:
+    """Raise :class:`ConfigError` for a profile with ``addopts:``, a cycle or an unknown parent."""
+    files = files or {}
+    for name, profile in profiles.items():
+        error = _own_profile_error(name, profile, files.get(name))
+        if error is not None:
+            raise error
     for name in profiles:
-        visited: list[str] = []
-        current: str | None = name
-        while current is not None:
-            if current in visited:
-                raise ConfigError(
-                    file=files[visited[-1]],
-                    field="extends",
-                    problem=profile_cycle_problem(visited + [current]),
-                    fix=PROFILE_CYCLE_FIX,
-                )
-            visited.append(current)
-            parent = profiles[current].extends
-            if parent is not None and parent not in profiles:
-                raise ConfigError(
-                    file=files[current],
-                    field="extends",
-                    problem=profile_unknown_parent_problem(current, parent),
-                    fix=PROFILE_UNKNOWN_PARENT_FIX,
-                )
-            current = parent
+        error = _profile_chain_error(name, profiles, files)
+        if error is not None:
+            raise error
 
 
 def load_project_config(project_root: Path | None = None) -> ProjectConfig:
@@ -1644,6 +1668,7 @@ def scan_profiles(*, project_root: Path | None = None) -> DefinitionScan[Profile
     root = _resolve_root(project_root)
     project_file = root / "testerkit.yaml"
     items: list[ProfileEntry] = []
+    files: dict[str, Path] = {}
     problems: list[ConfigProblem] = []
     if project_file.exists():
         try:
@@ -1653,6 +1678,7 @@ def scan_profiles(*, project_root: Path | None = None) -> DefinitionScan[Profile
         else:
             for name, cfg in project.profiles.items():
                 items.append(ProfileEntry(id=name, config=cfg))
+                files[name] = project_file
     profiles_dir = root / "profiles"
     if profiles_dir.is_dir():
         per_file = _scan_files(
@@ -1676,7 +1702,27 @@ def scan_profiles(*, project_root: Path | None = None) -> DefinitionScan[Profile
                 )
             else:
                 items.append(entry)
+                files[entry.id] = profiles_dir / f"{entry.id}.yaml"
         problems.extend(per_file.problems)
+    profiles = {entry.id: entry.config for entry in items}
+    failed: set[str] = set()
+    for entry in items:
+        error = _own_profile_error(entry.id, entry.config, files[entry.id]) or _profile_chain_error(
+            entry.id, profiles, files
+        )
+        if error is not None:
+            failed.add(entry.id)
+            problems.append(
+                ConfigProblem(
+                    id=entry.id,
+                    file=str(error.file or files[entry.id]),
+                    line=error.line,
+                    field=error.field,
+                    problem=error.problem,
+                    fix=error.fix,
+                )
+            )
+    items = [entry for entry in items if entry.id not in failed]
     return DefinitionScan(items=items, problems=problems)
 
 

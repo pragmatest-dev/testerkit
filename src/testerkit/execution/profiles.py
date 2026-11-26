@@ -25,13 +25,6 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from testerkit.config_errors import (
-    PROFILE_ADDOPTS_FIX,
-    PROFILE_ADDOPTS_PROBLEM,
-    ConfigError,
-    profile_cycle_problem,
-    profile_unknown_parent_problem,
-)
 from testerkit.execution._state import (
     set_active_facets,
     set_active_profile,
@@ -42,7 +35,7 @@ from testerkit.execution.sidecar import _merge_entry_into
 from testerkit.models.project import ProfileConfig, ProjectConfig
 from testerkit.models.test_config import TestEntry
 from testerkit.prompts import ask as ask_prompt
-from testerkit.store import load_project_config
+from testerkit.store import _check_profiles, load_project_config
 
 
 class ProfileError(Exception):
@@ -91,12 +84,6 @@ def validate_pytest_runner(block: dict[str, Any]) -> PytestRunner:
     block to fix. Empty input returns an empty (all-defaults)
     PytestRunner.
     """
-    if "addopts" in block:
-        raise ConfigError(
-            field="addopts",
-            problem=PROFILE_ADDOPTS_PROBLEM,
-            fix=PROFILE_ADDOPTS_FIX,
-        )
     try:
         return PytestRunner.model_validate(block)
     except Exception as exc:  # pydantic.ValidationError — surface to user as UsageError
@@ -170,23 +157,20 @@ def flatten_profile_chain(leaf_name: str, project: ProjectConfig) -> ProfileConf
     step further up the chain. The merge is parent-first so child values
     win on conflicts — same rule as stacked pytest decorators.
 
-    Raises ``ProfileError`` on an unknown parent or a cycle.
+    Raises ``ProfileError`` for an unknown *leaf_name*, and ``ConfigError`` (the
+    store's profile checks) for ``addopts:``, config ``usefixtures``, an unknown
+    parent or a cycle.
     """
+    profile = project.profiles.get(leaf_name)
+    if profile is None:
+        known = ", ".join(sorted(project.profiles)) or "(none defined)"
+        raise ProfileError(f"Unknown profile {leaf_name!r}; known profiles: {known}")
+    _check_profiles(project.profiles)
     chain: list[ProfileConfig] = []
-    visited: list[str] = []
-    current: str | None = leaf_name
+    current: ProfileConfig | None = profile
     while current is not None:
-        if current in visited:
-            raise ProfileError(profile_cycle_problem(visited + [current]))
-        profile = project.profiles.get(current)
-        if profile is None:
-            if not visited:
-                known = ", ".join(sorted(project.profiles)) or "(none defined)"
-                raise ProfileError(f"Unknown profile {current!r}; known profiles: {known}")
-            raise ProfileError(profile_unknown_parent_problem(visited[-1], current))
-        visited.append(current)
-        chain.append(profile)
-        current = profile.extends
+        chain.append(current)
+        current = project.profiles[current.extends] if current.extends is not None else None
     chain.reverse()
 
     merged = ProfileConfig()

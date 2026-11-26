@@ -12,7 +12,7 @@ from typing import Any
 
 import pytest
 
-from testerkit.config_errors import ConfigError
+from testerkit.config_errors import PROFILE_ADDOPTS_FIX, PROFILE_ADDOPTS_PROBLEM, ConfigError
 from testerkit.execution.profiles import (
     ProfileError,
     flatten_profile_chain,
@@ -147,6 +147,14 @@ class TestFlattenProfileChain:
             "(-m, -k, -n, -x, --junitxml) go on the command line"
         ) in message
 
+    def test_flatten_raises_the_stores_error_text(self) -> None:
+        project = _make_project({"p": ProfileConfig(runner={"addopts": "-x"})})
+        with pytest.raises(ConfigError) as exc:
+            flatten_profile_chain("p", project)
+        assert exc.value.field == "runner.addopts"
+        assert exc.value.problem == PROFILE_ADDOPTS_PROBLEM
+        assert exc.value.fix == PROFILE_ADDOPTS_FIX
+
     def test_runner_markexpr_and_keyword_child_wins_when_set(self) -> None:
         parent = ProfileConfig(runner={"markexpr": "not slow", "keyword": "rail"})
         child = ProfileConfig(
@@ -158,26 +166,23 @@ class TestFlattenProfileChain:
         assert merged.runner.get("markexpr") == "production"
         assert merged.runner.get("keyword") == "rail"
 
-    def test_cycle_raises_usage_error(self) -> None:
+    def test_cycle_is_a_config_error(self) -> None:
         a = ProfileConfig(extends="b")
         b = ProfileConfig(extends="a")
         project = _make_project({"a": a, "b": b})
-        with pytest.raises(ProfileError, match="Cyclic profile extends chain"):
+        with pytest.raises(ConfigError, match="Cyclic profile extends chain"):
             flatten_profile_chain("a", project)
 
-    def test_self_extends_raises_usage_error(self) -> None:
+    def test_self_extends_is_a_config_error(self) -> None:
         loop = ProfileConfig(extends="loop")
         project = _make_project({"loop": loop})
-        with pytest.raises(ProfileError, match="Cyclic profile extends chain"):
+        with pytest.raises(ConfigError, match="Cyclic profile extends chain"):
             flatten_profile_chain("loop", project)
 
-    def test_unknown_parent_raises_usage_error(self) -> None:
+    def test_unknown_parent_is_a_config_error(self) -> None:
         orphan = ProfileConfig(extends="nonexistent")
         project = _make_project({"orphan": orphan})
-        with pytest.raises(
-            ProfileError,
-            match="extends unknown profile 'nonexistent'",
-        ):
+        with pytest.raises(ConfigError, match="extends unknown profile 'nonexistent'"):
             flatten_profile_chain("orphan", project)
 
     def test_three_level_chain_walks_parent_first(self) -> None:

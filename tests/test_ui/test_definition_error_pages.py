@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from nicegui import ui
 from nicegui.testing.user_simulation import user_simulation
 
 from testerkit.api.app import create_api_router
@@ -77,6 +78,33 @@ async def test_part_stations_page_shows_the_card(broken_project: Path) -> None:
         await user.open("/parts/p1/stations")
         await user.should_see(_CARD_TITLE, retries=50)
         await user.should_see(str(broken_project / "stations" / "bad.yaml"))
+
+
+@pytest.mark.parametrize(
+    ("body", "needle"),
+    [
+        ("runner:\n  addopts: -x\n", "a profile cannot carry pytest options"),
+        ("extends: b\n", "Cyclic profile extends chain"),
+        ("extends: nope\n", "extends unknown profile 'nope'"),
+        ("runner:\n  markers:\n    - usefixtures: [dmm]\n", "can't be added from config"),
+    ],
+)
+async def test_profiles_page_shows_a_bad_profile_as_a_problem_row(
+    broken_project: Path, body: str, needle: str
+) -> None:
+    (broken_project / "testerkit.yaml").write_text("name: demo\n")
+    profiles = broken_project / "profiles"
+    profiles.mkdir()
+    (profiles / "a.yaml").write_text(body)
+    (profiles / "b.yaml").write_text("extends: a\n" if "Cyclic" in needle else "description: ok\n")
+    main = Path(__file__).parent / "definition_error_pages_main.py"
+    async with user_simulation(main_file=main) as user:
+        await user.open("/profiles")
+        await user.should_see("with problems", retries=50)
+        table = next(iter(user.find(kind=ui.table).elements))
+        row_a = next(row for row in table.rows if row["name"] == "a")
+        assert row_a["status"] == "error"
+        assert needle in row_a["problem"]
 
 
 def test_match_tool_returns_the_422_problem_object(broken_project: Path) -> None:

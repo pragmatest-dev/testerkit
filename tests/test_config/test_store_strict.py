@@ -421,6 +421,59 @@ class TestBrowsingScans:
         assert [e.id for e in scan.items] == ["good"]
         assert [p.file for p in scan.problems] == [str(bad)]
 
+    @pytest.mark.parametrize(
+        ("body", "field", "needle"),
+        [
+            ("runner:\n  addopts: -x\n", "runner.addopts", "a profile cannot carry pytest options"),
+            ("extends: nope\n", "extends", "extends unknown profile 'nope'"),
+            (
+                "runner:\n  markers:\n    - usefixtures: [dmm]\n",
+                "runner.markers",
+                "can't be added from config",
+            ),
+        ],
+    )
+    def test_scan_profiles_reports_a_profile_the_strict_load_refuses(
+        self, tmp_path, body, field, needle
+    ):
+        _write(tmp_path, "testerkit.yaml", "name: demo\n")
+        _write(tmp_path, "profiles/good.yaml", "description: fine\n")
+        bad = _write(tmp_path, "profiles/bad.yaml", body)
+
+        scan = scan_profiles(project_root=tmp_path)
+
+        assert [e.id for e in scan.items] == ["good"]
+        (problem,) = scan.problems
+        assert (problem.id, problem.file, problem.field) == ("bad", str(bad), field)
+        assert needle in problem.problem
+        assert problem.fix
+        with pytest.raises(ConfigError) as err:
+            load_project(tmp_path / "testerkit.yaml")
+        assert (err.value.field, err.value.problem) == (problem.field, problem.problem)
+
+    def test_scan_profiles_reports_a_cycle_on_each_profile_in_it(self, tmp_path):
+        _write(tmp_path, "testerkit.yaml", "name: demo\n")
+        a = _write(tmp_path, "profiles/a.yaml", "extends: b\n")
+        b = _write(tmp_path, "profiles/b.yaml", "extends: a\n")
+
+        scan = scan_profiles(project_root=tmp_path)
+
+        assert scan.items == []
+        assert {p.id: p.file for p in scan.problems} == {"a": str(b), "b": str(a)}
+        assert all("Cyclic profile extends chain" in p.problem for p in scan.problems)
+
+    def test_inline_profile_with_addopts_is_a_problem_row(self, tmp_path):
+        project = _write(
+            tmp_path,
+            "testerkit.yaml",
+            "name: demo\nprofiles:\n  x:\n    runner:\n      addopts: -x\n",
+        )
+
+        scan = scan_profiles(project_root=tmp_path)
+
+        assert scan.items == []
+        assert [(p.id, p.file) for p in scan.problems] == [("x", str(project))]
+
     def test_problem_carries_config_error_fields(self):
         err = ConfigError(problem="bad value", file=Path("a/b.yaml"), line=3, field="x", fix="y")
 
