@@ -1,6 +1,6 @@
 # Test Limits
 
-Limits define pass/fail criteria for measurements. TesterKit checks every `verify(...)` and `measure(...)` call against a configured `Limit` and records the outcome.
+Limits define pass/fail criteria for measurements. `verify(...)` checks its value against the configured limit and records PASSED or FAILED (a failure also raises `LimitFailure`). `measure(...)` stamps the limit on the row but never judges: its outcome is always `DONE`.
 
 ## Limit structure
 
@@ -15,7 +15,9 @@ measurement_name:
   characteristic: "..."    # delegate to a part-spec characteristic
 ```
 
-A limit needs at least one policy field that tells `verify` what to check. The flat-scalar shape above (`low` / `high` / `nominal` / `characteristic`) is the common case; the [Condition-indexed bands](#condition-indexed-bands) section below covers the `bands:` shape. To set a window around a part-spec nominal, add `tolerance_pct` or `tolerance_abs` alongside a `characteristic:`.
+This shape is what a marker, a sidecar `limits:` entry, or a profile accepts. A limit needs at least one policy field that tells `verify` what to check. The flat-scalar shape above (`low` / `high` / `nominal` / `characteristic`) is the common case; the [Condition-indexed bands](#condition-indexed-bands) section below covers the `bands:` shape. To set a window around a part-spec nominal, add `tolerance_pct` or `tolerance_abs` (percent or absolute) alongside a `characteristic:`. Tolerance without a `characteristic:` produces no limit.
+
+The explicit `limit=` argument takes a narrower shape; see [Explicit `limit=` kwarg](#explicit-limit-kwarg).
 
 | Field            | Required | Description                                     |
 |------------------|:--------:|-------------------------------------------------|
@@ -25,18 +27,20 @@ A limit needs at least one policy field that tells `verify` what to check. The f
 | `unit`           |          | Unit of measure (for reporting)                 |
 | `comparator`     |          | Comparison type (default `GELE`)                |
 | `spec_ref`       |          | Traceability annotation (free-form string)      |
-| `characteristic` |          | Delegate to `part.<char_name>` (inherits limits, unit) |
+| `characteristic` |          | Delegate to `part.<char_name>` (limits and unit come from the part spec) |
+| `tolerance_pct` / `tolerance_abs` |  | Window around the characteristic's nominal; needs `characteristic` |
+| `bands`          |          | Condition-indexed list, see [Condition-indexed bands](#condition-indexed-bands) |
 
-\* At least one policy field is required: `low`, `high`, `nominal`, `characteristic`, or `bands` (or `tolerance_pct` / `tolerance_abs` paired with a `characteristic`).
+\* At least one policy field is required: `low`, `high`, `nominal`, `characteristic`, `tolerance_pct`, `tolerance_abs`, or `bands`. An entry with none of them fails at load.
 
 ## Where limits come from
 
-`verify` and `measure` look up the limit the same way. If you pass `limit=` explicitly, it's used as-is and nothing else is checked. Otherwise the lookup tries, in order, and the **first match wins**:
+`verify` and `measure` look up the limit the same way, and both stamp the resolved limit on the row. If you pass `limit=` explicitly, it's used as-is and nothing else is checked. Otherwise the lookup tries, in order, and the **first match wins**:
 
 1. **Explicit `limit=`** — `verify("v", val, limit={"low": ..., "high": ..., "unit": "V"})` (dict literal or `Limit(...)`).
 2. **Active limits for `name`** — merged from the marker / sidecar / profile cascade (precedence below).
-3. **Part spec** — if nothing matched and a part is selected, an unmatched `name` falls back to a part-spec characteristic of the same name. For condition-indexed bands, declare `characteristic:` explicitly so sweep values forward correctly (see [Spec-driven testing](spec-driven-testing.md#condition-indexed-example-when-accuracy-varies-with-operating-point)).
-4. **None** — characterization mode: `measure` records the value with `outcome = DONE`; `verify` raises `MissingLimitError`. To let `verify` record without a limit, set `verify_requires_limit: false` in the active profile.
+3. **Part spec** — if nothing matched and a part is selected, an unmatched `name` falls back to a part-spec characteristic of the same name. If that characteristic is condition-indexed and no spec band matches the active conditions, the call raises `ValueError("No spec band matches: ...")` instead of falling through. For condition-indexed characteristics, declare `characteristic:` explicitly so sweep values forward correctly (see [Spec-driven testing](spec-driven-testing.md#condition-indexed-example-when-accuracy-varies-with-operating-point)).
+4. **None** — characterization mode: `measure` records the value with `outcome = DONE` and no limit; `verify` raises `MissingLimitError`. To let `verify` record without a limit, set `verify_requires_limit: false` in the active profile.
 
 **Cascade precedence** (weakest → strongest, last to set a key wins): inline class marker → inline method marker → sidecar file → sidecar class → sidecar per-test → profile chain. So a sidecar entry overrides an inline decorator, and a profile overrides both.
 
@@ -85,19 +89,19 @@ Sidecar is the preferred home for operator-edited limits — non-developers can 
 
 ## Condition-indexed bands
 
-When a single measurement needs different limits under different conditions, add a `bands:` list inside the limit dict. Each band carries a `when:` mapping plus the fields it overrides. The dict's top-level fields are **defaults** — bands inherit them and override per-row. At measurement time the first band whose `when:` matches the active conditions wins.
+When a single measurement needs different limits under different conditions, add a `bands:` list inside the limit dict. Each band carries a `when:` mapping plus its own complete limit fields. At measurement time the first band whose `when:` matches the active conditions wins, and that band is resolved **on its own**: the fields next to `bands:` are not merged into it.
 
 ```yaml
 # test_power_board.yaml
 limits:
   output_voltage:
-    unit: V                               # default for every band
-    low: 3.0                              # catch-all (used when no band matches)
+    unit: V                               # catch-all fields, used only when no band matches
+    low: 3.0
     high: 3.6
     bands:
-      - {when: {vin: 5.0, load: 0.1}, low: 3.234, high: 3.366}
-      - {when: {vin: 5.0, load: 0.8}, low: 3.2,   high: 3.4}
-      - {when: {vin: 3.3},            low: 3.1,   high: 3.5}   # any load at vin=3.3
+      - {when: {vin: 5.0, load: 0.1}, unit: V, low: 3.234, high: 3.366}
+      - {when: {vin: 5.0, load: 0.8}, unit: V, low: 3.2,   high: 3.4}
+      - {when: {vin: 3.3},            unit: V, low: 3.1,   high: 3.5}   # any load at vin=3.3
 ```
 
 Matching rules:
@@ -106,20 +110,24 @@ Matching rules:
 - Missing keys on a band mean "don't care" (the 3.3 V band above matches every `load`).
 - Bands are scanned top-to-bottom; the **first** match wins.
 - Siblings to `bands:` are the catch-all by design — used when no band's `when:` matches. No `when: {}` entry needed.
-- No catch-all + no band match: the parent has no policy fields, so the measurement records in characterization mode (`outcome=DONE`, no pass/fail). Provide siblings if you want strict behavior.
+- No catch-all + no band match: the parent has no policy fields, so no limit resolves. `measure` records the value with `outcome=DONE`; `verify` raises `MissingLimitError` (unless the profile sets `verify_requires_limit: false`). Provide siblings if you want a limit in every case.
 
 The match is performed against the active row's values, so it works with both `@pytest.mark.parametrize` and TesterKit sweeps — every iteration re-checks against the current row.
 
-The default cascade keeps repetition out of the YAML. Common fields (`unit`, `characteristic`) live once at the top; bands carry only what changes. Bands can use the same policy fields as a flat limit — `low` / `high` / `nominal`, or `tolerance_pct` against a part characteristic:
+Bands use the same policy fields as a flat limit: `low` / `high` / `nominal`, or `tolerance_pct` / `tolerance_abs` against a part characteristic. A band does not inherit `unit` from the fields next to `bands:`; write `unit:` on every band that needs one. A band with `tolerance_*` takes its unit from the part characteristic when the band has none.
+
+A band does inherit one thing: the test-wide characteristic. When exactly one characteristic is in scope for the test (the limit's `characteristic:`, or a single entry in `@pytest.mark.testerkit_characteristics`), a band without its own `characteristic:` uses it:
 
 ```yaml
 limits:
   output_voltage:
-    characteristic: output_voltage              # nominal from part spec — shared
+    characteristic: output_voltage              # the test's one characteristic
     bands:
       - {when: {vin: 5.0}, tolerance_pct: 2.0}     # ±2% at vin=5.0
       - {when: {vin: 3.3}, tolerance_pct: 5.0}     # looser at vin=3.3
 ```
+
+When a test has one characteristic in scope, every limit entry in that test without its own `tolerance_*` resolves from that characteristic, even an entry that also sets `low` / `high`. With no part selected, such an entry resolves to no limit. Keep direct `low` / `high` limits in tests that have no single test-wide characteristic.
 
 A limit without `bands:` is the flat scalar shape (`output_voltage: {low: 3.2, high: 3.4}`) — equivalent to a single catch-all that always applies.
 
@@ -129,14 +137,14 @@ A limit without `bands:` is the flat scalar shape (`output_voltage: {low: 3.2, h
 measure("v", val, limit={"low": 3.2, "high": 3.4, "unit": "V"})
 ```
 
-Same shape works on `verify(name, value, limit={...})`. Need the model object for type-checking or as a shared constant? Import from the top-level package: `from testerkit import Limit`.
+Same shape works on `verify(name, value, limit={...})`. The dict is validated as a `Limit`: it takes `low`, `high`, `nominal`, `unit`, `comparator`, `spec_ref`, and `characteristic_id`. `unit` is required. `characteristic`, `bands`, and `tolerance_*` are not accepted here; use a marker, sidecar, or profile for those. An explicit limit is used as given, so `comparator` works here exactly as in the table below. Need the model object for type-checking or as a shared constant? Import from the top-level package: `from testerkit import Limit`.
 
 ## Part-spec delegation (`characteristic:`)
 
-`characteristic: "<char_name>"` looks up the characteristic on the active `PartContext` and inherits its limits and units. Works in markers and sidecar:
+`characteristic: "<char_name>"` looks up the characteristic on the active part and takes its limits and unit from the part spec. `comparator:` is not applied to a limit derived from a characteristic; derived limits are `GELE` ranges. Works in markers and sidecar:
 
 ```python
-# part selected via --part=power_board_v1 or testerkit.yaml / profile
+# part selected via --part=power_board_v1, --uut-part-number, or the only file in parts/
 @pytest.mark.testerkit_limits(output_voltage={"characteristic": "output_voltage"})
 def test_rails(...): ...
 ```
@@ -160,7 +168,7 @@ Use this when the part YAML is the source of truth and tests are thin wrappers.
 
 ### One-sided limits
 
-`LT` / `LE` take only `high`; `GT` / `GE` take only `low`:
+`comparator:` applies to limits with direct `low` / `high` / `nominal` values, in markers, sidecar, profile, and `limit=` alike. `LT` / `LE` take only `high`; `GT` / `GE` take only `low`:
 
 ```yaml
 limits:
@@ -203,7 +211,7 @@ Values show up in the parquet output for post-hoc analysis.
 
 ### `MissingLimitError` — why `verify` won't fall through to "unchecked"
 
-`verify` is judgment-bearing — calling it with no resolvable limit raises `MissingLimitError` rather than silently recording the value. The error names every source that was checked — `limit=` kwarg, sidecar / marker / profile cascade, and the active part spec — so the missing source is obvious.
+`verify` is judgment-bearing — calling it with no resolvable limit raises `MissingLimitError` rather than silently recording the value. The error lists the ways to supply one: pass `limit=`, configure a limit through `@pytest.mark.testerkit_limits` / sidecar / profile / part spec, or set `verify_requires_limit: false` on the active profile.
 
 If you genuinely want to record without judging, use `measure(name, value)` instead — it records the value with `outcome = DONE` and never raises on missing limits. The two methods divide cleanly: `verify` if a pass/fail decision belongs on the row, `measure` if not.
 
