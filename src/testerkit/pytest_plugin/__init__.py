@@ -53,9 +53,9 @@ from testerkit.fixtures.manager import FixtureManager, PinAccessor
 from testerkit.instruments.pool import InstrumentPool
 from testerkit.instruments.route_manager import RouteManager
 from testerkit.models.instrument import InstrumentRecord
-from testerkit.models.part import Part
-from testerkit.models.station import StationConfig
-from testerkit.models.test_config import FixtureConfig, PromptConfig
+from testerkit.models.part import PartDefinition
+from testerkit.models.station import StationDefinition
+from testerkit.models.test_config import FixtureDefinition, PromptConfig
 from testerkit.parts.context import PartContext
 from testerkit.prompts import ask as ask_prompt
 
@@ -365,8 +365,8 @@ def run_context(_run_scope) -> RunContext:
 
 
 @pytest.fixture(scope="session")
-def part(request) -> Part | None:
-    """The active :class:`Part` definition for spec-driven testing.
+def part(request) -> PartDefinition | None:
+    """The active :class:`PartDefinition` definition for spec-driven testing.
 
     Resolution chain (first match wins):
 
@@ -389,7 +389,7 @@ def part(request) -> Part | None:
             limit = context.get_limit("output_voltage", temperature=25)
 
     Returns:
-        :class:`Part`, or ``None`` if no part YAML is loaded.
+        :class:`PartDefinition`, or ``None`` if no part YAML is loaded.
     """
     from testerkit.pytest_plugin.helpers import is_yaml_path
 
@@ -503,7 +503,7 @@ def mock_instruments(request) -> bool:
 
 
 @pytest.fixture(scope="session")
-def station_config(request) -> StationConfig | None:
+def station_config(request) -> StationDefinition | None:
     """Load station configuration resolved from ``--station``.
 
     Also publishes the result to the active-station ContextVar so
@@ -511,7 +511,7 @@ def station_config(request) -> StationConfig | None:
     argument.
 
     Returns:
-        StationConfig model, or None if not specified.
+        StationDefinition model, or None if not specified.
     """
     from testerkit.execution._state import set_active_station_config
 
@@ -538,7 +538,7 @@ def station_config(request) -> StationConfig | None:
 
 
 @pytest.fixture(scope="session")
-def fixture_config(request) -> FixtureConfig | None:
+def fixture_config(request) -> FixtureDefinition | None:
     """Load fixture configuration resolved from ``--fixture``.
 
     Flattens ``sites[site_index]`` into a flat ``connections`` dict
@@ -552,7 +552,7 @@ def fixture_config(request) -> FixtureConfig | None:
     worker child does.
 
     Returns:
-        FixtureConfig instance, or None if not specified.
+        FixtureDefinition instance, or None if not specified.
     """
     fixture_path = _find_fixture_file(request.config)
     if not fixture_path:
@@ -570,7 +570,7 @@ def fixture_config(request) -> FixtureConfig | None:
         if site_index < len(fc.sites):
             site = fc.sites[site_index]
             # Return a flat fixture config with just this site's connections
-            fc = FixtureConfig(
+            fc = FixtureDefinition(
                 id=fc.id,
                 name=fc.name,
                 description=fc.description,
@@ -724,8 +724,8 @@ def uut(
 ) -> Generator[Any, None, None]:
     """Instantiate and yield the UUT communication driver.
 
-    Resolves the driver class from ``Part.driver`` (the ``part`` fixture)
-    and connects using ``FixtureConfig.uut_resource``. Follows the same pattern
+    Resolves the driver class from ``PartDefinition.driver`` (the ``part`` fixture)
+    and connects using ``FixtureDefinition.uut_resource``. Follows the same pattern
     as instrument fixtures — session-scoped, auto-disconnected at teardown.
 
     Usage in tests:

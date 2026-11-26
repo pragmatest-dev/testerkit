@@ -71,7 +71,7 @@ def launch_page(part: str = "", station: str = "", test_profile: str = "", mock:
         # dropdown text per the "no station_id in operator UI" rule.
         #
         # ``get_compatible_stations_for_part`` returns ``list[dict]``;
-        # ``discover_stations`` returns ``list[StationConfig]``. The
+        # ``discover_stations`` returns ``list[StationDefinition]``. The
         # local ``_id_name`` helper normalizes both shapes to ``(id,
         # name)`` so the three branches below build station_options the
         # same way regardless of source.
@@ -257,7 +257,7 @@ def _id_name(station) -> tuple[str, str]:
     """Normalize a station to ``(id, name)`` regardless of source shape.
 
     ``get_compatible_stations_for_part`` returns dicts (FastAPI/JSON
-    surface), while ``discover_stations`` returns ``StationConfig``
+    surface), while ``discover_stations`` returns ``StationDefinition``
     Pydantic objects (the YAML store surface). The /launch page
     consumes both. This helper folds the two access patterns into
     one so call-sites don't repeat the dict-vs-object branching.

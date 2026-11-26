@@ -8,7 +8,7 @@ flow down to:
 4. Test code (what to measure, what limits to apply)
 5. Results (full traceability back to specs)
 
-Key design principle: Part characteristics and instrument capabilities share
+Key design principle: PartDefinition characteristics and instrument capabilities share
 the same base model (Capability) with MeasurementFunction, Direction,
 and typed parameter dicts (signals, conditions, controls, attributes).
 This enables direct capability matching without lossy conversion — direction
@@ -221,7 +221,7 @@ class PartCharacteristic(Capability):
         return None
 
 
-class Part(BaseModel):
+class PartDefinition(BaseModel):
     """Part definition (ATML: UUT Description).
 
     Top-level model that ties together:

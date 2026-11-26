@@ -14,10 +14,10 @@ from pydantic import BaseModel, Field
 
 from testerkit.models.capability import Attribute, ChannelTopology, InstrumentCapability
 
-__all__ = ["InstrumentCatalogEntry"]
+__all__ = ["InstrumentDefinition"]
 
 
-class InstrumentCatalogEntry(BaseModel):
+class InstrumentDefinition(BaseModel):
     """Structured capability data for a specific instrument make/model.
 
     This is the universal tier — it describes what an instrument MODEL can do,

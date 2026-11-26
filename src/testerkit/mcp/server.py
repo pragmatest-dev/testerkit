@@ -402,7 +402,7 @@ def create_mcp_server() -> FastMCP:
         ```
 
         Args:
-            part_id: Part ID to check compatibility for
+            part_id: PartDefinition ID to check compatibility for
             station_id: Station ID for detailed check (requires part_id)
             fixture_id: Fixture ID to find compatible stations
             requirements: Ad-hoc capability requirements for catalog instrument

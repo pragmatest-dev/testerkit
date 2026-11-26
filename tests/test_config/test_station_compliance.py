@@ -12,21 +12,21 @@ import pytest
 
 from testerkit.models.station import (
     InstrumentConfig,
-    StationConfig,
+    StationDefinition,
     StationInstrumentConfig,
     StationType,
     validate_station_against_type,
 )
 
 
-def _make_station(**instruments: tuple[str, ...]) -> StationConfig:
+def _make_station(**instruments: tuple[str, ...]) -> StationDefinition:
     """Build a station with the given role → (type[, driver]) entries."""
     inst_configs: dict[str, StationInstrumentConfig] = {}
     for role, args in instruments.items():
         inst_type = args[0]
         driver = args[1] if len(args) > 1 else "drivers.test:Test"
         inst_configs[role] = StationInstrumentConfig(type=inst_type, driver=driver, mock=True)
-    return StationConfig(id="bench_test", name="Test Bench", instruments=inst_configs)
+    return StationDefinition(id="bench_test", name="Test Bench", instruments=inst_configs)
 
 
 def _make_type(**instruments: str) -> StationType:

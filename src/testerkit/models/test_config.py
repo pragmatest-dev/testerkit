@@ -529,7 +529,7 @@ class FixtureSite(BaseModel):
     description: str | None = None
 
 
-class FixtureConfig(BaseModel):
+class FixtureDefinition(BaseModel):
     """Test fixture definition (UUT interface).
 
     Fixtures define how part pins connect to station instruments.
@@ -577,7 +577,7 @@ class FixtureConfig(BaseModel):
     def _validate_connections_or_sites(self) -> Self:
         if self.connections and self.sites:
             raise ValueError(
-                "FixtureConfig cannot have both 'connections' and 'sites'. "
+                "FixtureDefinition cannot have both 'connections' and 'sites'. "
                 "Use 'connections' for single-UUT fixtures or 'sites' for multi-UUT."
             )
         names: list[str] = []
@@ -592,7 +592,7 @@ class FixtureConfig(BaseModel):
         duplicates = sorted({name for name, count in Counter(names).items() if count >= 2})
         if duplicates:
             raise ValueError(
-                f"FixtureConfig has duplicate site name(s): {duplicates}. "
+                f"FixtureDefinition has duplicate site name(s): {duplicates}. "
                 "Site names must be unique within a fixture so --site / "
                 "--uut-serials resolve unambiguously."
             )

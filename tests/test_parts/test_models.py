@@ -3,8 +3,8 @@
 from testerkit.models.capability import AccuracySpec, RangeSpec, SpecBand
 from testerkit.models.enums import Direction, MeasurementFunction
 from testerkit.models.part import (
-    Part,
     PartCharacteristic,
+    PartDefinition,
 )
 
 
@@ -138,7 +138,7 @@ class TestPart:
 
     def test_basic_part(self):
         """Test creating a basic part."""
-        part = Part(
+        part = PartDefinition(
             id="power_board_v1",
             name="DC-DC Power Board Rev A",
             description="5V to 3.3V buck converter",
@@ -149,7 +149,7 @@ class TestPart:
 
     def test_part_with_characteristics(self):
         """Test part with characteristics."""
-        part = Part(
+        part = PartDefinition(
             id="power_board_v1",
             name="Power Board",
             characteristics={

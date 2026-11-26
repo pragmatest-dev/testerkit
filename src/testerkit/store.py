@@ -63,16 +63,16 @@ from testerkit.config_errors import (
     profile_cycle_problem,
     profile_unknown_parent_problem,
 )
-from testerkit.models.catalog import InstrumentCatalogEntry
+from testerkit.models.catalog import InstrumentDefinition
 from testerkit.models.config_problem import ConfigProblem, DefinitionScan
 from testerkit.models.enums import InstrumentType
 from testerkit.models.global_config import GlobalConfig
 from testerkit.models.instrument_asset import InstrumentAssetFile
-from testerkit.models.part import Part
+from testerkit.models.part import PartDefinition
 from testerkit.models.part_manifest import PartManifest
 from testerkit.models.project import ProfileConfig, ProfileEntry, ProjectConfig
-from testerkit.models.station import StationConfig, StationType
-from testerkit.models.test_config import FixtureConfig
+from testerkit.models.station import StationDefinition, StationType
+from testerkit.models.test_config import FixtureDefinition
 from testerkit.utils.paths import (
     _resolve_root,
     get_fixture_paths,
@@ -280,18 +280,18 @@ def detect_file_type(path: Path) -> str | None:
     each model's actual structural signature (checked most-specific
     first, since a couple of fields are shared across models):
 
-    - ``catalog`` (:class:`~testerkit.models.catalog.InstrumentCatalogEntry`):
+    - ``catalog`` (:class:`~testerkit.models.catalog.InstrumentDefinition`):
       the only model with a top-level ``capabilities`` list, or a ``base:``
       file under a ``catalog/`` folder (it inherits its capabilities).
-    - ``part`` (:class:`~testerkit.models.part.Part`): ``characteristics``
-      dict. Checked before ``instrument_asset`` because ``Part`` also has
+    - ``part`` (:class:`~testerkit.models.part.PartDefinition`): ``characteristics``
+      dict. Checked before ``instrument_asset`` because ``PartDefinition`` also has
       an optional top-level ``driver`` field that would otherwise collide.
     - ``instrument_asset`` (:class:`~testerkit.models.instrument_asset.InstrumentAssetFile`):
       ``protocol``/``driver`` (connection info) or ``info``/``calibration``
       (per-unit identity) at the top level.
-    - ``station`` (:class:`~testerkit.models.station.StationConfig`):
+    - ``station`` (:class:`~testerkit.models.station.StationDefinition`):
       ``instruments`` dict — no other model defines this key.
-    - ``fixture`` (:class:`~testerkit.models.test_config.FixtureConfig`):
+    - ``fixture`` (:class:`~testerkit.models.test_config.FixtureDefinition`):
       ``connections`` (single-UUT) or ``sites`` (multi-UUT) — mutually
       exclusive with each other and unique to fixtures.
     - ``project`` (:class:`~testerkit.models.project.ProjectConfig`,
@@ -574,31 +574,31 @@ def save_global_config(config: GlobalConfig, path: Path) -> None:
 # =============================================================================
 
 
-def load_station(path: Path) -> StationConfig:
+def load_station(path: Path) -> StationDefinition:
     """Load and validate a station YAML file.
 
     The YAML's ``id`` field is filled from the filename stem if absent,
     and asserted equal to the stem otherwise.
     """
-    return _validate_with_filename_id(StationConfig, read_yaml(path), path)
+    return _validate_with_filename_id(StationDefinition, read_yaml(path), path)
 
 
 def get_station(
     station_id: str,
     *,
     project_root: Path | None = None,
-) -> StationConfig | None:
+) -> StationDefinition | None:
     """Load station configuration by ID."""
     return _get_by_id(station_id, load_station, get_station_paths(project_root), "station")
 
 
-def list_stations(*, project_root: Path | None = None) -> list[StationConfig]:
+def list_stations(*, project_root: Path | None = None) -> list[StationDefinition]:
     """List all available stations."""
     return _list_all(load_station, get_station_paths(project_root), "station")
 
 
 def save_station(
-    station: StationConfig,
+    station: StationDefinition,
     *,
     project_root: Path | None = None,
 ) -> None:
@@ -616,7 +616,7 @@ def find_station_config(
     station_id: str,
     *,
     project_root: Path | None = None,
-) -> StationConfig:
+) -> StationDefinition:
     """Find and load station config by ID.
 
     Search order:
@@ -654,10 +654,10 @@ def create_station(
     description: str = "",
     *,
     project_root: Path | None = None,
-) -> StationConfig | None:
+) -> StationDefinition | None:
     """Create a new station configuration file.
 
-    Returns StationConfig if successful, None if station already exists.
+    Returns StationDefinition if successful, None if station already exists.
     """
     root = _resolve_root(project_root)
     stations_dir = root / "stations"
@@ -667,7 +667,7 @@ def create_station(
     if station_file.exists():
         return None
 
-    station = StationConfig(
+    station = StationDefinition(
         id=station_id,
         name=name,
         location=location or None,
@@ -682,31 +682,31 @@ def create_station(
 # =============================================================================
 
 
-def load_fixture(path: Path) -> FixtureConfig:
+def load_fixture(path: Path) -> FixtureDefinition:
     """Load and validate a fixture YAML file.
 
     The YAML's ``id`` field is filled from the filename stem if absent,
     and asserted equal to the stem otherwise.
     """
-    return _validate_with_filename_id(FixtureConfig, read_yaml(path), path)
+    return _validate_with_filename_id(FixtureDefinition, read_yaml(path), path)
 
 
 def get_fixture(
     fixture_id: str,
     *,
     project_root: Path | None = None,
-) -> FixtureConfig | None:
+) -> FixtureDefinition | None:
     """Load fixture configuration by ID."""
     return _get_by_id(fixture_id, load_fixture, get_fixture_paths(project_root), "fixture")
 
 
-def list_fixtures(*, project_root: Path | None = None) -> list[FixtureConfig]:
+def list_fixtures(*, project_root: Path | None = None) -> list[FixtureDefinition]:
     """List all available fixtures."""
     return _list_all(load_fixture, get_fixture_paths(project_root), "fixture")
 
 
 def save_fixture(
-    fixture: FixtureConfig,
+    fixture: FixtureDefinition,
     *,
     project_root: Path | None = None,
 ) -> None:
@@ -728,10 +728,10 @@ def create_fixture(
     description: str = "",
     *,
     project_root: Path | None = None,
-) -> FixtureConfig | None:
+) -> FixtureDefinition | None:
     """Create a new fixture configuration file.
 
-    Returns FixtureConfig if successful, None if fixture already exists.
+    Returns FixtureDefinition if successful, None if fixture already exists.
     """
     root = _resolve_root(project_root)
     fixtures_dir = root / "fixtures"
@@ -741,7 +741,7 @@ def create_fixture(
     if fixture_file.exists():
         return None
 
-    fixture = FixtureConfig(
+    fixture = FixtureDefinition(
         id=fixture_id,
         name=name,
         part_id=part_id or None,
@@ -814,7 +814,7 @@ def _load_with_inheritance(
     return merge(base_data, data)
 
 
-def load_part(path: Path, parts_dir: Path | None = None) -> Part:
+def load_part(path: Path, parts_dir: Path | None = None) -> PartDefinition:
     """Load a part specification from YAML, resolving inheritance.
 
     Args:
@@ -852,7 +852,7 @@ def load_part(path: Path, parts_dir: Path | None = None) -> Part:
         seen=set(),
         depth=0,
     )
-    return _validate_with_filename_id(Part, data, path)
+    return _validate_with_filename_id(PartDefinition, data, path)
 
 
 def _merge_dicts_with_sections(
@@ -921,7 +921,7 @@ def get_part(
     part_id: str,
     *,
     project_root: Path | None = None,
-) -> Part | None:
+) -> PartDefinition | None:
     """Load a Part model by ID.
 
     A part file that fails to load raises ``ConfigError``; the same id in two
@@ -937,7 +937,7 @@ def get_part(
     return load_strict(load_part, hits[0]) if hits else None
 
 
-def list_parts(*, project_root: Path | None = None) -> list[Part]:
+def list_parts(*, project_root: Path | None = None) -> list[PartDefinition]:
     """List all available parts as Part models.
 
     A part file that fails to load, or two files with one id, raises ``ConfigError``.
@@ -951,7 +951,7 @@ def list_parts(*, project_root: Path | None = None) -> list[Part]:
 
 
 def save_part(
-    part: Part,
+    part: PartDefinition,
     *,
     project_root: Path | None = None,
 ) -> None:
@@ -980,7 +980,7 @@ def create_part(
     description: str = "",
     *,
     project_root: Path | None = None,
-) -> Part | None:
+) -> PartDefinition | None:
     """Create a new part YAML file.
 
     Returns Part if successful, None if part already exists.
@@ -993,7 +993,7 @@ def create_part(
     if target_file.exists():
         return None
 
-    part = Part(id=part_id, name=name, description=description or None)
+    part = PartDefinition(id=part_id, name=name, description=description or None)
     _write_model(target_file, part.model_dump(exclude_none=True))
     return part
 
@@ -1029,7 +1029,7 @@ _SHIPPED_CATALOG_DIR = Path(__file__).parent / "catalog" / "generic"
 def load_catalog_entry(
     path: Path,
     catalog_dir: Path | None = None,
-) -> InstrumentCatalogEntry:
+) -> InstrumentDefinition:
     """Load a single catalog entry from a YAML file, resolving inheritance."""
     resolved_catalog_dir = catalog_dir if catalog_dir is not None else path.parent
 
@@ -1054,7 +1054,7 @@ def load_catalog_entry(
         seen=set(),
         depth=0,
     )
-    return _validate_with_filename_id(InstrumentCatalogEntry, _with_catalog_defaults(data), path)
+    return _validate_with_filename_id(InstrumentDefinition, _with_catalog_defaults(data), path)
 
 
 _CATALOG_SCALAR_KEYS = ("manufacturer", "type", "name", "description")
@@ -1164,14 +1164,14 @@ def _with_catalog_defaults(data: dict[str, Any]) -> dict[str, Any]:
     return {"name": derived} | data
 
 
-def _load_catalog_file(path: Path, cat_dir: Path) -> InstrumentCatalogEntry:
+def _load_catalog_file(path: Path, cat_dir: Path) -> InstrumentDefinition:
     """Load a catalog entry; any failure is a ``ConfigError`` naming the file."""
     return load_strict(lambda p: load_catalog_entry(p, catalog_dir=cat_dir), path)
 
 
 def _iter_loaded_catalog_entries(
     cat_dirs: list[Path],
-) -> Iterator[tuple[InstrumentCatalogEntry, Path]]:
+) -> Iterator[tuple[InstrumentDefinition, Path]]:
     """Yield ``(entry, path)`` for every catalog YAML across *cat_dirs*.
 
     A file that fails to load raises ``ConfigError``. No deduplication — callers
@@ -1184,7 +1184,7 @@ def _iter_loaded_catalog_entries(
             yield _load_catalog_file(path, cat_dir), path
 
 
-def load_catalog_from_directory(catalog_dir: Path) -> dict[str, InstrumentCatalogEntry]:
+def load_catalog_from_directory(catalog_dir: Path) -> dict[str, InstrumentDefinition]:
     """Load all catalog entries from a directory keyed by entry id.
 
     A broken file or a duplicate id raises ``ConfigError``.
@@ -1284,7 +1284,7 @@ def _catalog_id_hits(catalog_id: str, cat_dirs: list[Path]) -> list[tuple[Path, 
 
 def _load_unique_catalog_hit(
     catalog_id: str, hits: list[tuple[Path, Path]]
-) -> InstrumentCatalogEntry | None:
+) -> InstrumentDefinition | None:
     if len(hits) > 1:
         raise _duplicate_error("catalog entry", catalog_id, hits[0][1], hits[1][1])
     if not hits:
@@ -1297,7 +1297,7 @@ def resolve_catalog_ref(
     catalog_ref: str,
     *,
     project_root: Path | None = None,
-) -> InstrumentCatalogEntry | None:
+) -> InstrumentDefinition | None:
     """Resolve a YAML ``catalog_ref:`` value to its catalog entry.
 
     Lookup is **id-only** — matches a catalog file by id (filename stem).
@@ -1314,7 +1314,7 @@ def find_by_model(
     model: str,
     *,
     project_root: Path | None = None,
-) -> InstrumentCatalogEntry | None:
+) -> InstrumentDefinition | None:
     """Find a catalog entry by manufacturer and model name (case-insensitive)."""
     mfr_lower = manufacturer.lower()
     model_lower = model.lower()
@@ -1335,7 +1335,7 @@ def get_catalog_entry(
     catalog_id: str,
     *,
     project_root: Path | None = None,
-) -> InstrumentCatalogEntry | None:
+) -> InstrumentDefinition | None:
     """Get a catalog entry by id or by instrument type.
 
     Tries the filename match first (across all catalog directories). If no
@@ -1358,7 +1358,7 @@ def get_catalog_entry(
 def list_catalog_entries(
     *,
     project_root: Path | None = None,
-) -> list[InstrumentCatalogEntry]:
+) -> list[InstrumentDefinition]:
     """List all catalog entries across all catalog directories.
 
     A broken file, or the same id in a project and a shipped catalog (or twice
@@ -1369,7 +1369,7 @@ def list_catalog_entries(
 
 
 def save_catalog_entry(
-    entry: InstrumentCatalogEntry,
+    entry: InstrumentDefinition,
     *,
     project_root: Path | None = None,
 ) -> None:
@@ -1389,10 +1389,10 @@ def create_catalog_entry(
     manufacturer: str = "User",
     *,
     project_root: Path | None = None,
-) -> InstrumentCatalogEntry | None:
+) -> InstrumentDefinition | None:
     """Create a new catalog entry in catalog/.
 
-    Returns InstrumentCatalogEntry if successful, None if already exists.
+    Returns InstrumentDefinition if successful, None if already exists.
     """
     root = _resolve_root(project_root)
     catalog_dir = root / "catalog"
@@ -1402,7 +1402,7 @@ def create_catalog_entry(
     if catalog_file.exists():
         return None
 
-    entry = InstrumentCatalogEntry.model_validate(
+    entry = InstrumentDefinition.model_validate(
         {
             "id": instrument_type,
             "type": instrument_type,
@@ -1582,19 +1582,19 @@ def _scan_files(
     return DefinitionScan(items=items, problems=problems)
 
 
-def scan_stations(*, project_root: Path | None = None) -> DefinitionScan[StationConfig]:
+def scan_stations(*, project_root: Path | None = None) -> DefinitionScan[StationDefinition]:
     """Every station file: the stations that loaded and the files that did not."""
     files = _find_yaml_files(get_station_paths(project_root))
     return _scan_files(sorted(files), load_station, "station")
 
 
-def scan_fixtures(*, project_root: Path | None = None) -> DefinitionScan[FixtureConfig]:
+def scan_fixtures(*, project_root: Path | None = None) -> DefinitionScan[FixtureDefinition]:
     """Every fixture file: the fixtures that loaded and the files that did not."""
     files = _find_yaml_files(get_fixture_paths(project_root))
     return _scan_files(sorted(files), load_fixture, "fixture")
 
 
-def scan_parts(*, project_root: Path | None = None) -> DefinitionScan[Part]:
+def scan_parts(*, project_root: Path | None = None) -> DefinitionScan[PartDefinition]:
     """Every part file: the parts that loaded and the files that did not."""
     files = [
         yaml_file
@@ -1614,7 +1614,7 @@ def scan_instrument_assets(
 
 def scan_catalog_entries(
     *, project_root: Path | None = None
-) -> DefinitionScan[InstrumentCatalogEntry]:
+) -> DefinitionScan[InstrumentDefinition]:
     """Every catalog file, project and shipped: entries that loaded, files that did not."""
     dir_of: dict[Path, Path] = {}
     for cat_dir in find_catalog_dirs(project_root=project_root):

@@ -22,7 +22,7 @@ from __future__ import annotations
 from typing import Any
 
 from testerkit.instruments.base import Instrument
-from testerkit.models.test_config import FixtureConfig, FixtureConnection
+from testerkit.models.test_config import FixtureConnection, FixtureDefinition
 
 
 class FixtureManager:
@@ -42,7 +42,7 @@ class FixtureManager:
     Example:
         # Load from configs
         instruments = {"dmm_main": DMM(...), "psu_main": PSU(...)}
-        fixture = FixtureConfig.model_validate(yaml_data)
+        fixture = FixtureDefinition.model_validate(yaml_data)
         manager = FixtureManager(fixture, instruments)
 
         # Resolve and use
@@ -52,7 +52,7 @@ class FixtureManager:
 
     def __init__(
         self,
-        fixture_config: FixtureConfig,
+        fixture_config: FixtureDefinition,
         instruments: dict[str, Instrument],
         route_manager: Any = None,
     ):

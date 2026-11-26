@@ -488,7 +488,7 @@ _CONFIG_FILES: list[tuple[str, str, str]] = [
     ),
     (
         "`stations/<id>.yaml`",
-        "testerkit.models.station.StationConfig",
+        "testerkit.models.station.StationDefinition",
         "Concrete station deployment — instruments, drivers, resources.",
     ),
     (
@@ -498,12 +498,12 @@ _CONFIG_FILES: list[tuple[str, str, str]] = [
     ),
     (
         "`fixtures/<id>.yaml`",
-        "testerkit.models.test_config.FixtureConfig",
+        "testerkit.models.test_config.FixtureDefinition",
         "UUT-pin ↔ instrument-channel routing (single-UUT) or per-site routing (multi-UUT).",
     ),
     (
         "`parts/<id>.yaml`",
-        "testerkit.models.part.Part",
+        "testerkit.models.part.PartDefinition",
         "Part specification — pins, signal groups, characteristics.",
     ),
     (
@@ -514,7 +514,7 @@ _CONFIG_FILES: list[tuple[str, str, str]] = [
     ),
     (
         "`catalog/<vendor>/<model>.yaml`",
-        "testerkit.models.catalog.InstrumentCatalogEntry",
+        "testerkit.models.catalog.InstrumentDefinition",
         "Instrument capability catalog"
         " — see [the catalog schema](catalog/schema.md) for the full reference.",
     ),

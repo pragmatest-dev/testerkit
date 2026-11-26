@@ -13,7 +13,7 @@ from pathlib import Path
 
 import yaml
 
-from testerkit.models.part import Part
+from testerkit.models.part import PartDefinition
 from testerkit.models.part_manifest import (
     PartManifest,
     WorkflowStep,
@@ -170,11 +170,11 @@ class PartFolder:
         self.save_manifest()
         return file_path
 
-    def save_spec(self, part: Part, filename: str = "spec.yaml") -> Path:
+    def save_spec(self, part: PartDefinition, filename: str = "spec.yaml") -> Path:
         """Save part specification to the folder.
 
         Args:
-            part: Part model to save
+            part: PartDefinition model to save
             filename: Filename to use (default: spec.yaml)
 
         Returns:
@@ -187,7 +187,7 @@ class PartFolder:
         self.save_manifest()
         return file_path
 
-    def load_spec(self) -> Part | None:
+    def load_spec(self) -> PartDefinition | None:
         """Load the part specification from the folder.
 
         Returns:

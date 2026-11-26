@@ -5,7 +5,7 @@ Schema for ``stations/*.yaml`` (concrete station deployments) and
 station files can declare compatibility with). Both are user-authored
 and loaded through :mod:`testerkit.store`.
 
-The ``station_type`` field on :class:`StationConfig` is load-bearing:
+The ``station_type`` field on :class:`StationDefinition` is load-bearing:
 when set, the resolver checks at session start that the station's
 declared instruments cover the roles its named :class:`StationType`
 requires (see :func:`validate_station_against_type`), and that the
@@ -48,7 +48,7 @@ class StationInstrumentConfig(BaseModel):
         return self
 
 
-class StationConfig(BaseModel):
+class StationDefinition(BaseModel):
     """Schema for stations/*.yaml files — all fields at root."""
 
     model_config = {"extra": "forbid"}
@@ -101,7 +101,7 @@ class StationType(BaseModel):
     """Abstract station-type template (``stations/types/*.yaml``).
 
     Declares the instruments and capabilities a station of this type
-    provides. Concrete deployments (:class:`StationConfig`) can name the
+    provides. Concrete deployments (:class:`StationDefinition`) can name the
     type they implement via ``station_type``.
     """
 
@@ -113,7 +113,9 @@ class StationType(BaseModel):
     capabilities: list[str] = Field(default_factory=list)
 
 
-def validate_station_against_type(station: StationConfig, station_type: StationType) -> list[str]:
+def validate_station_against_type(
+    station: StationDefinition, station_type: StationType
+) -> list[str]:
     """Return human-readable role mismatches between station and type.
 
     A concrete station "comports with" its declared :class:`StationType`
@@ -127,7 +129,7 @@ def validate_station_against_type(station: StationConfig, station_type: StationT
     and crosses two YAML-loaded models — written as a free function
     rather than a Pydantic ``model_validator`` because the
     :class:`StationType` template lives in a separate file that may not
-    be loaded when the :class:`StationConfig` is parsed.
+    be loaded when the :class:`StationDefinition` is parsed.
 
     Args:
         station: concrete station configuration.

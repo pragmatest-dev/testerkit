@@ -6,7 +6,7 @@ import pytest
 
 from testerkit.execution.limits import derive_limit
 from testerkit.models.enums import Comparator, Direction, MeasurementFunction
-from testerkit.models.part import Part
+from testerkit.models.part import PartDefinition
 from testerkit.parts.loader import load_part_driver, resolve_part_driver
 from testerkit.store import load_part
 
@@ -214,33 +214,33 @@ class TestPartDriver:
 
     def test_part_driver_field(self):
         """Part model accepts a driver field."""
-        part = Part(id="test", name="Test", driver="drivers.board.MyBoard")
+        part = PartDefinition(id="test", name="Test", driver="drivers.board.MyBoard")
         assert part.driver == "drivers.board.MyBoard"
 
     def test_part_no_driver(self):
         """Part without driver defaults to None."""
-        part = Part(id="test", name="Test")
+        part = PartDefinition(id="test", name="Test")
         assert part.driver is None
 
     def test_resolve_part_driver_with_driver(self):
         """resolve_part_driver returns the driver string."""
-        part = Part(id="test", name="Test", driver="some.module.Cls")
+        part = PartDefinition(id="test", name="Test", driver="some.module.Cls")
         assert resolve_part_driver(part) == "some.module.Cls"
 
     def test_resolve_part_driver_none(self):
         """resolve_part_driver returns None when no driver set."""
-        part = Part(id="test", name="Test")
+        part = PartDefinition(id="test", name="Test")
         assert resolve_part_driver(part) is None
 
     def test_load_part_driver_none(self):
         """load_part_driver returns None when part has no driver."""
-        part = Part(id="test", name="Test")
+        part = PartDefinition(id="test", name="Test")
         assert load_part_driver(part) is None
 
     def test_load_part_driver_import(self):
         """load_part_driver loads a real class from a dotted path."""
         # Use a stdlib class as a stand-in for a driver
-        part = Part(
+        part = PartDefinition(
             id="test",
             name="Test",
             driver="collections.OrderedDict",
@@ -252,7 +252,7 @@ class TestPartDriver:
 
     def test_load_part_driver_bad_path(self):
         """load_part_driver returns None for an invalid import path."""
-        part = Part(
+        part = PartDefinition(
             id="test",
             name="Test",
             driver="nonexistent.module.Cls",

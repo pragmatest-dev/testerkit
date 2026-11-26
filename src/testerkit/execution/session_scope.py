@@ -40,7 +40,7 @@ if TYPE_CHECKING:
     from testerkit.data.event_log import EventLog
     from testerkit.data.event_store import EventStore
     from testerkit.data.events import SessionStarted
-    from testerkit.models.station import StationConfig
+    from testerkit.models.station import StationDefinition
 
 
 @dataclass
@@ -115,7 +115,7 @@ class SessionScope:
 
 
 def build_session_started(
-    config: StationConfig | None,
+    config: StationDefinition | None,
     *,
     session_id: UUID,
     session_type: str = "test_run",
@@ -123,7 +123,7 @@ def build_session_started(
     station_id: str | None = None,
     session_options: SessionOptions | None = None,
 ) -> SessionStarted:
-    """Build SessionStarted from a resolved StationConfig (runner-neutral).
+    """Build SessionStarted from a resolved StationDefinition (runner-neutral).
 
     The single station->session-event mapping shared by every producer
     (connect, pytest, future producer-UIs). Degrades gracefully when no

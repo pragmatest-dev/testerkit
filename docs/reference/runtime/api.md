@@ -164,7 +164,7 @@ Every route is mounted under the `/api/` prefix. Field shapes for request / resp
 | Method | Path | Response model | Summary |
 |---|---|---|---|
 | `GET` | `/api/parts` | `PartsListResponse` | List every part file: the parts that loaded and the files that did not. |
-| `GET` | `/api/parts/{part_id}` | `Part` | Get a part specification by ID. |
+| `GET` | `/api/parts/{part_id}` | `PartDefinition` | Get a part specification by ID. |
 | `GET` | `/api/parts/{part_id}/requirements` | `PartRequirementsResponse` | Get required capabilities for a part. |
 
 ### Stations
@@ -172,7 +172,7 @@ Every route is mounted under the `/api/` prefix. Field shapes for request / resp
 | Method | Path | Response model | Summary |
 |---|---|---|---|
 | `GET` | `/api/stations` | `StationsListResponse` | List every station file: the stations that loaded and the files that did not. |
-| `GET` | `/api/stations/{station_id}` | `StationConfig` | Get a station configuration by ID. |
+| `GET` | `/api/stations/{station_id}` | `StationDefinition` | Get a station configuration by ID. |
 | `GET` | `/api/stations/{station_id}/capabilities` | `StationCapabilitiesResponse` | Get capabilities provided by a station. |
 
 ### Capability matching
@@ -186,7 +186,7 @@ Every route is mounted under the `/api/` prefix. Field shapes for request / resp
 | Method | Path | Response model | Summary |
 |---|---|---|---|
 | `GET` | `/api/instruments/types` | `InstrumentTypesResponse` | List distinct instrument ``type`` values present in the catalog. |
-| `GET` | `/api/instruments/catalog/{entry_id}` | `InstrumentCatalogEntry` | Get a catalog entry by type or ID. |
+| `GET` | `/api/instruments/catalog/{entry_id}` | `InstrumentDefinition` | Get a catalog entry by type or ID. |
 | `GET` | `/api/instruments/assets` | `InstrumentAssetsResponse` | List instrument asset files (physical devices you own) and those that did not load. |
 | `GET` | `/api/instruments/assets/{asset_id}` | `InstrumentAssetFile` | Get an instrument asset by ID. |
 

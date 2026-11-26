@@ -154,8 +154,8 @@ class TestResolveStationInstruments:
     """Tests for resolve_station_instruments."""
 
     def test_resolves_with_asset_files(self, tmp_path):
-        """Resolve StationConfig instruments enriched by asset files."""
-        from testerkit.models.station import StationConfig, StationInstrumentConfig
+        """Resolve StationDefinition instruments enriched by asset files."""
+        from testerkit.models.station import StationDefinition, StationInstrumentConfig
 
         # Create instrument asset file
         inst_content = dedent("""
@@ -174,7 +174,7 @@ class TestResolveStationInstruments:
 
         instrument_files = load_instrument_files(tmp_path)
 
-        station_config = StationConfig(
+        station_config = StationDefinition(
             id="test_station",
             name="Test Station",
             instruments={
@@ -198,10 +198,10 @@ class TestResolveStationInstruments:
         assert dmm.driver == "pymeasure.instruments.keithley.Keithley2000"
 
     def test_resolves_without_asset_files(self):
-        """Resolve StationConfig instruments with no asset files."""
-        from testerkit.models.station import StationConfig, StationInstrumentConfig
+        """Resolve StationDefinition instruments with no asset files."""
+        from testerkit.models.station import StationDefinition, StationInstrumentConfig
 
-        station_config = StationConfig(
+        station_config = StationDefinition(
             id="test_station",
             name="Test Station",
             instruments={
@@ -223,7 +223,7 @@ class TestResolveStationInstruments:
 
     def test_asset_file_enriches_calibration(self, tmp_path):
         """Asset file provides calibration and identity info."""
-        from testerkit.models.station import StationConfig, StationInstrumentConfig
+        from testerkit.models.station import StationDefinition, StationInstrumentConfig
 
         inst_content = dedent("""
             id: dmm_asset
@@ -240,7 +240,7 @@ class TestResolveStationInstruments:
 
         instrument_files = load_instrument_files(tmp_path)
 
-        station_config = StationConfig(
+        station_config = StationDefinition(
             id="test_station",
             name="Test Station",
             instruments={
@@ -260,9 +260,9 @@ class TestResolveStationInstruments:
 
     def test_multiple_instruments(self, tmp_path):
         """Multiple instruments in one station."""
-        from testerkit.models.station import StationConfig, StationInstrumentConfig
+        from testerkit.models.station import StationDefinition, StationInstrumentConfig
 
-        station_config = StationConfig(
+        station_config = StationDefinition(
             id="test_station",
             name="Test Station",
             instruments={

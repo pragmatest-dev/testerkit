@@ -328,7 +328,7 @@ Single instrument entry in a station file.
 | `description` | `str \| None` | `None` |
 | `mock_config` | `dict[str, Any]` | `{}` |
 
-#### `StationConfig` {#model-stationconfig}
+#### `StationDefinition` {#model-stationdefinition}
 
 Schema for stations/*.yaml files — all fields at root.
 
@@ -420,7 +420,7 @@ Part capability + physical interface + traceability (ATML: UUT Characteristic).
 | `signal_group` | `str \| None` | `None` |
 | `datasheet_ref` | `str \| None` | `None` |
 
-#### `Part` {#model-part}
+#### `PartDefinition` {#model-partdefinition}
 
 Part definition (ATML: UUT Description).
 
@@ -601,7 +601,7 @@ A UUT site within a multi-UUT fixture.
 | `uut_resource` | `str \| None` | `None` |
 | `description` | `str \| None` | `None` |
 
-#### `FixtureConfig` {#model-fixtureconfig}
+#### `FixtureDefinition` {#model-fixturedefinition}
 
 Test fixture definition (UUT interface).
 
@@ -882,7 +882,7 @@ Canonical keys for the ``conditions`` dict on a Capability.
 
 ### Catalog entry — `testerkit.models.catalog`
 
-#### `InstrumentCatalogEntry` {#model-instrumentcatalogentry}
+#### `InstrumentDefinition` {#model-instrumentdefinition}
 
 Structured capability data for a specific instrument make/model.
 

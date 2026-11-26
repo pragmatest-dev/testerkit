@@ -33,8 +33,8 @@ class VerbKind(StrEnum):
     OFFERS = "offers"  # CatalogEntry → channels/attrs/caps
     IDENTIFIES = "identifies"  # Asset/Record → InstrumentInfo
     CALIBRATED_PER = "calibrated_per"  # Asset/Record → CalibrationInfo
-    WIRES = "wires"  # FixtureConfig/Site → FixtureConnection
-    PARTITIONS_INTO = "partitions_into"  # FixtureConfig → FixtureSite
+    WIRES = "wires"  # FixtureDefinition/Site → FixtureConnection
+    PARTITIONS_INTO = "partitions_into"  # FixtureDefinition → FixtureSite
     ROUTED_THROUGH = "routed_through"  # FixtureConnection → SwitchRoute
     DECLARES = "declares"  # ProjectConfig → config blocks
     CONFIGURES = "configures"  # TestEntry → marker fields
@@ -59,7 +59,7 @@ class VerbKind(StrEnum):
     # Execution semantics
     TESTS = "tests"  # TestRun tests UUT
     RUNS_ON = "runs_on"  # TestRun runs_on Station
-    VALIDATES_AGAINST = "validates_against"  # StationConfig validates_against StationType
+    VALIDATES_AGAINST = "validates_against"  # StationDefinition validates_against StationType
 
     # Event semantics
     EMITS = "emits"  # Entity emits Event

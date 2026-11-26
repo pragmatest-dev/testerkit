@@ -39,7 +39,7 @@ from testerkit.models.test_config import FixtureConnection
 
 if TYPE_CHECKING:
     from testerkit.execution.run_scope import RunScope
-    from testerkit.models.station import StationConfig
+    from testerkit.models.station import StationDefinition
 
 # Step/vector — stack-like, push/pop with token. Used by run_scope.py + harness.py.
 _current_step_var: ContextVar[Any] = ContextVar("current_step", default=None)
@@ -157,7 +157,7 @@ def get_active_part_context() -> Any:
         return None
 
 
-def get_active_station_config() -> StationConfig | None:
+def get_active_station_config() -> StationDefinition | None:
     """Return None if not set (bringup tier or no station YAML loaded)."""
     try:
         return _active_station_config_var.get()
@@ -261,7 +261,7 @@ def set_active_part_context(value: Any) -> None:
     _active_part_context_var.set(value)
 
 
-def set_active_station_config(value: StationConfig | None) -> None:
+def set_active_station_config(value: StationDefinition | None) -> None:
     """Set value. Returns None."""
     _active_station_config_var.set(value)
 

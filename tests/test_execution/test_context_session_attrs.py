@@ -105,7 +105,7 @@ def test_context_part_none_when_no_yaml(pytester: pytest.Pytester) -> None:
 
 
 def test_context_part_resolves_when_loaded(pytester: pytest.Pytester) -> None:
-    """With ``--part``, ``context.part`` exposes the :class:`Part`."""
+    """With ``--part``, ``context.part`` exposes the :class:`PartDefinition`."""
     pytester.makeini(_INI)
     (pytester.path / "parts").mkdir()
     (pytester.path / "parts" / "widget.yaml").write_text(

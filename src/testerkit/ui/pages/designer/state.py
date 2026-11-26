@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
-    from testerkit.models.part import Part
+    from testerkit.models.part import PartDefinition
 
 
 class DesignerState:
@@ -23,7 +23,7 @@ class DesignerState:
         self.fixture_id: str = ""
 
         # --- Part side ---
-        self.part: Part | None = None
+        self.part: PartDefinition | None = None
         self.uut_pins: dict[str, dict] = {}  # pin_key -> {name, net, type, description}
         self.char_by_pin: dict[str, list[str]] = {}  # pin_key -> [characteristic names]
 
@@ -341,7 +341,7 @@ class DesignerState:
     # -------------------------------------------------------------------------
 
     def to_fixture_yaml(self) -> dict:
-        """Serialize to FixtureConfig YAML format."""
+        """Serialize to FixtureDefinition YAML format."""
         fixture = {
             "id": self.fixture_id,
             "name": self.fixture_id.replace("_", " ").replace("-", " ").title(),
@@ -402,7 +402,7 @@ class DesignerState:
         """Load part data into state.
 
         Args:
-            part: Part model with pins and characteristics.
+            part: PartDefinition model with pins and characteristics.
         """
         self.part = part
         self.part_id = part.id

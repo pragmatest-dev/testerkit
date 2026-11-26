@@ -22,12 +22,12 @@ from typing import Literal
 
 from pydantic import BaseModel
 
-from testerkit.models.catalog import InstrumentCatalogEntry
+from testerkit.models.catalog import InstrumentDefinition
 from testerkit.models.instrument_asset import InstrumentAssetFile
-from testerkit.models.part import Part
+from testerkit.models.part import PartDefinition
 from testerkit.models.project import ProfileConfig, ProjectConfig
-from testerkit.models.station import StationConfig
-from testerkit.models.test_config import FixtureConfig, SidecarConfig
+from testerkit.models.station import StationDefinition
+from testerkit.models.test_config import FixtureDefinition, SidecarConfig
 
 FileType = Literal[
     "catalog",
@@ -41,10 +41,10 @@ FileType = Literal[
 ]
 
 SCHEMA_MAP: dict[FileType, type[BaseModel]] = {
-    "catalog": InstrumentCatalogEntry,
-    "part": Part,
-    "station": StationConfig,
-    "fixture": FixtureConfig,
+    "catalog": InstrumentDefinition,
+    "part": PartDefinition,
+    "station": StationDefinition,
+    "fixture": FixtureDefinition,
     "instrument_asset": InstrumentAssetFile,
     "project": ProjectConfig,
     "profile": ProfileConfig,

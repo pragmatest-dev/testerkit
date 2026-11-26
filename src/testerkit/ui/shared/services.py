@@ -14,13 +14,13 @@ from testerkit.data.backends.parquet import ParquetBackend
 from testerkit.data.models import RunSummary
 from testerkit.instruments.loader import resolve_station_instruments
 from testerkit.matching import service as matching_service
-from testerkit.models.catalog import InstrumentCatalogEntry
+from testerkit.models.catalog import InstrumentDefinition
 from testerkit.models.config_problem import ConfigProblem, DefinitionScan
 from testerkit.models.instrument_asset import InstrumentAssetFile
-from testerkit.models.part import Part
+from testerkit.models.part import PartDefinition
 from testerkit.models.project import ProfileEntry
-from testerkit.models.station import StationConfig, StationType
-from testerkit.models.test_config import FixtureConfig
+from testerkit.models.station import StationDefinition, StationType
+from testerkit.models.test_config import FixtureDefinition
 from testerkit.parts.folder import PartFolder
 from testerkit.store import (
     create_catalog_entry as store_create_catalog_entry,
@@ -371,7 +371,7 @@ def save_part(part_id: str, part_data: dict) -> None:
     if part_data.get("pins"):
         part_dict["pins"] = part_data["pins"]
 
-    part = Part.model_validate(part_dict)
+    part = PartDefinition.model_validate(part_dict)
     store_save_part(part)
 
 
@@ -412,7 +412,7 @@ class StationRow(BaseModel):
 
 
 def stations_with_provenance(
-    scan: DefinitionScan[StationConfig] | None = None,
+    scan: DefinitionScan[StationDefinition] | None = None,
 ) -> list[StationRow]:
     """Union of YAML-configured stations and stations observed in runs.
 
@@ -482,7 +482,7 @@ def save_station(_station_id: str, station_data: dict, instruments_data: dict) -
     """Save station configuration to YAML file."""
     normalize_and_check_instrument_types(instruments_data)
     station_dict = {**station_data, "instruments": instruments_data}
-    station = StationConfig.model_validate(station_dict)
+    station = StationDefinition.model_validate(station_dict)
     store_save_station(station)
 
 
@@ -509,7 +509,7 @@ def station_compatible_with_part(station_config, part) -> bool:
 def discover_instrument_types():
     """Discover available instrument types from catalog entries.
 
-    Returns one InstrumentCatalogEntry per unique type (first seen wins).
+    Returns one InstrumentDefinition per unique type (first seen wins).
     """
     entries = []
     seen_types: set[str] = set()
@@ -529,7 +529,7 @@ def load_catalog_entry_by_type(instrument_type: str):
 def save_catalog_entry(instrument_type: str, data: dict) -> None:
     """Save a catalog entry to catalog/."""
     inst = data.get("instrument", {})
-    entry = InstrumentCatalogEntry.model_validate(
+    entry = InstrumentDefinition.model_validate(
         {
             "id": inst.get("type", instrument_type),
             "type": inst.get("type", instrument_type),
@@ -1132,7 +1132,7 @@ class FixtureRow(BaseModel):
 
 
 def fixtures_with_provenance(
-    scan: DefinitionScan[FixtureConfig] | None = None,
+    scan: DefinitionScan[FixtureDefinition] | None = None,
 ) -> list[FixtureRow]:
     """Union of YAML-configured fixtures and fixtures observed in runs.
 
@@ -1203,7 +1203,7 @@ def create_fixture(
 def save_fixture(_fixture_id: str, fixture_data: dict, connections_data: dict) -> None:
     """Save fixture configuration to YAML file."""
     fixture_dict = {**fixture_data, "connections": connections_data}
-    fixture = FixtureConfig.model_validate(fixture_dict)
+    fixture = FixtureDefinition.model_validate(fixture_dict)
     store_save_fixture(fixture)
 
 

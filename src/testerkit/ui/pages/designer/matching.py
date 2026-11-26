@@ -18,10 +18,10 @@ from testerkit.models.capability import Capability, InstrumentCapability, Signal
 from testerkit.models.enums import Direction, MeasurementFunction
 
 if TYPE_CHECKING:
-    from testerkit.models.part import Part
+    from testerkit.models.part import PartDefinition
 
 
-def build_pin_characteristic_map(part: Part) -> dict[str, list[str]]:
+def build_pin_characteristic_map(part: PartDefinition) -> dict[str, list[str]]:
     """Build reverse map: pin_key -> [characteristic names that reference it].
 
     This is used to look up which characteristics apply to a given pin,
@@ -40,7 +40,7 @@ def build_pin_characteristic_map(part: Part) -> dict[str, list[str]]:
 def get_compatible_channels_for_pin(
     pin_key: str,
     char_by_pin: dict[str, list[str]],
-    part: Part | None,
+    part: PartDefinition | None,
     instruments: dict[str, dict],
     uut_pins: dict[str, dict] | None = None,
     *,
@@ -52,7 +52,7 @@ def get_compatible_channels_for_pin(
 def get_compatible_channels_for_pin(
     pin_key: str,
     char_by_pin: dict[str, list[str]],
-    part: Part | None,
+    part: PartDefinition | None,
     instruments: dict[str, dict],
     uut_pins: dict[str, dict] | None = None,
     *,
@@ -63,7 +63,7 @@ def get_compatible_channels_for_pin(
 def get_compatible_channels_for_pin(
     pin_key: str,
     char_by_pin: dict[str, list[str]],
-    part: Part | None,
+    part: PartDefinition | None,
     instruments: dict[str, dict],
     uut_pins: dict[str, dict] | None = None,
     *,
@@ -84,7 +84,7 @@ def get_compatible_channels_for_pin(
     Args:
         pin_key: The selected pin key.
         char_by_pin: Reverse map from build_pin_characteristic_map().
-        part: Part model (may be None).
+        part: PartDefinition model (may be None).
         instruments: Dict of role -> {type, driver, capabilities, channels}.
         uut_pins: Dict of pin_key -> pin data (with role field).
         include_direction: If True, return dict mapping channel to Direction.
@@ -172,7 +172,7 @@ def _get_pin_role(pin_key: str, uut_pins: dict[str, dict] | None) -> str:
 def _get_pin_direction(
     pin_key: str,
     char_by_pin: dict[str, list[str]],
-    part: Part | None,
+    part: PartDefinition | None,
 ) -> Direction | None:
     """Get the primary direction of a pin from its characteristics.
 
@@ -397,13 +397,13 @@ def _unit_scale_factor(req_unit: str | None, cap_unit: str | None) -> float:
 def resolve_instrument_capabilities(station_config) -> dict:
     """Enrich station config instruments with capabilities from the instrument library.
 
-    Converts StationConfig model to dict, then enriches each instrument
+    Converts StationDefinition model to dict, then enriches each instrument
     with capabilities from the catalog. This is the designer's model→dict
     boundary — the designer uses mutable dicts internally for NiceGUI binding.
     """
-    from testerkit.models.station import StationConfig
+    from testerkit.models.station import StationDefinition
 
-    if isinstance(station_config, StationConfig):
+    if isinstance(station_config, StationDefinition):
         station_config = station_config.model_dump()
     instruments = station_config.get("instruments", {})
     for _role, inst in instruments.items():
@@ -443,7 +443,7 @@ def resolve_instrument_capabilities(station_config) -> dict:
 def auto_suggest_connections(
     uut_pins: dict[str, dict],
     char_by_pin: dict[str, list[str]],
-    part: Part | None,
+    part: PartDefinition | None,
     instruments: dict[str, dict],
     existing: dict[str, dict],
 ) -> list[dict]:
@@ -456,7 +456,7 @@ def auto_suggest_connections(
     Args:
         uut_pins: Pin key -> pin data dict (includes 'role' field).
         char_by_pin: Pin key -> characteristic names.
-        part: Part model.
+        part: PartDefinition model.
         instruments: Role -> instrument data dict.
         existing: Existing connections (point_name -> connection dict).
 

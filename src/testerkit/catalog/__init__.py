@@ -2,5 +2,5 @@
 
 Import directly from the submodule:
 
-    from testerkit.models.catalog import InstrumentCatalogEntry
+    from testerkit.models.catalog import InstrumentDefinition
 """

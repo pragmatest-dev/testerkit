@@ -17,7 +17,7 @@ from testerkit.models.capability import (
     SpecBand,
 )
 from testerkit.models.enums import Direction, MeasurementFunction
-from testerkit.models.part import Part, PartCharacteristic
+from testerkit.models.part import PartCharacteristic, PartDefinition
 
 # ---------------------------------------------------------------------------
 # Helpers to build test objects with new wrapper API
@@ -405,7 +405,7 @@ class TestGetRequiredCapabilities:
 
     def test_preserves_direction(self):
         """UUT OUTPUT characteristic preserves direction in requirement."""
-        part = Part(
+        part = PartDefinition(
             id="test_part",
             name="Test Part",
             characteristics={
@@ -435,7 +435,7 @@ class TestGetRequiredCapabilities:
 
     def test_multiple_characteristics(self):
         """Multiple characteristics generate multiple requirements."""
-        part = Part(
+        part = PartDefinition(
             id="test_part",
             name="Test Part",
             characteristics={
@@ -475,9 +475,9 @@ class TestGetStationCapabilities:
     def test_extracts_capabilities_from_catalog_ref(self, monkeypatch):
         """Capabilities are extracted from catalog_ref on station instruments."""
         from testerkit.models.capability import InstrumentCapability
-        from testerkit.models.catalog import InstrumentCatalogEntry
+        from testerkit.models.catalog import InstrumentDefinition
 
-        mock_entry = InstrumentCatalogEntry(
+        mock_entry = InstrumentDefinition(
             id="test_dmm",
             manufacturer="Test",
             model="DMM-1000",
@@ -512,9 +512,9 @@ class TestGetStationCapabilities:
             lambda ref: mock_entry if ref == "test_dmm" else None,
         )
 
-        from testerkit.models.station import StationConfig, StationInstrumentConfig
+        from testerkit.models.station import StationDefinition, StationInstrumentConfig
 
-        station_config = StationConfig(
+        station_config = StationDefinition(
             id="test_station",
             name="Test Station",
             instruments={

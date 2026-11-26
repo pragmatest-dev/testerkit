@@ -116,7 +116,7 @@ correctly.
 
 ```bash
 uv run pytest -q                 # bare pytest — orchestrates if is_multi_site
-testerkit validate                  # fixtures/*.yaml against FixtureConfig
+testerkit validate                  # fixtures/*.yaml against FixtureDefinition
 ```
 
 ## Best-practice defaults

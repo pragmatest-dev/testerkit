@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING
 from nicegui import ui
 
 if TYPE_CHECKING:
-    from testerkit.models.station import StationConfig
+    from testerkit.models.station import StationDefinition
     from testerkit.ui.pages.designer.state import DesignerState
 
 
@@ -424,7 +424,7 @@ def show_add_instrument_dialog(
 
 def show_load_station_dialog(
     state: DesignerState,
-    stations: list[StationConfig],
+    stations: list[StationDefinition],
     load_station_fn: Callable,
     rebuild: Callable,
 ) -> None:

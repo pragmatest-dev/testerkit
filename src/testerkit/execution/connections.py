@@ -26,7 +26,7 @@ from testerkit.execution._state import (
     reset_active_characteristic,
     reset_active_connection,
 )
-from testerkit.models.test_config import FixtureConfig, FixtureConnection
+from testerkit.models.test_config import FixtureConnection, FixtureDefinition
 
 if TYPE_CHECKING:
     import pytest
@@ -165,7 +165,7 @@ def _pick_connection_for_pin(
     pin_id: str,
     target_function: Any,
     pin_net: str | None,
-    fixture_cfg: FixtureConfig,
+    fixture_cfg: FixtureDefinition,
 ) -> FixtureConnection | None:
     """Pick the fixture connection that routes ``(pin, function)``.
 
@@ -202,7 +202,7 @@ def _pick_connection_for_pin(
 def _resolve_chars_to_connections(
     characteristics: Sequence[str],
     spec_ctx: Any,
-    fixture_cfg: FixtureConfig,
+    fixture_cfg: FixtureDefinition,
 ) -> tuple[list[FixtureConnection], dict[str, str]]:
     """Match each char's ``(pin, function)`` against the fixture.
 
@@ -288,7 +288,7 @@ def _resolve_connections_payload(
 
 def _named_connections(
     names: list[str],
-    fixture_cfg: FixtureConfig | None,
+    fixture_cfg: FixtureDefinition | None,
     char_pins: set[str] | None,
 ) -> list[FixtureConnection]:
     """Resolve ``connections=[name, ...]`` against the fixture, in user-listed order."""
@@ -317,7 +317,7 @@ def _named_connections(
 
 def _channel_selectors(
     instrument_channels: dict[str, Any],
-    fixture_cfg: FixtureConfig | None,
+    fixture_cfg: FixtureDefinition | None,
     char_pins: set[str] | None,
 ) -> list[FixtureConnection]:
     """Resolve ``instrument_channels={inst: [chs]}`` in user-listed order.
@@ -392,7 +392,7 @@ def resolve_test_connections(
     characteristics: Sequence[str],
     conn_marker: pytest.Mark | None,
     spec_ctx: Any,
-    fixture_cfg: FixtureConfig | None,
+    fixture_cfg: FixtureDefinition | None,
 ) -> tuple[list[FixtureConnection], dict[str, str]]:
     """Resolve the iterable connection set + per-connection char lookup.
 

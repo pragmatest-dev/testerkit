@@ -23,7 +23,7 @@ import pytest
 from testerkit.connect import StationConnection
 from testerkit.data.data_dir import resolve_data_dir
 from testerkit.instruments.locks import ResourceInUse
-from testerkit.models.station import StationConfig, StationInstrumentConfig
+from testerkit.models.station import StationDefinition, StationInstrumentConfig
 
 # Canonical data dir — resolved through the project's
 # ``testerkit.yaml`` (at repo root) so storage stays project-local
@@ -46,7 +46,7 @@ def _read_events_from_ipc(path: Path) -> list[dict]:
     return events
 
 
-def _make_station(**instruments) -> StationConfig:
+def _make_station(**instruments) -> StationDefinition:
     inst_configs = {}
     for role, resource in instruments.items():
         inst_configs[role] = StationInstrumentConfig(
@@ -54,7 +54,7 @@ def _make_station(**instruments) -> StationConfig:
             resource=resource,
             mock=True,
         )
-    return StationConfig(id="test-station", name="Test Station", instruments=inst_configs)
+    return StationDefinition(id="test-station", name="Test Station", instruments=inst_configs)
 
 
 @pytest.fixture(autouse=True)
@@ -258,7 +258,7 @@ class TestSessionStartedFields:
         assert "run.ended" not in event_types
 
 
-def _make_station_locking(**instruments) -> StationConfig:
+def _make_station_locking(**instruments) -> StationDefinition:
     """Station with non-mocked instruments for lock-behaviour tests."""
     inst_configs = {}
     for role, resource in instruments.items():
@@ -267,7 +267,7 @@ def _make_station_locking(**instruments) -> StationConfig:
             resource=resource,
             mock=False,
         )
-    return StationConfig(id="test-station", name="Test Station", instruments=inst_configs)
+    return StationDefinition(id="test-station", name="Test Station", instruments=inst_configs)
 
 
 @pytest.fixture()

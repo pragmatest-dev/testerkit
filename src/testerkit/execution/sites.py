@@ -12,7 +12,7 @@ from collections import Counter
 
 from pydantic import BaseModel, Field
 
-from testerkit.models.test_config import FixtureConfig, FixtureConnection
+from testerkit.models.test_config import FixtureConnection, FixtureDefinition
 
 
 class ResolvedSite(BaseModel):
@@ -34,7 +34,7 @@ class ResolvedSite(BaseModel):
 
 
 def resolve_fixture_sites(
-    fixture_config: FixtureConfig,
+    fixture_config: FixtureDefinition,
     station_instruments: set[str] | None = None,
 ) -> list[ResolvedSite]:
     """Resolve fixture sites and validate instrument references.

@@ -300,7 +300,7 @@ class InstrumentType(StrEnum):
     The 13 IVI Foundation instrument classes form the core, extended with
     additional types common in electronics test (SMU, DAQ, LCR, etc.).
 
-    Advisory, not enforced — InstrumentCatalogEntry.type is str so users
+    Advisory, not enforced — InstrumentDefinition.type is str so users
     can add custom types without modifying testerkit. The normalizer warns
     on unknown types.
     """

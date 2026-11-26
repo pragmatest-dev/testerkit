@@ -9,14 +9,14 @@ from testerkit.execution.sites import (
     resolve_fixture_sites,
     resolve_site_token,
 )
-from testerkit.models.test_config import FixtureConfig, FixtureConnection, FixtureSite
+from testerkit.models.test_config import FixtureConnection, FixtureDefinition, FixtureSite
 
 
 class TestSingleUUTFixture:
     """Single-UUT fixtures (connections, no sites) produce one implicit site at index 0."""
 
     def test_single_uut_returns_site_at_index_0(self):
-        fc = FixtureConfig(
+        fc = FixtureDefinition(
             id="simple",
             connections={
                 "vout": FixtureConnection(name="vout", instrument="dmm"),
@@ -28,7 +28,7 @@ class TestSingleUUTFixture:
         assert "vout" in sites[0].connections
 
     def test_single_uut_instrument_roles(self):
-        fc = FixtureConfig(
+        fc = FixtureDefinition(
             id="simple",
             connections={
                 "vout": FixtureConnection(name="vout", instrument="dmm"),
@@ -39,7 +39,7 @@ class TestSingleUUTFixture:
         assert sites[0].instrument_roles == {"dmm", "psu"}
 
     def test_empty_connections_returns_single_site(self):
-        fc = FixtureConfig(id="bare")
+        fc = FixtureDefinition(id="bare")
         sites = resolve_fixture_sites(fc)
         assert len(sites) == 1
         assert sites[0].connections == {}
@@ -49,7 +49,7 @@ class TestMultiSiteFixture:
     """Multi-site fixtures produce one ResolvedSite per site."""
 
     def test_two_sites(self):
-        fc = FixtureConfig(
+        fc = FixtureDefinition(
             id="dual",
             sites=[
                 FixtureSite(
@@ -80,7 +80,7 @@ class TestMultiSiteFixture:
         assert sites[1].connections["vout"].instrument_channel == "2"
 
     def test_named_sites(self):
-        fc = FixtureConfig(
+        fc = FixtureDefinition(
             id="dual",
             sites=[
                 FixtureSite(name="left"),
@@ -94,7 +94,7 @@ class TestMultiSiteFixture:
         assert sites[1].site_index == 1
 
     def test_site_instrument_roles(self):
-        fc = FixtureConfig(
+        fc = FixtureDefinition(
             id="dual",
             sites=[
                 FixtureSite(
@@ -116,7 +116,7 @@ class TestMultiSiteFixture:
         assert sites[1].instrument_roles == {"dmm", "psu_right"}
 
     def test_dedicated_instruments_per_site(self):
-        fc = FixtureConfig(
+        fc = FixtureDefinition(
             id="dedicated",
             sites=[
                 FixtureSite(
@@ -133,11 +133,11 @@ class TestMultiSiteFixture:
 
 
 class TestFixtureConfigValidation:
-    """FixtureConfig rejects invalid combinations."""
+    """FixtureDefinition rejects invalid combinations."""
 
     def test_connections_and_sites_both_populated_raises(self):
         with pytest.raises(ValueError, match="cannot have both"):
-            FixtureConfig(
+            FixtureDefinition(
                 id="bad",
                 connections={"vout": FixtureConnection(name="vout", instrument="dmm")},
                 sites=[
@@ -148,7 +148,7 @@ class TestFixtureConfigValidation:
             )
 
     def test_site_count_single(self):
-        fc = FixtureConfig(
+        fc = FixtureDefinition(
             id="simple",
             connections={"vout": FixtureConnection(name="vout", instrument="dmm")},
         )
@@ -156,7 +156,7 @@ class TestFixtureConfigValidation:
         assert not fc.is_multi_site
 
     def test_site_count_multi(self):
-        fc = FixtureConfig(
+        fc = FixtureDefinition(
             id="dual",
             sites=[
                 FixtureSite(),
@@ -167,7 +167,7 @@ class TestFixtureConfigValidation:
         assert fc.is_multi_site
 
     def test_single_site_not_multi(self):
-        fc = FixtureConfig(
+        fc = FixtureDefinition(
             id="one_site",
             sites=[FixtureSite()],
         )
@@ -176,7 +176,7 @@ class TestFixtureConfigValidation:
 
     def test_duplicate_site_names_raise(self):
         with pytest.raises(ValueError, match="duplicate site name"):
-            FixtureConfig(
+            FixtureDefinition(
                 id="dupe",
                 sites=[
                     FixtureSite(name="left"),
@@ -185,7 +185,7 @@ class TestFixtureConfigValidation:
             )
 
     def test_distinct_site_names_ok(self):
-        fc = FixtureConfig(
+        fc = FixtureDefinition(
             id="ok",
             sites=[FixtureSite(name="left"), FixtureSite(name="right")],
         )
@@ -193,7 +193,7 @@ class TestFixtureConfigValidation:
 
     def test_unnamed_sites_do_not_collide(self):
         # None names must not be treated as a "duplicate" pair.
-        fc = FixtureConfig(id="ok", sites=[FixtureSite(), FixtureSite()])
+        fc = FixtureDefinition(id="ok", sites=[FixtureSite(), FixtureSite()])
         assert fc.site_count == 2
 
 
@@ -201,7 +201,7 @@ class TestInstrumentValidation:
     """Site resolution validates instrument references against station."""
 
     def test_valid_instruments_pass(self):
-        fc = FixtureConfig(
+        fc = FixtureDefinition(
             id="valid",
             connections={"vout": FixtureConnection(name="vout", instrument="dmm")},
         )
@@ -209,7 +209,7 @@ class TestInstrumentValidation:
         resolve_fixture_sites(fc, station_instruments={"dmm", "psu"})
 
     def test_missing_instrument_raises(self):
-        fc = FixtureConfig(
+        fc = FixtureDefinition(
             id="bad_ref",
             connections={"vout": FixtureConnection(name="vout", instrument="scope")},
         )
@@ -217,7 +217,7 @@ class TestInstrumentValidation:
             resolve_fixture_sites(fc, station_instruments={"dmm", "psu"})
 
     def test_multi_site_missing_instrument_raises(self):
-        fc = FixtureConfig(
+        fc = FixtureDefinition(
             id="bad_multi",
             sites=[
                 FixtureSite(
@@ -232,7 +232,7 @@ class TestInstrumentValidation:
             resolve_fixture_sites(fc, station_instruments={"dmm"})
 
     def test_no_station_instruments_skips_validation(self):
-        fc = FixtureConfig(
+        fc = FixtureDefinition(
             id="any",
             connections={"vout": FixtureConnection(name="vout", instrument="anything")},
         )

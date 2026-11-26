@@ -12,11 +12,11 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from testerkit.models.enums import Comparator
-from testerkit.models.part import Part, PartCharacteristic
+from testerkit.models.part import PartCharacteristic, PartDefinition
 from testerkit.models.test_config import Limit
 
 if TYPE_CHECKING:
-    from testerkit.models.test_config import FixtureConfig
+    from testerkit.models.test_config import FixtureDefinition
 
 
 class PartContext:
@@ -37,8 +37,8 @@ class PartContext:
 
     def __init__(
         self,
-        part: Part,
-        fixture: FixtureConfig | None = None,
+        part: PartDefinition,
+        fixture: FixtureDefinition | None = None,
         guardband_pct: float = 0.0,
     ):
         """Initialize spec context.
@@ -78,7 +78,7 @@ class PartContext:
     def from_file(
         cls,
         spec_path: str | Path,
-        fixture: FixtureConfig | None = None,
+        fixture: FixtureDefinition | None = None,
         guardband_pct: float = 0.0,
     ) -> PartContext:
         """Load spec context from YAML file."""

@@ -8,7 +8,7 @@ from typing import Any
 
 from jinja2 import Environment
 
-from testerkit.models.catalog import InstrumentCatalogEntry
+from testerkit.models.catalog import InstrumentDefinition
 from testerkit.store import load_catalog_entry
 
 # SI prefixes for formatting
@@ -684,7 +684,7 @@ class DatasheetSummary:
 
 @dataclass
 class DatasheetData:
-    entry: InstrumentCatalogEntry
+    entry: InstrumentDefinition
     summary: DatasheetSummary
     # Render-time state per capability (signal_renders, attr_renders, visible_*).
     # Kept separate from the model because these fields don't belong on the entity.

@@ -9,16 +9,16 @@ from pathlib import Path
 
 from testerkit.models.instrument import CalibrationInfo, InstrumentInfo, InstrumentRecord
 from testerkit.models.instrument_asset import InstrumentAssetFile
-from testerkit.models.station import StationConfig
+from testerkit.models.station import StationDefinition
 
 
 def resolve_station_instruments(
-    station_config: StationConfig,
+    station_config: StationDefinition,
     instrument_files: dict[str, InstrumentAssetFile],
 ) -> dict[str, InstrumentRecord]:
     """Resolve station instruments to full records.
 
-    Takes a StationConfig model and instrument asset files, and produces
+    Takes a StationDefinition model and instrument asset files, and produces
     complete InstrumentRecord objects for each instrument role.
     """
     records: dict[str, InstrumentRecord] = {}

@@ -10,12 +10,12 @@ For the full field-by-field reference of each model, see [models.md](data/models
 | File | Pydantic model | What it carries |
 |---|---|---|
 | `testerkit.yaml` | [`ProjectConfig`](data/models.md#model-projectconfig) | Project root — names, defaults, profiles, multi-site knobs. |
-| `stations/<id>.yaml` | [`StationConfig`](data/models.md#model-stationconfig) | Concrete station deployment — instruments, drivers, resources. |
+| `stations/<id>.yaml` | [`StationDefinition`](data/models.md#model-stationdefinition) | Concrete station deployment — instruments, drivers, resources. |
 | `stations/types/<id>.yaml` | [`StationType`](data/models.md#model-stationtype) | Abstract station-type template — required roles, capabilities. |
-| `fixtures/<id>.yaml` | [`FixtureConfig`](data/models.md#model-fixtureconfig) | UUT-pin ↔ instrument-channel routing (single-UUT) or per-site routing (multi-UUT). |
-| `parts/<id>.yaml` | [`Part`](data/models.md#model-part) | Part specification — pins, signal groups, characteristics. |
+| `fixtures/<id>.yaml` | [`FixtureDefinition`](data/models.md#model-fixturedefinition) | UUT-pin ↔ instrument-channel routing (single-UUT) or per-site routing (multi-UUT). |
+| `parts/<id>.yaml` | [`PartDefinition`](data/models.md#model-partdefinition) | Part specification — pins, signal groups, characteristics. |
 | `tests/test_<name>.yaml` | [`SidecarConfig`](data/models.md#model-sidecarconfig) | Sidecar test config co-located with `tests/test_<name>.py` — sweeps, limits, mocks, retry, prompts. |
-| `catalog/<vendor>/<model>.yaml` | [`InstrumentCatalogEntry`](data/models.md#model-instrumentcatalogentry) | Instrument capability catalog — see [the catalog schema](catalog/schema.md) for the full reference. |
+| `catalog/<vendor>/<model>.yaml` | [`InstrumentDefinition`](data/models.md#model-instrumentdefinition) | Instrument capability catalog — see [the catalog schema](catalog/schema.md) for the full reference. |
 <!-- GENERATED:configuration-file-index:end -->
 
 ## Project — `testerkit.yaml` {#project-testerkit-yaml}

@@ -13,7 +13,7 @@ from testerkit.models.capability import (
     Signal,
     SpecBand,
 )
-from testerkit.models.catalog import InstrumentCatalogEntry
+from testerkit.models.catalog import InstrumentDefinition
 from testerkit.models.enums import Direction, MeasurementFunction
 
 
@@ -23,8 +23,8 @@ def _make_entry(
     model: str,
     type: str,
     capabilities: list[InstrumentCapability],
-) -> InstrumentCatalogEntry:
-    return InstrumentCatalogEntry(
+) -> InstrumentDefinition:
+    return InstrumentDefinition(
         id=entry_id,
         manufacturer=manufacturer,
         model=model,
@@ -88,7 +88,7 @@ FAKE_SCOPE = _make_entry(
 )
 
 
-def _patch_catalog(entries: dict[str, InstrumentCatalogEntry]):
+def _patch_catalog(entries: dict[str, InstrumentDefinition]):
     """Patch catalog loading to return given entries."""
     return patch(
         "testerkit.matching.service.list_catalog_entries",

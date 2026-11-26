@@ -13,20 +13,20 @@ from testerkit.execution.profiles import ProfileError, validate_phase_wiring
 from testerkit.models.project import ProfileConfig
 from testerkit.models.station import (
     InstrumentConfig,
-    StationConfig,
+    StationDefinition,
     StationInstrumentConfig,
     StationType,
 )
-from testerkit.models.test_config import FixtureConfig
+from testerkit.models.test_config import FixtureDefinition
 
 
-def _station(station_type: str | None = None, **roles: str) -> StationConfig:
+def _station(station_type: str | None = None, **roles: str) -> StationDefinition:
     """Build a minimal mock station with the given role → type entries."""
     instruments = {
         role: StationInstrumentConfig(type=t, driver="drivers.test:Test", mock=True)
         for role, t in roles.items()
     }
-    return StationConfig(
+    return StationDefinition(
         id="bench_test",
         name="Test Bench",
         station_type=station_type,
@@ -46,9 +46,9 @@ def _station_type(**roles: str) -> StationType:
     )
 
 
-def _fixture(station_types: list[str] | None = None) -> FixtureConfig:
+def _fixture(station_types: list[str] | None = None) -> FixtureDefinition:
     """Build a minimal fixture with optional station_types."""
-    return FixtureConfig(
+    return FixtureDefinition(
         id="fix",
         part_id="prod",
         station_types=station_types or [],

@@ -74,11 +74,11 @@ from testerkit.data.read_models import (
     InputSetValuesRequest,
     MeasurementIdentity,
 )
-from testerkit.models.catalog import InstrumentCatalogEntry
+from testerkit.models.catalog import InstrumentDefinition
 from testerkit.models.config_problem import DefinitionProblemResponse
 from testerkit.models.instrument_asset import InstrumentAssetFile
-from testerkit.models.part import Part
-from testerkit.models.station import StationConfig
+from testerkit.models.part import PartDefinition
+from testerkit.models.station import StationDefinition
 
 # Chunk size for streaming a file artifact body out of the blob backend —
 # big enough to amortize per-read overhead, small enough to bound memory.
@@ -776,7 +776,7 @@ def create_api_router() -> APIRouter:
         """List every part file: the parts that loaded and the files that did not."""
         return list_parts_response()
 
-    @router.get("/parts/{part_id}", response_model=Part)
+    @router.get("/parts/{part_id}", response_model=PartDefinition)
     def get_part(part_id: str):
         """Get a part specification by ID."""
         from testerkit.store import get_part as store_get_part
@@ -816,7 +816,7 @@ def create_api_router() -> APIRouter:
         """List every station file: the stations that loaded and the files that did not."""
         return list_stations_response()
 
-    @router.get("/stations/{station_id}", response_model=StationConfig)
+    @router.get("/stations/{station_id}", response_model=StationDefinition)
     def get_station(station_id: str):
         """Get a station configuration by ID."""
         from testerkit.store import get_station as store_get_station
@@ -902,7 +902,7 @@ def create_api_router() -> APIRouter:
         types = {entry.type for entry in list_catalog_entries() if entry.type}
         return {"instrument_types": sorted(types)}
 
-    @router.get("/instruments/catalog/{entry_id}", response_model=InstrumentCatalogEntry)
+    @router.get("/instruments/catalog/{entry_id}", response_model=InstrumentDefinition)
     def get_catalog_entry(entry_id: str):
         """Get a catalog entry by type or ID."""
         from testerkit.store import get_catalog_entry as store_get_catalog_entry

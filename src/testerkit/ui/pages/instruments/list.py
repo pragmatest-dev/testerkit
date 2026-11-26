@@ -11,7 +11,7 @@ from typing import Any
 
 from nicegui import ui
 
-from testerkit.models.catalog import InstrumentCatalogEntry
+from testerkit.models.catalog import InstrumentDefinition
 from testerkit.models.config_problem import DefinitionScan
 from testerkit.models.instrument_asset import InstrumentAssetFile
 from testerkit.store import scan_catalog_entries, scan_instrument_assets
@@ -85,13 +85,13 @@ def instruments_page(filter: str = "All", status: str = ""):
                 _render_inventory_tab(active_filter, asset_scan, problems_only)
 
 
-def _render_catalog_tab(scan: DefinitionScan[InstrumentCatalogEntry], problems_only: bool):
+def _render_catalog_tab(scan: DefinitionScan[InstrumentDefinition], problems_only: bool):
     """Catalog = instrument type definitions (capabilities + SCPI + simulation).
 
     Templates, not physical things — the merged-with-badge pattern
     doesn't fit here, so the Catalog tab keeps its original shape.
     """
-    instrument_types: list[InstrumentCatalogEntry] = []
+    instrument_types: list[InstrumentDefinition] = []
     seen_types: set[str] = set()
     for entry in scan.items:
         if entry.type not in seen_types:

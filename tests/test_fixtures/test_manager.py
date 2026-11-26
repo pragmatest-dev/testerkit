@@ -4,7 +4,7 @@ import pytest
 
 from testerkit.fixtures.manager import FixtureManager, PinAccessor
 from testerkit.instruments.mocks import Mock
-from testerkit.models.test_config import FixtureConfig, FixtureConnection
+from testerkit.models.test_config import FixtureConnection, FixtureDefinition
 
 
 class FakeDMM:
@@ -53,7 +53,7 @@ class TestFixtureManager:
     @pytest.fixture
     def fx_config(self):
         """Fixture providing a test fixture configuration."""
-        return FixtureConfig(
+        return FixtureDefinition(
             id="test_fixture",
             part_family="test_part",
             connections={
@@ -143,7 +143,7 @@ class TestPinAccessor:
     @pytest.fixture
     def pin_accessor(self):
         """Fixture providing a PinAccessor with mock instruments."""
-        fc = FixtureConfig(
+        fc = FixtureDefinition(
             id="test_fixture",
             part_family="test_part",
             connections={

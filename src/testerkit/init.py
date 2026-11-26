@@ -300,7 +300,7 @@ A [TesterKit](https://github.com/pragmatest-dev/testerkit) hardware test project
 
 | Folder | Contents |
 |--------|----------|
-| `parts/` | Part specifications (YAML) |
+| `parts/` | PartDefinition specifications (YAML) |
 | `stations/` | Station configurations (YAML) |
 | `fixtures/` | Test fixture definitions (YAML) |
 | `tests/` | Test code (Python) |
@@ -398,7 +398,7 @@ to the global store.
 
     # Write station file if instruments were discovered
     if station and station.get("instruments"):
-        from testerkit.models.station import StationConfig, StationInstrumentConfig
+        from testerkit.models.station import StationDefinition, StationInstrumentConfig
         from testerkit.store import dump_yaml
 
         stations_dir = path / "stations"
@@ -412,7 +412,7 @@ to the global store.
                 )
                 for role, data in station["instruments"].items()
             }
-            sc = StationConfig(
+            sc = StationDefinition(
                 id="station",
                 name="Default Station",
                 instruments=instruments,

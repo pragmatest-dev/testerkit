@@ -7,8 +7,8 @@ from testerkit.models.capability import Capability, Condition, Control, RangeSpe
 from testerkit.models.enums import Comparator, Direction, MeasurementFunction
 from testerkit.models.station import InstrumentConfig, StationType
 from testerkit.models.test_config import (
-    FixtureConfig,
     FixtureConnection,
+    FixtureDefinition,
     Limit,
     MeasurementLimitConfig,
     RetryConfig,
@@ -147,7 +147,7 @@ class TestStationType:
 
 class TestFixtureConfig:
     def test_fixture_config(self):
-        config = FixtureConfig(
+        config = FixtureDefinition(
             id="part_a_fixture",
             part_family="part_a",
             connections={

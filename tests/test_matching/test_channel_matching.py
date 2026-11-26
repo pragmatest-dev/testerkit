@@ -497,12 +497,12 @@ class TestChannelTopology:
         assert ct.ground == GroundTopology.FLOATING
 
     def test_catalog_entry_structured_channels(self):
-        """InstrumentCatalogEntry with structured channel dict."""
+        """InstrumentDefinition with structured channel dict."""
         from testerkit.models.capability import ChannelTopology
-        from testerkit.models.catalog import InstrumentCatalogEntry
+        from testerkit.models.catalog import InstrumentDefinition
         from testerkit.models.enums import ConnectorType, GroundTopology, TerminalRole
 
-        entry = InstrumentCatalogEntry(
+        entry = InstrumentDefinition(
             id="test_psu",
             manufacturer="Test",
             model="PSU-1",
@@ -524,10 +524,10 @@ class TestChannelTopology:
         assert entry.channel_names == ["1", "2"]
 
     def test_catalog_entry_empty_channels(self):
-        """InstrumentCatalogEntry with no channels."""
-        from testerkit.models.catalog import InstrumentCatalogEntry
+        """InstrumentDefinition with no channels."""
+        from testerkit.models.catalog import InstrumentDefinition
 
-        entry = InstrumentCatalogEntry(
+        entry = InstrumentDefinition(
             id="test_dmm",
             manufacturer="Test",
             model="DMM-1",

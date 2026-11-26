@@ -15,9 +15,9 @@ from testerkit.ui.shared import services
 
 
 def _fake_station(station_id: str, name: str = "", location: str = "", n_instr: int = 0):
-    """Build a minimal StationConfig-shaped object for the discover_stations stub.
+    """Build a minimal StationDefinition-shaped object for the discover_stations stub.
 
-    Real ``StationConfig`` has validation that would force a full YAML;
+    Real ``StationDefinition`` has validation that would force a full YAML;
     these tests only exercise the attributes ``stations_with_provenance``
     reads off the object.
     """

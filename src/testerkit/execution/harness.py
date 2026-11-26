@@ -58,8 +58,8 @@ _log = logging.getLogger(__name__)
 if TYPE_CHECKING:
     from testerkit.data.models import TestRun
     from testerkit.execution.run_scope import RunScope
-    from testerkit.models.part import Part
-    from testerkit.models.station import StationConfig
+    from testerkit.models.part import PartDefinition
+    from testerkit.models.station import StationDefinition
     from testerkit.parts.context import PartContext
 
 
@@ -1025,8 +1025,8 @@ class Context:
         return run_scope.test_run if run_scope is not None else None
 
     @property
-    def station(self) -> StationConfig | None:
-        """Active :class:`StationConfig`, or ``None`` for bringup tier.
+    def station(self) -> StationDefinition | None:
+        """Active :class:`StationDefinition`, or ``None`` for bringup tier.
 
         Sourced from the ``station_config`` session fixture, which seeds
         the ContextVar at session start. Note the asymmetry with the
@@ -1038,8 +1038,8 @@ class Context:
         return get_active_station_config()
 
     @property
-    def part(self) -> Part | None:
-        """Active :class:`Part` definition, or ``None`` when no part is loaded.
+    def part(self) -> PartDefinition | None:
+        """Active :class:`PartDefinition` definition, or ``None`` when no part is loaded.
 
         Mirrors the ``part`` session fixture but lets tests reach for it
         via ``ctx.part`` without taking the fixture as an argument. For

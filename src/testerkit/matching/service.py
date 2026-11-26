@@ -19,8 +19,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
-    from testerkit.models.catalog import InstrumentCatalogEntry
-    from testerkit.models.station import StationConfig
+    from testerkit.models.catalog import InstrumentDefinition
+    from testerkit.models.station import StationDefinition
 
 from pydantic import BaseModel, Field
 
@@ -37,7 +37,7 @@ from testerkit.models.capability import (
     band_matches,
 )
 from testerkit.models.enums import Direction, MatchDepth, MeasurementFunction
-from testerkit.models.part import Part, PartCharacteristic
+from testerkit.models.part import PartCharacteristic, PartDefinition
 from testerkit.store import (
     get_part,
     get_station,
@@ -166,7 +166,7 @@ class PartialStationMatch(BaseModel):
 # -----------------------------------------------------------------------------
 
 
-def summarize_part(part: Part) -> dict[str, Any]:
+def summarize_part(part: PartDefinition) -> dict[str, Any]:
     """One part as a summary dict (id and label-only fields)."""
     return {
         "id": part.id,
@@ -221,7 +221,7 @@ def _directions_compatible(part_dir: Direction, instrument_dir: Direction) -> bo
     return False
 
 
-def get_required_capabilities(part: Part) -> list[CapabilityRequirement]:
+def get_required_capabilities(part: PartDefinition) -> list[CapabilityRequirement]:
     """Derive required instrument capabilities from part characteristics.
 
     Wraps each PartCharacteristic directly — no lossy conversion.
@@ -241,7 +241,7 @@ def get_required_capabilities(part: Part) -> list[CapabilityRequirement]:
     return requirements
 
 
-def get_station_capabilities(station_config: StationConfig) -> list[StationCapability]:
+def get_station_capabilities(station_config: StationDefinition) -> list[StationCapability]:
     """Extract all capabilities from a station's instruments.
 
     Iterates through the station's instruments, loads each instrument's
@@ -250,7 +250,7 @@ def get_station_capabilities(station_config: StationConfig) -> list[StationCapab
     channels.
 
     Args:
-        station_config: StationConfig model.
+        station_config: StationDefinition model.
     """
     capabilities = []
     instruments = station_config.instruments or {}
@@ -619,7 +619,7 @@ def match_capabilities(
     )
 
 
-def find_compatible_stations(part: Part) -> list[StationMatch]:
+def find_compatible_stations(part: PartDefinition) -> list[StationMatch]:
     """Find all stations that can test the given part.
 
     Returns a list of StationMatch objects with compatibility details.
@@ -728,7 +728,7 @@ def _evaluate_stations(
     return results
 
 
-def find_partial_stations(part: Part) -> list[PartialStationMatch]:
+def find_partial_stations(part: PartDefinition) -> list[PartialStationMatch]:
     """Find stations with partial capability coverage for a part.
 
     Returns stations that have some but not all required capabilities.
@@ -918,7 +918,7 @@ def _parse_requirements(
     return reqs, depths
 
 
-def _catalog_entry_to_capabilities(entry: InstrumentCatalogEntry) -> list[StationCapability]:
+def _catalog_entry_to_capabilities(entry: InstrumentDefinition) -> list[StationCapability]:
     """Convert a catalog entry's capabilities to StationCapability objects."""
     caps: list[StationCapability] = []
     for cap in entry.capabilities:
@@ -926,7 +926,7 @@ def _catalog_entry_to_capabilities(entry: InstrumentCatalogEntry) -> list[Statio
     return caps
 
 
-def find_all_station_matches(part: Part) -> dict[str, list[dict[str, Any]]]:
+def find_all_station_matches(part: PartDefinition) -> dict[str, list[dict[str, Any]]]:
     """Find all stations categorized by compatibility level.
 
     Returns:

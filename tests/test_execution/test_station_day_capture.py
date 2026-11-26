@@ -24,7 +24,7 @@ from testerkit.data.models import UUT, TestRun
 from testerkit.execution import run_scope as run_scope_module
 from testerkit.execution.metadata import build_run_metadata
 from testerkit.execution.run_scope import RunScope
-from testerkit.models.station import StationConfig
+from testerkit.models.station import StationDefinition
 from testerkit.pytest_plugin import _emit_run_start_events
 
 # 2026-11-01: America/Los_Angeles falls back from PDT (-420) to PST (-480) at 09:00 UTC.
@@ -124,14 +124,16 @@ def test_run_scope_yaml_timezone_sets_both_fields(os_zone: Any) -> None:
 
 
 def test_station_config_timezone_is_validated_by_zoneinfo() -> None:
-    assert StationConfig(id="s", name="S", timezone="Asia/Kathmandu").timezone == "Asia/Kathmandu"
-    assert StationConfig(id="s", name="S").timezone is None
+    assert (
+        StationDefinition(id="s", name="S", timezone="Asia/Kathmandu").timezone == "Asia/Kathmandu"
+    )
+    assert StationDefinition(id="s", name="S").timezone is None
     with pytest.raises(ValidationError, match="timezone"):
-        StationConfig(id="s", name="S", timezone="Mars/Olympus_Mons")
+        StationDefinition(id="s", name="S", timezone="Mars/Olympus_Mons")
 
 
 def test_run_metadata_carries_the_station_yaml_timezone(tmp_path: Path) -> None:
-    config = StationConfig(id="s", name="S", timezone="Asia/Kathmandu")
+    config = StationDefinition(id="s", name="S", timezone="Asia/Kathmandu")
     meta = build_run_metadata(
         uut_serial="SN-P1B-3", station_id="s", station_config=config, project_dir=tmp_path
     )

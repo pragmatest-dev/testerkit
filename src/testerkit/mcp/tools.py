@@ -537,10 +537,10 @@ def _save_entity(
         return result
 
     if entity_type == "station":
-        from testerkit.models.station import StationConfig
+        from testerkit.models.station import StationDefinition
         from testerkit.store import normalize_and_check_instrument_types, save_station
 
-        station = StationConfig.model_validate(content)
+        station = StationDefinition.model_validate(content)
         _, type_warnings = normalize_and_check_instrument_types(
             {k: v.model_dump() for k, v in station.instruments.items()}
         )
@@ -552,23 +552,23 @@ def _save_entity(
         return res
 
     if entity_type == "part":
-        from testerkit.models.part import Part
+        from testerkit.models.part import PartDefinition
         from testerkit.store import save_part
 
-        return _save_generic_yaml(Part, save_part, "parts", id, content, project)
+        return _save_generic_yaml(PartDefinition, save_part, "parts", id, content, project)
 
     if entity_type == "fixture":
-        from testerkit.models.test_config import FixtureConfig
+        from testerkit.models.test_config import FixtureDefinition
         from testerkit.store import save_fixture
 
-        return _save_generic_yaml(FixtureConfig, save_fixture, "fixtures", id, content, project)
+        return _save_generic_yaml(FixtureDefinition, save_fixture, "fixtures", id, content, project)
 
     if entity_type == "catalog":
-        from testerkit.models.catalog import InstrumentCatalogEntry
+        from testerkit.models.catalog import InstrumentDefinition
         from testerkit.store import save_catalog_entry
 
         return _save_generic_yaml(
-            InstrumentCatalogEntry, save_catalog_entry, "catalog", id, content, project
+            InstrumentDefinition, save_catalog_entry, "catalog", id, content, project
         )
 
     if entity_type == "instrument_asset":
@@ -949,7 +949,7 @@ def match_tool(
     """Check compatibility between parts, stations, and fixtures.
 
     Args:
-        part_id: Part ID to check compatibility for
+        part_id: PartDefinition ID to check compatibility for
         station_id: Station ID for detailed check
         fixture_id: Fixture ID to find compatible stations
         requirements: Ad-hoc capability requirements for catalog recommendations

@@ -38,7 +38,7 @@ from testerkit.execution.session_scope import SessionScope, build_session_starte
 from testerkit.instruments.pool import InstrumentPool
 from testerkit.models.data_options import SessionOptions, StreamTuning
 from testerkit.models.instrument import InstrumentRecord
-from testerkit.models.station import StationConfig
+from testerkit.models.station import StationDefinition
 from testerkit.signals import deregister_cleanup, register_cleanup
 
 # Interactive sessions outlive long human pauses at the bench, so the owner
@@ -64,7 +64,7 @@ class StationConnection:
 
     def __init__(
         self,
-        station_config: StationConfig,
+        station_config: StationDefinition,
         *,
         data_dir: Path | None = None,
         mock: bool = False,
@@ -525,7 +525,7 @@ class StationConnection:
         return self._session_id
 
     @property
-    def config(self) -> StationConfig:
+    def config(self) -> StationDefinition:
         return self._config
 
     @property
