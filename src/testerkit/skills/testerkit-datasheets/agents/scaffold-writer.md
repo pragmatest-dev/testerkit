@@ -91,7 +91,7 @@ Write the initial YAML to `{{YAML_PATH}}`:
 
 Run:
 ```
-uv run testerkit validate --type catalog {{YAML_PATH}}
+uv run testerkit validate --type instrument {{YAML_PATH}}
 ```
 
 Fix any errors until it loads clean.

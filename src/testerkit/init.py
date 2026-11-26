@@ -299,7 +299,7 @@ A [TesterKit](https://github.com/pragmatest-dev/testerkit) hardware test project
 
 | Folder | Contents |
 |--------|----------|
-| `parts/` | PartDefinition specifications (YAML) |
+| `parts/` | part definitions (YAML) |
 | `stations/` | Station configurations (YAML) |
 | `fixtures/` | Test fixture definitions (YAML) |
 | `tests/` | Test code (Python) |

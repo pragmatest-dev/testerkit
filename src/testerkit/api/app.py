@@ -910,7 +910,7 @@ def create_api_router() -> APIRouter:
 
         result = store_get_catalog_entry(id)
         if not result:
-            raise HTTPException(status_code=404, detail=f"Catalog entry '{id}' not found")
+            raise HTTPException(status_code=404, detail=f"Instrument definition '{id}' not found")
         return result
 
     @router.get("/assets", response_model=InstrumentAssetsResponse)

@@ -1,6 +1,6 @@
 """Instrument asset file schema.
 
-Schema for ``instruments/*.yaml`` asset files — per-device identity and
+Schema for ``assets/*.yaml`` files — per-device identity and
 calibration, referencing a catalog entry.
 """
 
@@ -12,7 +12,7 @@ from testerkit.models.instrument import CalibrationInfo, InstrumentInfo
 
 
 class InstrumentAssetFile(BaseModel):
-    """Schema for instruments/*.yaml asset files (per-device identity + calibration)."""
+    """Schema for assets/*.yaml files (per-device identity + calibration)."""
 
     model_config = {"extra": "forbid"}
 

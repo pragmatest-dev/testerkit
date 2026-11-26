@@ -63,4 +63,4 @@ def test_old_assets_list_route_is_404(client):
     response = client.get("/api/instruments/assets")
 
     assert response.status_code == 404
-    assert "'assets'" in response.json()["detail"]
+    assert response.json()["detail"] == "Instrument definition 'assets' not found"

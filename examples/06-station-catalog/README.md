@@ -2,7 +2,7 @@
 
 The bench moves from code to config: instruments are declared once in
 ``stations/bench_01.yaml``, capability metadata lives under
-``catalog/``, and pin↔channel routing is in
+``instruments/``, and pin↔channel routing is in
 ``fixtures/buck_3v3_bench.yaml``. Tests iterate ``ctx.connections``
 instead of naming an instrument explicitly per measurement; spec
 limits from stage 5 still apply.
@@ -12,7 +12,7 @@ limits from stage 5 still apply.
 - Deleted ``conftest.py`` — no more hand-written ``psu`` / ``dmm``
   fixtures. The plugin builds them from the station + catalog at
   session start.
-- Added ``catalog/`` — ``bench_dmm`` and ``bench_psu``, each a
+- Added ``instruments/`` — ``bench_dmm`` and ``bench_psu``, each a
   ``base:`` of a shipped generic definition (referenced from stations).
 - Added ``stations/bench_01.yaml`` — a specific bench, wiring driver
   class → catalog entry → mock values.

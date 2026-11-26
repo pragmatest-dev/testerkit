@@ -4,8 +4,8 @@
 Works on any TesterKit YAML: catalog, parts, sequences, stations, fixtures.
 
 Usage:
-    python scripts/fmt_yaml.py                      # format all under catalog/
-    python scripts/fmt_yaml.py catalog/keysight/    # format directory
+    python scripts/fmt_yaml.py                      # format all under instruments/
+    python scripts/fmt_yaml.py instruments/keysight/    # format directory
     python scripts/fmt_yaml.py parts/            # format parts
     python scripts/fmt_yaml.py some_file.yaml       # single file
     python scripts/fmt_yaml.py --check              # check only, exit 1 if changes needed
@@ -24,7 +24,7 @@ def main():
     check_only = "--check" in args
     args = [a for a in args if a != "--check"]
 
-    target = Path(args[0]) if args else Path("catalog")
+    target = Path(args[0]) if args else Path("instruments")
 
     if target.is_file():
         files = [target]

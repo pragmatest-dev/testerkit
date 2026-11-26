@@ -78,7 +78,7 @@ to ask the user between instruments.
 Every pipeline above ends with the artifact still unverified until you run:
 
 ```bash
-testerkit validate --type catalog <path>.yaml   # instrument pipeline
+testerkit validate --type instrument <path>.yaml   # instrument pipeline
 testerkit validate --type part <path>.yaml      # test pipeline part spec
 testerkit validate --type station <path>.yaml   # test pipeline station config
 ```

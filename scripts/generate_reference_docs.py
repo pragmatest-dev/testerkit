@@ -513,10 +513,15 @@ _CONFIG_FILES: list[tuple[str, str, str]] = [
         " — sweeps, limits, mocks, retry, prompts.",
     ),
     (
-        "`catalog/<vendor>/<model>.yaml`",
+        "`instruments/<vendor>/<model>.yaml`",
         "testerkit.models.catalog.InstrumentDefinition",
         "Instrument capability catalog"
         " — see [the catalog schema](catalog/schema.md) for the full reference.",
+    ),
+    (
+        "`assets/<id>.yaml`",
+        "testerkit.models.instrument_asset.InstrumentAssetFile",
+        "Asset file — one physical instrument's identity and calibration.",
     ),
 ]
 

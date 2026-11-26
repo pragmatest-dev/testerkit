@@ -959,7 +959,7 @@ def match_tool(
     """Check compatibility between parts, stations, and fixtures.
 
     Args:
-        part_id: PartDefinition ID to check compatibility for
+        part_id: part id to check compatibility for
         station_id: Station ID for detailed check
         fixture_id: Fixture ID to find compatible stations
         requirements: Ad-hoc capability requirements for catalog recommendations

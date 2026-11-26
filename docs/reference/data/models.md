@@ -958,7 +958,7 @@ Classification for instrument channels/attributes.
 
 #### `InstrumentAssetFile` {#model-instrumentassetfile}
 
-Schema for instruments/*.yaml asset files (per-device identity + calibration).
+Schema for assets/*.yaml files (per-device identity + calibration).
 
 | Field | Type | Default |
 |---|---|---|
