@@ -276,7 +276,7 @@ Merge rules across the chain (and from sidecar to profile):
 
 Cycles, unknown parents and `addopts` are checked for every profile at
 project load (and by `testerkit validate testerkit.yaml`). Each raises a
-configuration error naming the file, the field (`extends`) and the fix.
+configuration error naming the file, the field (`extends` or `runner.addopts`) and the fix.
 
 ## Test phase and mocks
 

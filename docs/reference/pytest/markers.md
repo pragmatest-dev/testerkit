@@ -6,14 +6,14 @@ Pytest's own markers (`@pytest.mark.parametrize`, `@pytest.mark.skip`, `@pytest.
 
 ## No-stacking rule
 
-At most one inline `@pytest.mark.testerkit_X` decorator of each kind per test. Multi-entry payloads (a list of dicts for sweeps/mocks, multiple kwargs for limits/prompts) consolidate onto one marker. `@pytest.mark.parametrize` is the explicit exception — pytest's native stacking convention stays. Stacking a TesterKit marker raises `StackedMarkersError` at collection.
+At most one inline `@pytest.mark.testerkit_X` decorator of each kind per test. Multi-entry payloads (a list of dicts for sweeps/mocks, multiple kwargs for limits/prompts) consolidate onto one marker. `@pytest.mark.parametrize` is the explicit exception — pytest's native stacking convention stays. Stacking a TesterKit marker on one test function fails collection with a `pytest.UsageError` that names the test and the duplicated markers (`stacked TesterKit markers not allowed`).
 
 ```python
 # OK
 @pytest.mark.testerkit_sweeps([{"temperature": [-40, 25, 85], "load": [0.1, 0.5]}])
 def test_x(...): ...
 
-# Not OK — raises StackedMarkersError
+# Not OK — collection fails with pytest.UsageError
 @pytest.mark.testerkit_sweeps([{"temperature": [-40, 25, 85]}])
 @pytest.mark.testerkit_sweeps([{"load": [0.1, 0.5]}])
 def test_x(...): ...
@@ -23,7 +23,7 @@ def test_x(...): ...
 
 ## `testerkit_limits`
 
-Pin a `Limit` per measurement name. Both `verify(name, value)` and `measure(name, value)` record the measurement row and resolve the limit against this marker (or the sidecar's `limits:` block, or the active part spec, in resolution order); the only difference is `verify` raises `AssertionError` on FAIL where `measure` doesn't.
+Pin a `Limit` per measurement name. `verify(name, value)` resolves the limit for `name` from this marker, the sidecar's `limits:` block, the profile, or the active part spec, and judges the value: outside the limit it raises `LimitFailure` (a subclass of `AssertionError`) and the row is FAILED; with no limit anywhere it raises `MissingLimitError`. `measure(name, value)` only records the value with outcome DONE — it never judges, never raises on a missing limit, and a limit passed to it is recorded on the row but not evaluated.
 
 **Signature:** `@pytest.mark.testerkit_limits(**by_name)` — one keyword per measurement name; each value is a dict matching `MeasurementLimitConfig`.
 
@@ -47,7 +47,7 @@ limits:
 
 `LT` / `LE` take only `high`; `GT` / `GE` take only `low`. A wrong-side or missing bound, and the keys `min`, `max`, `above` and `below`, are errors; see [One-sided limits](../../how-to/execution/limits.md#one-sided-limits).
 
-**Full shape:** `low`, `high`, `nominal`, `unit`, `comparator`, plus the alternative `characteristic:` / `tolerance_pct:` / `tolerance_abs:` derivation, and the `bands:` list for condition-indexed limits. See [`MeasurementLimitConfig`](../data/models.md) for the full schema and [Test limits](../../how-to/execution/limits.md#condition-indexed-bands) for the band semantics.
+**Full shape:** `low`, `high`, `nominal`, `unit`, `comparator`, `characteristic_id`, `spec_ref`; the `characteristic:` derivation with `tolerance_pct:`, `tolerance_abs:` and `guardband_pct:`; the `bands:` list with a `when:` predicate for condition-indexed limits; and the `callable:` path. `expr:`, `lookup:` and `steps:` are accepted by the model but are not yet evaluated. `comparator:` is honoured the same way whether the limit comes from the inline marker, the sidecar or a profile. See [`MeasurementLimitConfig`](../data/models.md) for the full schema and [Test limits](../../how-to/execution/limits.md#condition-indexed-bands) for the band semantics.
 
 ---
 
@@ -74,7 +74,7 @@ def test_rail_temp_sweep(temperature, vin, psu, dmm, verify): ...
 def test_zipped(load_a, load_b, ...): ...
 ```
 
-Keys in one entry step together, so their lists must have equal lengths. Unequal lengths are an error at load:
+Keys in one entry step together, so their lists must have equal lengths. Unequal lengths are an error at load (inline, pytest reports it as a Pydantic `ValidationError` wrapping the message below):
 
 ```python
 # Error — load_a has 3 values, load_b has 2
@@ -95,6 +95,10 @@ sweeps:
   - {temperature: [-40, 25, 85]}
   - {vin: [3.3, 5.0, 12.0]}
 ```
+
+**Sweeps from code and config accumulate.** An inline `testerkit_sweeps` marker and the `sweeps:` of a sidecar or profile are all applied: every one parametrizes the test, and the vectors multiply. Nothing is overridden. Two levels that sweep the same argument name fail collection with pytest's `duplicate parametrization` error; sweep a given argument at one level only. Override rules for sweeps are not defined yet.
+
+Argument values can be plain values or `{value: ..., id: "...", marks: [name, ...]}` dicts, which become `pytest.param` entries with that id and those pytest marks.
 
 **`testerkit_sweeps` vs `@pytest.mark.parametrize`:** both work; both feed the same `inputs` lane on the vector row (query with `FieldRef.input(name)`). Use `testerkit_sweeps` when you want range expanders (`linspace`, `arange`, `logspace`, etc.) or sidecar parity; use `@pytest.mark.parametrize` when you want pytest's `pytest.param(..., id="...")` / `marks=[...]` per-row metadata. See [Test vectors & sweeps](../../how-to/execution/vector-expansion.md) for full semantics including range expanders and the `vectors` self-loop fixture.
 
@@ -128,7 +132,7 @@ The target is `"<fixture>.<attr>"` — the pytest fixture name plus the attribut
 
 ## `testerkit_characteristics`
 
-Iterate the test body over a subset of the part spec's `characteristics`. Combined with `testerkit_connections` to select which signal-path connections to bind. Used by [spec-driven testing](../../how-to/execution/spec-driven-testing.md).
+Bind the test to a subset of the part spec's `characteristics`. The listed characteristics scope the test's limits and decide which fixture connections `ctx.connections` offers; the marker does not repeat the test body. Combine with `testerkit_connections` to select which signal-path connections to bind. A test may list several characteristics. Used by [spec-driven testing](../../how-to/execution/spec-driven-testing.md).
 
 **Signature:** `@pytest.mark.testerkit_characteristics([ids])` — list of characteristic IDs.
 
@@ -164,18 +168,18 @@ connections: [VOUT, VIN]              # list form
 connections: {dmm: [CH1, CH2]}        # dict form
 ```
 
-The pytest plugin's `connections` fixture exposes the resolved `FixtureConnection` iterator for the test body.
+The pytest plugin's `connections` fixture exposes the resolved `FixtureConnection` iterator for the test body. Pins whose characteristic matches no fixture connection are dropped without an error. Characteristic-derived connections match on the pin (or its net) and, when the characteristic declares one, its `function`.
 
 ---
 
 ## `testerkit_retry`
 
-Per-test retry policy. Translates to `pytest-rerunfailures`' `flaky` under the hood.
+Per-test retry policy. Applied as `pytest-rerunfailures`' `flaky` marker (`max_retries` becomes `reruns`, `delay` becomes `reruns_delay`, `on` becomes `only_rerun`); `pytest-rerunfailures` is installed with TesterKit.
 
 **Signature:** `@pytest.mark.testerkit_retry(max_retries=, delay=, on=)`
 
 ```python
-@pytest.mark.testerkit_retry(max_retries=2, delay=0.5, on=["AssertionError"])
+@pytest.mark.testerkit_retry(max_retries=2, delay=0.5, on=["LimitFailure"])
 def test_flaky_settling(dmm, verify): ...
 ```
 
@@ -183,15 +187,17 @@ def test_flaky_settling(dmm, verify): ...
 |---|---|---|---|
 | `max_retries` | `int >= 0` | `0` | 0 = single execution, 2 = up to 2 retries beyond original (3 total) |
 | `delay` | `float >= 0` | `0.0` | Seconds between attempts |
-| `on` | `list[str] \| None` | `None` (any) | Exception class names that trigger retry |
+| `on` | `list[str] \| None` | `None` (any) | Regex patterns (`re.search`) matched against `"<ExceptionClassName>: <message>"`; a failure whose text matches any pattern is retried |
 
 **Sidecar equivalent:**
 
 ```yaml
-retry: {max_retries: 2, delay: 0.5, on: [AssertionError]}
+retry: {max_retries: 2, delay: 0.5, on: [LimitFailure]}
 ```
 
-Each retry produces measurement rows with the same `vector_index` and an incremented `vector_retry`. See [Parquet schema → Retries](../data/parquet-schema.md#retries).
+`verify` raises `LimitFailure`, so `on=["LimitFailure"]` retries limit failures. `on=["AssertionError"]` does not: the pattern is matched against the text `LimitFailure: <message>`, which does not contain it. A bare `assert` failure has the text `AssertionError: ...` and is matched by `"AssertionError"`.
+
+Each retry of an unswept test or a `testerkit_sweeps` / `parametrize` item is a new step row with an incremented `step_retry`. `vector_retry` increments only for retries of one iteration inside a test body that loops with the `vectors` fixture. See [Parquet schema → Retries](../data/parquet-schema.md#retries).
 
 ---
 
@@ -215,7 +221,7 @@ def test_visual(prompt, verify):
 | `message` | `str` | (required) | Prompt text shown to the operator |
 | `prompt_type` | `"confirm" \| "choice" \| "input"` | `"confirm"` | What the operator UI shows |
 | `choices` | `list[str] \| None` | `None` | For `"choice"` type |
-| `timeout_seconds` | `int \| None` | `None` | Stop waiting after N seconds (returns a timed-out response) |
+| `timeout_seconds` | `int \| None` | `None` | Stop waiting after N seconds. Honoured by the operator UI; on expiry (or if the operator cancels) `prompt(...)` raises `PromptUnavailableError`. The terminal fallback (stdin is a tty) has no timeout |
 
 **Sidecar equivalent:**
 
@@ -228,6 +234,8 @@ prompts:
 
 ## Composing `testerkit_characteristics` + `testerkit_connections`
 
+In the matrix, a `testerkit_characteristics` column of `[X]` also holds when the marker is absent but a limit in `testerkit_limits` (inline, sidecar or profile) carries `characteristic: X`: the characteristics in scope are then the distinct `characteristic:` values of the limits, in first-seen order, so cases 2, 3, 8, 9, 10 and 11 apply to that test. With the marker present, every limit's `characteristic:` must be in its list or collection fails with `pytest.UsageError`.
+
 These two markers are the two halves of selecting which connections a test iterates over `ctx.connections` (the `connections` fixture): `testerkit_characteristics` says *which characteristic* on the part, and `testerkit_connections` says *which fixture connections* to bind. They're independent, so every combination of present / absent / by-name / by-channel / fixture-loaded / fixture-absent has a defined behavior. Find the row that matches your test.
 
 `testerkit_connections` takes one of two shapes (not both at once):
@@ -237,7 +245,7 @@ These two markers are the two halves of selecting which connections a test itera
 
 | Case | `testerkit_characteristics` | `testerkit_connections` | Fixture loaded? | Result |
 |------|---------------|----------------------|-----------------|--------|
-| 1 | — | — | any | No markers → `ctx.connections` is `None`; the test runs once with no connection context. |
+| 1 | — | — | any | No markers and no limit naming a `characteristic:` → `ctx.connections` is `None`; the test runs once with no connection context. |
 | 2 | `[X]` | — | yes | Iterate the fixture connections whose `uut_pin` (or `net`) matches a pin in `X`'s resolved pins. Order: characteristic order, then each characteristic's pin order (deduplicated). |
 | 3 | `[X]` | — | no | Empty iterator — no fixture means no connections to bind. The test iterates `ctx.connections` zero times. |
 | 4 | — | `[a, b]` (names) | yes | Iterate the named connections in the order listed. Unknown name → `pytest.UsageError`. |
@@ -253,7 +261,7 @@ Invariants across the matrix:
 
 - **No part loaded, or an unknown characteristic ID** → `pytest.UsageError`.
 - **Iteration order** — when `testerkit_connections` is present it sets the order (user-listed); with characteristics alone, the order follows characteristic order then each characteristic's pin order.
-- **Declared but un-iterated** — if connections resolve to a non-empty set and the test body never iterates `ctx.connections`, the test fails with `AssertionError`. An empty resolved set (case 3) is not an error; the body just runs zero rounds.
+- **Declared but un-iterated** — if connections resolve to a non-empty set and the test body never iterates `ctx.connections`, the test ends with an `AssertionError` raised at teardown, so pytest reports an ERROR, not a FAIL. An empty resolved set (case 3) is not an error; the body just runs zero rounds.
 
 ## Where markers live
 
@@ -265,7 +273,15 @@ Same vocabulary, three delivery channels:
 | Sidecar YAML (`tests/test_<module>.yaml`) | `limits: { output_voltage: { low: 3.135, high: 3.465, unit: V } }` |
 | Profile YAML (`profiles/*.yaml`) | Same shape; applies session-wide via `--test-profile=<name>` |
 
-Resolution order (least → most specific): inline marker (class then method) → sidecar file-level → sidecar class/method → profile chain. Sidecar overrides inline because sidecar markers are applied after inline decorators and the resolver is last-wins. CLI flags (`-k`, `-m`, `--mock-instruments`, etc.) compose with this chain rather than overriding it wholesale. See [Test configuration](../configuration.md#sidecar-yaml) for the full merge semantics.
+Precedence depends on the marker kind. "Config" below means the sidecar (file-level, then class, then method) and then the profile chain; config markers are attached to each test after collection.
+
+| Marker | Rule |
+|---|---|
+| `testerkit_limits`, `testerkit_prompts`, `testerkit_mocks` | Merged by key (measurement name, prompt name, mock `target`). A later source replaces the whole entry of the same key; entries with different keys accumulate. Order, lowest to highest: inline marker on the module or class, inline marker on the method, sidecar, profile. Config beats code. |
+| `testerkit_retry`, `testerkit_connections`, `testerkit_characteristics` | One value is used, the nearest one: config (a profile beats a sidecar) beats the inline decorator on the method, which beats an inline marker on the class or module. The value is replaced whole, not merged. |
+| `testerkit_sweeps` | Not overridden. Inline sweeps and config sweeps all parametrize the test (see [`testerkit_sweeps`](#testerkit_sweeps)). |
+
+CLI flags (`-k`, `-m`, `--mock-instruments`, etc.) compose with these rules rather than overriding them wholesale. See [Test configuration](../configuration.md#sidecar-yaml) for the sidecar and profile merge semantics.
 
 ## `runner.markers` vs inline decorators
 
