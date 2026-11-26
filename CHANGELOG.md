@@ -45,6 +45,31 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
     `{<kind>: [...], problems: [...]}` (no `count`). The detail route of a definition that did
     not load answers 422 `application/problem+json` with `type: definition-not-loaded`; the MCP
     match tool returns that problem object.
+  - Limits from a marker, sidecar or profile keep their `comparator`; before, every config limit
+    was judged as `GELE`. Config `retry`, `connections` and `characteristics` beat the decorators
+    in the code, as config limits already did.
+  - Every profile file is checked when the project loads, selected or not: `addopts`, an
+    `extends` cycle, an unknown parent, a name that is also declared inline in `testerkit.yaml`.
+  - `pytest-rerunfailures` is a runtime dependency, so `retry:` and `testerkit_retry` retry for
+    anyone who installs TesterKit.
+  - `usefixtures` in a profile's or sidecar's `runner.markers` is a load error; pytest picks a
+    test's fixtures before config marks apply. Put `@pytest.mark.usefixtures(...)` on the test,
+    or use an autouse fixture in `conftest.py`.
+  - A schema error in `testerkit.yaml` or a profile file is a load error naming the file and
+    field, and `pytest` exits with code 4; it was ignored before. A limit error raised while a
+    file loads is a config error too, and a broken sibling file no longer breaks the load of a
+    valid one. A broken station file found while pytest starts is an error, not skipped.
+  - The Profiles page and `/profiles/<name>` show a profile with `addopts`, a cycle, an unknown
+    parent or config `usefixtures` as a problem, and `flatten_profile_chain` raises the same
+    error text.
+  - `testerkit validate` in a project also reports one id in two files and a project file
+    shadowing a shipped definition, each with file and fix.
+  - MCP `get` for a station, fixture, part or catalog entry returns the problem object the HTTP
+    route answers with (422) when the definition did not load, and `GET /api/instruments/types`
+    answers 200 with `problems` like the other list routes.
+  - A part file listed twice by id is an error on every page that uses parts (launch, designer,
+    edit and fixture pages), not silently the first file. A problem row on a list page starts its
+    Problem cell with the file's project-relative path.
 
 - `/metrics` daily, weekly and monthly buckets and its Since / Until (and the Pareto by Part and
   by Step bounds) follow station days. Before, the buckets were the date in the runs daemon's
