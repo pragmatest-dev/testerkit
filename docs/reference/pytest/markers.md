@@ -23,7 +23,7 @@ def test_x(...): ...
 
 ## `testerkit_limits`
 
-Pin a `Limit` per measurement name. `verify(name, value)` resolves the limit for `name` from this marker, the sidecar's `limits:` block, the profile, or the active part spec, and judges the value: outside the limit it raises `LimitFailure` (a subclass of `AssertionError`) and the row is FAILED; with no limit anywhere it raises `MissingLimitError`. `measure(name, value)` only records the value with outcome DONE — it never judges, never raises on a missing limit, and a limit passed to it is recorded on the row but not evaluated.
+Pin a `Limit` per measurement name. `verify(name, value)` resolves the limit for `name` from this marker, the sidecar's `limits:` block, the profile, or the active part spec, and judges the value: outside the limit it raises `LimitFailure` (a subclass of `AssertionError`) and the row is FAILED; with no limit anywhere it raises `MissingLimitError` (unless the active profile sets `verify_requires_limit: false`, in which case `verify` records the value with outcome DONE and does not judge). `measure(name, value)` only records the value with outcome DONE — it never judges, never raises on a missing limit, and a limit passed to it is recorded on the row but not evaluated.
 
 **Signature:** `@pytest.mark.testerkit_limits(**by_name)` — one keyword per measurement name; each value is a dict matching `MeasurementLimitConfig`.
 
@@ -47,7 +47,7 @@ limits:
 
 `LT` / `LE` take only `high`; `GT` / `GE` take only `low`. A wrong-side or missing bound, and the keys `min`, `max`, `above` and `below`, are errors; see [One-sided limits](../../how-to/execution/limits.md#one-sided-limits).
 
-**Full shape:** `low`, `high`, `nominal`, `unit`, `comparator`, `characteristic_id`, `spec_ref`; the `characteristic:` derivation with `tolerance_pct:`, `tolerance_abs:` and `guardband_pct:`; the `bands:` list with a `when:` predicate for condition-indexed limits; and the `callable:` path. `expr:`, `lookup:` and `steps:` are accepted by the model but are not yet evaluated. `comparator:` is honoured the same way whether the limit comes from the inline marker, the sidecar or a profile. See [`MeasurementLimitConfig`](../data/models.md) for the full schema and [Test limits](../../how-to/execution/limits.md#condition-indexed-bands) for the band semantics.
+**Full shape:** `low`, `high`, `nominal`, `unit`, `comparator`, `characteristic_id`, `spec_ref`; the `characteristic:` derivation with `tolerance_pct:`, `tolerance_abs:` and `guardband_pct:`; and the `bands:` list with a `when:` predicate for condition-indexed limits. `callable:`, `expr:`, `lookup:` and `steps:` are accepted by the model but are not yet applied in pytest tests; a limit that uses only one of them resolves to no limit, so `verify` raises `MissingLimitError`. A per-limit `guardband_pct:` is also accepted but ignored in pytest tests; only the profile-level `guardband_pct` applies. `comparator:` is honoured the same way whether the limit comes from the inline marker, the sidecar or a profile. See [`MeasurementLimitConfig`](../data/models.md) for the full schema and [Test limits](../../how-to/execution/limits.md#condition-indexed-bands) for the band semantics.
 
 ---
 
@@ -98,9 +98,9 @@ sweeps:
 
 **Sweeps from code and config accumulate.** An inline `testerkit_sweeps` marker and the `sweeps:` of a sidecar or profile are all applied: every one parametrizes the test, and the vectors multiply. Nothing is overridden. Two levels that sweep the same argument name fail collection with pytest's `duplicate parametrization` error; sweep a given argument at one level only. Override rules for sweeps are not defined yet.
 
-Argument values can be plain values or `{value: ..., id: "...", marks: [name, ...]}` dicts, which become `pytest.param` entries with that id and those pytest marks.
+In a single-key axis, argument values can be plain values or `{value: ..., id: "...", marks: [name, ...]}` dicts, which become `pytest.param` entries with that id and those pytest marks. Zipped multi-key axes and the `vectors` self-loop fixture do not take `{value, id, marks}`.
 
-**`testerkit_sweeps` vs `@pytest.mark.parametrize`:** both work; both feed the same `inputs` lane on the vector row (query with `FieldRef.input(name)`). Use `testerkit_sweeps` when you want range expanders (`linspace`, `arange`, `logspace`, etc.) or sidecar parity; use `@pytest.mark.parametrize` when you want pytest's `pytest.param(..., id="...")` / `marks=[...]` per-row metadata. See [Test vectors & sweeps](../../how-to/execution/vector-expansion.md) for full semantics including range expanders and the `vectors` self-loop fixture.
+**`testerkit_sweeps` vs `@pytest.mark.parametrize`:** both work; both feed the same `inputs` lane on the vector row (query with `FieldRef.input(name)`). Use `testerkit_sweeps` when you want sidecar parity or zipped and cross-product axes in one marker. Range expanders (`linspace`, `arange`, `logspace`, etc.) are plain functions returning lists, so they work in both: `@pytest.mark.testerkit_sweeps([{"vin": linspace(3.0, 5.0, 5)}])` or `@pytest.mark.parametrize("vin", linspace(3.0, 5.0, 5))`. The YAML dict form `{linspace: [...]}` is not accepted inline in `testerkit_sweeps`; the inline value must be a list. See [Test vectors & sweeps](../../how-to/execution/vector-expansion.md) for full semantics including range expanders and the `vectors` self-loop fixture.
 
 ---
 
@@ -126,7 +126,7 @@ mocks:
   - {target: psu.measure_current, side_effect: [0.1, 0.2, 0.3]}
 ```
 
-The target is `"<fixture>.<attr>"` — the pytest fixture name plus the attribute on the resolved fixture value. See [Mock mode](../../how-to/configuration/mock-mode.md) for the full priority resolution (per-test mocks > file-level mocks > station `mock_config` > zero).
+The target is `"<fixture>.<attr>"` — the pytest fixture name plus the attribute on the resolved fixture value. A stand-in method with no configured value returns `None`. See [Mock mode](../../how-to/configuration/mock-mode.md) for the three mock layers (station `mock_config`, sidecar or marker mocks, `mocker` in the test body); each layer adds to or overrides the previous one, and they are not a strict priority chain.
 
 ---
 
@@ -174,7 +174,7 @@ The pytest plugin's `connections` fixture exposes the resolved `FixtureConnectio
 
 ## `testerkit_retry`
 
-Per-test retry policy. Applied as `pytest-rerunfailures`' `flaky` marker (`max_retries` becomes `reruns`, `delay` becomes `reruns_delay`, `on` becomes `only_rerun`); `pytest-rerunfailures` is installed with TesterKit.
+Per-test retry policy. Applied as `pytest-rerunfailures`' `flaky` marker (`max_retries` becomes `reruns`, `delay` becomes `reruns_delay`, `on` becomes `only_rerun`); `pytest-rerunfailures` is a runtime dependency, installed with TesterKit.
 
 **Signature:** `@pytest.mark.testerkit_retry(max_retries=, delay=, on=)`
 
@@ -197,7 +197,7 @@ retry: {max_retries: 2, delay: 0.5, on: [LimitFailure]}
 
 `verify` raises `LimitFailure`, so `on=["LimitFailure"]` retries limit failures. `on=["AssertionError"]` does not: the pattern is matched against the text `LimitFailure: <message>`, which does not contain it. A bare `assert` failure has the text `AssertionError: ...` and is matched by `"AssertionError"`.
 
-Each retry of an unswept test or a `testerkit_sweeps` / `parametrize` item is a new step row with an incremented `step_retry`. `vector_retry` increments only for retries of one iteration inside a test body that loops with the `vectors` fixture. See [Parquet schema → Retries](../data/parquet-schema.md#retries).
+Each retry of an unswept test or a `testerkit_sweeps` / `parametrize` item is a new step row with an incremented `step_retry`. `vector_retry` increments only for tests that loop with the `vectors` fixture: for retries of one iteration inside the test body, and also when the whole test is rerun. See [Parquet schema → Retries](../data/parquet-schema.md#retries).
 
 ---
 
@@ -234,7 +234,7 @@ prompts:
 
 ## Composing `testerkit_characteristics` + `testerkit_connections`
 
-In the matrix, a `testerkit_characteristics` column of `[X]` also holds when the marker is absent but a limit in `testerkit_limits` (inline, sidecar or profile) carries `characteristic: X`: the characteristics in scope are then the distinct `characteristic:` values of the limits, in first-seen order, so cases 2, 3, 8, 9, 10 and 11 apply to that test. With the marker present, every limit's `characteristic:` must be in its list or collection fails with `pytest.UsageError`.
+In the matrix, a `testerkit_characteristics` column of `[X]` also holds when the marker is absent but a limit in `testerkit_limits` (inline, sidecar or profile) carries `characteristic: X`: the characteristics in scope are then the distinct `characteristic:` values of the limits, in first-seen order, so cases 2, 3, 8, 9, 10 and 11 apply to that test. With the marker present, every limit's `characteristic:` must be in its list or the affected test is reported as ERROR in setup (`pytest.UsageError`); the session continues and other tests run.
 
 These two markers are the two halves of selecting which connections a test iterates over `ctx.connections` (the `connections` fixture): `testerkit_characteristics` says *which characteristic* on the part, and `testerkit_connections` says *which fixture connections* to bind. They're independent, so every combination of present / absent / by-name / by-channel / fixture-loaded / fixture-absent has a defined behavior. Find the row that matches your test.
 
@@ -246,7 +246,7 @@ These two markers are the two halves of selecting which connections a test itera
 | Case | `testerkit_characteristics` | `testerkit_connections` | Fixture loaded? | Result |
 |------|---------------|----------------------|-----------------|--------|
 | 1 | — | — | any | No markers and no limit naming a `characteristic:` → `ctx.connections` is `None`; the test runs once with no connection context. |
-| 2 | `[X]` | — | yes | Iterate the fixture connections whose `uut_pin` (or `net`) matches a pin in `X`'s resolved pins. Order: characteristic order, then each characteristic's pin order (deduplicated). |
+| 2 | `[X]` | — | yes | Iterate the fixture connections whose `uut_pin` (or `net`) matches a pin in `X`'s resolved pins; one connection is picked per pin, preferring an exact `function` match when the characteristic declares one. Order: characteristic order, then each characteristic's pin order (deduplicated). |
 | 3 | `[X]` | — | no | Empty iterator — no fixture means no connections to bind. The test iterates `ctx.connections` zero times. |
 | 4 | — | `[a, b]` (names) | yes | Iterate the named connections in the order listed. Unknown name → `pytest.UsageError`. |
 | 5 | — | `[a, b]` (names) | no | `pytest.UsageError` — connection names are only meaningful against a fixture YAML. |
