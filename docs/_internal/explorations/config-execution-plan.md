@@ -801,9 +801,16 @@ No key or folder is renamed in this phase. Each card ships alone.
 - **Then:** update `docs/how-to/execution/limits.md` to the new rule (one paragraph; remove the "explicit bounds are ignored" description).
 - **Done when:** the tests pass and the page states the rule. **Server pair:** none. **STOP if:** an example or test relies on explicit bounds being overridden — list it.
 
+### F-18 · Config `usefixtures` is a load error, not a silent no-op — sonnet
+- **Goal:** owner 2026-11-25 (adopt A; re-audit of `markers.md`); Y146 (amends Y131). Config marks (`runner.markers` today; step/sequence `marks:` from L3a-8) are attached in `pytest_collection_modifyitems`, after pytest has fixed each test's fixture closure, so a config `usefixtures` mark appears on the test but its fixtures never run (reproduced with plain pytest).
+- **Steps:** a `usefixtures` entry in a profile's or sidecar's `runner.markers` raises `ConfigError` at load (sidecar load and `store.load_project` / `testerkit validate`), naming file and field, with the text: "`usefixtures` can't be added from config — pytest picks a test's fixtures before config marks apply. Fix: put `@pytest.mark.usefixtures(...)` on the test, or use an autouse fixture in conftest.py." Put the text in `config_errors.py` so L3a-8's `marks:` check reuses it. Nothing else.
+- **Tests (extend `tests/test_config/test_store_strict.py`; add a sidecar case in `tests/test_pytest_plugin/test_config_marker_precedence.py`):** profile and sidecar `runner.markers: [usefixtures: ...]` each fail with the text; other marks (`timeout`, `skip`) still load.
+- **Run:** `timeout 300 uv run pytest tests/test_config/test_store_strict.py tests/test_pytest_plugin/test_config_marker_precedence.py -q`
+- **Done when:** the tests pass. **Server pair:** none. **STOP if:** an example or test uses config `usefixtures` — list it.
+
 ### F-17 · `callable:` limits and per-limit `guardband_pct` apply on the pytest path — sonnet — **DEFERRED: run in phase L2 with F-15 (owner 2026-11-25, "Adopt the deferral to l2")**
 - **Goal:** re-audit of `markers.md` (2026-11-25); Y81 (`callable` kept as wired), Y82 (per-limit `guardband_pct` is the guardband mechanism). On the pytest `verify` path, `resolve_limit` / `_resolve_single` (`execution/sidecar.py`, re-find by name) never evaluate `callable:` (resolves to no limit → `MissingLimitError`; only the programmatic harness handles it) and ignore a limit entry's own `guardband_pct` (only the profile-level one is applied).
-- **Steps:** in L2's limit-resolution rebuild, evaluate `callable:` and apply per-limit `guardband_pct` on the pytest path, sharing the harness's evaluation (one implementation, not two).
+- **Steps:** in L2's limit-resolution rebuild, evaluate `callable:` and apply per-limit `guardband_pct` on the pytest path, sharing the harness's evaluation (one implementation, not two); delete the dead profile-level guardband lookup in `resolve_limit` (`ProfileConfig` has no `guardband_pct`, so it is always 0.0).
 - **Tests (create `tests/test_execution/test_limit_callable_guardband.py`):** a `callable:` limit from a marker and from a profile judges `verify`; `{low: 1, high: 3, guardband_pct: 50}` tightens the window; profile-level and per-limit guardband together behave as L2's band rules define.
 - **Done when:** the tests pass and `markers.md` / `limits.md` drop the "not applied yet" notes. **STOP if:** L2's design leaves either rule undefined.
 
@@ -2102,7 +2109,8 @@ limits, params and sweeps; `pytest --sequence <id>` runs it; sidecars are gone.
      Load checks: the target role exists on the station; the test uses the
      name.
   2. `marks:` entries are applied prepended (F-8). Config vs config: the list
-     replaces whole across sequence default → step.
+     replaces whole across sequence default → step. `usefixtures` in `marks:`
+     is a load error with F-18's text (Y146).
   3. `description:` is read from the sequence file as of the version being
      viewed (Y142) and shown only where config is viewed: `testerkit sequence
      show`, MCP `get` and `GET /sequences/{name}` (L3a-10) print it beside the
