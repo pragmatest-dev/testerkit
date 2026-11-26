@@ -4,7 +4,7 @@ A **profile** is a named set of overrides that applies across a
 session. You select one per run: validation on Monday, production on
 Tuesday, a quick debug profile for bench work. Profiles live as one file
 per scenario under `profiles/*.yaml` (or inline under `testerkit.yaml`) and
-are selected by matching selection tags — `--test-phase=production --part=tps54302`
+are selected by matching selection tags — `--test-phase=production --variant=tps54302`
 picks exactly one profile whose declared `facets:` tags match.
 
 Profiles speak the **same language as sidecars**: TesterKit marker
@@ -67,20 +67,32 @@ Profiles declare selection tags under `facets:`; CLI flags query those tags.
 
 ```bash
 pytest --test-phase=validation                   # one tag
-pytest --test-phase=production --part=tps54302   # two tags
+pytest --test-phase=production --variant=tps54302   # two tags
 pytest --test-phase=production --mock-instruments   # tag + other flags
 pytest                                           # no tags → default_profile, or no profile
 pytest --test-profile=validation               # select by name directly (bypassing facet matching)
 ```
 
 TesterKit auto-synthesizes a `--<key>=<value>` CLI flag for every `facets:`
-key declared under any profile. The query must match exactly one profile:
+key declared under any profile, except `test_phase` (the built-in
+`--test-phase` flag). The query must match exactly one profile:
 
-- Zero or multiple matches → the run errors and lists the declared facet combinations.
+- Zero matches → the run errors and lists the declared facet combinations.
+- Multiple matches → the run errors and lists the matching profile names;
+  add a facet flag or pass `--test-profile=<name>`.
+
+A profile that does not declare a queried facet key does not match.
+
+A facet key must not collide with a pytest option that already exists.
+`part`, `station`, `fixture` and `operator` are TesterKit options, so a
+profile with `facets: {part: tps54302}` makes pytest fail at startup with a
+duplicate-option error. The same holds for any key that matches an option
+from another plugin. Pick a key such as `variant`.
 
 `--test-profile=<name>` selects by profile name directly, bypassing facet
-matching. Facet flags passed alongside cross-check against the named
-profile's declared facets and error on mismatch.
+matching; a profile with no `facets:` can be selected this way, or through
+`default_profile`. Facet flags passed alongside cross-check against the
+named profile's declared facets and error on mismatch.
 
 ## Profile shape
 
@@ -95,7 +107,7 @@ plus these profile-only fields:
 | `station_type`       | `str \| None`                        | Require a matching station type at session start |
 | `fixture`            | `str \| None`                        | Declare the fixture this profile targets    |
 | `verify_requires_limit` | `bool \| None`                    | When `false`, `verify()` records without judging when no limit resolves |
-| `runner`             | `dict[str, Any]`                     | Runner-specific options: `markexpr`, `keyword`, `markers` (ecosystem markers). `addopts` is a load error |
+| `runner`             | `dict[str, Any]`                     | Runner-specific options: `markexpr`, `keyword`, `markers` (ecosystem markers). `plugins`, `parallelism` and `timeout` are accepted but TesterKit does not apply them. `addopts` is a load error |
 | `limits` / `sweeps` / `mocks` / `characteristics` / `connections` / `retry` / `prompts` | (TesterKit marker fields) | Applied to **every** test in the session |
 | `tests`              | `dict[str, TestEntry]`               | Per-class / per-test overrides (recursive)  |
 
@@ -114,23 +126,32 @@ runner:
     - skipif: "not os.getenv('HAS_BENCH')"
 ```
 
+Root-level fields apply to every test. A root-level `sweeps` entry
+parametrizes every test in the session, so a test without a `vin`
+argument fails at collection. Put per-test sweeps under `tests:`.
+
 A config mark beats an inline decorator of the same name for single-valued
 marks: a test decorated `@pytest.mark.timeout(5)` under a profile with
-`runner.markers: [{timeout: 60}]` sees `timeout(60)` as its closest `timeout` mark. See
+`runner.markers: [{timeout: 60}]` sees `timeout(60)` as its closest `timeout` mark. The same
+holds for `retry`, `connections` and `characteristics` set in a profile or
+sidecar: they beat the test's `@pytest.mark.testerkit_retry`,
+`testerkit_connections` and `testerkit_characteristics` decorators. See
 [`runner.markers` vs decorators](../../reference/pytest/markers.md#runnermarkers-vs-inline-decorators).
 
 ## Pytest options
 
-A profile that contains `addopts` fails to load:
+A profile that contains `addopts` under `runner:` fails the project load:
 
 ```cli
 $ pytest --test-phase=validation
-ERROR: addopts: a profile cannot carry pytest options
+ERROR: <project>/profiles/validation.yaml: runner.addopts: a profile cannot carry pytest options
   Fix: project-wide options go in pytest.ini or pyproject.toml [tool.pytest.ini_options] addopts; per-run options (-m, -k, -n, -x, --junitxml) go on the command line
 ```
 
-The error prints as a pytest usage error (exit code 4) at startup. Put
-project-wide options in `pytest.ini`:
+Every profile is checked, selected or not, so the error appears even when
+the offending file is not the profile you picked. The same check runs under
+`testerkit validate testerkit.yaml`. At pytest startup the error prints as a
+usage error (exit code 4). Put project-wide options in `pytest.ini`:
 
 ```ini
 [pytest]
@@ -150,13 +171,15 @@ tests:
   TestRails.test_rail:     # qualified — matches TestRails.test_rail
     limits:
       v_rail: {tolerance_pct: 1.0}
-  test_standalone:         # bare — matches module-level test_standalone
+  test_standalone:         # bare — matches any test named test_standalone
     runner:
       markers:
         - skip: "bench required"
 ```
 
-The qualified form wins over the bare shorthand when both are present.
+The qualified form wins over the bare shorthand when both are present. A
+bare key also matches a method of that name inside a class, unless the class
+has a nested or dotted (`Class.method`) entry for it.
 
 ## Scenario file per combination
 
@@ -167,7 +190,7 @@ One file per facet combination lives under `profiles/`. Each file's
 project/
 ├── testerkit.yaml
 ├── profiles/
-│   ├── power_family.yaml              # family base (no facets → unselectable)
+│   ├── power_family.yaml              # family base (no facets → not selectable by facets)
 │   ├── production-tps54302.yaml       # extends: power_family
 │   ├── production-tps54303.yaml       # extends: power_family
 │   └── characterization.yaml          # standalone
@@ -178,10 +201,12 @@ project/
 
 The loader reads **both** `testerkit.yaml`'s inline `profiles:` block and
 every `profiles/*.yaml` file. A name conflict across the two sources
-raises an error at project load.
+raises a configuration error at project load that names the file and the
+field.
 
-Families are just parent profiles with no `facets:` block — reachable
-only as an `extends:` target, never selectable from the CLI.
+Families are just parent profiles with no `facets:` block. Facet flags
+never match them, so they serve as `extends:` targets; they can still be
+selected with `--test-profile=<name>` or `default_profile`.
 
 ## `extends:` chain
 
@@ -191,7 +216,7 @@ For the full merge order across sidecars, decorators, profiles, and CLI,
 see [writing-tests.md](writing-tests.md).
 
 ```yaml
-# profiles/power_family.yaml — shared base, unselectable directly
+# profiles/power_family.yaml — shared base, no facets
 description: "Shared base for all tps5430x power converters"
 runner:
   markexpr: "not slow"
@@ -205,7 +230,7 @@ tests:
 
 ```yaml
 # profiles/production-tps54302.yaml
-facets: {test_phase: production, part: tps54302}
+facets: {test_phase: production, variant: tps54302}
 extends: power_family
 tests:
   TestRails.test_rail:
@@ -214,7 +239,7 @@ tests:
 
 ```yaml
 # profiles/production-tps54303.yaml
-facets: {test_phase: production, part: tps54303}
+facets: {test_phase: production, variant: tps54303}
 extends: power_family
 # inherits family limits; no per-variant trim
 ```
@@ -231,7 +256,7 @@ tests:
 
 `verify_requires_limit: false` flips `verify()` to record-only when no limit resolves from any source — the same test bodies that judge in `production` record values in `characterization` without failing. Default is to require a limit.
 
-`pytest --test-phase=production --part=tps54302` resolves:
+`pytest --test-phase=production --variant=tps54302` resolves:
 
 - Single match: `production-tps54302`.
 - Chain walked parent-first: `power_family` → `production-tps54302`.
@@ -239,7 +264,19 @@ tests:
   parent's `{low: 3.2, high: 3.4}`.
 - `runner.markexpr: "not slow"` inherited from family.
 
-Cycles and unknown parents raise an error at project load.
+Merge rules across the chain (and from sidecar to profile):
+
+- `limits` and `prompts` merge per key; the child's entry replaces the parent's.
+- `sweeps`, `mocks` and `runner.markers` concatenate, parent first. Two
+  sweeps (or `parametrize` entries) on the same argument name make pytest
+  fail at collection.
+- `characteristics`, `connections` and `retry` are replaced by the child's value.
+- `runner.markexpr` and `runner.keyword`, `description`, `station_type`,
+  `fixture` and `verify_requires_limit` take the child's value.
+
+Cycles, unknown parents and `addopts` are checked for every profile at
+project load (and by `testerkit validate testerkit.yaml`). Each raises a
+configuration error naming the file, the field (`extends`) and the fix.
 
 ## Test phase and mocks
 
@@ -248,17 +285,17 @@ Cycles and unknown parents raise an error at project load.
 `--test-phase=production` to select a profile whose
 `facets: {test_phase: production}` matches.
 
-**Run record stamp.** A dirty git tree or `--mock-instruments` demotes
-the recorded `test_phase` stamp to `development` — the profile still
-applies (limits, markers, fixtures all fire as production), but the
-run record is stamped `development` so production dashboards never
-treat it as a real production run. The raw CLI facet dict is recorded
-as run metadata (`profile_facets_json`) for reproducibility.
+**Run record stamp.** A dirty git tree, no git repository, or
+`--mock-instruments` demotes the recorded `test_phase` stamp to
+`development` — the profile still applies (limits, markers, fixtures all
+fire as production), but the run record is stamped `development` so
+production dashboards never treat it as a real production run. A run
+without `--test-phase` is also stamped `development`.
 
 ## Worked example
 
 ```yaml
-# testerkit.yaml — inline profiles (small projects)
+# testerkit.yaml — project config; the profiles below live in profiles/*.yaml
 name: power_board_project
 default_station: bench_1
 ```
@@ -311,11 +348,11 @@ runner:
 
 ## Provenance
 
-The active profile name is recorded on the run record (`TestRun.profile`).
-The raw CLI facet dict is recorded as run metadata (`profile_facets_json`)
-in the Parquet file. Combined with the git commit, that's the minimum
-reproducibility payload: re-run at the same SHA with the same facet flags
-and the same profile chain resolves.
+The report header prints the profile in effect:
+`testerkit: profile=<name>`. The profile name and the facet values are not
+written to the event log or the Parquet run rows. The run row does carry
+`test_phase`, `git_commit`, `git_branch` and `git_remote`. To reproduce a
+run, check out the recorded commit and repeat the same command line.
 
 ## Limits of profile selection
 
@@ -323,7 +360,7 @@ and the same profile chain resolves.
   goes through `extends:`, not `part: "tps5430*"`.
 - Multi-parent `extends:`. Single parent per profile; chains are linear.
 - Multi-match facet composition. Exactly one profile must match the
-  query. Ambiguous queries error and list declared facet combinations.
+  query. Ambiguous queries error and list the matching profile names.
 - Per-directory profile stacking. `profiles/*.yaml` is flat.
 - Runtime profile switching mid-session. Session-scoped.
 - Marker *removal* in child profiles. Child overrides by replacement;
