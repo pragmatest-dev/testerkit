@@ -801,6 +801,13 @@ No key or folder is renamed in this phase. Each card ships alone.
 - **Then:** update `docs/how-to/execution/limits.md` to the new rule (one paragraph; remove the "explicit bounds are ignored" description).
 - **Done when:** the tests pass and the page states the rule. **Server pair:** none. **STOP if:** an example or test relies on explicit bounds being overridden — list it.
 
+### F-16 · Retry works for anyone who installs TesterKit — sonnet
+- **Goal:** owner 2026-11-25 (adopt; re-audit of `markers.md`). `pytest-rerunfailures` is only in the `dev` dependency group, so for a `pip install testerkit` user `retry:` / `testerkit_retry` adds a `flaky` mark nothing reads — retries silently never happen. TesterKit reads the plugin's per-item `execution_count` to stamp `step_retry` (`pytest_plugin/hooks.py`, re-find by name); that attribute is not a documented plugin interface.
+- **Steps:** move `pytest-rerunfailures` from the dev group into `[project] dependencies` with a lower bound at the current PyPI version (check with `uv run pip index versions pytest-rerunfailures`); `uv lock`. Nothing else.
+- **Tests (create `tests/test_pytest_plugin/test_retry_contract.py`):** (1) the installed distribution's requirements list `pytest-rerunfailures` (read via `importlib.metadata.requires("testerkit")`); (2) a pytester test with `testerkit_retry(max_retries=1)` that fails once then passes produces two step rows with `step_retry` 0 and 1 and a final PASSED outcome — the guard that catches a rename of `execution_count`. Follow the Test Storage Convention (no per-test data dirs).
+- **Run:** `timeout 300 uv run pytest tests/test_pytest_plugin/test_retry_contract.py -q`
+- **Done when:** the tests pass. **Server pair:** none. **STOP if:** the version bump changes any other locked package beyond pytest-rerunfailures itself.
+
 ### F-10 · Docs, skills and changelog for phase F — sonnet (docs-writer), then haiku
 - **Pages (one at a time, audit each):** `docs/how-to/execution/profiles.md`
   (no profile addopts; no-selection tip), `docs/how-to/execution/limits.md`

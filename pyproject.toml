@@ -65,6 +65,9 @@ dependencies = [
     # starter project's tests + every tutorial expect `pytest` to be
     # importable + on PATH the moment `pip install testerkit` finishes.
     "pytest>=8.0",
+    # testerkit_retry / `retry:` marks are executed by this plugin; without it
+    # the mark is inert and retries silently never happen.
+    "pytest-rerunfailures>=16.7",
     "tzlocal>=5.4.5",
 ]
 
@@ -119,7 +122,6 @@ dev = [
     "weasyprint>=62.0",
     "cyclonedx-python-lib>=11.0",
     "zeroconf>=0.80",
-    "pytest-rerunfailures>=16.1",
     "psutil>=5.9",
 ]
 
