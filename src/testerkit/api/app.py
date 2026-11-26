@@ -897,10 +897,11 @@ def create_api_router() -> APIRouter:
     @router.get("/instruments/types", response_model=InstrumentTypesResponse)
     def list_instrument_types():
         """List distinct instrument ``type`` values present in the catalog."""
-        from testerkit.store import list_catalog_entries
+        from testerkit.store import scan_catalog_entries
 
-        types = {entry.type for entry in list_catalog_entries() if entry.type}
-        return {"instrument_types": sorted(types)}
+        scan = scan_catalog_entries()
+        types = {entry.type for entry in scan.items if entry.type}
+        return {"instrument_types": sorted(types), "problems": scan.problems}
 
     @router.get("/instruments/catalog/{entry_id}", response_model=InstrumentDefinition)
     def get_catalog_entry(entry_id: str):

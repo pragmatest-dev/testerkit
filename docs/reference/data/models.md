@@ -1458,6 +1458,7 @@ Request body for saving an entity via the unified save endpoint.
 | Field | Type | Default |
 |---|---|---|
 | `instrument_types` | `list[str]` | *required* |
+| `problems` | `list[ConfigProblem]` | *required* |
 
 #### `InstrumentAssetsResponse` {#model-instrumentassetsresponse}
 

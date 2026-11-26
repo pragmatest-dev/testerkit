@@ -611,3 +611,83 @@ class TestHttpAndMcp:
 
         assert result["problems"] == []
         assert set(result) == {"stations", "problems"}
+
+
+class TestMcpAndHttpAgreeOnBrokenDefinitions:
+    """F-22: an MCP get returns the problem object the HTTP get returns as its 422 body."""
+
+    @pytest.mark.parametrize(
+        ("kind", "rel", "text", "url"),
+        [
+            ("station", "stations/bad.yaml", "name: bad\nbogus_key: 1\n", "/api/stations/bad"),
+            (
+                "part",
+                "parts/bad.yaml",
+                "name: bad\ncharacteristics: {}\nbogus_key: 1\n",
+                "/api/parts/bad",
+            ),
+            (
+                "catalog",
+                "catalog/bad.yaml",
+                "manufacturer: Acme\nmodel: M1\nname: bad\ntype: dmm\nbogus_key: 1\n",
+                "/api/instruments/catalog/bad",
+            ),
+        ],
+    )
+    def test_get_returns_the_same_problem_object(
+        self, api_client, tmp_path, monkeypatch, kind, rel, text, url
+    ):
+        _write(tmp_path, rel, text)
+        monkeypatch.chdir(tmp_path)
+
+        http = api_client.get(url)
+        mcp = mcp_tools.testerkit_tool(action="get", type=kind, id="bad", project=str(tmp_path))
+
+        assert http.status_code == 422
+        assert mcp == http.json()
+        assert mcp["type"] == "definition-not-loaded"
+
+    def test_fixture_get_returns_a_problem_object(self, tmp_path):
+        bad = _write(tmp_path, "fixtures/bad.yaml", "name: bad\nbogus_key: 1\n")
+
+        mcp = mcp_tools.testerkit_tool(
+            action="get", type="fixture", id="bad", project=str(tmp_path)
+        )
+
+        assert mcp["type"] == "definition-not-loaded"
+        assert mcp["status"] == 422
+        assert mcp["problems"][0]["file"] == str(bad)
+
+    def test_station_get_sees_two_files_with_one_id(self, tmp_path):
+        _write(tmp_path, "stations/bench.yaml", _STATION.format(id="bench"))
+        _write(tmp_path, "stations/lab/bench.yaml", _STATION.format(id="bench"))
+
+        mcp = mcp_tools.testerkit_tool(
+            action="get", type="station", id="bench", project=str(tmp_path)
+        )
+
+        assert mcp["type"] == "definition-not-loaded"
+        assert "also defined in" in mcp["problems"][0]["problem"]
+
+    def test_discover_with_a_broken_catalog_file_returns_the_problem_object(
+        self, tmp_path, monkeypatch
+    ):
+        _write(tmp_path, "catalog/bad.yaml", "name: bad\nbogus_key: 1\n")
+        monkeypatch.chdir(tmp_path)
+
+        result = mcp_tools.discover_tool(protocols=[])
+
+        assert result["type"] == "definition-not-loaded"
+
+    def test_instrument_types_with_a_broken_file_is_200_with_problems(
+        self, api_client, tmp_path, monkeypatch
+    ):
+        bad = _write(tmp_path, "catalog/bad.yaml", "name: bad\nbogus_key: 1\n")
+        monkeypatch.chdir(tmp_path)
+
+        response = api_client.get("/api/instruments/types")
+
+        assert response.status_code == 200
+        body = response.json()
+        assert "dmm" in body["instrument_types"]
+        assert [p["file"] for p in body["problems"]] == [str(bad)]

@@ -168,6 +168,7 @@ class InstrumentTypesResponse(BaseModel):
     """``GET /instruments/types`` — distinct catalog instrument types."""
 
     instrument_types: list[str]
+    problems: list[ConfigProblem]
 
 
 class InstrumentAssetsResponse(BaseModel):

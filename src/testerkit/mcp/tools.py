@@ -28,6 +28,9 @@ from testerkit.config_errors import ConfigError
 from testerkit.data.models import ensure_utc
 from testerkit.models.config_problem import ConfigProblem, DefinitionProblemResponse
 from testerkit.store import (
+    get_fixture,
+    get_part,
+    get_station,
     list_stations,
     scan_catalog_entries,
     scan_fixtures,
@@ -283,6 +286,11 @@ SAVEABLE_TYPES = [
 ]
 
 
+def _definition_problem(exc: ConfigError) -> dict[str, Any]:
+    """A definition the tool needs did not load: the HTTP routes' 422 problem object."""
+    return DefinitionProblemResponse.from_error(exc).model_dump(mode="json")
+
+
 def _list_entities(entity_type: str, project: str) -> dict[str, Any]:
     """List entities of a given type.
 
@@ -373,7 +381,10 @@ def _get_entity(entity_type: str, id: str, project: str) -> dict[str, Any]:
         "instrument_asset": _get_instrument_asset,
         "run": _get_run,
     }
-    result = handlers[entity_type](id, project)
+    try:
+        result = handlers[entity_type](id, project)
+    except ConfigError as exc:
+        return _definition_problem(exc)
 
     # Pass through errors unwrapped
     if "error" in result:
@@ -386,34 +397,16 @@ def _get_entity(entity_type: str, id: str, project: str) -> dict[str, Any]:
     }
 
 
-def _get_yaml_entity(
-    entity_id: str,
-    project: str,
-    dir_name: str,
-    entity_label: str,
-    loader: Any,
-) -> dict[str, Any]:
-    """Load a single YAML entity by ID from a project subdirectory."""
-    yaml_file = get_project_root(project) / dir_name / f"{entity_id}.yaml"
-    if not yaml_file.exists():
-        return {"error": f"{entity_label} '{entity_id}' not found"}
-    try:
-        return loader(yaml_file).model_dump()
-    except (OSError, ValueError) as e:
-        return {"error": f"Failed to load {entity_label.lower()}: {e}"}
-
-
 def _get_station(station_id: str, project: str) -> dict[str, Any]:
     """Get station configuration."""
-    from testerkit.store import load_station
-
-    return _get_yaml_entity(station_id, project, "stations", "Station", load_station)
+    station = get_station(station_id, project_root=get_project_root(project))
+    if station is None:
+        return {"error": f"Station '{station_id}' not found"}
+    return station.model_dump()
 
 
 def _get_part(part_id: str, project: str) -> dict[str, Any]:
     """Get part specification from parts/{part_id}.yaml."""
-    from testerkit.store import get_part
-
     root = get_project_root(project)
     part = get_part(part_id, project_root=root)
 
@@ -424,9 +417,10 @@ def _get_part(part_id: str, project: str) -> dict[str, Any]:
 
 def _get_fixture(fixture_id: str, project: str) -> dict[str, Any]:
     """Get fixture configuration."""
-    from testerkit.store import load_fixture
-
-    return _get_yaml_entity(fixture_id, project, "fixtures", "Fixture", load_fixture)
+    fixture = get_fixture(fixture_id, project_root=get_project_root(project))
+    if fixture is None:
+        return {"error": f"Fixture '{fixture_id}' not found"}
+    return fixture.model_dump()
 
 
 def _get_catalog_entry(entry_id: str, project: str) -> dict[str, Any]:
@@ -930,6 +924,8 @@ def discover_tool(protocols: list[str] | None = None) -> dict[str, Any]:
             "resources": discovered,
         }
 
+    except ConfigError as exc:
+        return _definition_problem(exc)
     except (ImportError, OSError, RuntimeError) as e:
         return {"error": f"Discovery failed: {e}"}
 
@@ -958,8 +954,7 @@ def match_tool(
     try:
         return _match(part_id, station_id, fixture_id, requirements, project)
     except ConfigError as exc:
-        # A definition the match needs did not load: the HTTP route's 422 problem object.
-        return DefinitionProblemResponse.from_error(exc).model_dump(mode="json")
+        return _definition_problem(exc)
 
 
 def _match(
@@ -974,7 +969,6 @@ def _match(
         find_compatible_stations,
         get_required_capabilities,
     )
-    from testerkit.store import get_part
 
     # Requirements mode: recommend catalog instruments
     if requirements is not None:

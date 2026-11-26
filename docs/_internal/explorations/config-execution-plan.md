@@ -844,8 +844,8 @@ No key or folder is renamed in this phase. Each card ships alone.
 - **Tests (`tests/test_cli`):** two station files with one id; a project file shadowing a shipped definition; an unselected bad profile — each fails `testerkit validate` with the file named. (Also the missing F-4 "two station files with one id" test.)
 
 ### F-22 · MCP and HTTP agree on broken definitions — sonnet
-- **Goal:** reviews D12, quality #9; Y144. MCP `_get_part`, `_get_catalog_entry` and `discover_tool` let `ConfigError` escape; `_get_station` / `_get_fixture` bypass the store getters; the match tool's problem object is not marked as a tool error; `GET /api/instruments/types` is strict (422) while sibling list endpoints return 200 with `problems`.
-- **Steps:** every MCP get returns the same problem object HTTP returns (422 body), marked as a tool error, through the store getters; `instruments/types` follows the list convention (200 + `problems`).
+- **Goal:** reviews D12, quality #9; Y144. MCP `_get_part`, `_get_catalog_entry` and `discover_tool` let `ConfigError` escape; `_get_station` / `_get_fixture` bypass the store getters; `GET /api/instruments/types` is strict (422) while sibling list endpoints return 200 with `problems`.
+- **Steps:** every MCP get returns the same problem object HTTP returns (422 body) as a normal tool result (coordinator ruling 2026-11-26: no tool-error marking), through the store getters; `instruments/types` follows the list convention (200 + `problems`).
 - **Tests:** a broken part/station/fixture/catalog entry via MCP get and HTTP get → same problem object; `instruments/types` with one broken file → 200 + `problems`.
 
 ### F-23 · UI reads parts through the store — sonnet
