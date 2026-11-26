@@ -864,6 +864,13 @@ No key or folder is renamed in this phase. Each card ships alone.
 - **L2 (F-17):** the tolerance branch of `_resolve_single` still hard-codes `GELE` and `harness.py`'s comparator patch is now dead (review D7 / quality #10) — handled with the limit rebuild.
 - **L7-3:** `check_no_config_usefixtures` and `_check_profiles` read `TestEntry.runner` / `.tests`; move them to the new shapes when those are deleted.
 - **L8-1:** `read_yaml_line` returns the value node's line (one late for a mapping key) — fix before use.
+- **D-10 (from the N reviews):** the sweep grep also covers `^id:` lines in user pages (19), old class names (9 pages) and `--type catalog` / `instrument_asset` (2) — conformance D8.
+- **L1-2:** also remove the `stations/types/` skip in the one kind-walk helper (N-7).
+- **L1-4:** "Do not: change `resolve_id_or_path`" is amended by N-7 step 3 (ids resolve through the store).
+- **L3a-2:** add `sequences` to the kind-folder table (N-7) and the `validation.py` "could not determine file type" text.
+- **L4-4 / L5-1:** MCP `fixture` / `instrument` list results move to the Y144 shape `{"<kind>": [...], "problems": [...]}` with their HTTP list routes (phase-F D4, still open).
+- **L6:** assets use the N-7 recursive walk everywhere.
+- **L7-1:** edit the existing `store.load_profile` (N-4), do not create one.
 
 ### F-10 · Docs, skills and changelog for phase F — sonnet (docs-writer), then haiku
 - **Pages (one at a time, audit each):** `docs/how-to/execution/profiles.md`
@@ -1087,6 +1094,24 @@ in the card that causes it.
 - **Server pair:** none.
 - **STOP if:** the new group names collide with an existing command you were
   not told about — report it and change nothing further.
+
+### N-7 · Phase-N review fixes: ids, discovery, errors — sonnet
+- **Goal:** phase-N reviews 2026-11-26 (`.tmp/config-build/review-N-conformance.md` D1–D3, D5, D10–D12; `review-N-quality.md` Q2–Q5, Q7–Q10, Q12, Q13, Q19); Y64, Y80, Y143, Y144; N-2, N-3, N-4, F-19, F-22.
+- **Steps:**
+  1. **Ids on save (D2, Q2):** MCP and HTTP save reject a content `id` key with the N-2 `ConfigError` text (the file name is the id); the call's id is the only id. Asset and station-type files keep `id:` (N-2).
+  2. **One file walk per kind (Q3, Q5, Q9, Q10, Q12, D11, D12):** one store helper lists a kind's YAML files (rglob, the `stations/types/` skip until L1-2, kind folder found relative to the project root, never above it). `detect_file_type`, `testerkit validate` (with or without a path; `validate <dir>` also runs the project checks), `load_instrument_files` (assets in subfolders reach test runs) and `asset show` / `asset cal` (via `store.get_instrument_asset`) use it. Delete the other walks and dead `get_instrument_paths`.
+  3. **Runs find definitions in subfolders (D1):** `pytest --station <id>` (and `--fixture`, `--part`) resolve an id through the store getters (duplicate ids = load error), a path stays a path. L1-4's "Do not: change `resolve_id_or_path`" is amended to allow exactly this.
+  4. **`base:` in subfolders (D5, Q8):** `base: <id>` resolves through the same id lookup as the getters.
+  5. **Errors (D3, Q4, Q7, G2→Y144):** a YAML syntax error in `testerkit.yaml` or a profile at pytest startup = exit 4 with the file named (F-19 path); `validate profiles/<one>.yaml` reports only that file's problems; `testerkit.yaml` + `profiles/` merge is one function used by `load_project` and `scan_profiles`; an MCP failure returns the same problem object **marked as a tool error** (Y144; MCP `isError` with the object as structured content — the F-22 coordinator ruling that dropped the marking is withdrawn).
+  6. **Links (D10, Q13):** `_LIST_PAGE_BY_FOLDER` gets `assets`; folder→kind mapping comes from the one table step 2 uses.
+- **Tests:** a test for each step (reproduce each review case: content `{"id": "b"}` save rejected; `testerkit validate` green on `examples/07-profiles`; `tests/fixtures/specs/x.yaml` outside a project is not a `fixture`; `assets/psu/psu.yaml` reaches a run; `--station` finds `stations/lab/x.yaml`; nested `base:`; YAML syntax error at startup → exit 4 naming the file; one-profile validate; MCP failure has `isError`). Replace `test_shipped_package_subfolders_are_not_walked` and `test_detect_file_type_nearest_folder_beats_an_outer_one` with tests that fail when the behaviour regresses; asset CLI tests run the commands, not `--help`.
+- **Run:** `timeout 300 uv run pytest tests/test_config tests/test_cli tests/test_api tests/test_mcp*.py tests/test_ui -q` + the N extra chunks + examples.
+- **STOP if:** a step needs a choice not written here.
+
+### N-8 · Phase-N review fixes: names people read — haiku
+- **Goal:** reviews D4, D6, D9, Q15, Q16; Y60, Y65, Y136.
+- **Steps:** `testerkit validate --type catalog` → `--type instrument` in the five skill files; `init.py` README text "PartDefinition specifications" → "part definitions"; MCP help "PartDefinition ID" → "part id"; `InstrumentAssetFile` docstring → `assets/*.yaml`; `scripts/generate_reference_docs.py` catalog path → `instruments/<vendor>/<model>.yaml` plus an `assets/` row (regenerate); `examples/06-station-catalog/README.md` and `scripts/fmt_yaml.py` `catalog/` → `instruments/`; the 404 text "Catalog entry not found" → "Instrument definition not found" (and its test). Grep `src scripts examples` for each old phrase after the change.
+- **Run:** `timeout 300 uv run python scripts/generate_reference_docs.py --all`; `timeout 300 uv run pytest tests/test_cli tests/test_api tests/test_init.py tests/test_ai_surfaces_accuracy -q`.
 
 ### N-6 · Phase gate — haiku
 - **Steps:** G-1 chunks for `tests/test_config`, `test_parts`, `test_catalog`,
