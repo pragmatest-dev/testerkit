@@ -112,26 +112,27 @@ name: my-project
 data_dir: data       # writes to ./data/ instead of the global pool
 ```
 
-## Schema evolution — HARD contract
+## Schema versioning
 
-Parquet files are the permanent record. Each testerkit version may add columns; older files simply lack them. The parquet artifact is a **HARD contract**: changes must be additive because written files cannot be retroactively rewritten when a new version ships.
+Every parquet file, event log segment, channel file and file sidecar carries a schema version stamp. The runs, event envelope, event catalog, channel and file stores are all at `0.2`; the stamp is stored in the file (`schema_version` in the runs table, see [parquet schema](../../reference/data/parquet-schema.md)).
 
-Until the 1.0 cut, the following invariants hold:
+Before 1.0 the **minor number is the epoch**. Within an epoch and across an epoch change the rules differ:
 
-- **New columns only.** Every release may add columns. Existing column names, types, and semantics are stable across 0.x releases.
-- **No removals or type changes** in 0.x. If a column would otherwise be removed or repurposed, it stays in the schema and reads as NULL for newly-written rows; the old meaning is documented as deprecated.
-- **PK stability.** `(run_id, step_path, vector_index)` is the per-step identity in the materialized table; `(run_id, step_path, vector_index, measurement_name, vector_retry)` discriminates measurement rows. These tuples do not change shape in 0.x.
-- **`record_type` discriminator stable.** The at-rest `'run'` / `'step'` / `'vector'` values are part of the wire format and do not change (the daemon also projects a `'measurement'` type at query time).
-- **Read with `union_by_name=true`.** Consumer queries that follow the recommended `read_parquet(..., union_by_name=true)` pattern survive every additive evolution automatically.
+- **Within an epoch (`0.2`):** a release may add a new optional column. Older files simply lack it, and `read_parquet(..., union_by_name=true)` reads it as NULL for those rows. Existing columns keep their names, types and meaning. The version stamp does not change.
+- **Epoch change (`0.1` to `0.2`):** a breaking reshape. Columns may be renamed, removed or change meaning. `0.2` renamed run, step, measurement, instrument, channel and file columns (for example `part_id` to `part_definition`); the full list is in the `0.2` data-epoch entry of the CHANGELOG.
+- **No adapters ship for old epochs.** TesterKit's readers accept only the current version. Files stamped `0.1`, or with no stamp, are skipped: they do not appear in the CLI, web UI, `testerkit data promote` or the Grafana server, and the runs and events daemons log `Skipping unsupported (unstamped/unknown) schema in <path>` once per file. Nothing is migrated or deleted; the files stay on disk.
+- **Keep epochs apart.** Do not point a direct DuckDB query at a directory that holds files from two epochs. A column renamed between epochs reads as NULL for the files that have the old name, with no error. Regenerate the data at the current epoch, or move old-epoch files out of the data dir.
+
+The `record_type` values written at rest (`'run'`, `'step'`, `'vector'`) and the identity tuples `(run_id, step_path, vector_index)` and `(run_id, step_path, vector_index, measurement_name, vector_retry)` are fixed for the `0.2` epoch.
 
 ```sql
--- DuckDB handles mixed schemas automatically
+-- Query files from one epoch (0.2); union_by_name null-fills columns added later within it
 SELECT station_definition, project_name, run_outcome
 FROM read_parquet('~/.local/share/testerkit/data/runs/**/*.parquet',
                   union_by_name=true)
 ```
 
-Schema rewrites and column removals are deferred to the 1.0 cut, when a migration story for old files lands.
+1.0 has not been cut. After it, the major number becomes the epoch and a minor release is additive only.
 
 ## The DuckDB query index
 
@@ -173,7 +174,7 @@ When multiple projects use different TesterKit versions but share the global res
 
 | Layer | What happens | User impact |
 |---|---|---|
-| Parquet files | Each version writes its own schema. Newer files may have more columns. | NULL values for columns that didn't exist when the file was written. |
+| Parquet files | Each version writes the schema of its epoch. Within an epoch, newer files may have more columns. | NULL values for columns added after the file was written. Files from an older epoch are refused, not read. |
 | Runs query index | Content-addressed: each TesterKit version reads and writes its own epoch file, keyed by its own fingerprint. Old and new epochs coexist in `<data_dir>/runs/` without contention. | `testerkit data index list` shows every epoch present; nothing to migrate by hand. Run `testerkit data index prune` to reclaim disk from epochs no version uses anymore. |
 | Channels / files query index | A single shared index file per store. | Rare cross-version friction can still surface here; delete `_index.duckdb` in that store's directory to force a rebuild. |
 | Web UI / CLI | Shows whatever the current process's index has. | Some fields may be empty for older runs. |
