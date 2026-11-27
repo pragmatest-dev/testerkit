@@ -21,9 +21,11 @@ know how to write a profile — same shape, session scope.
 
    ```yaml
    facets: {test_phase: validation}
-   sweeps:
-     - {vin: [5.0]}
+   limits:
+     output_voltage: {characteristic: output_voltage, low: 3.2, high: 3.4, unit: V}
    ```
+
+   This narrows the `output_voltage` limit of the `testerkit init --tier bench` scaffold. The `characteristic:` line keeps the scaffold's per-pin loop working. A profile `sweeps:` entry for `vin` would not work on that scaffold: its test already sweeps `vin` in a marker, and the run stops at collection with `duplicate parametrization of 'vin'`.
 
 2. Run `pytest --test-phase=validation -x -vv`.
 
@@ -349,9 +351,9 @@ runner:
 ## Provenance
 
 The report header prints the profile in effect:
-`testerkit: profile=<name>`. The profile name and the facet values are not
-written to the event log or the Parquet run rows. The run row does carry
-`test_phase`, `git_commit`, `git_branch` and `git_remote`. To reproduce a
+`testerkit: profile=<name>`. The profile name is recorded on the run as `profile_id`
+(`validation` in the example above). The facet values are not written separately; the run row
+carries `test_phase`, `git_commit`, `git_branch` and `git_remote`. To reproduce a
 run, check out the recorded commit and repeat the same command line.
 
 ## Limits of profile selection

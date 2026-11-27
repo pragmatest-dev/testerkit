@@ -24,7 +24,7 @@ The project root. Lives at the repo root; every other YAML resolves relative to 
 
 ```yaml
 name: my_project                  # required — project name
-data_dir: data                    # optional — runs/, events/, channels/ subtree (default: ./data)
+data_dir: data                    # optional — runs/, events/, channels/ subtree, relative to this file (default: the global per-user data directory, or `$TESTERKIT_HOME/data` when set)
 default_station: bench_1          # optional — used when no --station and no hostname match; a name with no file is an error
 default_fixture: power_board_fix  # optional — fallback when no --fixture and no profile binds one
 default_profile: production       # optional — fallback when no --test-profile
@@ -80,7 +80,7 @@ profiles:
           - {temperature: [25, 85]}
 ```
 
-`extends:` chains are walked parent-first; leaves carry only deltas. Parent profiles with no `facets:` are reachable only as extends targets (they cannot be selected directly). See [how-to/profiles.md](../how-to/execution/profiles.md) for the workflow.
+`extends:` chains are walked parent-first; leaves carry only deltas. A profile with no `facets:` cannot be picked by a facet flag such as `--test-phase`, but `--test-profile <name>` selects any profile by name, with or without `facets:`. See [how-to/profiles.md](../how-to/execution/profiles.md) for the workflow.
 
 ## Station — `stations/<id>.yaml` {#station-yaml}
 

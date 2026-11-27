@@ -71,9 +71,10 @@ def test_ovp_path_inline(verify, psu, dmm):
 Sidecar form (same effect, on ``test_ovp_path_sidecar``):
 
 ```yaml
-test_ovp_path_sidecar:
-  mocks:
-    - {target: dmm.measure_dc_voltage, return_value: 4.5}
+tests:
+  test_ovp_path_sidecar:
+    mocks:
+      - {target: dmm.measure_dc_voltage, return_value: 4.5}
 ```
 
 The ``v_overvoltage`` band (``{low: 4.0, high: 5.0}``) is what makes
@@ -109,12 +110,13 @@ def test_operator_choice_inline(measure, prompt, psu, dmm):
 Sidecar form (same effect):
 
 ```yaml
-test_operator_choice_sidecar:
-  prompts:
-    pick_fixture:
-      message: "Pick a fixture variant"
-      prompt_type: choice
-      choices: [bench_01, bench_02]
+tests:
+  test_operator_choice_sidecar:
+    prompts:
+      pick_fixture:
+        message: "Pick a fixture variant"
+        prompt_type: choice
+        choices: [bench_01, bench_02]
 ```
 
 Each entry is a ``PromptConfig``: ``message``, optional

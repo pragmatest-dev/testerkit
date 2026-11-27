@@ -52,15 +52,19 @@ def test_output_voltage(psu, dmm, measure):
     measure("output_voltage", dmm.measure_dc_voltage())
 ```
 
-Run with real hardware. The pytest header names the station and why it was chosen:
+Run with real hardware. A project scaffolded with `testerkit init --tier bench` sets `mock_instruments: true` in `testerkit.yaml`, so every run uses mocks until you turn that off for the run with `--no-mock-instruments`:
 
 ```bash
-pytest tests/ --station=bench_1 --uut-serial=SN001
+pytest tests/ --station=bench_1 --no-mock-instruments --uut-serial=SN001
 ```
+
+The pytest header names the station and why it was chosen:
 
 ```
 station:  bench_1   (--station)
 ```
+
+Without `--no-mock-instruments` the scaffold's setting wins and the run uses the `mock_config` values. A project whose `testerkit.yaml` has no `mock_instruments:` line runs real hardware without the flag.
 
 ## Running with Mock Instruments
 
@@ -81,15 +85,15 @@ When `--mock-instruments` is set:
 
 ## Per-Test Mock Values
 
-For tests that need specific mock values, add a `mocks:` block to the sidecar:
+For tests that need specific mock values, add a `mocks:` block to the sidecar. The sidecar sits next to the test file and takes its name (`tests/test_power.py` reads `tests/test_power.yaml`). Entries under `limits:` are keyed by the measurement name you pass to `verify`, not by the test name:
 
 ```yaml
-# tests/test_voltage.yaml
+# tests/test_power.yaml
 mocks:
   - {target: dmm.measure_dc_voltage, return_value: 3.31}
   - {target: psu.measure_current, return_value: 0.5}
 limits:
-  test_output_voltage: {low: 3.2, high: 3.4, unit: V}
+  output_voltage: {low: 3.2, high: 3.4, unit: V}
 ```
 
 ## Mock Value Priority
@@ -224,7 +228,7 @@ The overdue-day count depends on the day you run it.
 
 | Symptom | Cause | Fix |
 |---------|-------|-----|
-| `No module named 'pymeasure.instruments...'` | Driver package not installed. TesterKit falls back to raw PyVISA. | `pip install pymeasure` (or `uv add pymeasure`). Verify the full import path in `driver:`. |
+| `UserWarning: dmm: could not load driver class 'pymeasure.instruments.keysight.Keysight34461A'`, then `AttributeError: 'NoneType' object has no attribute 'set_voltage'` in the test (the role fixture is `None`) | The `driver:` path does not import: the package is not installed or the class name is wrong. | `pip install pymeasure` (or `uv add pymeasure`). Verify the full import path in `driver:`. |
 | Instrument not responding / timeout | PyVISA can't reach the instrument | Verify resource string with `testerkit discover`. Check network / GPIB cables. |
 | `instrument identity mismatch` warning | Instrument serial or model doesn't match the asset YAML | Open `assets/<role>.yaml` (the file is named after the station role, e.g. `assets/dmm.yaml`) and update the manufacturer / model / serial fields, or accept the mismatch during development. |
 | `CALIBRATION EXPIRED` warning | Cal due date has passed in the instrument asset YAML | Update the `calibration.due_date` field, or accept the warning for development. |

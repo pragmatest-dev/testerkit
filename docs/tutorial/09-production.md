@@ -230,6 +230,13 @@ connections:
     instrument: dmm
 ```
 
+**tests/test_power_board.yaml** (sidecar; both `verify` calls need a limit):
+```yaml
+limits:
+  input_voltage: {low: 4.5, high: 5.5, nominal: 5.0, unit: V}
+  output_voltage: {low: 3.135, high: 3.465, unit: V}
+```
+
 **tests/test_power_board.py:**
 ```python
 class TestPowerBoardProduction:
@@ -244,10 +251,13 @@ class TestPowerBoardProduction:
 
 ## Running Production Tests
 
+A project scaffolded with `testerkit init` already holds `parts/example_part.yaml`. With a second part file beside it, a run cannot pick the part and stops with `parts/ has 2 YAML files (example_part, power_board); pass --part <id-or-path> or --uut-part-number <pn> to choose one.`, so add `--part=power_board` to each command below (or delete the example part).
+
 ```bash
 pytest tests/ \
   --station=bench_1 \
   --fixture=power_board_fixture \
+  --part=power_board \
   --uut-serial=SN12345 \
   --operator="Jane Doe" \
   -v
@@ -258,6 +268,7 @@ With simulation:
 pytest tests/ \
   --station=bench_1 \
   --fixture=power_board_fixture \
+  --part=power_board \
   --mock-instruments \
   --uut-serial=SIM001 \
   -v
@@ -289,7 +300,7 @@ rows = duckdb.sql("""
     SELECT m.name, m.value, m.unit
     FROM read_parquet('data/runs/**/*.parquet', union_by_name=true),
          UNNEST(measurements) AS t(m)
-    WHERE record_type = 'vector'
+    WHERE record_type IN ('step', 'vector')
 """).fetchall()
 for name, value, unit in rows:
     print(f"{name}: {value} {unit}")

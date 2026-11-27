@@ -222,7 +222,7 @@ if __name__ == "__main__":
 
 ## Traceability
 
-Every measurement row records `instrument_role` and, when the instrument has channels, `instrument_channel`. The run records each instrument with `role`, `definition`, `resource_name`, `serial_number`, `model`, `firmware`, calibration fields and a `connected` flag, joined from the instrument asset YAML. For the column layout, see the [parquet schema](../../reference/data/parquet-schema.md).
+A measurement row records `instrument_role` (and `instrument_channel` when the connection names one) when the test iterates `context.connections`; a measurement taken outside that loop has no active connection to name. The run records each instrument with `role`, `definition`, `resource_name`, `serial_number`, `model`, `firmware`, calibration fields and a `connected` flag, joined from the instrument asset YAML. For the column layout, see the [parquet schema](../../reference/data/parquet-schema.md).
 
 ### Instrument Asset Files
 
@@ -269,8 +269,7 @@ instruments:
     # assets/dmm.yaml (id: dmm) is joined here automatically
 ```
 
-`definition:` on the station instrument entry, or `catalog_ref:` in the asset file, points at the catalog
-entry the capability matcher reads — see [catalog schema](../../reference/catalog/schema.md).
+`definition:` on the station instrument entry points at the catalog entry the capability matcher reads — see [catalog schema](../../reference/catalog/schema.md). The matcher reads only the station file's `definition:`. A `catalog_ref:` in the asset file is used only when the station entry has no `definition:`, to find the instrument's driver class and the run's instrument record; the matcher ignores it.
 
 ## Next Steps
 

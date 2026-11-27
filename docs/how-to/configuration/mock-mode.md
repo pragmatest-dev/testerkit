@@ -197,7 +197,7 @@ def test_idn_and_measure(dmm, mocker):
     }.get(cmd, ""))
 ```
 
-Layer ① accepts the same dict-form and callable-form values in `mock_config:`.
+Station `mock_config:` is YAML, so it takes constants, `{nominal, sigma}` noise specs and SCPI-style lookup dicts, but never a callable. Callables belong in `mocker.patch.object` (or Python code).
 
 ## Per-instrument mock on real stations
 

@@ -120,7 +120,7 @@ Returns `None` on the first iteration (no previous context to read from) and whe
 
 ## Resolve a limit by name with `get_limit()`
 
-`context.limits["name"]` returns the raw limit entry as it was written in a marker or sidecar — useful only if you want to inspect what was declared. `context.get_limit("name")` runs the full resolver and gives you back a `Limit` with concrete `low` / `high` / `nominal` numbers, evaluated for the active sweep iteration.
+`context.limits["name"]` returns the raw limit entry as it was written in a marker or sidecar — useful only if you want to inspect what was declared. `context.get_limit("name")` runs the same resolver `verify` uses (marker, sidecar, profile, then the part spec) and gives you back a `Limit` with concrete `low` / `high` / `nominal` numbers, evaluated for the active sweep iteration.
 
 Reach for `get_limit` when test logic needs to *react* to a limit — adaptive sample counts, conditional setup, decision branches:
 

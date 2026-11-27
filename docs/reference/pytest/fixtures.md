@@ -237,13 +237,13 @@ Typed accessors over the YAML / CLI that shaped this run. Each one resolves to i
 
 ### `part` — session
 
-Returns the active `PartDefinition` loaded from `parts/*.yaml` (identity, pins, characteristics), or `None` if no `parts/` directory or no match. For derived limits use the `limits` fixture or `context.get_limit(name)`.
+Returns the active `PartDefinition` loaded from `parts/*.yaml` (identity, pins, characteristics), or `None` if the project has no `parts/` directory. A `--part` id with no matching file, a `--uut-part-number` that matches no part, and a `parts/` directory with several files and no selector each stop the run with a `UsageError`. For derived limits use the `limits` fixture or `context.get_limit(name)`.
 
 Resolution chain (first match wins):
 1. `--part <id-or-path>` — `<id>` looks up `parts/<id>.yaml`; `<path>` is used directly.
 2. `--uut-part-number <pn>` — content match against `part.part_number:` across `parts/*.yaml`.
-3. Single-file fallback when `parts/` holds exactly one part file.
-4. `None`.
+3. Single-file fallback when `parts/` holds exactly one part file. With several part files and neither option above, the fixture raises `pytest.UsageError: parts/ has 2 YAML files (example_part, power_board); pass --part <id-or-path> or --uut-part-number <pn> to choose one.`
+4. `None` when there is no `parts/` directory.
 
 ```python
 def test_spec(part, context, dmm, verify):
@@ -274,7 +274,7 @@ For per-test or per-vector state, use `context` instead.
 
 ### `mock_instruments` — session
 
-Returns `bool`. True when `--mock-instruments` was passed or `TESTERKIT_MOCK_INSTRUMENTS=1` is set. The same flag drives the `instruments` fixture's behavior; tests rarely take it directly except for diagnostic branches.
+Returns `bool`. The first source that is set decides: `--mock-instruments` (True) or `--no-mock-instruments` (False), then the `TESTERKIT_MOCK_INSTRUMENTS` environment variable (`1` is True, any other value False), then `mock_instruments:` in `testerkit.yaml`, then False. The same value drives the `instruments` fixture's behavior; tests rarely take it directly except for diagnostic branches.
 
 ---
 
@@ -316,9 +316,9 @@ When the plugin finds a station YAML at `pytest_configure`, it dynamically regis
 
 ```yaml
 instruments:
-  dmm: keithley_dmm_001
-  psu: keysight_psu_002
-  scope: tek_dpo_003
+  dmm: {type: dmm, driver: pymeasure.instruments.keithley.Keithley2000, resource_name: "GPIB0::16::INSTR"}
+  psu: {type: psu, driver: pymeasure.instruments.keysight.KeysightE36312A, resource_name: "GPIB0::5::INSTR"}
+  scope: {type: scope, mock: true}
 ```
 
 exposes `dmm`, `psu`, and `scope` as fixtures, each returning the connected driver for that role:

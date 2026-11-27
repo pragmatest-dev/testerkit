@@ -191,6 +191,7 @@ erDiagram
         connections any
         retry RetryConfig
         prompts dict
+        runner dict
         tests dict
     }
     TestEntry {
@@ -201,7 +202,7 @@ erDiagram
         connections any
         retry RetryConfig
         prompts dict
-        runner string
+        runner dict
         tests dict
     }
     UUT {

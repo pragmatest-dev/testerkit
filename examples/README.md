@@ -63,9 +63,10 @@ plugin. A few conventions you'll see in every directory:
   in the same directory tree without an import.
 - **`pytest.ini`** — pytest's optional config file. Useful for
   pinning the test directory (`testpaths = tests`), passing default
-  flags (`addopts = ...`), or naming registered markers. None of
-  these examples need one (vanilla has a comment-only file for
-  documentation), but real projects often grow into one. The same
+  flags (`addopts = ...`), or naming registered markers. Most of
+  these examples ship one whose `addopts = --mock-instruments` lets the
+  demo run without hardware (examples 09 and 11 have none), and real
+  projects often grow into one. The same
   config can also live under `[tool.pytest.ini_options]` in
   `pyproject.toml`.
 - **`pyproject.toml`** — Python's standard project file. Lists
