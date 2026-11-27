@@ -65,6 +65,9 @@ def fixture_edit_page(fixture_id: str):
 
     # Get available parts and stations for dropdowns
     part_options = {p["id"]: p.get("name", p["id"]) for p in parts}
+    current_part = fixture_data["part_id"]
+    if current_part and current_part not in part_options:
+        part_options[current_part] = current_part
 
     # Collect all instrument names across all stations
     all_instruments = set()
@@ -73,6 +76,10 @@ def fixture_edit_page(fixture_id: str):
             all_instruments.update(station.instruments.keys())
     default_instruments = ["dmm", "psu", "eload", "scope"]
     instrument_options = sorted(all_instruments) if all_instruments else default_instruments
+    for connection in connections_data.values():
+        used = connection.get("instrument")
+        if used and used not in instrument_options:
+            instrument_options.append(used)
 
     # Reactive state
     form_data = {"fixture": dict(fixture_data), "connections": dict(connections_data)}
@@ -116,9 +123,9 @@ def fixture_edit_page(fixture_id: str):
                         ui.label("Part").classes("text-sm font-medium text-slate-700")
                         ui.select(
                             options=part_options,
-                            value=form_data["fixture"]["part_id"],
+                            value=form_data["fixture"]["part_id"] or None,
                             on_change=lambda e: (
-                                form_data["fixture"].update({"part_id": e.value}),
+                                form_data["fixture"].update({"part_id": e.value or ""}),
                                 saver.trigger() if saver else None,
                             ),
                         ).props("outlined dense").classes("w-full")
@@ -266,7 +273,7 @@ def _render_connection_row(
                     ui.label("Instrument").classes("text-xs text-slate-500")
                     ui.select(
                         options=instrument_options,
-                        value=connection_data.get("instrument", ""),
+                        value=connection_data.get("instrument") or None,
                         on_change=lambda e, cd=connection_data: (
                             cd.update({"instrument": e.value}),
                             saver.trigger() if saver else None,
@@ -372,7 +379,7 @@ def _show_add_connection_dialog(instrument_options: list, on_add: Callable):
                     return
                 name = connection_form.pop("name")
                 # Only include non-empty values
-                data = {k: v for k, v in connection_form.items() if v}
+                data = {"name": name, **{k: v for k, v in connection_form.items() if v}}
                 on_add(name, data)
                 dialog.close()
 

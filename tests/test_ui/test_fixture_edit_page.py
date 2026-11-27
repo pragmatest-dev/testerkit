@@ -1,0 +1,72 @@
+"""Fixture Edit page: Add Connection keeps the name; odd values render, not crash (L1-11)."""
+
+from __future__ import annotations
+
+from asyncio import sleep
+from pathlib import Path
+
+import pytest
+from nicegui import ui
+from nicegui.testing.user_simulation import user_simulation
+
+from testerkit.store import get_fixture
+
+_MAIN = Path(__file__).parent / "fixture_edit_page_main.py"
+
+_STATION = """\
+name: Bench
+instruments:
+  dmm:
+    type: dmm
+    mock: true
+    definition: generic_dmm
+"""
+
+_PART = "name: Board\npart_number: board\n"
+
+
+@pytest.fixture
+def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    monkeypatch.chdir(tmp_path)
+    for folder, name, text in (
+        ("stations", "bench", _STATION),
+        ("parts", "board", _PART),
+    ):
+        (tmp_path / folder).mkdir()
+        (tmp_path / folder / f"{name}.yaml").write_text(text)
+    (tmp_path / "fixtures").mkdir()
+    return tmp_path
+
+
+async def test_add_connection_keeps_name_and_autosaves(project: Path) -> None:
+    (project / "fixtures" / "f1.yaml").write_text("name: F1\npart_id: board\n")
+    async with user_simulation(main_file=_MAIN) as user:
+        await user.open("/fixtures/f1/edit")
+        await user.should_see("Add Connection", retries=50)
+        user.find("Add Connection").click()
+        await user.should_see("Connection Name", retries=50)
+        inputs = list(user.find(kind=ui.input).elements)
+        name_input = next(i for i in inputs if i.props.get("placeholder") == "e.g., vout_measure")
+        name_input.set_value("vout")
+        user.find("Add").click()
+        await user.should_see("vout", retries=50)
+        await sleep(1.6)
+    saved = get_fixture("f1")
+    assert saved is not None
+    assert saved.connections["vout"].name == "vout"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "name: F\n",
+        "name: F\npart_family: not_a_part\n",
+        "name: F\npart_id: board\nconnections:\n  c:\n    name: c\n    instrument: ghost\n",
+    ],
+    ids=["no-part", "family-not-a-part", "instrument-on-no-station"],
+)
+async def test_edit_page_renders_values_outside_the_options(project: Path, text: str) -> None:
+    (project / "fixtures" / "f2.yaml").write_text(text)
+    async with user_simulation(main_file=_MAIN) as user:
+        await user.open("/fixtures/f2/edit")
+        await user.should_see("Fixture Information", retries=50)
