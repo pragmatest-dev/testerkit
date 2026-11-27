@@ -26,7 +26,7 @@ class DesignerState:
 
         # --- Part side ---
         self.part: PartDefinition | None = None
-        self.uut_pins: dict[str, dict] = {}  # pin_key -> {name, net, type, description}
+        self.uut_pins: dict[str, dict] = {}  # pin_key -> {designator, net, type, description}
         self.char_by_pin: dict[str, list[str]] = {}  # pin_key -> [characteristic names]
 
         # --- Instrument side ---
@@ -49,13 +49,13 @@ class DesignerState:
     def add_pin(
         self,
         key: str,
-        name: str,
+        designator: str,
         net: str,
         description: str | None = None,
     ) -> None:
         """Add a new UUT pin."""
         self.uut_pins[key] = {
-            "name": name,
+            "designator": designator,
             "net": net,
             "description": description or "",
         }
@@ -370,11 +370,11 @@ class DesignerState:
         """Generate pin updates for part spec YAML."""
         pins = {}
         for key, pin in self.uut_pins.items():
-            pin_data: dict[str, str] = {"name": pin["name"]}
+            pin_data: dict[str, str] = {"designator": pin["designator"]}
             if pin.get("net"):
                 pin_data["net"] = pin["net"]
-            if pin.get("role") and pin["role"] != "signal":
-                pin_data["role"] = pin["role"]
+            if pin.get("type") and pin["type"] != "signal":
+                pin_data["type"] = pin["type"]
             if pin.get("description"):
                 pin_data["description"] = pin["description"]
             pins[key] = pin_data
@@ -394,9 +394,9 @@ class DesignerState:
         if hasattr(part, "pins") and part.pins:
             for key, pin in part.pins.items():
                 self.uut_pins[key] = {
-                    "name": pin.name,
+                    "designator": pin.designator,
                     "net": pin.net or "",
-                    "role": pin.role.value if hasattr(pin, "role") else "signal",
+                    "type": pin.type.value,
                     "description": pin.description or "",
                 }
 

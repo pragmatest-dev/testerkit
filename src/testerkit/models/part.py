@@ -23,8 +23,11 @@ from typing import Any, Self
 from pydantic import BaseModel, Field, computed_field, model_validator
 from pydantic.json_schema import SkipJsonSchema
 
+from testerkit.config_errors import ConfigError
 from testerkit.models.capability import Capability, SpecBand, band_matches
 from testerkit.utils.ranges import expand_range
+
+_PIN_KEY_REPLACEMENTS = {"name": "designator", "role": "type"}
 
 
 class PinRole(StrEnum):
@@ -46,32 +49,45 @@ class Pin(BaseModel):
     """Physical pin/pad on the UUT (ATML: Port).
 
     Represents a single connection point that can be routed through
-    a fixture to an instrument. The ``role`` field classifies the pin's
+    a fixture to an instrument. The ``type`` field classifies the pin's
     purpose (signal, ground, power, reference) for fixture routing.
 
     Example YAML:
         pins:
           VIN:
-            name: "J1.1"
+            designator: "J1.1"
             net: "VIN_5V"
-            role: power
+            type: power
             description: "5V power input from bench supply"
           VOUT:
-            name: "J1.3"
+            designator: "J1.3"
             net: "VOUT_3V3"
             description: "3.3V regulated output"
           GND:
-            name: "J1.2"
+            designator: "J1.2"
             net: "GND"
-            role: ground
+            type: ground
     """
 
     model_config = {"extra": "forbid"}
 
-    name: str  # Pin designator: "J1.1", "TP5", "U3.14"
+    designator: str  # Pin designator: "J1.1", "TP5", "U3.14"
     net: str | None = None  # Schematic net name
-    role: PinRole = PinRole.SIGNAL  # Pin role for routing
+    type: PinRole = PinRole.SIGNAL  # Pin type for routing
     description: str | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _reject_old_keys(cls, data: Any) -> Any:
+        if isinstance(data, dict):
+            for old, new in _PIN_KEY_REPLACEMENTS.items():
+                if old in data:
+                    raise ConfigError(
+                        field=old,
+                        problem=f"`{old}` is no longer a key here",
+                        fix=f"use `{new}`",
+                    )
+        return data
 
 
 class BusSignal(BaseModel):
@@ -176,6 +192,17 @@ class PartCharacteristic(Capability):
             return expand_range(self.pins)
         return []
 
+    @model_validator(mode="before")
+    @classmethod
+    def _reject_name_key(cls, data: Any) -> Any:
+        if isinstance(data, dict) and "name" in data:
+            raise ConfigError(
+                field="name",
+                problem="`name` is not a key inside a characteristic entry",
+                fix="the entry's key is its name; remove `name:`",
+            )
+        return data
+
     @model_validator(mode="after")
     def validate_physical_interface(self) -> Self:
         """Ensure characteristic is tied to a physical interface.
@@ -266,6 +293,12 @@ class PartDefinition(BaseModel):
 
     # Electrical characteristics
     characteristics: dict[str, PartCharacteristic] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def _default_part_number(self) -> Self:
+        if self.part_number is None:
+            self.part_number = self.id
+        return self
 
     def get_pins_by_net(self, net: str) -> list[str]:
         """Return pin IDs whose net matches the given name."""

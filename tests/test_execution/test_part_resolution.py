@@ -51,7 +51,7 @@ def _make_part_yaml(pytester: pytest.Pytester, name: str, *, part_number: str = 
                   - value: 3.3
             pins:
               TP_VOUT:
-                name: TP1
+                designator: TP1
                 net: VOUT_3V3
             """
         )

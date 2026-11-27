@@ -64,19 +64,19 @@ Use testerkit_project(action="lookup_enum", id="...") to resolve datasheet abbre
 <step id="1.5">
 Extract key information:
 - Part ID, name, description
-- Pin definitions (name, role, net)
+- Pin definitions (designator, type, net)
 - Electrical characteristics (voltage, current, power, timing)
 - Test conditions (temperature, load, input voltage)
 - Performance specs with limits (nominal, min, max, tolerance)
 
-Pin roles: power (supply/output rails), ground (return/reference),
+Pin types: power (supply/output rails), ground (return/reference),
 signal (measured/stimulated, default), reference (voltage ref, not driven).
 </step>
 
 <step id="1.6">
 Show the user:
 1. Part summary with part number, name, datasheet info
-2. Pin table (name, role, net, purpose)
+2. Pin table (designator, type, net, purpose)
 3. Characteristics table (name, function, direction, nominal value, test conditions)
 4. Confidence assessment (0-100%, list any ambiguities or uncertain specs)
 5. A contextual follow-up question specific to what you found

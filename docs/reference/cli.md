@@ -473,6 +473,26 @@ Scaffold a new test file.
 |---|---|---|
 | `NAME` | `text` |  |
 
+### `testerkit part` (group) {#cli-part}
+
+Part definition commands.
+
+#### `testerkit part list` {#cli-part-list}
+
+List part definitions.
+
+| Argument / option | Type | Description |
+|---|---|---|
+| `--json` | `flag` | Output as JSON |
+
+#### `testerkit part show` {#cli-part-show}
+
+Show a resolved part definition (its `base:` chain applied) as YAML.
+
+| Argument / option | Type | Description |
+|---|---|---|
+| `NAME` | `text` |  |
+
 ### `testerkit runs` {#cli-runs}
 
 List recent test runs.

@@ -100,13 +100,17 @@ def _render_pins_tab(pins: list):
     """Render the pins tab."""
     if pins:
         columns = [
-            {"name": "name", "label": "Name", "field": "name", "align": "left"},
+            {"name": "name", "label": "Pin", "field": "name", "align": "left"},
+            {"name": "designator", "label": "Designator", "field": "designator"},
+            {"name": "type", "label": "Type", "field": "type"},
             {"name": "net", "label": "Net", "field": "net"},
             {"name": "description", "label": "Description", "field": "description"},
         ]
         rows = [
             {
                 "name": pin.get("name", ""),
+                "designator": pin.get("designator", ""),
+                "type": pin.get("type", ""),
                 "net": pin.get("net", ""),
                 "description": pin.get("description", ""),
             }

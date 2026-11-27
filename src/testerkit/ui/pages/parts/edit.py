@@ -5,6 +5,7 @@ from collections.abc import Callable
 from nicegui import ui
 
 from testerkit.config_errors import ConfigError
+from testerkit.models.part import PinRole
 from testerkit.ui.shared.components import (
     AutoSaver,
     data_table,
@@ -150,12 +151,18 @@ def _render_pins_tab(form_data: dict, saver: AutoSaver):
 
             if form_data["pins"]:
                 columns = [
-                    {"name": "name", "label": "Name", "field": "name", "align": "left"},
+                    {"name": "name", "label": "Pin", "field": "name", "align": "left"},
+                    {"name": "designator", "label": "Designator", "field": "designator"},
                     {"name": "type", "label": "Type", "field": "type"},
                     {"name": "net", "label": "Net", "field": "net"},
                 ]
                 rows = [
-                    {"name": p.get("name", ""), "type": p.get("type", ""), "net": p.get("net", "")}
+                    {
+                        "name": p.get("name", ""),
+                        "designator": p.get("designator", ""),
+                        "type": p.get("type", ""),
+                        "net": p.get("net", ""),
+                    }
                     for p in form_data["pins"]
                 ]
                 data_table(columns=columns, rows=rows, row_key="name")
@@ -247,16 +254,19 @@ def _labeled_select(label: str, options, value=None, on_change=None):
 
 def _show_add_pin_dialog(on_add: Callable):
     """Show dialog to add a new pin."""
-    pin_form = {"name": "", "type": "signal", "net": ""}
+    pin_form = {"name": "", "designator": "", "type": "signal", "net": ""}
 
     with ui.dialog() as dialog, ui.card().classes("w-96"):
         with ui.card_section():
             ui.label("Add Pin").classes("text-lg font-semibold")
         with ui.card_section().classes("flex flex-col gap-4"):
-            labeled_input("Name", on_change=lambda e: pin_form.update({"name": e.value}))
+            labeled_input("Pin", on_change=lambda e: pin_form.update({"name": e.value}))
+            labeled_input(
+                "Designator", on_change=lambda e: pin_form.update({"designator": e.value})
+            )
             _labeled_select(
                 "Type",
-                options=["signal", "power", "ground", "nc"],
+                options=[t.value for t in PinRole],
                 value="signal",
                 on_change=lambda e: pin_form.update({"type": e.value}),
             )
@@ -265,8 +275,8 @@ def _show_add_pin_dialog(on_add: Callable):
             ui.button("Cancel", on_click=dialog.close).props("flat")
 
             def add():
-                if not pin_form["name"]:
-                    ui.notify("Pin name is required", type="warning")
+                if not pin_form["name"] or not pin_form["designator"]:
+                    ui.notify("Pin and designator are required", type="warning")
                     return
                 on_add(dict(pin_form))
                 dialog.close()

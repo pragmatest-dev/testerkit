@@ -3,17 +3,17 @@ name: Demo 3.3 V Buck Converter
 revision: A
 description: 5 V to 3.3 V buck converter, 500 mA max.
 
-# Pins exposed by the UUT. Each has a human-facing name (PCB label)
+# Pins exposed by the UUT. Each has a designator (PCB label)
 # and a net the fixture can route.
 pins:
   TP_VIN:
-    name: TP1
+    designator: TP1
     net: VIN_5V
   TP_VOUT:
-    name: TP2
+    designator: TP2
     net: VOUT_3V3
   TP_GND:
-    name: TP3
+    designator: TP3
     net: GND
 
 # Characteristics are named specs. Tests reference them by id; limits

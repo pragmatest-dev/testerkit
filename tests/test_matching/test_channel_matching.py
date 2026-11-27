@@ -438,26 +438,26 @@ class TestReadbackFiltering:
 class TestPinRole:
     """Tests for PinRole enum on part Pin model."""
 
-    def test_pin_role_default_signal(self):
-        """Pin role defaults to signal."""
+    def test_pin_type_default_signal(self):
+        """Pin type defaults to signal."""
         from testerkit.models.part import Pin
 
-        pin = Pin(name="TP1")
-        assert pin.role == "signal"
+        pin = Pin(designator="TP1")
+        assert pin.type == "signal"
 
-    def test_pin_role_ground(self):
-        """Pin role can be set to ground."""
+    def test_pin_type_ground(self):
+        """Pin type can be set to ground."""
         from testerkit.models.part import Pin, PinRole
 
-        pin = Pin(name="J1.2", role=PinRole.GROUND)
-        assert pin.role == "ground"
+        pin = Pin(designator="J1.2", type=PinRole.GROUND)
+        assert pin.type == "ground"
 
-    def test_pin_role_power(self):
-        """Pin role can be set to power."""
+    def test_pin_type_power(self):
+        """Pin type can be set to power."""
         from testerkit.models.part import Pin, PinRole
 
-        pin = Pin(name="J1.1", role=PinRole.POWER, net="VIN_5V")
-        assert pin.role == "power"
+        pin = Pin(designator="J1.1", type=PinRole.POWER, net="VIN_5V")
+        assert pin.type == "power"
         assert pin.net == "VIN_5V"
 
 
@@ -619,7 +619,7 @@ class TestDesignerAutoSuggest:
             char_by_pin={},
             part=None,
             instruments=instruments,
-            uut_pins={"TP_VOUT": {"name": "TP2", "net": "VOUT", "role": "signal"}},
+            uut_pins={"TP_VOUT": {"designator": "TP2", "net": "VOUT", "type": "signal"}},
         )
         # Without characteristics, all channels are returned
         assert "psu:1" in compatible
@@ -636,7 +636,56 @@ class TestDesignerAutoSuggest:
             char_by_pin={},
             part=None,
             instruments=instruments,
-            uut_pins={"J1_GND": {"name": "J1.2", "net": "GND", "role": "ground"}},
+            uut_pins={"J1_GND": {"designator": "J1.2", "net": "GND", "type": "ground"}},
         )
         assert "psu:1" in compatible
         assert "dmm:1" in compatible
+
+    def test_auto_match_wires_a_ground_pin_to_an_instrument_lo_terminal(self):
+        """A pin of type ground is wired to the LO terminal of the instrument that
+        serves the signal pin on the same connector."""
+        from testerkit.ui.pages.designer.matching import auto_suggest_connections
+
+        suggestions = auto_suggest_connections(
+            uut_pins={
+                "J1_VOUT": {"designator": "J1.1", "net": "VOUT", "type": "signal"},
+                "J1_GND": {"designator": "J1.2", "net": "GND", "type": "ground"},
+            },
+            char_by_pin={},
+            part=None,
+            instruments=self._make_instruments(),
+            existing={
+                "j1_vout_dmm_1": {
+                    "uut_pin": "J1_VOUT",
+                    "instrument": "dmm",
+                    "channel": "1",
+                    "terminal": "hi",
+                }
+            },
+        )
+
+        wired = [(s["uut_pin"], s["instrument"], s["channel"], s["terminal"]) for s in suggestions]
+        assert wired == [("J1_GND", "dmm", "1", "lo")]
+
+    def test_auto_match_does_not_treat_a_signal_pin_as_ground(self):
+        from testerkit.ui.pages.designer.matching import auto_suggest_connections
+
+        suggestions = auto_suggest_connections(
+            uut_pins={
+                "J1_VOUT": {"designator": "J1.1", "net": "VOUT", "type": "signal"},
+                "J1_AUX": {"designator": "J1.3", "net": "AUX", "type": "signal"},
+            },
+            char_by_pin={},
+            part=None,
+            instruments=self._make_instruments(),
+            existing={
+                "j1_vout_dmm_1": {
+                    "uut_pin": "J1_VOUT",
+                    "instrument": "dmm",
+                    "channel": "1",
+                    "terminal": "hi",
+                }
+            },
+        )
+
+        assert suggestions == []

@@ -155,7 +155,7 @@ class PartContext:
             primary_pin_id = all_pins[0]
             pin = self.part.pins.get(primary_pin_id)
             if pin:
-                result["uut_pin"] = pin.name
+                result["uut_pin"] = pin.designator
                 if pin.net is not None:
                     result["net"] = pin.net
 

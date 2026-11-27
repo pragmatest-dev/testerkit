@@ -301,7 +301,7 @@ def test_band_with_tolerance_pct_and_characteristic(pytester: pytest.Pytester) -
                   - value: 3.3
             pins:
               TP_VOUT:
-                name: TP1
+                designator: TP1
                 net: VOUT_3V3
             """
         )

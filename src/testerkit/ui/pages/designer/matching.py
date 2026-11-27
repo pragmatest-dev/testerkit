@@ -75,7 +75,7 @@ def get_compatible_channels_for_pin(
     Only channels whose capability parameters actually satisfy the requirement
     are included (not all channels on the instrument).
 
-    For ground pins (role == "ground"), returns LO terminals of all channels
+    For ground pins (type == "ground"), returns LO terminals of all channels
     instead of signal-matching channels.
 
     When no characteristic data is available, all channels are returned
@@ -86,7 +86,7 @@ def get_compatible_channels_for_pin(
         char_by_pin: Reverse map from build_pin_characteristic_map().
         part: PartDefinition model (may be None).
         instruments: Dict of role -> {type, driver, capabilities, channels}.
-        uut_pins: Dict of pin_key -> pin data (with role field).
+        uut_pins: Dict of pin_key -> pin data (with type field).
         include_direction: If True, return dict mapping channel to Direction.
 
     Returns:
@@ -94,8 +94,8 @@ def get_compatible_channels_for_pin(
         include_direction=True.
     """
     # Check if this is a ground pin
-    pin_role = _get_pin_role(pin_key, uut_pins)
-    if pin_role == "ground":
+    pin_type = _get_pin_type(pin_key, uut_pins)
+    if pin_type == "ground":
         lo_channels = _get_lo_channels(instruments)
         if include_direction:
             # Ground wiring doesn't have a meaningful direction
@@ -162,10 +162,10 @@ def _get_lo_channels(instruments: dict[str, dict]) -> set[str]:
     return compatible
 
 
-def _get_pin_role(pin_key: str, uut_pins: dict[str, dict] | None) -> str:
-    """Get the role of a pin from the uut_pins dict."""
+def _get_pin_type(pin_key: str, uut_pins: dict[str, dict] | None) -> str:
+    """Get the type of a pin from the uut_pins dict."""
     if uut_pins and pin_key in uut_pins:
-        return uut_pins[pin_key].get("role", "signal")
+        return uut_pins[pin_key].get("type", "signal")
     return "signal"
 
 
@@ -454,7 +454,7 @@ def auto_suggest_connections(
     Phase 3: Remaining pins reported as unmatched (no silent allocation)
 
     Args:
-        uut_pins: Pin key -> pin data dict (includes 'role' field).
+        uut_pins: Pin key -> pin data dict (includes 'type' field).
         char_by_pin: Pin key -> characteristic names.
         part: PartDefinition model.
         instruments: Role -> instrument data dict.
@@ -480,8 +480,8 @@ def auto_suggest_connections(
     for pin_key, pin_data in uut_pins.items():
         if pin_key in connected_pins:
             continue
-        pin_role = pin_data.get("role", "signal")
-        if pin_role == "ground":
+        pin_type = pin_data.get("type", "signal")
+        if pin_type == "ground":
             continue  # Handled in phase 2
 
         # Must have characteristics to match
@@ -564,8 +564,8 @@ def auto_suggest_connections(
     for pin_key, pin_data in uut_pins.items():
         if pin_key in connected_pins:
             continue
-        pin_role = pin_data.get("role", "signal")
-        if pin_role != "ground":
+        pin_type = pin_data.get("type", "signal")
+        if pin_type != "ground":
             continue
 
         # Find instrument channels to wire GND to.

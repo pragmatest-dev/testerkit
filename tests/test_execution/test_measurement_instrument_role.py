@@ -59,7 +59,7 @@ def test_fixture_connection_measurement_reads_back_instrument_role(
                   - value: 3.3
             pins:
               TP_VOUT:
-                name: TP2
+                designator: TP2
                 net: VOUT_3V3
             """
         )

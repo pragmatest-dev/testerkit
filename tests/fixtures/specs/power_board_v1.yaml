@@ -98,18 +98,18 @@ characteristics:
       value: 80
 pins:
   VIN:
-    name: J1.1
+    designator: J1.1
     net: VIN
-    role: power
+    type: power
   VOUT:
-    name: J1.2
+    designator: J1.2
     net: VOUT_3V3
-    role: signal
+    type: signal
   IIN:
-    name: J1.3
+    designator: J1.3
     net: IIN
-    role: signal
+    type: signal
   GND:
-    name: J1.4
+    designator: J1.4
     net: GND
-    role: ground
+    type: ground

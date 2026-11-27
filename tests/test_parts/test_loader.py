@@ -137,10 +137,10 @@ class TestPartNumber:
         assert part.part_number == "BASE-001"
 
     def test_load_part_without_part_number(self):
-        """Test that part_number is None when not specified."""
+        """Test that part_number defaults to the file name when not specified."""
         spec_path = Path(__file__).parent.parent / "fixtures" / "specs" / "power_board_v1.yaml"
         part = load_part(spec_path)
-        assert part.part_number is None
+        assert part.part_number == "power_board_v1"
 
 
 class TestPartInheritance:

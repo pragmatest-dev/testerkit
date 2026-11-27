@@ -554,7 +554,7 @@ def _create_starter_files(path: Path) -> list[str]:
             "description": "Auto-generated example part specification",
             "pins": {
                 "TP_VOUT": {
-                    "name": "TP1",
+                    "designator": "TP1",
                     "net": "VOUT_3V3",
                     "description": "Output voltage test point",
                 },

@@ -34,9 +34,9 @@ name: Demo 3.3 V Buck Converter    # uut_part_number on every run
 revision: A
 
 pins:
-  TP_VIN:  {name: TP1, net: VIN_5V}
-  TP_VOUT: {name: TP2, net: VOUT_3V3}
-  TP_GND:  {name: TP3, net: GND, role: ground}
+  TP_VIN:  {designator: TP1, net: VIN_5V}
+  TP_VOUT: {designator: TP2, net: VOUT_3V3}
+  TP_GND:  {designator: TP3, net: GND, type: ground}
 
 characteristics:
   rail_3v3:

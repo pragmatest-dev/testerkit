@@ -15,13 +15,13 @@ characteristics:
         pct_reading: 5.0
 pins:
   VIN:
-    name: J1.1
+    designator: J1.1
     net: VIN_5V
-    role: power
+    type: power
   GND:
-    name: J1.2
+    designator: J1.2
     net: GND
-    role: ground
+    type: ground
   VOUT:
-    name: J1.3
+    designator: J1.3
     net: VOUT_3V3

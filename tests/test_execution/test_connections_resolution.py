@@ -48,10 +48,10 @@ def _write_part(pytester: pytest.Pytester) -> None:
                   - value: 1.1
             pins:
               TP_VIN:
-                name: TP1
+                designator: TP1
                 net: VIN_5V
               TP_VOUT:
-                name: TP2
+                designator: TP2
                 net: VOUT_3V3
             """
         )
@@ -298,10 +298,10 @@ def _write_two_char_part(pytester: pytest.Pytester) -> None:
                   - value: 0.05
             pins:
               TP_VIN:
-                name: TP1
+                designator: TP1
                 net: VIN_5V
               TP_VOUT:
-                name: TP2
+                designator: TP2
                 net: VOUT_3V3
             """
         )
@@ -579,7 +579,7 @@ def test_per_function_matching_routes_to_correct_connection(
                   - value: 0.05
             pins:
               TP_VOUT:
-                name: TP1
+                designator: TP1
                 net: VOUT_3V3
             """
         )
@@ -658,7 +658,7 @@ def test_function_unset_connection_is_fallback(
                   - value: 3.3
             pins:
               TP_VOUT:
-                name: TP1
+                designator: TP1
                 net: VOUT_3V3
             """
         )

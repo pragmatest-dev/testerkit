@@ -15,6 +15,7 @@ from testerkit.cli import (  # noqa: F401,E402
     instrument,
     mcp_cmd,
     metrics,
+    part,
     project,
     runs,
     schema_cmd,

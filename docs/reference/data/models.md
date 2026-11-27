@@ -351,9 +351,9 @@ Physical pin/pad on the UUT (ATML: Port).
 
 | Field | Type | Default |
 |---|---|---|
-| `name` | `str` | *required* |
+| `designator` | `str` | *required* |
 | `net` | `str \| None` | `None` |
-| `role` | `PinRole` | `PinRole.SIGNAL` |
+| `type` | `PinRole` | `PinRole.SIGNAL` |
 | `description` | `str \| None` | `None` |
 
 #### `BusSignal` {#model-bussignal}

@@ -122,7 +122,7 @@ def test_context_part_resolves_when_loaded(pytester: pytest.Pytester) -> None:
                   - value: 3.3
             pins:
               TP1:
-                name: TP1
+                designator: TP1
             """
         )
     )

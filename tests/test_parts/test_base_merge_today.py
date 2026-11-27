@@ -35,10 +35,10 @@ _BASE = dedent(
             pct_reading: 5.0
     pins:
       VOUT:
-        name: J1.1
+        designator: J1.1
         net: VOUT_NET
       GND:
-        name: J1.2
+        designator: J1.2
         net: GND
     """
 )

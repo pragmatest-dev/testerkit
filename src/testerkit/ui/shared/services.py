@@ -99,7 +99,16 @@ def discover_parts(scan: DefinitionScan[PartDefinition] | None = None) -> list[d
             "name": p.name,
             "description": p.description or "",
             "revision": p.revision or "",
-            "pins": None,
+            "pins": [
+                {
+                    "name": key,
+                    "designator": pin.designator,
+                    "type": pin.type.value,
+                    "net": pin.net or "",
+                    "description": pin.description or "",
+                }
+                for key, pin in p.pins.items()
+            ],
             "characteristics": {
                 name: char.model_dump() for name, char in p.characteristics.items()
             },
@@ -278,7 +287,14 @@ def save_part(part_id: str, part_data: dict) -> None:
     if part_data.get("revision"):
         part_dict["revision"] = part_data["revision"]
     if part_data.get("pins"):
-        part_dict["pins"] = part_data["pins"]
+        part_dict["pins"] = {
+            pin["name"]: {
+                key: pin[key]
+                for key in ("designator", "type", "net", "description")
+                if pin.get(key)
+            }
+            for pin in part_data["pins"]
+        }
 
     part = PartDefinition.model_validate(part_dict)
     store_save_part(part)

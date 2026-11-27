@@ -203,7 +203,7 @@ Do NOT guess field names — if the schema doesn't have it, don't use it.
 - **MeasurementFunction** enum: `{", ".join(mf_values[:10])}`, ...
   (call `testerkit_schema(yaml_type="part")` for full list)
 - **Direction** enum: `{", ".join(dir_values)}`
-- **Pin roles**: `{", ".join(role_values) if role_values else "power, ground, signal, reference"}`
+- **Pin types**:`{", ".join(role_values) if role_values else "power, ground, signal, reference"}`
 
 ## Examples (from examples/)
 

@@ -48,10 +48,10 @@ def show_pin_properties(
 
             # Editable fields
             ui.input(
-                "Name",
-                value=pin.get("name", ""),
+                "Designator",
+                value=pin.get("designator", ""),
                 on_change=lambda e, k=pin_key: _update_pin_field(
-                    state, k, "name", e.value, rebuild
+                    state, k, "designator", e.value, rebuild
                 ),
             ).classes("w-full")
 
@@ -303,7 +303,7 @@ def show_connection_properties(
 
 def show_add_pin_dialog(state: DesignerState, rebuild: Callable) -> None:
     """Show dialog to add a new UUT pin."""
-    form: dict = {"key": "", "name": "", "net": ""}
+    form: dict = {"key": "", "designator": "", "net": ""}
 
     with ui.dialog() as dialog, ui.card().classes("w-96"):
         ui.label("Add UUT Pin").classes("text-lg font-semibold")
@@ -311,7 +311,9 @@ def show_add_pin_dialog(state: DesignerState, rebuild: Callable) -> None:
 
         ui.input("Pin Key", placeholder="e.g. TP_VOUT").classes("w-full").bind_value(form, "key")
 
-        ui.input("Pin Name", placeholder="e.g. TP5").classes("w-full").bind_value(form, "name")
+        ui.input("Designator", placeholder="e.g. TP5").classes("w-full").bind_value(
+            form, "designator"
+        )
 
         ui.input("Net", placeholder="e.g. VOUT_3V3").classes("w-full").bind_value(form, "net")
 
@@ -324,7 +326,7 @@ def show_add_pin_dialog(state: DesignerState, rebuild: Callable) -> None:
                 elif form["key"] in state.uut_pins:
                     ui.notify("Pin key already exists", type="warning")
                 else:
-                    state.add_pin(form["key"], form["name"], form["net"])
+                    state.add_pin(form["key"], form["designator"], form["net"])
                     dialog.close()
                     rebuild()
 
