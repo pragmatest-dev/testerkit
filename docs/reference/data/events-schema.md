@@ -1,6 +1,6 @@
 # Event Log Storage Schema
 
-Every TesterKit event — session start, a measurement, a dialog response — lands in the **event log** as one row in an **Arrow IPC stream file** (`.arrow` extension). These are standard Apache Arrow IPC format files: DuckDB, pandas, Polars, and PyArrow all read them directly without TesterKit.
+Every TesterKit event — session start, a measurement, a dialog response — lands in the **event log** as one row in an **Arrow IPC stream file** (`.arrow` extension). These are standard Apache Arrow IPC format files, so any Arrow reader opens them without TesterKit: read them with PyArrow, then hand the table to pandas, Polars or DuckDB (as below).
 
 This page covers the on-disk layout, the envelope columns every event row carries, and the version stamp. For what each event type carries inside its payload, see [Event types](event-types.md).
 
@@ -14,7 +14,7 @@ This page covers the on-disk layout, the envelope columns every event row carrie
 └── ...
 ```
 
-`{date}` is the UTC date the writer opened its first file for the session (`YYYY-MM-DD`). `{session_id}` is the session UUID; `{pid}` is the OS process ID of the writer. A session with one process — a single `pytest` invocation — produces one filename stem. A multi-process session, such as an orchestrator plus per-site worker processes on a multi-UUT run, produces one file per process, all under the same session and date. No two processes ever write the same file.
+`{date}` is the UTC date (`YYYY-MM-DD`) when the process first wrote an event for the session; every segment of that process stays in the same date folder. `{session_id}` is the session UUID; `{pid}` is the OS process ID of the writer. A session with one process — a single `pytest` invocation — produces one filename stem. A multi-process session, such as an orchestrator plus per-site worker processes on a multi-UUT run, produces one file per process, all under the same session. Each process takes its own date, so a session whose workers start after UTC midnight spans two date folders — glob across dates when you read a whole session. No two processes ever write the same file.
 
 **Segment rotation.** Instead of one file growing without bound, a writer closes the current segment and opens a new numbered one once the segment has accumulated about 10,000 events. Rotation is checked after each flush, so a segment can run over 10,000 by up to one flush batch. A closed segment carries a valid Arrow end-of-stream and is immediately readable. Reading a session's complete event history means reading every segment for every writer PID under that session — not just the first file.
 
@@ -31,7 +31,7 @@ reader = ipc.open_stream(
 )
 table = reader.read_all()
 print(table.schema)
-print(table.to_pandas())
+print(table)
 ```
 
 To query several segments with SQL, read them with PyArrow and register the table with DuckDB:
@@ -90,7 +90,7 @@ Every event row also carries a fixed set of `utf8` columns promoted out of the J
 | `step_path`, `fixture_definition`, `operator_id`, `station_definition` | Other identifiers used to scope a query |
 | `instrument_id`, `node_id` | Present as columns but always null — no event fills them since schema `0.2` |
 | `step_name`, `measurement_name`, `name` | Human-readable names |
-| `role`, `instrument_role` | Instrument role — the same value under two field names, kept for filter compatibility |
+| `role`, `instrument_role` | Instrument role — each event type carries one or the other (`role` on fixture and reservation events, `instrument_role` on measurement, channel and set/configure events); filter on both |
 | `outcome`, `reason`, `format`, `dialog_type`, `response_type` | Small enums used in routine filters |
 
 ## Ordering
