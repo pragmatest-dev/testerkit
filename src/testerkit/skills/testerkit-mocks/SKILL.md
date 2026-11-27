@@ -112,8 +112,9 @@ load time.
 ## Cascade
 
 `testerkit_mocks` entries merge inline → sidecar → profile, last-wins by
-`target` — the same merge rule as `testerkit_limits` and every other TesterKit
-marker field. See `testerkit-profiles` for the full cascade and how a
+`target` — the same rule as `testerkit_limits` and `testerkit_prompts`
+(sweeps stack instead; retry, connections and characteristics take the config
+value over the test's own). See `testerkit-profiles` for the full cascade and how a
 profile can swap mock values per test phase.
 
 ## When to reach for which
