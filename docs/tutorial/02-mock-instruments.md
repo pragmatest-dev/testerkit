@@ -2,12 +2,21 @@
 
 **Goal:** Replace the scaffold's `MagicMock` with a driver class wrapped by TesterKit's `Mock`, so the same fixture runs mocked on a laptop and real on the bench.
 
-Step 1's `conftest.py` returns a `MagicMock` for `dmm` every time. The test never sees a driver class, so there is nothing to swap for hardware. Add a driver class and let `conftest.py` choose.
+Step 1's `conftest.py` returns a `MagicMock` for `dmm` every time. The test never sees a driver class, so there is nothing to swap for hardware. Add a driver class in a `drivers/` folder at the project root and let `conftest.py` choose.
 
 ## Add a driver class
 
+Create `drivers/__init__.py` and `drivers/dmm.py` next to `tests/`:
+
 ```python
-# tests/drivers.py
+# drivers/__init__.py
+from drivers.dmm import DMM
+
+__all__ = ["DMM"]
+```
+
+```python
+# drivers/dmm.py
 class DMM:
     """Placeholder driver. Replace with PyVISA / PyMeasure / a vendor library."""
 
@@ -22,10 +31,23 @@ TesterKit does not ship instrument drivers. Use [PyMeasure](https://pymeasure.re
 
 ## Let `conftest.py` choose
 
+`tests/` is the only folder pytest puts on the import path, so tell pytest to add the project root too. In `pyproject.toml`, add one line under `[tool.pytest.ini_options]`:
+
+```toml
+pythonpath = ["."]
+```
+
+Then edit the scaffold's `tests/conftest.py`: add the imports, and replace only the `dmm` fixture. Keep the `psu` fixture; [step 3](03-fixtures.md) uses it.
+
 ```python
 # tests/conftest.py
+from __future__ import annotations
+
+from unittest.mock import MagicMock
+
 import pytest
 from drivers import DMM
+
 from testerkit import Mock
 
 
@@ -34,6 +56,15 @@ def dmm(mock_instruments) -> DMM:
     if mock_instruments:
         return Mock(DMM, measure_dc_voltage=3.31)
     return DMM(resource="TCPIP::192.168.1.102::INSTR")
+
+
+@pytest.fixture
+def psu() -> MagicMock:
+    """Bench PSU. Replace MagicMock with a real driver."""
+    inst = MagicMock()
+    inst.measure_voltage.return_value = 5.0
+    inst.measure_current.return_value = 0.1
+    return inst
 ```
 
 `mock_instruments` is a fixture from the TesterKit plugin. It is `True` when mock mode is on. `Mock(DMM, measure_dc_voltage=3.31)` returns a stand-in `DMM` whose `measure_dc_voltage()` returns `3.31`. The test from step 1 is unchanged.
@@ -56,7 +87,7 @@ $ pytest -v --no-mock-instruments
 tests/test_example.py::test_rail_within_spec FAILED                      [100%]
 ...
 E       NotImplementedError: talk to the real instrument here
-tests/drivers.py:8: NotImplementedError
+drivers/dmm.py:8: NotImplementedError
 ```
 
 Mock mode resolves in this order, highest first:

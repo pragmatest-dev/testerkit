@@ -98,7 +98,7 @@ Run IDs and timestamps differ on your machine. The operator UI shows the same ru
 testerkit serve    # http://localhost:8000
 ```
 
-Each run is one parquet file under `data/runs/runs/<date>/`, named `<timestamp>_<run id prefix>_<serial>.parquet`. [Query API](../reference/data/query-api.md) covers reading runs from Python.
+`init` also ran `git init` in `my_project/` (pass `--no-git` to skip it). Each run is one parquet file under `data/runs/runs/<date>/`, where `<date>` is the UTC date, named `<timestamp>_<run id prefix>_<serial>.parquet`. [Query API](../reference/data/query-api.md) covers reading runs from Python.
 
 ## Next
 

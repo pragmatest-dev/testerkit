@@ -88,6 +88,9 @@ band that silently detaches from the spec:
 
 ```yaml
 # test limit = the datasheet nominal, tightened by 5%
+# This block lives in the test's sidecar YAML (until sidecars are retired).
+# A direct {low, high, unit} limit also works inline:
+#   @pytest.mark.testerkit_limits(rail_voltage={"low": 3.2, "high": 3.4, "unit": "V"})
 limits:
   rail_voltage: {characteristic: rail_voltage, guardband_pct: 5}
 ```

@@ -22,7 +22,7 @@ tests/test_example.py::test_rail_within_spec PASSED                      [100%]
 | bench | `testerkit init <name> --tier bench` (same as `--starter`) | `stations/starter_station.yaml`, `parts/example_part.yaml`, `fixtures/example_fixture.yaml`, a swept `tests/test_example.py`; `testerkit.yaml` gains `default_station` and `default_fixture` |
 | factory | `testerkit init <name> --tier factory` | accepted; the scaffold does not yet include profiles or a test |
 
-Every scaffold's `testerkit.yaml` carries `data_dir: data`, so first runs stay in the project's own `data/` folder. `testerkit data promote` moves them to the global store later.
+The bringup and bench `testerkit.yaml` files carry `data_dir: data`, so first runs stay in the project's own `data/` folder. `testerkit data promote` moves them to the global store later; it skips runs from the scaffold's example part, station, fixture and serials unless you pass `--include-starter`. A project without `data_dir` (the factory tier, or `init` with neither `--tier` nor `--starter`) writes runs to the global store from the start.
 
 ## Each step is opt-in
 

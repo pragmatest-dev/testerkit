@@ -36,13 +36,13 @@ def test_rail_within_spec(dmm, verify) -> None:
     verify("v_rail", float(dmm.measure_dc_voltage()))
 ```
 
-`dmm` is a mock fixture from `tests/conftest.py`. `verify` comes from the TesterKit plugin for pytest: it records the measurement and checks it against the `v_rail` limit. `testerkit.yaml` sets `data_dir: data` and `mock_instruments: true`, so runs land in `my_project/data/`. Add a station, part and fixture with `--tier bench`; see [Tiers](./docs/concepts/overview/tiers.md).
+`dmm` is a mock fixture from `tests/conftest.py`. `verify` comes from the TesterKit plugin for pytest: it records the measurement and checks it against the `v_rail` limit. `testerkit.yaml` sets `data_dir: data` and `mock_instruments: true`, so each run is a parquet file under `my_project/data/runs/runs/<date>/`. Add a station, part and fixture with `--tier bench`; see [Tiers](./docs/concepts/overview/tiers.md).
 
 ## Learning path
 
 After the first test runs, the recommended progression:
 
-1. **[Tutorial](./docs/tutorial/index.md)** — Twelve short chapters from a first test through continuous production monitoring. Read in order; each builds on the last.
+1. **[Tutorial](./docs/tutorial/index.md)** — Thirteen short chapters from a first test through continuous production monitoring. Read in order; each builds on the last.
 2. **[Examples](./examples/README.md)** — A seven-step learning chain (`01-vanilla` → `07-profiles`), each a diff off the last, plus five standalone topical examples (`08-waveform-evidence` → `12-parallel-sites`) covering evidence, streaming, artifacts, querying, and multi-site. Clone, run, modify.
 3. **[Concepts](./docs/concepts/index.md)** — Reference for the vocabulary: station, fixture, part, sequence, capability, vector.
 

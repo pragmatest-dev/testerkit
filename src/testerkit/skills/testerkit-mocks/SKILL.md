@@ -46,7 +46,7 @@ they solve different problems.
 | Layer | Turns on | Scope | Use it to… |
 |---|---|---|---|
 | Station mock | `--mock-instruments` + `mock_config:` in the station YAML | every instrument, every test | make the whole session bench-less and instant |
-| Per-test mock | `testerkit_mocks` marker (inline / profile) | one fixture attribute, one test | pin an exact return value one test needs |
+| Per-test mock | `testerkit_mocks` marker (inline / sidecar / profile) | one fixture attribute, one test | pin an exact return value one test needs |
 
 ## 1. Station-level mock (bench-less session)
 
@@ -111,7 +111,7 @@ load time.
 
 ## Cascade
 
-`testerkit_mocks` entries merge inline → profile, last-wins by
+`testerkit_mocks` entries merge inline → sidecar → profile, last-wins by
 `target` — the same merge rule as `testerkit_limits` and every other TesterKit
 marker field. See `testerkit-profiles` for the full cascade and how a
 profile can swap mock values per test phase.

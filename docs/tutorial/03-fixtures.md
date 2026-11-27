@@ -4,7 +4,7 @@
 
 The test from step 1 already calls `verify`. This step looks at `verify`, `measure` and `context`, which record each measurement to the run record (see [data stores](../concepts/data/data-stores.md)) without changing how your test reads.
 
-You don't need any new files for this step. The scaffold's `conftest.py` provides the `psu` and `dmm` fixtures, and each test below carries its limit inline.
+You don't need any new files for this step. `tests/conftest.py` from [step 2](02-mock-instruments.md) provides the `psu` and `dmm` fixtures, and each test below carries its limit inline.
 
 ## The fixtures you add
 
@@ -41,7 +41,7 @@ def test_output_voltage(psu, dmm, measure):
     assert 3.2 <= v <= 3.4
 ```
 
-Same control flow, but now there's a measurement recorded in the run record — value, units, limits, and outcome — visible to `testerkit runs`, the operator UI, and any downstream analysis.
+Same control flow, but now there's a measurement recorded in the run record — value, units, limits, and outcome (`done` for `measure`; `verify` records passed or failed) — visible to `testerkit runs`, the operator UI, and any downstream analysis.
 
 ## Skip the assert with `verify`
 
@@ -80,7 +80,7 @@ If a downstream test should skip when an upstream one fails, use `@pytest.mark.d
 
 ## Parametrize is first-class
 
-`@pytest.mark.parametrize` works the way it always does. Add the `context` fixture if you want those parametrize values recorded with the measurement:
+`@pytest.mark.parametrize` works the way it always does, and TesterKit records its values with every measurement in the test:
 
 ```python
 import pytest
@@ -92,7 +92,7 @@ def test_output_voltage(vin, psu, dmm, verify):
            limit={"low": 3.2, "high": 3.4, "unit": "V"})
 ```
 
-Each parametrized `vin` value is recorded as an **input** named `vin` on the measurement (its role is `input` — see [traceability](../how-to/execution/traceability.md)), so you can later query "how did output_voltage track vin?" — inputs are addressable by name and role — without adding extra code to the test.
+Each parametrized `vin` value is recorded as an **input** named `vin` on the measurement (its role is `input` — see [traceability](../how-to/execution/traceability.md)). The test does not need the `context` fixture for this. You can later query "how did output_voltage track vin?" — inputs are addressable by name and role — without adding extra code to the test.
 
 TesterKit also adds a native sweep marker, `@pytest.mark.testerkit_sweeps`, that records the same inputs and supports range expanders (`linspace`, `arange`, `logspace`):
 

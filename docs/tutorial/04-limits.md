@@ -6,14 +6,14 @@ The scaffold's test from step 1 decides pass/fail because a **limit** is attache
 
 ## The limit shape
 
-A limit is a plain dict — same shape inline or on a marker:
+A limit is a plain dict — the same flat shape inline or on a marker:
 
 ```python
 limit = {
     "low": 3.135,    # Minimum acceptable value
     "high": 3.465,   # Maximum acceptable value
     "nominal": 3.3,  # Expected value (optional)
-    "unit": "V",     # Unit of measure
+    "unit": "V",     # Unit of measure (required)
 }
 ```
 
@@ -29,7 +29,7 @@ The dict form is what tutorials and examples use; reach for `Limit(...)` when yo
 
 ## How a measurement is checked
 
-`measure(...)` records a [`Measurement`](../reference/data/models.md#model-measurement) row with the value, units, and limit. `verify(...)` does the same plus raises `AssertionError` on FAIL. Either way, the row carries an `Outcome`:
+`verify(...)` records a [`Measurement`](../reference/data/models.md#model-measurement) row with the value, units, and limit, compares the value to the limit, and raises on FAIL. `measure(...)` records the same row but never compares: its outcome is always `done`, even when you pass a `limit=` (the limit is stored on the row, not checked). Each row carries an `Outcome`:
 
 | Outcome | String value | Meaning |
 |---------|--------------|---------|
@@ -37,9 +37,9 @@ The dict form is what tutorials and examples use; reach for `Limit(...)` when yo
 | `Outcome.FAILED` | `"failed"` | Value outside limits |
 | `Outcome.SKIPPED` | `"skipped"` | Test was skipped |
 | `Outcome.ERRORED` | `"errored"` | Test encountered an error |
-| `Outcome.ABORTED` | `"aborted"` | Run aborted by operator |
-| `Outcome.TERMINATED` | `"terminated"` | Run terminated (keyboard interrupt, signal) |
-| `Outcome.DONE` | `"done"` | Recorded without a limit, or container with no measurements |
+| `Outcome.TERMINATED` | `"terminated"` | Operator stopped the run and cleanup ran (fixtures torn down, safe state reached) |
+| `Outcome.ABORTED` | `"aborted"` | Run ended without cleanup — the rig may not be in a known state; check it by hand |
+| `Outcome.DONE` | `"done"` | Recorded by `measure` (limit or not), or container with no measurements |
 
 A parent step takes the **worst** outcome of its children, ranked `skipped < done < passed < failed < errored < terminated < aborted` (so a parent with one skipped child and one passing child still resolves to `passed`).
 
@@ -106,7 +106,7 @@ Full list:
 
 ## Recording without judging
 
-`measure` records a value without comparing it to a limit — pass no `limit=` and the row carries `Outcome.DONE`:
+`measure` records a value without comparing it to a limit. The row carries `Outcome.DONE` whether or not you pass `limit=`:
 
 ```python
 def test_voltage(dmm, measure):
@@ -126,7 +126,7 @@ For limits that differ by temperature or load, see [condition-indexed bands](../
 - The `testerkit_limits` marker for attaching limits at class or function level
 - The `Outcome` ladder and what each value means
 - The `Comparator` enum for non-`GELE` checks
-- Recording without judging via `measure(no limit)` or a record-only profile
+- Recording without judging via `measure`, which always records `done`, or a record-only profile
 
 ## Continue
 
