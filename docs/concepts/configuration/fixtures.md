@@ -38,7 +38,7 @@ flowchart LR
 
 The fixture is the only piece that changes when you move a board from one bench to another. The part stays the same (it's the device). The station stays the same (it's the bench). The fixture re-maps which pins are on which channels — and every test runs unchanged.
 
-This is also what makes a measurement traceable: every value flows through a named fixture connection (`VOUT`, not `dmm channel 1`), and the recorded measurement row carries the UUT-side pin name and the fixture connection name. Six months later you can ask "which board's `VOUT` was reading 3.5 V?" — the pin name and connection name are the join keys.
+This is also what makes a measurement traceable: every value flows through a named fixture connection (`VOUT`, not `dmm channel 1`), and the recorded measurement row carries the UUT-side pin and, when the test iterates its connections, the fixture connection name. Six months later you can ask "which board's `VOUT` was reading 3.5 V?" — the pin and connection fields are the join keys.
 
 ## When you need a fixture
 
@@ -47,7 +47,7 @@ This is also what makes a measurement traceable: every value flows through a nam
 | One UUT, one bench, you remember which instrument is on which pin | Optional — the `dmm` / `psu` per-role pytest fixtures from your station YAML are enough |
 | Multiple parts on the same bench, or one part across multiple benches | Required — the pin-map is what lets the test code stay portable |
 | Multiple UUTs running in parallel | Required — see [Multi-UUT scaling](#multi-uut-scaling-sites-shared-instruments-switching) |
-| Production traceability — every measurement records its UUT-side pin | Required — the part pin's `name` is recorded as `uut_pin` on the parquet row |
+| Production traceability — every measurement records its UUT-side pin and signal path | Required — the fixture supplies the `fixture_connection`, `instrument_role` and `instrument_channel` fields on the parquet row (see [How a measurement reaches the row](#how-a-measurement-reaches-the-row)) |
 
 For development without any fixture, see [Mock mode](../../how-to/configuration/mock-mode.md) and the per-role auto-fixtures in [TesterKit fixtures](../../reference/pytest/fixtures.md#per-role-auto-fixtures).
 
@@ -68,7 +68,7 @@ Both share the same `FixtureConnection` shape underneath.
 | `part_id` | Specific part this fixture is wired for (preferred) |
 | `part_family` | Or part family — for fixtures that work for multiple parts in a line |
 | `part_revision` | Optional — for fixtures that differ by board revision |
-| `station_types` | Optional — abstract station-type layouts this fixture can wire against. Validated at session start against the active profile's `station_type`. Empty list = "any station". |
+| `station_types` | Optional — abstract station-type layouts this fixture can wire against. For single-UUT fixtures (`connections:`), checked at session start against the active profile's `station_type`. Empty list = "any station". The check does not run for fixtures that use `sites:`. |
 | `uut_resource` | Optional UUT-side connection string (a COM port, USB serial number, etc.) for tests that talk to the UUT directly |
 | `connections` | UUT-pin ↔ instrument-channel pairings. Single-UUT shape. |
 | `sites` | Ordered list of per-UUT-position connections for multi-UUT fixtures. Multi-UUT shape. |
@@ -131,19 +131,29 @@ def test_output_voltage(pins, verify):
     verify("output_voltage", pins["VOUT"].measure_voltage())
 ```
 
-`pins["VIN"]` resolves to the connected `psu` instrument (because the fixture says `VIN → psu`). The test body never sees the channel or instrument details; they are recorded on the measurement row, as described next.
+`pins["VIN"]` returns the `psu` instrument (because the fixture says `VIN → psu`), or a routed proxy when the connection has a [`route`](#switched-routing). The connection's `instrument_channel` is not passed to the driver; the driver call decides what it measures. If two connections name the same `uut_pin`, `pins[...]` uses the last one listed.
 
 ## How a measurement reaches the row
 
-When `verify("output_voltage", pins["VOUT"].measure_voltage())` runs:
+Two paths put fixture fields on the measurement row.
 
-1. `pins["VOUT"]` looks up the fixture connection named `VOUT` → finds `{instrument: dmm, instrument_channel: "CH1"}`.
-2. It finds the `dmm` on the bench and runs `measure_voltage()` on channel `CH1`.
-3. `verify("output_voltage", ...)` matches the measurement name against the characteristic `output_voltage` in the part spec. That characteristic is on pin `VOUT`, so `verify()` finds the fixture connection wired to that pin and records `characteristic=output_voltage`, `fixture_connection=VOUT`, `instrument_channel=CH1`, and `instrument_role=dmm`. `uut_pin` is the part pin's physical `name` (`J1.3` in the [worked example](#worked-example)), not the pin key `VOUT`.
+**Direct `pins[...]` access** — the test above:
 
-The match is by measurement name against the part spec. Calling `pins["VOUT"]` does not by itself mark `VOUT` as the active connection; a measurement name that matches no characteristic gets none of these fields.
+1. `pins["VOUT"]` returns the `dmm` instrument. Its `measure_voltage()` runs on the driver you configured.
+2. `verify("output_voltage", ...)` matches the measurement name against the characteristic `output_voltage` in the part spec. That characteristic is on pin `VOUT`, so the row records `characteristic=output_voltage` and `uut_pin=J1.3` — the part pin's physical `name` (see the [worked example](#worked-example)), not the pin key `VOUT`.
 
-That auto-population is the traceability payoff: tests stay clean, parquet rows know exactly which signal path each measurement came through.
+On this path the row does **not** get `fixture_connection`, `instrument_channel` or `instrument_role`. A measurement name that matches no characteristic gets none of the fields.
+
+**Iterating connections** — a test bound with the [`testerkit_characteristics` / `testerkit_connections`](../../reference/pytest/markers.md#testerkit_characteristics) markers loops over the fixture connections through the [`connections` pytest fixture](../../reference/pytest/fixtures.md#connections-function) (or `context.connections`). Inside each iteration the row records `fixture_connection`, `instrument_role`, `instrument_channel`, `instrument_terminal` and `net` from that connection, and `uut_pin` is the connection's `uut_pin` value (the pin key, e.g. `VOUT`), not the part pin's `name`:
+
+```python
+@pytest.mark.testerkit_characteristics(["output_voltage"])
+def test_per_pin(connections, dmm, verify):
+    for conn in connections:
+        verify("output_voltage", dmm.measure_voltage())
+```
+
+That is the traceability payoff: parquet rows know which signal path each measurement came through when the test iterates its connections.
 
 ## Routing one pin to different instruments by measurement
 
@@ -164,9 +174,7 @@ connections:
     instrument_channel: "1"
 ```
 
-A test asking for `VOUT` with no function context falls back to first-match by pin. A test bound to a specific characteristic (via `testerkit_characteristics`) picks the connection whose `function` matches.
-
-When `function` is unset, the first connection for that pin is used.
+`pins["VOUT"]` does not look at `function`; it uses the last connection listed for that pin. Function matching happens when a test iterates `connections` under `testerkit_characteristics`: the connection whose `function` matches the characteristic is used, first match wins.
 
 ## Multi-UUT scaling: sites, shared instruments, switching
 
@@ -205,7 +213,7 @@ TesterKit runs each site in parallel; each site's test sees only its own connect
 
 `name:` is an optional human label ("left", "right") for a site that otherwise has no identity beyond its index — it's frozen onto every row that site produces, so renaming a site in the fixture YAML later doesn't change what a historical run's rows say. Fixture loading rejects a bare-integer name (`name: "1"`) with a clear error: `--site` and `--uut-serials` resolve a token as an index first and a name second, so a numeric name would be unreachable (shadowed by the index it looks like) rather than silently wrong. Use a non-numeric label (`"S1"`, `"pos1"`) if you need a silkscreen-style number.
 
-Per-site `uut_resource` overrides the fixture-level value. See [Multi-UUT testing](../../how-to/execution/multi-uut-testing.md) for the operational guide — CLI serial assignment, per-site parquet columns, and the events that carry `site_index` / `site_name`.
+Each site carries its own `uut_resource`; a site that omits it has none (the fixture-level value is not inherited). A `sites:` list with one entry is not treated as multi-site and `pins[...]` fails on it — use `connections:` for a single site. See [Multi-UUT testing](../../how-to/execution/multi-uut-testing.md) for the operational guide — CLI serial assignment, per-site parquet columns, and the events that carry `site_index` / `site_name`.
 
 ### Shared instruments
 
@@ -243,7 +251,7 @@ pytest tests/ \
   --uut-serial=SN001
 ```
 
-The fixture's `part_id` / `part_family` are scoping fields — the resolver uses them to pick the right fixture when multiple are present, but the plugin does not currently cross-check them against the active part spec.
+The fixture is selected in this order: `--fixture`, the profile's `fixture:` field, the project's `default_fixture`, then the only file in `fixtures/` if there is exactly one. The fixture's `part_id` / `part_family` do not take part in selection and are not cross-checked against the active part spec.
 
 ## Worked example
 
@@ -273,11 +281,11 @@ name: "Bench 1"
 instruments:
   psu:
     type: psu
-    driver: pymeasure.instruments.keysight.KeysightE36312A
+    driver: drivers.my_psu.MyPsu        # your own driver class
     resource: "GPIB0::5::INSTR"
   dmm:
     type: dmm
-    driver: pymeasure.instruments.keysight.Keysight34461A
+    driver: drivers.my_dmm.MyDmm        # your own driver class
     resource: "TCPIP::192.168.1.100::INSTR"
 ```
 
@@ -319,7 +327,7 @@ pytest tests/ \
   --uut-serial=SN001
 ```
 
-The recorded measurement row carries `characteristic=output_voltage` (from the part spec, by matching the measurement name), `uut_pin=J1.3` (the `name` of pin `VOUT` in the part), and `fixture_connection=VOUT`, `instrument_role=dmm` (from the fixture connection wired to that pin).
+The recorded measurement row carries `characteristic=output_voltage` (from the part spec, by matching the measurement name) and `uut_pin=J1.3` (the `name` of pin `VOUT` in the part). `fixture_connection`, `instrument_role` and `instrument_channel` are filled when the test iterates `connections`, as shown in [How a measurement reaches the row](#how-a-measurement-reaches-the-row).
 
 ## See also
 
