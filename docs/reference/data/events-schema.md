@@ -75,7 +75,8 @@ Every event row also carries a fixed set of `utf8` columns promoted out of the J
 |--------|---------|
 | `file_id`, `dialog_id`, `channel_id` | Pairing IDs — an "opened" event and its matching "closed"/"responded" event share the same value |
 | `uut_serial_number`, `station_hostname` | The identifiers an operator actually filters by |
-| `instrument_id`, `node_id`, `step_path`, `fixture_id`, `operator_id`, `station_id` | Other identifiers used to scope a query |
+| `step_path`, `fixture_definition`, `operator_id`, `station_definition` | Other identifiers used to scope a query |
+| `instrument_id`, `node_id` | Present as columns but always null — no event fills them since schema `0.2` |
 | `step_name`, `measurement_name`, `name` | Human-readable names |
 | `role`, `instrument_role` | Instrument role — the same value under two field names, kept for filter compatibility |
 | `outcome`, `reason`, `format`, `dialog_type`, `response_type` | Small enums used in routine filters |
@@ -91,7 +92,7 @@ Each `.arrow` file carries two keys in its Arrow schema metadata:
 | Key | Description |
 |-----|-------------|
 | `schema_version` | Version of the envelope — the column layout described above. Current: `"0.1"` |
-| `event_catalog_version` | Version of the event payload catalog — the set of `event_type` values and what each carries inside `json`. Current: `"0.1"` |
+| `event_catalog_version` | Version of the event payload catalog — the set of `event_type` values and what each carries inside `json`. Current: `"0.2"` |
 
 These two version numbers move independently. A new event type, or a new field on an existing event type, is a catalog change — it rides inside `json`, additive — not an envelope change. The envelope only changes when the column layout itself changes.
 
@@ -106,7 +107,7 @@ reader = ipc.open_stream(
 )
 meta = reader.schema.metadata
 print(meta[b"schema_version"])           # b"0.1"
-print(meta[b"event_catalog_version"])    # b"0.1"
+print(meta[b"event_catalog_version"])    # b"0.2"
 ```
 
 A file with no `schema_version` stamp, or a stamp TesterKit doesn't recognize, is skipped rather than blocking the rest of the log — one bad or unstamped file never stalls ingestion of the good ones. Regenerate an unstamped file if you need its events read.

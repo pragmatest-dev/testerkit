@@ -128,7 +128,7 @@ For tests where rewriting the assertion to use `verify` isn't worth it but you s
 from testerkit import TesterKitClient
 
 client = TesterKitClient()
-run = client.start_run(uut_serial="SN001", station_id="bench_1", test_phase="production")
+run = client.start_run(uut_serial="SN001", station_definition="bench_1", test_phase="production")
 
 with run.step("voltage_check") as step:
     voltage = your_existing_measure_function()
@@ -296,7 +296,7 @@ If `testerkit runs` is empty, the session likely didn't finish cleanly — a kil
 | Mock-mode CI without changing test bodies | Per-test `mock_config` setpoints for the simulated bench |
 | Operator UI, MCP tools, HTTP API on the same data | Nothing — they read the same parquet |
 | Spec-driven limits (limits move from test code to part YAML) | Authoring `parts/<id>.yaml` |
-| Capability matching (which station can run this part) | A `catalog/<vendor>/<model>.yaml` per instrument model |
+| Capability matching (which station can run this part) | An `instruments/<vendor>/<model>.yaml` per instrument model |
 
 Pick what you need. The plugin doesn't force any of it — without YAMLs, you still get plain pytest with no platform features active.
 

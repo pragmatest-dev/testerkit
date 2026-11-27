@@ -12,7 +12,6 @@ Define your test station (the bench where you test). The `driver:` value points 
 
 ```yaml
 # stations/bench_1.yaml
-id: bench_1
 name: "Production Bench 1"
 location: "Lab A, Position 1"
 
@@ -165,7 +164,7 @@ testerkit station init
 |---------|-------|-----|
 | `No module named 'pymeasure.instruments...'` | Driver package not installed. TesterKit falls back to raw PyVISA. | `pip install pymeasure` (or `uv add pymeasure`). Verify the full import path in `driver:`. |
 | Instrument not responding / timeout | PyVISA can't reach the instrument | Verify resource string with `testerkit discover`. Check network / GPIB cables. |
-| `instrument identity mismatch` warning | Instrument serial or model doesn't match the asset YAML | Open `instruments/<instrument-id>.yaml` (filename is the instrument ID — e.g. `dmm_MY12345.yaml`, not the station role) and update the manufacturer / model / serial fields, or accept the mismatch during development. |
+| `instrument identity mismatch` warning | Instrument serial or model doesn't match the asset YAML | Open `assets/<instrument-id>.yaml` (filename is the instrument ID — e.g. `dmm_MY12345.yaml`, not the station role) and update the manufacturer / model / serial fields, or accept the mismatch during development. |
 | `CALIBRATION EXPIRED` warning | Cal due date has passed in the instrument asset YAML | Update the `calibration.due_date` field, or accept the warning for development. |
 | Mock-mode results stamped as `development` even though you asked for `--test-phase=validation` | When `--mock-instruments` is on, the platform silently demotes `test_phase` to `development` on the result rows. The run still passes; the data is just tagged as dev. | This is by design — mock data shouldn't pollute validation metrics. Run against real hardware (drop `--mock-instruments`) to keep `validation` in the data. |
 | Fixture `psu` not found (or any role) | Station not loaded, or role not defined | Check `--station` flag points to the right file. Verify the role exists in your station YAML. |
@@ -174,7 +173,6 @@ testerkit station init
 
 **stations/bench_1.yaml:**
 ```yaml
-id: bench_1
 name: "Production Bench 1"
 location: "Lab A"
 

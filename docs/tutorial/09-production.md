@@ -33,7 +33,6 @@ A fixture maps UUT pins to station instruments:
 
 ```yaml
 # fixtures/power_board_fixture.yaml
-id: power_board_fixture
 name: "Power Board Test Fixture"
 part_id: power_board
 
@@ -181,7 +180,6 @@ A test class runs its methods in definition order. To order tests across multipl
 
 **parts/power_board.yaml:**
 ```yaml
-id: power_board
 name: "5V to 3.3V Converter"
 
 pins:
@@ -202,7 +200,6 @@ characteristics:
 
 **stations/bench_1.yaml:**
 ```yaml
-id: bench_1
 name: "Production Bench 1"
 
 instruments:
@@ -220,7 +217,6 @@ instruments:
 
 **fixtures/power_board_fixture.yaml:**
 ```yaml
-id: power_board_fixture
 part_id: power_board
 
 connections:
@@ -350,7 +346,7 @@ testerkit data promote
 This:
 
 - Walks your project-local `data/runs/runs/*/*.parquet`
-- **Skips** runs that match starter sentinels (`part_id: example_part`, `uut_serial_number: STARTER001`, etc.) — the throwaway scaffolding you ran while learning
+- **Skips** runs that match starter sentinels (`part_definition: example_part`, `uut_serial_number: STARTER001`, etc.) — the throwaway scaffolding you ran while learning
 - Copies the rest into the global store (`~/.local/share/testerkit/data/` on Linux; platformdirs equivalents on Mac/Windows)
 - Removes the `data_dir:` override from your `testerkit.yaml` so future runs go straight to the global store
 

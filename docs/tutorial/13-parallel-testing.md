@@ -19,7 +19,6 @@ A single-UUT fixture wires `connections:` directly. A multi-UUT fixture replaces
 
 ```yaml
 # fixtures/dual_site_bench.yaml
-id: dual_site_bench
 name: Dual-Site Bench Fixture
 description: >-
   Two-UUT parallel fixture â€” left/right sites share the bench's psu
@@ -71,7 +70,6 @@ The station YAML declares `psu` and `dmm` exactly as a single-UUT bench would â€
 
 ```yaml
 # stations/bench_dual.yaml
-id: bench_dual
 name: Dual-Site Bench
 station_type: bench
 instruments:

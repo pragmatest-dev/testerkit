@@ -15,11 +15,10 @@ These fields attach to each individual measurement. They come from the `verify` 
 | `measurement_unit` | Unit string | `"V"` |
 | `measurement_outcome` | Pass / fail verdict | `"passed"` |
 | `uut_pin` | UUT pin the measurement was taken at | `"J1.3"`, `"TP_VOUT"` |
-| `instrument_name` | Station-config logical name for the instrument | `"dmm"`, `"dmm_main"` |
-| `instrument_resource` | VISA address or connection string | `"TCPIP::192.168.1.100::INSTR"` |
+| `instrument_role` | Station-config role name of the instrument | `"dmm"`, `"dmm_main"` |
 | `instrument_channel` | Channel on the instrument | `"CH1"`, `"ai0"` |
 | `fixture_connection` | Fixture connection name | `"VOUT"`, `"VIN_SENSE"` |
-| `characteristic_id` | Part-spec characteristic key | `"output_voltage"` |
+| `characteristic` | Part-spec characteristic key | `"output_voltage"` |
 | `spec_ref` | Spec reference string | `"output_voltage @ tolerance_pct=5"` |
 | `limit_low` | Lower limit | `3.135` |
 | `limit_high` | Upper limit | `3.465` |
@@ -28,7 +27,7 @@ These fields attach to each individual measurement. They come from the `verify` 
 
 ### Stimulus inputs and environmental readings
 
-Values recorded with `context.configure()` (stimulus) and `context.observe()` (environmental readings) are stored in the parquet `inputs` and `outputs` nested columns. Each entry carries `name`, `value`, `unit`, and `uut_pin`. Instrument identity (`instrument_name`, `instrument_resource`) lives on the measurement row, not on each entry.
+Values recorded with `context.configure()` (stimulus) and `context.observe()` (environmental readings) are stored in the parquet `inputs` and `outputs` nested columns. Each entry carries `name`, `value`, `unit`, and `uut_pin`. The instrument's `instrument_role` lives on the measurement row, not on each entry; its VISA address is `resource_name` on the run's `instruments` entry for that role.
 
 Values from `configure()` land in the `inputs` lane and `observe()` in the `outputs` lane — nested columns on the measurement row. To query them flattened, see [the querying section below](#from-the-duckdb-query-api). For the full at-rest column layout, see the [Parquet schema reference](../../reference/data/parquet-schema.md).
 
@@ -40,19 +39,19 @@ Every measurement row also carries the run's context fields — `uut_serial_numb
 
 ### Automatic (via `verify` with fixture connections)
 
-When your test uses `context.connections` or declares `@pytest.mark.testerkit_characteristics`, `verify` stamps `uut_pin` and `characteristic_id` automatically from the active connection.
+When your test uses `context.connections` or declares `@pytest.mark.testerkit_characteristics`, `verify` stamps `uut_pin` and `characteristic` automatically from the active connection.
 
 ```python
 @pytest.mark.testerkit_characteristics(["rail_3v3", "rail_5v"])
 def test_all_rails(self, context, dmm, verify):
     for conn in context.connections:
         verify("voltage", dmm.measure_dc_voltage())
-        # uut_pin and characteristic_id are stamped from conn
+        # uut_pin and characteristic are stamped from conn
 ```
 
-### How `uut_pin` and `instrument_name` are stamped
+### How `uut_pin` and `instrument_role` are stamped
 
-`verify` does not accept `uut_pin`, `instrument_name`, or `instrument_channel` as arguments. These fields are stamped automatically from the active part-spec characteristic and the active fixture connection — the same `@pytest.mark.testerkit_characteristics` / `@pytest.mark.testerkit_connections` binding shown in the section above.
+`verify` does not accept `uut_pin`, `instrument_role`, or `instrument_channel` as arguments. These fields are stamped automatically from the active part-spec characteristic and the active fixture connection — the same `@pytest.mark.testerkit_characteristics` / `@pytest.mark.testerkit_connections` binding shown in the section above.
 
 To control which pin and instrument appear on the measurement row, use the marker to select the right connection before calling `verify`. There is no hand-stamp path for these fields.
 
@@ -151,20 +150,20 @@ df = pd.read_csv("reports/abc12345.csv")
 j1_3 = df[df["uut_pin"] == "J1.3"]
 
 # Filter by instrument
-dmm_rows = df[df["instrument_name"] == "dmm_main"]
+dmm_rows = df[df["instrument_role"] == "dmm_main"]
 
 # Find failures at a specific stimulus condition
 # (assuming you recorded vin via context.configure("vin", ...))
 failures = df[(df["outcome"] == "failed") & (df["input_vin"] == 12.0)]
 ```
 
-Key CSV columns: `measurement_name`, `value`, `unit`, `outcome`, `uut_pin`, `instrument_name`, `spec_ref`, `characteristic_id`, `limit_low`, `limit_high`, `limit_comparator`, `uut_serial_number`, `step_name`. Dynamic inputs appear as `input_{name}` and dynamic outputs as `output_{name}`.
+Key CSV columns: `measurement_name`, `value`, `unit`, `outcome`, `uut_pin`, `instrument_role`, `spec_ref`, `characteristic`, `limit_low`, `limit_high`, `limit_comparator`, `uut_serial_number`, `step_name`. Dynamic inputs appear as `input_{name}` and dynamic outputs as `output_{name}`.
 
 The CSV export drops the `measurement_` prefix relative to the DuckDB column names: `measurement_outcome` in DuckDB becomes `outcome` in CSV, and `measurement_value` becomes `value`.
 
 ### From the DuckDB query API
 
-For cross-run analytics, use `MeasurementsQuery`. The `measurements` view exposes fixed columns (`measurement_name`, `measurement_value`, `measurement_outcome`, `uut_pin`, `instrument_name`, etc.) directly. Input and output fields from `configure()` and `observe()` are accessed via `FieldRef`:
+For cross-run analytics, use `MeasurementsQuery`. The `measurements` view exposes fixed columns (`measurement_name`, `measurement_value`, `measurement_outcome`, `uut_pin`, `instrument_role`, etc.) directly. Input and output fields from `configure()` and `observe()` are accessed via `FieldRef`:
 
 ```python
 from testerkit.analysis.measurements_query import MeasurementsQuery
@@ -196,7 +195,7 @@ SELECT
     uut_serial_number,
     measurement_name,
     measurement_value,
-    instrument_name,
+    instrument_role,
     uut_pin,
     spec_ref
 FROM measurements
@@ -231,11 +230,11 @@ flowchart LR
     sta["Station config\n(station.yaml)"]
     res["Physical instrument\n(VISA address)"]
 
-    meas -- spec_ref / characteristic_id --> spec
+    meas -- spec_ref / characteristic --> spec
     meas -- uut_pin --> pin
     meas -- fixture_connection --> fix
-    meas -- instrument_name --> sta
-    meas -- instrument_resource --> res
+    meas -- instrument_role --> sta
+    sta -- resource_name --> res
 
     inputs["inputs lane\n(configure())"]
     outputs["outputs lane\n(observe())"]
@@ -248,5 +247,5 @@ flowchart LR
 
 - [Read and write the test context](test-context.md) — `configure()`, `observe()`, and how inputs and outputs land on measurement rows
 - [Test limits](limits.md) — comparator shapes, condition-indexed bands
-- [Spec-driven testing](spec-driven-testing.md) — `characteristic_id` and `spec_ref` from the part YAML
+- [Spec-driven testing](spec-driven-testing.md) — `characteristic` and `spec_ref` from the part YAML
 - [Parquet schema reference](../../reference/data/parquet-schema.md) — complete column definitions for the at-rest format

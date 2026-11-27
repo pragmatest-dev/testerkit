@@ -86,12 +86,12 @@ Two read-only calls tell you what to ask the others, and neither takes a time wi
 
   ```json
   {"step_path": "vout/regulation", "measurement_name": "v_out",
-   "characteristic_id": null, "uut_pin": null,
+   "characteristic": null, "uut_pin": null,
    "uut_part_number": "PN-100", "station_hostname": "bench-2"}
   ```
 
-  A measurement seen on two parts and two stations comes back as four rows. Pass `step_path`, `measurement_name`, `characteristic_id` and `uut_pin` from a row to the calls below.
-- `testerkit_input_sets` takes `step_path`, `measurement_name`, and optionally `characteristic_id` and `uut_pin` (matched exactly, null included, as below). It returns one row per input set seen on that measurement: the `input_set_code` a cell carries, and `input_set`, the full set as JSON text. Decode it with `json.loads`. Each entry has `name`, `uut_pin`, `unit`, `value_type` and the value in the field that matches it: `value_int`, `value_double`, `value_bool`, `value_text`, `value_timestamp` or `value_json`. For `vin=5 V` recorded as the integer `5`, `value_type` is `scalar:int` and `value_int` holds `5`; recorded as `5.0`, it is `scalar:float` in `value_double`. See [`MeasurementsQuery.input_sets`](../../reference/data/query-api.md#measurementsquery-input_sets).
+  A measurement seen on two parts and two stations comes back as four rows. Pass `step_path`, `measurement_name`, `characteristic` and `uut_pin` from a row to the calls below.
+- `testerkit_input_sets` takes `step_path`, `measurement_name`, and optionally `characteristic` and `uut_pin` (matched exactly, null included, as below). It returns one row per input set seen on that measurement: the `input_set_code` a cell carries, and `input_set`, the full set as JSON text. Decode it with `json.loads`. Each entry has `name`, `uut_pin`, `unit`, `value_type` and the value in the field that matches it: `value_int`, `value_double`, `value_bool`, `value_text`, `value_timestamp` or `value_json`. For `vin=5 V` recorded as the integer `5`, `value_type` is `scalar:int` and `value_int` holds `5`; recorded as `5.0`, it is `scalar:float` in `value_double`. See [`MeasurementsQuery.input_sets`](../../reference/data/query-api.md#measurementsquery-input_sets).
 
 Because these two discovery calls cover all time, an identity can return an empty `data` from the cells calls when `since` is recent: nothing was measured in that window.
 
@@ -103,16 +103,16 @@ Because these two discovery calls cover all time, an identity can return an empt
 
 `testerkit_input_set_values` also requires `input_set_code`, and takes `day` to narrow to one station day of the window.
 
-`characteristic_id` (the part-spec characteristic the measurement verifies, see [traceability](../execution/traceability.md)) and `uut_pin` (the part pin it was taken at, see [fixtures](../../concepts/configuration/fixtures.md)) match exactly: leave them out and you match only measurements that have none, not any. The same exact match applies to `testerkit_input_sets`. The three calls apply no default phase filter: leave out `test_phase`, or pass `[]`, to include every phase, or pass a list such as `["production", "validation"]`. The window and these filters narrow the cells you get back; they are the same for all three calls, so build them once, but leave `test_phase` out of the arguments you reuse for a drill-down: alongside `cell`, any `test_phase`, even `[]`, is an error.
+`characteristic` (the part-spec characteristic the measurement verifies, see [traceability](../execution/traceability.md)) and `uut_pin` (the part pin it was taken at, see [fixtures](../../concepts/configuration/fixtures.md)) match exactly: leave them out and you match only measurements that have none, not any. The same exact match applies to `testerkit_input_sets`. The three calls apply no default phase filter: leave out `test_phase`, or pass `[]`, to include every phase, or pass a list such as `["production", "validation"]`. The window and these filters narrow the cells you get back; they are the same for all three calls, so build them once, but leave `test_phase` out of the arguments you reuse for a drill-down: alongside `cell`, any `test_phase`, even `[]`, is an error.
 
-The five calls return `{"data": [...]}`; the separate [`testerkit_station_day_label`](#station-days-and-the-day-label) returns `{"data": {"label": ...}}`. The cells, days and values calls return `{"error": "..."}` instead for bad arguments (a malformed `since`, an `include` entry with a measurement role), so check for `error` before you read `data`. A `since` later than `until` is not an error: `data` is empty. An empty `data` list means nothing matched: check `characteristic_id`, `uut_pin` and the window first.
+The five calls return `{"data": [...]}`; the separate [`testerkit_station_day_label`](#station-days-and-the-day-label) returns `{"data": {"label": ...}}`. The cells, days and values calls return `{"error": "..."}` instead for bad arguments (a malformed `since`, an `include` entry with a measurement role), so check for `error` before you read `data`. A `since` later than `until` is not an error: `data` is empty. An empty `data` list means nothing matched: check `characteristic`, `uut_pin` and the window first.
 
 One cell, as `testerkit_input_set_cells` returns it (a cell with no limits has `null` for all three limit fields; no part, station, phase or outcome is `null` too):
 
 ```json
 {
   "step_path": "vout/regulation", "measurement_name": "v_out",
-  "characteristic_id": null, "uut_pin": null,
+  "characteristic": null, "uut_pin": null,
   "input_set_code": "3f9c1a7e5b2d4c80",
   "uut_part_number": "PN-100", "station_hostname": "bench-2", "test_phase": "production",
   "measurement_outcome": "failed", "attempt": "final",
@@ -202,8 +202,8 @@ testerkit_project(action="read", path="template:test", project=project)
 
 **Entity types depend on the action:**
 
-- `list` / `get` accept: `station`, `part`, `fixture`, `catalog`, `instrument_asset`, `run`
-- `save` accepts: `station`, `part`, `fixture`, `catalog`, `instrument_asset`, `test`
+- `list` / `get` accept: `station`, `part`, `fixture`, `instrument`, `asset`, `run`
+- `save` accepts: `station`, `part`, `fixture`, `instrument`, `asset`, `test`
 
 `test` is save-only; `run` is read-only. `project` is not a type — it's the path argument every other call passes.
 

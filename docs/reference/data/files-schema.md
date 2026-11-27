@@ -50,20 +50,20 @@ Each artifact's sidecar is a JSON file named `{filename}.meta.json`, written ato
 
 | Field | Type | Description |
 |-------|------|-------------|
-| `schema_version` | string | Format version of this sidecar. Current: `"0.1"`. |
+| `schema_version` | string | Format version of this sidecar. Current: `"0.2"`. |
 | `mime` | string | MIME type of the artifact (see [MIME convention](#mime-convention)). |
 | `extension` | string | File extension on disk, including the dot (e.g. `.npz`, `.bin`, `.json`). |
 | `size_bytes` | integer | Byte size of the artifact after writing. Read back from the backend after the atomic publish so it reflects the actual stored size, not a pre-write estimate. |
 | `attributes` | object | User-supplied metadata bag. Keys and values are arbitrary. Empty object `{}` when no attributes were passed. |
 | `instrument_role` | string | Station-config instrument role that produced the artifact (e.g. `"scope"`, `"psu"`). Empty string when not applicable. Populated on the FileStore fallback path when a waveform or channel-shaped value is routed here because no ChannelStore is wired. |
-| `resource` | string | VISA or network resource string for the instrument paired with `instrument_role`. Empty string when not applicable. |
+| `instrument_resource_name` | string | VISA or network resource string for the instrument paired with `instrument_role`. Empty string when not applicable. |
 | `run_id` | string or null | UUID of the run that produced this artifact. `null` for writes outside a run. Persisted so the catalog can filter by run and a daemon restart can rebuild its index from sidecars alone. |
 
 Example sidecar:
 
 ```json
 {
-  "schema_version": "0.1",
+  "schema_version": "0.2",
   "mime": "application/x-numpy-npz",
   "extension": ".npz",
   "size_bytes": 4096,
@@ -72,14 +72,14 @@ Example sidecar:
     "scale_v_div": 0.5
   },
   "instrument_role": "scope",
-  "resource": "USB0::0x0957::0x1799::MY12345678::INSTR",
+  "instrument_resource_name": "USB0::0x0957::0x1799::MY12345678::INSTR",
   "run_id": "3f6b1a2c-0d4e-4f8a-b2c7-1e3d5a7f9b0e"
 }
 ```
 
 ### `schema_version`
 
-`schema_version` is the first version stamp on the FileStore sidecar. Sidecars written before it was introduced do not carry the field; when `FileArtifactMetadata` validates such a sidecar, it fills in `"0.1"` as the default, so reads are backward-tolerant. Use `schema_version` to detect format changes in downstream pipelines — a value other than `"0.1"` signals a format revision; consult the release notes for that version.
+`schema_version` is the version stamp on the FileStore sidecar. Current: `"0.2"` (`resource` was renamed `instrument_resource_name`). Use `schema_version` to detect format changes in downstream pipelines — a value other than `"0.2"` signals a format revision; consult the release notes for that version.
 
 ## MIME convention
 
@@ -110,7 +110,7 @@ store = FileStore()
 # Read via the store (resolves URI to backend bytes automatically)
 meta: FileArtifactMetadata | None = store.read_attributes(uri)
 if meta is not None:
-    print(meta.schema_version)  # "0.1"
+    print(meta.schema_version)  # "0.2"
     print(meta.mime)
     print(meta.size_bytes)
     print(meta.attributes)
@@ -131,8 +131,6 @@ print(meta.schema_version)
 ## Backward compatibility
 
 The FileStore sidecar is a published consumer surface. Fields will not be removed or renamed within a `schema_version`. New optional fields may be added in a future `schema_version`; the `schema_version` field itself will change when the format breaks backward compatibility.
-
-Sidecars written before `schema_version` was introduced validate successfully — `FileArtifactMetadata` fills in the `"0.1"` default for the missing field.
 
 ## See also
 

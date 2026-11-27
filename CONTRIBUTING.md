@@ -179,7 +179,7 @@ The result hierarchy (`testerkit/data/models.py`):
 TestRun
 ├── id, started_at, ended_at
 ├── uut: UUT (serial, part_number, revision)
-├── station_id, operator_id, etc.
+├── station_definition, operator_id, etc.
 ├── outcome: Outcome (PASS/FAIL/ERROR/SKIP)
 └── steps: list[TestStep]
         ├── name, description
@@ -235,8 +235,8 @@ limits:
 
 ```python
 class SpecContext:
-    part: Part              # Loaded part spec
-    fixture: FixtureConfig|None   # Fixture routing
+    part: PartDefinition    # Loaded part spec
+    fixture: FixtureDefinition|None   # Fixture routing
     default_guardband_pct: float  # Default tightening
 
     def get_limit(char_id: str, guardband_pct=None, **conditions) -> Limit

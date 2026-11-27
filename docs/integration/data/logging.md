@@ -33,7 +33,7 @@ class TesterKitHandler(logging.Handler):
             self.step.fail(record.getMessage())
 
 client = TesterKitClient()
-run = client.start_run(uut_serial="SN001", station_id="bench_1")
+run = client.start_run(uut_serial="SN001", station_definition="bench_1")
 log = logging.getLogger("my_test")
 
 with run.step("power_on") as step:

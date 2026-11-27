@@ -8,7 +8,7 @@ When the test isn't a pytest function — LabVIEW, TestStand, a custom script, a
 from testerkit import TesterKitClient
 
 client = TesterKitClient()
-run = client.start_run(uut_serial="SN12345", station_id="bench_1", test_phase="production")
+run = client.start_run(uut_serial="SN12345", station_definition="bench_1", test_phase="production")
 with run.step("voltage_check") as step:
     step.measure("vcc", 3.31, unit="V", low=3.0, high=3.6)
 run.finish()

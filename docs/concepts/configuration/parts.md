@@ -8,7 +8,6 @@ Part specs are defined in YAML files, in `parts/{part_id}.yaml`:
 
 ```yaml
 # parts/power_board.yaml
-id: power_board
 name: "5V to 3.3V Converter"
 part_number: "DPB-001"
 revision: "A"
@@ -190,7 +189,6 @@ signal_groups:
 The simplest spec that works:
 
 ```yaml
-id: minimal_board
 name: "Minimal Example"
 
 pins:
@@ -214,7 +212,6 @@ characteristics:
 The `part_number` field is the manufacturing part number — the one printed or scanned on the unit. When set, every test result records it as `uut_part_number`, the operator-facing identifier (distinct from the internal `part_id`). You can override it per run with `--uut-part-number`, then filter yield by part number. See [traceability](../../how-to/execution/traceability.md).
 
 ```yaml
-id: power_board
 part_number: "DPB-001"
 name: "5V to 3.3V Converter"
 ```
@@ -225,7 +222,6 @@ Part families can share specs using the `base` field. A variant inherits all fie
 
 ```yaml
 # parts/power_board_industrial.yaml
-id: power_board_industrial
 base: power_board              # Inherits from parts/power_board.yaml
 part_number: "DPB-001-IND"
 name: "5V to 3.3V Converter (Industrial)"
@@ -247,7 +243,7 @@ characteristics:
 Inheritance rules:
 - **Header fields** (`name`, `description`, `revision`, `part_number`, `datasheet`, `schematic`, `driver`) — inherited when absent in variant
 - **Sections** (`pins`, `characteristics`, `signal_groups`) — variant replaces entirely if present, otherwise inherited
-- `id` and `base` always come from the variant
+- The id (the variant's file name) and `base` always come from the variant
 - Max inheritance depth: 5 levels. Circular references raise an error.
 
 ## Loading Parts

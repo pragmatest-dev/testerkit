@@ -2,7 +2,7 @@
 
 The instrument catalog schema. Catalog entries are shared across projects, one entry per `<vendor>.<model>` — so the schema gets its own reference, separate from the project-local YAML schemas under [configuration](../configuration.md).
 
-- [Schema](schema.md) — every field in a `catalog/<vendor>/<model>.yaml` entry, the rules, the "what goes WHERE" decision tree
+- [Schema](schema.md) — every field in a `instruments/<vendor>/<model>.yaml` definition, the rules, the "what goes WHERE" decision tree
 - [Cookbook](cookbook.md) — worked recipes for the recurring datasheet shapes (accuracy bands, dual-unit values, shared controls, conditional attributes, etc.)
 
 ## See also

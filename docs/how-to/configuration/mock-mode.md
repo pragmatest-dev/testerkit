@@ -43,7 +43,6 @@ Every stand-in method is a silent no-op returning `None` unless you configure it
 
 ```yaml
 # stations/bench_1.yaml
-id: bench_1
 name: "Production Bench 1"
 
 instruments:
@@ -192,7 +191,6 @@ Mock one instrument while keeping others on real hardware. Set `mock: true` on t
 
 ```yaml
 # stations/mixed_bench.yaml
-id: mixed_bench
 name: "Mixed Mode Bench"
 
 instruments:
@@ -284,10 +282,10 @@ When a station instrument is mocked, TesterKit substitutes a stand-in object wit
 
 What still runs:
 
-- **Calibration check.** Runs unconditionally. If the instrument's asset file (`instruments/<id>.yaml`) has a `calibration:` block with an expired or near-due date, the warning appears whether the instrument is real or mocked.
+- **Calibration check.** Runs unconditionally. If the instrument's asset file (`assets/<id>.yaml`) has a `calibration:` block with an expired or near-due date, the warning appears whether the instrument is real or mocked.
 - **`test_phase` auto-demotion to `"development"`.** Any mocked instrument (session-wide or per-instrument) demotes the run's `test_phase` regardless of what `--test-phase=` requested. Dashboards and queries can filter mock data out of production yield by `WHERE test_phase = 'production'`.
 
-When the station entry references an instrument-asset file (`instruments/<id>.yaml`), the stand-in carries the asset's identity fields (`manufacturer` / `model` / `serial` / `firmware`) so traceability rows still show meaningful values.
+When the station entry references an instrument-asset file (`assets/<id>.yaml`), the stand-in carries the asset's identity fields (`manufacturer` / `model` / `serial` / `firmware`) so traceability rows still show meaningful values.
 
 ## Best practices
 

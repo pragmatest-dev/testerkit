@@ -33,7 +33,7 @@ Both share the same `function + direction + signals/conditions/controls/attribut
 ### Example: DMM Capabilities
 
 ```yaml
-# catalog/keysight_34461a.yaml or instruments/dmm.yaml
+# instruments/keysight_34461a.yaml
 capabilities:
   - function: dc_voltage
     direction: input      # Instrument measures (receives signal)
@@ -59,7 +59,7 @@ capabilities:
 ### Example: Power Supply Capabilities
 
 ```yaml
-# catalog/keysight_e36312a.yaml or instruments/psu.yaml
+# instruments/keysight_e36312a.yaml
 
 # Top-level structured channels describe physical topology
 channels:
@@ -133,7 +133,7 @@ from testerkit.store import get_part
 # Load by id (`get_part` looks up `parts/<id>.yaml` from the project root).
 # Use `load_part(Path(...))` when you have an explicit path on disk.
 part = get_part("power_board")
-matches = find_compatible_stations(part)   # takes the loaded Part object
+matches = find_compatible_stations(part)   # takes the loaded PartDefinition object
 
 for match in matches:
     print(f"{match.station_id}: {'Compatible' if match.compatible else 'Missing capabilities'}")
@@ -301,7 +301,7 @@ The `when:` keys reference the flat union of `signals`, `conditions`, and `contr
 Channels describe the physical topology of each instrument channel:
 
 ```yaml
-# Structured channel topology (on catalog/instrument library):
+# Structured channel topology (on an instrument definition):
 channels:
   "1":
     label: "6V/5A Output"
@@ -325,8 +325,8 @@ capabilities:
 Capability data lives at three levels:
 
 ```
-catalog/keysight_34461a.yaml       ← Universal: "what can this MODEL do"
-instruments/dmm_bench_001.yaml     ← Unit-specific: serial, calibration, catalog_ref
+instruments/keysight_34461a.yaml     ← Universal: "what can this MODEL do"
+assets/dmm_bench_001.yaml          ← Unit-specific: serial, calibration, catalog_ref
 stations/bench_01.yaml             ← Project-local: role, driver, resource, catalog_ref
 ```
 
@@ -339,7 +339,7 @@ When a station instrument has `catalog_ref: keysight_34461a`, the matching engin
 ```python
 from testerkit.matching.service import find_compatible_stations, check_station_compatibility
 
-# Find all compatible stations (takes the loaded Part object)
+# Find all compatible stations (takes the loaded PartDefinition object)
 matches = find_compatible_stations(part)
 
 # Check specific station — takes id strings, returns dict | None
@@ -349,7 +349,7 @@ if result and not result["compatible"]:
         print(f"Missing: {cap['direction']} {cap['function']}")
 ```
 
-`find_compatible_stations(part)` takes a loaded `Part` object and returns a `list[StationMatch]`. `check_station_compatibility(part_id, station_id)` takes id strings and returns a `dict | None`; its `missing` value is a list of dicts shaped `{characteristic, function, direction}`.
+`find_compatible_stations(part)` takes a loaded `PartDefinition` object and returns a `list[StationMatch]`. `check_station_compatibility(part_id, station_id)` takes id strings and returns a `dict | None`; its `missing` value is a list of dicts shaped `{characteristic, function, direction}`.
 
 ### HTTP API
 
@@ -400,7 +400,6 @@ capabilities:
 Instrument catalog — what an instrument CAN do
 ──────────────────────────────────────────────
 catalog_entry:
-  id: keysight_34461a
   type: dmm
   channels:
     "1": {terminals: [hi, lo], connector: binding_post, ground: shared}
@@ -416,7 +415,6 @@ catalog_entry:
 
 Part spec — what the UUT NEEDS tested
 ────────────────────────────────────────
-id: power_board_v1
 pins:
   VOUT: {name: "J1.3", net: "VOUT_3V3", role: signal}
 

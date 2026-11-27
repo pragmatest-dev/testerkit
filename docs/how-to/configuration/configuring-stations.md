@@ -6,7 +6,6 @@ This guide covers station configuration for different environments.
 
 ```yaml
 # stations/bench_1.yaml
-id: bench_1
 name: "Production Bench 1"
 location: "Lab A"
 
@@ -25,7 +24,6 @@ instruments:
 
 | Field | Required | Description |
 |-------|----------|-------------|
-| `id` | Defaults to filename stem | Unique identifier — must match the filename stem if declared explicitly |
 | `name` | Yes | Display name |
 | `location` | No | Physical location |
 | `timezone` | No | Standard IANA zone name of the station's site (`Region/City`), for example `America/Los_Angeles`. It decides each run's [station day](../../reference/operator-ui/measurements.md#station-days). See [Setting the station's time zone](#setting-the-stations-time-zone) |
@@ -38,7 +36,6 @@ instruments:
 
 ```yaml
 # stations/bench_1.yaml
-id: bench_1
 name: "Production Bench 1"
 timezone: America/Los_Angeles
 ```
@@ -47,7 +44,7 @@ timezone: America/Los_Angeles
 - **Bad name.** pytest stops before any test runs with a usage error that contains the validation message:
 
   ```
-  ERROR: Failed to load station config stations/bench_1.yaml: 1 validation error for StationConfig
+  ERROR: Failed to load station config stations/bench_1.yaml: 1 validation error for StationDefinition
   timezone
     Value error, timezone 'america/los_angeles' is not a known IANA zone name
   ```
@@ -185,7 +182,6 @@ Reference in station instances:
 
 ```yaml
 # stations/bench_1.yaml
-id: bench_1
 name: "Production Bench 1"
 station_type: voltage_tester
 location: "Lab A"
@@ -207,7 +203,6 @@ instruments:
 
 ```yaml
 # stations/prod_bench_1.yaml
-id: prod_bench_1
 name: "Production Bench 1"
 location: "Production Floor, Bay 1"
 
@@ -229,7 +224,6 @@ instruments:
 
 ```yaml
 # stations/dev_bench.yaml
-id: dev_bench
 name: "Development Bench"
 location: "R&D Lab"
 
@@ -256,7 +250,6 @@ instruments:
 
 ```yaml
 # stations/ci_station.yaml
-id: ci_station
 name: "CI Environment"
 description: "For automated testing with --mock-instruments"
 timezone: UTC  # CI machines run on UTC; set the site's zone instead if station days should follow it
@@ -318,7 +311,7 @@ capabilities:
   - keysight.e36312a.dc_source
 ```
 
-To customize the capabilities a specific instrument provides, edit that instrument's catalog YAML (`catalog/<vendor>/<model>.yaml`) — not the station file.
+To customize the capabilities a specific instrument provides, edit that instrument's catalog YAML (`instruments/<vendor>/<model>.yaml`) — not the station file.
 
 ## Validation
 
@@ -347,7 +340,6 @@ When a multi-UUT fixture runs sites in parallel and more than one site uses the 
 ### Single DMM
 
 ```yaml
-id: simple_station
 name: "Simple DMM Station"
 
 instruments:
@@ -360,7 +352,6 @@ instruments:
 ### Full Production
 
 ```yaml
-id: production_station
 name: "Production Station"
 location: "Production Floor"
 

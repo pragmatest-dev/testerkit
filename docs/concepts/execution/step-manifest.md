@@ -22,15 +22,11 @@ class StepsDiscovered(EventBase):
     items: list[dict[str, str | int | None]] = Field(default_factory=list)
 ```
 
-Each item in `items` contains the pytest identity and collection-time manifest data:
+Each item in `items` contains the step's pytest address and collection-time manifest data:
 
 | Field | Description |
 |-------|-------------|
-| `node_id` | The step's pytest address — file plus test name, e.g. `tests/test_power.py::test_voltage` |
-| `file` | Source file path |
-| `module` | Python module name |
-| `class_name` | Test class name (if any) |
-| `function` | Test function name |
+| `step_target` | The step's pytest address — file plus test name, e.g. `tests/test_power.py::test_voltage` |
 | `markers` | pytest markers on the item |
 | `step_path` | Hierarchical step identifier, matching executed step events |
 | `step_index` | Position within the parent sequence |
@@ -55,10 +51,10 @@ There is **one parquet file per run**. Run, step, and vector records share the s
 
 Key step-row columns (full list in [Parquet schema](../../reference/data/parquet-schema.md)):
 
-- `step_name`, `step_path`, `step_index`, `step_node_id`
+- `step_name`, `step_path`, `step_index`, `step_type`, `step_target`
 - `step_started_at`, `step_ended_at`, `step_vector_count`
 - `step_outcome` (rollup), `vector_outcome` (per vector), `run_outcome` (run-wide)
-- Run context repeated on every step row (so a step row is self-contained): `run_id`, `uut_serial_number`, `station_id`, `session_id`
+- Run context repeated on every step row (so a step row is self-contained): `run_id`, `uut_serial_number`, `station_definition`, `session_id`
 
 ## Steps that never ran {#never-ran}
 

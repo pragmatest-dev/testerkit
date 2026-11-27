@@ -1,6 +1,6 @@
 # Catalog cookbook
 
-Worked recipes for the recurring datasheet shapes you'll meet when authoring `catalog/<vendor>/<model>.yaml`. One recipe per shape — each names the antipattern and the right YAML side-by-side. Read the [catalog schema reference](schema.md) first for the field definitions and the "what goes WHERE" decision tree, then come here for the worked YAML.
+Worked recipes for the recurring datasheet shapes you'll meet when authoring `instruments/<vendor>/<model>.yaml`. One recipe per shape — each names the antipattern and the right YAML side-by-side. Read the [catalog schema reference](schema.md) first for the field definitions and the "what goes WHERE" decision tree, then come here for the worked YAML.
 
 ## 1. Accuracy by frequency band → SpecBands
 

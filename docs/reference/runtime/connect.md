@@ -49,14 +49,14 @@ The context-manager exit picks the session outcome from the exception type: `Non
 
 ## `StationConnection`
 
-Constructor: `StationConnection(station_config: StationConfig, *, data_dir: Path | None = None, mock: bool = False)` — typically constructed for you by `connect()`.
+Constructor: `StationConnection(station_config: StationDefinition, *, data_dir: Path | None = None, mock: bool = False)` — typically constructed for you by `connect()`.
 
 ### Properties
 
 | Property | Type | Description |
 |---|---|---|
 | `session_id` | `UUID` | Unique id of this session. |
-| `config` | `StationConfig` | The loaded station configuration. |
+| `config` | `StationDefinition` | The loaded station configuration. |
 | `instruments` | `dict[str, Any]` | Currently connected instruments by role. |
 | `event_log` | `EventLog \| None` | Active event log (after `start()`). |
 | `event_store` | `EventStore \| None` | Active event store (after `start()`). |

@@ -5,7 +5,7 @@
 > If you only need to **record results** (run → steps → measurements → finish) from an external system, use **[`TesterKitClient`](../data/results-api.md)** — it wires the session/run events and persistence for you in ~4 lines:
 > ```python
 > client = TesterKitClient()
-> run = client.start_run(uut_serial="SN12345", station_id="bench_1")
+> run = client.start_run(uut_serial="SN12345", station_definition="bench_1")
 > with run.step("voltage_check") as step:
 >     step.measure("vcc", 3.31, unit="V", low=3.0, high=3.6)
 > run.finish()
@@ -28,7 +28,7 @@ from testerkit.execution.run_scope import RunScope
 
 logger = RunScope(
     uut_serial="SN12345",
-    station_id="bench_1",
+    station_definition="bench_1",
     test_phase="characterization",
     data_dir="data",
 )
@@ -41,7 +41,7 @@ logger.event_log = store.get_event_log(logger.test_run.session_id)
 logger.event_log.emit(
     SessionStarted.from_station(
         session_id=logger.test_run.session_id,
-        station_id=logger.test_run.station_id,
+        station_definition=logger.test_run.station_definition,
         station_hostname=logger.test_run.station_hostname,
     )
 )
@@ -49,7 +49,7 @@ logger.event_log.emit(
     RunStarted(
         session_id=logger.test_run.session_id,
         run_id=logger.test_run.id,
-        station_id=logger.test_run.station_id,
+        station_definition=logger.test_run.station_definition,
         station_hostname=logger.test_run.station_hostname,
         uut_serial_number=logger.test_run.uut.serial,
         test_phase=logger.test_run.test_phase,
@@ -80,7 +80,7 @@ testerkit show <run_id>   # full run detail
 
 Runs write under the `data_dir` you passed to `RunScope`.
 
-`RunScope` takes the run-level metadata directly (`uut_serial`, `station_id`, `station_name`, `operator_id`, `test_phase`, `part_id`, `data_dir`, etc.). It constructs a `TestRun` and a `RunContext` (which exposes a `.set(key, value)` method for custom metadata) for you; you don't construct either.
+`RunScope` takes the run-level metadata directly (`uut_serial`, `station_definition`, `station_name`, `operator_id`, `test_phase`, `part_definition`, `data_dir`, etc.). It constructs a `TestRun` and a `RunContext` (which exposes a `.set(key, value)` method for custom metadata) for you; you don't construct either.
 
 A harness whose logger has no `event_log` still runs, but **nothing is persisted** — every event the harness would emit silently no-ops. Useful for unit-testing the harness loop without writing to disk; not what you want for a real run. If your data dir stays empty, this is the first thing to check.
 

@@ -364,7 +364,6 @@ Point `driver:` at your driver class's dotted path. TesterKit loads that class, 
 
 ```yaml
 # stations/my_station.yaml
-id: my_station
 name: "My Test Station"
 
 instruments:
@@ -476,7 +475,7 @@ pytest -m "not hardware"            # only simulation tests (CI default)
 
 ## See also
 
-- [Catalog schema](../../reference/catalog/schema.md) — what a `catalog/<vendor>/<model>.yaml` entry declares (the matcher's contract)
+- [Catalog schema](../../reference/catalog/schema.md) — what an `instruments/<vendor>/<model>.yaml` definition declares (the matcher's contract)
 - [Catalog cookbook](../../reference/catalog/cookbook.md) — worked recipes for common datasheet shapes
 - [Capabilities](../../concepts/configuration/capabilities.md) — capability model + matching algorithm
 - [Configuring stations](configuring-stations.md) — the `driver:` field and the rest of the station YAML

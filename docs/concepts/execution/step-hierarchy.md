@@ -44,7 +44,7 @@ For tests using the `vectors` fixture, the test body iterates the matrix itself.
 
 ### Measurement — one recorded value
 
-A `measure("vin_voltage", 3.30)` or a `verify(...)` call. Carries the value, units, limit, characteristic_id, and uut_pin / instrument_resource / fixture_connection traceability fields.
+A `measure("vin_voltage", 3.30)` or a `verify(...)` call. Carries the value, units, limit, `characteristic`, and `uut_pin` / `instrument_role` / `fixture_connection` traceability fields.
 
 Events: `MeasurementRecorded`. Carries the full effective `inputs` dict — outer step params **merged with** the current vector's inner params — so analytics queries can filter on either dimension without joining back to the step.
 
@@ -56,6 +56,8 @@ Events: `MeasurementRecorded`. Carries the full effective `inputs` dict — oute
 | `step_index` | Assigned to each step before the run, when tests are collected | Sequence-relative ordering within a parent bucket |
 | `vector_index` | Pre-assigned at collection time for swept items; 0 for plain steps | Distinguishes sweep variants of the same logical step |
 | `step_name` | The function or class name | Display |
+| `step_type` | `test` for a test function, `sequence` for a test class's container step | Telling a class's group row from a test's row |
+| `step_target` | The pytest node id of the test function or class | What the step runs |
 | `inputs` (on `StepStarted`) | Outer sweep params from `callspec.params` | Step row's commanded conditions |
 | `inputs` (on `MeasurementRecorded`) | Outer step inputs + active vector params | Full per-row sweep context |
 

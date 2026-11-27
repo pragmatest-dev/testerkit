@@ -1,19 +1,18 @@
 # Catalog schema reference
 
-Authoritative shape of a `catalog/<vendor>/<model>.yaml` entry — fields, validation rules, and a decision tree for where each datasheet spec lands.
+Authoritative shape of an `instruments/<vendor>/<model>.yaml` instrument definition — fields, validation rules, and a decision tree for where each datasheet spec lands.
 
 For worked recipes (one per recurring datasheet shape), see the [catalog cookbook](cookbook.md).
 
 **Status:** Frozen at `CATALOG_SCHEMA_VERSION = "1.0"` for the 0.1.0 release. Schema evolution within `1.0` is additive only — new optional fields and new enum values are allowed; renames, removals, and type narrowing require a version bump.
 
-For the full Pydantic model surface backing every field below, see [models reference](../data/models.md#model-instrumentcatalogentry).
+For the full Pydantic model surface backing every field below, see [models reference](../data/models.md#model-instrumentdefinition).
 
 ## File shape
 
-A catalog YAML file is a single instrument-model document. Every field below sits at the root of the document. **There is no `catalog_entry:` wrapper** — the file *is* the entry. Filename stem and the document's `id:` must match.
+A catalog YAML file is a single instrument-model document. Every field below sits at the root of the document. **There is no `catalog_entry:` wrapper** — the file *is* the definition. The file name is the definition's id (`generic_psu.yaml` is `generic_psu`); an `id:` line is a load error.
 
 ```yaml
-id: generic_psu
 manufacturer: Generic
 model: "PSU"
 name: "Generic DC Power Supply"
@@ -38,11 +37,10 @@ capabilities:                  # list[InstrumentCapability]
     signals: { ... }
 ```
 
-Field reference — `InstrumentCatalogEntry`:
+Field reference — `InstrumentDefinition`:
 
 | Field | Type | Required | Notes |
 |---|---|---|---|
-| `id` | `str` | yes | Filename stem; checked at load |
 | `manufacturer` | `str` | yes | |
 | `model` | `str` | yes | |
 | `name` | `str \| None` | no | Defaults to `"{manufacturer} {model}"` |
@@ -306,8 +304,7 @@ Allowed enum values (see [enums in the models reference](../data/models.md#enum-
 Hardware option codes ("Opt. 521", "Option S20") that change SKU and behavior live in their **own catalog file** that points back at the base with `base:`. The loader merges the variant on top of the base at load time.
 
 ```yaml
-# catalog/keysight/n5183b.yaml — the base
-id: keysight_n5183b
+# instruments/keysight/n5183b.yaml — the base (id: n5183b)
 manufacturer: Keysight
 model: "N5183B"
 type: fgen
@@ -319,9 +316,8 @@ capabilities:
 ```
 
 ```yaml
-# catalog/keysight/n5183b_opt_521.yaml — the +Option 521 variant
-id: keysight_n5183b_opt_521
-base: keysight_n5183b                # ← merge on top of this catalog entry
+# instruments/keysight/n5183b_opt_521.yaml — the +Option 521 variant
+base: n5183b                         # ← merge on top of this instrument definition
 model: "N5183B-521"
 capabilities:
   - function: rf_cw
@@ -330,7 +326,7 @@ capabilities:
       power: {range: {min: -20, max: 25, unit: dBm}}    # higher output, same shape
 ```
 
-`base:` resolution searches the same directory first, then the catalog root. Circular inheritance and missing-base references fail to load, naming the offending `base:`.
+`base:` names another instrument definition by its id (file name); it is found anywhere under `instruments/` or among the shipped definitions. Circular inheritance and missing-base references fail to load, naming the offending `base:`.
 
 **What `base:` merges and what it replaces:** a variant capability is matched to its base by its `function` + `direction`; inside a matched capability you declare only the values that change — everything else is inherited from the base. Root-level dicts (`channels:`, `interfaces:`, `attributes:`) and root-level scalars (`type:`, `model:`, etc.) are *replaced wholesale* by the variant if present, *inherited* from the base otherwise. So a variant that needs one extra channel must redeclare all the channels, not just the new one.
 
@@ -356,7 +352,7 @@ Load the file through the store — if it parses and validates, the entry is wel
 uv run python -c "
 from pathlib import Path
 from testerkit.store import load_catalog_entry
-entry = load_catalog_entry(Path('catalog/keysight/n5183b.yaml'))
+entry = load_catalog_entry(Path('instruments/keysight/n5183b.yaml'))
 print(f'OK: {entry.manufacturer} {entry.model} — {len(entry.capabilities)} capability/-ies')
 "
 ```

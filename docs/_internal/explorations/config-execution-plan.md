@@ -1437,8 +1437,12 @@ Kept unchanged: every other column and field, including `step_name`,
   rewrites later (ownership table, §16) still gets the token fix now.
 - **Also:** `README.md`, `examples/README.md`, `CONTRIBUTING.md` where they name `catalog/`.
 - **Do not:** restructure a page; describe features of later phases.
-- **Done when:** the grep returns nothing outside `docs/_internal/`; each
-  touched page has an audit report with 0 critical; the drift check passes.
+- **Done when:** no run-data token remains in user docs (config-side names
+  that still exist in code — `station_type` / `station_types` keys, fixture
+  `part_id`, `testerkit_match` params, REST path params, `connect` / store
+  getter params — stay, each listed with its owning level card in
+  `D-progress.md`); each touched page has an audit report with 0 critical; the
+  drift check passes.
   This card starts after D-9 is committed and runs alone (§4.4: docs cards are
   serial); no L0 card starts until it is committed.
 - **If** `CLAUDE.md` needs the same token fix, **then** report the lines and

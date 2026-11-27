@@ -10,7 +10,6 @@ Define sites in your [fixture YAML](../../concepts/configuration/fixtures.md). S
 
 ```yaml
 # fixtures/dual_board.yaml
-id: dual_board
 sites:
   - name: left
     uut_resource: /dev/ttyUSB0

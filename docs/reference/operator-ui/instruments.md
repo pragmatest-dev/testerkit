@@ -76,7 +76,7 @@ automatically:
 ## Edit — `/instruments/{id}/edit`
 
 Only resolves for catalog types; assets are edited by hand-editing
-the `instruments/<id>.yaml` file directly.
+the `assets/<id>.yaml` file directly.
 
 A tab strip with four tabs:
 
@@ -97,9 +97,9 @@ simulation editing.
 
 ## Underlying data
 
-- Catalog types come from the project's `catalog/` directory plus
-  the bundled generic catalog (`testerkit.catalog.generic`)
-- Inventory assets come from `instruments/*.yaml`, plus observed-only
+- Catalog types come from the project's `instruments/` directory plus
+  the bundled generic definitions (`testerkit/instruments/`)
+- Inventory assets come from `assets/**/*.yaml`, plus observed-only
   assets seen in run history (no YAML file)
 
 For the YAML schemas, see [Catalog schema](../catalog/schema.md) for

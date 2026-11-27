@@ -56,7 +56,7 @@ The other live run settings are listed in [the CLI reference](../cli.md#testerki
 
 ## Forwarding files
 
-Each file the bench creates is uploaded once to `/ingest/files`. The request carries the files-catalog columns under their local names — `uri`, `name`, `session_id`, `run_id`, `mime`, `extension`, `size_bytes`, `instrument_role`, `resource`, `attributes`, `schema_version` — and the file's creation time as `created_at` (UTC, timezone-aware) — the modification time of the blob on the bench — so the server records when the bench made the file, not when it received it. `FileRecord.created_at` holds that time. The cursor is `files/_forward_cursor.json`, the list of uploaded URIs.
+Each file the bench creates is uploaded once to `/ingest/files`. The request carries the files-catalog columns under their local names — `uri`, `name`, `session_id`, `run_id`, `mime`, `extension`, `size_bytes`, `instrument_role`, `instrument_resource_name`, `attributes`, `schema_version` — and the file's creation time as `created_at` (UTC, timezone-aware) — the modification time of the blob on the bench — so the server records when the bench made the file, not when it received it. `FileRecord.created_at` holds that time. The cursor is `files/_forward_cursor.json`, the list of uploaded URIs.
 
 With `--files` and live enabled (the defaults), `testerkit forward` also tells the server about files while the bench is still producing them, on its own thread, from signals the bench already emits. It sends to `POST /ingest/live/files`, and nothing in it is new data: there is no new event and no polling.
 
@@ -104,7 +104,7 @@ With `--channels` and live enabled (the defaults; not with `--once`), `testerkit
 
 A request carries three lists, all under local names:
 
-- `channels`: one descriptor per `(channel_id, session_id)` — `value_type`, `unit`, `hostname`, `instrument_role`, `resource` from the daemon's channel registry, and the channel's `attributes` (null when it has none). It is sent when a channel and session are first seen, and again if it changes. When a batch arrives for a pair the registry does not list yet, the forwarder reads the registry, and holds that pair's samples until it does.
+- `channels`: one descriptor per `(channel_id, session_id)` — `value_type`, `unit`, `hostname`, `instrument_role`, `instrument_resource_name` from the daemon's channel registry, and the channel's `attributes` (null when it has none). It is sent when a channel and session are first seen, and again if it changes. When a batch arrives for a pair the registry does not list yet, the forwarder reads the registry, and holds that pair's samples until it does.
 - `chunks`: consecutive samples of one channel and session, one list per column (`sample_offset`, `received_at`, `sampled_at`, `value`, `source_method`, `unit`, `sample_interval`). `value` is the local JSON text, unchanged. `lo` and `hi` are the first and last `sample_offset` of the chunk.
 - `gaps`: inclusive `sample_offset` ranges the bench could not deliver live. The daemon's live feed drops its oldest batches when a subscriber falls behind, and an offset jump within a channel and session is that loss. A sample the forwarder's own buffer could not hold is sent as a gap too. The upload still carries every gap's samples.
 

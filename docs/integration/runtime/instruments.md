@@ -41,7 +41,6 @@ resource via `rm.open_resource(resource)`:
 
 ```yaml
 # stations/bench_1.yaml
-id: bench_1
 name: "Test Bench 1"
 
 instruments:
@@ -75,7 +74,6 @@ pip install pymeasure
 
 ```yaml
 # stations/bench_1.yaml
-id: bench_1
 name: "Test Bench 1"
 
 instruments:
@@ -230,12 +228,12 @@ joined from the instrument asset YAML. For the per-step column layout, see
 
 ### Instrument Asset Files
 
-Per-device identity and calibration live in `instruments/<id>.yaml` (the `InstrumentAssetFile`
+Per-device identity and calibration live in `assets/<id>.yaml` (the `InstrumentAssetFile`
 schema). The `id:` field in the asset YAML must match the instrument's role key in the station
 YAML — that is how the loader joins them at session start.
 
 ```yaml
-# instruments/dmm.yaml     ← filename and id both match the station role "dmm"
+# assets/dmm.yaml     ← filename and id both match the station role "dmm"
 id: dmm
 protocol: visa
 driver: pymeasure.instruments.keysight.Keysight34461A
@@ -263,7 +261,6 @@ identity and calibration for that physical unit. They join on the role key:
 
 ```yaml
 # stations/bench_1.yaml
-id: bench_1
 name: "Test Bench 1"
 
 instruments:
@@ -271,7 +268,7 @@ instruments:
     type: dmm
     driver: pymeasure.instruments.keysight.Keysight34461A
     resource: "TCPIP::192.168.1.100::INSTR"
-    # instruments/dmm.yaml (id: dmm) is joined here automatically
+    # assets/dmm.yaml (id: dmm) is joined here automatically
 ```
 
 `catalog_ref:` on either the station instrument entry or the asset file points at the catalog

@@ -14,7 +14,7 @@ The foundational pages — pytest mechanics every TesterKit test uses, plus the 
 The YAML schemas every entity validates against, plus the catalog (its own thing because the catalog is shared across projects).
 
 - [Configuration](configuration.md) — `testerkit.yaml`, station YAML, fixture YAML, part YAML, sidecar YAML, profile YAML — all schemas the fixtures and markers read from (generated from the Pydantic models).
-- [Catalog → schema](catalog/schema.md) — every field in a `catalog/<vendor>/<model>.yaml` entry, the rules, the "what goes WHERE" decision tree.
+- [Catalog → schema](catalog/schema.md) — every field in an `instruments/<vendor>/<model>.yaml` definition, the rules, the "what goes WHERE" decision tree.
 - [Catalog → cookbook](catalog/cookbook.md) — worked recipes for the recurring datasheet shapes (accuracy bands, dual-unit values, shared controls, conditional attributes, etc.).
 
 ## pytest plugin

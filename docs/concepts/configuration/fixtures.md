@@ -53,18 +53,17 @@ For development without any fixture, see [Mock mode](../../how-to/configuration/
 
 ## Data model
 
-A fixture YAML loads into a `FixtureConfig`. Two top-level shapes:
+A fixture YAML loads into a `FixtureDefinition`. Two top-level shapes:
 
 - **Single-UUT** — fields directly on the fixture
 - **Multi-UUT** — `sites:` with one `FixtureSite` per UUT position
 
 Both share the same `FixtureConnection` shape underneath.
 
-### `FixtureConfig` fields
+### `FixtureDefinition` fields
 
 | Field | Description |
 |---|---|
-| `id` | Unique fixture identifier |
 | `name` | Optional display name |
 | `part_id` | Specific part this fixture is wired for (preferred) |
 | `part_family` | Or part family — for fixtures that work for multiple parts in a line |
@@ -99,7 +98,6 @@ The simplest fixture: each UUT pin gets one connection, one instrument, one chan
 
 ```yaml
 # fixtures/power_board_fixture.yaml
-id: power_board_fixture
 name: "Power Board Test Fixture"
 part_id: power_board
 
@@ -141,7 +139,7 @@ When `verify("output_voltage", pins["VOUT"].measure_voltage())` runs:
 
 1. `pins["VOUT"]` looks up the fixture connection named `VOUT` → finds `{instrument: dmm, instrument_channel: "CH1"}`.
 2. It finds the `dmm` on the bench and runs `measure_voltage()` on channel `CH1`.
-3. `verify()` records the measurement row. Because the active connection is `VOUT`, the row carries `uut_pin=VOUT`, `instrument_channel=CH1`, and the resolved `instrument_name` / `instrument_resource` automatically.
+3. `verify()` records the measurement row. Because the active connection is `VOUT`, the row carries `uut_pin=VOUT`, `instrument_channel=CH1`, and the resolved `instrument_role` automatically.
 
 That auto-population is the traceability payoff: tests stay clean, parquet rows know exactly which signal path each measurement came through.
 
@@ -178,7 +176,6 @@ A **site** is one parallel UUT position on the bench — the same concept STDF c
 
 ```yaml
 # fixtures/dual_board_fixture.yaml
-id: dual_board_fixture
 part_family: power_board
 
 sites:
@@ -252,7 +249,6 @@ A complete single-UUT setup, four files:
 
 ```yaml
 # parts/power_board.yaml
-id: power_board
 pins:
   VIN:  {name: "J1.1", role: power}
   VOUT: {name: "J1.3", role: signal}
@@ -270,7 +266,6 @@ characteristics:
 
 ```yaml
 # stations/bench_1.yaml
-id: bench_1
 instruments:
   psu:
     type: psu
@@ -284,7 +279,6 @@ instruments:
 
 ```yaml
 # fixtures/power_board_fixture.yaml
-id: power_board_fixture
 part_id: power_board
 connections:
   VIN:
@@ -321,7 +315,7 @@ pytest tests/ \
   --uut-serial=SN001
 ```
 
-The recorded measurement row carries `uut_pin=VOUT`, `instrument_name=dmm`, `characteristic_id=output_voltage` — all pulled through the fixture connection automatically.
+The recorded measurement row carries `uut_pin=VOUT`, `instrument_role=dmm`, `characteristic=output_voltage` — all pulled through the fixture connection automatically.
 
 ## See also
 

@@ -64,7 +64,7 @@ try:
     # SessionStarted carries session/station/operator fields only — UUT lives on RunStarted.
     sessions = store.sessions()
     for s in sessions:
-        print(f"{s['station_id']} - {s.get('operator_id')} - {s['occurred_at']}")
+        print(f"{s['station_definition']} - {s.get('operator_id')} - {s['occurred_at']}")
 
     # Events for one session — take an id from the list above
     events = store.events(session_id=sessions[0]["session_id"])

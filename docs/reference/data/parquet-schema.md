@@ -8,7 +8,7 @@ Each TesterKit run produces **one Parquet file**. The file has two layers: the a
 - `record_type = 'step'` — one row per step execution (per `step_path`, per retry). Carries the step's identity, timing, and rolled-up outcome — and, when the step measures directly, its own `inputs` / `outputs` / `measurements`. `vector_index` is always NULL on a step row; if the step is nested inside a parent loop, the iteration it ran under is carried by `vector_outer_index`.
 - `record_type = 'vector'` — a **condition point**: one row per iteration of a sweep or in-body loop (the `vectors` fixture / `run_vector`). Present **only** when a step loops — a step that measures directly emits no vector rows. Each vector row carries that point's own `inputs` / `outputs` / `measurements`, with `vector_index` its 0-based position in the loop.
 
-**Measurements are nested, not rows.** Measurements live in a `measurements` column — a typed nested list (`LIST<STRUCT>`) — on whichever row owns them: the **step row** for a directly-measured step, or the **vector row** for a swept one. Each struct holds `name`, `value`, `unit`, `outcome`, `timestamp`, `limit_*`, `characteristic_id`, `spec_ref`, and signal-path fields (`uut_pin`, `fixture_connection`, `instrument_*`). There is no at-rest `record_type = 'measurement'` row.
+**Measurements are nested, not rows.** Measurements live in a `measurements` column — a typed nested list (`LIST<STRUCT>`) — on whichever row owns them: the **step row** for a directly-measured step, or the **vector row** for a swept one. Each struct holds `name`, `value`, `unit`, `outcome`, `timestamp`, `limit_*`, `characteristic`, `spec_ref`, and signal-path fields (`uut_pin`, `fixture_connection`, `instrument_role`, `instrument_channel`). There is no at-rest `record_type = 'measurement'` row.
 
 **Query projection — four virtual types.** The query projection UNNESTs the nested measurements from **both step and vector rows** into a flat fact and presents a fourth virtual row type `record_type = 'measurement'` in query results. All `WHERE record_type = 'measurement'` queries target this projected view, not the at-rest file. The `inputs` / `outputs` lanes (from either row type) are also projected into two separate EAV tables, `inputs` and `outputs` (the table name IS the role — no `role` column), for query-time access. Query output shape is byte-stable regardless of at-rest format changes.
 
@@ -38,7 +38,7 @@ Timestamps are UTC and sort naturally. The 8-char `run_id` sits right after the 
 
 **At-rest row types (three):**
 - `run` — one row per run; run-level metadata (start/end timestamps, UUT serial, station, outcome).
-- `step` — one row per step execution, keyed `(step_path, step_retry, vector_outer_index)`; code identity, timing, rolled-up outcome, and the step's own `inputs` / `outputs` / `measurements` when it measures directly.
+- `step` — one row per step execution, keyed `(step_path, step_retry, vector_outer_index)`; `step_type` and `step_target`, timing, rolled-up outcome, and the step's own `inputs` / `outputs` / `measurements` when it measures directly.
 - `vector` — a condition point: one row per sweep / in-body-loop iteration, keyed `(step_path, vector_outer_index, vector_index, vector_retry)` (it also carries the enclosing `step_retry`). `vector_outer_index` is NULL for a top-level loop and set only when the loop is nested inside a parent loop. Present only when a step loops. Carries that point's `inputs` / `outputs` lane columns and a nested `measurements` list.
 
 **Query projection (virtual fourth type):**
@@ -61,11 +61,8 @@ To list steps: `WHERE record_type = 'step'`. To list vectors: `WHERE record_type
 | `step_path` | string | Hierarchical path, e.g. `TestPower/test_efficiency` |
 | `step_started_at` | timestamp[us, UTC] | Step start (NULL for unrun planned steps) |
 | `step_ended_at` | timestamp[us, UTC] | Step end |
-| `step_node_id` | string | pytest node id (`tests/test_power.py::TestPower::test_efficiency`) |
-| `step_module` | string | Module name |
-| `step_file` | string | Source file path |
-| `step_class` | string | Class name (NULL for module-level functions) |
-| `step_function` | string | Function name |
+| `step_target` | string | What the step runs. For a `test` step, the pytest node id (`tests/test_power.py::TestPower::test_efficiency`); for a `sequence` step, the test class's node id |
+| `step_type` | string | `test` for a test function; `sequence` for a test class's group row |
 | `step_markers` | string | Marker payload summary |
 | `step_retry` | int64 | 0-based step retry counter (0 = first execution); a step retry makes a new step row |
 | `vector_index` | int64 | Position in the loop; **NULL on run and step rows**, 0..N on vector rows |
@@ -86,15 +83,16 @@ To list steps: `WHERE record_type = 'step'`. To list vectors: `WHERE record_type
 | Column | Type | Description |
 |--------|------|-------------|
 | `uut_serial_number` | string | From `--uut-serial` |
-| `uut_part_number` | string | Operator-facing part identifier (NOT `part_id`) |
+| `uut_part_number` | string | Operator-facing part identifier (NOT `part_definition`) |
 | `uut_revision` | string | Hardware revision |
 | `uut_lot_number` | string | Manufacturing lot |
+| `uut_identity_source` | string | How the UUT identity was captured. Not filled yet; always NULL |
 
 ## What — part spec
 
 | Column | Type | Description |
 |--------|------|-------------|
-| `part_id` | string | Internal part identifier from the part YAML |
+| `part_definition` | string | Id of the part definition (the part YAML's file name) |
 | `part_name` | string | Human-readable part name |
 | `part_revision` | string | Spec revision |
 
@@ -102,11 +100,13 @@ To list steps: `WHERE record_type = 'step'`. To list vectors: `WHERE record_type
 
 | Column | Type | Description |
 |--------|------|-------------|
-| `station_id` | string | Station config id |
+| `station_definition` | string | Id of the station definition (the station YAML's file name) |
 | `station_name` | string | Human-readable station name |
-| `station_type` | string | Station type (template) |
 | `station_location` | string | Physical location |
 | `station_hostname` | string | Operator-facing identifier for the physical bench |
+| `station_serial_number` | string | Station serial number. Not filled yet; always NULL |
+| `station_manufacturer` | string | Station manufacturer. Not filled yet; always NULL |
+| `station_model` | string | Station model. Not filled yet; always NULL |
 | `station_utc_offset_minutes` | int32 | The station's local-time offset from UTC when the run started, in minutes, east positive (Los Angeles in summer is `-420`, Nepal `+345`); between `-720` and `+840`. TesterKit computes it from the station YAML [`timezone:`](../configuration.md#station-yaml) zone when the station sets one, and otherwise from the machine's clock at the run's start. A CI runner or container whose clock is on UTC records `0` unless the station sets `timezone:`. Run, step, and vector rows all carry the same value. It decides the run's [station day](../operator-ui/measurements.md#station-days): the date of `run_started_at` shifted by this many minutes, or the UTC date of `run_started_at` when the offset is NULL. Compute the shift on the UTC instant, for example `CAST(timezone('UTC', run_started_at) + INTERVAL (COALESCE(station_utc_offset_minutes, 0)) MINUTE AS DATE)` in DuckDB. A plain `CAST(run_started_at AS DATE)` follows the DuckDB session time zone and can return a different day. Empty (NULL) on runs recorded before this column was added. |
 | `station_timezone` | string | IANA name of the station's time zone (for example `America/Los_Angeles`), used only to label days. TesterKit takes it from the station's [`timezone:`](../configuration.md#station-yaml) setting when the station has one (an unknown zone name fails station validation), and otherwise from the machine's own setting. With `timezone:` set, the name is always stored and `station_utc_offset_minutes` comes from that same zone. Without it, the value is NULL when the machine's zone name can't be determined or its offset at the run's start disagrees with `station_utc_offset_minutes`. Run, step, and vector rows all carry the same value. Empty (NULL) on runs recorded before this column was added. A `timezone:` change applies only to runs that start afterward. |
 
@@ -116,13 +116,16 @@ Files recorded before these two columns existed lack them. A bare `read_parquet(
 
 | Column | Type | Description |
 |--------|------|-------------|
-| `machine_id` | string | Random UUID4 identifying the physical controller (one per machine, shared across every project on it). Generated once and persisted outside any project's data dir; distinct from `station_id` (the config-assigned test-station identity) and from the OS `machine-id`. Nullable — additive column, absent on runs written before it existed. Captured at the session level (a session can exist with no run) and inherited here. |
+| `machine_id` | string | Random UUID4 identifying the physical controller (one per machine, shared across every project on it). Generated once and persisted outside any project's data dir; distinct from `station_definition` (the config-assigned test-station identity) and from the OS `machine-id`. Nullable — additive column, absent on runs written before it existed. Captured at the session level (a session can exist with no run) and inherited here. |
 
 ## Where — fixture
 
 | Column | Type | Description |
 |--------|------|-------------|
-| `fixture_id` | string | Fixture YAML id |
+| `fixture_definition` | string | Id of the fixture definition (the fixture YAML's file name) |
+| `fixture_serial_number` | string | Fixture serial number. Not filled yet; always NULL |
+| `fixture_manufacturer` | string | Fixture manufacturer. Not filled yet; always NULL |
+| `fixture_model` | string | Fixture model. Not filled yet; always NULL |
 
 ## Where — instruments (`instruments` lane — at-rest format)
 
@@ -132,10 +135,10 @@ Instrument identity and calibration traceability for the run, captured from the 
 
 | Field | Type | Description |
 |---|---|---|
-| `name` | string | Role name (e.g. `dmm`, `psu`) |
-| `id` | string | Instrument file ID |
+| `role` | string | Role name (e.g. `dmm`, `psu`) |
+| `definition` | string | Id of the role's instrument definition; NULL when the role has none |
 | `driver` | string | Driver class path |
-| `resource` | string | VISA address |
+| `resource_name` | string | VISA address |
 | `protocol` | string | Protocol (`"visa"`, `"daqmx"`, …) |
 | `manufacturer` | string | From `*IDN?` or YAML config |
 | `model` | string | Model number |
@@ -146,6 +149,11 @@ Instrument identity and calibration traceability for the run, captured from the 
 | `cal_certificate` | string | Cal certificate number |
 | `cal_lab` | string | Cal lab name |
 | `mocked` | bool | True if the instrument ran in mock mode |
+| `identity_source` | string | How the identity was captured. Not filled yet; always NULL |
+| `cal_source` | string | Where the calibration data came from. Not filled yet; always NULL |
+| `connected` | bool | `false` after the run-start event, `true` once the instrument has connected |
+
+Each role has exactly one entry; for every field the latest non-empty value wins.
 
 For real hardware, identity comes from `*IDN?` at session start. For mock instruments, identity comes from the instrument YAML configs.
 
@@ -153,9 +161,9 @@ The Query API materializes these structs into the `instruments` table (one row p
 
 ```sql
 -- DuckDB: one row per instrument per run, via the materialized table
-SELECT name, serial_number, cal_due, count(DISTINCT run_id) AS runs
+SELECT role, serial_number, cal_due, count(DISTINCT run_id) AS runs
 FROM instruments
-GROUP BY name, serial_number, cal_due;
+GROUP BY role, serial_number, cal_due;
 ```
 
 To read the nested list directly off the parquet (e.g. an external lakehouse ingest):
@@ -163,7 +171,7 @@ To read the nested list directly off the parquet (e.g. an external lakehouse ing
 ```sql
 -- DuckDB: unnest the instruments struct off the run row
 SELECT
-    i.name AS instrument,
+    i.role AS instrument,
     i.serial_number AS serial,
     i.cal_due AS cal_due
 FROM read_parquet('data/runs/**/*.parquet'), UNNEST(instruments) AS t(i)
@@ -175,6 +183,8 @@ WHERE record_type = 'run';
 | Column | Type | Description |
 |--------|------|-------------|
 | `test_phase` | string | `production` / `characterization` / `development` |
+| `sequence_id` | string | Sequence the run executed. Not filled yet; always NULL |
+| `profile_id` | string | Name of the active profile (`--test-profile`); NULL when no profile is active |
 | `project_name` | string | Project name from `testerkit.yaml` |
 | `git_commit` | string | Code version at test time |
 | `git_branch` | string | Branch at test time |
@@ -268,16 +278,16 @@ At rest, measurements live in the owning row's `measurements` column — the ste
 
 | Column | Type | Description |
 |--------|------|-------------|
-| `characteristic_id` | string | Characteristic ID from the part YAML (e.g. `"output_voltage"`) |
+| `characteristic` | string | Characteristic key from the part YAML (e.g. `"output_voltage"`) |
 | `spec_ref` | string | Human-readable reference with conditions (e.g. `"Table 4.2 @ temp=25"`) |
 
 ```sql
 -- Yield by characteristic across all parts
-SELECT characteristic_id, part_id,
+SELECT characteristic, part_definition,
        AVG(CASE WHEN measurement_outcome='passed' THEN 1.0 ELSE 0.0 END) AS yield
 FROM read_parquet('data/runs/**/*.parquet')
 WHERE record_type = 'measurement'
-GROUP BY characteristic_id, part_id;
+GROUP BY characteristic, part_definition;
 ```
 
 ## Measurement signal path
@@ -286,8 +296,7 @@ GROUP BY characteristic_id, part_id;
 |--------|------|-------------|
 | `uut_pin` | string | UUT pin that was measured |
 | `fixture_connection` | string | Fixture routing connection name |
-| `instrument_name` | string | Role name of the instrument that took the measurement |
-| `instrument_resource` | string | VISA address |
+| `instrument_role` | string | Role name of the instrument that took the measurement. Its resource name is `resource_name` on the run's `instruments` entry for that role |
 | `instrument_channel` | string | Channel on the instrument |
 
 ## Rollup outcomes
@@ -406,7 +415,7 @@ Beyond columns, each Parquet file carries metadata:
 |-----|-------------|
 | `environment_json` | Full environment snapshot (Python version, OS, TesterKit version, top-level deps, lockfile hash) |
 | `custom_metadata` | Run-level custom metadata set via `run_context.set()`, serialized as a JSON object |
-| `schema_version` | At-rest schema version (`"0.1"`) |
+| `schema_version` | At-rest schema version (`"0.2"`) |
 
 ```python
 import pyarrow.parquet as pq
@@ -453,7 +462,7 @@ df = con.execute("""
         m.unit  AS measurement_unit,
         m.outcome AS measurement_outcome,
         m.limit_low, m.limit_high, m.limit_nominal,
-        m.uut_pin, m.instrument_name
+        m.uut_pin, m.instrument_role
     FROM read_parquet('data/runs/2026-05-16/20260516T143025Z_SN001.parquet') AS v,
          UNNEST(v.measurements) AS t(m)
     WHERE v.record_type IN ('step', 'vector')
@@ -462,7 +471,7 @@ df = con.execute("""
 # Failures
 failures = df[df["measurement_outcome"] == "failed"]
 print(failures[["step_name", "measurement_name", "measurement_value",
-                "limit_low", "limit_high", "uut_pin", "instrument_name"]])
+                "limit_low", "limit_high", "uut_pin", "instrument_role"]])
 ```
 
 When using TesterKit's [Query API](query-api.md), the UNNEST is handled automatically — `WHERE record_type = 'measurement'` works as expected.
@@ -473,7 +482,7 @@ Measurements are nested in step (and vector) rows. UNNEST them to get the flat m
 
 ```sql
 SELECT
-    v.part_id,
+    v.part_definition,
     v.station_hostname,
     m.name AS measurement_name,
     COUNT(*) AS total,
@@ -491,12 +500,18 @@ When querying via the TesterKit Query API, the UNNEST runs automatically and `WH
 ### Cross-run instrument-failure correlation (direct file)
 
 ```sql
+WITH inst AS (
+    SELECT run_id, i.role, i.resource_name
+    FROM read_parquet('data/runs/**/*.parquet'), UNNEST(instruments) AS t(i)
+    WHERE record_type = 'run'
+)
 SELECT
-    m.instrument_name,
-    m.instrument_resource,
+    m.instrument_role,
+    inst.resource_name,
     COUNT(*) AS failures
 FROM read_parquet('data/runs/**/*.parquet') AS v,
      UNNEST(v.measurements) AS t(m)
+JOIN inst ON inst.run_id = v.run_id AND inst.role = m.instrument_role
 WHERE v.record_type = 'vector'
   AND m.outcome = 'failed'
 GROUP BY 1, 2

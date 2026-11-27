@@ -25,7 +25,6 @@ The starter's test passes against mock instruments. The [tutorial](./docs/tutori
 
 ```yaml
 # stations/starter_station.yaml — mock instruments for getting started
-id: starter_station
 name: Starter Station
 instruments:
   psu:
@@ -88,7 +87,7 @@ testerkit runs                     # see results
 
 ```
 parts/*.yaml           → Part characteristics and tolerances
-catalog/*.yaml            → Instrument capabilities and accuracy
+instruments/*.yaml        → Instrument definitions: capabilities and accuracy
 stations/*.yaml           → Which instruments are at this bench
 fixtures/*.yaml           → How UUT pins connect to instruments
 sequences/*.yaml          → What to test and in what order

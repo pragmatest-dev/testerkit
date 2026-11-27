@@ -126,7 +126,7 @@ Until the 1.0 cut, the following invariants hold:
 
 ```sql
 -- DuckDB handles mixed schemas automatically
-SELECT station_id, project_name, run_outcome
+SELECT station_definition, project_name, run_outcome
 FROM read_parquet('~/.local/share/testerkit/data/runs/**/*.parquet',
                   union_by_name=true)
 ```

@@ -19,7 +19,7 @@ client = TesterKitClient()
 # Start a test run
 run = client.start_run(
     uut_serial="SN12345",
-    station_id="bench_1",
+    station_definition="bench_1",
     test_phase="production",
 )
 
@@ -56,11 +56,10 @@ Returned by `client.start_run()`.
 ```python
 run = client.start_run(
     uut_serial="SN12345",          # Required
-    station_id="bench_1",          # Required
+    station_definition="bench_1",  # Required
     uut_part_number="PCB-001",     # Optional
     uut_revision="A",              # Optional
     uut_lot_number="LOT2026",      # Optional
-    station_type="production",     # Optional
     operator="Jane Doe",           # Optional
     test_phase="production",       # Optional
 )
@@ -157,7 +156,7 @@ def run_production_test(serial_number: str):
 
     run = client.start_run(
         uut_serial=serial_number,
-        station_id="production_line_1",
+        station_definition="production_line_1",
         operator="AutoTester",
         test_phase="production",
     )
@@ -194,7 +193,7 @@ from testerkit import TesterKitClient
 def submit_labview_run(serial, station, measurements):
     """measurements: list of dicts with name, value, low, high, unit."""
     client = TesterKitClient()
-    run = client.start_run(uut_serial=serial, station_id=station, test_phase="production")
+    run = client.start_run(uut_serial=serial, station_definition=station, test_phase="production")
     with run.step("labview_results") as step:
         for m in measurements:
             step.measure(**m)
@@ -219,7 +218,7 @@ def submit_teststand_results(serial, station, results_json):
     client = TesterKitClient()
     run = client.start_run(
         uut_serial=serial,
-        station_id=station,
+        station_definition=station,
         test_phase="production",
     )
 
@@ -244,7 +243,7 @@ voltage = float(sys.argv[2])
 client = TesterKitClient()
 run = client.start_run(
     uut_serial=serial,
-    station_id="cli_test",
+    station_definition="cli_test",
     test_phase="characterization",
 )
 

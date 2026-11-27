@@ -136,7 +136,7 @@ my_project/
 ├── tests/
 │   ├── test_<part>.py                # phase 4
 │   └── test_<part>.yaml              # phase 4 sidecar
-└── catalog/                             # only if Phase 2b added an instrument entry
+└── instruments/                         # only if Phase 2b added an instrument entry
     └── <instrument>.yaml
 ```
 

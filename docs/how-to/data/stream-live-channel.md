@@ -60,7 +60,6 @@ def main() -> None:
 A minimal `stations/bench_01.yaml` for this example:
 
 ```yaml
-id: bench_01
 name: Bench 01
 station_type: bench
 instruments:

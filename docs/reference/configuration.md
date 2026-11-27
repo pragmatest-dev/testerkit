@@ -1,6 +1,6 @@
 # Configuration reference
 
-TesterKit uses YAML files for every config surface, validated by Pydantic models. This page enumerates the files, their canonical locations, and the shape of each. Most models reject unknown fields — typos like `descriptin:` fail the load with a clear error pointing at the offending key. (One exception: per-test `mocks:` entries deliberately allow arbitrary keys so they can be forwarded to the underlying mock.) Filename stems must match the `id:` field for id-keyed entities.
+TesterKit uses YAML files for every config surface, validated by Pydantic models. This page enumerates the files, their canonical locations, and the shape of each. Most models reject unknown fields — typos like `descriptin:` fail the load with a clear error pointing at the offending key. (One exception: per-test `mocks:` entries deliberately allow arbitrary keys so they can be forwarded to the underlying mock.) A station, fixture, part or instrument definition has no `id:` key — the file name is the id, and an `id:` line is a load error that names the fix.
 
 For the full field-by-field reference of each model, see [models.md](data/models.md). For deep-dive references on catalog YAML and profile resolution, see the dedicated pages linked from each section.
 
@@ -82,10 +82,9 @@ profiles:
 
 ## Station — `stations/<id>.yaml` {#station-yaml}
 
-Concrete station deployment. Validated by [`StationConfig`](data/models.md#model-stationconfig). Filename stem must equal `id:`.
+Concrete station deployment. Validated by [`StationDefinition`](data/models.md#model-stationdefinition). The file name is the station's id.
 
 ```yaml
-id: bench_1                       # required — matches filename stem
 name: "Bench 1"                   # required — display name
 station_type: thermal_bench       # optional — names a StationType template (resolver cross-checks)
 hostname: bench-01.lab            # optional — auto-matches socket.gethostname() at session start
@@ -99,7 +98,7 @@ instruments:                      # dict[role, StationInstrumentConfig]
     type: dmm                     # required — instrument-type (canonical or alias)
     driver: pymeasure.instruments.keysight.KeysightDMM34465A
     resource: "TCPIP0::192.168.1.50::INSTR"
-    catalog_ref: keysight_34465a  # optional — catalog entry id (resolves channels/capabilities)
+    catalog_ref: keysight_34465a  # optional — instrument definition id (resolves channels/capabilities)
     channels:                     # optional — dict[str, str]; resolved from catalog if omitted
       voltage: "1"
     mock: false                   # true = substitute a mock returning mock_config values for the real driver
@@ -146,12 +145,11 @@ Role coverage is enforced at session start: a station declaring `station_type: t
 
 ## Fixture — `fixtures/<id>.yaml` {#fixture-yaml}
 
-UUT-pin ↔ instrument-channel routing. Validated by [`FixtureConfig`](data/models.md#model-fixtureconfig).
+UUT-pin ↔ instrument-channel routing. Validated by [`FixtureDefinition`](data/models.md#model-fixturedefinition).
 
 Single-UUT — top-level `connections:`:
 
 ```yaml
-id: power_board_fix
 name: "Power Board Test Fixture"
 part_id: power_board                   # specific part (preferred)
 part_family: power_boards              # OR part family for shared fixtures
@@ -166,7 +164,7 @@ connections:                           # dict[name, FixtureConnection]
     instrument: dmm                    # role name on the station
     instrument_channel: "1"
     instrument_terminal: hi            # optional — hi / lo / sense_hi / sense_lo / signal / …
-    uut_pin: VOUT                      # reference into Part.pins
+    uut_pin: VOUT                      # reference into PartDefinition.pins
     net: VOUT_3V3                      # optional — schematic net name
     function: dc_voltage               # optional — per-function disambiguation (DMM for DC, scope for AC)
     description: "Direct-wired DMM probe on VOUT"
@@ -185,7 +183,6 @@ connections:                           # dict[name, FixtureConnection]
 Multi-UUT — top-level `sites:` instead of `connections:`:
 
 ```yaml
-id: multi_site_fix
 name: "Quad Power Board Fixture"
 part_id: power_board
 station_types: [bench_4ch]
@@ -211,16 +208,15 @@ sites:                                 # list[FixtureSite] (ordered; index = pos
 
 - `FixtureConnection.name` is required — there is no key-as-name auto-fill. Declare `name:` matching the dict key on every connection.
 - `sites:` is an ordered list; each site's 0-based position is its `site_index` (never authored in YAML). The `name:` on a site is optional.
-- `connections:` and `sites:` are mutually exclusive on a single `FixtureConfig` — validator rejects both being set.
+- `connections:` and `sites:` are mutually exclusive on a single `FixtureDefinition` — validator rejects both being set.
 
 See [concepts/fixtures.md](../concepts/configuration/fixtures.md) for the design rationale, [how-to/multi-uut-testing.md](../how-to/execution/multi-uut-testing.md) for site workflow.
 
 ## Part — `parts/<id>.yaml` {#part-yaml}
 
-Part specification. Validated by [`Part`](data/models.md#model-part). Filename stem must equal `id:`.
+Part specification. Validated by [`PartDefinition`](data/models.md#model-partdefinition). The file name is the part's id.
 
 ```yaml
-id: power_board                       # required — matches filename stem
 name: "DC-DC Power Board"             # required
 part_number: PWR-CONV-001             # optional — operator-facing uut_part_number
 base: power_board_base                # optional — inherits from another part (see Variants)
@@ -272,9 +268,9 @@ characteristics:                      # dict[name, PartCharacteristic]
         accuracy: {pct_reading: 2.0}
 ```
 
-- `bands:` lives inside each characteristic. There is no top-level `bands:` on `Part`.
+- `bands:` lives inside each characteristic. There is no top-level `bands:` on `PartDefinition`.
 - `PartCharacteristic` fields: `function`, `direction`, `unit`, `pin`, `pins`, `net`, `signal_group`, `datasheet_ref`, plus the inherited `signals`/`conditions`/`controls`/`attributes`/`bands` from `Capability`. There is no `channel:` / `channels:` / `schematic_ref:` on characteristics — the loader rejects unknown keys.
-- `base:` lets a part inherit from another. The loader searches the parts directory for a file whose stem matches the `base:` value first, then scans every part YAML for an `id:` match. Circular and missing-base references raise an error at load time.
+- `base:` lets a part inherit from another. The loader finds the base by file name anywhere under `parts/`; the same name in two files is a load error naming both. Circular and missing-base references raise an error at load time.
 
 See [tutorial/06-specifications.md](../tutorial/06-specifications.md) for the workflow and [how-to/spec-driven-testing.md](../how-to/execution/spec-driven-testing.md) for spec-driven verify.
 
@@ -342,14 +338,13 @@ CLI flags compose with this chain rather than overriding it wholesale. For examp
 
 See [pytest-native.md](overview/pytest-native.md) for pytest node IDs and [reference/markers.md](pytest/markers.md) for the full marker surface.
 
-## Catalog — `catalog/<vendor>/<model>.yaml` {#catalog-yaml}
+## Instrument definition — `instruments/<vendor>/<model>.yaml` {#catalog-yaml}
 
-Instrument capability catalog. Validated by [`InstrumentCatalogEntry`](data/models.md#model-instrumentcatalogentry). Full reference: [catalog-schema.md](catalog/schema.md); worked recipes: [catalog-cookbook.md](catalog/cookbook.md).
+Instrument capability catalog. Validated by [`InstrumentDefinition`](data/models.md#model-instrumentdefinition). Full reference: [catalog-schema.md](catalog/schema.md); worked recipes: [catalog-cookbook.md](catalog/cookbook.md).
 
 In brief — fields sit at the root, *not* under a `catalog_entry:` wrapper:
 
 ```yaml
-id: keysight_34465a
 manufacturer: Keysight
 model: "34465A"
 type: dmm
@@ -396,7 +391,7 @@ Every loader raises with the offending field path on type / shape errors and a c
 ## See also
 
 - [Models](data/models.md) — every Pydantic model with field tables
-- [Catalog schema](catalog/schema.md) — full `InstrumentCatalogEntry` reference
+- [Catalog schema](catalog/schema.md) — full `InstrumentDefinition` reference
 - [Catalog cookbook](catalog/cookbook.md) — recipes per datasheet shape
 - [Profiles (how-to)](../how-to/execution/profiles.md) — workflow for the `profiles:` block
 - [Limits (how-to)](../how-to/execution/limits.md) — `MeasurementLimitConfig` shapes

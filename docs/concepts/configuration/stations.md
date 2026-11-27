@@ -8,7 +8,6 @@ Station configs are YAML files in `stations/`:
 
 ```yaml
 # stations/bench_1.yaml
-id: bench_1
 name: "Production Bench 1"
 location: "Lab A"
 
@@ -104,7 +103,6 @@ Concrete stations that implement a type:
 
 ```yaml
 # stations/bench_1.yaml
-id: bench_1
 name: "Bench 1"
 station_type: voltage_tester
 location: "Lab A, Bench 1"
@@ -153,7 +151,6 @@ testerkit show <run_id>            # Show run details
 Stations can optionally declare which test phases they support, via `supported_phases`. This lets you filter stations when selecting one for a run or profile (see [Profiles](../../how-to/execution/profiles.md)):
 
 ```yaml
-id: bench_1
 name: "Production Bench 1"
 
 supported_phases:
@@ -182,7 +179,6 @@ stations/
 
 ```yaml
 # stations/ci_station.yaml
-id: ci_station
 name: "CI Environment"
 description: "For CI/CD with --mock-instruments"
 

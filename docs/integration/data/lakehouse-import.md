@@ -35,7 +35,7 @@ into the logical tables your warehouse expects.
 -- One file → three tables. Run identity is denormalized; derive runs from DISTINCT.
 INSERT INTO runs
 SELECT DISTINCT run_id, session_id, run_started_at, run_ended_at,
-       uut_serial_number, uut_part_number, station_id, station_hostname,
+       uut_serial_number, uut_part_number, station_definition, station_hostname,
        run_outcome, project_name, git_commit
 FROM read_parquet('data/runs/2026-05-08/20260508T120000Z_a1b2c3d4_SN001.parquet');
 

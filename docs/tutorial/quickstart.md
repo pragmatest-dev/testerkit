@@ -43,9 +43,6 @@ quick_start/
 │   └── starter_station.yaml     # Instruments + addresses
 ├── fixtures/                    # HOW parts are connected to instruments
 │   └── example_fixture.yaml     # Pin-to-channel mappings
-├── instruments/                 # Instrument asset records (identity, calibration)
-│   ├── psu.yaml
-│   └── dmm.yaml
 ├── tests/                       # Test code + sidecar config
 │   ├── conftest.py              # Custom fixtures (optional — roles auto-register)
 │   ├── test_example.py          # Test functions
@@ -62,7 +59,6 @@ When you run `testerkit init quick_start --starter`, it generates all of these f
 
 ```yaml
 # parts/example_part.yaml
-id: "example_part"
 name: "Example Part"
 description: "Auto-generated example part specification"
 
@@ -84,7 +80,6 @@ characteristics:
 
 ```yaml
 # stations/starter_station.yaml
-id: "starter_station"
 name: "Starter Station"
 description: "Auto-generated starter station with mock instruments"
 
@@ -106,7 +101,6 @@ For real hardware, just remove `mock: true`. TesterKit uses [PyVISA](https://pyv
 
 ```yaml
 # stations/bench_1.yaml - Real hardware
-id: bench_1
 name: "Test Bench 1"
 
 instruments:
@@ -254,7 +248,7 @@ parquet directly.
 | `parts/` | Part specs (what you're testing) | /parts |
 | `stations/` | Station configs (instruments + addresses) | /stations |
 | `fixtures/` | Pin-to-instrument mappings | /fixtures |
-| `instruments/` | Instrument asset records (identity, calibration) | /instruments |
+| `assets/` | Instrument asset records (identity, calibration); created when you add one | /instruments |
 | `tests/` | Test code + sidecar config | - |
 | `data/` | Parquet + event log output (gitignored) | /runs |
 

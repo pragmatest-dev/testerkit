@@ -215,7 +215,7 @@ erDiagram
         id uuid PK
         started_at datetime
         uut_serial_number string FK
-        station_id string FK
+        station_definition string FK
         outcome enum
     }
     TestVector {
@@ -249,8 +249,8 @@ erDiagram
 
 | Concept | Type (YAML Definition) | Instance (Runtime) |
 |---------|------------------------|-------------------|
-| What to test | `Part` | `UUT` |
-| Where to test | `StationType` | `StationConfig` |
+| What to test | `PartDefinition` | `UUT` |
+| Where to test | `StationType` | `StationDefinition` |
 | What to run | `SidecarConfig` (file scope) + pytest collection | `TestRun` |
 | Single iteration | `TestEntry` (per-method scope) | `TestVector` |
 | Expected value | [`Limit`](../../reference/data/models.md#model-limit) / [`SpecBand`](../../reference/data/models.md#model-specband) | [`Measurement`](../../reference/data/models.md#model-measurement) |
@@ -328,7 +328,8 @@ flowchart LR
 | Test code | `tests/test_*.py` |
 | Test sidecars | `tests/test_*.yaml` |
 | Fixtures | `fixtures/*.yaml` |
-| Instrument catalog | `catalog/**/*.yaml` |
+| Instrument definitions | `instruments/**/*.yaml` |
+| Instrument assets | `assets/**/*.yaml` |
 | Test results (Parquet) | `<data_dir>/runs/{date}/*.parquet` |
 | Event logs (Arrow IPC) | `<data_dir>/events/{date}/{session_id}-{pid}.arrow` |
 | Channel data (Arrow IPC) | `<data_dir>/channels/{date}/{channel}_{session}.arrow` |

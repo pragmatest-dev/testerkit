@@ -1952,7 +1952,7 @@ erDiagram
         readback bool
     }
 
-    InstrumentCatalogEntry {
+    InstrumentDefinition {
         id string
         manufacturer string
         model string
@@ -1973,7 +1973,7 @@ erDiagram
     %% PARTS MODULE
     %% ============================================
 
-    Part {
+    PartDefinition {
         id string PK
         name string
         part_number string
@@ -2022,7 +2022,7 @@ erDiagram
     %% CONFIG MODULE — Station & Instruments
     %% ============================================
 
-    StationConfig {
+    StationDefinition {
         id string PK
         name string
         station_type string FK
@@ -2054,7 +2054,7 @@ erDiagram
     %% CONFIG MODULE — Fixtures
     %% ============================================
 
-    FixtureConfig {
+    FixtureDefinition {
         id string PK
         name string
         part_id string FK
@@ -2144,10 +2144,10 @@ erDiagram
         started_at datetime
         ended_at datetime
         uut UUT
-        part_id string
-        station_id string FK
+        part_definition string
+        station_definition string FK
         station_hostname string
-        fixture_id string
+        fixture_definition string
         test_phase string
         profile string
         outcome Outcome
@@ -2201,8 +2201,7 @@ erDiagram
         limit_comparator string
         outcome Outcome
         uut_pin string
-        instrument_name string
-        instrument_resource string
+        instrument_role string
         instrument_channel string
         fixture_connection string
     }
@@ -2222,9 +2221,9 @@ erDiagram
     %% ============================================
 
     %% Part structure
-    Part ||--o{ Pin : "has"
-    Part ||--o{ SignalGroup : "has"
-    Part ||--o{ PartCharacteristic : "has"
+    PartDefinition ||--o{ Pin : "has"
+    PartDefinition ||--o{ SignalGroup : "has"
+    PartDefinition ||--o{ PartCharacteristic : "has"
     PartCharacteristic ||--o{ SpecBand : "has specs"
     PartCharacteristic }o--o{ Pin : "applies to"
 
@@ -2236,20 +2235,20 @@ erDiagram
     InstrumentCapability ||--o{ Condition : "has"
     InstrumentCapability ||--o{ Control : "has"
     InstrumentCapability ||--o{ Attribute : "has"
-    InstrumentCatalogEntry ||--o{ InstrumentCapability : "provides"
-    InstrumentCatalogEntry ||--o{ ChannelTopology : "has channels"
+    InstrumentDefinition ||--o{ InstrumentCapability : "provides"
+    InstrumentDefinition ||--o{ ChannelTopology : "has channels"
     PartCharacteristic }o--|| Direction : "has"
     PartCharacteristic }o--|| MeasurementFunction : "has"
 
     %% Station structure
     StationType ||--o{ StationInstrumentConfig : "requires"
-    StationConfig }o--|| StationType : "based on"
-    StationConfig ||--o{ StationInstrumentConfig : "has"
+    StationDefinition }o--|| StationType : "based on"
+    StationDefinition ||--o{ StationInstrumentConfig : "has"
     StationInstrumentConfig ||--o{ InstrumentCapability : "provides"
 
     %% Fixture structure
-    FixtureConfig }o--o| Part : "for"
-    FixtureConfig ||--o{ FixtureConnection : "has"
+    FixtureDefinition }o--o| PartDefinition : "for"
+    FixtureDefinition ||--o{ FixtureConnection : "has"
     FixtureConnection }o--o| Pin : "connects"
     FixtureConnection }o--|| StationInstrumentConfig : "routes to"
 
@@ -2264,7 +2263,7 @@ erDiagram
 
     %% Test execution results
     TestRun ||--|| UUT : "tests"
-    TestRun }o--|| StationConfig : "on"
+    TestRun }o--|| StationDefinition : "on"
     TestRun ||--o{ TestStep : "contains"
     TestStep ||--o{ TestVector : "contains"
     TestVector ||--o{ StimulusRecord : "has inputs"
@@ -2300,6 +2299,6 @@ See [concepts/capabilities](../../concepts/configuration/capabilities.md) for th
 - [Event types](event-types.md) — every `EventBase` subclass
 - [Configuration](../configuration.md) — YAML schema reference (uses these same models)
 - [Parquet schema](parquet-schema.md) — the materialized row shape
-- [Catalog schema](../catalog/schema.md) — `InstrumentCatalogEntry` in depth
+- [Catalog schema](../catalog/schema.md) — `InstrumentDefinition` in depth
 - [Capabilities (concept)](../../concepts/configuration/capabilities.md) — `InstrumentCapability` / `PartCharacteristic` design
 - [Context architecture (how-to)](../../how-to/execution/test-context.md) — the runtime `Context` class (not a `BaseModel`)

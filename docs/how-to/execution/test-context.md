@@ -66,7 +66,7 @@ def test_serial_stamp(self, context, verify):
 | Attribute         | Type                       | Equivalent fixture       |
 |-------------------|----------------------------|--------------------------|
 | `context.run`     | `TestRun \| None`          | (no fixture — read here) |
-| `context.station` | `StationConfig \| None`    | `station_config`         |
+| `context.station` | `StationDefinition \| None`    | `station_config`         |
 | `context.part` | `Part \| None`   | `part`        |
 
 Each returns `None` when the corresponding tier is absent. Bringup tests (no `stations/` YAML) get `context.station is None`; tests that don't load a part get `context.part is None`. Guard with `if context.station:` before reaching for fields, or take the typed fixture (`station_config`) when the test only runs with a station present — pytest will skip it otherwise.
@@ -152,7 +152,7 @@ To take the same measurement on every rail, iterate `context.connections` (after
 def test_all_rails(self, context, dmm, verify):
     for conn in context.connections:
         # Switch matrix is now routed to conn.uut_pin; verify stamps the row
-        # with uut_pin + the matching characteristic_id automatically.
+        # with uut_pin + the matching characteristic automatically.
         verify("voltage", dmm.measure_dc_voltage())
 ```
 

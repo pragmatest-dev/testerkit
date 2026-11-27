@@ -56,7 +56,7 @@ characteristics:
     unit: V
 ```
 
-**Station provides capabilities:** (`catalog_ref` points at an entry in the instrument catalog — `catalog/*.yaml` — that declares this instrument model's full capability shape. See [reference/catalog-schema](../reference/catalog/schema.md).)
+**Station provides capabilities:** (`catalog_ref` points at an instrument definition — `instruments/*.yaml` — that declares this instrument model's full capability shape. See [reference/catalog-schema](../reference/catalog/schema.md).)
 ```yaml
 # stations/bench_1.yaml
 instruments:
@@ -121,7 +121,6 @@ Create files to see matching in action:
 **1. Create a part spec:**
 ```yaml
 # parts/my_part.yaml
-id: my_part
 name: "My Test Part"
 
 characteristics:
@@ -146,7 +145,6 @@ characteristics:
 
 ```yaml
 # stations/station_a.yaml — DMM only
-id: station_a
 name: "Station A - DMM only"
 instruments:
   dmm:
@@ -157,7 +155,6 @@ instruments:
 
 ```yaml
 # stations/station_b.yaml — DMM + current clamp
-id: station_b
 name: "Station B - DMM + Clamp meter"
 instruments:
   dmm:

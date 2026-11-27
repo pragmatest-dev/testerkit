@@ -24,7 +24,6 @@ Define what you're testing:
 
 ```yaml
 # parts/power_board.yaml
-id: power_board
 name: "5V to 3.3V Converter"
 revision: "A"
 description: "Low-dropout regulator module"
@@ -68,7 +67,6 @@ characteristics:
 ### Part Identity
 
 ```yaml
-id: power_board           # Unique identifier
 name: "5V to 3.3V Converter"
 revision: "A"
 description: "..."
@@ -201,7 +199,6 @@ limits:
 
 **parts/power_board.yaml:**
 ```yaml
-id: power_board
 name: "5V to 3.3V Converter"
 
 pins:

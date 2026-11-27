@@ -147,7 +147,7 @@ Returns `dict[role_name, InstrumentRecord]` — the resolved instrument metadata
 
 ### `uut` — session
 
-Yields the connected UUT driver (resolved from `Part.driver` + `FixtureConfig.uut_resource`), or `None` when the part has no driver. Mocked when `--mock-instruments` is on.
+Yields the connected UUT driver (resolved from `PartDefinition.driver` + `FixtureDefinition.uut_resource`), or `None` when the part has no driver. Mocked when `--mock-instruments` is on.
 
 ```python
 def test_firmware(uut):
@@ -208,7 +208,7 @@ Returns a `Context` exposing the run / UUT / station / vector state for the acti
 | `context.observe(key, value)` | `None` | Record a free-form observation. |
 | `context.observations` | `dict` | All recorded observations. |
 | `context.part` | `Part \| None` | Active part definition (= `part` fixture). |
-| `context.station` | `StationConfig \| None` | Active station config (= `station_config` fixture). |
+| `context.station` | `StationDefinition \| None` | Active station config (= `station_config` fixture). |
 | `context.run` | `TestRun \| None` | The current `TestRun`. |
 | `context.limits` | `LimitsView` | Read-only view of the active limits. |
 | `context.characteristics` | `tuple[str, ...]` | Active characteristic IDs from `testerkit_characteristics`. |
@@ -237,7 +237,7 @@ Typed accessors over the YAML / CLI that shaped this run. Each one resolves to i
 
 ### `part` — session
 
-Returns the active `Part` definition loaded from `parts/*.yaml` (identity, pins, characteristics), or `None` if no `parts/` directory or no match. For derived limits use the `limits` fixture or `context.get_limit(name)`.
+Returns the active `PartDefinition` loaded from `parts/*.yaml` (identity, pins, characteristics), or `None` if no `parts/` directory or no match. For derived limits use the `limits` fixture or `context.get_limit(name)`.
 
 Resolution chain (first match wins):
 1. `--part <id-or-path>` — `<id>` looks up `parts/<id>.yaml`; `<path>` is used directly.
@@ -254,11 +254,11 @@ def test_spec(part, context, dmm, verify):
 
 ### `station_config` — session
 
-Returns the `StationConfig` resolved from `--station` / `stations/*.yaml`, or `None`. Also publishes the value to the active-station ContextVar so `context.station` works without taking the fixture.
+Returns the `StationDefinition` resolved from `--station` / `stations/*.yaml`, or `None`. Also publishes the value to the active-station ContextVar so `context.station` works without taking the fixture.
 
 ### `fixture_config` — session
 
-Returns the `FixtureConfig` resolved from `--fixture` / `fixtures/*.yaml`, or `None`. In worker mode (multi-site), extracts just this site's `connections` and `uut_resource`.
+Returns the `FixtureDefinition` resolved from `--fixture` / `fixtures/*.yaml`, or `None`. In worker mode (multi-site), extracts just this site's `connections` and `uut_resource`.
 
 ### `run_context` — session
 
@@ -337,6 +337,6 @@ These names are not hard-coded — they come from your station YAML at session s
 
 - [TesterKit markers](markers.md) — the seven `@pytest.mark.testerkit_*` decorators and their sidecar equivalents
 - [pytest-native reference](../overview/pytest-native.md) — how the bundled plugin uses pytest's own collection / fixtures / markers
-- [Models](../data/models.md) — `Limit`, `MeasurementLimitConfig`, `PartContext`, `StationConfig`, `FixtureConfig` field shapes
+- [Models](../data/models.md) — `Limit`, `MeasurementLimitConfig`, `PartContext`, `StationDefinition`, `FixtureDefinition` field shapes
 - [Test vectors & sweeps](../../how-to/execution/vector-expansion.md) — `testerkit_sweeps`, `parametrize`, and the `vectors` self-loop fixture
 - [Spec-driven testing](../../how-to/execution/spec-driven-testing.md) — `testerkit_characteristics` + `connections` workflow
