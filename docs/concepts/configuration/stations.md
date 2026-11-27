@@ -42,26 +42,26 @@ An **asset** is the other half: the record of one physical unit — its serial n
 
 The full key list with types is in the [station reference](../../reference/configuration.md#station-yaml) and the [`StationDefinition`](../../reference/data/models.md#model-stationdefinition) model. A key that is not in that list fails the load, naming the key.
 
-## One station, several variants
+## A station design built on another
 
-`base:` builds a station on top of another:
+`base:` builds a station design on top of another one:
 
 ```yaml
-# stations/bench_02.yaml
-name: Bench 02
+# stations/bench_hv.yaml
+name: Bench HV
 base: bench_01
-location: Lab B
 instruments:
-  dmm:
-    type: dmm
-    driver: pymeasure.instruments.keysight.Keysight34461A
-    resource_name: "TCPIP::192.168.1.120::INSTR"
-  psu: null
+  hv_psu:
+    type: psu
+    driver: pymeasure.instruments.keysight.KeysightE36312A
+    resource_name: "GPIB0::7::INSTR"
 ```
 
-`bench_02` inherits everything `bench_01` states and changes only what it writes. A role with the same name replaces the inherited role whole. A new role name adds one. `psu: null` removes the inherited `psu`. Plain keys such as `location` replace the base's value. `bench_02` above has `dmm` only, at a different address.
+`bench_hv` inherits everything `bench_01` states and changes only what it writes. A role with the same name replaces the inherited role whole. A new role name adds one: `bench_hv` above is `bench_01` plus an `hv_psu`. `psu: null` removes the inherited `psu`. Plain keys such as `location` replace the base's value. A chain of bases is allowed; a chain that loops back to itself fails the load and names the chain.
 
-A base file is a station definition like any other, so a base plus one variant counts as two definitions for [station selection](#how-one-station-is-chosen).
+`base:` links designs. A second physical bench of the same design is not a variant, and `base:` is not how to write it: it is an asset record, which TesterKit does not yet keep for stations.
+
+A base file is a station definition like any other, so a base plus one variant counts as two definitions for [station selection](#how-one-station-is-chosen). An error in a base file names the base file and the field, not the variant.
 
 ## How one station is chosen
 
@@ -75,6 +75,15 @@ A pytest run uses exactly one station. TesterKit picks it in this order, first m
 | 4 | The project has exactly one station definition | `station:  starter   (the only station definition)` |
 | 5 | Several definitions and no rule above applies | the run stops before any test |
 
+`--station` and `default_station` are explicit choices: one that names no station file stops the run and lists the stations found, it never falls through to rule 4. For example `pytest --station nope` prints:
+
+```
+ERROR: --station: --station 'nope' matches no station definition (found: bench_01, starter)
+  Fix: name an existing station definition, or add stations/nope.yaml
+```
+
+Rule 2 loads every station file, so a `hostname:` that a station inherits through `base:` counts. When a base and a variant both match, the variant is chosen. When a hostname is written on a base that two variants build on, neither is chosen: pytest warns `Multiple stations match hostname` and selection continues with rules 3 to 5.
+
 Rule 5 prints:
 
 ```
@@ -84,7 +93,14 @@ ERROR: station: 2 station definitions found (bench_01, starter) and nothing sele
 
 A project with no station file runs without a station; that is the bringup case in [Tiers](../overview/tiers.md).
 
-Fixtures and profiles can restrict which stations they accept with a `stations:` list of station definition names. A selected station that is not in the list stops the run and names the list. A variant passes when its base is in the list. See [Fixtures](fixtures.md) and [Profiles](../../how-to/execution/profiles.md).
+Fixtures and profiles can restrict which stations they accept with a `stations:` list of station definition names. The check runs once, at session start, for a profile and for a fixture with one site or several. A selected station that is not in the list stops the run before any test with one error that names the list:
+
+```
+ERROR: stations: station 'starter' is not in the `stations:` list of fixture 'example_fixture': ['bench_01']
+  Fix: choose one of those stations (--station <id>), or add 'starter' to fixture 'example_fixture''s `stations:`
+```
+
+With no station chosen (a project with no station file) the list is not checked. A variant passes when its base is in the list. See [Fixtures](fixtures.md) and [Profiles](../../how-to/execution/profiles.md).
 
 Check what a project holds without running a test:
 
@@ -93,7 +109,9 @@ testerkit station list
 testerkit station show bench_01
 ```
 
-`list` prints one station id per line, with a base file marked `(base of <variant>)`. `show` prints the station with its `base:` resolved: each role with its `type`, `definition` and `resource_name`.
+`list` prints one station id per line, with a base file marked `(base of <variant>)`. A file that fails to load is listed after the good ones as `<id>  (problem: <file>: <field>: <problem>)`, and `list` still exits 0. `show` prints the station with its `base:` resolved: each role with its `type`, `definition` and `resource_name`.
+
+A file left over in `stations/types/` stops the run with `station types were removed`; move its roles into a station definition and use `base:`. A `station_type:` key in a station file fails the load and names `base:` as its replacement.
 
 ## Mock mode
 

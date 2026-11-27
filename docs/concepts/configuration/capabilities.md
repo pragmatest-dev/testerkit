@@ -333,11 +333,11 @@ Capability data lives at three levels:
 
 ```
 instruments/keysight_34461a.yaml   ← Universal: "what can this MODEL do"
-assets/dmm_bench_001.yaml          ← Unit-specific: info.serial, calibration, catalog_ref
-stations/bench_01.yaml             ← Project-local: type, driver, resource, catalog_ref
+assets/dmm.yaml                    ← Unit-specific: info.serial, calibration, catalog_ref (named after the station role `dmm`)
+stations/bench_01.yaml             ← Project-local: type, driver, resource_name, definition
 ```
 
-When a station instrument has `catalog_ref: keysight_34461a`, the matching engine resolves capabilities from the catalog entry — providing detailed range/accuracy data without requiring each station config to repeat it.
+When a station instrument has `definition: keysight_34461a`, the matching engine resolves capabilities from the catalog entry — providing detailed range/accuracy data without requiring each station config to repeat it.
 
 ## Using the Matcher
 

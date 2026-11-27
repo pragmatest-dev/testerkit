@@ -68,7 +68,7 @@ Both share the same `FixtureConnection` shape underneath.
 | `part_id` | Specific part this fixture is wired for (preferred) |
 | `part_family` | Or part family — for fixtures that work for multiple parts in a line |
 | `part_revision` | Optional — for fixtures that differ by board revision |
-| `station_types` | Optional — abstract station-type layouts this fixture can wire against. Checked at session start against the active profile's `station_type` when that profile declares one (no profile or no `station_type` = no check). Empty list = "any station". Today the check does not run for fixtures with two or more `sites:`. |
+| `stations` | Optional — the station definitions (file names under `stations/`) this fixture can be wired to. Checked once at session start (see [How one station is chosen](stations.md#how-one-station-is-chosen)): a chosen station that is not in the list, and has no listed station among its `base:` chain, stops the run with one error naming the list. Omitted = any station. An empty list is a load error. Checked for single-site and multi-site fixtures alike. |
 | `uut_resource` | Optional UUT-side connection string (a COM port, USB serial number, etc.) for tests that talk to the UUT directly |
 | `connections` | UUT-pin ↔ instrument-channel pairings. Single-UUT shape. |
 | `sites` | Ordered list of per-UUT-position connections for multi-UUT fixtures. Multi-UUT shape. |
@@ -282,11 +282,11 @@ instruments:
   psu:
     type: psu
     driver: drivers.my_psu.MyPsu        # your own driver class
-    resource: "GPIB0::5::INSTR"
+    resource_name: "GPIB0::5::INSTR"
   dmm:
     type: dmm
     driver: drivers.my_dmm.MyDmm        # your own driver class
-    resource: "TCPIP::192.168.1.100::INSTR"
+    resource_name: "TCPIP::192.168.1.100::INSTR"
 ```
 
 ```yaml

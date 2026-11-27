@@ -46,13 +46,13 @@ flowchart LR
 flowchart LR
     subgraph Definitions["DEFINITIONS (YAML)"]
         PS["Part spec<br/>parts/*.yaml"]
-        ST["Station type<br/>stations/*.yaml"]
+        ST["Station definition<br/>stations/*.yaml"]
         TC["Test code + sidecar<br/>tests/test_*.py + .yaml"]
     end
 
     subgraph Runtime["RUNTIME"]
         UUT["UUT<br/>(serial)"]
-        SI["Station instance"]
+        SI["Station chosen<br/>for the run"]
         TR["Test run"]
     end
 
@@ -63,7 +63,7 @@ flowchart LR
 
     PS -- "instantiated as" --> UUT
     UUT -- "tested in" --> TRR
-    ST -- "deployed as" --> SI
+    ST -- "chosen as" --> SI
     SI -- "produces" --> MD
     TC -- "executed as" --> TR
     TR --> TRR
@@ -120,22 +120,19 @@ The bench side: physical stations, the instruments they hold, the capabilities t
 
 ```mermaid
 erDiagram
-    StationType {
-        id string PK
-        description string
-    }
     StationDefinition {
         id string PK
-        station_type string FK
+        base string FK
+        hostname string
         location string
     }
     StationInstrumentConfig {
         type string
         driver string
-        resource string
-        catalog_ref string
+        resource_name string
+        definition string FK
+        serial_number string
         mock bool
-        channels dict
         mock_config dict
     }
     Capability {
@@ -171,9 +168,9 @@ erDiagram
         role string
     }
 
-    StationType ||--o{ StationDefinition : "deployed as"
+    StationDefinition }o--o| StationDefinition : "base"
     StationDefinition ||--o{ StationInstrumentConfig : "instruments{}"
-    StationInstrumentConfig ||--o{ Capability : "capabilities[]"
+    StationInstrumentConfig ||--o{ Capability : "definition → capabilities[]"
     FixtureDefinition ||--o{ FixtureConnection : "connections[]"
     FixtureConnection }o--|| Pin : "uut_pin →"
     FixtureConnection }o--|| StationInstrumentConfig : "instrument →"
@@ -258,7 +255,7 @@ In every `*Definition` entity below, `id` is the YAML file name; an `id:` key in
 | Concept | Type (YAML Definition) | Instance (Runtime) |
 |---------|------------------------|-------------------|
 | What to test | `PartDefinition` | `UUT` |
-| Where to test | `StationType` | `StationDefinition` (the concrete station's YAML) |
+| Where to test | `StationDefinition` (a station design; `base:` builds one on another) | The station chosen for the run |
 | What to run | `SidecarConfig` (file scope) + pytest collection | `TestRun` |
 | Single iteration | `TestEntry` (per-method scope) | `TestVector` |
 | Expected value | [`Limit`](../../reference/data/models.md#model-limit) / [`SpecBand`](../../reference/data/models.md#model-specband) | [`Measurement`](../../reference/data/models.md#model-measurement) |
