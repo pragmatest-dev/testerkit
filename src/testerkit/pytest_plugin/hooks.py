@@ -11,7 +11,9 @@ defined here so the entry-point sees them.
 from __future__ import annotations
 
 import argparse
+import functools
 import importlib
+import inspect
 import os
 import warnings
 from collections.abc import Callable, Iterator
@@ -24,7 +26,7 @@ import pytest
 import yaml
 from pydantic import ValidationError
 
-from testerkit.config_errors import ConfigError
+from testerkit.config_errors import ConfigError, ConfigWarning
 from testerkit.data import runs_duckdb_manager
 from testerkit.data._collection_indices import StepKey, assign_indices
 from testerkit.data.models import (
@@ -73,7 +75,12 @@ from testerkit.execution.profiles import (
     resolve_test_phase,
     validate_phase_wiring,
 )
-from testerkit.execution.sequence import effective_step
+from testerkit.execution.sequence import (
+    check_declared_params,
+    effective_step,
+    resolve_step_params,
+    unused_params,
+)
 from testerkit.execution.sidecar import load_sidecar as _load_sidecar
 from testerkit.execution.site_runner import is_worker_mode
 from testerkit.execution.vectors import Vector
@@ -264,6 +271,8 @@ def pytest_configure(config):
             "--part was removed; use --uut-part-number <number> (and --uut-revision <rev>)"
         )
     for marker in (
+        "testerkit_params(**kwargs): Give values to the test's own arguments "
+        "(a constant per argument); same meaning as a sequence step's `params:`.",
         "testerkit_sweeps([{argname: argvalues}, ...]): Declare nested "
         "parametric sweeps — runner-neutral alias for parametrize. The "
         "payload is a list of sweep dicts; each dict is one nesting "
@@ -1621,6 +1630,8 @@ def pytest_runtest_call(item: pytest.Item) -> Iterator[None]:
         # collection-time manifest so all sweep variants of the same logical
         # step share one step_index, distinguished by vector_index.
         step_idx, vec_idx, inputs = _step_vector_for_item(item)
+        # A sequence step's params are recorded as the step's inputs.
+        inputs = {**item.stash.get(_STEP_PARAMS, {}), **inputs}
         # Open the class container if we just transitioned to a new class.
         _ensure_class_container(logger_inst, item)
         fixture_names: list[str] = list(getattr(item, "fixturenames", []))
@@ -2087,6 +2098,8 @@ def _parametrize_mark_rows(mark: pytest.Mark) -> list[dict[str, Any]]:
 
 _STEP_POSITION: pytest.StashKey[int] = pytest.StashKey()
 _STEP_TEST: pytest.StashKey[str] = pytest.StashKey()
+_STEP_PARAMS: pytest.StashKey[dict[str, Any]] = pytest.StashKey()
+_STEP_ARGUMENTS: pytest.StashKey[list[str]] = pytest.StashKey()
 
 
 class SequenceStepItem(pytest.Function):
@@ -2137,6 +2150,56 @@ def _step_selected_by_paths(
     return False
 
 
+def _code_params(func: Callable[..., Any]) -> dict[str, Any]:
+    """The values a test's own ``testerkit_params`` marker gives its arguments."""
+    params: dict[str, Any] = {}
+    for mark in getattr(func, "pytestmark", []):
+        if mark.name == "testerkit_params":
+            params.update(mark.kwargs)
+    return params
+
+
+def _with_params_applied(func: Callable[..., Any], params: dict[str, Any]) -> Callable[..., Any]:
+    """Wrap *func* so *params* are supplied and no longer appear in its signature."""
+    if not params:
+        return func
+    signature = inspect.signature(func)
+    remaining = [p for name, p in signature.parameters.items() if name not in params]
+
+    @functools.wraps(func)
+    def wrapper(*args: Any, **kwargs: Any) -> Any:
+        return func(*args, **kwargs, **params)
+
+    wrapper.__signature__ = signature.replace(parameters=remaining)  # type: ignore[attr-defined]
+    wrapper.testerkit_params_applied = True  # type: ignore[attr-defined]
+    return wrapper
+
+
+@pytest.hookimpl(tryfirst=True)
+def pytest_pycollect_makeitem(
+    collector: pytest.Module | pytest.Class, name: str, obj: object
+) -> None:
+    """Apply ``@pytest.mark.testerkit_params(...)`` to a collected test function."""
+    if not callable(obj) or getattr(obj, "testerkit_params_applied", False):
+        return None
+    params = _code_params(obj)
+    if params and collector.istestfunction(obj, name):
+        arguments = inspect.signature(obj).parameters
+        unknown = [n for n in params if n not in arguments]
+        if unknown:
+            raise pytest.UsageError(
+                str(
+                    ConfigError(
+                        field=f"{name}.testerkit_params",
+                        problem=f"`{name}` has no argument `{unknown[0]}`",
+                        fix=f"use one of its arguments: {', '.join(arguments) or 'none'}",
+                    )
+                )
+            )
+        setattr(collector.obj, name, _with_params_applied(obj, params))
+    return None
+
+
 class SequenceFile(pytest.File):
     """A ``sequences/<id>.yaml`` file collected as one item per step, in file order."""
 
@@ -2144,7 +2207,8 @@ class SequenceFile(pytest.File):
         config = self.config
         try:
             sequence = load_strict(load_sequence, self.path)
-            resolved: list[tuple[Any, Callable[..., Any], Path]] = []
+            check_declared_params(sequence, self.path)
+            resolved: list[tuple[Any, Callable[..., Any], Path, dict[str, Any]]] = []
             for step in sequence.steps:
                 try:
                     func, module_file = _resolve_step_test(self, config, step.test)
@@ -2157,13 +2221,20 @@ class SequenceFile(pytest.File):
                         ),
                         fix="use `path/to/file.py::function` or `package.module::function`",
                     ) from exc
-                resolved.append((step, func, module_file))
+                params = resolve_step_params(step, sequence, func, _code_params(func), self.path)
+                resolved.append((step, func, module_file, params))
         except ConfigError as exc:
             raise pytest.UsageError(str(exc)) from exc
+        for name in unused_params(sequence):
+            warnings.warn(
+                f"{self.path}: param `{name}` is declared but no step uses it",
+                ConfigWarning,
+                stacklevel=1,
+            )
 
         given = command_line_test_paths(config)
         reason = f"not selected (narrowed by {sequence_narrowing(config)})"
-        for position, (step, func, module_file) in enumerate(resolved):
+        for position, (step, func, module_file, params) in enumerate(resolved):
             if given and not _step_selected_by_paths(
                 config, given, module_file, step.test.partition("::")[2]
             ):
@@ -2171,7 +2242,11 @@ class SequenceFile(pytest.File):
                     self, name=step.name, callobj=_not_selected_step(reason)
                 )
             else:
-                item = SequenceStepItem.from_parent(self, name=step.name, callobj=func)
+                item = SequenceStepItem.from_parent(
+                    self, name=step.name, callobj=_with_params_applied(func, params)
+                )
+                item.stash[_STEP_PARAMS] = params
+                item.stash[_STEP_ARGUMENTS] = list(inspect.signature(func).parameters)
                 _apply_step_config(item, sequence, step)
             item.stash[_STEP_POSITION] = position
             item.stash[_STEP_TEST] = step.test
@@ -2250,6 +2325,30 @@ class _SequenceNarrowing:
         set_collected_items(_build_collected_items(items))
 
 
+class _SequenceSetupErrors:
+    """A step's test argument that is neither a param nor a fixture is a config error."""
+
+    @pytest.hookimpl(wrapper=True)
+    def pytest_runtest_setup(self, item: pytest.Item) -> Iterator[None]:
+        try:
+            return (yield)
+        except pytest.FixtureLookupError as exc:
+            arguments = item.stash.get(_STEP_ARGUMENTS, None)
+            if not isinstance(item, SequenceStepItem) or arguments is None:
+                raise
+            raise ConfigError(
+                field=f"steps.{item.name}.params.{exc.argname}",
+                problem=(
+                    f"step {item.name!r}: argument `{exc.argname}` of "
+                    f"`{item.stash[_STEP_TEST]}` is not a fixture and gets no value"
+                ),
+                fix=(
+                    f"give it one under the step's `params:` (arguments: {', '.join(arguments)}), "
+                    "or give it a default in the test"
+                ),
+            ) from exc
+
+
 def _install_sequence(config: pytest.Config, path: Path, why: str) -> None:
     """Run the chosen sequence: show the choice, collect only its file, keep narrowed steps."""
     narrowing = sequence_narrowing(config)
@@ -2259,3 +2358,4 @@ def _install_sequence(config: pytest.Config, path: Path, why: str) -> None:
     # Test paths narrow the sequence; they never decide what is collected.
     config.args = [str(path)]
     config.pluginmanager.register(_SequenceNarrowing(), "testerkit-sequence-narrowing")
+    config.pluginmanager.register(_SequenceSetupErrors(), "testerkit-sequence-setup-errors")
