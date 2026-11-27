@@ -15,7 +15,6 @@ from testerkit.data.models import TestVector
 from testerkit.execution._state import (
     get_active_facets,
     get_active_limits,
-    get_active_profile,
     get_active_profile_name,
     get_channel_store,
     get_collected_items,
@@ -93,8 +92,6 @@ from testerkit.pytest_plugin.helpers import (
 from testerkit.pytest_plugin.hooks import (
     VECTORS_MATRIX_KEY,
     _close_open_class_container,
-    _config_errors_as_usage,
-    _profile_errors_as_usage,
     pytest_addoption,
     pytest_assertion_pass,
     pytest_collection_modifyitems,
@@ -154,22 +151,11 @@ def _require_fixture_and_instruments(
 
 def _build_run_metadata(request: pytest.FixtureRequest) -> dict[str, Any]:
     """Pytest adapter — read session fixtures + CLI options, delegate to runner-neutral builder."""
-    from testerkit.execution.profiles import validate_phase_wiring
-
     requested_phase = request.config.getoption("--test-phase") or os.environ.get(
         "TESTERKIT_TEST_PHASE"
     )
     station_config = _safe_get_session_fixture(request, "station_config")
     fixture_config = _safe_get_session_fixture(request, "fixture_config")
-    profile = get_active_profile()
-
-    # Cross-check phase wiring (Step 5); raises pytest.UsageError on mismatch.
-    with _profile_errors_as_usage(), _config_errors_as_usage():
-        validate_phase_wiring(
-            profile=profile,
-            station_config=station_config,
-            fixture_config=fixture_config,
-        )
 
     return build_run_metadata(
         uut_serial=request.config.getoption("--uut-serial"),
@@ -516,16 +502,6 @@ def station_config(request) -> StationDefinition | None:
         set_active_station_config(config)
         return config
 
-    # Check if --station was explicitly passed (not auto-resolved)
-    station_id = _resolve_station_id(request.config)
-    explicit = any(arg.startswith("--station") for arg in request.config.invocation_params.args)
-    if explicit:
-        warnings.warn(
-            f"Station '{station_id}' not found in stations/ directory. "
-            f"Instrument fixtures (psu, dmm, etc.) will not be available. "
-            f"Fix: create stations/{station_id}.yaml",
-            stacklevel=2,
-        )
     set_active_station_config(None)
     return None
 
@@ -572,6 +548,7 @@ def fixture_config(request) -> FixtureDefinition | None:
                 part_revision=fc.part_revision,
                 connections=site.connections,
                 uut_resource=site.uut_resource,
+                stations=fc.stations,
             )
 
     return fc

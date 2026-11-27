@@ -34,10 +34,9 @@ from testerkit.execution._state import (
 )
 from testerkit.execution.sidecar import _merge_entry_into
 from testerkit.models.project import ProfileConfig, ProjectConfig
-from testerkit.models.station import StationDefinition
 from testerkit.models.test_config import TestEntry
 from testerkit.prompts import ask as ask_prompt
-from testerkit.store import _check_profiles, get_station, load_project_config
+from testerkit.store import _check_profiles, load_project_config
 
 
 class ProfileError(Exception):
@@ -321,18 +320,20 @@ def compose_filter_expr(profile_expr: str, cli_expr: str) -> str:
 
 def validate_phase_wiring(
     profile: ProfileConfig | None,
-    station_config: StationDefinition | None,
+    station_chain: list[str] | None,
     fixture_config: Any | None,
 ) -> None:
     """Cross-check the chosen station against the ``stations:`` lists at session start.
 
-    The chosen station, or any definition it builds on with ``base:``, must
+    *station_chain* is the chosen station's id followed by each definition it builds on
+    with ``base:`` (``store.station_base_chain``). The chosen station, or any definition
+    it builds on, must
     appear in the profile's ``stations:`` when the profile lists them, and in
     the fixture's ``stations:`` when the fixture lists them. Otherwise raises
     :class:`ConfigError` naming the station and the list. A list that is
     omitted allows any station; no chosen station means nothing to check.
     """
-    if station_config is None:
+    if not station_chain:
         return
     allowed: list[tuple[str, list[str]]] = []
     if profile is not None and profile.stations is not None:
@@ -341,33 +342,19 @@ def validate_phase_wiring(
         allowed.append((f"fixture {fixture_config.id!r}", fixture_config.stations))
     if not allowed:
         return
-    names = _station_and_bases(station_config)
     for owner, listed in allowed:
-        if not any(name in listed for name in names):
+        if not any(name in listed for name in station_chain):
             raise ConfigError(
                 field="stations",
                 problem=(
-                    f"station {station_config.id!r} is not in the `stations:` list of "
+                    f"station {station_chain[0]!r} is not in the `stations:` list of "
                     f"{owner}: {listed}"
                 ),
                 fix=(
                     f"choose one of those stations (--station <id>), or add "
-                    f"{station_config.id!r} to {owner}'s `stations:`"
+                    f"{station_chain[0]!r} to {owner}'s `stations:`"
                 ),
             )
-
-
-def _station_and_bases(station: StationDefinition) -> list[str]:
-    """The station's id followed by each definition it builds on with ``base:``."""
-    names = [station.id]
-    current = station
-    while current.base is not None and current.base not in names:
-        names.append(current.base)
-        base = get_station(current.base)
-        if base is None:
-            break
-        current = base
-    return names
 
 
 def install_active_profile(config) -> None:

@@ -190,6 +190,7 @@ __all__ = [
     "get_station",
     "list_stations",
     "load_station",
+    "station_base_chain",
     "merge_definition",
     "save_station",
     # YAML formatting
@@ -758,11 +759,8 @@ def merge_definition(
     return merged
 
 
-def load_station(path: Path) -> StationDefinition:
-    """Load and validate a station YAML file, resolving ``base:`` (Y78).
-
-    The file name stem is the id; an ``id:`` key is an error.
-    """
+def _read_station_data(path: Path, *, chain: list[str]) -> dict[str, Any]:
+    """The station file's data with its ``base:`` chain merged; *chain* collects the ids."""
     stations_dir = next(
         (folder for folder in path.parents if folder.name == "stations"), path.parent
     )
@@ -770,15 +768,32 @@ def load_station(path: Path) -> StationDefinition:
     def find_base(base_ref: str, _current: Path) -> Path | None:
         return find_definition_file(stations_dir, base_ref)
 
-    data = _load_with_inheritance(
+    return _load_with_inheritance(
         path,
         label="Station",
         find_base=find_base,
         merge=lambda base, variant: merge_definition(base, variant, _STATION_KEYED_MAPS),
-        seen=[],
+        seen=chain,
         depth=0,
     )
-    return _validate_with_filename_id(StationDefinition, data, path)
+
+
+def load_station(path: Path) -> StationDefinition:
+    """Load and validate a station YAML file, resolving ``base:`` (Y78).
+
+    The file name stem is the id; an ``id:`` key is an error.
+    """
+    return _validate_with_filename_id(StationDefinition, _read_station_data(path, chain=[]), path)
+
+
+def station_base_chain(path: Path) -> list[str]:
+    """The station's id followed by each definition it builds on with ``base:``.
+
+    Bases are found in the station file's own ``stations/`` folder, wherever that is.
+    """
+    chain: list[str] = []
+    _read_station_data(path, chain=chain)
+    return chain
 
 
 def get_station(
@@ -1023,9 +1038,6 @@ def _load_with_inheritance(
     entity_id = path.stem
     base_ref = data.get("base")
 
-    if not base_ref:
-        return data
-
     if entity_id in seen:
         chain = " -> ".join([*seen, entity_id])
         raise ConfigError(
@@ -1035,6 +1047,9 @@ def _load_with_inheritance(
             fix="change one `base:` in the chain so it ends at a definition with no `base:`",
         )
     seen.append(entity_id)
+
+    if not base_ref:
+        return data
 
     base_path = find_base(base_ref, path)
     if base_path is None:

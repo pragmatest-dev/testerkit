@@ -151,3 +151,79 @@ def test_yaml_syntax_error_in_profile_file_is_a_usage_error(pytester: pytest.Pyt
     assert "Traceback" not in output
     assert "INTERNALERROR" not in output
     assert "broken.yaml" in output
+
+
+def _station_project(pytester: pytest.Pytester, extra_yaml: str = "") -> None:
+    pytester.makeini(_INI)
+    pytester.makepyfile(test_ok="def test_a():\n    pass\n\n\ndef test_b():\n    pass\n")
+    (pytester.path / "testerkit.yaml").write_text("name: demo\n" + extra_yaml)
+    (pytester.path / "stations").mkdir()
+    (pytester.path / "stations" / "starter.yaml").write_text("name: Starter\n")
+
+
+def test_default_station_naming_no_file_is_a_usage_error(pytester: pytest.Pytester) -> None:
+    _station_project(pytester, "default_station: startr\n")
+
+    result = pytester.runpytest()
+
+    output = _assert_clean_usage_error(result)
+    assert "startr" in output
+    assert "starter" in output
+
+
+def test_station_flag_naming_no_file_is_a_usage_error(pytester: pytest.Pytester) -> None:
+    _station_project(pytester)
+
+    result = pytester.runpytest("--station=nope")
+
+    output = _assert_clean_usage_error(result)
+    assert "nope" in output
+    assert "starter" in output
+
+
+def test_fixture_stations_mismatch_stops_the_run_once(pytester: pytest.Pytester) -> None:
+    _station_project(pytester)
+    (pytester.path / "fixtures").mkdir()
+    (pytester.path / "fixtures" / "fix.yaml").write_text("part_id: prod\nstations: [nope]\n")
+
+    result = pytester.runpytest("--fixture=fix")
+
+    output = _assert_clean_usage_error(result)
+    assert "'starter' is not in the `stations:` list" in output
+    assert output.count("is not in the `stations:` list") == 1
+
+
+_SITE = "  - name: {name}\n    connections: {{}}\n"
+
+
+def test_multi_site_fixture_stations_mismatch_stops_the_run(pytester: pytest.Pytester) -> None:
+    _station_project(pytester)
+    (pytester.path / "fixtures").mkdir()
+    (pytester.path / "fixtures" / "fix.yaml").write_text(
+        "part_id: prod\nstations: [nope]\nsites:\n"
+        + _SITE.format(name="l")
+        + _SITE.format(name="r")
+    )
+
+    result = pytester.runpytest("--fixture=fix", "--site=0")
+
+    output = _assert_clean_usage_error(result)
+    assert "is not in the `stations:` list" in output
+
+
+def test_station_chain_is_read_from_the_station_files_own_project(
+    pytester: pytest.Pytester,
+) -> None:
+    _station_project(
+        pytester,
+        "profiles:\n  p:\n    stations: [family]\n",
+    )
+    other = pytester.path / "other" / "stations"
+    other.mkdir(parents=True)
+    (other / "family.yaml").write_text("name: Family\n")
+    (other / "mid.yaml").write_text("name: Mid\nbase: family\n")
+    (other / "leaf.yaml").write_text("name: Leaf\nbase: mid\n")
+
+    result = pytester.runpytest(f"--station={other / 'leaf.yaml'}", "--test-profile=p")
+
+    assert result.ret == pytest.ExitCode.OK, result.stdout.str()

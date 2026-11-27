@@ -115,8 +115,14 @@ def _station_files(config) -> list[Path]:
     return files
 
 
+_STATION_CHOICE_KEY: pytest.StashKey[tuple[Path, str] | None] = pytest.StashKey()
+
+
 def select_station(config) -> tuple[Path, str] | None:
-    """Choose the station definition file and say why, or ``None`` when there is no station.
+    """The station definition file and why it was chosen, or ``None`` when there is no station.
+
+    The choice is made on the first call and kept on ``config.stash``, so every hook,
+    fixture and the session header read the same answer.
 
     Order (first match wins), Y96:
 
@@ -129,20 +135,37 @@ def select_station(config) -> tuple[Path, str] | None:
     5. Several station definitions and nothing selects: :class:`ConfigError`.
     6. No station files: ``None`` (the bringup case).
 
+    ``--station`` or ``default_station`` naming no file is a :class:`ConfigError`
+    (an explicit choice that matches nothing never falls back).
+
     The second item is the reason: ``--station``, ``hostname <host>``,
     ``default_station`` or ``the only station definition``.
     """
+    stash = getattr(config, "stash", None)
+    if stash is not None and _STATION_CHOICE_KEY in stash:
+        return stash[_STATION_CHOICE_KEY]
+    choice = _choose_station(config)
+    if stash is not None:
+        stash[_STATION_CHOICE_KEY] = choice
+    return choice
+
+
+def _choose_station(config) -> tuple[Path, str] | None:
     station_value = config.getoption("--station")
     if station_value:
         path = resolve_id_or_path(config, station_value, "stations")
-        return (path, "--station") if path is not None else None
+        if path is None:
+            raise _no_such_station("--station", station_value, config)
+        return path, "--station"
     hostname_hit = _hostname_match_station(config)
     if hostname_hit is not None:
         return hostname_hit, f"hostname {socket.gethostname()}"
     project = load_project_defaults()
     if project.default_station:
         path = find_yaml_in_subdir(config, "stations", f"{project.default_station}.yaml")
-        return (path, "default_station") if path is not None else None
+        if path is None:
+            raise _no_such_station("default_station", project.default_station, config)
+        return path, "default_station"
     files = _station_files(config)
     if len(files) == 1:
         return files[0], "the only station definition"
@@ -156,6 +179,18 @@ def select_station(config) -> tuple[Path, str] | None:
     return None
 
 
+def _no_such_station(selector: str, value: str, config) -> ConfigError:
+    found = ", ".join(path.stem for path in _station_files(config))
+    return ConfigError(
+        field=selector,
+        problem=(
+            f"{selector} {value!r} matches no station definition "
+            f"({'found: ' + found if found else 'no station files found'})"
+        ),
+        fix=f"name an existing station definition, or add stations/{value}.yaml",
+    )
+
+
 def find_station_file(config) -> Path | None:
     """Return the station file :func:`select_station` chooses, or ``None``."""
     choice = select_station(config)
@@ -165,18 +200,12 @@ def find_station_file(config) -> Path | None:
 def resolve_station_id(config) -> str | None:
     """Return the id of the station :func:`select_station` chooses (the file name).
 
-    When ``--station`` or ``default_station`` names a station with no file, the
-    named id is returned as before. ``None`` when nothing resolves — the
-    bringup tier without any station declared. Callers that need a non-null
-    string (e.g., the run-record stamp) should provide their own fallback.
+    ``None`` when nothing resolves — the bringup tier without any station
+    declared. Callers that need a non-null string (e.g., the run-record stamp)
+    should provide their own fallback.
     """
     choice = select_station(config)
-    if choice is not None:
-        return choice[0].stem
-    station_value = config.getoption("--station")
-    if station_value:
-        return str(station_value)
-    return load_project_defaults().default_station
+    return choice[0].stem if choice is not None else None
 
 
 def find_fixture_file(config) -> Path | None:

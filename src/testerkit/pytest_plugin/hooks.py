@@ -68,6 +68,7 @@ from testerkit.execution.profiles import (
     load_project_defaults,
     required_input_key_to_cli_flag,
     resolve_test_phase,
+    validate_phase_wiring,
 )
 from testerkit.execution.sidecar import load_sidecar as _load_sidecar
 from testerkit.execution.site_runner import is_worker_mode
@@ -94,6 +95,7 @@ from testerkit.pytest_plugin.sweeps import (
     parametrize_calls_for_entry,
     sweep_to_parametrize_args,
 )
+from testerkit.store import load_fixture, station_base_chain
 
 if TYPE_CHECKING:
     from testerkit.execution.sites import ResolvedSite
@@ -461,6 +463,7 @@ def pytest_sessionstart(session):
     config = session.config
     with _config_errors_as_usage():
         _resolve_and_install_site(config)
+        _check_station_wiring(config)
 
     # Open the correlation-root session here (not in the run fixture). Collect-only
     # runs produce no data, so they open no session.
@@ -482,6 +485,20 @@ def pytest_sessionstart(session):
     if uut_serial == "UUT001":
         serial = prompt_for_serial(test_phase)
         config.option.uut_serial = serial
+
+
+def _check_station_wiring(config) -> None:
+    """Stop the session when the station is not in the profile's or fixture's ``stations:``."""
+    choice = select_station(config)
+    if choice is None:
+        return
+    fixture_path = find_fixture_file(config)
+    fixture = load_fixture(fixture_path) if fixture_path else None
+    validate_phase_wiring(
+        profile=get_active_profile(),
+        station_chain=station_base_chain(choice[0]),
+        fixture_config=fixture,
+    )
 
 
 def _resolve_and_install_site(config) -> None:
@@ -562,7 +579,6 @@ def _resolved_fixture_sites(config) -> list[ResolvedSite]:
     path will surface a real error if one exists.
     """
     from testerkit.execution.sites import resolve_fixture_sites
-    from testerkit.store import load_fixture
 
     fixture_path = find_fixture_file(config)
     if fixture_path is None:

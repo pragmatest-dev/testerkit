@@ -15,13 +15,12 @@ from pydantic import ValidationError
 from testerkit.config_errors import ConfigError
 from testerkit.execution.profiles import flatten_profile_chain, validate_phase_wiring
 from testerkit.models.project import ProfileConfig, ProjectConfig
-from testerkit.models.station import StationDefinition
 from testerkit.models.test_config import FixtureDefinition
-from testerkit.store import load_fixture, load_station, read_yaml
+from testerkit.store import load_fixture, read_yaml, station_base_chain
 
 
-def _station(station_id: str = "bench_a", base: str | None = None) -> StationDefinition:
-    return StationDefinition(id=station_id, name="Test Bench", base=base)
+def _station() -> list[str]:
+    return ["bench_a"]
 
 
 def _fixture(stations: list[str] | None = None) -> FixtureDefinition:
@@ -100,19 +99,19 @@ class TestBaseChild:
         return tmp_path
 
     def test_child_of_a_listed_base_passes_for_profile_and_fixture(self, project: Path) -> None:
-        leaf = load_station(project / "stations" / "leaf.yaml")
+        leaf = station_base_chain(project / "stations" / "leaf.yaml")
         assert read_yaml(project / "stations" / "leaf.yaml")["base"] == "mid"
 
         validate_phase_wiring(_profile(["mid"]), leaf, _fixture(["family"]))
 
     def test_unrelated_list_still_fails(self, project: Path) -> None:
-        leaf = load_station(project / "stations" / "leaf.yaml")
+        leaf = station_base_chain(project / "stations" / "leaf.yaml")
 
         with pytest.raises(ConfigError, match="leaf"):
             validate_phase_wiring(_profile(["other"]), leaf, None)
 
     def test_base_does_not_count_the_other_way(self, project: Path) -> None:
-        family = load_station(project / "stations" / "family.yaml")
+        family = station_base_chain(project / "stations" / "family.yaml")
 
         with pytest.raises(ConfigError, match="family"):
             validate_phase_wiring(_profile(["leaf"]), family, None)
@@ -120,7 +119,7 @@ class TestBaseChild:
 
 class TestNoStation:
     def test_no_profile_no_station_no_fixture(self) -> None:
-        validate_phase_wiring(profile=None, station_config=None, fixture_config=None)
+        validate_phase_wiring(profile=None, station_chain=None, fixture_config=None)
 
     def test_lists_without_a_chosen_station_check_nothing(self) -> None:
         validate_phase_wiring(_profile(["bench_a"]), None, _fixture(["bench_a"]))

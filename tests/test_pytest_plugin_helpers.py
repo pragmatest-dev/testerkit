@@ -97,6 +97,7 @@ class TestSelectStation:
     @staticmethod
     def _config(root: Path, station: str | None = None) -> SimpleNamespace:
         return SimpleNamespace(
+            stash=pytest.Stash(),
             getoption=lambda name, default=None: station if name == "--station" else default,
             rootpath=root,
             invocation_params=SimpleNamespace(dir=root),
@@ -165,3 +166,33 @@ class TestSelectStation:
 
         assert find_station_file(config) == only
         assert resolve_station_id(config) == "starter"
+
+    def test_the_choice_is_made_once_per_session(
+        self, project: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        self._station(project, "starter")
+        config = self._config(project)
+        reads: list[object] = []
+        original = helpers._station_files
+        monkeypatch.setattr(
+            helpers, "_station_files", lambda cfg: reads.append(cfg) or original(cfg)
+        )
+
+        first = select_station(config)
+        after_first = len(reads)
+        assert find_station_file(config) == first[0]  # type: ignore[index]
+        assert resolve_station_id(config) == "starter"
+
+        assert after_first > 0
+        assert len(reads) == after_first
+
+    def test_a_station_flag_naming_no_file_is_an_error_listing_the_stations(
+        self, project: Path
+    ) -> None:
+        self._station(project, "starter")
+
+        with pytest.raises(ConfigError) as info:
+            select_station(self._config(project, station="nope"))
+
+        assert "nope" in str(info.value)
+        assert "starter" in str(info.value)
