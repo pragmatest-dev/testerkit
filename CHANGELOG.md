@@ -12,6 +12,20 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Changed
 
+- Data epoch 0.2. The runs, event envelope, event catalog, channel and file stores all move from
+  schema 0.1 to 0.2. Renamed: run columns `part_id`, `station_id`, `fixture_id` to
+  `part_definition`, `station_definition`, `fixture_definition` (`station_type` is gone); step
+  columns `step_node_id` to `step_target`, with new `step_type` (`step_module`, `step_file`,
+  `step_class` and `step_function` are gone); measurement `characteristic_id` to `characteristic`
+  and `instrument_name` to `instrument_role` (`instrument_resource` is gone); instrument entries
+  `name`, `id`, `resource` to `role`, `definition`, `resource_name`, with new `identity_source`,
+  `cal_source` and `connected`; channel and file `resource` to `instrument_resource_name`
+  (null when there is no instrument source) and channel `method` to `source_method`. The event
+  payloads follow. Data written at 0.1 is refused, not migrated: runs, events, channels and files
+  stamped 0.1 are skipped and do not appear in any view, `testerkit data promote` and the Grafana
+  server read only 0.2 files, and the runs and events daemons log
+  `Skipping unsupported (unstamped/unknown) schema in <path>` once per refused file.
+
 - Every mistake in a definition file fails with the file, the field and the fix. Phase F
   behaviour changes:
   - A key repeated at one level of a YAML file is a load error naming the file, line and key

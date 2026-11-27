@@ -386,7 +386,7 @@ def test_post_file_blob_builds_expected_multipart_body(monkeypatch) -> None:
     assert meta["mime"] == "application/octet-stream"
     assert (meta["instrument_role"], meta["instrument_resource_name"], meta["attributes"]) == (
         "",
-        "",
+        None,
         {},
     )
     assert meta["schema_version"]

@@ -86,12 +86,12 @@ subset of payload values from `json` as top-level VARCHAR columns so the
 daemon can push `WHERE` filters into DuckDB without fetching and
 post-filtering on `json`. All are `string` type; absent = `None`.
 
-Current set (as of `EVENT_LOG_SCHEMA_VERSION` = `0.1`):
+Current set (as of `EVENT_LOG_SCHEMA_VERSION` = `0.2`):
 
 ```
 file_id, dialog_id, channel_id,
 uut_serial_number, station_hostname,
-instrument_id, node_id, step_path, fixture_id, operator_id, station_id,
+definition, resource_name, step_target, step_path, fixture_definition, operator_id, station_definition,
 step_name, measurement_name, name,
 role, instrument_role,
 outcome, reason, format, dialog_type, response_type

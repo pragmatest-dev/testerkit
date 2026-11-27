@@ -12,6 +12,7 @@ the full parquet/subscribers/exporters stack.
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from datetime import datetime
 from typing import Any
 
@@ -134,19 +135,12 @@ def _measurement_event_struct(event: Any) -> dict[str, Any]:
 
 # InstrumentConnected fields folded "latest non-empty wins" into the run's
 # ``instruments`` entry (``mocked`` / ``connected`` take the latest value).
-_INSTRUMENT_EVENT_TEXT_FIELDS: tuple[str, ...] = (
-    "definition",
-    "driver",
-    "resource_name",
-    "protocol",
-    "manufacturer",
-    "model",
-    "serial_number",
-    "firmware",
-    "cal_due",
-    "cal_last",
-    "cal_certificate",
-    "cal_lab",
+# Derived from the entry's struct fields and the event's fields, so a field
+# added to both is carried without editing a list.
+_INSTRUMENT_EVENT_TEXT_FIELDS: tuple[str, ...] = tuple(
+    f
+    for f in INSTRUMENT_STRUCT_FIELDS
+    if f in InstrumentConnected.model_fields and f not in {"role", "mocked", "connected"}
 )
 
 
@@ -157,6 +151,24 @@ def _empty_instrument_entry(role: str) -> dict[str, Any]:
     entry["mocked"] = False
     entry["connected"] = False
     return entry
+
+
+def fold_instrument_events(events: Iterable[InstrumentConnected]) -> list[dict[str, Any]]:
+    """One ``instruments`` entry per role, folded from InstrumentConnected events.
+
+    Each text field takes its latest non-empty value; ``mocked`` and ``connected``
+    take the latest event's value.
+    """
+    by_role: dict[str, dict[str, Any]] = {}
+    for inst in events:
+        entry = by_role.setdefault(inst.role, _empty_instrument_entry(inst.role))
+        for field in _INSTRUMENT_EVENT_TEXT_FIELDS:
+            value = getattr(inst, field)
+            if value is not None and value != "":
+                entry[field] = value
+        entry["mocked"] = inst.mocked
+        entry["connected"] = inst.connected
+    return list(by_role.values())
 
 
 class EventAccumulator:
@@ -534,16 +546,7 @@ class EventAccumulator:
         Each field takes its latest non-empty value; ``mocked`` and ``connected``
         take the latest event's value.
         """
-        by_role: dict[str, dict[str, Any]] = {}
-        for inst in self._instruments:
-            entry = by_role.setdefault(inst.role, _empty_instrument_entry(inst.role))
-            for field in _INSTRUMENT_EVENT_TEXT_FIELDS:
-                value = getattr(inst, field)
-                if value is not None and value != "":
-                    entry[field] = value
-            entry["mocked"] = inst.mocked
-            entry["connected"] = inst.connected
-        return list(by_role.values())
+        return fold_instrument_events(self._instruments)
 
     def _reserved_instrument_lookups(
         self,
@@ -634,9 +637,17 @@ class EventAccumulator:
         if end is None:
             return None
         worst: Outcome | None = None
+        unknown: str | None = None
         for raw in self._step_call_outcomes.get(_step_key(end), ()):
-            worst = escalate_outcome(worst, Outcome(raw))
-        return worst.value if worst is not None else end.outcome
+            try:
+                worst = escalate_outcome(worst, Outcome(raw))
+            except ValueError:
+                # Not an Outcome value (e.g. a runner's ``xfail``): passed through as
+                # written, ranked just below FAILED.
+                unknown = raw
+        if worst is not None and (unknown is None or worst.severity >= Outcome.FAILED.severity):
+            return worst.value
+        return unknown if unknown is not None else end.outcome
 
     def _step_start_for(self, step_path: str, vector_outer_index: int | None) -> Any:
         return self._min_retry_match(self._step_starts, step_path, vector_outer_index)

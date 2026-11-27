@@ -48,7 +48,7 @@ class FileArtifactMetadata(BaseModel):
     # record can use these to reconstruct the same context that the
     # ChannelStore path would have provided.
     instrument_role: str = ""
-    instrument_resource_name: str = ""
+    instrument_resource_name: str | None = None
     # The run that produced this artifact (when written inside a run), so the
     # catalog can be filtered by run and the UI can link back. Persisted in the
     # sidecar so a daemon-restart rescan recovers it. ``None`` for run-less writes.

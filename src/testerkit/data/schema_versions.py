@@ -75,7 +75,7 @@ class SchemaStore(StrEnum):
 # matching entry here (do not hardcode the string at the write site).
 CURRENT_SCHEMA_VERSION: dict[SchemaStore, str] = {
     SchemaStore.RUNS: "0.2",
-    SchemaStore.EVENTS_ENVELOPE: "0.1",
+    SchemaStore.EVENTS_ENVELOPE: "0.2",
     SchemaStore.EVENT_CATALOG: "0.2",
     SchemaStore.CHANNELS: "0.2",
     SchemaStore.FILES: "0.2",

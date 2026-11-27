@@ -508,6 +508,7 @@ def build_run_metadata(test_run: TestRun) -> dict[str, Any]:
         "fixture_definition": test_run.fixture_definition,
         # Test context
         "test_phase": test_run.test_phase,
+        "profile_id": test_run.profile,
         "project_name": test_run.project_name,
         "git_commit": test_run.git_commit,
         "git_branch": test_run.git_branch,

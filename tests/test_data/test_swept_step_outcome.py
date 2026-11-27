@@ -94,3 +94,18 @@ def test_partition_replay_agrees_with_whole_run():
     assert [r["outcome"] for r in part.snapshot_step_rows() if r["vector_index"] is None] == [
         "failed"
     ]
+
+
+@pytest.mark.parametrize(
+    ("calls", "expected"),
+    [
+        (["xfail"], "xfail"),  # not an Outcome value: passed through as written
+        (["xfail", "passed"], "xfail"),  # ranked below FAILED, above PASSED
+        (["xfail", "failed"], "failed"),  # FAILED wins
+    ],
+)
+@pytest.mark.parametrize("cls", [EventAccumulator, PartitionedAccumulator])
+def test_non_outcome_step_outcome_does_not_raise(tmp_path, cls, calls, expected):
+    acc = _acc(cls, calls)
+    assert _at_rest(acc, tmp_path) == [expected]
+    assert _in_flight(acc) == [expected]

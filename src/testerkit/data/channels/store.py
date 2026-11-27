@@ -460,7 +460,7 @@ class ChannelStore:
             value_type=value_type or "scalar:float",
             unit=unit,
             instrument_role=instrument_role,
-            instrument_resource_name=resource,
+            instrument_resource_name=resource or None,
             attributes=dict(attributes) if attributes else {},
             first_seen=now or datetime.now(UTC),
             hostname=self._station_hostname,

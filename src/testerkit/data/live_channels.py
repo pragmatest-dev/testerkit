@@ -72,7 +72,7 @@ class LiveChannelDescriptor(BaseModel):
     unit: str | None = None
     hostname: str
     instrument_role: str
-    instrument_resource_name: str
+    instrument_resource_name: str | None = None
     attributes: dict[str, Any] | None = None
 
     @property
@@ -178,7 +178,7 @@ def descriptor_from_registry(
         unit=row.get("unit") or None,
         hostname=str(row.get("hostname") or ""),
         instrument_role=str(row.get("instrument_role") or ""),
-        instrument_resource_name=str(row.get("instrument_resource_name") or ""),
+        instrument_resource_name=row.get("instrument_resource_name") or None,
         attributes=dict(attributes) if attributes else None,
     )
 

@@ -19,6 +19,7 @@ from typing import Any
 
 import h5py  # pyright: ignore[reportMissingImports]
 
+from testerkit.data.backends._event_accumulator import fold_instrument_events
 from testerkit.data.event_log import EventSubscriber
 from testerkit.data.events import (
     InstrumentConnected,
@@ -29,6 +30,17 @@ from testerkit.data.events import (
     StepStarted,
 )
 from testerkit.data.subscribers._output_file import OutputFile
+
+# Instrument attributes written when set (``resource_name`` is always written).
+_INSTRUMENT_ATTRS = (
+    "definition",
+    "driver",
+    "manufacturer",
+    "model",
+    "serial_number",
+    "firmware",
+    "cal_due",
+)
 
 
 def _h5_attr(val: Any) -> Any:
@@ -135,23 +147,12 @@ class Hdf5Subscriber(EventSubscriber):
             # Instruments
             if self._instruments:
                 inst_grp = f.create_group("instruments")
-                for inst in self._instruments:
-                    ig = inst_grp.create_group(inst.role)
-                    if inst.definition:
-                        ig.attrs["definition"] = inst.definition
-                    ig.attrs["resource_name"] = inst.resource_name
-                    if inst.driver:
-                        ig.attrs["driver"] = inst.driver
-                    if inst.manufacturer:
-                        ig.attrs["manufacturer"] = inst.manufacturer
-                    if inst.model:
-                        ig.attrs["model"] = inst.model
-                    if inst.serial_number:
-                        ig.attrs["serial_number"] = inst.serial_number
-                    if inst.firmware:
-                        ig.attrs["firmware"] = inst.firmware
-                    if inst.cal_due:
-                        ig.attrs["cal_due"] = inst.cal_due
+                for inst in fold_instrument_events(self._instruments):
+                    ig = inst_grp.create_group(inst["role"])
+                    ig.attrs["resource_name"] = inst["resource_name"] or ""
+                    for field in _INSTRUMENT_ATTRS:
+                        if inst[field]:
+                            ig.attrs[field] = inst[field]
 
             # Steps
             steps_grp = f.create_group("steps")

@@ -185,12 +185,12 @@ def test_runs_golden_is_0_2_and_reads_to_current_shape() -> None:
     assert set(pf.schema_arrow.names) <= {f.name for f in RUN_ROW_SCHEMA}
 
 
-def test_events_golden_carries_the_0_2_catalog_stamp() -> None:
+def test_events_golden_carries_the_0_2_stamps() -> None:
     reader = ipc.open_stream(pa.OSFile(str(GOLDEN / "events.arrow"), "rb"))
     meta = reader.schema.metadata
     envelope = stamp_from_arrow_metadata(meta)
     catalog = stamp_from_arrow_metadata(meta, key=EVENT_CATALOG_VERSION_KEY)
-    assert envelope == "0.1"  # the envelope shape did not change at 0.2
+    assert envelope == "0.2"
     assert catalog == "0.2"
     dispatch(SchemaStore.EVENTS_ENVELOPE, envelope)
     dispatch(SchemaStore.EVENT_CATALOG, catalog)

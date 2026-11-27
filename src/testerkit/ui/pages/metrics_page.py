@@ -827,8 +827,8 @@ def _compute_instrument_utilization(
         return []
     since_dt = _dt.fromisoformat(since).replace(tzinfo=UTC) if since else None
     store = EventStore.get_shared(base)
-    connects = store.events(event_type="instrument.connected", since=since_dt)
-    disconnects = store.events(event_type="instrument.disconnected", since=since_dt)
+    connects = store.events(event_type="fixture.instrument_connected", since=since_dt)
+    disconnects = store.events(event_type="fixture.instrument_disconnected", since=since_dt)
 
     until_dt = _dt.fromisoformat(until).replace(tzinfo=UTC) if until else None
 
@@ -845,6 +845,8 @@ def _compute_instrument_utilization(
 
     accum: dict[tuple[str, str], dict[str, Any]] = {}
     for ev in connects:
+        if not ev.get("connected"):
+            continue  # the run-start declaration, not a real connect
         role = str(ev.get("role") or ev.get("instrument_role") or "")
         resource = str(ev.get("resource_name") or "")
         sid = str(ev.get("session_id") or "")

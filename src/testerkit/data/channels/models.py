@@ -58,7 +58,7 @@ class ChannelDescriptor(BaseModel):
     channel_id: str
     value_type: str = "scalar:float"  # "{shape}:{leaf}" — see class docstring
     instrument_role: str = ""
-    instrument_resource_name: str = ""
+    instrument_resource_name: str | None = None
     unit: str | None = None
     # Producing session's host + id, stamped at registration. The registry keys
     # identity on (hostname, channel) so it survives a producer restart.

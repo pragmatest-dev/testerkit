@@ -6,12 +6,14 @@ import math
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 import pytest
 
 pytest.importorskip("h5py")
 import h5py  # pyright: ignore[reportMissingImports]
 
+from testerkit.data.events import InstrumentConnected, RunStarted
 from testerkit.data.exporters.hdf5 import Hdf5Subscriber
 from testerkit.data.models import TestRun
 
@@ -196,3 +198,34 @@ class TestHdf5Subscriber:
             vref = f["steps/power/output/voltage/vectors/1/measurements/vref_eq"]
             assert vref.attrs["limit_comparator"] == "EQ"
             assert vref.attrs["limit_nominal"] == 1.25
+
+
+def test_two_events_for_one_role_write_one_group(tmp_path: Path) -> None:
+    """The declared and the real InstrumentConnected for a role fold into one group."""
+    session_id, run_id = uuid4(), uuid4()
+    sub = Hdf5Subscriber(tmp_path)
+    sub.open()
+    sub.on_event(
+        RunStarted(
+            session_id=session_id,
+            run_id=run_id,
+            station_definition="st1",
+            uut_serial_number="SN001",
+        )
+    )
+    for connected in (False, True):
+        sub.on_event(
+            InstrumentConnected(
+                session_id=session_id,
+                run_id=run_id,
+                role="dmm",
+                definition="acme_dmm",
+                resource_name="GPIB0::22::INSTR",
+                connected=connected,
+            )
+        )
+    sub.close()
+    out = tmp_path / "exports" / "hdf5" / f"{str(run_id)[:8]}.hdf5"
+    with h5py.File(out, "r") as f:
+        assert list(_group(f["instruments"]).keys()) == ["dmm"]
+        assert _group(f["instruments"]["dmm"]).attrs["definition"] == "acme_dmm"

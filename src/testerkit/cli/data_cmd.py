@@ -12,6 +12,8 @@ import click
 
 from testerkit.cli._common import _get_data_dir
 from testerkit.cli.root import main
+from testerkit.data.schema_dispatch import SchemaVersionRefused, dispatch, stamp_from_arrow_metadata
+from testerkit.data.schema_versions import SchemaStore
 
 if TYPE_CHECKING:
     from testerkit.data._flight_query import FlightQueryClient
@@ -85,6 +87,25 @@ _STARTER_PART_IDS = {"example_part"}
 _STARTER_STATION_IDS = {"starter_station"}
 _STARTER_FIXTURE_IDS = {"example_fixture"}
 _STARTER_UUT_SERIALS = {"STARTER001", "SMOKE001"}
+
+
+def _refused_stamp(parquet_path: Path) -> SchemaVersionRefused | None:
+    """Return the refusal when the run parquet's schema stamp is not readable.
+
+    The same whitelist check the runs daemon applies at ingest. An unreadable
+    footer returns ``None`` (the copy proceeds exactly as before).
+    """
+    import pyarrow.parquet as pq
+
+    try:
+        metadata = pq.ParquetFile(parquet_path).schema_arrow.metadata
+    except Exception:  # noqa: BLE001 — unreadable footer is not a stamp problem
+        return None
+    try:
+        dispatch(SchemaStore.RUNS, stamp_from_arrow_metadata(metadata))
+    except SchemaVersionRefused as exc:
+        return exc
+    return None
 
 
 def _is_starter_parquet(parquet_path: Path) -> bool:
@@ -247,8 +268,13 @@ def data_promote(include_starter: bool, dry_run: bool, with_events: bool) -> Non
     to_copy: list[tuple[Path, Path]] = []
     skipped_starter = 0
     skipped_collision = 0
+    refused: list[tuple[Path, SchemaVersionRefused]] = []
 
     for src in parquets:
+        refusal = _refused_stamp(src)
+        if refusal is not None:
+            refused.append((src, refusal))
+            continue
         is_starter = _is_starter_parquet(src)
         if is_starter and not include_starter:
             skipped_starter += 1
@@ -270,6 +296,10 @@ def data_promote(include_starter: bool, dry_run: bool, with_events: bool) -> Non
         click.echo(f"  {skipped_starter} starter / example run(s) — skipped{flag_hint}")
     if skipped_collision:
         click.echo(f"  {skipped_collision} already in global store — skipped (idempotent)")
+    for src, refusal in refused:
+        click.echo(f"  {src.name}: refused — {refusal}")
+    if refused:
+        click.echo(f"  {len(refused)} run(s) refused (older schema) — not promoted")
     click.echo(f"  {len(to_copy)} to promote")
 
     if dry_run:

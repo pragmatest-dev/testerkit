@@ -85,8 +85,9 @@ TYPED_PAYLOAD_COLUMNS: tuple[str, ...] = (
     "uut_serial_number",
     "station_hostname",
     # Other IDs
-    "instrument_id",
-    "node_id",
+    "definition",
+    "resource_name",
+    "step_target",
     "step_path",
     "fixture_definition",
     "operator_id",

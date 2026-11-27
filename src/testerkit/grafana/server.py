@@ -22,6 +22,15 @@ from typing import TYPE_CHECKING
 import duckdb
 import pyarrow as pa
 import pyarrow.ipc as ipc
+import pyarrow.parquet as pq
+
+from testerkit.data.events import EVENT_CATALOG_VERSION_KEY
+from testerkit.data.schema_dispatch import (
+    SchemaVersionRefused,
+    dispatch,
+    stamp_from_arrow_metadata,
+)
+from testerkit.data.schema_versions import SchemaStore
 
 _log = logging.getLogger(__name__)
 
@@ -34,8 +43,51 @@ def _sql_path(p: Path) -> str:
     return str(p).replace("\\", "/")
 
 
-def _read_ipc_files(directory: Path) -> pa.Table | None:
-    """Read all Arrow IPC files under *directory* into a single table."""
+_SCHEMA_VERSION_KEY = b"schema_version"
+
+# The stamps each IPC table's files must carry (store, metadata key).
+_IPC_STAMPS: dict[str, tuple[tuple[SchemaStore, bytes], ...]] = {
+    "events": (
+        (SchemaStore.EVENTS_ENVELOPE, _SCHEMA_VERSION_KEY),
+        (SchemaStore.EVENT_CATALOG, EVENT_CATALOG_VERSION_KEY),
+    ),
+    "channels": ((SchemaStore.CHANNELS, _SCHEMA_VERSION_KEY),),
+}
+
+
+def _stamps_readable(
+    metadata: dict[bytes, bytes] | None,
+    stamps: tuple[tuple[SchemaStore, bytes], ...],
+    path: Path,
+) -> bool:
+    """True when every stamp is one this TesterKit reads; otherwise warn and say False."""
+    for store, key in stamps:
+        try:
+            dispatch(store, stamp_from_arrow_metadata(metadata, key))
+        except SchemaVersionRefused as exc:
+            warnings.warn(f"Skipping {path}: {exc}", stacklevel=3)
+            return False
+    return True
+
+
+def _current_run_files(data_dir: Path) -> list[str]:
+    """Run parquet files whose schema stamp this TesterKit reads (older epochs are skipped)."""
+    files: list[str] = []
+    for f in sorted((data_dir / "runs").rglob("*.parquet")):
+        try:
+            metadata = pq.ParquetFile(f).schema_arrow.metadata
+        except (OSError, pa.ArrowInvalid) as exc:
+            warnings.warn(f"Skipping {f}: {exc}", stacklevel=2)
+            continue
+        if _stamps_readable(metadata, ((SchemaStore.RUNS, _SCHEMA_VERSION_KEY),), f):
+            files.append(_sql_path(f))
+    return files
+
+
+def _read_ipc_files(
+    directory: Path, stamps: tuple[tuple[SchemaStore, bytes], ...]
+) -> pa.Table | None:
+    """Read all Arrow IPC files under *directory* whose stamps are readable into one table."""
     arrow_files = sorted(directory.rglob("*.arrow"))
     if not arrow_files:
         return None
@@ -43,6 +95,8 @@ def _read_ipc_files(directory: Path) -> pa.Table | None:
     for f in arrow_files:
         try:
             reader = ipc.open_stream(pa.OSFile(str(f), "rb"))
+            if not _stamps_readable(reader.schema.metadata, stamps, f):
+                continue
             tables.append(reader.read_all())
         except (OSError, pa.ArrowInvalid) as exc:
             warnings.warn(f"Skipping {f}: {exc}", stacklevel=2)
@@ -61,7 +115,14 @@ def create_connection(data_dir: Path) -> duckdb.DuckDBPyConnection:
     - ``channels``: registered Arrow table from IPC files (zero-copy)
     """
     conn = duckdb.connect()
-    results_str = _sql_path(data_dir)
+    run_files = _current_run_files(data_dir)
+    # No readable run file: a glob that matches nothing, so the views bind as
+    # they did for an empty directory.
+    runs_source = (
+        "[" + ", ".join(f"'{f}'" for f in run_files) + "]"
+        if run_files
+        else f"'{_sql_path(data_dir)}/runs/**/*.parquet'"
+    )
 
     # Parquet-based views (lazy — DuckDB reads on query)
     conn.execute(
@@ -73,7 +134,7 @@ def create_connection(data_dir: Path) -> duckdb.DuckDBPyConnection:
         f"step_ended_at AT TIME ZONE 'UTC' AS step_ended_at, "
         f"vector_started_at AT TIME ZONE 'UTC' AS vector_started_at, "
         f"vector_ended_at AT TIME ZONE 'UTC' AS vector_ended_at) "
-        f"FROM read_parquet('{results_str}/runs/**/*.parquet', "
+        f"FROM read_parquet({runs_source}, "
         f"union_by_name=true)"
     )
     conn.execute(
@@ -160,7 +221,7 @@ def _load_ipc_table(
     """
     if not directory.exists():
         return
-    arrow_table = _read_ipc_files(directory)
+    arrow_table = _read_ipc_files(directory, _IPC_STAMPS[table_name])
     if arrow_table is None:
         return
 

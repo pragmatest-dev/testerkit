@@ -12,7 +12,11 @@ from types import SimpleNamespace
 from uuid import uuid4
 
 from testerkit.data._runs_duckdb_daemon import _INSTRUMENTS_PERSISTED_COLUMNS
-from testerkit.data.backends._event_accumulator import EventAccumulator
+from testerkit.data.backends._event_accumulator import (
+    _INSTRUMENT_EVENT_TEXT_FIELDS,
+    EventAccumulator,
+    fold_instrument_events,
+)
 from testerkit.data.backends._row_helpers import INSTRUMENT_STRUCT_FIELDS
 from testerkit.data.events import InstrumentConnected, RunStarted
 from testerkit.execution.instrument_events import emit_instrument_events
@@ -125,3 +129,24 @@ def test_run_start_emission_is_declared_and_pool_connect_is_real():
 def test_materialized_columns_match_struct_fields():
     persisted = [c for c, _ in _INSTRUMENTS_PERSISTED_COLUMNS if c not in ("file_path", "run_id")]
     assert persisted == list(INSTRUMENT_STRUCT_FIELDS)
+
+
+def test_fold_field_list_is_derived_from_struct_and_event_fields():
+    carried = set(INSTRUMENT_STRUCT_FIELDS) & set(InstrumentConnected.model_fields)
+    assert set(_INSTRUMENT_EVENT_TEXT_FIELDS) == carried - {"role", "mocked", "connected"}
+    # A field on the entry struct AND the event is carried by the fold.
+    assert {"definition", "resource_name", "cal_lab"} <= set(_INSTRUMENT_EVENT_TEXT_FIELDS)
+
+
+def test_fold_instrument_events_one_entry_per_role():
+    sid, rid = uuid4(), uuid4()
+    entries = fold_instrument_events(
+        [
+            _declared(sid, rid, "dmm"),
+            _connected(sid, rid, "dmm", serial_number="SN-dmm"),
+        ]
+    )
+    assert len(entries) == 1
+    assert entries[0]["definition"] == "dmm_def"
+    assert entries[0]["serial_number"] == "SN-dmm"
+    assert entries[0]["connected"] is True

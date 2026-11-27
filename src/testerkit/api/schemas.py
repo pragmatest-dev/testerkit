@@ -33,7 +33,7 @@ def _opt_str(v: Any) -> str | None:
 class InstrumentView(BaseModel):
     """An instrument as connected during a test step.
 
-    Mirrors InstrumentConnected (testerkit/data/events.py), minus EventBase fields.
+    Mirrors the run's ``instruments`` entry (``INSTRUMENT_STRUCT_FIELDS``).
     """
 
     role: str
@@ -50,6 +50,9 @@ class InstrumentView(BaseModel):
     cal_certificate: str | None = None
     cal_lab: str | None = None
     mocked: bool = False
+    connected: bool = False
+    identity_source: str | None = None
+    cal_source: str | None = None
 
 
 class MeasurementView(BaseModel):
@@ -162,6 +165,9 @@ def _instruments_from_step_rows(rows: list[dict[str, Any]]) -> list[InstrumentVi
             cal_certificate=_opt_str(rec.get("cal_certificate")),
             cal_lab=_opt_str(rec.get("cal_lab")),
             mocked=bool(rec.get("mocked")),
+            connected=bool(rec.get("connected")),
+            identity_source=_opt_str(rec.get("identity_source")),
+            cal_source=_opt_str(rec.get("cal_source")),
         )
         for rec in records
         if rec.get("role") is not None

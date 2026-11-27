@@ -184,7 +184,7 @@ class FileStore:
             size_bytes=self._backend.size(key) or 0,
             attributes=dict(attributes or {}),
             instrument_role=instrument_role,
-            instrument_resource_name=resource,
+            instrument_resource_name=resource or None,
             run_id=str(run_id) if run_id else None,
         )
         self._backend.write_bytes(f"{key}{_SIDECAR_SUFFIX}", metadata.model_dump_json().encode())
