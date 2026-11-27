@@ -853,6 +853,18 @@ def _step_function_name(item: pytest.Item, func: Any, fallback: str) -> str:
     return func.__name__ if func is not None else fallback
 
 
+def _item_step_target(item: pytest.Item) -> str:
+    """What the step runs: a sequence step's ``test:`` value, else the pytest node id."""
+    return item.stash.get(_STEP_TEST, item.nodeid)
+
+
+def _item_step_path(item: pytest.Item, func: Any, fallback: str) -> str:
+    """The step's unique path: ``ClassName/function`` for a class method, else the name."""
+    name = _step_function_name(item, func, fallback)
+    cls = getattr(item, "cls", None)
+    return f"{cls.__name__}/{name}" if cls is not None else name
+
+
 def _build_collected_items(items: list[pytest.Item]) -> list[CollectedItem]:
     """Build the manifest with sequence-relative indices and planned counts.
 
@@ -897,15 +909,11 @@ def _build_collected_items(items: list[pytest.Item]) -> list[CollectedItem]:
         # step and the materializer's GROUP BY ``(step_path, vector_index)``
         # folds the parametrize variants onto a single step row.
         func = getattr(item, "function", None)
-        logical_name = _step_function_name(item, func, func_name)
-        if cls is not None:
-            step_path = f"{cls.__name__}/{logical_name}"
-        else:
-            step_path = logical_name
+        step_path = _item_step_path(item, func, func_name)
 
         collected.append(
             CollectedItem(
-                step_target=item.nodeid,
+                step_target=_item_step_target(item),
                 markers=join_marker_names(item.iter_markers(), sort=True),
                 step_path=step_path,
                 step_index=step_idx,
@@ -1297,7 +1305,7 @@ def _extract_code_identity(item: pytest.Item) -> dict[str, str | None]:
     ``nodeid`` and ``own_markers`` are guaranteed by the pytest.Item API.
     """
     return {
-        "step_target": item.nodeid,
+        "step_target": _item_step_target(item),
         "markers": join_marker_names(item.own_markers),
     }
 
@@ -1331,8 +1339,10 @@ def _step_vector_for_item(
         items = get_collected_items()
     except LookupError:
         return None, None, {}
+    target = _item_step_target(item)
+    path = _item_step_path(item, getattr(item, "function", None), item.name)
     for ci in items:
-        if ci.step_target == item.nodeid:
+        if ci.step_target == target and ci.step_path == path:
             inputs: dict[str, Any] = {}
             callspec = getattr(item, "callspec", None)
             if callspec is not None and callspec.params:
@@ -1639,7 +1649,7 @@ def pytest_runtest_call(item: pytest.Item) -> Iterator[None]:
             func_name,
             class_name=cls.__name__ if cls is not None else None,
             step_type="test",
-            step_target=item.nodeid,
+            step_target=_item_step_target(item),
             step_index=step_idx,
             step_retry=step_retry,
         )
@@ -1784,16 +1794,18 @@ def pytest_runtest_makereport(item: pytest.Item, call: Any) -> Iterator[None]:
         new_outcome = Outcome.ERRORED
     _escalate_step_and_run(
         logger_inst,
-        _find_step_for_nodeid(logger_inst, item.nodeid),
+        _find_step_for_item(logger_inst, item),
         new_outcome,
     )
     _ = outcome_obj  # the wrapper returns the original outcome unmodified
 
 
-def _find_step_for_nodeid(logger_inst: Any, step_target: str) -> Any | None:
-    """Return the most recent step matching ``step_target`` on the active run."""
+def _find_step_for_item(logger_inst: Any, item: pytest.Item) -> Any | None:
+    """Return the most recent step recorded for *item* on the active run."""
+    target = _item_step_target(item)
+    path = _item_step_path(item, getattr(item, "function", None), item.name)
     for step in reversed(logger_inst.test_run.steps):
-        if step.step_target == step_target:
+        if step.step_target == target and step.step_path == path:
             return step
     return None
 
@@ -2074,6 +2086,7 @@ def _parametrize_mark_rows(mark: pytest.Mark) -> list[dict[str, Any]]:
 # --- Sequence files: one pytest item per step ---------------------------------
 
 _STEP_POSITION: pytest.StashKey[int] = pytest.StashKey()
+_STEP_TEST: pytest.StashKey[str] = pytest.StashKey()
 
 
 class SequenceStepItem(pytest.Function):
@@ -2161,6 +2174,7 @@ class SequenceFile(pytest.File):
                 item = SequenceStepItem.from_parent(self, name=step.name, callobj=func)
                 _apply_step_config(item, sequence, step)
             item.stash[_STEP_POSITION] = position
+            item.stash[_STEP_TEST] = step.test
             yield item
 
 
@@ -2228,6 +2242,7 @@ class _SequenceNarrowing:
                 sequence_file, name=old.name, callobj=_not_selected_step(reason)
             )
             new.stash[_STEP_POSITION] = old.stash[_STEP_POSITION]
+            new.stash[_STEP_TEST] = old.stash[_STEP_TEST]
             restored.append(new)
         self._deselected.clear()
         items[:] = sorted([*items, *restored], key=lambda i: i.stash[_STEP_POSITION])

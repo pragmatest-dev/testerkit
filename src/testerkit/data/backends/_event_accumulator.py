@@ -240,10 +240,11 @@ class EventAccumulator:
         self._vector_ends: dict[tuple[str, int | None, int, int], Any] = {}
         self._run_ended: Any = None  # RunEnded event (None for in-flight)
         self._collected_items: list[dict[str, str | int | None]] = []
-        # step_target → markers, populated when StepsDiscovered arrives so
-        # ``_build_row`` can stamp step_markers on every measurement row
-        # without rebuilding the lookup per measurement.
-        self._markers_by_target: dict[str, str | None] = {}
+        # (step_path, step_target) → markers, populated when StepsDiscovered
+        # arrives so ``_build_row`` can stamp step_markers on every measurement
+        # row without rebuilding the lookup per measurement. step_path is part of
+        # the key because two steps can run the same test (one step_target).
+        self._markers_by_step: dict[tuple[str, str], str | None] = {}
         # Sweep positions known to have executed from outside this accumulator's own
         # events. Empty here; the live projector's partition accumulators set it so
         # never-ran detection over one partition matches the whole run.
@@ -269,13 +270,14 @@ class EventAccumulator:
             self._reservations.append(event)
         elif isinstance(event, StepsDiscovered):
             self._collected_items = event.items
-            markers: dict[str, str | None] = {}
+            markers: dict[tuple[str, str], str | None] = {}
             for ci in event.items:
                 target = ci.get("step_target")
                 if isinstance(target, str) and target:
                     m = ci.get("markers")
-                    markers[target] = m if isinstance(m, str) or m is None else str(m)
-            self._markers_by_target = markers
+                    path = str(ci.get("step_path") or "")
+                    markers[(path, target)] = m if isinstance(m, str) or m is None else str(m)
+            self._markers_by_step = markers
         elif isinstance(event, StepStarted):
             key = _step_key(event)
             self._step_starts[key] = event
@@ -649,6 +651,10 @@ class EventAccumulator:
             return worst.value
         return unknown if unknown is not None else end.outcome
 
+    def _markers_for(self, step_path: str, step_target: str | None) -> str | None:
+        """Markers recorded at collection for the step ``(step_path, step_target)``."""
+        return self._markers_by_step.get((step_path, step_target)) if step_target else None
+
     def _step_start_for(self, step_path: str, vector_outer_index: int | None) -> Any:
         return self._min_retry_match(self._step_starts, step_path, vector_outer_index)
 
@@ -743,7 +749,7 @@ class EventAccumulator:
                     step_target=step_target,
                     step_type=step_start.step_type if step_start else None,
                     step_path=ref.step_path if ref else path,
-                    markers=self._markers_by_target.get(step_target) if step_target else None,
+                    markers=self._markers_for(ref.step_path if ref else path, step_target),
                     step_started_at=self._span_started_at(step_start),
                     step_ended_at=self._span_ended_at(step_end),
                     vector_index=vec,
@@ -787,7 +793,7 @@ class EventAccumulator:
             step_ended_at=self._span_ended_at(end),
             step_target=step_target,
             step_type=self._step_start_field(path, vec, "step_type"),
-            step_markers=self._markers_by_target.get(step_target) if step_target else None,
+            step_markers=self._markers_for(path, step_target),
             step_outcome=self._step_outcome_of(end),
             vector_index=vec,
             vector_outer_index=getattr(event, "vector_outer_index", None),
@@ -1026,7 +1032,7 @@ class EventAccumulator:
                 or (start.step_name if start else end.step_name if end else "")
             ),
             description=start.description if start else None,
-            markers=self._markers_by_target.get(step_target) if step_target else None,
+            markers=self._markers_for(path, step_target),
             outcome=self._step_outcome_of(end),
             started_at=self._span_started_at(start),
             ended_at=self._span_ended_at(end),

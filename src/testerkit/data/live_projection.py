@@ -193,7 +193,7 @@ class PartitionedAccumulator(EventAccumulator):
     def _blank_like(self) -> EventAccumulator:
         sub = EventAccumulator()
         sub._run_started = self._run_started
-        sub._markers_by_target = self._markers_by_target
+        sub._markers_by_step = self._markers_by_step
         return sub
 
     def partition(self, path: str, bucket: int | None) -> EventAccumulator:

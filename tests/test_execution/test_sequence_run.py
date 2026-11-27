@@ -358,3 +358,26 @@ steps:
     result = pytester.runpytest_subprocess("tests/test_rail.py", "-v")
     result.assert_outcomes(passed=1)
     assert "sequence:" not in result.stdout.str()
+
+
+def test_steps_running_one_test_share_its_step_target_and_do_not_mask_each_other(
+    pytester: pytest.Pytester,
+) -> None:
+    write_project(
+        pytester,
+        f"""
+{DEFAULTS}
+steps:
+  - name: rail_a
+    test: tests/test_rail.py::test_rail
+    limits:
+      v_rail: {{low: 5.0, high: 6.0, unit: V}}
+  - name: rail_b
+    test: tests/test_rail.py::test_rail
+""",
+    )
+    result, run, rows = run_sequence(pytester, "--sequence", "buck", want=2)
+    result.assert_outcomes(passed=1, failed=1)
+    assert {r.step_name: r.outcome for r in rows} == {"rail_a": "failed", "rail_b": "passed"}
+    assert {r.step_target for r in rows} == {"tests/test_rail.py::test_rail"}
+    assert run.outcome == "failed"

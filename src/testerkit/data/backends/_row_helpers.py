@@ -1124,6 +1124,13 @@ def step_entry_dict(
     }
 
 
+def _not_started_name(step_target: str, step_path: str | int) -> str:
+    """A never-ran step's name: the node id's tail, or the step's own name for a sequence step."""
+    tail = step_target.rsplit("::", 1)[-1]
+    leaf = str(step_path).rsplit("/", 1)[-1]
+    return tail if not leaf or tail.split("[", 1)[0] == leaf else leaf
+
+
 def _append_not_started(
     manifest: list[dict[str, Any]],
     collected_items: list[dict[str, str | int | None]],
@@ -1163,7 +1170,7 @@ def _append_not_started(
         manifest.append(
             {
                 "index": next_index,
-                "name": step_target.rsplit("::", 1)[-1],
+                "name": _not_started_name(step_target, step_path),
                 "step_target": step_target,
                 "step_type": "test",
                 "step_path": step_path,

@@ -186,8 +186,8 @@ def escalate_outcome(
 def retry_aware_rollup(steps: Iterable[TestStep]) -> Outcome | None:
     """Roll up step outcomes for a parent container (class step / run).
 
-    Groups steps by ``step_target`` so multiple attempts of the same test
-    (``testerkit_retry`` / ``pytest-rerunfailures``) collapse to a single
+    Groups steps by ``(step_path, step_target)`` so multiple attempts of the same
+    step (``testerkit_retry`` / ``pytest-rerunfailures``) collapse to a single
     contribution. The LAST attempt's outcome wins per group — matching
     pytest-rerunfailures' final-attempt-is-the-outcome semantics and
     the STDF retest convention (retest count is metadata; the final
@@ -200,17 +200,17 @@ def retry_aware_rollup(steps: Iterable[TestStep]) -> Outcome | None:
     haven't recorded a verdict yet).
     """
     # Modern Python dicts preserve insertion order; a single dict is
-    # enough to bucket-by-step_target AND remember which bucket came first.
+    # enough to bucket-by-step AND remember which bucket came first.
     groups: dict[Any, list[TestStep]] = {}
     for step in steps:
         if step.outcome is None:
             continue
-        key: Any = step.step_target if step.step_type == "test" else id(step)
+        key: Any = (step.step_path, step.step_target) if step.step_type == "test" else id(step)
         groups.setdefault(key, []).append(step)
 
     result: Outcome | None = None
     for bucket in groups.values():
-        # Last attempt's outcome is THE outcome for this step_target.
+        # Last attempt's outcome is THE outcome for this step.
         result = escalate_outcome(result, bucket[-1].outcome)
     return result
 
