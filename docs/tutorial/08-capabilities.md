@@ -41,7 +41,7 @@ A power converter:
 
 ## How Matching Works
 
-**Part spec defines requirements** (excerpt — `characteristics:` only; each characteristic also needs `pins:`, as in [Step 6](06-specifications.md)):
+**Part spec defines requirements** (excerpt — `characteristics:` only; each characteristic also needs `pins:`, as in [Step 6](06-specifications.md), and the part file also needs `name:`):
 ```yaml
 # parts/power_board.yaml (excerpt)
 characteristics:
@@ -56,19 +56,21 @@ characteristics:
     unit: V
 ```
 
-**Station provides capabilities** (excerpt — `instruments:` only; the station file also needs `name:`). `catalog_ref` points at an instrument definition — `instruments/*.yaml` — that declares this instrument model's full capability shape. See [reference/catalog-schema](../reference/catalog/schema.md).
+**Station provides capabilities** (excerpt — `instruments:` only; the station file also needs `name:`, and each instrument also needs one of `mock: true`, `resource:` or `driver:` besides `type:` and `catalog_ref:`). `catalog_ref` points at an instrument definition — `instruments/*.yaml` — that declares this instrument model's full capability shape. See [reference/catalog-schema](../reference/catalog/schema.md).
 ```yaml
 # stations/bench_1.yaml (excerpt)
 instruments:
   psu:
     type: psu             # Provides dc_voltage OUTPUT
+    mock: true
     catalog_ref: generic_psu
   dmm:
     type: dmm             # Provides dc_voltage INPUT
+    mock: true
     catalog_ref: generic_dmm
 ```
 
-**Match result:** bench_1 CAN test power_board ✓
+**Match result:** bench_1 CAN test power_board ✓ (`input_voltage` is sourced by the PSU; `output_voltage` is measured by the PSU's voltage readback, the first instrument that fits, not the DMM)
 
 ## Tiered Matching
 
@@ -78,7 +80,7 @@ The matcher checks each requirement in tiers:
 2. **Direction match** — Directions pair (OUTPUT↔INPUT, BIDIR satisfies both)
 3. **Parameter range** — Instrument's range contains the required value
 
-The matcher functions and the `/api/match` endpoint check through range. Two finer tiers — **accuracy** (instrument accuracy ≤ required, checked per condition) and **resolution** (instrument resolution ≥ required) — are part of the capability model and come into play when recommending instruments from the catalog.
+The matcher functions and the `/api/match` endpoint check through range. Two finer tiers — **accuracy** (instrument accuracy ≤ required, checked per condition) and **resolution** (instrument resolution at least as fine as required: ≥ for bits or digits, ≤ for an absolute resolution) — are part of the capability model and come into play when recommending instruments from the catalog.
 
 ## Try It: Using the Matcher
 
@@ -101,18 +103,18 @@ for match in matches:
     if match.compatible:
         print(f"✓ {match.station_id} can test {part.id}")
     else:
-        print(f"✗ {match.station_id} missing: {match.match_result.missing}")
+        missing = [r.characteristic_name for r in match.match_result.missing]
+        print(f"✗ {match.station_id} missing: {missing}")
 ```
 
 ### HTTP API
 
 ```bash
-# Find compatible stations
-curl "http://localhost:8000/api/match?part_id=power_board"
-
-# Check specific station
+# Check a specific station
 curl "http://localhost:8000/api/match?part_id=power_board&station_id=bench_1"
 ```
+
+The HTTP endpoint checks one station at a time. To list every compatible station, use `find_compatible_stations` from the Python API above.
 
 ## Hands-On Exercise
 
@@ -223,7 +225,7 @@ The printed direction is the characteristic's own (`output`), not the instrument
 
 ## Benefits of Capability Matching
 
-1. **Automatic validation** — Can't accidentally run tests on wrong station
+1. **Up-front validation** — Check whether a station can test a part before you book it (matching is a separate check; it does not run during a test session)
 2. **Station flexibility** — Tests portable between compatible stations
 3. **Clear requirements** — Know exactly what instruments you need
 4. **Planning support** — Design stations for new parts
