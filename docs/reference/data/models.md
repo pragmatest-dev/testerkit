@@ -654,12 +654,13 @@ Per-measurement limit policy — direct, characteristic-derived, or banded.
 
 #### `RangeSpec` {#model-rangespec}
 
-Specification for measurement or output range.
+An interval: ``{low, high, comparator, unit}``, the one bound shape (Y22).
 
 | Field | Type | Default |
 |---|---|---|
-| `min` | `float \| None` | `None` |
-| `max` | `float \| None` | `None` |
+| `low` | `float \| None` | `None` |
+| `high` | `float \| None` | `None` |
+| `comparator` | `Comparator` | `Comparator.GELE` |
 | `unit` | `str` | `''` |
 
 #### `PointSpec` {#model-pointspec}

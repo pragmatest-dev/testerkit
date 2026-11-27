@@ -71,7 +71,7 @@ class TestBandMatchesPartMixed:
     def test_range_and_point_combined(self):
         band = SpecBand(
             when={
-                "temperature": RangeSpec(min=0, max=50, unit="degC"),
+                "temperature": RangeSpec(low=0, high=50, unit="degC"),
                 "frequency": PointSpec(value=1e6, unit="Hz"),
             },
             value=3.3,

@@ -100,14 +100,14 @@ def fmt_range(rng: dict[str, Any] | None, use_si: bool = True) -> str:
     """Format a RangeSpec dict as a readable string.
 
     Examples:
-        {"min": 0.1, "max": 1000, "unit": "V"} → "0.1 – 1000 V"
-        {"min": 250000, "max": 20000000000, "unit": "Hz"} → "250 kHz – 20 GHz"
+        {"low": 0.1, "high": 1000, "unit": "V"} → "0.1 – 1000 V"
+        {"low": 250000, "high": 20000000000, "unit": "Hz"} → "250 kHz – 20 GHz"
     """
     if not rng:
         return "—"
 
-    lo = rng.get("min")
-    hi = rng.get("max")
+    lo = rng.get("low")
+    hi = rng.get("high")
     unit = rng.get("unit", "")
 
     if lo is None and hi is None:
@@ -156,10 +156,10 @@ def fmt_when_value(v: Any, key: str = "") -> str:
             if isinstance(val, (int, float)) and unit:
                 return fmt_si(val, unit)
             return _fmt_num(val) if isinstance(val, (int, float)) else str(val)
-        # Range dict: {min, max, unit}
-        # Also handle string-encoded min/max
+        # Range dict: {low, high, unit}
+        # Also handle string-encoded low/high
         rng = dict(v)
-        for k in ("min", "max"):
+        for k in ("low", "high"):
             if isinstance(rng.get(k), str):
                 try:
                     rng[k] = float(rng[k])

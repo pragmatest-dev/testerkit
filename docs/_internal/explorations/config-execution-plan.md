@@ -857,6 +857,7 @@ No key or folder is renamed in this phase. Each card ships alone.
 - **Goal:** review D8. Add entries for F-13 (config limits honour `comparator`), F-14 (config retry/connections/characteristics beat decorators), F-7b (every profile checked), F-16 (`pytest-rerunfailures` runtime dependency), F-18 (config `usefixtures` is a load error), and F-19 … F-23.
 
 ### Notes for later cards (from the phase-F reviews, 2026-11-26)
+- **L3a-7 (from L2-6, coordinator ruling):** L2-6 checks at load only that every `when:` name in a band list is a known dimension (shipped + project) or, on an instrument capability, a sibling signal/condition/control. The full Y22 check — a param or sweep actually supplies every `when:` name of a band list — and the planned-vector gap check (Y23: a planned vector in a gap = load error) run where vectors are planned: add them with the vector preview.
 - **N-3:** its Done grep also meets `_SHIPPED_CATALOG_DIR`, the `detect_file_type` folder test (review quality #3: the "`catalog` in any ancestor" check misreads parts — fix it there to the kind folder relative to the project root) and `_LIST_PAGE_BY_FOLDER` in `ui/shared/components.py`.
 - **N-4:** the new profile loader must run `_check_profiles`.
 - **N-5:** MCP list dispatch is now an if-chain plus a two-entry dict, not "three handler dicts"; MCP fixture/catalog list shape stays for L4/L5 (already planned).

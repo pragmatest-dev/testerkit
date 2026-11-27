@@ -17,14 +17,14 @@ capabilities:
   signals:
     current:
       range:
-        min: 0
-        max: 30
+        low: 0
+        high: 30
         unit: A
 - function: dc_voltage
   direction: input
   signals:
     voltage:
       range:
-        min: 0
-        max: 150
+        low: 0
+        high: 150
         unit: V

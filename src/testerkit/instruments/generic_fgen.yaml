@@ -21,13 +21,13 @@ capabilities:
   signals:
     voltage:
       range:
-        min: 0.001
-        max: 10
+        low: 0.001
+        high: 10
         unit: Vpp
     frequency:
       range:
-        min: 0.001
-        max: 25000000
+        low: 0.001
+        high: 25000000
         unit: Hz
   attributes:
     waveforms:
@@ -47,8 +47,8 @@ capabilities:
   signals:
     voltage:
       range:
-        min: -10
-        max: 10
+        low: -10
+        high: 10
         unit: V
   channels:
   - CH1

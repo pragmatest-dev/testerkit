@@ -92,7 +92,7 @@ class TestPerChannelExpansion:
                 direction=Direction.OUTPUT,
                 signals={
                     "voltage": Signal(
-                        range=RangeSpec(min=0, max=6.18, unit="V"),
+                        range=RangeSpec(low=0, high=6.18, unit="V"),
                     ),
                 },
                 instrument_type="power_supply",
@@ -107,7 +107,7 @@ class TestPerChannelExpansion:
                 direction=Direction.OUTPUT,
                 signals={
                     "voltage": Signal(
-                        range=RangeSpec(min=0, max=25.75, unit="V"),
+                        range=RangeSpec(low=0, high=25.75, unit="V"),
                     ),
                 },
                 instrument_type="power_supply",
@@ -122,7 +122,7 @@ class TestPerChannelExpansion:
                 direction=Direction.OUTPUT,
                 signals={
                     "voltage": Signal(
-                        range=RangeSpec(min=0, max=25.75, unit="V"),
+                        range=RangeSpec(low=0, high=25.75, unit="V"),
                     ),
                 },
                 instrument_type="power_supply",
@@ -141,7 +141,7 @@ class TestPerChannelExpansion:
             direction=Direction.INPUT,
             signals={
                 "voltage": Signal(
-                    range=RangeSpec(min=0, max=12, unit="V"),
+                    range=RangeSpec(low=0, high=12, unit="V"),
                 ),
             },
             characteristic_name="input_12v",
@@ -165,7 +165,7 @@ class TestPerChannelExpansion:
             direction=Direction.INPUT,
             signals={
                 "voltage": Signal(
-                    range=RangeSpec(min=0, max=5, unit="V"),
+                    range=RangeSpec(low=0, high=5, unit="V"),
                 ),
             },
             characteristic_name="input_5v",
@@ -183,7 +183,7 @@ class TestPerChannelExpansion:
             direction=Direction.INPUT,
             signals={
                 "voltage": Signal(
-                    range=RangeSpec(min=0, max=12, unit="V"),
+                    range=RangeSpec(low=0, high=12, unit="V"),
                 ),
             },
             characteristic_name="input_12v_a",
@@ -193,7 +193,7 @@ class TestPerChannelExpansion:
             direction=Direction.INPUT,
             signals={
                 "voltage": Signal(
-                    range=RangeSpec(min=0, max=12, unit="V"),
+                    range=RangeSpec(low=0, high=12, unit="V"),
                 ),
             },
             characteristic_name="input_12v_b",
@@ -221,7 +221,7 @@ class TestPerChannelExpansion:
                 direction=Direction.INPUT,
                 signals={
                     "voltage": Signal(
-                        range=RangeSpec(min=0, max=12, unit="V"),
+                        range=RangeSpec(low=0, high=12, unit="V"),
                     ),
                 },
                 characteristic_name=f"input_12v_{i}",
@@ -245,7 +245,7 @@ class TestPerChannelExpansion:
             direction=Direction.INPUT,
             signals={
                 "voltage": Signal(
-                    range=RangeSpec(min=0, max=5, unit="V"),
+                    range=RangeSpec(low=0, high=5, unit="V"),
                 ),
             },
             characteristic_name="input_5v",
@@ -255,7 +255,7 @@ class TestPerChannelExpansion:
             direction=Direction.INPUT,
             signals={
                 "voltage": Signal(
-                    range=RangeSpec(min=0, max=12, unit="V"),
+                    range=RangeSpec(low=0, high=12, unit="V"),
                 ),
             },
             characteristic_name="input_12v",
@@ -364,7 +364,7 @@ class TestCatalogChannelParsing:
         assert len(ch1_caps) == 1
         ch1_range = ch1_caps[0].signals["voltage"].range
         assert ch1_range is not None
-        assert ch1_range.max == 6
+        assert ch1_range.high == 6
 
         # Find the CH2 dc_voltage output capability
         ch2_caps = [
@@ -377,7 +377,7 @@ class TestCatalogChannelParsing:
         assert len(ch2_caps) == 1
         ch2_range = ch2_caps[0].signals["voltage"].range
         assert ch2_range is not None
-        assert ch2_range.max == 25
+        assert ch2_range.high == 25
 
 
 class TestReadbackFiltering:
@@ -576,7 +576,7 @@ class TestDesignerAutoSuggest:
                         "direction": "output",
                         "channels": ["1"],
                         "signals": {
-                            "voltage": {"range": {"min": 0, "max": 30, "unit": "V"}},
+                            "voltage": {"range": {"low": 0, "high": 30, "unit": "V"}},
                         },
                     },
                     {
@@ -585,7 +585,7 @@ class TestDesignerAutoSuggest:
                         "readback": True,  # PSU readback
                         "channels": ["1"],
                         "signals": {
-                            "voltage": {"range": {"min": 0, "max": 30, "unit": "V"}},
+                            "voltage": {"range": {"low": 0, "high": 30, "unit": "V"}},
                         },
                     },
                 ],
@@ -600,7 +600,7 @@ class TestDesignerAutoSuggest:
                         "direction": "input",
                         "channels": ["1"],
                         "signals": {
-                            "voltage": {"range": {"min": 0, "max": 1000, "unit": "V"}},
+                            "voltage": {"range": {"low": 0, "high": 1000, "unit": "V"}},
                         },
                     },
                 ],

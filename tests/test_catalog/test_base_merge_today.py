@@ -21,22 +21,22 @@ _BASE = dedent(
       signals:
         voltage:
           range:
-            min: 0.001
-            max: 100
+            low: 0.001
+            high: 100
             unit: V
       attributes:
         bandwidth:
           range:
-            min: 3
-            max: 1000
+            low: 3
+            high: 1000
             unit: Hz
     - function: dc_current
       direction: input
       signals:
         current:
           range:
-            min: 0.000001
-            max: 1
+            low: 0.000001
+            high: 1
             unit: A
     """
 )
@@ -53,16 +53,16 @@ _VARIANT = dedent(
       signals:
         voltage:
           range:
-            min: 0.001
-            max: 1000
+            low: 0.001
+            high: 1000
             unit: V
     - function: resistance
       direction: input
       signals:
         resistance:
           range:
-            min: 0.01
-            max: 1000000
+            low: 0.01
+            high: 1000000
             unit: ohm
     """
 )
@@ -86,12 +86,12 @@ class TestCatalogBaseMergeToday:
         # Variant restated only ``signals.voltage``: that parameter is replaced...
         voltage_range = dc_v.signals["voltage"].range
         assert voltage_range is not None
-        assert voltage_range.max == 1000
+        assert voltage_range.high == 1000
         # ...while the base's untouched ``attributes.bandwidth`` is kept.
         assert "bandwidth" in dc_v.attributes
         bandwidth_range = dc_v.attributes["bandwidth"].range
         assert bandwidth_range is not None
-        assert bandwidth_range.max == 1000
+        assert bandwidth_range.high == 1000
 
     def test_base_only_and_variant_only_capabilities_both_present(self, tmp_path: Path):
         (tmp_path / "base_dmm.yaml").write_text(_BASE)
@@ -103,8 +103,8 @@ class TestCatalogBaseMergeToday:
         current_range = _cap(entry, MeasurementFunction.DC_CURRENT).signals["current"].range
         resistance_range = _cap(entry, MeasurementFunction.RESISTANCE).signals["resistance"].range
         assert current_range is not None and resistance_range is not None
-        assert current_range.max == 1
-        assert resistance_range.max == (1000000)
+        assert current_range.high == 1
+        assert resistance_range.high == (1000000)
         assert len(entry.capabilities) == 3
 
     def test_variant_new_signal_name_adds_to_matching_capability(self, tmp_path: Path):
@@ -123,8 +123,8 @@ class TestCatalogBaseMergeToday:
                   signals:
                     ripple:
                       range:
-                        min: 0
-                        max: 1
+                        low: 0
+                        high: 1
                         unit: V
                 """
             )

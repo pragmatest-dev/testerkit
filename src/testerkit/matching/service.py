@@ -34,7 +34,7 @@ from testerkit.models.capability import (
     ResolutionSpec,
     Signal,
     SpecBand,
-    band_matches,
+    select_band,
 )
 from testerkit.models.enums import Direction, MatchDepth, MeasurementFunction
 from testerkit.models.part import PartCharacteristic, PartDefinition
@@ -417,21 +417,21 @@ def _build_operating_point(
         if m.value is not None:
             point[name] = m.value
         elif m.range is not None:
-            if m.range.min is not None and m.range.max is not None:
-                point[name] = (m.range.min + m.range.max) / 2
-            elif m.range.min is not None:
-                point[name] = m.range.min
-            elif m.range.max is not None:
-                point[name] = m.range.max
+            if m.range.low is not None and m.range.high is not None:
+                point[name] = (m.range.low + m.range.high) / 2
+            elif m.range.low is not None:
+                point[name] = m.range.low
+            elif m.range.high is not None:
+                point[name] = m.range.high
     if conditions:
         for name, c in conditions.items():
             if c.range is not None:
-                if c.range.min is not None and c.range.max is not None:
-                    point[name] = (c.range.min + c.range.max) / 2
-                elif c.range.min is not None:
-                    point[name] = c.range.min
-                elif c.range.max is not None:
-                    point[name] = c.range.max
+                if c.range.low is not None and c.range.high is not None:
+                    point[name] = (c.range.low + c.range.high) / 2
+                elif c.range.low is not None:
+                    point[name] = c.range.low
+                elif c.range.high is not None:
+                    point[name] = c.range.high
     if controls:
         for name, ctrl in controls.items():
             if name not in point and ctrl.default is not None:
@@ -447,10 +447,7 @@ def get_spec_at(measure: Signal, operating_point: dict[str, float | str | bool])
     """
     if not measure.bands:
         return None
-    for band in measure.bands:
-        if band_matches(band, operating_point):
-            return band
-    return None
+    return select_band(measure.bands, operating_point)
 
 
 def _get_spec_field(
@@ -550,24 +547,24 @@ def _signal_range_contains(
 
     # If requirement has a fixed value, check it's within instrument range
     if req_measure.value is not None and inst_range is not None:
-        if inst_range.min is not None and req_measure.value < inst_range.min:
+        if inst_range.low is not None and req_measure.value < inst_range.low:
             return False
-        if inst_range.max is not None and req_measure.value > inst_range.max:
+        if inst_range.high is not None and req_measure.value > inst_range.high:
             return False
         return True
 
     # If requirement has a range, check containment
     if req_measure.range is not None and inst_range is not None:
         if (
-            req_measure.range.min is not None
-            and inst_range.min is not None
-            and req_measure.range.min < inst_range.min
+            req_measure.range.low is not None
+            and inst_range.low is not None
+            and req_measure.range.low < inst_range.low
         ):
             return False
         if (
-            req_measure.range.max is not None
-            and inst_range.max is not None
-            and req_measure.range.max > inst_range.max
+            req_measure.range.high is not None
+            and inst_range.high is not None
+            and req_measure.range.high > inst_range.high
         ):
             return False
         return True
@@ -877,7 +874,7 @@ def _parse_requirements(
 
         if range_min is not None or range_max is not None:
             signals[measure_name] = Signal(
-                range=RangeSpec(min=range_min, max=range_max, unit=unit),
+                range=RangeSpec(low=range_min, high=range_max, unit=unit),
             )
 
         # Apply accuracy to the signal if provided

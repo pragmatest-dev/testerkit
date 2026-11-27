@@ -85,7 +85,7 @@ Write the initial YAML to `{{YAML_PATH}}`:
 
 **Board-level attribute format:**
 - Scalar: `warmup_time: {value: 30, unit: min}`
-- Range: `operating_temperature: {range: {min: 0, max: 55, unit: degC}}`
+- Range: `operating_temperature: {range: {low: 0, high: 55, unit: degC}}`
 
 ### Step 4: Validate the scaffold loads
 

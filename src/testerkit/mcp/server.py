@@ -418,7 +418,7 @@ def create_mcp_server() -> FastMCP:
             {"function": "dc_voltage", "direction": "input", "range_max": 50, "unit": "V",
              "accuracy": {"pct_reading": 0.01, "pct_range": 0.005}},
             {"function": "ac_voltage", "direction": "input", "range_max": 10, "unit": "V",
-             "conditions": {"frequency": {"min": 1000, "max": 100000, "unit": "Hz"}}},
+             "conditions": {"frequency": {"low": 1000, "high": 100000, "unit": "Hz"}}},
             {"function": "dc_voltage", "direction": "input",
              "resolution": {"digits": 6.5}},
         ], project=".")

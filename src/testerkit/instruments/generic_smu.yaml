@@ -19,34 +19,34 @@ capabilities:
   signals:
     voltage:
       range:
-        min: -20
-        max: 20
+        low: -20
+        high: 20
         unit: V
     current:
       range:
-        min: 0
-        max: 0.1
+        low: 0
+        high: 0.1
         unit: A
 - function: dc_current
   direction: output
   signals:
     current:
       range:
-        min: -0.1
-        max: 0.1
+        low: -0.1
+        high: 0.1
         unit: A
     voltage:
       range:
-        min: 0
-        max: 20
+        low: 0
+        high: 20
         unit: V
 - function: dc_voltage
   direction: input
   signals:
     voltage:
       range:
-        min: -20
-        max: 20
+        low: -20
+        high: 20
         unit: V
       accuracy:
         pct_reading: 0.015
@@ -56,8 +56,8 @@ capabilities:
   signals:
     current:
       range:
-        min: -0.1
-        max: 0.1
+        low: -0.1
+        high: 0.1
         unit: A
       accuracy:
         pct_reading: 0.05
@@ -67,6 +67,6 @@ capabilities:
   signals:
     resistance:
       range:
-        min: 0.01
-        max: 100000000
+        low: 0.01
+        high: 100000000
         unit: ohm

@@ -17,44 +17,44 @@ capabilities:
   signals:
     voltage:
       range:
-        min: 0.001
-        max: 1000
+        low: 0.001
+        high: 1000
         unit: V
 - function: ac_voltage
   direction: input
   signals:
     voltage:
       range:
-        min: 0.001
-        max: 750
+        low: 0.001
+        high: 750
         unit: V
   attributes:
     bandwidth:
       range:
-        min: 3
-        max: 300000
+        low: 3
+        high: 300000
         unit: Hz
 - function: dc_current
   direction: input
   signals:
     current:
       range:
-        min: 1.0e-07
-        max: 10
+        low: 1.0e-07
+        high: 10
         unit: A
 - function: ac_current
   direction: input
   signals:
     current:
       range:
-        min: 1.0e-06
-        max: 10
+        low: 1.0e-06
+        high: 10
         unit: A
 - function: resistance
   direction: input
   signals:
     resistance:
       range:
-        min: 0.01
-        max: 100000000
+        low: 0.01
+        high: 100000000
         unit: ohm

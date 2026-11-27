@@ -24,7 +24,7 @@ from pydantic import BaseModel, Field, computed_field, model_validator
 from pydantic.json_schema import SkipJsonSchema
 
 from testerkit.config_errors import ConfigError
-from testerkit.models.capability import Capability, SpecBand, band_matches
+from testerkit.models.capability import Capability, SpecBand, select_band
 from testerkit.utils.ranges import expand_range
 
 _PIN_KEY_REPLACEMENTS = {"name": "designator", "role": "type"}
@@ -160,8 +160,8 @@ class PartCharacteristic(Capability):
               unit: V
           bands:
             - conditions:
-                temperature: {min: 25, max: 25, unit: degC}
-                load: {min: 0.1, max: 0.1, unit: A}
+                temperature: {low: 25, high: 25, unit: degC}
+                load: {low: 0.1, high: 0.1, unit: A}
               value: 3.3
               accuracy: {pct_reading: 3.0}
     """
@@ -241,12 +241,9 @@ class PartCharacteristic(Capability):
                 Each value is checked against the RangeSpec in the band's ``when`` clause.
 
         Returns:
-            The matching SpecBand, or None if no match found.
+            The innermost SpecBand whose ``when`` holds for *params*, or None if no band does.
         """
-        for band in self.bands:
-            if band_matches(band, params):
-                return band
-        return None
+        return select_band(self.bands, params)
 
 
 class PartDefinition(BaseModel):

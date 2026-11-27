@@ -25,7 +25,7 @@ from typing import TYPE_CHECKING, Any
 
 from pydantic import ValidationError
 
-from testerkit.config_errors import check_no_config_usefixtures
+from testerkit.config_errors import ConfigError, check_no_config_usefixtures
 from testerkit.execution._state import (
     get_active_part_context,
     get_active_profile,
@@ -201,7 +201,7 @@ def _resolve_single(
             return None
         try:
             return spec_ctx.get_limit(char_id, guardband_pct=guardband_pct, **dict(params))
-        except (KeyError, ValueError):
+        except KeyError:
             return None
 
     if char_id is not None and (cfg.tolerance_pct is not None or cfg.tolerance_abs is not None):
@@ -211,7 +211,14 @@ def _resolve_single(
         if char is None:
             return None
         band = char.get_spec_at(dict(params))
-        if band is None or not isinstance(band.value, (int, float)):
+        if band is None:
+            raise ConfigError(
+                problem=(
+                    f"no spec band of characteristic {char_id!r} holds the values {dict(params)}"
+                ),
+                fix="add a band whose `when:` covers them to the part",
+            )
+        if not isinstance(band.value, (int, float)):
             return None
         nominal = float(band.value)
         if cfg.tolerance_pct is not None:
@@ -255,31 +262,34 @@ def resolve_limit(
     (missing spec context, characterization mode, etc.) so the
     measurement records unchecked instead of failing.
     """
-    from testerkit.models.capability import SpecBand, band_matches
+    from testerkit.models.capability import select_band
 
     spec_ctx = get_active_part_context()
     profile = get_active_profile()
     guardband_pct = float(getattr(profile, "guardband_pct", 0.0) or 0.0) if profile else 0.0
     params = get_active_vector_params()
 
-    for band in cfg.bands:
-        probe = (
-            SpecBand.model_validate({"when": dict(band.when)}) if band.when else SpecBand(when={})
+    band = select_band(cfg.bands, dict(params)) if cfg.bands else None
+    if band is not None:
+        return _resolve_single(
+            band,
+            spec_ctx=spec_ctx,
+            params=params,
+            guardband_pct=guardband_pct,
+            test_char=test_char,
         )
-        if band_matches(probe, dict(params)):
-            return _resolve_single(
-                band,
-                spec_ctx=spec_ctx,
-                params=params,
-                guardband_pct=guardband_pct,
-                test_char=test_char,
-            )
 
-    # No band matched — siblings to bands: are the catch-all.
-    return _resolve_single(
+    # No band holds the values — the entry's own top-level bounds are the fallback.
+    fallback = _resolve_single(
         cfg,
         spec_ctx=spec_ctx,
         params=params,
         guardband_pct=guardband_pct,
         test_char=test_char,
     )
+    if fallback is None and cfg.bands and not cfg.has_direct_policy():
+        raise ConfigError(
+            problem=f"no limit band holds the values {dict(params)}",
+            fix="add a band whose `when:` covers them, or give the limit its own low/high",
+        )
+    return fallback

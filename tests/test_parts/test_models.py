@@ -32,12 +32,12 @@ class TestPartCharacteristic:
             pin="VOUT",
             bands=[
                 SpecBand(
-                    when={"temperature": RangeSpec(min=25, max=25)},
+                    when={"temperature": RangeSpec(low=25, high=25)},
                     value=3.3,
                     accuracy=AccuracySpec(pct_reading=3.0),
                 ),
                 SpecBand(
-                    when={"temperature": RangeSpec(min=85, max=85)},
+                    when={"temperature": RangeSpec(low=85, high=85)},
                     value=3.3,
                     accuracy=AccuracySpec(pct_reading=5.0),
                 ),
@@ -54,12 +54,12 @@ class TestPartCharacteristic:
             pin="VOUT",
             bands=[
                 SpecBand(
-                    when={"temperature": RangeSpec(min=25, max=25)},
+                    when={"temperature": RangeSpec(low=25, high=25)},
                     value=3.3,
                     accuracy=AccuracySpec(pct_reading=3.0),
                 ),
                 SpecBand(
-                    when={"temperature": RangeSpec(min=85, max=85)},
+                    when={"temperature": RangeSpec(low=85, high=85)},
                     value=3.35,
                     accuracy=AccuracySpec(pct_reading=5.0),
                 ),
@@ -78,7 +78,7 @@ class TestPartCharacteristic:
             pin="VOUT",
             bands=[
                 SpecBand(
-                    when={"temperature": RangeSpec(min=25, max=25)},
+                    when={"temperature": RangeSpec(low=25, high=25)},
                     value=3.3,
                 ),
             ],
@@ -162,8 +162,8 @@ class TestPart:
                     bands=[
                         SpecBand(
                             when={
-                                "temperature": RangeSpec(min=25, max=25),
-                                "load": RangeSpec(min=0.1, max=0.1),
+                                "temperature": RangeSpec(low=25, high=25),
+                                "load": RangeSpec(low=0.1, high=0.1),
                             },
                             value=3.3,
                             accuracy=AccuracySpec(pct_reading=3.0),

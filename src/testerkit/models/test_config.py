@@ -15,7 +15,7 @@ from pydantic.json_schema import SkipJsonSchema
 
 from testerkit.config_errors import ConfigError
 from testerkit.models.enums import Comparator, MeasurementFunction
-from testerkit.models.names_and_units import UnitSymbol
+from testerkit.models.names_and_units import UnitSymbol, standard_when_name
 
 # =============================================================================
 # Marker-scope schema — runner-neutral TesterKit-marker fields, flat
@@ -220,7 +220,7 @@ class SidecarConfig(TestEntry):
 # Per-comparator membership check. ``low``/``high``/``nominal`` are read off
 # the Limit; the only thing that varies per comparator is which fields are
 # required and which inequality applies.
-_COMPARATOR_CHECKS: dict[str, Callable[[Limit, float], bool]] = {
+_COMPARATOR_CHECKS: dict[str, Callable[[Any, float], bool]] = {
     "EQ": lambda lim, v: lim.nominal is not None and v == lim.nominal,
     "NE": lambda lim, v: lim.nominal is not None and v != lim.nominal,
     "LT": lambda lim, v: lim.high is None or v < lim.high,
@@ -780,6 +780,19 @@ class MeasurementLimitConfig(BaseModel):
     def _check_bound_sides(self) -> Self:
         if self.comparator is not None:
             check_bound_sides(self.low, self.high, self.comparator)
+        return self
+
+    @model_validator(mode="after")
+    def _check_when_and_bands(self) -> Self:
+        """``when:`` names are stored standard; the band list is checked as covered subsets.
+
+        ``capability`` imports this module, so it is imported inside the function.
+        """
+        from testerkit.models.capability import check_band_list, check_when_names
+
+        self.when = {standard_when_name(key): spec for key, spec in self.when.items()}
+        check_when_names(self.bands, label="bands")
+        check_band_list(self.bands, label="bands")
         return self
 
     def to_limit(self) -> Limit | None:

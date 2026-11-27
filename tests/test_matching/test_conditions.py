@@ -39,15 +39,15 @@ def _spec_with_units(cond: object) -> RangeSpec | PointSpec | ListSpec:
 
 def test_spec_band_lookup_finds_matching_band():
     param = Signal(
-        range=RangeSpec(min=0.1, max=750, unit="V"),
+        range=RangeSpec(low=0.1, high=750, unit="V"),
         accuracy=AccuracySpec(pct_reading=0.07, pct_range=0.02),
         bands=[
             SpecBand(
-                when={"frequency": RangeSpec(min=3, max=5, unit="Hz")},
+                when={"frequency": RangeSpec(low=3, high=5, unit="Hz")},
                 accuracy=AccuracySpec(pct_reading=0.35, pct_range=0.03),
             ),
             SpecBand(
-                when={"frequency": RangeSpec(min=5, max=300, unit="Hz")},
+                when={"frequency": RangeSpec(low=5, high=300, unit="Hz")},
                 accuracy=AccuracySpec(pct_reading=0.07, pct_range=0.02),
             ),
         ],
@@ -64,8 +64,8 @@ def test_spec_band_lookup_multi_key_and():
         bands=[
             SpecBand(
                 when={
-                    "frequency": RangeSpec(min=1e9, max=2e9, unit="Hz"),
-                    "offset": RangeSpec(min=1000, max=1000, unit="Hz"),
+                    "frequency": RangeSpec(low=1e9, high=2e9, unit="Hz"),
+                    "offset": RangeSpec(low=1000, high=1000, unit="Hz"),
                 },
                 value=-121,
             ),
@@ -85,7 +85,7 @@ def test_spec_band_lookup_falls_back_to_default():
         accuracy=AccuracySpec(pct_reading=0.07),
         bands=[
             SpecBand(
-                when={"frequency": RangeSpec(min=3, max=5, unit="Hz")},
+                when={"frequency": RangeSpec(low=3, high=5, unit="Hz")},
                 accuracy=AccuracySpec(pct_reading=0.35),
             ),
         ],
@@ -143,7 +143,7 @@ def test_capability_satisfies_with_accuracy_depth():
             direction=Direction.INPUT,
             signals={
                 "voltage": Signal(
-                    range=RangeSpec(min=0, max=100, unit="V"),
+                    range=RangeSpec(low=0, high=100, unit="V"),
                     accuracy=AccuracySpec(pct_reading=0.003, pct_range=0.0005),
                     resolution=ResolutionSpec(digits=6.5),
                 ),
@@ -158,7 +158,7 @@ def test_capability_satisfies_with_accuracy_depth():
             direction=Direction.OUTPUT,
             signals={
                 "voltage": Signal(
-                    range=RangeSpec(min=0, max=50, unit="V"),
+                    range=RangeSpec(low=0, high=50, unit="V"),
                     accuracy=AccuracySpec(pct_reading=0.01, pct_range=0.001),
                     resolution=ResolutionSpec(digits=5.5),
                 ),
@@ -180,7 +180,7 @@ def test_backward_compat_no_specs():
             direction=Direction.INPUT,
             signals={
                 "voltage": Signal(
-                    range=RangeSpec(min=0, max=1000, unit="V"),
+                    range=RangeSpec(low=0, high=1000, unit="V"),
                 ),
             },
         ),
@@ -193,7 +193,7 @@ def test_backward_compat_no_specs():
             direction=Direction.OUTPUT,
             signals={
                 "voltage": Signal(
-                    range=RangeSpec(min=0, max=50, unit="V"),
+                    range=RangeSpec(low=0, high=50, unit="V"),
                 ),
             },
             unit="V",
@@ -246,7 +246,7 @@ def test_spec_band_mixed_string_and_range():
             SpecBand(
                 when={
                     "rate": "MED",
-                    "frequency": RangeSpec(min=20, max=300, unit="Hz"),
+                    "frequency": RangeSpec(low=20, high=300, unit="Hz"),
                 },
                 accuracy=AccuracySpec(pct_reading=0.10),
             ),
@@ -428,17 +428,17 @@ def test_units_inheritance_rangespec():
         direction=Direction.INPUT,
         signals={
             "voltage": Signal(
-                range=RangeSpec(min=0, max=750, unit="V"),
+                range=RangeSpec(low=0, high=750, unit="V"),
                 bands=[
                     SpecBand(
-                        when={"frequency": RangeSpec(min=20, max=300)},
+                        when={"frequency": RangeSpec(low=20, high=300)},
                         accuracy=AccuracySpec(pct_reading=0.07),
                     ),
                 ],
             ),
         },
         conditions={
-            "frequency": Condition(range=RangeSpec(min=20, max=100000, unit="Hz")),
+            "frequency": Condition(range=RangeSpec(low=20, high=100000, unit="Hz")),
         },
     )
     specs = cap.signals["voltage"].bands
@@ -454,7 +454,7 @@ def test_units_inheritance_pointspec():
         direction=Direction.INPUT,
         signals={
             "voltage": Signal(
-                range=RangeSpec(min=0, max=750, unit="V"),
+                range=RangeSpec(low=0, high=750, unit="V"),
                 bands=[
                     SpecBand(
                         when={"frequency": PointSpec(value=1000)},
@@ -464,7 +464,7 @@ def test_units_inheritance_pointspec():
             ),
         },
         conditions={
-            "frequency": Condition(range=RangeSpec(min=20, max=100000, unit="Hz")),
+            "frequency": Condition(range=RangeSpec(low=20, high=100000, unit="Hz")),
         },
     )
     specs = cap.signals["voltage"].bands
@@ -480,7 +480,7 @@ def test_units_inheritance_listspec():
         direction=Direction.INPUT,
         signals={
             "voltage": Signal(
-                range=RangeSpec(min=0, max=750, unit="V"),
+                range=RangeSpec(low=0, high=750, unit="V"),
                 bands=[
                     SpecBand(
                         when={"impedance": ListSpec(values=[50, 600])},
@@ -490,7 +490,7 @@ def test_units_inheritance_listspec():
             ),
         },
         controls={
-            "impedance": Control(range=RangeSpec(min=50, max=600, unit="ohm")),
+            "impedance": Control(range=RangeSpec(low=50, high=600, unit="ohm")),
         },
     )
     specs = cap.signals["voltage"].bands
@@ -506,7 +506,7 @@ def test_units_inheritance_skips_when_already_set():
         direction=Direction.INPUT,
         signals={
             "voltage": Signal(
-                range=RangeSpec(min=0, max=750, unit="V"),
+                range=RangeSpec(low=0, high=750, unit="V"),
                 bands=[
                     SpecBand(
                         when={"frequency": PointSpec(value=1000, unit="kHz")},
@@ -516,7 +516,7 @@ def test_units_inheritance_skips_when_already_set():
             ),
         },
         conditions={
-            "frequency": Condition(range=RangeSpec(min=20, max=100000, unit="Hz")),
+            "frequency": Condition(range=RangeSpec(low=20, high=100000, unit="Hz")),
         },
     )
     specs = cap.signals["voltage"].bands

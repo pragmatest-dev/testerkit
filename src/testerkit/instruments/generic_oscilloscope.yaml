@@ -31,8 +31,8 @@ capabilities:
   signals:
     voltage:
       range:
-        min: 0.001
-        max: 400
+        low: 0.001
+        high: 400
         unit: V
   attributes:
     bandwidth:

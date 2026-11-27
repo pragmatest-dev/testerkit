@@ -6,6 +6,7 @@ characteristics and spec bands, including guardband application.
 
 from typing import Any
 
+from testerkit.config_errors import ConfigError
 from testerkit.models.capability import SpecBand
 from testerkit.models.enums import Comparator
 from testerkit.models.part import PartCharacteristic
@@ -42,7 +43,7 @@ def derive_limit(
         A Limit object with derived low/high bounds and characteristic.
 
     Raises:
-        ValueError: If no SpecBand matches the given conditions.
+        ConfigError: If no SpecBand holds the given conditions.
     """
     params = conditions or {}
 
@@ -51,7 +52,10 @@ def derive_limit(
     if band is None:
         cond_str = ", ".join(f"{k}={v}" for k, v in params.items())
         avail = [dict(s.when) for s in char.bands]
-        raise ValueError(f"No spec band matches: {cond_str}. Available when clauses: {avail}")
+        raise ConfigError(
+            problem=f"No spec band matches: {cond_str}. Available when clauses: {avail}",
+            fix="add a band whose `when:` covers these conditions to the part characteristic",
+        )
 
     # Calculate spec bounds from SpecBand
     spec_low, spec_high = _calculate_bounds(band, comparator, limit_low, limit_high)

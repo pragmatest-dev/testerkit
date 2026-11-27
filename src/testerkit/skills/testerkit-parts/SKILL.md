@@ -45,10 +45,10 @@ characteristics:
     unit: V
     pin: TP_VOUT
     bands:
-      - when: {temperature: {min: 0, max: 50}}
+      - when: {temperature: {low: 0, high: 50, comparator: GELT}}   # 50 belongs to the next row
         value: 3.3
         accuracy: {pct_reading: 3.0}
-      - when: {temperature: {min: 50, max: 85}}
+      - when: {temperature: {low: 50, high: 85}}
         value: 3.3
         accuracy: {pct_reading: 5.0}   # wider tolerance at high temp
 ```

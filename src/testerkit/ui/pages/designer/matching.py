@@ -286,23 +286,23 @@ def _signals_satisfy(cap_measures: dict[str, Signal], req_measures: dict[str, Si
         # Check value containment (scale requirement value to cap unit)
         if req_measure.value is not None and cap_range:
             scaled_val = req_measure.value * scale
-            if cap_range.min is not None and scaled_val < cap_range.min:
+            if cap_range.low is not None and scaled_val < cap_range.low:
                 return False
-            if cap_range.max is not None and scaled_val > cap_range.max:
+            if cap_range.high is not None and scaled_val > cap_range.high:
                 return False
 
         # Check range containment (scale requirement range to cap unit)
         if req_measure.range is not None and cap_range:
             if (
-                req_measure.range.min is not None
-                and cap_range.min is not None
-                and req_measure.range.min * scale < cap_range.min
+                req_measure.range.low is not None
+                and cap_range.low is not None
+                and req_measure.range.low * scale < cap_range.low
             ):
                 return False
             if (
-                req_measure.range.max is not None
-                and cap_range.max is not None
-                and req_measure.range.max * scale > cap_range.max
+                req_measure.range.high is not None
+                and cap_range.high is not None
+                and req_measure.range.high * scale > cap_range.high
             ):
                 return False
 

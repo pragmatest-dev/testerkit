@@ -37,7 +37,7 @@ For each inventory row, ask: **"What is this quantity DOING here?"**
 | **Signal** | Remove it and the capability makes no sense | `signals.X.range` + `accuracy` + `resolution` |
 | **Condition** | Affects accuracy of a sibling signal | `conditions.X.range` |
 | **Control** | User can set this value | `controls.X` (options or range) |
-| **Attribute** | Fixed hardware fact | `attributes.X` (scalar: `value` + `unit`, or min/max: `range`) |
+| **Attribute** | Fixed hardware fact | `attributes.X` (scalar: `value` + `unit`, or min/high: `range`) |
 
 ### Placement Rules
 
@@ -47,7 +47,7 @@ For each inventory row, ask: **"What is this quantity DOING here?"**
 4. **Value varies by condition** → SpecBand on signal or attribute, NEVER flat per-condition attributes
 5. **Multi-row table** → each row becomes a SpecBand
 6. **Dual-unit values** → two attributes (e.g., `residual_distortion_pct` + `residual_distortion_dB`)
-7. **Device-level facts** (operating temp, weight, warmup, cal interval, power) → `catalog_entry.attributes` (use `range` for min/max like `operating_temperature: {range: {min: 0, max: 55, unit: degC}}`)
+7. **Device-level facts** (operating temp, weight, warmup, cal interval, power) → `catalog_entry.attributes` (use `range` for min/max like `operating_temperature: {range: {low: 0, high: 55, unit: degC}}`)
 8. **Capability-level facts** (input impedance, sample rate, bandwidth) → `attributes` on each applicable capability
 
 ### Conditional Attribute Antipattern
@@ -58,9 +58,9 @@ NEVER encode conditions in attribute names. This is the #1 most common error. Ex
 |---|---|
 | `test_current_100ohm`, `test_current_10kohm` | `test_current` with `bands: [{when: {range: 100}, value: ...}]` |
 | `warmup_stability_5min`, `warmup_stability_15min` | `warmup_stability` with `bands: [{when: {warmup_time: 5}, value: ...}]` |
-| `temp_stability_20_30C`, `temp_stability_full_range` | `temp_stability` with `bands: [{when: {temperature: {min: 20, max: 30}}, value: ...}]` |
+| `temp_stability_20_30C`, `temp_stability_full_range` | `temp_stability` with `bands: [{when: {temperature: {low: 20, high: 30}}, value: ...}]` |
 | `wide_locking_range`, `narrow_locking_range` | `locking_range` with `bands: [{when: {locking_mode: "wide"}, value: ...}]` |
-| `distortion_int_8p5_to_20ghz`, `distortion_ext_above_20ghz` | `distortion` with `bands: [{when: {modulation_source: "internal", carrier_frequency: {min: ...}}, value: ...}]` |
+| `distortion_int_8p5_to_20ghz`, `distortion_ext_above_20ghz` | `distortion` with `bands: [{when: {modulation_source: "internal", carrier_frequency: {low: ...}}, value: ...}]` |
 | `evm_5g_nr_fr2_100mhz`, `evm_5g_nr_fr2_400mhz` | `evm_5g_nr_fr2` with `bands: [{when: {modulation_bandwidth: 100000000}, value: ...}]` |
 
 **Rule of thumb:** If you're about to create two or more attributes that differ only by a suffix (number, unit, mode name), STOP — use ONE attribute with `specs[]` instead.
@@ -68,8 +68,8 @@ NEVER encode conditions in attribute names. This is the #1 most common error. Ex
 ### SpecBand `when` Value Types
 
 Match the type to the referenced control/condition:
-- Range band: `{min: 20, max: 300}` (unit inherited from the referenced condition/control — do NOT repeat them)
-- Point value: `frequency: 100000000` (scalar, NOT `{min: 100000000, max: 100000000}`)
+- Range band: `{low: 20, high: 300}` (unit inherited from the referenced condition/control — do NOT repeat them)
+- Point value: `frequency: 100000000` (scalar, NOT `{low: 100000000, high: 100000000}`)
 - Point with unit: `frequency: {value: 100000000, unit: Hz}` (when unit differ from parent or need to be explicit)
 - Scalar string: `rate: "SLOW"` (string-options control — NOT numeric index)
 - Scalar bool: `autorange: true`
@@ -82,8 +82,8 @@ When min == max, use a scalar value, NEVER a degenerate range.
 ### Range vs Value
 
 For signal/condition/attribute/SpecBand-override **declarations**:
-- **Different min/max** → `range: {min: 0.1, max: 10, unit: V}`
-- **Single fixed value** → `value: 50, unit: ohm` (NEVER `range: {min: 50, max: 50, unit: ohm}`)
+- **Different min/max** → `range: {low: 0.1, high: 10, unit: V}`
+- **Single fixed value** → `value: 50, unit: ohm` (NEVER `range: {low: 50, high: 50, unit: ohm}`)
 
 For SpecBand **`when` clauses**, single points are bare scalars (see above): `frequency: 100000000`, not `value:` syntax.
 
@@ -104,13 +104,13 @@ Controls support `resolution` (step size) and `specs` (condition-dependent overr
 ```yaml
 controls:
   power:
-    range: {min: -20, max: 25, unit: dBm}
+    range: {low: -20, high: 25, unit: dBm}
     resolution: {value: 0.01, unit: dBm}
     bands:
-      - when: {frequency: {min: 250000, max: 3200000000}}
-        range: {min: -20, max: 25, unit: dBm}
-      - when: {frequency: {min: 3200000001, max: 20000000000}}
-        range: {min: -20, max: 20, unit: dBm}
+      - when: {frequency: {low: 250000, high: 3200000000}}
+        range: {low: -20, high: 25, unit: dBm}
+      - when: {frequency: {low: 3200000001, high: 20000000000}}
+        range: {low: -20, high: 20, unit: dBm}
 ```
 
 ### Vacuous SpecBands

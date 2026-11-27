@@ -221,12 +221,12 @@ def _render_condition(index: int, cond: dict):
                     for key, spec in cond.items():
                         if isinstance(spec, dict):
                             parts = [key]
-                            if "min" in spec and "max" in spec:
-                                parts.append(f"{spec['min']}–{spec['max']}")
-                            elif "min" in spec:
-                                parts.append(f"≥ {spec['min']}")
-                            elif "max" in spec:
-                                parts.append(f"≤ {spec['max']}")
+                            if "low" in spec and "high" in spec:
+                                parts.append(f"{spec['low']}–{spec['high']}")
+                            elif "low" in spec:
+                                parts.append(f"≥ {spec['low']}")
+                            elif "high" in spec:
+                                parts.append(f"≤ {spec['high']}")
                             elif "value" in spec:
                                 parts.append(str(spec["value"]))
                             elif "values" in spec:

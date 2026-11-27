@@ -749,7 +749,7 @@ capabilities:
     direction: input
     parameters:
       voltage:
-        range: {{min: 0, max: 1000, unit: V}}
+        range: {{low: 0, high: 1000, unit: V}}
 
 scpi_commands:
   identify: "*IDN?"

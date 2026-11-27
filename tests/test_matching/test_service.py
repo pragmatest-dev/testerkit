@@ -189,7 +189,7 @@ class TestCapabilitySatisfies:
             direction=Direction.INPUT,
             signals={
                 "voltage": Signal(
-                    range=RangeSpec(min=0.0001, max=1000, unit="V"),
+                    range=RangeSpec(low=0.0001, high=1000, unit="V"),
                 )
             },
         )
@@ -210,7 +210,7 @@ class TestCapabilitySatisfies:
             direction=Direction.INPUT,
             signals={
                 "voltage": Signal(
-                    range=RangeSpec(min=0, max=10, unit="V"),
+                    range=RangeSpec(low=0, high=10, unit="V"),
                 )
             },
         )
@@ -231,7 +231,7 @@ class TestCapabilitySatisfies:
             direction=Direction.INPUT,
             signals={
                 "voltage": Signal(
-                    range=RangeSpec(min=0, max=1000, unit="V"),
+                    range=RangeSpec(low=0, high=1000, unit="V"),
                 )
             },
         )
@@ -240,7 +240,7 @@ class TestCapabilitySatisfies:
             direction=Direction.OUTPUT,
             signals={
                 "voltage": Signal(
-                    range=RangeSpec(min=0, max=50, unit="V"),
+                    range=RangeSpec(low=0, high=50, unit="V"),
                 ),
             },
             characteristic_name="rail_48v",
@@ -254,7 +254,7 @@ class TestCapabilitySatisfies:
             direction=Direction.INPUT,
             signals={
                 "voltage": Signal(
-                    range=RangeSpec(min=0, max=10, unit="V"),
+                    range=RangeSpec(low=0, high=10, unit="V"),
                 )
             },
         )
@@ -263,7 +263,7 @@ class TestCapabilitySatisfies:
             direction=Direction.OUTPUT,
             signals={
                 "voltage": Signal(
-                    range=RangeSpec(min=0, max=50, unit="V"),
+                    range=RangeSpec(low=0, high=50, unit="V"),
                 ),
             },
             characteristic_name="rail_48v",
@@ -488,7 +488,7 @@ class TestGetStationCapabilities:
                         "function": "dc_voltage",
                         "direction": "input",
                         "signals": {
-                            "voltage": {"range": {"min": 0, "max": 1000, "unit": "V"}},
+                            "voltage": {"range": {"low": 0, "high": 1000, "unit": "V"}},
                         },
                     }
                 ),
@@ -497,7 +497,7 @@ class TestGetStationCapabilities:
                         "function": "dc_current",
                         "direction": "input",
                         "signals": {
-                            "current": {"range": {"min": 0, "max": 10, "unit": "A"}},
+                            "current": {"range": {"low": 0, "high": 10, "unit": "A"}},
                         },
                     }
                 ),

@@ -160,7 +160,7 @@ class TestCatalogInheritance:
                 direction: input
                 signals:
                   voltage:
-                    range: {min: 0.001, max: 100, unit: V}
+                    range: {low: 0.001, high: 100, unit: V}
                     accuracy: {pct_reading: 0.01}
                 channels: ["1"]
         """
@@ -220,7 +220,7 @@ class TestCatalogInheritance:
                 direction: input
                 signals:
                   voltage:
-                    range: {min: 0.01, max: 750, unit: V}
+                    range: {low: 0.01, high: 750, unit: V}
                 channels: ["1"]
         """,
         )
@@ -246,12 +246,12 @@ class TestCatalogInheritance:
                 direction: input
                 signals:
                   voltage:
-                    range: {min: 0.001, max: 100, unit: V}
+                    range: {low: 0.001, high: 100, unit: V}
                     bands:
-                      - when: {frequency: {min: 50, max: 50, unit: Hz}}
+                      - when: {frequency: {low: 50, high: 50, unit: Hz}}
                         accuracy: {pct_reading: 0.01}
                 conditions:
-                  frequency: {range: {min: 50, max: 60, unit: Hz}}
+                  frequency: {range: {low: 50, high: 60, unit: Hz}}
                 channels: ["1"]
         """,
         )
@@ -266,7 +266,7 @@ class TestCatalogInheritance:
                 signals:
                   voltage:
                     bands:
-                      - when: {frequency: {min: 60, max: 60, unit: Hz}}
+                      - when: {frequency: {low: 60, high: 60, unit: Hz}}
                         accuracy: {pct_reading: 0.02}
         """,
         )
@@ -350,7 +350,7 @@ class TestCatalogInheritance:
                 direction: input
                 signals:
                   voltage:
-                    range: {min: 0.001, max: 100, unit: V}
+                    range: {low: 0.001, high: 100, unit: V}
                 channels: ["1"]
         """,
         )

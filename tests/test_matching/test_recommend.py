@@ -14,7 +14,7 @@ from testerkit.models.capability import (
     SpecBand,
 )
 from testerkit.models.catalog import InstrumentDefinition
-from testerkit.models.enums import Direction, MeasurementFunction
+from testerkit.models.enums import Comparator, Direction, MeasurementFunction
 
 
 def _make_entry(
@@ -46,7 +46,7 @@ def _make_cap(
     param_name = function.replace("dc_", "").replace("ac_", "")
     if range_max is not None or range_min is not None:
         params[param_name] = Signal(
-            range=RangeSpec(min=range_min or 0, max=range_max, unit=unit),
+            range=RangeSpec(low=range_min or 0, high=range_max, unit=unit),
         )
     return InstrumentCapability(
         function=MeasurementFunction(function),
@@ -190,7 +190,7 @@ PRECISE_DMM = _make_entry(
             direction=Direction.INPUT,
             signals={
                 "voltage": Signal(
-                    range=RangeSpec(min=0, max=1000, unit="V"),
+                    range=RangeSpec(low=0, high=1000, unit="V"),
                     accuracy=AccuracySpec(pct_reading=0.01, pct_range=0.002),
                     resolution=ResolutionSpec(digits=6.5),
                 )
@@ -210,7 +210,7 @@ ROUGH_DMM = _make_entry(
             direction=Direction.INPUT,
             signals={
                 "voltage": Signal(
-                    range=RangeSpec(min=0, max=1000, unit="V"),
+                    range=RangeSpec(low=0, high=1000, unit="V"),
                     accuracy=AccuracySpec(pct_reading=0.1, pct_range=0.05),
                     resolution=ResolutionSpec(digits=5.5),
                 )
@@ -230,21 +230,25 @@ AC_DMM = _make_entry(
             direction=Direction.INPUT,
             signals={
                 "voltage": Signal(
-                    range=RangeSpec(min=0, max=750, unit="V"),
+                    range=RangeSpec(low=0, high=750, unit="V"),
                     accuracy=AccuracySpec(pct_reading=0.1),
                     bands=[
                         SpecBand(
-                            when={"frequency": RangeSpec(min=20, max=50000, unit="Hz")},
+                            when={
+                                "frequency": RangeSpec(
+                                    low=20, high=50000, comparator=Comparator.GELT, unit="Hz"
+                                )
+                            },
                             accuracy=AccuracySpec(pct_reading=0.05),
                         ),
                         SpecBand(
-                            when={"frequency": RangeSpec(min=50000, max=300000, unit="Hz")},
+                            when={"frequency": RangeSpec(low=50000, high=300000, unit="Hz")},
                             accuracy=AccuracySpec(pct_reading=0.2),
                         ),
                     ],
                 )
             },
-            conditions={"frequency": Condition(range=RangeSpec(min=3, max=300000, unit="Hz"))},
+            conditions={"frequency": Condition(range=RangeSpec(low=3, high=300000, unit="Hz"))},
         )
     ],
 )
@@ -318,7 +322,7 @@ class TestConditionFiltering:
                 "direction": "input",
                 "range_max": 10,
                 "unit": "V",
-                "conditions": {"frequency": {"min": 1000, "max": 50000, "unit": "Hz"}},
+                "conditions": {"frequency": {"low": 1000, "high": 50000, "unit": "Hz"}},
             }
         ]
         with _patch_dirs(), _patch_catalog(catalog):
@@ -338,7 +342,7 @@ class TestConditionFiltering:
                 "range_max": 10,
                 "unit": "V",
                 "accuracy": {"pct_reading": 0.06},
-                "conditions": {"frequency": {"min": 1000, "max": 50000, "unit": "Hz"}},
+                "conditions": {"frequency": {"low": 1000, "high": 50000, "unit": "Hz"}},
             }
         ]
         with _patch_dirs(), _patch_catalog(catalog):
@@ -356,7 +360,7 @@ class TestConditionFiltering:
                 "range_max": 10,
                 "unit": "V",
                 "accuracy": {"pct_reading": 0.01},
-                "conditions": {"frequency": {"min": 100000, "max": 200000, "unit": "Hz"}},
+                "conditions": {"frequency": {"low": 100000, "high": 200000, "unit": "Hz"}},
             }
         ]
         with _patch_dirs(), _patch_catalog(catalog):

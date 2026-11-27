@@ -448,13 +448,13 @@ def _find_testable_characteristic(spec: PartContext) -> tuple[str | None, dict]:
         if not char.bands:
             continue
         # Use the first band's ``when`` clause as the conditions to look up.
-        # Scalars pass through; RangeSpec entries collapse to ``.min``.
+        # Scalars pass through; RangeSpec entries collapse to ``.low``.
         band = char.bands[0]
         conditions: dict = {}
         for k, v in band.when.items():
             if isinstance(v, RangeSpec):
-                if v.min is not None:
-                    conditions[k] = v.min
+                if v.low is not None:
+                    conditions[k] = v.low
             else:
                 conditions[k] = v
         return char_id, conditions

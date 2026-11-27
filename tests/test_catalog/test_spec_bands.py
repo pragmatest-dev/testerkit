@@ -15,15 +15,15 @@ def _range(cond: object) -> RangeSpec:
 def test_parse_parameter_with_specs():
     """SpecBand list parsed from YAML dict."""
     data = {
-        "range": {"min": 0.1, "max": 750, "unit": "V"},
+        "range": {"low": 0.1, "high": 750, "unit": "V"},
         "accuracy": {"pct_reading": 0.07, "pct_range": 0.02},
         "bands": [
             {
-                "when": {"frequency": {"min": 3, "max": 5, "unit": "Hz"}},
+                "when": {"frequency": {"low": 3, "high": 5, "unit": "Hz"}},
                 "accuracy": {"pct_reading": 0.35, "pct_range": 0.03},
             },
             {
-                "when": {"frequency": {"min": 5, "max": 300, "unit": "Hz"}},
+                "when": {"frequency": {"low": 5, "high": 300, "unit": "Hz"}},
                 "accuracy": {"pct_reading": 0.07, "pct_range": 0.02},
             },
         ],
@@ -34,17 +34,17 @@ def test_parse_parameter_with_specs():
 
     spec0 = param.bands[0]
     assert spec0.accuracy is not None
-    assert _range(spec0.when["frequency"]).min == 3
+    assert _range(spec0.when["frequency"]).low == 3
     assert spec0.accuracy.pct_reading == 0.35
 
     spec1 = param.bands[1]
-    assert _range(spec1.when["frequency"]).max == 300
+    assert _range(spec1.when["frequency"]).high == 300
 
 
 def test_parse_parameter_without_specs():
     """Backward compat: no specs field → specs=None."""
     data = {
-        "range": {"min": 0, "max": 100, "unit": "V"},
+        "range": {"low": 0, "high": 100, "unit": "V"},
         "accuracy": {"pct_reading": 0.01},
     }
     param = Signal(**data)
@@ -77,8 +77,8 @@ def test_parse_34461a_ac_voltage_bands():
     band0 = voltage_param.bands[0]
     assert band0.accuracy is not None
     band0_freq = _range(band0.when["frequency"])
-    assert band0_freq.min == 3
-    assert band0_freq.max == 5
+    assert band0_freq.low == 3
+    assert band0_freq.high == 5
     assert band0.accuracy.pct_reading == 0.35
 
     # Frequency should be in conditions dict

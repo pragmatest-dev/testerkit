@@ -195,8 +195,8 @@ class TestCapabilityDisjointNamespaces:
 
     def test_disjoint_keys_ok(self):
         cap = self._make(
-            signals={"voltage": Signal(range=RangeSpec(min=0, max=10, unit="V"))},
-            conditions={"frequency": Condition(range=RangeSpec(min=1, max=1000, unit="Hz"))},
+            signals={"voltage": Signal(range=RangeSpec(low=0, high=10, unit="V"))},
+            conditions={"frequency": Condition(range=RangeSpec(low=1, high=1000, unit="Hz"))},
             controls={"coupling": Control(options=["AC", "DC"])},
         )
         assert cap.function == MeasurementFunction.DC_VOLTAGE
@@ -204,21 +204,21 @@ class TestCapabilityDisjointNamespaces:
     def test_signals_conditions_overlap_rejected(self):
         with pytest.raises(ValueError, match="signals.*conditions"):
             self._make(
-                signals={"frequency": Signal(range=RangeSpec(min=0, max=10, unit="Hz"))},
-                conditions={"frequency": Condition(range=RangeSpec(min=1, max=1000, unit="Hz"))},
+                signals={"frequency": Signal(range=RangeSpec(low=0, high=10, unit="Hz"))},
+                conditions={"frequency": Condition(range=RangeSpec(low=1, high=1000, unit="Hz"))},
             )
 
     def test_signals_controls_overlap_rejected(self):
         with pytest.raises(ValueError, match="signals.*controls"):
             self._make(
-                signals={"voltage": Signal(range=RangeSpec(min=0, max=10, unit="V"))},
-                controls={"voltage": Control(range=RangeSpec(min=0, max=5, unit="V"))},
+                signals={"voltage": Signal(range=RangeSpec(low=0, high=10, unit="V"))},
+                controls={"voltage": Control(range=RangeSpec(low=0, high=5, unit="V"))},
             )
 
     def test_conditions_controls_overlap_rejected(self):
         with pytest.raises(ValueError, match="conditions.*controls"):
             self._make(
-                conditions={"frequency": Condition(range=RangeSpec(min=1, max=1000, unit="Hz"))},
+                conditions={"frequency": Condition(range=RangeSpec(low=1, high=1000, unit="Hz"))},
                 controls={"frequency": Control(options=["50", "60"])},
             )
 

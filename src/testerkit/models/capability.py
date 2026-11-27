@@ -22,13 +22,17 @@ read-time-adapt seam, so its version lives here rather than in
 
 from __future__ import annotations
 
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from decimal import Decimal
 from enum import StrEnum
-from typing import Self
+from typing import Any, Protocol, Self, TypeAlias, TypeVar
 
-from pydantic import BaseModel, Field, computed_field, model_validator
+from pydantic import BaseModel, Field, TypeAdapter, computed_field, model_validator
 
-from testerkit.config_errors import ConfigError
+from testerkit.config_errors import ConfigError, did_you_mean
 from testerkit.models.enums import (
+    Comparator,
     ConnectorType,
     Direction,
     GroundTopology,
@@ -36,11 +40,14 @@ from testerkit.models.enums import (
     TerminalRole,
 )
 from testerkit.models.names_and_units import (
+    NamesAndUnits,
     UnitSymbol,
+    convert,
     project_names_and_units,
     resolve_dimension,
     standard_when_name,
 )
+from testerkit.models.test_config import _COMPARATOR_CHECKS, check_bound_sides
 from testerkit.utils.ranges import expand_range
 
 CATALOG_SCHEMA_VERSION = "1.0"
@@ -74,14 +81,52 @@ class SpecQualifier(StrEnum):
     SUPPLEMENTAL = "supplemental"
 
 
+_WRONG_RANGE_KEYS = {"min": "low", "max": "high"}
+
+
 class RangeSpec(BaseModel):
-    """Specification for measurement or output range."""
+    """An interval: ``{low, high, comparator, unit}``, the one bound shape (Y22).
+
+    ``comparator`` (default ``GELE``, both ends included) says which ends are included; a
+    one-sided comparator takes only its own bound. A missing bound leaves that side open.
+    """
 
     model_config = {"extra": "forbid"}
 
-    min: float | None = None
-    max: float | None = None
+    low: float | None = None
+    high: float | None = None
+    comparator: Comparator = Comparator.GELE
     unit: UnitSymbol = ""
+
+    @model_validator(mode="before")
+    @classmethod
+    def _reject_min_max(cls, data: Any) -> Any:
+        if isinstance(data, dict):
+            for old, new in _WRONG_RANGE_KEYS.items():
+                if old in data:
+                    raise ConfigError(
+                        field=old,
+                        problem=f"{old!r} is not a range key",
+                        fix=f"use {new!r}",
+                    )
+        return data
+
+    @model_validator(mode="after")
+    def _check_bounds(self) -> Self:
+        if self.comparator in (Comparator.EQ, Comparator.NE):
+            raise ConfigError(
+                field="comparator",
+                problem=f"comparator {self.comparator} does not describe a range",
+                fix="use `value:` for one value, or a range comparator (GELE, GELT, GTLE, GTLT)",
+            )
+        check_bound_sides(self.low, self.high, self.comparator)
+        return self
+
+    def __contains__(self, value: object) -> bool:
+        """True when *value* lies in the interval, ends decided by the comparator."""
+        if not isinstance(value, (int, float)) or isinstance(value, bool):
+            return False
+        return _COMPARATOR_CHECKS[str(self.comparator)](self, float(value))
 
 
 class PointSpec(BaseModel):
@@ -108,6 +153,12 @@ class ListSpec(BaseModel):
 
     values: list[str | float | bool]
     unit: UnitSymbol = ""
+
+
+WhenValue: TypeAlias = (
+    RangeSpec | PointSpec | ListSpec | str | float | bool | list[str | float | bool]
+)
+"""One ``when:`` entry: a bound, a single value, or a list (any-of)."""
 
 
 class AccuracySpec(BaseModel):
@@ -191,23 +242,20 @@ class SpecBand(BaseModel):
     Example YAML (accuracy varies with frequency):
         bands:
           - when:
-              frequency: {min: 3, max: 5, unit: Hz}
+              frequency: {low: 3, high: 5, unit: Hz}
             accuracy: {pct_reading: 0.35, pct_range: 0.03}
 
     Example YAML (range derated at high frequency):
         bands:
           - when:
-              frequency: {min: 3e9, max: 6e9, unit: Hz}
-            range: {min: -130, max: 5, unit: dBm}
+              frequency: {low: 3e9, high: 6e9, unit: Hz}
+            range: {low: -130, high: 5, unit: dBm}
             accuracy: {absolute: 0.8}
     """
 
     model_config = {"extra": "forbid"}
 
-    when: dict[
-        str,
-        RangeSpec | PointSpec | ListSpec | str | float | bool | list[str | float | bool],
-    ] = Field(default_factory=dict)
+    when: dict[str, WhenValue] = Field(default_factory=dict)
     range: RangeSpec | None = None  # Derated range at this operating point
     value: float | str | None = None  # Nominal/typical at this operating point
     unit: UnitSymbol | None = None  # Override parent unit for this band
@@ -245,12 +293,12 @@ class Signal(BaseModel):
     Example YAML (instrument):
         signals:
           voltage:
-            range: {min: 0.1, max: 1000, unit: V}
+            range: {low: 0.1, high: 1000, unit: V}
             accuracy: {pct_reading: 0.0035, pct_range: 0.0006}
             resolution: {digits: 6.5}
             bands:
               - when:
-                  frequency: {min: 3, max: 5, unit: Hz}
+                  frequency: {low: 3, high: 5, unit: Hz}
                 accuracy: {pct_reading: 0.35, pct_range: 0.03}
 
     Example YAML (part):
@@ -281,7 +329,7 @@ class Condition(BaseModel):
     Example YAML (continuous):
         conditions:
           frequency:
-            range: {min: 3, max: 300000, unit: Hz}
+            range: {low: 3, high: 300000, unit: Hz}
 
     Example YAML (discrete):
         conditions:
@@ -313,7 +361,7 @@ class Control(BaseModel):
     Example YAML:
         controls:
           position:
-            range: {min: 0, max: 300, unit: mm}
+            range: {low: 0, high: 300, unit: mm}
           coupling:
             options: ["AC", "DC"]
             default: "DC"
@@ -348,7 +396,7 @@ class Attribute(BaseModel):
             value: 200000000
             unit: Hz
           operating_temperature:
-            range: {min: 0, max: 55, unit: degC}
+            range: {low: 0, high: 55, unit: degC}
           test_current:
             value: 0.001
             unit: A
@@ -497,23 +545,7 @@ class Capability(BaseModel):
                     f"in exactly one"
                 )
 
-        known = set(self.signals) | set(self.conditions) | set(self.controls)
-        if not known:
-            return self
-        names = project_names_and_units()
-        known |= {resolve_dimension(name, names) for name in known}
-
-        def _check_bands(owner_label: str, bands: list[SpecBand] | None) -> None:
-            if not bands:
-                return
-            for i, band in enumerate(bands):
-                for key in band.when:
-                    if key not in known:
-                        raise ValueError(
-                            f"{self.function.value}: {owner_label} "
-                            f"bands[{i}] references unknown condition key "
-                            f"'{key}' (known: {sorted(known)})"
-                        )
+        siblings = [*self.signals, *self.conditions, *self.controls]
 
         # Build units lookup from siblings: signal/condition/control name → unit
         units_map: dict[str, str] = {}
@@ -539,18 +571,17 @@ class Capability(BaseModel):
                     elif isinstance(val, ListSpec) and not val.unit and key in units_map:
                         val.unit = units_map[key]
 
-        for sig_name, sig in self.signals.items():
-            _check_bands(f"signal '{sig_name}'", sig.bands)
-            _resolve_band_when_units(sig.bands)
-        for cond_name, cond in self.conditions.items():
-            _check_bands(f"condition '{cond_name}'", cond.bands)
-            _resolve_band_when_units(cond.bands)
-        for ctrl_name, ctrl in self.controls.items():
-            _check_bands(f"control '{ctrl_name}'", ctrl.bands)
-            _resolve_band_when_units(ctrl.bands)
-        for attr_name, attr in self.attributes.items():
-            _check_bands(f"attribute '{attr_name}'", attr.bands)
-            _resolve_band_when_units(attr.bands)
+        band_lists: list[tuple[str, list[SpecBand]]] = [
+            *((f"signals.{n}.bands", sig.bands or []) for n, sig in self.signals.items()),
+            *((f"conditions.{n}.bands", c.bands or []) for n, c in self.conditions.items()),
+            *((f"controls.{n}.bands", c.bands or []) for n, c in self.controls.items()),
+            *((f"attributes.{n}.bands", a.bands or []) for n, a in self.attributes.items()),
+            ("bands", self.bands),
+        ]
+        for label, bands in band_lists:
+            _resolve_band_when_units(bands)
+            check_when_names(bands, label=label, siblings=siblings)
+            check_band_list(bands, label=label)
         return self
 
 
@@ -562,12 +593,12 @@ class InstrumentCapability(Capability):
           direction: input
           signals:
             voltage:
-              range: {min: 0.0001, max: 1000, unit: V}
+              range: {low: 0.0001, high: 1000, unit: V}
               accuracy: {pct_reading: 0.0035, pct_range: 0.0006}
               resolution: {digits: 6.5}
           conditions:
             frequency:
-              range: {min: 3, max: 300000, unit: Hz}
+              range: {low: 3, high: 300000, unit: Hz}
           channels: ["1"]
           readback: false
     """
@@ -591,34 +622,250 @@ class InstrumentCapability(Capability):
         return expand_range(self.channels)
 
 
-def band_matches(band: SpecBand, params: dict[str, float | str | bool]) -> bool:
-    """Check if all ``when`` clauses in a SpecBand match the given params.
+# =============================================================================
+# Bands as covered subsets (Y34)
+# =============================================================================
 
-    Shared by part spec lookup and instrument capability matching.
-    An empty ``when`` dict matches any query (unconditional spec).
+_WHEN_ADAPTER: TypeAdapter[WhenValue] = TypeAdapter(WhenValue)
+
+_Member: TypeAlias = Decimal | str | bool
+
+
+@dataclass(frozen=True)
+class _Interval:
+    low: Decimal | None
+    low_closed: bool
+    high: Decimal | None
+    high_closed: bool
+
+
+_Axis: TypeAlias = _Interval | frozenset[_Member]
+
+# comparator -> (low end included, high end included)
+_EDGES: dict[Comparator, tuple[bool, bool]] = {
+    Comparator.GELE: (True, True),
+    Comparator.GELT: (True, False),
+    Comparator.GTLE: (False, True),
+    Comparator.GTLT: (False, False),
+    Comparator.LT: (False, False),
+    Comparator.LE: (False, True),
+    Comparator.GT: (False, False),
+    Comparator.GE: (True, False),
+}
+
+
+_B = TypeVar("_B", bound="HasWhen")
+
+
+class HasWhen(Protocol):
+    """A band: anything with a ``when`` mapping."""
+
+    when: Any
+
+
+def _decimal(value: float | int, unit: str, name: str, names: NamesAndUnits) -> Decimal:
+    """*value* as an exact Decimal in the standard unit of dimension *name*."""
+    number = Decimal(str(value))
+    dimension = names.dimensions.get(name)
+    if unit and dimension is not None and dimension.unit is not None and unit != dimension.unit:
+        return convert(number, unit, dimension.unit, names)
+    return number
+
+
+def _member(value: Any, unit: str, name: str, names: NamesAndUnits) -> _Member:
+    if isinstance(value, bool) or isinstance(value, str):
+        return value
+    return _decimal(value, unit, name, names)
+
+
+def _axis(name: str, spec: WhenValue, names: NamesAndUnits) -> _Axis:
+    if isinstance(spec, RangeSpec):
+        low_closed, high_closed = _EDGES[spec.comparator]
+        return _Interval(
+            None if spec.low is None else _decimal(spec.low, spec.unit, name, names),
+            low_closed,
+            None if spec.high is None else _decimal(spec.high, spec.unit, name, names),
+            high_closed,
+        )
+    if isinstance(spec, PointSpec):
+        return frozenset({_decimal(spec.value, spec.unit, name, names)})
+    if isinstance(spec, ListSpec):
+        return frozenset(_member(v, spec.unit, name, names) for v in spec.values)
+    if isinstance(spec, list):
+        return frozenset(_member(v, "", name, names) for v in spec)
+    return frozenset({_member(spec, "", name, names)})
+
+
+def _box(when: Mapping[str, Any], names: NamesAndUnits) -> dict[str, _Axis]:
+    """A band's ``when:`` as one axis per name; a name it does not mention is the whole axis."""
+    return {
+        name: _axis(name, _WHEN_ADAPTER.validate_python(spec), names) for name, spec in when.items()
+    }
+
+
+def _in_interval(value: Decimal, interval: _Interval) -> bool:
+    if interval.low is not None:
+        if value < interval.low or (value == interval.low and not interval.low_closed):
+            return False
+    if interval.high is not None:
+        if value > interval.high or (value == interval.high and not interval.high_closed):
+            return False
+    return True
+
+
+def _interval_within(a: _Interval, b: _Interval) -> bool:
+    if b.low is not None:
+        if a.low is None or a.low < b.low:
+            return False
+        if a.low == b.low and a.low_closed and not b.low_closed:
+            return False
+    if b.high is not None:
+        if a.high is None or a.high > b.high:
+            return False
+        if a.high == b.high and a.high_closed and not b.high_closed:
+            return False
+    return True
+
+
+def _interval_meets(a: _Interval, b: _Interval) -> bool:
+    low, low_closed = a.low, a.low_closed
+    if b.low is not None and (low is None or b.low > low):
+        low, low_closed = b.low, b.low_closed
+    elif b.low is not None and b.low == low:
+        low_closed = low_closed and b.low_closed
+    high, high_closed = a.high, a.high_closed
+    if b.high is not None and (high is None or b.high < high):
+        high, high_closed = b.high, b.high_closed
+    elif b.high is not None and b.high == high:
+        high_closed = high_closed and b.high_closed
+    if low is None or high is None:
+        return True
+    return low < high or (low == high and low_closed and high_closed)
+
+
+def _axis_within(a: _Axis, b: _Axis) -> bool:
+    if isinstance(a, _Interval):
+        return isinstance(b, _Interval) and _interval_within(a, b)
+    if isinstance(b, _Interval):
+        return all(isinstance(m, Decimal) and _in_interval(m, b) for m in a)
+    return a <= b
+
+
+def _axis_meets(a: _Axis, b: _Axis) -> bool:
+    if isinstance(a, _Interval) and isinstance(b, _Interval):
+        return _interval_meets(a, b)
+    if isinstance(a, _Interval) or isinstance(b, _Interval):
+        interval, members = (a, b) if isinstance(a, _Interval) else (b, a)
+        assert isinstance(interval, _Interval) and not isinstance(members, _Interval)
+        return any(isinstance(m, Decimal) and _in_interval(m, interval) for m in members)
+    return bool(a & b)
+
+
+def _box_within(a: dict[str, _Axis], b: dict[str, _Axis]) -> bool:
+    """True when every point of box *a* is in box *b*."""
+    return all(name in a and _axis_within(a[name], axis) for name, axis in b.items())
+
+
+def _box_meets(a: dict[str, _Axis], b: dict[str, _Axis]) -> bool:
+    return all(_axis_meets(a[name], axis) for name, axis in b.items() if name in a)
+
+
+def _contains(axis: _Axis, value: Any) -> bool:
+    if isinstance(value, bool) or isinstance(value, str):
+        return not isinstance(axis, _Interval) and value in axis
+    if not isinstance(value, (int, float, Decimal)):
+        return False
+    number = Decimal(str(value))
+    if isinstance(axis, _Interval):
+        return _in_interval(number, axis)
+    return number in axis
+
+
+def band_matches(band: HasWhen, params: Mapping[str, Any]) -> bool:
+    """True when every ``when`` entry of *band* holds for *params*.
+
+    Shared by part spec lookup and instrument capability matching. An empty ``when``
+    matches any query (unconditional). A name the params lack does not match. Param names
+    may be synonyms and are read in the dimension's standard unit.
     """
     names = project_names_and_units()
     standard = {resolve_dimension(key, names): value for key, value in params.items()}
-    for key, spec in band.when.items():
-        val = standard.get(key)
-        if val is None:
+    for name, axis in _box(band.when, names).items():
+        value = standard.get(name)
+        if value is None or not _contains(axis, value):
             return False
-        if isinstance(spec, RangeSpec):
-            if isinstance(val, (int, float)):
-                if spec.min is not None and val < spec.min:
-                    return False
-                if spec.max is not None and val > spec.max:
-                    return False
-        elif isinstance(spec, PointSpec):
-            if val != spec.value:
-                return False
-        elif isinstance(spec, ListSpec):
-            if val not in spec.values:
-                return False
-        elif isinstance(spec, list):
-            if val not in spec:
-                return False
-        else:  # str, float, bool — equality
-            if val != spec:
-                return False
     return True
+
+
+def select_band(bands: Sequence[_B], values: Mapping[str, Any]) -> _B | None:
+    """The band for *values*: the innermost box that contains them, or ``None``.
+
+    Overlapping rows must be nested (:func:`check_band_list`), so the innermost row is
+    unique and the order of the list does not matter.
+    """
+    hits = [band for band in bands if band_matches(band, values)]
+    if len(hits) <= 1:
+        return hits[0] if hits else None
+    names = project_names_and_units()
+    boxes = [(band, _box(band.when, names)) for band in hits]
+    for band, box in boxes:
+        if all(_box_within(box, other) for _, other in boxes):
+            return band
+    raise ConfigError(
+        problem="more than one band holds these values and none lies inside the others",
+        fix="make overlapping rows nested, or change an edge so they do not overlap",
+    )
+
+
+def check_band_list(bands: Sequence[HasWhen], *, label: str) -> None:
+    """Load check for one band list: overlapping rows must be nested (Y34).
+
+    A partial overlap, or two identical rows, is a :class:`ConfigError` naming the two
+    rows. Compared exactly (Decimal) in each dimension's standard unit.
+    """
+    names = project_names_and_units()
+    boxes = [_box(band.when, names) for band in bands]
+    for i in range(len(boxes)):
+        for j in range(i + 1, len(boxes)):
+            if not _box_meets(boxes[i], boxes[j]):
+                continue
+            inside, outside = _box_within(boxes[i], boxes[j]), _box_within(boxes[j], boxes[i])
+            if inside and outside:
+                raise ConfigError(
+                    field=f"{label}[{j}]",
+                    problem=f"{label}[{i}] and {label}[{j}] describe the same region",
+                    fix="delete one of the two rows, or change a condition so they differ",
+                )
+            if not inside and not outside:
+                shared = ", ".join(sorted(set(boxes[i]) & set(boxes[j])) or ["every condition"])
+                raise ConfigError(
+                    field=f"{label}[{j}]",
+                    problem=(
+                        f"{label}[{i}] and {label}[{j}] overlap on {shared} but neither "
+                        f"lies inside the other"
+                    ),
+                    fix=(
+                        "make one row's conditions fall wholly inside the other's, "
+                        "or change an edge so the rows do not overlap"
+                    ),
+                )
+
+
+def check_when_names(bands: Sequence[HasWhen], *, label: str, siblings: Sequence[str] = ()) -> None:
+    """Every ``when:`` name must be a known dimension or a named sibling (load error)."""
+    names = project_names_and_units()
+    known = {resolve_dimension(name, names) for name in siblings} | set(names.dimensions)
+    for i, band in enumerate(bands):
+        for key in band.when:
+            if key not in known:
+                close = did_you_mean(key, known)
+                raise ConfigError(
+                    field=f"{label}[{i}].when.{key}",
+                    problem=f"`when:` name {key!r} is not a known dimension",
+                    fix=(
+                        f"did you mean {close!r}? Otherwise add it under `dimensions:` "
+                        "in testerkit.yaml"
+                        if close
+                        else "add it under `dimensions:` in testerkit.yaml"
+                    ),
+                )
