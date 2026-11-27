@@ -61,12 +61,11 @@ A minimal `stations/bench_01.yaml` for this example:
 
 ```yaml
 name: Bench 01
-station_type: bench
 instruments:
   dmm:
     type: dmm
     driver: drivers.DMM
-    resource: TCPIP::192.168.1.102::INSTR
+    resource_name: TCPIP::192.168.1.102::INSTR
 ```
 
 ## Step 4: Watch live in the operator UI

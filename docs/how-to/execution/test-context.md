@@ -69,7 +69,7 @@ def test_serial_stamp(self, context, verify):
 | `context.station` | `StationDefinition \| None`    | `station_config`         |
 | `context.part`    | `PartDefinition \| None`  | `part`                   |
 
-Each returns `None` when the corresponding tier is absent. Bringup tests (no `stations/` YAML) get `context.station is None`; tests that don't load a part get `context.part is None`. Guard with `if context.station:` before reaching for fields, or take the typed fixture (`station_config`), which also returns `None` when no station is loaded. With `--station` passed explicitly and no matching file, it warns first.
+Each returns `None` when the corresponding tier is absent. Bringup tests (no `stations/` YAML) get `context.station is None`; tests that don't load a part get `context.part is None`. Guard with `if context.station:` before reaching for fields, or take the typed fixture (`station_config`), which also returns `None` when no station is loaded. `--station` (or `default_station`) naming a file that does not exist is not a bringup case: it stops the run with an error listing the stations found.
 
 See [Stations](../../concepts/configuration/stations.md) and [Parts](../../concepts/configuration/parts.md) for the underlying entities.
 

@@ -104,7 +104,7 @@ plus these profile-only fields:
 | `facets`             | `dict[str, str]`                     | Exact-match selection tags for CLI          |
 | `extends`            | `str \| None`                        | Parent profile name (single parent)         |
 | `description`        | `str \| None`                        | Documentation in the YAML; not displayed by `testerkit show` |
-| `station_type`       | `str \| None`                        | Require a matching station type at session start |
+| `stations`           | `list[str] \| None`                  | Station definitions this profile accepts; a station outside the list stops the run at session start (a variant passes when its base is listed). Omitted = any station |
 | `fixture`            | `str \| None`                        | Declare the fixture this profile targets    |
 | `verify_requires_limit` | `bool \| None`                    | When `false`, `verify()` records without judging when no limit resolves |
 | `runner`             | `dict[str, Any]`                     | Runner-specific options: `markexpr`, `keyword`, `markers` (ecosystem markers). `plugins`, `parallelism` and `timeout` are accepted but TesterKit does not apply them. `addopts` is a load error |
@@ -271,7 +271,7 @@ Merge rules across the chain (and from sidecar to profile):
   sweeps (or `parametrize` entries) on the same argument name make pytest
   fail at collection.
 - `characteristics`, `connections` and `retry` are replaced by the child's value.
-- `runner.markexpr` and `runner.keyword`, `description`, `station_type`,
+- `runner.markexpr` and `runner.keyword`, `description`, `stations`,
   `fixture` and `verify_requires_limit` take the child's value.
 
 Cycles, unknown parents and `addopts` are checked for every profile at
@@ -285,8 +285,8 @@ configuration error naming the file, the field (`extends` or `runner.addopts`) a
 `--test-phase=production` to select a profile whose
 `facets: {test_phase: production}` matches.
 
-**Run record stamp.** A dirty git tree, no git repository, or
-`--mock-instruments` demotes the recorded `test_phase` stamp to
+**Run record stamp.** A dirty git tree, no git repository, or a
+session-wide mock setting (`--mock-instruments`) demotes the recorded `test_phase` stamp to
 `development` — the profile still applies (limits, markers, fixtures all
 fire as production), but the run record is stamped `development` so
 production dashboards never treat it as a real production run. A run

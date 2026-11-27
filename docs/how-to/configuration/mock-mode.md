@@ -268,7 +268,7 @@ Three signals to check before you trust a mock-mode result:
        assert mock_instruments
    ```
 
-2. **The run record's `test_phase` is `"development"`** — `--mock-instruments` (or `mock: true` on any instrument) auto-demotes the phase. Read it from the parquet row, or via:
+2. **Under a session-wide mock setting, the run record's `test_phase` is `"development"`** — a session-wide mock setting (`--mock-instruments`, `TESTERKIT_MOCK_INSTRUMENTS=1` or `mock_instruments: true` in `testerkit.yaml`) auto-demotes the phase to `development`; a `mock: true` on one role does not. Read it from the parquet row, or via:
    ```python
    from testerkit.queries import RunsQuery
    with RunsQuery() as q:
@@ -297,7 +297,7 @@ When a station instrument is mocked, TesterKit substitutes a stand-in object wit
 What still runs:
 
 - **Calibration check.** Runs unconditionally. If the instrument's asset file (`assets/<role>.yaml`, named after the station role, for example `assets/dmm.yaml`) has a `calibration:` block with an expired or near-due date, the warning appears whether the instrument is real or mocked.
-- **`test_phase` auto-demotion to `"development"`.** Any mocked instrument (session-wide or per-instrument) demotes the run's `test_phase` regardless of what `--test-phase=` requested. Dashboards and queries can filter mock data out of production yield by `WHERE test_phase = 'production'`.
+- **`test_phase` auto-demotion to `"development"`.** Only the session-wide mock setting demotes the run's `test_phase`, regardless of what `--test-phase=` requested; a run that mocks one role with `mock: true` and uses real hardware for the rest keeps the requested phase. Dashboards and queries can filter mock data out of production yield by `WHERE test_phase = 'production'`.
 
 The station entry has no field that points at an asset file; the asset is matched by role name. When `assets/<role>.yaml` exists, the stand-in carries the asset's identity fields (`manufacturer` / `model` / `serial` / `firmware`) so traceability rows still show meaningful values. An asset file under any other name is ignored.
 

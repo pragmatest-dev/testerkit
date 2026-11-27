@@ -144,7 +144,7 @@ The `--mock-instruments` flag uses mock instruments instead of real hardware. Mo
 
 ## Variants with `base:`
 
-Two benches that differ in one instrument share a file. The second names the first with `base:` and writes only what changes:
+A bench of a different design — the same instruments plus one more — names the first bench with `base:` and writes only what is added or changed:
 
 ```yaml
 # stations/bench_1.yaml
@@ -162,18 +162,19 @@ instruments:
 ```
 
 ```yaml
-# stations/bench_2.yaml
-name: "Production Bench 2"
+# stations/bench_hv.yaml
+name: "High-Voltage Bench"
 base: bench_1
-location: "Lab B"
 instruments:
-  dmm:
-    type: dmm
-    driver: pymeasure.instruments.keysight.Keysight34461A
-    resource_name: "TCPIP::192.168.1.120::INSTR"
+  hv_psu:
+    type: psu
+    driver: pymeasure.instruments.keysight.KeysightE36312A
+    resource_name: "GPIB0::7::INSTR"
 ```
 
-`bench_2` has `bench_1`'s `psu` and its own `dmm` at a different address. A role with the same name replaces the inherited role whole; `psu: null` removes it. Check the result with `testerkit station show bench_2`. A base file counts as a station definition when TesterKit picks the station, so a project with `bench_1` and `bench_2` needs `--station` or `default_station`; see [How one station is chosen](../../concepts/configuration/stations.md#how-one-station-is-chosen).
+`bench_hv` has `bench_1`'s `dmm` and `psu` and its own `hv_psu`. A role with the same name replaces the inherited role whole; a new role name adds one; `psu: null` removes the inherited `psu`. A key such as `location` replaces the base's value. Check the result with `testerkit station show bench_hv`. A base file counts as a station definition when TesterKit picks the station, so a project with `bench_1` and `bench_hv` needs `--station` or `default_station`; see [How one station is chosen](../../concepts/configuration/stations.md#how-one-station-is-chosen).
+
+`base:` links designs. A second physical bench of the same design is not a variant: it is an asset record, which TesterKit does not yet keep for stations, so do not write it as a `base:` file.
 
 ## Multiple Stations
 
@@ -248,7 +249,7 @@ pytest tests/ --station=stations/ci_station.yaml --mock-instruments --uut-serial
 
 ## Selecting a fixture at run time
 
-Stations don't pin a fixture themselves. The active fixture is selected by `--fixture=...` on the pytest command line (or by a profile that sets it). The plugin validates that the fixture's `part_id` / `part_family` matches the active part spec before any test runs.
+Stations don't pin a fixture themselves. The active fixture is selected by `--fixture=...` on the pytest command line (or by a profile that sets it). The fixture's `part_id` / `part_family` do not take part in selection and are not checked against the active part. The one check at session start is the fixture's optional `stations:` list: a station outside it stops the run with one error.
 
 ```bash
 pytest tests/ \
@@ -267,7 +268,16 @@ To customize the capabilities a specific instrument provides, edit that instrume
 
 ## Validation
 
-`testerkit station list` names every station definition in the project; `testerkit station show <id>` prints one with `base:` resolved. A file that fails to load is reported with its file and key.
+`testerkit station list` names every station definition in the project; `testerkit station show <id>` prints one with `base:` resolved. `list` prints a file that fails to load as a `problem` line, after the good ones, and still exits 0:
+
+```cli
+$ testerkit station list
+bench_1
+starter
+bad  (problem: /path/to/project/stations/bad.yaml: name: Field required)
+```
+
+`station show bad` prints the same message with its fix and exits 1. A run that names its station with `--station` ignores the other files; a run that does not name one loads every station file to look for a `hostname:` match, so one broken file stops it with the same message.
 
 To validate a station file before a run, point pytest at it — a bad config fails fast:
 
@@ -285,7 +295,7 @@ When a multi-UUT fixture runs sites in parallel and more than one site uses the 
 
 1. **Use descriptive station IDs** — `prod_bench_1` not `station1`
 2. **Include location** — Helps operators find equipment
-3. **Share with `base:`** — a bench that differs from another in a few instruments names it with `base:` and lists only the differences
+3. **Share with `base:`** — a bench design that adds or swaps a few instruments on another design names it with `base:` and lists only the differences
 4. **Create a CI station** — Fully mocked for automated tests; keep one `stations/ci_station.yaml` with `mock: true` on every instrument
 5. **Version control** — Track station YAML changes alongside test code
 
