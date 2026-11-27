@@ -828,33 +828,42 @@ Canonical keys for the ``conditions`` dict on a Capability.
 
 | Value | Description |
 |---|---|
-| `'frequency'` | AC measurement frequency band |
-| `'temperature'` | Ambient/operating temperature |
-| `'humidity'` | Relative humidity (specs valid at < 80% RH) |
-| `'calibration_interval'` | Time since last cal (days) |
-| `'nplc'` | Integration time in power line cycles |
-| `'auto_zero'` | Auto-zero ON/OFF state |
-| `'coupling'` | AC/DC coupling mode |
-| `'impedance'` | Input impedance (50Ω vs 1MΩ) |
-| `'sense_mode'` | Local (2-wire) vs remote (4-wire) sense |
-| `'sample_rate'` | Digitizing sample rate |
-| `'bandwidth'` | Measurement bandwidth limit |
-| `'filter'` | Digital filter type/order (affects noise/accuracy) |
-| `'gate_time'` | Counter/integrator gate period |
-| `'acquisition_mode'` | Normal/average/peak-detect/hi-res |
-| `'time_constant'` | Lock-in amplifier tau, controller response |
-| `'signal_level'` | Signal amplitude relative to range |
-| `'crest_factor'` | AC waveform peak-to-RMS ratio |
-| `'load'` | Output load current |
-| `'input_voltage'` | Input/line voltage |
-| `'voltage'` | Operating voltage (derating) |
-| `'current'` | Operating current (derating) |
-| `'duty_cycle'` | Pulsed operation duty cycle |
-| `'slew_rate'` | Programmable rise/fall rate |
-| `'settling_time'` | Transient recovery time |
-| `'sensor'` | Sensor type (RTD/TC/diode, Si/InGaAs detector) |
-| `'wavelength'` | Optical wavelength (accuracy varies by λ) |
-| `'offset'` | Offset frequency (phase noise) |
+| `'frequency'` |  |
+| `'temperature'` |  |
+| `'humidity'` |  |
+| `'calibration_interval'` |  |
+| `'nplc'` |  |
+| `'auto_zero'` |  |
+| `'coupling'` |  |
+| `'impedance'` |  |
+| `'sense_mode'` |  |
+| `'sample_rate'` |  |
+| `'bandwidth'` |  |
+| `'filter'` |  |
+| `'gate_time'` |  |
+| `'acquisition_mode'` |  |
+| `'time_constant'` |  |
+| `'signal_level'` |  |
+| `'crest_factor'` |  |
+| `'load'` |  |
+| `'input_voltage'` |  |
+| `'voltage'` |  |
+| `'current'` |  |
+| `'duty_cycle'` |  |
+| `'slew_rate'` |  |
+| `'settling_time'` |  |
+| `'sensor'` |  |
+| `'wavelength'` |  |
+| `'offset'` |  |
+| `'carrier_frequency'` |  |
+| `'offset_frequency'` |  |
+| `'resistance'` |  |
+| `'resistance_range'` |  |
+| `'current_range'` |  |
+| `'voltage_range'` |  |
+| `'input_range'` |  |
+| `'output_range'` |  |
+| `'capacitance_range'` |  |
 
 ### Catalog entry — `testerkit.models.catalog`
 

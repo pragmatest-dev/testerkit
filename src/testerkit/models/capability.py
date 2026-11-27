@@ -377,51 +377,51 @@ class Attribute(BaseModel):
 class ConditionKey(StrEnum):
     """Canonical keys for the ``conditions`` dict on a Capability.
 
-    Not enforced at model level; used as a shared vocabulary so parts
-    and instruments use the same names.
+    Generated from ``names_and_units.yaml``; do not edit between the markers.
+    Used as a shared vocabulary so parts and instruments use the same names.
 
     Derived from audit of 150+ instrument datasheets across 19 vendors and IVI
     Foundation class specifications (IVI-DMM, IVI-Scope, IVI-FGen, IVI-DCPwr).
     """
 
-    # Universal operating conditions
-    FREQUENCY = "frequency"  # AC measurement frequency band
-    TEMPERATURE = "temperature"  # Ambient/operating temperature
-    HUMIDITY = "humidity"  # Relative humidity (specs valid at < 80% RH)
-    CALIBRATION_INTERVAL = "calibration_interval"  # Time since last cal (days)
-
-    # Measurement configuration
-    NPLC = "nplc"  # Integration time in power line cycles
-    AUTO_ZERO = "auto_zero"  # Auto-zero ON/OFF state
-    COUPLING = "coupling"  # AC/DC coupling mode
-    IMPEDANCE = "impedance"  # Input impedance (50Ω vs 1MΩ)
-    SENSE_MODE = "sense_mode"  # Local (2-wire) vs remote (4-wire) sense
-    SAMPLE_RATE = "sample_rate"  # Digitizing sample rate
-    BANDWIDTH = "bandwidth"  # Measurement bandwidth limit
-    FILTER = "filter"  # Digital filter type/order (affects noise/accuracy)
-    GATE_TIME = "gate_time"  # Counter/integrator gate period
-    ACQUISITION_MODE = "acquisition_mode"  # Normal/average/peak-detect/hi-res
-    TIME_CONSTANT = "time_constant"  # Lock-in amplifier tau, controller response
-
-    # Signal characteristics
-    SIGNAL_LEVEL = "signal_level"  # Signal amplitude relative to range
-    CREST_FACTOR = "crest_factor"  # AC waveform peak-to-RMS ratio
-
-    # Source/load conditions
-    LOAD = "load"  # Output load current
-    INPUT_VOLTAGE = "input_voltage"  # Input/line voltage
-    VOLTAGE = "voltage"  # Operating voltage (derating)
-    CURRENT = "current"  # Operating current (derating)
-    DUTY_CYCLE = "duty_cycle"  # Pulsed operation duty cycle
-    SLEW_RATE = "slew_rate"  # Programmable rise/fall rate
-    SETTLING_TIME = "settling_time"  # Transient recovery time
-
-    # Sensor/detector type
-    SENSOR = "sensor"  # Sensor type (RTD/TC/diode, Si/InGaAs detector)
-    WAVELENGTH = "wavelength"  # Optical wavelength (accuracy varies by λ)
-
-    # RF/signal analysis
-    OFFSET = "offset"  # Offset frequency (phase noise)
+    # GENERATED:condition-key:start
+    FREQUENCY = "frequency"
+    TEMPERATURE = "temperature"
+    HUMIDITY = "humidity"
+    CALIBRATION_INTERVAL = "calibration_interval"
+    NPLC = "nplc"
+    AUTO_ZERO = "auto_zero"
+    COUPLING = "coupling"
+    IMPEDANCE = "impedance"
+    SENSE_MODE = "sense_mode"
+    SAMPLE_RATE = "sample_rate"
+    BANDWIDTH = "bandwidth"
+    FILTER = "filter"
+    GATE_TIME = "gate_time"
+    ACQUISITION_MODE = "acquisition_mode"
+    TIME_CONSTANT = "time_constant"
+    SIGNAL_LEVEL = "signal_level"
+    CREST_FACTOR = "crest_factor"
+    LOAD = "load"
+    INPUT_VOLTAGE = "input_voltage"
+    VOLTAGE = "voltage"
+    CURRENT = "current"
+    DUTY_CYCLE = "duty_cycle"
+    SLEW_RATE = "slew_rate"
+    SETTLING_TIME = "settling_time"
+    SENSOR = "sensor"
+    WAVELENGTH = "wavelength"
+    OFFSET = "offset"
+    CARRIER_FREQUENCY = "carrier_frequency"
+    OFFSET_FREQUENCY = "offset_frequency"
+    RESISTANCE = "resistance"
+    RESISTANCE_RANGE = "resistance_range"
+    CURRENT_RANGE = "current_range"
+    VOLTAGE_RANGE = "voltage_range"
+    INPUT_RANGE = "input_range"
+    OUTPUT_RANGE = "output_range"
+    CAPACITANCE_RANGE = "capacitance_range"
+    # GENERATED:condition-key:end
 
 
 # =============================================================================

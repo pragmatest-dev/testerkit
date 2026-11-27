@@ -68,6 +68,7 @@ from testerkit.models.config_problem import (
 from testerkit.models.enums import InstrumentType
 from testerkit.models.global_config import GlobalConfig
 from testerkit.models.instrument_asset import InstrumentAssetFile
+from testerkit.models.names_and_units import NamesAndUnits
 from testerkit.models.part import PartDefinition
 from testerkit.models.part_manifest import PartManifest
 from testerkit.models.project import ProfileConfig, ProfileEntry, ProjectConfig
@@ -185,6 +186,7 @@ __all__ = [
     # Project
     "load_project",
     "load_project_config",
+    "load_names_and_units",
     # Station
     "create_station",
     "find_station_config",
@@ -690,6 +692,13 @@ def load_project_config(project_root: Path | None = None) -> ProjectConfig:
     if not path.exists():
         return ProjectConfig(name="testerkit")
     return load_project(path)
+
+
+def load_names_and_units() -> NamesAndUnits:
+    """Load the shipped names-and-units file."""
+    return _validate_yaml_file(
+        NamesAndUnits, Path(__file__).parent / "models" / "names_and_units.yaml"
+    )
 
 
 # =============================================================================

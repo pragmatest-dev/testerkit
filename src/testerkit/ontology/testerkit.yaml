@@ -1383,6 +1383,16 @@ slices:
 # =============================================================================
 
 ontology_ignored:
+  - model: testerkit.models.names_and_units.NamesAndUnits
+    reason: Shipped data file of condition names and units; a vocabulary, not a domain concept.
+  - model: testerkit.models.names_and_units.Dimension
+    reason: One entry of the names table (a standard unit or named settings).
+  - model: testerkit.models.names_and_units.Unit
+    reason: One entry of the shipped units table.
+  - model: testerkit.models.names_and_units.Synonym
+    reason: One dated synonym inside the shipped names table.
+  - model: testerkit.models.names_and_units.ResolvedUnit
+    reason: Internal result of splitting a unit symbol into prefix and base.
   - model: testerkit.models.capability.RangeSpec
     reason: Scalar shape primitive (min/max/unit). Reusable inside many models; no semantic identity worth a concept node.
   - model: testerkit.models.capability.PointSpec

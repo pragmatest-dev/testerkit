@@ -1,0 +1,151 @@
+# Shipped names and units: the condition names a `when:` may use, and the units
+# a `unit:` may name. A project adds to both under `dimensions:` / `units:` in
+# testerkit.yaml; it cannot redefine or alias anything here.
+#
+# `ConditionKey` in models/capability.py is generated from `dimensions:` below
+# (uv run python scripts/generate_reference_docs.py --all).
+
+# The closed list a unit's `quantity:` is drawn from. Two shipped units convert
+# only when they share a quantity and differ by an SI prefix.
+quantities:
+  - voltage
+  - voltage_peak_to_peak
+  - current
+  - resistance
+  - conductance
+  - power
+  - frequency
+  - capacitance
+  - inductance
+  - time
+  - length
+  - volume
+  - temperature
+  - ratio
+  - level
+  - power_level
+  - dimensionless
+  - sample_rate
+  - slew_rate
+  - angle
+  - relative_humidity
+
+# Typographic variants of a standard symbol; nothing else is accepted as an alias.
+typographic:
+  Ω: ohm
+  °C: degC
+  µ: u
+  l: L
+
+# One standard symbol per unit, case-sensitive. `si_prefix: true` marks a unit
+# that takes SI prefixes (mV, kHz, MSa/s).
+units:
+  V: {quantity: voltage, si_prefix: true}
+  Vpp: {quantity: voltage_peak_to_peak, si_prefix: true}
+  A: {quantity: current, si_prefix: true}
+  ohm: {quantity: resistance, si_prefix: true}
+  S: {quantity: conductance, si_prefix: true}
+  W: {quantity: power, si_prefix: true}
+  Hz: {quantity: frequency, si_prefix: true}
+  F: {quantity: capacitance, si_prefix: true}
+  H: {quantity: inductance, si_prefix: true}
+  s: {quantity: time, si_prefix: true}
+  d: {quantity: time}
+  m: {quantity: length, si_prefix: true}
+  L: {quantity: volume, si_prefix: true}
+  K: {quantity: temperature}
+  degC: {quantity: temperature}
+  degF: {quantity: temperature}
+  deg: {quantity: angle}
+  "%": {quantity: ratio}
+  ppm: {quantity: ratio}
+  "%RH": {quantity: relative_humidity}
+  dB: {quantity: level}
+  dBm: {quantity: power_level}
+  one: {quantity: dimensionless}
+  Sa/s: {quantity: sample_rate, si_prefix: true}
+  V/s: {quantity: slew_rate}
+
+# Condition names. Each has exactly one of `unit:` (the standard unit band
+# arithmetic is done in) or `values:` (named settings). A shipped synonym is
+# dropped after its `removed_after` date.
+dimensions:
+  frequency:
+    unit: Hz
+    synonyms: [{name: freq, removed_after: 2027-12-31}]
+  temperature:
+    unit: degC
+    synonyms: [{name: temp, removed_after: 2027-12-31}]
+  humidity:
+    unit: "%RH"
+    synonyms: [{name: rh, removed_after: 2027-12-31}]
+  calibration_interval:
+    unit: d
+    synonyms: [{name: cal_interval, removed_after: 2027-12-31}]
+  nplc:
+    unit: one
+  auto_zero:
+    values: ["on", "off"]
+  coupling:
+    values: [ac, dc]
+  impedance:
+    unit: ohm
+  sense_mode:
+    values: [local, remote]
+  sample_rate:
+    unit: Sa/s
+  bandwidth:
+    unit: Hz
+  filter:
+    values: ["off", "on"]
+  gate_time:
+    unit: s
+  acquisition_mode:
+    values: [normal, average, peak_detect, high_res]
+  time_constant:
+    unit: s
+  signal_level:
+    unit: "%"
+  crest_factor:
+    unit: one
+  load:
+    unit: A
+  input_voltage:
+    unit: V
+    synonyms: [{name: vin, removed_after: 2027-12-31}]
+  voltage:
+    unit: V
+  current:
+    unit: A
+  duty_cycle:
+    unit: "%"
+  slew_rate:
+    unit: V/s
+  settling_time:
+    unit: s
+    synonyms: [{name: settle_time, removed_after: 2027-12-31}]
+  sensor:
+    values: [rtd, thermocouple, diode, silicon, ingaas]
+  wavelength:
+    unit: m
+  offset:
+    unit: Hz
+  carrier_frequency:
+    unit: Hz
+  offset_frequency:
+    unit: Hz
+    synonyms: [{name: offset_freq, removed_after: 2027-12-31}]
+  resistance:
+    unit: ohm
+  resistance_range:
+    unit: ohm
+  current_range:
+    unit: A
+  voltage_range:
+    unit: V
+  input_range:
+    unit: V
+  output_range:
+    unit: V
+  capacitance_range:
+    unit: F

@@ -19,6 +19,9 @@ Targets:
     cli           -> docs/reference/cli.md
     pytest-native -> docs/reference/overview/pytest-native.md
     query-api     -> docs/reference/data/query-api.md
+    names-and-units -> ConditionKey in src/testerkit/models/capability.py (between
+                       ``# GENERATED:condition-key`` markers) and the names/units
+                       tables in docs/reference/configuration.md
 
 Usage:
     uv run python scripts/generate_reference_docs.py event-types
@@ -56,6 +59,9 @@ from typing import Any, Literal, Union, get_args, get_origin
 from pydantic import BaseModel
 from pydantic.fields import FieldInfo
 from pydantic_core import PydanticUndefined
+
+from testerkit.models.names_and_units import Synonym
+from testerkit.store import load_names_and_units
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 DOCS_DIR = REPO_ROOT / "docs" / "reference"
@@ -541,6 +547,56 @@ def _generate_configuration(*, check: bool) -> bool:
 
 
 # =============================================================================
+# names_and_units.yaml -> ConditionKey, configuration.md tables
+# =============================================================================
+
+CAPABILITY_PY = REPO_ROOT / "src" / "testerkit" / "models" / "capability.py"
+NAMES_AND_UNITS_YAML = REPO_ROOT / "src" / "testerkit" / "models" / "names_and_units.yaml"
+
+
+def _replace_py_section(content: str, section_id: str, new_body: str, indent: str) -> str:
+    """Replace the body between ``# GENERATED:<id>:start`` / ``:end`` comment lines."""
+    pattern = re.compile(
+        rf"(?P<head>^[ \t]*# GENERATED:{re.escape(section_id)}:start\n).*?"
+        rf"(?P<tail>^[ \t]*# GENERATED:{re.escape(section_id)}:end$)",
+        re.DOTALL | re.MULTILINE,
+    )
+    body = "".join(f"{indent}{line}\n" if line else "\n" for line in new_body.splitlines())
+    new_content, count = pattern.subn(
+        lambda m: m.group("head") + body + m.group("tail"), content, count=1
+    )
+    if count == 0:
+        raise SystemExit(f"error: section marker '{section_id}' not found in target file.")
+    return new_content
+
+
+def _generate_names_and_units(*, check: bool) -> bool:
+    names = load_names_and_units()
+
+    members = "\n".join(f'{name.upper()} = "{name}"' for name in names.dimensions)
+    py = _replace_py_section(CAPABILITY_PY.read_text(), "condition-key", members, "    ")
+    ok = _write_or_check(CAPABILITY_PY, py, check=check)
+
+    dim_rows = ["| Name | Standard unit or values | Synonyms (removed after) |", "|---|---|---|"]
+    for name, dim in names.dimensions.items():
+        kind = f"`{dim.unit}`" if dim.unit else ", ".join(f"`{v}`" for v in dim.values or [])
+        synonyms = ", ".join(
+            f"`{syn.name}` ({syn.removed_after})"
+            for syn in dim.synonyms
+            if isinstance(syn, Synonym)
+        )
+        dim_rows.append(f"| `{name}` | {kind} | {synonyms} |")
+    unit_rows = ["| Unit | Quantity | SI prefixes |", "|---|---|---|"]
+    for symbol, unit in names.units.items():
+        unit_rows.append(f"| `{symbol}` | {unit.quantity} | {'yes' if unit.si_prefix else 'no'} |")
+
+    target = DOCS_DIR / "configuration.md"
+    new = _replace_section(target.read_text(), "dimensions-table", "\n".join(dim_rows))
+    new = _replace_section(new, "units-table", "\n".join(unit_rows))
+    return _write_or_check(target, new, check=check) and ok
+
+
+# =============================================================================
 # api.md
 # =============================================================================
 
@@ -1020,6 +1076,7 @@ GENERATORS: dict[str, Any] = {
     "cli": _generate_cli,
     "pytest-native": _generate_pytest_native,
     "query-api": _generate_query_api,
+    "names-and-units": _generate_names_and_units,
 }
 
 

@@ -12,10 +12,13 @@ Phase 3: Report unmatched pins
 
 from __future__ import annotations
 
+from decimal import Decimal
 from typing import TYPE_CHECKING, Literal, overload
 
+from testerkit.config_errors import ConfigError
 from testerkit.models.capability import Capability, InstrumentCapability, Signal
 from testerkit.models.enums import Direction, MeasurementFunction
+from testerkit.models.names_and_units import convert, get_names_and_units
 
 if TYPE_CHECKING:
     from testerkit.models.part import PartDefinition
@@ -306,92 +309,19 @@ def _signals_satisfy(cap_measures: dict[str, Signal], req_measures: dict[str, Si
     return True
 
 
-# SI prefix multipliers relative to the base unit
-_SI_PREFIXES: dict[str, float] = {
-    "p": 1e-12,
-    "n": 1e-9,
-    "u": 1e-6,
-    "µ": 1e-6,
-    "m": 1e-3,
-    "": 1e0,
-    "k": 1e3,
-    "K": 1e3,
-    "M": 1e6,
-    "G": 1e9,
-    "T": 1e12,
-}
-
-# Base unit symbols recognised for prefix stripping
-_BASE_UNITS: set[str] = {
-    "V",
-    "A",
-    "W",
-    "Hz",
-    "F",
-    "H",
-    "s",
-    "S",
-    "ohm",
-    "Ohm",
-    "dB",
-    "dBm",
-    "K",
-    "C",
-}
-
-
-def _parse_si_unit(unit_str: str | None) -> tuple[float, str]:
-    """Parse a unit string into (multiplier, base_unit).
-
-    Examples:
-        "mA"  -> (1e-3, "A")
-        "kHz" -> (1e3, "Hz")
-        "V"   -> (1.0, "V")
-        "%"   -> (1.0, "%")
-        None  -> (1.0, "")
-    """
-    if not unit_str:
-        return 1.0, ""
-
-    # Try exact match first (e.g. "Hz", "ohm", "dBm", "%")
-    if unit_str in _BASE_UNITS or unit_str == "%":
-        return 1.0, unit_str
-
-    # Try stripping a single-char prefix
-    if len(unit_str) >= 2:
-        prefix, rest = unit_str[0], unit_str[1:]
-        if rest in _BASE_UNITS and prefix in _SI_PREFIXES:
-            return _SI_PREFIXES[prefix], rest
-
-    # Two-char base unit with prefix (e.g. "kHz", "MHz")
-    if len(unit_str) >= 3:
-        prefix, rest = unit_str[0], unit_str[1:]
-        if rest in _BASE_UNITS and prefix in _SI_PREFIXES:
-            return _SI_PREFIXES[prefix], rest
-
-    # Unrecognised — treat as base unit with scale 1
-    return 1.0, unit_str
-
-
 def _unit_scale_factor(req_unit: str | None, cap_unit: str | None) -> float:
     """Return the multiplier to convert a requirement value into capability unit.
 
-    If both units share the same base (e.g. mA and A), returns the ratio
-    so that ``req_value * scale`` is in cap_unit.  If units are absent or
-    incompatible (different base), returns 1.0 (no scaling).
+    ``req_value * scale`` is in *cap_unit* when the two units differ only by an SI
+    prefix (``mA`` and ``A``). If a unit is absent, or the two do not convert, returns
+    1.0 (no scaling).
     """
-    if not req_unit or not cap_unit:
+    if not req_unit or not cap_unit or req_unit == cap_unit:
         return 1.0
-    if req_unit == cap_unit:
+    try:
+        return float(convert(Decimal(1), req_unit, cap_unit, get_names_and_units()))
+    except ConfigError:
         return 1.0
-
-    req_mult, req_base = _parse_si_unit(req_unit)
-    cap_mult, cap_base = _parse_si_unit(cap_unit)
-
-    if req_base != cap_base or not req_base:
-        return 1.0  # Different physical quantities — no conversion
-
-    return req_mult / cap_mult
 
 
 def resolve_instrument_capabilities(station_config) -> dict:

@@ -338,6 +338,81 @@ capabilities:
 
 Variant SKUs use a separate file with `base:` pointing at the parent — the loader merges capabilities by `(function, direction)` key and deep-merges signals/conditions/controls/attributes inside matching capabilities. See [catalog-schema.md#variants-option-codes](catalog/schema.md#variants-option-codes).
 
+## Names and units
+
+The shipped list of condition names (what a `when:` key may be) and units (what a `unit:` may be). Each name has either a standard unit or a list of named settings.
+
+<!-- GENERATED:dimensions-table:start -->
+| Name | Standard unit or values | Synonyms (removed after) |
+|---|---|---|
+| `frequency` | `Hz` | `freq` (2027-12-31) |
+| `temperature` | `degC` | `temp` (2027-12-31) |
+| `humidity` | `%RH` | `rh` (2027-12-31) |
+| `calibration_interval` | `d` | `cal_interval` (2027-12-31) |
+| `nplc` | `one` |  |
+| `auto_zero` | `on`, `off` |  |
+| `coupling` | `ac`, `dc` |  |
+| `impedance` | `ohm` |  |
+| `sense_mode` | `local`, `remote` |  |
+| `sample_rate` | `Sa/s` |  |
+| `bandwidth` | `Hz` |  |
+| `filter` | `off`, `on` |  |
+| `gate_time` | `s` |  |
+| `acquisition_mode` | `normal`, `average`, `peak_detect`, `high_res` |  |
+| `time_constant` | `s` |  |
+| `signal_level` | `%` |  |
+| `crest_factor` | `one` |  |
+| `load` | `A` |  |
+| `input_voltage` | `V` | `vin` (2027-12-31) |
+| `voltage` | `V` |  |
+| `current` | `A` |  |
+| `duty_cycle` | `%` |  |
+| `slew_rate` | `V/s` |  |
+| `settling_time` | `s` | `settle_time` (2027-12-31) |
+| `sensor` | `rtd`, `thermocouple`, `diode`, `silicon`, `ingaas` |  |
+| `wavelength` | `m` |  |
+| `offset` | `Hz` |  |
+| `carrier_frequency` | `Hz` |  |
+| `offset_frequency` | `Hz` | `offset_freq` (2027-12-31) |
+| `resistance` | `ohm` |  |
+| `resistance_range` | `ohm` |  |
+| `current_range` | `A` |  |
+| `voltage_range` | `V` |  |
+| `input_range` | `V` |  |
+| `output_range` | `V` |  |
+| `capacitance_range` | `F` |  |
+<!-- GENERATED:dimensions-table:end -->
+
+<!-- GENERATED:units-table:start -->
+| Unit | Quantity | SI prefixes |
+|---|---|---|
+| `V` | voltage | yes |
+| `Vpp` | voltage_peak_to_peak | yes |
+| `A` | current | yes |
+| `ohm` | resistance | yes |
+| `S` | conductance | yes |
+| `W` | power | yes |
+| `Hz` | frequency | yes |
+| `F` | capacitance | yes |
+| `H` | inductance | yes |
+| `s` | time | yes |
+| `d` | time | no |
+| `m` | length | yes |
+| `L` | volume | yes |
+| `K` | temperature | no |
+| `degC` | temperature | no |
+| `degF` | temperature | no |
+| `deg` | angle | no |
+| `%` | ratio | no |
+| `ppm` | ratio | no |
+| `%RH` | relative_humidity | no |
+| `dB` | level | no |
+| `dBm` | power_level | no |
+| `one` | dimensionless | no |
+| `Sa/s` | sample_rate | yes |
+| `V/s` | slew_rate | no |
+<!-- GENERATED:units-table:end -->
+
 ## Loading a YAML file
 
 Most loaders live in `testerkit.store`:
