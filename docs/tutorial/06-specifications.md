@@ -186,6 +186,13 @@ limits:
     characteristic: output_voltage    # ±5% at 25 °C, ±7% at 85 °C — picked per vector
 ```
 
+Each sweep key becomes a test argument, so the test takes them:
+
+```python
+def test_output_voltage(dmm, verify, temperature, load):
+    verify("output_voltage", dmm.measure_dc_voltage())
+```
+
 ## Why Separate Spec from Sidecar?
 
 | Spec (parts/*.yaml) | Sidecar (tests/test_*.yaml) |
