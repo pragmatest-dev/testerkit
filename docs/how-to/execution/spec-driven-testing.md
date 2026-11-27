@@ -91,13 +91,7 @@ spec_ref = "Section 7.2 @ load=0.5, temperature=25"
 
 ## Guardband
 
-Apply a manufacturing-margin tightening at session level:
-
-```bash
-pytest --part=parts/power_board.yaml --guardband=10 ...
-```
-
-Or inline on the spec load:
+Apply a manufacturing-margin tightening with `guardband_pct:` on the limit (see [Test limits](limits.md)), or inline on the spec load:
 
 ```python
 from testerkit.parts.context import PartContext

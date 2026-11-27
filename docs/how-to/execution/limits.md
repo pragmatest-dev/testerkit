@@ -29,9 +29,11 @@ The explicit `limit=` argument takes a narrower shape; see [Explicit `limit=` kw
 | `spec_ref`       |          | Traceability annotation (free-form string)      |
 | `characteristic` |          | Delegate to `part.<char_name>` (limits and unit come from the part spec) |
 | `tolerance_pct` / `tolerance_abs` |  | Window around the characteristic's nominal; needs a characteristic (its own, or the test's single one) |
+| `guardband_pct`  |          | Tightens the resolved limit by this percentage (see [Guardband](#guardband)) |
+| `callable`       |          | Dotted function path (`pkg.module.function`) or inline `Limit(...)` expression that returns the limit; see [Callable limits](#callable-limits) |
 | `bands`          |          | Condition-indexed list, see [Condition-indexed bands](#condition-indexed-bands) |
 
-\* At least one policy field is required: `low`, `high`, `nominal`, `characteristic`, `tolerance_pct`, `tolerance_abs`, or `bands`. An entry with none of them fails at load.
+\* At least one policy field is required: `low`, `high`, `nominal`, `characteristic`, `tolerance_pct`, `tolerance_abs`, `callable`, or `bands`. An entry with none of them fails at load.
 
 ## Where limits come from
 
@@ -127,7 +129,7 @@ limits:
       - {when: {vin: 3.3}, tolerance_pct: 5.0}     # looser at vin=3.3
 ```
 
-When a test has one characteristic in scope, every limit entry in that test without its own `tolerance_*` resolves from that characteristic, even an entry that also sets `low` / `high`. With no part selected, such an entry resolves to no limit. Keep direct `low` / `high` limits in tests that have no single test-wide characteristic.
+When a test has one characteristic in scope, an entry that states no `low`, `high` or `nominal` (for example `{tolerance_pct: 2}`) resolves from that characteristic. An entry that states any of them is judged by exactly those values, with or without a part, and an entry's own `characteristic:` wins over the test-wide one.
 
 A limit without `bands:` is the flat scalar shape (`output_voltage: {low: 3.2, high: 3.4}`) — equivalent to a single catch-all that always applies.
 
@@ -141,7 +143,7 @@ Same shape works on `verify(name, value, limit={...})`. The dict is validated as
 
 ## Part-spec delegation (`characteristic:`)
 
-`characteristic: "<char_name>"` looks up the characteristic on the active part and takes its limits and unit from the part spec. `comparator:` is not applied to a limit derived from a characteristic; derived limits are `GELE` ranges. Works in markers and sidecar:
+`characteristic: "<char_name>"` looks up the characteristic on the active part and takes its limits and unit from the part spec. Without a `comparator:` the derived limit is a `GELE` range; a one-sided comparator (see [One-sided limits](#one-sided-limits)) takes the spec value as its bound. Works in markers and sidecar:
 
 ```python
 # part selected via --part=power_board_v1, --uut-part-number, or the only file in parts/
@@ -176,7 +178,7 @@ limits:
   isolation:       {low: 100, comparator: GE, unit: MOhm}  # lower bound only
 ```
 
-The other bound, or a missing own bound, is a load error. Each error names
+The other bound is a load error, and so is a missing own bound, unless the bound comes from the part spec: `{characteristic: output_voltage, comparator: LE}` uses the spec value as `high`, and `{characteristic: output_voltage, tolerance_pct: 2, comparator: LE}` uses the top of the tolerance window. Each error names
 the fix:
 
 ```yaml invalid
@@ -198,6 +200,29 @@ comparator GE uses only 'low'; 'low' is required.
 `below` are not limit keys either: write `{low: <value>, comparator: GT}` and
 `{high: <value>, comparator: LT}`. The two-sided codes, `EQ` and `NE` are not
 checked this way.
+
+## Guardband
+
+`guardband_pct:` on a limit tightens whatever the limit resolves to: a two-sided window loses half the percentage of its width at each end, an `LE` / `LT` limit lowers `high` by that percentage of it, and a `GE` / `GT` limit raises `low`. It works on direct `low` / `high`, on `characteristic:` and `tolerance_*` limits, and on `callable:` limits.
+
+```yaml
+limits:
+  output_voltage: {low: 1, high: 3, guardband_pct: 50}   # judged as 1.5 .. 2.5
+```
+
+There is no run-wide guardband option. A profile that wants a different margin names the limit again with the margin it wants; a profile's entry replaces the marker's or sidecar's whole.
+
+## Callable limits
+
+`callable:` computes the limit from the running test. Give a dotted path to a function that takes the context and returns a `Limit`, or an inline expression:
+
+```yaml
+limits:
+  output_voltage: {callable: my_limits.output_voltage}
+  ripple:         {callable: "Limit(high=ctx.get_param('vin') * 0.01, unit='V')"}
+```
+
+It works from a marker, a sidecar or a profile, in pytest tests and with `TestHarness` alike. Inline expressions run as Python: use them only in config you wrote.
 
 ## Characterization mode (no limits)
 

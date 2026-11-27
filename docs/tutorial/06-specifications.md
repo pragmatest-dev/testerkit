@@ -138,16 +138,17 @@ Guardband:  10% tighter
 Production: 3.152V to 3.449V
 ```
 
-Guardbanding of spec-derived limits is not applied in pytest tests yet. A `guardband_pct:` on a sidecar or profile limit that uses `characteristic:` is accepted but changes nothing, and `--guardband` does not apply to it either. The limit stays the full spec band:
+Guardband lives on the limit. Add `guardband_pct:` to a limit and the resolved window tightens by that percentage (half of it off each end of a two-sided window):
 
 ```yaml
 # tests/test_power.yaml
 limits:
   output_voltage:
-    characteristic: output_voltage    # resolves to low 3.135, high 3.465
+    characteristic: output_voltage    # spec band 3.135 .. 3.465
+    guardband_pct: 10                 # production window 3.152 .. 3.449
 ```
 
-To test against a tighter production band today, write the tighter `low`/`high` explicitly in the sidecar. See the [markers reference](../reference/pytest/markers.md) for where guardbanding is and is not applied. (To set a band width directly from a nominal instead of the spec's accuracy, use `tolerance_pct:`.)
+`guardband_pct:` also tightens a limit written with `low` / `high` and one set with `tolerance_pct:`. There is no run-wide guardband option; to give a profile a different margin, override that limit in the profile. (To set a band width directly from a nominal instead of the spec's accuracy, use `tolerance_pct:`.)
 
 ## Conditions
 
@@ -268,7 +269,7 @@ Every measurement can be traced back to the original specification.
 - Part specification structure (name, revision, pins, characteristics)
 - Auto-deriving limits from the spec with `characteristic:`
 - Conditions for operating points
-- Guardbanding of spec-derived limits is not applied in pytest tests yet
+- Guardbanding a limit with `guardband_pct:`
 - Traceability from spec to test results
 
 ## Continue

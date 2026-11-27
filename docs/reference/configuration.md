@@ -295,7 +295,7 @@ tests:                                # recursive — keyed by pytest node-id se
           - {load: [0.1, 1.0, 2.0]}
 ```
 
-- `limits:` value shape: see [`MeasurementLimitConfig`](data/models.md#model-measurementlimitconfig). Supports direct `{low, high, nominal, unit}`, characteristic-driven `{characteristic, tolerance_pct}`, conditional `{bands: [...]}`, callable, lookup tables, and stepped — see [how-to/limits.md](../how-to/execution/limits.md).
+- `limits:` value shape: see [`MeasurementLimitConfig`](data/models.md#model-measurementlimitconfig). Supports direct `{low, high, nominal, unit}`, characteristic-driven `{characteristic, tolerance_pct}`, conditional `{bands: [...]}`, and `callable:`, each with an optional `guardband_pct` — see [how-to/limits.md](../how-to/execution/limits.md).
 - `sweeps:` value shape is a list of dicts; each dict maps param name → list of values. Multiple dicts in the list compose as axes (cross-product).
 - `retry:` field names are `max_retries` and `delay`, not `max_attempts` / `delay_seconds`. Write the third key as `"on":` — YAML reads a bare `on:` as the boolean `true`, and the sidecar then fails to load with `Keys should be strings`. Each entry in `on` is a regex matched against `"<ExceptionClassName>: <message>"`; see [markers](pytest/markers.md).
 
