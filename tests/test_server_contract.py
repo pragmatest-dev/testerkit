@@ -121,12 +121,19 @@ _SERVER_IMPORTED_SYMBOLS: dict[str, tuple[str, ...]] = {
     "testerkit.data.read_models": (
         "MEASUREMENTS_SLIM_COLUMNS",
         "RunDetail",
+        "RUNS_COLUMNS",
         "RunRow",
         "derive_run",
         "read_model_fingerprint",
         "run_detail",
     ),
     "testerkit.data.run_projection": ("DURATION_S_EXPR", "runs_projection_select"),
+    "testerkit.data.schema_dispatch": (
+        "SchemaVersionRefused",
+        "dispatch",
+        "stamp_from_arrow_metadata",
+    ),
+    "testerkit.data.schema_versions": ("SchemaStore",),
     "testerkit.data.schemas": (
         "RUN_ROW_SCHEMA",
         "SCHEMA_VERSION",

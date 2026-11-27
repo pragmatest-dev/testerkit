@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from testerkit.data import _runs_duckdb_daemon, schema_versions
+from testerkit.data import _duckdb_daemon, _runs_duckdb_daemon, schema_versions
 from testerkit.data._daemon_lifecycle import DaemonManager, _installed_version
 from testerkit.data.backends.parquet import _build_parquet_metadata
 from testerkit.data.channels.flight_manager import FlightDaemonManager
@@ -21,13 +21,45 @@ from testerkit.data.runs_duckdb_manager import RunsDuckDBManager
 from testerkit.data.schema_versions import CURRENT_SCHEMA_VERSION, SchemaStore
 
 
-def test_fingerprint_managers_replace_a_pre_bump_daemon(tmp_path: Path) -> None:
-    # Runs and events key reuse on a projection fingerprint that folds in the
-    # schema whitelist; a daemon from before the bump carries another fingerprint.
-    for manager in (RunsDuckDBManager(tmp_path), DuckDBDaemonManager(tmp_path)):
-        current = manager._daemon_identity()
-        assert manager._can_reuse(current) is True
-        assert manager._can_reuse({**current, "fingerprint": "pre-bump0000"}) is False
+@pytest.mark.parametrize(
+    ("manager_cls", "stores"),
+    [
+        (RunsDuckDBManager, [SchemaStore.RUNS]),
+        (DuckDBDaemonManager, [SchemaStore.EVENT_CATALOG]),
+        (DuckDBDaemonManager, [SchemaStore.EVENTS_ENVELOPE]),
+    ],
+)
+def test_fingerprint_managers_replace_a_daemon_from_another_epoch(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    manager_cls: type[DaemonManager],
+    stores: list[SchemaStore],
+) -> None:
+    # Runs and events key reuse on a projection fingerprint that folds in the schema
+    # whitelist of each store they read. A daemon started under another stamp must be
+    # replaced: change the stamp the fingerprint is computed from and the identity the
+    # daemon left behind no longer matches.
+    manager = manager_cls(tmp_path)
+    before = manager._daemon_identity()
+    assert manager._can_reuse(before) is True
+    for store in stores:
+        monkeypatch.setitem(schema_versions.KNOWN_SCHEMA_VERSIONS, store, frozenset({"0.1"}))
+    assert manager._can_reuse(before) is False
+
+
+def test_events_fingerprint_forks_on_the_catalog_and_envelope_stamps(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    current = _duckdb_daemon._projection_fingerprint()
+    monkeypatch.setitem(
+        schema_versions.KNOWN_SCHEMA_VERSIONS, SchemaStore.EVENT_CATALOG, frozenset({"0.1"})
+    )
+    after_catalog = _duckdb_daemon._projection_fingerprint()
+    assert after_catalog != current
+    monkeypatch.setitem(
+        schema_versions.KNOWN_SCHEMA_VERSIONS, SchemaStore.EVENTS_ENVELOPE, frozenset({"0.1"})
+    )
+    assert _duckdb_daemon._projection_fingerprint() not in (current, after_catalog)
 
 
 @pytest.mark.parametrize(

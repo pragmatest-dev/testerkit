@@ -115,7 +115,7 @@ def test_grafana_skips_0_1_event_files(tmp_path: Path) -> None:
         table = _read_ipc_files(events, _IPC_STAMPS["events"])
 
     assert table is not None
-    assert table.num_rows == 1
+    assert table.num_rows == 110  # the 0.2 golden only; the 0.1 file adds none
 
 
 def test_envelope_0_1_is_refused() -> None:

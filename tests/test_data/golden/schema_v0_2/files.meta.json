@@ -1,1 +1,1 @@
-{"mime":"text/plain","extension":"txt","size_bytes":3,"attributes":{},"instrument_role":"dmm","instrument_resource_name":"GPIB0::22::INSTR","run_id":null,"schema_version":"0.2"}
+{"mime":"application/x-ndjson","extension":".jsonl","size_bytes":772,"attributes":{},"instrument_role":"","instrument_resource_name":null,"run_id":"d1ea3f4a-f02d-4736-9221-c76328071a89","schema_version":"0.2"}

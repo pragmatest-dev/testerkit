@@ -36,6 +36,8 @@ testerkit.data.live_rows
 testerkit.data.measurement_projection
 testerkit.data.read_models
 testerkit.data.run_projection
+testerkit.data.schema_dispatch
+testerkit.data.schema_versions
 testerkit.data.schemas
 testerkit.execution.verify
 testerkit.models.test_config
