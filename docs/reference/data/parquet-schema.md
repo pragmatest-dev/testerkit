@@ -12,24 +12,27 @@ Each TesterKit run produces **one Parquet file**. The file has two layers: the a
 
 **Query projection.** The [Query API](query-api.md) UNNESTs the nested measurements from **both step and vector rows** into the `measurements` view, one row per measurement. That view has no `record_type` column: it is its own view, and you query it by name (`SELECT ... FROM measurements`). The `record_type` discriminator exists only in the at-rest file. The `inputs` / `outputs` lanes (from either row type) are also projected into two separate EAV tables, `inputs` and `outputs` (the table name IS the role — no `role` column), for query-time access. Query output shape is byte-stable regardless of at-rest format changes.
 
-**Run identity lives once.** The query projection's derived tables each carry only their own grain's columns plus a `run_id` foreign key — run identity (UUT / station / part / project / git / environment context) lives once, in the `runs` table, and every other query view (`steps`, `measurements`, `instruments`) joins it back in. Reads always see the same full column set as before; only the storage underneath is normalized.
+**Run identity lives once.** The query projection's derived tables each carry only their own grain's columns plus a `run_id` foreign key — run identity (UUT / station / part / project / git / environment context) lives once, in the `runs` table, and the `measurements` and `instruments` views join it back in; the `steps` and `vectors` views join only a few run fields. Reads always see the same full column set as before; only the storage underneath is normalized.
 
 This page mirrors the canonical at-rest schema; the column names and types here match what `read_parquet` returns.
 
 ## File layout
 
 ```
-<data_dir>/runs/{date}/
+<data_dir>/runs/runs/{date}/                # pytest runs
 ├── {timestamp}_{run_id8}_{serial}.parquet  # Run + step + vector rows; measurements nested in the step or vector row that owns them
 └── {timestamp}_{run_id8}.parquet           # Same shape, no UUT serial (dev runs)
 
+<data_dir>/runs/{date}/                     # runs from the catch-all results client
+└── {timestamp}_{run_id8}_{serial}.parquet  # Same shape
+
 <data_dir>/files/{date}/{session_id}/
-├── {vector_id8}_scope_waveform.npz         # Large values written through the FileStore
-├── {vector_id8}_camera_image.png
+├── scope_waveform.npz                      # Large values written through the FileStore
+├── camera_image.png
 └── ...
 ```
 
-Large values (waveforms, images, files) are not stored beside the run file. They go to the FileStore ([files schema](files-schema.md)) under `<data_dir>/files/`, and the `outputs` entry holds a `file://{date}/{session_id}/{filename}` URI; `{vector_id8}` is the first 8 characters of the vector id. Waveforms and numeric arrays recorded with `observe()` go to the ChannelStore ([channels schema](channels-schema.md)) instead when it is wired, and the entry holds a `channel://` URI. Older runs keep `file://_ref/{filename}` URIs that resolve to a `{stem}_ref/` directory next to the parquet file.
+Large values (waveforms, images, files) are not stored beside the run file. They go to the FileStore ([files schema](files-schema.md)) under `<data_dir>/files/`, and the `outputs` entry holds a `file://{date}/{session_id}/{filename}` URI. Files written by `observe()` keep the observation's name (`debug_log.txt`, `iv_curve.npz`); only the reference-saver path prefixes the name with `{vector_id8}_`, the first 8 characters of the vector id. A `Waveform` or numeric array recorded with `observe()` goes to the ChannelStore ([channels schema](channels-schema.md)) instead when it is wired (a numeric array raises `RuntimeError` without one), and the entry holds a `channel://` URI. Older runs keep `file://_ref/{filename}` URIs that resolve to a `{stem}_ref/` directory next to the parquet file.
 
 Timestamps are UTC and sort naturally. The 8-char `run_id` sits right after the timestamp (the trailing serial is optional, so its absence never shifts the leading parts) and disambiguates two runs of the same serial that start in the same second. DuckDB / Spark / Polars / Pandas all read the file directly with `read_parquet`.
 
@@ -59,15 +62,15 @@ To list steps: `WHERE record_type = 'step'`. To list vectors: `WHERE record_type
 | `run_started_at` | timestamp[us, UTC] | When the run started |
 | `run_ended_at` | timestamp[us, UTC] | When the run ended |
 | `step_name` | string | Test function or class name |
-| `step_index` | int64 | 0-based step order within the run |
+| `step_index` | int64 | 0-based position of the step within its parent sequence; resets for each parent, and the variants of a sweep share one value. It is not a run-wide order |
 | `step_path` | string | Hierarchical path, e.g. `TestPower/test_efficiency` |
 | `step_started_at` | timestamp[us, UTC] | Step start (NULL for unrun planned steps) |
 | `step_ended_at` | timestamp[us, UTC] | Step end |
 | `step_target` | string | What the step runs. For a `test` step, the pytest node id (`tests/test_power.py::TestPower::test_efficiency`); for a `sequence` step, the test class's node id |
 | `step_type` | string | `test` for a test function; `sequence` for a test class's group row |
-| `step_markers` | string | Marker payload summary |
+| `step_markers` | string | Names of the markers on the step, sorted and comma-joined |
 | `step_retry` | int64 | 0-based step retry counter (0 = first execution); a step retry makes a new step row |
-| `vector_index` | int64 | Position in the loop; **NULL on run and step rows**, 0..N on vector rows |
+| `vector_index` | int64 | Position in the loop; **NULL on run and step rows**, 0..N on vector rows. For a class-level sweep combined with a method-level sweep it counts across the whole expansion; in a `vectors` fixture loop it restarts for each outer iteration |
 | `vector_outer_index` | int64 | The enclosing parent-loop iteration a nested step/vector ran under; NULL when not nested |
 | `vector_retry` | int64 | 0-based retry counter (0 = first execution); NULL on run and step rows |
 | `vector_started_at` | timestamp[us, UTC] | Vector start |
@@ -78,7 +81,7 @@ To list steps: `WHERE record_type = 'step'`. To list vectors: `WHERE record_type
 | Column | Type | Description |
 |--------|------|-------------|
 | `operator_id` | string | From the `--operator` option; NULL when not passed |
-| `operator_name` | string | Human-readable name |
+| `operator_name` | string | Human-readable name. Always NULL on pytest runs |
 
 ## What — UUT
 
@@ -105,7 +108,7 @@ To list steps: `WHERE record_type = 'step'`. To list vectors: `WHERE record_type
 | `station_definition` | string | Id of the station definition (the station YAML's file name) |
 | `station_name` | string | Human-readable station name |
 | `station_location` | string | Physical location |
-| `station_hostname` | string | Operator-facing identifier for the physical bench |
+| `station_hostname` | string | The machine's hostname; the operator-facing identifier for the physical bench |
 | `station_serial_number` | string | Station serial number. Not filled yet; always NULL |
 | `station_manufacturer` | string | Station manufacturer. Not filled yet; always NULL |
 | `station_model` | string | Station model. Not filled yet; always NULL |
@@ -150,10 +153,10 @@ Instrument identity and calibration traceability for the run, captured from the 
 | `cal_last` | string | Last cal date (ISO 8601) |
 | `cal_certificate` | string | Cal certificate number |
 | `cal_lab` | string | Cal lab name |
-| `mocked` | bool | True if the instrument ran in mock mode |
+| `mocked` | bool | True if the instrument ran in mock mode; takes the latest event's value |
 | `identity_source` | string | How the identity was captured. Not filled yet; always NULL |
 | `cal_source` | string | Where the calibration data came from. Not filled yet; always NULL |
-| `connected` | bool | `false` after the run-start event, `true` once the instrument has connected |
+| `connected` | bool | `false` after the run-start event, `true` once the instrument has connected; takes the latest event's value |
 
 Each role has exactly one entry; for every field the latest non-empty value wins.
 
@@ -184,7 +187,7 @@ WHERE record_type = 'run';
 
 | Column | Type | Description |
 |--------|------|-------------|
-| `test_phase` | string | `production` / `characterization` / `development` |
+| `test_phase` | string | Free-form string; `--test-phase` help lists `production`, `characterization`, `development`, and `validation`. A run on a dirty git tree, or with mock instruments active, is stamped `development` whatever was requested |
 | `sequence_id` | string | Sequence the run executed. Not filled yet; always NULL |
 | `profile_id` | string | Name of the active profile (`--test-profile`); NULL when no profile is active |
 | `project_name` | string | Project name from `testerkit.yaml` |
@@ -222,31 +225,21 @@ The Query API projects these lane structs into the `inputs` EAV table (keyed by 
 
 Bare names are spec-relevant for condition matching; prefixed names are stimulus/settings. Convention is enforced by docs, not by the writer.
 
-Stimulus signal-path sub-fields for each param (also stored in the `inputs` lane as separate entries with compound names):
-
-| Entry name pattern | Description |
-|---|---|
-| `{param}_instrument` | Instrument name |
-| `{param}_resource` | VISA address at test time |
-| `{param}_channel` | Channel on instrument |
-| `{param}_uut_pin` | UUT pin driven |
-| `{param}_fixture_connection` | Fixture routing connection |
-
 ## Observations (`outputs` lane — at-rest format)
 
 Observations are measured context — readings captured during the test, not commanded values. Stored at rest in the `outputs` column with the same `LIST<STRUCT>` shape as `inputs`. The Query API projects these into the `outputs` EAV table.
 
-Each struct entry encodes one observation under `name`. Non-scalar payloads are stored outside the row and referenced by URI in the `value_text` field with `value_type = 'uri'`. `observe()` sends a `Waveform` or a numeric array to the ChannelStore (`channel://` URI) when one is wired, and to the FileStore (`file://` URI) otherwise. Other payloads always go to the FileStore:
+Each struct entry encodes one observation under `name`. Non-scalar payloads are stored outside the row and referenced by URI in the `value_text` field with `value_type = 'uri'`. `observe()` sends a `Waveform` to the ChannelStore (`channel://` URI) when one is wired, and to the FileStore (`file://` URI) otherwise. A numeric array needs the ChannelStore: `observe()` raises `RuntimeError` for one when none is wired. Other payloads always go to the FileStore:
 
 | Data Type | Storage format | `value_text` example |
 |-----------|----------------|----------------------|
 | Scalar (float / int / str / bool) | inline in appropriate `value_*` field | n/a — uses typed field |
-| `Waveform` | ChannelStore; FileStore `.npz` with t0, dt, Y, attributes when no ChannelStore | `channel://...` or `file://{date}/{session_id}/{vector_id8}_scope_waveform.npz` |
-| `XYData` | `.npz` with x, y, x_unit, y_unit, x_name, y_name | `file://{date}/{session_id}/{vector_id8}_iv_curve.npz` |
-| `numpy.ndarray` | ChannelStore; FileStore `.npy` (uncompressed) when no ChannelStore | `channel://...` or `file://{date}/{session_id}/{vector_id8}_raw_samples.npy` |
-| `Path` | copied, extension preserved | `file://{date}/{session_id}/{vector_id8}_debug_log.txt` |
-| Pydantic model | `.json` | `file://{date}/{session_id}/{vector_id8}_protocol_trace.json` |
-| `bytes` | `.bin` | `file://{date}/{session_id}/{vector_id8}_raw_data.bin` |
+| `Waveform` | ChannelStore; FileStore `.npz` with t0, dt, Y, attributes when no ChannelStore | `channel://...` or `file://{date}/{session_id}/scope_waveform.npz` |
+| `XYData` | `.npz` with x, y, x_unit, y_unit, x_name, y_name | `file://{date}/{session_id}/iv_curve.npz` |
+| `numpy.ndarray` | ChannelStore only; `RuntimeError` when no ChannelStore is wired | `channel://...` |
+| `Path` | copied, extension preserved | `file://{date}/{session_id}/debug_log.txt` |
+| Pydantic model | `.json` | `file://{date}/{session_id}/protocol_trace.json` |
+| `bytes` | `.bin` | `file://{date}/{session_id}/raw_data.bin` |
 
 ```python
 from testerkit.data.backends.parquet import load_file, is_file_reference
@@ -322,17 +315,16 @@ Through the Query API the same query reads the `measurements` view, where `chara
 
 ## Custom metadata
 
-Test code can add arbitrary run-level metadata via `run_context.set()`:
+`run_context.set()` stores run-level metadata on the run:
 
 ```python
 def test_example(run_context, psu, dmm, verify):
-    run_context.set("operator_badge", "EMP-12345")
     run_context.set("fixture_serial", "FIX-001")
-    run_context.set("ambient_temp", 23.5)
-    ...
 ```
 
-At rest, custom metadata is stored as a JSON blob in the Parquet **file-level metadata** under the key `custom_metadata` — not as a column in the row data. It is run-scoped (one blob per file, not one entry per measurement).
+At rest, custom metadata is a JSON blob in the Parquet **file-level metadata** under the key `custom_metadata` — not a column in the row data. One blob per file, written only when non-empty.
+
+The blob is captured once, from the run-start event, which pytest emits when the session-wide run fixture is set up, before the first test body runs. The `run_context` fixture itself depends on that fixture, so a `run_context.set()` call in a test body, or in any fixture that requests `run_context`, lands after the capture and does not reach the file. The pytest plugin has no other hook that fills the dict before the run starts, so pytest runs currently write no `custom_metadata` key.
 
 ## `inputs` / `outputs` EAV tables (query projection)
 
@@ -365,7 +357,7 @@ Querying these tables directly is rarely needed — use the [Query API](query-ap
 
 ### Projection tables are a normalized snowflake
 
-The query projection is a **snowflake**: each derived table (`runs`, `steps`, `vectors`, `measurements`, `inputs`, `outputs`, `instruments`) stores only its own grain's columns plus the foreign key to its parent. Run identity lives once in `runs`; step code/timing lives once in `steps`; the swept condition points live in `vectors`; the flat measurement fact and the `inputs`/`outputs` lanes carry only their payload plus the coordinate key that reaches their step/vector. The `measurements` / `steps` / `vectors` / `instruments` **views** JOIN back up the hierarchy to reconstruct the wide, denormalized row shape — so every query and its results are unchanged; only the storage underneath is normalized (no denormalized copy that can drift). This is a derived cache: it rebuilds from the parquet on boot, and its meta records the runs `schema_version` it was built with.
+The query projection is a **snowflake**: each derived table (`runs`, `steps`, `vectors`, `measurements`, `inputs`, `outputs`, `instruments`) stores only its own grain's columns plus the foreign key to its parent. Run identity lives once in `runs`; step code/timing lives once in `steps`; the swept condition points live in `vectors`; the flat measurement fact and the `inputs`/`outputs` lanes carry only their payload plus the coordinate key that reaches their step/vector. The `measurements` / `steps` / `vectors` / `instruments` **views** JOIN back up the hierarchy to reconstruct the wide, denormalized row shape — so every query and its results are unchanged; only the storage underneath is normalized (no denormalized copy that can drift). The projection is a persistent on-disk index, derived from the parquet files and reused on later starts when its recorded provenance (including the runs `schema_version` it was built with) matches; otherwise it is rebuilt.
 
 ## Outcome values
 
@@ -421,14 +413,14 @@ Beyond columns, each Parquet file carries metadata:
 | Key | Description |
 |-----|-------------|
 | `environment_json` | Full environment snapshot (Python version, OS, TesterKit version, top-level deps, lockfile hash) |
-| `custom_metadata` | Run-level custom metadata set via `run_context.set()`, serialized as a JSON object |
+| `custom_metadata` | Run-level custom metadata, serialized as a JSON object; present only when non-empty (see [Custom metadata](#custom-metadata)) |
 | `schema_version` | At-rest schema version (`"0.2"`) |
 
 ```python
 import pyarrow.parquet as pq
 from testerkit.environment import EnvironmentSnapshot
 
-pf = pq.ParquetFile("data/runs/2026-05-16/20260516T143025Z_a1b2c3d4_SN001.parquet")
+pf = pq.ParquetFile("data/runs/runs/2026-05-16/20260516T143025Z_a1b2c3d4_SN001.parquet")
 metadata = pf.schema_arrow.metadata
 env = EnvironmentSnapshot.model_validate_json(metadata[b"environment_json"])
 print(f"Python {env.python_version}, TesterKit {env.testerkit_version}")
@@ -443,7 +435,7 @@ When exporting runs to CSV or HDF5, input and output lane entries use `input_` /
 | `inputs` entry named `vin` | `input_vin` |
 | `outputs` entry named `v_rail` | `output_v_rail` |
 
-Run-level `custom_metadata` keys are also exported, each as a `custom_<key>` column (CSV).
+When a run has `custom_metadata`, each key is also exported as a `custom_<key>` column (CSV).
 
 ## Querying examples
 
@@ -470,7 +462,7 @@ df = con.execute("""
         m.outcome AS measurement_outcome,
         m.limit_low, m.limit_high, m.limit_nominal,
         m.uut_pin, m.instrument_role
-    FROM read_parquet('data/runs/2026-05-16/20260516T143025Z_a1b2c3d4_SN001.parquet') AS v,
+    FROM read_parquet('data/runs/runs/2026-05-16/20260516T143025Z_a1b2c3d4_SN001.parquet') AS v,
          UNNEST(v.measurements) AS t(m)
     WHERE v.record_type IN ('step', 'vector')
 """).df()
