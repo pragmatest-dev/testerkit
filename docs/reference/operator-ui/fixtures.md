@@ -57,14 +57,18 @@ to the Part), then a tab strip with three tabs:
 
 The Edit page carries the fixture's info fields (Fixture ID, Name,
 Part, Part Revision, Description) plus a **Pin Mappings** card where
-you manage connections. The Part is a dropdown. The UUT Pin and
+you manage connections. The Part is a dropdown. A fixture with no part
+shows the dropdown empty, and a fixture whose `part_id` or `part_family` names
+no part file shows that value in the dropdown anyway. The UUT Pin and
 Instrument Channel fields on each connection row are **free-text
 inputs**, not dropdowns sourced from the part pin map. The Instrument
 dropdown on each connection row pulls its options from the union of
 all stations' instruments in the project, so any instrument role
-declared anywhere is selectable. Connections are managed as rows —
+declared anywhere is selectable; an instrument a connection already uses
+stays in the list even when no station declares it. Connections are managed as rows —
 Add / Edit / Delete one at a time via per-row buttons and an Add
-Connection dialog.
+Connection dialog. The dialog asks for a connection name; the new row is
+saved under that name.
 
 Not every YAML field is editable here — `instrument_terminal`,
 `function`, `route`, `stations`, `uut_resource`, and `sites` are

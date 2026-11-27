@@ -90,8 +90,8 @@ value already in the file that is not in either list is kept and shown.
 The page keeps a station's `base:` line and writes a `base:` file sparse: the
 file keeps what it already held plus what the form changed. A role the variant
 did not write and you did not change stays inherited. A role you change is
-written whole, replacing the inherited one. A role you delete from the form is
-written as `<role>: null`, which removes it from the variant. Empty Location
+written whole, replacing the inherited one. The Edit page has no control for deleting
+a role; to drop an inherited role from a variant, write `<role>: null` for it in the YAML. Empty Location
 and Description fields are not written. `hostname` and `timezone` are not
 editable here; the page keeps their values when it saves, so set them in the
 YAML.

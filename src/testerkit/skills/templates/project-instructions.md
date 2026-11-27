@@ -104,10 +104,10 @@ you're asking for. Reach for:
 
 ## AI Agent Integration
 
-**Prefer CLI with `--json` for tool use** — all commands above accept `--json` for machine-readable output. This is more token-efficient and reliable than MCP for local operations.
+**Prefer CLI with `--json` for tool use** — `runs`, `validate`, `discover` and `metrics summary` accept `--json` for machine-readable output (`show` takes `-f json`; other commands have no JSON mode). This is more token-efficient and reliable than MCP for local operations.
 
 **MCP tools** (for remote/discovery use cases):
-- `testerkit_project` — CRUD on parts, stations, fixtures, instruments, profiles, catalog
+- `testerkit_project` — CRUD on stations, parts, fixtures, instruments and assets (list also takes `run`; save also takes `test`). Profiles and catalog entries are not `testerkit_project` types
 - `testerkit_schema` — JSON Schema for a YAML type (call before generating any YAML)
 - `testerkit_open` — URL to view/edit an entity in the browser
 - `testerkit_discover` — Discover instruments on VISA / NI / Serial / LXI buses

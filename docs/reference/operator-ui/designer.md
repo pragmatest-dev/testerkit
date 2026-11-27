@@ -22,13 +22,13 @@ always reflect the current graph state.
 | Part | Dropdown of every part in the project's `parts/` directory. Picking one loads the part's pin map onto the design surface and, if a matching fixture YAML already exists for the auto-generated fixture ID, loads its connections too. |
 | Station | Dropdown of every station in the project's `stations/` directory. Picking one loads the station's instruments + channels into the right-side pool of wiring targets. |
 | Load Fixture | Opens a dialog listing every fixture in `fixtures/`. Pick one and the designer replaces the current connections with that fixture's. |
-| Add Instrument | Opens a dialog to add an instrument to the current station definition. Fields: Instrument Type (optional dropdown from the project catalog — selecting one pre-fills channel names from the type's capability spec), Role Name (e.g. `dmm`, `psu`), Driver (e.g. `examples.drivers.DMM`), Channels (comma-separated). |
+| Add Instrument | Opens a dialog to add an instrument to this designer view only; the dialog says so, and the station file is not changed. Fields: Instrument Type (optional dropdown from the project catalog — selecting one pre-fills the channel names from the catalog entry's channels and carries its capabilities), Role Name (e.g. `dmm`, `psu`), Driver (e.g. `examples.drivers.DMM`), Channels (comma-separated). The instrument is gone when the page reloads. |
 
 ## ID bar
 
 | Field | Purpose |
 |---|---|
-| System ID | Name of the design. Picking a part fills it with `<part_id>_system`. Auto-save needs it set, and the page URL carries it as `station=`. It is not written to the fixture file or to any station file. |
+| System ID | Name of the design. Picking a part fills it with `<part_id>_system`. Auto-save needs it set. It is not written to the fixture file or to any station file, and it is not what the URL's `station=` carries (that is the station chosen in the Station dropdown). |
 | Fixture ID | Identifier for the fixture YAML the designer writes on auto-save. |
 
 **Auto-save** writes `fixtures/<fixture_id>.yaml` whenever both IDs
@@ -82,7 +82,7 @@ to begin."
 
 ## Bottom tabs
 
-Three tabs share the panel below the graph; they always reflect the
+Two tabs (Connections and YAML Preview) share the panel below the graph; they always reflect the
 current graph state.
 
 ### Connections tab
@@ -105,10 +105,12 @@ yet. Wire pins to instrument channels above."
 
 ### YAML Preview tab
 
-A live YAML preview of the **fixture** document — the file that
-gets auto-saved to `fixtures/<fixture_id>.yaml`. Cross-check this
+A live YAML preview of the fixture data the designer saves to
+`fixtures/<fixture_id>.yaml`. The preview groups it under two top-level keys,
+`fixture:` (name, part) and `connections:`; the saved file puts `name`,
+`part_id` and `connections` at the top level, with no `fixture:` wrapper. Cross-check this
 against the [Fixture YAML schema](../configuration.md#fixture-yaml)
-to confirm the shape before you depend on the fixture in a run. Auto-save changes only `name`, `part_id` and `connections`; `stations:`, `uut_resource:` and any other lines in the file stay.
+to confirm the shape before you depend on the fixture in a run. Auto-save changes only `name`, `part_id` and `connections`; `stations:`, `uut_resource:` and any other lines in the file stay. The saved `name` is the loaded fixture's own name (a new fixture gets one derived from its Fixture ID), and each connection keeps the `description`, `function` and `route` it already had.
 
 When the fixture has no connections, the tab shows: "No connections
 to preview."
@@ -122,7 +124,7 @@ the current state is bookmarkable.
 | Parameter | Pre-fills |
 |---|---|
 | `part` | The Part dropdown — `?part=<id>` |
-| `station` | The Station dropdown — `?station=<id>` |
+| `station` | The Station dropdown — `?station=<id>`. Reloading a bookmarked URL restores the station it names. |
 | `fixture` | Loads an existing fixture by ID — `?fixture=<id>` |
 
 ## Underlying data

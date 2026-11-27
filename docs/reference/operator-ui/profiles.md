@@ -53,11 +53,11 @@ profile's name appears as a primary badge (not a link). The card carries a note:
 
 The Inheritance card is omitted when the profile has no `extends:` set.
 
-**Resolved YAML card** — displays the profile's merged configuration as YAML in a
-code block. It shows the profile's configuration after its parent profiles are
-merged in — values inherited from a parent that this profile didn't override appear
-here as if declared locally. The YAML is read-only; edits require changing the source
-file directly.
+**Resolved YAML card** — displays the profile's own configuration as YAML in a
+code block: the fields this profile's file sets, as loaded. It does not merge in
+the parent profiles; a value inherited from a parent does not appear here (open
+the parent's page to read it). The YAML is read-only; edits require changing the
+source file directly.
 
 ### Launch shortcut
 
@@ -81,8 +81,8 @@ Profiles are loaded by merging two sources at server start:
 2. Any `profiles/*.yaml` files in the project root (loaded by filename stem).
 
 A name collision between an inline entry and a file raises an error at load time.
-The detail page's Resolved YAML reflects this merged state — the same config the
-session resolver acts on at runtime.
+The detail page shows each profile as loaded from its own entry or file; the
+`extends:` chain is applied only when a session selects the profile.
 
 For the full schema of a profile block, see
 [Configuration reference → Profile blocks](../configuration.md#profile-blocks-under-profiles).

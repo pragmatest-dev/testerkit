@@ -14,7 +14,7 @@ change (edit the sidecar or the test).
 ## 1. Write the profile
 
 `profiles/<name>.yaml` — same field vocabulary as a sidecar (`limits`,
-`sweeps`, `mocks`, `specs`, `connections`, `retry`, `prompts`; see
+`sweeps`, `mocks`, `characteristics`, `connections`, `retry`, `prompts`; see
 `testerkit-tests`), plus profile-only `description` / `facets` / `extends`:
 
 ```yaml
@@ -46,7 +46,7 @@ Every facet key any profile declares gets an auto-synthesized
 
 ```bash
 pytest --test-phase=production         # facet query
-pytest --test-phase=characterization --part=tps54302   # two facets
+pytest --test-phase=characterization --variant=tps54302   # two facets
 pytest --test-profile=production       # name-based escape hatch
 pytest                                  # no profile → baseline
 ```
@@ -59,7 +59,7 @@ must cross-check against that profile's declared facets.
 ## 3. Share a base with `extends`
 
 ```yaml
-# profiles/power_family.yaml — parent; no facets, so unselectable directly
+# profiles/power_family.yaml — parent; no facets, so no facet flag selects it
 tests:
   TestRails.test_rail:
     limits:
@@ -68,7 +68,7 @@ tests:
 
 ```yaml
 # profiles/production-tps54302.yaml — child
-facets: {test_phase: production, part: tps54302}
+facets: {test_phase: production, variant: tps54302}
 extends: power_family
 tests:
   TestRails.test_rail:

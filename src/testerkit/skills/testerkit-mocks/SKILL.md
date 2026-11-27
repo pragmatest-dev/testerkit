@@ -106,9 +106,10 @@ verbatim to `unittest.mock.patch.object` (`return_value`, `side_effect`,
 `dmm` resolved to a real driver or a station-level mock — `testerkit_mocks`
 patches the object the fixture already produced.
 
-A `target` naming a fixture that isn't in the test's signature warns and
-is skipped — it does not fail the run. A `target` with no `.` raises at
-load time.
+The fixture named in `target` need not be in the test's signature; any
+fixture pytest can resolve for that test works (a station role such as
+`dmm` included). A `target` naming a fixture that does not exist warns and is
+skipped — it does not fail the run. A `target` with no `.` raises at load time.
 
 ## Cascade
 
@@ -127,8 +128,10 @@ profile can swap mock values per test phase.
 - **`testerkit_mocks` on top** — needed the moment a test asserts on a
   specific value (`verify("vout", 3.31, ...)`), or you want a value that
   differs between two tests sharing the same station.
-- **Real hardware, no flags** — `mock_config:`/`testerkit_mocks` are inert;
-  `dmm` resolves to the real driver.
+- **Real hardware, no flags** — `mock_config:` is inert and `dmm` resolves
+  to the real driver. `testerkit_mocks` is not inert: it still patches the
+  attribute on the real driver object, so remove the markers and sidecar
+  `mocks:` entries before a hardware run.
 
 ## Run it
 
