@@ -135,6 +135,15 @@ class TestParamsAndSweeps:
         assert "vin" in msg
         assert "more than one sweep layer" in msg
 
+    def test_same_key_in_two_sequence_sweep_layers_fails(self):
+        msg = _fail(
+            SequenceConfig,
+            {"id": "s", "params": {"vin": 5.0}, "sweeps": [{"vin": [1, 2]}, {"vin": [3, 4]}]},
+        )
+        assert "the sequence" in msg
+        assert "vin" in msg
+        assert "more than one sweep layer" in msg
+
     def test_distinct_keys_across_sweep_layers_pass(self):
         _step(sweeps=[{"vin": [1, 2]}, {"load": [3, 4]}])
 

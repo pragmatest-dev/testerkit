@@ -94,7 +94,7 @@ def _check_fields(data: Any, *, old_keys: dict[str, str], step_level: bool) -> N
         )
     params = data.get("params")
     sweeps = data.get("sweeps")
-    if step_level and isinstance(sweeps, list):
+    if isinstance(sweeps, list):
         seen: set[str] = set()
         repeated: set[str] = set()
         for layer in sweeps:
@@ -103,9 +103,10 @@ def _check_fields(data: Any, *, old_keys: dict[str, str], step_level: bool) -> N
                 seen |= layer.keys()
         if repeated:
             names = ", ".join(sorted(repeated))
+            where = f"step {data.get('name')!r}" if step_level else "the sequence"
             raise ConfigError(
                 field="sweeps",
-                problem=(f"step {data.get('name')!r}: {names} is in more than one sweep layer"),
+                problem=f"{where}: {names} is in more than one sweep layer",
                 fix="name each key in one layer only; keys that step together share a layer",
             )
     if step_level and isinstance(params, dict) and isinstance(sweeps, list):
