@@ -74,9 +74,8 @@ testerkit station init          # interactive: discovers, then prompts for a rol
 `testerkit discover` is read-only. `testerkit station init` walks each discovered
 instrument, asks for a role, and writes `stations/<id>.yaml` (each role has
 `type` = the role you typed, `resource_name`, and `driver` when you gave one) plus
-one asset file per instrument, `assets/<role>_<serial>.yaml`. An asset attaches
-to a role only when the file is named after the role: rename it to
-`assets/<role>.yaml` and delete its `id:` line. `init` writes no `mock_config:`;
+one asset file per instrument, `assets/<role>.yaml`, so it attaches to that
+role. `init` writes no `mock_config:`;
 add it before a `--mock-instruments` run needs values. The new file is a second
 station definition, so pass `--station <id>` afterwards.
 

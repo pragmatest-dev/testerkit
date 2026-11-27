@@ -49,7 +49,8 @@ empty-state card explaining the entity and offering a Create Station button.
 
 ## Detail — `/stations/{id}`
 
-A Station Information card with Back and Edit buttons (no Delete) and the
+A Station Information card with Back and Edit buttons (no Delete), a badge
+with the station's last run time (or "No runs from this station yet"), and the
 fields Station ID, Name, Location, Base and Description. Below it a tab strip
 with three tabs, and a **Start Test** button that opens
 [Launch Test](launch.md) with this station selected.
@@ -104,8 +105,7 @@ duplicate is refused; Name is required. Its Add Instrument dialog has Name,
 Type, Definition, Resource name, Serial number and Mocked; it has no Driver
 field, so add the driver on the Edit page. A role needs a Resource name
 or Mocked ticked; a role with neither fails validation when you click Create
-Station, and the station file has already been created by then, without
-roles. After creation, the page redirects to `/stations/{id}`.
+Station, and a failed role creates no station file. After creation, the page redirects to `/stations/{id}`.
 
 ## Underlying data
 

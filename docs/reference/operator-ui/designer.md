@@ -108,7 +108,7 @@ yet. Wire pins to instrument channels above."
 A live YAML preview of the **fixture** document — the file that
 gets auto-saved to `fixtures/<fixture_id>.yaml`. Cross-check this
 against the [Fixture YAML schema](../configuration.md#fixture-yaml)
-to confirm the shape before you depend on the fixture in a run. The designer writes only `name`, `part_id` and `connections`, so a fixture file that has `stations:`, `uut_resource:` or `sites:` lines loses them when the designer auto-saves over it.
+to confirm the shape before you depend on the fixture in a run. Auto-save changes only `name`, `part_id` and `connections`; `stations:`, `uut_resource:` and any other lines in the file stay.
 
 When the fixture has no connections, the tab shows: "No connections
 to preview."
