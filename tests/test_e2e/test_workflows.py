@@ -20,6 +20,8 @@ from pathlib import Path
 import pytest
 import yaml
 
+pytestmark = pytest.mark.usefixtures("stop_scratch_project_daemons")
+
 _TESTERKIT_BIN = shutil.which("testerkit") or "testerkit"
 _PYTEST_BIN = shutil.which("pytest") or "pytest"
 

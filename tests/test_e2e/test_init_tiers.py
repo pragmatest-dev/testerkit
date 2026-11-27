@@ -14,22 +14,19 @@ from __future__ import annotations
 import os
 import subprocess
 import sys
-from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
 
 from testerkit.init import init_project
-from tests.conftest import _stop_scratch_daemons
 
 
 @pytest.fixture
-def scaffold(tmp_path: Path) -> Iterator[Path]:
-    """A fresh project directory; stops any store daemon started inside it."""
+def scaffold(tmp_path: Path, stop_scratch_project_daemons: None) -> Path:
+    """A fresh project directory; daemons started inside it stop at teardown."""
     project = tmp_path / "proj"
     project.mkdir()
-    yield project
-    _stop_scratch_daemons(project / "data")
+    return project
 
 
 def _run_pytest(cwd: Path, home: Path) -> subprocess.CompletedProcess[str]:

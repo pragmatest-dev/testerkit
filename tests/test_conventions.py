@@ -338,3 +338,34 @@ def test_inflight_schemas_carry_materialized_data_columns():
             "Inflight overlay drifted from what a live run needs to render "
             "correctly:\n  " + "\n  ".join(problems)
         )
+
+
+_SCAFFOLD_RUNNERS = re.compile(r"\binit_project\(|which\(\"testerkit\"\)")
+_RUNS_TESTERKIT = re.compile(r"subprocess\.run|sys\.executable")
+
+
+def test_scaffolding_tests_stop_their_daemons():
+    """A test file that scaffolds a project and runs it must use the cleanup fixture.
+
+    Scaffolds write ``data_dir: data``, so running ``pytest`` or a
+    ``testerkit`` command inside one spawns store daemons that nothing
+    else stops (they outlive the test and pile up against WSL's pids
+    cgroup). Any file that scaffolds (``init_project(``, or drives the
+    ``testerkit`` binary, whose ``init`` scaffolds) and also launches a
+    subprocess must reference the ``stop_scratch_project_daemons``
+    fixture from ``tests/conftest.py``.
+    """
+    offenders = [
+        path.relative_to(_REPO_ROOT)
+        for path in _iter_test_files()
+        if (text := path.read_text())
+        and _SCAFFOLD_RUNNERS.search(text)
+        and _RUNS_TESTERKIT.search(text)
+        and "stop_scratch_project_daemons" not in text
+    ]
+    if offenders:
+        pytest.fail(
+            "These test files scaffold a project and run it in a subprocess "
+            "without the ``stop_scratch_project_daemons`` fixture "
+            "(tests/conftest.py), so their daemons leak:\n" + "\n".join(f"  {p}" for p in offenders)
+        )

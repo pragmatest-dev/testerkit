@@ -22,6 +22,7 @@ pytest = no per-test daemon spawning.
 import os
 import shutil
 import signal
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -89,6 +90,20 @@ def _stop_scratch_daemons(data_dir: Path) -> None:
             os.kill(pid, signal.SIGTERM)
         except (ValueError, OSError):
             pass
+
+
+@pytest.fixture
+def stop_scratch_project_daemons(tmp_path: Path) -> Iterator[None]:
+    """Stop store daemons that a scaffolded project under ``tmp_path`` started.
+
+    Scaffolds write ``data_dir: data``, so running ``pytest`` or a
+    ``testerkit`` store command inside one spawns daemons bound to that
+    project's data dir, and nothing else ever stops them. Tests that
+    scaffold a project into ``tmp_path`` and run TesterKit in it use this
+    fixture (enforced by ``tests/test_conventions.py``).
+    """
+    yield
+    _stop_scratch_daemons(tmp_path)
 
 
 @pytest.fixture(scope="session", autouse=True)
