@@ -168,7 +168,8 @@ Large test environments may have multiple stations:
 
 ```
 stations/
-├── _base.yaml           # Station type definitions
+├── types/
+│   └── voltage_tester.yaml  # Station type definition
 ├── bench_1.yaml         # Production bench 1
 ├── bench_2.yaml         # Production bench 2
 ├── debug_bench.yaml     # Debug station

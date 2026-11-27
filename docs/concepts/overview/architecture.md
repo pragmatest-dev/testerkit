@@ -80,7 +80,7 @@ What the UUT is, what its measurable characteristics are, and how spec bands att
 
 ```mermaid
 erDiagram
-    Part {
+    PartDefinition {
         id string PK
         name string
         revision string
@@ -109,8 +109,8 @@ erDiagram
         resolution ResolutionSpec
     }
 
-    Part ||--o{ Pin : "pins[]"
-    Part ||--o{ Characteristic : "characteristics[]"
+    PartDefinition ||--o{ Pin : "pins[]"
+    PartDefinition ||--o{ Characteristic : "characteristics[]"
     Characteristic ||--o{ SpecBand : "bands[]"
 ```
 
@@ -124,7 +124,7 @@ erDiagram
         id string PK
         description string
     }
-    Station {
+    StationDefinition {
         id string PK
         station_type string FK
         location string
@@ -146,7 +146,7 @@ erDiagram
         controls dict
         attributes dict
     }
-    Fixture {
+    FixtureDefinition {
         id string PK
         part_id string FK
     }
@@ -171,10 +171,10 @@ erDiagram
         role string
     }
 
-    StationType ||--o{ Station : "deployed as"
-    Station ||--o{ StationInstrumentConfig : "instruments{}"
+    StationType ||--o{ StationDefinition : "deployed as"
+    StationDefinition ||--o{ StationInstrumentConfig : "instruments{}"
     StationInstrumentConfig ||--o{ Capability : "capabilities[]"
-    Fixture ||--o{ FixtureConnection : "connections[]"
+    FixtureDefinition ||--o{ FixtureConnection : "connections[]"
     FixtureConnection }o--|| Pin : "uut_pin →"
     FixtureConnection }o--|| StationInstrumentConfig : "instrument →"
     Characteristic ||--|| Capability : "matches (direction-flipped)"
@@ -214,8 +214,13 @@ erDiagram
     TestRun {
         id uuid PK
         started_at datetime
-        uut_serial_number string FK
+        uut UUT
         station_definition string FK
+        outcome enum
+    }
+    TestStep {
+        id uuid PK
+        name string
         outcome enum
     }
     TestVector {
@@ -230,27 +235,30 @@ erDiagram
         unit string
         outcome enum
     }
-    Part {
+    PartDefinition {
         id string PK
     }
-    Station {
+    StationDefinition {
         id string PK
     }
 
     SidecarConfig ||--o{ TestEntry : "tests{}"
-    UUT }o--|| Part : "instance of"
+    UUT }o--|| PartDefinition : "instance of"
     TestRun }o--|| UUT : "for UUT"
-    TestRun }o--|| Station : "on station"
-    TestRun ||--o{ TestVector : "vectors[]"
+    TestRun }o--|| StationDefinition : "on station"
+    TestRun ||--o{ TestStep : "steps[]"
+    TestStep ||--o{ TestVector : "vectors[]"
     TestVector ||--o{ Measurement : "measurements[]"
 ```
 
 ## Type vs Instance
 
+In every `*Definition` entity below, `id` is the YAML file name; an `id:` key inside the file is an error.
+
 | Concept | Type (YAML Definition) | Instance (Runtime) |
 |---------|------------------------|-------------------|
 | What to test | `PartDefinition` | `UUT` |
-| Where to test | `StationType` | `StationDefinition` |
+| Where to test | `StationType` | `StationDefinition` (the concrete station's YAML) |
 | What to run | `SidecarConfig` (file scope) + pytest collection | `TestRun` |
 | Single iteration | `TestEntry` (per-method scope) | `TestVector` |
 | Expected value | [`Limit`](../../reference/data/models.md#model-limit) / [`SpecBand`](../../reference/data/models.md#model-specband) | [`Measurement`](../../reference/data/models.md#model-measurement) |
