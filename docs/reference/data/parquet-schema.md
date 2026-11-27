@@ -12,14 +12,14 @@ Each TesterKit run produces **one Parquet file**. The file has two layers: the a
 
 **Query projection.** The [Query API](query-api.md) UNNESTs the nested measurements from **both step and vector rows** into the `measurements` view, one row per measurement. That view has no `record_type` column: it is its own view, and you query it by name (`SELECT ... FROM measurements`). The `record_type` discriminator exists only in the at-rest file. The `inputs` / `outputs` lanes (from either row type) are also projected into two separate EAV tables, `inputs` and `outputs` (the table name IS the role — no `role` column), for query-time access. Query output shape is byte-stable regardless of at-rest format changes.
 
-**Run identity lives once.** The query projection's derived tables each carry only their own grain's columns plus a `run_id` foreign key — run identity (UUT / station / part / project / git / environment context) lives once, in the `runs` table, and the `measurements` and `instruments` views join it back in; the `steps` and `vectors` views join only a few run fields. Reads always see the same full column set as before; only the storage underneath is normalized.
+**Run identity lives once.** The query projection's derived tables each carry only their own grain's columns plus a `run_id` foreign key — run identity (UUT / station / part / project / git / environment context) lives once, in the `runs` table, the `measurements` view joins the full run identity back in, the `instruments` view joins a subset (session, run start/end/outcome, UUT serial and part number, part and station definition, station hostname, project, operator name), and the `steps` and `vectors` views join only a few run fields. Reads always see the same full column set as before; only the storage underneath is normalized.
 
 This page mirrors the canonical at-rest schema; the column names and types here match what `read_parquet` returns.
 
 ## File layout
 
 ```
-<data_dir>/runs/runs/{date}/                # pytest runs
+<data_dir>/runs/runs/{date}/                # runs written from events (pytest runs)
 ├── {timestamp}_{run_id8}_{serial}.parquet  # Run + step + vector rows; measurements nested in the step or vector row that owns them
 └── {timestamp}_{run_id8}.parquet           # Same shape, no UUT serial (dev runs)
 
@@ -68,7 +68,7 @@ To list steps: `WHERE record_type = 'step'`. To list vectors: `WHERE record_type
 | `step_ended_at` | timestamp[us, UTC] | Step end |
 | `step_target` | string | What the step runs. For a `test` step, the pytest node id (`tests/test_power.py::TestPower::test_efficiency`); for a `sequence` step, the test class's node id |
 | `step_type` | string | `test` for a test function; `sequence` for a test class's group row |
-| `step_markers` | string | Names of the markers on the step, sorted and comma-joined |
+| `step_markers` | string | Names of the markers on the test, sorted and comma-joined; includes class- and module-level markers; `NULL` when there are none and always `NULL` on `sequence` (class) rows |
 | `step_retry` | int64 | 0-based step retry counter (0 = first execution); a step retry makes a new step row |
 | `vector_index` | int64 | Position in the loop; **NULL on run and step rows**, 0..N on vector rows. For a class-level sweep combined with a method-level sweep it counts across the whole expansion; in a `vectors` fixture loop it restarts for each outer iteration |
 | `vector_outer_index` | int64 | The enclosing parent-loop iteration a nested step/vector ran under; NULL when not nested |
@@ -158,7 +158,7 @@ Instrument identity and calibration traceability for the run, captured from the 
 | `cal_source` | string | Where the calibration data came from. Not filled yet; always NULL |
 | `connected` | bool | `false` after the run-start event, `true` once the instrument has connected; takes the latest event's value |
 
-Each role has exactly one entry; for every field the latest non-empty value wins.
+Each role has exactly one entry; for every text field the latest non-empty value wins.
 
 For real hardware, identity comes from `*IDN?` at session start. For mock instruments, identity comes from the instrument YAML configs.
 
@@ -357,7 +357,7 @@ Querying these tables directly is rarely needed — use the [Query API](query-ap
 
 ### Projection tables are a normalized snowflake
 
-The query projection is a **snowflake**: each derived table (`runs`, `steps`, `vectors`, `measurements`, `inputs`, `outputs`, `instruments`) stores only its own grain's columns plus the foreign key to its parent. Run identity lives once in `runs`; step code/timing lives once in `steps`; the swept condition points live in `vectors`; the flat measurement fact and the `inputs`/`outputs` lanes carry only their payload plus the coordinate key that reaches their step/vector. The `measurements` / `steps` / `vectors` / `instruments` **views** JOIN back up the hierarchy to reconstruct the wide, denormalized row shape — so every query and its results are unchanged; only the storage underneath is normalized (no denormalized copy that can drift). The projection is a persistent on-disk index, derived from the parquet files and reused on later starts when its recorded provenance (including the runs `schema_version` it was built with) matches; otherwise it is rebuilt.
+The query projection is a **snowflake**: each derived table (`runs`, `steps`, `vectors`, `measurements`, `inputs`, `outputs`, `instruments`) stores only its own grain's columns plus the foreign key to its parent. Run identity lives once in `runs`; step code/timing lives once in `steps`; the swept condition points live in `vectors`; the flat measurement fact and the `inputs`/`outputs` lanes carry only their payload plus the coordinate key that reaches their step/vector. The **views** JOIN back up the hierarchy: `measurements` rebuilds the wide, denormalized row shape with the full run identity; `instruments` adds a subset of run fields; `steps` and `vectors` add only a few. The storage underneath stays normalized (no denormalized copy that can drift). The projection is a persistent on-disk index, derived from the parquet files and reused on later starts when its recorded provenance (including the runs `schema_version` it was built with) matches; otherwise it is rebuilt.
 
 ## Outcome values
 
