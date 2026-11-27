@@ -10,6 +10,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from testerkit.models.names_and_units import get_names_and_units
+
 # =============================================================================
 # Forward registries: enum_value → metadata
 # =============================================================================
@@ -494,260 +496,246 @@ MEASUREMENT_FUNCTION_META: dict[str, dict] = {
 }
 
 
-CONDITION_KEY_META: dict[str, dict] = {
+_CONDITION_KEY_DETAILS: dict[str, dict] = {
     "frequency": {
         "abbreviations": ["freq", "f", "Hz"],
         "name": "Signal frequency",
-        "unit": "Hz",
         "ivi_equivalent": "ac_min_freq/ac_max_freq",
         "instrument_classes": ["dmm", "scope", "counter", "fgen", "lcr", "rf"],
     },
     "temperature": {
         "abbreviations": ["temp", "T", "degC", "°C"],
         "name": "Operating temperature",
-        "unit": "°C",
         "ivi_equivalent": "",
         "instrument_classes": ["all"],
     },
     "humidity": {
         "abbreviations": ["RH", "humid"],
         "name": "Relative humidity",
-        "unit": "%RH",
         "ivi_equivalent": "",
         "instrument_classes": ["all"],
     },
     "calibration_interval": {
         "abbreviations": ["cal", "cal interval", "tcal"],
         "name": "Calibration interval",
-        "unit": "days",
         "ivi_equivalent": "",
         "instrument_classes": ["all"],
     },
     "nplc": {
         "abbreviations": ["NPLC", "PLC", "integration time"],
         "name": "Power line cycles",
-        "unit": "PLC",
         "ivi_equivalent": "aperture_time",
         "instrument_classes": ["dmm", "smu", "daq"],
     },
     "auto_zero": {
         "abbreviations": ["AZ", "autozero", "auto-zero"],
         "name": "Auto-zero mode",
-        "unit": "",
         "ivi_equivalent": "auto_zero",
         "instrument_classes": ["dmm"],
     },
     "coupling": {
         "abbreviations": ["AC/DC", "coupling mode"],
         "name": "Input coupling",
-        "unit": "",
         "ivi_equivalent": "",
         "instrument_classes": ["scope", "dmm", "lcr"],
     },
     "impedance": {
         "abbreviations": ["Zin", "input impedance", "50ohm", "1Mohm"],
         "name": "Input impedance",
-        "unit": "Ω",
         "ivi_equivalent": "input_impedance",
         "instrument_classes": ["scope", "dmm", "counter"],
     },
     "sense_mode": {
         "abbreviations": ["2W", "4W", "local", "remote", "Kelvin sense"],
         "name": "Sense mode",
-        "unit": "",
         "ivi_equivalent": "",
         "instrument_classes": ["psu", "smu", "dmm"],
     },
     "sample_rate": {
         "abbreviations": ["SR", "Sa/s", "sample rate", "sampling"],
         "name": "Sample rate",
-        "unit": "Sa/s",
         "ivi_equivalent": "",
         "instrument_classes": ["scope", "digitizer", "daq"],
     },
     "bandwidth": {
         "abbreviations": ["BW", "bandwidth", "3dB"],
         "name": "Measurement bandwidth",
-        "unit": "Hz",
         "ivi_equivalent": "",
         "instrument_classes": ["scope", "lockin", "spectrum_analyzer"],
     },
     "filter": {
         "abbreviations": ["FIL", "filter", "digital filter"],
         "name": "Filter setting",
-        "unit": "",
         "ivi_equivalent": "",
         "instrument_classes": ["dmm", "scope", "lockin", "lcr"],
     },
     "gate_time": {
         "abbreviations": ["gate", "gate time", "tgate"],
         "name": "Gate time",
-        "unit": "s",
         "ivi_equivalent": "",
         "instrument_classes": ["counter", "lockin"],
     },
     "acquisition_mode": {
         "abbreviations": ["acq", "acquisition", "normal", "average", "peak detect", "hi-res"],
         "name": "Acquisition mode",
-        "unit": "",
         "ivi_equivalent": "",
         "instrument_classes": ["scope", "digitizer"],
     },
     "time_constant": {
         "abbreviations": ["tau", "τ", "time constant", "TC"],
         "name": "Time constant",
-        "unit": "s",
         "ivi_equivalent": "",
         "instrument_classes": ["lockin", "temp_controller"],
     },
     "signal_level": {
         "abbreviations": ["level", "signal level", "test level"],
         "name": "Signal level",
-        "unit": "",
         "ivi_equivalent": "",
         "instrument_classes": ["lcr", "rf"],
     },
     "crest_factor": {
         "abbreviations": ["CF", "crest factor", "peak/RMS"],
         "name": "Crest factor",
-        "unit": "",
         "ivi_equivalent": "",
         "instrument_classes": ["dmm", "power_analyzer"],
     },
     "load": {
         "abbreviations": ["load", "Iload", "output load"],
         "name": "Output load",
-        "unit": "A",
         "ivi_equivalent": "",
         "instrument_classes": ["psu", "eload"],
     },
     "input_voltage": {
         "abbreviations": ["Vin", "input voltage", "line voltage", "mains"],
         "name": "Input voltage",
-        "unit": "V",
         "ivi_equivalent": "",
         "instrument_classes": ["psu", "ac_source"],
     },
     "voltage": {
         "abbreviations": ["V", "voltage", "operating voltage"],
         "name": "Operating voltage",
-        "unit": "V",
         "ivi_equivalent": "",
         "instrument_classes": ["psu", "smu", "eload"],
     },
     "current": {
         "abbreviations": ["I", "A", "current", "operating current"],
         "name": "Operating current",
-        "unit": "A",
         "ivi_equivalent": "",
         "instrument_classes": ["psu", "smu", "eload"],
     },
     "duty_cycle": {
         "abbreviations": ["DC", "duty", "duty cycle"],
         "name": "Duty cycle",
-        "unit": "%",
         "ivi_equivalent": "",
         "instrument_classes": ["fgen", "psu"],
     },
     "slew_rate": {
         "abbreviations": ["SR", "slew", "slew rate", "dV/dt"],
         "name": "Slew rate",
-        "unit": "V/s",
         "ivi_equivalent": "",
         "instrument_classes": ["psu", "fgen"],
     },
     "settling_time": {
         "abbreviations": ["ts", "settling", "settling time"],
         "name": "Settling time",
-        "unit": "s",
         "ivi_equivalent": "",
         "instrument_classes": ["psu", "smu", "temp_controller"],
     },
     "sensor": {
         "abbreviations": ["sensor", "probe type", "detector"],
         "name": "Sensor type",
-        "unit": "",
         "ivi_equivalent": "",
         "instrument_classes": ["temp_controller", "optical_power_meter", "gaussmeter"],
     },
     "wavelength": {
         "abbreviations": ["WL", "lambda", "λ", "nm"],
         "name": "Optical wavelength",
-        "unit": "nm",
         "ivi_equivalent": "",
         "instrument_classes": ["optical_power_meter", "optical_wavelength_meter"],
     },
     "offset": {
         "abbreviations": ["offset", "DC offset", "freq offset"],
         "name": "Offset",
-        "unit": "",
         "ivi_equivalent": "",
         "instrument_classes": ["fgen", "spectrum_analyzer"],
     },
     "carrier_frequency": {
         "abbreviations": ["carrier", "fc"],
         "name": "Carrier frequency",
-        "unit": "Hz",
         "ivi_equivalent": "",
         "instrument_classes": ["rf", "fgen", "spectrum_analyzer"],
     },
     "offset_frequency": {
         "abbreviations": ["offset_freq", "foffset"],
         "name": "Offset frequency",
-        "unit": "Hz",
         "ivi_equivalent": "",
         "instrument_classes": ["rf", "spectrum_analyzer"],
     },
     "resistance": {
         "abbreviations": ["R", "ohms"],
         "name": "Resistance",
-        "unit": "ohm",
         "ivi_equivalent": "",
         "instrument_classes": ["dmm", "lcr"],
     },
     "resistance_range": {
         "abbreviations": ["R range"],
         "name": "Resistance range",
-        "unit": "ohm",
         "ivi_equivalent": "range",
         "instrument_classes": ["dmm"],
     },
     "current_range": {
         "abbreviations": ["I range"],
         "name": "Current range",
-        "unit": "A",
         "ivi_equivalent": "range",
         "instrument_classes": ["dmm", "smu"],
     },
     "voltage_range": {
         "abbreviations": ["V range"],
         "name": "Voltage range",
-        "unit": "V",
         "ivi_equivalent": "range",
         "instrument_classes": ["dmm", "smu"],
     },
     "input_range": {
         "abbreviations": ["in range"],
         "name": "Input range",
-        "unit": "V",
         "ivi_equivalent": "range",
         "instrument_classes": ["scope", "dmm"],
     },
     "output_range": {
         "abbreviations": ["out range"],
         "name": "Output range",
-        "unit": "V",
         "ivi_equivalent": "range",
         "instrument_classes": ["psu", "fgen", "smu"],
     },
     "capacitance_range": {
         "abbreviations": ["C range"],
         "name": "Capacitance range",
-        "unit": "F",
         "ivi_equivalent": "range",
         "instrument_classes": ["dmm", "lcr"],
     },
 }
+
+
+def _condition_key_meta() -> dict[str, dict]:
+    """The metadata per condition key: the names-and-units file's unit and synonyms.
+
+    Each shipped dimension's standard unit (``""`` for a named-settings dimension) and its
+    shipped synonyms are read from the file; the name, abbreviations, IVI equivalent and
+    instrument classes come from the table above.
+    """
+    names = get_names_and_units()
+    meta: dict[str, dict] = {}
+    for value, dimension in names.dimensions.items():
+        details = _CONDITION_KEY_DETAILS[value]
+        abbreviations = list(details["abbreviations"])
+        for synonym, owner in names.synonym_index.items():
+            if owner == value and synonym not in abbreviations:
+                abbreviations.append(synonym)
+        meta[value] = {**details, "abbreviations": abbreviations, "unit": dimension.unit or ""}
+    return meta
+
+
+CONDITION_KEY_META: dict[str, dict] = _condition_key_meta()
 
 
 # =============================================================================

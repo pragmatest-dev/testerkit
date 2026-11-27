@@ -100,7 +100,7 @@ def test_partial_overlap_is_a_load_error_naming_the_rows() -> None:
             _row({"temperature": {"low": 25, "high": 75}}),
         )
     text = str(caught.value)
-    assert "bands[0] and bands[1] overlap on temperature" in text
+    assert "bands[0] and bands[1] overlap at temperature between 25 and 50" in text
     assert "wholly inside" in text
 
 
@@ -140,11 +140,6 @@ def test_overlap_is_compared_in_the_standard_unit() -> None:
 def test_disjoint_rows_and_rows_on_different_names_that_cannot_meet() -> None:
     _char(_row({"temperature": 25}), _row({"temperature": 85}))
     _char(_row({"temperature": 25, "load": 0.1}), _row({"temperature": 25, "load": 1.0}))
-
-
-def test_an_unknown_when_name_is_a_load_error() -> None:
-    with pytest.raises(ValidationError, match="'rail_state' is not a known dimension"):
-        _char(_row({"rail_state": 1}))
 
 
 def test_a_known_dimension_with_no_sibling_is_accepted() -> None:

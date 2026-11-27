@@ -28,9 +28,10 @@ from decimal import Decimal
 from enum import StrEnum
 from typing import Any, Protocol, Self, TypeAlias, TypeVar
 
-from pydantic import BaseModel, Field, TypeAdapter, computed_field, model_validator
+from pydantic import BaseModel, Field, computed_field, field_validator, model_validator
 
-from testerkit.config_errors import ConfigError, did_you_mean
+from testerkit.config_errors import ConfigError
+from testerkit.models.bounds import COMPARATOR_CHECKS, check_bound_sides
 from testerkit.models.enums import (
     Comparator,
     ConnectorType,
@@ -45,9 +46,8 @@ from testerkit.models.names_and_units import (
     convert,
     project_names_and_units,
     resolve_dimension,
-    standard_when_name,
+    standard_when_keys,
 )
-from testerkit.models.test_config import _COMPARATOR_CHECKS, check_bound_sides
 from testerkit.utils.ranges import expand_range
 
 CATALOG_SCHEMA_VERSION = "1.0"
@@ -126,7 +126,7 @@ class RangeSpec(BaseModel):
         """True when *value* lies in the interval, ends decided by the comparator."""
         if not isinstance(value, (int, float)) or isinstance(value, bool):
             return False
-        return _COMPARATOR_CHECKS[str(self.comparator)](self, float(value))
+        return COMPARATOR_CHECKS[str(self.comparator)](self, float(value))
 
 
 class PointSpec(BaseModel):
@@ -159,6 +159,18 @@ WhenValue: TypeAlias = (
     RangeSpec | PointSpec | ListSpec | str | float | bool | list[str | float | bool]
 )
 """One ``when:`` entry: a bound, a single value, or a list (any-of)."""
+
+
+def parse_when_value(spec: Any) -> Any:
+    """One ``when:`` entry; a mapping is read as the bound, point or list its keys name.
+
+    Choosing the model by key gives a bad key one clean error (``min`` / ``max`` get the
+    did-you-mean) instead of a failure for every member of :data:`WhenValue`.
+    """
+    if isinstance(spec, dict):
+        model = ListSpec if "values" in spec else PointSpec if "value" in spec else RangeSpec
+        return model.model_validate(spec)
+    return spec
 
 
 class AccuracySpec(BaseModel):
@@ -263,17 +275,17 @@ class SpecBand(BaseModel):
     resolution: ResolutionSpec | None = None
     qualifier: SpecQualifier | None = None
 
+    @field_validator("when", mode="before")
+    @classmethod
+    def _parse_when(cls, when: Any) -> Any:
+        if isinstance(when, dict):
+            return {key: parse_when_value(spec) for key, spec in when.items()}
+        return when
+
     @model_validator(mode="after")
     def _standard_when_names(self) -> Self:
         """``when:`` keys are stored under the standard name; a synonym warns."""
-        renamed = {standard_when_name(key): spec for key, spec in self.when.items()}
-        if len(renamed) != len(self.when):
-            raise ConfigError(
-                field="when",
-                problem="two `when:` keys name the same dimension",
-                fix="keep one of them",
-            )
-        self.when = renamed
+        self.when = standard_when_keys(self.when)
         return self
 
 
@@ -525,11 +537,10 @@ class Capability(BaseModel):
 
     @model_validator(mode="after")
     def _validate_band_when_keys(self) -> Self:
-        """Warn when SpecBand ``when`` keys don't reference known siblings.
+        """Check the capability's parameter namespaces and every band list.
 
-        Every key in ``signal.bands[].when`` should match a name in
-        either ``signals``, ``conditions``, or ``controls`` on the parent
-        capability. Unknown keys indicate a typo or missing declaration.
+        A ``when:`` value with no unit takes the unit of the sibling signal, condition
+        or control of that name; each band list is checked as covered subsets.
         """
         # Enforce disjoint namespaces across signals/conditions/controls
         for a_name, a_keys, b_name, b_keys in [
@@ -544,8 +555,6 @@ class Capability(BaseModel):
                     f"both {a_name} and {b_name} — each dimension must appear "
                     f"in exactly one"
                 )
-
-        siblings = [*self.signals, *self.conditions, *self.controls]
 
         # Build units lookup from siblings: signal/condition/control name → unit
         units_map: dict[str, str] = {}
@@ -580,7 +589,6 @@ class Capability(BaseModel):
         ]
         for label, bands in band_lists:
             _resolve_band_when_units(bands)
-            check_when_names(bands, label=label, siblings=siblings)
             check_band_list(bands, label=label)
         return self
 
@@ -625,8 +633,6 @@ class InstrumentCapability(Capability):
 # =============================================================================
 # Bands as covered subsets (Y34)
 # =============================================================================
-
-_WHEN_ADAPTER: TypeAdapter[WhenValue] = TypeAdapter(WhenValue)
 
 _Member: TypeAlias = Decimal | str | bool
 
@@ -709,6 +715,14 @@ def _decimal(value: float | int, unit: str, name: str, names: NamesAndUnits) -> 
     return number
 
 
+def to_standard_unit(value: float, unit: str | None, name: str) -> float:
+    """*value* in *unit* as a number in the standard unit of dimension *name*.
+
+    A value with no unit, or under a name that is not a known dimension, keeps its number.
+    """
+    return float(_decimal(value, unit or "", name, project_names_and_units()))
+
+
 def _member(value: Any, unit: str, name: str, names: NamesAndUnits) -> _Member:
     if isinstance(value, bool) or isinstance(value, str):
         return value
@@ -735,9 +749,7 @@ def _axis(name: str, spec: WhenValue, names: NamesAndUnits) -> _Axis:
 
 def _box(when: Mapping[str, Any], names: NamesAndUnits) -> dict[str, _Axis]:
     """A band's ``when:`` as one axis per name; a name it does not mention is the whole axis."""
-    return {
-        name: _axis(name, _WHEN_ADAPTER.validate_python(spec), names) for name, spec in when.items()
-    }
+    return {name: _axis(name, parse_when_value(spec), names) for name, spec in when.items()}
 
 
 def _in_interval(value: Decimal, interval: _Interval) -> bool:
@@ -764,7 +776,8 @@ def _interval_within(a: _Interval, b: _Interval) -> bool:
     return True
 
 
-def _interval_meets(a: _Interval, b: _Interval) -> bool:
+def _interval_overlap(a: _Interval, b: _Interval) -> _Interval:
+    """The interval both *a* and *b* contain (it may be empty: see :func:`_interval_meets`)."""
     low, low_closed = a.low, a.low_closed
     if b.low is not None and (low is None or b.low > low):
         low, low_closed = b.low, b.low_closed
@@ -775,9 +788,14 @@ def _interval_meets(a: _Interval, b: _Interval) -> bool:
         high, high_closed = b.high, b.high_closed
     elif b.high is not None and b.high == high:
         high_closed = high_closed and b.high_closed
-    if low is None or high is None:
+    return _Interval(low, low_closed, high, high_closed)
+
+
+def _interval_meets(a: _Interval, b: _Interval) -> bool:
+    both = _interval_overlap(a, b)
+    if both.low is None or both.high is None:
         return True
-    return low < high or (low == high and low_closed and high_closed)
+    return both.low < both.high or (both.low == both.high and both.low_closed and both.high_closed)
 
 
 def _axis_within(a: _Axis, b: _Axis) -> bool:
@@ -854,6 +872,59 @@ def select_band(bands: Sequence[_B], values: Mapping[str, Any]) -> _B | None:
     )
 
 
+def _number(value: Decimal) -> str:
+    return format(value.normalize(), "f")
+
+
+def _partial_overlap_error(
+    a: dict[str, _Axis], b: dict[str, _Axis], i: int, j: int, label: str
+) -> ConfigError:
+    """The error for rows *i* and *j* that overlap with neither inside the other."""
+    row_i, row_j = f"{label}[{i}]", f"{label}[{j}]"
+    shared = sorted(set(a) & set(b))
+    if not shared:
+        return ConfigError(
+            field=row_j,
+            problem=(
+                f"{row_i} ({', '.join(sorted(a))}) and {row_j} ({', '.join(sorted(b))}) "
+                f"constrain different conditions, so they overlap wherever both hold, and "
+                f"neither lies inside the other"
+            ),
+            fix="add the other row's conditions to each row, or nest one row inside the other",
+        )
+    regions: list[str] = []
+    fix = (
+        "make one row's conditions fall wholly inside the other's, "
+        "or change an edge so the rows do not overlap"
+    )
+    for name in shared:
+        left, right = a[name], b[name]
+        if isinstance(left, _Interval) and isinstance(right, _Interval):
+            both = _interval_overlap(left, right)
+            if both.low is not None and both.low == both.high:
+                regions.append(f"{name} = {_number(both.low)}")
+                lower, upper = (i, j) if right.low == both.low else (j, i)
+                fix = (
+                    f"make the shared edge belong to one row: write `comparator: GELT` on "
+                    f"{label}[{lower}] (it ends at {_number(both.low)}), or `GTLE` on "
+                    f"{label}[{upper}] (it starts there)"
+                )
+            elif both.low is not None and both.high is not None:
+                regions.append(f"{name} between {_number(both.low)} and {_number(both.high)}")
+            else:
+                regions.append(name)
+        else:
+            regions.append(name)
+    return ConfigError(
+        field=row_j,
+        problem=(
+            f"{row_i} and {row_j} overlap at {', '.join(regions)}, and neither lies "
+            f"inside the other"
+        ),
+        fix=fix,
+    )
+
+
 def check_band_list(bands: Sequence[HasWhen], *, label: str) -> None:
     """Load check for one band list: overlapping rows must be nested (Y34).
 
@@ -874,35 +945,4 @@ def check_band_list(bands: Sequence[HasWhen], *, label: str) -> None:
                     fix="delete one of the two rows, or change a condition so they differ",
                 )
             if not inside and not outside:
-                shared = ", ".join(sorted(set(boxes[i]) & set(boxes[j])) or ["every condition"])
-                raise ConfigError(
-                    field=f"{label}[{j}]",
-                    problem=(
-                        f"{label}[{i}] and {label}[{j}] overlap on {shared} but neither "
-                        f"lies inside the other"
-                    ),
-                    fix=(
-                        "make one row's conditions fall wholly inside the other's, "
-                        "or change an edge so the rows do not overlap"
-                    ),
-                )
-
-
-def check_when_names(bands: Sequence[HasWhen], *, label: str, siblings: Sequence[str] = ()) -> None:
-    """Every ``when:`` name must be a known dimension or a named sibling (load error)."""
-    names = project_names_and_units()
-    known = {resolve_dimension(name, names) for name in siblings} | set(names.dimensions)
-    for i, band in enumerate(bands):
-        for key in band.when:
-            if key not in known:
-                close = did_you_mean(key, known)
-                raise ConfigError(
-                    field=f"{label}[{i}].when.{key}",
-                    problem=f"`when:` name {key!r} is not a known dimension",
-                    fix=(
-                        f"did you mean {close!r}? Otherwise add it under `dimensions:` "
-                        "in testerkit.yaml"
-                        if close
-                        else "add it under `dimensions:` in testerkit.yaml"
-                    ),
-                )
+                raise _partial_overlap_error(boxes[i], boxes[j], i, j, label)

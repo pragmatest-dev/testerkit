@@ -7,15 +7,16 @@ sequences, and all test-runner configuration.
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Callable
 from typing import Any, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, RootModel, model_validator
+from pydantic import BaseModel, ConfigDict, Field, RootModel, field_validator, model_validator
 from pydantic.json_schema import SkipJsonSchema
 
 from testerkit.config_errors import ConfigError
+from testerkit.models.bounds import COMPARATOR_CHECKS, check_bound_sides
+from testerkit.models.capability import check_band_list, parse_when_value
 from testerkit.models.enums import Comparator, MeasurementFunction
-from testerkit.models.names_and_units import UnitSymbol, standard_when_name
+from testerkit.models.names_and_units import UnitSymbol, standard_when_keys
 
 # =============================================================================
 # Marker-scope schema — runner-neutral TesterKit-marker fields, flat
@@ -217,25 +218,6 @@ class SidecarConfig(TestEntry):
 # =============================================================================
 
 
-# Per-comparator membership check. ``low``/``high``/``nominal`` are read off
-# the Limit; the only thing that varies per comparator is which fields are
-# required and which inequality applies.
-_COMPARATOR_CHECKS: dict[str, Callable[[Any, float], bool]] = {
-    "EQ": lambda lim, v: lim.nominal is not None and v == lim.nominal,
-    "NE": lambda lim, v: lim.nominal is not None and v != lim.nominal,
-    "LT": lambda lim, v: lim.high is None or v < lim.high,
-    "LE": lambda lim, v: lim.high is None or v <= lim.high,
-    "GT": lambda lim, v: lim.low is None or v > lim.low,
-    "GE": lambda lim, v: lim.low is None or v >= lim.low,
-    "GELE": lambda lim, v: (
-        (lim.low is None or v >= lim.low) and (lim.high is None or v <= lim.high)
-    ),
-    "GELT": lambda lim, v: (lim.low is None or v >= lim.low) and (lim.high is None or v < lim.high),
-    "GTLE": lambda lim, v: (lim.low is None or v > lim.low) and (lim.high is None or v <= lim.high),
-    "GTLT": lambda lim, v: (lim.low is None or v > lim.low) and (lim.high is None or v < lim.high),
-}
-
-
 _WRONG_LIMIT_KEYS: dict[str, str] = {
     "min": "'min' is not a limit key. Did you mean 'low'?",
     "max": "'max' is not a limit key. Did you mean 'high'?",
@@ -245,46 +227,6 @@ _WRONG_LIMIT_KEYS: dict[str, str] = {
     "steps": "'steps' is not a limit key: use `bands:` with a `when:` per row.",
     "expr": "'expr' is not a limit key: formula limits are not supported.",
 }
-
-# One-sided comparator -> (own bound, other bound, the codes that use the other bound).
-_ONE_SIDED: dict[str, tuple[str, str, str]] = {
-    "LT": ("high", "low", "GT/GE"),
-    "LE": ("high", "low", "GT/GE"),
-    "GT": ("low", "high", "LT/LE"),
-    "GE": ("low", "high", "LT/LE"),
-}
-
-
-def check_bound_sides(
-    low: float | None,
-    high: float | None,
-    comparator: str | None,
-    *,
-    own_required: bool = True,
-) -> None:
-    """Raise ``ConfigError`` when a one-sided comparator has the wrong bound.
-
-    ``LT``/``LE`` take only ``high``; ``GT``/``GE`` take only ``low``. Two-sided
-    codes, ``EQ`` and ``NE`` are not checked. ``own_required=False`` is for an
-    entry whose bound comes from the part spec (a ``characteristic:`` or a
-    ``tolerance_*``): the own bound may then be absent, the other still not allowed.
-    """
-    sides = _ONE_SIDED.get(str(comparator)) if comparator is not None else None
-    if sides is None:
-        return
-    own, other, other_codes = sides
-    bounds = {"low": low, "high": high}
-    if bounds[other] is not None:
-        raise ConfigError(
-            problem=f"comparator {comparator} uses only '{own}'; '{other}' is not allowed.",
-            fix=f"write {{{own}: 5, comparator: {comparator}}}, or use {other_codes} "
-            f"for {'a lower' if other == 'low' else 'an upper'} bound.",
-        )
-    if own_required and bounds[own] is None:
-        raise ConfigError(
-            problem=f"comparator {comparator} uses only '{own}'; '{own}' is required.",
-            fix=f"write {{{own}: 5, comparator: {comparator}}}.",
-        )
 
 
 def _reject_wrong_limit_keys(data: Any) -> Any:
@@ -360,7 +302,7 @@ class Limit(BaseModel):
         # so ``True in limits["vout"]`` doesn't silently pass.
         if not isinstance(value, (int, float)) or isinstance(value, bool):
             return False
-        check = _COMPARATOR_CHECKS.get(self.comparator)
+        check = COMPARATOR_CHECKS.get(self.comparator)
         if check is None:
             return False
         return check(self, float(value))
@@ -747,16 +689,19 @@ class MeasurementLimitConfig(BaseModel):
             check_bound_sides(self.low, self.high, self.comparator, own_required=not from_spec)
         return self
 
+    @field_validator("when", mode="before")
+    @classmethod
+    def _check_when_values(cls, when: Any) -> Any:
+        """Read every ``when:`` entry once, so a bad bound is one clean error."""
+        if isinstance(when, dict):
+            for spec in when.values():
+                parse_when_value(spec)
+        return when
+
     @model_validator(mode="after")
     def _check_when_and_bands(self) -> Self:
-        """``when:`` names are stored standard; the band list is checked as covered subsets.
-
-        ``capability`` imports this module, so it is imported inside the function.
-        """
-        from testerkit.models.capability import check_band_list, check_when_names
-
-        self.when = {standard_when_name(key): spec for key, spec in self.when.items()}
-        check_when_names(self.bands, label="bands")
+        """``when:`` names are stored standard; the band list is checked as covered subsets."""
+        self.when = standard_when_keys(self.when)
         check_band_list(self.bands, label="bands")
         return self
 

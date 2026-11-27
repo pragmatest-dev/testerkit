@@ -8,11 +8,14 @@ only when they share a quantity and differ by an SI prefix; nothing else convert
 from __future__ import annotations
 
 import warnings
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
+from contextvars import ContextVar, Token
 from datetime import date
 from decimal import Decimal
 from functools import cached_property
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, TypeVar
 
 from pydantic import AfterValidator, BaseModel, Field, TypeAdapter, ValidationError, model_validator
 
@@ -30,6 +33,9 @@ SI_PREFIX_EXPONENTS: dict[str, int] = {
     "G": 9,
     "T": 12,
 }
+
+
+_V = TypeVar("_V")
 
 
 class Synonym(BaseModel):
@@ -89,12 +95,15 @@ class NamesAndUnits(BaseModel):
                     fix=f"use one of: {', '.join(self.quantities)}",
                 )
         for name, dimension in self.dimensions.items():
-            if dimension.unit is not None and dimension.unit not in self.units:
-                raise ConfigError(
-                    field=f"dimensions.{name}.unit",
-                    problem=f"unit {dimension.unit!r} is not in `units:`",
-                    fix="name a unit that exists",
-                )
+            if dimension.unit is not None:
+                try:
+                    resolve_unit(dimension.unit, self)
+                except ConfigError as exc:
+                    raise ConfigError(
+                        field=f"dimensions.{name}.unit",
+                        problem=f"unit {dimension.unit!r} does not exist",
+                        fix=exc.fix,
+                    ) from exc
         seen: dict[str, str] = {name: name for name in self.dimensions}
         for name, dimension in self.dimensions.items():
             for synonym in dimension.synonyms:
@@ -262,6 +271,12 @@ def merge_names_and_units(
             )
         merged_units[symbol] = unit
 
+    interim = NamesAndUnits(
+        quantities=shipped.quantities,
+        typographic=shipped.typographic,
+        units=merged_units,
+        dimensions={},
+    )
     owners: dict[str, str] = {name: f"shipped name {name!r}" for name in shipped.dimensions}
     for synonym, name in shipped.synonym_index.items():
         owners[synonym] = f"shipped synonym of {name!r}"
@@ -273,15 +288,15 @@ def merge_names_and_units(
                 "choose another name; a shipped name cannot be redefined",
             )
         owners[name] = f"project name {name!r}"
-        if dimension.unit is not None and dimension.unit not in merged_units:
-            close = did_you_mean(dimension.unit, merged_units)
-            raise error(
-                f"dimensions.{name}.unit",
-                f"unit {dimension.unit!r} does not exist",
-                f"did you mean {close!r}? Otherwise add it under `units:`"
-                if close
-                else "add it under `units:` in testerkit.yaml",
-            )
+        if dimension.unit is not None:
+            try:
+                resolve_unit(dimension.unit, interim)
+            except ConfigError as exc:
+                raise error(
+                    f"dimensions.{name}.unit",
+                    f"unit {dimension.unit!r} does not exist",
+                    exc.fix or "add it under `units:` in testerkit.yaml",
+                ) from exc
         for synonym in dimension.synonyms:
             if isinstance(synonym, Synonym):
                 raise error(
@@ -309,17 +324,64 @@ def merge_names_and_units(
 
 _project_names: dict[tuple[str, int, int], NamesAndUnits] = {}
 
+_project_root_var: ContextVar[Path | None] = ContextVar("_project_root_var", default=None)
+
+
+def get_project_root() -> Path | None:
+    """The project root set for this context (a loaded file's, or pytest's), if any."""
+    return _project_root_var.get()
+
+
+def set_project_root(root: Path | None) -> Token[Path | None]:
+    """Make *root* the project whose ``dimensions:`` / ``units:`` apply; returns the reset token."""
+    return _project_root_var.set(root)
+
+
+def reset_project_root(token: Token[Path | None]) -> None:
+    """Undo a :func:`set_project_root`."""
+    _project_root_var.reset(token)
+
+
+def find_project_root(start: Path) -> Path | None:
+    """The nearest folder at or above *start* that holds a ``testerkit.yaml``."""
+    start = start.resolve()
+    for folder in (start, *start.parents):
+        if (folder / "testerkit.yaml").is_file():
+            return folder
+    return None
+
+
+@contextmanager
+def project_root_for(path: Path) -> Iterator[None]:
+    """Within the block, the project that holds *path* supplies the names and units.
+
+    A file under no project leaves the current project unchanged.
+    """
+    root = find_project_root(path.parent)
+    if root is None:
+        yield
+        return
+    token = set_project_root(root)
+    try:
+        yield
+    finally:
+        reset_project_root(token)
+
 
 def project_names_and_units() -> NamesAndUnits:
     """The shipped names and units merged with the current project's ``testerkit.yaml``.
 
-    The project is the one in the working directory; the merge is cached until the file
-    changes. ``store`` is imported inside the function because it imports the models.
+    The project is the one set for this context (:func:`set_project_root`), else the one
+    that holds the working directory; the merge is cached until the file changes.
+    ``store`` is imported inside the function because it imports the models.
     """
     from testerkit.store import read_yaml
 
     shipped = get_names_and_units()
-    path = Path.cwd() / "testerkit.yaml"
+    root = get_project_root() or find_project_root(Path.cwd())
+    if root is None:
+        return shipped
+    path = root / "testerkit.yaml"
     try:
         stat = path.stat()
     except OSError:
@@ -372,6 +434,29 @@ def standard_when_name(name: str) -> str:
             stacklevel=2,
         )
     return name
+
+
+def standard_when_keys(when: Mapping[str, _V]) -> dict[str, _V]:
+    """A ``when:`` mapping with every key in its standard name (:func:`standard_when_name`).
+
+    Two keys that name one dimension (a synonym and its standard name, or two synonyms)
+    are a :class:`ConfigError`, checked before any synonym warning.
+    """
+    names = project_names_and_units()
+    owners: dict[str, str] = {}
+    for key in when:
+        standard = resolve_dimension(key, names)
+        if standard in owners:
+            raise ConfigError(
+                field="when",
+                problem=(
+                    f"two `when:` keys name the same dimension: {owners[standard]!r} and {key!r}"
+                    f" (both are {standard!r})"
+                ),
+                fix=f"keep one of them, written as {standard!r}",
+            )
+        owners[standard] = key
+    return {standard_when_name(key): value for key, value in when.items()}
 
 
 def _check_unit(value: str) -> str:

@@ -24,10 +24,12 @@ def config_error_from_validation(exc: ValidationError, path: Path) -> ConfigErro
     for error in errors:
         inner = error.get("ctx", {}).get("error")
         if isinstance(inner, ConfigError):
+            if inner.file is not None:
+                return inner  # already located in another file: its own field is the field
             loc = ".".join(str(part) for part in error["loc"]) or None
             return ConfigError(
                 problem=inner.problem,
-                file=inner.file or path,
+                file=path,
                 line=inner.line,
                 field=f"{loc}.{inner.field}" if loc and inner.field else inner.field or loc,
                 fix=inner.fix,

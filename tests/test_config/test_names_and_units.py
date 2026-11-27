@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 import warnings
+from collections.abc import Callable
 from decimal import Decimal
 from pathlib import Path
 
@@ -243,9 +244,9 @@ def test_project_config_reports_the_clash_with_file_and_field(tmp_path: Path) ->
 
 
 def test_a_project_unit_is_accepted_in_a_unit_field(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, use_project_root: Callable[[Path | None], None]
 ) -> None:
-    monkeypatch.chdir(tmp_path)
+    use_project_root(tmp_path)
     with pytest.raises(ValidationError, match="unknown unit 'LSB'"):
         Capability.model_validate({"function": "dc_voltage", "direction": "input", "unit": "LSB"})
     (tmp_path / "testerkit.yaml").write_text("name: p\nunits:\n  LSB: {quantity: dimensionless}\n")
@@ -255,9 +256,9 @@ def test_a_project_unit_is_accepted_in_a_unit_field(
 
 
 def test_an_unknown_unit_names_the_nearest_and_the_project_file(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, use_project_root: Callable[[Path | None], None]
 ) -> None:
-    monkeypatch.chdir(tmp_path)
+    use_project_root(tmp_path)
     with pytest.raises(ValidationError, match="did you mean 'ohm'.*units:` in testerkit.yaml"):
         Capability.model_validate({"function": "resistance", "direction": "input", "unit": "ohms"})
 
@@ -284,9 +285,9 @@ def test_a_shipped_or_unrelated_name_does_not_warn() -> None:
 
 
 def test_when_matches_on_the_standard_name_after_synonyms(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, use_project_root: Callable[[Path | None], None]
 ) -> None:
-    monkeypatch.chdir(tmp_path)
+    use_project_root(tmp_path)
     (tmp_path / "testerkit.yaml").write_text(
         "name: p\ndimensions:\n  load_current: {unit: A, synonyms: [iload]}\n"
     )

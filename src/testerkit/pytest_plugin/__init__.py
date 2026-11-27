@@ -106,6 +106,7 @@ from testerkit.pytest_plugin.hooks import (
     pytest_runtestloop,
     pytest_sessionfinish,
     pytest_sessionstart,
+    pytest_unconfigure,
 )
 
 # Pytest discovers hooks and fixtures by attribute lookup on this
@@ -130,6 +131,7 @@ __all__ = [
     "pytest_runtestloop",
     "pytest_sessionfinish",
     "pytest_sessionstart",
+    "pytest_unconfigure",
 ]
 
 

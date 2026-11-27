@@ -2,6 +2,7 @@
 
 from testerkit.models.capability import ConditionKey
 from testerkit.models.enums import MeasurementFunction
+from testerkit.models.names_and_units import get_names_and_units
 from testerkit.utils.enum_meta import (
     CONDITION_KEY_META,
     MEASUREMENT_FUNCTION_META,
@@ -49,6 +50,26 @@ class TestRegistryCompleteness:
             assert "abbreviations" in meta, f"{value}: missing abbreviations"
             assert "name" in meta, f"{value}: missing name"
             assert "instrument_classes" in meta, f"{value}: missing instrument_classes"
+
+
+class TestConditionKeyMetaComesFromNamesAndUnits:
+    """The units and synonyms served for each condition key are the names-and-units file's."""
+
+    def test_units_are_the_standard_units(self):
+        names = get_names_and_units()
+        for value, meta in CONDITION_KEY_META.items():
+            assert meta["unit"] == (names.dimensions[value].unit or ""), value
+
+    def test_a_unit_the_old_table_got_wrong(self):
+        assert CONDITION_KEY_META["calibration_interval"]["unit"] == "d"
+        assert CONDITION_KEY_META["impedance"]["unit"] == "ohm"
+
+    def test_shipped_synonyms_are_abbreviations(self):
+        names = get_names_and_units()
+        for synonym, value in names.synonym_index.items():
+            assert synonym in CONDITION_KEY_META[value]["abbreviations"], synonym
+        hits = [r.enum_value for r in lookup_enum("offset_freq") if r.enum_type == "condition"]
+        assert hits == ["offset_frequency"]
 
 
 class TestLookup:

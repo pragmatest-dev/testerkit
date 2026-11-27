@@ -68,7 +68,11 @@ from testerkit.models.config_problem import (
 from testerkit.models.enums import InstrumentType
 from testerkit.models.global_config import GlobalConfig
 from testerkit.models.instrument_asset import InstrumentAssetFile
-from testerkit.models.names_and_units import NamesAndUnits, check_shipped_synonyms
+from testerkit.models.names_and_units import (
+    NamesAndUnits,
+    check_shipped_synonyms,
+    project_root_for,
+)
 from testerkit.models.part import PartDefinition
 from testerkit.models.part_manifest import PartManifest
 from testerkit.models.project import ProfileConfig, ProfileEntry, ProjectConfig
@@ -129,14 +133,16 @@ def _validate_with_filename_id(model_cls: type[_M], data: dict[str, Any], path: 
     if "id" in data:
         raise id_key_error(path.stem, path)
     try:
-        return model_cls.model_validate({"id": path.stem} | data)
+        with project_root_for(path):
+            return model_cls.model_validate({"id": path.stem} | data)
     except ValidationError as exc:
         raise config_error_from_validation(exc, path) from exc
 
 
 def _validate_with_declared_id(model_cls: type[_M], data: dict[str, Any], path: Path) -> _M:
     """Fill ``id`` from the file name stem if absent, validate, then assert agreement."""
-    entity = model_cls.model_validate({"id": path.stem} | data)
+    with project_root_for(path):
+        entity = model_cls.model_validate({"id": path.stem} | data)
     entity_id = entity.id  # type: ignore[attr-defined]
     _check_id_matches_filename(entity_id, path)
     return entity
@@ -436,7 +442,8 @@ def load_strict(loader: Callable[[Path], _T], path: Path) -> _T:
 def _validate_yaml_file(model_cls: type[_M], path: Path) -> _M:
     """Read *path* and validate it as *model_cls*; a schema or syntax error is a ``ConfigError``."""
     try:
-        return model_cls.model_validate(read_yaml(path))
+        with project_root_for(path):
+            return model_cls.model_validate(read_yaml(path))
     except ValidationError as exc:
         raise config_error_from_validation(exc, path) from exc
     except yaml.YAMLError as exc:

@@ -15,6 +15,7 @@ import os
 import warnings
 from collections.abc import Iterator
 from contextlib import contextmanager
+from contextvars import Token
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -74,6 +75,11 @@ from testerkit.execution.profiles import (
 from testerkit.execution.sidecar import load_sidecar as _load_sidecar
 from testerkit.execution.site_runner import is_worker_mode
 from testerkit.execution.vectors import Vector
+from testerkit.models.names_and_units import (
+    find_project_root,
+    reset_project_root,
+    set_project_root,
+)
 from testerkit.models.test_config import MockEntry, RetryConfig, SweepEntry, TestEntry
 from testerkit.pytest_plugin.helpers import (
     find_fixture_file,
@@ -223,9 +229,23 @@ def _config_errors_as_usage() -> Iterator[None]:
         raise pytest.UsageError(str(exc)) from exc
 
 
+_PROJECT_ROOT_TOKEN = pytest.StashKey[Token[Path | None]]()
+
+
+def pytest_unconfigure(config):
+    """Hand the project root back: a nested pytest run must not leave its project set."""
+    token = config.stash.get(_PROJECT_ROOT_TOKEN, None)
+    if token is not None:
+        reset_project_root(token)
+        del config.stash[_PROJECT_ROOT_TOKEN]
+
+
 def pytest_configure(config):
     """Register TesterKit markers and auto-register instrument role fixtures."""
     clear_selection_lines()
+    config.stash[_PROJECT_ROOT_TOKEN] = set_project_root(
+        find_project_root(config.rootpath) or find_project_root(Path(config.invocation_params.dir))
+    )
     if config.getoption("--part"):
         raise pytest.UsageError(
             "--part was removed; use --uut-part-number <number> (and --uut-revision <rev>)"

@@ -22,10 +22,13 @@ pytest = no per-test daemon spawning.
 import os
 import shutil
 import signal
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
+from contextvars import Token
 from pathlib import Path
 
 import pytest
+
+from testerkit.models.names_and_units import reset_project_root, set_project_root
 
 # Auto-confirm any interactive dialogs so tests don't block.
 os.environ.setdefault("TESTERKIT_AUTO_CONFIRM", "confirm")
@@ -125,6 +128,25 @@ def _clean_scratch_data_dir():
         shutil.rmtree(_PROJECT_DATA / sub, ignore_errors=True)
     (_PROJECT_DATA / "events").mkdir(parents=True, exist_ok=True)
     yield
+
+
+@pytest.fixture
+def use_project_root() -> Iterator[Callable[[Path | None], None]]:
+    """Make a folder the project whose ``dimensions:`` / ``units:`` apply, for one test.
+
+    pytest itself runs in this repo's project, so a test that writes its own
+    ``testerkit.yaml`` under ``tmp_path`` points the names and units at it with
+    ``use_project_root(tmp_path)``; ``use_project_root(None)`` clears the choice, so the
+    working directory's project applies.
+    """
+    tokens: list[Token[Path | None]] = []
+
+    def use(root: Path | None) -> None:
+        tokens.append(set_project_root(root))
+
+    yield use
+    for token in reversed(tokens):
+        reset_project_root(token)
 
 
 @pytest.fixture(autouse=True)

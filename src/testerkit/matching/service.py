@@ -35,6 +35,7 @@ from testerkit.models.capability import (
     Signal,
     SpecBand,
     select_band,
+    to_standard_unit,
 )
 from testerkit.models.enums import Direction, MatchDepth, MeasurementFunction
 from testerkit.models.part import PartCharacteristic, PartDefinition
@@ -411,32 +412,43 @@ def _build_operating_point(
     conditions: dict[str, Condition] | None = None,
     controls: dict[str, Control] | None = None,
 ) -> dict[str, float | str | bool]:
-    """Extract operating point values from requirement signals, conditions, and controls."""
+    """Extract operating point values from requirement signals, conditions, and controls.
+
+    Numbers are in each dimension's standard unit, the unit the bands are compared in.
+    """
     point: dict[str, float | str | bool] = {}
     for name, m in signals.items():
+        unit = m.unit or (m.range.unit if m.range is not None else None)
         if m.value is not None:
-            point[name] = m.value
+            point[name] = to_standard_unit(m.value, unit, name)
         elif m.range is not None:
-            if m.range.low is not None and m.range.high is not None:
-                point[name] = (m.range.low + m.range.high) / 2
-            elif m.range.low is not None:
-                point[name] = m.range.low
-            elif m.range.high is not None:
-                point[name] = m.range.high
+            number = _range_point(m.range)
+            if number is not None:
+                point[name] = to_standard_unit(number, unit, name)
     if conditions:
         for name, c in conditions.items():
             if c.range is not None:
-                if c.range.low is not None and c.range.high is not None:
-                    point[name] = (c.range.low + c.range.high) / 2
-                elif c.range.low is not None:
-                    point[name] = c.range.low
-                elif c.range.high is not None:
-                    point[name] = c.range.high
+                number = _range_point(c.range)
+                if number is not None:
+                    point[name] = to_standard_unit(number, c.unit or c.range.unit, name)
     if controls:
         for name, ctrl in controls.items():
             if name not in point and ctrl.default is not None:
-                point[name] = ctrl.default
+                default = ctrl.default
+                if isinstance(default, (int, float)) and not isinstance(default, bool):
+                    unit = ctrl.unit or (ctrl.range.unit if ctrl.range is not None else None)
+                    default = to_standard_unit(default, unit, name)
+                point[name] = default
     return point
+
+
+def _range_point(range_: RangeSpec) -> float | None:
+    """The middle of a range, or its one given bound."""
+    if range_.low is not None and range_.high is not None:
+        return (range_.low + range_.high) / 2
+    if range_.low is not None:
+        return range_.low
+    return range_.high
 
 
 def get_spec_at(measure: Signal, operating_point: dict[str, float | str | bool]) -> SpecBand | None:
