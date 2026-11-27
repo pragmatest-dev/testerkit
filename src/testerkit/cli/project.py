@@ -41,9 +41,10 @@ def _noninteractive() -> bool:
     type=click.Choice(["bringup", "bench", "factory"], case_sensitive=False),
     default=None,
     help=(
-        "Scaffold tier. 'bringup' = one test, mock fixtures. "
-        "'bench' = bringup + station, part, fixture, sequence "
-        "(equivalent to --starter). 'factory' = bench + profiles and phase policy."
+        "Scaffold tier. 'bringup' = one test with inline limits, mock fixtures, "
+        "runs kept in ./data. 'bench' = station, part, fixture and a swept example "
+        "test (equivalent to --starter). 'factory' = the bare scaffold today; "
+        "profiles and phases arrive in later releases."
     ),
 )
 @click.option(
@@ -91,6 +92,9 @@ def init(
         testerkit init my_project --discover
     """
     from testerkit.init import check_command, init_project
+
+    # Detect the user's own .vscode/ before init writes one of its own.
+    vscode_present = (Path.cwd() / (name or ".") / ".vscode").exists()
 
     if name:
         # New-directory mode
@@ -175,7 +179,7 @@ def init(
         if check_command("claude"):
             ai_tools.append(("claude-code", "Claude Code"))
         # Check for VS Code / Copilot
-        if (project_path / ".vscode").exists() or check_command("code"):
+        if vscode_present or check_command("code"):
             ai_tools.append(("copilot", "GitHub Copilot"))
 
         if ai_tools:
@@ -197,7 +201,7 @@ def init(
         ai_tools = []
         if check_command("claude"):
             ai_tools.append(("claude-code", "Claude Code"))
-        if (project_path / ".vscode").exists() or check_command("code"):
+        if vscode_present or check_command("code"):
             ai_tools.append(("copilot", "GitHub Copilot"))
         if ai_tools and not no_ai:
             first_tool = ai_tools[0][0]

@@ -1,10 +1,13 @@
 """Tests for testerkit init project scaffolding."""
 
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import yaml
+from click.testing import CliRunner
 
+from testerkit.cli.project import init
 from testerkit.init import _resolve_project_name, _sanitize_name, init_project
 
 
@@ -203,3 +206,71 @@ class TestInitProject:
         init_project(project, git=False, tier="bench", name="proj")
         assert (project / "stations" / "starter_station.yaml").exists()
         assert (project / "tests" / "test_example.py").exists()
+
+
+class TestInitAiPrompt:
+    """``init`` asks the AI question only when a tool was there before it wrote files."""
+
+    def _invoke(self, monkeypatch, args):
+        monkeypatch.delenv("CI", raising=False)
+        monkeypatch.delenv("CODESPACES", raising=False)
+        monkeypatch.setattr(
+            "testerkit.cli.project.sys", SimpleNamespace(stdin=SimpleNamespace(isatty=lambda: True))
+        )
+        # No AI tool installed: only git / uv "exist".
+        monkeypatch.setattr("testerkit.init.check_command", lambda cmd: cmd in {"git", "uv"})
+        return CliRunner().invoke(init, args, input="n\n")
+
+    def test_own_vscode_dir_is_not_a_detected_tool(self, tmp_path, monkeypatch):
+        monkeypatch.chdir(tmp_path)
+        result = self._invoke(monkeypatch, ["proj", "--tier", "bringup", "--no-git"])
+        assert result.exit_code == 0, result.output
+        assert "Detected AI tools" not in result.output
+        assert "Set up AI assistance" not in result.output
+
+    def test_existing_vscode_dir_is_detected(self, tmp_path, monkeypatch):
+        (tmp_path / ".vscode").mkdir()
+        monkeypatch.chdir(tmp_path)
+        result = self._invoke(monkeypatch, ["--tier", "bringup", "--no-git"])
+        assert result.exit_code == 0, result.output
+        assert "Detected AI tools: GitHub Copilot" in result.output
+
+
+class TestScaffoldTextMatchesTier:
+    """README and .gitignore mention only what the tier creates."""
+
+    def _scaffold(self, tmp_path, tier):
+        project = tmp_path / "proj"
+        project.mkdir()
+        init_project(project, git=False, tier=tier, name="proj")
+        return project
+
+    def test_bringup_text(self, tmp_path):
+        project = self._scaffold(tmp_path, "bringup")
+        readme = (project / "README.md").read_text()
+        assert "| `data/` |" in readme
+        assert "testerkit data promote" in readme
+        for folder in ("parts/", "stations/", "fixtures/", "instruments/"):
+            assert f"| `{folder}` |" not in readme
+        assert "\ndata/\n" in (project / ".gitignore").read_text()
+
+    def test_bench_text(self, tmp_path):
+        project = self._scaffold(tmp_path, "bench")
+        readme = (project / "README.md").read_text()
+        assert "| `data/` |" in readme
+        for folder in ("parts/", "stations/", "fixtures/"):
+            assert f"| `{folder}` |" in readme
+        assert "| `instruments/` |" not in readme
+        assert "\ndata/\n" in (project / ".gitignore").read_text()
+
+    def test_factory_and_plain_have_no_data_line(self, tmp_path):
+        for tier in ("factory", None):
+            root = tmp_path / f"t_{tier}"
+            root.mkdir()
+            project = self._scaffold(root, tier)
+            readme = (project / "README.md").read_text()
+            assert "data/" not in readme
+            assert "data promote" not in readme
+            assert "\ndata/\n" not in (project / ".gitignore").read_text()
+            assert "\nreports/\n" in (project / ".gitignore").read_text()
+            assert "| `stations/` |" in readme

@@ -1,17 +1,17 @@
 """End-to-end tests for ``testerkit init`` tiers.
 
 Each case scaffolds a tier into a fresh directory, then runs ``pytest`` in it
-as a subprocess the way ``test_examples.py`` runs a chapter. Every tier's
-``testerkit.yaml`` carries ``data_dir: data``, which wins over the
+as a subprocess the way ``test_examples.py`` runs a chapter. Bringup and bench
+``testerkit.yaml`` files carry ``data_dir: data``, which wins over the
 ``TESTERKIT_HOME`` fallback, so the subprocess's run files and store daemons
-stay inside the scaffold and nothing reaches the global store. The daemons the
+stay inside the scaffold. The subprocess gets an empty ``TESTERKIT_HOME`` so
+a run that escaped to the global store would show up there. The daemons the
 subprocess leaves behind are stopped when the case ends.
 """
 
 from __future__ import annotations
 
 import os
-import signal
 import subprocess
 import sys
 from collections.abc import Iterator
@@ -20,6 +20,7 @@ from pathlib import Path
 import pytest
 
 from testerkit.init import init_project
+from tests.conftest import _stop_scratch_daemons
 
 
 @pytest.fixture
@@ -28,25 +29,24 @@ def scaffold(tmp_path: Path) -> Iterator[Path]:
     project = tmp_path / "proj"
     project.mkdir()
     yield project
-    for pid_file in (project / "data").rglob("*_pid"):
-        try:
-            os.kill(int(pid_file.read_text().strip()), signal.SIGTERM)
-        except (ValueError, OSError):
-            pass
+    _stop_scratch_daemons(project / "data")
 
 
-def _run_pytest(cwd: Path) -> subprocess.CompletedProcess[str]:
+def _run_pytest(cwd: Path, home: Path) -> subprocess.CompletedProcess[str]:
     cmd = [sys.executable, "-m", "pytest", "--no-cov", "-q", "--tb=short"]
-    return subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, timeout=180)
+    env = {**os.environ, "TESTERKIT_HOME": str(home)}
+    return subprocess.run(cmd, cwd=cwd, env=env, capture_output=True, text=True, timeout=180)
 
 
-def test_bringup_scaffold_passes_and_keeps_runs_local(scaffold: Path) -> None:
+def test_bringup_scaffold_passes_and_keeps_runs_local(scaffold: Path, tmp_path: Path) -> None:
     """A fresh bringup scaffold passes ``pytest`` and writes its runs to ``<scaffold>/data/``."""
     init_project(scaffold, git=False, tier="bringup", name="proj")
-    assert "data_dir" in (scaffold / "testerkit.yaml").read_text()
+    global_home = tmp_path / "global_home"
+    global_home.mkdir()
 
-    result = _run_pytest(scaffold)
+    result = _run_pytest(scaffold, global_home)
 
     assert result.returncode == 0, f"STDOUT:\n{result.stdout}\nSTDERR:\n{result.stderr}"
     run_files = list((scaffold / "data" / "runs").rglob("*.parquet"))
     assert run_files, "the run's files should appear under <scaffold>/data/runs"
+    assert not list(global_home.rglob("*.parquet")), "no run should reach the global store"

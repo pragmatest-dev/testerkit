@@ -59,11 +59,12 @@ def init_project(
         name: Explicit project name (from CLI arg). If None, resolves
             via git remote leaf → git root folder → directory name.
         tier: Scaffold tier (``"bringup"``, ``"bench"``, or
-            ``"factory"``). ``"bringup"`` creates a Tier 0/1 scaffold
-            (MagicMock fixtures in conftest, one test with inline limits —
-            no station/part/fixture YAML). ``"bench"`` is equivalent to
-            ``starter=True``. ``"factory"`` is the bench scaffold plus
-            production/characterization profile skeletons.
+            ``"factory"``). ``"bringup"`` writes MagicMock fixtures in
+            conftest and one test with inline limits — no station, part or
+            fixture YAML. ``"bench"`` is equivalent to ``starter=True``: a
+            station, part and fixture plus a swept example test.
+            ``"factory"`` writes the bare scaffold today (no test, no
+            ``data_dir``); profiles and phases arrive in later releases.
 
     Returns:
         Dict with created_dirs, created_files, warnings, and git_initialized.
@@ -76,8 +77,7 @@ def init_project(
     created_files: list[str] = []
     warnings: list[str] = []
 
-    # Create directories. Bringup tier skips station/part/fixture —
-    # those layers are off until the user graduates to Tier 2.
+    # Create directories. Bringup tier skips station/part/fixture.
     if tier == "bringup":
         subdirs = ["tests", "reports"]
     else:
@@ -146,11 +146,10 @@ dependencies = [
         if tier == "bringup":
             conftest_content = '''"""Bench-bringup conftest — instrument fixtures defined directly.
 
-Tier 0/1 escape hatch: no station / catalog / part YAML needed.
-Swap ``MagicMock`` for a real driver (PyVISA / PyMeasure / vendor lib)
-when you\'re ready for the bench. Graduate to Tier 2 by moving driver
-resolution into a ``stations/<id>.yaml`` and deleting these fixtures —
-test bodies don\'t change.
+No station or part YAML needed. Swap ``MagicMock`` for a real driver
+(PyVISA / PyMeasure / vendor lib) when you\'re ready for the bench.
+Later, a ``stations/<id>.yaml`` can register the same roles and these
+fixtures can go — test bodies don\'t change.
 """
 
 from __future__ import annotations
@@ -262,21 +261,31 @@ Run with --mock-instruments for hardware-free testing:
 
     # Create .gitignore
     gitignore_path = path / ".gitignore"
+    # Only bringup and bench write ``data_dir: data`` to testerkit.yaml.
+    local_data = tier == "bringup" or starter
     if not gitignore_path.exists():
-        gitignore_content = """# Python
+        if local_data:
+            outputs_block = """# TesterKit — local outputs (kept out of version control)
+#   data/    runtime parquet + event log + channels (bringup and bench
+#            projects only; after `testerkit data promote` this dir is
+#            no longer used)
+#   reports/ generated HTML / PDF / CSV / JSON reports
+data/
+reports/
+"""
+        else:
+            outputs_block = """# TesterKit — local outputs (kept out of version control)
+#   reports/ generated HTML / PDF / CSV / JSON reports
+reports/
+"""
+        gitignore_content = f"""# Python
 __pycache__/
 *.py[cod]
 *.egg-info/
 .venv/
 venv/
 
-# TesterKit — local outputs (kept out of version control)
-#   data/    runtime parquet + event log + channels (starter projects only;
-#            after `testerkit data promote` this dir is no longer used)
-#   reports/ generated HTML / PDF / CSV / JSON reports
-data/
-reports/
-
+{outputs_block}
 # Source-of-truth TesterKit config IS in git on purpose:
 #   stations/, parts/, fixtures/, tests/, instruments/, profiles/
 # Do NOT add those above — losing them silently is exactly the bug
@@ -295,30 +304,24 @@ uv.lock
     # Create README.md for the new project
     readme_path = path / "README.md"
     if not readme_path.exists():
-        readme_content = f"""# {project_name}
-
-A [TesterKit](https://github.com/pragmatest-dev/testerkit) hardware test project.
-
-## Project Structure
-
-| Folder | Contents |
-|--------|----------|
-| `parts/` | part definitions (YAML) |
-| `stations/` | Station configurations (YAML) |
-| `fixtures/` | Test fixture definitions (YAML) |
-| `tests/` | Test code (Python) |
-| `instruments/` | Custom instrument definitions (YAML) |
-| `data/` | Local test output, kept here (gitignored). `testerkit data promote` moves it. |
-| `reports/` | Generated HTML / PDF / CSV / JSON reports (gitignored) |
-
-## Running tests
-
-```bash
-pytest                          # mock instruments (per testerkit.yaml)
-testerkit serve                    # operator UI at localhost:8000
-testerkit runs                     # list recent runs
-```
-
+        folder_rows = {
+            "parts/": "part definitions (YAML)",
+            "stations/": "Station configurations (YAML)",
+            "fixtures/": "Test fixture definitions (YAML)",
+            "tests/": "Test code (Python)",
+            "data/": "Local test output, kept here (gitignored). `testerkit data promote` moves it.",  # noqa: E501
+            "reports/": "Generated HTML / PDF / CSV / JSON reports (gitignored)",
+        }
+        created_folders = {f"{d}/" for d in subdirs}
+        if local_data:
+            created_folders.add("data/")
+        folder_table = "\n".join(
+            f"| `{folder}` | {desc} |"
+            for folder, desc in folder_rows.items()
+            if folder in created_folders
+        )
+        sharing_section = (
+            """
 ## Sharing data across projects
 
 Test runs land in this project's local `data/` folder while you're
@@ -335,6 +338,27 @@ This copies your real runs into the global TesterKit store
 `data_dir:` override from `testerkit.yaml`. Future runs go directly
 to the global store.
 """
+            if local_data
+            else ""
+        )
+        readme_content = f"""# {project_name}
+
+A [TesterKit](https://github.com/pragmatest-dev/testerkit) hardware test project.
+
+## Project Structure
+
+| Folder | Contents |
+|--------|----------|
+{folder_table}
+
+## Running tests
+
+```bash
+pytest                          # mock instruments (per testerkit.yaml)
+testerkit serve                    # operator UI at localhost:8000
+testerkit runs                     # list recent runs
+```
+{sharing_section}"""
         readme_path.write_text(readme_content)
         created_files.append("README.md")
 
