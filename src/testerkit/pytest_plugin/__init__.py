@@ -93,6 +93,7 @@ from testerkit.pytest_plugin.helpers import (
 from testerkit.pytest_plugin.hooks import (
     VECTORS_MATRIX_KEY,
     _close_open_class_container,
+    _config_errors_as_usage,
     _profile_errors_as_usage,
     pytest_addoption,
     pytest_assertion_pass,
@@ -163,7 +164,7 @@ def _build_run_metadata(request: pytest.FixtureRequest) -> dict[str, Any]:
     profile = get_active_profile()
 
     # Cross-check phase wiring (Step 5); raises pytest.UsageError on mismatch.
-    with _profile_errors_as_usage():
+    with _profile_errors_as_usage(), _config_errors_as_usage():
         validate_phase_wiring(
             profile=profile,
             station_config=station_config,

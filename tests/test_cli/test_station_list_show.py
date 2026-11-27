@@ -1,0 +1,84 @@
+"""``testerkit station list`` and ``station show <name>`` (Y56, Y136)."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+from click.testing import CliRunner
+
+from testerkit.cli import main
+
+_FAMILY = """\
+name: Family
+instruments:
+  psu:
+    type: psu
+    definition: generic_psu
+    resource_name: ASRL1::INSTR
+    mock: true
+"""
+
+
+@pytest.fixture
+def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    monkeypatch.chdir(tmp_path)
+    stations = tmp_path / "stations"
+    stations.mkdir()
+    (stations / "family.yaml").write_text(_FAMILY)
+    (stations / "bench_a.yaml").write_text("name: A\nbase: family\n")
+    (stations / "bench_b.yaml").write_text("name: B\nbase: family\n")
+    (stations / "solo.yaml").write_text("name: Solo\n")
+    return tmp_path
+
+
+def _invoke(*args: str):
+    return CliRunner().invoke(main, list(args))
+
+
+def test_list_prints_ids_and_what_builds_on_a_base(project: Path) -> None:
+    result = _invoke("station", "list")
+
+    assert result.exit_code == 0
+    assert result.output.splitlines() == [
+        "bench_a",
+        "bench_b",
+        "family (base of bench_a, bench_b)",
+        "solo",
+    ]
+
+
+def test_list_with_no_definitions_says_how_to_add_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+
+    result = _invoke("station", "list")
+
+    assert result.exit_code == 0
+    assert "No station definitions found" in result.output
+    assert "stations/<name>.yaml" in result.output
+
+
+def test_show_prints_the_resolved_roles(project: Path) -> None:
+    result = _invoke("station", "show", "bench_a")
+
+    assert result.exit_code == 0
+    lines = result.output.splitlines()
+    assert "station: bench_a" in lines
+    assert "base: family" in lines
+    assert "  psu: type=psu, definition=generic_psu, resource_name=ASRL1::INSTR" in lines
+
+
+def test_show_an_unknown_name_exits_1(project: Path) -> None:
+    result = _invoke("station", "show", "nope")
+
+    assert result.exit_code == 1
+    assert "Station not found: nope" in result.output
+
+
+def test_stations_is_an_unknown_command() -> None:
+    result = _invoke("stations", "list")
+
+    assert result.exit_code == 2
+    assert "No such command 'stations'" in result.output

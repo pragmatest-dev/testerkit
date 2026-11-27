@@ -8,12 +8,67 @@ import click
 
 from testerkit.cli._common import _format_instrument
 from testerkit.cli.root import main
+from testerkit.config_errors import ConfigError
+from testerkit.store import get_station, list_stations
 
 
 @main.group()
 def station():
     """Station management commands."""
     pass
+
+
+@station.command("list")
+def station_list():
+    """List station definitions.
+
+    A definition other stations build on with ``base:`` is shown as
+    ``<id> (base of <a>, <b>)``.
+
+    Example:
+        testerkit station list
+    """
+    stations = _load_or_exit(list_stations)
+    if not stations:
+        click.echo("No station definitions found. Add one as stations/<name>.yaml.")
+        return
+    for definition in stations:
+        children = sorted(other.id for other in stations if other.base == definition.id)
+        suffix = f" (base of {', '.join(children)})" if children else ""
+        click.echo(f"{definition.id}{suffix}")
+
+
+@station.command("show")
+@click.argument("name")
+def station_show(name: str):
+    """Show a resolved station definition: its roles with type, definition and resource name.
+
+    Example:
+        testerkit station show bench_01
+    """
+    definition = _load_or_exit(lambda: get_station(name))
+    if definition is None:
+        click.echo(f"Station not found: {name}", err=True)
+        raise SystemExit(1)
+    click.echo(f"station: {definition.id}")
+    click.echo(f"name: {definition.name}")
+    if definition.base:
+        click.echo(f"base: {definition.base}")
+    click.echo("roles:")
+    for role, config in definition.instruments.items():
+        click.echo(
+            f"  {role}: type={config.type}, definition={config.definition or '-'}, "
+            f"resource_name={config.resource_name or '-'}"
+        )
+
+
+def _load_or_exit(load):
+    """Run a store read; a broken definition file prints its ``ConfigError`` and exits 1."""
+    try:
+        return load()
+    except ConfigError as exc:
+        click.echo(str(exc), err=True)
+        raise SystemExit(1) from exc
 
 
 @station.command("init")

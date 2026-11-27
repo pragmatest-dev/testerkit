@@ -123,14 +123,14 @@ concepts:
     summary: >
       Named config set applied to a pytest session. Same flat shape as a
       TestEntry plus profile-only description/facets/extends and an
-      optional station_type / fixture binding. Selected via CLI facets.
+      optional stations list / fixture binding. Selected via CLI facets.
     model: testerkit.models.project.ProfileConfig
     authored_at: testerkit.yaml (under profiles:)
     docs: docs/concepts/data/sessions.md
     relationships:
       - { kind: inherits_from,     target: test_entry }
       - { kind: extends,           target: profile_config }   # ProfileConfig.extends
-      - { kind: references,        target: station_config }   # station_type binding
+      - { kind: references,        target: station_config }   # stations[]
       - { kind: references,        target: fixture_config }   # fixture binding
 
   - id: multi_site_config
@@ -304,7 +304,7 @@ concepts:
     category: definition
     summary: >
       Bench-to-UUT wiring. Either single-UUT connections or multi-site
-      sites; never both. station_types[] declares which station
+      sites; never both. stations[] declares which station
       definitions this fixture can wire against.
     model: testerkit.models.test_config.FixtureDefinition
     authored_at: fixtures/*.yaml
@@ -313,7 +313,7 @@ concepts:
       - { kind: wires,  target: fixture_connection }
       - { kind: partitions_into,  target: fixture_site }
       - { kind: references, target: part }         # part_id / part_family
-      - { kind: references, target: station_config }  # station_types[]
+      - { kind: references, target: station_config }  # stations[]
 
   - id: fixture_connection
     category: primitive

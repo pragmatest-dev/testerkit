@@ -676,3 +676,72 @@ def test_context_last_returns_prior_param(pytester: pytest.Pytester) -> None:
     )
     result = pytester.runpytest("-v")
     result.assert_outcomes(passed=4)
+
+
+_STATION_YAML = "name: Bench\ninstruments:\n  psu:\n    type: psu\n    mock: true\n"
+
+
+def _station_project(pytester: pytest.Pytester, *station_names: str) -> None:
+    pytester.makeini(
+        textwrap.dedent(
+            """
+            [pytest]
+            addopts = -p no:testerkit -p testerkit.pytest_plugin
+            asyncio_default_fixture_loop_scope = function
+            """
+        )
+    )
+    pytester.makepyfile(test_one="def test_one():\n    pass\n")
+    for name in station_names:
+        path = pytester.path / "stations" / f"{name}.yaml"
+        path.parent.mkdir(exist_ok=True)
+        path.write_text(_STATION_YAML)
+
+
+def test_header_names_the_only_station_definition(pytester: pytest.Pytester) -> None:
+    _station_project(pytester, "starter")
+
+    result = pytester.runpytest("-v", "--mock-instruments")
+
+    result.assert_outcomes(passed=1)
+    result.stdout.fnmatch_lines(["station:  starter   (the only station definition)"])
+
+
+def test_header_names_the_station_flag(pytester: pytest.Pytester) -> None:
+    _station_project(pytester, "a", "b")
+
+    result = pytester.runpytest("-v", "--mock-instruments", "--station", "b")
+
+    result.assert_outcomes(passed=1)
+    result.stdout.fnmatch_lines(["station:  b   (--station)"])
+
+
+def test_header_names_default_station(pytester: pytest.Pytester) -> None:
+    _station_project(pytester, "a", "b")
+    (pytester.path / "testerkit.yaml").write_text("name: proj\ndefault_station: a\n")
+
+    result = pytester.runpytest("-v", "--mock-instruments")
+
+    result.assert_outcomes(passed=1)
+    result.stdout.fnmatch_lines(["station:  a   (default_station)"])
+
+
+def test_two_station_files_and_no_selector_stop_the_run_listing_both(
+    pytester: pytest.Pytester,
+) -> None:
+    _station_project(pytester, "a", "b")
+
+    result = pytester.runpytest("-v", "--mock-instruments")
+
+    assert result.ret != 0
+    result.stderr.fnmatch_lines(["*a, b*"])
+    result.stderr.fnmatch_lines(["*pass --station <id>, or set default_station in testerkit.yaml*"])
+
+
+def test_zero_station_files_runs_with_no_station_line(pytester: pytest.Pytester) -> None:
+    _station_project(pytester)
+
+    result = pytester.runpytest("-v")
+
+    result.assert_outcomes(passed=1)
+    assert "station:" not in result.stdout.str()

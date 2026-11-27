@@ -614,6 +614,20 @@ Initialize a new station configuration.
 | `--name` | `text` | Human-readable station name |
 | `--location` | `text` | Physical location |
 
+#### `testerkit station list` {#cli-station-list}
+
+List station definitions.
+
+*(no options or arguments.)*
+
+#### `testerkit station show` {#cli-station-show}
+
+Show a resolved station definition: its roles with type, definition and resource name.
+
+| Argument / option | Type | Description |
+|---|---|---|
+| `NAME` | `text` |  |
+
 #### `testerkit station update` {#cli-station-update}
 
 Re-discover and update instrument identity in configuration.

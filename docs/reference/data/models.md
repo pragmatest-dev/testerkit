@@ -260,7 +260,7 @@ A named config set applied to a pytest session.
 | `description` | `str \| None` | `None` |
 | `facets` | `dict[str, str]` | `{}` |
 | `extends` | `str \| None` | `None` |
-| `station_type` | `str \| None` | `None` |
+| `stations` | `list[str] \| None` | `None` |
 | `fixture` | `str \| None` | `None` |
 | `verify_requires_limit` | `bool \| None` | `None` |
 
@@ -589,7 +589,7 @@ Test fixture definition (UUT interface).
 | `part_id` | `str \| None` | `None` |
 | `part_family` | `str \| None` | `None` |
 | `part_revision` | `str \| None` | `None` |
-| `station_types` | `list[str]` | `[]` |
+| `stations` | `list[str] \| None` | `None` |
 | `uut_resource` | `str \| None` | `None` |
 | `connections` | `dict[str, FixtureConnection]` | `{}` |
 | `sites` | `list[FixtureSite]` | `[]` |

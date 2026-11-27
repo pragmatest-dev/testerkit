@@ -7,10 +7,10 @@ from __future__ import annotations
 
 from typing import Any
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from testerkit.models.data_options import ChannelOptions, FileOptions, SessionOptions, StreamTuning
-from testerkit.models.test_config import PromptConfig, TestEntry
+from testerkit.models.test_config import PromptConfig, TestEntry, check_stations_key
 
 
 class ProfileConfig(TestEntry):
@@ -39,12 +39,10 @@ class ProfileConfig(TestEntry):
     description: str | None = None
     facets: dict[str, str] = Field(default_factory=dict)
     extends: str | None = None
-    # Bind a StationType this profile expects. The session-start
-    # resolver verifies the active station's ``station_type`` matches
-    # AND the active fixture's ``station_types`` includes this value.
-    # Profiles must stay portable across stations of the matching
-    # type — never bind a concrete station instance here.
-    station_type: str | None = None
+    # Station definitions this profile runs on. A check, not a selector: the
+    # chosen station (or a definition it builds on with ``base:``) must be
+    # listed. Omitted = any station; an empty list is a load error.
+    stations: list[str] | None = None
     # Bind a fixture by id. Resolution chain: ``--fixture`` → this
     # field → ``ProjectConfig.default_fixture``. CLI wins; explicit
     # beats declarative.
@@ -60,6 +58,12 @@ class ProfileConfig(TestEntry):
     # unset from explicitly-True; only ``False`` opts into the lenient
     # path.
     verify_requires_limit: bool | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _check_stations_key(cls, data: Any) -> Any:
+        check_stations_key(data, old_key="station_type")
+        return data
 
 
 class ProfileEntry(BaseModel):

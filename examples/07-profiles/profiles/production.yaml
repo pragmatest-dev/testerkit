@@ -1,7 +1,7 @@
 # Production profile — tight tolerance, same parametrize sweep inherited.
 facets:
   test_phase: production
-station_type: bench
+stations: [bench_01]
 fixture: buck_3v3_bench
 extends: rail_family
 tests:

@@ -984,7 +984,7 @@ class ProfileRow(BaseModel):
     model_config = {"extra": "forbid"}
 
     name: str
-    station_type: str = ""
+    stations: str = ""
     fixture: str = ""
     extends: str = ""
     facets: str = ""
@@ -1006,7 +1006,7 @@ def discover_profiles(scan: DefinitionScan[ProfileEntry] | None = None) -> list[
         rows.append(
             ProfileRow(
                 name=name,
-                station_type=profile.station_type or "",
+                stations=", ".join(profile.stations or []),
                 fixture=profile.fixture or "",
                 extends=profile.extends or "",
                 facets=facets_str,

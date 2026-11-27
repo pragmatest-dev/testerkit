@@ -81,6 +81,8 @@ _registered_instrument_roles_var: ContextVar[frozenset[str]] = ContextVar(
     "_registered_instrument_roles", default=frozenset()
 )
 _instrument_pool_var: ContextVar[Any] = ContextVar("_instrument_pool", default=None)
+# Session lines naming what was chosen and why — ``"<kind>:  <id>   (<why>)"``.
+_selection_lines_var: ContextVar[tuple[str, ...]] = ContextVar("_selection_lines", default=())
 
 
 # --- Session-scoped getters (create-and-store on first access) ---
@@ -650,6 +652,21 @@ def get_registered_instrument_roles() -> frozenset[str]:
 def set_registered_instrument_roles(value: frozenset[str]) -> None:
     """Set the registered instrument role names. Returns None."""
     _registered_instrument_roles_var.set(value)
+
+
+def get_selection_lines() -> tuple[str, ...]:
+    """Return the session's selection lines, in the order the choices were made."""
+    return _selection_lines_var.get()
+
+
+def add_selection_line(kind: str, chosen: str, why: str) -> None:
+    """Append the line ``"<kind>:  <chosen>   (<why>)"`` for one kind's choice."""
+    _selection_lines_var.set((*_selection_lines_var.get(), f"{kind}:  {chosen}   ({why})"))
+
+
+def clear_selection_lines() -> None:
+    """Forget the selection lines; a new session starts with none."""
+    _selection_lines_var.set(())
 
 
 # -----------------------------------------------------------------------------

@@ -32,6 +32,8 @@ from testerkit.data.models import (
     retry_aware_rollup,
 )
 from testerkit.execution._state import (
+    add_selection_line,
+    clear_selection_lines,
     get_active_instruments,
     get_active_part_context,
     get_active_profile,
@@ -41,6 +43,7 @@ from testerkit.execution._state import (
     get_current_run_scope,
     get_instrument_pool,
     get_registered_instrument_roles,
+    get_selection_lines,
     set_active_instruments,
     set_active_profile,
     set_collected_items,
@@ -67,6 +70,7 @@ from testerkit.execution.profiles import (
     resolve_test_phase,
 )
 from testerkit.execution.sidecar import load_sidecar as _load_sidecar
+from testerkit.execution.site_runner import is_worker_mode
 from testerkit.execution.vectors import Vector
 from testerkit.models.test_config import MockEntry, RetryConfig, SweepEntry, TestEntry
 from testerkit.pytest_plugin.helpers import (
@@ -76,6 +80,7 @@ from testerkit.pytest_plugin.helpers import (
     mocks_active,
     node_cls_func,
     prompt_for_serial,
+    select_station,
 )
 from testerkit.pytest_plugin.markers import (
     StackedMarkersError,
@@ -216,6 +221,7 @@ def _config_errors_as_usage() -> Iterator[None]:
 
 def pytest_configure(config):
     """Register TesterKit markers and auto-register instrument role fixtures."""
+    clear_selection_lines()
     for marker in (
         "testerkit_sweeps([{argname: argvalues}, ...]): Declare nested "
         "parametric sweeps — runner-neutral alias for parametrize. The "
@@ -261,9 +267,11 @@ def pytest_configure(config):
 
     # Auto-register instrument role fixtures from station config
     with _config_errors_as_usage():
-        station_path = find_station_file(config)
-    if station_path is None:
+        station_choice = select_station(config)
+    if station_choice is None:
         return
+    station_path, station_why = station_choice
+    add_selection_line("station", station_path.stem, station_why)
 
     try:
         from testerkit.store import load_station
@@ -332,6 +340,9 @@ def pytest_report_header(config):
                 f"testerkit: no profile (available: {', '.join(available)}"
                 " — use --test-profile <name>)"
             )
+
+    if not is_worker_mode():
+        lines.extend(get_selection_lines())
 
     return lines
 

@@ -2,9 +2,21 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from types import SimpleNamespace
 
-from testerkit.pytest_plugin.helpers import join_marker_names
+import pytest
+
+from testerkit.config_errors import ConfigError
+from testerkit.execution._state import add_selection_line, clear_selection_lines
+from testerkit.pytest_plugin import helpers
+from testerkit.pytest_plugin.helpers import (
+    find_station_file,
+    join_marker_names,
+    resolve_station_id,
+    select_station,
+)
+from testerkit.pytest_plugin.hooks import pytest_report_header
 
 
 def _marker(name: str) -> SimpleNamespace:
@@ -42,3 +54,114 @@ class TestJoinMarkerNames:
     def test_dedup_and_sort_compose(self) -> None:
         markers = [_marker("zeta"), _marker("alpha"), _marker("zeta")]
         assert join_marker_names(markers, sort=True) == "alpha,zeta"
+
+
+class TestSelectionLinesInHeader:
+    """The lines print once per session: the orchestrator prints them, site workers do not."""
+
+    @staticmethod
+    def _header(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, *, worker: bool) -> list[str]:
+        monkeypatch.chdir(tmp_path)
+        if worker:
+            monkeypatch.setenv("_TESTERKIT_SITE_INDEX", "0")
+        else:
+            monkeypatch.delenv("_TESTERKIT_SITE_INDEX", raising=False)
+        clear_selection_lines()
+        add_selection_line("station", "bench_01", "--station")
+        config = SimpleNamespace(getoption=lambda name, default=None: default)
+        try:
+            return pytest_report_header(config)
+        finally:
+            clear_selection_lines()
+
+    def test_orchestrator_prints_the_line(self, tmp_path: Path, monkeypatch) -> None:
+        lines = self._header(monkeypatch, tmp_path, worker=False)
+
+        assert "station:  bench_01   (--station)" in lines
+
+    def test_site_worker_does_not_print_the_line(self, tmp_path: Path, monkeypatch) -> None:
+        lines = self._header(monkeypatch, tmp_path, worker=True)
+
+        assert "station:  bench_01   (--station)" not in lines
+
+
+class TestSelectStation:
+    """Station order (Y96): --station, hostname, default_station, the only one, error, none."""
+
+    @pytest.fixture
+    def project(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.setattr(helpers.socket, "gethostname", lambda: "this-host")
+        return tmp_path
+
+    @staticmethod
+    def _config(root: Path, station: str | None = None) -> SimpleNamespace:
+        return SimpleNamespace(
+            getoption=lambda name, default=None: station if name == "--station" else default,
+            rootpath=root,
+            invocation_params=SimpleNamespace(dir=root),
+        )
+
+    @staticmethod
+    def _station(root: Path, name: str, text: str = "name: Bench\n") -> Path:
+        path = root / "stations" / f"{name}.yaml"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+        return path
+
+    def test_station_flag_wins_over_everything(self, project: Path) -> None:
+        self._station(project, "a", "name: A\nhostname: this-host\n")
+        wanted = self._station(project, "b")
+        (project / "testerkit.yaml").write_text("name: p\ndefault_station: a\n")
+
+        choice = select_station(self._config(project, station="b"))
+
+        assert choice == (wanted, "--station")
+
+    def test_hostname_match_beats_default_station(self, project: Path) -> None:
+        matched = self._station(project, "a", "name: A\nhostname: this-host\n")
+        self._station(project, "b")
+        (project / "testerkit.yaml").write_text("name: p\ndefault_station: b\n")
+
+        choice = select_station(self._config(project))
+
+        assert choice == (matched, "hostname this-host")
+
+    def test_default_station_beats_the_only_one_rule(self, project: Path) -> None:
+        self._station(project, "a")
+        wanted = self._station(project, "b")
+        (project / "testerkit.yaml").write_text("name: p\ndefault_station: b\n")
+
+        choice = select_station(self._config(project))
+
+        assert choice == (wanted, "default_station")
+
+    def test_the_only_station_definition_is_chosen(self, project: Path) -> None:
+        only = self._station(project, "starter")
+
+        choice = select_station(self._config(project))
+
+        assert choice == (only, "the only station definition")
+
+    def test_two_files_and_no_selector_is_an_error_listing_both(self, project: Path) -> None:
+        self._station(project, "a")
+        self._station(project, "b")
+
+        with pytest.raises(ConfigError) as info:
+            select_station(self._config(project))
+
+        text = str(info.value)
+        assert "a, b" in text
+        assert "pass --station <id>, or set default_station in testerkit.yaml" in text
+
+    def test_no_station_files_means_no_station(self, project: Path) -> None:
+        assert select_station(self._config(project)) is None
+        assert find_station_file(self._config(project)) is None
+        assert resolve_station_id(self._config(project)) is None
+
+    def test_find_station_file_and_id_follow_the_choice(self, project: Path) -> None:
+        only = self._station(project, "starter")
+        config = self._config(project)
+
+        assert find_station_file(config) == only
+        assert resolve_station_id(config) == "starter"

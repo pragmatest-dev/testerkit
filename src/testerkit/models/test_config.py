@@ -530,6 +530,24 @@ class FixtureSite(BaseModel):
     description: str | None = None
 
 
+def check_stations_key(data: Any, *, old_key: str) -> None:
+    """Reject the retired *old_key* and an empty ``stations:`` list in a profile or fixture."""
+    if not isinstance(data, dict):
+        return
+    if old_key in data:
+        raise ConfigError(
+            field=old_key,
+            problem=f"`{old_key}` is no longer a key here",
+            fix="use `stations:` (a list of station definition names)",
+        )
+    if "stations" in data and data["stations"] == []:
+        raise ConfigError(
+            field="stations",
+            problem="`stations:` is an empty list, so no station would fit",
+            fix="list at least one station definition, or remove `stations:` to allow any",
+        )
+
+
 class FixtureDefinition(BaseModel):
     """Test fixture definition (UUT interface).
 
@@ -558,11 +576,10 @@ class FixtureDefinition(BaseModel):
     part_family: str | None = None  # Part family (for shared fixtures)
     part_revision: str | None = None  # Optional: specific revision
 
-    # StationType compatibility — names the abstract station-type
-    # layouts this fixture can wire against. Empty list = "any
-    # station" (no cross-check fires). Validated at session start
-    # against the active profile's ``station_type``.
-    station_types: list[str] = Field(default_factory=list)
+    # Station definitions this fixture can wire against. Omitted = any
+    # station; an empty list is a load error. Checked at session start
+    # against the chosen station (or a definition it builds on with ``base:``).
+    stations: list[str] | None = None
 
     # UUT connection string (e.g., COM3, /dev/ttyUSB0)
     uut_resource: str | None = None
@@ -573,6 +590,12 @@ class FixtureDefinition(BaseModel):
     sites: list[FixtureSite] = Field(default_factory=list)
 
     description: str | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _check_stations_key(cls, data: Any) -> Any:
+        check_stations_key(data, old_key="station_types")
+        return data
 
     @model_validator(mode="after")
     def _validate_connections_or_sites(self) -> Self:

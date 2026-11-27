@@ -18,6 +18,7 @@ from typing import Any
 import pytest
 import yaml
 
+from testerkit.config_errors import ConfigError
 from testerkit.execution._state import get_active_profile
 from testerkit.execution.profiles import load_project_defaults
 from testerkit.execution.site_runner import is_worker_mode
@@ -79,20 +80,16 @@ def _hostname_match_station(config) -> Path | None:
     """
     host = socket.gethostname()
     matches: list[tuple[str, Path]] = []
-    for root in config_search_roots(config):
-        stations_dir = root / "stations"
-        if not stations_dir.is_dir():
+    for yaml_path in _station_files(config):
+        try:
+            data = read_yaml(yaml_path)
+        except (OSError, yaml.YAMLError):
             continue
-        for yaml_path in kind_yaml_files(stations_dir):
-            try:
-                data = read_yaml(yaml_path)
-            except (OSError, yaml.YAMLError):
-                continue
-            if not isinstance(data, dict):
-                continue
-            if data.get("hostname") == host:
-                station_id = data.get("id") or yaml_path.stem
-                matches.append((station_id, yaml_path))
+        if not isinstance(data, dict):
+            continue
+        if data.get("hostname") == host:
+            station_id = data.get("id") or yaml_path.stem
+            matches.append((station_id, yaml_path))
     if len(matches) == 1:
         return matches[0][1]
     if len(matches) > 1:
@@ -105,78 +102,81 @@ def _hostname_match_station(config) -> Path | None:
     return None
 
 
-def find_station_file(config) -> Path | None:
-    """Find station config file from pytest config options.
+def _station_files(config) -> list[Path]:
+    """Every station definition file under the project's search roots, each file once."""
+    files: list[Path] = []
+    seen: set[Path] = set()
+    for root in config_search_roots(config):
+        for yaml_path in kind_yaml_files(root / "stations"):
+            resolved = yaml_path.resolve()
+            if resolved not in seen:
+                seen.add(resolved)
+                files.append(yaml_path)
+    return files
 
-    Resolution chain (first match wins):
 
-    1. ``--station <id-or-path>`` — ID looks up ``stations/<id>.yaml``;
-       a path (containing ``/`` or ending in ``.yaml``/``.yml``) is used
-       as-is.
-    2. Hostname auto-match — `socket.gethostname()` against every
-       station's ``hostname:`` field.
-    3. ``ProjectConfig.default_station`` — fallback id.
-    4. ``None`` — bringup tier without a station.
+def select_station(config) -> tuple[Path, str] | None:
+    """Choose the station definition file and say why, or ``None`` when there is no station.
+
+    Order (first match wins), Y96:
+
+    1. ``--station <id-or-path>`` — an id looks up ``stations/<id>.yaml``; a path
+       (containing ``/`` or ending in ``.yaml``/``.yml``) is used as-is.
+    2. Hostname auto-match — ``socket.gethostname()`` against every station's
+       ``hostname:`` field.
+    3. ``ProjectConfig.default_station``.
+    4. The only station definition in the project.
+    5. Several station definitions and nothing selects: :class:`ConfigError`.
+    6. No station files: ``None`` (the bringup case).
+
+    The second item is the reason: ``--station``, ``hostname <host>``,
+    ``default_station`` or ``the only station definition``.
     """
     station_value = config.getoption("--station")
     if station_value:
-        return resolve_id_or_path(config, station_value, "stations")
+        path = resolve_id_or_path(config, station_value, "stations")
+        return (path, "--station") if path is not None else None
     hostname_hit = _hostname_match_station(config)
     if hostname_hit is not None:
-        return hostname_hit
+        return hostname_hit, f"hostname {socket.gethostname()}"
     project = load_project_defaults()
     if project.default_station:
-        return find_yaml_in_subdir(config, "stations", f"{project.default_station}.yaml")
+        path = find_yaml_in_subdir(config, "stations", f"{project.default_station}.yaml")
+        return (path, "default_station") if path is not None else None
+    files = _station_files(config)
+    if len(files) == 1:
+        return files[0], "the only station definition"
+    if files:
+        listed = ", ".join(path.stem for path in files)
+        raise ConfigError(
+            field="station",
+            problem=f"{len(files)} station definitions found ({listed}) and nothing selects one",
+            fix="pass --station <id>, or set default_station in testerkit.yaml",
+        )
     return None
 
 
+def find_station_file(config) -> Path | None:
+    """Return the station file :func:`select_station` chooses, or ``None``."""
+    choice = select_station(config)
+    return choice[0] if choice is not None else None
+
+
 def resolve_station_id(config) -> str | None:
-    """Return the resolved station ID matching :func:`find_station_file`.
+    """Return the id of the station :func:`select_station` chooses (the file name).
 
-    Mirrors the file-resolution chain so callers that need the id (for
-    logging / TestRun stamping) get the same answer as callers that
-    need the YAML path. When CLI ``--station`` is explicit it wins;
-    otherwise the resolver tries hostname auto-match, then falls back
-    to ``ProjectConfig.default_station``.
-
-    When ``--station`` is path-shaped, the ID is read from the YAML's
-    ``id:`` field (with file stem as fallback).
-
-    Returns ``None`` when nothing resolves — bringup tier without any
-    station declared. Callers that need a non-null string (e.g., the
-    run-record stamp) should provide their own fallback.
+    When ``--station`` or ``default_station`` names a station with no file, the
+    named id is returned as before. ``None`` when nothing resolves — the
+    bringup tier without any station declared. Callers that need a non-null
+    string (e.g., the run-record stamp) should provide their own fallback.
     """
+    choice = select_station(config)
+    if choice is not None:
+        return choice[0].stem
     station_value = config.getoption("--station")
     if station_value:
-        if is_yaml_path(station_value):
-            return _read_id_from_yaml(Path(station_value))
         return str(station_value)
-    hostname_hit = _hostname_match_station(config)
-    if hostname_hit is not None:
-        return _read_id_from_yaml(hostname_hit)
-    project = load_project_defaults()
-    return project.default_station
-
-
-def _read_id_from_yaml(path: Path) -> str:
-    """Read ``id:`` from a YAML file; fall back to the file stem.
-
-    The fallback covers both legitimate cases (YAML omits ``id:`` and
-    relies on the filename) and error cases (parse failure, OSError).
-    Errors emit a warning so silent stem-fallback doesn't mask config
-    bugs.
-    """
-    try:
-        data = read_yaml(path)
-    except (OSError, yaml.YAMLError) as exc:
-        warnings.warn(
-            f"Could not read {path}: {exc}. Falling back to file stem {path.stem!r} as id.",
-            stacklevel=2,
-        )
-        return path.stem
-    if isinstance(data, dict) and isinstance(data.get("id"), str):
-        return data["id"]
-    return path.stem
+    return load_project_defaults().default_station
 
 
 def find_fixture_file(config) -> Path | None:

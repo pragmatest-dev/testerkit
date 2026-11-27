@@ -46,13 +46,13 @@ def profile_detail_page(name: str):
                 on_click=lambda: ui.navigate.to(f"/launch?test_profile={name}"),
             ).props("color=primary")
 
-        # Summary card — extends, station_type, fixture, facets
+        # Summary card — extends, stations, fixture, facets
         with ui.card().classes("w-full"):
             with ui.card_section():
                 ui.label("Summary").classes("font-semibold")
             with ui.card_section(), ui.row().classes("gap-6 flex-wrap"):
                 _meta_field("Extends", profile.extends or "—")
-                _meta_field("Station type", profile.station_type or "—")
+                _meta_field("Stations", ", ".join(profile.stations or []) or "—")
                 _meta_field("Fixture", profile.fixture or "—")
                 facets_str = ", ".join(f"{k}={v}" for k, v in (profile.facets or {}).items()) or "—"
                 _meta_field("Facets", facets_str)
