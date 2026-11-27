@@ -68,7 +68,7 @@ Both share the same `FixtureConnection` shape underneath.
 | `part_id` | Specific part this fixture is wired for (preferred) |
 | `part_family` | Or part family — for fixtures that work for multiple parts in a line |
 | `part_revision` | Optional — for fixtures that differ by board revision |
-| `station_types` | Optional — abstract station-type layouts this fixture can wire against. For single-UUT fixtures (`connections:`), checked at session start against the active profile's `station_type`. Empty list = "any station". The check does not run for fixtures that use `sites:`. |
+| `station_types` | Optional — abstract station-type layouts this fixture can wire against. Checked at session start against the active profile's `station_type` when that profile declares one (no profile or no `station_type` = no check). Empty list = "any station". Today the check does not run for fixtures with two or more `sites:`. |
 | `uut_resource` | Optional UUT-side connection string (a COM port, USB serial number, etc.) for tests that talk to the UUT directly |
 | `connections` | UUT-pin ↔ instrument-channel pairings. Single-UUT shape. |
 | `sites` | Ordered list of per-UUT-position connections for multi-UUT fixtures. Multi-UUT shape. |
@@ -144,7 +144,7 @@ Two paths put fixture fields on the measurement row.
 
 On this path the row does **not** get `fixture_connection`, `instrument_channel` or `instrument_role`. A measurement name that matches no characteristic gets none of the fields.
 
-**Iterating connections** — a test bound with the [`testerkit_characteristics` / `testerkit_connections`](../../reference/pytest/markers.md#testerkit_characteristics) markers loops over the fixture connections through the [`connections` pytest fixture](../../reference/pytest/fixtures.md#connections-function) (or `context.connections`). Inside each iteration the row records `fixture_connection`, `instrument_role`, `instrument_channel`, `instrument_terminal` and `net` from that connection, and `uut_pin` is the connection's `uut_pin` value (the pin key, e.g. `VOUT`), not the part pin's `name`:
+**Iterating connections** — a test bound with the [`testerkit_characteristics` / `testerkit_connections`](../../reference/pytest/markers.md#testerkit_characteristics) markers loops over the fixture connections through the [`connections` pytest fixture](../../reference/pytest/fixtures.md#connections-function) (or `context.connections`). Inside each iteration the row records `fixture_connection`, `instrument_role` and `instrument_channel` from that connection, and `uut_pin` is the connection's `uut_pin` value (the pin key, e.g. `VOUT`), not the part pin's `name`:
 
 ```python
 @pytest.mark.testerkit_characteristics(["output_voltage"])
@@ -174,7 +174,7 @@ connections:
     instrument_channel: "1"
 ```
 
-`pins["VOUT"]` does not look at `function`; it uses the last connection listed for that pin. Function matching happens when a test iterates `connections` under `testerkit_characteristics`: the connection whose `function` matches the characteristic is used, first match wins.
+`pins["VOUT"]` does not look at `function`; it uses the last connection listed for that pin. Function matching happens when a test iterates `connections` under `testerkit_characteristics`: an exact `function` match wins; otherwise the first connection on that pin with no `function` is used (if the characteristic has no `function`, the first connection on the pin).
 
 ## Multi-UUT scaling: sites, shared instruments, switching
 
@@ -217,7 +217,7 @@ Each site carries its own `uut_resource`; a site that omits it has none (the fix
 
 ### Shared instruments
 
-When multiple sites reference the same instrument role (e.g. both sites' `dmm` connections point at the bench's single DMM), TesterKit treats it as a **shared** instrument. It connects once and shares it across the parallel site workers — each one calls it as if it owned it.
+When multiple sites reference the same instrument role (e.g. both sites' `dmm` connections point at the bench's single DMM), TesterKit treats it as a **shared** instrument. A real instrument connects once and is shared across the parallel site workers — each one calls it as if it owned it. (Under `--mock-instruments`, each worker gets its own mock.)
 
 Locking is per **resource** (the VISA address, COM port, or other connection identifier), so roles sharing one physical connection take turns, while roles on separate connections run at the same time.
 
