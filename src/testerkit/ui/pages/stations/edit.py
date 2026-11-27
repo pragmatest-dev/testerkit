@@ -14,7 +14,8 @@ from testerkit.ui.shared.components import (
 )
 from testerkit.ui.shared.layout import create_layout
 from testerkit.ui.shared.services import (
-    discover_instrument_types,
+    definition_options,
+    instrument_type_options,
     load_station_config,
     save_station,
 )
@@ -25,7 +26,7 @@ def station_edit_page(station_id: str):
     """Station edit page with form interface."""
     try:
         config = load_station_config(station_id)
-        instrument_types = discover_instrument_types() if config else []
+        definitions = definition_options() if config else []
     except ConfigError as exc:
         create_layout("Edit Station")
         render_definition_error(exc)
@@ -47,14 +48,14 @@ def station_edit_page(station_id: str):
         "id": config.id or station_id,
         "name": config.name or "",
         "location": config.location or "",
+        "base": config.base,
         "description": config.description or "",
         "instruments": (
             {k: v.model_dump() for k, v in config.instruments.items()} if config.instruments else {}
         ),
     }
 
-    # Get available instrument types for the dropdown
-    type_options = {t.type: t.name or t.type for t in instrument_types}
+    type_options = instrument_type_options()
 
     # Auto-save
     def do_save():
@@ -63,6 +64,7 @@ def station_edit_page(station_id: str):
             "name": form_data["name"],
             "location": form_data["location"],
             "description": form_data["description"],
+            "base": form_data["base"],
         }
         save_station(station_id, station_data, form_data["instruments"])
 
@@ -97,7 +99,7 @@ def station_edit_page(station_id: str):
                 _render_info_tab(form_data, saver)
 
             with ui.tab_panel(instruments_tab):
-                _render_instruments_tab(form_data, type_options, saver)
+                _render_instruments_tab(form_data, type_options, definitions, saver)
 
         ui.link("← Back to Station", f"/stations/{station_id}").classes(
             "text-blue-600 hover:underline mt-4"
@@ -141,7 +143,9 @@ def _render_info_tab(form_data: dict, saver: AutoSaver):
                 )
 
 
-def _render_instruments_tab(form_data: dict, type_options: dict, saver: AutoSaver):
+def _render_instruments_tab(
+    form_data: dict, type_options: list[str], definitions: list[str], saver: AutoSaver
+):
     """Render the instruments edit tab."""
     instruments = form_data["instruments"]
 
@@ -158,19 +162,34 @@ def _render_instruments_tab(form_data: dict, type_options: dict, saver: AutoSave
                 ui.button(
                     "Add Instrument",
                     icon="add",
-                    on_click=lambda: _show_add_instrument_dialog(type_options, on_add_instrument),
+                    on_click=lambda: _show_add_instrument_dialog(
+                        type_options, definitions, on_add_instrument
+                    ),
                 ).props("flat color=primary dense")
 
             if instruments:
                 for inst_name, inst_data in instruments.items():
-                    _render_instrument_expansion(inst_name, inst_data, saver)
+                    _render_instrument_expansion(
+                        inst_name, inst_data, type_options, definitions, saver
+                    )
             else:
                 ui.label("No instruments configured. Click 'Add Instrument' to add one.").classes(
                     "text-slate-500 italic"
                 )
 
 
-def _render_instrument_expansion(inst_name: str, inst_data: dict, saver: AutoSaver):
+def _choices(options: list[str], current: str | None) -> list[str]:
+    """The dropdown options, plus the role's current value when it is not among them."""
+    return options if not current or current in options else [*options, current]
+
+
+def _render_instrument_expansion(
+    inst_name: str,
+    inst_data: dict,
+    type_options: list[str],
+    definitions: list[str],
+    saver: AutoSaver,
+):
     """Render an instrument expansion panel."""
     mocked = inst_data.get("mock", False)
     with ui.expansion(inst_name, icon="cable").classes("w-full"):
@@ -193,6 +212,35 @@ def _render_instrument_expansion(inst_name: str, inst_data: dict, saver: AutoSav
                             saver.trigger(),
                         ),
                     ).props("outlined dense").classes("w-full")
+            with ui.row().classes("gap-4 items-end"):
+                with ui.column().classes("gap-1 flex-1"):
+                    ui.label("Type").classes("text-sm font-medium text-slate-700")
+                    ui.select(
+                        options=_choices(type_options, inst_data.get("type")),
+                        value=inst_data.get("type"),
+                        on_change=lambda e, d=inst_data: (
+                            d.update({"type": e.value}),
+                            saver.trigger(),
+                        ),
+                    ).props("outlined dense").classes("w-full")
+                with ui.column().classes("gap-1 flex-1"):
+                    ui.label("Definition").classes("text-sm font-medium text-slate-700")
+                    ui.select(
+                        options=_choices(definitions, inst_data.get("definition")),
+                        value=inst_data.get("definition"),
+                        on_change=lambda e, d=inst_data: (
+                            d.update({"definition": e.value}),
+                            saver.trigger(),
+                        ),
+                    ).props("outlined dense clearable").classes("w-full")
+                labeled_input(
+                    "Serial number",
+                    inst_data.get("serial_number") or "",
+                    on_change=lambda e, d=inst_data: (
+                        d.update({"serial_number": e.value or None}),
+                        saver.trigger(),
+                    ),
+                )
             with ui.row().classes("gap-4"):
                 ui.checkbox(
                     "Mocked",
@@ -211,12 +259,15 @@ def _render_instrument_expansion(inst_name: str, inst_data: dict, saver: AutoSav
 # -----------------------------------------------------------------------------
 
 
-def _show_add_instrument_dialog(type_options: dict, on_add: Callable):
-    """Show dialog to add a new instrument."""
-    inst_form = {
+def _show_add_instrument_dialog(type_options: list[str], definitions: list[str], on_add: Callable):
+    """Show dialog to add a new role."""
+    inst_form: dict = {
         "name": "",
+        "type": type_options[0] if type_options else "",
+        "definition": None,
         "driver": "",
         "resource_name": "",
+        "serial_number": "",
         "mock": False,
     }
 
@@ -231,35 +282,37 @@ def _show_add_instrument_dialog(type_options: dict, on_add: Callable):
                     on_change=lambda e: inst_form.update({"name": e.value}),
                 ).props("outlined dense").classes("w-full")
             with ui.column().classes("gap-1"):
+                ui.label("Type").classes("text-sm font-medium text-slate-700")
+                ui.select(
+                    options=type_options,
+                    value=inst_form["type"],
+                    on_change=lambda e: inst_form.update({"type": e.value}),
+                ).props("outlined dense").classes("w-full")
+            with ui.column().classes("gap-1"):
+                ui.label("Definition").classes("text-sm font-medium text-slate-700")
+                ui.select(
+                    options=definitions,
+                    value=None,
+                    on_change=lambda e: inst_form.update({"definition": e.value}),
+                ).props("outlined dense clearable").classes("w-full")
+            with ui.column().classes("gap-1"):
                 ui.label("Driver (Python import path)").classes(
                     "text-sm font-medium text-slate-700"
                 )
-                driver_input = (
-                    ui.input(
-                        placeholder="e.g., examples.drivers.DMM",
-                        on_change=lambda e: inst_form.update({"driver": e.value}),
-                    )
-                    .props("outlined dense")
-                    .classes("w-full")
-                )
-            if type_options:
-                with ui.column().classes("gap-1"):
-                    ui.label("Or select from library").classes("text-xs text-slate-500")
-
-                    def on_library_select(e, di=driver_input):
-                        if e.value:
-                            inst_form["driver"] = e.value
-                            di.set_value(e.value)
-
-                    ui.select(
-                        options=type_options,
-                        on_change=on_library_select,
-                    ).props("outlined dense clearable").classes("w-full")
+                ui.input(
+                    placeholder="e.g., examples.drivers.DMM",
+                    on_change=lambda e: inst_form.update({"driver": e.value}),
+                ).props("outlined dense").classes("w-full")
             with ui.column().classes("gap-1"):
                 ui.label("Resource name").classes("text-sm font-medium text-slate-700")
                 ui.input(
                     placeholder="e.g., TCPIP::192.168.1.100::INSTR",
                     on_change=lambda e: inst_form.update({"resource_name": e.value}),
+                ).props("outlined dense").classes("w-full")
+            with ui.column().classes("gap-1"):
+                ui.label("Serial number").classes("text-sm font-medium text-slate-700")
+                ui.input(
+                    on_change=lambda e: inst_form.update({"serial_number": e.value}),
                 ).props("outlined dense").classes("w-full")
             ui.checkbox(
                 "Mocked",
@@ -273,7 +326,7 @@ def _show_add_instrument_dialog(type_options: dict, on_add: Callable):
                     ui.notify("Instrument name is required", type="warning")
                     return
                 name = inst_form.pop("name")
-                on_add(name, dict(inst_form))
+                on_add(name, {k: v for k, v in inst_form.items() if v not in (None, "")})
                 dialog.close()
 
             ui.button("Add", on_click=add).props("color=primary")

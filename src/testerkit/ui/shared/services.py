@@ -15,6 +15,7 @@ from testerkit.instruments.loader import resolve_station_instruments
 from testerkit.matching import service as matching_service
 from testerkit.models.catalog import InstrumentDefinition
 from testerkit.models.config_problem import DefinitionScan
+from testerkit.models.enums import InstrumentType
 from testerkit.models.instrument_asset import InstrumentAssetFile
 from testerkit.models.part import PartDefinition
 from testerkit.models.project import ProfileEntry
@@ -311,6 +312,7 @@ class StationRow(BaseModel):
     id: str
     name: str = ""
     location: str = ""
+    base: str = ""
     instruments: int = 0
     runs: int = 0
     passed: int = 0
@@ -345,6 +347,7 @@ def stations_with_provenance(
                 id=station_id,
                 name=station.name or "",
                 location=station.location or "",
+                base=station.base or "",
                 instruments=len(station.instruments or {}),
                 runs=runs,
                 passed=stats.get("passed", 0),
@@ -392,6 +395,16 @@ def save_station(_station_id: str, station_data: dict, instruments_data: dict) -
     station_dict = {**station_data, "instruments": instruments_data}
     station = StationDefinition.model_validate(station_dict)
     store_save_station(station)
+
+
+def instrument_type_options() -> list[str]:
+    """The ``type`` choices for a station role: every ``InstrumentType`` value."""
+    return [t.value for t in InstrumentType]
+
+
+def definition_options() -> list[str]:
+    """The ``definition`` choices for a station role: every instrument definition id."""
+    return sorted(entry.id for entry in list_catalog_entries())
 
 
 def get_station_capabilities(config):

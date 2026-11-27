@@ -73,6 +73,7 @@ def _render_station_detail(station_id: str, config):
                 info_field("Station ID", config.id or "")
                 info_field("Name", config.name or "")
                 info_field("Location", config.location or "")
+                info_field("Base", config.base or "")
                 with ui.column().classes("gap-1 col-span-3"):
                     ui.label("Description").classes("text-xs text-slate-500 uppercase")
                     ui.label(config.description or "").classes("font-semibold")

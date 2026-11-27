@@ -11,6 +11,7 @@ from __future__ import annotations
 from datetime import datetime
 from types import SimpleNamespace
 
+from testerkit.models.enums import InstrumentType
 from testerkit.ui.shared import services
 
 
@@ -25,6 +26,7 @@ def _fake_station(station_id: str, name: str = "", location: str = "", n_instr: 
         id=station_id,
         name=name,
         location=location,
+        base=None,
         instruments={f"i{i}": object() for i in range(n_instr)},
     )
 
@@ -126,3 +128,19 @@ def test_mixed_configured_and_observed(monkeypatch):
     assert by_id["bench-02"].provenance == "configured"  # YAML wins; activity is in Runs column
     assert by_id["ghost-bench"].provenance == "observed_only"
     assert len(rows) == 3
+
+
+def test_configured_row_carries_base(monkeypatch):
+    station = _fake_station("variant", name="Variant")
+    station.base = "bench"
+    monkeypatch.setattr(services, "discover_stations", lambda: [station])
+    monkeypatch.setattr(services, "usage_stats_by", lambda _field: {})
+
+    (row,) = services.stations_with_provenance()
+
+    assert row.base == "bench"
+
+
+def test_role_dropdown_options():
+    assert services.instrument_type_options() == [t.value for t in InstrumentType]
+    assert "generic_dmm" in services.definition_options()

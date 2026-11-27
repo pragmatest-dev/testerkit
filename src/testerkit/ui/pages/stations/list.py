@@ -92,6 +92,7 @@ def stations_page(filter: str = "All", status: str = ""):
             },
             {"name": "id", "label": "ID", "field": "id", "align": "left", "sortable": True},
             {"name": "name", "label": "Name", "field": "name", "align": "left", "sortable": True},
+            {"name": "base", "label": "Base", "field": "base", "align": "left"},
             {"name": "location", "label": "Location", "field": "location", "align": "left"},
             {
                 "name": "instruments",
@@ -121,6 +122,7 @@ def stations_page(filter: str = "All", status: str = ""):
                 "id": r.id,
                 "name": r.name,
                 "location": r.location,
+                "base": r.base,
                 "instruments": r.instruments if r.provenance != "observed_only" else "—",
                 "runs": r.runs,
                 "passed": r.passed,

@@ -9,8 +9,9 @@ from testerkit.ui.shared.components import render_definition_error, validate_res
 from testerkit.ui.shared.layout import create_layout
 from testerkit.ui.shared.services import (
     create_station,
-    discover_instrument_types,
+    definition_options,
     discover_stations,
+    instrument_type_options,
     save_station,
 )
 
@@ -23,11 +24,11 @@ def new_station_page():
     # Get existing station IDs to check for duplicates
     try:
         existing_ids = {s.id for s in discover_stations()}
-        instrument_types = discover_instrument_types()
+        definitions = definition_options()
     except ConfigError as exc:
         render_definition_error(exc)
         return
-    type_options = {t.type: t.name or t.type for t in instrument_types}
+    type_options = instrument_type_options()
 
     # Form state
     form = {
@@ -141,7 +142,7 @@ def new_station_page():
                         "Add Instrument",
                         icon="add",
                         on_click=lambda: _show_add_instrument_dialog(
-                            type_options, on_add_instrument
+                            type_options, definitions, on_add_instrument
                         ),
                     ).props("flat color=primary dense")
 
@@ -263,12 +264,14 @@ def _render_instrument_row(inst_name: str, inst_data: dict, form: dict, refresh_
             ui.button(icon="close", on_click=remove).props("flat dense round")
 
 
-def _show_add_instrument_dialog(type_options: dict, on_add: Callable):
-    """Show dialog to add a new instrument."""
-    inst_form = {
+def _show_add_instrument_dialog(type_options: list[str], definitions: list[str], on_add: Callable):
+    """Show dialog to add a new role."""
+    inst_form: dict = {
         "name": "",
-        "type": list(type_options.keys())[0] if type_options else "",
+        "type": type_options[0] if type_options else "",
+        "definition": None,
         "resource_name": "",
+        "serial_number": "",
         "mock": False,
     }
 
@@ -290,10 +293,22 @@ def _show_add_instrument_dialog(type_options: dict, on_add: Callable):
                     on_change=lambda e: inst_form.update({"type": e.value}),
                 ).props("outlined dense").classes("w-full")
             with ui.column().classes("gap-1"):
+                ui.label("Definition").classes("text-sm font-medium text-slate-700")
+                ui.select(
+                    options=definitions,
+                    value=None,
+                    on_change=lambda e: inst_form.update({"definition": e.value}),
+                ).props("outlined dense clearable").classes("w-full")
+            with ui.column().classes("gap-1"):
                 ui.label("Resource name").classes("text-sm font-medium text-slate-700")
                 ui.input(
                     placeholder="e.g., TCPIP::192.168.1.100::INSTR",
                     on_change=lambda e: inst_form.update({"resource_name": e.value}),
+                ).props("outlined dense").classes("w-full")
+            with ui.column().classes("gap-1"):
+                ui.label("Serial number").classes("text-sm font-medium text-slate-700")
+                ui.input(
+                    on_change=lambda e: inst_form.update({"serial_number": e.value}),
                 ).props("outlined dense").classes("w-full")
             ui.checkbox(
                 "Mocked",
@@ -307,7 +322,7 @@ def _show_add_instrument_dialog(type_options: dict, on_add: Callable):
                     ui.notify("Instrument name is required", type="warning")
                     return
                 name = inst_form.pop("name")
-                on_add(name, dict(inst_form))
+                on_add(name, {k: v for k, v in inst_form.items() if v not in (None, "")})
                 dialog.close()
 
             ui.button("Add", on_click=add).props("color=primary")
