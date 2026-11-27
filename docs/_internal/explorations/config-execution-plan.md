@@ -872,6 +872,7 @@ No key or folder is renamed in this phase. Each card ships alone.
 - **L4-4 / L5-1:** MCP `fixture` / `instrument` list results move to the Y144 shape `{"<kind>": [...], "problems": [...]}` with their HTTP list routes (phase-F D4, still open).
 - **L6:** assets use the N-7 recursive walk everywhere.
 - **L4-4:** `_resolved_fixture_sites` (pytest hooks) calls `find_fixture_file` outside any handler, so a duplicate fixture id raises an unwrapped `ConfigError` at collection; route it through the F-12 clean exit when fixture selection is rebuilt.
+- **L1-6 (from L0-5):** tutorial step 2 tells the reader to add `pythonpath = ["."]` to the scaffold `pyproject.toml` so `tests/conftest.py` can import a root `drivers/` package; when bench adds `drivers/`, decide whether every scaffold ships that line.
 - **L1-6 (from L0 reviews):** add the bench case to `tests/test_e2e/test_init_tiers.py` and add that file to the card's Run line.
 - **L7-7:** the plan's premise that factory already writes `data_dir: data` is wrong — the factory scaffold writes `name:` only, no test, no `data_dir`; L7-7 builds it.
 - **L9-3:** grow `docs/concepts/overview/tiers.md` from "what exists" into the full onboarding ladder as phases land.

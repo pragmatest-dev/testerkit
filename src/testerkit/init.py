@@ -354,7 +354,7 @@ A [TesterKit](https://github.com/pragmatest-dev/testerkit) hardware test project
 ## Running tests
 
 ```bash
-pytest                          # mock instruments (per testerkit.yaml)
+pytest                          # run the tests (mock or real per testerkit.yaml)
 testerkit serve                    # operator UI at localhost:8000
 testerkit runs                     # list recent runs
 ```
