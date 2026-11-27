@@ -106,6 +106,7 @@ def test_validate_type_choices_use_the_kind_names():
         "asset",
         "profile",
         "project",
+        "sequence",
     ]
 
 

@@ -26,6 +26,7 @@ from testerkit.models.catalog import InstrumentDefinition
 from testerkit.models.instrument_asset import InstrumentAssetFile
 from testerkit.models.part import PartDefinition
 from testerkit.models.project import ProfileConfig, ProjectConfig
+from testerkit.models.sequence import SequenceConfig
 from testerkit.models.station import StationDefinition
 from testerkit.models.test_config import FixtureDefinition, SidecarConfig
 
@@ -37,6 +38,7 @@ FileType = Literal[
     "asset",
     "project",
     "profile",
+    "sequence",
     "sidecar",
 ]
 
@@ -48,6 +50,7 @@ SCHEMA_MAP: dict[FileType, type[BaseModel]] = {
     "asset": InstrumentAssetFile,
     "project": ProjectConfig,
     "profile": ProfileConfig,
+    "sequence": SequenceConfig,
     "sidecar": SidecarConfig,
 }
 
@@ -60,6 +63,7 @@ GLOB_MAP: dict[FileType, list[str]] = {
     "fixture": ["fixtures/**/*.yaml"],
     "asset": ["assets/**/*.yaml"],
     "profile": ["profiles/**/*.yaml"],
+    "sequence": ["sequences/**/*.yaml"],
     "sidecar": ["tests/**/test_*.yaml"],
 }
 """File-glob patterns each schema applies to.

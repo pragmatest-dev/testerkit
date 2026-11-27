@@ -36,7 +36,7 @@ def validate_yaml(
             return [f"File not found: {path}"]
         return [
             "Could not determine the file type: place the file under "
-            "instruments/, parts/, stations/, fixtures/, assets/ or profiles/"
+            "instruments/, parts/, stations/, fixtures/, assets/, profiles/ or sequences/"
         ]
 
     if resolved_type == "instrument":

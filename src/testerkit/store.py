@@ -76,6 +76,7 @@ from testerkit.models.names_and_units import (
 from testerkit.models.part import PartDefinition
 from testerkit.models.part_manifest import PartManifest
 from testerkit.models.project import ProfileConfig, ProfileEntry, ProjectConfig
+from testerkit.models.sequence import SequenceConfig
 from testerkit.models.station import StationDefinition
 from testerkit.models.test_config import FixtureDefinition
 from testerkit.utils.paths import (
@@ -83,6 +84,7 @@ from testerkit.utils.paths import (
     get_asset_paths,
     get_fixture_paths,
     get_part_paths,
+    get_sequence_paths,
     get_station_paths,
 )
 
@@ -194,6 +196,10 @@ __all__ = [
     "load_project",
     "load_project_config",
     "load_names_and_units",
+    # Sequence
+    "get_sequence",
+    "list_sequences",
+    "load_sequence",
     # Station
     "create_station",
     "find_station_config",
@@ -309,6 +315,7 @@ _KIND_FOLDERS: dict[str, str] = {
     "fixtures": "fixture",
     "assets": "asset",
     "profiles": "profile",
+    "sequences": "sequence",
 }
 
 
@@ -370,8 +377,8 @@ def detect_file_type(path: Path, *, project_root: Path | None = None) -> str | N
     """Return the file's kind, decided by its folder and never by its content.
 
     The kind is that of the folder directly under the project root
-    (``instruments``, ``parts``, ``stations``, ``fixtures``, ``assets`` or
-    ``profiles``); a file named ``testerkit.yaml`` is the ``project``. A file
+    (``instruments``, ``parts``, ``stations``, ``fixtures``, ``assets``,
+    ``profiles`` or ``sequences``); a file named ``testerkit.yaml`` is the ``project``. A file
     outside the project root or outside those folders returns ``None``. The result is a
     :data:`FILE_LOADERS` key.
     """
@@ -979,6 +986,29 @@ def create_station(
     )
     _write_model(station_file, station.model_dump(exclude_none=True))
     return station
+
+
+# =============================================================================
+# Sequence: load / get / list
+# =============================================================================
+
+
+def load_sequence(path: Path) -> SequenceConfig:
+    """Load and validate a ``sequences/<id>.yaml`` file; the id is the file name stem.
+
+    Generator mappings and ``{param: ...}`` sweep values stay unexpanded.
+    """
+    return _validate_with_filename_id(SequenceConfig, read_yaml(path), path)
+
+
+def get_sequence(sequence_id: str, *, project_root: Path | None = None) -> SequenceConfig | None:
+    """Load a sequence by id."""
+    return _get_by_id(sequence_id, load_sequence, get_sequence_paths(project_root), "sequence")
+
+
+def list_sequences(*, project_root: Path | None = None) -> list[SequenceConfig]:
+    """List all sequences."""
+    return _list_all(load_sequence, get_sequence_paths(project_root), "sequence")
 
 
 # =============================================================================
@@ -2064,6 +2094,7 @@ def format_file_inplace(path: Path) -> bool:
 
 FILE_LOADERS: dict[str, Callable[[Path], object]] = {
     "station": load_station,
+    "sequence": load_sequence,
     "fixture": load_fixture,
     "asset": load_instrument_asset,
     "project": load_project,

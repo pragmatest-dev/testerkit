@@ -22,6 +22,7 @@ class ResourceType(StrEnum):
     ASSETS = "assets"  # Physical-unit asset files
     FIXTURES = "fixtures"  # Test fixture definitions
     TESTS = "tests"  # Test configurations
+    SEQUENCES = "sequences"  # Sequence files
 
 
 def _resolve_root(project_root: Path | None = None) -> Path:
@@ -69,6 +70,11 @@ def get_station_paths(project_root: Path | None = None) -> list[Path]:
 def get_asset_paths(project_root: Path | None = None) -> list[Path]:
     """Get search paths for instrument asset files."""
     return get_search_paths(ResourceType.ASSETS, project_root)
+
+
+def get_sequence_paths(project_root: Path | None = None) -> list[Path]:
+    """Get search paths for sequence files."""
+    return get_search_paths(ResourceType.SEQUENCES, project_root)
 
 
 def get_fixture_paths(project_root: Path | None = None) -> list[Path]:

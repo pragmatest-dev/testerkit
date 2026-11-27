@@ -25,6 +25,7 @@ from testerkit.cli.root import main
             "asset",
             "profile",
             "project",
+            "sequence",
         ]
     ),
     default=None,
@@ -34,8 +35,8 @@ from testerkit.cli.root import main
 def validate(paths, file_type, as_json):
     """Validate YAML configuration files.
 
-    Checks instrument, part, station, fixture, asset, profile, and
-    project YAML files against their Pydantic schemas and reports errors
+    Checks instrument, part, station, fixture, asset, profile, sequence,
+    and project YAML files against their Pydantic schemas and reports errors
     with field paths.
 
     If no paths given, scans standard directories in the current project.
@@ -44,6 +45,7 @@ def validate(paths, file_type, as_json):
         testerkit validate instruments/keysight_34461a.yaml
         testerkit validate assets/ --type asset
         testerkit validate instruments/ stations/
+        testerkit validate sequences/
         testerkit validate
     """
     from testerkit.config_errors import ConfigError
@@ -67,7 +69,7 @@ def validate(paths, file_type, as_json):
             else:
                 files.append(p)
     else:
-        for dirname in ("instruments", "assets", "parts", "stations", "fixtures"):
+        for dirname in ("instruments", "assets", "parts", "stations", "fixtures", "sequences"):
             files.extend(definition_files(root / dirname, project_root=root))
         # Also check testerkit.yaml in project root
         project_yaml = root / "testerkit.yaml"
