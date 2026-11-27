@@ -1388,9 +1388,9 @@ class LiveBadge:
 
 
 def _format_range(r: dict[str, Any], unit: str = "") -> str:
-    """Format a min/max range dict as a human-readable string."""
+    """Format a low/high range dict as a human-readable string."""
     u = r.get("unit") or unit
-    rmin, rmax = r.get("min"), r.get("max")
+    rmin, rmax = r.get("low"), r.get("high")
     if rmin is not None and rmax is not None:
         return f"{rmin}–{rmax} {u}".strip()
     if rmin is not None:

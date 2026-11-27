@@ -11,6 +11,7 @@ class LaunchRequest(BaseModel):
     """Request to launch a test run."""
 
     uut_part_number: str | None = None  # Part number of the UUT; passed as --uut-part-number
+    uut_revision: str | None = None  # Revision of the UUT; passed as --uut-revision
     uut_serial_number: str
     station_id: str
     test_path: str = "tests"  # pytest target — directory or node-id list

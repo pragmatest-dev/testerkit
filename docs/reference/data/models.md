@@ -1205,6 +1205,7 @@ Request to launch a test run.
 | Field | Type | Default |
 |---|---|---|
 | `uut_part_number` | `str \| None` | `None` |
+| `uut_revision` | `str \| None` | `None` |
 | `uut_serial_number` | `str` | *required* |
 | `station_id` | `str` | *required* |
 | `test_path` | `str` | `'tests'` |

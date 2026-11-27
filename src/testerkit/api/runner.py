@@ -77,6 +77,8 @@ class TestRunner:
             cmd.append(f"--operator={req.operator}")
         if req.uut_part_number:
             cmd.append(f"--uut-part-number={req.uut_part_number}")
+        if req.uut_revision:
+            cmd.append(f"--uut-revision={req.uut_revision}")
         if req.test_profile:
             cmd.append(f"--test-profile={req.test_profile}")
 

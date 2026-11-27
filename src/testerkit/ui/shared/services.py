@@ -284,7 +284,6 @@ def save_part(part_id: str, part_data: dict) -> None:
     part_dict.update(
         id=part_data.get("id", part_id),
         name=part_data.get("name", ""),
-        description=part_data.get("description", ""),
         characteristics=part_data.get("characteristics", {}),
         pins={
             pin["name"]: {
@@ -295,10 +294,11 @@ def save_part(part_id: str, part_data: dict) -> None:
             for pin in part_data.get("pins") or []
         },
     )
-    if part_data.get("revision"):
-        part_dict["revision"] = part_data["revision"]
-    else:
-        part_dict.pop("revision", None)
+    for key in ("description", "revision"):
+        if part_data.get(key):
+            part_dict[key] = part_data[key]
+        else:
+            part_dict.pop(key, None)
 
     part = PartDefinition.model_validate(part_dict)
     store_save_part(part)

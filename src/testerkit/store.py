@@ -35,7 +35,7 @@ from __future__ import annotations
 import copy
 import os
 import warnings
-from collections.abc import Callable, Iterable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from io import StringIO
 from pathlib import Path
@@ -189,6 +189,7 @@ __all__ = [
     "load_profile",
     "save_manifest",
     "save_part",
+    "select_part_file",
     # Project
     "load_project",
     "load_project_config",
@@ -1194,29 +1195,76 @@ def find_part(
 ) -> Path | None:
     """The part file for a part number (and revision), or ``None`` when no file claims it.
 
-    The part number matches case-insensitively. A file with ``revision:`` serves only that
-    revision; a file without it serves every revision. Two files claiming one
-    (part number, revision) raise ``ConfigError`` naming both.
+    Reads every part file once and chooses with :func:`select_part_file`.
     """
-    claims: list[Path] = []
-    for path in _find_yaml_files(get_part_paths(project_root)):
-        definition = load_strict(load_part, path)
-        if (definition.part_number or "").lower() != part_number.lower():
-            continue
-        if revision is None or definition.revision is None or definition.revision == revision:
-            claims.append(path)
-    if len(claims) > 1:
-        raise ConfigError(
-            file=claims[0],
-            field="part_number",
-            problem=(
-                f"part number {part_number!r}"
-                + (f" revision {revision!r}" if revision is not None else "")
-                + f" is also claimed by {claims[1]}"
-            ),
-            fix="give each part file its own part number, or its own `revision:`",
+    candidates = [
+        (path, load_strict(load_part, path))
+        for path in _find_yaml_files(get_part_paths(project_root))
+    ]
+    return select_part_file(candidates, part_number, revision)
+
+
+def select_part_file(
+    candidates: Sequence[tuple[Path, PartDefinition]],
+    part_number: str,
+    revision: str | None = None,
+) -> Path | None:
+    """The file among *candidates* that claims *part_number* (and *revision*), else ``None``.
+
+    The part number matches case-insensitively. A file with ``revision:`` serves only
+    that revision; a file without it serves every revision. With a revision given, a
+    file stating exactly that revision wins over a file serving every revision. Two
+    files claiming one (part number, revision), several revisions with none asked for,
+    and a revision no file serves each raise ``ConfigError``.
+    """
+    claims = [
+        (path, definition)
+        for path, definition in candidates
+        if (definition.part_number or "").lower() == part_number.lower()
+    ]
+    if not claims:
+        return None
+    if revision is None:
+        chosen = claims
+    else:
+        chosen = [item for item in claims if item[1].revision == revision]
+        if not chosen:
+            chosen = [item for item in claims if item[1].revision is None]
+        if not chosen:
+            found = ", ".join(sorted({d.revision or "" for _, d in claims}))
+            raise ConfigError(
+                file=claims[0][0],
+                field="--uut-revision",
+                problem=(
+                    f"part number {part_number!r} has no revision {revision!r} "
+                    f"(revisions found: {found})"
+                ),
+                fix="pass one of the revisions found as --uut-revision, or add a part file "
+                f"with `revision: {revision}`",
+            )
+    if len(chosen) == 1:
+        return chosen[0][0]
+    revisions = [definition.revision for _, definition in chosen]
+    if revision is None and len(set(revisions)) == len(revisions):
+        listed = ", ".join(
+            f"{path.name} (revision {definition.revision or 'any'})" for path, definition in chosen
         )
-    return claims[0] if claims else None
+        raise ConfigError(
+            file=chosen[0][0],
+            field="--uut-revision",
+            problem=f"part number {part_number!r} has several revisions: {listed}",
+            fix="pass --uut-revision <rev> to choose one",
+        )
+    raise ConfigError(
+        file=chosen[0][0],
+        field="part_number",
+        problem=(
+            f"part number {part_number!r}"
+            + (f" revision {revision!r}" if revision is not None else "")
+            + f" is also claimed by {chosen[1][0]}"
+        ),
+        fix="give each part file its own part number, or its own `revision:`",
+    )
 
 
 def list_parts(*, project_root: Path | None = None) -> list[PartDefinition]:
@@ -1251,10 +1299,43 @@ def save_part(
     data = part.model_dump(exclude_none=True, exclude=_PART_COMPUTED)
     if part.base:
         data = _sparse_part_data(part, data, target_file, project_root)
+    elif target_file.exists():
+        held = load_strict(load_part, target_file).model_dump(
+            exclude_none=True, exclude=_PART_COMPUTED
+        )
+        data = _apply_changes(read_yaml(target_file), data, held)
     _write_model(target_file, data)
 
 
 _PART_COMPUTED: Any = {"characteristics": {"__all__": {"resolved_pins"}}}
+
+
+def _apply_changes(own: Any, new: Any, held: Any) -> Any:
+    """*own* (what a file says) updated with what differs between *held* and *new*.
+
+    *held* is the model as loaded from the file; *new* is the model being saved. A value
+    that did not change keeps the file's own spelling; a key the file did not hold is
+    written only when it changed, so defaults the model adds are not frozen into the file.
+    """
+    if isinstance(own, dict) and isinstance(new, dict) and isinstance(held, dict):
+        result = dict(own)
+        for key, value in new.items():
+            if key in own:
+                result[key] = _apply_changes(own[key], value, held.get(key))
+            elif value != held.get(key):
+                result[key] = value
+        for key in held:
+            if key not in new:
+                result.pop(key, None)
+        return result
+    if (
+        isinstance(own, list)
+        and isinstance(new, list)
+        and isinstance(held, list)
+        and len(own) == len(new) == len(held)
+    ):
+        return [_apply_changes(o, n, h) for o, n, h in zip(own, new, held, strict=True)]
+    return own if new == held else new
 
 
 def _sparse_part_data(

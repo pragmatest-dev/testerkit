@@ -83,3 +83,39 @@ def test_save_keeps_the_child_sparse(project: Path) -> None:
     resolved = get_part("child")
     assert resolved is not None
     assert set(resolved.characteristics) == {"vout"}
+
+
+_PLAIN = """\
+name: Plain
+characteristics:
+  vout:
+    function: dc_voltage
+    direction: output
+    unit: V
+    pin: VOUT
+    bands:
+      - when: {temperature: {low: 0, high: 50}}
+        value: 3.3
+pins:
+  VOUT: {designator: A1, type: signal}
+"""
+
+
+def test_saving_an_untouched_part_writes_back_what_the_file_held(project: Path) -> None:
+    path = project / "parts" / "plain.yaml"
+    path.write_text(_PLAIN)
+    before = read_yaml(path)
+
+    _save_as_the_edit_page_does("plain")
+
+    assert read_yaml(path) == before
+
+
+def test_saving_a_change_writes_only_the_change(project: Path) -> None:
+    path = project / "parts" / "plain.yaml"
+    path.write_text(_PLAIN)
+    before = read_yaml(path)
+
+    _save_as_the_edit_page_does("plain", name="Plain 2")
+
+    assert read_yaml(path) == before | {"name": "Plain 2"}

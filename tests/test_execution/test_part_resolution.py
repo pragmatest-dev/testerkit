@@ -174,3 +174,44 @@ def test_part_number_defaults_to_the_file_name(pytester: pytest.Pytester) -> Non
     result = pytester.runpytest("-v", "--uut-part-number=beta")
 
     result.assert_outcomes(passed=1)
+
+
+def test_revision_alone_does_not_pick_a_part_of_another_revision(
+    pytester: pytest.Pytester,
+) -> None:
+    pytester.makeini(_INI)
+    _make_part_yaml(pytester, "alpha", part_number="PN-A", revision="A")
+    _test_reports_part(pytester, "alpha")
+
+    result = pytester.runpytest("-v", "--uut-revision=B")
+
+    assert result.ret != 0
+    combined = "\n".join(result.outlines + result.errlines)
+    assert "--uut-revision" in combined
+    assert "'B'" in combined
+    assert "'A'" in combined
+
+
+def test_revision_alone_matching_the_only_part_file_runs(pytester: pytest.Pytester) -> None:
+    pytester.makeini(_INI)
+    _make_part_yaml(pytester, "alpha", part_number="PN-A", revision="A")
+    _test_reports_part(pytester, "alpha")
+
+    result = pytester.runpytest("-v", "--uut-revision=A")
+
+    result.assert_outcomes(passed=1)
+
+
+def test_a_variant_inheriting_the_part_number_is_chosen_by_its_revision(
+    pytester: pytest.Pytester,
+) -> None:
+    pytester.makeini(_INI)
+    _make_part_yaml(pytester, "family", part_number="PN-F", revision=None)
+    (pytester.path / "parts" / "family_b.yaml").write_text(
+        "name: Family B\nbase: family\nrevision: B\n"
+    )
+    _test_reports_part(pytester, "family_b")
+
+    result = pytester.runpytest("-v", "--uut-part-number=PN-F", "--uut-revision=B")
+
+    result.assert_outcomes(passed=1)

@@ -23,11 +23,11 @@ from testerkit.execution.profiles import load_project_defaults
 from testerkit.execution.site_runner import is_worker_mode
 from testerkit.store import (
     find_definition_file,
-    find_part,
     kind_yaml_files,
     load_part,
     load_station,
     load_strict,
+    select_part_file,
     station_base_chain,
 )
 
@@ -240,21 +240,33 @@ def _choose_part(config) -> tuple[Path, str] | None:
     files = _part_files(config)
     if not files:
         return None
-    numbers = ", ".join(sorted(load_strict(load_part, path).part_number or "" for path in files))
+    parts = [(path, load_strict(load_part, path)) for path in files]
+    numbers = ", ".join(sorted(definition.part_number or "" for _, definition in parts))
     part_number = config.getoption("--uut-part-number")
+    revision = config.getoption("--uut-revision")
     if part_number:
-        revision = config.getoption("--uut-revision")
-        for root in config_search_roots(config):
-            path = find_part(part_number, revision, project_root=root)
-            if path is not None:
-                return path, "--uut-part-number"
+        path = select_part_file(parts, part_number, revision)
+        if path is not None:
+            return path, "--uut-part-number"
         raise ConfigError(
             field="--uut-part-number",
             problem=f"no part definition has part number {part_number!r} (found: {numbers})",
             fix="name a part number one of the parts/ files carries",
         )
     if len(files) == 1:
-        return files[0], "the only part definition"
+        only, definition = parts[0]
+        if revision and definition.revision not in (None, revision):
+            raise ConfigError(
+                file=only,
+                field="--uut-revision",
+                problem=(
+                    f"the only part definition has revision {definition.revision!r}, "
+                    f"not {revision!r}"
+                ),
+                fix=f"pass --uut-revision {definition.revision}, or add a part file "
+                f"with `revision: {revision}`",
+            )
+        return only, "the only part definition"
     raise ConfigError(
         field="part",
         problem=f"{len(files)} part definitions found ({numbers}) and nothing selects one",
