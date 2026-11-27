@@ -107,12 +107,12 @@ def starter_project(tmp_path: Path) -> tuple[Path, Path]:
     deadline = time.monotonic() + 30.0
     while time.monotonic() < deadline:
         probe = _testerkit("runs", cwd=project, home=home)
-        if probe.returncode == 0 and "STARTER001" in probe.stdout:
+        if probe.returncode == 0 and "UUT001" in probe.stdout:
             break
         time.sleep(0.5)
     else:
         raise AssertionError(
-            "timed out waiting for runs daemon to materialize STARTER001 "
+            "timed out waiting for runs daemon to materialize UUT001 "
             f"in {project / 'data' / 'runs'}"
         )
 
@@ -137,7 +137,7 @@ class TestQuickstart:
 
         assert (project / "testerkit.yaml").exists()
         assert (project / "tests" / "test_example.py").exists()
-        assert (project / "stations" / "starter_station.yaml").exists()
+        assert (project / "stations" / "starter.yaml").exists()
         assert (project / "parts" / "example_part.yaml").exists()
         assert (project / "fixtures" / "example_fixture.yaml").exists()
         assert (project / "pyproject.toml").exists()
@@ -184,13 +184,13 @@ class TestRunsAndShow:
         project, home = starter_project
         result = _testerkit("runs", cwd=project, home=home)
         assert result.returncode == 0
-        assert "STARTER001" in result.stdout
+        assert "UUT001" in result.stdout
         assert "pass" in result.stdout
 
     def test_runs_shows_station(self, starter_project: tuple[Path, Path]):
         project, home = starter_project
         result = _testerkit("runs", cwd=project, home=home)
-        assert "starter_station" in result.stdout
+        assert "starter" in result.stdout
 
     def test_show_displays_run_details(self, starter_project: tuple[Path, Path]):
         project, home = starter_project
@@ -237,13 +237,13 @@ class TestReindex:
         runs_after = None
         while time.monotonic() < deadline:
             runs_after = _testerkit("runs", cwd=project, home=home)
-            if runs_after.returncode == 0 and "STARTER001" in runs_after.stdout:
+            if runs_after.returncode == 0 and "UUT001" in runs_after.stdout:
                 break
             time.sleep(0.5)
         assert runs_after is not None
         assert runs_after.returncode == 0
-        assert "STARTER001" in runs_after.stdout, (
-            f"reindex never repopulated STARTER001:\n{runs_after.stdout}"
+        assert "UUT001" in runs_after.stdout, (
+            f"reindex never repopulated UUT001:\n{runs_after.stdout}"
         )
 
 

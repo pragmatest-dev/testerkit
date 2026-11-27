@@ -63,15 +63,15 @@ def init_project(
             conftest and one test with inline limits — no station, part or
             fixture YAML. ``"bench"`` is equivalent to ``starter=True``: a
             station, part and fixture plus a swept example test.
-            ``"factory"`` writes the bare scaffold today (no test, no
-            ``data_dir``); profiles and phases arrive in later releases.
+            ``"factory"`` writes everything ``"bench"`` writes; profiles and
+            phases arrive in later releases.
 
     Returns:
         Dict with created_dirs, created_files, warnings, and git_initialized.
     """
     if tier is not None and tier not in TIER_CHOICES:
         raise ValueError(f"tier must be one of {TIER_CHOICES}, got {tier!r}")
-    if tier == "bench":
+    if tier in ("bench", "factory"):
         starter = True
     created_dirs: list[str] = []
     created_files: list[str] = []
@@ -108,7 +108,7 @@ filterwarnings = ["ignore::pytest.PytestReturnNotNoneWarning"]
 """
         elif starter:
             # Starter mode: include pytest defaults so users can just run "pytest"
-            addopts = "-v --station=starter_station --mock-instruments --uut-serial=STARTER001"
+            addopts = "-v --mock-instruments"
             pytest_section = f'''[tool.pytest.ini_options]
 testpaths = ["tests"]
 python_files = ["test_*.py"]
@@ -243,7 +243,6 @@ Run with --mock-instruments for hardware-free testing:
             proj_data.update(
                 {
                     "data_dir": "data",
-                    "default_station": "starter_station",
                     "default_fixture": "example_fixture",
                     "mock_instruments": True,
                 }
@@ -506,8 +505,8 @@ def _create_starter_files(path: Path) -> list[str]:
 
     created_files: list[str] = []
 
-    # Create stations/starter_station.yaml
-    station_file = path / "stations" / "starter_station.yaml"
+    # Create stations/starter.yaml
+    station_file = path / "stations" / "starter.yaml"
     if not station_file.exists():
         station_content = {
             "name": "Starter Station",
@@ -515,7 +514,7 @@ def _create_starter_files(path: Path) -> list[str]:
             "instruments": {
                 "psu": {
                     "type": "psu",
-                    "resource_name": "TCPIP::192.168.1.100::INSTR",
+                    "definition": "generic_psu",
                     "mock": True,
                     "mock_config": {
                         "set_voltage": None,
@@ -526,7 +525,7 @@ def _create_starter_files(path: Path) -> list[str]:
                 },
                 "dmm": {
                     "type": "dmm",
-                    "resource_name": "TCPIP::192.168.1.101::INSTR",
+                    "definition": "generic_dmm",
                     "mock": True,
                     "mock_config": {
                         "measure_dc_voltage": 3.3,
@@ -545,7 +544,7 @@ def _create_starter_files(path: Path) -> list[str]:
             "# See: docs/tutorial/07-real-instruments.md\n\n"
         )
         station_file.write_text(comment_header + dump_yaml(station_content))
-        created_files.append("stations/starter_station.yaml")
+        created_files.append("stations/starter.yaml")
 
     # Create parts/example_part.yaml
     part_file = path / "parts" / "example_part.yaml"

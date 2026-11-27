@@ -50,3 +50,18 @@ def test_bringup_scaffold_passes_and_keeps_runs_local(scaffold: Path, tmp_path: 
     run_files = list((scaffold / "data" / "runs").rglob("*.parquet"))
     assert run_files, "the run's files should appear under <scaffold>/data/runs"
     assert not list(global_home.rglob("*.parquet")), "no run should reach the global store"
+
+
+def test_bench_scaffold_passes_with_the_only_station(scaffold: Path, tmp_path: Path) -> None:
+    """A fresh bench scaffold passes ``pytest`` with no flags, names its station in the header
+    and keeps its runs in ``<scaffold>/data/``."""
+    init_project(scaffold, git=False, tier="bench", name="proj")
+    global_home = tmp_path / "global_home"
+    global_home.mkdir()
+
+    result = _run_pytest(scaffold, global_home)
+
+    assert result.returncode == 0, f"STDOUT:\n{result.stdout}\nSTDERR:\n{result.stderr}"
+    assert "station:  starter   (the only station definition)" in result.stdout
+    assert list((scaffold / "data" / "runs").rglob("*.parquet"))
+    assert not list(global_home.rglob("*.parquet")), "no run should reach the global store"

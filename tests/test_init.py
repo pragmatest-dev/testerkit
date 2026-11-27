@@ -159,7 +159,7 @@ class TestInitProject:
         project = tmp_path / "proj"
         project.mkdir()
         init_project(project, git=False, starter=True, name="proj")
-        assert (project / "stations" / "starter_station.yaml").exists()
+        assert (project / "stations" / "starter.yaml").exists()
         assert (project / "tests" / "test_example.py").exists()
 
     def test_skip_if_exists(self, tmp_path):
@@ -177,7 +177,7 @@ class TestInitProject:
         project.mkdir()
         init_project(project, git=False, starter=True, name="proj")
         cfg = self._read_testerkit_yaml(project)
-        assert cfg["default_station"] == "starter_station"
+        assert "default_station" not in cfg
         assert cfg["mock_instruments"] is True
 
     def test_tier_bringup_minimal_scaffold(self, tmp_path):
@@ -204,8 +204,45 @@ class TestInitProject:
         project = tmp_path / "proj"
         project.mkdir()
         init_project(project, git=False, tier="bench", name="proj")
-        assert (project / "stations" / "starter_station.yaml").exists()
+        assert (project / "stations" / "starter.yaml").exists()
         assert (project / "tests" / "test_example.py").exists()
+
+    def test_bench_station_roles_and_addopts(self, tmp_path):
+        """The starter station has no id, names each role's definition, and addopts are lean."""
+        project = tmp_path / "proj"
+        project.mkdir()
+        init_project(project, git=False, tier="bench", name="proj")
+        station = yaml.safe_load((project / "stations" / "starter.yaml").read_text())
+        assert "id" not in station
+        assert {
+            r: (v["type"], v["definition"], v["mock"]) for r, v in station["instruments"].items()
+        } == {
+            "psu": ("psu", "generic_psu", True),
+            "dmm": ("dmm", "generic_dmm", True),
+        }
+        assert station["instruments"]["dmm"]["mock_config"] == {"measure_dc_voltage": 3.3}
+        assert "resource_name" not in station["instruments"]["psu"]
+        pyproject = (project / "pyproject.toml").read_text()
+        assert 'addopts = "-v --mock-instruments"' in pyproject
+        assert "--station" not in pyproject
+        assert "--uut-serial" not in pyproject
+
+    def test_tier_factory_writes_everything_bench_writes(self, tmp_path):
+        bench = tmp_path / "bench"
+        factory = tmp_path / "factory"
+        for root, tier in ((bench, "bench"), (factory, "factory")):
+            root.mkdir()
+            init_project(root, git=False, tier=tier, name="proj")
+
+        def files(root):
+            return sorted(
+                str(p.relative_to(root))
+                for p in root.rglob("*")
+                if p.is_file() and ".vscode" not in p.parts
+            )
+
+        assert files(factory) == files(bench)
+        assert (factory / "stations" / "starter.yaml").exists()
 
 
 class TestInitAiPrompt:
@@ -263,8 +300,14 @@ class TestScaffoldTextMatchesTier:
         assert "| `instruments/` |" not in readme
         assert "\ndata/\n" in (project / ".gitignore").read_text()
 
-    def test_factory_and_plain_have_no_data_line(self, tmp_path):
-        for tier in ("factory", None):
+    def test_factory_text_matches_bench(self, tmp_path):
+        project = self._scaffold(tmp_path, "factory")
+        readme = (project / "README.md").read_text()
+        assert "| `data/` |" in readme
+        assert "\ndata/\n" in (project / ".gitignore").read_text()
+
+    def test_plain_has_no_data_line(self, tmp_path):
+        for tier in (None,):
             root = tmp_path / f"t_{tier}"
             root.mkdir()
             project = self._scaffold(root, tier)
