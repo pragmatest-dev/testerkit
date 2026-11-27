@@ -117,12 +117,12 @@ Each measurement row includes `site_index` and `site_name` columns for multi-UUT
 ```sql
 SELECT site_index, site_name, step_name, m.outcome, m.value
 FROM read_parquet('<data_dir>/runs/**/*.parquet'), UNNEST(measurements) AS t(m)
-WHERE record_type = 'vector'
+WHERE record_type IN ('step', 'vector')
   AND site_index IS NOT NULL
 ORDER BY site_index, step_index
 ```
 
-Per-run parquet files live under `<data_dir>/runs/{date}/{timestamp}_{run_id8}_{serial}.parquet`. `<data_dir>` is the active project's data dir — resolved from `--data-dir` → project `testerkit.yaml` → `TESTERKIT_HOME` → platform default. See [reference/parquet-schema.md](../../reference/data/parquet-schema.md) for the column shape and the `record_type` discriminator (`run` / `step` / `vector`); measurements are nested under the vector rows.
+Per-run parquet files live under `<data_dir>/runs/{date}/{timestamp}_{run_id8}_{serial}.parquet`. `<data_dir>` is the active project's data dir — resolved from `--data-dir` → project `testerkit.yaml` → `TESTERKIT_HOME` → platform default. See [reference/parquet-schema.md](../../reference/data/parquet-schema.md) for the column shape and the `record_type` discriminator (`run` / `step` / `vector`); measurements are nested under the vector rows, and under the step row for a test with no sweep, so filter on `record_type IN ('step', 'vector')`.
 
 ### Events
 

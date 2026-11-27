@@ -453,7 +453,8 @@ def _rebuild_yaml_tab(state, container) -> None:
             return
 
         data = state.to_fixture_yaml()
-        yaml_str = dump_yaml(data)
+        # The saved file's shape: name / part_id / connections at the top level.
+        yaml_str = dump_yaml({**data["fixture"], "connections": data["connections"]})
         ui.code(yaml_str, language="yaml").classes("w-full")
 
 

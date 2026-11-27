@@ -53,7 +53,7 @@ profile's name appears as a primary badge (not a link). The card carries a note:
 
 The Inheritance card is omitted when the profile has no `extends:` set.
 
-**Resolved YAML card** — displays the profile's own configuration as YAML in a
+**Profile YAML card** — displays the profile's own configuration as YAML in a
 code block: the fields this profile's file sets, as loaded. It does not merge in
 the parent profiles; a value inherited from a parent does not appear here (open
 the parent's page to read it). The YAML is read-only; edits require changing the

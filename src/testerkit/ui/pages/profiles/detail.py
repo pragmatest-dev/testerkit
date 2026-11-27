@@ -77,14 +77,13 @@ def profile_detail_page(name: str):
                         else:
                             ui.link(link, target=f"/profiles/{link}").classes("text-blue-600")
 
-        # Resolved YAML — single source of truth for what this profile
-        # actually configures
+        # The profile's own configuration, unmerged
         with ui.card().classes("w-full"):
             with ui.card_section():
-                ui.label("Resolved YAML").classes("font-semibold")
-                ui.label("After the extends chain resolves at session start.").classes(
-                    "text-xs text-slate-500"
-                )
+                ui.label("Profile YAML").classes("font-semibold")
+                ui.label(
+                    "This profile's own configuration, before its extends chain is merged."
+                ).classes("text-xs text-slate-500")
             with ui.card_section():
                 yaml_text = dump_yaml(profile.model_dump(exclude_none=True))
                 ui.code(yaml_text, language="yaml").classes("w-full")

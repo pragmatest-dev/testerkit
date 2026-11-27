@@ -106,9 +106,8 @@ yet. Wire pins to instrument channels above."
 ### YAML Preview tab
 
 A live YAML preview of the fixture data the designer saves to
-`fixtures/<fixture_id>.yaml`. The preview groups it under two top-level keys,
-`fixture:` (name, part) and `connections:`; the saved file puts `name`,
-`part_id` and `connections` at the top level, with no `fixture:` wrapper. Cross-check this
+`fixtures/<fixture_id>.yaml`. The preview shows the saved file's shape:
+`name`, `part_id` and `connections` at the top level, with no `fixture:` wrapper. Cross-check this
 against the [Fixture YAML schema](../configuration.md#fixture-yaml)
 to confirm the shape before you depend on the fixture in a run. Auto-save changes only `name`, `part_id` and `connections`; `stations:`, `uut_resource:` and any other lines in the file stay. The saved `name` is the loaded fixture's own name (a new fixture gets one derived from its Fixture ID), and each connection keeps the `description`, `function` and `route` it already had.
 
