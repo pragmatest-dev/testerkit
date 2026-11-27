@@ -112,7 +112,6 @@ dimensions:
     unit: A
   input_voltage:
     unit: V
-    synonyms: [{name: vin, removed_after: 2027-12-31}]
   voltage:
     unit: V
   current:

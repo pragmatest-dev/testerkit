@@ -310,6 +310,8 @@ Schema for testerkit.yaml project config files — all fields at root.
 | `runner` | `dict[str, Any]` | `{}` |
 | `required_inputs` | `dict[str, PromptConfig]` | `{}` |
 | `multi_site` | `MultiSiteConfig` | *via* `MultiSiteConfig()` |
+| `dimensions` | `dict[str, Dimension]` | `{}` |
+| `units` | `dict[str, Unit]` | `{}` |
 
 ### Station — `testerkit.models.station`
 

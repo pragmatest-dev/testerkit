@@ -363,7 +363,7 @@ The shipped list of condition names (what a `when:` key may be) and units (what 
 | `signal_level` | `%` |  |
 | `crest_factor` | `one` |  |
 | `load` | `A` |  |
-| `input_voltage` | `V` | `vin` (2027-12-31) |
+| `input_voltage` | `V` |  |
 | `voltage` | `V` |  |
 | `current` | `A` |  |
 | `duty_cycle` | `%` |  |

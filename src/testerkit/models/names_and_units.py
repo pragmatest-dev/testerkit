@@ -7,12 +7,17 @@ only when they share a quantity and differ by an SI prefix; nothing else convert
 
 from __future__ import annotations
 
+import warnings
 from datetime import date
 from decimal import Decimal
+from functools import cached_property
+from pathlib import Path
+from typing import Annotated
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import AfterValidator, BaseModel, Field, TypeAdapter, ValidationError, model_validator
 
-from testerkit.config_errors import ConfigError, did_you_mean
+from testerkit.config_errors import ConfigError, ConfigWarning, did_you_mean
+from testerkit.models.config_problem import config_error_from_validation
 
 # SI prefix symbol -> power of ten. A unit takes a prefix only when its ``si_prefix`` is true.
 SI_PREFIX_EXPONENTS: dict[str, int] = {
@@ -93,22 +98,24 @@ class NamesAndUnits(BaseModel):
         seen: dict[str, str] = {name: name for name in self.dimensions}
         for name, dimension in self.dimensions.items():
             for synonym in dimension.synonyms:
-                if not isinstance(synonym, Synonym):
+                label = synonym.name if isinstance(synonym, Synonym) else synonym
+                if label in seen:
                     raise ConfigError(
                         field=f"dimensions.{name}.synonyms",
-                        problem=f"shipped synonym {synonym!r} has no `removed_after`",
-                        fix="write it as `{name: ..., removed_after: <date>}`",
-                    )
-                if synonym.name in seen:
-                    raise ConfigError(
-                        field=f"dimensions.{name}.synonyms",
-                        problem=(
-                            f"synonym {synonym.name!r} is already used by {seen[synonym.name]!r}"
-                        ),
+                        problem=f"synonym {label!r} is already used by {seen[label]!r}",
                         fix="a synonym names one dimension; remove the duplicate",
                     )
-                seen[synonym.name] = name
+                seen[label] = name
         return self
+
+    @cached_property
+    def synonym_index(self) -> dict[str, str]:
+        """Every synonym (either form) mapped to the dimension it stands for."""
+        return {
+            (synonym.name if isinstance(synonym, Synonym) else synonym): name
+            for name, dimension in self.dimensions.items()
+            for synonym in dimension.synonyms
+        }
 
 
 class ResolvedUnit(BaseModel):
@@ -167,13 +174,10 @@ def resolve_unit(text: str, names: NamesAndUnits) -> ResolvedUnit:
                 quantity=base_unit.quantity,
             )
     close = did_you_mean(text, names.units)
+    add = "add it under `units:` in testerkit.yaml"
     raise ConfigError(
         problem=f"unknown unit {text!r}",
-        fix=(
-            f"did you mean {close!r}?"
-            if close
-            else "use a shipped unit, or add it under `units:` in testerkit.yaml"
-        ),
+        fix=f"did you mean {close!r}? Otherwise {add}" if close else add,
     )
 
 
@@ -200,3 +204,182 @@ def convert(value: Decimal, from_unit: str, to_unit: str, names: NamesAndUnits) 
             fix=f"state the value in {to_unit!r}",
         )
     return value.scaleb(source.exponent - target.exponent)
+
+
+def check_shipped_synonyms(names: NamesAndUnits) -> None:
+    """Every synonym in the shipped file carries ``removed_after``."""
+    for name, dimension in names.dimensions.items():
+        for synonym in dimension.synonyms:
+            if not isinstance(synonym, Synonym):
+                raise ConfigError(
+                    field=f"dimensions.{name}.synonyms",
+                    problem=f"shipped synonym {synonym!r} has no `removed_after`",
+                    fix="write it as `{name: ..., removed_after: <date>}`",
+                )
+
+
+def merge_names_and_units(
+    shipped: NamesAndUnits,
+    dimensions: dict[str, Dimension],
+    units: dict[str, Unit],
+    *,
+    file: Path | None = None,
+) -> NamesAndUnits:
+    """The shipped names and units plus a project's ``dimensions:`` and ``units:`` (Y99).
+
+    A project name, synonym or unit that collides with a shipped or earlier project one,
+    a project unit that reads as a prefix on a shipped unit, and a dimension whose unit
+    does not exist are each a :class:`ConfigError`.
+    """
+
+    def error(field: str, problem: str, fix: str) -> ConfigError:
+        return ConfigError(file=file, field=field, problem=problem, fix=fix)
+
+    merged_units = dict(shipped.units)
+    for symbol, unit in units.items():
+        field = f"units.{symbol}"
+        if symbol in shipped.units:
+            raise error(field, f"{symbol!r} is already a shipped unit", "remove it from `units:`")
+        try:
+            resolve_unit(symbol, shipped)
+        except ConfigError:
+            pass
+        else:
+            raise error(
+                field,
+                f"{symbol!r} reads as an SI prefix on a shipped unit",
+                "choose a symbol that is not prefix + shipped unit",
+            )
+        if unit.quantity not in shipped.quantities:
+            raise error(
+                f"{field}.quantity",
+                f"unknown quantity {unit.quantity!r}",
+                f"use one of: {', '.join(shipped.quantities)}",
+            )
+        if unit.si_prefix:
+            raise error(
+                f"{field}.si_prefix", "a project unit takes no SI prefixes", "remove `si_prefix:`"
+            )
+        merged_units[symbol] = unit
+
+    owners: dict[str, str] = {name: f"shipped name {name!r}" for name in shipped.dimensions}
+    for synonym, name in shipped.synonym_index.items():
+        owners[synonym] = f"shipped synonym of {name!r}"
+    for name, dimension in dimensions.items():
+        if name in owners:
+            raise error(
+                f"dimensions.{name}",
+                f"{name!r} is already a {owners[name]}",
+                "choose another name; a shipped name cannot be redefined",
+            )
+        owners[name] = f"project name {name!r}"
+        if dimension.unit is not None and dimension.unit not in merged_units:
+            close = did_you_mean(dimension.unit, merged_units)
+            raise error(
+                f"dimensions.{name}.unit",
+                f"unit {dimension.unit!r} does not exist",
+                f"did you mean {close!r}? Otherwise add it under `units:`"
+                if close
+                else "add it under `units:` in testerkit.yaml",
+            )
+        for synonym in dimension.synonyms:
+            if isinstance(synonym, Synonym):
+                raise error(
+                    f"dimensions.{name}.synonyms",
+                    "a project synonym is a plain name, with no `removed_after`",
+                    "write the synonym as a string",
+                )
+    for name, dimension in dimensions.items():
+        for synonym in dimension.synonyms:
+            if isinstance(synonym, str):
+                if synonym in owners:
+                    raise error(
+                        f"dimensions.{name}.synonyms",
+                        f"synonym {synonym!r} is already a {owners[synonym]}",
+                        "a synonym names one dimension; remove or rename it",
+                    )
+                owners[synonym] = f"project synonym of {name!r}"
+    return NamesAndUnits(
+        quantities=shipped.quantities,
+        typographic=shipped.typographic,
+        units=merged_units,
+        dimensions={**shipped.dimensions, **dimensions},
+    )
+
+
+_project_names: dict[tuple[str, int, int], NamesAndUnits] = {}
+
+
+def project_names_and_units() -> NamesAndUnits:
+    """The shipped names and units merged with the current project's ``testerkit.yaml``.
+
+    The project is the one in the working directory; the merge is cached until the file
+    changes. ``store`` is imported inside the function because it imports the models.
+    """
+    from testerkit.store import read_yaml
+
+    shipped = get_names_and_units()
+    path = Path.cwd() / "testerkit.yaml"
+    try:
+        stat = path.stat()
+    except OSError:
+        return shipped
+    key = (str(path), stat.st_mtime_ns, stat.st_size)
+    hit = _project_names.get(key)
+    if hit is not None:
+        return hit
+    data = read_yaml(path)
+    try:
+        dimensions = TypeAdapter(dict[str, Dimension]).validate_python(data.get("dimensions") or {})
+        units = TypeAdapter(dict[str, Unit]).validate_python(data.get("units") or {})
+    except ValidationError as exc:
+        raise config_error_from_validation(exc, path) from exc
+    merged = merge_names_and_units(shipped, dimensions, units, file=path)
+    _project_names.clear()
+    _project_names[key] = merged
+    return merged
+
+
+def resolve_dimension(name: str, names: NamesAndUnits) -> str:
+    """The standard name for a condition *name*: a synonym becomes its dimension."""
+    if name in names.dimensions:
+        return name
+    return names.synonym_index.get(name, name)
+
+
+def standard_when_name(name: str) -> str:
+    """The standard name for a ``when:`` key, warning for a synonym or a near-miss.
+
+    A synonym is replaced by its dimension's name (``ConfigWarning``). A name that is not
+    known but is close to a shipped name warns and is kept. Any other name is kept.
+    """
+    names = project_names_and_units()
+    standard = resolve_dimension(name, names)
+    if standard != name:
+        warnings.warn(
+            f"`when:` name {name!r} is a synonym; use {standard!r}", ConfigWarning, stacklevel=2
+        )
+        return standard
+    close = (
+        None
+        if name in names.dimensions
+        else did_you_mean(name, get_names_and_units().dimensions, cutoff=0.8)
+    )
+    if close is not None:
+        warnings.warn(
+            f"`when:` name {name!r} is close to the shipped name {close!r}",
+            ConfigWarning,
+            stacklevel=2,
+        )
+    return name
+
+
+def _check_unit(value: str) -> str:
+    """The standard symbol for a unit in config; an unknown unit is a :class:`ConfigError`."""
+    if not value:
+        return value
+    return resolve_unit(value, project_names_and_units()).symbol
+
+
+UnitSymbol = Annotated[str, AfterValidator(_check_unit)]
+"""A unit field in config: checked against the shipped and project units, stored standard."""

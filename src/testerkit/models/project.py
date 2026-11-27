@@ -10,6 +10,12 @@ from typing import Any
 from pydantic import BaseModel, Field, model_validator
 
 from testerkit.models.data_options import ChannelOptions, FileOptions, SessionOptions, StreamTuning
+from testerkit.models.names_and_units import (
+    Dimension,
+    Unit,
+    get_names_and_units,
+    merge_names_and_units,
+)
 from testerkit.models.test_config import PromptConfig, TestEntry, check_stations_key
 
 
@@ -132,6 +138,14 @@ class ProjectConfig(BaseModel):
     runner: dict[str, Any] = Field(default_factory=dict)
     required_inputs: dict[str, PromptConfig] = Field(default_factory=dict)
     multi_site: MultiSiteConfig = Field(default_factory=MultiSiteConfig)
+    # Names and units added to the shipped list (Y99); a clash with a shipped name is a load error.
+    dimensions: dict[str, Dimension] = Field(default_factory=dict)
+    units: dict[str, Unit] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def _check_names_and_units(self) -> ProjectConfig:
+        merge_names_and_units(get_names_and_units(), self.dimensions, self.units)
+        return self
 
 
 # Resolve forward references — ProfileConfig inherits from TestEntry,

@@ -15,6 +15,7 @@ from pydantic.json_schema import SkipJsonSchema
 
 from testerkit.config_errors import ConfigError
 from testerkit.models.enums import Comparator, MeasurementFunction
+from testerkit.models.names_and_units import UnitSymbol
 
 # =============================================================================
 # Marker-scope schema — runner-neutral TesterKit-marker fields, flat
@@ -667,7 +668,7 @@ class LimitLookupConfig(BaseModel):
 
     key: str
     table: dict[str, Limit]
-    unit: str | None = None
+    unit: UnitSymbol | None = None
 
 
 class LimitStepConfig(BaseModel):
@@ -741,7 +742,7 @@ class MeasurementLimitConfig(BaseModel):
     low: float | None = None
     high: float | None = None
     nominal: float | None = None
-    unit: str | None = None
+    unit: UnitSymbol | None = None
     # spec_ref = human-readable note about limit origin (documentation)
     spec_ref: str | None = None
 

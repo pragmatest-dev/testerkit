@@ -64,7 +64,7 @@ FAKE_DMM = _make_entry(
     [
         _make_cap("dc_voltage", "input", range_max=1000, range_min=0.0001),
         _make_cap("dc_current", "input", range_max=3, range_min=0, unit="A"),
-        _make_cap("resistance", "input", range_max=1e9, range_min=0, unit="Ohm"),
+        _make_cap("resistance", "input", range_max=1e9, range_min=0, unit="ohm"),
     ],
 )
 

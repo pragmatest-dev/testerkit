@@ -47,9 +47,9 @@ class ConfigWarning(UserWarning):
     """A configuration warning the design names."""
 
 
-def did_you_mean(word: str, choices: Iterable[str]) -> str | None:
+def did_you_mean(word: str, choices: Iterable[str], *, cutoff: float = 0.6) -> str | None:
     """Return the closest choice to ``word``, or ``None`` when none is close."""
-    matches = difflib.get_close_matches(word, list(choices), n=1)
+    matches = difflib.get_close_matches(word, list(choices), n=1, cutoff=cutoff)
     return matches[0] if matches else None
 
 

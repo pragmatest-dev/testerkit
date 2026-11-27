@@ -27,12 +27,19 @@ from typing import Self
 
 from pydantic import BaseModel, Field, computed_field, model_validator
 
+from testerkit.config_errors import ConfigError
 from testerkit.models.enums import (
     ConnectorType,
     Direction,
     GroundTopology,
     MeasurementFunction,
     TerminalRole,
+)
+from testerkit.models.names_and_units import (
+    UnitSymbol,
+    project_names_and_units,
+    resolve_dimension,
+    standard_when_name,
 )
 from testerkit.utils.ranges import expand_range
 
@@ -74,7 +81,7 @@ class RangeSpec(BaseModel):
 
     min: float | None = None
     max: float | None = None
-    unit: str = ""
+    unit: UnitSymbol = ""
 
 
 class PointSpec(BaseModel):
@@ -87,7 +94,7 @@ class PointSpec(BaseModel):
     model_config = {"extra": "forbid"}
 
     value: float
-    unit: str = ""
+    unit: UnitSymbol = ""
 
 
 class ListSpec(BaseModel):
@@ -100,7 +107,7 @@ class ListSpec(BaseModel):
     model_config = {"extra": "forbid"}
 
     values: list[str | float | bool]
-    unit: str = ""
+    unit: UnitSymbol = ""
 
 
 class AccuracySpec(BaseModel):
@@ -111,7 +118,9 @@ class AccuracySpec(BaseModel):
     pct_reading: float | None = None  # % of reading
     pct_range: float | None = None  # % of range
     absolute: float | None = None  # Fixed offset
-    unit: str | None = None  # Units of absolute value (e.g., "dB") when different from signal
+    unit: UnitSymbol | None = (
+        None  # Units of absolute value (e.g., "dB") when different from signal
+    )
 
     def total_uncertainty(self, value: float, range_max: float) -> float:
         """Calculate total uncertainty at a given value and range.
@@ -141,7 +150,7 @@ class ResolutionSpec(BaseModel):
     bits: int | None = None  # ADC resolution
     digits: float | None = None  # Display digits (e.g., 6.5)
     value: float | None = None  # Absolute resolution
-    unit: str | None = None
+    unit: UnitSymbol | None = None
 
 
 class ChannelTopology(BaseModel):
@@ -201,10 +210,23 @@ class SpecBand(BaseModel):
     ] = Field(default_factory=dict)
     range: RangeSpec | None = None  # Derated range at this operating point
     value: float | str | None = None  # Nominal/typical at this operating point
-    unit: str | None = None  # Override parent unit for this band
+    unit: UnitSymbol | None = None  # Override parent unit for this band
     accuracy: AccuracySpec | None = None
     resolution: ResolutionSpec | None = None
     qualifier: SpecQualifier | None = None
+
+    @model_validator(mode="after")
+    def _standard_when_names(self) -> Self:
+        """``when:`` keys are stored under the standard name; a synonym warns."""
+        renamed = {standard_when_name(key): spec for key, spec in self.when.items()}
+        if len(renamed) != len(self.when):
+            raise ConfigError(
+                field="when",
+                problem="two `when:` keys name the same dimension",
+                fix="keep one of them",
+            )
+        self.when = renamed
+        return self
 
 
 # =============================================================================
@@ -244,7 +266,7 @@ class Signal(BaseModel):
     accuracy: AccuracySpec | None = None
     resolution: ResolutionSpec | None = None
     value: float | None = None
-    unit: str | None = None
+    unit: UnitSymbol | None = None
     bands: list[SpecBand] | None = None
     qualifier: SpecQualifier | None = None
 
@@ -271,7 +293,7 @@ class Condition(BaseModel):
 
     range: RangeSpec | None = None
     options: list[float | str | bool] | None = None
-    unit: str | None = None
+    unit: UnitSymbol | None = None
     default: float | str | bool | None = None
     bands: list[SpecBand] | None = None
 
@@ -304,7 +326,7 @@ class Control(BaseModel):
 
     range: RangeSpec | None = None
     options: list[float | str | bool] | None = None
-    unit: str | None = None
+    unit: UnitSymbol | None = None
     default: float | str | bool | None = None
     resolution: ResolutionSpec | None = None
     bands: list[SpecBand] | None = None
@@ -346,7 +368,7 @@ class Attribute(BaseModel):
     value: float | str | bool | None = None
     range: RangeSpec | None = None
     options: list[float | str | bool] | None = None
-    unit: str | None = None
+    unit: UnitSymbol | None = None
     bands: list[SpecBand] | None = None
     qualifier: SpecQualifier | None = None
 
@@ -450,7 +472,7 @@ class Capability(BaseModel):
     conditions: dict[str, Condition] = Field(default_factory=dict)
     controls: dict[str, Control] = Field(default_factory=dict)
     attributes: dict[str, Attribute] = Field(default_factory=dict)
-    unit: str | None = None
+    unit: UnitSymbol | None = None
     bands: list[SpecBand] = Field(default_factory=list)
 
     @model_validator(mode="after")
@@ -478,6 +500,8 @@ class Capability(BaseModel):
         known = set(self.signals) | set(self.conditions) | set(self.controls)
         if not known:
             return self
+        names = project_names_and_units()
+        known |= {resolve_dimension(name, names) for name in known}
 
         def _check_bands(owner_label: str, bands: list[SpecBand] | None) -> None:
             if not bands:
@@ -573,8 +597,10 @@ def band_matches(band: SpecBand, params: dict[str, float | str | bool]) -> bool:
     Shared by part spec lookup and instrument capability matching.
     An empty ``when`` dict matches any query (unconditional spec).
     """
+    names = project_names_and_units()
+    standard = {resolve_dimension(key, names): value for key, value in params.items()}
     for key, spec in band.when.items():
-        val = params.get(key)
+        val = standard.get(key)
         if val is None:
             return False
         if isinstance(spec, RangeSpec):

@@ -63,7 +63,7 @@ _VARIANT = dedent(
           range:
             min: 0.01
             max: 1000000
-            unit: Ohm
+            unit: ohm
     """
 )
 
