@@ -872,6 +872,9 @@ No key or folder is renamed in this phase. Each card ships alone.
 - **L4-4 / L5-1:** MCP `fixture` / `instrument` list results move to the Y144 shape `{"<kind>": [...], "problems": [...]}` with their HTTP list routes (phase-F D4, still open).
 - **L6:** assets use the N-7 recursive walk everywhere.
 - **L4-4:** `_resolved_fixture_sites` (pytest hooks) calls `find_fixture_file` outside any handler, so a duplicate fixture id raises an unwrapped `ConfigError` at collection; route it through the F-12 clean exit when fixture selection is rebuilt.
+- **L2-3, L3a-3, L6-5, L6-6 (from the D reviews):** the new run columns these cards fill have no path from the plugin to `RunStarted` yet — each card also edits `TestRun` (data/models.py), `RunScope.__init__`, the run-metadata dict and the `RunStarted(...)` call in the pytest plugin.
+- **L6-4:** `identity_source` / `cal_source` are added to `InstrumentConnected` (events.py) and carried by the D-12 derived fold — an additive nullable event field within epoch 0.2 (no stamp bump).
+- **§9 / §18:** the data-epoch commit was D-1 … D-9 as one commit (b2ae968c), not D-1 … D-6.
 - **L7-1:** edit the existing `store.load_profile` (N-4), do not create one.
 
 ### F-10 · Docs, skills and changelog for phase F — sonnet (docs-writer), then haiku
@@ -1447,6 +1450,31 @@ Kept unchanged: every other column and field, including `step_name`,
   serial); no L0 card starts until it is committed.
 - **If** `CLAUDE.md` needs the same token fix, **then** report the lines and
   leave it; the owner edits `CLAUDE.md`.
+
+### D-12 · Phase-D review fixes: correctness — sonnet
+- **Goal:** phase-D reviews 2026-11-27 (`.tmp/config-build/review-D-conformance.md`, `review-D-quality.md`); Y52, Y102, Y115, Y42, Y144.
+- **Steps:**
+  1. **Old-epoch readers refuse, not crash or mix (Y52):** `testerkit data promote` checks the stamp and refuses a 0.1 file with a clear message (no `ArrowInvalid`); Grafana reads only current-stamp files (no `union_by_name` mix). Reuse the existing stamp check — no second implementation.
+  2. **Event envelope epoch (D-6 correction):** `TYPED_PAYLOAD_COLUMNS` changed in D-1 (`station_id`/`fixture_id` → `*_definition`), so `EVENTS_ENVELOPE` goes to `"0.2"`; drop the dead `node_id` / `instrument_id` typed columns; promote `step_target`, `definition`, `resource_name` where the old ones were. Old envelope files are refused like the other stores. (Replaces the D-10 ROADMAP "events envelope epoch" row — remove that row.)
+  3. **Null, not empty (Y102, D-5):** `instrument_resource_name` is `None` when there is no instrument source in `ChannelDescriptor`, `FileArtifactMetadata` and `LiveChannelDescriptor`.
+  4. **Outcome strings:** `_step_outcome_of` handles a step outcome that is not an `Outcome` value (e.g. pytest `xfail`) without raising — pass it through the way it was before d9a2fb33, ranked below FAILED.
+  5. **HDF5 exporter:** one group per role (fold like D-4), no duplicate `create_group`.
+  6. **Batch save path:** `build_run_metadata(TestRun)` sets `profile_id` from `TestRun.profile` (same value the event path writes).
+  7. **Metrics Assets tab:** query `fixture.instrument_connected` / `fixture.instrument_disconnected` (the real types) and count only `connected=True` emissions.
+  8. **Instrument fold field list** is derived from the instrument struct fields and the event's fields, not a hand list, so later fields (L6-4) are carried.
+  9. **HTTP / MCP `InstrumentView`** exposes `connected`, `identity_source`, `cal_source` (Y144: the view is the model).
+  10. **CHANGELOG:** a data-epoch 0.2 entry — what was renamed, that 0.1 data is refused (not migrated, Y52), and where the daemon logs the refusal.
+- **Tests:** one per step (0.1 file → `data promote` refuses with the message; Grafana skips 0.1; envelope 0.1 events refused; `instrument_resource_name` null; xfail step survives projection; HDF5 two-event role → one group; batch save `profile_id`; Assets tab counts; fold carries a new field; `InstrumentView.connected`).
+- **Server (S-2/S-3 follow-up, same card):** refuse 0.1 for files, events and channels the way runs are refused; `runs_backend` imports `RUNS_COLUMNS` instead of restating it; `firestore_serving._RUN_RESPONSE_FIELDS` gains the missing station-time fields (or derives from testerkit). Server tests for each.
+- **STOP if:** a step needs a choice not written here.
+
+### D-13 · Phase-D review fixes: tests and golden corpus — sonnet
+- **Goal:** reviews (conformance D4, quality Q8, Q9); D-6.
+- **Steps:** freeze the 0.2 golden runs, events, channels and files from a REAL run of an example chapter (measurements, instruments, steps, vectors present — not all-NULL); the drift check compares nested struct field names (measurement, instrument, IO structs) and event payload keys, not only top-level columns; replace the respawn test with one that fails when the events daemon's fingerprint does not fork on the event-catalog stamp; record which 0.1 goldens are frozen vs generated.
+- **Run:** golden corpus + drift tests; the D-11 chunks touched.
+
+### D-14 · D-10 doc pages audited — audit-accuracy (batches) + docs-writer fixes
+- **Goal:** rule 15 / §18 line 8: every page D-10 changed gets an independent accuracy audit (the six rewritten pages are done, 0 critical). Batch the ~45 swept pages, one report per page, saved to `.tmp/page-audits/`; any critical → fix that page → re-audit, per page.
 
 ### D-11 · Phase gate — haiku
 - **Steps:** G-1 chunks for `tests/test_data`, `test_runs_query`,
