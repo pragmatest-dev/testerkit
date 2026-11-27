@@ -1113,7 +1113,7 @@ def pytest_addoption(parser):
         "``hostname:`` fields, then falls back to "
         "``ProjectConfig.default_station``.",
     )
-    group.addoption("--operator", default=None, help="Operator name")
+    group.addoption("--operator", default=None, help="Operator id (badge or login)")
     group.addoption(
         "--data-dir",
         default=project.data_dir,

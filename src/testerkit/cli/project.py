@@ -41,9 +41,9 @@ def _noninteractive() -> bool:
     type=click.Choice(["bringup", "bench", "factory"], case_sensitive=False),
     default=None,
     help=(
-        "Scaffold tier. 'bringup' = Tier 0/1 (MagicMock fixtures, one test, "
-        "one sidecar, no station/part YAML). 'bench' = Tier 2 starter "
-        "(equivalent to --starter). 'factory' = Tier 3/4 (bench + profiles)."
+        "Scaffold tier. 'bringup' = one test, mock fixtures. "
+        "'bench' = bringup + station, part, fixture, sequence "
+        "(equivalent to --starter). 'factory' = bench + profiles and phase policy."
     ),
 )
 @click.option(
@@ -222,7 +222,7 @@ def init(
         click.echo(f"  cd {name}")
         click.echo("  uv sync")
     if tier_lower == "bringup":
-        click.echo("  pytest -v             # run smoke tests with MagicMock instruments")
+        click.echo("  pytest -v             # run the example test with mock instruments")
     elif use_starter or tier_lower == "bench":
         click.echo("  pytest                # run tests with mock instruments")
     else:

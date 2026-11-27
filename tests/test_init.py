@@ -178,14 +178,16 @@ class TestInitProject:
         assert cfg["mock_instruments"] is True
 
     def test_tier_bringup_minimal_scaffold(self, tmp_path):
-        """--tier bringup writes conftest mocks + smoke test + sidecar, no station/part YAML."""
+        """--tier bringup writes exactly one test, mock conftest and project config."""
         project = tmp_path / "proj"
         project.mkdir()
         init_project(project, git=False, tier="bringup", name="proj")
-        assert (project / "tests" / "conftest.py").exists()
-        assert (project / "tests" / "test_smoke.py").exists()
-        assert (project / "tests" / "test_smoke.yaml").exists()
+        tests = sorted(p.name for p in (project / "tests").iterdir())
+        assert tests == ["conftest.py", "test_example.py"]
         assert "MagicMock" in (project / "tests" / "conftest.py").read_text()
+        assert "testerkit_limits" in (project / "tests" / "test_example.py").read_text()
+        cfg = self._read_testerkit_yaml(project)
+        assert cfg == {"name": "proj", "data_dir": "data", "mock_instruments": True}
         # Bringup skips the Tier 2+ folders
         assert not (project / "stations").exists()
         assert not (project / "parts").exists()

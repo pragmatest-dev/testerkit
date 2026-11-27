@@ -60,8 +60,8 @@ def init_project(
             via git remote leaf → git root folder → directory name.
         tier: Scaffold tier (``"bringup"``, ``"bench"``, or
             ``"factory"``). ``"bringup"`` creates a Tier 0/1 scaffold
-            (MagicMock fixtures in conftest, one test, one sidecar — no
-            station/part/fixture YAML). ``"bench"`` is equivalent to
+            (MagicMock fixtures in conftest, one test with inline limits —
+            no station/part/fixture YAML). ``"bench"`` is equivalent to
             ``starter=True``. ``"factory"`` is the bench scaffold plus
             production/characterization profile skeletons.
 
@@ -230,7 +230,11 @@ Run with --mock-instruments for hardware-free testing:
         from testerkit.store import dump_yaml
 
         proj_data: dict[str, Any] = {"name": project_name}
-        if starter:
+        if tier == "bringup":
+            # First runs stay in ``<project>/data/``; ``testerkit data
+            # promote`` moves them to the global store later.
+            proj_data.update({"data_dir": "data", "mock_instruments": True})
+        elif starter:
             # Starter projects write to a project-local ``data/`` dir so
             # learning runs (mock instruments, example_part, etc.) don't
             # pollute the global platformdirs store users will share across
@@ -620,26 +624,19 @@ def test_output_voltage(context, psu, dmm, verify, vin: float) -> None:
 
 
 def _create_bringup_files(path: Path) -> list[str]:
-    """Create Tier 0/1 bringup scaffold: one test, one sidecar, no YAML layers.
+    """Create the bringup scaffold: one test with inline limits, no YAML layers.
 
-    Matches ``examples/01-bringup/`` shape. The conftest (mock instrument
-    fixtures) is written by the main ``init_project`` flow; this
-    function only adds the test + sidecar.
+    The conftest (mock instrument fixtures) and ``testerkit.yaml`` are written
+    by the main ``init_project`` flow; this function only adds the test.
     """
     created_files: list[str] = []
 
-    test_file = path / "tests" / "test_smoke.py"
+    test_file = path / "tests" / "test_example.py"
     if not test_file.exists():
-        test_file.write_text('''"""Tier 0/1 smoke tests for a brand-new board.
+        test_file.write_text('''"""One test for a brand-new board.
 
-Bringup scaffold: no station / part / fixture YAML. Limits live
-inline (as a dict literal) or in a same-named sidecar
-(``test_smoke.yaml``). When you graduate to Tier 2 (add a station +
-part), the test bodies here are unchanged — you just swap the
-sidecar shape.
-
-For the full ``verify`` signature, limit dict schema, and outcomes,
-see the ``testerkit-tests`` skill (your AI assistant loads it automatically).
+The limit lives on the test as an inline marker, so no station, part or
+fixture file is needed. ``dmm`` comes from ``conftest.py``.
 
 Run::
 
@@ -648,44 +645,14 @@ Run::
 
 from __future__ import annotations
 
-
-def test_rail_inline(dmm, verify) -> None:
-    """No YAML. Limit lives in the test source as a dict literal."""
-    verify(
-        "v_rail",
-        float(dmm.measure_dc_voltage()),
-        limit={"low": 3.2, "high": 3.4, "nominal": 3.3, "unit": "V"},
-    )
+import pytest
 
 
-def test_rail_sidecar(dmm, verify) -> None:
-    """Same measurement, limit now lives in ``test_smoke.yaml``."""
-    verify("v_rail_sidecar", float(dmm.measure_dc_voltage()))
-
-
-def test_current_draw(psu, verify) -> None:
-    """A second measurement sharing the same sidecar."""
-    verify("i_in", float(psu.measure_current()))
+@pytest.mark.testerkit_limits(v_rail={"low": 3.2, "high": 3.4, "nominal": 3.3, "unit": "V"})
+def test_rail_within_spec(dmm, verify) -> None:
+    """``verify`` looks up the ``v_rail`` limit by name."""
+    verify("v_rail", float(dmm.measure_dc_voltage()))
 ''')
-        created_files.append("tests/test_smoke.py")
-
-    sidecar = path / "tests" / "test_smoke.yaml"
-    if not sidecar.exists():
-        sidecar.write_text(
-            "# Tier 1 sidecar — absolute bounds only. No part, no characteristic.\n"
-            "# Graduate to Tier 2 by swapping ``low/high`` for\n"
-            "# ``characteristic: <id>`` + ``tolerance_pct: N``.\n"
-            "limits:\n"
-            "  v_rail_sidecar:\n"
-            "    low: 3.2\n"
-            "    high: 3.4\n"
-            "    nominal: 3.3\n"
-            "    unit: V\n"
-            "  i_in:\n"
-            "    low: 0.0\n"
-            "    high: 0.5\n"
-            "    unit: A\n"
-        )
-        created_files.append("tests/test_smoke.yaml")
+        created_files.append("tests/test_example.py")
 
     return created_files
