@@ -120,6 +120,7 @@ class _EventIPCWriter(BufferedIPCWriter):
         self._segment = 0
         self._closed_paths: list[Path] = []
         self._max_rows_per_segment = max_rows_per_segment
+        self._segment_rows = 0
 
     @property
     def path(self) -> Path:
@@ -141,7 +142,9 @@ class _EventIPCWriter(BufferedIPCWriter):
             except Exception as exc:
                 warnings.warn(f"on_flush callback failed: {exc}", stacklevel=2)
         # Rotate when the current segment hits the row limit.
-        if self._max_rows_per_segment > 0 and self._row_count >= self._max_rows_per_segment:
+        self._segment_rows += batch.num_rows
+        if self._max_rows_per_segment > 0 and self._segment_rows >= self._max_rows_per_segment:
+            self._segment_rows = 0
             if self._writer is not None:
                 self._closed_paths.append(self.path)
                 self._writer.close()

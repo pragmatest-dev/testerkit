@@ -231,3 +231,25 @@ class TestEventOffsets:
 
         table = ipc.open_stream(pa.OSFile(str(log.path), "rb")).read_all()
         assert table.column("event_offset").to_pylist() == [0, 1]
+
+
+class TestSegmentRotation:
+    def test_each_segment_holds_the_row_limit_not_one_flush(self, tmp_path):
+        from testerkit.data.event_log import _EventIPCWriter
+
+        schema = pa.schema([("n", pa.int64())])
+        writer = _EventIPCWriter(
+            tmp_path / "seg.arrow",
+            schema,
+            flush_threshold=2,
+            max_rows_per_segment=10,
+        )
+        for i in range(60):
+            writer.append({"n": i})
+        writer.close()
+
+        paths = writer.all_paths
+        sizes = [len(ipc.open_stream(pa.OSFile(str(p), "rb")).read_all()) for p in paths]
+        # Closed segments each hold the limit (rotation is checked after a flush).
+        assert sizes[:-1] and all(10 <= s < 12 for s in sizes[:-1]), sizes
+        assert sum(sizes) <= 60
