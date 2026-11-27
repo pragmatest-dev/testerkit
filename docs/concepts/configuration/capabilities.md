@@ -34,6 +34,10 @@ Both share the same `function + direction + signals/conditions/controls/attribut
 
 ```yaml
 # instruments/keysight_34461a.yaml
+manufacturer: Keysight
+model: "34461A"
+type: dmm
+
 capabilities:
   - function: dc_voltage
     direction: input      # Instrument measures (receives signal)
@@ -60,6 +64,9 @@ capabilities:
 
 ```yaml
 # instruments/keysight_e36312a.yaml
+manufacturer: Keysight
+model: E36312A
+type: psu
 
 # Top-level structured channels describe physical topology
 channels:
@@ -325,9 +332,9 @@ capabilities:
 Capability data lives at three levels:
 
 ```
-instruments/keysight_34461a.yaml     ← Universal: "what can this MODEL do"
-assets/dmm_bench_001.yaml          ← Unit-specific: serial, calibration, catalog_ref
-stations/bench_01.yaml             ← Project-local: role, driver, resource, catalog_ref
+instruments/keysight_34461a.yaml   ← Universal: "what can this MODEL do"
+assets/dmm_bench_001.yaml          ← Unit-specific: info.serial, calibration, catalog_ref
+stations/bench_01.yaml             ← Project-local: type, driver, resource, catalog_ref
 ```
 
 When a station instrument has `catalog_ref: keysight_34461a`, the matching engine resolves capabilities from the catalog entry — providing detailed range/accuracy data without requiring each station config to repeat it.
@@ -371,9 +378,10 @@ When adding custom instruments, define their capabilities using the function-par
 
 ```yaml
 # instruments/temp_logger.yaml
-instrument:
-  type: temp_logger
-  name: Custom Temperature Logger
+manufacturer: Acme
+model: TL-8
+type: temp_logger
+name: Custom Temperature Logger
 
 channels:
   "T1": {terminals: [signal], connector: terminal_block, ground: shared}
@@ -397,24 +405,26 @@ capabilities:
 ## The full picture
 
 ```
-Instrument catalog — what an instrument CAN do
-──────────────────────────────────────────────
-catalog_entry:
-  type: dmm
-  channels:
-    "1": {terminals: [hi, lo], connector: binding_post, ground: shared}
+Instrument definition (instruments/full_dmm.yaml) — what an instrument CAN do
+─────────────────────────────────────────────────────────────────────────────
+manufacturer: Acme
+model: FD1
+type: dmm
+channels:
+  "1": {terminals: [hi, lo], connector: binding_post, ground: shared}
 
-  capabilities:
-    - function: dc_voltage        ─┐
-      direction: input             │  Capability
-      signals:                     │  (shared base class)
-        voltage:                   │
-          range: {min: 0, max: 1000, unit: V}
-          accuracy: {pct_reading: 0.0035}
-          resolution: {digits: 6.5}
+capabilities:
+  - function: dc_voltage        ─┐
+    direction: input             │  Capability
+    signals:                     │  (shared base class)
+      voltage:                   │
+        range: {min: 0, max: 1000, unit: V}
+        accuracy: {pct_reading: 0.0035}
+        resolution: {digits: 6.5}
 
-Part spec — what the UUT NEEDS tested
-────────────────────────────────────────
+Part spec (parts/power_board.yaml) — what the UUT NEEDS tested
+──────────────────────────────────────────────────────────────
+name: DC-DC Power Board
 pins:
   VOUT: {name: "J1.3", net: "VOUT_3V3", role: signal}
 
