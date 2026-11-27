@@ -1,0 +1,191 @@
+"""Sequence file models.
+
+Schema for ``sequences/<id>.yaml``: an ordered list of test steps with their own
+limits, params and sweeps, plus sequence-wide defaults. Loaded through
+:mod:`testerkit.store`.
+"""
+
+from __future__ import annotations
+
+import re
+from typing import Any, Literal, Self
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic.json_schema import SkipJsonSchema
+
+from testerkit.config_errors import ConfigError
+from testerkit.models.test_config import (
+    MeasurementLimitConfig,
+    MockEntry,
+    PromptConfig,
+    RetryConfig,
+    SweepEntry,
+)
+
+_NAME_PATTERN = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+
+_OLD_KEYS: dict[str, str] = {
+    "gate": "a `prompt:` step",
+    "expect": "`limit:`",
+    "confirm": "a `prompt:` step",
+    "aliases": "`roles:`",
+    "runner": "`marks:`",
+}
+_STEP_ONLY_OLD_KEYS: dict[str, str] = {"id": "`name:`"}
+
+
+def _reject_old_keys(data: Any, replacements: dict[str, str]) -> None:
+    if not isinstance(data, dict):
+        return
+    for old, new in replacements.items():
+        if old in data:
+            raise ConfigError(
+                field=old,
+                problem=f"`{old}` is no longer a key here",
+                fix=f"use {new}",
+            )
+
+
+def _contains_param_ref(value: Any) -> bool:
+    if isinstance(value, dict):
+        return "param" in value or any(_contains_param_ref(v) for v in value.values())
+    if isinstance(value, list):
+        return any(_contains_param_ref(v) for v in value)
+    return False
+
+
+def _check_marks(marks: Any) -> Any:
+    """``marks`` is a list of single-key plugin marks; TesterKit marks and ``parametrize`` error."""
+    if marks is None:
+        return marks
+    if not isinstance(marks, list):
+        raise ValueError("`marks` is a list of single-key mappings, e.g. [{timeout: 600}]")
+    for entry in marks:
+        if not isinstance(entry, dict) or len(entry) != 1:
+            raise ValueError(f"each `marks` entry is a single-key mapping; got {entry!r}")
+        (name,) = entry
+        if name.startswith("testerkit_"):
+            raise ConfigError(
+                field="marks",
+                problem=f"`{name}` is a TesterKit mark and cannot go in `marks:`",
+                fix=f"use the `{name.removeprefix('testerkit_')}:` key",
+            )
+        if name == "parametrize":
+            raise ConfigError(
+                field="marks",
+                problem="`parametrize` cannot go in `marks:`",
+                fix="use `sweeps:`",
+            )
+    return marks
+
+
+def _check_fields(data: Any, *, old_keys: dict[str, str], step_level: bool) -> None:
+    """Checks shared by a step and the sequence's own defaults."""
+    if not isinstance(data, dict):
+        return
+    _reject_old_keys(data, old_keys)
+    if _contains_param_ref(data.get("limits")):
+        raise ConfigError(
+            field="limits",
+            problem="`{param: ...}` is not allowed in limits",
+            fix="write the limit numbers, or use `characteristic:` to take them from the part",
+        )
+    params = data.get("params")
+    sweeps = data.get("sweeps")
+    if step_level and isinstance(params, dict) and isinstance(sweeps, list):
+        swept = {
+            name for layer in sweeps if isinstance(layer, dict) for name in layer if name in params
+        }
+        if swept:
+            names = ", ".join(sorted(swept))
+            raise ConfigError(
+                field="sweeps",
+                problem=f"{names} is in both `params:` and `sweeps:` of this step",
+                fix="a name is either a constant (`params:`) or a loop (`sweeps:`), not both",
+            )
+
+
+class SequenceStep(BaseModel):
+    """One test step of a sequence."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str
+    test: str
+    limits: dict[str, MeasurementLimitConfig] = Field(default_factory=dict)
+    params: dict[str, Any] = Field(default_factory=dict)
+    sweeps: list[SweepEntry] = Field(default_factory=list)
+    mocks: list[MockEntry] = Field(default_factory=list)
+    retry: RetryConfig | None = None
+    prompts: dict[str, PromptConfig] = Field(default_factory=dict)
+    characteristics: list[str] = Field(default_factory=list)
+    connections: list[str] | dict[str, Any] | None = None
+    requires: list[str] = Field(default_factory=list)
+    on_fail: Literal["continue", "stop"] | None = None
+    roles: dict[str, str] = Field(default_factory=dict)
+    description: str | None = None
+    auto_answers: dict[str, Any] = Field(default_factory=dict)
+    marks: list[dict[str, Any]] = Field(default_factory=list)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _check_raw(cls, data: Any) -> Any:
+        _check_fields(data, old_keys=_STEP_ONLY_OLD_KEYS | _OLD_KEYS, step_level=True)
+        return data
+
+    @field_validator("name")
+    @classmethod
+    def _check_name(cls, name: str) -> str:
+        if not _NAME_PATTERN.fullmatch(name):
+            raise ValueError(
+                f"step name {name!r} must start with a letter or underscore and use only "
+                "letters, digits and underscores (no '/')"
+            )
+        return name
+
+    @field_validator("marks", mode="before")
+    @classmethod
+    def _check_marks(cls, marks: Any) -> Any:
+        return _check_marks(marks)
+
+
+class SequenceConfig(BaseModel):
+    """Schema for ``sequences/<id>.yaml``: sequence-wide defaults and the ordered steps."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: SkipJsonSchema[str] = Field(exclude=True)
+    params: dict[str, Any] = Field(default_factory=dict)
+    sweeps: list[SweepEntry] = Field(default_factory=list)
+    limits: dict[str, MeasurementLimitConfig] = Field(default_factory=dict)
+    retry: RetryConfig | None = None
+    prompts: dict[str, PromptConfig] = Field(default_factory=dict)
+    mocks: list[MockEntry] = Field(default_factory=list)
+    marks: list[dict[str, Any]] = Field(default_factory=list)
+    auto_answers: dict[str, Any] = Field(default_factory=dict)
+    on_fail: Literal["continue", "stop"] | None = None
+    steps: list[SequenceStep] = Field(default_factory=list)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _check_raw(cls, data: Any) -> Any:
+        _check_fields(data, old_keys=_OLD_KEYS, step_level=False)
+        return data
+
+    @field_validator("marks", mode="before")
+    @classmethod
+    def _check_marks(cls, marks: Any) -> Any:
+        return _check_marks(marks)
+
+    @model_validator(mode="after")
+    def _check_unique_step_names(self) -> Self:
+        seen: set[str] = set()
+        for step in self.steps:
+            if step.name in seen:
+                raise ConfigError(
+                    field="steps",
+                    problem=f"step name {step.name!r} is used twice",
+                    fix="give each step a different `name:`",
+                )
+            seen.add(step.name)
+        return self

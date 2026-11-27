@@ -471,13 +471,30 @@ Steps in the datasheet-to-test workflow.
 
 ### Test config (sidecar, markers, limits, fixtures) — `testerkit.models.test_config`
 
+#### `ParamRef` {#model-paramref}
+
+``{param: name}`` — a value taken from the sequence's declared params.
+
+| Field | Type | Default |
+|---|---|---|
+| `param` | `str` | *required* |
+
+#### `GeneratorCall` {#model-generatorcall}
+
+A single-key generator mapping ``{<generator name>: {named args}}``, held unexpanded.
+
+| Field | Type | Default |
+|---|---|---|
+| `name` | `str` | *required* |
+| `args` | `dict[str, Any]` | *required* |
+
 #### `SweepEntry` {#model-sweepentry}
 
 One sweep level: ``{argname: argvalues, ...}``.
 
 | Field | Type | Default |
 |---|---|---|
-| `root` | `dict[str, list[Any]]` | *required* |
+| `root` | `dict[str, list[Any] \| ParamRef \| GeneratorCall]` | *required* |
 
 #### `MockEntry` {#model-mockentry}
 

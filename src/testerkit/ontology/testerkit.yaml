@@ -462,6 +462,29 @@ concepts:
       - { kind: inherits_from, target: test_entry }
       - { kind: overlays,      target: pytest_test_function }
 
+  - id: sequence_config
+    category: config-overlay
+    summary: >
+      Top-level shape of a sequences/<id>.yaml file: sequence-wide marker
+      defaults and the ordered list of steps.
+    model: testerkit.models.sequence.SequenceConfig
+    authored_at: sequences/*.yaml
+    relationships:
+      - { kind: nests,       target: sequence_step }
+      - { kind: configures,  target: measurement_limit_config }
+      - { kind: configures,  target: sweep_entry }
+
+  - id: sequence_step
+    category: config-overlay
+    summary: >
+      One test step of a sequence: a pytest node id plus its own limits,
+      params, sweeps and other marker fields.
+    model: testerkit.models.sequence.SequenceStep
+    relationships:
+      - { kind: overlays,    target: pytest_test_function }
+      - { kind: configures,  target: measurement_limit_config }
+      - { kind: configures,  target: sweep_entry }
+
   - id: testerkit_marker
     category: config-overlay
     summary: >
@@ -1370,6 +1393,10 @@ slices:
 # =============================================================================
 
 ontology_ignored:
+  - model: testerkit.models.test_config.ParamRef
+    reason: "Value shape {param: name} inside sweep values; no identity of its own."
+  - model: testerkit.models.test_config.GeneratorCall
+    reason: "Value shape {generator: {args}} inside sweep values; no identity of its own."
   - model: testerkit.models.names_and_units.NamesAndUnits
     reason: Shipped data file of condition names and units; a vocabulary, not a domain concept.
   - model: testerkit.models.names_and_units.Dimension

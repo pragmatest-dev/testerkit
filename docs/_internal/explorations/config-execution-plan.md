@@ -870,6 +870,7 @@ No key or folder is renamed in this phase. Each card ships alone.
 - **L1-2:** also remove the `stations/types/` skip in the one kind-walk helper (N-7).
 - **L1-4:** "Do not: change `resolve_id_or_path`" is amended by N-7 step 3 (ids resolve through the store).
 - **L3a-2:** add `sequences` to the kind-folder table (N-7) and the `validation.py` "could not determine file type" text.
+- **L3a-6 (coordinator ruling at L3a-1):** generator mappings arrive as the L3a-1 `GeneratorCall` model (name + args); validate names/args and expand there. A whole-list `{param: name}` arrives as `ParamRef`.
 - **L4-4 / L5-1:** MCP `fixture` / `instrument` list results move to the Y144 shape `{"<kind>": [...], "problems": [...]}` with their HTTP list routes (phase-F D4, still open).
 - **L6:** assets use the N-7 recursive walk everywhere.
 - **L4-4:** `_resolved_fixture_sites` (pytest hooks) calls `find_fixture_file` outside any handler, so a duplicate fixture id raises an unwrapped `ConfigError` at collection; route it through the F-12 clean exit when fixture selection is rebuilt.

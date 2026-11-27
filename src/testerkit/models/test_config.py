@@ -9,7 +9,15 @@ from __future__ import annotations
 from collections import Counter
 from typing import Any, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, RootModel, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    RootModel,
+    field_validator,
+    model_serializer,
+    model_validator,
+)
 from pydantic.json_schema import SkipJsonSchema
 
 from testerkit.config_errors import ConfigError
@@ -47,15 +55,55 @@ from testerkit.models.names_and_units import UnitSymbol, standard_when_keys
 # fail with structured messages instead of silently passing through.
 
 
-class SweepEntry(RootModel[dict[str, list[Any]]]):
+class ParamRef(BaseModel):
+    """``{param: name}`` — a value taken from the sequence's declared params."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    param: str
+
+
+class GeneratorCall(BaseModel):
+    """A single-key generator mapping ``{<generator name>: {named args}}``, held unexpanded.
+
+    Only the shape is checked here; the generator names and their arguments are
+    validated and expanded where the values are used.
+    """
+
+    name: str
+    args: dict[str, Any]
+
+    @model_validator(mode="before")
+    @classmethod
+    def _from_mapping(cls, data: Any) -> Any:
+        if isinstance(data, GeneratorCall):
+            return data
+        if not isinstance(data, dict) or len(data) != 1:
+            raise ValueError("a generator is a single-key mapping: {<name>: {<arguments>}}")
+        ((name, args),) = data.items()
+        if not isinstance(args, dict):
+            raise ValueError(f"generator {name!r} takes named arguments: {{{name}: {{...}}}}")
+        return {"name": name, "args": args}
+
+    @model_serializer
+    def _to_mapping(self) -> dict[str, Any]:
+        return {self.name: self.args}
+
+
+class SweepEntry(RootModel[dict[str, list[Any] | ParamRef | GeneratorCall]]):
     """One sweep level: ``{argname: argvalues, ...}``.
 
     Single key = one parametrize axis. Multiple keys = a zipped axis;
     every argvalues list must have the same length (enforced here at
     YAML-load time, before the test runs).
 
+    Each ``argvalues`` is a list (items may be plain values or ``{param: name}``),
+    a ``{param: name}`` that supplies the whole list, or a generator mapping.
+    Lengths of the last two are known only after they resolve, so only lists
+    take part in the equal-length check here.
+
     The root is a dict of arbitrary user-named arg keys to their
-    argvalues lists, so this is a :class:`RootModel` rather than a
+    argvalues, so this is a :class:`RootModel` rather than a
     :class:`BaseModel`.
     """
 
@@ -64,8 +112,9 @@ class SweepEntry(RootModel[dict[str, list[Any]]]):
         groups = self.root
         if not groups:
             raise ValueError("sweep entry must declare at least one argname")
-        if len(groups) > 1:
-            (first, first_values), *rest = groups.items()
+        lists = [(name, values) for name, values in groups.items() if isinstance(values, list)]
+        if len(lists) > 1:
+            (first, first_values), *rest = lists
             for name, values in rest:
                 if len(values) != len(first_values):
                     raise ValueError(

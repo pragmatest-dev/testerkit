@@ -10,6 +10,7 @@ Each submodule defines one schema family:
 * :mod:`testerkit.models.part`           — part + characteristic + pin schemas
 * :mod:`testerkit.models.part_manifest`  — per-part workflow manifest
 * :mod:`testerkit.models.project`           — ``testerkit.yaml`` + profile schema
+* :mod:`testerkit.models.sequence`          — sequence files (steps, params, sweeps)
 * :mod:`testerkit.models.station`           — station definitions
 * :mod:`testerkit.models.test_config`       — sidecar test config + fixture schema
 
