@@ -774,7 +774,6 @@ def _read_station_data(path: Path, *, chain: list[str]) -> dict[str, Any]:
         find_base=find_base,
         merge=lambda base, variant: merge_definition(base, variant, _STATION_KEYED_MAPS),
         seen=chain,
-        depth=0,
     )
 
 
@@ -783,7 +782,43 @@ def load_station(path: Path) -> StationDefinition:
 
     The file name stem is the id; an ``id:`` key is an error.
     """
-    return _validate_with_filename_id(StationDefinition, _read_station_data(path, chain=[]), path)
+    data = _read_station_data(path, chain=[])
+    try:
+        return _validate_with_filename_id(StationDefinition, data, path)
+    except ConfigError as exc:
+        raise _blame_station_file(path, exc) from exc
+
+
+def _blame_station_file(path: Path, exc: ConfigError) -> ConfigError:
+    """Re-point *exc* from the variant *path* to the nearest file in its chain that holds the field.
+
+    The merged data is validated, so a mistake inherited from a base file surfaces against
+    the variant; the error should name the file a person has to edit.
+    """
+    if exc.file != path or not exc.field:
+        return exc
+    stations_dir = next(
+        (folder for folder in path.parents if folder.name == "stations"), path.parent
+    )
+    key, _, rest = exc.field.partition(".")
+    entry = rest.partition(".")[0] if key in _STATION_KEYED_MAPS else None
+    current = path
+    while True:
+        data = read_yaml(current)
+        own = data.get(key)
+        holds = (
+            key in data if entry is None else isinstance(own, dict) and own.get(entry) is not None
+        )
+        base_ref = data.get("base")
+        if holds or not base_ref:
+            break
+        base_path = find_definition_file(stations_dir, base_ref)
+        if base_path is None:
+            break
+        current = base_path
+    return ConfigError(
+        file=current, line=exc.line, field=exc.field, problem=exc.problem, fix=exc.fix
+    )
 
 
 def station_base_chain(path: Path) -> list[str]:
@@ -1005,13 +1040,6 @@ def create_fixture(
 # Part: load / get / list / save / create
 # =============================================================================
 
-_MAX_INHERIT_DEPTH = 5
-
-
-def _check_inherit_depth(depth: int, entity_type: str, path: Path) -> None:
-    if depth > _MAX_INHERIT_DEPTH:
-        raise ValueError(f"{entity_type} inheritance depth exceeds {_MAX_INHERIT_DEPTH} for {path}")
-
 
 def _load_with_inheritance(
     path: Path,
@@ -1020,20 +1048,17 @@ def _load_with_inheritance(
     find_base: Callable[[str, Path], Path | None],
     merge: Callable[[dict[str, Any], dict[str, Any]], dict[str, Any]],
     seen: list[str],
-    depth: int,
 ) -> dict[str, Any]:
     """Recursive ``base:``-resolving YAML loader.
 
     Shared by :func:`load_part`, :func:`load_catalog_entry` and
-    :func:`load_station` — all walk the same scaffolding (depth check,
-    cycle guard, recurse, merge) but differ on how to find a base file
-    and how to merge the raw data. ``find_base(base_ref, current_path)``
-    returns the resolved base path or ``None``; ``merge(base, variant)``
+    :func:`load_station` — all walk the same scaffolding (cycle guard, recurse, merge) but
+    differ on how to find a base file and how to merge the raw data.
+    ``find_base(base_ref, current_path)`` returns the resolved base path or ``None``;
+    ``merge(base, variant)``
     returns the merged dict. *seen* is the chain of ids visited so far; a
     ``base:`` that loops back is a ``ConfigError`` naming the chain.
     """
-    _check_inherit_depth(depth, label, path)
-
     data = read_yaml(path)
     entity_id = path.stem
     base_ref = data.get("base")
@@ -1066,7 +1091,6 @@ def _load_with_inheritance(
         find_base=find_base,
         merge=merge,
         seen=seen,
-        depth=depth + 1,
     )
     try:
         return merge(base_data, data)
@@ -1097,7 +1121,6 @@ def load_part(path: Path, parts_dir: Path | None = None) -> PartDefinition:
         find_base=find_base,
         merge=_merge_part_data,
         seen=[],
-        depth=0,
     )
     return _validate_with_filename_id(PartDefinition, data, path)
 
@@ -1270,7 +1293,6 @@ def load_catalog_entry(
         find_base=find_base,
         merge=_merge_catalog_data,
         seen=[],
-        depth=0,
     )
     return _validate_with_filename_id(InstrumentDefinition, _with_catalog_defaults(data), path)
 

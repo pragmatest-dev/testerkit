@@ -29,7 +29,7 @@ def config_error_from_validation(exc: ValidationError, path: Path) -> ConfigErro
                 problem=inner.problem,
                 file=inner.file or path,
                 line=inner.line,
-                field=inner.field or loc,
+                field=f"{loc}.{inner.field}" if loc and inner.field else inner.field or loc,
                 fix=inner.fix,
             )
     first = errors[0]

@@ -82,3 +82,21 @@ def test_stations_is_an_unknown_command() -> None:
 
     assert result.exit_code == 2
     assert "No such command 'stations'" in result.output
+
+
+def test_list_shows_good_stations_and_the_broken_file_as_a_problem(project: Path) -> None:
+    (project / "stations" / "broken.yaml").write_text("name: Broken\nbogus: 1\n")
+
+    result = _invoke("station", "list")
+
+    assert result.exit_code == 0
+    lines = result.output.splitlines()
+    assert lines[:4] == [
+        "bench_a",
+        "bench_b",
+        "family (base of bench_a, bench_b)",
+        "solo",
+    ]
+    problems = [line for line in lines if "broken" in line]
+    assert len(problems) == 1
+    assert "bogus" in problems[0]

@@ -10,7 +10,7 @@ from testerkit.cli._common import _format_instrument
 from testerkit.cli.root import main
 from testerkit.config_errors import ConfigError
 from testerkit.models.station import StationDefinition
-from testerkit.store import dump_yaml, get_station, list_stations
+from testerkit.store import dump_yaml, get_station, scan_stations
 
 
 @main.group()
@@ -24,19 +24,24 @@ def station_list():
     """List station definitions.
 
     A definition other stations build on with ``base:`` is shown as
-    ``<id> (base of <a>, <b>)``.
+    ``<id> (base of <a>, <b>)``. A file that does not load is listed with its problem;
+    the command still exits 0.
 
     Example:
         testerkit station list
     """
-    stations = _load_or_exit(list_stations)
-    if not stations:
+    scan = _load_or_exit(scan_stations)
+    stations = scan.items
+    if not stations and not scan.problems:
         click.echo("No station definitions found. Add one as stations/<name>.yaml.")
         return
     for definition in stations:
         children = sorted(other.id for other in stations if other.base == definition.id)
         suffix = f" (base of {', '.join(children)})" if children else ""
         click.echo(f"{definition.id}{suffix}")
+    for problem in scan.problems:
+        where = f"{problem.file}: {problem.field}" if problem.field else problem.file
+        click.echo(f"{problem.id}  (problem: {where}: {problem.problem})")
 
 
 @station.command("show")
