@@ -1,7 +1,7 @@
 """Tests list page — one row per ``test_*.py`` file, grouped by directory.
 
 AST-walks every test module under ``tests/`` and renders a row per file
-with: test count, class count, markers summary, sidecar presence.
+with: test count, class count, markers summary.
 Files in the same directory render under a directory header so the
 project's test layout is visible at a glance.
 """
@@ -131,12 +131,6 @@ def _render_module_row(module: TestModuleRow, stats_by_path: dict) -> None:
                 ui.label(f"{runs_total} runs").classes("text-slate-700")
                 if failed_total:
                     ui.label(f"· {failed_total} failed").classes("text-red-600")
-
-        # Sidecar indicator
-        if module.has_sidecar:
-            ui.badge("sidecar", color="primary").props("outline dense")
-        else:
-            ui.icon("remove", size="sm").classes("text-slate-300")
 
 
 def _render_orphans_section(orphans: list) -> None:

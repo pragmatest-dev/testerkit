@@ -106,7 +106,7 @@ def _normalize_comparator(val: Any) -> Any:
     """Coerce a comparator value (str / enum / None) to a :class:`Comparator`.
 
     Shared by inline-kwarg resolution (:func:`_resolve_measurement_limit`)
-    and sidecar parsing (``plugin._parse_limits_block``) so both paths
+    and config parsing (``plugin._parse_limits_block``) so both paths
     produce identical enum values. ``None`` maps to the default ``GELE``.
     """
     # Inline import: breaks runtime cycle with plugin (which imports this module).
@@ -122,7 +122,7 @@ def _normalize_comparator(val: Any) -> Any:
 def _limit_from_dict(spec: Any, *, unit_override: str | None = None) -> Limit:
     """Build a :class:`Limit` from a mapping of low/high/nominal/unit/comparator.
 
-    Shared by sidecar parsing (``plugin._parse_limits_block``) and any
+    Shared by config parsing (``plugin._parse_limits_block``) and any
     future dict-shaped limit source. The ``unit_override`` lets callers
     prefer a caller-supplied unit when the dict itself has no ``unit``.
     """
@@ -213,9 +213,9 @@ def _resolve_measurement_limit(
     """Return a Limit or None per :meth:`RunScope.measure`'s resolution chain.
 
     Chain order: inline low/high/nominal/comparator → explicit ``limit=``
-    → active sidecar limits → active part context → unchecked (None).
+    → active configured limits → active part context → unchecked (None).
 
-    Graceful degradation: both ``get_active_limits`` (sidecar) and
+    Graceful degradation: both ``get_active_limits`` (config) and
     ``get_active_part_context`` (part YAML) may be empty/None in
     pure-pytest runs; in that case returns ``None`` and the measurement
     is recorded unchecked. The spec read is a one-way ContextVar snapshot
@@ -1187,7 +1187,7 @@ class RunScope:
         analysis sees what limit was active, even when nobody evaluated:
 
         1. ``limit=Limit(...)`` passed by the caller.
-        2. :func:`get_active_limits` — sidecar + marker + profile merge.
+        2. :func:`get_active_limits` — sequence + marker + profile merge.
         3. :func:`get_active_part_context` — part characteristic by name.
         4. None — row records no limit fields.
 

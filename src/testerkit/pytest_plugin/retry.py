@@ -9,7 +9,7 @@ is a thin call site; the Pydantic model itself owns validation.
 Inline decorators pass raw kwargs to ``@pytest.mark.testerkit_retry(...)``
 — the runner's plugin runs them through ``RetryConfig.model_validate``
 to apply the same constraints (``max_retries >= 0``, ``delay >= 0``,
-no extra fields) that sidecar / profile YAML gets at load.
+no extra fields) that sequence / profile YAML gets at load.
 """
 
 from __future__ import annotations

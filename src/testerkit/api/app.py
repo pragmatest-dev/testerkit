@@ -27,6 +27,7 @@ from testerkit.api._mime import sniff_mime
 from testerkit.api.config_lists import (
     list_instrument_assets_response,
     list_parts_response,
+    list_sequences_response,
     list_stations_response,
 )
 from testerkit.api.dialogs.models import Dialog, DialogResponse
@@ -58,6 +59,7 @@ from testerkit.api.responses import (
     PartsListResponse,
     RunLaunchResponse,
     RunsListResponse,
+    SequencesListResponse,
     StationCapabilitiesResponse,
     StationDayLabelResponse,
     StationsListResponse,
@@ -78,6 +80,7 @@ from testerkit.models.catalog import InstrumentDefinition
 from testerkit.models.config_problem import DefinitionProblemResponse
 from testerkit.models.instrument_asset import InstrumentAssetFile
 from testerkit.models.part import PartDefinition
+from testerkit.models.sequence import SequenceConfig
 from testerkit.models.station import StationDefinition
 
 # Chunk size for streaming a file artifact body out of the blob backend —
@@ -810,6 +813,21 @@ def create_api_router() -> APIRouter:
                 for r in reqs
             ],
         }
+
+    @router.get("/sequences", response_model=SequencesListResponse)
+    def list_all_sequences():
+        """List every sequence file: the sequences that loaded and the files that did not."""
+        return list_sequences_response()
+
+    @router.get("/sequences/{name}", response_model=SequenceConfig)
+    def get_sequence(name: str):
+        """Get a sequence by id."""
+        from testerkit.store import get_sequence as store_get_sequence
+
+        sequence = store_get_sequence(name)
+        if not sequence:
+            raise HTTPException(status_code=404, detail=f"Sequence '{name}' not found")
+        return sequence
 
     @router.get("/stations", response_model=StationsListResponse)
     def list_all_stations():

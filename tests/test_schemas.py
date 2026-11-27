@@ -44,7 +44,6 @@ def test_schema_kinds_use_the_folder_kind_names():
         "project",
         "profile",
         "sequence",
-        "sidecar",
     }
     assert GLOB_MAP["instrument"] == ["instruments/**/*.yaml"]
     assert GLOB_MAP["asset"] == ["assets/**/*.yaml"]

@@ -116,7 +116,7 @@ def normalize_inline_list_payload(
     """Normalize varargs-of-entries or single-list-arg into a canonical list.
 
     Used by inline ``@pytest.mark.testerkit_sweeps`` / ``testerkit_mocks`` /
-    ``testerkit_characteristics`` payload extraction. Sidecar / profile cascade
+    ``testerkit_characteristics`` payload extraction. Sequence / profile cascade
     produces the canonical list shape directly via Pydantic; inline
     accepts either a single list or pytest-style varargs (parametrize
     convention) for ergonomic stacking of single-entry markers.
@@ -184,7 +184,7 @@ def extract_characteristic_marker_ids(payloads: list[Any]) -> list[str]:
     rejects multiple ``testerkit_characteristics`` markers on the same
     test. The caller still passes a list for symmetry with the other
     marker extractors. Inline decorators may pass either varargs of
-    strings or a single list arg; sidecar / profile cascade always
+    strings or a single list arg; sequence / profile cascade always
     passes a single list. Returns ``[]`` if no payload is present
     (marker absent / empty).
     """

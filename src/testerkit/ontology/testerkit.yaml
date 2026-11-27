@@ -449,19 +449,6 @@ concepts:
       - { kind: configures,  target: retry_config }              # retry:
       - { kind: configures,  target: prompt_config }             # prompts:
 
-  - id: sidecar_config
-    category: config-overlay
-    summary: >
-      Top-level shape of a per-test-module sidecar YAML. Same flat
-      TestEntry shape; the file root carries file-level marker fields
-      and a nested tests: tree.
-    model: testerkit.models.test_config.SidecarConfig
-    authored_at: tests/test_*.yaml
-    docs: docs/concepts/execution/step-manifest.md
-    relationships:
-      - { kind: inherits_from, target: test_entry }
-      - { kind: overlays,      target: pytest_test_function }
-
   - id: sequence_config
     category: config-overlay
     summary: >
@@ -1287,10 +1274,10 @@ slices:
       - uut
 
   - id: config-layering
-    title: Config Layering — Profile, Sidecar, Marker
+    title: Config Layering — Profile, Sequence, Marker
     summary: >
       Three authoring paths that overlay onto a pytest test function:
-      profile (session-wide), sidecar (per-module), marker (per-function).
+      profile (session-wide), sequence (per-step), marker (per-function).
       All converge on the same TestEntry shape; profiles can extend each
       other via last-wins merge.
     layout: TB
@@ -1298,7 +1285,6 @@ slices:
     concepts:
       - project_config
       - profile_config
-      - sidecar_config
       - test_entry
       - testerkit_marker
       - pytest_test_function

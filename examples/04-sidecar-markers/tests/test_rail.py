@@ -1,19 +1,16 @@
-"""Rail tests with no decorators — markers live next door in YAML.
+"""Rail tests with their config as markers.
 
-Compare ``tests/test_rail.py`` (this file) to ``tests/test_rail.yaml``.
-The YAML declares:
-
-* a file-wide ``testerkit_limits`` for ``v_rail``
+* a file-wide ``testerkit_limits`` for ``v_rail`` (``pytestmark``)
 * a per-test ``testerkit_sweeps`` on ``vin`` for the sweep
 * a class-level ``testerkit_limits`` for ``i_idle`` that every method in ``TestIdle`` inherits
-* a per-test ``testerkit_retry`` on ``test_intermittent_glitch`` (sidecar
-  form of the marker introduced inline in stage 2)
-
-Nothing in this file imports TesterKit. The test function signatures
-alone drive execution; config lives in YAML.
+* a per-test ``testerkit_retry`` on ``test_intermittent_glitch``
 """
 
 from __future__ import annotations
+
+import pytest
+
+pytestmark = pytest.mark.testerkit_limits(v_rail={"low": 3.2, "high": 3.4, "unit": "V"})
 
 
 def test_rail_within_spec(verify, psu, dmm) -> None:
@@ -22,6 +19,7 @@ def test_rail_within_spec(verify, psu, dmm) -> None:
     verify("v_rail", dmm.measure_dc_voltage())
 
 
+@pytest.mark.testerkit_sweeps([{"vin": [3.3, 5.0, 5.5]}])
 def test_rail_holds_across_input(verify, psu, dmm, vin: float) -> None:
     psu.set_voltage(vin)
     psu.enable_output()
@@ -33,8 +31,9 @@ def test_rail_holds_across_input(verify, psu, dmm, vin: float) -> None:
 _attempts = [0]
 
 
+@pytest.mark.testerkit_retry(max_retries=2, delay=0.05)
 def test_intermittent_glitch(verify, psu, dmm) -> None:
-    """First execution raises; sidecar's testerkit_retry catches it."""
+    """First execution raises; testerkit_retry catches it."""
     _attempts[0] += 1
     if _attempts[0] == 1:
         raise OSError("simulated VISA timeout")
@@ -43,8 +42,9 @@ def test_intermittent_glitch(verify, psu, dmm) -> None:
     verify("v_rail", dmm.measure_dc_voltage())
 
 
+@pytest.mark.testerkit_limits(i_idle={"low": 0.0, "high": 0.1, "unit": "A"})
 class TestIdle:
-    """Group related checks with a class; share class-level markers in YAML."""
+    """Group related checks with a class; share class-level markers."""
 
     def test_idle_current(self, verify, psu) -> None:
         verify("i_idle", psu.measure_current())

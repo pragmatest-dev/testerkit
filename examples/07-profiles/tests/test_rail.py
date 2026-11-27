@@ -1,6 +1,6 @@
 """Test bodies shrink further — limits derive from the part spec.
 
-The sidecar binds each test to a characteristic (``rail_3v3``,
+Each test is bound to a characteristic by a marker (``rail_3v3``,
 ``idle_current``). The body iterates ``context.connections`` so each
 measurement row stamps ``characteristic`` / ``spec_ref`` / ``uut_pin``.
 Single-pin characteristics iterate once; multi-pin ones iterate
@@ -11,7 +11,10 @@ observation, not just on judged measurements.
 
 from __future__ import annotations
 
+import pytest
 
+
+@pytest.mark.testerkit_characteristics(["rail_3v3"])
 def test_rail_within_spec(verify, observe, psu, dmm, context) -> None:
     psu.set_voltage(5.0)
     for _ in context.connections:
@@ -20,12 +23,18 @@ def test_rail_within_spec(verify, observe, psu, dmm, context) -> None:
         verify("v_rail", dmm.measure_dc_voltage())
 
 
+@pytest.mark.testerkit_characteristics(["rail_3v3"])
 def test_rail_holds_across_input(verify, psu, dmm, context, vin: float) -> None:
     psu.set_voltage(vin)
     for _ in context.connections:
         verify("v_rail", dmm.measure_dc_voltage())
 
 
+@pytest.mark.testerkit_characteristics(["rail_3v3", "idle_current"])
+@pytest.mark.testerkit_limits(
+    v_rail={"characteristic": "rail_3v3", "tolerance_pct": 2},
+    i_idle={"characteristic": "idle_current", "tolerance_pct": 20},
+)
 class TestIdle:
     def test_idle_current(self, verify, psu, context) -> None:
         for _ in context.connections:

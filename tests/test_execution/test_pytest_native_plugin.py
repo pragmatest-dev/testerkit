@@ -6,22 +6,24 @@ import textwrap
 
 import pytest
 
+from tests.test_execution.profile_support import write_default_profile
+
 pytest_plugins = ["pytester"]
 
 
 def _write_sequence(
     pytester: pytest.Pytester,
     test_body: str,
-    sidecar_yaml: str,
+    profile_yaml: str,
 ) -> None:
-    """Write a conftest/test_seq pair into the pytester tmp dir.
+    """Write a conftest/test_seq pair and the default profile into the pytester tmp dir.
 
-    ``sidecar_yaml`` is written verbatim — callers pass the full markers
-    sidecar shape (``markers:`` / ``tests:``).
+    ``profile_yaml`` is written verbatim as ``profiles/p.yaml`` — callers pass the
+    profile's ``limits:`` / ``tests:`` shape.
     """
     pytester.makeconftest("")
     pytester.makepyfile(test_seq=test_body)
-    (pytester.path / "test_seq.yaml").write_text(sidecar_yaml)
+    write_default_profile(pytester, profile_yaml)
     pytester.makeini(
         textwrap.dedent(
             """
@@ -46,17 +48,19 @@ def test_method_level_vectors_parametrize_and_populate_context(pytester: pytest.
                     assert context.get_param("load") in (0.1, 0.8)
             """
         ),
-        sidecar_yaml=textwrap.dedent(
+        profile_yaml=textwrap.dedent(
             """
             tests:
-              TestSeq.test_uses_vin:
-                runner:
-                  markers:
-                    - parametrize: ["vin", [4.5, 5.0]]
-              TestSeq.test_uses_load:
-                runner:
-                  markers:
-                    - parametrize: ["load", [0.1, 0.8]]
+              TestSeq:
+                tests:
+                  test_uses_vin:
+                    runner:
+                      markers:
+                        - parametrize: ["vin", [4.5, 5.0]]
+                  test_uses_load:
+                    runner:
+                      markers:
+                        - parametrize: ["load", [0.1, 0.8]]
             """
         ),
     )
@@ -78,7 +82,7 @@ def test_class_level_vectors_rerun_whole_class(pytester: pytest.Pytester) -> Non
                     assert context.get_param("temp") in (25, 55)
             """
         ),
-        sidecar_yaml=textwrap.dedent(
+        profile_yaml=textwrap.dedent(
             """
             tests:
               TestSeq:
@@ -108,7 +112,7 @@ def test_class_and_method_vectors_mix(pytester: pytest.Pytester) -> None:
                     assert context.get_param("vin") in (3.3, 5.0)
             """
         ),
-        sidecar_yaml=textwrap.dedent(
+        profile_yaml=textwrap.dedent(
             """
             tests:
               TestSeq:
@@ -130,7 +134,7 @@ def test_class_and_method_vectors_mix(pytester: pytest.Pytester) -> None:
     result.assert_outcomes(passed=6)
 
 
-def test_sequence_without_sidecar_runs_once(pytester: pytest.Pytester) -> None:
+def test_sequence_without_profile_runs_once(pytester: pytest.Pytester) -> None:
     pytester.makeini(
         textwrap.dedent(
             """
@@ -181,7 +185,7 @@ def test_plain_tests_ignored_by_plugin(pytester: pytest.Pytester) -> None:
     result.assert_outcomes(passed=2)
 
 
-def test_sidecar_keys_bind_to_method_signature(pytester: pytest.Pytester) -> None:
+def test_profile_keys_bind_to_method_signature(pytester: pytest.Pytester) -> None:
     _write_sequence(
         pytester,
         test_body=textwrap.dedent(
@@ -195,14 +199,16 @@ def test_sidecar_keys_bind_to_method_signature(pytester: pytest.Pytester) -> Non
                     assert context.get_param("load") == load
             """
         ),
-        sidecar_yaml=textwrap.dedent(
+        profile_yaml=textwrap.dedent(
             """
             tests:
-              TestSeq.test_direct_args:
-                runner:
-                  markers:
-                    - parametrize: ["vin", [4.5, 5.0]]
-                    - parametrize: ["load", [0.1, 0.8]]
+              TestSeq:
+                tests:
+                  test_direct_args:
+                    runner:
+                      markers:
+                        - parametrize: ["vin", [4.5, 5.0]]
+                        - parametrize: ["load", [0.1, 0.8]]
             """
         ),
     )
@@ -235,7 +241,7 @@ def test_decorator_parametrize_populates_context(pytester: pytest.Pytester) -> N
     result.assert_outcomes(passed=2)
 
 
-def test_sidecar_and_decorator_mix(pytester: pytest.Pytester) -> None:
+def test_profile_and_decorator_mix(pytester: pytest.Pytester) -> None:
     _write_sequence(
         pytester,
         test_body=textwrap.dedent(
@@ -244,25 +250,27 @@ def test_sidecar_and_decorator_mix(pytester: pytest.Pytester) -> None:
             class TestSeq:
                 @pytest.mark.parametrize("trial", [1, 2])
                 def test_mix(self, trial, vin, context):
-                    # vin from sidecar, trial from decorator — both in context.
+                    # vin from profile, trial from decorator — both in context.
                     assert vin in (4.5, 5.0)
                     assert trial in (1, 2)
                     assert context.get_param("vin") == vin
                     assert context.get_param("trial") == trial
             """
         ),
-        sidecar_yaml=textwrap.dedent(
+        profile_yaml=textwrap.dedent(
             """
             tests:
-              TestSeq.test_mix:
-                runner:
-                  markers:
-                    - parametrize: ["vin", [4.5, 5.0]]
+              TestSeq:
+                tests:
+                  test_mix:
+                    runner:
+                      markers:
+                        - parametrize: ["vin", [4.5, 5.0]]
             """
         ),
     )
     result = pytester.runpytest("-v")
-    # sidecar (2) × decorator (2) = 4 iterations
+    # profile (2) × decorator (2) = 4 iterations
     result.assert_outcomes(passed=4)
 
 
@@ -276,13 +284,15 @@ def test_method_vec_id_uses_param_values(pytester: pytest.Pytester) -> None:
                     assert True
             """
         ),
-        sidecar_yaml=textwrap.dedent(
+        profile_yaml=textwrap.dedent(
             """
             tests:
-              TestSeq.test_foo:
-                runner:
-                  markers:
-                    - parametrize: ["vin", [5.0, 3.3]]
+              TestSeq:
+                tests:
+                  test_foo:
+                    runner:
+                      markers:
+                        - parametrize: ["vin", [5.0, 3.3]]
             """
         ),
     )
@@ -330,7 +340,7 @@ _MEASURE_CONFTEST = textwrap.dedent(
 def _write_measure_test(
     pytester: pytest.Pytester,
     test_body: str,
-    sidecar: str | None = None,
+    profile: str | None = None,
 ) -> None:
     """Write a pytester project with an active RunScope for measure() calls."""
     pytester.makeini(
@@ -344,8 +354,8 @@ def _write_measure_test(
     )
     pytester.makeconftest(_MEASURE_CONFTEST)
     pytester.makepyfile(test_seq=test_body)
-    if sidecar is not None:
-        (pytester.path / "test_seq.yaml").write_text(sidecar)
+    if profile is not None:
+        write_default_profile(pytester, profile)
 
 
 def test_measure_records_outcome_without_raising(pytester: pytest.Pytester) -> None:
@@ -450,8 +460,8 @@ def test_allow_repeat_streams_same_name(pytester: pytest.Pytester) -> None:
     result.assert_outcomes(passed=1)
 
 
-def test_sidecar_limits_auto_resolve(pytester: pytest.Pytester) -> None:
-    """`measure(name, value)` picks up the sidecar limit by name."""
+def test_profile_limits_auto_resolve(pytester: pytest.Pytester) -> None:
+    """`measure(name, value)` picks up the profile limit by name."""
     _write_measure_test(
         pytester,
         textwrap.dedent(
@@ -461,7 +471,7 @@ def test_sidecar_limits_auto_resolve(pytester: pytest.Pytester) -> None:
                     measure("v_out", 3.25)  # no inline limit
             """
         ),
-        sidecar=textwrap.dedent(
+        profile=textwrap.dedent(
             """
             limits:
               v_out:
@@ -496,14 +506,16 @@ def test_changed_chains_across_parametrize_cases(pytester: pytest.Pytester) -> N
                         f"vin={vin} expected_changed={expect_changed}"
             """
         ),
-        sidecar_yaml=textwrap.dedent(
+        profile_yaml=textwrap.dedent(
             """
             tests:
-              TestSeq.test_sweep:
-                runner:
-                  markers:
-                    - parametrize:
-                        ["vin,expect_changed", [[4.5, true], [5.0, true], [5.0, false]]]
+              TestSeq:
+                tests:
+                  test_sweep:
+                    runner:
+                      markers:
+                        - parametrize:
+                            ["vin,expect_changed", [[4.5, true], [5.0, true], [5.0, false]]]
             """
         ),
     )
@@ -512,7 +524,7 @@ def test_changed_chains_across_parametrize_cases(pytester: pytest.Pytester) -> N
 
 
 def test_pure_pytest_assert_no_testerkit_machinery(pytester: pytest.Pytester) -> None:
-    """A sequence can fall back to plain ``assert`` when no sidecar / spec exists."""
+    """A sequence can fall back to plain ``assert`` when no profile / spec exists."""
     pytester.makeini(
         textwrap.dedent(
             """

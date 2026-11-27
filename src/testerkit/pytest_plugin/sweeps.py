@@ -13,7 +13,7 @@ their own multi-run primitive.
 Two callers feed sweep data through here:
 
 * ``TestEntry.sweeps`` — typed :class:`SweepEntry` instances from the
-  sidecar / profile cascade.
+  sequence / profile cascade.
 * ``TestEntry.runner.markers`` — opaque ``parametrize`` entries (each a
   single-key dict) from the pytest runner's namespace.
 """

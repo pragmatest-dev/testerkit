@@ -1074,7 +1074,7 @@ class Context:
                     samples = 10 if limit.tolerance < 0.05 else 5
         """
         if self._harness is None:
-            # pytest runs: the resolver ``verify`` uses (marker / sidecar /
+            # pytest runs: the resolver ``verify`` uses (marker / sequence /
             # profile limits, then the part spec).
             return _resolve_measurement_limit(
                 name,

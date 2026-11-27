@@ -13,7 +13,6 @@ For the full field-by-field reference of each model, see [models.md](data/models
 | `stations/<id>.yaml` | [`StationDefinition`](data/models.md#model-stationdefinition) | Concrete station deployment — instruments, drivers, resources. |
 | `fixtures/<id>.yaml` | [`FixtureDefinition`](data/models.md#model-fixturedefinition) | UUT-pin ↔ instrument-channel routing (single-UUT) or per-site routing (multi-UUT). |
 | `parts/<id>.yaml` | [`PartDefinition`](data/models.md#model-partdefinition) | Part specification — pins, signal groups, characteristics. |
-| `tests/test_<name>.yaml` | [`SidecarConfig`](data/models.md#model-sidecarconfig) | Sidecar test config co-located with `tests/test_<name>.py` — sweeps, limits, mocks, retry, prompts. |
 | `instruments/<vendor>/<model>.yaml` | [`InstrumentDefinition`](data/models.md#model-instrumentdefinition) | Instrument capability catalog — see [the catalog schema](catalog/schema.md) for the full reference. |
 | `assets/<id>.yaml` | [`InstrumentAssetFile`](data/models.md#model-instrumentassetfile) | Asset file — one physical instrument's identity and calibration. |
 <!-- GENERATED:configuration-file-index:end -->

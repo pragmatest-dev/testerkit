@@ -142,7 +142,7 @@ def _testerkit_push_params(request: pytest.FixtureRequest) -> Iterator[None]:
     """Merge parametrize params into ``context`` for this test.
 
     Source-agnostic: reads ``request.node.callspec.params`` so inline
-    ``@pytest.mark.parametrize``, sidecar/profile parametrize markers,
+    ``@pytest.mark.parametrize``, sequence/profile parametrize markers,
     and ``@pytest.fixture(params=...)`` all populate ``context`` the
     same way. Applies to every collected test.
 
@@ -198,12 +198,12 @@ def _testerkit_push_limits(
 
     Markers are attached to the item during collection from several
     sources, in merge order (later wins): inline
-    ``@pytest.mark.testerkit_limits`` decorators → sidecar (file-level →
-    class-scope → per-test) → profile chain. So sidecar and profile
-    OVERRIDE inline, and profile wins overall.
+    ``@pytest.mark.testerkit_limits`` decorators → sequence → profile
+    chain. So sequence and profile OVERRIDE inline, and profile wins
+    overall.
 
     Each marker's kwargs is ``{measurement_name: <limit-spec>}``.
-    Sidecar/profile markers carry typed :class:`MeasurementLimitConfig`
+    Sequence/profile markers carry typed :class:`MeasurementLimitConfig`
     instances directly (Pydantic-validated at YAML load); inline
     decorators carry raw dicts which we coerce here. The merged
     ``dict[str, MeasurementLimitConfig]`` is pushed onto
@@ -223,7 +223,7 @@ def _testerkit_push_limits(
     """
     # Walk listchain root-to-leaf so later (more-specific) markers win
     # via ``update``. Within a node, ``own_markers`` preserves insertion
-    # order — file-level sidecar markers are added before per-test ones,
+    # order — class-level markers are added before per-test ones,
     # so per-test correctly overrides.
     merged: dict[str, MeasurementLimitConfig] = {}
     for node in request.node.listchain():
@@ -311,7 +311,7 @@ def _testerkit_resolve_connections(
 def _testerkit_apply_mocks(request: pytest.FixtureRequest) -> Iterator[None]:
     """Install mocks declared via ``testerkit_mocks`` markers.
 
-    The marker payload is a list of :class:`MockEntry` (sidecar / profile
+    The marker payload is a list of :class:`MockEntry` (sequence / profile
     cascade) or raw dicts (inline decorators). Each entry carries
     ``target: <fixture>.<attr>`` plus any kwargs accepted by
     :func:`unittest.mock.patch.object` — ``return_value``,
@@ -319,7 +319,7 @@ def _testerkit_apply_mocks(request: pytest.FixtureRequest) -> Iterator[None]:
     ``new_callable``, etc. All keys except ``target`` are forwarded
     verbatim, so the surface tracks the stdlib's ``mock`` documentation.
     Pydantic validates target shape and required fields at YAML load
-    (sidecar / profile) and at marker decode time (inline). Stacking
+    (sequence / profile) and at marker decode time (inline). Stacking
     multiple markers concatenates their lists; later entries with the
     same target overwrite earlier ones (file → class → test → profile).
     To suppress inline mocks session-wide, declare a profile with

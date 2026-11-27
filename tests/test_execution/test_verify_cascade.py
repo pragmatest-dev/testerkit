@@ -30,6 +30,7 @@ import pytest
 
 from testerkit.data.data_dir import resolve_data_dir
 from testerkit.data.run_store import RunStore
+from tests.test_execution.profile_support import write_default_profile
 
 pytest_plugins = ["pytester"]
 
@@ -206,7 +207,8 @@ def test_in_test_vector_iteration_allows_repeat_name(pytester: pytest.Pytester) 
             """
         )
     )
-    (pytester.path / "test_seq.yaml").write_text(
+    write_default_profile(
+        pytester,
         textwrap.dedent(
             """
             tests:
@@ -214,7 +216,7 @@ def test_in_test_vector_iteration_allows_repeat_name(pytester: pytest.Pytester) 
                 sweeps:
                     - {vin: [4.5, 5.0, 5.5]}
             """
-        )
+        ),
     )
     serial = f"test-{uuid4().hex[:8]}"
     result = pytester.runpytest_subprocess(

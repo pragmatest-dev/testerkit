@@ -1,7 +1,7 @@
 """Self-loop mode — the ``vectors`` fixture.
 
 When a test function takes ``vectors`` in its signature, pytest collects
-a single test case regardless of how many parametrize rows or sidecar
+a single test case regardless of how many parametrize rows or profile
 vectors are declared. The fixture yields an iterator over the
 consolidated matrix; iterating pushes active params + index per row so
 ``get_current_context().get_param`` / ``.changed`` / ``.last`` and
@@ -13,6 +13,8 @@ from __future__ import annotations
 import textwrap
 
 import pytest
+
+from tests.test_execution.profile_support import write_default_profile
 
 pytest_plugins = ["pytester"]
 
@@ -26,10 +28,10 @@ _INI = textwrap.dedent(
 )
 
 
-def test_vectors_fixture_sidecar_single_case_iterates_matrix(
+def test_vectors_fixture_profile_single_case_iterates_matrix(
     pytester: pytest.Pytester,
 ) -> None:
-    """Sidecar vectors + ``vectors`` fixture → one test case, N iterations."""
+    """Profile sweeps + ``vectors`` fixture → one test case, N iterations."""
     pytester.makeini(_INI)
     pytester.makepyfile(
         test_seq=textwrap.dedent(
@@ -45,15 +47,14 @@ def test_vectors_fixture_sidecar_single_case_iterates_matrix(
             """
         )
     )
-    (pytester.path / "test_seq.yaml").write_text(
-        textwrap.dedent(
-            """
-            tests:
-              test_rails:
-                sweeps:
-                    - {vin: [4.5, 5.0, 5.5]}
-            """
-        )
+    write_default_profile(
+        pytester,
+        """
+        tests:
+          test_rails:
+            sweeps:
+                - {vin: [4.5, 5.0, 5.5]}
+        """,
     )
     result = pytester.runpytest("-v")
     result.assert_outcomes(passed=1)
@@ -100,7 +101,8 @@ def test_vectors_fixture_change_tracking_across_iterations(
             """
         )
     )
-    (pytester.path / "test_seq.yaml").write_text(
+    write_default_profile(
+        pytester,
         textwrap.dedent(
             """
             tests:
@@ -108,7 +110,7 @@ def test_vectors_fixture_change_tracking_across_iterations(
                 sweeps:
                     - {vin: [3.3, 5.0, 12.0]}
             """
-        )
+        ),
     )
     result = pytester.runpytest("-v")
     result.assert_outcomes(passed=1)
@@ -130,7 +132,8 @@ def test_vectors_fixture_vector_index_increments(pytester: pytest.Pytester) -> N
             """
         )
     )
-    (pytester.path / "test_seq.yaml").write_text(
+    write_default_profile(
+        pytester,
         textwrap.dedent(
             """
             tests:
@@ -138,7 +141,7 @@ def test_vectors_fixture_vector_index_increments(pytester: pytest.Pytester) -> N
                 sweeps:
                     - {vin: [3.3, 5.0, 12.0]}
             """
-        )
+        ),
     )
     result = pytester.runpytest("-v")
     result.assert_outcomes(passed=1)
@@ -165,7 +168,8 @@ def test_vectors_fixture_active_params_pushed_per_iteration(
             """
         )
     )
-    (pytester.path / "test_seq.yaml").write_text(
+    write_default_profile(
+        pytester,
         textwrap.dedent(
             """
             tests:
@@ -173,7 +177,7 @@ def test_vectors_fixture_active_params_pushed_per_iteration(
                 sweeps:
                     - {vin: [3.3, 5.0], load: [0.1, 0.8]}
             """
-        )
+        ),
     )
     result = pytester.runpytest("-v")
     result.assert_outcomes(passed=1)
@@ -216,7 +220,8 @@ def test_vectors_fixture_non_empty_matrix_unused_fails(pytester: pytest.Pytester
             """
         )
     )
-    (pytester.path / "test_seq.yaml").write_text(
+    write_default_profile(
+        pytester,
         textwrap.dedent(
             """
             tests:
@@ -224,7 +229,7 @@ def test_vectors_fixture_non_empty_matrix_unused_fails(pytester: pytest.Pytester
                 sweeps:
                     - {vin: [3.3, 5.0]}
             """
-        )
+        ),
     )
     result = pytester.runpytest("-v")
     assert result.ret != 0
@@ -253,10 +258,10 @@ def test_vectors_fixture_rejects_class_level_parametrize(
     assert result.ret != 0
 
 
-def test_vectors_fixture_crosses_parametrize_and_sidecar(
+def test_vectors_fixture_crosses_parametrize_and_profile(
     pytester: pytest.Pytester,
 ) -> None:
-    """Parametrize rows × sidecar rows → cross product in the matrix."""
+    """Parametrize rows × profile rows → cross product in the matrix."""
     pytester.makeini(_INI)
     pytester.makepyfile(
         test_seq=textwrap.dedent(
@@ -275,7 +280,8 @@ def test_vectors_fixture_crosses_parametrize_and_sidecar(
             """
         )
     )
-    (pytester.path / "test_seq.yaml").write_text(
+    write_default_profile(
+        pytester,
         textwrap.dedent(
             """
             tests:
@@ -283,7 +289,7 @@ def test_vectors_fixture_crosses_parametrize_and_sidecar(
                 sweeps:
                     - {vin: [3.3, 5.0]}
             """
-        )
+        ),
     )
     result = pytester.runpytest("-v")
     result.assert_outcomes(passed=1)
@@ -322,7 +328,8 @@ def test_vectors_fixture_mode2_child_context_hygiene(
             """
         )
     )
-    (pytester.path / "test_seq.yaml").write_text(
+    write_default_profile(
+        pytester,
         textwrap.dedent(
             """
             tests:
@@ -330,7 +337,7 @@ def test_vectors_fixture_mode2_child_context_hygiene(
                 sweeps:
                     - {x: [10, 20]}
             """
-        )
+        ),
     )
     result = pytester.runpytest("-v")
     result.assert_outcomes(passed=1)

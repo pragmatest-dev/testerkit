@@ -19,7 +19,15 @@ never in the test body.
 
 from __future__ import annotations
 
+import pytest
 
+
+# Raw band (no part spec in this example — see examples/05-part-spec /
+# 06-station-catalog for characteristic-driven limits). `connections:
+# [vout]` binds by fixture-connection name; it resolves against THIS site's
+# flattened connections dict, so the same marker works for both `left` and `right`.
+@pytest.mark.testerkit_connections(["vout"])
+@pytest.mark.testerkit_limits(vout={"low": 3.2, "high": 3.4, "unit": "V"})
 def test_vout_within_spec(verify, psu, dmm, context) -> None:
     """5 V PSU input -> ~3.3 V DMM readback, on this site's connections."""
     psu.set_voltage(5.0)

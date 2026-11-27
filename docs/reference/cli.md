@@ -536,6 +536,26 @@ Refresh .vscode/schemas/ and .vscode/settings.json after a TesterKit upgrade.
 |---|---|---|
 | `--project-dir` | `text` | Project root (defaults to current directory).  *(default: `.`)* |
 
+### `testerkit sequence` (group) {#cli-sequence}
+
+Sequence commands.
+
+#### `testerkit sequence list` {#cli-sequence-list}
+
+List sequences with their interface (params and defaults).
+
+| Argument / option | Type | Description |
+|---|---|---|
+| `--json` | `flag` | Output as JSON |
+
+#### `testerkit sequence show` {#cli-sequence-show}
+
+Show a sequence's params and its steps, each with its description.
+
+| Argument / option | Type | Description |
+|---|---|---|
+| `NAME` | `text` |  |
+
 ### `testerkit serve` {#cli-serve}
 
 Start the operator UI server.

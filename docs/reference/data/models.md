@@ -470,7 +470,7 @@ Steps in the datasheet-to-test workflow.
 | `'generate_tests'` |  |
 | `'execute_analyze'` |  |
 
-### Test config (sidecar, markers, limits, fixtures) — `testerkit.models.test_config`
+### Test config (markers, limits, fixtures) — `testerkit.models.test_config`
 
 #### `ParamRef` {#model-paramref}
 
@@ -517,23 +517,7 @@ Runner-neutral retry config — translates to ``flaky`` under pytest.
 
 #### `TestEntry` {#model-testentry}
 
-Recursive node in a sidecar / profile ``tests:`` tree.
-
-| Field | Type | Default |
-|---|---|---|
-| `limits` | `dict[str, MeasurementLimitConfig]` | `{}` |
-| `sweeps` | `list[SweepEntry]` | `[]` |
-| `mocks` | `list[MockEntry]` | `[]` |
-| `characteristics` | `list[str]` | `[]` |
-| `connections` | `list[str] \| dict[str, Any] \| None` | `None` |
-| `retry` | `RetryConfig \| None` | `None` |
-| `prompts` | `dict[str, PromptConfig]` | `{}` |
-| `runner` | `dict[str, Any]` | `{}` |
-| `tests` | `dict[str, TestEntry]` | `{}` |
-
-#### `SidecarConfig` {#model-sidecarconfig}
-
-Top-level shape of a test-module sidecar YAML.
+Recursive node in a profile ``tests:`` tree.
 
 | Field | Type | Default |
 |---|---|---|
@@ -1398,6 +1382,24 @@ Request body for saving an entity via the unified save endpoint.
 | Field | Type | Default |
 |---|---|---|
 | `stations` | `list[dict[str, Any]]` | *required* |
+| `problems` | `list[ConfigProblem]` | *required* |
+
+#### `SequenceSummary` {#model-sequencesummary}
+
+One sequence in ``GET /sequences``: its id and interface, e.g. ``buck(temp=25, vin=5.0)``.
+
+| Field | Type | Default |
+|---|---|---|
+| `id` | `str` | *required* |
+| `interface` | `str` | *required* |
+
+#### `SequencesListResponse` {#model-sequenceslistresponse}
+
+``GET /sequences`` — sequence summaries.
+
+| Field | Type | Default |
+|---|---|---|
+| `sequences` | `list[SequenceSummary]` | *required* |
 | `problems` | `list[ConfigProblem]` | *required* |
 
 #### `StationCapabilitiesResponse` {#model-stationcapabilitiesresponse}

@@ -15,7 +15,7 @@ from testerkit.ui.shared.services import step_path_stats, walk_test_module
 
 @ui.page("/tests/{path:path}")
 def test_detail_page(path: str):
-    """One test module — Tests panel + Code + Sidecar tabs + Launch shortcut."""
+    """One test module — Tests panel + Code tab + Launch shortcut."""
     create_layout(f"Tests · {path}")
 
     abs_path = (Path.cwd() / path).resolve()
@@ -30,7 +30,6 @@ def test_detail_page(path: str):
             return
 
         module = walk_test_module(abs_path)
-        yaml_path = abs_path.with_suffix(".yaml")
 
         # Header — path, badge, Launch
         with ui.row().classes("items-center justify-between w-full"):
@@ -38,8 +37,6 @@ def test_detail_page(path: str):
                 ui.icon("description").classes("text-slate-600")
                 ui.label(module.path).classes("text-lg font-mono font-semibold text-slate-700")
                 ui.badge(f"{len(module.tests)} tests").props("outline")
-                if module.has_sidecar:
-                    ui.badge("sidecar", color="primary").props("outline")
             ui.button(
                 "Launch Test",
                 icon="play_arrow",
@@ -47,10 +44,7 @@ def test_detail_page(path: str):
             ).props("color=primary")
 
         with ui.row().classes("items-center gap-1 text-sm text-slate-600"):
-            ui.label(
-                "What actually runs depends on the active profile — sidecar < profile "
-                "(last-wins). See"
-            )
+            ui.label("What actually runs depends on the active profile. See")
             ui.link("Profiles", "/profiles").classes("text-blue-600")
             ui.label(".")
 
@@ -64,17 +58,13 @@ def test_detail_page(path: str):
             stats_by_path = step_path_stats()
             _render_tests_panel(module, stats_by_path)
 
-        # Tabs: Code + Sidecar (if present)
+        # Tabs: Code
         with ui.tabs().props("inline-label no-caps dense").classes("w-full") as tabs:
             code_tab = ui.tab("Code", icon="code")
-            sidecar_tab = ui.tab("Sidecar YAML", icon="settings") if module.has_sidecar else None
 
         with ui.tab_panels(tabs, value=code_tab).classes("w-full"):
             with ui.tab_panel(code_tab):
                 _render_code(abs_path)
-            if module.has_sidecar and sidecar_tab is not None:
-                with ui.tab_panel(sidecar_tab):
-                    _render_code(yaml_path)
 
         with ui.row().classes("mt-2"):
             ui.link("← Back to Tests", "/tests").classes("text-blue-600 hover:underline")
@@ -99,12 +89,6 @@ def _render_tests_panel(module, stats_by_path: dict) -> None:
             "align": "right",
             "sortable": True,
         },
-        {
-            "name": "sidecar",
-            "label": "Sidecar",
-            "field": "sidecar",
-            "align": "center",
-        },
         {"name": "runs", "label": "Runs", "field": "runs", "align": "right", "sortable": True},
         {"name": "passed", "label": "Passed", "field": "passed", "align": "right"},
         {"name": "failed", "label": "Failed", "field": "failed", "align": "right"},
@@ -126,7 +110,6 @@ def _render_tests_panel(module, stats_by_path: dict) -> None:
                 "class_name": t.class_name or "—",
                 "markers": ", ".join(t.markers) if t.markers else "—",
                 "parametrize_count": t.parametrize_count or "—",
-                "sidecar": "✓" if t.has_sidecar_entry else "—",
                 "runs": s.runs if s else 0,
                 "passed": s.passed if s else 0,
                 "failed": s.failed if s else 0,

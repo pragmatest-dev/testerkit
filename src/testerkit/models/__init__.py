@@ -12,7 +12,7 @@ Each submodule defines one schema family:
 * :mod:`testerkit.models.project`           — ``testerkit.yaml`` + profile schema
 * :mod:`testerkit.models.sequence`          — sequence files (steps, params, sweeps)
 * :mod:`testerkit.models.station`           — station definitions
-* :mod:`testerkit.models.test_config`       — sidecar test config + fixture schema
+* :mod:`testerkit.models.test_config`       — marker-scope test config + fixture schema
 
 Import directly from the submodule that owns the type. There is no
 package-level convenience re-export — the submodule paths are the API.

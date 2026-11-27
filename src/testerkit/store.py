@@ -1011,6 +1011,21 @@ def list_sequences(*, project_root: Path | None = None) -> list[SequenceConfig]:
     return _list_all(load_sequence, get_sequence_paths(project_root), "sequence")
 
 
+def save_sequence(
+    sequence: SequenceConfig,
+    *,
+    project_root: Path | None = None,
+) -> None:
+    """Save a sequence to ``sequences/<id>.yaml``; only the fields that differ from defaults."""
+    target_file = _resolve_save_path(
+        sequence.id,
+        get_sequence_paths(project_root),
+        "sequences",
+        project_root,
+    )
+    _write_model(target_file, sequence.model_dump(exclude_defaults=True))
+
+
 # =============================================================================
 # Fixture: load / get / list / save / create
 # =============================================================================
@@ -1989,6 +2004,12 @@ def scan_stations(*, project_root: Path | None = None) -> DefinitionScan[Station
     """Every station file: the stations that loaded and the files that did not."""
     files = _find_yaml_files(get_station_paths(project_root))
     return _scan_files(sorted(files), load_station, "station")
+
+
+def scan_sequences(*, project_root: Path | None = None) -> DefinitionScan[SequenceConfig]:
+    """Every sequence file: the sequences that loaded and the files that did not."""
+    files = _find_yaml_files(get_sequence_paths(project_root))
+    return _scan_files(sorted(files), load_sequence, "sequence")
 
 
 def scan_fixtures(*, project_root: Path | None = None) -> DefinitionScan[FixtureDefinition]:

@@ -1,6 +1,6 @@
 """Integration tests for the three-layer spec → limit → traceability path.
 
-Exercises ``sidecar.tests.<method>.characteristic`` / ``connections``
+Exercises ``profile.tests.<method>.characteristic`` / ``connections``
 markers, ``MeasurementLimitConfig`` policy resolution, and the
 ``_active_connection_var`` → row traceability wiring.
 """
@@ -10,6 +10,8 @@ from __future__ import annotations
 import textwrap
 
 import pytest
+
+from tests.test_execution.profile_support import write_default_profile
 
 pytest_plugins = ["pytester"]
 
@@ -87,7 +89,7 @@ def _write_fixture(pytester: pytest.Pytester) -> None:
 
 
 def test_simple_path_absolute_limits_no_part(pytester: pytest.Pytester) -> None:
-    """Sidecar with only absolute ``low``/``high`` — no part, no fixture.
+    """Profile with only absolute ``low``/``high`` — no part, no fixture.
 
     Limit stamps on the row; ``uut_pin`` / ``fixture_connection`` /
     ``spec_ref`` stay null. Demonstrates the "Layer 1 + Layer 2 only"
@@ -102,13 +104,14 @@ def test_simple_path_absolute_limits_no_part(pytester: pytest.Pytester) -> None:
             """
         )
     )
-    (pytester.path / "test_seq.yaml").write_text(
+    write_default_profile(
+        pytester,
         textwrap.dedent(
             """
             limits:
               v_rail: {low: 3.2, high: 3.4, unit: V}
             """
-        )
+        ),
     )
     result = pytester.runpytest("-v")
     result.assert_outcomes(passed=1)
@@ -133,7 +136,8 @@ def test_connections_marker_iterates_and_stamps_pin(pytester: pytest.Pytester) -
             """
         )
     )
-    (pytester.path / "test_seq.yaml").write_text(
+    write_default_profile(
+        pytester,
         textwrap.dedent(
             """
             tests:
@@ -142,7 +146,7 @@ def test_connections_marker_iterates_and_stamps_pin(pytester: pytest.Pytester) -
                 limits:
                   v_rail: {low: 3.2, high: 3.4, unit: V}
             """
-        )
+        ),
     )
     result = pytester.runpytest("-v", "--fixture=fixtures/mini.yaml")
     result.assert_outcomes(passed=1)
@@ -166,7 +170,8 @@ def test_characteristic_spec_derives_tolerance_limit(pytester: pytest.Pytester) 
             """
         )
     )
-    (pytester.path / "test_seq.yaml").write_text(
+    write_default_profile(
+        pytester,
         textwrap.dedent(
             """
             tests:
@@ -175,7 +180,7 @@ def test_characteristic_spec_derives_tolerance_limit(pytester: pytest.Pytester) 
                 limits:
                   v_rail: {tolerance_pct: 2}
             """
-        )
+        ),
     )
     result = pytester.runpytest("-v", "--fixture=fixtures/mini.yaml")
     result.assert_outcomes(passed=1)
@@ -200,7 +205,8 @@ def test_multi_pin_characteristic_iterates_all_connections(pytester: pytest.Pyte
             """
         )
     )
-    (pytester.path / "test_seq.yaml").write_text(
+    write_default_profile(
+        pytester,
         textwrap.dedent(
             """
             tests:
@@ -209,7 +215,7 @@ def test_multi_pin_characteristic_iterates_all_connections(pytester: pytest.Pyte
                 limits:
                   v_drop: {tolerance_abs: 0.1}
             """
-        )
+        ),
     )
     result = pytester.runpytest("-v", "--fixture=fixtures/mini.yaml")
     result.assert_outcomes(passed=1)
@@ -229,7 +235,8 @@ def test_unconsumed_connections_iterator_fails_loudly(pytester: pytest.Pytester)
             """
         )
     )
-    (pytester.path / "test_seq.yaml").write_text(
+    write_default_profile(
+        pytester,
         textwrap.dedent(
             """
             tests:
@@ -238,7 +245,7 @@ def test_unconsumed_connections_iterator_fails_loudly(pytester: pytest.Pytester)
                 limits:
                   v_rail: {low: 3.2, high: 3.4, unit: V}
             """
-        )
+        ),
     )
     result = pytester.runpytest("-v", "--fixture=fixtures/mini.yaml")
     result.assert_outcomes(passed=1, errors=1)
@@ -256,13 +263,14 @@ def test_no_markers_ctx_connections_is_none(pytester: pytest.Pytester) -> None:
             """
         )
     )
-    (pytester.path / "test_seq.yaml").write_text(
+    write_default_profile(
+        pytester,
         textwrap.dedent(
             """
             limits:
               v_rail: {low: 3.2, high: 3.4, unit: V}
             """
-        )
+        ),
     )
     result = pytester.runpytest("-v")
     result.assert_outcomes(passed=1)
@@ -322,7 +330,8 @@ def test_multi_char_marker_iterates_union(pytester: pytest.Pytester) -> None:
             """
         )
     )
-    (pytester.path / "test_seq.yaml").write_text(
+    write_default_profile(
+        pytester,
         textwrap.dedent(
             """
             tests:
@@ -332,7 +341,7 @@ def test_multi_char_marker_iterates_union(pytester: pytest.Pytester) -> None:
                   v_rail: {characteristic: rail_3v3, tolerance_pct: 2}
                   i_idle: {characteristic: idle_current, tolerance_pct: 20}
             """
-        )
+        ),
     )
     result = pytester.runpytest("-v", "--fixture=fixtures/mini.yaml")
     result.assert_outcomes(passed=1)
@@ -360,7 +369,8 @@ def test_multi_char_default_iterator_stamps_per_connection_char(
             """
         )
     )
-    (pytester.path / "test_seq.yaml").write_text(
+    write_default_profile(
+        pytester,
         textwrap.dedent(
             """
             tests:
@@ -370,7 +380,7 @@ def test_multi_char_default_iterator_stamps_per_connection_char(
                   v_rail: {characteristic: rail_3v3, tolerance_pct: 2}
                   i_idle: {characteristic: idle_current, tolerance_pct: 20}
             """
-        )
+        ),
     )
     result = pytester.runpytest("-v", "--fixture=fixtures/mini.yaml")
     result.assert_outcomes(passed=1)
@@ -398,7 +408,8 @@ def test_for_characteristic_narrows_and_pushes_active_char(
             """
         )
     )
-    (pytester.path / "test_seq.yaml").write_text(
+    write_default_profile(
+        pytester,
         textwrap.dedent(
             """
             tests:
@@ -408,7 +419,7 @@ def test_for_characteristic_narrows_and_pushes_active_char(
                   v_rail: {characteristic: rail_3v3, tolerance_pct: 2}
                   i_idle: {characteristic: idle_current, tolerance_pct: 20}
             """
-        )
+        ),
     )
     result = pytester.runpytest("-v", "--fixture=fixtures/mini.yaml")
     result.assert_outcomes(passed=1)
@@ -427,7 +438,8 @@ def test_per_limit_char_not_in_marker_errors(pytester: pytest.Pytester) -> None:
             """
         )
     )
-    (pytester.path / "test_seq.yaml").write_text(
+    write_default_profile(
+        pytester,
         textwrap.dedent(
             """
             tests:
@@ -436,7 +448,7 @@ def test_per_limit_char_not_in_marker_errors(pytester: pytest.Pytester) -> None:
                 limits:
                   i_idle: {characteristic: idle_current, tolerance_pct: 20}
             """
-        )
+        ),
     )
     result = pytester.runpytest("-v", "--fixture=fixtures/mini.yaml")
     result.stdout.fnmatch_lines(
@@ -465,7 +477,8 @@ def test_marker_absent_scope_derived_from_limit_chars(
             """
         )
     )
-    (pytester.path / "test_seq.yaml").write_text(
+    write_default_profile(
+        pytester,
         textwrap.dedent(
             """
             tests:
@@ -474,7 +487,7 @@ def test_marker_absent_scope_derived_from_limit_chars(
                   v_rail: {characteristic: rail_3v3, tolerance_pct: 2}
                   i_idle: {characteristic: idle_current, tolerance_pct: 20}
             """
-        )
+        ),
     )
     result = pytester.runpytest("-v", "--fixture=fixtures/mini.yaml")
     result.assert_outcomes(passed=1)
@@ -499,7 +512,8 @@ def test_verify_explicit_characteristic_override(
             """
         )
     )
-    (pytester.path / "test_seq.yaml").write_text(
+    write_default_profile(
+        pytester,
         textwrap.dedent(
             """
             tests:
@@ -509,7 +523,7 @@ def test_verify_explicit_characteristic_override(
                   v_rail: {characteristic: rail_3v3, tolerance_pct: 2}
                   i_idle: {characteristic: idle_current, tolerance_pct: 20}
             """
-        )
+        ),
     )
     result = pytester.runpytest("-v", "--fixture=fixtures/mini.yaml")
     result.assert_outcomes(passed=1)
@@ -535,7 +549,8 @@ def test_ctx_limits_for_characteristic_filter(pytester: pytest.Pytester) -> None
             """
         )
     )
-    (pytester.path / "test_seq.yaml").write_text(
+    write_default_profile(
+        pytester,
         textwrap.dedent(
             """
             tests:
@@ -545,7 +560,7 @@ def test_ctx_limits_for_characteristic_filter(pytester: pytest.Pytester) -> None
                   v_rail: {characteristic: rail_3v3, tolerance_pct: 2}
                   i_idle: {characteristic: idle_current, tolerance_pct: 20}
             """
-        )
+        ),
     )
     result = pytester.runpytest("-v", "--fixture=fixtures/mini.yaml")
     result.assert_outcomes(passed=1)
@@ -621,7 +636,8 @@ def test_per_function_matching_routes_to_correct_connection(
             """
         )
     )
-    (pytester.path / "test_seq.yaml").write_text(
+    write_default_profile(
+        pytester,
         textwrap.dedent(
             """
             tests:
@@ -631,7 +647,7 @@ def test_per_function_matching_routes_to_correct_connection(
                   v_rail: {characteristic: rail_3v3, tolerance_pct: 2}
                   ripple: {characteristic: rail_3v3_ripple, tolerance_pct: 20}
             """
-        )
+        ),
     )
     result = pytester.runpytest("-v", "--fixture=fixtures/mini.yaml")
     result.assert_outcomes(passed=1)
@@ -689,7 +705,8 @@ def test_function_unset_connection_is_fallback(
             """
         )
     )
-    (pytester.path / "test_seq.yaml").write_text(
+    write_default_profile(
+        pytester,
         textwrap.dedent(
             """
             tests:
@@ -698,7 +715,7 @@ def test_function_unset_connection_is_fallback(
                 limits:
                   v_rail: {characteristic: rail_3v3, tolerance_pct: 2}
             """
-        )
+        ),
     )
     result = pytester.runpytest("-v", "--fixture=fixtures/mini.yaml")
     result.assert_outcomes(passed=1)

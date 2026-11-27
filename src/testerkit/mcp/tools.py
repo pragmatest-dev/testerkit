@@ -22,6 +22,7 @@ from pydantic import TypeAdapter, ValidationError
 from testerkit.api.config_lists import (
     list_instrument_assets_response,
     list_parts_response,
+    list_sequences_response,
     list_stations_response,
 )
 from testerkit.config_errors import ConfigError
@@ -30,6 +31,7 @@ from testerkit.models.config_problem import ConfigProblem, DefinitionProblemResp
 from testerkit.store import (
     get_fixture,
     get_part,
+    get_sequence,
     get_station,
     id_key_error,
     list_stations,
@@ -271,6 +273,7 @@ def _init_project(
 ENTITY_TYPES = [
     "station",
     "part",
+    "sequence",
     "fixture",
     "instrument",
     "asset",
@@ -280,6 +283,7 @@ ENTITY_TYPES = [
 SAVEABLE_TYPES = [
     "station",
     "part",
+    "sequence",
     "fixture",
     "instrument",
     "asset",
@@ -297,7 +301,7 @@ def _list_entities(entity_type: str, project: str) -> dict[str, Any]:
 
     Config kinds list every definition file found; ``problems`` (always present)
     names each file that did not load. Stations, parts and instrument assets return
-    the HTTP list route's object (``{"<kind>": [...], "problems": [...]}``).
+    the HTTP list route's object (``{"<kind>": [...], "problems": [...]}``); so do sequences.
     """
     if entity_type not in ENTITY_TYPES:
         return {"error": f"Unknown type '{entity_type}'. Valid: {ENTITY_TYPES}"}
@@ -312,6 +316,8 @@ def _list_entities(entity_type: str, project: str) -> dict[str, Any]:
         return list_stations_response(root).model_dump(mode="json")
     if entity_type == "part":
         return list_parts_response(root).model_dump(mode="json")
+    if entity_type == "sequence":
+        return list_sequences_response(root).model_dump(mode="json")
     if entity_type == "asset":
         return list_instrument_assets_response(root).model_dump(mode="json")
 
@@ -377,6 +383,7 @@ def _get_entity(entity_type: str, id: str, project: str) -> dict[str, Any]:
     handlers = {
         "station": _get_station,
         "part": _get_part,
+        "sequence": _get_sequence,
         "fixture": _get_fixture,
         "instrument": _get_catalog_entry,
         "asset": _get_instrument_asset,
@@ -414,6 +421,14 @@ def _get_part(part_id: str, project: str) -> dict[str, Any]:
     if part is None:
         return {"error": f"Part '{part_id}' not found in parts/"}
     return part.model_dump()
+
+
+def _get_sequence(sequence_id: str, project: str) -> dict[str, Any]:
+    """Get a sequence (the model the HTTP route returns)."""
+    sequence = get_sequence(sequence_id, project_root=get_project_root(project))
+    if sequence is None:
+        return {"error": f"Sequence '{sequence_id}' not found"}
+    return sequence.model_dump(mode="json")
 
 
 def _get_fixture(fixture_id: str, project: str) -> dict[str, Any]:
@@ -565,6 +580,12 @@ def _save_entity(
 
         return _save_generic_yaml(PartDefinition, save_part, "parts", id, content, project)
 
+    if entity_type == "sequence":
+        from testerkit.models.sequence import SequenceConfig
+        from testerkit.store import save_sequence
+
+        return _save_generic_yaml(SequenceConfig, save_sequence, "sequences", id, content, project)
+
     if entity_type == "fixture":
         from testerkit.models.test_config import FixtureDefinition
         from testerkit.store import save_fixture
@@ -630,8 +651,8 @@ FILE 1: tests/test_{part_id}.py
 
 """Tests for {part_name}.
 
-Tests are plain pytest functions. Sweeps, limits, and mocks live in
-the sidecar YAML next to this file (``test_{part_id}.yaml``). The
+Tests are plain pytest functions. Limits, sweeps, and mocks live in
+the sequence file ``sequences/{part_id}.yaml``. The
 ``context`` and ``verify`` fixtures come from the TesterKit pytest plugin.
 """
 
@@ -667,24 +688,27 @@ def test_load_regulation(context, psu, dmm, eload, verify) -> None:
 
 
 ================================================================================
-FILE 2: tests/test_{part_id}.yaml
+FILE 2: sequences/{part_id}.yaml
 ================================================================================
 
-# Sidecar: vectors/limits/mocks keyed by test function name.
-tests:
-  test_output_voltage:
+# One step per test: limits / sweeps / mocks belong to the step.
+steps:
+  - name: output_voltage
+    test: tests/test_{part_id}.py::test_output_voltage
     limits:
       output_voltage:
         characteristic: output_voltage
         guardband_pct: 10
         comparator: GELE
-  test_quiescent_current:
+  - name: quiescent_current
+    test: tests/test_{part_id}.py::test_quiescent_current
     limits:
       quiescent_current:
         high: 100
         comparator: LE
         unit: uA
-  test_load_regulation:
+  - name: load_regulation
+    test: tests/test_{part_id}.py::test_load_regulation
     limits:
       output_voltage:
         characteristic: output_voltage
@@ -697,12 +721,11 @@ tests:
 NOTES
 ================================================================================
 
-- Sweeps: use ``@pytest.mark.parametrize`` or sidecar ``sweeps:`` (a list).
-  Sidecar overrides decorator at collection time.
-- Limits: declared per-measurement in sidecar; use ``characteristic:`` to derive
+- Sweeps: use ``@pytest.mark.parametrize`` or a step's ``sweeps:`` (a list).
+- Limits: declared per-measurement on the step; use ``characteristic:`` to derive
   from a part characteristic, or inline ``low/high`` for direct
   bounds. Condition-indexed bands (``when:``) also supported.
-- Mocks: sidecar ``mocks:`` installs per-test. Use
+- Mocks: a step's ``mocks:`` installs per-step. Use
   ``--mock-instruments`` to run without hardware.
 - The framework checks limits inside ``verify(name, value)`` and
   records a measurement row per call.
@@ -804,7 +827,7 @@ def _read_file(path: str, project: str) -> dict[str, Any]:
             "content": TEST_TEMPLATE.format(part_name="PartName", part_id="part_id"),
             "notes": [
                 "Tests are plain pytest functions; use context/verify fixtures",
-                "Sweeps, limits, and mocks live in the sidecar YAML next to the test",
+                "Limits, sweeps, and mocks live in the step of sequences/<id>.yaml",
             ],
         }
 

@@ -137,6 +137,20 @@ class StationsListResponse(BaseModel):
     problems: list[ConfigProblem]
 
 
+class SequenceSummary(BaseModel):
+    """One sequence in ``GET /sequences``: its id and interface, e.g. ``buck(temp=25, vin=5.0)``."""
+
+    id: str
+    interface: str
+
+
+class SequencesListResponse(BaseModel):
+    """``GET /sequences`` — sequence summaries."""
+
+    sequences: list[SequenceSummary]
+    problems: list[ConfigProblem]
+
+
 class StationCapabilitiesResponse(BaseModel):
     """``GET /stations/{station_id}/capabilities`` — what the station provides."""
 

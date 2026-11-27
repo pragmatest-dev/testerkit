@@ -313,9 +313,9 @@ def reset_channel_store(token: Token[Any]) -> None:
 def get_active_limits() -> dict[str, Any]:
     """Return throwaway empty; never stored. Stale state never leaks.
 
-    Populated by the pytest_native plugin from the sidecar ``limits:``
-    block for the duration of one test and cleared on teardown, so the
-    'no sidecar' case surfaces as an empty dict rather than a lookup
+    Populated by the pytest_native plugin from the configured ``limits:``
+    for the duration of one test and cleared on teardown, so the
+    'no limits' case surfaces as an empty dict rather than a lookup
     error.
     """
     try:
@@ -474,7 +474,7 @@ def set_session_inputs(value: dict[str, str]) -> None:
 
 
 def get_active_vector_params() -> dict[str, Any]:
-    """Return the active test's vector params (parametrize + markers + sidecar).
+    """Return the active test's vector params (parametrize + markers + sequence).
 
     Returns throwaway empty; never stored. Populated by
     ``_testerkit_push_params`` at test start so ``RunScope.measure``

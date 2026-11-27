@@ -3,8 +3,8 @@
 Sub-model field validation (target shape on MockEntry, zip-coherence
 on SweepEntry, extra="forbid" rejection of unknown keys, etc.) is
 provided by Pydantic — those tests live in the model definitions, not
-here. This file exercises the higher-level shape: that TestEntry /
-SidecarConfig accept and coerce the documented YAML structure.
+here. This file exercises the higher-level shape: that TestEntry
+accepts and coerces the documented YAML structure.
 """
 
 from __future__ import annotations
@@ -17,7 +17,6 @@ from testerkit.models.test_config import (
     MockEntry,
     PromptConfig,
     RetryConfig,
-    SidecarConfig,
     SweepEntry,
     TestEntry,
 )
@@ -158,15 +157,15 @@ class TestExpandRanges:
             expand_ranges({"linear": {"start": 0, "stop": 1}})
 
 
-class TestSidecarConfig:
+class TestEntryTree:
     def test_empty_is_valid(self) -> None:
-        sidecar = SidecarConfig()
-        assert sidecar.limits == {}
-        assert sidecar.runner == {}
-        assert sidecar.tests == {}
+        root = TestEntry()
+        assert root.limits == {}
+        assert root.runner == {}
+        assert root.tests == {}
 
     def test_recursive_tree_with_class_branch_and_module_test(self) -> None:
-        sidecar = SidecarConfig.model_validate(
+        root = TestEntry.model_validate(
             {
                 "limits": {"v_rail": {"tolerance_pct": 5.0}},
                 "tests": {
@@ -184,31 +183,31 @@ class TestSidecarConfig:
                 },
             }
         )
-        assert sidecar.limits["v_rail"].tolerance_pct == 5.0
-        rails = sidecar.tests["TestRails"]
+        assert root.limits["v_rail"].tolerance_pct == 5.0
+        rails = root.tests["TestRails"]
         assert isinstance(rails, TestEntry)
         assert rails.sweeps[0].root == {"vin": [4.5, 5.0, 5.5]}
         nested = rails.tests["test_rail"]
         assert nested.limits["v_rail"].tolerance_pct == 1.0
-        standalone = sidecar.tests["test_standalone"]
+        standalone = root.tests["test_standalone"]
         assert standalone.runner == {"markers": [{"flaky": {"reruns": 2}}]}
         assert standalone.tests == {}
 
     def test_rejects_unknown_top_level_key(self) -> None:
         with pytest.raises(ValueError, match="extra"):
-            SidecarConfig.model_validate({"vectors": {}})
+            TestEntry.model_validate({"vectors": {}})
 
     def test_rejects_legacy_config_wrapper(self) -> None:
         # The old `config:` wrapper is gone — fields live at root now.
         with pytest.raises(ValueError, match="extra"):
-            SidecarConfig.model_validate({"config": {"limits": {"v_rail": {}}}})
+            TestEntry.model_validate({"config": {"limits": {"v_rail": {}}}})
 
     def test_sweep_zip_dim_mismatch_caught_at_load(self) -> None:
         # Pydantic catches dim-mismatch at YAML load — no separate
         # plugin-side validation needed.
         with pytest.raises(ValueError, match="equal lengths"):
-            SidecarConfig.model_validate({"sweeps": [{"vin": [3.3, 5.0], "vout": [1.0]}]})
+            TestEntry.model_validate({"sweeps": [{"vin": [3.3, 5.0], "vout": [1.0]}]})
 
     def test_mock_target_shape_caught_at_load(self) -> None:
         with pytest.raises(ValueError, match="<fixture>.<attr>"):
-            SidecarConfig.model_validate({"mocks": [{"target": "no_dot"}]})
+            TestEntry.model_validate({"mocks": [{"target": "no_dot"}]})

@@ -33,8 +33,7 @@ from testerkit.utils.generators import check_call
 #
 # A "marker scope" is any node that carries TesterKit-marker fields,
 # an opaque ``runner:`` overlay, and a recursive ``tests:`` tree.
-# ``TestEntry`` is the recursive node; ``SidecarConfig`` is the
-# file-level root (same shape); ``ProfileConfig`` (in ``models/project``)
+# ``TestEntry`` is the recursive node; ``ProfileConfig`` (in ``models/project``)
 # adds ``description`` / ``facets`` / ``extends`` on top of the same
 # fields.
 #
@@ -181,7 +180,7 @@ class RetryConfig(BaseModel):
 
 
 class TestEntry(BaseModel):
-    """Recursive node in a sidecar / profile ``tests:`` tree.
+    """Recursive node in a profile ``tests:`` tree.
 
     Mirrors pytest's node-id structure: a class is a branch carrying
     its own TesterKit-marker fields (applied to every nested test) and a
@@ -241,32 +240,6 @@ class TestEntry(BaseModel):
     prompts: dict[str, PromptConfig] = Field(default_factory=dict)
     runner: dict[str, Any] = Field(default_factory=dict)
     tests: dict[str, TestEntry] = Field(default_factory=dict)
-
-
-class SidecarConfig(TestEntry):
-    """Top-level shape of a test-module sidecar YAML.
-
-    Same flat shape as a :class:`TestEntry`: file-level TesterKit-marker
-    fields apply to every test in the module, nested ``tests:`` carries
-    per-class / per-test overrides recursively.
-
-    Example::
-
-        limits:
-          v_rail: {tolerance_pct: 5.0}
-        tests:
-          TestRails:
-            sweeps:
-              - {vin: [4.5, 5.0, 5.5]}
-            tests:
-              test_rail:
-                limits:
-                  v_rail: {tolerance_pct: 1.0}
-          test_standalone:
-            runner:
-              markers:
-                - skipif: "not os.getenv('HAS_BENCH')"
-    """
 
 
 # =============================================================================
@@ -849,4 +822,3 @@ class MeasurementLimitConfig(BaseModel):
 # below this point in the module. ``model_rebuild`` finalizes the
 # schema once every referenced class is in scope.
 TestEntry.model_rebuild()
-SidecarConfig.model_rebuild()

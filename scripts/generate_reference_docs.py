@@ -360,7 +360,7 @@ _MODELS_MODULES: list[tuple[str, str]] = [
     ("Station", "testerkit.models.station"),
     ("Part", "testerkit.models.part"),
     ("Part manifest", "testerkit.models.part_manifest"),
-    ("Test config (sidecar, markers, limits, fixtures)", "testerkit.models.test_config"),
+    ("Test config (markers, limits, fixtures)", "testerkit.models.test_config"),
     ("Capabilities (catalog signal/condition/control/attribute)", "testerkit.models.capability"),
     ("Catalog entry", "testerkit.models.catalog"),
     ("Instrument record", "testerkit.models.instrument"),
@@ -506,12 +506,6 @@ _CONFIG_FILES: list[tuple[str, str, str]] = [
         "`parts/<id>.yaml`",
         "testerkit.models.part.PartDefinition",
         "Part specification — pins, signal groups, characteristics.",
-    ),
-    (
-        "`tests/test_<name>.yaml`",
-        "testerkit.models.test_config.SidecarConfig",
-        "Sidecar test config co-located with `tests/test_<name>.py`"
-        " — sweeps, limits, mocks, retry, prompts.",
     ),
     (
         "`instruments/<vendor>/<model>.yaml`",

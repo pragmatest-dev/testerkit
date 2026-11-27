@@ -15,6 +15,8 @@ import textwrap
 
 import pytest
 
+from tests.test_execution.profile_support import write_default_profile
+
 pytest_plugins = ["pytester"]
 
 
@@ -38,7 +40,8 @@ def test_single_band_empty_when_always_matches(pytester: pytest.Pytester) -> Non
             """
         )
     )
-    (pytester.path / "test_seq.yaml").write_text(
+    write_default_profile(
+        pytester,
         textwrap.dedent(
             """
             limits:
@@ -47,7 +50,7 @@ def test_single_band_empty_when_always_matches(pytester: pytest.Pytester) -> Non
                   bands:
                     - {when: {}, low: 3.2, high: 3.4}
 """
-        )
+        ),
     )
     result = pytester.runpytest("-v")
     result.assert_outcomes(passed=1)
@@ -69,7 +72,8 @@ def test_multi_band_selects_matching_by_parametrize(pytester: pytest.Pytester) -
             """
         )
     )
-    (pytester.path / "test_seq.yaml").write_text(
+    write_default_profile(
+        pytester,
         textwrap.dedent(
             """
             limits:
@@ -79,7 +83,7 @@ def test_multi_band_selects_matching_by_parametrize(pytester: pytest.Pytester) -
                     - {when: {input_voltage: 5.0}, low: 3.2, high: 3.4}
                     - {when: {input_voltage: 3.3}, low: 3.1, high: 3.5}
 """
-        )
+        ),
     )
     result = pytester.runpytest("-v")
     result.assert_outcomes(passed=2)
@@ -101,7 +105,8 @@ def test_multi_band_bounds_differ_per_row(pytester: pytest.Pytester) -> None:
             """
         )
     )
-    (pytester.path / "test_seq.yaml").write_text(
+    write_default_profile(
+        pytester,
         textwrap.dedent(
             """
             limits:
@@ -110,7 +115,7 @@ def test_multi_band_bounds_differ_per_row(pytester: pytest.Pytester) -> None:
                     - {when: {input_voltage: 5.0}, low: 3.2, high: 3.4}
                     - {when: {input_voltage: 3.3}, low: 3.35, high: 3.40}
 """
-        )
+        ),
     )
     result = pytester.runpytest("-v")
     result.assert_outcomes(passed=1, failed=1)
@@ -132,7 +137,8 @@ def test_multi_band_two_keys_anded(pytester: pytest.Pytester) -> None:
             """
         )
     )
-    (pytester.path / "test_seq.yaml").write_text(
+    write_default_profile(
+        pytester,
         textwrap.dedent(
             """
             limits:
@@ -141,7 +147,7 @@ def test_multi_band_two_keys_anded(pytester: pytest.Pytester) -> None:
                     - {when: {input_voltage: 5.0, load: 0.1}, low: 3.2, high: 3.4}
                     - {when: {input_voltage: 5.0, load: 0.8}, low: 2.9, high: 3.1}
 """
-        )
+        ),
     )
     result = pytester.runpytest("-v")
     result.assert_outcomes(passed=1, failed=1)
@@ -168,7 +174,8 @@ def test_no_band_matches_falls_back_to_siblings(pytester: pytest.Pytester) -> No
             """
         )
     )
-    (pytester.path / "test_seq.yaml").write_text(
+    write_default_profile(
+        pytester,
         textwrap.dedent(
             """
             limits:
@@ -180,7 +187,7 @@ def test_no_band_matches_falls_back_to_siblings(pytester: pytest.Pytester) -> No
                     - {when: {input_voltage: 5.0}, low: 3.2, high: 3.4}
                     - {when: {input_voltage: 3.3}, low: 3.1, high: 3.5}
 """
-        )
+        ),
     )
     result = pytester.runpytest("-v")
     result.assert_outcomes(passed=1)
@@ -200,7 +207,8 @@ def test_no_band_matches_no_siblings_errors_via_verify(pytester: pytest.Pytester
             """
         )
     )
-    (pytester.path / "test_seq.yaml").write_text(
+    write_default_profile(
+        pytester,
         textwrap.dedent(
             """
             limits:
@@ -209,7 +217,7 @@ def test_no_band_matches_no_siblings_errors_via_verify(pytester: pytest.Pytester
                     - {when: {input_voltage: 5.0}, low: 3.2, high: 3.4}
                     - {when: {input_voltage: 3.3}, low: 3.1, high: 3.5}
 """
-        )
+        ),
     )
     result = pytester.runpytest("-v")
     result.assert_outcomes(failed=1)
@@ -230,7 +238,8 @@ def test_no_band_matches_measure_errors(pytester: pytest.Pytester) -> None:
             """
         )
     )
-    (pytester.path / "test_seq.yaml").write_text(
+    write_default_profile(
+        pytester,
         textwrap.dedent(
             """
             limits:
@@ -239,7 +248,7 @@ def test_no_band_matches_measure_errors(pytester: pytest.Pytester) -> None:
                     - {when: {input_voltage: 5.0}, low: 3.2, high: 3.4}
                     - {when: {input_voltage: 3.3}, low: 3.1, high: 3.5}
 """
-        )
+        ),
     )
     result = pytester.runpytest("-v")
     result.assert_outcomes(failed=1)
@@ -257,13 +266,14 @@ def test_scalar_dict_shape_still_resolves(pytester: pytest.Pytester) -> None:
             """
         )
     )
-    (pytester.path / "test_seq.yaml").write_text(
+    write_default_profile(
+        pytester,
         textwrap.dedent(
             """
             limits:
                 v_rail: {low: 3.2, high: 3.4, unit: V}
             """
-        )
+        ),
     )
     result = pytester.runpytest("-v")
     result.assert_outcomes(passed=1)
@@ -309,7 +319,8 @@ def test_band_with_tolerance_pct_and_characteristic(pytester: pytest.Pytester) -
             """
         )
     )
-    (pytester.path / "test_seq.yaml").write_text(
+    write_default_profile(
+        pytester,
         textwrap.dedent(
             """
             limits:
@@ -319,7 +330,7 @@ def test_band_with_tolerance_pct_and_characteristic(pytester: pytest.Pytester) -
                     - {when: {input_voltage: 5.0}, tolerance_pct: 2}
                     - {when: {input_voltage: 3.3}, tolerance_pct: 5}
 """
-        )
+        ),
     )
     result = pytester.runpytest("-v")
     result.assert_outcomes(passed=2)
@@ -359,7 +370,8 @@ def test_characteristic_with_no_band_for_the_values_errors(pytester: pytest.Pyte
             """
         )
     )
-    (pytester.path / "test_seq.yaml").write_text(
+    write_default_profile(
+        pytester,
         textwrap.dedent(
             """
             limits:
@@ -367,7 +379,7 @@ def test_characteristic_with_no_band_for_the_values_errors(pytester: pytest.Pyte
                   characteristic: rail_3v3
                   tolerance_pct: 2
             """
-        )
+        ),
     )
     result = pytester.runpytest("-v")
     result.assert_outcomes(failed=1)

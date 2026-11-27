@@ -83,17 +83,19 @@ def test_generated_claude_md_zero_config_observe(observe) -> None:
     observe("rail_voltage", 3.28)
 
 
-# ── The sidecar shapes the skills document must validate ───────────────────
+# ── The step shapes the skills document must validate ──────────────────────
 
 
-def test_canonical_sidecar_shapes_validate() -> None:
-    """The shapes shown in testerkit-tests / testerkit-mocks / testerkit-datasheets
-    must pass SidecarConfig (extra=forbid) — catches a drift back to `ref:`,
-    `vectors:`, or dict-`mocks:`."""
-    from testerkit.models.test_config import SidecarConfig
+def test_canonical_step_shapes_validate() -> None:
+    """The limit / sweep / mock shapes shown in testerkit-tests / testerkit-mocks /
+    testerkit-datasheets must pass SequenceStep (extra=forbid) — catches a drift back
+    to `ref:`, `vectors:`, or dict-`mocks:`."""
+    from testerkit.models.sequence import SequenceStep
 
-    SidecarConfig.model_validate(
+    SequenceStep.model_validate(
         {
+            "name": "output_voltage",
+            "test": "tests/test_part.py::test_output_voltage",
             "sweeps": [{"vin": [4.5, 5.0, 5.5]}],
             "limits": {
                 "output_voltage": {"characteristic": "output_voltage", "guardband_pct": 10},
@@ -104,17 +106,20 @@ def test_canonical_sidecar_shapes_validate() -> None:
     )
 
 
-def test_guardband_sidecar_shape_validates() -> None:
+def test_guardband_step_shape_validates() -> None:
     """The guardband form (`{characteristic: X, guardband_pct: N}`, testerkit-tests
-    §4 and testerkit-parts) must pass both the sidecar-level model and the
+    §4 and testerkit-parts) must pass both the step-level model and the
     per-measurement limit model directly — catches a drift in either the
     field names or their nesting under `limits:`."""
-    from testerkit.models.test_config import MeasurementLimitConfig, SidecarConfig
+    from testerkit.models.sequence import SequenceStep
+    from testerkit.models.test_config import MeasurementLimitConfig
 
     shape = {"characteristic": "rail_voltage", "guardband_pct": 5}
 
     MeasurementLimitConfig.model_validate(shape)
-    SidecarConfig.model_validate({"limits": {"rail_voltage": shape}})
+    SequenceStep.model_validate(
+        {"name": "rail", "test": "tests/test_rail.py::test_rail", "limits": {"rail_voltage": shape}}
+    )
 
 
 # ── Targeted guards for the specific stale tokens this branch removed ─────

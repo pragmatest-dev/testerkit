@@ -21,6 +21,7 @@ from testerkit.prompts import (
     get_prompt_handler,
     set_prompt_handler,
 )
+from tests.test_execution.profile_support import write_default_profile
 
 pytest_plugins = ["pytester"]
 
@@ -208,8 +209,8 @@ def test_prompt_fixture_implicit_with_multiple_entries_errors(
     result.stdout.fnmatch_lines(["*Pass an explicit key*"])
 
 
-def test_prompt_fixture_sidecar_yaml(pytester: pytest.Pytester) -> None:
-    """``testerkit_prompts`` declared via sidecar YAML resolves identically."""
+def test_prompt_fixture_profile_yaml(pytester: pytest.Pytester) -> None:
+    """``testerkit_prompts`` declared via profile YAML resolves identically."""
     pytester.makeini(_INI)
     pytester.makepyfile(
         test_seq=textwrap.dedent(
@@ -225,7 +226,8 @@ def test_prompt_fixture_sidecar_yaml(pytester: pytest.Pytester) -> None:
             """
         )
     )
-    (pytester.path / "test_seq.yaml").write_text(
+    write_default_profile(
+        pytester,
         textwrap.dedent(
             """
             tests:
@@ -233,7 +235,7 @@ def test_prompt_fixture_sidecar_yaml(pytester: pytest.Pytester) -> None:
                 prompts:
                   setup: {message: "Insert UUT", prompt_type: confirm}
             """
-        )
+        ),
     )
     result = pytester.runpytest("-v")
     result.assert_outcomes(passed=1)
@@ -268,7 +270,8 @@ def test_prompt_fixture_per_test_overrides_file_level(
             """
         )
     )
-    (pytester.path / "test_seq.yaml").write_text(
+    write_default_profile(
+        pytester,
         textwrap.dedent(
             """
             prompts:
@@ -278,7 +281,7 @@ def test_prompt_fixture_per_test_overrides_file_level(
                 prompts:
                   setup: {message: "per-test message", prompt_type: confirm}
             """
-        )
+        ),
     )
     result = pytester.runpytest("-v")
     result.assert_outcomes(passed=1)

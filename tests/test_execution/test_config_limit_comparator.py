@@ -1,4 +1,4 @@
-"""A comparator written in a config limit (marker, sidecar, profile) is applied.
+"""A comparator written in a config limit (marker, sequence, profile) is applied.
 
 Config limits used to be judged as ``GELE`` whatever ``comparator:`` said.
 Each case runs a one-test project and checks pass/fail at the bound.

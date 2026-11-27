@@ -54,7 +54,6 @@ from testerkit.store import (
     load_instrument_files,
     load_project_config,
     normalize_and_check_instrument_types,
-    read_yaml,
 )
 from testerkit.store import (
     list_fixtures as store_list_fixtures,
@@ -766,11 +765,10 @@ class TestFunctionRow(BaseModel):
     class_name: str | None = None  # parent ``TestX`` class if applicable
     markers: list[str] = Field(default_factory=list)  # decorator names sans ``pytest.mark.``
     parametrize_count: int = 0  # rough vector count from @parametrize / @testerkit_sweeps
-    has_sidecar_entry: bool = False
 
 
 class TestModuleRow(BaseModel):
-    """One test module — a ``test_*.py`` file with its tests, sidecar, markers."""
+    """One test module — a ``test_*.py`` file with its tests and markers."""
 
     model_config = {"extra": "forbid"}
 
@@ -779,7 +777,6 @@ class TestModuleRow(BaseModel):
     name: str  # filename
     tests: list[TestFunctionRow] = Field(default_factory=list)
     classes: list[str] = Field(default_factory=list)
-    has_sidecar: bool = False
     parse_error: str | None = None  # set when AST parse fails
 
 
@@ -839,7 +836,7 @@ def _estimate_vector_count(node: Any) -> int:
     return 0
 
 
-def _function_to_row(node: Any, class_name: str | None, sidecar_names: set[str]) -> TestFunctionRow:
+def _function_to_row(node: Any, class_name: str | None) -> TestFunctionRow:
     import ast
 
     markers: list[str] = []
@@ -852,53 +849,30 @@ def _function_to_row(node: Any, class_name: str | None, sidecar_names: set[str])
             markers.append(marker_name)
         if isinstance(d, ast.Call):
             vector_count += _estimate_vector_count(d)
-    has_entry = node.name in sidecar_names or (
-        class_name is not None and class_name in sidecar_names
-    )
     return TestFunctionRow(
         name=node.name,
         class_name=class_name,
         markers=sorted(set(markers)),
         parametrize_count=vector_count,
-        has_sidecar_entry=has_entry,
     )
-
-
-def _sidecar_test_names(yaml_path: Path) -> set[str]:
-    """Return the set of test/class names keyed in a sidecar's ``tests:`` block."""
-    if not yaml_path.exists():
-        return set()
-    try:
-        data = read_yaml(yaml_path)
-    except (OSError, ValueError):
-        return set()
-    tests_block = data.get("tests") if isinstance(data, dict) else None
-    if not isinstance(tests_block, dict):
-        return set()
-    return set(tests_block.keys())
 
 
 def walk_test_module(py_path: Path) -> TestModuleRow:
     """AST-walk one test module, populate a :class:`TestModuleRow`.
 
     Picks up: top-level ``def test_*`` and ``class Test*`` (with their
-    ``def test_*`` methods), decorators on each, and the sidecar's
-    ``tests:`` block (if a sibling ``.yaml`` exists) to flag per-test
-    sidecar coverage. Survives parse errors — the row gets a
-    ``parse_error`` and an empty test list.
+    ``def test_*`` methods) and the decorators on each. Survives parse
+    errors — the row gets a ``parse_error`` and an empty test list.
     """
     import ast
 
     cwd = Path.cwd()
     rel = py_path.relative_to(cwd) if py_path.is_relative_to(cwd) else py_path
     parent = rel.parent
-    yaml_path = py_path.with_suffix(".yaml")
-    sidecar_names = _sidecar_test_names(yaml_path)
     row = TestModuleRow(
         path=str(rel),
         directory=str(parent) or ".",
         name=py_path.name,
-        has_sidecar=yaml_path.exists(),
     )
 
     try:
@@ -915,11 +889,11 @@ def walk_test_module(py_path: Path) -> TestModuleRow:
                 if isinstance(
                     item, (ast.FunctionDef, ast.AsyncFunctionDef)
                 ) and item.name.startswith("test_"):
-                    row.tests.append(_function_to_row(item, node.name, sidecar_names))
+                    row.tests.append(_function_to_row(item, node.name))
         elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name.startswith(
             "test_"
         ):
-            row.tests.append(_function_to_row(node, None, sidecar_names))
+            row.tests.append(_function_to_row(node, None))
 
     row.classes = classes
     return row

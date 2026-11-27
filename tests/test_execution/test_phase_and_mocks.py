@@ -169,17 +169,14 @@ class TestMethodMocksWarning:
         pytester.makepyfile(
             test_seq=textwrap.dedent(
                 """
+                import pytest
+
                 class TestSeq:
+                    @pytest.mark.testerkit_mocks(
+                        [{"target": "dmm.measure_dc_voltage", "return_value": 4.5}]
+                    )
                     def test_ovp(self, dmm):
                         assert dmm.measure_dc_voltage() == 4.5
-                """
-            )
-        )
-        (pytester.path / "test_seq.yaml").write_text(
-            textwrap.dedent(
-                """
-                mocks:
-                  - {target: "dmm.measure_dc_voltage", return_value: 4.5}
                 """
             )
         )
@@ -221,17 +218,14 @@ class TestMethodMocksWarning:
         pytester.makepyfile(
             test_seq=textwrap.dedent(
                 """
+                import pytest
+
                 class TestSeq:
+                    @pytest.mark.testerkit_mocks(
+                        [{"target": "dmm.measure_dc_voltage", "return_value": 4.5}]
+                    )
                     def test_ovp(self, dmm):
                         assert dmm.measure_dc_voltage() == 4.5
-                """
-            )
-        )
-        (pytester.path / "test_seq.yaml").write_text(
-            textwrap.dedent(
-                """
-                mocks:
-                  - {target: "dmm.measure_dc_voltage", return_value: 4.5}
                 """
             )
         )

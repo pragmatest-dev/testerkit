@@ -85,7 +85,6 @@ from testerkit.execution.sequence import (
     sequence_passes,
     unused_params,
 )
-from testerkit.execution.sidecar import load_sidecar as _load_sidecar
 from testerkit.execution.site_runner import is_worker_mode
 from testerkit.execution.vectors import Vector
 from testerkit.models.names_and_units import (
@@ -295,7 +294,7 @@ def pytest_configure(config):
         "is seconds between retries; on is an optional list of exception "
         "class names to retry on (default: any exception).",
         "testerkit_limits(**kwargs): Inject limits by measurement name. "
-        "Precedence per measurement name: code < sidecar < profile.",
+        "Precedence per measurement name: code < sequence < profile.",
         "testerkit_characteristics([<characteristic>, ...]): Bind the test to one "
         "or more part characteristics; provides spec-relative limit "
         "context and auto-derives fixture connections from the "
@@ -981,7 +980,7 @@ def _translate_retry_markers(items: list[pytest.Item]) -> None:
 def _warn_method_mocks_in_non_dev_phase(items: list[pytest.Item], config: pytest.Config) -> None:
     """Warn when method mocks are active outside ``development`` phase.
 
-    Inline ``mocks:`` blocks (sidecar / marker / profile) override
+    Inline ``mocks:`` blocks (sequence / marker / profile) override
     specific driver-method return values for a test — legitimate for
     fault-injection (OVP, OCP) where you cannot or will not produce the
     fault on real hardware, suspicious otherwise. ``--mock-instruments``
@@ -1068,19 +1067,46 @@ def _enforce_no_inline_stacking(item: pytest.Item) -> None:
 
 
 def _cascade_for_item(item: pytest.Item) -> TestEntry:
-    """Pytest adapter — load sidecar, look up profile, delegate to runner-neutral cascade."""
+    """Pytest adapter — look up the profile, delegate to runner-neutral cascade."""
     if not isinstance(item, pytest.Function):
         return TestEntry()
-    module = getattr(item, "module", None)
-    module_file = getattr(module, "__file__", None)
-    sidecar = _load_sidecar(Path(module_file)) if module_file is not None else None
     cls_name, func_name = node_cls_func(item)
-    return cascade_for(sidecar, get_active_profile(), cls_name, func_name)
+    return cascade_for(get_active_profile(), cls_name, func_name)
+
+
+def _reject_leftover_sidecar(item: pytest.Item, seen: set[Path]) -> None:
+    """A ``<test module>.yaml`` beside a collected test module is a usage error.
+
+    Sidecar files are no longer read; the error names the file and where its
+    content goes instead of letting it be ignored silently.
+    """
+    module_file = getattr(getattr(item, "module", None), "__file__", None)
+    if module_file is None:
+        return
+    yaml_path = Path(module_file).with_suffix(".yaml")
+    if yaml_path in seen:
+        return
+    seen.add(yaml_path)
+    if yaml_path.exists():
+        raise pytest.UsageError(
+            str(
+                ConfigError(
+                    file=yaml_path,
+                    problem="a test file's `.yaml` sidecar is no longer read",
+                    fix=(
+                        "move its limits, sweeps and mocks into a step of a sequence "
+                        "(sequences/<id>.yaml) or onto the test as markers, then delete the file"
+                    ),
+                )
+            )
+        )
 
 
 def _apply_cascade_to_items(items: list[pytest.Item]) -> None:
-    """Apply sidecar + profile cascade as TesterKit + ecosystem markers per item."""
+    """Apply the profile cascade as TesterKit + ecosystem markers per item."""
+    seen_sidecars: set[Path] = set()
     for item in items:
+        _reject_leftover_sidecar(item, seen_sidecars)
         # A sequence step takes its config from the sequence file (applied at collection).
         if not isinstance(item, pytest.Function) or isinstance(item, SequenceStepItem):
             continue
@@ -1919,7 +1945,7 @@ def pytest_runtestloop(session):
 # StashKey for the self-loop vectors matrix. Populated by
 # :func:`pytest_generate_tests` whenever the test signature asks for the
 # ``vectors`` fixture: the full pre-expanded matrix (native parametrize ×
-# sidecar ``vectors:`` × profile overrides) is stashed on the test node
+# step sweeps × profile overrides) is stashed on the test node
 # for the fixture to iterate over, and pytest parametrize expansion is
 # suppressed so the test executes as a single case.
 VECTORS_MATRIX_KEY: pytest.StashKey[dict[str, list[Vector]]] = pytest.StashKey()
@@ -1928,13 +1954,11 @@ VECTORS_MATRIX_KEY: pytest.StashKey[dict[str, list[Vector]]] = pytest.StashKey()
 def _cascade_parametrize_for_metafunc(
     metafunc: pytest.Metafunc,
 ) -> list[tuple[Any, list[Any], dict[str, Any]]]:
-    """Pytest adapter — load sidecar / profile, delegate to runner-neutral parametrize calls."""
-    module_file = getattr(metafunc.module, "__file__", None)
-    sidecar = _load_sidecar(Path(module_file)) if module_file is not None else None
+    """Pytest adapter — look up the profile, delegate to runner-neutral parametrize calls."""
     cls = metafunc.cls
     cls_name = cls.__name__ if cls is not None else None
     func_name = metafunc.function.__name__
-    merged = cascade_for(sidecar, get_active_profile(), cls_name, func_name)
+    merged = cascade_for(get_active_profile(), cls_name, func_name)
     return parametrize_calls_for_entry(merged)
 
 
@@ -1959,11 +1983,10 @@ def _entries_from_marks(marks: list[pytest.Mark]) -> list[SweepEntry]:
 
 @pytest.hookimpl(tryfirst=True)
 def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:
-    """Expand parametrize entries from inline + sidecar + profile scopes.
+    """Expand parametrize entries from inline + profile scopes.
 
     Sources:
       * Inline ``@pytest.mark.testerkit_sweeps(...)`` decorators.
-      * Sidecar ``config.sweeps`` and ``runner.markers`` parametrize entries.
       * Profile ``config.sweeps`` and ``runner.markers`` parametrize entries.
 
     This hook applies each as :meth:`metafunc.parametrize`, stacking
@@ -2015,23 +2038,23 @@ def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:
     for entry in inner_sweeps:
         argnames, argvalues = sweep_to_parametrize_args(entry)
         inner_calls.append((argnames, argvalues, {}))
-    # Sidecar/profile parametrize is keyed by class.method, so all entries
+    # Profile parametrize is keyed by class.method, so all entries
     # are method-level → inner.
     inner_calls.extend(_cascade_parametrize_for_metafunc(metafunc))
 
     if "vectors" in metafunc.fixturenames:
         # Inner sweeps + function-level @parametrize feed the matrix.
         inline_rows = _consume_parametrize_markers(metafunc)
-        sidecar_rows: list[dict[str, Any]] = [{}]
+        config_rows: list[dict[str, Any]] = [{}]
         for argnames, argvalues, _extra in inner_calls:
             rows = parametrize_call_rows(argnames, argvalues)
-            sidecar_rows = [{**base, **row} for base in sidecar_rows for row in rows]
-        if sidecar_rows == [{}]:
+            config_rows = [{**base, **row} for base in config_rows for row in rows]
+        if config_rows == [{}]:
             full_rows = inline_rows
         elif not inline_rows:
-            full_rows = sidecar_rows
+            full_rows = config_rows
         else:
-            full_rows = [{**i, **s} for i in inline_rows for s in sidecar_rows]
+            full_rows = [{**i, **s} for i in inline_rows for s in config_rows]
         full_matrix = [Vector(**row, _index=i) for i, row in enumerate(full_rows)]
         node_parent = metafunc.definition.parent
         if node_parent is not None:
@@ -2077,7 +2100,7 @@ def _consume_parametrize_markers(metafunc: pytest.Metafunc) -> list[dict[str, An
     Class-level ``@pytest.mark.parametrize`` is rejected: we cannot
     remove per-method markers from a shared class, and class-wide
     parametrize combined with self-loop rarely has a sensible semantic.
-    Move those to the method or to the sidecar.
+    Move those to the method or to the step's ``sweeps:``.
     """
     cls = metafunc.cls
     if cls is not None:
@@ -2089,7 +2112,7 @@ def _consume_parametrize_markers(metafunc: pytest.Metafunc) -> list[dict[str, An
                 f"{metafunc.definition.nodeid}: ``vectors`` fixture is "
                 "incompatible with class-level @pytest.mark.parametrize. "
                 "Move the parametrize marker to the method or switch to "
-                "a sidecar ``vectors:`` block."
+                "a sequence step's ``sweeps:``."
             )
 
     own = metafunc.definition.own_markers

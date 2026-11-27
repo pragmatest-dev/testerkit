@@ -532,7 +532,7 @@ def node_cls_func(node: pytest.Item) -> tuple[str | None, str | None]:
 
     Strips parametrize ``[...]`` suffixes so that parametrized tests
     map to the same base function name as their non-parametrized
-    siblings — needed for sidecar / profile cascade lookups and for
+    siblings — needed for profile cascade lookups and for
     stable code-identity stamping.
     """
     cls = getattr(node, "cls", None)

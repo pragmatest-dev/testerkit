@@ -1,4 +1,4 @@
-"""Config TesterKit markers (sidecar, profile) beat the code's decorators.
+"""Config TesterKit markers (profile) beat the code's decorators.
 
 ``retry``, ``connections`` and ``characteristics`` are read first-marker-wins, so
 the config value must come first. ``limits``, ``prompts`` and ``mocks`` are read
@@ -79,10 +79,6 @@ def _report(pytester: pytest.Pytester, *args: str) -> dict:
     return json.loads(line.removeprefix("REPORT "))
 
 
-def _indented(entry: str, by: int) -> str:
-    return textwrap.indent(entry, " " * by)
-
-
 def _assert_config_wins(report: dict) -> None:
     assert report["retry"]["max_retries"] == 3
     assert report["connections"] == ["cfg_conn"]
@@ -92,30 +88,14 @@ def _assert_config_wins(report: dict) -> None:
     assert report["mocks"] == "cfg.attr"
 
 
-def test_sidecar_beats_decorators(pytester: pytest.Pytester) -> None:
-    (pytester.path / "test_seq.yaml").write_text(
-        "tests:\n  test_x:\n" + _indented(_CONFIG_ENTRY, 4)
-    )
-    _assert_config_wins(_report(pytester))
+def _profile(pytester: pytest.Pytester, text: str) -> None:
+    (pytester.path / "testerkit.yaml").write_text("name: demo\n")
+    (pytester.path / "profiles").mkdir()
+    (pytester.path / "profiles" / "p.yaml").write_text(text)
 
 
 def test_profile_beats_decorators(pytester: pytest.Pytester) -> None:
-    (pytester.path / "testerkit.yaml").write_text("name: demo\n")
-    (pytester.path / "profiles").mkdir()
-    (pytester.path / "profiles" / "p.yaml").write_text(_CONFIG_ENTRY)
-    _assert_config_wins(_report(pytester, "--test-profile=p"))
-
-
-def test_profile_beats_sidecar(pytester: pytest.Pytester) -> None:
-    (pytester.path / "test_seq.yaml").write_text(
-        "tests:\n  test_x:\n"
-        + _indented(
-            "retry: {max_retries: 2}\nconnections: [side_conn]\ncharacteristics: [side_char]\n", 4
-        )
-    )
-    (pytester.path / "testerkit.yaml").write_text("name: demo\n")
-    (pytester.path / "profiles").mkdir()
-    (pytester.path / "profiles" / "p.yaml").write_text(_CONFIG_ENTRY)
+    _profile(pytester, _CONFIG_ENTRY)
     _assert_config_wins(_report(pytester, "--test-profile=p"))
 
 
@@ -129,7 +109,7 @@ def test_decorator_applies_without_config(pytester: pytest.Pytester) -> None:
 
 
 def test_limits_keep_last_wins(pytester: pytest.Pytester) -> None:
-    """Sidecar limit overrides the decorator's, as before: 7 fails the sidecar's high of 5."""
+    """A profile limit overrides the decorator's: 7 fails the profile's high of 5."""
     pytester.makeini(_INI)
     pytester.makepyfile(
         test_seq=textwrap.dedent(
@@ -142,43 +122,38 @@ def test_limits_keep_last_wins(pytester: pytest.Pytester) -> None:
             """
         )
     )
-    (pytester.path / "test_seq.yaml").write_text(
-        "tests:\n  test_x:\n    limits:\n      m: {low: 0, high: 5}\n"
-    )
-    pytester.runpytest().assert_outcomes(failed=1)
+    _profile(pytester, "tests:\n  test_x:\n    limits:\n      m: {low: 0, high: 5}\n")
+    pytester.runpytest("--test-profile=p").assert_outcomes(failed=1)
 
 
-def test_sidecar_config_usefixtures_is_a_load_error(pytester: pytest.Pytester) -> None:
+def test_profile_config_usefixtures_is_a_load_error(pytester: pytest.Pytester) -> None:
     pytester.makeini(_INI)
     pytester.makepyfile(test_seq=_TEST_FILE)
-    (pytester.path / "test_seq.yaml").write_text(
-        "tests:\n  test_x:\n    runner:\n      markers:\n        - usefixtures: [dmm]\n"
+    _profile(
+        pytester,
+        "tests:\n  test_x:\n    runner:\n      markers:\n        - usefixtures: [dmm]\n",
     )
-    result = pytester.runpytest("--collect-only")
+    result = pytester.runpytest("--collect-only", "--test-profile=p")
     assert result.ret != 0
     assert "usefixtures` can't be added from config" in result.stdout.str() + result.stderr.str()
 
 
-def test_sidecar_other_config_marks_still_load(pytester: pytest.Pytester) -> None:
+def test_profile_other_config_marks_still_load(pytester: pytest.Pytester) -> None:
     pytester.makeini(_INI)
     pytester.makepyfile(test_seq=_TEST_FILE)
-    (pytester.path / "test_seq.yaml").write_text(
-        "tests:\n  test_x:\n    runner:\n      markers:\n        - skip: no bench\n"
-    )
-    result = pytester.runpytest("--collect-only", "-p", "no:cacheprovider")
+    _profile(pytester, "tests:\n  test_x:\n    runner:\n      markers:\n        - skip: no bench\n")
+    result = pytester.runpytest("--collect-only", "-p", "no:cacheprovider", "--test-profile=p")
     assert result.ret == 0
 
 
-def test_sidecar_limit_with_bad_one_sided_comparator_is_a_config_error(
+def test_profile_limit_with_bad_one_sided_comparator_is_a_config_error(
     pytester: pytest.Pytester,
 ) -> None:
     pytester.makeini(_INI)
     pytester.makepyfile(test_seq=_TEST_FILE)
-    (pytester.path / "test_seq.yaml").write_text(
-        "tests:\n  test_x:\n    limits:\n      m: {low: 1, comparator: LT}\n"
-    )
-    result = pytester.runpytest("--collect-only")
+    _profile(pytester, "tests:\n  test_x:\n    limits:\n      m: {low: 1, comparator: LT}\n")
+    result = pytester.runpytest("--collect-only", "--test-profile=p")
     output = result.stdout.str() + result.stderr.str()
     assert result.ret != 0
     assert "comparator LT uses only 'high'" in output
-    assert "test_seq.yaml" in output
+    assert "p.yaml" in output

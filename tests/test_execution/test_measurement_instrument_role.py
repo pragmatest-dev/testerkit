@@ -18,6 +18,7 @@ import pytest
 from testerkit.analysis.runs_query import RunsQuery
 from testerkit.data.data_dir import resolve_data_dir
 from testerkit.data.run_store import RunStore
+from tests.test_execution.profile_support import write_default_profile
 
 # Resolved once at import, from the repo's own cwd; the pytester run changes cwd.
 _CANONICAL = resolve_data_dir()
@@ -103,7 +104,8 @@ def test_fixture_connection_measurement_reads_back_instrument_role(
             """
         )
     )
-    (pytester.path / "test_seq.yaml").write_text(
+    write_default_profile(
+        pytester,
         textwrap.dedent(
             """
             tests:
@@ -112,7 +114,7 @@ def test_fixture_connection_measurement_reads_back_instrument_role(
                 limits:
                   v_rail: {characteristic: rail_3v3, tolerance_pct: 2}
             """
-        )
+        ),
     )
     session_id = str(uuid4())
     monkeypatch.setenv("_TESTERKIT_SESSION_ID", session_id)

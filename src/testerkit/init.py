@@ -362,7 +362,7 @@ testerkit runs                     # list recent runs
         created_files.append("README.md")
 
     # Create .vscode/ with YAML schema validation. Generates one
-    # JSON schema per TesterKit config type (sidecar, profile, project,
+    # JSON schema per TesterKit config type (sequence, profile, project,
     # station, fixture, part, catalog, instrument_asset) from the
     # backing Pydantic models, plus a settings.json that wires each
     # YAML glob (tests/**, profiles/**, etc.) to the right schema —

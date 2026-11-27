@@ -19,6 +19,7 @@ from testerkit.cli import (  # noqa: F401,E402
     project,
     runs,
     schema_cmd,
+    sequence,
     serve_cmd,
     setup_cmd,
     station,

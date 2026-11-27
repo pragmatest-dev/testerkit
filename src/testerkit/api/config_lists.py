@@ -11,10 +11,31 @@ from pathlib import Path
 from testerkit.api.responses import (
     InstrumentAssetsResponse,
     PartsListResponse,
+    SequencesListResponse,
+    SequenceSummary,
     StationsListResponse,
 )
 from testerkit.matching.service import summarize_part
-from testerkit.store import scan_instrument_assets, scan_parts, scan_stations
+from testerkit.models.sequence import SequenceConfig
+from testerkit.store import scan_instrument_assets, scan_parts, scan_sequences, scan_stations
+
+
+def sequence_interface(sequence: SequenceConfig) -> str:
+    """The sequence's id with its params and defaults, e.g. ``buck(temp=25, vin=5.0)``."""
+    params = ", ".join(f"{name}={value}" for name, value in sequence.params.items())
+    return f"{sequence.id}({params})"
+
+
+def list_sequences_response(project_root: Path | None = None) -> SequencesListResponse:
+    """Every sequence file: the sequences that loaded and the files that did not."""
+    scan = scan_sequences(project_root=project_root)
+    return SequencesListResponse(
+        sequences=[
+            SequenceSummary(id=s.id, interface=sequence_interface(s))
+            for s in sorted(scan.items, key=lambda s: s.id)
+        ],
+        problems=scan.problems,
+    )
 
 
 def list_parts_response(project_root: Path | None = None) -> PartsListResponse:

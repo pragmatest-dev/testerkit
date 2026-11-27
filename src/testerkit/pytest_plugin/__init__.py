@@ -1083,7 +1083,7 @@ def vectors(request: pytest.FixtureRequest) -> Iterator[_VectorIterator]:
 
     Taking this fixture in a test signature switches collection to
     **self-loop mode**: every source of vectors (native
-    ``@pytest.mark.parametrize``, sidecar ``vectors:``, profile
+    ``@pytest.mark.parametrize``, step sweeps, profile
     overrides) is consolidated into one matrix at collection time, and
     the test runs as a single pytest case. The test body iterates the
     matrix itself::

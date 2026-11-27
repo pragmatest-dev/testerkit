@@ -1,11 +1,11 @@
-"""Sidecar YAML loading + ``limits`` resolution.
+"""Profile ``tests:`` merging + ``limits`` resolution.
 
 Two responsibilities live here:
 
-* **Sidecar loading** (:func:`load_sidecar`, :func:`merged_test_entry`).
-  Parse the ``<module>.yaml`` sitting next to a test module and merge
-  its file-level / class / per-test fields into a single typed
-  :class:`TestEntry` for the pytest plugin to attach during collection.
+* **Profile entry merging** (:func:`merged_test_entry`).
+  Walk a profile's ``tests:`` tree and merge its file-level / class /
+  per-test fields into a single typed :class:`TestEntry` for the pytest
+  plugin to attach during collection.
 * **Limit resolution** (:func:`resolve_limit_config`, :func:`resolve_limit`).
   Turn a typed :class:`MeasurementLimitConfig` into a concrete
   :class:`Limit` against a part context + vector params, including
@@ -18,14 +18,10 @@ dispatch / parse / coerce layer. The resolver only walks typed objects.
 
 from __future__ import annotations
 
-import functools
 from collections.abc import Mapping
-from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from pydantic import ValidationError
-
-from testerkit.config_errors import ConfigError, check_no_config_usefixtures
+from testerkit.config_errors import ConfigError
 from testerkit.execution._state import (
     get_active_part_context,
     get_active_vector_params,
@@ -33,44 +29,15 @@ from testerkit.execution._state import (
 )
 from testerkit.execution.limits import _apply_guardband, band_gap_error, evaluate_callable_limit
 from testerkit.models.capability import describe_values, describe_when, select_band
-from testerkit.models.config_problem import config_error_from_validation
 from testerkit.models.enums import Comparator
 from testerkit.models.test_config import (
     Limit,
     MeasurementLimitConfig,
-    SidecarConfig,
     TestEntry,
 )
-from testerkit.store import read_yaml
 
 if TYPE_CHECKING:
     from testerkit.models.project import ProfileConfig
-
-
-@functools.cache
-def load_sidecar(module_file: Path) -> SidecarConfig | None:
-    """Return parsed ``<module>.yaml`` next to ``module_file`` or ``None``.
-
-    Cached on ``module_file`` so a module with many parametrize cases
-    parses its YAML once per session instead of once per test. The
-    returned :class:`SidecarConfig` is immutable from the caller's
-    perspective — its shape mirrors pytest's node-id structure
-    (file-level ``markers`` + recursive ``tests:`` tree).
-    """
-    yaml_path = module_file.with_suffix(".yaml")
-    if not yaml_path.exists():
-        return None
-    data = read_yaml(yaml_path)
-    if not isinstance(data, dict):
-        raise ValueError(
-            f"{yaml_path} must contain a mapping at the top level; got {type(data).__name__}"
-        )
-    try:
-        sidecar = SidecarConfig.model_validate(data)
-    except ValidationError as exc:
-        raise config_error_from_validation(exc, yaml_path) from exc
-    check_no_config_usefixtures(sidecar, yaml_path)
-    return sidecar
 
 
 def _merge_marker_fields_into(target: TestEntry, src: TestEntry) -> None:
@@ -124,11 +91,11 @@ def _merge_entry_into(target: TestEntry, src: TestEntry) -> None:
 
 
 def merged_test_entry(
-    root: SidecarConfig | ProfileConfig | TestEntry | None,
+    root: ProfileConfig | TestEntry | None,
     cls_name: str | None,
     func_name: str | None,
 ) -> TestEntry:
-    """Walk a sidecar-shaped tree to build a merged :class:`TestEntry` for one test.
+    """Walk a profile's ``tests:`` tree to build a merged :class:`TestEntry` for one test.
 
     Cascade order (each step extends the prior with last-wins
     semantics): root → class branch → leaf. Leaf lookup precedence
@@ -139,9 +106,9 @@ def merged_test_entry(
     3. bare ``tests[method]`` shorthand at the root
 
     The first match wins; class-branch fields still apply when the leaf
-    came from a dotted or bare shorthand. Accepts any of
-    :class:`SidecarConfig`, :class:`ProfileConfig`, or :class:`TestEntry`
-    — they share the same flat shape.
+    came from a dotted or bare shorthand. Accepts a
+    :class:`ProfileConfig` or a :class:`TestEntry` — they share the same
+    flat shape.
     """
     out = TestEntry()
     if root is None:

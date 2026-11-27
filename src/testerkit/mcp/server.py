@@ -275,11 +275,11 @@ This is COLLABORATIVE — propose and wait for approval at each step.
 
 5. **Create Station Config**: Show config, ask approval, save.
 
-6. **Create Test Files**: MUST create BOTH files
+6. **Create Test Files**: create the test file and a sequence
    - `tests/test_<part>.py` — plain pytest test using the ``context`` and
      ``verify`` fixtures (no decorator)
-   - `tests/test_<part>.yaml` — sidecar: ``sweeps``, ``limits``, and
-     ``mocks`` keyed by test function name
+   - `sequences/<part>.yaml` — one step per test, with the step's ``limits``,
+     ``sweeps`` and ``mocks``
    ```python
    testerkit_project(action="save", type="test", id="tests/test_part.py", content={
        "code": "def test_foo(context, verify): ..."
@@ -298,8 +298,8 @@ This is COLLABORATIVE — propose and wait for approval at each step.
 2. **Pass project=** to ALL calls after init
 3. **testerkit_schema() before ANY save** — the schema is the ONLY source of truth
 4. **Instrument types**: use short names (psu, dmm, eload, scope, fgen, smu)
-5. **Create BOTH test files**: .py AND config.yaml
-6. **_mock in config.yaml**: Per-test/per-vector mock values
+5. **Create the test file and its sequence**: .py AND sequences/<part>.yaml
+6. **Mocks in the sequence**: a step's `mocks:` holds per-step mock values
 7. **Choice format**: ALWAYS use numbered lists for choices. NEVER use [A], [B] letter codes.
 """
 
@@ -356,7 +356,7 @@ def create_mcp_server() -> FastMCP:
         Args:
             action: One of: init, list, get, save, read
             type: Entity type for list/get/save
-                (part, station, fixture, instrument, asset, run, test)
+                (part, station, sequence, fixture, instrument, asset, run, test)
             id: Entity ID for get/save
             path: Path for init/read actions
             content: Content dict for save action
@@ -496,7 +496,7 @@ def create_mcp_server() -> FastMCP:
 
         Args:
             yaml_type: A file type (e.g. instrument, part, station,
-                fixture, asset, project). Omit to list available types.
+                sequence, fixture, asset, project). Omit to list available types.
 
         Returns:
             JSON Schema for the requested YAML type.

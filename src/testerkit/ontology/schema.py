@@ -66,7 +66,7 @@ class VerbKind(StrEnum):
     PAIRED_WITH = "paired_with"  # Start/end event pair
 
     # Config layering
-    OVERLAYS = "overlays"  # Sidecar/Marker overlays pytest test function
+    OVERLAYS = "overlays"  # Sequence/Marker overlays pytest test function
 
     # Storage
     STORED_IN = "stored_in"  # Concept stored in a Store
