@@ -22,10 +22,10 @@ know how to write a profile — same shape, session scope.
    ```yaml
    facets: {test_phase: validation}
    limits:
-     output_voltage: {characteristic: output_voltage, low: 3.2, high: 3.4, unit: V}
+     output_voltage: {characteristic: output_voltage, tolerance_pct: 1}
    ```
 
-   This narrows the `output_voltage` limit of the `testerkit init --tier bench` scaffold. The `characteristic:` line keeps the scaffold's per-pin loop working. A profile `sweeps:` entry for `vin` would not work on that scaffold: its test already sweeps `vin` in a marker, and the run stops at collection with `duplicate parametrization of 'vin'`.
+   This narrows the `output_voltage` limit of the `testerkit init --tier bench` scaffold from the part spec's ±2% to ±1% around 3.3 V. Keep `characteristic:` in the override: without it the test has no characteristic in scope, `context.connections` is `None` and the scaffold's per-pin loop fails. Do not write `low:` / `high:` next to `characteristic:` here: the part spec's band still wins and the override has no effect (use `tolerance_pct:` or `tolerance_abs:`). A profile `sweeps:` entry for `vin` would not work on that scaffold: its test already sweeps `vin` in a marker, and the run stops at collection with `duplicate parametrization of 'vin'`.
 
 2. Run `pytest --test-phase=validation -x -vv`.
 

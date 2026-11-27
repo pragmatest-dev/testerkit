@@ -315,6 +315,7 @@ def test_measure_hot(dmm, sync):
 When the plugin finds a station YAML at `pytest_configure`, it dynamically registers one session-scoped fixture per `instruments:` role. A station YAML like
 
 ```yaml
+name: bench
 instruments:
   dmm: {type: dmm, driver: pymeasure.instruments.keithley.Keithley2000, resource_name: "GPIB0::16::INSTR"}
   psu: {type: psu, driver: pymeasure.instruments.keysight.KeysightE36312A, resource_name: "GPIB0::5::INSTR"}

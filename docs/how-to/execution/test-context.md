@@ -139,6 +139,8 @@ def test_adaptive(self, context, dmm, verify):
     verify("output_voltage", sum(readings) / len(readings))
 ```
 
+The example assumes `output_voltage` is a direct `low` / `high` limit in a marker or sidecar. If the limit names a `characteristic:`, the test has connections in scope and must also loop over `context.connections` (see below), otherwise it ends with an error at teardown.
+
 The `Limit` object exposes `low` / `high` / `nominal` / `unit` / `comparator` plus traceability fields — see [`Limit` in the models reference](../../reference/data/models.md#model-limit) for the full surface. `get_limit` returns `None` when no limit is defined for that name. For *applying* a limit to a measurement, just pass `limit=...` to `verify` — the resolver runs there automatically.
 
 See [Limits](limits.md) for limit resolution order and [Spec-driven testing](spec-driven-testing.md) for how part specs feed in.
