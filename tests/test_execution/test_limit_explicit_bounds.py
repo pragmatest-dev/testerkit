@@ -108,11 +108,13 @@ def part_context(tmp_path: Path) -> PartContext:
 
 
 def test_entry_characteristic_wins_over_test_wide(part_context: PartContext) -> None:
-    cfg = MeasurementLimitConfig(characteristic="v_aux", tolerance_pct=2)
+    # The entry's own characteristic and nominal are the window's centre; neither the
+    # spec's 5.0 nor the test-wide v_rail (3.3) is used.
+    cfg = MeasurementLimitConfig(characteristic="v_aux", nominal=4.0, tolerance_abs=0.1)
     limit = resolve_limit_config(cfg, spec_ctx=part_context, params={}, test_char="v_rail")
     assert limit is not None
     assert limit.characteristic == "v_aux"
-    assert limit.nominal == 5.0
+    assert (limit.low, limit.high) == pytest.approx((3.9, 4.1))
 
 
 def test_explicit_bounds_ignore_test_wide(part_context: PartContext) -> None:
@@ -122,8 +124,8 @@ def test_explicit_bounds_ignore_test_wide(part_context: PartContext) -> None:
     assert (limit.low, limit.high) == (3.2, 3.4)
 
 
-def test_explicit_bounds_with_no_part(part_context: PartContext) -> None:
-    cfg = MeasurementLimitConfig(low=3.2, high=3.4)
+def test_nominal_tolerance_needs_no_part_and_ignores_test_wide() -> None:
+    cfg = MeasurementLimitConfig(nominal=3.3, tolerance_abs=0.1)
     limit = resolve_limit_config(cfg, spec_ctx=None, params={}, test_char="v_rail")
     assert limit is not None
-    assert (limit.low, limit.high) == (3.2, 3.4)
+    assert (limit.low, limit.high) == pytest.approx((3.2, 3.4))

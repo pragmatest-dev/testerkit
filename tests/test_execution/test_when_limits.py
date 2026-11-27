@@ -213,7 +213,7 @@ def test_no_band_matches_no_siblings_errors_via_verify(pytester: pytest.Pytester
     )
     result = pytester.runpytest("-v")
     result.assert_outcomes(failed=1)
-    result.stdout.fnmatch_lines(["*no limit band holds the values*"])
+    result.stdout.fnmatch_lines(["*measurement 'v_rail': no limit band holds input_voltage=12*"])
 
 
 def test_no_band_matches_measure_errors(pytester: pytest.Pytester) -> None:
@@ -243,7 +243,7 @@ def test_no_band_matches_measure_errors(pytester: pytest.Pytester) -> None:
     )
     result = pytester.runpytest("-v")
     result.assert_outcomes(failed=1)
-    result.stdout.fnmatch_lines(["*no limit band holds the values*"])
+    result.stdout.fnmatch_lines(["*measurement 'v_rail': no limit band holds input_voltage=12*"])
 
 
 def test_scalar_dict_shape_still_resolves(pytester: pytest.Pytester) -> None:
@@ -371,4 +371,4 @@ def test_characteristic_with_no_band_for_the_values_errors(pytester: pytest.Pyte
     )
     result = pytester.runpytest("-v")
     result.assert_outcomes(failed=1)
-    result.stdout.fnmatch_lines(["*no spec band of characteristic 'rail_3v3' holds the values*"])
+    result.stdout.fnmatch_lines(["*characteristic 'rail_3v3' of part *has no spec band at *"])

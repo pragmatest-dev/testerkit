@@ -666,20 +666,25 @@ class MeasurementLimitConfig(BaseModel):
     """Per-measurement limit policy — direct, characteristic-derived, banded, or callable.
 
     One config supports multiple shapes (resolved at measurement time):
-      * **Direct** — ``low`` / ``high`` / ``nominal`` / ``unit`` literals.
-        An entry that states any of them is judged by exactly those values.
+      * **Direct** — ``low`` / ``high`` / ``unit`` literals: judged by exactly
+        those values and the ``comparator``. They are not mixed with
+        ``tolerance_*``.
+      * **Nominal** — ``nominal`` with ``tolerance_pct`` / ``tolerance_abs`` is a
+        window around that nominal; ``nominal`` alone is judged as stated (``EQ``).
       * **Characteristic policy** — ``characteristic: <id>`` plus
-        ``tolerance_pct`` / ``tolerance_abs`` derives a band from the
-        characteristic's nominal at the active vector params. An entry
-        stating no ``low`` / ``high`` / ``nominal`` uses the characteristic
-        too when it is the test's only one. A one-sided ``comparator`` takes
-        its bound from the spec.
+        ``tolerance_pct`` / ``tolerance_abs`` (and no ``nominal``) derives a
+        window from the characteristic's nominal at the active vector params.
+        An entry stating no ``low`` / ``high`` / ``nominal`` uses the
+        characteristic too when it is the test's only one. A one-sided
+        ``comparator`` takes its bound from the spec.
       * **Banded** — ``bands: [...]`` is a list of nested
         :class:`MeasurementLimitConfig` entries, each with its own
         ``when:`` predicate. The band whose ``when:`` holds the active
         vector params resolves; **if none does, the parent config itself
         is the fallback** — its sibling fields (the ones next to
-        ``bands:``) define the limit.
+        ``bands:``) define the limit. A row states only what differs: it
+        inherits the entry's ``characteristic``, ``unit``, ``comparator`` and
+        tolerance.
       * **Callable** — ``callable: "pkg.module.function"`` — dotted
         path returning a :class:`Limit` per active vector params.
 
@@ -696,8 +701,9 @@ class MeasurementLimitConfig(BaseModel):
     # Mirrors :class:`SpecBand.when` on part characteristics.
     when: dict[str, Any] = Field(default_factory=dict)
 
-    # Nested ordered bands; checked first when present. If none match,
-    # the sibling fields on this config are the catch-all fallback.
+    # Nested bands (covered subsets, order meaningless); the innermost row that holds
+    # the params resolves. If none does, the sibling fields on this config are the
+    # catch-all fallback.
     bands: list[MeasurementLimitConfig] = Field(default_factory=list)
 
     # Direct limit values
@@ -712,8 +718,7 @@ class MeasurementLimitConfig(BaseModel):
     # When set, the resolver reads part.characteristics[characteristic]
     # .get_spec_at(active_vector_params) → SpecBand, using .value as the
     # nominal against which tolerance_pct / tolerance_abs / guardband_pct
-    # are applied. Overrides the test-level characteristic only if the
-    # test-level one is absent — one characteristic per test (see plan).
+    # are applied. Used in place of the test-level characteristic.
     characteristic: str | None = None
 
     guardband_pct: float | None = None
@@ -755,9 +760,40 @@ class MeasurementLimitConfig(BaseModel):
         check_band_list(self.bands, label="bands")
         return self
 
+    @model_validator(mode="after")
+    def _check_limit_shape(self) -> Self:
+        """``low`` / ``high`` are not mixed with ``tolerance_*``; ``nominal`` alone is EQ / NE."""
+        has_edge = self.low is not None or self.high is not None
+        has_tolerance = self.tolerance_pct is not None or self.tolerance_abs is not None
+        if has_edge and has_tolerance:
+            raise ConfigError(
+                problem="`low` / `high` and `tolerance_pct` / `tolerance_abs` are two ways to "
+                "write the same window; an entry states one",
+                fix="keep `low` / `high`, or write `nominal` with `tolerance_pct` / "
+                "`tolerance_abs`",
+            )
+        if (
+            self.nominal is not None
+            and not has_edge
+            and not has_tolerance
+            and self.callable is None
+            and self.comparator is not None
+            and self.comparator not in (Comparator.EQ, Comparator.NE)
+        ):
+            raise ConfigError(
+                problem=f"`nominal` alone has no bound for comparator {self.comparator.value}",
+                fix="add `tolerance_pct` / `tolerance_abs`, state `low` / `high`, "
+                "or use comparator EQ or NE",
+            )
+        return self
+
     def to_limit(self) -> Limit | None:
-        """Convert direct limit values to a :class:`Limit`, or ``None`` if no direct values."""
+        """Convert direct limit values to a :class:`Limit`, or ``None`` if no direct values.
+
+        ``nominal`` alone is judged as stated: the comparator defaults to ``EQ``.
+        """
         if self.low is not None or self.high is not None or self.nominal is not None:
+            has_edge = self.low is not None or self.high is not None
             return Limit(
                 low=self.low,
                 high=self.high,
@@ -765,7 +801,7 @@ class MeasurementLimitConfig(BaseModel):
                 unit=self.unit or "",
                 characteristic=self.characteristic,
                 spec_ref=self.spec_ref,
-                comparator=self.comparator or Comparator.GELE,
+                comparator=self.comparator or (Comparator.GELE if has_edge else Comparator.EQ),
             )
         return None
 

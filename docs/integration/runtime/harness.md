@@ -247,14 +247,18 @@ def log_voltage(ctx, dmm):
 ## Spec-driven limits
 
 ```python
+from testerkit.models.test_config import MeasurementLimitConfig
 from testerkit.parts.context import PartContext
 
-part_ctx = PartContext.from_file("parts/power_board.yaml", guardband_pct=10)
+part_ctx = PartContext.from_file("parts/power_board.yaml")
 
 harness = TestHarness(
     logger=logger,
     step_name="characterize",
     part_context=part_ctx,
+    limits={
+        "output_voltage": MeasurementLimitConfig(characteristic="output_voltage", guardband_pct=10),
+    },
 )
 
 harness.measure("output_voltage", float(dmm.measure_dc_voltage()))

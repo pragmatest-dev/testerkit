@@ -39,18 +39,15 @@ class PartContext:
         self,
         part: PartDefinition,
         fixture: FixtureDefinition | None = None,
-        guardband_pct: float = 0.0,
     ):
         """Initialize spec context.
 
         Args:
             part: Loaded Part specification.
             fixture: Optional fixture config for channel routing.
-            guardband_pct: Default guardband percentage for all limits.
         """
         self.part = part
         self.fixture = fixture
-        self.default_guardband_pct = guardband_pct
 
         # Build lookup cache: pin -> [char_ids]
         self._char_by_pin: dict[str, list[str]] = {}
@@ -79,18 +76,17 @@ class PartContext:
         cls,
         spec_path: str | Path,
         fixture: FixtureDefinition | None = None,
-        guardband_pct: float = 0.0,
     ) -> PartContext:
         """Load spec context from YAML file."""
         from testerkit.store import load_part
 
         part = load_part(Path(spec_path))
-        return cls(part, fixture, guardband_pct)
+        return cls(part, fixture)
 
     def get_limit(
         self,
         char_id: str,
-        guardband_pct: float | None = None,
+        guardband_pct: float = 0.0,
         comparator: Comparator | None = None,
         limit_low: float | None = None,
         limit_high: float | None = None,
@@ -100,7 +96,7 @@ class PartContext:
 
         Args:
             char_id: PartCharacteristic ID (e.g., "output_voltage").
-            guardband_pct: Override guardband (uses default if None).
+            guardband_pct: Percentage to tighten the limit by.
             comparator: Override comparator (defaults to GELE).
             limit_low: Explicit low limit override.
             limit_high: Explicit high limit override.
@@ -118,17 +114,17 @@ class PartContext:
 
         from testerkit.execution.limits import derive_limit
 
-        gb_pct = guardband_pct if guardband_pct is not None else self.default_guardband_pct
         cmp = comparator or Comparator.GELE
 
         return derive_limit(
             char,
             conditions=conditions if conditions else None,
-            guardband_pct=gb_pct,
+            guardband_pct=guardband_pct,
             comparator=cmp,
             limit_low=limit_low,
             limit_high=limit_high,
             char_id=char_id,
+            part_id=self.part.id,
         )
 
     def get_pin_info(self, char_id: str) -> dict[str, Any]:

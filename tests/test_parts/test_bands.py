@@ -158,5 +158,6 @@ def test_select_band_returns_none_for_a_value_in_a_gap() -> None:
 
 def test_a_gap_is_an_error_when_a_limit_is_derived() -> None:
     char = _char(_row({"temperature": {"low": 0, "high": 10}}))
-    with pytest.raises(ConfigError, match="No spec band matches"):
+    with pytest.raises(ConfigError, match="has no spec band at temperature=50") as info:
         derive_limit(char, {"temperature": 50})
+    assert "{temperature: {low: 0, high: 10}}" in str(info.value)

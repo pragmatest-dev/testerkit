@@ -14,6 +14,7 @@ import pytest
 
 from testerkit.execution.harness import TestHarness
 from testerkit.execution.sidecar import resolve_limit_config
+from testerkit.execution.vectors import Vector
 from testerkit.models.enums import Comparator
 from testerkit.models.test_config import MeasurementLimitConfig
 from testerkit.parts.context import PartContext
@@ -232,7 +233,30 @@ def test_harness_shares_the_resolver_guardband() -> None:
 
 
 def test_harness_shares_the_resolver_callable() -> None:
-    harness = TestHarness(limits={"m": MeasurementLimitConfig(callable="Limit(high=7, unit='V')")})
+    # A callable limit tightened by its own guardband: the harness applies exactly what
+    # the pytest path applies.
+    harness = TestHarness(
+        limits={
+            "m": MeasurementLimitConfig(callable="Limit(low=1, high=3, unit='V')", guardband_pct=50)
+        }
+    )
     limit = harness._resolve_limit("m")
     assert limit is not None
-    assert limit.high == 7
+    assert (limit.low, limit.high) == (1.5, 2.5)
+
+
+def test_harness_band_row_inherits_the_entrys_tolerance_and_unit() -> None:
+    cfg = MeasurementLimitConfig.model_validate(
+        {
+            "nominal": 5,
+            "tolerance_pct": 2,
+            "unit": "V",
+            "bands": [{"when": {"temperature": {"low": 60, "high": 85}}, "nominal": 4}],
+        }
+    )
+    harness = TestHarness(limits={"m": cfg})
+    harness._current_vector = Vector(temperature=70, _index=0)
+    limit = harness._resolve_limit("m")
+    assert limit is not None
+    assert limit.unit == "V"
+    assert (limit.low, limit.high) == pytest.approx((3.92, 4.08))

@@ -663,6 +663,43 @@ class HasWhen(Protocol):
     when: Any
 
 
+def _flow(value: Any) -> str:
+    """*value* as YAML flow text (``{low: 0, high: 50}``) for error messages."""
+    if isinstance(value, RangeSpec):
+        parts = {
+            "low": value.low,
+            "high": value.high,
+            "comparator": None if value.comparator == Comparator.GELE else value.comparator.value,
+            "unit": value.unit or None,
+        }
+        return _flow({k: v for k, v in parts.items() if v is not None})
+    if isinstance(value, PointSpec):
+        return _flow({"value": value.value, **({"unit": value.unit} if value.unit else {})})
+    if isinstance(value, ListSpec):
+        return _flow({"values": value.values, **({"unit": value.unit} if value.unit else {})})
+    if isinstance(value, dict):
+        return "{" + ", ".join(f"{key}: {_flow(item)}" for key, item in value.items()) + "}"
+    if isinstance(value, (list, tuple)):
+        return "[" + ", ".join(_flow(item) for item in value) + "]"
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, float) and value.is_integer():
+        return str(int(value))
+    return str(value)
+
+
+def describe_when(when: Mapping[str, Any]) -> str:
+    """A ``when:`` mapping as YAML flow text: ``{temperature: {low: 0, high: 50}}``."""
+    return _flow(dict(when))
+
+
+def describe_values(values: Mapping[str, Any]) -> str:
+    """Condition values as ``temperature=150, load=0.5``; ``no conditions`` when empty."""
+    if not values:
+        return "no conditions"
+    return ", ".join(f"{name}={_flow(value)}" for name, value in values.items())
+
+
 def _decimal(value: float | int, unit: str, name: str, names: NamesAndUnits) -> Decimal:
     """*value* as an exact Decimal in the standard unit of dimension *name*."""
     number = Decimal(str(value))

@@ -47,7 +47,7 @@ from testerkit.execution._state import (
     resolve_session_id,
 )
 from testerkit.execution.run_scope import _auto_traceability, _resolve_measurement_limit
-from testerkit.execution.sidecar import resolve_limit_config
+from testerkit.execution.sidecar import resolve_characteristic_limit, resolve_limit_config
 from testerkit.execution.vectors import Vector, expand_vectors
 from testerkit.execution.verify import _perform_measure, _perform_verify
 from testerkit.models.test_config import Limit, MeasurementLimitConfig, PromptConfig, RetryConfig
@@ -1385,9 +1385,9 @@ class TestHarness:
                 if isinstance(vl, dict):
                     # Try as MeasurementLimitConfig first, then direct Limit
                     config = MeasurementLimitConfig.model_validate(vl)
-                    return self._resolve_limit_config(config)
+                    return self._resolve_limit_config(config, name)
                 if isinstance(vl, MeasurementLimitConfig):
-                    return self._resolve_limit_config(vl)
+                    return self._resolve_limit_config(vl, name)
 
         # Check test-level explicit limits
         if name in self._limits:
@@ -1399,30 +1399,25 @@ class TestHarness:
 
             # MeasurementLimitConfig - resolve based on type
             if isinstance(limit_config, MeasurementLimitConfig):
-                result = self._resolve_limit_config(limit_config)
+                result = self._resolve_limit_config(limit_config, name)
                 if result is not None:
                     return result
 
         # Try PartContext direct lookup (measurement name = characteristic ID)
-        if self._part_context:
-            try:
-                conditions = {}
-                if self._current_vector:
-                    conditions = self._current_vector.params()
+        return resolve_characteristic_limit(
+            self._part_context,
+            name,
+            self._current_vector.params() if self._current_vector else {},
+        )
 
-                return self._part_context.get_limit(name, **conditions)
-            except (KeyError, ValueError):
-                pass  # No matching characteristic
-
-        return None
-
-    def _resolve_limit_config(self, config: MeasurementLimitConfig) -> Limit | None:
+    def _resolve_limit_config(self, config: MeasurementLimitConfig, name: str) -> Limit | None:
         """Resolve a MeasurementLimitConfig to a Limit with the shared resolver."""
         return resolve_limit_config(
             config,
             spec_ctx=self._part_context,
             params=self._current_vector.params() if self._current_vector else {},
             context=self.context,
+            name=name,
         )
 
     def measure(

@@ -92,7 +92,7 @@ class TestDeriveLimit:
 
     def test_limit_no_matching_condition(self, voltage_characteristic):
         """Test that missing condition raises ValueError."""
-        with pytest.raises(ValueError, match="No spec band matches"):
+        with pytest.raises(ValueError, match="has no spec band at temperature=-40, load=0.5"):
             derive_limit(
                 voltage_characteristic,
                 conditions={"temperature": -40, "load": 0.5},

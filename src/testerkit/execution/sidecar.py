@@ -31,8 +31,8 @@ from testerkit.execution._state import (
     get_active_vector_params,
     get_current_context,
 )
-from testerkit.execution.limits import _apply_guardband, evaluate_callable_limit
-from testerkit.models.capability import select_band
+from testerkit.execution.limits import _apply_guardband, band_gap_error, evaluate_callable_limit
+from testerkit.models.capability import describe_values, describe_when, select_band
 from testerkit.models.config_problem import config_error_from_validation
 from testerkit.models.enums import Comparator
 from testerkit.models.test_config import (
@@ -169,30 +169,18 @@ def merged_test_entry(
     return out
 
 
-def _tolerance_limit(
+def _window_limit(
     cfg: MeasurementLimitConfig,
-    char_id: str,
+    nominal: float,
     *,
-    spec_ctx: Any,
-    params: Mapping[str, Any],
-    guardband_pct: float,
-) -> Limit | None:
-    """Derive nominal +/- tolerance from the characteristic's band at ``params``.
+    unit: str,
+    characteristic: str | None,
+    spec_ref: str | None,
+) -> Limit:
+    """``nominal`` +/- the entry's tolerance, guardbanded by the entry's own ``guardband_pct``.
 
-    A one-sided comparator keeps only its own edge of the derived window.
+    A one-sided comparator keeps only its own edge of the window.
     """
-    char = spec_ctx.part.characteristics.get(char_id)
-    if char is None:
-        return None
-    band = char.get_spec_at(dict(params))
-    if band is None:
-        raise ConfigError(
-            problem=f"no spec band of characteristic {char_id!r} holds the values {dict(params)}",
-            fix="add a band whose `when:` covers them to the part",
-        )
-    if not isinstance(band.value, (int, float)):
-        return None
-    nominal = float(band.value)
     if cfg.tolerance_pct is not None:
         delta = abs(nominal) * cfg.tolerance_pct / 100.0
     else:
@@ -205,16 +193,88 @@ def _tolerance_limit(
         low = None
     elif comparator in (Comparator.GT, Comparator.GE):
         high = None
-    low, high = _apply_guardband(low, high, guardband_pct, comparator.value)
+    low, high = _apply_guardband(low, high, cfg.guardband_pct or 0.0, comparator.value)
     return Limit(
         low=low,
         high=high,
         nominal=nominal,
+        unit=unit,
+        characteristic=characteristic,
+        spec_ref=spec_ref,
+        comparator=comparator,
+    )
+
+
+def _part_characteristic(spec_ctx: Any, char_id: str) -> Any:
+    """The part's characteristic ``char_id``; a name the part lacks is a ``ConfigError``."""
+    char = spec_ctx.part.characteristics.get(char_id)
+    if char is None:
+        available = ", ".join(sorted(spec_ctx.part.characteristics)) or "none"
+        raise ConfigError(
+            problem=f"characteristic {char_id!r} is not on part {spec_ctx.part.id!r}",
+            fix=f"use one of the part's characteristics: {available}",
+        )
+    return char
+
+
+def _tolerance_limit(
+    cfg: MeasurementLimitConfig,
+    char_id: str,
+    *,
+    spec_ctx: Any,
+    params: Mapping[str, Any],
+) -> Limit:
+    """Derive nominal +/- tolerance from the characteristic's band at ``params``."""
+    char = _part_characteristic(spec_ctx, char_id)
+    band = char.get_spec_at(dict(params))
+    if band is None:
+        raise band_gap_error(char, dict(params), char_id=char_id, part_id=spec_ctx.part.id)
+    if not isinstance(band.value, (int, float)):
+        raise ConfigError(
+            problem=f"the spec band of characteristic {char_id!r} states no numeric `value`, "
+            "so a tolerance has nothing to apply to",
+            fix="give the band a `value:`, or state `nominal` on the limit",
+        )
+    return _window_limit(
+        cfg,
+        float(band.value),
         unit=cfg.unit or char.unit or "",
         characteristic=char_id,
         spec_ref=char_id,
-        comparator=comparator,
     )
+
+
+def resolve_characteristic_limit(
+    spec_ctx: Any, name: str, params: Mapping[str, Any]
+) -> Limit | None:
+    """The limit of the part characteristic called ``name`` at ``params``.
+
+    The fallback for a measurement with no limit entry of its own, used by the
+    pytest path and by ``TestHarness``. ``None`` when no part is loaded or the
+    part has no characteristic of that name; a band gap is a ``ConfigError``.
+    """
+    if spec_ctx is None or name not in spec_ctx.part.characteristics:
+        return None
+    return spec_ctx.get_limit(name, **dict(params))
+
+
+def _inherit(parent: MeasurementLimitConfig, row: MeasurementLimitConfig) -> MeasurementLimitConfig:
+    """A band row states only what differs: it inherits the entry's fields it leaves out.
+
+    ``characteristic``, ``unit``, ``comparator`` and the tolerance come from the
+    entry. A row that states its own ``low`` / ``high`` or ``callable`` is a
+    different shape and does not inherit the tolerance.
+    """
+    update: dict[str, Any] = {}
+    for field in ("characteristic", "unit", "comparator"):
+        if getattr(row, field) is None and getattr(parent, field) is not None:
+            update[field] = getattr(parent, field)
+    states_other_shape = any(value is not None for value in (row.low, row.high, row.callable))
+    states_tolerance = row.tolerance_pct is not None or row.tolerance_abs is not None
+    if not states_other_shape and not states_tolerance:
+        update["tolerance_pct"] = parent.tolerance_pct
+        update["tolerance_abs"] = parent.tolerance_abs
+    return row.model_copy(update=update) if update else row
 
 
 def _resolve_single(
@@ -227,51 +287,64 @@ def _resolve_single(
 ) -> Limit | None:
     """Resolve one :class:`MeasurementLimitConfig` (no band recursion) to a concrete :class:`Limit`.
 
-    What the entry states wins (Y79):
+    What the entry states wins (Y22, Y79):
 
-    * Direct ``low`` / ``high`` / ``nominal`` → exactly those values; the
+    * ``low`` / ``high`` → exactly those values (with the comparator); the
       test-wide characteristic is not consulted.
-    * ``characteristic:`` (or, for an entry stating no bound and no
-      ``callable:``, the test-wide one) + ``tolerance_pct`` / ``tolerance_abs``
-      → a window derived from the part characteristic's nominal at the active
-      vector params.
+    * ``nominal`` + ``tolerance_pct`` / ``tolerance_abs`` → a window around
+      that nominal.
+    * ``nominal`` alone → judged as stated (``EQ``).
+    * ``characteristic:`` (or, for an entry stating none of the above and no
+      ``callable:``, the test-wide one) + ``tolerance_*`` → a window around the
+      part characteristic's nominal at the active vector params.
     * ``characteristic:`` alone → the characteristic's spec band on the part.
     * ``callable:`` → the :class:`Limit` the callable returns.
-    * Anything else → ``None`` so the measurement records unchecked.
+    * Without a part loaded, a part-derived entry or an entry with no policy →
+      ``None`` so the measurement records unchecked.
 
-    The entry's own ``guardband_pct`` tightens whatever it resolves to; a derived
-    limit without one falls back to the part context's own default.
+    With a part loaded, a ``characteristic:`` the part lacks, a band gap, a band
+    without a numeric value, and a tolerance with nothing to apply to are each a
+    :class:`ConfigError` of their own.
+
+    The entry's own ``guardband_pct`` tightens whatever it resolves to.
     """
-    states_bound = cfg.low is not None or cfg.high is not None or cfg.nominal is not None
-    char_id = cfg.characteristic or (None if states_bound or cfg.callable else test_char)
-    derived_guardband = (
-        cfg.guardband_pct
-        if cfg.guardband_pct is not None
-        else (spec_ctx.default_guardband_pct if spec_ctx is not None else 0.0)
-    )
+    states_edge = cfg.low is not None or cfg.high is not None
+    states_own = states_edge or cfg.nominal is not None
+    states_tolerance = cfg.tolerance_pct is not None or cfg.tolerance_abs is not None
+    char_id = cfg.characteristic or (None if states_own or cfg.callable else test_char)
 
-    if states_bound:
+    if states_edge or (cfg.nominal is not None and not states_tolerance):
         limit = cfg.to_limit()
-    elif char_id is not None and (cfg.tolerance_pct is not None or cfg.tolerance_abs is not None):
+    elif cfg.nominal is not None:
+        return _window_limit(
+            cfg,
+            cfg.nominal,
+            unit=cfg.unit or "",
+            characteristic=cfg.characteristic,
+            spec_ref=cfg.spec_ref,
+        )
+    elif char_id is not None and states_tolerance:
         if spec_ctx is None:
             return None
-        return _tolerance_limit(
-            cfg, char_id, spec_ctx=spec_ctx, params=params, guardband_pct=derived_guardband
-        )
+        return _tolerance_limit(cfg, char_id, spec_ctx=spec_ctx, params=params)
     elif char_id is not None:
         if spec_ctx is None:
             return None
-        try:
-            return spec_ctx.get_limit(
-                char_id,
-                guardband_pct=derived_guardband,
-                comparator=cfg.comparator,
-                **dict(params),
-            )
-        except KeyError:
-            return None
+        _part_characteristic(spec_ctx, char_id)
+        return spec_ctx.get_limit(
+            char_id,
+            guardband_pct=cfg.guardband_pct or 0.0,
+            comparator=cfg.comparator,
+            **dict(params),
+        )
     elif cfg.callable:
         limit = evaluate_callable_limit(cfg.callable, context)
+    elif states_tolerance and spec_ctx is not None:
+        raise ConfigError(
+            problem="the limit states a tolerance but no `nominal` and no `characteristic:`",
+            fix="state `nominal`, name a `characteristic:`, or mark the test with "
+            "`testerkit_characteristics`",
+        )
     else:
         return None
 
@@ -288,6 +361,7 @@ def resolve_limit_config(
     params: Mapping[str, Any],
     test_char: str | None = None,
     context: Any = None,
+    name: str | None = None,
 ) -> Limit | None:
     """Resolve one measurement's limit entry against explicit state.
 
@@ -305,16 +379,25 @@ def resolve_limit_config(
     band = select_band(cfg.bands, dict(params)) if cfg.bands else None
     if band is not None:
         return _resolve_single(
-            band, spec_ctx=spec_ctx, params=params, test_char=test_char, context=context
+            _inherit(cfg, band),
+            spec_ctx=spec_ctx,
+            params=params,
+            test_char=test_char,
+            context=context,
         )
 
     fallback = _resolve_single(
         cfg, spec_ctx=spec_ctx, params=params, test_char=test_char, context=context
     )
     if fallback is None and cfg.bands and not cfg.has_direct_policy():
+        applies = ", ".join(describe_when(row.when) for row in cfg.bands)
         raise ConfigError(
-            problem=f"no limit band holds the values {dict(params)}",
-            fix="add a band whose `when:` covers them, or give the limit its own low/high",
+            field=f"limits.{name}.bands" if name else "bands",
+            problem=(
+                f"{'measurement ' + repr(name) + ': ' if name else ''}no limit band holds "
+                f"{describe_values(params)}; the bands apply when: {applies}"
+            ),
+            fix="add a band whose `when:` covers these values, or give the limit its own low/high",
         )
     return fallback
 
@@ -323,6 +406,7 @@ def resolve_limit(
     cfg: MeasurementLimitConfig,
     *,
     test_char: str | None = None,
+    name: str | None = None,
 ) -> Limit | None:
     """Resolve one measurement's limit against the active pytest state.
 
@@ -335,4 +419,5 @@ def resolve_limit(
         params=get_active_vector_params(),
         test_char=test_char,
         context=get_current_context(),
+        name=name,
     )

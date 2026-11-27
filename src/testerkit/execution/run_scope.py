@@ -41,6 +41,7 @@ from testerkit.execution._state import (
     get_active_connection,
     get_active_limits,
     get_active_part_context,
+    get_active_vector_params,
     get_current_context,
     get_current_site_index,
     get_current_site_name,
@@ -51,7 +52,7 @@ from testerkit.execution._state import (
     reset_current_step,
     reset_current_vector,
 )
-from testerkit.execution.sidecar import resolve_limit
+from testerkit.execution.sidecar import resolve_characteristic_limit, resolve_limit
 from testerkit.models.test_config import Limit, coerce_limit
 
 if TYPE_CHECKING:
@@ -239,18 +240,11 @@ def _resolve_measurement_limit(
     cfg = get_active_limits().get(name)
     if cfg is not None:
         # cfg is a MeasurementLimitConfig — resolve against active state
-        # (vector params, spec context, profile guardband) at measurement
+        # (vector params, spec context) at measurement
         # time, including band matching with sibling-as-catch-all fallback.
-        return resolve_limit(cfg, test_char=get_active_characteristic())
+        return resolve_limit(cfg, test_char=get_active_characteristic(), name=name)
 
-    spec = get_active_part_context()
-    if spec is not None:
-        try:
-            return spec.get_limit(name)
-        except KeyError:
-            return None
-
-    return None
+    return resolve_characteristic_limit(get_active_part_context(), name, get_active_vector_params())
 
 
 def instrument_cal_fields(rec: InstrumentRecord) -> dict[str, Any]:

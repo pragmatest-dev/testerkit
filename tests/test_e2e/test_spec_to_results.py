@@ -57,17 +57,16 @@ class TestPartContext:
 
     def test_get_limit_with_guardband_tightens_range(self):
         """Guardband should tighten the limit range."""
-        spec_no_gb = PartContext.from_file(SPEC_PATH, guardband_pct=0.0)
-        spec_with_gb = PartContext.from_file(SPEC_PATH, guardband_pct=10.0)
+        spec = PartContext.from_file(SPEC_PATH)
 
         # Find a characteristic with specs that produce a range (value + accuracy)
-        char_id, conditions = _find_testable_characteristic(spec_no_gb)
+        char_id, conditions = _find_testable_characteristic(spec)
 
         if char_id is None:
             pytest.fail("No characteristic with tolerance-based limits found")
 
-        limit_no_gb = spec_no_gb.get_limit(char_id, **conditions)
-        limit_with_gb = spec_with_gb.get_limit(char_id, **conditions)
+        limit_no_gb = spec.get_limit(char_id, guardband_pct=0.0, **conditions)
+        limit_with_gb = spec.get_limit(char_id, guardband_pct=10.0, **conditions)
 
         # Guardband should tighten: low increases, high decreases
         if limit_no_gb.low is not None and limit_with_gb.low is not None:
@@ -166,7 +165,11 @@ class TestHarnessSpecIntegration:
             pytest.fail("No characteristic with uut_pin found")
 
         expected_pin_info = spec.get_pin_info(char_id)
-        harness = TestHarness(step_name="test_pin", part_context=spec)
+        # The characteristic's bands apply at its own conditions; a vector that supplies them.
+        conditions = dict(spec.part.characteristics[char_id].bands[0].when)
+        harness = TestHarness(
+            step_name="test_pin", part_context=spec, config={"vectors": [conditions]}
+        )
 
         with harness.step():
             for vector in harness.vectors:

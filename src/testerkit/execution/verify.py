@@ -163,7 +163,7 @@ class _LimitsMapping(Mapping[str, Limit]):
         from testerkit.execution.sidecar import resolve_limit
 
         cfg = self._configs[key]
-        resolved = resolve_limit(cfg, test_char=get_active_characteristic())
+        resolved = resolve_limit(cfg, test_char=get_active_characteristic(), name=key)
         if resolved is None:
             raise KeyError(key)
         return resolved

@@ -9,10 +9,33 @@ import importlib
 from typing import Any
 
 from testerkit.config_errors import ConfigError
-from testerkit.models.capability import SpecBand
+from testerkit.models.capability import SpecBand, describe_values, describe_when
 from testerkit.models.enums import Comparator
 from testerkit.models.part import PartCharacteristic
 from testerkit.models.test_config import Limit
+
+
+def band_gap_error(
+    char: PartCharacteristic,
+    params: dict[str, Any],
+    *,
+    char_id: str | None,
+    part_id: str | None,
+) -> ConfigError:
+    """The error for a characteristic none of whose bands holds ``params``."""
+    where = f"characteristic {char_id!r}" if char_id else "the characteristic"
+    if part_id:
+        where += f" of part {part_id!r}"
+    applies = ", ".join(describe_when(s.when) for s in char.bands) or "no bands"
+    return ConfigError(
+        field=f"characteristics.{char_id}.bands" if char_id else "bands",
+        problem=(
+            f"{where} has no spec band at {describe_values(params)}; "
+            f"its bands apply when: {applies}"
+        ),
+        fix="add a band whose `when:` covers these values to the part, or make the "
+        "test supply them as params",
+    )
 
 
 def derive_limit(
@@ -23,6 +46,7 @@ def derive_limit(
     limit_low: float | None = None,
     limit_high: float | None = None,
     char_id: str | None = None,
+    part_id: str | None = None,
 ) -> Limit:
     """Derive test limit from characteristic at given conditions.
 
@@ -40,6 +64,7 @@ def derive_limit(
         limit_low: Explicit low limit override.
         limit_high: Explicit high limit override.
         char_id: Optional characteristic ID for characteristic traceability.
+        part_id: Optional part id (its file name), named in a band-gap error.
 
     Returns:
         A Limit object with derived low/high bounds and characteristic.
@@ -52,12 +77,7 @@ def derive_limit(
     # Find matching spec band
     band = char.get_spec_at(params)
     if band is None:
-        cond_str = ", ".join(f"{k}={v}" for k, v in params.items())
-        avail = [dict(s.when) for s in char.bands]
-        raise ConfigError(
-            problem=f"No spec band matches: {cond_str}. Available when clauses: {avail}",
-            fix="add a band whose `when:` covers these conditions to the part characteristic",
-        )
+        raise band_gap_error(char, params, char_id=char_id, part_id=part_id)
 
     # Calculate spec bounds from SpecBand
     spec_low, spec_high = _calculate_bounds(band, comparator, limit_low, limit_high)
