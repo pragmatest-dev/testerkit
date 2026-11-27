@@ -27,7 +27,7 @@ import pyarrow as pa
 reader = ipc.open_stream(pa.OSFile("data/channels/2026-06-01/psu.voltage_a1b2c3d4.arrow", "rb"))
 table = reader.read_all()
 print(table.schema)
-print(table.to_pandas())
+print(table)
 ```
 
 To query several segments with SQL, read them with PyArrow and register the table with DuckDB:

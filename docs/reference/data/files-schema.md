@@ -57,7 +57,7 @@ Each artifact's sidecar is a JSON file named `{filename}.meta.json`, written ato
 | `attributes` | object | User-supplied metadata bag. Keys and values are arbitrary. Empty object `{}` when no attributes were passed. |
 | `instrument_role` | string | Station-config instrument role that produced the artifact (e.g. `"scope"`, `"psu"`). Empty string unless the caller passes `instrument_role` to `FileStore.write`; no built-in write path fills it today. |
 | `instrument_resource_name` | string | VISA or network resource string for the instrument paired with `instrument_role`. Empty string unless the caller passes `resource=` to `FileStore.write`; no built-in write path fills it today. |
-| `run_id` | string or null | UUID of the run that produced this artifact. `null` for writes outside a run, and also for many writes inside a run (blobs routed from `observe`, the reference saver, and observer blob writes); only `testerkit.files.write` and `FileStore.open_stream` pass it. Persisted so the catalog can filter by run and a daemon restart can rebuild its index from sidecars alone. |
+| `run_id` | string or null | UUID of the run that produced this artifact. `null` for writes outside a run, and also for many writes inside a run (blobs routed from `observe`, the reference saver, and observer blob writes); only `testerkit.files.write` and `testerkit.files.stream` pass it. Persisted so the catalog can filter by run and a daemon restart can rebuild its index from sidecars alone. |
 
 Example sidecar:
 
@@ -83,7 +83,7 @@ Example sidecar:
 
 ## MIME convention
 
-The MIME type in the sidecar follows the TesterKit serialization table. Each value type maps to a fixed MIME:
+For a value written in one call, the MIME type in the sidecar follows the TesterKit serialization table:
 
 | Python type | Extension | MIME |
 |-------------|-----------|------|
@@ -98,7 +98,7 @@ The MIME type in the sidecar follows the TesterKit serialization table. Each val
 | `pyarrow.Table` | `.arrow` | `application/vnd.apache.arrow.stream` |
 | Fallback (pickle) | `.pkl` | `application/x-python-pickle` |
 
-Without numpy installed, `Waveform`, `XYData`, and `numpy.ndarray` values are written as `.json` with MIME `application/json`.
+A streamed file (`testerkit.files.stream`) takes its extension and MIME from its stream format instead: raw `.bin` `application/octet-stream`, jsonl `.jsonl` `application/x-ndjson`, tdms `.tdms` `application/vnd.ni.tdms`, h5 `.h5` `application/x-hdf5`.
 
 An object that implements `testerkit_serialize(dest)` writes its own file, and its `testerkit_extension` (default `.bin`) and `testerkit_mime` (default `application/octet-stream`) set the extension and MIME. Types registered with `register_serializer` are matched next, ahead of the built-in table and the pickle fallback; both take precedence over the table above.
 
