@@ -74,7 +74,7 @@ pins:
     type: signal
 ```
 
-`designator` is required; `net`, `type` and `description` are optional. The old pin keys `name:` and `role:` are errors that name the replacement (`designator`, `type`).
+`designator` is required; `net`, `type` and `description` are optional.
 
 ### Pin Types
 
@@ -172,7 +172,7 @@ How bands are read:
   parts/overlap.yaml: characteristics.output_voltage.bands[1]: bands[0] and bands[1] overlap on temperature but neither lies inside the other
     Fix: make one row's conditions fall wholly inside the other's, or change an edge so the rows do not overlap
   ```
-- **A `when:` name must be a known dimension.** The names and units TesterKit ships are listed in the [configuration reference](../../reference/configuration.md); add your own under `dimensions:` in `testerkit.yaml`.
+- **A `when:` name is any name.** The names and units TesterKit ships are listed in the [configuration reference](../../reference/configuration.md); a name you add under `dimensions:` in `testerkit.yaml` gets its standard unit, and any other name is used as written. A name close to a shipped one (`tempurature`) loads with a warning that names the shipped spelling. Values a test sweeps for a known dimension are read in its standard unit.
 - **A gap is an error at run time.** A value that falls in no band errors the step (unless the test's own limit supplies `low`/`high` to fall back on); it never runs with no limit.
 
 ### Accuracy Options
@@ -254,8 +254,8 @@ part:  example_part   (the only part definition)
 
 The order is:
 
-1. `--uut-part-number <number>` (with `--uut-revision <rev>` when part files differ by revision) selects the file whose `part_number` matches. The number matches without regard to case; a file that sets `revision:` serves only that revision, a file without one serves every revision.
-2. Otherwise the project's only part file.
+1. `--uut-part-number <number>` (with `--uut-revision <rev>` when part files differ by revision) selects the file whose `part_number` matches. The number matches without regard to case. A file that sets `revision:` serves only that revision; a file without one serves every revision. When both a file stating the revision and a file serving every revision match, the file stating it wins.
+2. Otherwise the project's only part file. With `--uut-revision` and no number, that file must not state a different revision.
 3. Several part files and no flag is an error that lists the part numbers:
 
    ```text
@@ -263,7 +263,7 @@ The order is:
      Fix: pass --uut-part-number <number> (and --uut-revision <rev>)
    ```
 
-A number no file claims is also an error, listing the numbers found. Two files claiming one part number and revision is an error naming both. The old `--part` option is gone and says so: `--part was removed; use --uut-part-number <number> (and --uut-revision <rev>)`.
+A number no file claims is also an error, listing the numbers found. A number whose files state several revisions, with no `--uut-revision`, is an error that lists them and names `--uut-revision` as the fix; a revision none of them serves is an error that names the part number and the revisions found. Two files claiming one part number and revision is an error naming both.
 
 ## Variant Inheritance
 
@@ -290,7 +290,7 @@ characteristics:
 ```
 
 Inheritance rules:
-- **Header fields** (`name`, `description`, `revision`, `part_number`, `datasheet`, `schematic`, `driver`) — inherited when absent in the variant. Give each variant its own `part_number` (or `revision:`): a variant that inherits its base's number claims the same number, and selecting that number is an error naming both files.
+- **Header fields** (`name`, `description`, `revision`, `part_number`, `datasheet`, `schematic`, `driver`) — inherited when absent in the variant. A variant that inherits its base's `part_number` is chosen with `--uut-part-number` and `--uut-revision`, so give it its own `revision:` (or its own `part_number`).
 - **Entries** (`pins`, `characteristics`, `signal_groups`) — merge by name: an entry the variant names replaces the inherited entry whole, a new name is added, and `name: null` removes an inherited entry.
 - Any other key the variant states replaces the base's whole.
 - The id (the variant's file name) always comes from the variant.

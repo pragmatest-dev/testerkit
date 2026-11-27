@@ -240,12 +240,11 @@ Typed accessors over the YAML / CLI that shaped this run. Each one resolves to i
 Returns the active `PartDefinition` loaded from `parts/*.yaml` (identity, pins, characteristics), or `None` if the project has no `parts/` directory. A `--uut-part-number` that matches no part and a `parts/` directory with several files and no selector each stop the run with a `UsageError`. For derived limits use the `limits` fixture or `context.get_limit(name)`.
 
 Resolution chain (first match wins):
-1. `--uut-part-number <pn>` (with `--uut-revision <rev>`) — match against `part_number:` across `parts/*.yaml`, without regard to case; a part file without `part_number:` answers to its file name.
-2. Single-file fallback when `parts/` holds exactly one part file. With several part files and no `--uut-part-number`, the run stops with `ERROR: part: 2 part definitions found (example_part, power_board) and nothing selects one` and the fix `pass --uut-part-number <number> (and --uut-revision <rev>)`.
+1. `--uut-part-number <pn>` (with `--uut-revision <rev>`) — match against `part_number:` across `parts/*.yaml`, without regard to case; a part file without `part_number:` answers to its file name. A file that states `revision:` serves only that revision and wins over a file with no `revision:` for it. A number whose files state several revisions, with no `--uut-revision`, stops the run with the fix `pass --uut-revision <rev> to choose one`; a revision no file serves stops it naming the revisions found.
+2. Single-file fallback when `parts/` holds exactly one part file (with `--uut-revision`, that file must not state a different revision). With several part files and no `--uut-part-number`, the run stops with `ERROR: part: 2 part definitions found (example_part, power_board) and nothing selects one` and the fix `pass --uut-part-number <number> (and --uut-revision <rev>)`.
 3. `None` when there is no `parts/` directory.
 
-The session header names the choice: `part:  example_part   (the only part definition)`. The old `--part` option is gone and stops the run with `--part was removed; use --uut-part-number <number> (and --uut-revision <rev>)`.
-
+The session header names the choice: `part:  example_part   (the only part definition)`.
 ```python
 def test_spec(part, context, dmm, verify):
     if part:

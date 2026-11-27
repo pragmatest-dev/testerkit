@@ -898,10 +898,12 @@ def _extract_addoption_calls(func: ast.FunctionDef) -> list[dict[str, Any]]:
             "help": None,
             "dest": None,
         }
+        hidden = False
         for kw in node.keywords:
             if kw.arg is None:
                 continue
             if kw.arg == "help":
+                hidden = isinstance(kw.value, ast.Attribute) and kw.value.attr == "SUPPRESS"
                 entry["help"] = _ast_str(kw.value)
             elif kw.arg == "action":
                 entry["action"] = _ast_str(kw.value)
@@ -914,7 +916,8 @@ def _extract_addoption_calls(func: ast.FunctionDef) -> list[dict[str, Any]]:
                     entry["default"] = v.value
                 else:
                     entry["default"] = "*dynamic*"
-        out.append(entry)
+        if not hidden:
+            out.append(entry)
     return out
 
 

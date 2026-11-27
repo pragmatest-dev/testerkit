@@ -288,7 +288,7 @@ conditions:
     range: {low: 3, high: 300000, unit: Hz}
 ```
 
-The `when:` keys reference the flat union of `signals`, `conditions`, and `controls` on the parent capability — any sibling dimension name is valid — or any other known condition name. Multiple keys are ANDed (all must match). A bound is `{low, high, comparator, unit}` and includes both ends unless `comparator` says otherwise; bands that overlap must be nested, so rows that meet at an edge (5 Hz above) end the first with `comparator: GELT`. When no band matches, the top-level accuracy/resolution applies as a default.
+The `when:` keys reference the flat union of `signals`, `conditions`, and `controls` on the parent capability — any sibling dimension name is valid — or any other condition name. Multiple keys are ANDed (all must match). A bound is `{low, high, comparator, unit}` and includes both ends unless `comparator` says otherwise; bands that overlap must be nested, so rows that meet at an edge (5 Hz above) end the first with `comparator: GELT`. Matching reads a requirement's values in each dimension's standard unit, so a requirement written in `kHz` matches a band written in `Hz`. When no band matches, the top-level accuracy/resolution applies as a default.
 
 ### Canonical condition keys
 

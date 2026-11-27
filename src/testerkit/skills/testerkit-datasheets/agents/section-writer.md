@@ -37,7 +37,7 @@ For each inventory row, ask: **"What is this quantity DOING here?"**
 | **Signal** | Remove it and the capability makes no sense | `signals.X.range` + `accuracy` + `resolution` |
 | **Condition** | Affects accuracy of a sibling signal | `conditions.X.range` |
 | **Control** | User can set this value | `controls.X` (options or range) |
-| **Attribute** | Fixed hardware fact | `attributes.X` (scalar: `value` + `unit`, or min/high: `range`) |
+| **Attribute** | Fixed hardware fact | `attributes.X` (scalar: `value` + `unit`, or low/high: `range`) |
 
 ### Placement Rules
 

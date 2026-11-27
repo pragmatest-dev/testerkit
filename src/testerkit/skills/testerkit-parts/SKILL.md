@@ -73,7 +73,8 @@ pytest --uut-part-number DEMO-BUCK-3V3 --uut-revision B
 Resolution order (first match wins): `--uut-part-number <number>` (matched
 case-insensitively against `part_number:`, which defaults to the file name;
 `--uut-revision` narrows it, and a file with `revision:` serves only that
-revision) → the single file in `parts/` if there's exactly one → no active
+revision and wins over a file with none; several revisions and no
+`--uut-revision` is an error) → the single file in `parts/` if there's exactly one → no active
 part (bringup tier). Two or more `parts/*.yaml` files with neither flag set is
 an error listing the part numbers. The session header shows
 `part:  <name>   (<why>)`.
@@ -122,13 +123,14 @@ testerkit_project(action="save", type="part", id="buck_3v3", content={...}, proj
   validation immediately — both are required, no defaults.
 - A characteristic with no physical interface (`pin`/`pins`/`net`/
   `signal_group`) fails validation at load, not at test time.
-- A `when:` key must be a known condition name (shipped, or added under
-  `dimensions:` in `testerkit.yaml`); an unknown one fails at load and names the
-  closest. A bound is `{low, high, comparator, unit}` — `min` / `max` are errors.
-  On an instrument capability a key may instead be a sibling
-  `signals`/`conditions`/`controls` name.
-- Pins take `designator` (required), `net`, `type`; `name:` / `role:` on a pin
-  are errors. `unit:` is checked against the shipped and project units.
+- A `when:` key may be any name: a shipped or project dimension (added under
+  `dimensions:` in `testerkit.yaml`) gets its standard unit, and a name close to
+  a shipped one warns with the shipped spelling. A bound is
+  `{low, high, comparator, unit}`. Values a test sweeps for a known dimension
+  are read in its standard unit. On an instrument capability a key may instead
+  be a sibling `signals`/`conditions`/`controls` name.
+- Pins take `designator` (required), `net`, `type`. `unit:` is checked against
+  the shipped and project units.
 
 ## Deeper
 Read the docs:

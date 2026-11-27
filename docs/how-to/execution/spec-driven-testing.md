@@ -2,7 +2,7 @@
 
 Derive test limits and [traceability](traceability.md) from the [part specification](../../concepts/configuration/parts.md). The `verify` fixture resolves the limit, UUT pin, and spec reference automatically from the active part (loaded from `parts/*.yaml`; the `part` fixture exposes that [`PartDefinition`](../../concepts/configuration/parts.md)) — you just call `verify(name, value)`.
 
-> **Prerequisites.** A `parts/<id>.yaml` file with at least one characteristic (see [tutorial step 6](../../tutorial/06-specifications.md)). The part is chosen once per run: pass `--uut-part-number=<number>` (the file's `part_number:`, or its file name when it sets none), (with `--uut-revision` when part files differ by revision), or leave it out when there is exactly one part file in `parts/`. The session header says which part was used and why. Limits also flow from sidecar YAML / markers / profiles — this page focuses on the part-spec path.
+> **Prerequisites.** A `parts/<id>.yaml` file with at least one characteristic (see [tutorial step 6](../../tutorial/06-specifications.md)). The part is chosen once per run: pass `--uut-part-number=<number>` (the file's `part_number:`, or its file name when it sets none; add `--uut-revision` when part files differ by revision), or leave it out when there is exactly one part file in `parts/`. The session header says which part was used and why. Limits also flow from sidecar YAML / markers / profiles — this page focuses on the part-spec path.
 
 ## The workflow
 
@@ -47,7 +47,7 @@ def test_output_voltage(dmm, verify):
 
 ## Condition-indexed example — when accuracy varies with operating point
 
-When a characteristic's bands have `when:` clauses (different accuracy bands per temperature / load / etc.), a bare `verify("name", value)` can't choose between them — it doesn't see your active conditions. To match on temperature, load, or any other condition, point the measurement at its spec characteristic with `@pytest.mark.testerkit_limits` (or a sidecar) using `characteristic:` (see [Condition matching](#condition-matching)):
+When a characteristic's bands have `when:` clauses (different accuracy bands per temperature / load / etc.), `verify("name", value)` picks the band whose `when:` holds for the test's active conditions (its `parametrize` or sweep values). When the measurement's name differs from the characteristic's, point it at the characteristic with `@pytest.mark.testerkit_limits` (or a sidecar) using `characteristic:` (see [Condition matching](#condition-matching)):
 
 ```yaml
 # parts/power_board.yaml
@@ -79,7 +79,7 @@ def test_output_voltage(temperature, load, dmm, verify, chamber, eload):
     verify("output_voltage", dmm.measure_dc_voltage())
 ```
 
-The parametrize cases are paired `(25, 0.5)` and `(85, 1.0)`, not crossed. A crossed `{25,85} × {0.5,1.0}` would produce `(25, 1.0)`, which matches no declared band, and the step stops with a `ConfigError` that begins `No spec band matches` and lists the conditions and the available `when:` clauses. Cover only the condition combinations your spec declares bands for.
+The parametrize cases are paired `(25, 0.5)` and `(85, 1.0)`, not crossed. A crossed `{25,85} × {0.5,1.0}` would produce `(25, 1.0)`, which matches no declared band, and the step stops with a `ConfigError` that names the characteristic and part, the conditions (`temperature=25, load=1`) and the `when:` clauses its bands apply at. Cover only the condition combinations your spec declares bands for.
 
 `spec_ref` on the recorded row reflects the matched band's conditions in **alphabetical order by key**:
 
@@ -126,7 +126,7 @@ limits:
 
 When the limit is pointed at a characteristic through `@pytest.mark.testerkit_limits(<name>={"characteristic": "<char_id>"})` (or a sidecar), TesterKit reads your active sweep conditions and uses the band whose `when:` clauses all hold. Bands may overlap only when one lies wholly inside the other, and the innermost wins, so the order of the list does not matter. Drive different conditions by adding `parametrize` / `testerkit_sweeps` axes, not by passing condition kwargs to `verify`.
 
-A bare `verify` against a characteristic that has per-condition bands has no conditions to match and stops the step with a `ConfigError` (`No spec band matches`) — point it at the characteristic through `testerkit_limits` so the conditions are available. The minimal example above works without this only because its single band has no conditions.
+A bare `verify("output_voltage", value)` whose name is a characteristic of the part reads the same conditions. A test that sets no condition the bands need stops the step with a `ConfigError` naming the characteristic and the conditions it saw. Sweep values for a known dimension are read in its standard unit (`degC` for `temperature`, `A` for `load`).
 
 ## What ends up in the parquet row
 

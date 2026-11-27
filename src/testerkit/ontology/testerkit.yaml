@@ -504,8 +504,9 @@ concepts:
     category: primitive
     summary: >
       Per-measurement limit policy — direct, characteristic-derived,
-      banded, or callable. The first matching
-      band (or the parent fallback) wins at vector resolve time.
+      banded, or callable. The band whose `when:` holds the vector's
+      values resolves (the innermost, when bands are nested); with none,
+      the parent fallback does.
     model: testerkit.models.test_config.MeasurementLimitConfig
     relationships:
       - { kind: resolves_via, target: measurement_limit_config }   # bands:
@@ -1380,7 +1381,7 @@ ontology_ignored:
   - model: testerkit.models.names_and_units.ResolvedUnit
     reason: Internal result of splitting a unit symbol into prefix and base.
   - model: testerkit.models.capability.RangeSpec
-    reason: Scalar shape primitive (min/max/unit). Reusable inside many models; no semantic identity worth a concept node.
+    reason: Scalar shape primitive (low/high/unit). Reusable inside many models; no semantic identity worth a concept node.
   - model: testerkit.models.capability.PointSpec
     reason: Scalar shape primitive (value + unit).
   - model: testerkit.models.capability.ListSpec

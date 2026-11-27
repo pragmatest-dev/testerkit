@@ -252,8 +252,8 @@ characteristics:                      # dict[name, PartCharacteristic]
 
 - `bands:` lives inside each characteristic. There is no top-level `bands:` on `PartDefinition`.
 - `PartCharacteristic` fields: `function`, `direction`, `unit`, `pin`, `pins`, `net`, `signal_group`, `datasheet_ref`, plus the inherited `signals`/`conditions`/`controls`/`attributes`/`bands` from `Capability`. There is no `channel:` / `channels:` / `schematic_ref:` on characteristics — the loader rejects unknown keys.
-- `bands:` entries may overlap only when one lies wholly inside the other; the innermost band holds. A `when:` bound is `{low, high, comparator, unit}` (default comparator `GELE`, both ends included), a single value, or a list of values, and its name must be a known dimension (see [Names and units](#names-and-units)). `min` / `max` are errors that name `low` / `high`.
-- `pins:` entries take `designator`, `net`, `type` and `description`; the old keys `name:` and `role:` are errors that name the replacement. A `name:` inside a characteristic entry is an error too: the entry's key is its name.
+- `bands:` entries may overlap only when one lies wholly inside the other; the innermost band holds. A `when:` bound is `{low, high, comparator, unit}` (default comparator `GELE`, both ends included), a single value, or a list of values, and its name is a shipped or project dimension, or any name you write (see [Names and units](#names-and-units)).
+- `pins:` entries take `designator`, `net`, `type` and `description`. A characteristic entry takes no `name:`: the entry's key is its name.
 - `base:` lets a part inherit from another. The loader finds the base by file name anywhere under `parts/`; the same name in two files is a load error naming both. `pins`, `signal_groups` and `characteristics` merge by name (the variant's entry replaces the inherited one whole; `name: null` removes it); every other key the variant states replaces the base's, and keys it leaves out are inherited. Circular and missing-base references raise an error at load time.
 - The part for a run is chosen by `--uut-part-number` (matched against `part_number:`), else the project's only part file.
 
@@ -349,7 +349,7 @@ Variant SKUs use a separate file with `base:` pointing at the parent — the loa
 
 ## Names and units
 
-The shipped list of condition names (what a `when:` key may be) and units (what a `unit:` may be). Each name has either a standard unit or a list of named settings.
+The shipped list of condition names (the `when:` keys with a standard unit) and units (what a `unit:` may be). Each name has either a standard unit or a list of named settings. Values a test sweeps for a known name are read in its standard unit, and a `when:` bound's `unit:` says what its own numbers are written in.
 
 A project adds its own under `dimensions:` and `units:` in `testerkit.yaml`:
 
@@ -362,10 +362,11 @@ dimensions:
   load_mode: {values: [cc, cv], synonyms: [mode]}   # a name with named settings, and a synonym
 ```
 
-- A dimension has exactly one of `unit:` (the standard unit; it must be a unit symbol without a prefix, such as `V`, not `mV`) or `values:` (named settings).
+- A dimension has exactly one of `unit:` (the standard unit: a unit symbol, with or without an SI prefix, such as `V` or `mV`) or `values:` (named settings).
 - A project unit takes no SI prefixes (`si_prefix` is an error), and a symbol that already reads as a prefix on a shipped unit (`kV`) is an error.
 - A project name or synonym cannot reuse a shipped name, a shipped synonym or another project name. A project synonym is a plain string.
-- A `when:` key that is not a shipped or project name fails at load. A key that is a shipped synonym is rewritten to the standard name with a warning, and a key close to a shipped name warns and is kept.
+- A `when:` key that is not a shipped or project name loads as written. A key that is a shipped synonym is rewritten to the standard name with a warning, and a key close to a shipped name warns and is kept. Two keys of one band that name the same dimension fail at load.
+- `dimensions:` and `units:` are read from the `testerkit.yaml` of the project that holds the file being loaded, or of the pytest root during a run, so they apply when `pytest` starts in a subfolder.
 - Units written with SI prefixes (`mV`, `kohm`) convert between each other; nothing else converts.
 
 <!-- GENERATED:dimensions-table:start -->

@@ -107,7 +107,7 @@ TestHarness(
 | `logger` | `RunScope` that owns the event log writes |
 | `step_name` | Name attached to the step records this harness emits; defaults to `"test"` if not passed |
 | `retry` | Explicit `RetryConfig` (overrides `config["retry"]`) |
-| `limits` | Map of measurement name → `Limit` (or the raw `{low, high, unit}` limit entry); overrides `config["limits"]` |
+| `limits` | Map of measurement name → `MeasurementLimitConfig` (the limit entry, as in a sidecar) or `Limit`; overrides `config["limits"]` |
 | `part_context` | Active part spec — enables `verify(name, value)` style limit + traceability resolution |
 | `instruments` | Dict of instrument instances; used by mock-configuration to patch return values |
 | `mock_instruments` | Whether mocks are enabled |

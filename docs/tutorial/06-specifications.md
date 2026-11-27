@@ -202,7 +202,7 @@ characteristics:
           load: 0.5
 ```
 
-A `when:` value is a single value (as above), a list of values, or a bound `{low, high, comparator, unit}` such as `temperature: {low: 0, high: 50, comparator: GELT, unit: degC}`. The names (`temperature`, `load`) must be known dimensions; an unknown name is a load error that suggests the closest one. Bands may overlap only when one lies wholly inside the other, and the innermost band wins; see [Parts](../concepts/configuration/parts.md#specifications-with-conditions).
+A `when:` value is a single value (as above), a list of values, or a bound `{low, high, comparator, unit}` such as `temperature: {low: 0, high: 50, comparator: GELT, unit: degC}`. The names (`temperature`, `load`) are shipped dimensions; a name of your own works as written, and one that is close to a shipped name loads with a warning that names it. Sweep values for a known dimension are read in its standard unit. Bands may overlap only when one lies wholly inside the other, and the innermost band wins; see [Parts](../concepts/configuration/parts.md#specifications-with-conditions).
 
 Sweep these conditions from the sidecar and bind the limit to the characteristic — TesterKit picks the `SpecBand` whose `when:` matches each vector:
 
@@ -216,7 +216,12 @@ limits:
     characteristic: output_voltage    # ±5% at 25 °C, ±7% at 85 °C — picked per vector
 ```
 
-A vector no band covers is an error, never a missing limit. Sweeping `temperature: [25, 60]` against the two bands above, the 60 °C vector stops with `ConfigError: No spec band matches: temperature=60, load=0.5. Available when clauses: [{'temperature': 25.0, 'load': 0.5}, {'temperature': 85.0, 'load': 0.5}]` and the run's outcome is `errored`.
+A vector no band covers is an error, never a missing limit. Sweeping `temperature: [25, 60]` against the two bands above, the 25 °C vector passes and the 60 °C vector stops with:
+
+```text
+ConfigError: characteristics.output_voltage.bands: characteristic 'output_voltage' of part 'power_board' has no spec band at temperature=60, load=0.5; its bands apply when: {temperature: 25, load: 0.5}, {temperature: 85, load: 0.5}
+  Fix: add a band whose `when:` covers these values to the part, or make the test supply them as params
+```
 
 Each sweep key becomes a test argument, so the test takes them:
 

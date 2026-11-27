@@ -62,7 +62,7 @@ Use these enum values — they are the ONLY valid values for channel fields:
 
 **GroundTopology:** {{ENUM_GROUNDS}}
 
-Read `docs/reference/catalog/schema.md` for attribute format (scalar `value` or min/max `range`).
+Read `docs/reference/catalog/schema.md` for attribute format (scalar `value` or low/high `range`).
 
 ### Step 3: Write the scaffold YAML
 
@@ -84,7 +84,7 @@ Write the initial YAML to `{{YAML_PATH}}`:
 - Use MeasurementFunction enum values for naming guidance
 
 **Board-level attribute format:**
-- Scalar: `warmup_time: {value: 30, unit: min}`
+- Scalar: `warmup_time: {value: 1800, unit: s}`
 - Range: `operating_temperature: {range: {low: 0, high: 55, unit: degC}}`
 
 ### Step 4: Validate the scaffold loads
