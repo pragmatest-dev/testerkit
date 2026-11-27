@@ -11,10 +11,12 @@ defined here so the entry-point sees them.
 from __future__ import annotations
 
 import argparse
+import ast
 import functools
 import importlib
 import inspect
 import os
+import textwrap
 import warnings
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
@@ -1346,7 +1348,7 @@ def _extract_code_identity(item: pytest.Item) -> dict[str, str | None]:
 @pytest.hookimpl(tryfirst=True)
 def pytest_runtest_setup(item):
     """Per-test setup: clear aliases/config, capture code identity, reset mocks."""
-    set_current_step_aliases({})
+    set_current_step_aliases(dict(item.stash.get(_STEP_ROLES, {})))
     set_current_step_config({})
 
     set_current_code_identity(_extract_code_identity(item))
@@ -1665,7 +1667,10 @@ def pytest_runtest_call(item: pytest.Item) -> Iterator[None]:
         # Open the class container if we just transitioned to a new class.
         _ensure_class_container(logger_inst, item)
         fixture_names: list[str] = list(getattr(item, "fixturenames", []))
-        roles = sorted(set(fixture_names) & get_registered_instrument_roles())
+        roles = sorted(
+            (set(fixture_names) & get_registered_instrument_roles())
+            | set(item.stash.get(_STEP_ROLE_ARGS, []))
+        )
         pool = get_instrument_pool()
         step_retry = getattr(item, "execution_count", 1) - 1
         reserved: list[str] = []
@@ -2130,6 +2135,10 @@ _STEP_POSITION: pytest.StashKey[int] = pytest.StashKey()
 _STEP_TEST: pytest.StashKey[str] = pytest.StashKey()
 _STEP_PARAMS: pytest.StashKey[dict[str, Any]] = pytest.StashKey()
 _STEP_ARGUMENTS: pytest.StashKey[list[str]] = pytest.StashKey()
+# The step's ``roles:`` (test role name -> station role) and the station roles it hands
+# to the test as arguments.
+_STEP_ROLES: pytest.StashKey[dict[str, str]] = pytest.StashKey()
+_STEP_ROLE_ARGS: pytest.StashKey[list[str]] = pytest.StashKey()
 # The sequence file node, set on every step of a sequence whose own ``sweeps`` loop it.
 _STEP_LOOPED: pytest.StashKey[pytest.File] = pytest.StashKey()
 
@@ -2205,6 +2214,43 @@ def _with_params_applied(func: Callable[..., Any], params: dict[str, Any]) -> Ca
     wrapper.__signature__ = signature.replace(parameters=remaining)  # type: ignore[attr-defined]
     wrapper.testerkit_params_applied = True  # type: ignore[attr-defined]
     return wrapper
+
+
+def _with_roles_applied(func: Callable[..., Any], roles: dict[str, str]) -> Callable[..., Any]:
+    """Wrap *func* so a re-pointed role it takes as an argument gets the station role's instrument.
+
+    The role fixtures are session-scoped and cannot change per step, so the argument is
+    dropped from the signature and filled from the ``instruments`` fixture instead.
+    """
+    signature = inspect.signature(func)
+    taken = [name for name in roles if name in signature.parameters]
+    if not taken:
+        return func
+    remaining = [p for name, p in signature.parameters.items() if name not in taken]
+    added = "instruments" not in signature.parameters
+    if added:
+        remaining.append(inspect.Parameter("instruments", inspect.Parameter.KEYWORD_ONLY))
+
+    @functools.wraps(func)
+    def wrapper(*args: Any, **kwargs: Any) -> Any:
+        pool = kwargs.pop("instruments") if added else kwargs["instruments"]
+        for name in taken:
+            kwargs[name] = pool.get(roles[name])
+        return func(*args, **kwargs)
+
+    wrapper.__signature__ = signature.replace(parameters=remaining)  # type: ignore[attr-defined]
+    return wrapper
+
+
+def _test_uses_role(func: Callable[..., Any], name: str) -> bool:
+    """True when the test takes *name* as an argument or names it as a string in its body."""
+    if name in inspect.signature(func).parameters:
+        return True
+    try:
+        tree = ast.parse(textwrap.dedent(inspect.getsource(func)))
+    except (OSError, TypeError, SyntaxError):
+        return True
+    return any(isinstance(n, ast.Constant) and n.value == name for n in ast.walk(tree))
 
 
 @pytest.hookimpl(tryfirst=True)
@@ -2299,9 +2345,17 @@ class SequenceFile(pytest.File):
                         self,
                         name=name,
                         originalname=step.name,
-                        callobj=_with_params_applied(func, {**planned.params, **row}),
+                        callobj=_with_roles_applied(
+                            _with_params_applied(func, {**planned.params, **row}), planned.roles
+                        ),
                     )
                     item.stash[_STEP_PARAMS] = planned.params
+                    item.stash[_STEP_ROLES] = planned.roles
+                    item.stash[_STEP_ROLE_ARGS] = [
+                        station
+                        for test, station in planned.roles.items()
+                        if test in inspect.signature(func).parameters
+                    ]
                     item.stash[_STEP_ARGUMENTS] = list(inspect.signature(func).parameters)
                     _enforce_no_inline_stacking(item)
                     _apply_step_config(item, planned.effective)
@@ -2337,6 +2391,27 @@ class SequenceFile(pytest.File):
         code_limits, code_prompts = _code_layers(func)
         params = resolve_step_params(step, sequence, func, code_params, self.path, pass_row)
         effective, rows = plan_step(sequence, step, code_limits, code_prompts, pass_row, self.path)
+        roles = effective.roles
+        station_roles = get_registered_instrument_roles()
+        for test_role, station_role in roles.items():
+            field = f"steps.{step.name}.roles.{test_role}"
+            if station_role not in station_roles:
+                raise ConfigError(
+                    file=self.path,
+                    field=field,
+                    problem=f"`{station_role}` is not a role of the station",
+                    fix=(
+                        "use one of the station's roles: "
+                        f"{', '.join(sorted(station_roles)) or 'none'}"
+                    ),
+                )
+            if not _test_uses_role(func, test_role):
+                raise ConfigError(
+                    file=self.path,
+                    field=field,
+                    problem=f"`{step.test}` does not use the role name `{test_role}`",
+                    fix="name a role the test takes as an argument or passes to `instrument(...)`",
+                )
         walks_vectors = "vectors" in inspect.signature(func).parameters
         if not walks_vectors:
             arguments = inspect.signature(func).parameters
@@ -2362,6 +2437,7 @@ class SequenceFile(pytest.File):
             pass_row=pass_row,
             looped=looped,
             walks_vectors=walks_vectors,
+            roles=roles,
         )
 
 
@@ -2378,6 +2454,7 @@ class _PlannedItem:
     pass_row: dict[str, Any]
     looped: bool
     walks_vectors: bool
+    roles: dict[str, str]
 
 
 def _stamp_step_item(
@@ -2486,6 +2563,12 @@ class _SequenceNarrowing:
 
 class _SequenceSetupErrors:
     """A step's test argument that is neither a param nor a fixture is a config error."""
+
+    @pytest.hookimpl(trylast=True)
+    def pytest_runtest_teardown(self, item: pytest.Item) -> None:
+        """A step's role re-pointing ends with the step."""
+        if isinstance(item, SequenceStepItem):
+            set_current_step_aliases({})
 
     @pytest.hookimpl(wrapper=True)
     def pytest_runtest_setup(self, item: pytest.Item) -> Iterator[None]:

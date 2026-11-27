@@ -13,7 +13,7 @@ from typing import Any, Literal, Self
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from pydantic.json_schema import SkipJsonSchema
 
-from testerkit.config_errors import ConfigError
+from testerkit.config_errors import USEFIXTURES_FIX, USEFIXTURES_PROBLEM, ConfigError
 from testerkit.models.test_config import (
     MeasurementLimitConfig,
     MockEntry,
@@ -70,6 +70,8 @@ def _check_marks(marks: Any) -> Any:
                 problem=f"`{name}` is a TesterKit mark and cannot go in `marks:`",
                 fix=f"use the `{name.removeprefix('testerkit_')}:` key",
             )
+        if name == "usefixtures":
+            raise ConfigError(field="marks", problem=USEFIXTURES_PROBLEM, fix=USEFIXTURES_FIX)
         if name == "parametrize":
             raise ConfigError(
                 field="marks",
