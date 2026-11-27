@@ -1119,7 +1119,7 @@ def load_part(path: Path, parts_dir: Path | None = None) -> PartDefinition:
         path,
         label="Part",
         find_base=find_base,
-        merge=_merge_part_data,
+        merge=lambda base, variant: merge_definition(base, variant, _PART_KEYED_MAPS),
         seen=[],
     )
     return _validate_with_filename_id(PartDefinition, data, path)
@@ -1151,24 +1151,7 @@ def _merge_dicts_with_sections(
     return merged
 
 
-_PART_SCALAR_KEYS = (
-    "name",
-    "description",
-    "revision",
-    "part_number",
-    "datasheet",
-    "schematic",
-    "driver",
-)
-_PART_SECTION_KEYS = ("pins", "signal_groups", "characteristics")
-
-
-def _merge_part_data(
-    base: dict[str, Any],
-    variant: dict[str, Any],
-) -> dict[str, Any]:
-    """Merge base and variant part YAML with section-level override."""
-    return _merge_dicts_with_sections(base, variant, _PART_SCALAR_KEYS, _PART_SECTION_KEYS)
+_PART_KEYED_MAPS = ("pins", "signal_groups", "characteristics")
 
 
 def get_part(
