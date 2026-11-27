@@ -551,12 +551,11 @@ def _create_starter_files(path: Path) -> list[str]:
     if not part_file.exists():
         part_content = {
             "name": "Example Part",
-            "description": "Auto-generated example part specification",
             "pins": {
                 "TP_VOUT": {
                     "designator": "TP1",
                     "net": "VOUT_3V3",
-                    "description": "Output voltage test point",
+                    "type": "signal",
                 },
             },
             "characteristics": {

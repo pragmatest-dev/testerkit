@@ -227,6 +227,17 @@ class TestInitProject:
         assert "--station" not in pyproject
         assert "--uut-serial" not in pyproject
 
+    def test_bench_part_pins_use_designator_and_type(self, tmp_path):
+        """The example part has no id and its pin carries designator, net and type."""
+        project = tmp_path / "proj"
+        project.mkdir()
+        init_project(project, git=False, tier="bench", name="proj")
+        part = yaml.safe_load((project / "parts" / "example_part.yaml").read_text())
+        assert "id" not in part
+        assert part["pins"] == {
+            "TP_VOUT": {"designator": "TP1", "net": "VOUT_3V3", "type": "signal"}
+        }
+
     def test_tier_factory_writes_everything_bench_writes(self, tmp_path):
         bench = tmp_path / "bench"
         factory = tmp_path / "factory"

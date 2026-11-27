@@ -9,12 +9,15 @@ pins:
   TP_VIN:
     designator: TP1
     net: VIN_5V
+    type: power
   TP_VOUT:
     designator: TP2
     net: VOUT_3V3
+    type: signal
   TP_GND:
     designator: TP3
     net: GND
+    type: ground
 
 # Characteristics are named specs. Tests reference them by id; limits
 # derive from the declared value plus a tolerance.
