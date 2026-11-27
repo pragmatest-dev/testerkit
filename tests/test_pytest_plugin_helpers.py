@@ -167,6 +167,34 @@ class TestSelectStation:
         assert find_station_file(config) == only
         assert resolve_station_id(config) == "starter"
 
+    def test_a_hostname_on_a_base_selects_the_one_child_that_inherits_it(
+        self, project: Path
+    ) -> None:
+        self._station(project, "family", "name: Family\nhostname: this-host\n")
+        child = self._station(project, "bench_a", "name: A\nbase: family\n")
+        self._station(project, "other")
+
+        choice = select_station(self._config(project))
+
+        assert choice == (child, "hostname this-host")
+
+    def test_a_hostname_on_a_base_with_two_children_selects_none_of_them(
+        self, project: Path
+    ) -> None:
+        self._station(project, "family", "name: Family\nhostname: this-host\n")
+        self._station(project, "bench_a", "name: A\nbase: family\n")
+        self._station(project, "bench_b", "name: B\nbase: family\n")
+
+        with pytest.warns(UserWarning, match="Multiple stations match hostname"):
+            with pytest.raises(ConfigError, match="nothing selects one"):
+                select_station(self._config(project))
+
+    def test_an_id_key_is_a_load_error_not_a_hostname_match(self, project: Path) -> None:
+        self._station(project, "a", "id: other\nname: A\nhostname: this-host\n")
+
+        with pytest.raises(ConfigError, match="no id key"):
+            select_station(self._config(project))
+
     def test_the_choice_is_made_once_per_session(
         self, project: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:

@@ -141,26 +141,14 @@ class TestBuildChannelMap:
         assert "voltage" in m
         assert "_internal" not in m
 
-    def test_yaml_overrides(self):
-        m = build_channel_map(ReadOnlyProp, {"voltage": "control"})
-        assert m["voltage"] == ChannelKind.control
-
-    def test_yaml_adds_new(self):
-        m = build_channel_map(ReadOnlyProp, {"current": "read"})
-        assert m["current"] == ChannelKind.read
-        assert m["voltage"] == ChannelKind.read
-
 
 # --- PyMeasureObserver tests ---
 
 
-def _make_observer(
-    driver_class: type,
-    overrides: dict[str, str] | None = None,
-) -> tuple[PyMeasureObserver, CollectingLog]:
+def _make_observer(driver_class: type) -> tuple[PyMeasureObserver, CollectingLog]:
     log = CollectingLog()
     emitter = InstrumentEventBuilder(event_log=log, session_id=uuid4(), role="dmm")  # type: ignore[arg-type]
-    obs = PyMeasureObserver(driver_class, "dmm", emitter, yaml_overrides=overrides)
+    obs = PyMeasureObserver(driver_class, "dmm", emitter)
     return obs, log
 
 
@@ -216,11 +204,3 @@ class TestPyMeasureObserverCall:
         obs.on_call("voltage", (), {}, 3.3)
         # voltage is in channel map, so on_call is a no-op
         assert len(log.events) == 0
-
-
-class TestYamlOverrides:
-    def test_override_changes_classification(self):
-        obs, log = _make_observer(ReadOnlyProp, {"voltage": "control"})
-        obs.on_setattr("voltage", 5.0)
-        assert len(log.events) == 1
-        assert isinstance(log.events[0], InstrumentSet)

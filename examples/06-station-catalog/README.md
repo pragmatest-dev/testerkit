@@ -131,5 +131,5 @@ phases with different tolerances. Putting all three in one sidecar
 with ``when:`` blocks works but forces every engineer editing a test
 to read every scenario's bands. Stage 7 introduces **profiles** — one
 file per scenario, with ``extends:`` chains for shared bases, plus
-``station_type`` + ``fixture`` bindings so each phase loads the right
+``stations`` + ``fixture`` entries so each phase checks the right
 bench wiring along with its limits.

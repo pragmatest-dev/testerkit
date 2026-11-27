@@ -95,8 +95,8 @@ jobs:
           uv run testerkit init /tmp/upgrade_project --starter --no-git --name upgrade_test || true
           if [ -f /tmp/upgrade_project/tests/test_example.py ]; then
             cd /tmp/upgrade_project
-            # No --station: the previous release's scaffold has a single
-            # station file, which the "only one" rule selects (Y96).
+            # No --station: this step runs on the previous tag's code, whose
+            # scaffold sets --station in addopts.
             uv run --project ${{ github.workspace }} pytest tests/ -q \
               --mock-instruments --uut-serial=UPGRADE001 || true
           fi

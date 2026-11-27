@@ -326,7 +326,7 @@ Initialize a new TesterKit project.
 | `--no-git` | `flag` | Skip git initialization |
 | `--discover` | `flag` | Auto-discover instruments and create station file |
 | `--starter`/`--no-starter` | `flag` | Generate starter example files (prompts if not specified) |
-| `--tier` | `{bringup, bench, factory}` | Scaffold tier. 'bringup' = one test with inline limits, mock fixtures, runs kept in ./data. 'bench' = station, part, fixture and a swept example test (equivalent to --starter). 'factory' = the bare scaffold today; profiles and phases arrive in later releases. |
+| `--tier` | `{bringup, bench, factory}` | Scaffold tier. 'bringup' = one test with inline limits, mock fixtures, runs kept in ./data. 'bench' = station, part, fixture and a swept example test (equivalent to --starter). 'factory' = the same files as bench; profiles and phases arrive in later releases. |
 | `--ai` | `{claude-code, claude-desktop, copilot}` | Set up AI tool integration (MCP server + project instructions) |
 | `--no-input` | `flag` | Run non-interactively: scaffold with defaults and never prompt (skips AI setup unless --ai is given). |
 | `--no-ai` | `flag` | Skip AI tool integration. |

@@ -29,7 +29,6 @@ def make_observer(
     observer_cls: type[DriverObserver],
     driver_class: type | None = None,
     role: str = "inst",
-    yaml_overrides: dict[str, str] | None = None,
     driver_instance: Any = None,
 ) -> tuple[DriverObserver, CollectingLog]:
     """Create an observer instance backed by a CollectingLog."""
@@ -38,7 +37,6 @@ def make_observer(
         driver_class or object,
         role,
         emitter,
-        yaml_overrides=yaml_overrides,
         driver_instance=driver_instance,
     )
     return obs, log

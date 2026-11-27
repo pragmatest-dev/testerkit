@@ -43,7 +43,7 @@ def _noninteractive() -> bool:
     help=(
         "Scaffold tier. 'bringup' = one test with inline limits, mock fixtures, "
         "runs kept in ./data. 'bench' = station, part, fixture and a swept example "
-        "test (equivalent to --starter). 'factory' = the bare scaffold today; "
+        "test (equivalent to --starter). 'factory' = the same files as bench; "
         "profiles and phases arrive in later releases."
     ),
 )
@@ -227,7 +227,7 @@ def init(
         click.echo("  uv sync")
     if tier_lower == "bringup":
         click.echo("  pytest -v             # run the example test with mock instruments")
-    elif use_starter or tier_lower == "bench":
+    elif use_starter or tier_lower in ("bench", "factory"):
         click.echo("  pytest                # run tests with mock instruments")
     else:
         click.echo("  pytest tests/ --mock-instruments --uut-serial=TEST001")

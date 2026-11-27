@@ -233,7 +233,6 @@ class DriverObserver:
         driver_class: type,
         role: str,
         emit: InstrumentEventBuilder,
-        yaml_overrides: dict[str, str] | None = None,
         driver_instance: Any = None,
     ) -> None:
         """Inspect driver_class once, build lookup tables."""

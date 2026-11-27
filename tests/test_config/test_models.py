@@ -237,3 +237,13 @@ def test_station_type_errors_with_the_replacement():
     with pytest.raises(ValidationError, match="`base:`") as info:
         StationDefinition.model_validate({"id": "bench", "name": "Bench", "station_type": "bench"})
     assert "`station_type` is no longer a key here" in str(info.value)
+
+
+def test_driver_hint_uses_the_dotted_form_load_driver_class_accepts():
+    with pytest.raises(ValidationError) as info:
+        StationDefinition.model_validate(
+            {"id": "b", "name": "B", "instruments": {"x": {"type": "dmm"}}}
+        )
+    text = str(info.value)
+    assert "pymeasure.instruments.keithley.Keithley2400" in text
+    assert "keithley:Keithley2400" not in text

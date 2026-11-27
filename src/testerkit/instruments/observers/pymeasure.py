@@ -45,11 +45,8 @@ def _classify_descriptor(attr: Any) -> ChannelKind | None:
     return None
 
 
-def build_channel_map(
-    driver_class: type,
-    yaml_overrides: dict[str, str] | None = None,
-) -> dict[str, ChannelKind]:
-    """Build a channel map from driver class introspection + YAML overrides.
+def build_channel_map(driver_class: type) -> dict[str, ChannelKind]:
+    """Build a channel map from driver class introspection.
 
     Walks ``driver_class.__mro__`` and inspects each class's ``__dict__``
     for properties and descriptors.
@@ -65,10 +62,6 @@ def build_channel_map(
             kind = _classify_descriptor(attr)
             if kind is not None:
                 channel_map[name] = kind
-
-    if yaml_overrides:
-        for name, kind_str in yaml_overrides.items():
-            channel_map[name] = ChannelKind(kind_str)
 
     return channel_map
 
@@ -89,12 +82,11 @@ class PyMeasureObserver(DriverObserver):
         driver_class: type,
         role: str,
         emit: InstrumentEventBuilder,
-        yaml_overrides: dict[str, str] | None = None,
         driver_instance: Any = None,
     ) -> None:
-        super().__init__(driver_class, role, emit, yaml_overrides, driver_instance)
-        self._channel_map = build_channel_map(driver_class, yaml_overrides)
-        self._generic = GenericObserver(driver_class, role, emit, yaml_overrides)
+        super().__init__(driver_class, role, emit, driver_instance)
+        self._channel_map = build_channel_map(driver_class)
+        self._generic = GenericObserver(driver_class, role, emit)
 
     def on_getattr(self, name: str, value: Any) -> Any:
         if name in self._channel_map:

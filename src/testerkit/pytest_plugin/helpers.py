@@ -16,13 +16,17 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-import yaml
 
 from testerkit.config_errors import ConfigError
 from testerkit.execution._state import get_active_profile
 from testerkit.execution.profiles import load_project_defaults
 from testerkit.execution.site_runner import is_worker_mode
-from testerkit.store import find_definition_file, kind_yaml_files, read_yaml
+from testerkit.store import (
+    find_definition_file,
+    kind_yaml_files,
+    load_station,
+    station_base_chain,
+)
 
 
 def config_search_roots(config) -> list[Path]:
@@ -69,33 +73,29 @@ def resolve_id_or_path(config, value: str, subdir: str) -> Path | None:
 
 
 def _hostname_match_station(config) -> Path | None:
-    """Find a station YAML whose ``hostname:`` field matches this machine.
+    """Find a station definition whose ``hostname:`` matches this machine.
 
-    Walks ``stations/**/*.yaml`` under the project's search roots, parses
-    each minimally (just ``id`` + ``hostname``), and returns the file
-    with a hostname matching :func:`socket.gethostname`. Single match
-    wins. Multiple matches → emit a warning listing the candidates and
-    return None (operator must explicitly disambiguate). Zero matches
-    → None (caller falls through to ``ProjectConfig.default_station``).
+    Loads every station under the project's search roots, so a ``hostname:``
+    inherited through ``base:`` counts. A definition that another match builds on
+    is passed over: a ``hostname:`` on a base selects the one child that inherits it.
+    A single remaining match wins. Several → warn listing the candidates and return
+    None (operator must pass ``--station``). None → None (caller falls through to
+    ``ProjectConfig.default_station``).
     """
     host = socket.gethostname()
-    matches: list[tuple[str, Path]] = []
+    matches: dict[str, tuple[Path, list[str]]] = {}
     for yaml_path in _station_files(config):
-        try:
-            data = read_yaml(yaml_path)
-        except (OSError, yaml.YAMLError):
-            continue
-        if not isinstance(data, dict):
-            continue
-        if data.get("hostname") == host:
-            station_id = data.get("id") or yaml_path.stem
-            matches.append((station_id, yaml_path))
-    if len(matches) == 1:
-        return matches[0][1]
-    if len(matches) > 1:
-        candidates = ", ".join(sorted(m[0] for m in matches))
+        station = load_station(yaml_path)
+        if station.hostname == host:
+            matches[station.id] = (yaml_path, station_base_chain(yaml_path))
+    built_on = {name for _, chain in matches.values() for name in chain[1:]}
+    candidates = {name: path for name, (path, _) in matches.items() if name not in built_on}
+    if len(candidates) == 1:
+        return next(iter(candidates.values()))
+    if len(candidates) > 1:
+        listed = ", ".join(sorted(candidates))
         warnings.warn(
-            f"Multiple stations match hostname {host!r}: {candidates}. "
+            f"Multiple stations match hostname {host!r}: {listed}. "
             "Pass --station=<id> to disambiguate.",
             stacklevel=2,
         )

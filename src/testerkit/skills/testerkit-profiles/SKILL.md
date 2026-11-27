@@ -79,23 +79,24 @@ tests:
 Single parent per profile, walked parent-first, child wins last on
 overlap. A cycle or an unknown `extends:` target raises at project load.
 
-## 4. Wire a station type + fixture (optional)
+## 4. Wire stations + fixture (optional)
 
-A profile can also bind the station layout and fixture a phase expects,
+A profile can also list the stations and the fixture a phase expects,
 so one flag sets limits *and* the bench wiring:
 
 ```yaml
 # profiles/production.yaml
 facets: {test_phase: production}
-station_type: production_bench    # active station must match this type
+stations: [production_bench]      # the chosen station (or one it builds on with base:) must be listed
 fixture: buck_3v3_production      # CLI --fixture wins on conflict
 ```
 
-Four checks fire at session start (each a `UsageError` if it fails, no-op
-if the fields are unset): station covers every role its type requires;
-profile's `station_type` matches the active station's; profile's
-`station_type` appears in the fixture's `station_types:`; a CLI
-`--fixture` conflicting with the profile's `fixture:` wins with a warning.
+Two checks fire at session start (each a single usage error if it fails, no-op
+if the fields are unset): the chosen station, or a definition it builds on with
+`base:`, appears in the profile's `stations:`; the same for the fixture's
+`stations:`. A CLI `--fixture` conflicting with the profile's `fixture:` wins
+with a warning. The station itself is still chosen by `--station`, hostname,
+`default_station` or the only station file; `stations:` only restricts.
 
 ## Cascade — where a profile sits
 
@@ -124,8 +125,8 @@ than failing, so watch the warning after adding or renaming a test.
 - Create a profile for a **recurring facet** (phase, part variant),
   never for a single knob a user sets once — that's a CLI flag.
 - Put shared limits in a parent via `extends:`; leaf profiles hold deltas.
-- Bind `station_type`/`fixture` when a phase always runs on one bench
-  layout — don't make the operator remember a matching `--fixture`.
+- List `stations:` and `fixture` when a phase always runs on one bench
+  design — don't make the operator remember a matching `--fixture`.
 - Prefer facet flags over `--test-profile=<name>` for anything an
   operator selects routinely — the name is an escape hatch.
 

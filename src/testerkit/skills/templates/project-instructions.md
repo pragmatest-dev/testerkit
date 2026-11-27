@@ -6,9 +6,9 @@ TesterKit is a Python-native hardware test platform for the AI-assisted era. It 
 
 Entity-aligned folders contain YAML configuration files:
 - `parts/` — UUT specifications, characteristics, and limits
-- `stations/` — Bench configurations (instruments + roles); `stations/types/` for abstract station-type templates
+- `stations/` — Bench configurations (instruments + roles); a station can build on another with `base:`
 - `fixtures/` — UUT-pin to instrument-channel routing
-- `profiles/` — Named bundles of session-level overrides (limits, sweeps, fixture, station_type)
+- `profiles/` — Named bundles of session-level overrides (limits, sweeps, fixture, stations)
 - `instruments/` — Instrument capability definitions
 
 Code folders contain Python scripts:
@@ -40,9 +40,9 @@ testerkit discover [--json]           # Scan for instruments
 All configuration uses YAML files with Pydantic validation. Edit YAML directly or use the operator UI (`testerkit serve`).
 
 - **Parts** define what you're testing: characteristics, limits, pin map
-- **Stations** define your bench: which instruments, what roles they play; `station_type:` declares the abstract layout
-- **Fixtures** map UUT pins to instrument channels; `station_types: [...]` declares which station layouts the fixture supports
-- **Profiles** bundle session-level overrides — limits, sweeps, mocks, fixture, station_type — keyed by facet (e.g. `test_phase: production`)
+- **Stations** define your bench: which instruments, what roles they play; `base:` builds on another station definition
+- **Fixtures** map UUT pins to instrument channels; `stations: [...]` lists the station definitions the fixture may run on (checked at session start)
+- **Profiles** bundle session-level overrides — limits, sweeps, mocks, fixture, stations — keyed by facet (e.g. `test_phase: production`)
 
 ## Writing Tests
 

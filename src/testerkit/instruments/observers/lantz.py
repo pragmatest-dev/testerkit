@@ -25,7 +25,6 @@ class LantzObserver(DescriptorObserver):
         driver_class: type,
         role: str,
         emit: InstrumentEventBuilder,
-        yaml_overrides: dict[str, str] | None = None,
         driver_instance: Any = None,
     ) -> None:
-        super().__init__(driver_class, role, emit, yaml_overrides, driver_instance)
+        super().__init__(driver_class, role, emit, driver_instance)

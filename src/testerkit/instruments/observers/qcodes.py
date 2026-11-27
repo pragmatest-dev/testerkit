@@ -27,10 +27,9 @@ class QCodesObserver(DescriptorObserver):
         driver_class: type,
         role: str,
         emit: InstrumentEventBuilder,
-        yaml_overrides: dict[str, str] | None = None,
         driver_instance: Any = None,
     ) -> None:
-        super().__init__(driver_class, role, emit, yaml_overrides, driver_instance)
+        super().__init__(driver_class, role, emit, driver_instance)
         # Discover parameter names from instance if available
         self._parameter_names: set[str] = set()
         if driver_instance is not None and hasattr(driver_instance, "parameters"):

@@ -66,7 +66,7 @@ class StationInstrumentConfig(BaseModel):
                 "Real-hardware instrument requires resource_name and/or driver. "
                 "Set one of:\n"
                 "  - resource_name: 'GPIB::1::INSTR' (PyVISA-discovered driver)\n"
-                "  - driver:   'pymeasure.instruments.keithley:Keithley2400'\n"
+                "  - driver:   'pymeasure.instruments.keithley.Keithley2400'\n"
                 "  - mock:     true  (simulated instrument; resource/driver optional)"
             )
         return self

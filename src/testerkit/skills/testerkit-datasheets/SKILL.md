@@ -38,7 +38,7 @@ report clean. Every phase ends in a checkpoint or gate tag; do not proceed past
 one that hasn't fired.
 
 The output is a catalog YAML entry — the same shape a station's
-`catalog_ref:` resolves against (see `testerkit-stations`).
+`definition:` resolves against (see `testerkit-stations`).
 
 ## 3. Part/DUT datasheet → part spec + test
 

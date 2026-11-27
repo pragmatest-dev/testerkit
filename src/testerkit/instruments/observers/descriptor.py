@@ -26,12 +26,11 @@ class DescriptorObserver(DriverObserver):
         driver_class: type,
         role: str,
         emit: InstrumentEventBuilder,
-        yaml_overrides: dict[str, str] | None = None,
         driver_instance: Any = None,
     ) -> None:
-        super().__init__(driver_class, role, emit, yaml_overrides, driver_instance)
-        self._channel_map = build_channel_map(driver_class, yaml_overrides)
-        self._generic = GenericObserver(driver_class, role, emit, yaml_overrides)
+        super().__init__(driver_class, role, emit, driver_instance)
+        self._channel_map = build_channel_map(driver_class)
+        self._generic = GenericObserver(driver_class, role, emit)
 
     def on_getattr(self, name: str, value: Any) -> Any:
         if name in self._channel_map:
