@@ -171,11 +171,10 @@ The fixtures a test is most likely to name:
 
 Limit resolution chain (`_resolve_measurement_limit` in `run_scope.py`):
 
-1. Inline `low` / `high` / `nominal` arguments
-2. Explicit `limit=`
-3. Merged sidecar / profile `limits:` entry. `resolve_limit()` (`execution/sidecar.py`) walks `bands:` in order, takes the first whose `when:` matches the active vector params, and otherwise uses the entry's own fields as the catch-all.
-4. Active part context, by measurement name (`PartContext.get_limit`)
-5. Unchecked (`None`)
+1. Explicit `limit=` (the function also has an inline `low`/`high`/`nominal` branch, but no caller reaches it)
+2. Merged inline-marker / sidecar / profile `limits:` entry. `resolve_limit()` (`execution/sidecar.py`) walks `bands:` in order, takes the first whose `when:` matches the active vector params, and otherwise uses the entry's own fields as the catch-all.
+3. Active part context, by measurement name (`PartContext.get_limit`)
+4. None — `measure` records unchecked; `verify` raises `MissingLimitError` unless the profile sets `verify_requires_limit: false`
 
 ### Data Models
 
@@ -350,7 +349,7 @@ Pydantic models for YAML config and shared enums.
 | `test_config.py` | `Limit`, `MeasurementLimitConfig`, `RetryConfig`, `SweepEntry`, `MockEntry`, `TestEntry`, `SidecarConfig`, `FixtureDefinition` |
 | `part.py` | `PartDefinition`, `PartCharacteristic`, `Pin` |
 | `station.py`, `instrument.py`, `instrument_asset.py` | Station and instrument models |
-| `project.py` | Project / profile config (`verify_requires_limit`, `guardband_pct`) |
+| `project.py` | Project / profile config (`verify_requires_limit`; guardband comes from `--guardband` or a limit entry's own `guardband_pct`, not the profile) |
 | `capability.py`, `catalog.py` | Capability and catalog models |
 
 YAML is read and written through `testerkit/store.py`.
@@ -437,7 +436,7 @@ TesterKit has no driver extension point to register into. Write the driver class
 
 This applies to the `vectors:` config consumed by `expand_vectors()` (`TestHarness` and `Vector`). Pytest `sweeps:` entries go through `sweeps.py` into `parametrize` instead.
 
-Existing modes are `product` (default) and `zip`, plus nested `vectors:` sub-blocks and range strings (`"start:stop:step"`). To add a mode, in `testerkit/execution/vectors.py`:
+Existing modes are `product` and `zip` (`product` is the default once `expand:` or a nested `vectors:` is present; a dict with neither becomes a single vector), plus nested `vectors:` sub-blocks and range strings (`"start:stop:step"`). To add a mode, in `testerkit/execution/vectors.py`:
 
 1. Write `_expand_custom(params: dict[str, list[Any]]) -> list[dict[str, Any]]`, next to `_expand_product` and `_expand_zip`.
 2. Add a branch for it in `_expand_level`'s `if expand_mode == ...` dispatch, and update the error message listing valid modes.
@@ -459,7 +458,7 @@ class NewWriter:
     ) -> Path: ...
 ```
 
-The reference implementation, `ParquetBackend` (`data/backends/parquet.py`), exposes `save_test_run(test_run, instrument_records=None) -> Path`, `reconstruct_test_run(run_id) -> TestRun` and `list_runs(limit=50) -> list[RunSummary]`. Those are the entry points the client, exporters and CLI call; the pytest plugin writes through events and the daemon. There is no backend setting that swaps `ParquetBackend` out; a new backend means changing the call sites.
+The reference implementation, `ParquetBackend` (`data/backends/parquet.py`), exposes `save_test_run(test_run, instrument_records=None) -> Path`, `reconstruct_test_run(run_id) -> TestRun` and `list_runs(limit=50) -> list[RunSummary]`. The client calls `save_test_run` and `list_runs` (MCP and the station page also call `list_runs`; `reconstruct_test_run` has no callers today); the pytest plugin writes through events and the daemon. There is no backend setting that swaps `ParquetBackend` out; a new backend means changing the call sites.
 
 ### Adding MCP Tools
 
@@ -518,12 +517,12 @@ uv run pre-commit run --all-files
 pytest tests/test_your_feature.py -v
 ```
 
-**Example chapters** (mock instruments): `examples/` holds the working chapters, `01-vanilla` through `12-parallel-sites`. CI runs the chapters listed in `CHAPTERS` in `tests/test_e2e/test_examples.py`, each from inside its own directory:
+**Example chapters** (mock instruments): `examples/` holds the working chapters, `01-vanilla` through `12-parallel-sites`. `tests/test_e2e/test_examples.py` runs the chapters listed in `CHAPTERS`, each from inside its own directory. The default `pytest` run (and CI) skips `tests/test_e2e` via `addopts`, so run it explicitly:
 ```bash
 cd examples/05-part-spec
 pytest --mock-instruments --uut-serial=test -q
 ```
-The test sets `TESTERKIT_AUTO_CONFIRM=auto-confirm` so prompts do not block. Chapters `09-instrument-streaming` and `11-querying-data` are not in `CHAPTERS`.
+The test sets `TESTERKIT_AUTO_CONFIRM=auto-confirm` so prompts do not block. Chapters `09-instrument-streaming` and `11-querying-data` are script examples, covered by `tests/test_e2e/test_example_scripts.py`. Run both with `uv run pytest tests/test_e2e/test_examples.py tests/test_e2e/test_example_scripts.py -o addopts="" -q`.
 
 **Integration testing**:
 ```bash
@@ -558,7 +557,7 @@ if limit:
 else:
     ...  # no limit configured
 ```
-In a pytest test, read the same chain through the `limits` fixture (`limits["vout"]` raises `KeyError` when none is configured) or `context.limits`.
+In a pytest test, the `limits` fixture resolves only the merged marker / sidecar / profile limits — no part-spec fallback, so `limits["vout"]` raises `KeyError` where `verify` would still find a part-spec limit; `context.limits` returns the raw config entries unresolved.
 
 **Per-test mock values** (sidecar `test_<name>.yaml`; `target` is `<fixture>.<attr>`, the rest is passed to `unittest.mock.patch.object`):
 ```yaml
@@ -583,7 +582,7 @@ limits:
 
 ### Debugging Tips
 
-1. **Check vector expansion**: `expand_vectors(config)` returns the `Vector` list; print `[v.params() for v in expand_vectors(config)]`. For pytest sweeps, `pytest --collect-only -q` lists the generated cases.
+1. **Check vector expansion**: `expand_vectors(config["vectors"])` returns the `Vector` list; print `[v.params() for v in expand_vectors(config["vectors"])]`. For pytest sweeps, `pytest --collect-only -q` lists the generated cases.
 2. **Trace limit resolution**: add logging in `_resolve_measurement_limit` (`execution/run_scope.py`) and `resolve_limit` (`execution/sidecar.py`).
 3. **Mock behavior**: `as_mock(inst).mock_values` shows the configured values. Mocks do not record the calls made to them.
 4. **Context inheritance**: print `context.params` and `context.observations` (parent-merged) at each level.
