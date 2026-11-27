@@ -1,0 +1,5 @@
+steps:
+  - name: rail_in_spec
+    test: test_rail.py::test_rail_in_spec
+    limits:
+      rail_voltage: {low: 3.0, high: 3.6, unit: V}

@@ -5,7 +5,7 @@ are runnable pytest tests, graded by RUNNING them:
 
 - collects?  pytest can import + collect the test
 - passes?    green under the task's pytest args (e.g. ``--mock-instruments``)
-- sidecar?   any ``<test>.yaml`` validates against testerkit ``SidecarConfig``
+- sequence?  any ``sequences/*.yaml`` loads through testerkit ``store.load_sequence``
              (this also exercises ``MeasurementLimitConfig`` for any guardband-
              shaped ``{characteristic, guardband_pct}`` limit entries)
 - minimal?   didn't over-scaffold — no forbidden files, no forbidden fixtures
@@ -42,7 +42,7 @@ class Grade:
     task_id: str
     collects: bool | None = None
     passes: bool | None = None
-    sidecar_valid: bool | None = None
+    sequence_valid: bool | None = None
     station_valid: bool | None = None
     part_valid: bool | None = None
     cli_ok: bool | None = None
@@ -56,7 +56,7 @@ class Grade:
             self.collects is not False
             and self.passes is not False
             and self.minimal
-            and self.sidecar_valid is not False
+            and self.sequence_valid is not False
             and self.station_valid is not False
             and self.part_valid is not False
             and self.cli_ok is not False
@@ -70,7 +70,7 @@ class Grade:
         head = (
             f"[{'PASS' if self.ok else 'FAIL'}] {self.task_id}: "
             f"collects={flag(self.collects)} passes={flag(self.passes)} "
-            f"sidecar={flag(self.sidecar_valid)} station={flag(self.station_valid)} "
+            f"sequence={flag(self.sequence_valid)} station={flag(self.station_valid)} "
             f"part={flag(self.part_valid)} cli={flag(self.cli_ok)} "
             f"minimal={flag(self.minimal)} neg={flag(self.negative_ok)}"
         )
@@ -106,26 +106,25 @@ def _run_pytest(project: Path, args, extra_env: dict | None = None) -> tuple:
     )
 
 
-def _sidecar_valid(project: Path):
-    """Validate each ``<test>.yaml`` sidecar against the real SidecarConfig."""
-    import yaml
+def _sequence_valid(project: Path):
+    """Validate each ``sequences/*.yaml`` through ``store.load_sequence``.
 
-    from testerkit.models.test_config import SidecarConfig
+    Optional at every rung: no sequence emitted is "not applicable".
+    """
+    from testerkit.store import load_sequence
 
-    sidecars = [
-        tf.with_suffix(".yaml")
-        for tf in project.rglob("test_*.py")
-        if tf.with_suffix(".yaml").exists()
-    ]
-    if not sidecars:
+    files = sorted((project / "sequences").glob("*.yaml"))
+    if not files:
         return None, []
     ok, notes = True, []
-    for sc in sidecars:
+    for f in files:
         try:
-            SidecarConfig.model_validate(yaml.safe_load(sc.read_text()) or {})
+            load_sequence(f)
         except Exception as e:  # noqa: BLE001 — grader reports any validation failure
             ok = False
-            notes.append(f"sidecar {sc.name} invalid: {type(e).__name__}: {str(e).splitlines()[0]}")
+            notes.append(
+                f"sequences/{f.name} invalid: {type(e).__name__}: {str(e).splitlines()[0]}"
+            )
     return ok, notes
 
 
@@ -169,7 +168,7 @@ def _yaml_dir_valid(project: Path, subdir: str, loader):
 
     The loader takes the file name as the id, as ``pytest`` does.
 
-    Unlike sidecars (optional at every rung), a task that names
+    Unlike sequences (optional at every rung), a task that names
     ``validate_yaml="station"``/``"part"`` REQUIRES the artifact to exist —
     no files emitted is a hard failure, not "not applicable".
     """
@@ -204,7 +203,7 @@ def _measurement_limit_valid(entry: dict) -> tuple:
     """Validate one bare limit entry (e.g. a guardband ``{characteristic,
     guardband_pct}`` shape) against the real ``MeasurementLimitConfig`` —
     for checks where the artifact under test is a limit fragment rather
-    than a full sidecar file."""
+    than a full sequence file."""
     from testerkit.models.test_config import MeasurementLimitConfig
 
     try:
@@ -261,10 +260,10 @@ def grade(project, task) -> Grade:
                     "negative control did NOT fail — the test isn't judging (rubber-stamp)"
                 )
 
-    # Sidecar schema validation is orthogonal to whether the test actually
+    # Sequence schema validation is orthogonal to whether the test actually
     # runs (it also exercises MeasurementLimitConfig for guardband-shaped
     # limits) — always check it, not just for requires_pytest tasks.
-    g.sidecar_valid, sc_notes = _sidecar_valid(project)
+    g.sequence_valid, sc_notes = _sequence_valid(project)
     g.notes += sc_notes
 
     g.minimal, min_notes = _minimal(project, task)

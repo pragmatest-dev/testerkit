@@ -17,8 +17,8 @@ Two pieces:
    - **collects / passes** — real `pytest` run in an isolated project (with
      `--mock-instruments` / `--test-phase=...` / extra env where the task
      needs it) — most tasks (writing a test) are graded this way;
-   - **sidecar valid** — any `<test>.yaml` validates against testerkit's own
-     `SidecarConfig`, which also exercises `MeasurementLimitConfig` for any
+   - **sequence valid** — any `sequences/*.yaml` loads through testerkit's own
+     `store.load_sequence`, which also exercises `MeasurementLimitConfig` for any
      guardband-shaped (`{characteristic, guardband_pct}`) limit entry;
    - **station / part valid** — for scaffold tasks (`validate_yaml="station"`
      / `"part"`), the emitted `stations/*.yaml` / `parts/*.yaml` validates
@@ -44,7 +44,7 @@ Two pieces:
 
 `tasks.py` is the task set as plain data, one representative task per skill
 (11 skills): the `testerkit-tests` set is the original start-simple ladder (Rung 0
-record-only → Rung 1 sidecar → Rung 2 mock instruments) plus over-engineering
+record-only → Rung 1 sequence → Rung 2 mock instruments) plus over-engineering
 traps ("just log this" must *not* scaffold a station); every other skill
 (`testerkit-mocks`, `testerkit-stations`, `testerkit-parts`, `testerkit-profiles`,
 `testerkit-sites`, `testerkit-capture`, `testerkit-analysis`, `testerkit-debug`,

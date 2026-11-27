@@ -3,7 +3,7 @@
     uv run python evals/check_grader.py
 
 Proves the deterministic grader (a) accepts known-good candidates across every
-task shape (runnable test, station/part scaffold, guardband sidecar, CLI
+task shape (runnable test, station/part scaffold, guardband sequence, CLI
 answer), and (b) rejects broken ones (over-scaffolded / rubber-stamp / invalid
 schema / missing CLI invocation). If this passes, the grader is trustworthy
 and the only variable left in a real eval run is the model.
@@ -25,9 +25,9 @@ _GOLDEN = Path(__file__).parent / "golden"
 
 # Ad hoc task for a grader-only fixture — not part of the real TASKS list,
 # just proof that a guardband-shaped limit ({characteristic, guardband_pct})
-# validates against the real MeasurementLimitConfig via the sidecar path.
+# validates against the real MeasurementLimitConfig via the sequence path.
 _GUARDBAND_TASK = Task(
-    "self_test_guardband_sidecar",
+    "self_test_guardband_sequence",
     "n/a — internal grader self-test fixture",
     rung=1,
     skill="testerkit-tests",
@@ -51,8 +51,8 @@ def main() -> int:
     # 1. good candidates must PASS every dimension
     goldens = [
         ("r0_verify", BY_ID["r0_verify"]),
-        ("r1_sidecar", BY_ID["r1_sidecar"]),
-        ("guardband_sidecar", _GUARDBAND_TASK),
+        ("r1_sequence", BY_ID["r1_sequence"]),
+        ("guardband_sequence", _GUARDBAND_TASK),
         ("stations_scaffold_bench", BY_ID["stations_scaffold_bench"]),
         ("parts_spec_buck", BY_ID["parts_spec_buck"]),
         ("analysis_yield_this_week", BY_ID["analysis_yield_this_week"]),
@@ -78,6 +78,19 @@ def main() -> int:
         fails += 1
         print("  !! expected over-scaffold to FAIL minimality")
     shutil.rmtree(broken, ignore_errors=True)
+
+    # 2b. a sequence step with a retired key must FAIL sequence validation
+    bad_seq = Path(tempfile.mkdtemp(prefix="eval_bad_seq_"))
+    (bad_seq / "sequences").mkdir()
+    (bad_seq / "sequences" / "rail.yaml").write_text(
+        "steps:\n  - name: rail\n    test: test_rail.py::test_rail\n    expect: {low: 3.0}\n"
+    )
+    g = grade(bad_seq, _GUARDBAND_TASK)
+    print(g.summary())
+    if g.sequence_valid is not False:
+        fails += 1
+        print("  !! expected invalid sequence YAML to FAIL sequence_valid")
+    shutil.rmtree(bad_seq, ignore_errors=True)
 
     # 3. a station YAML missing a required field must FAIL station validation
     bad_station = Path(tempfile.mkdtemp(prefix="eval_bad_station_"))

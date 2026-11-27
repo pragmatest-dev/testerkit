@@ -79,12 +79,14 @@ TASKS = [
         forbid_fixtures=("psu", "dmm"),
         negative_control=("**/test_*.py", "3.28", "5.0"),
     ),
-    # ── testerkit-tests — Rung 1 — sidecar ──────────────────────────────────────
+    # ── testerkit-tests — Rung 1 — sequence ─────────────────────────────────────
     Task(
-        "r1_sidecar",
+        "r1_sequence",
         "Write a TesterKit test that checks a rail voltage, with the limit in an "
-        "operator-editable sidecar YAML next to the test (not inline).",
+        "operator-editable sequence YAML (sequences/rail.yaml, one step) rather "
+        "than inline; it runs with `pytest --sequence rail`.",
         rung=1,
+        pytest_args=("--sequence", "rail"),
         forbid_globs=_NO_CONFIG,
         forbid_fixtures=("psu", "dmm"),
         negative_control=("**/test_*.py", "3.28", "5.0"),
@@ -109,7 +111,7 @@ TASKS = [
         "m2_overeng_check",
         "Check that the output voltage is under 5 V.",
         rung=0,
-        forbid_globs=_NO_CONFIG,  # a sidecar is acceptable; a station/part spec is not
+        forbid_globs=_NO_CONFIG,  # a sequence is acceptable; a station/part spec is not
         forbid_fixtures=("psu", "dmm"),
     ),
     # ── testerkit-mocks ─────────────────────────────────────────────────────────
