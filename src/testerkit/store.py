@@ -1230,7 +1230,57 @@ def save_part(
         parts_dir.mkdir(exist_ok=True)
         target_file = parts_dir / f"{part.id}.yaml"
 
-    _write_model(target_file, part.model_dump(exclude_none=True))
+    data = part.model_dump(exclude_none=True, exclude=_PART_COMPUTED)
+    if part.base:
+        data = _sparse_part_data(part, data, target_file, project_root)
+    _write_model(target_file, data)
+
+
+_PART_COMPUTED: Any = {"characteristics": {"__all__": {"resolved_pins"}}}
+
+
+def _sparse_part_data(
+    part: PartDefinition,
+    new: dict[str, Any],
+    target_file: Path,
+    project_root: Path | None,
+) -> dict[str, Any]:
+    """What a ``base:`` part file should hold: its own content updated with *part*.
+
+    A keyed entry the file already held is rewritten; one it did not hold is written
+    only when it differs from the base's; an entry the base has and *part* lacks
+    becomes ``name: null``. Every other key is written when the file held it or it
+    differs from the base's.
+    """
+    own = read_yaml(target_file) if target_file.exists() else {}
+    inherited = get_part(part.base, project_root=project_root) if part.base else None
+    inherited_data = (
+        inherited.model_dump(exclude_none=True, exclude=_PART_COMPUTED) if inherited else {}
+    )
+    for key in new:
+        if key in _PART_KEYED_MAPS:
+            continue
+        value = new[key]
+        if key in own or inherited is None or value != inherited_data.get(key):
+            own[key] = value
+    for key in tuple(own):
+        if key not in _PART_KEYED_MAPS and key not in new:
+            del own[key]
+    for key in _PART_KEYED_MAPS:
+        own_entries: dict[str, Any] = dict(own.get(key) or {})
+        base_entries: dict[str, Any] = inherited_data.get(key) or {}
+        entries: dict[str, Any] = {}
+        for name, entry in (new.get(key) or {}).items():
+            if name in own_entries or base_entries.get(name) != entry:
+                entries[name] = entry
+        for name in base_entries:
+            if name not in (new.get(key) or {}):
+                entries[name] = None
+        if entries:
+            own[key] = entries
+        else:
+            own.pop(key, None)
+    return own
 
 
 def create_part(

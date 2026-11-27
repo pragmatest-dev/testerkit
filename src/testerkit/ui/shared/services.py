@@ -110,7 +110,8 @@ def discover_parts(scan: DefinitionScan[PartDefinition] | None = None) -> list[d
                 for key, pin in p.pins.items()
             ],
             "characteristics": {
-                name: char.model_dump() for name, char in p.characteristics.items()
+                name: char.model_dump(exclude={"resolved_pins"})
+                for name, char in p.characteristics.items()
             },
         }
         for p in parts
@@ -278,23 +279,26 @@ def get_all_station_matches_for_part(part_id: str) -> dict[str, list]:
 
 def save_part(part_id: str, part_data: dict) -> None:
     """Save part specification to YAML file."""
-    part_dict = {
-        "id": part_data.get("id", part_id),
-        "name": part_data.get("name", ""),
-        "description": part_data.get("description", ""),
-        "characteristics": part_data.get("characteristics", {}),
-    }
-    if part_data.get("revision"):
-        part_dict["revision"] = part_data["revision"]
-    if part_data.get("pins"):
-        part_dict["pins"] = {
+    existing = store_get_part(part_id)
+    part_dict = existing.model_dump(exclude_none=True) if existing else {}
+    part_dict.update(
+        id=part_data.get("id", part_id),
+        name=part_data.get("name", ""),
+        description=part_data.get("description", ""),
+        characteristics=part_data.get("characteristics", {}),
+        pins={
             pin["name"]: {
                 key: pin[key]
                 for key in ("designator", "type", "net", "description")
                 if pin.get(key)
             }
-            for pin in part_data["pins"]
-        }
+            for pin in part_data.get("pins") or []
+        },
+    )
+    if part_data.get("revision"):
+        part_dict["revision"] = part_data["revision"]
+    else:
+        part_dict.pop("revision", None)
 
     part = PartDefinition.model_validate(part_dict)
     store_save_part(part)
