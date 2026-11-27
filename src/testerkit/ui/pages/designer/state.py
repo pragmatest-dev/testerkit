@@ -21,6 +21,8 @@ class DesignerState:
         self.part_id: str | None = None
         self.system_id: str = ""
         self.fixture_id: str = ""
+        self.fixture_name: str = ""  # the loaded fixture's own name; empty = derive from the id
+        self.station_id: str = ""  # the station picked in the selection bar
 
         # --- Part side ---
         self.part: PartDefinition | None = None
@@ -338,7 +340,8 @@ class DesignerState:
         """Serialize to FixtureDefinition YAML format."""
         # No ``id`` key: the file name is the id (N-2); ``save_fixture`` supplies it.
         fixture = {
-            "name": self.fixture_id.replace("_", " ").replace("-", " ").title(),
+            "name": self.fixture_name
+            or self.fixture_id.replace("_", " ").replace("-", " ").title(),
         }
         if self.part_id:
             fixture["part_id"] = self.part_id
@@ -356,6 +359,9 @@ class DesignerState:
                 entry["instrument_terminal"] = conn["terminal"]
             if conn.get("net"):
                 entry["net"] = conn["net"]
+            for key in ("description", "function", "route"):
+                if conn.get(key):
+                    entry[key] = conn[key]
             connections[connection_name] = entry
 
         return {"fixture": fixture, "connections": connections}
@@ -414,6 +420,7 @@ class DesignerState:
         self.connections.clear()
         if hasattr(fixture_config, "id") and fixture_config.id:
             self.fixture_id = fixture_config.id
+            self.fixture_name = getattr(fixture_config, "name", None) or ""
         elif isinstance(fixture_config, dict):
             fixture_info = fixture_config.get("fixture", {})
             if fixture_info.get("id"):
@@ -433,6 +440,9 @@ class DesignerState:
                     "channel": fc.instrument_channel or "1",
                     "terminal": fc.instrument_terminal,
                     "net": fc.net or "",
+                    "description": fc.description,
+                    "function": fc.function.value if fc.function else None,
+                    "route": fc.route.model_dump(exclude_none=True) if fc.route else None,
                 }
             else:
                 self.connections[connection_name] = {

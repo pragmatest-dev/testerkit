@@ -66,8 +66,8 @@ def designer_page(part: str = "", station: str = "", fixture: str = ""):
         params = []
         if state.part_id:
             params.append(f"part={state.part_id}")
-        if state.system_id:
-            params.append(f"station={state.system_id}")
+        if state.station_id:
+            params.append(f"station={state.station_id}")
         if state.fixture_id:
             params.append(f"fixture={state.fixture_id}")
         query = "&".join(params)
@@ -92,6 +92,7 @@ def designer_page(part: str = "", station: str = "", fixture: str = ""):
         config = load_station_config(station_id)
         if config:
             state.load_station(config.model_dump())
+            state.station_id = station_id
             update_url()
             rebuild()
 
@@ -104,6 +105,7 @@ def designer_page(part: str = "", station: str = "", fixture: str = ""):
             config = load_station_config(initial_station)
             if config:
                 state.load_station(config.model_dump())
+                state.station_id = initial_station
 
         # Load part from URL if provided
         if part and part in part_options:

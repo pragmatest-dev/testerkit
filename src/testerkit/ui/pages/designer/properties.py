@@ -7,11 +7,12 @@ in a right-hand slide-in drawer. Also contains Add Pin and Add Instrument dialog
 from __future__ import annotations
 
 from collections.abc import Callable
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from nicegui import ui
 
 if TYPE_CHECKING:
+    from testerkit.models.catalog import InstrumentDefinition
     from testerkit.models.station import StationDefinition
     from testerkit.ui.pages.designer.state import DesignerState
 
@@ -335,38 +336,31 @@ def show_add_pin_dialog(state: DesignerState, rebuild: Callable) -> None:
 def show_add_instrument_dialog(
     state: DesignerState,
     rebuild: Callable,
-    instrument_types: list[dict] | None = None,
+    instrument_types: list[InstrumentDefinition] | None = None,
 ) -> None:
-    """Show dialog to add an instrument."""
+    """Show dialog to add an instrument to the designer view (not to a station file)."""
     form: dict = {"role": "", "driver": "", "channels": "1", "type": ""}
 
     with ui.dialog() as dialog, ui.card().classes("w-96"):
         ui.label("Add Instrument").classes("text-lg font-semibold")
+        ui.label(
+            "Adds the instrument to this designer view only. The station file is not changed."
+        ).classes("text-sm text-slate-500")
         ui.separator()
 
-        # If library types available, show dropdown
+        # If catalog types are available, show a dropdown
         if instrument_types:
-            type_options = {t["type"]: t["name"] for t in instrument_types}
+            type_options = {
+                t.type: t.name or f"{t.manufacturer} {t.model}" for t in instrument_types
+            }
 
             def _on_type_select(e):
-                selected = e.value
                 for t in instrument_types:
-                    if t["type"] == selected:
-                        form["type"] = t["type"]
+                    if t.type == e.value:
+                        form["type"] = t.type
                         form["driver"] = ""
-                        caps = t.get("capability_details", [])
-                        ch_names = set()
-                        for cap in caps:
-                            channels_spec = cap.get("channels", {})
-                            if isinstance(channels_spec, dict):
-                                count = channels_spec.get("count", 1)
-                                naming = channels_spec.get("naming")
-                                if naming:
-                                    ch_names.update(naming.format(n=i + 1) for i in range(count))
-                                else:
-                                    ch_names.update(str(i + 1) for i in range(count))
-                        if ch_names:
-                            form["channels"] = ", ".join(sorted(ch_names))
+                        if t.channel_names:
+                            form["channels"] = ", ".join(t.channel_names)
                         break
 
             ui.select(
@@ -400,11 +394,11 @@ def show_add_instrument_dialog(
                     if not channels:
                         channels = ["1"]
 
-                    caps: list[dict] = []
+                    caps: list[Any] = []
                     if instrument_types and form.get("type"):
                         for t in instrument_types:
-                            if t["type"] == form["type"]:
-                                caps = t.get("capability_details", [])
+                            if t.type == form["type"]:
+                                caps = list(t.capabilities)
                                 break
 
                     state.add_instrument(
