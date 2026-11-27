@@ -82,3 +82,25 @@ def test_with_events_is_opt_in(tmp_path: Path) -> None:
 
     _copy_run_references(parquet, src, tmp_path / "without", with_events=False)
     assert not (tmp_path / "without" / "events").exists()
+
+
+def test_starter_sentinels_match_the_scaffold_not_ordinary_runs(tmp_path: Path) -> None:
+    """A run on what ``init`` scaffolds is starter; a run on other names is not."""
+    from testerkit.cli.data_cmd import _is_starter_parquet
+
+    def run_file(name: str, **row: str) -> Path:
+        cols = {
+            "part_definition": "p",
+            "station_definition": "s",
+            "uut_serial_number": "U1",
+            "fixture_definition": "f",
+        }
+        cols.update(row)
+        path = tmp_path / f"{name}.parquet"
+        pq.write_table(pa.table({k: [v] for k, v in cols.items()}), path)
+        return path
+
+    assert _is_starter_parquet(run_file("station", station_definition="starter"))
+    assert _is_starter_parquet(run_file("part", part_definition="example_part"))
+    assert not _is_starter_parquet(run_file("plain"))
+    assert not _is_starter_parquet(run_file("uut", uut_serial_number="UUT001"))

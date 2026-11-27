@@ -161,7 +161,7 @@ Move a starter project's local runs + their referenced data to the global store.
 
 | Argument / option | Type | Description |
 |---|---|---|
-| `--include-starter` | `flag` | Also promote runs that match starter sentinels (example_part / starter_station / STARTER001 / etc.). Default skips these as throwaway learning runs. |
+| `--include-starter` | `flag` | Also promote runs that match starter sentinels (example_part / starter / SMOKE001 / etc.). Default skips these as throwaway learning runs. |
 | `--dry-run` | `flag` | Show what would be promoted; write nothing. |
 | `--with-events` | `flag` | Also carry each run's session event timeline (audit-grade archive). |
 

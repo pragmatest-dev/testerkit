@@ -80,13 +80,15 @@ def data_prune(
         click.echo(f"\n{total} items removed.")
 
 
-# Starter sentinels — runs whose part / station / serial / fixture
+# Starter sentinels (what ``testerkit init`` writes: bench station ``starter``, part
+# ``example_part``, fixture ``example_fixture``; SMOKE001 is the release smoke
+# serial) — runs whose part / station / serial / fixture
 # matches any of these are scaffold/example runs, skipped by default.
 # The user can opt them in with --include-starter.
 _STARTER_PART_IDS = {"example_part"}
-_STARTER_STATION_IDS = {"starter_station"}
+_STARTER_STATION_IDS = {"starter"}
 _STARTER_FIXTURE_IDS = {"example_fixture"}
-_STARTER_UUT_SERIALS = {"STARTER001", "SMOKE001"}
+_STARTER_UUT_SERIALS = {"SMOKE001"}
 
 
 def _refused_stamp(parquet_path: Path) -> SchemaVersionRefused | None:
@@ -205,7 +207,7 @@ def _global_data_dir() -> Path:
     "--include-starter",
     is_flag=True,
     help="Also promote runs that match starter sentinels "
-    "(example_part / starter_station / STARTER001 / etc.). "
+    "(example_part / starter / SMOKE001 / etc.). "
     "Default skips these as throwaway learning runs.",
 )
 @click.option("--dry-run", is_flag=True, help="Show what would be promoted; write nothing.")
@@ -218,7 +220,7 @@ def data_promote(include_starter: bool, dry_run: bool, with_events: bool) -> Non
     """Move a starter project's local runs + their referenced data to the global store.
 
     Starter projects ship with ``data_dir: data`` in testerkit.yaml so
-    learning runs (mock instruments, example_part, STARTER001, etc.)
+    learning runs (mock instruments, example_part, starter, etc.)
     don't pollute the platformdirs global store shared across projects
     on this machine. When you're ready to share data across projects,
     `testerkit data promote` copies non-starter runs **plus the channel/file
