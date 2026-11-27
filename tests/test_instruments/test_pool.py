@@ -31,7 +31,7 @@ def _make_record(role: str = "dmm") -> InstrumentRecord:
     return InstrumentRecord(
         role=role,
         instrument_id=f"{role}-001",
-        resource="",
+        resource_name="",
         mocked=True,
     )
 
@@ -41,7 +41,7 @@ def _make_real_record(role: str = "dmm", resource: str = "GPIB::16::INSTR") -> I
     return InstrumentRecord(
         role=role,
         instrument_id=f"{role}-001",
-        resource=resource,
+        resource_name=resource,
         mocked=False,
     )
 

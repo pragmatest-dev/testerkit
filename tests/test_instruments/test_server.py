@@ -348,7 +348,7 @@ class TestPoolIntegration:
                 role="dmm",
                 instrument_id="dmm",
                 driver="examples.drivers.DMM",
-                resource="",
+                resource_name="",
                 protocol="visa",
                 mocked=True,
             )
@@ -389,7 +389,7 @@ class TestPoolIntegration:
             role="dmm",
             instrument_id="dmm",
             driver="examples.drivers.DMM",
-            resource="",
+            resource_name="",
             protocol="visa",
             mocked=True,
         )

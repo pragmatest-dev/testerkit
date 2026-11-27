@@ -525,7 +525,7 @@ def _run_subprocess_mode(
                     role=role,
                     instrument_id=role,
                     driver=inst_cfg.driver,
-                    resource=inst_cfg.resource or "",
+                    resource_name=inst_cfg.resource_name or "",
                     protocol="visa",
                     mocked=False,
                 )
@@ -536,8 +536,8 @@ def _run_subprocess_mode(
                 )
                 shared_drivers[role] = driver
                 served_roles.add(role)
-                if inst_cfg.resource:
-                    resources[role] = inst_cfg.resource
+                if inst_cfg.resource_name:
+                    resources[role] = inst_cfg.resource_name
                 if inst_cfg.type == "switch":
                     concurrent_roles.add(role)
             except Exception as exc:

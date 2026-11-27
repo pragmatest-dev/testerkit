@@ -435,7 +435,7 @@ testerkit runs                     # list recent runs
             instruments = {
                 role: StationInstrumentConfig(
                     type=role,
-                    resource=data.get("resource"),
+                    resource_name=data.get("resource_name"),
                 )
                 for role, data in station["instruments"].items()
             }
@@ -515,7 +515,7 @@ def _create_starter_files(path: Path) -> list[str]:
             "instruments": {
                 "psu": {
                     "type": "psu",
-                    "resource": "TCPIP::192.168.1.100::INSTR",
+                    "resource_name": "TCPIP::192.168.1.100::INSTR",
                     "mock": True,
                     "mock_config": {
                         "set_voltage": None,
@@ -526,7 +526,7 @@ def _create_starter_files(path: Path) -> list[str]:
                 },
                 "dmm": {
                     "type": "dmm",
-                    "resource": "TCPIP::192.168.1.101::INSTR",
+                    "resource_name": "TCPIP::192.168.1.101::INSTR",
                     "mock": True,
                     "mock_config": {
                         "measure_dc_voltage": 3.3,

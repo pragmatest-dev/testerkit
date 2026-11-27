@@ -102,8 +102,8 @@ class DesignerState:
     def load_station(self, station_config: dict) -> None:
         """Bulk-import instruments from a station configuration dict.
 
-        Resolves channels from catalog entries when catalog_ref is provided,
-        falling back to station-defined channels if no catalog reference.
+        Resolves channels from catalog entries when definition is provided,
+        falling back to a single default channel if no definition.
         Also loads channel details (terminals, ground type) from catalog.
         """
         from testerkit.ui.shared.services import load_catalog_entry_by_type
@@ -112,14 +112,14 @@ class DesignerState:
         for role, inst in instruments.items():
             driver = inst.get("driver", "")
             inst_type = inst.get("type", "")
-            catalog_ref = inst.get("catalog_ref")
+            definition = inst.get("definition")
 
             # Try to get channels from catalog entry
             channels: list[str] = []
             channel_details: dict[str, dict] = {}  # ch -> {terminals, ground, connector}
             catalog_entry = None
-            if catalog_ref:
-                catalog_entry = load_catalog_entry_by_type(catalog_ref)
+            if definition:
+                catalog_entry = load_catalog_entry_by_type(definition)
                 if catalog_entry and catalog_entry.channels:
                     channels = list(catalog_entry.channels.keys())
                     for ch_name, ch_def in catalog_entry.channels.items():
@@ -130,15 +130,9 @@ class DesignerState:
                             "label": ch_def.label or ch_name,
                         }
 
-            # Fall back to station-defined channels
+            # No definition channels: a single default channel
             if not channels:
-                station_channels = inst.get("channels", ["1"])
-                if isinstance(station_channels, dict):
-                    channels = list(station_channels.keys())
-                elif isinstance(station_channels, list):
-                    channels = [str(ch) for ch in station_channels]
-                else:
-                    channels = [str(station_channels)]
+                channels = ["1"]
 
             self.instruments[role] = {
                 "type": inst_type,
@@ -146,7 +140,7 @@ class DesignerState:
                 "capabilities": catalog_entry.capabilities if catalog_entry else [],
                 "channels": channels,
                 "channel_details": channel_details,
-                "catalog_ref": catalog_ref,
+                "definition": definition,
             }
 
     # -------------------------------------------------------------------------

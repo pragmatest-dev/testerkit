@@ -1399,19 +1399,19 @@ def _load_unique_catalog_hit(
 
 
 def resolve_catalog_ref(
-    catalog_ref: str,
+    definition: str,
     *,
     project_root: Path | None = None,
 ) -> InstrumentDefinition | None:
-    """Resolve a YAML ``catalog_ref:`` value to its catalog entry.
+    """Resolve a station role ``definition:`` value to its catalog entry.
 
     Lookup is **id-only** — matches a catalog file by id (filename stem).
     Use :func:`get_catalog_entry` if you also want a fallback to type-id
     matching (e.g. ``"dmm"`` resolving to the first DMM entry).
     A broken file, or the same id in two files, raises ``ConfigError``.
     """
-    hits = _catalog_id_hits(catalog_ref, find_catalog_dirs(project_root=project_root))
-    return _load_unique_catalog_hit(catalog_ref, hits)
+    hits = _catalog_id_hits(definition, find_catalog_dirs(project_root=project_root))
+    return _load_unique_catalog_hit(definition, hits)
 
 
 def find_by_model(

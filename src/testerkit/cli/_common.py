@@ -101,7 +101,7 @@ def _discover_instruments(interactive: bool = True) -> dict[str, dict[str, dict[
         else:
             final_role = role
 
-        station_instruments[final_role] = {"resource": resource}
+        station_instruments[final_role] = {"resource_name": resource}
 
     return {"instruments": station_instruments}
 

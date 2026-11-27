@@ -49,7 +49,9 @@ class _ClassHoldsNothing:
 
 
 def _real_record(role: str = "dmm", resource: str = "GPIB::16::INSTR") -> InstrumentRecord:
-    return InstrumentRecord(role=role, instrument_id=f"{role}-001", resource=resource, mocked=False)
+    return InstrumentRecord(
+        role=role, instrument_id=f"{role}-001", resource_name=resource, mocked=False
+    )
 
 
 @pytest.fixture(autouse=True)

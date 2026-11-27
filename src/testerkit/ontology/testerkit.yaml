@@ -270,11 +270,11 @@ concepts:
   - id: station_instrument_config
     category: primitive
     summary: >
-      Single instrument entry in a station file — type, driver, resource,
-      optional catalog_ref, mock flag, channel mapping.
+      Single instrument entry in a station file — type, driver, resource_name,
+      optional definition and serial_number, mock flag.
     model: testerkit.models.station.StationInstrumentConfig
     relationships:
-      - { kind: references, target: instrument_catalog_entry }   # catalog_ref
+      - { kind: references, target: instrument_catalog_entry }   # definition
 
   - id: station_type
     category: definition
@@ -697,13 +697,13 @@ concepts:
     category: runtime
     summary: >
       Tier 3 of the 3-tier instrument model — runtime view combining
-      role + asset + identity + calibration + driver + catalog_ref + mock
+      role + asset + identity + calibration + driver + definition + mock
       flag. What the fixture/logger tracks during a session.
     model: testerkit.models.instrument.InstrumentRecord
     relationships:
       - { kind: identifies,  target: instrument_info }
       - { kind: calibrated_per,  target: calibration_info }
-      - { kind: references, target: instrument_catalog_entry }   # catalog_ref
+      - { kind: references, target: instrument_catalog_entry }   # definition
       - { kind: emits,      target: instrument_connected }
       - { kind: emits,      target: instrument_disconnected }
 

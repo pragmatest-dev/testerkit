@@ -185,11 +185,11 @@ def _render_instrument_expansion(inst_name: str, inst_data: dict, saver: AutoSav
                     ),
                 )
                 with ui.column().classes("gap-1 flex-1"):
-                    ui.label("Resource (VISA)").classes("text-sm font-medium text-slate-700")
+                    ui.label("Resource name").classes("text-sm font-medium text-slate-700")
                     ui.input(
-                        value=inst_data.get("resource", ""),
+                        value=inst_data.get("resource_name", ""),
                         on_change=lambda e, d=inst_data: (
-                            d.update({"resource": e.value}),
+                            d.update({"resource_name": e.value}),
                             saver.trigger(),
                         ),
                     ).props("outlined dense").classes("w-full")
@@ -216,7 +216,7 @@ def _show_add_instrument_dialog(type_options: dict, on_add: Callable):
     inst_form = {
         "name": "",
         "driver": "",
-        "resource": "",
+        "resource_name": "",
         "mock": False,
     }
 
@@ -256,10 +256,10 @@ def _show_add_instrument_dialog(type_options: dict, on_add: Callable):
                         on_change=on_library_select,
                     ).props("outlined dense clearable").classes("w-full")
             with ui.column().classes("gap-1"):
-                ui.label("Resource (VISA address)").classes("text-sm font-medium text-slate-700")
+                ui.label("Resource name").classes("text-sm font-medium text-slate-700")
                 ui.input(
                     placeholder="e.g., TCPIP::192.168.1.100::INSTR",
-                    on_change=lambda e: inst_form.update({"resource": e.value}),
+                    on_change=lambda e: inst_form.update({"resource_name": e.value}),
                 ).props("outlined dense").classes("w-full")
             ui.checkbox(
                 "Mocked",

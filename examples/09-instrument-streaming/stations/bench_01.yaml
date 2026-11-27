@@ -5,4 +5,4 @@ instruments:
   dmm:
     type: dmm
     driver: drivers.DMM
-    resource: TCPIP::192.168.1.102::INSTR
+    resource_name: TCPIP::192.168.1.102::INSTR

@@ -5,7 +5,12 @@ from pydantic import ValidationError
 
 from testerkit.models.capability import Capability, Condition, Control, RangeSpec, Signal
 from testerkit.models.enums import Comparator, Direction, MeasurementFunction
-from testerkit.models.station import InstrumentConfig, StationType
+from testerkit.models.station import (
+    InstrumentConfig,
+    StationDefinition,
+    StationInstrumentConfig,
+    StationType,
+)
 from testerkit.models.test_config import (
     FixtureConnection,
     FixtureDefinition,
@@ -107,6 +112,43 @@ class TestMeasurementLimitConfig:
             MeasurementLimitConfig.model_validate({"min": 1, "unit": "V"})
         with pytest.raises(ValidationError, match="'below' is not a limit key"):
             MeasurementLimitConfig.model_validate({"below": 1})
+
+
+class TestStationRoleKeys:
+    def test_new_keys_load(self):
+        role = StationInstrumentConfig.model_validate(
+            {
+                "type": "dmm",
+                "definition": "generic_dmm",
+                "resource_name": "TCPIP::1::INSTR",
+                "serial_number": "SN1",
+            }
+        )
+        assert role.definition == "generic_dmm"
+        assert role.resource_name == "TCPIP::1::INSTR"
+        assert role.serial_number == "SN1"
+
+    @pytest.mark.parametrize(
+        ("old", "value", "replacement"),
+        [
+            ("resource", "TCPIP::1::INSTR", "resource_name"),
+            ("catalog_ref", "generic_dmm", "definition"),
+            ("channels", {"1": "ch1"}, "fixture connection `instrument_channel`"),
+            ("name", "dmm", "the key is the name"),
+        ],
+    )
+    def test_old_role_key_errors_with_the_replacement(self, old, value, replacement):
+        with pytest.raises(ValidationError, match=replacement) as info:
+            StationInstrumentConfig.model_validate(
+                {"type": "dmm", "mock": True, "driver": "x.Y", old: value}
+            )
+        assert f"`{old}` is no longer a key here" in str(info.value)
+
+    def test_supported_phases_errors_with_the_replacement(self):
+        with pytest.raises(ValidationError, match="profile `stations:` / fixture `stations:`"):
+            StationDefinition.model_validate(
+                {"id": "bench", "name": "Bench", "supported_phases": ["production"]}
+            )
 
 
 class TestInstrumentConfig:

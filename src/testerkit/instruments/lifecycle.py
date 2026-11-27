@@ -144,12 +144,12 @@ def load_and_connect(
     if driver_class is None:
         driver_class = load_driver_class(record.driver)
     if driver_class is not None:
-        inst = driver_class(record.resource)
-    elif record.resource:
+        inst = driver_class(record.resource_name)
+    elif record.resource_name:
         import pyvisa
 
         rm = pyvisa.ResourceManager("@py")
-        inst = rm.open_resource(record.resource)
+        inst = rm.open_resource(record.resource_name)
     else:
         raise ValueError(f"No driver or resource for instrument {record.role!r}")
 

@@ -49,19 +49,19 @@ class TestInstrumentAccessor:
             "dmm1": InstrumentRecord(
                 role="dmm1",
                 instrument_id="k2000_1",
-                resource="FAKE",
+                resource_name="FAKE",
                 driver="drivers.Keithley2000",
             ),
             "dmm2": InstrumentRecord(
                 role="dmm2",
                 instrument_id="k2000_2",
-                resource="FAKE",
+                resource_name="FAKE",
                 driver="drivers.Keithley2000",
             ),
             "psu": InstrumentRecord(
                 role="psu",
                 instrument_id="e3631a",
-                resource="FAKE",
+                resource_name="FAKE",
                 driver="drivers.E3631A",
             ),
         }
@@ -76,7 +76,7 @@ class TestInstrumentAccessor:
                 "dmm": InstrumentRecord(
                     role="dmm",
                     instrument_id="k2000",
-                    resource="FAKE",
+                    resource_name="FAKE",
                     driver="drivers.Keithley2000",
                 ),
             },
@@ -93,13 +93,13 @@ class TestInstrumentAccessor:
                 "dmm": InstrumentRecord(
                     role="dmm",
                     instrument_id="k2000",
-                    resource="FAKE",
+                    resource_name="FAKE",
                     driver="drivers.Keithley2000",
                 ),
                 "psu": InstrumentRecord(
                     role="psu",
                     instrument_id="e3631a",
-                    resource="FAKE",
+                    resource_name="FAKE",
                     driver="drivers.Keithley2000",
                 ),
             },
@@ -143,11 +143,11 @@ class TestAutoRegistration:
                       dmm:
                         type: dmm
                         driver: builtins.object
-                        resource: "FAKE::ADDR"
+                        resource_name: "FAKE::ADDR"
                       psu:
                         type: psu
                         driver: builtins.object
-                        resource: "FAKE::ADDR2"
+                        resource_name: "FAKE::ADDR2"
                 """),
             },
         )
@@ -231,7 +231,7 @@ class TestAutoRegistration:
                       psu:
                         type: psu
                         driver: builtins.object
-                        resource: "FAKE::ADDR"
+                        resource_name: "FAKE::ADDR"
                 """),
             },
         )
@@ -273,7 +273,7 @@ class TestAutoRegistration:
                       dmm:
                         type: dmm
                         driver: builtins.object
-                        resource: "FAKE::ADDR"
+                        resource_name: "FAKE::ADDR"
                 """),
             },
         )

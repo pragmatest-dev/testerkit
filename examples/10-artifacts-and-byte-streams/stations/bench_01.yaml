@@ -5,4 +5,4 @@ instruments:
   psu:
     type: psu
     driver: drivers.PSU
-    resource: TCPIP::192.168.1.101::INSTR
+    resource_name: TCPIP::192.168.1.101::INSTR

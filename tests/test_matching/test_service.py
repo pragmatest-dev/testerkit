@@ -472,8 +472,8 @@ class TestGetRequiredCapabilities:
 class TestGetStationCapabilities:
     """Tests for the get_station_capabilities function."""
 
-    def test_extracts_capabilities_from_catalog_ref(self, monkeypatch):
-        """Capabilities are extracted from catalog_ref on station instruments."""
+    def test_extracts_capabilities_from_definition(self, monkeypatch):
+        """Capabilities are extracted from definition on station instruments."""
         from testerkit.models.capability import InstrumentCapability
         from testerkit.models.catalog import InstrumentDefinition
 
@@ -521,8 +521,8 @@ class TestGetStationCapabilities:
                 "dmm_main": StationInstrumentConfig(
                     type="dmm",
                     driver="test.driver",
-                    catalog_ref="test_dmm",
-                    resource="GPIB::1",
+                    definition="test_dmm",
+                    resource_name="GPIB::1",
                 ),
             },
         )

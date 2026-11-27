@@ -131,7 +131,7 @@ class InstrumentRecord(BaseModel):
     instrument_id: str
 
     # Connection resource (e.g., "GPIB::16::INSTR", "Dev1")
-    resource: str
+    resource_name: str
 
     # Protocol (e.g., "visa", "ni", "serial")
     protocol: str = "visa"
@@ -145,8 +145,8 @@ class InstrumentRecord(BaseModel):
     # Driver class path (e.g., "pymeasure.instruments.keithley.Keithley2000")
     driver: str | None = None
 
-    # Catalog reference (e.g., "keysight_34461a") for capability lookup
-    catalog_ref: str | None = None
+    # Instrument definition id (e.g., "keysight_34461a") for capability lookup
+    definition: str | None = None
 
     # Whether this instrument is running in mock mode
     mocked: bool = False

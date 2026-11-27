@@ -200,12 +200,12 @@ def show_instrument_properties(
             _rebuild_channels()
 
             # Catalog reference
-            catalog_ref = inst.get("catalog_ref")
-            if catalog_ref:
+            definition = inst.get("definition")
+            if definition:
                 ui.separator()
                 with ui.row().classes("items-center gap-2"):
                     ui.icon("inventory_2").classes("text-slate-400 text-sm")
-                    ui.label(f"Catalog: {catalog_ref}").classes("text-xs text-slate-500 font-mono")
+                    ui.label(f"Catalog: {definition}").classes("text-xs text-slate-500 font-mono")
 
             # Capabilities (read-only)
             caps = inst.get("capabilities", [])

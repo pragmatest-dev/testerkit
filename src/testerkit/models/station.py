@@ -20,6 +20,30 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from pydantic import BaseModel, Field, field_validator, model_validator
 from pydantic.json_schema import SkipJsonSchema
 
+from testerkit.config_errors import ConfigError
+
+_ROLE_KEY_REPLACEMENTS = {
+    "resource": "resource_name",
+    "catalog_ref": "definition",
+    "channels": "fixture connection `instrument_channel`",
+    "name": "the key is the name",
+}
+_STATION_KEY_REPLACEMENTS = {
+    "supported_phases": "profile `stations:` / fixture `stations:`",
+}
+
+
+def _reject_keys(data: Any, replacements: dict[str, str]) -> None:
+    if not isinstance(data, dict):
+        return
+    for old, new in replacements.items():
+        if old in data:
+            raise ConfigError(
+                field=old,
+                problem=f"`{old}` is no longer a key here",
+                fix=f"use {new}" if old != "name" else new,
+            )
+
 
 class StationInstrumentConfig(BaseModel):
     """Single instrument entry in a station file."""
@@ -28,21 +52,27 @@ class StationInstrumentConfig(BaseModel):
 
     type: str
     driver: str | None = None  # Optional for mock-only instruments
-    resource: str | None = None
-    catalog_ref: str | None = None
+    resource_name: str | None = None
+    definition: str | None = None
+    serial_number: str | None = None
     mock: bool = False
-    channels: dict[str, str] = Field(default_factory=dict)
     description: str | None = None
     mock_config: dict[str, Any] = Field(default_factory=dict)
 
+    @model_validator(mode="before")
+    @classmethod
+    def _reject_old_keys(cls, data: Any) -> Any:
+        _reject_keys(data, _ROLE_KEY_REPLACEMENTS)
+        return data
+
     @model_validator(mode="after")
     def resource_required_for_real_hardware(self) -> Self:
-        """Validate that resource or driver is provided when not in mock mode."""
-        if not self.mock and self.resource is None and self.driver is None:
+        """Validate that resource_name or driver is provided when not in mock mode."""
+        if not self.mock and self.resource_name is None and self.driver is None:
             raise ValueError(
-                "Real-hardware instrument requires resource and/or driver. "
+                "Real-hardware instrument requires resource_name and/or driver. "
                 "Set one of:\n"
-                "  - resource: 'GPIB::1::INSTR' (PyVISA-discovered driver)\n"
+                "  - resource_name: 'GPIB::1::INSTR' (PyVISA-discovered driver)\n"
                 "  - driver:   'pymeasure.instruments.keithley:Keithley2400'\n"
                 "  - mock:     true  (simulated instrument; resource/driver optional)"
             )
@@ -73,7 +103,12 @@ class StationDefinition(BaseModel):
     timezone: str | None = None
     description: str | None = None
     instruments: dict[str, StationInstrumentConfig] = Field(default_factory=dict)
-    supported_phases: list[str] = Field(default_factory=list)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _reject_old_keys(cls, data: Any) -> Any:
+        _reject_keys(data, _STATION_KEY_REPLACEMENTS)
+        return data
 
     @field_validator("timezone")
     @classmethod

@@ -171,15 +171,15 @@ def station_validate(station_id: str | None, strict: bool):
 
     for role, record in records.items():
         click.echo(f"\n{role}: {record.instrument_id}")
-        click.echo(f"  Resource: {record.resource}")
+        click.echo(f"  Resource: {record.resource_name}")
 
         # Query actual instrument
         actual_info = None
         if record.protocol == "visa":
-            actual_info = get_info_visa(record.resource)
+            actual_info = get_info_visa(record.resource_name)
 
         if actual_info is None:
-            msg = f"  [ERROR] Could not connect to {record.resource}"
+            msg = f"  [ERROR] Could not connect to {record.resource_name}"
             click.echo(click.style(msg, fg="red"))
             errors.append(f"{role}: not reachable")
             continue
@@ -273,7 +273,7 @@ def station_update(station_id: str):
         if record.protocol != "visa":
             continue
 
-        actual_info = get_info_visa(record.resource)
+        actual_info = get_info_visa(record.resource_name)
         if actual_info is None:
             click.echo(f"  {role}: Could not query (skipped)")
             continue

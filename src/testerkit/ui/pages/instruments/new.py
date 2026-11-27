@@ -197,7 +197,7 @@ def new_instrument_page():
                         ui.label("About Catalog Entries").classes("font-medium text-blue-700")
                         ui.label(
                             "Catalog entries describe the capabilities of an instrument model. "
-                            "Station configs reference these via catalog_ref."
+                            "Station configs reference these via definition."
                         ).classes("text-sm text-blue-600")
                         ui.label(
                             "After creating, add capabilities and SCPI commands in the editor."

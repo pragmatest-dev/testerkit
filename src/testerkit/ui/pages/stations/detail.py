@@ -48,7 +48,6 @@ def station_detail_page(station_id: str):
 def _render_station_detail(station_id: str, config):
     """Render the station detail view."""
     instruments = config.instruments or {}
-    phases = config.supported_phases or []
 
     # Station info card
     with ui.card().classes("w-full"):
@@ -77,14 +76,6 @@ def _render_station_detail(station_id: str, config):
                 with ui.column().classes("gap-1 col-span-3"):
                     ui.label("Description").classes("text-xs text-slate-500 uppercase")
                     ui.label(config.description or "").classes("font-semibold")
-
-            if phases:
-                with ui.row().classes("gap-2 mt-4"):
-                    ui.label("Supported Phases:").classes(
-                        "text-xs text-slate-500 uppercase self-center"
-                    )
-                    for phase in phases:
-                        ui.badge(phase).props("outline")
 
     # Tabbed content
     with ui.tabs().classes("w-full") as tabs:
@@ -127,7 +118,19 @@ def _render_instruments_tab(station_id: str, instruments: dict):
     columns = [
         {"name": "name", "label": "Name", "field": "name", "align": "left", "sortable": True},
         {"name": "driver", "label": "Driver", "field": "driver", "align": "left"},
-        {"name": "resource", "label": "Resource", "field": "resource", "align": "left"},
+        {"name": "definition", "label": "Definition", "field": "definition", "align": "left"},
+        {
+            "name": "resource_name",
+            "label": "Resource name",
+            "field": "resource_name",
+            "align": "left",
+        },
+        {
+            "name": "pinned_serial",
+            "label": "Pinned serial number",
+            "field": "pinned_serial",
+            "align": "left",
+        },
         {
             "name": "identity",
             "label": "Manufacturer / Model",
@@ -170,7 +173,9 @@ def _render_instruments_tab(station_id: str, instruments: dict):
             {
                 "name": name,
                 "driver": inst.driver or "",
-                "resource": inst.resource or "",
+                "definition": inst.definition or "",
+                "resource_name": inst.resource_name or "",
+                "pinned_serial": inst.serial_number or "",
                 "identity": identity,
                 "serial": serial,
                 "cal_due": cal_due,

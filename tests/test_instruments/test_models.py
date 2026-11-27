@@ -158,11 +158,11 @@ class TestInstrumentRecord:
         record = InstrumentRecord(
             role="dmm",
             instrument_id="keithley_dmm_001",
-            resource="GPIB::16::INSTR",
+            resource_name="GPIB::16::INSTR",
         )
         assert record.role == "dmm"
         assert record.instrument_id == "keithley_dmm_001"
-        assert record.resource == "GPIB::16::INSTR"
+        assert record.resource_name == "GPIB::16::INSTR"
         assert record.protocol == "visa"  # default
 
     def test_full_record(self):
@@ -170,7 +170,7 @@ class TestInstrumentRecord:
         record = InstrumentRecord(
             role="dmm",
             instrument_id="keithley_dmm_001",
-            resource="GPIB::16::INSTR",
+            resource_name="GPIB::16::INSTR",
             protocol="visa",
             info=InstrumentInfo(manufacturer="Keithley", model="2000"),
             calibration=CalibrationInfo(
@@ -188,7 +188,7 @@ class TestInstrumentRecord:
         record = InstrumentRecord(
             role="dmm",
             instrument_id="keithley_dmm_001",
-            resource="GPIB::16::INSTR",
+            resource_name="GPIB::16::INSTR",
             info=InstrumentInfo(manufacturer="Keithley", model="2000", serial="ABC123"),
             calibration=CalibrationInfo(
                 due_date=date(2025, 6, 15),
@@ -210,7 +210,7 @@ class TestInstrumentRecord:
         record = InstrumentRecord(
             role="dmm",
             instrument_id="dmm_001",
-            resource="GPIB::16::INSTR",
+            resource_name="GPIB::16::INSTR",
         )
         d = record.model_dump()
         assert d["info"]["manufacturer"] is None

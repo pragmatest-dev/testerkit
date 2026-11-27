@@ -415,12 +415,12 @@ def resolve_instrument_capabilities(station_config) -> dict:
         if existing_caps:
             continue
 
-        # catalog_ref takes priority (model-specific > generic library)
-        catalog_ref = inst.get("catalog_ref")
-        if catalog_ref:
+        # definition takes priority (model-specific > generic library)
+        definition = inst.get("definition")
+        if definition:
             from testerkit.store import resolve_catalog_ref
 
-            entry = resolve_catalog_ref(catalog_ref)
+            entry = resolve_catalog_ref(definition)
             if entry:
                 # Store InstrumentCapability objects directly (not dicts)
                 inst["capabilities"] = list(entry.capabilities)
@@ -428,11 +428,11 @@ def resolve_instrument_capabilities(station_config) -> dict:
                     inst["channels"] = entry.channel_names
                 continue
 
-        # No catalog_ref — skip with warning
+        # No definition — skip with warning
         import logging
 
         logging.getLogger(__name__).warning(
-            "Instrument '%s' (type=%s) has no catalog_ref — skipping capability resolution",
+            "Instrument '%s' (type=%s) has no definition — skipping capability resolution",
             _role,
             inst_type,
         )

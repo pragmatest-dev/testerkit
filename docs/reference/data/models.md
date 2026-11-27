@@ -321,10 +321,10 @@ Single instrument entry in a station file.
 |---|---|---|
 | `type` | `str` | *required* |
 | `driver` | `str \| None` | `None` |
-| `resource` | `str \| None` | `None` |
-| `catalog_ref` | `str \| None` | `None` |
+| `resource_name` | `str \| None` | `None` |
+| `definition` | `str \| None` | `None` |
+| `serial_number` | `str \| None` | `None` |
 | `mock` | `bool` | `False` |
-| `channels` | `dict[str, str]` | `{}` |
 | `description` | `str \| None` | `None` |
 | `mock_config` | `dict[str, Any]` | `{}` |
 
@@ -342,7 +342,6 @@ Schema for stations/*.yaml files — all fields at root.
 | `timezone` | `str \| None` | `None` |
 | `description` | `str \| None` | `None` |
 | `instruments` | `dict[str, StationInstrumentConfig]` | `{}` |
-| `supported_phases` | `list[str]` | `[]` |
 
 #### `InstrumentConfig` {#model-instrumentconfig}
 
@@ -934,12 +933,12 @@ Complete instrument record combining identity and calibration.
 |---|---|---|
 | `role` | `str` | *required* |
 | `instrument_id` | `str` | *required* |
-| `resource` | `str` | *required* |
+| `resource_name` | `str` | *required* |
 | `protocol` | `str` | `'visa'` |
 | `info` | `InstrumentInfo` | *via* `InstrumentInfo()` |
 | `calibration` | `CalibrationInfo` | *via* `CalibrationInfo()` |
 | `driver` | `str \| None` | `None` |
-| `catalog_ref` | `str \| None` | `None` |
+| `definition` | `str \| None` | `None` |
 | `mocked` | `bool` | `False` |
 
 #### `ChannelKind` {#enum-channelkind}

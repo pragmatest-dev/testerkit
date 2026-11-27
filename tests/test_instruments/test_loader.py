@@ -181,7 +181,7 @@ class TestResolveStationInstruments:
                 "dmm": StationInstrumentConfig(
                     type="dmm",
                     driver="pymeasure.instruments.keithley.Keithley2000",
-                    resource="GPIB::16::INSTR",
+                    resource_name="GPIB::16::INSTR",
                 ),
             },
         )
@@ -193,7 +193,7 @@ class TestResolveStationInstruments:
 
         dmm = records["dmm"]
         assert dmm.role == "dmm"
-        assert dmm.resource == "GPIB::16::INSTR"
+        assert dmm.resource_name == "GPIB::16::INSTR"
         assert dmm.protocol == "visa"
         assert dmm.driver == "pymeasure.instruments.keithley.Keithley2000"
 
@@ -208,7 +208,7 @@ class TestResolveStationInstruments:
                 "dmm": StationInstrumentConfig(
                     type="dmm",
                     driver="pymeasure.instruments.keithley.Keithley2000",
-                    resource="GPIB::16::INSTR",
+                    resource_name="GPIB::16::INSTR",
                 ),
             },
         )
@@ -218,7 +218,7 @@ class TestResolveStationInstruments:
         assert len(records) == 1
         dmm = records["dmm"]
         assert dmm.role == "dmm"
-        assert dmm.resource == "GPIB::16::INSTR"
+        assert dmm.resource_name == "GPIB::16::INSTR"
         assert dmm.driver == "pymeasure.instruments.keithley.Keithley2000"
 
     def test_asset_file_enriches_calibration(self, tmp_path):
@@ -247,7 +247,7 @@ class TestResolveStationInstruments:
                 "dmm": StationInstrumentConfig(
                     type="dmm",
                     driver="pymeasure.instruments.keithley.Keithley2000",
-                    resource="GPIB::16::INSTR",
+                    resource_name="GPIB::16::INSTR",
                 ),
             },
         )
@@ -269,12 +269,12 @@ class TestResolveStationInstruments:
                 "dmm": StationInstrumentConfig(
                     type="dmm",
                     driver="mydriver.DMM",
-                    resource="GPIB::16::INSTR",
+                    resource_name="GPIB::16::INSTR",
                 ),
                 "psu": StationInstrumentConfig(
                     type="psu",
                     driver="mydriver.PSU",
-                    resource="GPIB::17::INSTR",
+                    resource_name="GPIB::17::INSTR",
                 ),
             },
         )
@@ -282,5 +282,5 @@ class TestResolveStationInstruments:
         records = resolve_station_instruments(station_config, {})
 
         assert len(records) == 2
-        assert records["dmm"].resource == "GPIB::16::INSTR"
-        assert records["psu"].resource == "GPIB::17::INSTR"
+        assert records["dmm"].resource_name == "GPIB::16::INSTR"
+        assert records["psu"].resource_name == "GPIB::17::INSTR"

@@ -51,7 +51,7 @@ def _make_station(**instruments) -> StationDefinition:
     for role, resource in instruments.items():
         inst_configs[role] = StationInstrumentConfig(
             type="generic",
-            resource=resource,
+            resource_name=resource,
             mock=True,
         )
     return StationDefinition(id="test-station", name="Test Station", instruments=inst_configs)
@@ -264,7 +264,7 @@ def _make_station_locking(**instruments) -> StationDefinition:
     for role, resource in instruments.items():
         inst_configs[role] = StationInstrumentConfig(
             type="generic",
-            resource=resource,
+            resource_name=resource,
             mock=False,
         )
     return StationDefinition(id="test-station", name="Test Station", instruments=inst_configs)

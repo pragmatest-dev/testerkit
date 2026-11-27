@@ -25,12 +25,12 @@ def resolve_station_instruments(
     instruments_mapping = station_config.instruments or {}
 
     for role, inst_config in instruments_mapping.items():
-        resource = inst_config.resource or ""
+        resource_name = inst_config.resource_name or ""
         protocol = "visa"
         driver = inst_config.driver
         info = InstrumentInfo()
         calibration = CalibrationInfo()
-        catalog_ref = inst_config.catalog_ref
+        definition = inst_config.definition
 
         asset = instrument_files.get(role)
         if asset:
@@ -38,17 +38,17 @@ def resolve_station_instruments(
             driver = driver or asset.driver
             info = asset.info
             calibration = asset.calibration
-            catalog_ref = catalog_ref or asset.catalog_ref
+            definition = definition or asset.catalog_ref
 
         records[role] = InstrumentRecord(
             role=role,
             instrument_id=role,
-            resource=resource,
+            resource_name=resource_name,
             protocol=protocol,
             info=info,
             calibration=calibration,
             driver=driver,
-            catalog_ref=catalog_ref,
+            definition=definition,
         )
 
     return records

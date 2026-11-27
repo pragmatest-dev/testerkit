@@ -32,7 +32,7 @@ class TestLoadAndConnect:
         record = InstrumentRecord(
             role="dmm",
             instrument_id="dmm-001",
-            resource="GPIB::16::INSTR",
+            resource_name="GPIB::16::INSTR",
             info=InstrumentInfo(manufacturer="Keithley", model="2000"),
         )
         inst = load_and_connect(record, mock=True)
@@ -42,12 +42,42 @@ class TestLoadAndConnect:
         assert inst._mock_values["model"] == "2000"
 
 
+class _RecordingDriver:
+    def __init__(self, resource_name):
+        self.resource_name = resource_name
+
+
+class TestStationResourceName:
+    def test_station_role_resource_name_reaches_the_driver_unchanged(self):
+        from testerkit.instruments.loader import resolve_station_instruments
+        from testerkit.models.station import StationDefinition
+
+        station = StationDefinition.model_validate(
+            {
+                "id": "bench",
+                "name": "Bench",
+                "instruments": {
+                    "dmm": {
+                        "type": "dmm",
+                        "driver": "x.Y",
+                        "definition": "generic_dmm",
+                        "resource_name": "TCPIP::10.0.0.7::INSTR",
+                    }
+                },
+            }
+        )
+        record = resolve_station_instruments(station, {})["dmm"]
+        assert record.definition == "generic_dmm"
+        inst = load_and_connect(record, driver_class=_RecordingDriver)
+        assert inst.resource_name == "TCPIP::10.0.0.7::INSTR"
+
+
 class TestVerifyAndWrap:
     def test_returns_driver_without_event_log(self):
         record = InstrumentRecord(
             role="dmm",
             instrument_id="dmm-001",
-            resource="",
+            resource_name="",
             mocked=True,
         )
         driver = object()
@@ -62,7 +92,7 @@ class TestVerifyAndWrap:
         record = InstrumentRecord(
             role="dmm",
             instrument_id="dmm-001",
-            resource="",
+            resource_name="",
             mocked=True,
         )
         driver = object()

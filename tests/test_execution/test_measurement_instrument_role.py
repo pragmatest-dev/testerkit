@@ -90,7 +90,7 @@ def test_fixture_connection_measurement_reads_back_instrument_role(
               dmm:
                 type: dmm
                 driver: builtins.object
-                resource: "FAKE::ADDR"
+                resource_name: "FAKE::ADDR"
             """
         )
     )

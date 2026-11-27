@@ -257,16 +257,16 @@ def get_station_capabilities(station_config: StationDefinition) -> list[StationC
 
     for inst_name, inst_config in instruments.items():
         inst_type = inst_config.type
-        catalog_ref = inst_config.catalog_ref
+        definition = inst_config.definition
 
         if not inst_type:
             continue
 
-        if catalog_ref:
-            _add_catalog_capabilities(catalog_ref, inst_type, inst_name, capabilities)
+        if definition:
+            _add_catalog_capabilities(definition, inst_type, inst_name, capabilities)
         else:
             logger.warning(
-                "Instrument '%s' (type=%s) has no catalog_ref — skipping capability resolution",
+                "Instrument '%s' (type=%s) has no definition — skipping capability resolution",
                 inst_name,
                 inst_type,
             )
@@ -302,13 +302,13 @@ def _expand_capability(
 
 
 def _add_catalog_capabilities(
-    catalog_ref: str,
+    definition: str,
     inst_type: str,
     inst_name: str,
     capabilities: list[StationCapability],
 ) -> None:
-    """Add capabilities from a catalog reference, expanded per-channel."""
-    entry = resolve_catalog_ref(catalog_ref)
+    """Add capabilities from an instrument definition, expanded per-channel."""
+    entry = resolve_catalog_ref(definition)
     if entry:
         for cap in entry.capabilities:
             _expand_capability(cap, inst_type, inst_name, capabilities)

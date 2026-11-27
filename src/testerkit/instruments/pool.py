@@ -106,7 +106,7 @@ class InstrumentPool:
             driver_class=driver_class,
         )
 
-        observer = self._build_observer(role, record, inst_config, driver, driver_class)
+        observer = self._build_observer(role, record, driver, driver_class)
         inst = verify_and_wrap(
             driver,
             role,
@@ -159,7 +159,7 @@ class InstrumentPool:
                             session_id=self._session_id,
                             run_id=self._run_id,
                             role=role,
-                            resource_name=record.resource,
+                            resource_name=record.resource_name,
                             waited_ms=waited_ms,
                             step_index=step_index,
                             step_retry=step_retry,
@@ -171,14 +171,14 @@ class InstrumentPool:
         if record is None:
             return
 
-        if record.mocked or not record.resource:
+        if record.mocked or not record.resource_name:
             if self._event_log is not None:
                 self._event_log.emit(
                     InstrumentReserved(
                         session_id=self._session_id,
                         run_id=self._run_id,
                         role=role,
-                        resource_name=record.resource,
+                        resource_name=record.resource_name,
                         waited_ms=0.0,
                         step_index=step_index,
                         step_retry=step_retry,
@@ -194,7 +194,7 @@ class InstrumentPool:
             acquired_at=datetime.now(UTC),
         )
         t0 = time.monotonic()
-        lock = acquire_resource(record.resource, meta, timeout=timeout)
+        lock = acquire_resource(record.resource_name, meta, timeout=timeout)
         waited_ms = (time.monotonic() - t0) * 1000.0
         self._locks[role] = lock
         if self._event_log is not None:
@@ -203,7 +203,7 @@ class InstrumentPool:
                     session_id=self._session_id,
                     run_id=self._run_id,
                     role=role,
-                    resource_name=record.resource,
+                    resource_name=record.resource_name,
                     waited_ms=waited_ms,
                     step_index=step_index,
                     step_retry=step_retry,
@@ -235,7 +235,7 @@ class InstrumentPool:
                             session_id=self._session_id,
                             run_id=self._run_id,
                             role=role,
-                            resource_name=record.resource,
+                            resource_name=record.resource_name,
                             step_index=step_index,
                             step_retry=step_retry,
                         )
@@ -246,14 +246,14 @@ class InstrumentPool:
         if record is None:
             return
 
-        if record.mocked or not record.resource:
+        if record.mocked or not record.resource_name:
             if self._event_log is not None:
                 self._event_log.emit(
                     InstrumentReleased(
                         session_id=self._session_id,
                         run_id=self._run_id,
                         role=role,
-                        resource_name=record.resource,
+                        resource_name=record.resource_name,
                         step_index=step_index,
                         step_retry=step_retry,
                     )
@@ -263,14 +263,14 @@ class InstrumentPool:
         lock = self._locks.get(role)
         if lock is None:
             return
-        release_resource(record.resource, lock)
+        release_resource(record.resource_name, lock)
         if self._event_log is not None:
             self._event_log.emit(
                 InstrumentReleased(
                     session_id=self._session_id,
                     run_id=self._run_id,
                     role=role,
-                    resource_name=record.resource,
+                    resource_name=record.resource_name,
                     step_index=step_index,
                     step_retry=step_retry,
                 )
@@ -317,7 +317,7 @@ class InstrumentPool:
         self._remote_proxies[role] = proxy
 
         if self._event_log is not None:
-            observer = self._build_observer(role, record, None, proxy)
+            observer = self._build_observer(role, record, proxy)
             if observer is not None:
                 from testerkit.instruments.proxy import InstrumentProxy
 
@@ -332,7 +332,6 @@ class InstrumentPool:
         self,
         role: str,
         record: InstrumentRecord,
-        inst_config: StationInstrumentConfig | None,
         driver: Any,
         driver_class: type | None = None,
     ) -> DriverObserver | None:
@@ -340,7 +339,6 @@ class InstrumentPool:
         if self._event_log is None:
             return None
 
-        channel_overrides = (inst_config.channels if inst_config else None) or {}
         protocol = detect_protocol(driver_class) if driver_class else "generic"
         observer_cls = get_observer_class(protocol)
 
@@ -349,14 +347,13 @@ class InstrumentPool:
             session_id=self._session_id,
             role=role,
             run_id=self._run_id,
-            resource=record.resource,
+            resource=record.resource_name,
             channel_store=self._channel_store,
         )
         return observer_cls(
             driver_class or type(driver),
             role,
             emitter,
-            yaml_overrides=channel_overrides or None,
             driver_instance=driver,
         )
 
@@ -373,16 +370,16 @@ class InstrumentPool:
                         session_id=self._session_id,
                         run_id=self._run_id,
                         role=role,
-                        definition=record.catalog_ref,
+                        definition=record.definition,
                         serial_number=record.info.serial if record.info else None,
                     )
                 )
             disconnect(inst, role)
 
         lock = self._locks.pop(role, None)
-        if lock is not None and record and record.resource:
+        if lock is not None and record and record.resource_name:
             while lock.is_locked:
-                release_resource(record.resource, lock)
+                release_resource(record.resource_name, lock)
 
     def disconnect_all(self) -> None:
         """Disconnect all instruments in reverse acquisition order."""
@@ -397,9 +394,9 @@ class InstrumentPool:
                 session_id=self._session_id,
                 run_id=self._run_id,
                 role=role,
-                definition=record.catalog_ref,
+                definition=record.definition,
                 driver=record.driver,
-                resource_name=record.resource,
+                resource_name=record.resource_name,
                 protocol=record.protocol,
                 manufacturer=record.info.manufacturer if record.info else None,
                 model=record.info.model if record.info else None,
@@ -424,7 +421,7 @@ class InstrumentPool:
 
 
 def _resolve_driver_class(record: InstrumentRecord) -> type | None:
-    """Resolve driver class from record, trying explicit driver then catalog_ref."""
+    """Resolve driver class from record, trying explicit driver then definition."""
     # 1. Explicit driver path
     if record.driver:
         cls = load_driver_class(record.driver)
@@ -435,19 +432,19 @@ def _resolve_driver_class(record: InstrumentRecord) -> type | None:
             stacklevel=3,
         )
 
-    # 2. Catalog ref → catalog entry → driver field
-    if record.catalog_ref:
-        return _resolve_from_catalog(record.catalog_ref)
+    # 2. Definition → catalog entry → driver field
+    if record.definition:
+        return _resolve_from_catalog(record.definition)
 
     return None
 
 
-def _resolve_from_catalog(catalog_ref: str) -> type | None:
+def _resolve_from_catalog(definition: str) -> type | None:
     """Load catalog entry and resolve its driver class, if any."""
     try:
         from testerkit.store import resolve_catalog_ref
 
-        entry = resolve_catalog_ref(catalog_ref)
+        entry = resolve_catalog_ref(definition)
         if entry and entry.driver:
             return load_driver_class(entry.driver)
     except (ImportError, OSError, ValueError, KeyError):

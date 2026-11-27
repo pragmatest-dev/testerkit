@@ -106,8 +106,8 @@ def test_run_start_emission_is_declared_and_pool_connect_is_real():
     record = InstrumentRecord(
         role="dmm",
         instrument_id="dmm",
-        resource="FAKE::dmm",
-        catalog_ref="acme_dmm",
+        resource_name="FAKE::dmm",
+        definition="acme_dmm",
     )
 
     declared_log = _Log()

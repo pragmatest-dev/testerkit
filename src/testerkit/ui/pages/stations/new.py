@@ -253,8 +253,8 @@ def _render_instrument_row(inst_name: str, inst_data: dict, form: dict, refresh_
         with ui.row().classes("items-center gap-2"):
             if inst_data.get("mock"):
                 ui.badge("Mocked", color="blue").props("outline dense")
-            if inst_data.get("resource"):
-                ui.badge(inst_data["resource"], color="grey").props("outline dense")
+            if inst_data.get("resource_name"):
+                ui.badge(inst_data["resource_name"], color="grey").props("outline dense")
 
             def remove(name=inst_name):
                 del form["instruments"][name]
@@ -268,7 +268,7 @@ def _show_add_instrument_dialog(type_options: dict, on_add: Callable):
     inst_form = {
         "name": "",
         "type": list(type_options.keys())[0] if type_options else "",
-        "resource": "",
+        "resource_name": "",
         "mock": False,
     }
 
@@ -290,10 +290,10 @@ def _show_add_instrument_dialog(type_options: dict, on_add: Callable):
                     on_change=lambda e: inst_form.update({"type": e.value}),
                 ).props("outlined dense").classes("w-full")
             with ui.column().classes("gap-1"):
-                ui.label("Resource (VISA address)").classes("text-sm font-medium text-slate-700")
+                ui.label("Resource name").classes("text-sm font-medium text-slate-700")
                 ui.input(
                     placeholder="e.g., TCPIP::192.168.1.100::INSTR",
-                    on_change=lambda e: inst_form.update({"resource": e.value}),
+                    on_change=lambda e: inst_form.update({"resource_name": e.value}),
                 ).props("outlined dense").classes("w-full")
             ui.checkbox(
                 "Mocked",

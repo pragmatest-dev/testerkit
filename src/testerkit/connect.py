@@ -207,8 +207,8 @@ class StationConnection:
             drivers[role] = raw
             cfg = inst_configs.get(role)
             if cfg:
-                if cfg.resource:
-                    resources[role] = cfg.resource
+                if cfg.resource_name:
+                    resources[role] = cfg.resource_name
                 if cfg.type == "switch":
                     concurrent_roles.add(role)
 
@@ -297,9 +297,9 @@ class StationConnection:
         record = InstrumentRecord(
             role=role,
             instrument_id=role,
-            resource=inst_config.resource or "",
+            resource_name=inst_config.resource_name or "",
             driver=inst_config.driver,
-            catalog_ref=inst_config.catalog_ref,
+            definition=inst_config.definition,
             mocked=self._mock or inst_config.mock,
         )
 
