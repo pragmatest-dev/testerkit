@@ -22,20 +22,20 @@ TesterKit is a **hardware test platform** organized into distinct subsystems:
 │                          Test Execution                              │
 │  ┌─────────────┐    ┌─────────────┐    ┌─────────────────────────┐  │
 │  │   pytest    │───▶│   plugin    │───▶│  fixtures (context,     │  │
-│  │             │    │  (hooks)    │    │  verify, logger, spec)  │  │
+│  │             │    │  (hooks)    │    │  verify, measure, part) │  │
 │  └─────────────┘    └─────────────┘    └─────────────────────────┘  │
 │         │                  │                        │                │
 │         ▼                  ▼                        ▼                │
 │  ┌─────────────┐    ┌─────────────┐    ┌─────────────────────────┐  │
-│  │  Instruments│◀───│   Config    │───▶│   Data Models           │  │
-│  │  (drivers)  │    │  (YAML +    │    │   (Measurement,         │  │
-│  │             │    │   Pydantic) │    │    TestRun, etc.)       │  │
+│  │ Instruments │◀───│   Config    │───▶│   Data Models           │  │
+│  │ (your       │    │  (YAML +    │    │   (Measurement,         │  │
+│  │  drivers)   │    │   Pydantic) │    │    TestRun, etc.)       │  │
 │  └─────────────┘    └─────────────┘    └─────────────────────────┘  │
 │                                                     │                │
 │                                                     ▼                │
 │                                        ┌─────────────────────────┐  │
-│                                        │   Storage Backend       │  │
-│                                        │   (Parquet files)       │  │
+│                                        │   Event log → parquet   │  │
+│                                        │   (daemon-written)      │  │
 │                                        └─────────────────────────┘  │
 └─────────────────────────────────────────────────────────────────────┘
 
@@ -58,13 +58,15 @@ TesterKit is a **hardware test platform** organized into distinct subsystems:
 
 ### Key Design Principles
 
-1. **Two Abstraction Levels**: Users get the simple pytest-native fixtures (`context`, `verify`, `logger`, `spec`). Test architects can construct a `TestHarness` directly for full control (non-pytest runners, custom flow).
+1. **Fixtures first**: Test authors use the pytest-native fixtures (`context`, `verify`, `measure`, `part`). `TestHarness` (`execution/harness.py`) is the programmatic path for code that does not run under pytest; the pytest plugin does not construct it.
 
-2. **Configuration-Driven**: Test behavior (vectors, limits, retries) lives in YAML, not code. This enables non-developers to modify tests.
+2. **Configuration-driven**: Loops (`sweeps:`), limits (`limits:`, with condition-indexed `bands:`), mocks and retries live in the sidecar YAML next to the test module, not in code. This lets non-developers change test behavior.
 
-3. **Hierarchical Context**: Data flows through Run → Step → Vector scopes with inheritance.
+3. **Hierarchical context**: Data flows through run, step and vector scopes with inheritance.
 
-4. **AI-Ready, Not AI-Dependent**: We expose MCP tools and HTTP APIs for external agents, but the platform never calls LLMs itself.
+4. **AI-ready, not AI-dependent**: We expose MCP tools and HTTP APIs for external agents, but the platform never calls LLMs itself.
+
+5. **No bundled drivers**: TesterKit ships no instrument drivers. Station YAML names a driver by dotted import path (PyMeasure, PyVISA, vendor library, or your own class).
 
 ---
 
@@ -72,101 +74,108 @@ TesterKit is a **hardware test platform** organized into distinct subsystems:
 
 ### The Context Hierarchy
 
-The `Context` class (`testerkit/execution/harness.py`) is the user-facing API for test functions. It provides scoped inheritance:
+The `Context` class (`testerkit/execution/harness.py`) is the object the `context` fixture hands to a test. It provides scoped inheritance:
 
 ```
-Run Context          (session-wide metadata)
+Run Context          (session-wide)
     │
     └── Step Context     (per-test function)
             │
             └── Vector Context   (per-parameter-set)
 ```
 
-**Key methods:**
+**Key members:**
 ```python
 class Context:
-    # Configure inputs (stored in the nested `inputs` list at rest)
+    # Inputs: stored in this scope's `_params`
     def configure(key: str, value: Any, *, unit: str | None = None) -> None
     def get_param(key: str, default=None) -> Any
 
-    # Record observations (stored in the nested `outputs` list at rest)
+    # Observations: stored in this scope's `_observations`
     def observe(key: str, value: Any, ...) -> None
     def get_observation(key: str, default=None) -> Any
 
-    # Change detection for optimized loops
+    # Change detection and previous-vector lookup for loops
     def changed(key: str) -> bool
+    def last(key: str, default=None) -> Any
 
-    # Access resolved limits
+    # Judge or record a scalar
+    def verify(name: str, value, ...) -> Measurement
+    def measure(name: str, value, limit=None, *, characteristic=None,
+                namespace=None, unit=None) -> Measurement
+
+    # Resolved limit by measurement name (needs a TestHarness; None without one)
     def get_limit(name: str) -> Limit | None
 
-    # Properties for bulk access
-    @property inputs -> dict[str, Any]   # Merged with parent chain
-    @property outputs -> dict[str, Any]  # Merged with parent chain
+    # Properties (parent-merged unless noted)
+    @property params -> dict[str, Any]
+    @property observations -> dict[str, Any]
+    @property configured_params -> dict[str, Any]   # configure() only, no sweep seeds
+    @property limits -> LimitsView                  # raw merged limits for the test
+    @property characteristics -> tuple[str, ...]
+    @property run, station, part                    # active TestRun / StationDefinition / PartDefinition
 ```
 
-**Parent chain lookup**: When you call `context.get_param("temperature")`, it searches the current context first, then walks up the parent chain (vector → step → run) until it finds a value.
+At rest, `params` are written as the nested `inputs` list and `observations` as the nested `outputs` list (see [Data Models](#data-models)).
+
+**Parent chain lookup**: `context.get_param("temperature")` checks this scope's `_params`, then walks up the parent chain (vector, step, run) until it finds the key.
 
 ### Vector vs Context
 
-Test vectors are defined in config and drive test looping. They are a subset of the context a test receives.
+- **Vector** (`testerkit/execution/vectors.py`): a `dict` subclass for one expanded parameter set. `Vector.params()` returns the non-`_`-prefixed keys; `Vector.changed(key)` compares against the previous vector. Used by `TestHarness` and the `vectors` fixture.
+- **Context** (`testerkit/execution/harness.py`): what a test receives. Holds the vector's params plus inherited run/step data, observations and access to limits.
 
-- **Vector** (`testerkit/execution/vectors.py`): A dict subclass representing one parameter set from config. The harness expands and iterates over these internally.
-- **Context** (`testerkit/execution/harness.py`): The user-facing API that test functions receive. Contains vector params plus inherited run/step data, observations, and access to limits.
-
-When using the pytest-native `context` fixture, you get a fully-populated `Context` for the active vector. When using `TestHarness` directly, you iterate `Vector` objects and must use `run_vector()` to construct each vector-level context (which auto-populates vector params into it).
+Under pytest, loops are declared as `sweeps:` in the sidecar (or `@pytest.mark.parametrize`). The plugin turns each `sweeps:` entry into a `parametrize` call (`pytest_plugin/sweeps.py`), so each vector is one pytest case. A test that takes the `vectors` fixture runs as one case and iterates the matrix itself.
 
 ### TestHarness
 
-The `TestHarness` class (`testerkit/execution/harness.py`) is the core orchestration engine. It:
+`TestHarness` (`testerkit/execution/harness.py`) is the programmatic orchestrator for runs that do not go through the pytest plugin. Its constructor is:
 
-1. **Expands vectors** from config (part, zip, nested, range)
-2. **Manages iteration** with `changed()` tracking across vectors
-3. **Handles retries** at the vector level
-4. **Resolves limits** from config, spec references, or callables
-5. **Records measurements** with automatic limit checking
-6. **Manages mock configuration** per-vector
-
-**Key methods:**
 ```python
-class TestHarness:
-    # Properties
-    @property vectors -> list[Vector]        # Expanded vectors
-    @property context -> Context             # Current active context
-    @property current_vector -> Vector|None  # During iteration
-
-    # Vector execution
-    @contextmanager
-    def run_vector(vector: Vector) -> Iterator[TestVector]
-
-    def run_with_retry(vector: Vector, test_fn: Callable) -> TestVector
-    def run_all(test_fn: Callable, step_name: str) -> TestStep
-
-    # Measurement
-    def measure(name: str, value: float, limit: Limit = None) -> Measurement
-
-    # Limit resolution (internal, but accessible via context.get_limit)
-    def _resolve_limit(name: str) -> Limit | None
-
-    # Prompts
-    def prompt(message: str, prompt_type: str = "confirm") -> Any
+TestHarness(config=None, logger: RunScope | None = None, step_name="test",
+            retry: RetryConfig | None = None, limits=None,
+            part_context: PartContext | None = None, instruments=None,
+            mock_instruments=False, channel_store=None, session_id=None)
 ```
+
+`config` is a mapping with `vectors`, `retry`, `limits` and `mocks` keys. It:
+
+1. Expands `config["vectors"]` via `expand_vectors()` (see [Vector expansion](#adding-a-new-vector-expansion-mode)).
+2. Iterates vectors with `changed()` tracking (`run_vector`, `run_with_retry`, `run_all`, `step`).
+3. Retries at the vector level (`RetryConfig`).
+4. Resolves limits for `harness.measure()` and `Context.get_limit()` (`_resolve_limit`).
+5. Applies per-vector mock config.
+6. Shows operator prompts (`prompt`).
 
 ### pytest-native Fixtures
 
-The pytest plugin (`testerkit/pytest_plugin.py`) exposes the user-facing API
-as a set of fixtures. A test function's signature declares which it wants:
+The pytest plugin is the package `testerkit/pytest_plugin/`:
 
-- `context` — current-vector `Context` (params, observations, change tracking)
-- `verify` — `verify(name, value)` shortcut that resolves a limit from sidecar
-  YAML / part spec and records a checked measurement
-- `logger` — `TestRunLogger` for `measure(name, value, limit=...)` and
-  `record(...)` when you need full control
-- `part` — the session's `PartDefinition` (or `None` when no part is selected)
+| File | Contents |
+|------|----------|
+| `__init__.py` | Fixtures: `context`, `verify`, `measure`, `observe`, `stream`, `limits`, `vectors`, `prompt`, `part`, `instruments`, `instrument`, `uut`, `pins`, `routes`, `connections`, `sync`, plus the private session fixture `_run_scope` |
+| `hooks.py` | `pytest_addoption` (CLI flags), `pytest_configure`, collection hooks, `pytest_runtest_call` (opens and closes the step), `pytest_sessionstart` / `pytest_sessionfinish` |
+| `autouse.py` | Autouse fixtures that push sweep params, marker payloads and mocks into per-test state |
+| `markers.py` | Applies sidecar/profile entries as markers; refuses inline marker stacking |
+| `sweeps.py` | `sweeps:` entry to `parametrize` arguments |
+| `retry.py`, `helpers.py` | `testerkit_retry` translation; station/fixture/part file lookup |
 
-Vector expansion is driven by `@pytest.mark.parametrize` and/or sidecar
-`vectors:` blocks in `test_<name>.yaml`. Limit resolution chain is:
-explicit `limit=` → sidecar `limits:` entry (flat or condition-indexed
-via `when:`) → active part spec → unchecked.
+The fixtures a test is most likely to name:
+
+- `context`: the current-vector `Context` (params, observations, change tracking)
+- `verify(name, value, limit=None, *, characteristic=None, namespace=None, unit=None)`: resolves a limit, records a measurement, raises `LimitFailure` on FAIL. Raises `MissingLimitError` when no limit resolves, unless the active profile sets `verify_requires_limit: false` (then it records with `Outcome.DONE`).
+- `measure(name, value, limit=None, characteristic=None, namespace=None, unit=None)`: records without judging (`Outcome.DONE`); never raises on a missing limit.
+- `part`: the session's `PartDefinition`, or `None` when no part is selected.
+
+`RunScope` (`testerkit/execution/run_scope.py`) is the run controller behind them. The autouse session fixture `_run_scope` builds it, and `verify` / `measure` / `observe` route into `RunScope.measure()` and friends.
+
+Limit resolution chain (`_resolve_measurement_limit` in `run_scope.py`):
+
+1. Inline `low` / `high` / `nominal` arguments
+2. Explicit `limit=`
+3. Merged sidecar / profile `limits:` entry. `resolve_limit()` (`execution/sidecar.py`) walks `bands:` in order, takes the first whose `when:` matches the active vector params, and otherwise uses the entry's own fields as the catch-all.
+4. Active part context, by measurement name (`PartContext.get_limit`)
+5. Unchecked (`None`)
 
 ### Data Models
 
@@ -174,9 +183,9 @@ The result hierarchy (`testerkit/data/models.py`):
 
 ```
 TestRun
-├── id, started_at, ended_at
-├── uut: UUT (serial, part_number, revision)
-├── station_definition, operator_id, etc.
+├── id, session_id, started_at, ended_at
+├── uut: UUT (serial, part_number, revision, lot_number)
+├── part_definition, station_definition, station_hostname, operator_id, etc.
 ├── outcome: Outcome (passed/failed/skipped/errored/terminated/aborted/done)
 └── steps: list[TestStep]
         ├── name, description
@@ -184,7 +193,7 @@ TestRun
         └── vectors: list[TestVector]
                 ├── index, params, observations
                 │   (written at rest as nested `inputs` / `outputs`)
-                ├── outcome
+                ├── retry, max_retries, outcome
                 └── measurements: list[Measurement]
                         ├── name, value, unit
                         ├── limit_low, limit_high, limit_nominal
@@ -194,120 +203,97 @@ TestRun
 
 **Key model: `Measurement`**
 ```python
-class Measurement:
+class Measurement(BaseModel):
     name: str
-    step_path: str | None
+    step_path: str = ""
     value: float | None
-    unit: str | None
-    limit_low: float | None
-    limit_high: float | None
-    limit_nominal: float | None
-    outcome: Outcome | None
-    characteristic: str | None      # Characteristic ID in the part spec
-    spec_ref: str | None            # Human-readable spec reference
-    limit_comparator: str | None
-    timestamp: datetime | None
-    uut_pin: str | None             # UUT pin measured
-    instrument_role: str | None     # Instrument role used
-    instrument_channel: str | None  # Instrument channel used
-    fixture_connection: str | None  # Fixture connection used
+    unit: str | None = None
+    limit_low: float | None = None
+    limit_high: float | None = None
+    limit_nominal: float | None = None
+    outcome: Outcome | None = None
+    characteristic: str | None = None   # Characteristic ID in the part spec
+    spec_ref: str | None = None         # Human-readable spec reference
+    limit_comparator: str | None = None
+    timestamp: datetime                 # UTC now at creation
+    uut_pin: str | None = None          # UUT pin measured
+    instrument_role: str | None = None
+    instrument_channel: str | None = None
+    fixture_connection: str | None = None
 
     def check_limit() -> Outcome  # Evaluates value against limits
 ```
 
-### Limit Resolution
+**Limit models** (`testerkit/models/test_config.py`): `Limit` (`low`, `high`, `nominal`, `unit`, `characteristic`, `spec_ref`, `comparator`) is the resolved limit. `MeasurementLimitConfig` is one raw `limits:` entry. It carries `when:` and `bands:` (condition-indexed), direct `low`/`high`/`nominal`, `characteristic`, `tolerance_pct` / `tolerance_abs`, `guardband_pct`, `lookup`, `steps` and `callable`. `RetryConfig` has `max_retries`, `delay`, `on`. Sidecar shape is `SidecarConfig` / `TestEntry` (`limits`, `sweeps`, `mocks`, `characteristics`, `connections`, `retry`, `prompts`, `runner`, nested `tests`).
 
-Limits can come from multiple sources. Resolution order in `TestHarness._resolve_limit()`:
+### PartContext
 
-1. **Per-vector `_limits`** entry for the measurement name
-2. **Direct Limit object** in config
-3. **MeasurementLimitConfig** with direct values (low/high/nominal)
-4. **Spec reference** → resolves via `PartContext`
-5. **PartContext lookup** → characteristic name matches measurement name
-
-**Callable limits** enable dynamic limits based on current vector:
-```yaml
-limits:
-  output_voltage:
-    callable: "Limit(low=ctx.get_param('vin') * 0.65, high=ctx.get_param('vin') * 0.68, unit='V')"
-```
-
-### PartContext (Spec-Driven Testing)
-
-`PartContext` (`testerkit/parts/context.py`) bridges part specifications and test execution:
+`PartContext` (`testerkit/parts/context.py`) turns a `PartDefinition` into limits:
 
 ```python
 class PartContext:
-    part: PartDefinition    # Loaded part spec
-    fixture: FixtureDefinition|None   # Fixture routing
-    default_guardband_pct: float  # Default tightening
+    part: PartDefinition
+    fixture: FixtureDefinition | None
+    default_guardband_pct: float
 
     @classmethod
-    def from_file(...) -> PartContext
+    def from_file(spec_path, fixture=None, guardband_pct=0.0) -> PartContext
     def get_limit(char_id: str, guardband_pct=None, comparator=None,
-                  limit_low=None, limit_high=None, **conditions) -> Limit
-    def get_pin_info(char_id: str) -> dict  # For traceability
+                  limit_low=None, limit_high=None, **conditions) -> Limit  # KeyError if unknown
+    def get_pin_info(char_id: str) -> dict
     def get_all_characteristics_for_pin(pin_id: str) -> list[str]
     def list_characteristics() -> list[str]
     def list_pins() -> list[str]
 ```
 
-**Limit derivation** handles:
-- Condition matching (temperature, load, etc.)
-- Guardband application (tightens limits by %)
-- Spec reference generation for traceability
+`get_limit` matches the spec band for the given conditions, applies guardband, and stamps `characteristic` / `spec_ref` for traceability.
 
 ---
 
 ## Data Flow
 
-### Test Execution Flow
+### Test Execution Flow (pytest)
 
 ```
 1. pytest starts
-   └── pytest_configure() registers markers
+   └── pytest_configure() registers markers; pytest_sessionstart opens the session
 
-2. Session starts
-   ├── logger fixture creates TestRunLogger
-   ├── instruments fixture connects to hardware (or mocks)
-   └── spec_context fixture loads part spec
+2. Session fixtures
+   ├── _run_scope (autouse) builds the RunScope and emits RunStarted
+   ├── instruments connects hardware (or Mock instances under --mock-instruments)
+   └── part loads the part definition
 
-3. Each parametrize case / vector
-   ├── pytest_runtest_call opens a logger step
-   ├── context / verify / logger / spec fixtures resolve
-   ├── Active vector params pushed into ContextVars
-   ├── Test body runs — verify(name, value) calls:
-   │   ├── Resolve limit (sidecar → part spec → unchecked)
-   │   ├── logger.measure() creates Measurement
-   │   ├── measurement.check_limit()
-   │   └── Append to current TestVector
-   │
+3. Each test case (one per sweep vector)
+   ├── pytest_runtest_call opens a step
+   ├── autouse fixtures push sweep params, limits and mocks into per-test state
+   ├── Test body runs; verify(name, value):
+   │   ├── resolves the limit (chain above)
+   │   ├── RunScope.measure() creates the Measurement and emits an event
+   │   └── raises LimitFailure on FAIL
    └── pytest_runtest_call closes the step; outcome rolls up
 
 4. Session ends
-   ├── logger.finalize() completes TestRun
-   └── ParquetBackend.save_test_run() writes results
+   ├── RunScope.finalize() computes the run outcome and emits RunEnded
+   └── The event log feeds the daemon, which writes the run's parquet
 ```
+
+The pytest path writes results from events (`RunEnded` through the daemon to parquet). `ParquetBackend.save_test_run()` is not called by the plugin; the client (`testerkit/client.py`) uses it for results pushed through the simple API.
 
 ### Measurement Recording Flow
 
 ```
-Test function returns value(s)
+verify(...) / measure(...) / Context.verify / Context.measure
         │
         ▼
-TestHarness._record_result()
+_perform_verify / _perform_measure     (execution/verify.py)
         │
-        ├── dict → multiple measurements
-        ├── tuple → named measurement
-        └── value → measurement with step name
-                │
-                ▼
-        TestHarness.measure()
-                │
-                ├── Resolve limit (_resolve_limit)
-                ├── Create Measurement object
-                ├── measurement.check_limit()
-                └── Append to current TestVector
+        ├── verify only: _resolve_measurement_limit, _compute_outcome
+        ▼
+RunScope.measure()                     (execution/run_scope.py)
+        │
+        ├── auto-traceability from the active part (uut_pin, instrument_*, spec_ref)
+        ├── Measurement appended to the current vector
+        └── MeasurementRecorded event emitted
 ```
 
 ### Context Inheritance Flow
@@ -315,18 +301,18 @@ TestHarness._record_result()
 ```
 Context created for vector
         │
-        ├── Parent = step context (or run context)
-        ├── Prev = previous vector context (for changed())
-        └── Harness = TestHarness reference (for get_limit())
+        ├── parent = step context (or run context)
+        ├── prev   = previous vector context (for changed())
+        └── harness = TestHarness (for get_limit(), may be None)
                 │
                 ▼
-        Vector params → context._inputs
+        sweep params → context._params
                 │
                 ▼
         context.get_param("key") checks:
-        1. This context._inputs
-        2. Parent context._inputs (recursive)
-        3. Return default
+        1. this context._params
+        2. parent context._params (recursive)
+        3. returns default
 ```
 
 ---
@@ -335,69 +321,88 @@ Context created for vector
 
 ### testerkit/execution/
 
-The core test execution engine.
+Run-time state and execution.
 
 | File | Purpose |
 |------|---------|
-| `plugin.py` | pytest plugin - fixtures, hooks, CLI options |
-| `harness.py` | TestHarness + Context classes |
-| `vectors.py` | Vector expansion (part, zip, nested, range) |
-| `decorators.py` | @measure decorator + current-logger ContextVar helpers |
-| `logger.py` | TestRunLogger for accumulating results |
-| `runner.py` | Async subprocess runner for UI |
+| `run_scope.py` | `RunScope` (run controller: steps, vectors, measurements, `finalize`), `RunContext`, limit chain |
+| `harness.py` | `TestHarness` + `Context` + `LimitsView` |
+| `vectors.py` | `Vector` and `expand_vectors` (`product`, `zip`) |
+| `verify.py` | `verify` / `measure` implementations, `LimitFailure`, `MissingLimitError` |
+| `sidecar.py` | Sidecar loading (`<module>.yaml`), `merged_test_entry`, `resolve_limit` |
+| `cascade.py` | Marker cascade: inline, then sidecar, then profile |
+| `profiles.py` | Test profile merge |
+| `mocks.py` | `install_mocks`: patches the `mocks:` entries onto fixtures |
+| `session_scope.py`, `_state.py` | Session lifecycle; ContextVar-backed active state |
+| `site_runner.py`, `sites.py` | Multi-site runs |
+| `connections.py`, `sync.py`, `uut_provider.py` | Fixture connections, cross-site sync, UUT serial source |
 
-**Entry point**: `plugin.py` registers with pytest and provides fixtures that create harnesses and loggers.
+### testerkit/pytest_plugin/
 
-### testerkit/config/
+The pytest plugin package. See the file table under [pytest-native Fixtures](#pytest-native-fixtures).
 
-Configuration models and loading.
+### testerkit/models/
+
+Pydantic models for YAML config and shared enums.
 
 | File | Purpose |
 |------|---------|
-| `models.py` | Pydantic models: Limit, Specification, RetryConfig, etc. |
-| `loader.py` | YAML loading and test config resolution |
+| `test_config.py` | `Limit`, `MeasurementLimitConfig`, `RetryConfig`, `SweepEntry`, `MockEntry`, `TestEntry`, `SidecarConfig`, `FixtureDefinition` |
+| `part.py` | `PartDefinition`, `PartCharacteristic`, `Pin` |
+| `station.py`, `instrument.py`, `instrument_asset.py` | Station and instrument models |
+| `project.py` | Project / profile config (`verify_requires_limit`, `guardband_pct`) |
+| `capability.py`, `catalog.py` | Capability and catalog models |
 
-**Key models**:
-- `Limit` - Test limit with unit and spec reference
-- `MeasurementLimitConfig` - Flexible limit configuration (direct, ref, callable)
-- `RetryConfig` - Retry behavior settings
-- `VectorConfig` - Vector expansion configuration
+YAML is read and written through `testerkit/store.py`.
 
 ### testerkit/data/
 
-Data models and storage backends.
+Event log, stores, and storage backends.
 
 | File | Purpose |
 |------|---------|
-| `models.py` | TestRun, TestStep, TestVector, Measurement, Outcome |
-| `backends/parquet.py` | Parquet file storage |
+| `models.py` | `TestRun`, `TestStep`, `TestVector`, `Measurement`, `Outcome`, `RunSummary` |
+| `events.py`, `event_log.py` | Event types and the event log |
+| `schemas.py` | Parquet row schema |
+| `backends/parquet.py` | `ParquetBackend` |
+| `backends/protocol.py` | `MeasurementWriter` protocol |
 
-**Parquet schema**: Results are written as `run`, `step` and `vector` rows (`record_type`) with nested `inputs`, `outputs` and `measurements` lists.
+**Parquet schema**: a run is written as `run`, `step` and `vector` rows (`record_type`), with nested `inputs`, `outputs` and `measurements` lists.
 
 ### testerkit/instruments/
 
-Instrument drivers and mocks.
+Instrument pool, proxies, routing and mocks. **No concrete drivers**: drivers are your own classes or third-party libraries, named by dotted path in station YAML.
 
 | File | Purpose |
 |------|---------|
-| `base.py` | Abstract Instrument base class |
-| `visa.py` | VisaInstrument for SCPI instruments |
-| `dmm.py`, `psu.py`, `eload.py`, `scope.py` | Concrete drivers |
-| `mocks.py` | Generic Mock factory |
+| `lifecycle.py` | `load_driver_class`, `load_and_connect`, identity and calibration checks |
+| `pool.py`, `proxy.py`, `routed_proxy.py` | `InstrumentPool` and the wrapper that emits instrument events |
+| `route_manager.py`, `switch.py` | Fixture-connection routing through switches |
+| `base.py`, `visa.py` | Optional base classes (`Instrument`, `VisaInstrument`) for authors who want them |
+| `mocks.py` | `Mock`, `as_mock`, `MockCtrl` |
+| `generic_*.yaml` | Generic instrument definitions (DMM, PSU, e-load, scope, SMU, function generator) |
 
-**Mock system**: `Mock(DMM, measure_voltage=3.3)` creates a mock that inherits from DMM, passes isinstance checks, and returns configured values.
+**Mock system**: `Mock(cls, **values)` builds an instance that passes `isinstance(mock, cls)`. Every method is a no-op unless configured:
+
+```python
+from testerkit.instruments.mocks import Mock, as_mock
+
+class DMM:
+    def measure_voltage(self): ...
+    def query(self, cmd): ...
+
+dmm = Mock(DMM, measure_voltage=3.3, query={"MEAS:VOLT?": "3.3"})  # dict = lookup by first arg
+dmm.measure_voltage()                                              # 3.3
+as_mock(dmm).set_mock_value("measure_voltage", 5.0)                # MockCtrl control surface
+```
 
 ### testerkit/parts/
 
-Part specification system.
-
 | File | Purpose |
 |------|---------|
-| `context.py` | PartContext for spec-driven testing |
-| `folder.py` | Part folder create/load operations |
-| `loader.py` | YAML loading for part specs |
-
-The part models (`PartDefinition`, `PartCharacteristic`, `Pin`) live in `testerkit/models/part.py`.
+| `context.py` | `PartContext` for spec-driven limits |
+| `folder.py` | Part folder create/load |
+| `loader.py` | Part driver resolution (`resolve_part_driver`, `load_part_driver`) |
 
 ### testerkit/mcp/
 
@@ -405,123 +410,74 @@ MCP server for AI integration.
 
 | File | Purpose |
 |------|---------|
-| `server.py` | FastMCP server definition |
-| `tools.py` | Tool implementations (testerkit, discover, match, run, open) |
+| `server.py` | `create_mcp_server()`: registers every tool with `@mcp.tool(name="testerkit_...")`; `_marked()` wraps results so a definition problem is returned as a tool error |
+| `tools.py` | Tool bodies: `*_tool` functions (`testerkit_tool`, `discover_tool`, `match_tool`, `run_tool`, `runs_tool`, ...) and query helpers |
 
 ### testerkit/ui/
 
-NiceGUI operator interface.
-
-| Directory | Purpose |
-|-----------|---------|
-| `pages/` | Dashboard, launch, results, live views |
-| `shared/` | Layout, components, dialogs |
-| `static/` | CSS assets |
+NiceGUI operator interface: `pages/` (dashboard, launch, results, live, metrics, ...), `shared/` (layout and components), `static/`.
 
 ### testerkit/api/
 
-HTTP API endpoints.
-
 | File | Purpose |
 |------|---------|
-| `app.py` | FastAPI + NiceGUI app factory |
+| `app.py` | FastAPI + NiceGUI app factory (`create_app`) and `create_api_router` |
 | `models.py` | API request/response models |
+| `runner.py` | `TestRunner`: async subprocess runner the UI uses to launch pytest |
 
 ---
 
 ## Extension Points
 
-### Adding a New Instrument Driver
+### Adding an Instrument
 
-1. Create `testerkit/instruments/new_instrument.py`:
-```python
-from testerkit.instruments.visa import VisaInstrument
-
-class NewInstrument(VisaInstrument):
-    def measure_something(self) -> float:
-        return float(self.query("MEAS:SOMETHING?"))
-
-    def set_something(self, value: float) -> None:
-        self.write(f"SOMETHING {value}")
-```
-
-2. Register SCPI mapping for mocks in `mocks.py`:
-```python
-_register_scpi_mapping(
-    NewInstrument,
-    {
-        "measure_something": ["MEAS:SOMETHING?"],
-        "something": ["MEAS:SOMETHING?"],  # Alias
-    },
-)
-```
-
-3. Add to driver lookup in `plugin.py`:
-```python
-def _get_driver_class(instrument_type: str):
-    from testerkit.instruments import NewInstrument
-    drivers = {
-        # ...
-        "new_instrument": NewInstrument,
-    }
-```
+TesterKit has no driver extension point to register into. Write the driver class in your project (or use PyMeasure / PyVISA / a vendor library) and name it in the station YAML as a dotted path. `load_driver_class()` in `instruments/lifecycle.py` imports it. Under `--mock-instruments`, `Mock` stands in, with values from the station's `mock_config:` or per-test `mocks:` entries.
 
 ### Adding a New Vector Expansion Mode
 
-1. Add expansion function in `vectors.py`:
-```python
-def expand_custom(config: dict) -> list[Vector]:
-    # Your expansion logic
-    result = []
-    for i, params in enumerate(your_expansion):
-        v = Vector(params)
-        v["_index"] = i
-        if i > 0:
-            v["_prev"] = result[i - 1]
-        result.append(v)
-    return result
-```
+This applies to the `vectors:` config consumed by `expand_vectors()` (`TestHarness` and `Vector`). Pytest `sweeps:` entries go through `sweeps.py` into `parametrize` instead.
 
-2. Register in `expand_vectors()`:
-```python
-if expand_mode == "custom":
-    return expand_custom(config)
-```
+Existing modes are `product` (default) and `zip`, plus nested `vectors:` sub-blocks and range strings (`"start:stop:step"`). To add a mode, in `testerkit/execution/vectors.py`:
+
+1. Write `_expand_custom(params: dict[str, list[Any]]) -> list[dict[str, Any]]`, next to `_expand_product` and `_expand_zip`.
+2. Add a branch for it in `_expand_level`'s `if expand_mode == ...` dispatch, and update the error message listing valid modes.
+
+`expand_vectors` adds `_index` / `_prev` through `_finalize`; your function returns plain dicts.
 
 ### Adding a New Storage Backend
 
-1. Create `testerkit/data/backends/new_backend.py`:
+The write contract is the `MeasurementWriter` protocol (`data/backends/protocol.py`):
+
 ```python
-class NewBackend:
-    def save_test_run(self, test_run: TestRun) -> str:
-        # Save and return ID/path
-        pass
-
-    def load_test_run(self, run_id: str) -> TestRun:
-        pass
-
-    def list_runs(self, limit: int = 100) -> list[dict]:
-        pass
+class NewWriter:
+    def write_batch(
+        self,
+        batch: pa.RecordBatch,
+        path: Path,
+        *,
+        file_metadata: dict[bytes, bytes] | None = None,
+    ) -> Path: ...
 ```
 
-2. Use your backend in plugin.py or configure it via settings.
+The reference implementation, `ParquetBackend` (`data/backends/parquet.py`), exposes `save_test_run(test_run, instrument_records=None) -> Path`, `reconstruct_test_run(run_id) -> TestRun` and `list_runs(limit=50) -> list[RunSummary]`. Those are the entry points the client, exporters and CLI call; the pytest plugin writes through events and the daemon. There is no backend setting that swaps `ParquetBackend` out; a new backend means changing the call sites.
 
 ### Adding MCP Tools
 
-1. Add tool implementation in `mcp/tools.py`:
+1. Add the tool body in `mcp/tools.py` as a `*_tool` function:
 ```python
-def new_tool_impl(arg1: str, arg2: int) -> dict[str, Any]:
-    # Implementation
+def new_tool(arg1: str, arg2: int, project: str | None = None) -> dict[str, Any]:
     return {"result": "..."}
 ```
 
-2. Register in `mcp/server.py`:
+2. Register it inside `create_mcp_server()` in `mcp/server.py`, wrapping the result with `_marked`:
 ```python
 @mcp.tool(name="testerkit_new")
-def new_tool(arg1: str, arg2: int) -> dict[str, Any]:
+def testerkit_new(arg1: str, arg2: int, project: str | None = None) -> dict[str, Any] | ToolResult:
     """Tool description for AI agents."""
-    return new_tool_impl(arg1, arg2)
+    return _marked(new_tool(arg1, arg2, project))
 ```
+
+Every MCP tool needs an equivalent HTTP endpoint (`api/app.py`).
 
 ---
 
@@ -562,11 +518,12 @@ uv run pre-commit run --all-files
 pytest tests/test_your_feature.py -v
 ```
 
-**Demo tests** (with mock instruments):
+**Example chapters** (mock instruments): `examples/` holds the working chapters, `01-vanilla` through `12-parallel-sites`. CI runs the chapters listed in `CHAPTERS` in `tests/test_e2e/test_examples.py`, each from inside its own directory:
 ```bash
-cd demo
-pytest tests/ --station=demo_station_001 --mock-instruments -v
+cd examples/05-part-spec
+pytest --mock-instruments --uut-serial=test -q
 ```
+The test sets `TESTERKIT_AUTO_CONFIRM=auto-confirm` so prompts do not block. Chapters `09-instrument-streaming` and `11-querying-data` are not in `CHAPTERS`.
 
 **Integration testing**:
 ```bash
@@ -583,46 +540,59 @@ testerkit mcp serve
 2. **Type hints everywhere**: Use type annotations, especially for public APIs
 3. **Docstrings**: Google style, with Args/Returns/Raises sections
 4. **No magic**: Prefer explicit over implicit. Configuration should be visible.
-5. **YAML for config**: Human-editable configuration stays in YAML files
+5. **YAML for config**: Human-editable configuration stays in YAML files, read and written through `testerkit/store.py`
 
 ### Common Patterns
 
-**Context manager for resources**:
+**Record without judging** (the `measure` fixture):
 ```python
-with harness.run_vector(vector) as tv:
-    # Vector execution
-    harness.measure("name", value)
+def test_characterize(measure, dmm):
+    measure("vout", dmm.measure_dc_voltage())
 ```
 
-**Limit resolution with fallback**:
+**Limit lookup with fallback**:
 ```python
-limit = context.get_limit("measurement_name")
+limit = context.get_limit("measurement_name")  # needs a TestHarness; None without one
 if limit:
-    # Use limit
+    ...  # use limit
 else:
-    # No limit configured
+    ...  # no limit configured
+```
+In a pytest test, read the same chain through the `limits` fixture (`limits["vout"]` raises `KeyError` when none is configured) or `context.limits`.
+
+**Per-test mock values** (sidecar `test_<name>.yaml`; `target` is `<fixture>.<attr>`, the rest is passed to `unittest.mock.patch.object`):
+```yaml
+tests:
+  test_ovp_path:
+    mocks:
+      - {target: dmm.measure_dc_voltage, return_value: 4.5}
 ```
 
-**Mock value configuration**:
-```python
-# Per-vector in config.yaml
-vectors:
-  - vin: 5.0
-    _mocks:
-      dmm.measure_voltage: 3.3
+**Loops and condition-indexed limits** (sidecar):
+```yaml
+sweeps:
+  - {vin: [3.3, 5.0]}
+limits:
+  vout:
+    unit: V
+    bands:
+      - {when: {vin: 3.3}, low: 3.2, high: 3.4}
+    low: 4.8        # catch-all when no band matches
+    high: 5.2
 ```
 
 ### Debugging Tips
 
-1. **Check vector expansion**: Print `harness.vectors` to see expanded params
-2. **Trace limit resolution**: Add logging to `_resolve_limit()`
-3. **Mock behavior**: Check `mock.mock_write_log` for SCPI commands sent
-4. **Context inheritance**: Print `context.params` at each level
+1. **Check vector expansion**: `expand_vectors(config)` returns the `Vector` list; print `[v.params() for v in expand_vectors(config)]`. For pytest sweeps, `pytest --collect-only -q` lists the generated cases.
+2. **Trace limit resolution**: add logging in `_resolve_measurement_limit` (`execution/run_scope.py`) and `resolve_limit` (`execution/sidecar.py`).
+3. **Mock behavior**: `as_mock(inst).mock_values` shows the configured values. Mocks do not record the calls made to them.
+4. **Context inheritance**: print `context.params` and `context.observations` (parent-merged) at each level.
+5. **What was written**: `testerkit show <run_id>` for a run; `testerkit_events` (MCP) or the Events page for the raw event log.
 
 ---
 
 ## Questions?
 
 - Check existing tests in `tests/` for usage examples
-- The `examples/` directory has complete working examples (three tiers: `01-bringup`, `02-station`, `03-profiles`)
+- The `examples/` directory has complete working chapters (`01-vanilla` through `12-parallel-sites`)
 - Open an issue for design questions
