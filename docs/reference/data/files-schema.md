@@ -24,7 +24,7 @@ Each artifact name maps to a filename using these rules:
 | Written without a `vector_id` | `{name}{ext}` |
 | Collision on second write | `{stem}_2{ext}`, `{stem}_3{ext}`, … |
 
-The collision suffix preserves claim-check immutability: a repeated write never overwrites an existing blob. Each write produces its own distinct file. The `out_<name>` field on a run record follows last-write-wins independently of the files on disk.
+The collision suffix preserves claim-check immutability: a repeated write never overwrites an existing blob. Each write produces its own distinct file. Outputs are entries in the nested `outputs` list on step and vector rows; an output follows last-write-wins by name, independently of the files on disk.
 
 ## URI format
 
@@ -37,7 +37,7 @@ file://{date}/{session_id}/{filename}
 Example:
 
 ```
-file://2026-06-28/a3f1b2c4d5e6/abc12345_scope.ch1.capture.npz
+file://2026-06-28/3f6b1a2c-0d4e-4f8a-b2c7-1e3d5a7f9b0e/abc12345_scope.ch1.capture.npz
 ```
 
 The URI encodes the full backend-relative key. Resolution to bytes requires no catalog lookup — the store strips the `file://` prefix and reads the key directly from the configured backend. This means a local-to-remote backend swap is transparent to code that holds URIs.
@@ -55,9 +55,9 @@ Each artifact's sidecar is a JSON file named `{filename}.meta.json`, written ato
 | `extension` | string | File extension on disk, including the dot (e.g. `.npz`, `.bin`, `.json`). |
 | `size_bytes` | integer | Byte size of the artifact after writing. Read back from the backend after the atomic publish so it reflects the actual stored size, not a pre-write estimate. |
 | `attributes` | object | User-supplied metadata bag. Keys and values are arbitrary. Empty object `{}` when no attributes were passed. |
-| `instrument_role` | string | Station-config instrument role that produced the artifact (e.g. `"scope"`, `"psu"`). Empty string when not applicable. Populated on the FileStore fallback path when a waveform or channel-shaped value is routed here because no ChannelStore is wired. |
-| `instrument_resource_name` | string | VISA or network resource string for the instrument paired with `instrument_role`. Empty string when not applicable. |
-| `run_id` | string or null | UUID of the run that produced this artifact. `null` for writes outside a run. Persisted so the catalog can filter by run and a daemon restart can rebuild its index from sidecars alone. |
+| `instrument_role` | string | Station-config instrument role that produced the artifact (e.g. `"scope"`, `"psu"`). Empty string unless the caller passes `instrument_role` to `FileStore.write`; no built-in write path fills it today. |
+| `instrument_resource_name` | string | VISA or network resource string for the instrument paired with `instrument_role`. Empty string unless the caller passes `resource=` to `FileStore.write`; no built-in write path fills it today. |
+| `run_id` | string or null | UUID of the run that produced this artifact. `null` for writes outside a run, and also for many writes inside a run (blobs routed from `observe`, the reference saver, and observer blob writes); only `testerkit.files.write` and `FileStore.open_stream` pass it. Persisted so the catalog can filter by run and a daemon restart can rebuild its index from sidecars alone. |
 
 Example sidecar:
 
@@ -88,7 +88,7 @@ The MIME type in the sidecar follows the TesterKit serialization table. Each val
 | Python type | Extension | MIME |
 |-------------|-----------|------|
 | `bytes` | `.bin` | `application/octet-stream` |
-| `Path` (any suffix) | source suffix | `application/octet-stream` |
+| `Path` (any suffix) | source suffix; `.bin` when the path has none | `application/octet-stream` |
 | `Waveform` | `.npz` | `application/x-numpy-npz` |
 | `XYData` | `.npz` | `application/x-numpy-npz` |
 | `numpy.ndarray` | `.npy` | `application/x-numpy-npy` |
@@ -97,6 +97,10 @@ The MIME type in the sidecar follows the TesterKit serialization table. Each val
 | `pandas.DataFrame` | `.parquet` | `application/vnd.apache.parquet` |
 | `pyarrow.Table` | `.arrow` | `application/vnd.apache.arrow.stream` |
 | Fallback (pickle) | `.pkl` | `application/x-python-pickle` |
+
+Without numpy installed, `Waveform`, `XYData`, and `numpy.ndarray` values are written as `.json` with MIME `application/json`.
+
+An object that implements `testerkit_serialize(dest)` writes its own file, and its `testerkit_extension` (default `.bin`) and `testerkit_mime` (default `application/octet-stream`) set the extension and MIME. Types registered with `register_serializer` are matched next, ahead of the built-in table and the pickle fallback; both take precedence over the table above.
 
 For `Path` values, the extension on disk follows the source file's suffix, not the serializer default. The MIME stays `application/octet-stream` because the store cannot inspect the content; pass the real MIME via `attributes` if a downstream reader needs it.
 
@@ -130,7 +134,7 @@ print(meta.schema_version)
 
 ## Backward compatibility
 
-The FileStore sidecar is a published consumer surface. Fields will not be removed or renamed within a `schema_version`. New optional fields may be added in a future `schema_version`; the `schema_version` field itself will change when the format breaks backward compatibility.
+The FileStore sidecar is a published consumer surface. Fields will not be removed or renamed within a `schema_version`. An additive, nullable field can be added within a `schema_version` without a version bump; the `schema_version` field itself will change when the format breaks backward compatibility.
 
 ## See also
 
