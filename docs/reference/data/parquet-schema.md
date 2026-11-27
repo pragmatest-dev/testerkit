@@ -10,7 +10,7 @@ Each TesterKit run produces **one Parquet file**. The file has two layers: the a
 
 **Measurements are nested, not rows.** Measurements live in a `measurements` column — a typed nested list (`LIST<STRUCT>`) — on whichever row owns them: the **step row** for a directly-measured step, or the **vector row** for a swept one. Each struct holds `name`, `value`, `unit`, `outcome`, `timestamp`, `limit_*`, `characteristic`, `spec_ref`, and signal-path fields (`uut_pin`, `fixture_connection`, `instrument_role`, `instrument_channel`). There is no at-rest `record_type = 'measurement'` row.
 
-**Query projection — four virtual types.** The query projection UNNESTs the nested measurements from **both step and vector rows** into a flat fact and presents a fourth virtual row type `record_type = 'measurement'` in query results. All `WHERE record_type = 'measurement'` queries target this projected view, not the at-rest file. The `inputs` / `outputs` lanes (from either row type) are also projected into two separate EAV tables, `inputs` and `outputs` (the table name IS the role — no `role` column), for query-time access. Query output shape is byte-stable regardless of at-rest format changes.
+**Query projection.** The [Query API](query-api.md) UNNESTs the nested measurements from **both step and vector rows** into the `measurements` view, one row per measurement. That view has no `record_type` column: it is its own view, and you query it by name (`SELECT ... FROM measurements`). The `record_type` discriminator exists only in the at-rest file. The `inputs` / `outputs` lanes (from either row type) are also projected into two separate EAV tables, `inputs` and `outputs` (the table name IS the role — no `role` column), for query-time access. Query output shape is byte-stable regardless of at-rest format changes.
 
 **Run identity lives once.** The query projection's derived tables each carry only their own grain's columns plus a `run_id` foreign key — run identity (UUT / station / part / project / git / environment context) lives once, in the `runs` table, and every other query view (`steps`, `measurements`, `instruments`) joins it back in. Reads always see the same full column set as before; only the storage underneath is normalized.
 
@@ -21,12 +21,15 @@ This page mirrors the canonical at-rest schema; the column names and types here 
 ```
 <data_dir>/runs/{date}/
 ├── {timestamp}_{run_id8}_{serial}.parquet  # Run + step + vector rows; measurements nested in the step or vector row that owns them
-├── {timestamp}_{run_id8}.parquet           # Same shape, no UUT serial (dev runs)
-└── {timestamp}_{run_id8}_{serial}_ref/     # Reference data (waveforms, images, files)
-    ├── {vector_id}_scope_waveform.npz
-    ├── {vector_id}_camera_image.png
-    └── ...
+└── {timestamp}_{run_id8}.parquet           # Same shape, no UUT serial (dev runs)
+
+<data_dir>/files/{date}/{session_id}/
+├── {vector_id8}_scope_waveform.npz         # Large values written through the FileStore
+├── {vector_id8}_camera_image.png
+└── ...
 ```
+
+Large values (waveforms, images, files) are not stored beside the run file. They go to the FileStore ([files schema](files-schema.md)) under `<data_dir>/files/`, and the `outputs` entry holds a `file://{date}/{session_id}/{filename}` URI; `{vector_id8}` is the first 8 characters of the vector id. Waveforms and numeric arrays recorded with `observe()` go to the ChannelStore ([channels schema](channels-schema.md)) instead when it is wired, and the entry holds a `channel://` URI. Older runs keep `file://_ref/{filename}` URIs that resolve to a `{stem}_ref/` directory next to the parquet file.
 
 Timestamps are UTC and sort naturally. The 8-char `run_id` sits right after the timestamp (the trailing serial is optional, so its absence never shifts the leading parts) and disambiguates two runs of the same serial that start in the same second. DuckDB / Spark / Polars / Pandas all read the file directly with `read_parquet`.
 
@@ -34,17 +37,16 @@ Timestamps are UTC and sort naturally. The 8-char `run_id` sits right after the 
 
 | Column | Type | Description |
 |--------|------|-------------|
-| `record_type` | string | At-rest: `'run'`, `'step'`, `'vector'`. Query projection also surfaces `'measurement'`. |
+| `record_type` | string | `'run'`, `'step'`, or `'vector'`. At-rest column; the Query API `measurements` view does not carry it. |
 
 **At-rest row types (three):**
 - `run` — one row per run; run-level metadata (start/end timestamps, UUT serial, station, outcome).
 - `step` — one row per step execution, keyed `(step_path, step_retry, vector_outer_index)`; `step_type` and `step_target`, timing, rolled-up outcome, and the step's own `inputs` / `outputs` / `measurements` when it measures directly.
 - `vector` — a condition point: one row per sweep / in-body-loop iteration, keyed `(step_path, vector_outer_index, vector_index, vector_retry)` (it also carries the enclosing `step_retry`). `vector_outer_index` is NULL for a top-level loop and set only when the loop is nested inside a parent loop. Present only when a step loops. Carries that point's `inputs` / `outputs` lane columns and a nested `measurements` list.
 
-**Query projection (virtual fourth type):**
-- `measurement` — the query projection UNNESTs the nested `measurements` list from **both step and vector rows** into flat fact rows stamped `record_type = 'measurement'`. These rows exist in query results but not in the at-rest file.
+**Measurements are not a row type.** The Query API UNNESTs the nested `measurements` list from **both step and vector rows** into the `measurements` view. Against the parquet file, UNNEST the list yourself (see [Querying examples](#querying-examples)).
 
-To list steps: `WHERE record_type = 'step'`. To list vectors: `WHERE record_type = 'vector'`. To list measurements: `WHERE record_type = 'measurement'`. All kinds: omit the filter.
+To list steps: `WHERE record_type = 'step'`. To list vectors: `WHERE record_type = 'vector'`. To list measurements: `SELECT ... FROM measurements` through the Query API, or UNNEST `measurements` off the file. All kinds: omit the filter.
 
 ## Identity & timing
 
@@ -67,7 +69,7 @@ To list steps: `WHERE record_type = 'step'`. To list vectors: `WHERE record_type
 | `step_retry` | int64 | 0-based step retry counter (0 = first execution); a step retry makes a new step row |
 | `vector_index` | int64 | Position in the loop; **NULL on run and step rows**, 0..N on vector rows |
 | `vector_outer_index` | int64 | The enclosing parent-loop iteration a nested step/vector ran under; NULL when not nested |
-| `vector_retry` | int64 | 0-based retry counter (0 = first execution) |
+| `vector_retry` | int64 | 0-based retry counter (0 = first execution); NULL on run and step rows |
 | `vector_started_at` | timestamp[us, UTC] | Vector start |
 | `vector_ended_at` | timestamp[us, UTC] | Vector end |
 
@@ -75,7 +77,7 @@ To list steps: `WHERE record_type = 'step'`. To list vectors: `WHERE record_type
 
 | Column | Type | Description |
 |--------|------|-------------|
-| `operator_id` | string | From `--operator` or env var |
+| `operator_id` | string | From the `--operator` option; NULL when not passed |
 | `operator_name` | string | Human-readable name |
 
 ## What — UUT
@@ -234,17 +236,17 @@ Stimulus signal-path sub-fields for each param (also stored in the `inputs` lane
 
 Observations are measured context — readings captured during the test, not commanded values. Stored at rest in the `outputs` column with the same `LIST<STRUCT>` shape as `inputs`. The Query API projects these into the `outputs` EAV table.
 
-Each struct entry encodes one observation under `name`. Non-scalar payloads route to the `_ref/` sibling directory and are stored as `file://` URIs with `value_type = 'uri'` in the `value_text` field:
+Each struct entry encodes one observation under `name`. Non-scalar payloads are stored outside the row and referenced by URI in the `value_text` field with `value_type = 'uri'`. `observe()` sends a `Waveform` or a numeric array to the ChannelStore (`channel://` URI) when one is wired, and to the FileStore (`file://` URI) otherwise. Other payloads always go to the FileStore:
 
 | Data Type | Storage format | `value_text` example |
 |-----------|----------------|----------------------|
 | Scalar (float / int / str / bool) | inline in appropriate `value_*` field | n/a — uses typed field |
-| `Waveform` | `.npz` with t0, dt, Y, attributes | `file://_ref/{id}_scope_waveform.npz` |
-| `XYData` | `.npz` with x, y, x_unit, y_unit, x_name, y_name | `file://_ref/{id}_iv_curve.npz` |
-| `numpy.ndarray` | `.npy` compressed | `file://_ref/{id}_raw_samples.npy` |
-| `Path` | copied, extension preserved | `file://_ref/{id}_debug_log.txt` |
-| Pydantic model | `.json` | `file://_ref/{id}_protocol_trace.json` |
-| `bytes` | `.bin` | `file://_ref/{id}_raw_data.bin` |
+| `Waveform` | ChannelStore; FileStore `.npz` with t0, dt, Y, attributes when no ChannelStore | `channel://...` or `file://{date}/{session_id}/{vector_id8}_scope_waveform.npz` |
+| `XYData` | `.npz` with x, y, x_unit, y_unit, x_name, y_name | `file://{date}/{session_id}/{vector_id8}_iv_curve.npz` |
+| `numpy.ndarray` | ChannelStore; FileStore `.npy` (uncompressed) when no ChannelStore | `channel://...` or `file://{date}/{session_id}/{vector_id8}_raw_samples.npy` |
+| `Path` | copied, extension preserved | `file://{date}/{session_id}/{vector_id8}_debug_log.txt` |
+| Pydantic model | `.json` | `file://{date}/{session_id}/{vector_id8}_protocol_trace.json` |
+| `bytes` | `.bin` | `file://{date}/{session_id}/{vector_id8}_raw_data.bin` |
 
 ```python
 from testerkit.data.backends.parquet import load_file, is_file_reference
@@ -255,17 +257,17 @@ if is_file_reference(column_value):
 
 ## Measurement fields (projected from nested struct)
 
-At rest, measurements live in the owning row's `measurements` column — the step row for a direct measurement, the vector row for a swept one — as a `LIST<STRUCT>`. The fields below are exposed as flat columns on the projected `record_type = 'measurement'` rows the Query API surfaces.
+At rest, measurements live in the owning row's `measurements` column — the step row for a direct measurement, the vector row for a swept one — as a `LIST<STRUCT>`. The fields below are exposed as flat columns of the Query API `measurements` view.
 
 | Column | Type | Description |
 |--------|------|-------------|
 | `measurement_name` | string | `"output_voltage"`, `"efficiency"`, ... |
 | `measurement_timestamp` | timestamp[us, UTC] | When the measurement was recorded |
-| `measurement_value` | float64 | Measured value (scalar; non-scalar payloads go to `_ref/` via the `outputs` lane) |
+| `measurement_value` | float64 | Measured value (scalar; non-scalar payloads go to the FileStore or ChannelStore via the `outputs` lane) |
 | `measurement_unit` | string | Units (`V`, `A`, `%`, ...) |
 | `measurement_outcome` | string | `passed` / `failed` / `skipped` / `errored` / `aborted` / `terminated` / `done` |
 
-## Limits (on projected `record_type='measurement'` rows)
+## Limits (`measurements` view columns)
 
 | Column | Type | Description |
 |--------|------|-------------|
@@ -282,13 +284,16 @@ At rest, measurements live in the owning row's `measurements` column — the ste
 | `spec_ref` | string | Human-readable reference with conditions (e.g. `"Table 4.2 @ temp=25"`) |
 
 ```sql
--- Yield by characteristic across all parts
-SELECT characteristic, part_definition,
-       AVG(CASE WHEN measurement_outcome='passed' THEN 1.0 ELSE 0.0 END) AS yield
-FROM read_parquet('data/runs/**/*.parquet')
-WHERE record_type = 'measurement'
-GROUP BY characteristic, part_definition;
+-- Yield by characteristic across all parts (direct file — UNNEST required)
+SELECT m.characteristic, v.part_definition,
+       AVG(CASE WHEN m.outcome = 'passed' THEN 1.0 ELSE 0.0 END) AS yield
+FROM read_parquet('data/runs/**/*.parquet') AS v,
+     UNNEST(v.measurements) AS t(m)
+WHERE v.record_type IN ('step', 'vector')
+GROUP BY m.characteristic, v.part_definition;
 ```
+
+Through the Query API the same query reads the `measurements` view, where `characteristic` and `measurement_outcome` are top-level columns.
 
 ## Measurement signal path
 
@@ -303,7 +308,7 @@ GROUP BY characteristic, part_definition;
 
 | Column | Type | Description |
 |--------|------|-------------|
-| `step_outcome` | string | Did this step pass overall |
+| `step_outcome` | string | Did this step pass overall; for a swept step, the worst outcome across its variants |
 | `vector_outcome` | string | Did this vector pass |
 | `run_outcome` | string | Did the entire run pass |
 
@@ -313,7 +318,7 @@ GROUP BY characteristic, part_definition;
 |--------|------|-------------|
 | `python_version` | string | e.g. `"3.13.1"` |
 | `testerkit_version` | string | Installed TesterKit version |
-| `env_fingerprint` | string | Hash of the lockfile + top-level deps |
+| `env_fingerprint` | string | First 16 hex characters of the SHA-256 of the first lockfile found, checked in the order `uv.lock`, `poetry.lock`, `Pipfile.lock`, `requirements.txt`; NULL when none exists |
 
 ## Custom metadata
 
@@ -346,10 +351,12 @@ The Query API projects all `inputs` and `outputs` lane entries into two long EAV
 | `unit` | string | Engineering unit |
 | `uut_pin` | string | UUT pin (for input-side stimulus entries) |
 | `run_id` | string | Links back to the run |
+| `file_path` | string | Parquet file the entry came from |
 | `step_index` | int32 | Step position within the run |
 | `step_path` | string | Hierarchical step id (part of the join key) |
 | `step_retry` | int64 | Enclosing-step retry (part of the join key) |
 | `vector_index` | int64 | 0-based index within the step's sweep (NULL for a step-scope entry) |
+| `vector_outer_index` | int64 | Enclosing parent-loop iteration; NULL when not nested |
 | `vector_retry` | int64 | Vector retry (NULL for a step-scope entry) |
 | `ordinal` | int64 | 0-based position within the carrier's entry list — discriminates a name that repeats on one carrier |
 | `index` | int64 | Run-wide, per-name, retry-stable occurrence ordinal |
@@ -358,7 +365,7 @@ Querying these tables directly is rarely needed — use the [Query API](query-ap
 
 ### Projection tables are a normalized snowflake
 
-The query projection is a **snowflake**: each derived table (`runs`, `steps`, `vectors`, `measurements`, `inputs`, `outputs`, `instruments`) stores only its own grain's columns plus the foreign key to its parent. Run identity lives once in `runs`; step code/timing lives once in `steps`; the swept condition points live in `vectors`; the flat measurement fact and the `inputs`/`outputs` lanes carry only their payload plus the coordinate key that reaches their step/vector. The `measurements` / `steps` / `vectors` / `instruments` **views** JOIN back up the hierarchy to reconstruct the wide, denormalized row shape — so every query and its results are unchanged; only the storage underneath is normalized (no denormalized copy that can drift). This is a derived cache: it rebuilds from the parquet on boot and carries no `schema_version` of its own.
+The query projection is a **snowflake**: each derived table (`runs`, `steps`, `vectors`, `measurements`, `inputs`, `outputs`, `instruments`) stores only its own grain's columns plus the foreign key to its parent. Run identity lives once in `runs`; step code/timing lives once in `steps`; the swept condition points live in `vectors`; the flat measurement fact and the `inputs`/`outputs` lanes carry only their payload plus the coordinate key that reaches their step/vector. The `measurements` / `steps` / `vectors` / `instruments` **views** JOIN back up the hierarchy to reconstruct the wide, denormalized row shape — so every query and its results are unchanged; only the storage underneath is normalized (no denormalized copy that can drift). This is a derived cache: it rebuilds from the parquet on boot, and its meta records the runs `schema_version` it was built with.
 
 ## Outcome values
 
@@ -368,9 +375,9 @@ The query projection is a **snowflake**: each derived table (`runs`, `steps`, `v
 | `failed` | One or more limits exceeded |
 | `skipped` | Test was skipped (`pytest.skip`, marker, or session-level skip) |
 | `errored` | Test errored before pass/fail could be decided |
-| `terminated` | Run was terminated (keyboard interrupt, signal) |
-| `aborted` | Run was aborted by operator |
-| `done` | Container outcome — work finished, no measurements |
+| `terminated` | Operator stopped the run and cleanup ran (keyboard interrupt, signal) |
+| `aborted` | Run stopped without cleanup, so the rig may not be in a safe state |
+| `done` | Value recorded, no judgment made (a `measure` call with no limit). Also a container outcome |
 
 ## Comparator values
 
@@ -391,21 +398,21 @@ The query projection is a **snowflake**: each derived table (`runs`, `steps`, `v
 
 All retries are stored. Each retry produces a new row at that execution's grain — a fresh `step` row for a directly-measured step, or a fresh `vector` row for a swept iteration — so measurement-less retries are captured too. Measurements stay nested on the retried row.
 
-**Mode-1 (parametrize / `testerkit_sweeps` / single / unswept):** each attempt is a separate `step` row; `step_retry` increments per attempt. A test with no swept or parametrized inputs has no vector rows, and its measurements are nested on the step row. Every parametrize or sweep point opens a vector row, and each attempt at that point opens a new one with `vector_retry` incremented (0, 1, 2, ...), so its measurements are nested on that vector row. In the query projection, the UNNESTed measurement rows carry the `step_retry` of their enclosing step.
+**Mode-1 (parametrize / `testerkit_sweeps` / single / unswept):** each attempt is a separate `step` row; `step_retry` increments per attempt. A test with no swept or parametrized inputs has no vector rows, and its measurements are nested on the step row. Every parametrize or sweep point opens a vector row, and each attempt at that point opens a new one with `vector_retry` incremented (0, 1, 2, ...), so its measurements are nested on that vector row. In the `measurements` view, the UNNESTed measurement rows carry the `step_retry` of their enclosing step.
 
 ```
-record_type | step_retry | step_outcome | measurement_name | measurement_value
-step        | 0          | failed       | —                | —                  ← first attempt (measurements nested on the step row)
-measurement | 0          | —            | output_voltage   | 3.50               ← projected (query-time UNNEST)
-step        | 1          | failed       | —                | —                  ← first retry
-measurement | 1          | —            | output_voltage   | 3.48               ← projected
-step        | 2          | passed       | —                | —                  ← second retry
-measurement | 2          | —            | output_voltage   | 3.30               ← projected
+source               | step_retry | step_outcome | measurement_name | measurement_value
+step row             | 0          | failed       | —                | —                  ← first attempt (measurements nested on the step row)
+measurements view    | 0          | —            | output_voltage   | 3.50               ← query-time UNNEST
+step row             | 1          | failed       | —                | —                  ← first retry
+measurements view    | 1          | —            | output_voltage   | 3.48
+step row             | 2          | passed       | —                | —                  ← second retry
+measurements view    | 2          | —            | output_voltage   | 3.30
 ```
 
 **Mode-2 (`vectors` fixture):** each attempt at one in-body iteration is a separate `vector` row with the same `vector_index` and an incremented `vector_retry`.
 
-Filter to the final attempt with a window over the retry axis — for step-grained rows, the max `step_retry` per `(run_id, step_path)`; for swept rows, the max `vector_retry` per `(run_id, step_path, vector_index)`.
+Filter to the final attempt with a window over the retry axis — for step-grained rows, the max `step_retry` per `(run_id, step_path, vector_outer_index)`; for swept rows, the max `vector_retry` per `(run_id, step_path, vector_outer_index, vector_index)`. `vector_outer_index` is NULL unless the step is nested inside a parent loop.
 
 ## File-level metadata
 
@@ -421,7 +428,7 @@ Beyond columns, each Parquet file carries metadata:
 import pyarrow.parquet as pq
 from testerkit.environment import EnvironmentSnapshot
 
-pf = pq.ParquetFile("data/runs/2026-05-16/20260516T143025Z_SN001.parquet")
+pf = pq.ParquetFile("data/runs/2026-05-16/20260516T143025Z_a1b2c3d4_SN001.parquet")
 metadata = pf.schema_arrow.metadata
 env = EnvironmentSnapshot.model_validate_json(metadata[b"environment_json"])
 print(f"Python {env.python_version}, TesterKit {env.testerkit_version}")
@@ -463,7 +470,7 @@ df = con.execute("""
         m.outcome AS measurement_outcome,
         m.limit_low, m.limit_high, m.limit_nominal,
         m.uut_pin, m.instrument_role
-    FROM read_parquet('data/runs/2026-05-16/20260516T143025Z_SN001.parquet') AS v,
+    FROM read_parquet('data/runs/2026-05-16/20260516T143025Z_a1b2c3d4_SN001.parquet') AS v,
          UNNEST(v.measurements) AS t(m)
     WHERE v.record_type IN ('step', 'vector')
 """).df()
@@ -474,7 +481,7 @@ print(failures[["step_name", "measurement_name", "measurement_value",
                 "limit_low", "limit_high", "uut_pin", "instrument_role"]])
 ```
 
-When using TesterKit's [Query API](query-api.md), the UNNEST is handled automatically — `WHERE record_type = 'measurement'` works as expected.
+When using TesterKit's [Query API](query-api.md), the UNNEST is already done — select from the `measurements` view.
 
 ### Yield by station with DuckDB (direct file — UNNEST required)
 
@@ -495,7 +502,7 @@ GROUP BY 1, 2, 3
 ORDER BY yield_pct ASC;
 ```
 
-When querying via the TesterKit Query API, the UNNEST runs automatically and `WHERE record_type = 'measurement'` works as-is.
+When querying via the TesterKit Query API, the UNNEST is already done — group the `measurements` view by `part_definition`, `station_hostname`, and `measurement_name`.
 
 ### Cross-run instrument-failure correlation (direct file)
 
@@ -512,7 +519,7 @@ SELECT
 FROM read_parquet('data/runs/**/*.parquet') AS v,
      UNNEST(v.measurements) AS t(m)
 JOIN inst ON inst.run_id = v.run_id AND inst.role = m.instrument_role
-WHERE v.record_type = 'vector'
+WHERE v.record_type IN ('step', 'vector')
   AND m.outcome = 'failed'
 GROUP BY 1, 2
 ORDER BY failures DESC;
@@ -539,7 +546,7 @@ ORDER BY avg_seconds DESC;
 | `TestRun` (`run_id`) | `TestResults` |
 | `record_type='step'` | `TestGroup` |
 | `vector_index` | (Conditions) |
-| projected measurement fact (`record_type='measurement'`) | `Data` |
+| `measurements` view row (UNNESTed from the nested list) | `Data` |
 | `UUT` (`uut_*`) | `UUT` |
 | `measurement_outcome` | `OutcomeValue` |
 | `limit_comparator` | `Comparator` |
