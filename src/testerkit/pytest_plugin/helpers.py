@@ -31,6 +31,18 @@ from testerkit.store import (
     station_base_chain,
 )
 
+# A sequence step's vector values: the sequence loop's row for this pass, and the step's
+# own sweep row. Pytest parametrization stores neither; they live on the item.
+STEP_OUTER: pytest.StashKey[dict[str, Any]] = pytest.StashKey()
+STEP_VECTOR: pytest.StashKey[dict[str, Any]] = pytest.StashKey()
+
+
+def item_vector_params(item: pytest.Item) -> dict[str, Any]:
+    """The vector values of one item: pytest parametrization plus a sequence step's rows."""
+    callspec = getattr(item, "callspec", None)
+    params: dict[str, Any] = dict(callspec.params) if callspec is not None else {}
+    return {**params, **item.stash.get(STEP_OUTER, {}), **item.stash.get(STEP_VECTOR, {})}
+
 
 def config_search_roots(config) -> list[Path]:
     """Project search roots derived from the active pytest config."""

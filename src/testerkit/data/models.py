@@ -183,12 +183,23 @@ def escalate_outcome(
     return current if cur_sev >= inc_sev else incoming
 
 
+def _vector_identity(step: TestStep) -> tuple[tuple[str, str], ...]:
+    """The condition values a step ran at: what tells the vectors of one sequence step apart.
+
+    Vectors and passes of one sequence step share ``step_path`` and ``step_target``, so
+    their conditions are what separates them; a retry runs at the same conditions.
+    """
+    if not step.vectors:
+        return ()
+    return tuple(sorted((name, repr(value)) for name, value in step.vectors[0].params.items()))
+
+
 def retry_aware_rollup(steps: Iterable[TestStep]) -> Outcome | None:
     """Roll up step outcomes for a parent container (class step / run).
 
-    Groups steps by ``(step_path, step_target)`` so multiple attempts of the same
-    step (``testerkit_retry`` / ``pytest-rerunfailures``) collapse to a single
-    contribution. The LAST attempt's outcome wins per group — matching
+    Groups steps by ``(step_path, step_target)`` and the conditions they ran at, so
+    multiple attempts of the same step (``testerkit_retry`` / ``pytest-rerunfailures``)
+    collapse to a single contribution. The LAST attempt's outcome wins per group — matching
     pytest-rerunfailures' final-attempt-is-the-outcome semantics and
     the STDF retest convention (retest count is metadata; the final
     disposition is the disposition). After per-group reduction the
@@ -205,7 +216,11 @@ def retry_aware_rollup(steps: Iterable[TestStep]) -> Outcome | None:
     for step in steps:
         if step.outcome is None:
             continue
-        key: Any = (step.step_path, step.step_target) if step.step_type == "test" else id(step)
+        key: Any = (
+            (step.step_path, step.step_target, _vector_identity(step))
+            if step.step_type == "test"
+            else id(step)
+        )
         groups.setdefault(key, []).append(step)
 
     result: Outcome | None = None

@@ -19,6 +19,7 @@ import warnings
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from contextvars import Token
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -77,8 +78,9 @@ from testerkit.execution.profiles import (
 )
 from testerkit.execution.sequence import (
     check_declared_params,
-    effective_step,
+    plan_step,
     resolve_step_params,
+    sequence_passes,
     unused_params,
 )
 from testerkit.execution.sidecar import load_sidecar as _load_sidecar
@@ -98,9 +100,12 @@ from testerkit.models.test_config import (
     TestEntry,
 )
 from testerkit.pytest_plugin.helpers import (
+    STEP_OUTER,
+    STEP_VECTOR,
     command_line_test_paths,
     find_fixture_file,
     find_station_file,
+    item_vector_params,
     join_marker_names,
     mocks_active,
     no_sequence_tip,
@@ -729,11 +734,10 @@ def _resolve_sweep_dimensions(
     That makes the helper resilient to unknown marker sources — anything
     not explicitly recognized as outer falls through to inner.
     """
-    callspec = getattr(item, "callspec", None)
-    callspec_params: dict[str, Any] = (callspec.params or {}) if callspec is not None else {}
-    all_params = frozenset(callspec_params.keys())
+    all_params = frozenset(item_vector_params(item))
 
-    outer: set[str] = set()
+    # A sequence step's outer params are the keys of its sequence's own loop.
+    outer: set[str] = set(item.stash.get(STEP_OUTER, {}))
     cls = getattr(item, "cls", None)
     if cls is not None:
         parent = getattr(item, "parent", None)
@@ -772,8 +776,7 @@ def _outer_values_for(item: pytest.Item) -> tuple[tuple[str, Any], ...]:
         outer_names = item.stash[_SWEEP_DIMS_KEY][0]
     else:
         outer_names = _resolve_sweep_dimensions(item)[0]
-    callspec = getattr(item, "callspec", None)
-    params: dict[str, Any] = (callspec.params or {}) if callspec is not None else {}
+    params = item_vector_params(item)
     return tuple(sorted((name, params[name]) for name in outer_names if name in params))
 
 
@@ -782,8 +785,11 @@ def _has_class_level_sweep(item: pytest.Item) -> bool:
 
     Thin wrapper around :func:`_resolve_sweep_dimensions` — reorder
     applies whenever there is at least one outer-dim parameter, so the
-    full class sequence runs once per condition.
+    full class sequence runs once per condition. A sequence step is collected in pass order
+    already, so it is never reordered.
     """
+    if isinstance(item, SequenceStepItem):
+        return False
     if _SWEEP_DIMS_KEY in item.stash:
         outer = item.stash[_SWEEP_DIMS_KEY][0]
     else:
@@ -858,8 +864,27 @@ def _reorder_class_sweep_items(items: list[pytest.Item]) -> None:
 def _step_function_name(item: pytest.Item, func: Any, fallback: str) -> str:
     """The name a step records: a sequence step's own name, else the test function's."""
     if isinstance(item, SequenceStepItem):
-        return item.name
+        return item.originalname
     return func.__name__ if func is not None else fallback
+
+
+def _container_of(item: pytest.Item) -> tuple[Any, str] | None:
+    """The group an item runs inside: ``(identity, name)``, or ``None`` outside any group.
+
+    A test class is one; so is a sequence whose own ``sweeps`` loop its steps.
+    """
+    cls = getattr(item, "cls", None)
+    if cls is not None:
+        return cls, cls.__name__
+    looped = item.stash.get(_STEP_LOOPED, None)
+    if looped is not None:
+        return looped, looped.path.stem
+    return None
+
+
+# The item's position in the collected-items manifest. Vectors and passes of one sequence
+# step share ``step_path`` and ``step_target``, so the position is what tells them apart.
+_MANIFEST_INDEX: pytest.StashKey[int] = pytest.StashKey()
 
 
 def _item_step_target(item: pytest.Item) -> str:
@@ -868,10 +893,10 @@ def _item_step_target(item: pytest.Item) -> str:
 
 
 def _item_step_path(item: pytest.Item, func: Any, fallback: str) -> str:
-    """The step's unique path: ``ClassName/function`` for a class method, else the name."""
+    """The step's unique path: ``Container/function`` inside a class or looped sequence."""
     name = _step_function_name(item, func, fallback)
-    cls = getattr(item, "cls", None)
-    return f"{cls.__name__}/{name}" if cls is not None else name
+    container = _container_of(item)
+    return f"{container[1]}/{name}" if container is not None else name
 
 
 def _build_collected_items(items: list[pytest.Item]) -> list[CollectedItem]:
@@ -889,13 +914,13 @@ def _build_collected_items(items: list[pytest.Item]) -> list[CollectedItem]:
         func_name = parts[-1] if len(parts) > 1 else item.name
         func_names.append(func_name)
         func = getattr(item, "function", None)
-        cls = getattr(item, "cls", None)
+        container = _container_of(item)
         mod = getattr(item, "module", None)
         original = getattr(item, "originalname", func_name)
         keys.append(
             (
                 mod.__name__ if mod else "",
-                cls.__name__ if cls else "",
+                container[1] if container else "",
                 _step_function_name(item, func, original),
             )
         )
@@ -906,8 +931,6 @@ def _build_collected_items(items: list[pytest.Item]) -> list[CollectedItem]:
     for item, func_name, (step_idx, vec_idx, planned) in zip(
         items, func_names, indices, strict=True
     ):
-        cls = getattr(item, "cls", None)
-
         # step_path mirrors what ``logger.start_step`` records for the
         # executed StepStarted — ``ClassName/function_name`` for class-
         # nested methods, plain ``function_name`` for module-level.
@@ -920,6 +943,7 @@ def _build_collected_items(items: list[pytest.Item]) -> list[CollectedItem]:
         func = getattr(item, "function", None)
         step_path = _item_step_path(item, func, func_name)
 
+        item.stash[_MANIFEST_INDEX] = len(collected)
         collected.append(
             CollectedItem(
                 step_target=_item_step_target(item),
@@ -1350,13 +1374,14 @@ def _step_vector_for_item(
         return None, None, {}
     target = _item_step_target(item)
     path = _item_step_path(item, getattr(item, "function", None), item.name)
-    for ci in items:
+    position = item.stash.get(_MANIFEST_INDEX, None)
+    if isinstance(item, SequenceStepItem) and position is not None and position < len(items):
+        candidates = [items[position]]
+    else:
+        candidates = items
+    for ci in candidates:
         if ci.step_target == target and ci.step_path == path:
-            inputs: dict[str, Any] = {}
-            callspec = getattr(item, "callspec", None)
-            if callspec is not None and callspec.params:
-                inputs = dict(callspec.params)
-            return ci.step_index, ci.vector_index, inputs
+            return ci.step_index, ci.vector_index, item_vector_params(item)
     return None, None, {}
 
 
@@ -1367,7 +1392,8 @@ def _step_vector_for_item(
 #
 # The payload is a dict snapshot of the currently-open iteration:
 #   {
-#       "cls":               the test class object (used for identity check),
+#       "container":         the test class, or the looped sequence's file node
+#                            (used for identity check),
 #       "outer_values":      tuple[(name, value), ...] of the outer-dim sweep
 #                            params for this iteration. Determines boundary
 #                            transitions — when the next item's outer values
@@ -1432,7 +1458,8 @@ def _ensure_class_container(logger_inst: Any, item: pytest.Item) -> None:
     A pytest class IS a hardware-test sequence — a named, ordered group of
     steps. Logging it as a step gives ``step_path`` the hierarchical form
     ``TestPowerSequence/test_efficiency`` automatically (children push onto
-    ``_step_stack``).
+    ``_step_stack``). A sequence file whose own ``sweeps`` loop its steps is the same
+    kind of group: its container is the sequence, one iteration per pass.
 
     Detects two kinds of boundary:
 
@@ -1449,13 +1476,14 @@ def _ensure_class_container(logger_inst: Any, item: pytest.Item) -> None:
     ``pytest_runtest_makereport`` so a setup-phase failure also closes the
     container instead of leaving it dangling until session end.
     """
-    cls = getattr(item, "cls", None)
-    outer_values = _outer_values_for(item) if cls is not None else ()
+    container = _container_of(item)
+    identity = container[0] if container is not None else None
+    outer_values = _outer_values_for(item) if container is not None else ()
     open_state: dict[str, Any] | None = getattr(logger_inst, _OPEN_CLASS_ATTR, None)
 
     if (
         open_state is not None
-        and open_state["cls"] is cls
+        and open_state["container"] is identity
         and open_state["outer_values"] == outer_values
     ):
         return  # same class iteration — still inside; nothing to do
@@ -1471,13 +1499,15 @@ def _ensure_class_container(logger_inst: Any, item: pytest.Item) -> None:
         _release_container_reservations(open_state)
         setattr(logger_inst, _OPEN_CLASS_ATTR, None)
 
-    if cls is not None:
+    if container is not None:
+        container_name = container[1]
+        cls = identity if isinstance(identity, type) else None
         counters: dict[str, int] | None = getattr(logger_inst, _CLASS_ITERATION_COUNTERS_ATTR, None)
         if counters is None:
             counters = {}
             setattr(logger_inst, _CLASS_ITERATION_COUNTERS_ATTR, counters)
-        vi = counters.get(cls.__name__, 0)
-        counters[cls.__name__] = vi + 1
+        vi = counters.get(container_name, 0)
+        counters[container_name] = vi + 1
 
         # Reserve the instruments the class hoists to class scope, held for the
         # container's whole lifetime. ``reserve`` is reentrant per (pid, session,
@@ -1504,12 +1534,12 @@ def _ensure_class_container(logger_inst: Any, item: pytest.Item) -> None:
         # is about to be appended (``len(steps)`` before append).  Children
         # appended afterwards are this iteration's children for rollup.
         first_step_index = len(logger_inst.test_run.steps)
-        class_node = item.getparent(pytest.Class)
+        container_node = item.getparent(pytest.Class) if cls is not None else identity
         logger_inst.start_step(
-            cls.__name__,
-            class_name=cls.__name__,
+            container_name,
+            class_name=container_name,
             step_type="sequence",
-            step_target=class_node.nodeid if class_node is not None else None,
+            step_target=container_node.nodeid if container_node is not None else None,
             step_retry=container_retry,
         )
         # A class-outer vector is a real condition point ONLY when the class
@@ -1528,7 +1558,7 @@ def _ensure_class_container(logger_inst: Any, item: pytest.Item) -> None:
             logger_inst,
             _OPEN_CLASS_ATTR,
             {
-                "cls": cls,
+                "container": identity,
                 "outer_values": outer_values,
                 "vector_index": vi,
                 "first_step_index": first_step_index,
@@ -1624,7 +1654,7 @@ def pytest_runtest_call(item: pytest.Item) -> Iterator[None]:
     strict = bool(item.config.getoption("--strict-traceability"))
 
     if logger_inst is not None:
-        cls = getattr(item, "cls", None)
+        container = _container_of(item)
         func_name = _step_function_name(item, func, item.name)
         # Look up pre-assigned (step_index, vector_index, inputs) from the
         # collection-time manifest so all sweep variants of the same logical
@@ -1658,7 +1688,7 @@ def pytest_runtest_call(item: pytest.Item) -> Iterator[None]:
                 raise
         logger_inst.start_step(
             func_name,
-            class_name=cls.__name__ if cls is not None else None,
+            class_name=container[1] if container is not None else None,
             step_type="test",
             step_target=_item_step_target(item),
             step_index=step_idx,
@@ -2100,6 +2130,8 @@ _STEP_POSITION: pytest.StashKey[int] = pytest.StashKey()
 _STEP_TEST: pytest.StashKey[str] = pytest.StashKey()
 _STEP_PARAMS: pytest.StashKey[dict[str, Any]] = pytest.StashKey()
 _STEP_ARGUMENTS: pytest.StashKey[list[str]] = pytest.StashKey()
+# The sequence file node, set on every step of a sequence whose own ``sweeps`` loop it.
+_STEP_LOOPED: pytest.StashKey[pytest.File] = pytest.StashKey()
 
 
 class SequenceStepItem(pytest.Function):
@@ -2205,10 +2237,11 @@ class SequenceFile(pytest.File):
 
     def collect(self) -> Iterator[pytest.Item]:
         config = self.config
+        plan: list[_PlannedItem] = []
         try:
             sequence = load_strict(load_sequence, self.path)
             check_declared_params(sequence, self.path)
-            resolved: list[tuple[Any, Callable[..., Any], Path, dict[str, Any]]] = []
+            tests: list[tuple[Any, Callable[..., Any], Path]] = []
             for step in sequence.steps:
                 try:
                     func, module_file = _resolve_step_test(self, config, step.test)
@@ -2221,8 +2254,16 @@ class SequenceFile(pytest.File):
                         ),
                         fix="use `path/to/file.py::function` or `package.module::function`",
                     ) from exc
-                params = resolve_step_params(step, sequence, func, _code_params(func), self.path)
-                resolved.append((step, func, module_file, params))
+                tests.append((step, func, module_file))
+            # The sequence's own sweeps loop the whole sequence, outermost: one pass per row.
+            passes = sequence_passes(sequence, self.path)
+            for pass_row in passes:
+                for step, func, module_file in tests:
+                    plan.append(
+                        self._plan(
+                            sequence, step, func, module_file, pass_row, bool(sequence.sweeps)
+                        )
+                    )
         except ConfigError as exc:
             raise pytest.UsageError(str(exc)) from exc
         for name in unused_params(sequence):
@@ -2234,31 +2275,136 @@ class SequenceFile(pytest.File):
 
         given = command_line_test_paths(config)
         reason = f"not selected (narrowed by {sequence_narrowing(config)})"
-        for position, (step, func, module_file, params) in enumerate(resolved):
-            if given and not _step_selected_by_paths(
-                config, given, module_file, step.test.partition("::")[2]
-            ):
-                item = SequenceStepItem.from_parent(
-                    self, name=step.name, callobj=_not_selected_step(reason)
-                )
+        position = 0
+        for planned in plan:
+            step, func = planned.step, planned.func
+            selected = not given or _step_selected_by_paths(
+                config, given, planned.module_file, step.test.partition("::")[2]
+            )
+            # A step that takes `vectors` walks its rows itself: one item for all of them.
+            if planned.walks_vectors:
+                self.stash.setdefault(VECTORS_MATRIX_KEY, {})[step.name] = [
+                    Vector(**row, _index=i) for i, row in enumerate(planned.rows)
+                ]
+                item_rows: list[dict[str, Any]] = [{}]
             else:
-                item = SequenceStepItem.from_parent(
-                    self, name=step.name, callobj=_with_params_applied(func, params)
+                item_rows = planned.rows
+            for row in item_rows:
+                ident = {**planned.pass_row, **row}
+                name = f"{step.name}[{'-'.join(f'{k}={v}' for k, v in ident.items())}]"
+                if not ident:
+                    name = step.name
+                if selected:
+                    item = SequenceStepItem.from_parent(
+                        self,
+                        name=name,
+                        originalname=step.name,
+                        callobj=_with_params_applied(func, {**planned.params, **row}),
+                    )
+                    item.stash[_STEP_PARAMS] = planned.params
+                    item.stash[_STEP_ARGUMENTS] = list(inspect.signature(func).parameters)
+                    _enforce_no_inline_stacking(item)
+                    _apply_step_config(item, planned.effective)
+                else:
+                    item = SequenceStepItem.from_parent(
+                        self,
+                        name=name,
+                        originalname=step.name,
+                        callobj=_not_selected_step(reason),
+                    )
+                _stamp_step_item(
+                    item,
+                    position=position,
+                    test=step.test,
+                    outer=planned.pass_row,
+                    vector=row,
+                    looped=self if planned.looped else None,
                 )
-                item.stash[_STEP_PARAMS] = params
-                item.stash[_STEP_ARGUMENTS] = list(inspect.signature(func).parameters)
-                _apply_step_config(item, sequence, step)
-            item.stash[_STEP_POSITION] = position
-            item.stash[_STEP_TEST] = step.test
-            yield item
+                position += 1
+                yield item
+
+    def _plan(
+        self,
+        sequence: Any,
+        step: Any,
+        func: Callable[..., Any],
+        module_file: Path,
+        pass_row: dict[str, Any],
+        looped: bool,
+    ) -> _PlannedItem:
+        """One step in one pass: its params, effective config and the rows of its sweeps."""
+        code_params = _code_params(func)
+        code_limits, code_prompts = _code_layers(func)
+        params = resolve_step_params(step, sequence, func, code_params, self.path, pass_row)
+        effective, rows = plan_step(sequence, step, code_limits, code_prompts, pass_row, self.path)
+        walks_vectors = "vectors" in inspect.signature(func).parameters
+        if not walks_vectors:
+            arguments = inspect.signature(func).parameters
+            for row in rows:
+                for name in row:
+                    if name not in arguments:
+                        raise ConfigError(
+                            file=self.path,
+                            field=f"steps.{step.name}.sweeps.{name}",
+                            problem=f"`{step.test}` has no argument `{name}`",
+                            fix=(
+                                f"use one of its arguments: {', '.join(arguments) or 'none'}, "
+                                "or take the `vectors` fixture to walk the sweeps yourself"
+                            ),
+                        )
+        return _PlannedItem(
+            step=step,
+            func=func,
+            module_file=module_file,
+            params=params,
+            effective=effective,
+            rows=rows,
+            pass_row=pass_row,
+            looped=looped,
+            walks_vectors=walks_vectors,
+        )
 
 
-def _apply_step_config(item: SequenceStepItem, sequence: Any, step: Any) -> None:
-    """Merge the step's layers (code, sequence defaults, step) and attach them as markers."""
-    _enforce_no_inline_stacking(item)
+@dataclass
+class _PlannedItem:
+    """One step in one pass of a sequence, ready to become pytest items."""
+
+    step: Any
+    func: Callable[..., Any]
+    module_file: Path
+    params: dict[str, Any]
+    effective: Any
+    rows: list[dict[str, Any]]
+    pass_row: dict[str, Any]
+    looped: bool
+    walks_vectors: bool
+
+
+def _stamp_step_item(
+    item: SequenceStepItem,
+    *,
+    position: int,
+    test: str,
+    outer: dict[str, Any],
+    vector: dict[str, Any],
+    looped: pytest.File | None,
+) -> None:
+    """Record on the item where it sits in the sequence and which vector it runs."""
+    item.stash[_STEP_POSITION] = position
+    item.stash[_STEP_TEST] = test
+    item.stash[STEP_OUTER] = outer
+    item.stash[STEP_VECTOR] = vector
+    if looped is not None:
+        item.stash[_STEP_LOOPED] = looped
+
+
+def _code_layers(
+    func: Callable[..., Any],
+) -> tuple[dict[str, MeasurementLimitConfig], dict[str, PromptConfig]]:
+    """The limits and prompts a test's own markers declare (the code layer of a step)."""
     code_limits: dict[str, MeasurementLimitConfig] = {}
     code_prompts: dict[str, PromptConfig] = {}
-    for marker in item.own_markers:
+    for marker in getattr(func, "pytestmark", []):
         if marker.name == "testerkit_limits":
             for name, spec in marker.kwargs.items():
                 code_limits[name] = (
@@ -2271,7 +2417,11 @@ def _apply_step_config(item: SequenceStepItem, sequence: Any, step: Any) -> None
                 code_prompts[name] = (
                     spec if isinstance(spec, PromptConfig) else PromptConfig.model_validate(spec)
                 )
-    effective = effective_step(sequence, step, code_limits, code_prompts)
+    return code_limits, code_prompts
+
+
+def _apply_step_config(item: SequenceStepItem, effective: Any) -> None:
+    """Attach the step's merged layers (code, sequence defaults, step) as markers."""
     apply_entry_markers(item, effective.entry)
     if effective.removed_limits:
         removed = dict.fromkeys(effective.removed_limits)
@@ -2314,10 +2464,19 @@ class _SequenceNarrowing:
             sequence_file = old.getparent(SequenceFile)
             assert sequence_file is not None
             new = SequenceStepItem.from_parent(
-                sequence_file, name=old.name, callobj=_not_selected_step(reason)
+                sequence_file,
+                name=old.name,
+                originalname=old.originalname,
+                callobj=_not_selected_step(reason),
             )
-            new.stash[_STEP_POSITION] = old.stash[_STEP_POSITION]
-            new.stash[_STEP_TEST] = old.stash[_STEP_TEST]
+            _stamp_step_item(
+                new,
+                position=old.stash[_STEP_POSITION],
+                test=old.stash[_STEP_TEST],
+                outer=old.stash[STEP_OUTER],
+                vector=old.stash[STEP_VECTOR],
+                looped=old.stash.get(_STEP_LOOPED, None),
+            )
             restored.append(new)
         self._deselected.clear()
         items[:] = sorted([*items, *restored], key=lambda i: i.stash[_STEP_POSITION])

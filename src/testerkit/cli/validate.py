@@ -49,8 +49,11 @@ def validate(paths, file_type, as_json):
         testerkit validate
     """
     from testerkit.config_errors import ConfigError
+    from testerkit.execution.sequence import check_sequence
     from testerkit.store import (
         definition_files,
+        detect_file_type,
+        load_sequence,
         scan_catalog_entries,
         scan_fixtures,
         scan_instrument_assets,
@@ -113,6 +116,12 @@ def validate(paths, file_type, as_json):
     for f in files:
         rel = f.relative_to(Path.cwd()) if f.is_relative_to(Path.cwd()) else f
         errors = validate_yaml(f, file_type=file_type)
+        previews: list[str] = []
+        if not errors and (file_type or detect_file_type(f)) == "sequence":
+            try:
+                previews = check_sequence(load_sequence(f), f)
+            except ValueError as exc:
+                errors = [str(exc)]
         if not errors:
             errors = project_errors.get(f.resolve(), [])
         if errors:
@@ -128,6 +137,8 @@ def validate(paths, file_type, as_json):
                 json_results.append({"file": str(rel), "status": "OK", "errors": []})
             else:
                 click.echo(click.style(f"{rel} OK", fg="green"))
+                for line in previews:
+                    click.echo(f"  {line}")
             passed += 1
 
     if as_json:

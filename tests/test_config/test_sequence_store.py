@@ -20,7 +20,7 @@ from testerkit.store import (
 )
 
 GOOD = """\
-params: {vin: 5.0}
+params: {vin: 5.0, vmin: 0.0, temps: [25, 85]}
 steps:
   - name: rail
     test: tests/test_rail.py::test_rail

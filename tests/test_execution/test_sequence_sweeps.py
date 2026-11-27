@@ -1,0 +1,378 @@
+"""Sweeps on a sequence step and on a whole sequence; the vector preview (L3a-7).
+
+Pytester subprocess runs write to the project data dir; runs are found by a unique ``--uut-serial``.
+"""
+
+from __future__ import annotations
+
+import re
+import textwrap
+from pathlib import Path
+
+import pytest
+from click.testing import CliRunner, Result
+
+from testerkit.analysis.steps_query import StepRow, StepsQuery
+from testerkit.cli.root import main
+from testerkit.execution.sequence import check_sequence
+from testerkit.store import load_sequence
+from tests.test_execution.test_sequence_run import (
+    DEFAULTS,
+    run_sequence,
+    write_project,
+)
+
+pytest_plugins = ["pytester"]
+
+RAIL_TEST = textwrap.dedent(
+    """
+    def test_rail(context, verify, vin=5.0, load=0.0):
+        context.observe("vin_seen", vin)
+        verify("v_rail", 3.3)
+        verify("v_aux", 1.5)
+    """
+)
+
+VECTORS_TEST = textwrap.dedent(
+    """
+    def test_rail(context, verify, vectors):
+        for v in vectors:
+            context.observe("vin_seen", v["vin"])
+            verify("v_rail", 3.3)
+            verify("v_aux", 1.5)
+    """
+)
+
+PLAIN_TEST = textwrap.dedent(
+    """
+    def test_rail(context, verify, vin=5.0):
+        context.observe("vin_seen", vin)
+        verify("v_rail", 3.3)
+        verify("v_aux", 1.5)
+    """
+)
+
+
+def _vectors(run_id: str) -> list[StepRow]:
+    with StepsQuery() as sq:
+        return sq.list_vectors_for_run(run_id)
+
+
+def _ran(result: pytest.RunResult) -> list[str]:
+    """The step ids of the PASSED lines, in the order they ran."""
+    return re.findall(r"::(\S+) PASSED", "\n".join(result.outlines))
+
+
+def test_layers_multiply_outer_to_inner_and_one_item_per_vector(pytester: pytest.Pytester) -> None:
+    write_project(
+        pytester,
+        f"""
+{DEFAULTS}
+steps:
+  - name: rail
+    test: tests/test_rail.py::test_rail
+    sweeps:
+      - vin: [3, 5]
+      - load: [1, 2]
+""",
+        test_src=RAIL_TEST,
+    )
+    result, run, _ = run_sequence(pytester, "--sequence", "buck", want=1)
+    result.assert_outcomes(passed=4)
+    assert _ran(result) == [
+        "rail[vin=3-load=1]",
+        "rail[vin=3-load=2]",
+        "rail[vin=5-load=1]",
+        "rail[vin=5-load=2]",
+    ]
+    assert run.run_id is not None
+    inputs = [(v.inputs["vin"], v.inputs["load"]) for v in _vectors(run.run_id)]
+    assert inputs == [(3, 1), (3, 2), (5, 1), (5, 2)]
+
+
+def test_keys_in_one_layer_step_together(pytester: pytest.Pytester) -> None:
+    write_project(
+        pytester,
+        f"""
+{DEFAULTS}
+steps:
+  - name: rail
+    test: tests/test_rail.py::test_rail
+    sweeps:
+      - vin: [3, 5]
+        load: [1, 2]
+""",
+        test_src=RAIL_TEST,
+    )
+    result, run, _ = run_sequence(pytester, "--sequence", "buck", want=1)
+    result.assert_outcomes(passed=2)
+    assert run.run_id is not None
+    inputs = [(v.inputs["vin"], v.inputs["load"]) for v in _vectors(run.run_id)]
+    assert inputs == [(3, 1), (5, 2)]
+
+
+def test_a_test_that_takes_vectors_walks_them_in_one_item(pytester: pytest.Pytester) -> None:
+    write_project(
+        pytester,
+        f"""
+{DEFAULTS}
+steps:
+  - name: rail
+    test: tests/test_rail.py::test_rail
+    sweeps:
+      - vin: [3, 5, 7]
+""",
+        test_src=VECTORS_TEST,
+    )
+    result, run, _ = run_sequence(pytester, "--sequence", "buck", want=1)
+    result.assert_outcomes(passed=1)
+    assert run.run_id is not None
+    assert [v.inputs["vin"] for v in _vectors(run.run_id)] == [3, 5, 7]
+
+
+def test_a_sweep_key_the_test_does_not_take_is_an_error(pytester: pytest.Pytester) -> None:
+    write_project(
+        pytester,
+        f"""
+{DEFAULTS}
+steps:
+  - name: rail
+    test: tests/test_rail.py::test_rail
+    sweeps:
+      - nope: [1, 2]
+""",
+        test_src=RAIL_TEST,
+    )
+    result = pytester.runpytest_subprocess("--sequence", "buck")
+    assert result.ret != 0
+    out = "\n".join(result.outlines + result.errlines)
+    assert "has no argument `nope`" in out
+    assert "take the `vectors` fixture" in out
+
+
+SEQUENCE_LOOP = f"""
+{DEFAULTS}
+params: {{temp: 25}}
+sweeps:
+  - temp: [25, 85, 125]
+steps:
+  - name: rail_a
+    test: tests/test_rail.py::test_rail
+    params: {{vin: {{param: temp}}}}
+  - name: rail_b
+    test: tests/test_rail.py::test_rail
+    params: {{vin: {{param: temp}}}}
+"""
+
+
+def test_a_sequence_sweep_runs_every_step_once_per_outer_value_in_order(
+    pytester: pytest.Pytester,
+) -> None:
+    write_project(pytester, SEQUENCE_LOOP, test_src=PLAIN_TEST)
+    result, run, _ = run_sequence(pytester, "--sequence", "buck", want=3)
+    result.assert_outcomes(passed=6)
+    assert _ran(result) == [
+        "rail_a[temp=25]",
+        "rail_b[temp=25]",
+        "rail_a[temp=85]",
+        "rail_b[temp=85]",
+        "rail_a[temp=125]",
+        "rail_b[temp=125]",
+    ]
+    assert run.run_id is not None
+    # The preview of the same file matches the expansion: three passes of each step.
+    path = pytester.path / "sequences" / "buck.yaml"
+    assert check_sequence(load_sequence(path), path) == [
+        "rail_a: temp(3) = 3 vectors, outer: temp",
+        "rail_b: temp(3) = 3 vectors, outer: temp",
+    ]
+    vectors = _vectors(run.run_id)
+    by_path = {}
+    for v in vectors:
+        by_path.setdefault(v.step_path, []).append(v)
+    # One container pass per outer value; each pass's vector_outer_index is its position.
+    assert sorted({v.vector_outer_index for v in vectors if v.vector_outer_index is not None}) == [
+        0,
+        1,
+        2,
+    ]
+    # Loop values reach a step only through {param: temp}; they are recorded as inputs.
+    assert [v.inputs["temp"] for v in by_path["buck/rail_a"]] == [25, 85, 125]
+    assert [v.inputs["vin"] for v in by_path["buck/rail_b"]] == [25, 85, 125]
+
+
+def test_a_sequence_sweep_key_must_be_a_declared_param(pytester: pytest.Pytester) -> None:
+    write_project(
+        pytester,
+        f"""
+{DEFAULTS}
+sweeps:
+  - temp: [25, 85]
+steps:
+  - name: rail_a
+    test: tests/test_rail.py::test_rail
+""",
+        test_src=PLAIN_TEST,
+    )
+    result = pytester.runpytest_subprocess("--sequence", "buck")
+    assert result.ret != 0
+    out = "\n".join(result.outlines + result.errlines)
+    assert "`temp` is looped by the sequence but is not a declared param" in out
+    assert "declare `temp` under the sequence's `params:`" in out
+
+
+def test_a_failing_vector_is_not_masked_by_a_later_passing_one(pytester: pytest.Pytester) -> None:
+    write_project(
+        pytester,
+        f"""
+{DEFAULTS}
+steps:
+  - name: rail
+    test: tests/test_rail.py::test_rail
+    sweeps:
+      - vin: [3, 5, 7]
+""",
+        test_src=textwrap.dedent(
+            """
+            def test_rail(context, verify, vin=5.0):
+                verify("v_rail", 9.9 if vin == 3 else 3.3)
+            """
+        ),
+    )
+    result, run, _ = run_sequence(pytester, "--sequence", "buck", want=1)
+    result.assert_outcomes(passed=2, failed=1)
+    assert run.outcome == "failed"
+
+
+def test_retry_applies_per_pass(pytester: pytest.Pytester) -> None:
+    write_project(
+        pytester,
+        f"""
+{DEFAULTS}
+steps:
+  - name: rail
+    test: tests/test_rail.py::test_rail
+    retry: {{max_retries: 1}}
+    sweeps:
+      - vin: [3, 5]
+""",
+        test_src=textwrap.dedent(
+            """
+            import pathlib
+
+            def test_rail(context, verify, vin=5.0):
+                mark = pathlib.Path(f"seen_{vin}")
+                first = not mark.exists()
+                mark.write_text("x")
+                verify("v_rail", 9.9 if first else 3.3)
+            """
+        ),
+    )
+    result, run, _ = run_sequence(pytester, "--sequence", "buck", want=1)
+    result.assert_outcomes(passed=2)
+    assert "2 passed, 2 rerun" in "\n".join(result.outlines)
+    assert run.outcome == "passed"
+
+
+def _validate(tmp_path: Path, sequence: str) -> Result:
+    """Run ``testerkit validate`` on a sequence file written under *tmp_path*."""
+    (tmp_path / "sequences").mkdir()
+    path = tmp_path / "sequences" / "buck.yaml"
+    path.write_text(sequence)
+    return CliRunner().invoke(main, ["validate", "-t", "sequence", str(path)])
+
+
+def test_the_preview_reads_layers_lengths_and_outer(tmp_path: Path) -> None:
+    result = _validate(
+        tmp_path,
+        DEFAULTS
+        + """
+steps:
+  - name: rail
+    test: tests/test_rail.py::test_rail
+    sweeps:
+      - vin: [3, 4, 5]
+      - load: {linear: {start: 0, stop: 1, count: 2}}
+  - name: idle
+    test: tests/test_rail.py::test_rail
+""",
+    )
+    assert result.exit_code == 0, result.output
+    assert "rail: vin(3) × load(2) = 6 vectors, outer: vin" in result.output
+    assert "idle:" not in result.output
+
+
+def test_the_preview_puts_the_sequence_loop_outermost(tmp_path: Path) -> None:
+    result = _validate(
+        tmp_path,
+        """
+params: {temp: 25}
+sweeps:
+  - temp: [25, 85]
+steps:
+  - name: rail
+    test: tests/test_rail.py::test_rail
+    params: {vin: {param: temp}}
+    sweeps:
+      - load: [1, 2, 3]
+""",
+    )
+    assert result.exit_code == 0, result.output
+    assert "rail: temp(2) × load(3) = 6 vectors, outer: temp" in result.output
+
+
+def test_validate_names_both_lengths_after_references_resolve(tmp_path: Path) -> None:
+    result = _validate(
+        tmp_path,
+        """
+params: {vins: [3, 4, 5]}
+steps:
+  - name: rail
+    test: tests/test_rail.py::test_rail
+    sweeps:
+      - vin: {param: vins}
+        load: [1, 2]
+""",
+    )
+    assert result.exit_code == 1
+    assert "vin has 3, load has 2" in result.output
+
+
+def test_a_when_name_no_sweep_supplies_is_a_load_error(tmp_path: Path) -> None:
+    result = _validate(
+        tmp_path,
+        """
+steps:
+  - name: rail
+    test: tests/test_rail.py::test_rail
+    sweeps:
+      - load: [1, 2]
+    limits:
+      v_rail:
+        unit: V
+        bands:
+          - {when: {vin: {low: 3, high: 5}}, low: 3.2, high: 3.4}
+""",
+    )
+    assert result.exit_code == 1, result.output
+    assert "`when:` name `vin` has no value source" in result.output
+
+
+def test_a_planned_vector_in_a_band_gap_is_a_load_error(tmp_path: Path) -> None:
+    result = _validate(
+        tmp_path,
+        """
+steps:
+  - name: rail
+    test: tests/test_rail.py::test_rail
+    sweeps:
+      - vin: [4, 9]
+    limits:
+      v_rail:
+        unit: V
+        bands:
+          - {when: {vin: {low: 3, high: 5}}, low: 3.2, high: 3.4}
+""",
+    )
+    assert result.exit_code == 1, result.output
+    assert "no band of limit `v_rail` holds the planned vector vin=9" in result.output
