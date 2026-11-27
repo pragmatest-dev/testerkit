@@ -702,3 +702,39 @@ def test_function_unset_connection_is_fallback(
     )
     result = pytester.runpytest("-v", "--fixture=fixtures/mini.yaml")
     result.assert_outcomes(passed=1)
+
+
+def test_raising_inner_characteristic_loop_does_not_leak_into_next_test(
+    pytester: pytest.Pytester,
+) -> None:
+    """A ``for_characteristic`` loop body that raises resets its active characteristic.
+
+    Two characteristics are in scope so there is no single-char ambient
+    default to mask the leak. Test B's own marker limit must resolve, not
+    the spec limit of the characteristic test A left active.
+    """
+    pytester.makeini(_INI)
+    _write_part(pytester)
+    _write_fixture(pytester)
+    pytester.makepyfile(
+        test_seq=textwrap.dedent(
+            """
+            import pytest
+            from testerkit.execution._state import get_active_characteristic
+
+            @pytest.mark.testerkit_characteristics(["rail_3v3", "dropout"])
+            @pytest.mark.testerkit_limits(**{"rail_3v3.voltage": {"tolerance_pct": 2.0}})
+            def test_a_raises(context, verify):
+                for char_id in context.characteristics:
+                    for conn in context.connections.for_characteristic(char_id):
+                        raise RuntimeError("boom")
+
+            @pytest.mark.testerkit_limits(output_voltage={"low": 3.2, "high": 3.4, "unit": "V"})
+            def test_b_own_limit(verify):
+                assert get_active_characteristic() is None
+                verify("output_voltage", 3.31)
+            """
+        )
+    )
+    result = pytester.runpytest("-v", "--fixture=fixtures/mini.yaml")
+    result.assert_outcomes(passed=1, failed=1)

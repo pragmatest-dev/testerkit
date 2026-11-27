@@ -69,6 +69,10 @@ class ConnectionIterator:
         # actual iteration, not iterator construction, is what the
         # consumption guard cares about.
         self._parent: ConnectionIterator | None = _parent
+        # Sub-iterators handed out by ``for_characteristic``; their
+        # pushed tokens are reset by ``cleanup`` even if a loop body
+        # raised or broke out before the sub-iterator was exhausted.
+        self._children: list[ConnectionIterator] = []
         self._idx = 0
         self._conn_token: Token[FixtureConnection | None] | None = None
         self._char_token: Token[str | None] | None = None
@@ -124,7 +128,9 @@ class ConnectionIterator:
         subset = [
             conn for conn in self._connections if self._conn_to_char.get(conn.name) == char_id
         ]
-        return ConnectionIterator(subset, {c.name: char_id for c in subset}, _parent=self)
+        child = ConnectionIterator(subset, {c.name: char_id for c in subset}, _parent=self)
+        self._children.append(child)
+        return child
 
     def _reset_tokens(self) -> None:
         if self._char_token is not None:
@@ -135,7 +141,14 @@ class ConnectionIterator:
             self._conn_token = None
 
     def cleanup(self) -> None:
-        """Pop any lingering active-connection / active-char tokens on teardown."""
+        """Pop any lingering active-connection / active-char tokens on teardown.
+
+        Sub-iterators reset first: they pushed after this iterator, so
+        unwinding inner-to-outer restores each prior value in order.
+        """
+        for child in reversed(self._children):
+            child.cleanup()
+        self._children.clear()
         self._reset_tokens()
 
 
