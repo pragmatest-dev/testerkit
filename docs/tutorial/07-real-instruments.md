@@ -40,7 +40,7 @@ This defines:
 
 ## Instrument Role Fixtures
 
-When you run with `--station`, each instrument role in the station YAML becomes available to your test by name — list it as a parameter and you get the live instrument:
+Each instrument role in the station YAML becomes available to your test by name — list it as a parameter and you get the live instrument. A run uses one station: the only station file in the project, or the one you name with `--station` (see [how one station is chosen](../concepts/configuration/stations.md#how-one-station-is-chosen)):
 
 ```python
 # tests/test_power.py
@@ -52,9 +52,14 @@ def test_output_voltage(psu, dmm, measure):
     measure("output_voltage", dmm.measure_dc_voltage())
 ```
 
-Run with real hardware:
+Run with real hardware. The pytest header names the station and why it was chosen:
+
 ```bash
 pytest tests/ --station=bench_1 --uut-serial=SN001
+```
+
+```
+station:  bench_1   (--station)
 ```
 
 ## Running with Mock Instruments
@@ -150,13 +155,71 @@ extra structured fields (`catalog_ref` — the catalog entry matched to
 the model — plus separated manufacturer / model / serial / type) that
 the CLI doesn't print.
 
-To walk a station scaffold interactively — pick a role per
-discovered instrument and write the YAML — follow the CLI's
-prompt:
+## Writing the Station File From the Bench
 
-```bash
-testerkit station init
+`testerkit station init` runs the same scan, asks for a role per instrument, and writes the station file:
+
+```cli
+$ testerkit station init --station-id bench_01 --name "Engineering Bench" --location "Lab A"
+
+Discovering instruments...
+
+[1] Keysight E36312A (SN: MY123) (TCPIP0::192.168.1.20::INSTR)
+  Assign role (e.g., dmm, psu) or 'skip' [skip]: psu
+  Instrument ID [psu_my123]:
+  Driver class (e.g., pymeasure.instruments.keithley.Keithley2000) []: pymeasure.instruments.keysight.KeysightE36312A
+  Created assets/psu_my123.yaml
+
+[2] Keysight 34465A (SN: MY456) (TCPIP0::192.168.1.21::INSTR)
+  Assign role (e.g., dmm, psu) or 'skip' [skip]: dmm
+  Instrument ID [dmm_my456]:
+  Driver class (e.g., pymeasure.instruments.keithley.Keithley2000) []:
+  Created assets/dmm_my456.yaml
+
+Created stations/bench_01.yaml
+Created 2 instrument file(s)
+
+Run tests with: pytest --station=bench_01
 ```
+
+The station file it writes:
+
+```yaml
+# stations/bench_01.yaml
+name: "Engineering Bench"
+location: "Lab A"
+instruments:
+  psu: {type: "psu", driver: "pymeasure.instruments.keysight.KeysightE36312A", resource_name: "TCPIP0::192.168.1.20::INSTR"}
+  dmm: {type: "dmm", resource_name: "TCPIP0::192.168.1.21::INSTR"}
+```
+
+The role (`psu`, `dmm`) is what you typed at the prompt. The file has no `mock_config`, so add it before a `--mock-instruments` run needs values. The project now holds two station files (`starter` from `testerkit init` and `bench_01`), so pass `--station=bench_01` — a bare `pytest` stops with `2 station definitions found`.
+
+An **asset** is the record of one physical unit: serial number, firmware, calibration due date. `station init` writes one per instrument, named `<role>_<serial>`, with an `id:` line (`assets/psu_my123.yaml`):
+
+```yaml
+# assets/psu_my123.yaml
+id: "psu_my123"
+protocol: "visa"
+driver: "pymeasure.instruments.keysight.KeysightE36312A"
+info: {manufacturer: "Keysight", model: "E36312A", serial: "MY123"}
+calibration: {}
+```
+
+TesterKit attaches an asset to a station role only when the asset file is named after the role. `assets/dmm_my456.yaml` is not read for the role `dmm`. To attach it, rename the file to `assets/dmm.yaml` and delete the `id:` line (an `id:` that differs from the file name stops the run). Then a `calibration:` block with a past due date makes the run warn:
+
+```yaml
+# assets/dmm.yaml
+protocol: "visa"
+info: {manufacturer: "Keysight", model: "34465A", serial: "MY456"}
+calibration: {due_date: "2020-01-01"}
+```
+
+```
+UserWarning: dmm: CALIBRATION EXPIRED (due 2020-01-01, 2522 days overdue)
+```
+
+The overdue-day count depends on the day you run it.
 
 ## Troubleshooting
 
@@ -164,9 +227,10 @@ testerkit station init
 |---------|-------|-----|
 | `No module named 'pymeasure.instruments...'` | Driver package not installed. TesterKit falls back to raw PyVISA. | `pip install pymeasure` (or `uv add pymeasure`). Verify the full import path in `driver:`. |
 | Instrument not responding / timeout | PyVISA can't reach the instrument | Verify resource string with `testerkit discover`. Check network / GPIB cables. |
-| `instrument identity mismatch` warning | Instrument serial or model doesn't match the asset YAML | Open `assets/<instrument-id>.yaml` (filename is the instrument ID — e.g. `dmm_MY12345.yaml`, not the station role) and update the manufacturer / model / serial fields, or accept the mismatch during development. |
+| `instrument identity mismatch` warning | Instrument serial or model doesn't match the asset YAML | Open `assets/<role>.yaml` (the file is named after the station role, e.g. `assets/dmm.yaml`) and update the manufacturer / model / serial fields, or accept the mismatch during development. |
 | `CALIBRATION EXPIRED` warning | Cal due date has passed in the instrument asset YAML | Update the `calibration.due_date` field, or accept the warning for development. |
-| Mock-mode results stamped as `development` even though you asked for `--test-phase=validation` | When `--mock-instruments` is on, the platform silently demotes `test_phase` to `development` on the result rows. The run still passes; the data is just tagged as dev. | This is by design — mock data shouldn't pollute validation metrics. Run against real hardware (drop `--mock-instruments`) to keep `validation` in the data. |
+| No `CALIBRATION EXPIRED` warning although the asset's date has passed | The asset file is not named after the station role (`station init` writes `<role>_<serial>.yaml`) | Rename it to `assets/<role>.yaml` and delete its `id:` line. |
+| Mock-mode results stamped as `development` even though you asked for `--test-phase=validation` | When mock instruments are on for the whole session (`--mock-instruments`, `TESTERKIT_MOCK_INSTRUMENTS=1` or `mock_instruments: true` in `testerkit.yaml`), the platform demotes `test_phase` to `development` on the result rows. A single role with `mock: true` does not. The run still passes; the data is just tagged as dev. | Mock data shouldn't pollute validation metrics. Run against real hardware (drop the session-wide mock setting) to keep `validation` in the data. |
 | Fixture `psu` not found (or any role) | Station not loaded, or role not defined | Check `--station` flag points to the right file. Verify the role exists in your station YAML. |
 
 ## Complete Example
