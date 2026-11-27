@@ -88,7 +88,9 @@ A profile that does not declare a queried facet key does not match.
 A facet key must not collide with a pytest option that already exists.
 `part`, `station`, `fixture` and `operator` are TesterKit options, so a
 profile with `facets: {part: tps54302}` makes pytest fail at startup with a
-duplicate-option error. The same holds for any key that matches an option
+duplicate-option error. (`--part` itself is a hidden stub: passing it stops
+the run with a message pointing at `--uut-part-number`; select the part with
+that flag, not a facet.) The same holds for any key that matches an option
 from another plugin. Pick a key such as `variant`.
 
 `--test-profile=<name>` selects by profile name directly, bypassing facet
@@ -113,13 +115,18 @@ plus these profile-only fields:
 | `limits` / `sweeps` / `mocks` / `characteristics` / `connections` / `retry` / `prompts` | (TesterKit marker fields) | Applied to **every** test in the session |
 | `tests`              | `dict[str, TestEntry]`               | Per-class / per-test overrides (recursive)  |
 
+A profile `limits:` entry replaces the marker or sidecar entry of the same
+name whole, so it restates everything the limit needs: a `tolerance_pct`
+entry names its own `characteristic:` (or `nominal`), as in the example below, and the test
+iterates `context.connections` when the fixture maps that characteristic's pin.
+
 TesterKit marker fields live directly on the profile. Ecosystem markers
 (`flaky`, `skipif`, `parametrize`, …) live under `runner.markers:`;
 the active runner plugin applies them.
 
 ```yaml
 limits:                                    # applies to every test
-  v_rail: {tolerance_pct: 5.0}
+  v_rail: {characteristic: output_voltage, tolerance_pct: 5.0}
 sweeps:                                    # nested loops
   - {vin: [4.5, 5.0, 5.5]}
 runner:
@@ -172,7 +179,7 @@ the same method name:
 tests:
   TestRails.test_rail:     # qualified — matches TestRails.test_rail
     limits:
-      v_rail: {tolerance_pct: 1.0}
+      v_rail: {characteristic: output_voltage, tolerance_pct: 1.0}
   test_standalone:         # bare — matches any test named test_standalone
     runner:
       markers:

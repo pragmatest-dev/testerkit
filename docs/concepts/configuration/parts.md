@@ -168,8 +168,18 @@ How bands are read:
 - **Order does not matter.** When a value falls in more than one band, the innermost band — the one that lies wholly inside the others — is used.
 - **Bands that overlap must be nested.** Two bands that partly overlap, or describe the same region, are an error when the part loads:
 
+  ```yaml invalid
+  bands:
+    - when: {temperature: {low: 0, high: 50, unit: degC}}
+      value: 3.3
+      accuracy: {pct_reading: 5}
+    - when: {temperature: {low: 40, high: 85, unit: degC}}
+      value: 3.3
+      accuracy: {pct_reading: 7}
+  ```
+
   ```text
-  parts/overlap.yaml: characteristics.output_voltage.bands[1]: bands[0] and bands[1] overlap on temperature but neither lies inside the other
+  parts/overlap.yaml: characteristics.output_voltage.bands[1]: bands[0] and bands[1] overlap at temperature between 40 and 50, and neither lies inside the other
     Fix: make one row's conditions fall wholly inside the other's, or change an edge so the rows do not overlap
   ```
 - **A `when:` name is any name.** The names and units TesterKit ships are listed in the [configuration reference](../../reference/configuration.md); a name you add under `dimensions:` in `testerkit.yaml` gets its standard unit, and any other name is used as written. A name close to a shipped one (`tempurature`) loads with a warning that names the shipped spelling. Values a test sweeps for a known dimension are read in its standard unit.
@@ -184,6 +194,8 @@ How bands are read:
 | `absolute` | Fixed absolute tolerance value |
 
 Multiple accuracy components can be combined (e.g., `pct_reading: 1.0, absolute: 0.01` means ±(1% of reading + 0.01)).
+
+On a part characteristic, the tolerance window is computed around the band `value`, and `pct_range` is taken against that same value, so it behaves like `pct_reading` there: `pct_range: 5` on a `value: 3.3` band gives ±0.165 V. Capability matching compares `pct_range` separately, against the instrument's [catalog](../../reference/catalog/schema.md) accuracy.
 
 ## Signal Groups (Buses)
 

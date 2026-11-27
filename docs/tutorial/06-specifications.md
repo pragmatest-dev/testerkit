@@ -162,7 +162,7 @@ For production testing, you often want tighter limits than the spec allows. This
 ```
 Spec:       3.3V ± 5%  = 3.135V to 3.465V
 Guardband:  10% tighter
-Production: 3.152V to 3.449V
+Production: 3.1515V to 3.4485V
 ```
 
 Guardband lives on the limit. Add `guardband_pct:` to a limit and the resolved window tightens by that percentage (half of it off each end of a two-sided window):
@@ -172,7 +172,7 @@ Guardband lives on the limit. Add `guardband_pct:` to a limit and the resolved w
 limits:
   output_voltage:
     characteristic: output_voltage    # spec band 3.135 .. 3.465
-    guardband_pct: 10                 # production window 3.152 .. 3.449
+    guardband_pct: 10                 # production window 3.1515 .. 3.4485
 ```
 
 `guardband_pct:` also tightens a limit written with `low` / `high` and one set with `tolerance_pct:`. There is no run-wide guardband option; to give a profile a different margin, override that limit in the profile. (To set a band width directly from a nominal instead of the spec's accuracy, use `tolerance_pct:`.)

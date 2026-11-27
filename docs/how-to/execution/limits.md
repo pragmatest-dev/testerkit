@@ -61,6 +61,8 @@ def test_rails(context, measure, dmm):
     measure("startup_current", measure_startup(...))
 ```
 
+A `characteristic:` entry puts that characteristic in scope for the test. When the fixture maps the characteristic's pin, the test body must iterate `context.connections` (as in the example under [Part-spec delegation](#part-spec-delegation-characteristic)); a test that does not ends with an ERROR at teardown: `declared connections but did not iterate ctx.connections`. See the [connections matrix](../../reference/pytest/markers.md#composing-testerkit_characteristics--testerkit_connections).
+
 Class-level applies to every method; method-level overrides per-key:
 
 ```python
@@ -106,7 +108,7 @@ limits:
       - {when: {input_voltage: 3.3},             unit: V, low: 3.1,   high: 3.5}
 ```
 
-A `when:` value is a single value, a list of values, or a bound `{low, high, comparator, unit}` (`input_voltage: {low: 3, high: 4, unit: V}`). The names are the shipped condition names or ones you add under `dimensions:` in `testerkit.yaml`; see [Names and units](../../reference/configuration.md#names-and-units). A name you use that is neither is accepted as written, and a sweep or `params:` entry of the same name supplies its values. A name that is close to a shipped one (`tempurature`) loads with a warning that names the shipped spelling. A bound takes only `low`, `high`, `comparator` and `unit`.
+A `when:` value is a single value, a list of values, or a bound `{low, high, comparator, unit}` (`input_voltage: {low: 3, high: 4, unit: V}`). The names are the shipped condition names or ones you add under `dimensions:` in `testerkit.yaml`; see [Names and units](../../reference/configuration.md#names-and-units). A name you use that is neither is accepted as written, and a sweep or a `@pytest.mark.parametrize` argument of the same name supplies its values. A name that is close to a shipped one (`tempurature`) loads with a warning that names the shipped spelling. A bound takes only `low`, `high`, `comparator` and `unit`.
 
 Sweep values for a known dimension are read in its standard unit (`mA` is not the standard unit of `current`, so a sweep value of `0.25` is 0.25 A). A band's `unit:` says what its own numbers are written in: `{when: {current: {low: 0, high: 500, unit: mA}}}` holds 0.25.
 
@@ -185,8 +187,12 @@ Same shape works on `verify(name, value, limit={...})`. The dict is validated as
 ```python
 # part selected via --uut-part-number, or the only file in parts/
 @pytest.mark.testerkit_limits(output_voltage={"characteristic": "output_voltage"})
-def test_rails(...): ...
+def test_rails(context, dmm, verify):
+    for _ in context.connections:        # required when the fixture maps the pin
+        verify("output_voltage", float(dmm.measure_dc_voltage()))
 ```
+
+The `characteristic:` limit puts that characteristic in scope, so a fixture connection on its pin makes the test iterate `context.connections`. A test that never iterates it ends with an ERROR at teardown (`declared connections but did not iterate ctx.connections`). Without a fixture connection on the pin, the loop runs zero times.
 
 Use this when the part YAML is the source of truth and tests are thin wrappers.
 
