@@ -872,6 +872,10 @@ No key or folder is renamed in this phase. Each card ships alone.
 - **L4-4 / L5-1:** MCP `fixture` / `instrument` list results move to the Y144 shape `{"<kind>": [...], "problems": [...]}` with their HTTP list routes (phase-F D4, still open).
 - **L6:** assets use the N-7 recursive walk everywhere.
 - **L4-4:** `_resolved_fixture_sites` (pytest hooks) calls `find_fixture_file` outside any handler, so a duplicate fixture id raises an unwrapped `ConfigError` at collection; route it through the F-12 clean exit when fixture selection is rebuilt.
+- **L1-6 (from L0 reviews):** add the bench case to `tests/test_e2e/test_init_tiers.py` and add that file to the card's Run line.
+- **L7-7:** the plan's premise that factory already writes `data_dir: data` is wrong — the factory scaffold writes `name:` only, no test, no `data_dir`; L7-7 builds it.
+- **L9-3:** grow `docs/concepts/overview/tiers.md` from "what exists" into the full onboarding ladder as phases land.
+- **L3a-12:** the "sidecar" Done grep misses the front-door skills (already edited in L0-4/L0-5); also re-check `evals/` tasks `r1_sidecar` / `guardband_sidecar` and gate `evals/check_grader.py`.
 - **L2 (F-17, from the D-14 tutorial-06 re-audit):** besides the per-limit `guardband_pct` being ignored, the characteristic path passes an explicit `0.0` guardband to `PartContext.get_limit`, which also overrides `--guardband`; so in pytest no guardband applies to a characteristic-derived limit at all. Update docs/tutorial/06-specifications.md and docs/reference/pytest/markers.md when fixed.
 - **L5-4 (from the D-14 tutorial-08 re-audit):** `GET /api/match?part_id=…` without `station_id` returns HTTP 500 — `find_all_station_matches` returns `{compatible, partial, incompatible}` but `MatchAllResponse.stations` is typed `list[dict]`. Fix with the Y144 response convention; restore the all-stations example in docs/tutorial/08-capabilities.md.
 - **L5 (from the D-14 capabilities.md re-audit):** station matching (`find_compatible_stations`, `check_station_compatibility`, `/api/match`) runs `capability_satisfies` at the default RANGE depth only — accuracy and resolution tiers are never checked there, characteristic-level `bands` are never read (only per-signal accuracy), and `attributes` are never compared; also the part band `when:` validator skips characteristic-level bands. Decide in L5-4 whether station matching goes to accuracy depth; update docs/concepts/configuration/capabilities.md either way.
@@ -1569,6 +1573,16 @@ machine and the first-test docs describe exactly that.
 
 After this phase: a project with one station file runs with role-named
 arguments; the station is chosen by rule and announced.
+
+### L0-5 · Phase-L0 review fixes — sonnet
+- **Goal:** L0 reviews 2026-11-27 (`.tmp/config-build/review-L0-conformance.md`, `review-L0-quality.md`, the L0 page audit); Y80, Y85, Y140; CLAUDE.md folder convention (`drivers/` for driver code).
+- **Code (`init.py`, `cli/project.py`, `tests/test_e2e/test_init_tiers.py`):**
+  1. `init` no longer counts the `.vscode/` it just wrote as a detected AI tool: detect before writing (or ignore its own files), so a fresh `init` asks no AI question unless a tool was really there; test it.
+  2. `--tier` help and the init docstrings say what each tier writes TODAY (bench: station, part, fixture, swept example; factory: the bare scaffold — profiles and phases arrive in L7/L8); no "Tier 0/1 … Graduate to Tier 2" wording in generated files.
+  3. Generated README and `.gitignore` text match the tier: the `data/` line only where `testerkit.yaml` has `data_dir: data`; the folder table lists only folders that tier creates.
+  4. `test_init_tiers.py`: docstring true (no "every tier has data_dir"), assert nothing reached the global store, reuse the shared scratch-daemon stop helper from `tests/conftest.py` (with its liveness check) instead of a copy.
+- **Docs (each page then re-audited, per page):** tutorial 02 — the conftest listing keeps `psu`, and the driver class lives in `drivers/` (the documented folder) imported by the conftest; tutorial 03 — the "scaffold provides `psu` and `dmm`" line matches step 2, parametrize values are recorded without `context`; tutorial 04 — `measure` always records `done` (a passed limit is stored, not checked), ABORTED / TERMINATED meanings; `tiers.md` — `data_dir: data` only for bringup and bench, `data promote` skips starter-marked runs unless `--include-starter`; README — 13 chapters, real `data/runs/runs/<date>/` path; overview — 19 MCP tools, real `execution/` contents, sidecar loader in `execution/`; index — fixture count; `docs/concepts/overview/index.md` — no "Tier 0→4" ladder; quickstart — note `git init`, UTC date folder. Skills: `testerkit-tests` bare `limits:` block → say where it lives (sidecar until L3a, or inline marker); `testerkit-mocks` cascade says inline → sidecar → profile until L3a.
+- **Run:** `timeout 300 uv run pytest tests/test_init.py tests/test_e2e/test_init_tiers.py -q -o addopts=""` + per-page re-audit.
 
 ### L1-1 · Station definition keys — sonnet
 - **Goal:** Y57 (`resource_name`), Y60 (`definition`), Y39/Y61 (optional
