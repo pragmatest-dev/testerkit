@@ -37,7 +37,7 @@ The run store produces analysis-ready parquet files with one row per measurement
 
 - **Write path:** the runs daemon collects events as a run executes and writes the per-run parquet when the run ends.
 - **Read path:** any Parquet reader (DuckDB, Polars, pandas).
-- **Storage:** `<data_dir>/runs/{date}/{timestamp}_{run_id8}_{serial}.parquet`
+- **Storage:** `<data_dir>/runs/runs/{date}/{timestamp}_{run_id8}_{serial}.parquet` for pytest runs; runs from the catch-all results client land in `<data_dir>/runs/{date}/`
 
 The parquet files are built from the event stream — if the schema changes, they can be rebuilt from events.
 
@@ -80,16 +80,20 @@ Events (source of truth)
 │   ├── 2026-03-10/
 │   │   ├── dmm.voltage_{session_short}.arrow
 │   │   └── scope.ch1.waveform_{session_short}.arrow
-│   └── _index.duckdb          # channel descriptors + query index (single file, disposable)
+│   ├── _index.<fingerprint>.duckdb   # channel descriptors + query index (disposable)
+│   └── _epochs.json
 ├── files/                     # FileStore
 │   ├── 2026-03-10/
 │   │   └── {session_id}/
 │   │       └── setup_photo.png
-│   └── _index.duckdb          # file catalog + query index (single file, disposable)
+│   ├── _index.<fingerprint>.duckdb   # file catalog + query index (disposable)
+│   └── _epochs.json
 └── runs/                      # RunStore (parquet)
-    ├── 2026-03-10/
-    │   └── 20260310T143022Z_a1b2c3d4_SN001.parquet
-    └── _index.<fingerprint>.duckdb   # content-addressed query index (see below)
+    ├── runs/
+    │   └── 2026-03-10/            # pytest runs
+    │       └── 20260310T143022Z_a1b2c3d4_SN001.parquet
+    ├── _index.<fingerprint>.duckdb   # content-addressed query index (see below)
+    └── _epochs.json
 ```
 
 Sessions are not a stored entity — they're derived from events at query time.
@@ -102,7 +106,7 @@ Resolution order (first match wins):
 
 1. Explicit `--data-dir` argument or `data_dir=` parameter
 2. `data_dir` field in the project's `testerkit.yaml`
-3. `TESTERKIT_HOME` environment variable
+3. `$TESTERKIT_HOME/data`, when the `TESTERKIT_HOME` environment variable is set
 4. `~/.local/share/testerkit/data/` (platform default via `platformdirs`)
 
 To isolate a project's results from the shared pool, add to `testerkit.yaml`:
@@ -114,16 +118,28 @@ data_dir: data       # writes to ./data/ instead of the global pool
 
 ## Schema versioning
 
-Every parquet file, event log segment, channel file and file sidecar carries a schema version stamp. The runs, event envelope, event catalog, channel and file stores are all at `0.2`; the stamp is stored in the file (`schema_version` in the runs table, see [parquet schema](../../reference/data/parquet-schema.md)).
+Every parquet file, event log segment, channel file and file sidecar carries a schema version stamp. The runs, event envelope, event catalog, channel and file stores are all at `0.2`; the stamp is stored in the file's footer metadata under the key `schema_version`; it is not a column (see [parquet schema](../../reference/data/parquet-schema.md)). Read it from a runs parquet:
+
+```sql
+SELECT decode(value) AS schema_version
+FROM parquet_kv_metadata('data/runs/runs/2026-03-10/20260310T143022Z_a1b2c3d4_SN001.parquet')
+WHERE decode(key) = 'schema_version'   -- 0.2
+```
 
 Before 1.0 the **minor number is the epoch**. Within an epoch and across an epoch change the rules differ:
 
 - **Within an epoch (`0.2`):** a release may add a new optional column. Older files simply lack it, and `read_parquet(..., union_by_name=true)` reads it as NULL for those rows. Existing columns keep their names, types and meaning. The version stamp does not change.
 - **Epoch change (`0.1` to `0.2`):** a breaking reshape. Columns may be renamed, removed or change meaning. `0.2` renamed run, step, measurement, instrument, channel and file columns (for example `part_id` to `part_definition`); the full list is in the `0.2` data-epoch entry of the CHANGELOG.
-- **No adapters ship for old epochs.** TesterKit's readers accept only the current version. Files stamped `0.1`, or with no stamp, are skipped: they do not appear in the CLI, web UI, `testerkit data promote` or the Grafana server, and the runs and events daemons log `Skipping unsupported (unstamped/unknown) schema in <path>` once per file. Nothing is migrated or deleted; the files stay on disk.
+- **No adapters ship for old epochs.** TesterKit's readers accept only the current version. Files stamped `0.1`, or with no stamp, are skipped: they do not appear in the CLI, web UI, `testerkit data promote` or the Grafana server, and the readers of all four stores (events, runs, channels, files) log `Skipping unsupported (unstamped/unknown) schema in <path>` once per file per process. A file stamped with a newer version than the running TesterKit knows is deferred, not refused: that is logged at debug level only. Nothing is migrated or deleted; the files stay on disk.
 - **Keep epochs apart.** Do not point a direct DuckDB query at a directory that holds files from two epochs. A column renamed between epochs reads as NULL for the files that have the old name, with no error. Regenerate the data at the current epoch, or move old-epoch files out of the data dir.
 
-The `record_type` values written at rest (`'run'`, `'step'`, `'vector'`) and the identity tuples `(run_id, step_path, vector_index)` and `(run_id, step_path, vector_index, measurement_name, vector_retry)` are fixed for the `0.2` epoch.
+The `record_type` values written at rest (`'run'`, `'step'`, `'vector'`) and the identity keys are fixed for the `0.2` epoch:
+
+| Grain | Key |
+|-------|-----|
+| step | `(run_id, step_path, step_retry, vector_outer_index)` |
+| vector | step key + `vector_index, vector_retry` |
+| measurement | vector key + `ordinal` (the position in the nested `measurements` list; `measurements[].name` can repeat) |
 
 ```sql
 -- Query files from one epoch (0.2); union_by_name null-fills columns added later within it
@@ -136,23 +152,19 @@ FROM read_parquet('~/.local/share/testerkit/data/runs/**/*.parquet',
 
 ## The DuckDB query index
 
-Every store keeps a DuckDB index alongside its data files, to speed up queries like `testerkit runs` and the web UI. The index is always a **disposable cache** — delete it and it rebuilds from the parquet or Arrow files underneath. Deleting an index file never loses data.
+Every store keeps a DuckDB index alongside its data files, to speed up queries like `testerkit runs` and the web UI. The index is always a **disposable cache** — it rebuilds from the parquet, Arrow or file-catalog data underneath. Deleting an index file never loses data.
 
-Two index shapes are in use, depending on the store:
-
-**RunStore — content-addressed.** The runs index file name embeds a short fingerprint of the query it serves — the shape of the projection plus the TesterKit version that built it — as `_index.<fingerprint>.duckdb`. A query or schema change never rewrites an existing file in place: it produces a different fingerprint, and the next build writes a *new* file alongside any older ones. Multiple fingerprints can sit in the same `<data_dir>/runs/` directory at once — an older TesterKit version (or another project pinned to an older release) reading the same results keeps opening its own file, untouched by a newer index being built next to it.
-
-**ChannelStore and FileStore — a single `_index.duckdb`.** These two stores have not adopted the content-addressed model yet; each keeps one index file that's reused (or, on a schema change, deleted and rebuilt) in place. Same disposable-cache guarantee, no coexisting versions.
+Every store's index is **content-addressed**. The file name embeds a short fingerprint of the query it serves — the shape of the projection plus the TesterKit version that built it — as `_index.<fingerprint>.duckdb`, and an `_epochs.json` beside it records when each fingerprint was last used. A query or schema change never rewrites an existing file in place: it produces a different fingerprint, and the next build writes a *new* file alongside any older ones. Multiple fingerprints can sit in the same store directory at once — an older TesterKit version (or another project pinned to an older release) reading the same results keeps opening its own file, untouched by a newer index being built next to it.
 
 ### Managing runs-index files
 
-`testerkit data index` manages the RunStore's index files (called *epochs* — one per fingerprint):
+`testerkit data index` manages the RunStore's index files only (called *epochs* — one per fingerprint). It does not touch the events, channels or files indexes.
 
 ```cli
 $ testerkit data index list
   FINGERPRINT   SCHEMA  BUILT BY  SEEN BY       RUNS   SIZE    LAST SEEN
-* a1b2c3d4e5f6  3       0.3.0     0.3.0         1,204  18.2 MB just now
-  f0e1d2c3b4a5  2       0.2.4     0.2.4, 0.3.0  1,204  17.9 MB 6 days ago
+* a1b2c3d4e5f6  0.2     0.6.0     0.6.0         1,204  18.2 MB just now
+  f0e1d2c3b4a5  0.2     0.5.0     0.5.0, 0.6.0  1,204  17.9 MB 6 days ago
 
 $ testerkit data index build            # warm the current epoch
 $ testerkit data index rm f0e1d2c3b4a5  # drop one epoch by its fingerprint prefix
@@ -162,11 +174,11 @@ $ testerkit data index prune            # reap epochs no recent version has touc
 - `list` — every epoch present, with its fingerprint, schema version, the TesterKit version that built it, every version that has since read it, row count, size, and last access.
 - `build` — warms the epoch matching the currently installed TesterKit version by ingesting from parquet. `--rebuild` discards it first for a clean rebuild.
 - `rm <fingerprint-prefix>` — deletes one epoch. Refuses to remove the epoch actively serving queries unless `--force`.
-- `prune` — removes epochs no recent TesterKit version has touched, always keeping the current epoch and (by default) the three most-recently-seen others.
+- `prune` — removes epochs no recent TesterKit version has touched. It keeps the current epoch, the `--keep-last 3` most-recently-seen epochs (the current epoch counts toward the three), and every epoch seen within `--older-than 30d`. Epochs with no recorded last-seen time are never removed. `--dry-run` previews.
 
 None of these touch the parquet files. Every command is safe to run at any time — the worst case is that the next query pays the cost of a rebuild.
 
-To force a full rebuild of the channels or files index, delete `_index.duckdb` under that store's directory — it rebuilds from the Arrow segments or file catalog on next access.
+To force a rebuild of the events and runs indexes, run `testerkit data reindex`: it stops the events and runs index daemons and deletes their `_index*.duckdb` files, and they rebuild on the next query. The channels and files indexes are not covered by either `data index` or `data reindex`; they rebuild by themselves under a new fingerprint when TesterKit upgrades. To discard one by hand, stop every TesterKit process using the data dir, delete that store's `_index.<fingerprint>.duckdb` file, and it rebuilds on next access.
 
 ## Mixed versions on one machine
 
@@ -176,10 +188,10 @@ When multiple projects use different TesterKit versions but share the global res
 |---|---|---|
 | Parquet files | Each version writes the schema of its epoch. Within an epoch, newer files may have more columns. | NULL values for columns added after the file was written. Files from an older epoch are refused, not read. |
 | Runs query index | Content-addressed: each TesterKit version reads and writes its own epoch file, keyed by its own fingerprint. Old and new epochs coexist in `<data_dir>/runs/` without contention. | `testerkit data index list` shows every epoch present; nothing to migrate by hand. Run `testerkit data index prune` to reclaim disk from epochs no version uses anymore. |
-| Channels / files query index | A single shared index file per store. | Rare cross-version friction can still surface here; delete `_index.duckdb` in that store's directory to force a rebuild. |
+| Channels / files query index | Content-addressed like the runs index: each TesterKit version uses its own `_index.<fingerprint>.duckdb`. | Old files stay on disk until you delete them. |
 | Web UI / CLI | Shows whatever the current process's index has. | Some fields may be empty for older runs. |
 
-The rule: newer is always a superset. An older TesterKit version reading newer results ignores unknown columns; a newer version reading older results sees NULL for missing columns. No version corrupts or downgrades another's data.
+The rule: within one epoch, newer is a superset. An older TesterKit version reading newer results in the same epoch ignores unknown columns; a newer version reading older results in the same epoch sees NULL for missing columns. Across epochs nothing is read: a version refuses files stamped with another epoch (see [Schema versioning](#schema-versioning)). No version corrupts or downgrades another's data.
 
 ## See also
 
