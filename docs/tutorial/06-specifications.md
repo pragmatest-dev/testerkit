@@ -138,17 +138,16 @@ Guardband:  10% tighter
 Production: 3.152V to 3.449V
 ```
 
-Add `guardband_pct:` to a spec-derived limit to pull both bounds inward:
+Guardbanding of spec-derived limits is not applied in pytest tests yet. A `guardband_pct:` on a sidecar or profile limit that uses `characteristic:` is accepted but changes nothing, and `--guardband` does not apply to it either. The limit stays the full spec band:
 
 ```yaml
 # tests/test_power.yaml
 limits:
   output_voltage:
-    characteristic: output_voltage
-    guardband_pct: 10        # tighten the spec band by 10% for production
+    characteristic: output_voltage    # resolves to low 3.135, high 3.465
 ```
 
-The part spec stays the master copy of the value and accuracy; the sidecar tightens it per run. (To set a band width directly from a nominal instead of the spec's accuracy, use `tolerance_pct:`.)
+To test against a tighter production band today, write the tighter `low`/`high` explicitly in the sidecar. See the [markers reference](../reference/pytest/markers.md) for where guardbanding is and is not applied. (To set a band width directly from a nominal instead of the spec's accuracy, use `tolerance_pct:`.)
 
 ## Conditions
 
@@ -235,7 +234,6 @@ characteristics:
 limits:
   output_voltage:
     characteristic: output_voltage
-    guardband_pct: 10
 mocks:
   - target: dmm.measure_dc_voltage
     return_value: 3.31
@@ -244,7 +242,7 @@ mocks:
 **tests/test_power.py:**
 ```python
 def test_output_voltage(dmm, verify):
-    """Verify output voltage meets guardbanded spec."""
+    """Verify output voltage meets the spec-derived limit."""
     verify("output_voltage", dmm.measure_dc_voltage())
 ```
 
@@ -253,17 +251,17 @@ def test_output_voltage(dmm, verify):
 ```
 Datasheet → Spec → Test Requirement → Sidecar Limits → Test Code → Measurement
      ↓          ↓           ↓                ↓             ↓           ↓
-  3.3V±5%   conditions   guardband      low/high      verify     3.31V PASS
+  3.3V±5%   conditions   limit          low/high      verify     3.31V PASS
 ```
 
 Every measurement can be traced back to the original specification.
 
 ## What You Learned
 
-- Part specification structure (part, pins, characteristics)
+- Part specification structure (name, revision, pins, characteristics)
 - Auto-deriving limits from the spec with `characteristic:`
 - Conditions for operating points
-- Guardbanding for production margins with `guardband_pct:`
+- Guardbanding of spec-derived limits is not applied in pytest tests yet
 - Traceability from spec to test results
 
 ## Continue
