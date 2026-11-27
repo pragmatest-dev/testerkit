@@ -9,7 +9,8 @@ import click
 from testerkit.cli._common import _format_instrument
 from testerkit.cli.root import main
 from testerkit.config_errors import ConfigError
-from testerkit.store import get_station, list_stations
+from testerkit.models.station import StationDefinition
+from testerkit.store import dump_yaml, get_station, list_stations
 
 
 @main.group()
@@ -97,8 +98,7 @@ def station_init(station_id: str, name: str, location: str | None):
     results = discover_and_identify(["visa"])
 
     # Collect instruments for this station
-    station_instruments = {}
-    station_resources = {}
+    station_instruments: dict[str, dict[str, str]] = {}
     instrument_count = 0
 
     for proto, items in results.items():
@@ -141,21 +141,9 @@ def station_init(station_id: str, name: str, location: str | None):
             save_instrument_asset(asset, target_path=inst_file)
             click.echo(f"  Created {inst_file}")
 
-            station_instruments[role] = inst_id
-            station_resources[inst_id] = resource
-
-    # Create station file
-    station_data = {
-        "station": {
-            "id": station_id,
-            "name": name,
-        },
-        "instruments": station_instruments,
-        "resources": station_resources,
-    }
-
-    if location:
-        station_data["station"]["location"] = location
+            station_instruments[role] = {"type": role, "resource_name": resource}
+            if driver:
+                station_instruments[role]["driver"] = driver
 
     from testerkit.store import normalize_and_check_instrument_types
 
@@ -163,10 +151,16 @@ def station_init(station_id: str, name: str, location: str | None):
     for w in type_warnings:
         click.echo(f"  Warning: {w}", err=True)
 
-    from testerkit.store import dump_yaml
-
+    definition = StationDefinition.model_validate(
+        {
+            "id": station_id,
+            "name": name,
+            "location": location,
+            "instruments": station_instruments,
+        }
+    )
     station_file = stations_dir / f"{station_id}.yaml"
-    station_file.write_text(dump_yaml(station_data))
+    station_file.write_text(dump_yaml(definition.model_dump(exclude_defaults=True)))
 
     click.echo(f"\nCreated {station_file}")
     click.echo(f"Created {len(station_instruments)} instrument file(s)")

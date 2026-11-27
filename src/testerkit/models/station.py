@@ -21,6 +21,7 @@ _ROLE_KEY_REPLACEMENTS = {
     "name": "the key is the name",
 }
 _STATION_KEY_REPLACEMENTS = {
+    "station_type": "`base:` (the station definition this one builds on)",
     "supported_phases": "profile `stations:` / fixture `stations:`",
 }
 

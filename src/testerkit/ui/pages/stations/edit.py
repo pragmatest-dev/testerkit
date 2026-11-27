@@ -49,6 +49,8 @@ def station_edit_page(station_id: str):
         "name": config.name or "",
         "location": config.location or "",
         "base": config.base,
+        "hostname": config.hostname,
+        "timezone": config.timezone,
         "description": config.description or "",
         "instruments": (
             {k: v.model_dump() for k, v in config.instruments.items()} if config.instruments else {}
@@ -65,6 +67,8 @@ def station_edit_page(station_id: str):
             "location": form_data["location"],
             "description": form_data["description"],
             "base": form_data["base"],
+            "hostname": form_data["hostname"],
+            "timezone": form_data["timezone"],
         }
         save_station(station_id, station_data, form_data["instruments"])
 

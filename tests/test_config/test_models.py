@@ -231,3 +231,9 @@ class TestSweepEntry:
         assert "vin has 2" in message
         assert "vout has 1" in message
         assert "Put them in separate layers to multiply them." in message
+
+
+def test_station_type_errors_with_the_replacement():
+    with pytest.raises(ValidationError, match="`base:`") as info:
+        StationDefinition.model_validate({"id": "bench", "name": "Bench", "station_type": "bench"})
+    assert "`station_type` is no longer a key here" in str(info.value)

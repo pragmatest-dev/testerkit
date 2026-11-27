@@ -392,7 +392,9 @@ def create_station(
 def save_station(_station_id: str, station_data: dict, instruments_data: dict) -> None:
     """Save station configuration to YAML file."""
     normalize_and_check_instrument_types(instruments_data)
-    station_dict = {**station_data, "instruments": instruments_data}
+    station_dict = {key: value for key, value in station_data.items() if value != ""} | {
+        "instruments": instruments_data
+    }
     station = StationDefinition.model_validate(station_dict)
     store_save_station(station)
 

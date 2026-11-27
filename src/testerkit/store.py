@@ -321,6 +321,15 @@ def kind_yaml_files(kind_dir: Path) -> Iterator[Path]:
     """
     if not kind_dir.is_dir():
         return
+    if kind_dir.name == "stations" and any((kind_dir / "types").glob("*.yaml")):
+        raise ConfigError(
+            file=kind_dir / "types",
+            problem="station types were removed",
+            fix=(
+                "move the shared roles into a station definition and use `base:`; "
+                "delete stations/types/"
+            ),
+        )
     for yaml_file in sorted(kind_dir.rglob("*.yaml")):
         if not _is_skipped(kind_dir.name, yaml_file.relative_to(kind_dir).parts):
             yield yaml_file
@@ -791,14 +800,50 @@ def save_station(
     *,
     project_root: Path | None = None,
 ) -> None:
-    """Save station configuration to YAML file."""
+    """Save station configuration to YAML file.
+
+    A station with ``base:`` is written sparse: the file keeps only what it already held
+    plus what now differs from the base, so inherited roles and values stay inherited.
+    """
     target_file = _resolve_save_path(
         station.id,
         get_station_paths(project_root),
         "stations",
         project_root,
     )
-    _write_model(target_file, station.model_dump(exclude_none=True))
+    data = station.model_dump(exclude_none=True)
+    if station.base:
+        data = _sparse_station_data(station, target_file, project_root)
+    _write_model(target_file, data)
+
+
+def _sparse_station_data(
+    station: StationDefinition, target_file: Path, project_root: Path | None
+) -> dict[str, Any]:
+    """What a ``base:`` child file should hold: its own content updated with *station*."""
+    own = read_yaml(target_file) if target_file.exists() else {}
+    inherited = get_station(station.base, project_root=project_root) if station.base else None
+    new = station.model_dump(exclude_none=True)
+    for key in ("name", "base", "hostname", "location", "timezone", "description"):
+        value = new.get(key)
+        if value is None:
+            own.pop(key, None)
+        elif key in own or inherited is None or value != getattr(inherited, key):
+            own[key] = value
+    own_roles: dict[str, Any] = dict(own.get("instruments") or {})
+    base_roles = inherited.instruments if inherited else {}
+    roles: dict[str, Any] = {}
+    for name, role in station.instruments.items():
+        if name in own_roles or base_roles.get(name) != role:
+            roles[name] = new["instruments"][name]
+    for name in base_roles:
+        if name not in station.instruments:
+            roles[name] = None
+    if roles:
+        own["instruments"] = roles
+    else:
+        own.pop("instruments", None)
+    return own
 
 
 def find_station_config(
