@@ -1,9 +1,11 @@
 """Limit derivation from part specifications.
 
 This module provides functions to derive test limits from part
-characteristics and spec bands, including guardband application.
+characteristics and spec bands, including guardband application, and
+evaluates ``callable:`` limits.
 """
 
+import importlib
 from typing import Any
 
 from testerkit.config_errors import ConfigError
@@ -155,3 +157,33 @@ def _build_spec_ref(char: PartCharacteristic, conditions: dict[str, Any]) -> str
         cond_str = ", ".join(f"{k}={v}" for k, v in sorted(conditions.items()))
         return f"{base_ref} @ {cond_str}"
     return base_ref
+
+
+def evaluate_callable_limit(callable_str: str, context: Any) -> Limit:
+    """Evaluate a ``callable:`` limit against the active harness context.
+
+    ``callable_str`` is a dotted function path (``myproject.limits.vout``,
+    called with the context) or inline Python (``Limit(high=ctx.get_param('vin')
+    * 0.01, unit='V')``, evaluated with ``ctx`` and the context's params in scope).
+
+    .. warning::
+        Inline code runs through ``eval`` / ``exec``. Only use it with trusted
+        config written by the test engineer.
+    """
+    is_inline = any(
+        marker in callable_str
+        for marker in ("\n", "Limit(", "return ", "if ", " = ", " + ", " - ", " * ", " / ")
+    )
+    if not is_inline and "." in callable_str:
+        module_path, func_name = callable_str.rsplit(".", 1)
+        return getattr(importlib.import_module(module_path), func_name)(context)
+
+    namespace: dict[str, Any] = {"Limit": Limit, "ctx": context, **context.params}
+    if "\n" in callable_str or callable_str.strip().startswith("if "):
+        wrapped = "def __limit_fn__():\n"
+        for line in callable_str.strip().split("\n"):
+            wrapped += f"    {line}\n"
+        wrapped += "__result__ = __limit_fn__()"
+        exec(wrapped, namespace)
+        return namespace["__result__"]
+    return eval(callable_str, namespace)

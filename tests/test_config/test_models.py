@@ -108,6 +108,30 @@ class TestMeasurementLimitConfig:
         with pytest.raises(ValidationError, match="'below' is not a limit key"):
             MeasurementLimitConfig.model_validate({"below": 1})
 
+    @pytest.mark.parametrize("key", ["lookup", "steps"])
+    def test_lookup_and_steps_point_to_bands(self, key):
+        with pytest.raises(ValidationError, match="use `bands:` with a `when:` per row"):
+            MeasurementLimitConfig.model_validate({key: {"param": "t"}, "low": 1})
+
+    def test_expr_says_formula_limits_unsupported(self):
+        with pytest.raises(ValidationError, match="formula limits are not supported"):
+            MeasurementLimitConfig.model_validate({"expr": "vin * 0.1", "low": 1})
+
+    @pytest.mark.parametrize(
+        "entry",
+        [
+            {"characteristic": "vout", "comparator": "LE"},
+            {"characteristic": "vout", "comparator": "GE", "tolerance_pct": 2},
+            {"tolerance_abs": 0.1, "comparator": "LT"},
+        ],
+    )
+    def test_one_sided_comparator_may_take_its_bound_from_the_spec(self, entry):
+        assert MeasurementLimitConfig.model_validate(entry).comparator is not None
+
+    def test_one_sided_comparator_without_any_bound_source_is_error(self):
+        with pytest.raises(ValidationError, match="'high' is required"):
+            MeasurementLimitConfig.model_validate({"comparator": "LE", "unit": "V"})
+
 
 class TestStationRoleKeys:
     def test_new_keys_load(self):

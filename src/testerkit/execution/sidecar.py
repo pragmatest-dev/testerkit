@@ -6,11 +6,11 @@ Two responsibilities live here:
   Parse the ``<module>.yaml`` sitting next to a test module and merge
   its file-level / class / per-test fields into a single typed
   :class:`TestEntry` for the pytest plugin to attach during collection.
-* **Limit resolution** (:func:`resolve_limit`).
-  Walk a merged ``limits`` mapping (typed :class:`MeasurementLimitConfig`
-  per measurement) and turn each entry into a concrete :class:`Limit`
-  against the active part context + vector params, including
-  condition-indexed ``bands:`` with sibling-as-catch-all fallback.
+* **Limit resolution** (:func:`resolve_limit_config`, :func:`resolve_limit`).
+  Turn a typed :class:`MeasurementLimitConfig` into a concrete
+  :class:`Limit` against a part context + vector params, including
+  condition-indexed ``bands:`` with sibling-as-catch-all fallback. The one
+  resolver: the pytest path and ``TestHarness`` both call it.
 
 The schema is fully Pydantic-validated at YAML load — no hand-rolled
 dispatch / parse / coerce layer. The resolver only walks typed objects.
@@ -28,10 +28,13 @@ from pydantic import ValidationError
 from testerkit.config_errors import ConfigError, check_no_config_usefixtures
 from testerkit.execution._state import (
     get_active_part_context,
-    get_active_profile,
     get_active_vector_params,
+    get_current_context,
 )
+from testerkit.execution.limits import _apply_guardband, evaluate_callable_limit
+from testerkit.models.capability import select_band
 from testerkit.models.config_problem import config_error_from_validation
+from testerkit.models.enums import Comparator
 from testerkit.models.test_config import (
     Limit,
     MeasurementLimitConfig,
@@ -166,126 +169,147 @@ def merged_test_entry(
     return out
 
 
+def _tolerance_limit(
+    cfg: MeasurementLimitConfig,
+    char_id: str,
+    *,
+    spec_ctx: Any,
+    params: Mapping[str, Any],
+    guardband_pct: float,
+) -> Limit | None:
+    """Derive nominal +/- tolerance from the characteristic's band at ``params``.
+
+    A one-sided comparator keeps only its own edge of the derived window.
+    """
+    char = spec_ctx.part.characteristics.get(char_id)
+    if char is None:
+        return None
+    band = char.get_spec_at(dict(params))
+    if band is None:
+        raise ConfigError(
+            problem=f"no spec band of characteristic {char_id!r} holds the values {dict(params)}",
+            fix="add a band whose `when:` covers them to the part",
+        )
+    if not isinstance(band.value, (int, float)):
+        return None
+    nominal = float(band.value)
+    if cfg.tolerance_pct is not None:
+        delta = abs(nominal) * cfg.tolerance_pct / 100.0
+    else:
+        assert cfg.tolerance_abs is not None
+        delta = float(cfg.tolerance_abs)
+    comparator = cfg.comparator or Comparator.GELE
+    low: float | None = nominal - delta
+    high: float | None = nominal + delta
+    if comparator in (Comparator.LT, Comparator.LE):
+        low = None
+    elif comparator in (Comparator.GT, Comparator.GE):
+        high = None
+    low, high = _apply_guardband(low, high, guardband_pct, comparator.value)
+    return Limit(
+        low=low,
+        high=high,
+        nominal=nominal,
+        unit=cfg.unit or char.unit or "",
+        characteristic=char_id,
+        spec_ref=char_id,
+        comparator=comparator,
+    )
+
+
 def _resolve_single(
     cfg: MeasurementLimitConfig,
     *,
     spec_ctx: Any,
     params: Mapping[str, Any],
-    guardband_pct: float,
     test_char: str | None,
+    context: Any,
 ) -> Limit | None:
     """Resolve one :class:`MeasurementLimitConfig` (no band recursion) to a concrete :class:`Limit`.
 
-    Dispatches on the policy fields the model carries:
+    What the entry states wins (Y79):
 
-    * ``characteristic:`` (or fall back to the test-level binding) +
-      ``tolerance_pct`` / ``tolerance_abs`` → derive a band from the
-      part characteristic's nominal at the active vector params.
-    * ``characteristic:`` alone (no tolerance) → look up the
-      characteristic's spec band on the active part context, applying
-      ``guardband_pct``.
-    * Direct ``low`` / ``high`` / ``nominal`` → return as-is.
-    * Anything else (no policy declared) → ``None`` so the measurement
-      records unchecked (characterization mode).
+    * Direct ``low`` / ``high`` / ``nominal`` → exactly those values; the
+      test-wide characteristic is not consulted.
+    * ``characteristic:`` (or, for an entry stating no bound and no
+      ``callable:``, the test-wide one) + ``tolerance_pct`` / ``tolerance_abs``
+      → a window derived from the part characteristic's nominal at the active
+      vector params.
+    * ``characteristic:`` alone → the characteristic's spec band on the part.
+    * ``callable:`` → the :class:`Limit` the callable returns.
+    * Anything else → ``None`` so the measurement records unchecked.
+
+    The entry's own ``guardband_pct`` tightens whatever it resolves to; a derived
+    limit without one falls back to the part context's own default.
     """
-    from testerkit.execution.limits import _apply_guardband
-    from testerkit.models.enums import Comparator
-    from testerkit.models.test_config import Limit as LimitModel
+    states_bound = cfg.low is not None or cfg.high is not None or cfg.nominal is not None
+    char_id = cfg.characteristic or (None if states_bound or cfg.callable else test_char)
+    derived_guardband = (
+        cfg.guardband_pct
+        if cfg.guardband_pct is not None
+        else (spec_ctx.default_guardband_pct if spec_ctx is not None else 0.0)
+    )
 
-    char_id = cfg.characteristic or test_char
-    if char_id is not None and cfg.tolerance_pct is None and cfg.tolerance_abs is None:
-        # Characteristic-only path: fetch the spec band straight off the
-        # context (used to be the ``ref:`` branch). guardband_pct still
-        # applies via the existing context method.
+    if states_bound:
+        limit = cfg.to_limit()
+    elif char_id is not None and (cfg.tolerance_pct is not None or cfg.tolerance_abs is not None):
+        if spec_ctx is None:
+            return None
+        return _tolerance_limit(
+            cfg, char_id, spec_ctx=spec_ctx, params=params, guardband_pct=derived_guardband
+        )
+    elif char_id is not None:
         if spec_ctx is None:
             return None
         try:
-            return spec_ctx.get_limit(char_id, guardband_pct=guardband_pct, **dict(params))
+            return spec_ctx.get_limit(
+                char_id,
+                guardband_pct=derived_guardband,
+                comparator=cfg.comparator,
+                **dict(params),
+            )
         except KeyError:
             return None
+    elif cfg.callable:
+        limit = evaluate_callable_limit(cfg.callable, context)
+    else:
+        return None
 
-    if char_id is not None and (cfg.tolerance_pct is not None or cfg.tolerance_abs is not None):
-        if spec_ctx is None:
-            return None
-        char = spec_ctx.part.characteristics.get(char_id)
-        if char is None:
-            return None
-        band = char.get_spec_at(dict(params))
-        if band is None:
-            raise ConfigError(
-                problem=(
-                    f"no spec band of characteristic {char_id!r} holds the values {dict(params)}"
-                ),
-                fix="add a band whose `when:` covers them to the part",
-            )
-        if not isinstance(band.value, (int, float)):
-            return None
-        nominal = float(band.value)
-        if cfg.tolerance_pct is not None:
-            delta = abs(nominal) * cfg.tolerance_pct / 100.0
-        else:
-            assert cfg.tolerance_abs is not None
-            delta = float(cfg.tolerance_abs)
-        low, high = nominal - delta, nominal + delta
-        low, high = _apply_guardband(low, high, guardband_pct, Comparator.GELE.value)
-        return LimitModel(
-            low=low,
-            high=high,
-            nominal=nominal,
-            unit=cfg.unit or char.unit or "",
-            characteristic=char_id,
-            spec_ref=char_id,
-            comparator=Comparator.GELE,
-        )
-
-    return cfg.to_limit()
+    if limit is None or not cfg.guardband_pct:
+        return limit
+    low, high = _apply_guardband(limit.low, limit.high, cfg.guardband_pct, limit.comparator.value)
+    return limit.model_copy(update={"low": low, "high": high})
 
 
-def resolve_limit(
+def resolve_limit_config(
     cfg: MeasurementLimitConfig,
     *,
+    spec_ctx: Any,
+    params: Mapping[str, Any],
     test_char: str | None = None,
+    context: Any = None,
 ) -> Limit | None:
-    """Resolve one measurement's limit against active state.
+    """Resolve one measurement's limit entry against explicit state.
 
-    Walks ``cfg.bands`` in order; the first band whose ``when:`` matches
-    the active vector params resolves. **If no band matches (or no
-    bands are declared) the parent config itself is the catch-all** —
-    its sibling-to-``bands:`` fields define the fallback limit.
+    The one limit resolver: the pytest ``verify`` / ``measure`` path
+    (:func:`resolve_limit`) and :class:`~testerkit.execution.harness.TestHarness`
+    both call it.
 
-    The catch-all is by design of :class:`MeasurementLimitConfig` —
-    every band is itself a :class:`MeasurementLimitConfig` with its
-    own ``when:``, and the parent is just an empty-``when:`` band
-    sitting outside the list.
+    The band whose ``when:`` holds ``params`` resolves (:func:`select_band`).
+    If none does (or none is declared) the entry's own top-level fields are the
+    fallback; with bands declared and no fallback the step errors.
 
-    Returns ``None`` when the resolved policy can't produce a Limit
-    (missing spec context, characterization mode, etc.) so the
-    measurement records unchecked instead of failing.
+    Returns ``None`` when the resolved policy can't produce a Limit (no part,
+    no policy declared), so the measurement records unchecked.
     """
-    from testerkit.models.capability import select_band
-
-    spec_ctx = get_active_part_context()
-    profile = get_active_profile()
-    guardband_pct = float(getattr(profile, "guardband_pct", 0.0) or 0.0) if profile else 0.0
-    params = get_active_vector_params()
-
     band = select_band(cfg.bands, dict(params)) if cfg.bands else None
     if band is not None:
         return _resolve_single(
-            band,
-            spec_ctx=spec_ctx,
-            params=params,
-            guardband_pct=guardband_pct,
-            test_char=test_char,
+            band, spec_ctx=spec_ctx, params=params, test_char=test_char, context=context
         )
 
-    # No band holds the values — the entry's own top-level bounds are the fallback.
     fallback = _resolve_single(
-        cfg,
-        spec_ctx=spec_ctx,
-        params=params,
-        guardband_pct=guardband_pct,
-        test_char=test_char,
+        cfg, spec_ctx=spec_ctx, params=params, test_char=test_char, context=context
     )
     if fallback is None and cfg.bands and not cfg.has_direct_policy():
         raise ConfigError(
@@ -293,3 +317,22 @@ def resolve_limit(
             fix="add a band whose `when:` covers them, or give the limit its own low/high",
         )
     return fallback
+
+
+def resolve_limit(
+    cfg: MeasurementLimitConfig,
+    *,
+    test_char: str | None = None,
+) -> Limit | None:
+    """Resolve one measurement's limit against the active pytest state.
+
+    Reads the active part context, vector params and harness context from the
+    ContextVars and calls :func:`resolve_limit_config`.
+    """
+    return resolve_limit_config(
+        cfg,
+        spec_ctx=get_active_part_context(),
+        params=get_active_vector_params(),
+        test_char=test_char,
+        context=get_current_context(),
+    )

@@ -241,6 +241,9 @@ _WRONG_LIMIT_KEYS: dict[str, str] = {
     "max": "'max' is not a limit key. Did you mean 'high'?",
     "above": "'above' is not a limit key. Did you mean {low: <value>, comparator: GT}?",
     "below": "'below' is not a limit key. Did you mean {high: <value>, comparator: LT}?",
+    "lookup": "'lookup' is not a limit key: use `bands:` with a `when:` per row.",
+    "steps": "'steps' is not a limit key: use `bands:` with a `when:` per row.",
+    "expr": "'expr' is not a limit key: formula limits are not supported.",
 }
 
 # One-sided comparator -> (own bound, other bound, the codes that use the other bound).
@@ -252,11 +255,19 @@ _ONE_SIDED: dict[str, tuple[str, str, str]] = {
 }
 
 
-def check_bound_sides(low: float | None, high: float | None, comparator: str | None) -> None:
+def check_bound_sides(
+    low: float | None,
+    high: float | None,
+    comparator: str | None,
+    *,
+    own_required: bool = True,
+) -> None:
     """Raise ``ConfigError`` when a one-sided comparator has the wrong bound.
 
     ``LT``/``LE`` take only ``high``; ``GT``/``GE`` take only ``low``. Two-sided
-    codes, ``EQ`` and ``NE`` are not checked.
+    codes, ``EQ`` and ``NE`` are not checked. ``own_required=False`` is for an
+    entry whose bound comes from the part spec (a ``characteristic:`` or a
+    ``tolerance_*``): the own bound may then be absent, the other still not allowed.
     """
     sides = _ONE_SIDED.get(str(comparator)) if comparator is not None else None
     if sides is None:
@@ -269,7 +280,7 @@ def check_bound_sides(low: float | None, high: float | None, comparator: str | N
             fix=f"write {{{own}: 5, comparator: {comparator}}}, or use {other_codes} "
             f"for {'a lower' if other == 'low' else 'an upper'} bound.",
         )
-    if bounds[own] is None:
+    if own_required and bounds[own] is None:
         raise ConfigError(
             problem=f"comparator {comparator} uses only '{own}'; '{own}' is required.",
             fix=f"write {{{own}: 5, comparator: {comparator}}}.",
@@ -651,81 +662,32 @@ class PromptConfig(BaseModel):
     timeout_seconds: int | None = None
 
 
-class LimitLookupConfig(BaseModel):
-    """Configuration for lookup-table based limits.
-
-    Example YAML:
-        limits:
-          output_voltage:
-            lookup:
-              key: temperature
-              table:
-                -40: { low: 3.0, high: 3.6 }
-                25: { low: 3.1, high: 3.5 }
-    """
-
-    model_config = {"extra": "forbid"}
-
-    key: str
-    table: dict[str, Limit]
-    unit: UnitSymbol | None = None
-
-
-class LimitStepConfig(BaseModel):
-    """Configuration for step-function limits.
-
-    Example YAML:
-        limits:
-          output_voltage:
-            steps:
-              param: load_current
-              ranges:
-                - below: 0.5
-                  limit: { low: 3.2, high: 3.4, unit: V }
-                - below: 1.0
-                  limit: { low: 3.1, high: 3.5, unit: V }
-                - default:
-                  limit: { low: 3.0, high: 3.6, unit: V }
-    """
-
-    model_config = {"extra": "forbid"}
-
-    param: str
-    ranges: list[dict[str, Any]]  # List of {below: X, limit: {...}} or {default: ..., limit: {...}}
-
-
 class MeasurementLimitConfig(BaseModel):
-    """Per-measurement limit policy — direct, characteristic-derived, or banded.
+    """Per-measurement limit policy — direct, characteristic-derived, banded, or callable.
 
     One config supports multiple shapes (resolved at measurement time):
       * **Direct** — ``low`` / ``high`` / ``nominal`` / ``unit`` literals.
+        An entry that states any of them is judged by exactly those values.
       * **Characteristic policy** — ``characteristic: <id>`` plus
         ``tolerance_pct`` / ``tolerance_abs`` derives a band from the
-        characteristic's nominal at the active vector params. The
-        characteristic also acts as a spec reference if no explicit
-        ``low`` / ``high`` is given (inherits the characteristic's
-        nominal/unit/spec_ref).
-      * **Banded** — ``bands: [...]`` is an ordered list of nested
+        characteristic's nominal at the active vector params. An entry
+        stating no ``low`` / ``high`` / ``nominal`` uses the characteristic
+        too when it is the test's only one. A one-sided ``comparator`` takes
+        its bound from the spec.
+      * **Banded** — ``bands: [...]`` is a list of nested
         :class:`MeasurementLimitConfig` entries, each with its own
-        ``when:`` predicate. The first band whose ``when:`` matches
-        the active vector params wins; **if no band matches, the
-        parent config itself is the catch-all** — its sibling fields
-        (the ones next to ``bands:``) define the fallback limit.
-      * **Callable** — ``callable: "pkg.module:function"`` — dotted
+        ``when:`` predicate. The band whose ``when:`` holds the active
+        vector params resolves; **if none does, the parent config itself
+        is the fallback** — its sibling fields (the ones next to
+        ``bands:``) define the limit.
+      * **Callable** — ``callable: "pkg.module.function"`` — dotted
         path returning a :class:`Limit` per active vector params.
-        Wired through :mod:`testerkit.execution.harness`.
+
+    ``guardband_pct`` tightens whichever limit the entry resolves to.
 
     ``when`` matches against the active vector params using the same
     rule as :class:`SpecBand.when` (every key must match; empty
     ``when:`` always matches).
-
-    **ROADMAP**: ``expr`` / ``lookup`` / ``steps`` fields are declared
-    on this model but their resolver paths are not yet wired through
-    :mod:`testerkit.execution.verify`. See ROADMAP "Limit resolution:
-    expression / lookup / step / callable strategies" — each shape
-    has a real test-engineering use case (load-curve specs,
-    temperature-derated limits, formula-driven limits). Don't delete
-    the fields; wire the resolver.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -757,16 +719,8 @@ class MeasurementLimitConfig(BaseModel):
     guardband_pct: float | None = None
     comparator: Comparator | None = None
 
-    # Expression
-    expr: str | None = None
     tolerance_pct: float | None = None
     tolerance_abs: float | None = None
-
-    # Lookup table
-    lookup: LimitLookupConfig | None = None
-
-    # Step function
-    steps: LimitStepConfig | None = None
 
     # Python callable
     callable: str | None = None
@@ -779,7 +733,13 @@ class MeasurementLimitConfig(BaseModel):
     @model_validator(mode="after")
     def _check_bound_sides(self) -> Self:
         if self.comparator is not None:
-            check_bound_sides(self.low, self.high, self.comparator)
+            from_spec = (
+                self.characteristic is not None
+                or self.tolerance_pct is not None
+                or self.tolerance_abs is not None
+                or self.callable is not None
+            )
+            check_bound_sides(self.low, self.high, self.comparator, own_required=not from_spec)
         return self
 
     @model_validator(mode="after")
@@ -825,9 +785,6 @@ class MeasurementLimitConfig(BaseModel):
                 self.characteristic,
                 self.tolerance_pct,
                 self.tolerance_abs,
-                self.expr,
-                self.lookup,
-                self.steps,
                 self.callable,
             )
         )
@@ -844,7 +801,7 @@ class MeasurementLimitConfig(BaseModel):
             raise ValueError(
                 "MeasurementLimitConfig requires at least one of: "
                 "direct limit (low/high/nominal), characteristic + tolerance, "
-                "expr, lookup, steps, callable, or a non-empty bands list."
+                "callable, or a non-empty bands list."
             )
         return self
 

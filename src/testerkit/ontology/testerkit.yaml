@@ -504,27 +504,13 @@ concepts:
     category: primitive
     summary: >
       Per-measurement limit policy — direct, characteristic-derived,
-      banded, expression, lookup, step, or callable. The first matching
+      banded, or callable. The first matching
       band (or the parent fallback) wins at vector resolve time.
     model: testerkit.models.test_config.MeasurementLimitConfig
     relationships:
       - { kind: resolves_via, target: measurement_limit_config }   # bands:
-      - { kind: resolves_via, target: limit_lookup_config }
-      - { kind: resolves_via, target: limit_step_config }
       - { kind: resolves_to,  target: limit }                      # to_limit() at vector time
       - { kind: derives_from, target: part_characteristic }     # characteristic: + tolerance
-
-  - id: limit_lookup_config
-    category: primitive
-    summary: Lookup-table limit — value of `key` indexes a table of Limits.
-    model: testerkit.models.test_config.LimitLookupConfig
-
-  - id: limit_step_config
-    category: primitive
-    summary: >
-      Step-function limit — ranges with `below:` thresholds and a `default:`
-      catch-all.
-    model: testerkit.models.test_config.LimitStepConfig
 
   - id: limit
     category: primitive

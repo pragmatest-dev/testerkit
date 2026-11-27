@@ -608,28 +608,9 @@ Configuration for operator prompts.
 | `choices` | `list[str] \| None` | `None` |
 | `timeout_seconds` | `int \| None` | `None` |
 
-#### `LimitLookupConfig` {#model-limitlookupconfig}
-
-Configuration for lookup-table based limits.
-
-| Field | Type | Default |
-|---|---|---|
-| `key` | `str` | *required* |
-| `table` | `dict[str, Limit]` | *required* |
-| `unit` | `str \| None` | `None` |
-
-#### `LimitStepConfig` {#model-limitstepconfig}
-
-Configuration for step-function limits.
-
-| Field | Type | Default |
-|---|---|---|
-| `param` | `str` | *required* |
-| `ranges` | `list[dict[str, Any]]` | *required* |
-
 #### `MeasurementLimitConfig` {#model-measurementlimitconfig}
 
-Per-measurement limit policy — direct, characteristic-derived, or banded.
+Per-measurement limit policy — direct, characteristic-derived, banded, or callable.
 
 | Field | Type | Default |
 |---|---|---|
@@ -643,11 +624,8 @@ Per-measurement limit policy — direct, characteristic-derived, or banded.
 | `characteristic` | `str \| None` | `None` |
 | `guardband_pct` | `float \| None` | `None` |
 | `comparator` | `Comparator \| None` | `None` |
-| `expr` | `str \| None` | `None` |
 | `tolerance_pct` | `float \| None` | `None` |
 | `tolerance_abs` | `float \| None` | `None` |
-| `lookup` | `LimitLookupConfig \| None` | `None` |
-| `steps` | `LimitStepConfig \| None` | `None` |
 | `callable` | `str \| None` | `None` |
 
 ### Capabilities (catalog signal/condition/control/attribute) — `testerkit.models.capability`

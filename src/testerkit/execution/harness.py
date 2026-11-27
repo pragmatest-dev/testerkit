@@ -7,7 +7,6 @@ the pytest plugin fixtures.
 
 from __future__ import annotations
 
-import importlib
 import logging
 import time
 import warnings
@@ -48,6 +47,7 @@ from testerkit.execution._state import (
     resolve_session_id,
 )
 from testerkit.execution.run_scope import _auto_traceability, _resolve_measurement_limit
+from testerkit.execution.sidecar import resolve_limit_config
 from testerkit.execution.vectors import Vector, expand_vectors
 from testerkit.execution.verify import _perform_measure, _perform_verify
 from testerkit.models.test_config import Limit, MeasurementLimitConfig, PromptConfig, RetryConfig
@@ -1056,11 +1056,9 @@ class Context:
         """Get resolved limit for a measurement.
 
         Resolves limit using the same logic as harness.measure():
-        1. Check harness._limits for direct/config limits
-        2. Try MeasurementLimitConfig.to_limit() for direct values
-        3. Try spec reference via PartContext
-        4. Try callable limit evaluation
-        5. Fall back to PartContext characteristic lookup
+        1. Check harness._limits for direct/config limits (the shared
+           resolver: direct values, characteristic, bands, callable, guardband)
+        2. Fall back to PartContext characteristic lookup
 
         Args:
             name: Measurement name to get limit for.
@@ -1367,9 +1365,9 @@ class TestHarness:
         Resolution order:
         1. Per-vector _limits (if current vector has _limits.{name})
         2. Direct Limit object in self._limits
-        3. MeasurementLimitConfig with direct values
-        4. MeasurementLimitConfig with spec ref (uses PartContext)
-        5. PartContext characteristic lookup (name matches char_id)
+        3. MeasurementLimitConfig, via the shared resolver (direct values,
+           characteristic, bands, callable, guardband)
+        4. PartContext characteristic lookup (name matches char_id)
 
         Args:
             name: Measurement name.
@@ -1419,124 +1417,13 @@ class TestHarness:
         return None
 
     def _resolve_limit_config(self, config: MeasurementLimitConfig) -> Limit | None:
-        """Resolve a MeasurementLimitConfig to a Limit.
-
-        Args:
-            config: The limit configuration to resolve.
-
-        Returns:
-            Resolved Limit or None.
-        """
-        # Direct limit values
-        direct = config.to_limit()
-        if direct is not None:
-            # Apply comparator from config if set
-            if config.comparator and direct.comparator != config.comparator:
-                direct = direct.model_copy(update={"comparator": config.comparator})
-            return direct
-
-        # Characteristic-only resolution (no tolerance — fetch the
-        # characteristic's spec band straight off the active context).
-        if config.characteristic and self._part_context:
-            try:
-                conditions = {}
-                if self._current_vector:
-                    conditions = self._current_vector.params()
-
-                guardband = config.guardband_pct or 0.0
-                return self._part_context.get_limit(
-                    config.characteristic,
-                    guardband_pct=guardband,
-                    comparator=config.comparator,
-                    limit_low=config.low,
-                    limit_high=config.high,
-                    **conditions,
-                )
-            except (KeyError, ValueError):
-                pass  # Fall through
-
-        # Callable resolution
-        if config.callable:
-            return self._resolve_callable_limit(config.callable)
-
-        return None
-
-    def _resolve_callable_limit(self, callable_str: str) -> Limit:
-        """Resolve a callable limit from a dotted module path or inline Python.
-
-        Args:
-            callable_str: Either a dotted module path
-                (e.g., "myproject.limits.output_voltage") or inline
-                Python code (e.g., "Limit(high=ctx.get_param('vin') * 0.01,
-                unit='V')")
-
-        Returns:
-            Resolved Limit object.
-        """
-        # Detect inline Python vs module path
-        # Inline Python contains: newlines, Limit(, return, if, =, operators
-        is_inline = any(
-            marker in callable_str
-            for marker in ("\n", "Limit(", "return ", "if ", " = ", " + ", " - ", " * ", " / ")
+        """Resolve a MeasurementLimitConfig to a Limit with the shared resolver."""
+        return resolve_limit_config(
+            config,
+            spec_ctx=self._part_context,
+            params=self._current_vector.params() if self._current_vector else {},
+            context=self.context,
         )
-
-        if not is_inline and "." in callable_str:
-            # Module path → import and call
-            return self._call_module_function(callable_str)
-        else:
-            # Inline Python → eval with context
-            return self._eval_inline_limit(callable_str)
-
-    def _call_module_function(self, dotted_path: str) -> Limit:
-        """Import and call a function by its dotted module path.
-
-        Args:
-            dotted_path: e.g., "myproject.limits.output_voltage"
-
-        Returns:
-            Limit returned by the function.
-        """
-        # Split into module and function
-        module_path, func_name = dotted_path.rsplit(".", 1)
-        module = importlib.import_module(module_path)
-        func = getattr(module, func_name)
-
-        # Call with context
-        return func(self.context)
-
-    def _eval_inline_limit(self, code: str) -> Limit:
-        """Evaluate inline Python code to produce a Limit.
-
-        .. warning::
-            Executes arbitrary Python via ``eval``/``exec``.  Only use with
-            trusted config files written by the test engineer — never with
-            user-supplied or network-sourced strings.
-
-        Args:
-            code: Python expression or statements that return a Limit.
-
-        Returns:
-            Limit object from evaluation.
-        """
-        # Build namespace with useful values
-        namespace = {
-            "Limit": Limit,
-            "ctx": self.context,
-            **self.context.params,
-        }
-
-        # Handle multi-line code (need exec + return capture)
-        if "\n" in code or code.strip().startswith("if "):
-            # Wrap in function to capture return
-            wrapped = "def __limit_fn__():\n"
-            for line in code.strip().split("\n"):
-                wrapped += f"    {line}\n"
-            wrapped += "__result__ = __limit_fn__()"
-            exec(wrapped, namespace)
-            return namespace["__result__"]
-        else:
-            # Simple expression
-            return eval(code, namespace)
 
     def measure(
         self,

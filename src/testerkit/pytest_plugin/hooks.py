@@ -1157,7 +1157,6 @@ def pytest_addoption(parser):
         help="Directory for Parquet results (default: platform data dir)",
     )
     group.addoption("--part", default=None, help=argparse.SUPPRESS)
-    group.addoption("--guardband", default="0", help="Default guardband percentage")
     group.addoption(
         "--mock-instruments",
         action="store_true",

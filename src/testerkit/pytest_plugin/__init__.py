@@ -370,8 +370,7 @@ def part(request) -> PartDefinition | None:
         :class:`PartDefinition`, or ``None`` if no part YAML is loaded.
     """
     choice = select_part(request.config)
-    guardband = float(request.config.getoption("--guardband"))
-    ctx = PartContext.from_file(choice[0], guardband_pct=guardband) if choice else None
+    ctx = PartContext.from_file(choice[0]) if choice else None
 
     # The PartContext stays the internal derivation engine (limit resolution
     # reaches it via the active-part-context ContextVar); the fixture exposes
