@@ -1,0 +1,275 @@
+"""Which sequence a run follows, the bare-run tip, and narrowing by paths / -k / -m."""
+
+from __future__ import annotations
+
+import textwrap
+import uuid
+
+import pytest
+import yaml
+
+from tests.test_execution.test_sequence_run import (
+    DEFAULTS,
+    INI,
+    TEST_RAIL,
+    read_back,
+    run_sequence,
+    write_project,
+)
+
+pytest_plugins = ["pytester"]
+
+TWO_STEPS = f"""
+{DEFAULTS}
+steps:
+  - name: rail_a
+    test: tests/test_rail.py::test_rail
+  - name: rail_b
+    test: tests/test_rail.py::test_rail
+"""
+
+TEST_OTHER = textwrap.dedent(
+    """
+    def test_other(context, verify):
+        verify("v_rail", 3.3)
+    """
+)
+
+NARROWABLE = f"""
+{DEFAULTS}
+steps:
+  - name: rail_a
+    test: tests/test_rail.py::test_rail
+  - name: rail_b
+    test: tests/test_rail.py::test_rail
+  - name: other
+    test: tests/test_other.py::test_other
+"""
+
+
+def write_narrowable(pytester: pytest.Pytester) -> None:
+    write_project(pytester, NARROWABLE)
+    (pytester.path / "tests" / "test_other.py").write_text(TEST_OTHER)
+
+
+def tip_lines(text: str) -> list[str]:
+    return [line for line in text.splitlines() if line.startswith("Running without a sequence")]
+
+
+def test_sequence_flag_is_named_in_the_header(pytester: pytest.Pytester) -> None:
+    write_project(pytester, TWO_STEPS)
+    result = pytester.runpytest("--sequence", "buck", "--collect-only")
+    result.stdout.fnmatch_lines(["sequence:  buck   (--sequence)"])
+    assert tip_lines(result.stdout.str()) == []
+
+
+def test_default_sequence_applies_when_no_test_paths_are_given(pytester: pytest.Pytester) -> None:
+    write_project(pytester, TWO_STEPS)
+    (pytester.path / "testerkit.yaml").write_text("name: demo\ndefault_sequence: buck\n")
+    result = pytester.runpytest("--collect-only")
+    result.stdout.fnmatch_lines(["sequence:  buck   (default_sequence)"])
+    assert tip_lines(result.stdout.str()) == []
+
+
+def test_sequence_flag_beats_default_sequence(pytester: pytest.Pytester) -> None:
+    write_project(pytester, TWO_STEPS)
+    (pytester.path / "sequences" / "other.yaml").write_text(TWO_STEPS)
+    (pytester.path / "testerkit.yaml").write_text("name: demo\ndefault_sequence: buck\n")
+    result = pytester.runpytest("--sequence", "other", "--collect-only")
+    result.stdout.fnmatch_lines(["sequence:  other   (--sequence)"])
+
+
+def test_default_sequence_does_not_apply_with_test_paths(pytester: pytest.Pytester) -> None:
+    write_project(pytester, TWO_STEPS)
+    (pytester.path / "testerkit.yaml").write_text("name: demo\ndefault_sequence: buck\n")
+    result = pytester.runpytest("tests/test_rail.py", "--collect-only")
+    out = result.stdout.str()
+    assert "sequence:" not in out
+    assert tip_lines(out) == [
+        "Running without a sequence. Available: buck — use pytest --sequence <name>"
+    ]
+
+
+def test_no_sequence_turns_default_sequence_off(pytester: pytest.Pytester) -> None:
+    write_project(pytester, TWO_STEPS)
+    (pytester.path / "testerkit.yaml").write_text("name: demo\ndefault_sequence: buck\n")
+    result = pytester.runpytest("--no-sequence", "--collect-only")
+    out = result.stdout.str()
+    assert "sequence:" not in out
+    assert len(tip_lines(out)) == 1
+
+
+def test_one_sequence_file_alone_is_not_picked(pytester: pytest.Pytester) -> None:
+    write_project(pytester, TWO_STEPS)
+    result = pytester.runpytest("--collect-only")
+    out = result.stdout.str()
+    assert "sequence:" not in out
+    assert tip_lines(out) == [
+        "Running without a sequence. Available: buck — use pytest --sequence <name>"
+    ]
+
+
+def test_tip_names_every_available_sequence(pytester: pytest.Pytester) -> None:
+    write_project(pytester, TWO_STEPS)
+    (pytester.path / "sequences" / "boost.yaml").write_text(TWO_STEPS)
+    out = pytester.runpytest("--collect-only").stdout.str()
+    assert tip_lines(out) == [
+        "Running without a sequence. Available: boost, buck — use pytest --sequence <name>"
+    ]
+
+
+def test_project_without_sequences_gets_the_short_tip_once(pytester: pytest.Pytester) -> None:
+    pytester.makeini(INI)
+    pytester.makepyfile(test_a="def test_a():\n    pass\n")
+    out = pytester.runpytest().stdout.str()
+    assert tip_lines(out) == ["Running without a sequence."]
+
+
+def test_unknown_sequence_id_lists_the_available_ones(pytester: pytest.Pytester) -> None:
+    write_project(pytester, TWO_STEPS)
+    (pytester.path / "sequences" / "boost.yaml").write_text(TWO_STEPS)
+    result = pytester.runpytest("--sequence", "nope", "--collect-only")
+    assert result.ret != 0
+    result.stderr.fnmatch_lines(
+        ["*--sequence 'nope' matches no sequence (available: boost, buck)*"]
+    )
+
+
+def test_unknown_default_sequence_is_a_config_error(pytester: pytest.Pytester) -> None:
+    write_project(pytester, TWO_STEPS)
+    (pytester.path / "testerkit.yaml").write_text("name: demo\ndefault_sequence: nope\n")
+    result = pytester.runpytest("--collect-only")
+    assert result.ret != 0
+    result.stderr.fnmatch_lines(["*default_sequence 'nope' matches no sequence (available: buck)*"])
+
+
+def test_tip_prints_once_in_a_multi_site_session(pytester: pytest.Pytester) -> None:
+    pytester.makeini(INI)
+    pytester.makepyfile(test_simple="def test_always_passes():\n    assert True\n")
+    (pytester.path / "fixture.yaml").write_text(
+        yaml.safe_dump({"sites": [{"connections": {}}, {"connections": {}}]})
+    )
+    (pytester.path / "station.yaml").write_text(
+        yaml.safe_dump({"name": "Test Station", "instruments": {}})
+    )
+    result = pytester.runpytest_subprocess(
+        "--fixture=fixture.yaml", "--station=station.yaml", "--mock-instruments", "-v"
+    )
+    assert result.ret == 0, result.stdout.str() + result.stderr.str()
+    assert "site[1]: PASS" in result.stdout.str()
+    assert tip_lines(result.stdout.str()) == ["Running without a sequence."]
+
+
+def test_paths_narrow_the_sequence_the_rest_are_recorded_not_selected(
+    pytester: pytest.Pytester,
+) -> None:
+    write_narrowable(pytester)
+    result, _, rows = run_sequence(
+        pytester, "--sequence", "buck", "tests/test_rail.py", "-rs", want=3
+    )
+    result.assert_outcomes(passed=2, skipped=1)
+    result.stdout.fnmatch_lines(["sequence:  buck   (--sequence, narrowed by tests/test_rail.py)"])
+    result.stdout.fnmatch_lines(["*not selected (narrowed by tests/test_rail.py)*"])
+    # The sequence still decides which steps exist and their order.
+    assert [(r.step_name, r.outcome) for r in rows] == [
+        ("rail_a", "passed"),
+        ("rail_b", "passed"),
+        ("other", "skipped"),
+    ]
+
+
+def test_a_path_names_one_test(pytester: pytest.Pytester) -> None:
+    write_narrowable(pytester)
+    result, _, rows = run_sequence(
+        pytester, "--sequence", "buck", "tests/test_other.py::test_other", want=3
+    )
+    result.assert_outcomes(passed=1, skipped=2)
+    assert {r.step_name: r.outcome for r in rows} == {
+        "rail_a": "skipped",
+        "rail_b": "skipped",
+        "other": "passed",
+    }
+
+
+def test_a_path_the_sequence_does_not_use_adds_no_step(pytester: pytest.Pytester) -> None:
+    write_narrowable(pytester)
+    (pytester.path / "tests" / "test_extra.py").write_text(TEST_OTHER)
+    result, _, rows = run_sequence(pytester, "--sequence", "buck", "tests/test_extra.py", want=3)
+    result.assert_outcomes(passed=0, skipped=3)
+    assert [r.step_name for r in rows] == ["rail_a", "rail_b", "other"]
+
+
+def test_k_narrows_the_sequence(pytester: pytest.Pytester) -> None:
+    write_narrowable(pytester)
+    result, _, rows = run_sequence(pytester, "--sequence", "buck", "-k", "rail_b", "-rs", want=3)
+    result.assert_outcomes(passed=1, skipped=2)
+    result.stdout.fnmatch_lines(["sequence:  buck   (--sequence, narrowed by -k rail_b)"])
+    result.stdout.fnmatch_lines(["*not selected (narrowed by -k rail_b)*"])
+    assert [(r.step_name, r.outcome) for r in rows] == [
+        ("rail_a", "skipped"),
+        ("rail_b", "passed"),
+        ("other", "skipped"),
+    ]
+
+
+def test_m_narrows_the_sequence(pytester: pytest.Pytester) -> None:
+    write_project(
+        pytester,
+        f"""
+{DEFAULTS}
+steps:
+  - name: quick
+    test: tests/test_rail.py::test_rail
+  - name: long_one
+    test: tests/test_rail.py::test_rail
+    marks:
+      - slow: null
+""",
+    )
+    result, _, rows = run_sequence(pytester, "--sequence", "buck", "-m", "slow", "-rs", want=2)
+    result.assert_outcomes(passed=1, skipped=1)
+    result.stdout.fnmatch_lines(["sequence:  buck   (--sequence, narrowed by -m slow)"])
+    result.stdout.fnmatch_lines(["*not selected (narrowed by -m slow)*"])
+    assert [(r.step_name, r.outcome) for r in rows] == [
+        ("quick", "skipped"),
+        ("long_one", "passed"),
+    ]
+
+
+def test_paths_and_k_narrow_together(pytester: pytest.Pytester) -> None:
+    write_narrowable(pytester)
+    result, _, rows = run_sequence(
+        pytester, "--sequence", "buck", "tests/test_rail.py", "-k", "rail_a", want=3
+    )
+    result.assert_outcomes(passed=1, skipped=2)
+    result.stdout.fnmatch_lines(
+        ["sequence:  buck   (--sequence, narrowed by tests/test_rail.py, -k rail_a)"]
+    )
+    assert {r.step_name: r.outcome for r in rows} == {
+        "rail_a": "passed",
+        "rail_b": "skipped",
+        "other": "skipped",
+    }
+
+
+def test_a_run_records_its_sequence_id(pytester: pytest.Pytester) -> None:
+    write_project(pytester, TWO_STEPS)
+    _, run, _ = run_sequence(pytester, "--sequence", "buck", want=2)
+    assert run.sequence_id == "buck"
+
+
+def test_a_bare_run_has_an_empty_sequence_id(pytester: pytest.Pytester) -> None:
+    write_project(pytester, TWO_STEPS, test_src=TEST_RAIL)
+    (pytester.path / "tests" / "test_rail.py").write_text(
+        textwrap.dedent(
+            """
+            def test_rail(context, measure):
+                measure("v_rail", 3.3)
+            """
+        )
+    )
+    serial = uuid.uuid4().hex
+    result = pytester.runpytest_subprocess("tests/test_rail.py", f"--uut-serial={serial}")
+    result.assert_outcomes(passed=1)
+    run, _ = read_back(serial, want=1)
+    assert run.sequence_id is None

@@ -92,6 +92,8 @@ TesterKit adds the flags below.
 | `--uut-revision` | `text` |  | UUT revision |
 | `--uut-lot-number` | `text` |  | UUT lot/batch number (mirrors TESTERKIT_UUT_LOT_NUMBER env var) |
 | `--station` | `text` |  | Station ID or YAML path. Bare id looks up ``stations/<id>.yaml``; a value with ``/`` or ``.yaml``/``.yml`` is used as an explicit path. When unset, the resolver tries hostname auto-match against stations/*.yaml ``hostname:`` fields, then falls back to ``ProjectConfig.default_station``. |
+| `--sequence` | `text` |  | Sequence id: run the steps of ``sequences/<id>.yaml``. Test paths, ``-k`` and ``-m`` narrow the run to the steps they match. |
+| `--no-sequence` | `flag` | `False` | Run without a sequence even when ``default_sequence`` is set in testerkit.yaml. |
 | `--operator` | `text` |  | Operator id (badge or login) |
 | `--data-dir` | `text` | *resolved at runtime* | Directory for Parquet results (default: platform data dir) |
 | `--mock-instruments` | `flag` | `False` | Use mock instruments instead of real hardware. Resolution: this flag > TESTERKIT_MOCK_INSTRUMENTS env var > testerkit.yaml `mock_instruments:` > false. |

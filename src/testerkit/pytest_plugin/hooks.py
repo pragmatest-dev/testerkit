@@ -11,9 +11,10 @@ defined here so the entry-point sees them.
 from __future__ import annotations
 
 import argparse
+import importlib
 import os
 import warnings
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from contextvars import Token
 from pathlib import Path
@@ -72,6 +73,7 @@ from testerkit.execution.profiles import (
     resolve_test_phase,
     validate_phase_wiring,
 )
+from testerkit.execution.sequence import effective_step
 from testerkit.execution.sidecar import load_sidecar as _load_sidecar
 from testerkit.execution.site_runner import is_worker_mode
 from testerkit.execution.vectors import Vector
@@ -80,16 +82,27 @@ from testerkit.models.names_and_units import (
     reset_project_root,
     set_project_root,
 )
-from testerkit.models.test_config import MockEntry, RetryConfig, SweepEntry, TestEntry
+from testerkit.models.test_config import (
+    MeasurementLimitConfig,
+    MockEntry,
+    PromptConfig,
+    RetryConfig,
+    SweepEntry,
+    TestEntry,
+)
 from testerkit.pytest_plugin.helpers import (
+    command_line_test_paths,
     find_fixture_file,
     find_station_file,
     join_marker_names,
     mocks_active,
+    no_sequence_tip,
     node_cls_func,
     prompt_for_serial,
     select_part,
+    select_sequence,
     select_station,
+    sequence_narrowing,
 )
 from testerkit.pytest_plugin.markers import (
     StackedMarkersError,
@@ -103,7 +116,7 @@ from testerkit.pytest_plugin.sweeps import (
     parametrize_calls_for_entry,
     sweep_to_parametrize_args,
 )
-from testerkit.store import load_fixture, station_base_chain
+from testerkit.store import load_fixture, load_sequence, load_strict, station_base_chain
 
 if TYPE_CHECKING:
     from testerkit.execution.sites import ResolvedSite
@@ -297,10 +310,13 @@ def pytest_configure(config):
     with _config_errors_as_usage():
         station_choice = select_station(config)
         part_choice = select_part(config)
+        sequence_choice = select_sequence(config)
     if station_choice is not None:
         add_selection_line("station", station_choice[0].stem, station_choice[1])
     if part_choice is not None:
         add_selection_line("part", part_choice[0].stem, part_choice[1])
+    if sequence_choice is not None:
+        _install_sequence(config, *sequence_choice)
     if station_choice is None:
         return
     station_path = station_choice[0]
@@ -375,6 +391,8 @@ def pytest_report_header(config):
 
     if not is_worker_mode():
         lines.extend(get_selection_lines())
+        if select_sequence(config) is None:
+            lines.append(no_sequence_tip(config))
 
     return lines
 
@@ -828,6 +846,13 @@ def _reorder_class_sweep_items(items: list[pytest.Item]) -> None:
         i = j
 
 
+def _step_function_name(item: pytest.Item, func: Any, fallback: str) -> str:
+    """The name a step records: a sequence step's own name, else the test function's."""
+    if isinstance(item, SequenceStepItem):
+        return item.name
+    return func.__name__ if func is not None else fallback
+
+
 def _build_collected_items(items: list[pytest.Item]) -> list[CollectedItem]:
     """Build the manifest with sequence-relative indices and planned counts.
 
@@ -850,7 +875,7 @@ def _build_collected_items(items: list[pytest.Item]) -> list[CollectedItem]:
             (
                 mod.__name__ if mod else "",
                 cls.__name__ if cls else "",
-                func.__name__ if func is not None else original,
+                _step_function_name(item, func, original),
             )
         )
 
@@ -872,7 +897,7 @@ def _build_collected_items(items: list[pytest.Item]) -> list[CollectedItem]:
         # step and the materializer's GROUP BY ``(step_path, vector_index)``
         # folds the parametrize variants onto a single step row.
         func = getattr(item, "function", None)
-        logical_name = func.__name__ if func is not None else func_name
+        logical_name = _step_function_name(item, func, func_name)
         if cls is not None:
             step_path = f"{cls.__name__}/{logical_name}"
         else:
@@ -1013,7 +1038,8 @@ def _cascade_for_item(item: pytest.Item) -> TestEntry:
 def _apply_cascade_to_items(items: list[pytest.Item]) -> None:
     """Apply sidecar + profile cascade as TesterKit + ecosystem markers per item."""
     for item in items:
-        if not isinstance(item, pytest.Function):
+        # A sequence step takes its config from the sequence file (applied at collection).
+        if not isinstance(item, pytest.Function) or isinstance(item, SequenceStepItem):
             continue
         _enforce_no_inline_stacking(item)
         apply_entry_markers(item, _cascade_for_item(item))
@@ -1169,6 +1195,18 @@ def pytest_addoption(parser):
         "resolver tries hostname auto-match against stations/*.yaml "
         "``hostname:`` fields, then falls back to "
         "``ProjectConfig.default_station``.",
+    )
+    group.addoption(
+        "--sequence",
+        default=None,
+        help="Sequence id: run the steps of ``sequences/<id>.yaml``. Test paths, "
+        "``-k`` and ``-m`` narrow the run to the steps they match.",
+    )
+    group.addoption(
+        "--no-sequence",
+        action="store_true",
+        default=False,
+        help="Run without a sequence even when ``default_sequence`` is set in testerkit.yaml.",
     )
     group.addoption("--operator", default=None, help="Operator id (badge or login)")
     group.addoption(
@@ -1568,7 +1606,7 @@ def pytest_runtest_call(item: pytest.Item) -> Iterator[None]:
 
     if logger_inst is not None:
         cls = getattr(item, "cls", None)
-        func_name = func.__name__ if func is not None else item.name
+        func_name = _step_function_name(item, func, item.name)
         # Look up pre-assigned (step_index, vector_index, inputs) from the
         # collection-time manifest so all sweep variants of the same logical
         # step share one step_index, distinguished by vector_index.
@@ -2031,3 +2069,178 @@ def _parametrize_mark_rows(mark: pytest.Mark) -> list[dict[str, Any]]:
         return parametrize_call_rows(mark.args[0], mark.args[1])
     except ValueError as exc:
         raise pytest.UsageError(str(exc)) from exc
+
+
+# --- Sequence files: one pytest item per step ---------------------------------
+
+_STEP_POSITION: pytest.StashKey[int] = pytest.StashKey()
+
+
+class SequenceStepItem(pytest.Function):
+    """One step of a sequence file, collected as its own item named after the step.
+
+    Two steps that run the same test are two items, so they record as two steps.
+    """
+
+
+def _not_selected_step(reason: str) -> Callable[[], None]:
+    """The body of a step the run narrowed away: it records as SKIPPED with *reason*."""
+
+    def step() -> None:
+        pytest.skip(reason)
+
+    return step
+
+
+def _resolve_step_test(
+    parent: pytest.Collector, config: pytest.Config, ref: str
+) -> tuple[Callable[..., Any], Path]:
+    """Resolve ``path/to/file.py::name`` or ``package.module::name`` to the function and file."""
+    target, _, name = ref.partition("::")
+    if "/" in target or target.endswith(".py"):
+        file = (config.rootpath / target).resolve()
+        if not file.is_file():
+            raise LookupError(f"no file {target}")
+        # Importing through a pytest Module keeps assertion rewriting and conftest handling.
+        module = pytest.Module.from_parent(parent, path=file).obj
+    else:
+        module = importlib.import_module(target)
+    func = getattr(module, name, None)
+    module_file = getattr(module, "__file__", None)
+    if not name or not callable(func) or module_file is None:
+        raise LookupError(f"{target} has no function {name!r}")
+    return func, Path(module_file).resolve()
+
+
+def _step_selected_by_paths(
+    config: pytest.Config, given: list[str], module_file: Path, func_name: str
+) -> bool:
+    """True when a test path (``file``, directory or ``file::name``) names the step's test."""
+    for arg in given:
+        file_part, _, name = arg.partition("::")
+        base = (Path(config.invocation_params.dir) / file_part).resolve()
+        if (module_file == base or base in module_file.parents) and name in ("", func_name):
+            return True
+    return False
+
+
+class SequenceFile(pytest.File):
+    """A ``sequences/<id>.yaml`` file collected as one item per step, in file order."""
+
+    def collect(self) -> Iterator[pytest.Item]:
+        config = self.config
+        try:
+            sequence = load_strict(load_sequence, self.path)
+            resolved: list[tuple[Any, Callable[..., Any], Path]] = []
+            for step in sequence.steps:
+                try:
+                    func, module_file = _resolve_step_test(self, config, step.test)
+                except (LookupError, ImportError) as exc:
+                    raise ConfigError(
+                        file=self.path,
+                        field=f"steps.{step.name}.test",
+                        problem=(
+                            f"step {step.name!r} runs {step.test!r}, which does not resolve ({exc})"
+                        ),
+                        fix="use `path/to/file.py::function` or `package.module::function`",
+                    ) from exc
+                resolved.append((step, func, module_file))
+        except ConfigError as exc:
+            raise pytest.UsageError(str(exc)) from exc
+
+        given = command_line_test_paths(config)
+        reason = f"not selected (narrowed by {sequence_narrowing(config)})"
+        for position, (step, func, module_file) in enumerate(resolved):
+            if given and not _step_selected_by_paths(
+                config, given, module_file, step.test.partition("::")[2]
+            ):
+                item = SequenceStepItem.from_parent(
+                    self, name=step.name, callobj=_not_selected_step(reason)
+                )
+            else:
+                item = SequenceStepItem.from_parent(self, name=step.name, callobj=func)
+                _apply_step_config(item, sequence, step)
+            item.stash[_STEP_POSITION] = position
+            yield item
+
+
+def _apply_step_config(item: SequenceStepItem, sequence: Any, step: Any) -> None:
+    """Merge the step's layers (code, sequence defaults, step) and attach them as markers."""
+    _enforce_no_inline_stacking(item)
+    code_limits: dict[str, MeasurementLimitConfig] = {}
+    code_prompts: dict[str, PromptConfig] = {}
+    for marker in item.own_markers:
+        if marker.name == "testerkit_limits":
+            for name, spec in marker.kwargs.items():
+                code_limits[name] = (
+                    spec
+                    if isinstance(spec, MeasurementLimitConfig)
+                    else MeasurementLimitConfig.model_validate(spec)
+                )
+        elif marker.name == "testerkit_prompts":
+            for name, spec in marker.kwargs.items():
+                code_prompts[name] = (
+                    spec if isinstance(spec, PromptConfig) else PromptConfig.model_validate(spec)
+                )
+    effective = effective_step(sequence, step, code_limits, code_prompts)
+    apply_entry_markers(item, effective.entry)
+    if effective.removed_limits:
+        removed = dict.fromkeys(effective.removed_limits)
+        item.add_marker(pytest.mark.testerkit_limits(**removed))
+    if effective.removed_prompts:
+        removed = dict.fromkeys(effective.removed_prompts)
+        item.add_marker(pytest.mark.testerkit_prompts(**removed))
+
+
+def pytest_collect_file(file_path: Path, parent: pytest.Collector) -> SequenceFile | None:
+    """Collect the selected sequence's file as a :class:`SequenceFile`."""
+    choice = select_sequence(parent.config)
+    if choice is not None and file_path.resolve() == choice[0].resolve():
+        return SequenceFile.from_parent(parent, path=file_path)
+    return None
+
+
+class _SequenceNarrowing:
+    """Keeps steps that ``-k`` / ``-m`` narrowed away in the run, as SKIPPED (Y137, Y138).
+
+    pytest drops deselected items; the sequence still decides which steps exist, so
+    each dropped step comes back as a step whose body skips with the reason.
+    """
+
+    def __init__(self) -> None:
+        self._deselected: list[SequenceStepItem] = []
+
+    def pytest_deselected(self, items: list[pytest.Item]) -> None:
+        self._deselected.extend(i for i in items if isinstance(i, SequenceStepItem))
+
+    @pytest.hookimpl(trylast=True)
+    def pytest_collection_modifyitems(
+        self, config: pytest.Config, items: list[pytest.Item]
+    ) -> None:
+        if not self._deselected:
+            return
+        reason = f"not selected (narrowed by {sequence_narrowing(config)})"
+        restored: list[pytest.Item] = []
+        for old in self._deselected:
+            sequence_file = old.getparent(SequenceFile)
+            assert sequence_file is not None
+            new = SequenceStepItem.from_parent(
+                sequence_file, name=old.name, callobj=_not_selected_step(reason)
+            )
+            new.stash[_STEP_POSITION] = old.stash[_STEP_POSITION]
+            restored.append(new)
+        self._deselected.clear()
+        items[:] = sorted([*items, *restored], key=lambda i: i.stash[_STEP_POSITION])
+        # The manifest must list the restored steps; rebuild it after the early snapshot.
+        set_collected_items(_build_collected_items(items))
+
+
+def _install_sequence(config: pytest.Config, path: Path, why: str) -> None:
+    """Run the chosen sequence: show the choice, collect only its file, keep narrowed steps."""
+    narrowing = sequence_narrowing(config)
+    add_selection_line(
+        "sequence", path.stem, f"{why}, narrowed by {narrowing}" if narrowing else why
+    )
+    # Test paths narrow the sequence; they never decide what is collected.
+    config.args = [str(path)]
+    config.pluginmanager.register(_SequenceNarrowing(), "testerkit-sequence-narrowing")

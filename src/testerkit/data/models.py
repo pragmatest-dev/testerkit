@@ -488,6 +488,7 @@ class TestRun(BaseModel):
 
     # Phase / profile traceability
     test_phase: str | None = None
+    sequence_id: str | None = None  # the sequence the run followed; None on a bare run
     profile: str | None = None  # active --test-profile name, if any
     # Raw CLI facet values used to select the profile; combined with git SHA
     # this is the minimum reproducibility payload for the run.

@@ -233,7 +233,10 @@ def _testerkit_push_limits(
             if marker.name != "testerkit_limits":
                 continue
             for name, spec in marker.kwargs.items():
-                if isinstance(spec, MeasurementLimitConfig):
+                if spec is None:
+                    # A sequence layer removed this limit (``name: null``).
+                    merged.pop(name, None)
+                elif isinstance(spec, MeasurementLimitConfig):
                     merged[name] = spec
                 else:
                     # Inline decorator passed a raw dict — Pydantic validates.

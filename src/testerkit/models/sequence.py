@@ -112,12 +112,13 @@ class SequenceStep(BaseModel):
 
     name: str
     test: str
-    limits: dict[str, MeasurementLimitConfig] = Field(default_factory=dict)
+    # ``name: null`` removes an entry inherited from the sequence or the test's code (Y79).
+    limits: dict[str, MeasurementLimitConfig | None] = Field(default_factory=dict)
     params: dict[str, Any] = Field(default_factory=dict)
     sweeps: list[SweepEntry] = Field(default_factory=list)
     mocks: list[MockEntry] = Field(default_factory=list)
     retry: RetryConfig | None = None
-    prompts: dict[str, PromptConfig] = Field(default_factory=dict)
+    prompts: dict[str, PromptConfig | None] = Field(default_factory=dict)
     characteristics: list[str] = Field(default_factory=list)
     connections: list[str] | dict[str, Any] | None = None
     requires: list[str] = Field(default_factory=list)
@@ -157,9 +158,9 @@ class SequenceConfig(BaseModel):
     id: SkipJsonSchema[str] = Field(exclude=True)
     params: dict[str, Any] = Field(default_factory=dict)
     sweeps: list[SweepEntry] = Field(default_factory=list)
-    limits: dict[str, MeasurementLimitConfig] = Field(default_factory=dict)
+    limits: dict[str, MeasurementLimitConfig | None] = Field(default_factory=dict)
     retry: RetryConfig | None = None
-    prompts: dict[str, PromptConfig] = Field(default_factory=dict)
+    prompts: dict[str, PromptConfig | None] = Field(default_factory=dict)
     mocks: list[MockEntry] = Field(default_factory=list)
     marks: list[dict[str, Any]] = Field(default_factory=list)
     auto_answers: dict[str, Any] = Field(default_factory=dict)

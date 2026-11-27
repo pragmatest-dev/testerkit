@@ -81,6 +81,9 @@ from testerkit.pytest_plugin.helpers import (
     mocks_active as _mocks_active,
 )
 from testerkit.pytest_plugin.helpers import (
+    resolve_sequence_id as _resolve_sequence_id,
+)
+from testerkit.pytest_plugin.helpers import (
     resolve_station_id as _resolve_station_id,
 )
 from testerkit.pytest_plugin.helpers import (
@@ -94,6 +97,7 @@ from testerkit.pytest_plugin.hooks import (
     _close_open_class_container,
     pytest_addoption,
     pytest_assertion_pass,
+    pytest_collect_file,
     pytest_collection_modifyitems,
     pytest_configure,
     pytest_generate_tests,
@@ -119,6 +123,7 @@ from testerkit.pytest_plugin.hooks import (
 __all__ = [
     "pytest_addoption",
     "pytest_assertion_pass",
+    "pytest_collect_file",
     "pytest_collection_modifyitems",
     "pytest_configure",
     "pytest_generate_tests",
@@ -172,6 +177,7 @@ def _build_run_metadata(request: pytest.FixtureRequest) -> dict[str, Any]:
         project_dir=request.config.rootpath,
         data_dir=request.config.getoption("--data-dir"),
         test_phase=resolve_test_phase(requested_phase, mocks_active=_mocks_active(request.config)),
+        sequence_id=_resolve_sequence_id(request.config),
         profile_name=request.config.getoption("--test-profile", default=None),
         profile_facets=dict(get_active_facets()),
         session_inputs=dict(get_session_inputs()),
@@ -217,6 +223,7 @@ def _emit_run_start_events(run_scope: RunScope) -> None:
             operator_name=run_scope.test_run.operator_name,
             fixture_definition=run_scope.test_run.fixture_definition,
             test_phase=run_scope.test_run.test_phase,
+            sequence_id=run_scope.test_run.sequence_id,
             profile_id=get_active_profile_name(),
             project_name=run_scope.test_run.project_name,
             git_commit=run_scope.test_run.git_commit,
@@ -1148,9 +1155,15 @@ def prompt(request: pytest.FixtureRequest) -> Callable[..., Any]:
             if marker.name != "testerkit_prompts":
                 continue
             for key, entry in marker.kwargs.items():
-                merged[key] = (
-                    entry if isinstance(entry, PromptConfig) else PromptConfig.model_validate(entry)
-                )
+                if entry is None:
+                    # A sequence layer removed this prompt (``name: null``).
+                    merged.pop(key, None)
+                else:
+                    merged[key] = (
+                        entry
+                        if isinstance(entry, PromptConfig)
+                        else PromptConfig.model_validate(entry)
+                    )
 
     def _ask(key: str | None = None) -> Any:
         if key is None:

@@ -274,6 +274,113 @@ def _choose_part(config) -> tuple[Path, str] | None:
     )
 
 
+_SEQUENCE_CHOICE_KEY: pytest.StashKey[tuple[Path, str] | None] = pytest.StashKey()
+
+
+def _sequence_files(config) -> list[Path]:
+    """Every sequence file under the project's search roots, each file once."""
+    files: list[Path] = []
+    seen: set[Path] = set()
+    for root in config_search_roots(config):
+        for yaml_path in kind_yaml_files(root / "sequences"):
+            resolved = yaml_path.resolve()
+            if resolved not in seen:
+                seen.add(resolved)
+                files.append(yaml_path)
+    return files
+
+
+def sequence_ids(config) -> list[str]:
+    """The ids (file names) of the project's sequence files."""
+    return [path.stem for path in _sequence_files(config)]
+
+
+def command_line_test_paths(config) -> list[str]:
+    """The test paths given on the command line; empty when none were given."""
+    return list(config.getoption("file_or_dir") or [])
+
+
+def select_sequence(config) -> tuple[Path, str] | None:
+    """The sequence file and why it was chosen, or ``None`` when the run has no sequence.
+
+    The choice is made on the first call and kept on ``config.stash``, so the header,
+    the collection and the run metadata read the same answer.
+
+    Order (first match wins), Y96 / Y119:
+
+    1. ``--sequence <id>`` — an id names ``sequences/<id>.yaml``.
+    2. ``ProjectConfig.default_sequence`` when the command line has no test paths
+       and ``--no-sequence`` is not given.
+    3. No sequence. One sequence file alone is never picked.
+
+    An unknown id is a :class:`ConfigError` listing the available ids. The second
+    item is the reason: ``--sequence`` or ``default_sequence``.
+    """
+    stash = getattr(config, "stash", None)
+    if stash is not None and _SEQUENCE_CHOICE_KEY in stash:
+        return stash[_SEQUENCE_CHOICE_KEY]
+    choice = _choose_sequence(config)
+    if stash is not None:
+        stash[_SEQUENCE_CHOICE_KEY] = choice
+    return choice
+
+
+def _choose_sequence(config) -> tuple[Path, str] | None:
+    sequence_id = config.getoption("--sequence")
+    if sequence_id:
+        return _sequence_file(config, "--sequence", sequence_id), "--sequence"
+    if config.getoption("--no-sequence"):
+        return None
+    default = load_project_defaults().default_sequence
+    if default and not command_line_test_paths(config):
+        return _sequence_file(config, "default_sequence", default), "default_sequence"
+    return None
+
+
+def _sequence_file(config, selector: str, sequence_id: str) -> Path:
+    path = find_yaml_in_subdir(config, "sequences", f"{sequence_id}.yaml")
+    if path is not None:
+        return path
+    found = ", ".join(sequence_ids(config))
+    raise ConfigError(
+        field=selector,
+        problem=(
+            f"{selector} {sequence_id!r} matches no sequence "
+            f"({'available: ' + found if found else 'no sequence files found'})"
+        ),
+        fix=f"name an existing sequence, or add sequences/{sequence_id}.yaml",
+    )
+
+
+def resolve_sequence_id(config) -> str | None:
+    """The id of the chosen sequence (the file name), or ``None`` on a bare run."""
+    choice = select_sequence(config)
+    return choice[0].stem if choice is not None else None
+
+
+def sequence_narrowing(config) -> str | None:
+    """What narrows the chosen sequence (test paths, ``-k``, ``-m``); ``None`` if nothing does."""
+    parts: list[str] = []
+    paths = command_line_test_paths(config)
+    if paths:
+        parts.append(" ".join(paths))
+    keyword = config.getoption("keyword")
+    if keyword:
+        parts.append(f"-k {keyword}")
+    markexpr = config.getoption("markexpr")
+    if markexpr:
+        parts.append(f"-m {markexpr}")
+    return ", ".join(parts) or None
+
+
+def no_sequence_tip(config) -> str:
+    """The one tip line printed when the run has no sequence."""
+    ids = sequence_ids(config)
+    if not ids:
+        return "Running without a sequence."
+    return f"Running without a sequence. Available: {', '.join(ids)} — use pytest --sequence <name>"
+
+
 def find_station_file(config) -> Path | None:
     """Return the station file :func:`select_station` chooses, or ``None``."""
     choice = select_station(config)

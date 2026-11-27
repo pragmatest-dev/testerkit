@@ -68,7 +68,12 @@ class TestSelectionLinesInHeader:
             monkeypatch.delenv("_TESTERKIT_SITE_INDEX", raising=False)
         clear_selection_lines()
         add_selection_line("station", "bench_01", "--station")
-        config = SimpleNamespace(getoption=lambda name, default=None: default)
+        config = SimpleNamespace(
+            stash=pytest.Stash(),
+            getoption=lambda name, default=None: default,
+            rootpath=tmp_path,
+            invocation_params=SimpleNamespace(dir=tmp_path),
+        )
         try:
             return pytest_report_header(config)
         finally:

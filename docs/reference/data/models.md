@@ -304,6 +304,7 @@ Schema for testerkit.yaml project config files — all fields at root.
 | `stream` | `StreamTuning` | *via* `StreamTuning()` |
 | `default_station` | `str \| None` | `None` |
 | `default_fixture` | `str \| None` | `None` |
+| `default_sequence` | `str \| None` | `None` |
 | `default_profile` | `str \| None` | `None` |
 | `mock_instruments` | `bool` | `False` |
 | `profiles` | `dict[str, ProfileConfig]` | `{}` |
@@ -1117,6 +1118,7 @@ A complete test run with steps and measurements.
 | `machine_id` | `str \| None` | `None` |
 | `fixture_definition` | `str \| None` | `None` |
 | `test_phase` | `str \| None` | `None` |
+| `sequence_id` | `str \| None` | `None` |
 | `profile` | `str \| None` | `None` |
 | `profile_facets` | `dict[str, str]` | `{}` |
 | `session_inputs` | `dict[str, str]` | `{}` |
