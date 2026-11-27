@@ -56,18 +56,18 @@ characteristics:
     unit: V
 ```
 
-**Station provides capabilities** (excerpt — `instruments:` only; the station file also needs `name:`, and each instrument also needs one of `mock: true`, `resource:` or `driver:` besides `type:` and `catalog_ref:`). `catalog_ref` points at an instrument definition — `instruments/*.yaml` — that declares this instrument model's full capability shape. See [reference/catalog-schema](../reference/catalog/schema.md).
+**Station provides capabilities** (excerpt — `instruments:` only; the station file also needs `name:`, and each instrument also needs one of `mock: true`, `resource_name:` or `driver:` besides `type:` and `definition:`). `definition` points at an instrument definition — `instruments/*.yaml` — that declares this instrument model's full capability shape. See [reference/catalog-schema](../reference/catalog/schema.md).
 ```yaml
 # stations/bench_1.yaml (excerpt)
 instruments:
   psu:
     type: psu             # Provides dc_voltage OUTPUT
     mock: true
-    catalog_ref: generic_psu
+    definition: generic_psu
   dmm:
     type: dmm             # Provides dc_voltage INPUT
     mock: true
-    catalog_ref: generic_dmm
+    definition: generic_dmm
 ```
 
 **Match result:** bench_1 CAN test power_board ✓ (`input_voltage` is sourced by the PSU; `output_voltage` is measured by the PSU's voltage readback, the first instrument that fits, not the DMM)
@@ -162,7 +162,7 @@ instruments:
   dmm:
     type: dmm
     mock: true
-    catalog_ref: generic_dmm
+    definition: generic_dmm
 ```
 
 ```yaml
@@ -172,11 +172,11 @@ instruments:
   dmm:
     type: dmm
     mock: true
-    catalog_ref: generic_dmm
+    definition: generic_dmm
   scope:
     type: scope
     mock: true
-    catalog_ref: generic_oscilloscope
+    definition: generic_oscilloscope
 ```
 
 `generic_dmm` and `generic_oscilloscope` ship with TesterKit. The DMM measures `dc_voltage`; the scope captures `waveform`; nothing in Station A captures `waveform`.

@@ -24,7 +24,7 @@ description: >-
   Two-UUT parallel fixture — left/right sites share the bench's psu
   and dmm but land on different instrument channels.
 part_id: dual_rail_uut
-station_types: [bench]
+stations: [bench_dual]
 sites:
   - name: left
     connections:
@@ -60,7 +60,7 @@ sites:
         net: VIN_5V
 ```
 
-`left` is `site_index 0`, `right` is `site_index 1` — list position, not an authored field. Both sites route to the same instrument roles (`dmm`, `psu`) on the station, but each lands on its own `instrument_channel` — `left` on channel `"1"`, `right` on channel `"2"`. That's the whole trick: one physical DMM, one physical PSU, two UUT positions, no collision.
+`stations: [bench_dual]` lists the station definitions this fixture accepts; a run on any other station stops before the first test. `left` is `site_index 0`, `right` is `site_index 1` — list position, not an authored field. Both sites route to the same instrument roles (`dmm`, `psu`) on the station, but each lands on its own `instrument_channel` — `left` on channel `"1"`, `right` on channel `"2"`. That's the whole trick: one physical DMM, one physical PSU, two UUT positions, no collision.
 
 Two or more sites makes this fixture **multi-site**, which is what fans a bare `pytest` invocation into parallel execution. One site is just the single-UUT case you already know — `connections:` directly on the fixture is shorthand for one unnamed site. For the full field-by-field schema, see [Fixture YAML reference](../reference/configuration.md#fixture-yaml); for the design rationale behind sites and shared instruments, see [Fixtures → Multi-UUT scaling](../concepts/configuration/fixtures.md#multi-uut-scaling-sites-shared-instruments-switching).
 
@@ -71,12 +71,11 @@ The station YAML declares `psu` and `dmm` exactly as a single-UUT bench would �
 ```yaml
 # stations/bench_dual.yaml
 name: Dual-Site Bench
-station_type: bench
 instruments:
   psu:
     type: psu
     driver: drivers.PSU
-    resource: TCPIP::192.168.1.101::INSTR
+    resource_name: TCPIP::192.168.1.101::INSTR
     mock_config:
       set_voltage: 5.0
       set_current: 0.5
@@ -85,7 +84,7 @@ instruments:
   dmm:
     type: dmm
     driver: drivers.DMM
-    resource: TCPIP::192.168.1.102::INSTR
+    resource_name: TCPIP::192.168.1.102::INSTR
     mock_config:
       measure_dc_voltage: 3.3
       measure_dc_current: 0.042

@@ -492,11 +492,6 @@ _CONFIG_FILES: list[tuple[str, str, str]] = [
         "Concrete station deployment — instruments, drivers, resources.",
     ),
     (
-        "`stations/types/<id>.yaml`",
-        "testerkit.models.station.StationType",
-        "Abstract station-type template — required roles, capabilities.",
-    ),
-    (
         "`fixtures/<id>.yaml`",
         "testerkit.models.test_config.FixtureDefinition",
         "UUT-pin ↔ instrument-channel routing (single-UUT) or per-site routing (multi-UUT).",

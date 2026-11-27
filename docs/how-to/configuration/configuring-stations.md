@@ -13,11 +13,11 @@ instruments:
   dmm:
     type: dmm
     driver: pymeasure.instruments.keysight.Keysight34461A
-    resource: "TCPIP::192.168.1.100::INSTR"
+    resource_name: "TCPIP::192.168.1.100::INSTR"
   psu:
     type: psu
     driver: pymeasure.instruments.keysight.KeysightE36312A
-    resource: "GPIB0::5::INSTR"
+    resource_name: "GPIB0::5::INSTR"
 ```
 
 ## Station Fields
@@ -25,13 +25,14 @@ instruments:
 | Field | Required | Description |
 |-------|----------|-------------|
 | `name` | Yes | Display name |
-| `station_type` | No | Name of the station-type file this station implements; the session checks that the station's instruments cover the type's required roles |
+| `base` | No | The name of another station definition this one builds on; see [Variants with `base:`](#variants-with-base) |
 | `hostname` | No | Hostname of the bench machine; on a matching machine the station is selected without `--station` |
 | `instruments` | No | Instrument roles for this station; see [Instrument Fields](#instrument-fields) |
 | `location` | No | Physical location |
 | `timezone` | No | Standard IANA zone name of the station's site (`Region/City`), for example `America/Los_Angeles`. It decides each run's [station day](../../reference/operator-ui/measurements.md#station-days). See [Setting the station's time zone](#setting-the-stations-time-zone) |
 | `description` | No | Description |
-| `supported_phases` | No | Documents which phases this bench is set up for — shown in the stations UI |
+
+The file name is the station's id (`bench_1.yaml` is `bench_1`); the file has no `id:` key.
 
 ## Setting the station's time zone
 
@@ -65,10 +66,10 @@ Per [`StationInstrumentConfig`](../../reference/data/models.md):
 | Field | Required | Description |
 |-------|----------|-------------|
 | `type` | Yes | Instrument type (dmm, psu, etc.) |
-| `driver` | At least one of driver/resource (unless `mock: true`) | The driver to load, written `package.module.DriverName` (e.g. `pymeasure.instruments.keysight.Keysight34461A`) |
-| `resource` | At least one of driver/resource (unless `mock: true`) | VISA address or connection string |
-| `catalog_ref` | No | ID of a catalog entry that declares this instrument's capabilities |
-| `channels` | No | Named channel aliases (`dict[str, str]`) |
+| `driver` | At least one of `driver` / `resource_name` (unless `mock: true`) | The driver to load, written `package.module.DriverName` (e.g. `pymeasure.instruments.keysight.Keysight34461A`) |
+| `resource_name` | At least one of `driver` / `resource_name` (unless `mock: true`) | VISA address or connection string; passed to the driver class as its first argument |
+| `definition` | No | Name of the catalog entry for this instrument model; capability matching reads it |
+| `serial_number` | No | Serial number of the unit this role is meant to hold. Stored; not yet compared with the instrument's reply |
 | `description` | No | Human-readable description |
 | `mock` | No | Always mock this instrument (even without `--mock-instruments`). Default `false` |
 | `mock_config` | No | Return values when running in mock mode |
@@ -91,30 +92,30 @@ The fixtures are session-scoped — TesterKit connects each instrument once and 
 ### TCP/IP (LAN)
 
 ```yaml
-resource: "TCPIP::192.168.1.100::INSTR"
-# With port:  resource: "TCPIP::192.168.1.100::5025::SOCKET"
-# DNS name:   resource: "TCPIP::dmm.lab.local::INSTR"
+resource_name: "TCPIP::192.168.1.100::INSTR"
+# With port:  resource_name: "TCPIP::192.168.1.100::5025::SOCKET"
+# DNS name:   resource_name: "TCPIP::dmm.lab.local::INSTR"
 ```
 
 ### GPIB
 
 ```yaml
-resource: "GPIB0::5::INSTR"   # Board 0, address 5
-# Board 1, address 12:  resource: "GPIB1::12::INSTR"
+resource_name: "GPIB0::5::INSTR"   # Board 0, address 5
+# Board 1, address 12:  resource_name: "GPIB1::12::INSTR"
 ```
 
 ### USB
 
 ```yaml
-resource: "USB0::0x2A8D::0x0101::MY12345::INSTR"
+resource_name: "USB0::0x2A8D::0x0101::MY12345::INSTR"
 # Format: USB{board}::{vendor}::{part}::{serial}::INSTR
 ```
 
 ### Serial
 
 ```yaml
-resource: "ASRL/dev/ttyUSB0::INSTR"  # Linux
-# Windows:  resource: "ASRLCOM3::INSTR"
+resource_name: "ASRL/dev/ttyUSB0::INSTR"  # Linux
+# Windows:  resource_name: "ASRLCOM3::INSTR"
 ```
 
 ## Mock Mode Configuration
@@ -126,7 +127,7 @@ instruments:
   dmm:
     type: dmm
     driver: pymeasure.instruments.keysight.Keysight34461A
-    resource: "TCPIP::192.168.1.100::INSTR"
+    resource_name: "TCPIP::192.168.1.100::INSTR"
     mock_config:
       measure_dc_voltage: 3.31
       measure_current: 0.1
@@ -141,62 +142,38 @@ pytest tests/ --station=stations/bench_1.yaml --mock-instruments --uut-serial=SI
 
 The `--mock-instruments` flag uses mock instruments instead of real hardware. Mock values come from `mock_config` in the station, or can be overridden per-test in the sidecar YAML next to your test file (`tests/test_*.yaml`).
 
-## Station Types
+## Variants with `base:`
 
-A station type is a template — one YAML file per type under `stations/types/<id>.yaml`. It declares the instrument roles (and their `type:` and `driver:`) every station of that type must provide, plus the catalog capability ids the type advertises:
-
-```yaml
-# stations/types/voltage_tester.yaml
-id: voltage_tester
-description: "Basic voltage testing station"
-instruments:
-  dmm:
-    type: dmm
-    driver: pymeasure.instruments.keysight.Keysight34461A
-  psu:
-    type: psu
-    driver: pymeasure.instruments.keysight.KeysightE36312A
-capabilities:
-  - keysight.34461a.dc_voltage
-  - keysight.e36312a.dc_source
-```
-
-```yaml
-# stations/types/full_test.yaml
-id: full_test
-description: "Complete test station"
-instruments:
-  dmm:
-    type: dmm
-    driver: pymeasure.instruments.keysight.Keysight34461A
-  psu:
-    type: psu
-    driver: pymeasure.instruments.keysight.KeysightE36312A
-  scope:
-    type: scope
-    driver: drivers.scope.MyScope
-```
-
-There is no `required:` field on an instrument entry — every role listed under `instruments:` is required, and any role not listed is omitted by definition. `capabilities:` is a list of catalog capability ids (strings), not inline capability dicts.
-
-Reference in station instances:
+Two benches that differ in one instrument share a file. The second names the first with `base:` and writes only what changes:
 
 ```yaml
 # stations/bench_1.yaml
 name: "Production Bench 1"
-station_type: voltage_tester
 location: "Lab A"
-
 instruments:
   dmm:
     type: dmm
     driver: pymeasure.instruments.keysight.Keysight34461A
-    resource: "TCPIP::192.168.1.100::INSTR"
+    resource_name: "TCPIP::192.168.1.100::INSTR"
   psu:
     type: psu
     driver: pymeasure.instruments.keysight.KeysightE36312A
-    resource: "GPIB0::5::INSTR"
+    resource_name: "GPIB0::5::INSTR"
 ```
+
+```yaml
+# stations/bench_2.yaml
+name: "Production Bench 2"
+base: bench_1
+location: "Lab B"
+instruments:
+  dmm:
+    type: dmm
+    driver: pymeasure.instruments.keysight.Keysight34461A
+    resource_name: "TCPIP::192.168.1.120::INSTR"
+```
+
+`bench_2` has `bench_1`'s `psu` and its own `dmm` at a different address. A role with the same name replaces the inherited role whole; `psu: null` removes it. Check the result with `testerkit station show bench_2`. A base file counts as a station definition when TesterKit picks the station, so a project with `bench_1` and `bench_2` needs `--station` or `default_station`; see [How one station is chosen](../../concepts/configuration/stations.md#how-one-station-is-chosen).
 
 ## Multiple Stations
 
@@ -207,18 +184,15 @@ instruments:
 name: "Production Bench 1"
 location: "Production Floor, Bay 1"
 
-supported_phases:
-  - production
-
 instruments:
   dmm:
     type: dmm
     driver: pymeasure.instruments.keysight.Keysight34461A
-    resource: "TCPIP::192.168.10.101::INSTR"
+    resource_name: "TCPIP::192.168.10.101::INSTR"
   psu:
     type: psu
     driver: pymeasure.instruments.keysight.KeysightE36312A
-    resource: "TCPIP::192.168.10.102::INSTR"
+    resource_name: "TCPIP::192.168.10.102::INSTR"
 ```
 
 ### Development Lab
@@ -228,23 +202,19 @@ instruments:
 name: "Development Bench"
 location: "R&D Lab"
 
-supported_phases:
-  - development
-  - debug
-
 instruments:
   dmm:
     type: dmm
     driver: pymeasure.instruments.keysight.Keysight34461A
-    resource: "USB0::0x2A8D::0x0101::MY12345::INSTR"
+    resource_name: "USB0::0x2A8D::0x0101::MY12345::INSTR"
   psu:
     type: psu
     driver: pymeasure.instruments.keysight.KeysightE36312A
-    resource: "GPIB0::5::INSTR"
+    resource_name: "GPIB0::5::INSTR"
   scope:
     type: scope
     driver: drivers.scope.MyScope
-    resource: "TCPIP::192.168.1.200::INSTR"
+    resource_name: "TCPIP::192.168.1.200::INSTR"
 ```
 
 ### CI/CD
@@ -259,14 +229,14 @@ instruments:
   dmm:
     type: dmm
     mock: true
-    catalog_ref: generic_dmm
+    definition: generic_dmm
     mock_config:
       measure_dc_voltage: 3.31
       measure_current: 0.1
   psu:
     type: psu
     mock: true
-    catalog_ref: generic_psu
+    definition: generic_psu
     mock_config:
       measure_voltage: 5.0
 ```
@@ -291,30 +261,13 @@ See [Fixtures](../../concepts/configuration/fixtures.md) for the pin-to-instrume
 
 ## Capability Declarations
 
-A station instance (`stations/<id>.yaml`) does not carry a `capabilities:` field — capabilities are derived from each instrument's catalog entry when the station loads. See [Capabilities](../../concepts/configuration/capabilities.md) for how capability matching works.
-
-If you want to advertise a fixed capability set as part of a *type* (so concrete stations of that type are guaranteed to provide it), declare it on the **station type**, not on the instance, as a list of catalog capability ids:
-
-```yaml
-# stations/types/voltage_bench.yaml
-id: voltage_bench
-description: "Generic DC + AC voltage bench"
-instruments:
-  dmm:
-    type: dmm
-    driver: pymeasure.instruments.keysight.Keysight34461A
-  psu:
-    type: psu
-    driver: pymeasure.instruments.keysight.KeysightE36312A
-capabilities:
-  - keysight.34461a.dc_voltage
-  - keysight.34461a.ac_voltage
-  - keysight.e36312a.dc_source
-```
+A station file has no `capabilities:` key. What a station can measure or source comes from each role's `definition:` — the catalog entry for that instrument model. See [Capabilities](../../concepts/configuration/capabilities.md) for how capability matching works.
 
 To customize the capabilities a specific instrument provides, edit that instrument's catalog YAML (`instruments/<vendor>/<model>.yaml`) — not the station file.
 
 ## Validation
+
+`testerkit station list` names every station definition in the project; `testerkit station show <id>` prints one with `base:` resolved. A file that fails to load is reported with its file and key.
 
 To validate a station file before a run, point pytest at it — a bad config fails fast:
 
@@ -332,7 +285,7 @@ When a multi-UUT fixture runs sites in parallel and more than one site uses the 
 
 1. **Use descriptive station IDs** — `prod_bench_1` not `station1`
 2. **Include location** — Helps operators find equipment
-3. **Document supported phases** — `supported_phases:` records which phases this bench is set up for; it is shown in the stations UI
+3. **Share with `base:`** — a bench that differs from another in a few instruments names it with `base:` and lists only the differences
 4. **Create a CI station** — Fully mocked for automated tests; keep one `stations/ci_station.yaml` with `mock: true` on every instrument
 5. **Version control** — Track station YAML changes alongside test code
 
@@ -347,7 +300,7 @@ instruments:
   dmm:
     type: dmm
     driver: pymeasure.instruments.keysight.Keysight34461A
-    resource: "USB0::0x2A8D::0x0101::MY12345::INSTR"
+    resource_name: "USB0::0x2A8D::0x0101::MY12345::INSTR"
 ```
 
 ### Full Production
@@ -360,23 +313,23 @@ instruments:
   dmm_1:
     type: dmm
     driver: pymeasure.instruments.keysight.Keysight34461A
-    resource: "TCPIP::192.168.1.101::INSTR"
+    resource_name: "TCPIP::192.168.1.101::INSTR"
   dmm_2:
     type: dmm
     driver: pymeasure.instruments.keysight.Keysight34461A
-    resource: "TCPIP::192.168.1.102::INSTR"
+    resource_name: "TCPIP::192.168.1.102::INSTR"
   psu:
     type: psu
     driver: pymeasure.instruments.keysight.KeysightE36312A
-    resource: "TCPIP::192.168.1.103::INSTR"
+    resource_name: "TCPIP::192.168.1.103::INSTR"
   eload:
     type: eload
     driver: drivers.eload.MyELoad
-    resource: "TCPIP::192.168.1.104::INSTR"
+    resource_name: "TCPIP::192.168.1.104::INSTR"
   scope:
     type: scope
     driver: drivers.scope.MyScope
-    resource: "TCPIP::192.168.1.105::INSTR"
+    resource_name: "TCPIP::192.168.1.105::INSTR"
 ```
 
 ## Next Steps

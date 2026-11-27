@@ -11,7 +11,6 @@ For the full field-by-field reference of each model, see [models.md](data/models
 |---|---|---|
 | `testerkit.yaml` | [`ProjectConfig`](data/models.md#model-projectconfig) | Project root — names, defaults, profiles, multi-site knobs. |
 | `stations/<id>.yaml` | [`StationDefinition`](data/models.md#model-stationdefinition) | Concrete station deployment — instruments, drivers, resources. |
-| `stations/types/<id>.yaml` | [`StationType`](data/models.md#model-stationtype) | Abstract station-type template — required roles, capabilities. |
 | `fixtures/<id>.yaml` | [`FixtureDefinition`](data/models.md#model-fixturedefinition) | UUT-pin ↔ instrument-channel routing (single-UUT) or per-site routing (multi-UUT). |
 | `parts/<id>.yaml` | [`PartDefinition`](data/models.md#model-partdefinition) | Part specification — pins, signal groups, characteristics. |
 | `tests/test_<name>.yaml` | [`SidecarConfig`](data/models.md#model-sidecarconfig) | Sidecar test config co-located with `tests/test_<name>.py` — sweeps, limits, mocks, retry, prompts. |
@@ -63,7 +62,7 @@ profiles:
     description: "85 °C soak + adjacent retry on flaky thermal probe"
     facets: {phase: thermal, lab: bench_a}    # dimension-tagged for filtering
     extends: production                       # parent profile — last-wins merge
-    station_type: thermal_bench               # bind to a StationType (resolver verifies)
+    stations: [thermal_bench]                 # station definitions this profile accepts; the selected station must be listed
     fixture: thermal_fixture_v2               # bind to a Fixture (CLI --fixture wins)
     runner:
       markexpr: "thermal"
@@ -86,21 +85,19 @@ Concrete station deployment. Validated by [`StationDefinition`](data/models.md#m
 
 ```yaml
 name: "Bench 1"                   # required — display name
-station_type: thermal_bench       # optional — names a StationType template (resolver cross-checks)
+base: bench_01                    # optional — another station definition this one builds on
 hostname: bench-01.lab            # optional — auto-matches socket.gethostname() at session start
 location: "Lab 3, Rack B"
 timezone: America/Denver          # optional — IANA zone of the site; new runs take their UTC offset from it instead of the machine's clock (see Operator UI → Measurements, station days)
 description: "RF + thermal characterization bench"
-supported_phases: [validation, production]
 
-instruments:                      # dict[role, StationInstrumentConfig]
+instruments:                      # dict[role, StationInstrumentConfig]; the key is the role name
   dmm:
-    type: dmm                     # required — instrument-type (canonical or alias)
-    driver: pymeasure.instruments.keysight.KeysightDMM34465A
-    resource: "TCPIP0::192.168.1.50::INSTR"
-    catalog_ref: keysight_34465a  # optional — instrument definition id (resolves channels/capabilities)
-    channels:                     # optional — dict[str, str]; resolved from catalog if omitted
-      voltage: "1"
+    type: dmm                     # required — what kind of instrument fills the role
+    driver: pymeasure.instruments.keysight.Keysight34461A
+    resource_name: "TCPIP0::192.168.1.50::INSTR"   # passed to the driver class as its first argument
+    definition: keysight_34461a   # optional — catalog entry for this instrument model
+    serial_number: "MY12345678"   # optional — the unit this role is meant to hold (stored, not yet checked)
     mock: false                   # true = substitute a mock returning mock_config values for the real driver
     mock_config:                  # keys are driver METHOD NAMES (not signal names)
       measure_dc_voltage: 3.31
@@ -110,38 +107,14 @@ instruments:                      # dict[role, StationInstrumentConfig]
   psu:
     type: psu
     driver: pymeasure.instruments.rigol.RigolDP832
-    resource: "USB0::0x1AB1::0x0E11::DP8B240500001::INSTR"
+    resource_name: "USB0::0x1AB1::0x0E11::DP8B240500001::INSTR"
 ```
 
-- `instruments.<role>.channels` is `dict[str, str]`, not a list.
+- `base:` merges roles by name: a role the variant writes replaces the inherited one whole, a new name adds one, `<role>: null` removes one. See [Stations](../concepts/configuration/stations.md#one-station-several-variants) and [Configuring stations](../how-to/configuration/configuring-stations.md#variants-with-base).
 - `mock_config` keys are driver method names (`measure_dc_voltage`, `set_voltage`), not signal names. See [how-to/mock-mode.md](../how-to/configuration/mock-mode.md).
-- For `type:` values: canonical names live on [`InstrumentType`](data/models.md#enum-instrumenttype). Short aliases (e.g. `fgen` → `function_generator`) are also accepted. Unknown values trigger a warning, not an error.
-- Validator: real-hardware instruments (`mock: false`) require at least one of `resource:` or `driver:`. Mock-only instruments don't.
-
-## Station type — `stations/types/<id>.yaml` {#station-type-yaml}
-
-Abstract station-type template. Concrete stations declare compatibility via `station_type:`. Validated by [`StationType`](data/models.md#model-stationtype).
-
-```yaml
-id: thermal_bench
-description: "Thermal characterization bench — chamber + 2× DMM + PSU"
-instruments:                      # dict[role, InstrumentConfig] — required roles
-  chamber:
-    type: chamber
-    driver: drivers.cincinnati.cs_900
-  dmm_main:
-    type: dmm
-    driver: pymeasure.instruments.keysight.KeysightDMM34465A
-  dmm_ref:
-    type: dmm
-    driver: pymeasure.instruments.keysight.KeysightDMM34465A
-  psu:
-    type: psu
-    driver: pymeasure.instruments.rigol.RigolDP832
-capabilities: [thermal_soak, dual_dmm_compare]
-```
-
-Role coverage is enforced at session start: a station declaring `station_type: thermal_bench` must define instruments under every role the type names, with matching `type:` values.
+- `type:` loads with any string; the known values are the [`InstrumentType`](data/models.md#enum-instrumenttype) list.
+- Validator: real-hardware instruments (`mock: false`) require at least one of `resource_name:` or `driver:`. Mock-only instruments don't.
+- A channel is named by a fixture connection's `instrument_channel`, not on the station.
 
 ## Fixture — `fixtures/<id>.yaml` {#fixture-yaml}
 
@@ -154,7 +127,7 @@ name: "Power Board Test Fixture"
 part_id: power_board                   # specific part (preferred)
 part_family: power_boards              # OR part family for shared fixtures
 part_revision: rev_a                   # optional — refinement
-station_types: [thermal_bench, rf_bench]  # which StationType templates this can wire against
+stations: [bench_01, bench_02]            # station definitions this fixture accepts (a variant passes when its base is listed)
 uut_resource: "/dev/ttyUSB0"           # optional — UUT control connection
 description: "Standard 4-rail board fixture"
 
@@ -185,7 +158,7 @@ Multi-UUT — top-level `sites:` instead of `connections:`:
 ```yaml
 name: "Quad Power Board Fixture"
 part_id: power_board
-station_types: [bench_4ch]
+stations: [bench_4ch]
 sites:                                 # list[FixtureSite] (ordered; index = position)
   - name: left                         # optional human label
     uut_resource: "/dev/ttyUSB0"       # per-site UUT connection
@@ -369,7 +342,7 @@ Most loaders live in `testerkit.store`:
 ```python
 from pathlib import Path
 from testerkit.store import (
-    load_project, load_station, load_station_type,
+    load_project, load_station,
     load_fixture, load_part, load_catalog_entry,
 )
 
