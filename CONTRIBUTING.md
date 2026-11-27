@@ -85,14 +85,12 @@ Run Context          (session-wide metadata)
 **Key methods:**
 ```python
 class Context:
-    # Configure inputs (become in_* columns in Parquet)
-    def configure(key: str, value: Any) -> None
-    def set_in(key: str, value: Any) -> None
+    # Configure inputs (stored in the nested `inputs` list at rest)
+    def configure(key: str, value: Any, *, unit: str | None = None) -> None
     def get_param(key: str, default=None) -> Any
 
-    # Record observations (become out_* columns)
-    def observe(key: str, value: Any) -> None
-    def set_out(key: str, value: Any) -> None
+    # Record observations (stored in the nested `outputs` list at rest)
+    def observe(key: str, value: Any, ...) -> None
     def get_observation(key: str, default=None) -> Any
 
     # Change detection for optimized loops
@@ -163,8 +161,7 @@ as a set of fixtures. A test function's signature declares which it wants:
   YAML / part spec and records a checked measurement
 - `logger` — `TestRunLogger` for `measure(name, value, limit=...)` and
   `record(...)` when you need full control
-- `spec` — `SpecContext` bound to the session's part, for
-  `spec.check(char_name, value)` against part characteristics
+- `part` — the session's `PartDefinition` (or `None` when no part is selected)
 
 Vector expansion is driven by `@pytest.mark.parametrize` and/or sidecar
 `vectors:` blocks in `test_<name>.yaml`. Limit resolution chain is:
@@ -180,34 +177,40 @@ TestRun
 ├── id, started_at, ended_at
 ├── uut: UUT (serial, part_number, revision)
 ├── station_definition, operator_id, etc.
-├── outcome: Outcome (PASS/FAIL/ERROR/SKIP)
+├── outcome: Outcome (passed/failed/skipped/errored/terminated/aborted/done)
 └── steps: list[TestStep]
         ├── name, description
         ├── outcome
         └── vectors: list[TestVector]
-                ├── index, params (in_*)
-                ├── observations (out_*)
+                ├── index, params, observations
+                │   (written at rest as nested `inputs` / `outputs`)
                 ├── outcome
                 └── measurements: list[Measurement]
-                        ├── name, value, units
-                        ├── low_limit, high_limit, nominal
+                        ├── name, value, unit
+                        ├── limit_low, limit_high, limit_nominal
                         ├── outcome
-                        └── spec_ref (traceability)
+                        └── characteristic, spec_ref (traceability)
 ```
 
 **Key model: `Measurement`**
 ```python
 class Measurement:
     name: str
+    step_path: str | None
     value: float | None
-    units: str | None
-    low_limit: float | None
-    high_limit: float | None
-    nominal: float | None
+    unit: str | None
+    limit_low: float | None
+    limit_high: float | None
+    limit_nominal: float | None
     outcome: Outcome | None
-    spec_ref: str | None      # Human-readable spec reference
-    uut_pin: str | None       # UUT pin measured
+    characteristic: str | None      # Characteristic ID in the part spec
+    spec_ref: str | None            # Human-readable spec reference
+    limit_comparator: str | None
+    timestamp: datetime | None
+    uut_pin: str | None             # UUT pin measured
+    instrument_role: str | None     # Instrument role used
     instrument_channel: str | None  # Instrument channel used
+    fixture_connection: str | None  # Fixture connection used
 
     def check_limit() -> Outcome  # Evaluates value against limits
 ```
@@ -216,32 +219,37 @@ class Measurement:
 
 Limits can come from multiple sources. Resolution order in `TestHarness._resolve_limit()`:
 
-1. **Direct Limit object** in config
-2. **MeasurementLimitConfig** with direct values (low/high/nominal)
-3. **Spec reference** → resolves via `SpecContext`
-4. **Callable** → Python function or inline code evaluated with context
-5. **SpecContext lookup** → characteristic name matches measurement name
+1. **Per-vector `_limits`** entry for the measurement name
+2. **Direct Limit object** in config
+3. **MeasurementLimitConfig** with direct values (low/high/nominal)
+4. **Spec reference** → resolves via `PartContext`
+5. **PartContext lookup** → characteristic name matches measurement name
 
 **Callable limits** enable dynamic limits based on current vector:
 ```yaml
 limits:
   output_voltage:
-    callable: "Limit(low=ctx.get_param('vin') * 0.65, high=ctx.get_param('vin') * 0.68, units='V')"
+    callable: "Limit(low=ctx.get_param('vin') * 0.65, high=ctx.get_param('vin') * 0.68, unit='V')"
 ```
 
-### SpecContext (Spec-Driven Testing)
+### PartContext (Spec-Driven Testing)
 
-`SpecContext` (`testerkit/parts/context.py`) bridges part specifications and test execution:
+`PartContext` (`testerkit/parts/context.py`) bridges part specifications and test execution:
 
 ```python
-class SpecContext:
+class PartContext:
     part: PartDefinition    # Loaded part spec
     fixture: FixtureDefinition|None   # Fixture routing
     default_guardband_pct: float  # Default tightening
 
-    def get_limit(char_id: str, guardband_pct=None, **conditions) -> Limit
-    def get_characteristic(char_id: str) -> Characteristic
+    @classmethod
+    def from_file(...) -> PartContext
+    def get_limit(char_id: str, guardband_pct=None, comparator=None,
+                  limit_low=None, limit_high=None, **conditions) -> Limit
     def get_pin_info(char_id: str) -> dict  # For traceability
+    def get_all_characteristics_for_pin(pin_id: str) -> list[str]
+    def list_characteristics() -> list[str]
+    def list_pins() -> list[str]
 ```
 
 **Limit derivation** handles:
@@ -350,7 +358,7 @@ Configuration models and loading.
 | `loader.py` | YAML loading and test config resolution |
 
 **Key models**:
-- `Limit` - Test limit with units and spec reference
+- `Limit` - Test limit with unit and spec reference
 - `MeasurementLimitConfig` - Flexible limit configuration (direct, ref, callable)
 - `RetryConfig` - Retry behavior settings
 - `VectorConfig` - Vector expansion configuration
@@ -364,7 +372,7 @@ Data models and storage backends.
 | `models.py` | TestRun, TestStep, TestVector, Measurement, Outcome |
 | `backends/parquet.py` | Parquet file storage |
 
-**Parquet schema**: Results are flattened to rows per measurement with `in_*` and `out_*` columns for context.
+**Parquet schema**: Results are written as `run`, `step` and `vector` rows (`record_type`) with nested `inputs`, `outputs` and `measurements` lists.
 
 ### testerkit/instruments/
 
@@ -385,10 +393,11 @@ Part specification system.
 
 | File | Purpose |
 |------|---------|
-| `models.py` | Part, Characteristic, Pin, TestRequirement |
-| `context.py` | SpecContext for spec-driven testing |
+| `context.py` | PartContext for spec-driven testing |
+| `folder.py` | Part folder create/load operations |
 | `loader.py` | YAML loading for part specs |
-| `limits.py` | derive_limit() function |
+
+The part models (`PartDefinition`, `PartCharacteristic`, `Pin`) live in `testerkit/models/part.py`.
 
 ### testerkit/mcp/
 
