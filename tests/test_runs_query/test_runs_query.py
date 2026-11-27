@@ -38,9 +38,9 @@ def _step_row(
     step_index: int = 0,
     step_name: str = "test_step",
     uut_serial: str = "SN001",
-    station_id: str = "STA-01",
+    station_definition: str = "STA-01",
     test_phase: str = "production",
-    part_id: str = "PN-100",
+    part_definition: str = "PN-100",
 ) -> dict:
     """Build one ``record_type='step'`` row in unified RUN_ROW_SCHEMA shape.
 
@@ -66,9 +66,9 @@ def _step_row(
             "vector_index": 0,
             "measurement_name": None,
             "uut_serial_number": uut_serial,
-            "station_id": station_id,
+            "station_definition": station_definition,
             "test_phase": test_phase,
-            "part_id": part_id,
+            "part_definition": part_definition,
         }
     )
     return populated
@@ -107,9 +107,9 @@ def _vector_row(
             "vector_retry": 0,
             "vector_outcome": run_outcome,
             "uut_serial_number": uut_serial,
-            "station_id": "STA-01",
+            "station_definition": "STA-01",
             "test_phase": "production",
-            "part_id": "PN-100",
+            "part_definition": "PN-100",
             "measurements": [
                 {
                     "name": name,
@@ -121,12 +121,11 @@ def _vector_row(
                     "limit_high": None,
                     "limit_nominal": None,
                     "limit_comparator": None,
-                    "characteristic_id": None,
+                    "characteristic": None,
                     "spec_ref": None,
                     "uut_pin": None,
                     "fixture_connection": None,
-                    "instrument_name": None,
-                    "instrument_resource": None,
+                    "instrument_role": None,
                     "instrument_channel": None,
                     "ref": None,
                 }

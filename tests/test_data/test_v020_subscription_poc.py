@@ -128,7 +128,7 @@ def session(tmp_path: Path):
     #    won't do — use the real one and swap in our event log.
     run_scope = RunScope(
         uut_serial="POC-UUT-001",
-        station_id="poc-station",
+        station_definition="poc-station",
         run_id=run_id,
         session_id=session_id,
         data_dir=tmp_path,
@@ -205,7 +205,7 @@ class TestEventSubscriptionPoC:
         assert len(started) == 1
         assert started[0].channel_id == "dmm.voltage"
         assert started[0].instrument_role == "dmm"
-        assert started[0].method == "measure_dc_voltage"
+        assert started[0].source_method == "measure_dc_voltage"
         assert str(started[0].session_id) == str(session.session_id)
 
     def test_observation_lands_in_subscriber(self, session: Any) -> None:

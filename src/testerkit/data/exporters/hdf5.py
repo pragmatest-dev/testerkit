@@ -113,7 +113,7 @@ class Hdf5Subscriber(EventSubscriber):
             f.attrs["run_id"] = str(s.run_id) if s.run_id else ""
             f.attrs["started_at"] = s.occurred_at.isoformat()
             f.attrs["outcome"] = outcome or "errored"
-            f.attrs["station_id"] = s.station_id
+            f.attrs["station_definition"] = s.station_definition
             f.attrs["project_name"] = s.project_name or ""
             f.attrs["test_phase"] = s.test_phase or ""
             f.attrs["uut_serial_number"] = s.uut_serial_number
@@ -127,8 +127,8 @@ class Hdf5Subscriber(EventSubscriber):
                 f.attrs["station_name"] = s.station_name
             if s.operator_id:
                 f.attrs["operator_id"] = s.operator_id
-            if s.part_id:
-                f.attrs["part_id"] = s.part_id
+            if s.part_definition:
+                f.attrs["part_definition"] = s.part_definition
             for key, val in s.custom_metadata.items():
                 f.attrs[f"custom_{key}"] = _h5_attr(val)
 
@@ -137,16 +137,17 @@ class Hdf5Subscriber(EventSubscriber):
                 inst_grp = f.create_group("instruments")
                 for inst in self._instruments:
                     ig = inst_grp.create_group(inst.role)
-                    ig.attrs["instrument_id"] = inst.instrument_id
-                    ig.attrs["resource"] = inst.resource
+                    if inst.definition:
+                        ig.attrs["definition"] = inst.definition
+                    ig.attrs["resource_name"] = inst.resource_name
                     if inst.driver:
                         ig.attrs["driver"] = inst.driver
                     if inst.manufacturer:
                         ig.attrs["manufacturer"] = inst.manufacturer
                     if inst.model:
                         ig.attrs["model"] = inst.model
-                    if inst.serial:
-                        ig.attrs["serial"] = inst.serial
+                    if inst.serial_number:
+                        ig.attrs["serial_number"] = inst.serial_number
                     if inst.firmware:
                         ig.attrs["firmware"] = inst.firmware
                     if inst.cal_due:
@@ -223,12 +224,12 @@ class Hdf5Subscriber(EventSubscriber):
                     ds.attrs["limit_nominal"] = m.limit_nominal
                 if m.outcome:
                     ds.attrs["outcome"] = m.outcome
-                if m.characteristic_id:
-                    ds.attrs["characteristic_id"] = m.characteristic_id
+                if m.characteristic:
+                    ds.attrs["characteristic"] = m.characteristic
                 if m.uut_pin:
                     ds.attrs["uut_pin"] = m.uut_pin
-                if m.instrument_name:
-                    ds.attrs["instrument_name"] = m.instrument_name
+                if m.instrument_role:
+                    ds.attrs["instrument_role"] = m.instrument_role
 
         if self._on_output:
             self._on_output(OutputFile(path=out_file, format="hdf5", run_id=run_id))

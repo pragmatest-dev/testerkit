@@ -74,11 +74,10 @@
   <div class="meta-card">
     <h3>Station</h3>
     <dl>
-      <dt>ID</dt><dd>{{ data.station_id or '—' }}</dd>
-      {% if data.station_type %}<dt>Type</dt><dd>{{ data.station_type }}</dd>{% endif %}
+      <dt>Definition</dt><dd>{{ data.station_definition or '—' }}</dd>
       {% if data.station_location %}<dt>Location</dt><dd>{{ data.station_location }}</dd>{% endif %}
-      {% if data.part_id %}<dt>Part</dt><dd>{{ data.part_id }}{% if data.part_name %} — {{ data.part_name }}{% endif %}</dd>{% endif %}
-      {% if data.fixture_id %}<dt>Fixture</dt><dd>{{ data.fixture_id }}</dd>{% endif %}
+      {% if data.part_definition %}<dt>Part</dt><dd>{{ data.part_definition }}{% if data.part_name %} — {{ data.part_name }}{% endif %}</dd>{% endif %}
+      {% if data.fixture_definition %}<dt>Fixture</dt><dd>{{ data.fixture_definition }}</dd>{% endif %}
     </dl>
   </div>
 </div>
@@ -127,7 +126,7 @@
       <th>Role</th>
       <th>Manufacturer</th>
       <th>Model</th>
-      <th>Serial</th>
+      <th>Serial number</th>
       <th>Cal Due</th>
     </tr>
   </thead>
@@ -137,7 +136,7 @@
       <td>{{ inst.get('role', '') }}</td>
       <td>{{ inst.get('manufacturer', '') }}</td>
       <td>{{ inst.get('model', '') }}</td>
-      <td>{{ inst.get('serial', '') }}</td>
+      <td>{{ inst.get('serial_number', '') }}</td>
       <td>{{ inst.get('cal_due', '') }}</td>
     </tr>
     {% endfor %}

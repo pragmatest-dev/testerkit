@@ -57,7 +57,7 @@ def _run_row(*, run_id: str, session_id: str, uut_serial: str, site_index: int) 
             "run_ended_at": datetime(2026, 3, 10, 9, 1, 0, tzinfo=UTC),
             "run_outcome": "passed",
             "uut_serial_number": uut_serial,
-            "station_id": "station-detail",
+            "station_definition": "station-detail",
         }
     )
     return populated

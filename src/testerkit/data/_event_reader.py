@@ -69,7 +69,7 @@ class EventReader:
 def find_unclosed_sessions(events_dir: Path) -> list[dict]:
     """Find sessions that have SessionStarted but no SessionEnded.
 
-    Returns a list of dicts with session metadata (session_id, station_id, etc.).
+    Returns a list of dicts with session metadata (session_id, station_definition, etc.).
     Useful for diagnostics — shows sessions interrupted by crashes.
     """
     if not events_dir.exists():

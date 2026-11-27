@@ -73,12 +73,11 @@ _MEASUREMENT_STRUCT = pa.struct(
         ("limit_high", pa.float64()),
         ("limit_nominal", pa.float64()),
         ("limit_comparator", pa.string()),
-        ("characteristic_id", pa.string()),
+        ("characteristic", pa.string()),
         ("spec_ref", pa.string()),
         ("uut_pin", pa.string()),
         ("fixture_connection", pa.string()),
-        ("instrument_name", pa.string()),
-        ("instrument_resource", pa.string()),
+        ("instrument_role", pa.string()),
         ("instrument_channel", pa.string()),
     ]
 )
@@ -94,10 +93,10 @@ _MEASUREMENT_LIST = pa.list_(_MEASUREMENT_STRUCT)
 # ``_row_helpers.INSTRUMENT_STRUCT_FIELDS`` (guarded below).
 _INSTRUMENT_STRUCT = pa.struct(
     [
-        ("name", pa.string()),
-        ("id", pa.string()),
+        ("role", pa.string()),
+        ("definition", pa.string()),
         ("driver", pa.string()),
-        ("resource", pa.string()),
+        ("resource_name", pa.string()),
         ("protocol", pa.string()),
         ("manufacturer", pa.string()),
         ("model", pa.string()),
@@ -108,6 +107,9 @@ _INSTRUMENT_STRUCT = pa.struct(
         ("cal_certificate", pa.string()),
         ("cal_lab", pa.string()),
         ("mocked", pa.bool_()),
+        ("identity_source", pa.string()),
+        ("cal_source", pa.string()),
+        ("connected", pa.bool_()),
     ]
 )
 assert [f.name for f in _INSTRUMENT_STRUCT] == list(INSTRUMENT_STRUCT_FIELDS), (
@@ -154,11 +156,8 @@ RUN_ROW_SCHEMA = pa.schema(
         ("step_path", pa.string()),
         ("step_started_at", pa.timestamp("us", tz="UTC")),
         ("step_ended_at", pa.timestamp("us", tz="UTC")),
-        ("step_node_id", pa.string()),
-        ("step_module", pa.string()),
-        ("step_file", pa.string()),
-        ("step_class", pa.string()),
-        ("step_function", pa.string()),
+        ("step_target", pa.string()),
+        ("step_type", pa.string()),
         ("step_markers", pa.string()),
         # step_retry: 0-based outer (item) retry — pytest-rerunfailures rerun
         # count of this step. Distinct from vector_retry (the inner per-vector
@@ -177,19 +176,22 @@ RUN_ROW_SCHEMA = pa.schema(
         ("uut_part_number", pa.string()),
         ("uut_revision", pa.string()),
         ("uut_lot_number", pa.string()),
+        ("uut_identity_source", pa.string()),
         # Part
-        ("part_id", pa.string()),
+        ("part_definition", pa.string()),
         ("part_name", pa.string()),
         ("part_revision", pa.string()),
         # Station
-        ("station_id", pa.string()),
+        ("station_definition", pa.string()),
         ("station_name", pa.string()),
-        ("station_type", pa.string()),
         ("station_location", pa.string()),
         ("station_hostname", pa.string()),
+        ("station_serial_number", pa.string()),
+        ("station_manufacturer", pa.string()),
+        ("station_model", pa.string()),
         # Machine — a random uuid4 identifying the physical controller (one
         # per machine, shared across every project on it); distinct from
-        # ``station_id`` (config-assigned test-station identity). Additive,
+        # ``station_definition`` (config-assigned test-station identity). Additive,
         # nullable — old parquet predates it and null-fills via
         # ``union_by_name`` (schema_versions.py's additive-column note).
         ("machine_id", pa.string()),
@@ -198,9 +200,14 @@ RUN_ROW_SCHEMA = pa.schema(
         ("station_utc_offset_minutes", pa.int32()),
         ("station_timezone", pa.string()),
         # Fixture
-        ("fixture_id", pa.string()),
+        ("fixture_definition", pa.string()),
+        ("fixture_serial_number", pa.string()),
+        ("fixture_manufacturer", pa.string()),
+        ("fixture_model", pa.string()),
         # Test context
         ("test_phase", pa.string()),
+        ("sequence_id", pa.string()),
+        ("profile_id", pa.string()),
         ("project_name", pa.string()),
         ("git_commit", pa.string()),
         ("git_branch", pa.string()),

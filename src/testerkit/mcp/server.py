@@ -660,7 +660,7 @@ def create_mcp_server() -> FastMCP:
         measurement_name: str,
         since: str,
         until: str | None = None,
-        characteristic_id: str | None = None,
+        characteristic: str | None = None,
         uut_pin: str | None = None,
         uut_part_number: str | None = None,
         station_hostname: str | None = None,
@@ -673,7 +673,7 @@ def create_mcp_server() -> FastMCP:
 
         A cell is the measurements sharing one input set, scope (part, station, phase),
         outcome, attempt and limit set; it carries its ``input_set_code`` and statistics
-        (n, mean, m2, min, max). No default phase filter. ``characteristic_id`` and
+        (n, mean, m2, min, max). No default phase filter. ``characteristic`` and
         ``uut_pin`` match exactly: leave them out to match measurements that have none.
 
         Args:
@@ -681,7 +681,7 @@ def create_mcp_server() -> FastMCP:
             measurement_name: Measurement name.
             since: First station day of the window (``YYYY-MM-DD``).
             until: Last station day of the window (default: no upper bound).
-            characteristic_id: Characteristic ID of the measurement.
+            characteristic: Characteristic of the measurement.
             uut_pin: UUT pin of the measurement.
             uut_part_number: Narrow to one part number.
             station_hostname: Narrow to one station hostname.
@@ -695,7 +695,7 @@ def create_mcp_server() -> FastMCP:
             measurement_name=measurement_name,
             since=since,
             until=until,
-            characteristic_id=characteristic_id,
+            characteristic=characteristic,
             uut_pin=uut_pin,
             uut_part_number=uut_part_number,
             station_hostname=station_hostname,
@@ -710,7 +710,7 @@ def create_mcp_server() -> FastMCP:
         measurement_name: str,
         since: str,
         until: str | None = None,
-        characteristic_id: str | None = None,
+        characteristic: str | None = None,
         uut_pin: str | None = None,
         uut_part_number: str | None = None,
         station_hostname: str | None = None,
@@ -721,7 +721,7 @@ def create_mcp_server() -> FastMCP:
         """The cells of ``testerkit_input_set_cells`` one station day at a time, oldest first.
 
         The same arguments and filters (no default phase filter); a cell's trend is its rows
-        across the days. ``characteristic_id`` and ``uut_pin`` match exactly: leave them out
+        across the days. ``characteristic`` and ``uut_pin`` match exactly: leave them out
         to match measurements that have none.
 
         Args:
@@ -729,7 +729,7 @@ def create_mcp_server() -> FastMCP:
             measurement_name: Measurement name.
             since: First station day of the window (``YYYY-MM-DD``).
             until: Last station day of the window (default: no upper bound).
-            characteristic_id: Characteristic ID of the measurement.
+            characteristic: Characteristic of the measurement.
             uut_pin: UUT pin of the measurement.
             uut_part_number: Narrow to one part number.
             station_hostname: Narrow to one station hostname.
@@ -743,7 +743,7 @@ def create_mcp_server() -> FastMCP:
             measurement_name=measurement_name,
             since=since,
             until=until,
-            characteristic_id=characteristic_id,
+            characteristic=characteristic,
             uut_pin=uut_pin,
             uut_part_number=uut_part_number,
             station_hostname=station_hostname,
@@ -756,7 +756,7 @@ def create_mcp_server() -> FastMCP:
     def query_input_sets(
         step_path: str,
         measurement_name: str,
-        characteristic_id: str | None = None,
+        characteristic: str | None = None,
         uut_pin: str | None = None,
         project: str | None = None,
     ) -> dict[str, Any]:
@@ -764,20 +764,20 @@ def create_mcp_server() -> FastMCP:
 
         Each row is an ``input_set_code`` (as a cell of ``testerkit_input_set_cells``
         carries it) and its full canonical set, a JSON list of input entries (name, pin,
-        typed value, unit). ``characteristic_id`` and ``uut_pin`` match exactly: leave them
+        typed value, unit). ``characteristic`` and ``uut_pin`` match exactly: leave them
         out to match measurements that have none.
 
         Args:
             step_path: Step path of the measurement.
             measurement_name: Measurement name.
-            characteristic_id: Characteristic ID of the measurement.
+            characteristic: Characteristic of the measurement.
             uut_pin: UUT pin of the measurement.
             project: Project root path.
         """
         return input_sets_tool(
             step_path=step_path,
             measurement_name=measurement_name,
-            characteristic_id=characteristic_id,
+            characteristic=characteristic,
             uut_pin=uut_pin,
             project=project,
         )
@@ -838,7 +838,7 @@ def create_mcp_server() -> FastMCP:
         input_set_code: str,
         until: str | None = None,
         day: str | None = None,
-        characteristic_id: str | None = None,
+        characteristic: str | None = None,
         uut_pin: str | None = None,
         uut_part_number: str | None = None,
         station_hostname: str | None = None,
@@ -858,7 +858,7 @@ def create_mcp_server() -> FastMCP:
         phase, outcome, attempt and limit set all matched exactly, null included). Or, for a
         hand-written query, pass the separate filters (``outcome``, the limit set, ...); each
         row says whether it is the ``final`` or a ``retried`` attempt. No default phase
-        filter. ``characteristic_id`` and ``uut_pin`` match exactly: leave them out to match
+        filter. ``characteristic`` and ``uut_pin`` match exactly: leave them out to match
         measurements that have none.
 
         Args:
@@ -868,7 +868,7 @@ def create_mcp_server() -> FastMCP:
             input_set_code: The input set's code, from ``testerkit_input_set_cells``.
             until: Last station day of the window (default: no upper bound).
             day: Narrow to one station day of the window (``YYYY-MM-DD``).
-            characteristic_id: Characteristic ID of the measurement.
+            characteristic: Characteristic of the measurement.
             uut_pin: UUT pin of the measurement.
             uut_part_number: Narrow to one part number.
             station_hostname: Narrow to one station hostname.
@@ -888,7 +888,7 @@ def create_mcp_server() -> FastMCP:
                 ``uut_part_number``, ``station_hostname``, ``test_phase``,
                 ``include_retried``, ``outcome`` and the limit fields, which must then be
                 left out; its identity fields must equal this call's ``step_path``,
-                ``measurement_name``, ``characteristic_id``, ``uut_pin`` and
+                ``measurement_name``, ``characteristic``, ``uut_pin`` and
                 ``input_set_code``.
             project: Project root path.
         """
@@ -899,7 +899,7 @@ def create_mcp_server() -> FastMCP:
             input_set_code=input_set_code,
             until=until,
             day=day,
-            characteristic_id=characteristic_id,
+            characteristic=characteristic,
             uut_pin=uut_pin,
             uut_part_number=uut_part_number,
             station_hostname=station_hostname,

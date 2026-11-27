@@ -460,7 +460,7 @@ class ChannelStore:
             value_type=value_type or "scalar:float",
             unit=unit,
             instrument_role=instrument_role,
-            resource=resource,
+            instrument_resource_name=resource,
             attributes=dict(attributes) if attributes else {},
             first_seen=now or datetime.now(UTC),
             hostname=self._station_hostname,
@@ -475,8 +475,8 @@ class ChannelStore:
                     channel_id=channel_id,
                     unit=unit,
                     instrument_role=instrument_role or None,
-                    method=source or None,
-                    resource=resource or None,
+                    source_method=source or None,
+                    instrument_resource_name=resource or None,
                 )
             )
             self._last_spine_emit = now or datetime.now(UTC)

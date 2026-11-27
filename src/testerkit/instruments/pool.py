@@ -159,8 +159,7 @@ class InstrumentPool:
                             session_id=self._session_id,
                             run_id=self._run_id,
                             role=role,
-                            instrument_id=record.instrument_id,
-                            resource=record.resource,
+                            resource_name=record.resource,
                             waited_ms=waited_ms,
                             step_index=step_index,
                             step_retry=step_retry,
@@ -179,8 +178,7 @@ class InstrumentPool:
                         session_id=self._session_id,
                         run_id=self._run_id,
                         role=role,
-                        instrument_id=record.instrument_id,
-                        resource=record.resource,
+                        resource_name=record.resource,
                         waited_ms=0.0,
                         step_index=step_index,
                         step_retry=step_retry,
@@ -205,8 +203,7 @@ class InstrumentPool:
                     session_id=self._session_id,
                     run_id=self._run_id,
                     role=role,
-                    instrument_id=record.instrument_id,
-                    resource=record.resource,
+                    resource_name=record.resource,
                     waited_ms=waited_ms,
                     step_index=step_index,
                     step_retry=step_retry,
@@ -238,8 +235,7 @@ class InstrumentPool:
                             session_id=self._session_id,
                             run_id=self._run_id,
                             role=role,
-                            instrument_id=record.instrument_id,
-                            resource=record.resource,
+                            resource_name=record.resource,
                             step_index=step_index,
                             step_retry=step_retry,
                         )
@@ -257,8 +253,7 @@ class InstrumentPool:
                         session_id=self._session_id,
                         run_id=self._run_id,
                         role=role,
-                        instrument_id=record.instrument_id,
-                        resource=record.resource,
+                        resource_name=record.resource,
                         step_index=step_index,
                         step_retry=step_retry,
                     )
@@ -275,8 +270,7 @@ class InstrumentPool:
                     session_id=self._session_id,
                     run_id=self._run_id,
                     role=role,
-                    instrument_id=record.instrument_id,
-                    resource=record.resource,
+                    resource_name=record.resource,
                     step_index=step_index,
                     step_retry=step_retry,
                 )
@@ -379,7 +373,8 @@ class InstrumentPool:
                         session_id=self._session_id,
                         run_id=self._run_id,
                         role=role,
-                        instrument_id=record.instrument_id,
+                        definition=record.catalog_ref,
+                        serial_number=record.info.serial if record.info else None,
                     )
                 )
             disconnect(inst, role)
@@ -402,13 +397,13 @@ class InstrumentPool:
                 session_id=self._session_id,
                 run_id=self._run_id,
                 role=role,
-                instrument_id=record.instrument_id,
+                definition=record.catalog_ref,
                 driver=record.driver,
-                resource=record.resource,
+                resource_name=record.resource,
                 protocol=record.protocol,
                 manufacturer=record.info.manufacturer if record.info else None,
                 model=record.info.model if record.info else None,
-                serial=record.info.serial if record.info else None,
+                serial_number=record.info.serial if record.info else None,
                 firmware=record.info.firmware if record.info else None,
                 cal_due=(
                     record.calibration.due_date.isoformat()
@@ -423,6 +418,7 @@ class InstrumentPool:
                 cal_certificate=(record.calibration.certificate if record.calibration else None),
                 cal_lab=record.calibration.lab if record.calibration else None,
                 mocked=record.mocked,
+                connected=True,
             )
         )
 

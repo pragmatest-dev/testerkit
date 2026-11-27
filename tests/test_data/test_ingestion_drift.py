@@ -6,7 +6,7 @@ Two kinds of drift this file guards against, post projection-normalization
 1. **Run identity** — a run field is COLLECTED once (at rest, in
    ``RUN_ROW_SCHEMA``) and lives in exactly ONE place downstream: ``runs``
    (``runs_materialized`` / ``RunRow`` / ``INFLIGHT_RUNS_SCHEMA``). That is
-   exactly how ``uut_revision`` — and ``station_type``/``station_location``,
+   exactly how ``uut_revision`` — and ``station_location``,
    ``operator_name``, ``part_name``/``part_revision``, and the git/env/version
    block — were lost (2026-07-03): present at rest, dropped by every
    projection. A new run column must be added to ALL THREE of the below (or,
@@ -108,9 +108,7 @@ _STEP_ALIASES = {
 # the omission is a decision, not silent drift. pytest-collection metadata a
 # step summary reasonably omits (``step_markers`` IS carried as ``markers``, so
 # it's not here).
-_STEP_PROJECTION_OMITTED = frozenset(
-    {"step_node_id", "step_module", "step_file", "step_class", "step_function", "step_markers"}
-)
+_STEP_PROJECTION_OMITTED = frozenset({"step_markers"})
 
 
 def _collected_step_columns() -> set[str]:

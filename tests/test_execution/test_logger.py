@@ -20,28 +20,26 @@ class TestRunScope:
     def test_init(self):
         logger = RunScope(
             uut_serial="SN001",
-            station_id="station_001",
+            station_definition="station_001",
         )
         assert logger.test_run.uut.serial == "SN001"
-        assert logger.test_run.station_id == "station_001"
+        assert logger.test_run.station_definition == "station_001"
         assert logger.test_run.outcome is None
 
     def test_init_with_all_options(self):
         logger = RunScope(
             uut_serial="SN001",
-            station_id="station_001",
-            station_type="production",
+            station_definition="station_001",
             operator_id="John Doe",
             test_phase="debug",
         )
-        assert logger.test_run.station_type == "production"
         assert logger.test_run.operator_id == "John Doe"
         assert logger.test_run.test_phase == "debug"
 
     def test_start_step(self):
         logger = RunScope(
             uut_serial="SN001",
-            station_id="station_001",
+            station_definition="station_001",
         )
         logger.start_step("measure_voltage", description="Signal 5V rail")
 
@@ -53,7 +51,7 @@ class TestRunScope:
     def test_log_measurement(self):
         logger = RunScope(
             uut_serial="SN001",
-            station_id="station_001",
+            station_definition="station_001",
         )
         logger.start_step("test_step")
 
@@ -70,7 +68,7 @@ class TestRunScope:
     def test_log_measurement_auto_creates_step(self):
         logger = RunScope(
             uut_serial="SN001",
-            station_id="station_001",
+            station_definition="station_001",
         )
 
         m = Measurement(name="voltage", value=5.0, outcome=Outcome.PASSED)
@@ -82,7 +80,7 @@ class TestRunScope:
     def test_log_measurement_fail_propagates(self):
         logger = RunScope(
             uut_serial="SN001",
-            station_id="station_001",
+            station_definition="station_001",
         )
         logger.start_step("test_step")
 
@@ -102,7 +100,7 @@ class TestRunScope:
     def test_log_measurement_error_propagates(self):
         logger = RunScope(
             uut_serial="SN001",
-            station_id="station_001",
+            station_definition="station_001",
         )
         logger.start_step("test_step")
 
@@ -119,7 +117,7 @@ class TestRunScope:
     def test_error_overrides_fail(self):
         logger = RunScope(
             uut_serial="SN001",
-            station_id="station_001",
+            station_definition="station_001",
         )
         logger.start_step("test_step")
 
@@ -139,7 +137,7 @@ class TestRunScope:
     def test_end_step(self):
         logger = RunScope(
             uut_serial="SN001",
-            station_id="station_001",
+            station_definition="station_001",
         )
         logger.start_step("test_step")
         logger.end_step()
@@ -150,7 +148,7 @@ class TestRunScope:
     def test_finalize(self):
         logger = RunScope(
             uut_serial="SN001",
-            station_id="station_001",
+            station_definition="station_001",
         )
         logger.start_step("test_step")
         logger.end_step()
@@ -163,23 +161,27 @@ class TestRunScope:
     def test_finalize_retry_aware_rollup(self):
         """A failing attempt followed by a passing retry stamps PASSED.
 
-        Same node_id across two steps means pytest-rerunfailures /
+        Same step_target across two steps means pytest-rerunfailures /
         ``testerkit_retry`` reran the test. Final attempt wins — matches
         pytest-rerunfailures, STDF retest, Jenkins flaky-handler.
         """
         logger = RunScope(
             uut_serial="SN001",
-            station_id="station_001",
+            station_definition="station_001",
         )
 
         # Attempt 1: ERRORED.
-        logger.start_step("test_glitch", node_id="tests/test_x.py::test_glitch")
+        logger.start_step(
+            "test_glitch", step_type="test", step_target="tests/test_x.py::test_glitch"
+        )
         m1 = Measurement(name="voltage", value=None, outcome=Outcome.ERRORED)
         logger.log_measurement(m1)
         logger.end_step()
 
-        # Attempt 2 (same node_id): PASSED.
-        logger.start_step("test_glitch", node_id="tests/test_x.py::test_glitch")
+        # Attempt 2 (same step_target): PASSED.
+        logger.start_step(
+            "test_glitch", step_type="test", step_target="tests/test_x.py::test_glitch"
+        )
         m2 = Measurement(name="voltage", value=5.0, outcome=Outcome.PASSED)
         logger.log_measurement(m2)
         logger.end_step()
@@ -196,7 +198,7 @@ class TestRunScope:
     def test_multiple_steps(self):
         logger = RunScope(
             uut_serial="SN001",
-            station_id="station_001",
+            station_definition="station_001",
         )
 
         logger.start_step("step1")
@@ -217,7 +219,7 @@ class TestRunScope:
         """start_step() sets module-level contextvars."""
         logger = RunScope(
             uut_serial="SN001",
-            station_id="station_001",
+            station_definition="station_001",
         )
         # Before start_step, contextvars should be None (default)
         assert get_current_step() is None
@@ -236,7 +238,7 @@ class TestRunScope:
         """log_measurement() uses contextvar step when instance state is None."""
         logger = RunScope(
             uut_serial="SN001",
-            station_id="station_001",
+            station_definition="station_001",
         )
         # Create a step externally and set via contextvar
         step = TestStep(name="external_step")
@@ -261,7 +263,7 @@ class TestRunScope:
         """register_step() adds step to test_run and returns index."""
         logger = RunScope(
             uut_serial="SN001",
-            station_id="station_001",
+            station_definition="station_001",
         )
         step = TestStep(name="registered_step")
         idx = logger.register_step(step)
@@ -277,7 +279,7 @@ class TestRunScope:
         """log_measurement() doesn't double-append if measurement already in step."""
         logger = RunScope(
             uut_serial="SN001",
-            station_id="station_001",
+            station_definition="station_001",
         )
         logger.start_step("test_step")
         # Non-swept step has no auto-created vector.
@@ -305,7 +307,7 @@ class TestEventLogIntegration:
         run_id = uuid4()
         logger = RunScope(
             uut_serial="SN001",
-            station_id="station_001",
+            station_definition="station_001",
             run_id=run_id,
         )
         event_log = EventLog(tmp_path / "events", run_id)
@@ -336,7 +338,7 @@ class TestEventLogIntegration:
         run_id = uuid4()
         logger = RunScope(
             uut_serial="SN001",
-            station_id="station_001",
+            station_definition="station_001",
             run_id=run_id,
         )
         event_log = EventLog(tmp_path / "events", run_id)
@@ -353,7 +355,7 @@ class TestEventLogIntegration:
         for data in events:
             if data["event_type"] == "test.measurement":
                 # These fields should NOT be on the normalized event
-                assert "station_id" not in data
+                assert "station_definition" not in data
                 assert "uut_serial_number" not in data
                 assert "instruments" not in data
                 assert "vector_started_at" not in data
@@ -367,25 +369,19 @@ class TestEventLogIntegration:
             raise AssertionError("No test.measurement event found")
 
     def test_start_step_code_identity(self):
-        """start_step() stores code identity on TestStep."""
+        """start_step() stores step type and target on TestStep."""
         logger = RunScope(
             uut_serial="SN001",
-            station_id="station_001",
+            station_definition="station_001",
         )
         logger.start_step(
             "test_5v_rail",
-            node_id="tests/test_power.py::TestPower::test_5v_rail",
-            file="tests/test_power.py",
-            module="tests.test_power",
-            class_name="TestPower",
-            function="test_5v_rail",
+            step_type="test",
+            step_target="tests/test_power.py::TestPower::test_5v_rail",
             markers="parametrize",
         )
 
         step = logger.test_run.steps[0]
-        assert step.node_id == "tests/test_power.py::TestPower::test_5v_rail"
-        assert step.file == "tests/test_power.py"
-        assert step.module == "tests.test_power"
-        assert step.class_name == "TestPower"
-        assert step.function == "test_5v_rail"
+        assert step.step_type == "test"
+        assert step.step_target == "tests/test_power.py::TestPower::test_5v_rail"
         assert step.markers == "parametrize"

@@ -40,7 +40,7 @@ CHANNEL_FIELDS = {
     "unit",
     "hostname",
     "instrument_role",
-    "resource",
+    "instrument_resource_name",
     "attributes",
 }
 CHUNK_FIELDS = {
@@ -100,7 +100,7 @@ def _registry_row(channel: str = "ch0", session: str = "s1", **over: Any) -> dic
         "hostname": "bench-1",
         "value_type": "scalar:float",
         "instrument_role": "dmm",
-        "resource": "GPIB::1",
+        "instrument_resource_name": "GPIB::1",
         "unit": "V",
         "first_seen": T0,
         "last_updated": T0,
@@ -205,7 +205,7 @@ def test_the_descriptor_carries_the_registry_columns_and_the_channel_attributes(
         "unit": None,
         "hostname": "bench-1",
         "instrument_role": "dmm",
-        "resource": "GPIB::1",
+        "instrument_resource_name": "GPIB::1",
         "attributes": {"calibrated": True},
     }
     assert descriptor_from_registry(_registry_row()).attributes is None

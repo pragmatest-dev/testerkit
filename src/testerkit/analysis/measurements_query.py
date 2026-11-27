@@ -552,6 +552,7 @@ WITH runs AS (
         run_outcome,
         run_started_at,
         run_ended_at,
+        sequence_id,
         {period_expr} AS period_day
     FROM measurement_facts
     ORDER BY run_id
@@ -562,7 +563,7 @@ runs_filtered AS (
 first_runs AS (
     SELECT *,
         ROW_NUMBER() OVER (
-            PARTITION BY uut_serial_number, part, station, phase
+            PARTITION BY part, uut_serial_number, phase, sequence_id
             ORDER BY run_started_at
         ) AS rn
     FROM runs_filtered
@@ -570,7 +571,7 @@ first_runs AS (
 last_runs AS (
     SELECT *,
         ROW_NUMBER() OVER (
-            PARTITION BY uut_serial_number, part, station, phase
+            PARTITION BY part, uut_serial_number, phase, sequence_id
             ORDER BY run_started_at DESC
         ) AS rn
     FROM runs_filtered
@@ -694,6 +695,7 @@ WITH runs AS (
         run_outcome,
         run_started_at,
         run_ended_at,
+        sequence_id,
         {day_expr} AS period_day
     FROM measurement_facts
     ORDER BY run_id
@@ -704,7 +706,7 @@ runs_filtered AS (
 first_runs AS (
     SELECT *,
         ROW_NUMBER() OVER (
-            PARTITION BY uut_serial_number
+            PARTITION BY part, uut_serial_number, phase, sequence_id
             ORDER BY run_started_at
         ) AS rn
     FROM runs_filtered
@@ -712,7 +714,7 @@ first_runs AS (
 last_runs AS (
     SELECT *,
         ROW_NUMBER() OVER (
-            PARTITION BY uut_serial_number
+            PARTITION BY part, uut_serial_number, phase, sequence_id
             ORDER BY run_started_at DESC
         ) AS rn
     FROM runs_filtered
@@ -813,7 +815,7 @@ SELECT
     COALESCE(uut_part_number, 'unknown') AS part,
     COALESCE(station_hostname, 'unknown') AS station,
     measurement_name,
-    characteristic_id,
+    characteristic,
     uut_pin,
     COUNT(*) AS n,
     ROUND(AVG(measurement_value), 6) AS mean,
@@ -837,7 +839,7 @@ SELECT
 FROM measurement_facts
 WHERE measurement_value IS NOT NULL
     {and_clauses}
-GROUP BY part, station, measurement_name, characteristic_id, uut_pin, limit_low, limit_high
+GROUP BY part, station, measurement_name, characteristic, uut_pin, limit_low, limit_high
 HAVING COUNT(*) >= {min_samples}
 ORDER BY ppk ASC NULLS LAST
 """
@@ -1167,7 +1169,7 @@ class MeasurementsQuery:
         measurements (existing behavior).
 
         Returns one row per homogeneous population — (part, station,
-        measurement_name, characteristic_id, uut_pin) sharing a single spec
+        measurement_name, characteristic, uut_pin) sharing a single spec
         limit pair — so Ppk is computed over one distribution rather than
         pooling the same name across pins / characteristics / differing specs.
         """

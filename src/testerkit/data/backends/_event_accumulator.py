@@ -16,6 +16,7 @@ from datetime import datetime
 from typing import Any
 
 from testerkit.data.backends._row_helpers import (
+    INSTRUMENT_STRUCT_FIELDS,
     RunParquetRow,
     _append_not_started,
     _to_datetime,
@@ -121,14 +122,40 @@ def _measurement_event_struct(event: Any) -> dict[str, Any]:
         "limit_high": event.limit_high,
         "limit_nominal": event.limit_nominal,
         "limit_comparator": event.limit_comparator,
-        "characteristic_id": event.characteristic_id,
+        "characteristic": event.characteristic,
         "spec_ref": event.spec_ref,
         "uut_pin": event.uut_pin,
         "fixture_connection": event.fixture_connection,
-        "instrument_name": event.instrument_name,
-        "instrument_resource": event.instrument_resource,
+        "instrument_role": event.instrument_role,
         "instrument_channel": event.instrument_channel,
     }
+
+
+# InstrumentConnected fields folded "latest non-empty wins" into the run's
+# ``instruments`` entry (``mocked`` / ``connected`` take the latest value).
+_INSTRUMENT_EVENT_TEXT_FIELDS: tuple[str, ...] = (
+    "definition",
+    "driver",
+    "resource_name",
+    "protocol",
+    "manufacturer",
+    "model",
+    "serial_number",
+    "firmware",
+    "cal_due",
+    "cal_last",
+    "cal_certificate",
+    "cal_lab",
+)
+
+
+def _empty_instrument_entry(role: str) -> dict[str, Any]:
+    """An ``instruments`` entry with only its role set."""
+    entry: dict[str, Any] = dict.fromkeys(INSTRUMENT_STRUCT_FIELDS)
+    entry["role"] = role
+    entry["mocked"] = False
+    entry["connected"] = False
+    return entry
 
 
 class EventAccumulator:
@@ -197,10 +224,10 @@ class EventAccumulator:
         self._vector_ends: dict[tuple[str, int | None, int, int], Any] = {}
         self._run_ended: Any = None  # RunEnded event (None for in-flight)
         self._collected_items: list[dict[str, str | int | None]] = []
-        # node_id → markers, populated when StepsDiscovered arrives so
+        # step_target → markers, populated when StepsDiscovered arrives so
         # ``_build_row`` can stamp step_markers on every measurement row
         # without rebuilding the lookup per measurement.
-        self._markers_by_node: dict[str, str | None] = {}
+        self._markers_by_target: dict[str, str | None] = {}
         # Sweep positions known to have executed from outside this accumulator's own
         # events. Empty here; the live projector's partition accumulators set it so
         # never-ran detection over one partition matches the whole run.
@@ -228,11 +255,11 @@ class EventAccumulator:
             self._collected_items = event.items
             markers: dict[str, str | None] = {}
             for ci in event.items:
-                nid = ci.get("node_id")
-                if isinstance(nid, str) and nid:
+                target = ci.get("step_target")
+                if isinstance(target, str) and target:
                     m = ci.get("markers")
-                    markers[nid] = m if isinstance(m, str) or m is None else str(m)
-            self._markers_by_node = markers
+                    markers[target] = m if isinstance(m, str) or m is None else str(m)
+            self._markers_by_target = markers
         elif isinstance(event, StepStarted):
             key = _step_key(event)
             self._step_starts[key] = event
@@ -281,15 +308,21 @@ class EventAccumulator:
             "uut_part_number": s.uut_part_number,
             "uut_revision": s.uut_revision,
             "uut_lot_number": s.uut_lot_number,
-            "station_id": s.station_id,
+            "uut_identity_source": s.uut_identity_source,
+            "station_definition": s.station_definition,
             "station_name": s.station_name,
             "station_hostname": s.station_hostname,
+            "station_serial_number": s.station_serial_number,
+            "station_manufacturer": s.station_manufacturer,
+            "station_model": s.station_model,
             "machine_id": s.machine_id,
             "station_utc_offset_minutes": s.station_utc_offset_minutes,
             "station_timezone": s.station_timezone,
-            "station_type": s.station_type,
             "station_location": s.station_location,
-            "fixture_id": s.fixture_id,
+            "fixture_definition": s.fixture_definition,
+            "fixture_serial_number": s.fixture_serial_number,
+            "fixture_manufacturer": s.fixture_manufacturer,
+            "fixture_model": s.fixture_model,
             "outcome": outcome,
             "started_at": s.occurred_at,
             "ended_at": ended_at,
@@ -298,7 +331,9 @@ class EventAccumulator:
             ),
             "num_steps": len(set(self._step_starts) | set(self._step_ends)),
             "test_phase": s.test_phase,
-            "part_id": s.part_id,
+            "sequence_id": s.sequence_id,
+            "profile_id": s.profile_id,
+            "part_definition": s.part_definition,
             "part_name": s.part_name,
             "part_revision": s.part_revision,
             "operator_id": s.operator_id,
@@ -361,8 +396,10 @@ class EventAccumulator:
                     "step_retry": entry.get("step_retry", 0),
                     "measurement_count": entry.get("measurement_count", 0),
                     "markers": entry.get("markers"),
+                    "step_type": entry.get("step_type"),
+                    "step_target": entry.get("step_target"),
                     "uut_serial_number": s.uut_serial_number,
-                    "station_id": s.station_id,
+                    "station_definition": s.station_definition,
                     "file_path": None,
                     "run_outcome": outcome,
                     "run_ended_at": ended_at,
@@ -404,8 +441,10 @@ class EventAccumulator:
                     "step_retry": entry.get("step_retry", 0),
                     "measurement_count": len(entry.get("measurements") or []),
                     "markers": None,
+                    "step_type": None,
+                    "step_target": None,
                     "uut_serial_number": s.uut_serial_number,
-                    "station_id": s.station_id,
+                    "station_definition": s.station_definition,
                     "file_path": None,
                     "run_outcome": outcome,
                     "run_ended_at": ended_at,
@@ -484,26 +523,21 @@ class EventAccumulator:
     # ------------------------------------------------------------------
 
     def _build_instrument_records(self) -> list[dict[str, Any]]:
-        """Build instrument records from cached InstrumentConnected events."""
-        return [
-            {
-                "name": inst.role,
-                "id": inst.instrument_id,
-                "driver": inst.driver,
-                "resource": inst.resource,
-                "protocol": inst.protocol,
-                "manufacturer": inst.manufacturer,
-                "model": inst.model,
-                "serial_number": inst.serial,
-                "firmware": inst.firmware,
-                "cal_due": inst.cal_due,
-                "cal_last": inst.cal_last,
-                "cal_certificate": inst.cal_certificate,
-                "cal_lab": inst.cal_lab,
-                "mocked": inst.mocked,
-            }
-            for inst in self._instruments
-        ]
+        """One entry per role, folded from the cached InstrumentConnected events.
+
+        Each field takes its latest non-empty value; ``mocked`` and ``connected``
+        take the latest event's value.
+        """
+        by_role: dict[str, dict[str, Any]] = {}
+        for inst in self._instruments:
+            entry = by_role.setdefault(inst.role, _empty_instrument_entry(inst.role))
+            for field in _INSTRUMENT_EVENT_TEXT_FIELDS:
+                value = getattr(inst, field)
+                if value is not None and value != "":
+                    entry[field] = value
+            entry["mocked"] = inst.mocked
+            entry["connected"] = inst.connected
+        return list(by_role.values())
 
     def _reserved_instrument_lookups(
         self,
@@ -518,25 +552,10 @@ class EventAccumulator:
                 ).add(ev.role)
             structs_by_role.setdefault(
                 ev.role,
-                {
-                    "name": ev.role,
-                    "id": ev.instrument_id,
-                    "driver": None,
-                    "resource": ev.resource,
-                    "protocol": None,
-                    "manufacturer": None,
-                    "model": None,
-                    "serial_number": None,
-                    "firmware": None,
-                    "cal_due": None,
-                    "cal_last": None,
-                    "cal_certificate": None,
-                    "cal_lab": None,
-                    "mocked": False,
-                },
+                {**_empty_instrument_entry(ev.role), "resource_name": ev.resource_name},
             )
         for rec in self._build_instrument_records():
-            structs_by_role[rec["name"]] = rec
+            structs_by_role[rec["role"]] = rec
         return reserved_by_step, structs_by_role
 
     @staticmethod
@@ -550,8 +569,8 @@ class EventAccumulator:
         Retry-invariant identity lookup: the de-fuse keys steps by
         ``(step_path, step_retry, vector_outer_index)``, but a measurement
         event's ``retry`` is the inner vector retry, not ``step_retry``. The
-        identity fields a measurement fact reads off the step (node_id, parent,
-        module/file/class/function) are the same across reruns, so any matching
+        identity fields a measurement fact reads off the step (step_target, parent,
+        step_type) are the same across reruns, so any matching
         attempt serves; prefer the lowest retry.
         """
         retries = [r for (p, r, v) in cache if p == step_path and v == vector_outer_index]
@@ -651,7 +670,7 @@ class EventAccumulator:
         contributes no vector rows (its data rides the ``step`` record).
 
         One entry per ``(step_path, vector_index, retry)`` execution. The
-        enclosing leaf step's identity (node_id / file / class / function /
+        enclosing leaf step's identity (step_target / step_type /
         timing) is sourced from its StepStarted when present.
         """
         by_iteration = self._partition_measurements()
@@ -677,7 +696,9 @@ class EventAccumulator:
             step_retry_v = getattr(ref, "step_retry", 0) or 0 if ref else 0
             step_start = self._step_event_at(self._step_starts, path, step_retry_v, vec_outer)
             step_end = self._step_event_at(self._step_ends, path, step_retry_v, vec_outer)
-            node_id = getattr(ref, "node_id", None) or (step_start.node_id if step_start else None)
+            step_target = getattr(ref, "step_target", None) or (
+                step_start.step_target if step_start else None
+            )
             inputs = _end_overrides_start(start, end, "inputs")
             outputs = dict(end.outputs) if end and getattr(end, "outputs", None) else {}
             input_units = _end_overrides_start(start, end, "input_units")
@@ -692,13 +713,10 @@ class EventAccumulator:
                 vector_entry_dict(
                     index=step_idx_v,
                     name=ref.step_name if ref else "",
-                    node_id=node_id,
-                    file=step_start.file if step_start else None,
-                    function=step_start.function if step_start else None,
-                    class_name=step_start.class_name if step_start else None,
-                    module=step_start.module if step_start else None,
+                    step_target=step_target,
+                    step_type=step_start.step_type if step_start else None,
                     step_path=ref.step_path if ref else path,
-                    markers=self._markers_by_node.get(node_id) if node_id else None,
+                    markers=self._markers_by_target.get(step_target) if step_target else None,
                     step_started_at=self._span_started_at(step_start),
                     step_ended_at=self._span_ended_at(step_end),
                     vector_index=vec,
@@ -726,7 +744,7 @@ class EventAccumulator:
         path = event.step_path or event.step_name or ""
         start = self._step_start_for(path, vec)
         end = self._step_end_for(path, vec)
-        node_id = start.node_id if start else None
+        step_target = start.step_target if start else None
         # A measurement fact mirrors its carrier's vector_index (NULL for an
         # ambient/step-scope measurement, 0..N for a vector-scope one), so it's
         # built as record_type='measurement' (unconstrained by the grain guard)
@@ -740,12 +758,9 @@ class EventAccumulator:
             step_path=event.step_path or event.step_name,
             step_started_at=self._span_started_at(start),
             step_ended_at=self._span_ended_at(end),
-            step_node_id=node_id,
-            step_module=self._step_start_field(path, vec, "module"),
-            step_file=self._step_start_field(path, vec, "file"),
-            step_class=self._step_start_field(path, vec, "class_name"),
-            step_function=self._step_start_field(path, vec, "function"),
-            step_markers=self._markers_by_node.get(node_id) if node_id else None,
+            step_target=step_target,
+            step_type=self._step_start_field(path, vec, "step_type"),
+            step_markers=self._markers_by_target.get(step_target) if step_target else None,
             step_outcome=end.outcome if end else None,
             vector_index=vec,
             vector_outer_index=getattr(event, "vector_outer_index", None),
@@ -760,12 +775,11 @@ class EventAccumulator:
             limit_high=event.limit_high,
             limit_nominal=event.limit_nominal,
             limit_comparator=event.limit_comparator,
-            characteristic_id=event.characteristic_id,
+            characteristic=event.characteristic,
             spec_ref=event.spec_ref,
             uut_pin=event.uut_pin,
             fixture_connection=event.fixture_connection,
-            instrument_name=event.instrument_name,
-            instrument_resource=event.instrument_resource,
+            instrument_role=event.instrument_role,
             instrument_channel=event.instrument_channel,
             run_outcome=None,
             # v2: a measurement references (does not copy) its vector — the
@@ -800,7 +814,7 @@ class EventAccumulator:
         collected items that never appeared in the executed events.
         """
         manifest: list[dict[str, Any]] = []
-        executed_node_ids: set[str] = set()
+        executed_step_targets: set[str] = set()
         executed_vectors: set[tuple[str, int | None]] = set()
 
         looped = self._looped_keys()
@@ -844,13 +858,13 @@ class EventAccumulator:
             path, step_retry, vec = key
             start = self._step_starts.get(key)
             end = self._step_ends.get(key)
-            node_id = start.node_id if start else None
-            if node_id:
-                executed_node_ids.add(node_id)
+            step_target = start.step_target if start else None
+            if step_target:
+                executed_step_targets.add(step_target)
             # ``executed_vectors`` is keyed by (step_path, vector_outer_index)
             # so _append_not_started can correctly identify which CIs already
             # ran — pytest parametrize variants share one logical step_path but
-            # have distinct node_ids, so keying by node_id misses cross-CI
+            # have distinct step_targets, so keying by step_target misses cross-CI
             # matches. The ``else 0`` is a DEDUP-ONLY placeholder for a NULL
             # outer index (top-level step) — it is not a real vector index and
             # never lands on a row; it only has to agree with
@@ -901,11 +915,8 @@ class EventAccumulator:
                 step_entry_dict(
                     index=m_event.step_index if m_event else 0,
                     name=(m_event.step_name if m_event else "") or "",
-                    node_id=None,
-                    file=None,
-                    function=None,
-                    class_name=None,
-                    module=None,
+                    step_target=None,
+                    step_type=None,
                     step_path=path,
                     description=None,
                     markers=None,
@@ -938,7 +949,7 @@ class EventAccumulator:
         _append_not_started(
             manifest,
             self._collected_items,
-            executed_node_ids,
+            executed_step_targets,
             executed_vectors=executed_vectors,
         )
         return manifest
@@ -962,7 +973,7 @@ class EventAccumulator:
         # assigned. The two are distinct concepts now that containers and
         # methods can share ``step_index`` across their respective buckets.
         idx = start.step_index if start else (end.step_index if end else 0)
-        node_id = start.node_id if start else None
+        step_target = start.step_target if start else None
         inputs = _end_overrides_start(start, end, "inputs")
         outputs = dict(end.outputs) if end and getattr(end, "outputs", None) else {}
         input_units = _end_overrides_start(start, end, "input_units")
@@ -981,17 +992,14 @@ class EventAccumulator:
         return step_entry_dict(
             index=idx,
             name=start.step_name if start else (end.step_name if end else ""),
-            node_id=node_id,
-            file=start.file if start else None,
-            function=start.function if start else None,
-            class_name=start.class_name if start else None,
-            module=start.module if start else None,
+            step_target=step_target,
+            step_type=start.step_type if start else None,
             step_path=(
                 (start.step_path if start else end.step_path if end else "")
                 or (start.step_name if start else end.step_name if end else "")
             ),
             description=start.description if start else None,
-            markers=self._markers_by_node.get(node_id) if node_id else None,
+            markers=self._markers_by_target.get(step_target) if step_target else None,
             outcome=end.outcome if end else None,
             started_at=self._span_started_at(start),
             ended_at=self._span_ended_at(end),

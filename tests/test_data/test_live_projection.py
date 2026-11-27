@@ -112,14 +112,14 @@ def _with_ghosts(events: list[Any]) -> list[Any]:
     discovered = out[idx]
     extra = [
         {
-            "node_id": "tests/test_hw.py::never",
+            "step_target": "tests/test_hw.py::never",
             "step_index": 9,
             "step_path": "never",
             "markers": None,
             "vector_count_planned": 1,
         },
         {
-            "node_id": "tests/test_hw.py::sweep[5]",
+            "step_target": "tests/test_hw.py::sweep[5]",
             "step_index": 0,
             "step_path": "sweep",
             "vector_index": 5,
@@ -257,7 +257,7 @@ def _discovered(*extra: dict[str, Any]) -> StepsDiscovered:
 
 def _item(path: str, node: str, idx: int, vi: int | None = None) -> dict[str, Any]:
     item: dict[str, Any] = {
-        "node_id": node,
+        "step_target": node,
         "step_index": idx,
         "step_path": path,
         "markers": None,
@@ -303,7 +303,7 @@ def test_a_pure_never_ran_path_keeps_the_last_row_as_its_doc() -> None:
     doc = steps["ghostly#0"]
     assert doc is not None
     assert doc["outcome"] is None and doc["started_at"] is None
-    assert doc["step_name"] == "t.py::ghostly[b]"
+    assert doc["step_name"] == "ghostly[b]"
 
 
 def test_a_path_goes_from_never_ran_to_executed_during_the_run() -> None:
@@ -415,7 +415,7 @@ def test_warm_pushes_equal_cold_pushes_for_the_representative_run() -> None:
 def _deselected_stream(n: int) -> list[Any]:
     """``n`` collected variants of ``sweep`` of which only a middle block (and two out of
     order) run, plus distinct never-ran paths, a plain step that runs, a retried step, an
-    empty-``node_id`` pair, then a second discovery that adds and removes items."""
+    empty-``step_target`` pair, then a second discovery that adds and removes items."""
     mid = n // 2
     items = [
         *_variants("sweep", n),
@@ -465,7 +465,7 @@ def _run_start_step(idx: int) -> StepStarted:
     return StepStarted(**_step_kwargs("sweep", idx, RUN_ID), vector_index=None, occurred_at=ts(1))
 
 
-def test_empty_node_ids_do_not_collide() -> None:
+def test_empty_step_targets_do_not_collide() -> None:
     items = [_item("anon", "", 0), _item("anon", "", 0), _item("anon2", "", 1)]
     events: list[Any] = [run_started(), _discovered(*items), *plain_step_events("other", 2, t=1)]
     _lockstep(events)

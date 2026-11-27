@@ -846,7 +846,7 @@ def _compute_instrument_utilization(
     accum: dict[tuple[str, str], dict[str, Any]] = {}
     for ev in connects:
         role = str(ev.get("role") or ev.get("instrument_role") or "")
-        resource = str(ev.get("resource") or "")
+        resource = str(ev.get("resource_name") or "")
         sid = str(ev.get("session_id") or "")
         ts = ev.get("occurred_at")
         if isinstance(ts, str):
@@ -860,7 +860,8 @@ def _compute_instrument_utilization(
         duration = max(0.0, (end - ts).total_seconds())
         key = (role, resource)
         bucket = accum.setdefault(
-            key, {"role": role, "resource": resource, "sessions": set(), "connected_s": 0.0}
+            key,
+            {"role": role, "resource_name": resource, "sessions": set(), "connected_s": 0.0},
         )
         bucket["sessions"].add(sid)
         bucket["connected_s"] += duration
@@ -868,7 +869,7 @@ def _compute_instrument_utilization(
     rows = [
         {
             "role": v["role"],
-            "resource": v["resource"],
+            "resource_name": v["resource_name"],
             "sessions": len(v["sessions"]),
             "connected_s": v["connected_s"],
         }
@@ -1064,11 +1065,11 @@ def _render_ppk_table(container: Any, ppk_data: list[Any]) -> None:
                 ppk_val = item.ppk
                 # Composite key: rows can share a measurement name across
                 # characteristics / pins (the Ppk grain), so name alone is not unique.
-                key = f"{item.measurement_name}|{item.characteristic_id or ''}|{item.uut_pin or ''}"
+                key = f"{item.measurement_name}|{item.characteristic or ''}|{item.uut_pin or ''}"
                 row = {
                     "_key": key,
                     "measurement": item.measurement_name,
-                    "characteristic": item.characteristic_id or "—",
+                    "characteristic": item.characteristic or "—",
                     "pin": item.uut_pin or "—",
                     "ppk": f"{ppk_val:.2f}" if ppk_val is not None else "N/A",
                     "mean": f"{(item.mean or 0):.3f}",
@@ -1358,11 +1359,16 @@ def _render_assets_body(container: Any, pairs: list[dict[str, Any]]) -> None:
                 "Instrument time-connected over the selected window. "
                 "On this tab Since and Until are UTC dates. "
                 "Filters Phase / Part / Station / Lot don't apply here — "
-                "instruments are keyed by role + resource, not by run context."
+                "instruments are keyed by role + resource name, not by run context."
             ).classes("text-xs text-slate-500")
         columns = [
             {"name": "role", "label": "Role", "field": "role", "align": "left"},
-            {"name": "resource", "label": "Resource", "field": "resource", "align": "left"},
+            {
+                "name": "resource_name",
+                "label": "Resource name",
+                "field": "resource_name",
+                "align": "left",
+            },
             {"name": "sessions", "label": "Sessions", "field": "sessions", "align": "right"},
             {
                 "name": "connected_s",
@@ -1377,9 +1383,9 @@ def _render_assets_body(container: Any, pairs: list[dict[str, Any]]) -> None:
             columns=columns,
             rows=[
                 {
-                    "id": f"{p['role']}|{p['resource']}",
+                    "id": f"{p['role']}|{p['resource_name']}",
                     "role": p["role"],
-                    "resource": p["resource"],
+                    "resource_name": p["resource_name"],
                     "sessions": p["sessions"],
                     "connected_s": f"{p['connected_s']:.1f}",
                     "share": f"{p['connected_s'] / total * 100:.1f}%",

@@ -154,12 +154,12 @@ class JsonSubscriber(EventSubscriber):
                         md["limit_nominal"] = m.limit_nominal
                     if m.limit_comparator:
                         md["limit_comparator"] = m.limit_comparator
-                    if m.characteristic_id:
-                        md["characteristic_id"] = m.characteristic_id
+                    if m.characteristic:
+                        md["characteristic"] = m.characteristic
                     if m.uut_pin:
                         md["uut_pin"] = m.uut_pin
-                    if m.instrument_name:
-                        md["instrument_name"] = m.instrument_name
+                    if m.instrument_role:
+                        md["instrument_role"] = m.instrument_role
                     measurements.append(md)
 
                 vec_dict: dict[str, Any] = {
@@ -199,7 +199,7 @@ class JsonSubscriber(EventSubscriber):
 
         data: dict[str, Any] = {
             "run_id": str(s.run_id) if s.run_id else None,
-            "station_id": s.station_id,
+            "station_definition": s.station_definition,
             "uut": {
                 "serial": s.uut_serial_number,
                 "part_number": s.uut_part_number,
@@ -218,8 +218,8 @@ class JsonSubscriber(EventSubscriber):
             data["operator_name"] = s.operator_name
         if s.station_name:
             data["station_name"] = s.station_name
-        if s.part_id:
-            data["part_id"] = s.part_id
+        if s.part_definition:
+            data["part_definition"] = s.part_definition
         if s.custom_metadata:
             data["custom_metadata"] = dict(s.custom_metadata)
 

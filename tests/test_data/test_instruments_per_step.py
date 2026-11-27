@@ -18,23 +18,6 @@ from testerkit.data.events import (
     VectorStarted,
 )
 
-_DMM_RECORD = {
-    "name": "dmm",
-    "id": "dmm-001",
-    "driver": "Keithley2000",
-    "resource": "GPIB::16",
-    "protocol": None,
-    "manufacturer": "Keithley",
-    "model": "2000",
-    "serial_number": "SN-DMM",
-    "firmware": None,
-    "cal_due": None,
-    "cal_last": None,
-    "cal_certificate": None,
-    "cal_lab": None,
-    "mocked": False,
-}
-
 
 def _build_acc(run_id, session_id):
     acc = EventAccumulator()
@@ -42,7 +25,7 @@ def _build_acc(run_id, session_id):
         RunStarted(
             session_id=session_id,
             run_id=run_id,
-            station_id="st1",
+            station_definition="st1",
             uut_serial_number="SN001",
             occurred_at=datetime(2026, 1, 1, 0, 0, 0, tzinfo=UTC),
         )
@@ -52,11 +35,11 @@ def _build_acc(run_id, session_id):
             session_id=session_id,
             run_id=run_id,
             role="dmm",
-            instrument_id="dmm-001",
-            resource="GPIB::16",
+            definition="dmm-001",
+            resource_name="GPIB::16",
             manufacturer="Keithley",
             model="2000",
-            serial="SN-DMM",
+            serial_number="SN-DMM",
             driver="Keithley2000",
         )
     )
@@ -65,11 +48,11 @@ def _build_acc(run_id, session_id):
             session_id=session_id,
             run_id=run_id,
             role="psu",
-            instrument_id="psu-001",
-            resource="GPIB::5",
+            definition="psu-001",
+            resource_name="GPIB::5",
             manufacturer="Keysight",
             model="E3631A",
-            serial="SN-PSU",
+            serial_number="SN-PSU",
             driver="KeysightE3631A",
         )
     )
@@ -87,8 +70,7 @@ class TestInstrumentsPerStep:
                 session_id=session_id,
                 run_id=run_id,
                 role="dmm",
-                instrument_id="dmm-001",
-                resource="GPIB::16",
+                resource_name="GPIB::16",
                 waited_ms=0.0,
                 step_index=1,
                 step_retry=0,
@@ -137,10 +119,10 @@ class TestInstrumentsPerStep:
         table = pq.read_table(next((tmp_path / "results" / "runs").rglob("*.parquet")))
         rows = {r["record_type"]: r for r in table.to_pylist()}
 
-        run_names = sorted(r["name"] for r in rows["run"]["instruments"])
+        run_names = sorted(r["role"] for r in rows["run"]["instruments"])
         assert run_names == ["dmm", "psu"], "run row must have full inventory"
 
-        step_names = sorted(r["name"] for r in rows["step"]["instruments"])
+        step_names = sorted(r["role"] for r in rows["step"]["instruments"])
         assert step_names == ["dmm"], "step row must carry only the reserved dmm"
 
         # Non-looping step → no vector row; the reserved instrument rides on
@@ -195,7 +177,7 @@ class TestInstrumentsPerStep:
         table = pq.read_table(next((tmp_path / "results" / "runs").rglob("*.parquet")))
         rows = {r["record_type"]: r for r in table.to_pylist()}
 
-        run_names = sorted(r["name"] for r in rows["run"]["instruments"])
+        run_names = sorted(r["role"] for r in rows["run"]["instruments"])
         assert run_names == ["dmm", "psu"], "run row must have full inventory"
 
         assert rows["step"]["instruments"] == [], "step with no reservations must be empty"
@@ -212,8 +194,7 @@ class TestInstrumentsPerStep:
                 session_id=session_id,
                 run_id=run_id,
                 role="dmm",
-                instrument_id="dmm-001",
-                resource="GPIB::16",
+                resource_name="GPIB::16",
                 waited_ms=0.0,
                 step_index=1,
                 step_retry=0,
@@ -325,14 +306,14 @@ class TestInstrumentsPerStep:
         vector_rows = [r for r in all_rows if r["record_type"] == "vector"]
 
         assert len(run_rows) == 1
-        assert sorted(r["name"] for r in run_rows[0]["instruments"]) == ["dmm", "psu"]
+        assert sorted(r["role"] for r in run_rows[0]["instruments"]) == ["dmm", "psu"]
 
         assert len(step_rows) == 1
-        assert sorted(r["name"] for r in step_rows[0]["instruments"]) == ["dmm"]
+        assert sorted(r["role"] for r in step_rows[0]["instruments"]) == ["dmm"]
 
         assert len(vector_rows) == 2, "Mode-2 step must produce exactly two in-body vector rows"
         for vr in vector_rows:
-            assert sorted(r["name"] for r in vr["instruments"]) == ["dmm"]
+            assert sorted(r["role"] for r in vr["instruments"]) == ["dmm"]
 
     def test_mock_run_reserved_instruments_populate_step_row(self, tmp_path):
         run_id = uuid4()
@@ -342,7 +323,7 @@ class TestInstrumentsPerStep:
             RunStarted(
                 session_id=session_id,
                 run_id=run_id,
-                station_id="st1",
+                station_definition="st1",
                 uut_serial_number="SN001",
                 occurred_at=datetime(2026, 1, 1, 0, 0, 0, tzinfo=UTC),
             )
@@ -352,8 +333,8 @@ class TestInstrumentsPerStep:
                 session_id=session_id,
                 run_id=run_id,
                 role="dmm",
-                instrument_id="mock-dmm-001",
-                resource="mock://dmm",
+                definition="mock-dmm-001",
+                resource_name="mock://dmm",
                 mocked=True,
             )
         )
@@ -362,8 +343,7 @@ class TestInstrumentsPerStep:
                 session_id=session_id,
                 run_id=run_id,
                 role="dmm",
-                instrument_id="mock-dmm-001",
-                resource="mock://dmm",
+                resource_name="mock://dmm",
                 waited_ms=0.0,
                 step_index=0,
                 step_retry=0,
@@ -418,13 +398,13 @@ class TestInstrumentsPerStep:
         assert len(run_rows) == 1
         run_instr = run_rows[0]["instruments"]
         assert len(run_instr) == 1
-        assert run_instr[0]["name"] == "dmm"
+        assert run_instr[0]["role"] == "dmm"
         assert run_instr[0]["mocked"] is True
 
         assert len(step_rows) == 1
         step_instr = step_rows[0]["instruments"]
         assert len(step_instr) == 1
-        assert step_instr[0]["name"] == "dmm"
+        assert step_instr[0]["role"] == "dmm"
         assert step_instr[0]["mocked"] is True
 
         # Non-looping step → the reserved instrument rides on the step record;

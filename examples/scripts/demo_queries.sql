@@ -11,12 +11,12 @@
 -- 1. Recent test runs: what ran, what passed?
 SELECT
     uut_serial,
-    station_id,
+    station_definition,
     run_outcome,
     COUNT(DISTINCT measurement_name) AS measurements,
     run_started_at::DATE AS date
 FROM '~/.local/share/testerkit/data/runs/**/*.parquet'
-GROUP BY run_id, uut_serial, station_id, run_outcome, run_started_at
+GROUP BY run_id, uut_serial, station_definition, run_outcome, run_started_at
 ORDER BY run_started_at DESC
 LIMIT 10;
 

@@ -4,7 +4,7 @@ The part spec (``parts/buck_3v3.yaml``) declares each
 characteristic's nominal value and unit once. Sidecar limits point
 at a characteristic and add a ``tolerance_pct``; the resolver reads
 the band from the part at measurement time. Each row carries
-``characteristic_id`` for spec traceability without the test code
+``characteristic`` for spec traceability without the test code
 typing the nominal anywhere.
 
 The bench is still the conftest from stages 2-4: ``psu`` and ``dmm``

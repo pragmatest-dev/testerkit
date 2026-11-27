@@ -51,7 +51,7 @@ CREATE TABLE IF NOT EXISTS file_catalog (
     extension VARCHAR,
     size_bytes BIGINT,
     instrument_role VARCHAR,
-    resource VARCHAR,
+    instrument_resource_name VARCHAR,
     created_at TIMESTAMPTZ,
     attributes VARCHAR
 )
@@ -73,7 +73,7 @@ _CATALOG_COLUMNS = (
     "extension",
     "size_bytes",
     "instrument_role",
-    "resource",
+    "instrument_resource_name",
     "created_at",
     "attributes",
 )
@@ -97,7 +97,7 @@ CATALOG_ARROW_SCHEMA = pa.schema(
         ("extension", pa.utf8()),
         ("size_bytes", pa.int64()),
         ("instrument_role", pa.utf8()),
-        ("resource", pa.utf8()),
+        ("instrument_resource_name", pa.utf8()),
         ("created_at", pa.timestamp("us", tz="UTC")),
         ("attributes", pa.utf8()),
     ]
@@ -276,7 +276,7 @@ def catalog_row(
         "extension": meta.extension,
         "size_bytes": meta.size_bytes,
         "instrument_role": meta.instrument_role,
-        "resource": meta.resource,
+        "instrument_resource_name": meta.instrument_resource_name,
         "created_at": created_at,
         "attributes": json.dumps(meta.attributes),
     }

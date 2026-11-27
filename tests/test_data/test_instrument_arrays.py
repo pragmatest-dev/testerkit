@@ -14,7 +14,7 @@ class TestInstrumentsColumn:
 
         test_run = TestRun(
             uut=UUT(serial="SN001"),
-            station_id="station_001",
+            station_definition="station_001",
         )
 
         row = backend._build_run_row(test_run, instrument_records=None)
@@ -35,7 +35,7 @@ class TestParquetRoundTrip:
 
         test_run = TestRun(
             uut=UUT(serial="SN001"),
-            station_id="station_001",
+            station_definition="station_001",
         )
 
         step = TestStep(name="test_voltage")
@@ -46,10 +46,10 @@ class TestParquetRoundTrip:
 
         step.instrument_records = [
             {
-                "name": "dmm",
-                "id": "keithley_001",
+                "role": "dmm",
+                "definition": "keithley_001",
                 "driver": "drivers.Keithley2000",
-                "resource": "GPIB::16::INSTR",
+                "resource_name": "GPIB::16::INSTR",
                 "protocol": "visa",
                 "manufacturer": "Keithley",
                 "model": "2000",
@@ -60,6 +60,9 @@ class TestParquetRoundTrip:
                 "cal_certificate": "CERT-001",
                 "cal_lab": "NIST",
                 "mocked": False,
+                "identity_source": None,
+                "cal_source": None,
+                "connected": True,
             }
         ]
         test_run.steps.append(step)
@@ -81,10 +84,11 @@ class TestParquetRoundTrip:
         instruments = row["instruments"]
         assert len(instruments) == 1
         inst = instruments[0]
-        assert inst["name"] == "dmm"
-        assert inst["id"] == "keithley_001"
+        assert inst["role"] == "dmm"
+        assert inst["definition"] == "keithley_001"
         assert inst["driver"] == "drivers.Keithley2000"
-        assert inst["resource"] == "GPIB::16::INSTR"
+        assert inst["resource_name"] == "GPIB::16::INSTR"
+        assert inst["connected"] is True
         assert inst["manufacturer"] == "Keithley"
         assert inst["serial_number"] == "SN-DMM-001"
         assert inst["cal_due"] == "2026-12-31"

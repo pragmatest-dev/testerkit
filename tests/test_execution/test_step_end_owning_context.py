@@ -22,7 +22,7 @@ class _FakeLog:
 
 
 def test_step_end_merge_uses_owning_context_not_ambient():
-    run_scope = RunScope(uut_serial="SN1", station_id="st1")
+    run_scope = RunScope(uut_serial="SN1", station_definition="st1")
     log = _FakeLog()
     run_scope.event_log = log  # type: ignore[assignment]
 

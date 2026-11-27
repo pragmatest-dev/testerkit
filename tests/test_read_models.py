@@ -63,15 +63,14 @@ def _run_started(run_id: Any, session_id: Any) -> RunStarted:
         session_id=session_id,
         run_id=run_id,
         occurred_at=_T0,
-        station_id="STA-RM-1",
+        station_definition="STA-RM-1",
         station_hostname="bench-rm",
         station_name="Read Models Bench",
-        station_type="functional",
         uut_serial_number="SN-RM-1",
         uut_part_number="PN-RM-1",
-        part_id="PART-RM-1",
+        part_definition="PART-RM-1",
         part_name="Read Models Widget",
-        fixture_id="FIX-RM-1",
+        fixture_definition="FIX-RM-1",
         uut_lot_number="LOT-RM-1",
         git_branch="branch-rm-1",
         test_phase="production",
@@ -138,7 +137,8 @@ def _build_scenario() -> tuple[EventAccumulator, str, str]:
                 step_index=1,
                 step_path=SWEPT_STEP_PATH,
                 vector_index=0,
-                node_id=node_id,
+                step_type="test",
+                step_target=node_id,
             )
         )
         acc.on_event(
@@ -187,7 +187,8 @@ def _build_scenario() -> tuple[EventAccumulator, str, str]:
                 step_path=SWEPT_STEP_PATH,
                 vector_index=0,
                 outcome="passed",
-                node_id=node_id,
+                step_type="test",
+                step_target=node_id,
             )
         )
 
@@ -516,8 +517,8 @@ def test_derive_run_header_and_slim_facts(scenario: _Scenario) -> None:
     derived = read_models.derive_run(scenario.path)
     assert derived.run.run_id == scenario.run_id
     assert derived.run.uut_serial_number == "SN-RM-1"
-    assert derived.run.part_id == "PART-RM-1"
-    assert derived.run.station_id == "STA-RM-1"
+    assert derived.run.part_definition == "PART-RM-1"
+    assert derived.run.station_definition == "STA-RM-1"
 
     assert len(derived.measurements) == 5
     slim_names = {name for name, _ in read_models.MEASUREMENTS_SLIM_COLUMNS}
@@ -553,9 +554,9 @@ def test_derive_run_catalog_deltas(scenario: _Scenario) -> None:
     assert input_names == {"vin"}
     assert catalog.outputs == []
 
-    assert {r.part_id for r in catalog.runs} == {"PART-RM-1"}
-    assert {r.station_id for r in catalog.runs} == {"STA-RM-1"}
-    assert {r.fixture_id for r in catalog.runs} == {"FIX-RM-1"}
+    assert {r.part_definition for r in catalog.runs} == {"PART-RM-1"}
+    assert {r.station_definition for r in catalog.runs} == {"STA-RM-1"}
+    assert {r.fixture_definition for r in catalog.runs} == {"FIX-RM-1"}
     assert {r.git_branch for r in catalog.runs} == {"branch-rm-1"}
     assert {r.uut_lot_number for r in catalog.runs} == {"LOT-RM-1"}
     assert {r.uut_part_number for r in catalog.runs} == {"PN-RM-1"}
@@ -686,8 +687,8 @@ def test_derive_run_steps_slim_matches_steps_query(scenario: _Scenario) -> None:
     assert by_key_slim[(RETRY_STEP_PATH, 0)]["outcome"] == "failed"
     assert by_key_slim[(RETRY_STEP_PATH, 1)]["outcome"] == "passed"
     for row in by_key_slim.values():
-        assert row["part_id"] == "PART-RM-1"
-        assert row["station_id"] == "STA-RM-1"
+        assert row["part_definition"] == "PART-RM-1"
+        assert row["station_definition"] == "STA-RM-1"
         assert row["test_phase"] == "production"
 
 
@@ -743,19 +744,19 @@ def test_fingerprint_changes_when_columns_change(monkeypatch: pytest.MonkeyPatch
 # BigQuery tables by the slim models', so none of these may move when at-rest
 # models are added (a change forks the collection / orphans the tables).
 _PINNED_FINGERPRINTS: dict[str, str] = {
-    "runs": "83cda8c792ba0906141ab33cfb1eeba8f477daeebb215cf138044bd2255aa70e",
-    "steps": "6a7dbc6eba4c6bd4128b8fce27bff18c198a4863368268b239d3beea09a6cded",
-    "vectors": "f364b5011a251a1c0eedc15c7cb26536d2288575ca6897831df4ec32a044e9bf",
-    "measurements": "9a6326405d55a222ab942fe9eaf1c15cd53ba8fac3cfc65f50a86cae8665f94e",
-    "inputs": "3e277baa5d9baa5bb2900b316e4ed04ae31e27ed7104d41729a67ac733a8f6e5",
-    "outputs": "6963fdadb864cc78abe0eb4705e0ecba15de3d7cd4dadaf0c9af18e36f75b434",
-    "measurements_slim": "a9c309e73775cff718e9f0e74a4964af122ef9471802d94212f17b40c0572210",
-    "runs_slim": "2ad84d27a7aa39cf90ad0a284f0dd964ce8de6a3c9737138bd1183862c37c499",
-    "steps_slim": "f457fd34e6c1e9b327c28a686a561b4eab58c5b171f9251c6c26c75113c6ae6a",
-    "steps_catalog": "152fa4cb2c8d89d07c34b32e420caa3f84a925bcb1035bbed8b65d7799f6a0ff",
-    "inputs_catalog": "f806c24493dd077259dc484852951621b9010a28addcf9a57c49c30522605715",
-    "outputs_catalog": "7b5002cf6939f295fbfbf85fcf223c54a4b7934b23a8a19c955bade553e2dcd3",
-    "runs_catalog": "f0341048639c0e236820e37d1a925b66411fbaaaf9e567b3ab17d662f28e18fd",
+    "runs": "4f92a5f4abeeab5e8403c5ab0ffae0253f80cc9cff4fbc942d002afeeb160a14",
+    "steps": "19b6f63fd34124753939b7a1d36673595735b0b4124a34cfa7e30f7a2e9cf677",
+    "vectors": "b726e9b76f8e1208b669444dc7e71764c5110f143307546ce43303747519edba",
+    "measurements": "761d732fcb9cd03fd0084b45ad39d72cc78d1909bc90ecca7798b0936ff19aaf",
+    "inputs": "7bb61e6e343283f6443bc60c6b0e96c5c910393361e2645dc3a7d185e3c1d223",
+    "outputs": "2825c677b83c7bb96a9240103b8375ce7f73f0290b9a6cab20b02d9f1afc0d72",
+    "measurements_slim": "f2919152ff928049c160fed8d67916f61cff4bfd5bd94f263dff53565e714e0d",
+    "runs_slim": "5093c60e8dea32f3f33260d441fc12d3f7c1586c5b2d3a9ab00a862d02e41c67",
+    "steps_slim": "f6934efde712f3a3adc6f9e27de176a426abfc55ff87bb1411605ba0318d7964",
+    "steps_catalog": "5538917af7b2008a54a56dec183506a59c137a3df05293d8740943b3fd4651ef",
+    "inputs_catalog": "7376b7d74903ada3b1ef50b4f0b8d6f73eff0d045a5496496c4ec6a8077ad564",
+    "outputs_catalog": "bc79cbeb881710c9d84de45cf7432ce21c2c69d9f1607baee51dff40125718c7",
+    "runs_catalog": "90c51e8cf642126320027bb82ab7146ecf6c4d5410b68622ee62ef0e1406ae59",
 }
 # D28 P1b: the two run fields `station_utc_offset_minutes` and `station_timezone` joined the
 # run projection and the shared run-context columns (owner ruling, docs/48 2026-11-21), so these
@@ -767,26 +768,31 @@ _PINNED_FINGERPRINTS: dict[str, str] = {
 # server store (`X__{fp8}`), so the cloud re-derives at the P3a rollout; the local index
 # rebuilds once.
 
-# D28 P1: these two catalogs' identity grew `characteristic_id` and `uut_pin` (the
+# Phase D (data epoch): the run columns were renamed and nine added (`*_definition`,
+# `*_serial_number`, ...), so every model that reads run context moved on purpose; the pins
+# above and below were updated with it. Each forks its server store (`X__{fp8}`). The epoch
+# bump (runs stamp `0.2`) moved every model again, including those that read no run column.
+
+# D28 P1: these two catalogs' identity grew `characteristic` and `uut_pin` (the
 # four-field measurement identity: step + name + characteristic ID + pin), so their
 # fingerprints moved on purpose. Before: measurements_catalog
 # fbc00ed9c65c34c7b9c9b04997ebeb9291f3fdd54c879206b67cf49b983828fa, inputs_measurements_catalog
 # fcd721687d49fc08b379ff5cc4a649854634af5510e2a3782c39569db700e1dc. Each forks its Firestore
 # collection (`X__{fp8}`), so the server backfills and flips a pointer.
 _MOVED_FINGERPRINTS: dict[str, str] = {
-    "measurements_catalog": "6bc308d9e5b744a9710b06dae8f315571e8fd7bd76cd6b99d8813f6a9e178a40",
+    "measurements_catalog": "f4e93916caf4485924175937fa6963afce794179d80172838c79835ea4e25bd6",
     "inputs_measurements_catalog": (
-        "4e76b7140a458c7f122f856e3ef6d5b897bcfed550bed9aa92162bb095bc5110"
+        "9a51b6d09606529a881dfa0c241f0f5a9cf59d5f4164bd360d437aefb2c07032"
     ),
 }
 
 # D28 P1's new models, pinned in full.
 _D28_MODELS: dict[str, str] = {
-    "measurements_run_summary": "ab58efb95083aacce35c4be3fbfe0335d783d2f0e230319b65361df11e4bdacf",
-    "measurements_day_summary": "470134e587c2a5dc38ac3607bb1f0e3b27697732539fbdfa50b7368e53d1608c",
-    "input_sets_catalog": "e8fb45dfbf6719e384526112b78be727fa0ad5028c2ea82418df456b77ab2c75",
+    "measurements_run_summary": "f880bb3da2f82d10596b5517b1bf3f6697bbeb2704720b5cb06aba7c77b0a573",
+    "measurements_day_summary": "bf4f9c7333815b8ebc240621f66223787b35e8ce85506416831c590e16e66fc1",
+    "input_sets_catalog": "23819abbf8befdd20a366ce301962dbafe51f115f7fb9f2581d9f26ea6ca4eb0",
     "measurement_combinations_catalog": (
-        "bc5010031a5f1d67eb52372029b0830b2ac37813996179a52c6824164efff77f"
+        "799997f826144f59dbe96b2ab833d87fb8b1fce79e2acd2ed29947b6868fa528"
     ),
 }
 
@@ -1156,6 +1162,8 @@ def _synthetic_run(
     lot: str | None = None,
     offset: int | None = None,
     zone: str | None = None,
+    serial: str | None = None,
+    sequence_id: str | None = None,
 ) -> tuple[Path, pa.Table]:
     """One real run Parquet (event pipeline, ``ParquetBackend`` on ``tmp_path`` — no daemon)
     holding exactly `measurements`: its path and the Arrow table read back from it. `outcome`
@@ -1170,6 +1178,8 @@ def _synthetic_run(
             "station_hostname": station,
             "test_phase": phase,
             **({"uut_lot_number": lot} if lot else {}),
+            **({"uut_serial_number": serial} if serial else {}),
+            "sequence_id": sequence_id,
             "station_utc_offset_minutes": offset,
             "station_timezone": zone,
         }
@@ -1240,7 +1250,7 @@ def _recorded(
         unit=m.unit,
         outcome=m.outcome,
         uut_pin=m.pin,
-        characteristic_id=m.characteristic,
+        characteristic=m.characteristic,
         limit_low=m.low,
         limit_high=m.high,
         limit_comparator=m.comparator,
@@ -1446,7 +1456,7 @@ def test_run_summary_key_keeps_characteristics_apart(tmp_path: Path) -> None:
         _Meas(characteristic="CH-A", vector_index=0),
         _Meas(characteristic="CH-B", vector_index=1),
     ]
-    assert sorted(r.characteristic_id or "" for r in _summary(tmp_path, ms)) == ["CH-A", "CH-B"]
+    assert sorted(r.characteristic or "" for r in _summary(tmp_path, ms)) == ["CH-A", "CH-B"]
 
 
 def test_run_summary_key_keeps_phases_apart(tmp_path: Path) -> None:
@@ -1699,9 +1709,7 @@ def test_measurements_catalog_identity_includes_characteristic_and_pin(tmp_path:
         _Meas(pin="OUT2", characteristic="CH-A", vector_index=1),
     ]
     derived = read_models.derive_run(_synthetic_run_table(tmp_path, ms))
-    keys = {
-        (m.measurement_name, m.characteristic_id, m.uut_pin) for m in derived.catalog.measurements
-    }
+    keys = {(m.measurement_name, m.characteristic, m.uut_pin) for m in derived.catalog.measurements}
     assert keys == {("v_out", "CH-A", "OUT1"), ("v_out", "CH-A", "OUT2")}
 
 
@@ -1714,7 +1722,7 @@ def test_inputs_measurements_catalog_identity_includes_characteristic_and_pin(
     ]
     derived = read_models.derive_run(_synthetic_run_table(tmp_path, ms))
     keys = {
-        (p.input_name, p.step_path, p.measurement_name, p.characteristic_id, p.uut_pin)
+        (p.input_name, p.step_path, p.measurement_name, p.characteristic, p.uut_pin)
         for p in derived.catalog.inputs_measurements
     }
     assert keys == {
@@ -1729,7 +1737,7 @@ def test_measurement_part_station_combination_catalog(tmp_path: Path) -> None:
         _synthetic_run_table(tmp_path, ms, part="PN-X", station="bench-x")
     )
     (row,) = derived.catalog.measurement_combinations
-    assert (row.step_path, row.measurement_name, row.characteristic_id, row.uut_pin) == (
+    assert (row.step_path, row.measurement_name, row.characteristic, row.uut_pin) == (
         "sum/step",
         "v_out",
         "CH-A",

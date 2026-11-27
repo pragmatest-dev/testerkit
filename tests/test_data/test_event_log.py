@@ -19,7 +19,7 @@ class TestEventLog:
 
         event = RunStarted(
             run_id=run_id,
-            station_id="st1",
+            station_definition="st1",
             uut_serial_number="SN001",
         )
         log.emit(event)
@@ -30,7 +30,7 @@ class TestEventLog:
         assert len(table) == 1
         data = json.loads(table.column("json")[0].as_py())
         assert data["event_type"] == "run.started"
-        assert data["station_id"] == "st1"
+        assert data["station_definition"] == "st1"
         assert data["received_at"] is not None
 
     def test_emit_sets_received_at(self, tmp_path):
@@ -62,7 +62,7 @@ class TestEventLog:
         log.add_subscriber(Sub())
 
         # Should NOT dispatch (wrong type)
-        log.emit(SessionStarted(station_id="st1"))
+        log.emit(SessionStarted(station_definition="st1"))
         assert len(received) == 0
 
         # Should dispatch
@@ -126,7 +126,7 @@ class TestEventLog:
         run_id = uuid4()
         log = EventLog(tmp_path / "events", run_id)
 
-        log.emit(RunStarted(run_id=run_id, station_id="st1", uut_serial_number="SN001"))
+        log.emit(RunStarted(run_id=run_id, station_definition="st1", uut_serial_number="SN001"))
         log.emit(
             MeasurementRecorded(
                 run_id=run_id,
@@ -148,7 +148,7 @@ class TestEventLog:
         """Round-trip: written IPC file's Arrow schema metadata carries schema_version."""
         run_id = uuid4()
         log = EventLog(tmp_path / "events", run_id)
-        log.emit(RunStarted(run_id=run_id, station_id="st1", uut_serial_number="SN001"))
+        log.emit(RunStarted(run_id=run_id, station_definition="st1", uut_serial_number="SN001"))
         log.emit(RunEnded(run_id=run_id, outcome="passed"))
         log.close()
 
@@ -168,7 +168,7 @@ class TestEventLog:
         from datetime import UTC, datetime
 
         log = EventLog(tmp_path / "events", uuid4())
-        log.emit(RunStarted(station_id="st1", uut_serial_number="SN001"))
+        log.emit(RunStarted(station_definition="st1", uut_serial_number="SN001"))
         log.close()
 
         expected_date = datetime.now(UTC).date().isoformat()
@@ -195,7 +195,7 @@ class TestEventOffsets:
             workers = [
                 threading.Thread(
                     target=lambda: [
-                        log.emit(RunStarted(station_id="st1", uut_serial_number="SN"))
+                        log.emit(RunStarted(station_definition="st1", uut_serial_number="SN"))
                         for _ in range(per_thread)
                     ]
                 )
@@ -215,7 +215,7 @@ class TestEventOffsets:
 
     def test_event_that_fails_to_build_takes_no_offset(self, tmp_path, monkeypatch):
         log = EventLog(tmp_path / "events", uuid4())
-        log.emit(RunStarted(station_id="st1", uut_serial_number="SN1"))
+        log.emit(RunStarted(station_definition="st1", uut_serial_number="SN1"))
 
         def boom(self):
             raise RuntimeError("payload failed")
@@ -223,10 +223,10 @@ class TestEventOffsets:
         with monkeypatch.context() as m:
             m.setattr(RunStarted, "typed_payload_values", boom)
             try:
-                log.emit(RunStarted(station_id="st1", uut_serial_number="SN2"))
+                log.emit(RunStarted(station_definition="st1", uut_serial_number="SN2"))
             except RuntimeError:
                 pass
-        log.emit(RunStarted(station_id="st1", uut_serial_number="SN3"))
+        log.emit(RunStarted(station_definition="st1", uut_serial_number="SN3"))
         log.close()
 
         table = ipc.open_stream(pa.OSFile(str(log.path), "rb")).read_all()

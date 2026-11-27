@@ -133,7 +133,7 @@ def test_run_scope_stamps_machine_id_from_accessor(
     _isolate_machine_home(monkeypatch, tmp_path)
     expected = get_or_create_machine_id()
 
-    run_scope = RunScope(uut_serial="SN-MACHINE-ID-TEST", station_id=None)
+    run_scope = RunScope(uut_serial="SN-MACHINE-ID-TEST", station_definition=None)
 
     assert run_scope.test_run.machine_id == expected
 
@@ -143,7 +143,7 @@ def test_build_run_metadata_and_run_row_carry_machine_id(
 ) -> None:
     """machine_id flows TestRun -> build_run_metadata -> RunParquetRow.to_flat_dict."""
     _isolate_machine_home(monkeypatch, tmp_path)
-    run_scope = RunScope(uut_serial="SN-MACHINE-ID-TEST-2", station_id="station-x")
+    run_scope = RunScope(uut_serial="SN-MACHINE-ID-TEST-2", station_definition="station-x")
 
     run_context = build_run_metadata(run_scope.test_run)
     assert run_context["machine_id"] == run_scope.test_run.machine_id
@@ -226,7 +226,7 @@ def test_machine_id_stamped_on_a_run_reads_back_through_runs_daemon() -> None:
             "run_started_at": datetime.now(UTC),
             "run_ended_at": datetime.now(UTC),
             "uut_serial_number": "SN-MACHINE-ID-DAEMON",
-            "station_id": "station-machine-id-test",
+            "station_definition": "station-machine-id-test",
             "machine_id": machine_id,
             "step_name": "",
             "step_index": 0,
@@ -310,7 +310,7 @@ def test_run_inherits_machine_id_from_session_scope(
 
     run_scope = RunScope(
         uut_serial="SN-MACHINE-ID-INHERIT",
-        station_id=None,
+        station_definition=None,
         machine_id=session_machine_id,
     )
 

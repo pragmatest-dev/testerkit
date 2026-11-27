@@ -226,7 +226,7 @@ def _resolve_single(
             high=high,
             nominal=nominal,
             unit=cfg.unit or char.unit or "",
-            characteristic_id=char_id,
+            characteristic=char_id,
             spec_ref=char_id,
             comparator=Comparator.GELE,
         )

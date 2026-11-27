@@ -35,7 +35,7 @@ testerkit metrics time-loss
 Every subcommand shares one filter set: `--since`/`--until` (relative
 `7d`/`4h`/`30m` or ISO, `--utc` for UTC interpretation), `--part`
 (`uut_part_number`), `--station` (`station_hostname` — never
-`station_id`/`station_name`), `--phase` (omitted hides `development` only
+`station_definition`/`station_name`), `--phase` (omitted hides `development` only
 when the other filters leave data from another phase; `all` = no filter),
 `--json`.
 

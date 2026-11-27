@@ -89,8 +89,8 @@ def test_first_read_emits_channel_started(session) -> None:
     ev = started[0]
     assert ev.channel_id == "dmm.voltage"
     assert ev.instrument_role == "dmm"
-    assert ev.method == "measure_voltage"
-    assert ev.resource == "GPIB::16"
+    assert ev.source_method == "measure_voltage"
+    assert ev.instrument_resource_name == "GPIB::16"
     assert ev.run_id == run_id
     assert ev.session_id == session_id
 

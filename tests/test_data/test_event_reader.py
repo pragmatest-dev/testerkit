@@ -53,7 +53,7 @@ class TestEventReader:
         assert reader.read_new() == []
 
     def test_read_new_returns_events(self, arrow_path: Path):
-        events = [{"event_type": "session.started", "station_id": "S1"}]
+        events = [{"event_type": "session.started", "station_definition": "S1"}]
         _write_events(arrow_path, events)
         reader = EventReader(arrow_path)
         result = reader.read_new()

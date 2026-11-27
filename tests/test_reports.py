@@ -33,8 +33,8 @@ def sample_run():
         started_at=datetime(2026, 2, 7, 12, 0, 0, tzinfo=UTC),
         ended_at=datetime(2026, 2, 7, 12, 5, 0, tzinfo=UTC),
         uut=UUT(serial="SN-001", part_number="PN-100", revision="A"),
-        station_id="bench_01",
-        part_id="widget_v1",
+        station_definition="bench_01",
+        part_definition="widget_v1",
         part_name="Widget",
         operator_id="test_op",
         test_phase="development",
@@ -122,8 +122,8 @@ class TestLoadRunData:
         data = load_run_data(run_id, str(data_dir))
         assert data.run_id == run_id
         assert data.uut_serial_number == "SN-001"
-        assert data.station_id == "bench_01"
-        assert data.part_id == "widget_v1"
+        assert data.station_definition == "bench_01"
+        assert data.part_definition == "widget_v1"
         assert data.operator_id == "test_op"
         assert data.git_commit == "abc123"
 

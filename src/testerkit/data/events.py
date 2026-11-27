@@ -88,9 +88,9 @@ TYPED_PAYLOAD_COLUMNS: tuple[str, ...] = (
     "instrument_id",
     "node_id",
     "step_path",
-    "fixture_id",
+    "fixture_definition",
     "operator_id",
-    "station_id",
+    "station_definition",
     # Names
     "step_name",
     "measurement_name",
@@ -172,15 +172,14 @@ class SessionStarted(EventBase):
     session_type: str = "test_run"
 
     # Station — id is None for bringup tier (no station YAML loaded)
-    station_id: str | None = None
+    station_definition: str | None = None
     station_name: str | None = None
-    station_type: str | None = None
     station_location: str | None = None
     station_hostname: str | None = None
 
     # Machine — a random uuid4 identifying the physical controller (one per
     # machine, shared across every project on it), sourced from
-    # ``get_or_create_machine_id()``. Distinct from ``station_id`` (the
+    # ``get_or_create_machine_id()``. Distinct from ``station_definition`` (the
     # config-assigned test-station identity) and from the OS/systemd
     # machine-id. This is the SOURCE OF TRUTH capture point — a session can
     # exist with no run (streaming channels / uploading files with no test
@@ -198,7 +197,7 @@ class SessionStarted(EventBase):
     operator_name: str | None = None
 
     # Fixture & site
-    fixture_id: str | None = None
+    fixture_definition: str | None = None
     site_count: int = 1
     site_names: list[str | None] = Field(default_factory=list)
 
@@ -223,15 +222,14 @@ class SessionStarted(EventBase):
         cls,
         *,
         session_id: UUID,
-        station_id: str | None,
+        station_definition: str | None,
         station_name: str | None = None,
-        station_type: str | None = None,
         station_location: str | None = None,
         station_hostname: str | None = None,
         machine_id: str | None = None,
         operator_id: str | None = None,
         operator_name: str | None = None,
-        fixture_id: str | None = None,
+        fixture_definition: str | None = None,
         site_count: int | None = None,
         site_names: list[str | None] | None = None,
         session_type: str = "test_run",
@@ -257,15 +255,14 @@ class SessionStarted(EventBase):
 
         return cls(
             session_id=session_id,
-            station_id=station_id,
+            station_definition=station_definition,
             station_name=station_name,
-            station_type=station_type,
             station_location=station_location,
             station_hostname=station_hostname or socket.gethostname(),
             machine_id=machine_id or get_or_create_machine_id(),
             operator_id=operator_id,
             operator_name=operator_name,
-            fixture_id=fixture_id,
+            fixture_definition=fixture_definition,
             site_count=site_count,
             site_names=site_names or [],
             session_type=session_type,
@@ -311,11 +308,13 @@ class RunStarted(EventBase):
     event_type: Literal["run.started"] = "run.started"
 
     # Station — id is None for bringup tier (no station YAML loaded)
-    station_id: str | None = None
+    station_definition: str | None = None
     station_name: str | None = None
-    station_type: str | None = None
     station_location: str | None = None
     station_hostname: str | None = None
+    station_serial_number: str | None = None
+    station_manufacturer: str | None = None
+    station_model: str | None = None
     site_index: int = 0
     site_name: str | None = None
 
@@ -328,7 +327,7 @@ class RunStarted(EventBase):
 
     # Machine — a random uuid4 identifying the physical controller (one per
     # machine, shared across every project on it), sourced from
-    # ``get_or_create_machine_id()``. Distinct from ``station_id`` (the
+    # ``get_or_create_machine_id()``. Distinct from ``station_definition`` (the
     # config-assigned test-station identity) and from the OS/systemd
     # machine-id.
     machine_id: str | None = None
@@ -342,9 +341,10 @@ class RunStarted(EventBase):
     uut_part_number: str | None = None
     uut_revision: str | None = None
     uut_lot_number: str | None = None
+    uut_identity_source: str | None = None
 
     # Part
-    part_id: str | None = None
+    part_definition: str | None = None
     part_name: str | None = None
     part_revision: str | None = None
 
@@ -353,8 +353,13 @@ class RunStarted(EventBase):
     operator_name: str | None = None
 
     # Test context
-    fixture_id: str | None = None
+    fixture_definition: str | None = None
+    fixture_serial_number: str | None = None
+    fixture_manufacturer: str | None = None
+    fixture_model: str | None = None
     test_phase: str | None = None
+    sequence_id: str | None = None
+    profile_id: str | None = None
     project_name: str | None = None
     git_commit: str | None = None
     git_branch: str | None = None
@@ -456,19 +461,22 @@ class InstrumentConnected(EventBase):
     event_type: Literal["fixture.instrument_connected"] = "fixture.instrument_connected"
 
     role: str
-    instrument_id: str
+    definition: str | None = None
     driver: str | None = None
-    resource: str
+    resource_name: str
     protocol: str = "visa"
     manufacturer: str | None = None
     model: str | None = None
-    serial: str | None = None
+    serial_number: str | None = None
     firmware: str | None = None
     cal_due: str | None = None
     cal_last: str | None = None
     cal_certificate: str | None = None
     cal_lab: str | None = None
     mocked: bool = False
+    # False on the run-start emission (declared from the station); True on the
+    # pool's real connect.
+    connected: bool = False
 
 
 class IdentityVerified(EventBase):
@@ -483,7 +491,8 @@ class IdentityVerified(EventBase):
 class CalibrationWarning(EventBase):
     event_type: Literal["fixture.calibration_warning"] = "fixture.calibration_warning"
     role: str
-    instrument_id: str
+    definition: str | None = None
+    serial_number: str | None = None
     days_until_due: int | None = None
     message: str = ""
 
@@ -499,7 +508,8 @@ class InstrumentDisconnected(EventBase):
 
     event_type: Literal["fixture.instrument_disconnected"] = "fixture.instrument_disconnected"
     role: str
-    instrument_id: str
+    definition: str | None = None
+    serial_number: str | None = None
 
 
 # ---------------------------------------------------------------------------
@@ -533,12 +543,8 @@ class StepStarted(EventBase):
     # the IO entry's ``unit`` field → the EAV ``unit`` column.
     input_units: dict[str, str] = Field(default_factory=dict)
 
-    # Code identity
-    node_id: str | None = None
-    file: str | None = None
-    module: str | None = None
-    class_name: str | None = None
-    function: str | None = None
+    step_type: str | None = None
+    step_target: str | None = None
 
 
 class MeasurementRecorded(EventBase):
@@ -576,14 +582,13 @@ class MeasurementRecorded(EventBase):
     limit_high: float | None = None
     limit_nominal: float | None = None
     limit_comparator: str | None = None
-    characteristic_id: str | None = None
+    characteristic: str | None = None
     spec_ref: str | None = None
 
     # Signal path
     uut_pin: str | None = None
     fixture_connection: str | None = None
-    instrument_name: str | None = None
-    instrument_resource: str | None = None
+    instrument_role: str | None = None
     instrument_channel: str | None = None
 
     # Carried by in-flight events (live daemon path). At rest, parquet
@@ -650,12 +655,8 @@ class StepEnded(EventBase):
     output_units: dict[str, str] = Field(default_factory=dict)
     output_pins: dict[str, str] = Field(default_factory=dict)
 
-    # Code identity
-    node_id: str | None = None
-    file: str | None = None
-    module: str | None = None
-    class_name: str | None = None
-    function: str | None = None
+    step_type: str | None = None
+    step_target: str | None = None
 
 
 class VectorStarted(EventBase):
@@ -683,7 +684,7 @@ class VectorStarted(EventBase):
     step_retry: int = 0
     inputs: dict[str, Any] = Field(default_factory=dict)
     input_units: dict[str, str] = Field(default_factory=dict)
-    node_id: str | None = None
+    step_target: str | None = None
 
 
 class VectorEnded(EventBase):
@@ -705,7 +706,7 @@ class VectorEnded(EventBase):
     input_units: dict[str, str] = Field(default_factory=dict)
     output_units: dict[str, str] = Field(default_factory=dict)
     output_pins: dict[str, str] = Field(default_factory=dict)
-    node_id: str | None = None
+    step_target: str | None = None
 
 
 class StepsDiscovered(EventBase):
@@ -721,8 +722,8 @@ class StepsDiscovered(EventBase):
     """
 
     event_type: Literal["test.steps_discovered"] = "test.steps_discovered"
-    # Mixed string/int payload — strings for code identity (node_id, file,
-    # module, class_name, function, markers), ints for the
+    # Mixed string/int payload — strings for step_target, step_path and
+    # markers, ints for the
     # collection-time-assigned step_index, vector_index, vector_count_planned.
     items: list[dict[str, str | int | None]] = Field(default_factory=list)
 
@@ -793,8 +794,8 @@ class ChannelStarted(EventBase):
     unit: str | None = None
     # Instrument source fields — populated for observer.read; null otherwise.
     instrument_role: str | None = None
-    method: str | None = None
-    resource: str | None = None
+    source_method: str | None = None
+    instrument_resource_name: str | None = None
 
 
 class ChannelEnded(EventBase):
@@ -842,7 +843,7 @@ class InstrumentSet(EventBase):
     attribute: str
     value: Any = None
     unit: str | None = None
-    resource: str = ""
+    resource_name: str = ""
 
 
 class InstrumentConfigure(EventBase):
@@ -852,7 +853,7 @@ class InstrumentConfigure(EventBase):
     instrument_role: str
     method: str
     parameters: dict[str, Any] = Field(default_factory=dict)
-    resource: str = ""
+    resource_name: str = ""
 
 
 # ---------------------------------------------------------------------------
@@ -870,8 +871,7 @@ class InstrumentReserved(EventBase):
 
     event_type: Literal["instrument.reserved"] = "instrument.reserved"
     role: str
-    instrument_id: str
-    resource: str
+    resource_name: str
     waited_ms: float
     step_index: int | None = None
     step_retry: int | None = None
@@ -882,8 +882,7 @@ class InstrumentReleased(EventBase):
 
     event_type: Literal["instrument.released"] = "instrument.released"
     role: str
-    instrument_id: str
-    resource: str
+    resource_name: str
     step_index: int | None = None
     step_retry: int | None = None
 

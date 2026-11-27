@@ -31,10 +31,10 @@ except (ImportError, ValueError):
 # daemon and parquet backend can import it without pulling in the
 # execution framework.
 INSTRUMENT_STRUCT_FIELDS: tuple[str, ...] = (
-    "name",
-    "id",
+    "role",
+    "definition",
     "driver",
-    "resource",
+    "resource_name",
     "protocol",
     "manufacturer",
     "model",
@@ -45,6 +45,9 @@ INSTRUMENT_STRUCT_FIELDS: tuple[str, ...] = (
     "cal_certificate",
     "cal_lab",
     "mocked",
+    "identity_source",
+    "cal_source",
+    "connected",
 )
 
 # Prefix for path references in output columns (legacy, use file:// URIs)
@@ -81,12 +84,11 @@ MEASUREMENT_STRUCT_FIELDS: tuple[str, ...] = (
     "limit_high",
     "limit_nominal",
     "limit_comparator",
-    "characteristic_id",
+    "characteristic",
     "spec_ref",
     "uut_pin",
     "fixture_connection",
-    "instrument_name",
-    "instrument_resource",
+    "instrument_role",
     "instrument_channel",
 )
 
@@ -104,12 +106,11 @@ _MEASUREMENT_SCALAR_FIELDS: frozenset[str] = frozenset(
         "limit_high",
         "limit_nominal",
         "limit_comparator",
-        "characteristic_id",
+        "characteristic",
         "spec_ref",
         "uut_pin",
         "fixture_connection",
-        "instrument_name",
-        "instrument_resource",
+        "instrument_role",
         "instrument_channel",
     }
 )
@@ -310,18 +311,21 @@ class RunParquetRow(BaseModel):
     uut_part_number: str | None = None
     uut_revision: str | None = None
     uut_lot_number: str | None = None
+    uut_identity_source: str | None = None
 
     # Part
-    part_id: str | None = None
+    part_definition: str | None = None
     part_name: str | None = None
     part_revision: str | None = None
 
     # Station — id is None for bringup tier (no station YAML loaded)
-    station_id: str | None = None
+    station_definition: str | None = None
     station_name: str | None = None
-    station_type: str | None = None
     station_location: str | None = None
     station_hostname: str | None = None
+    station_serial_number: str | None = None
+    station_manufacturer: str | None = None
+    station_model: str | None = None
     # Station local time at the run's start (minutes east of UTC; IANA name for labels).
     station_utc_offset_minutes: int | None = None
     station_timezone: str | None = None
@@ -329,14 +333,19 @@ class RunParquetRow(BaseModel):
     # Machine — a random uuid4 identifying the physical controller (one per
     # machine, shared across every project on it), sourced from
     # ``get_or_create_machine_id()`` rather than station config. Distinct
-    # from ``station_id``.
+    # from ``station_definition``.
     machine_id: str | None = None
 
     # Fixture
-    fixture_id: str | None = None
+    fixture_definition: str | None = None
+    fixture_serial_number: str | None = None
+    fixture_manufacturer: str | None = None
+    fixture_model: str | None = None
 
     # Test context
     test_phase: str | None = None
+    sequence_id: str | None = None
+    profile_id: str | None = None
     project_name: str | None = None
     git_commit: str | None = None
     git_branch: str | None = None
@@ -353,11 +362,8 @@ class RunParquetRow(BaseModel):
     step_path: str = ""
     step_started_at: datetime | None = None
     step_ended_at: datetime | None = None
-    step_node_id: str | None = None
-    step_module: str | None = None
-    step_file: str | None = None
-    step_class: str | None = None
-    step_function: str | None = None
+    step_target: str | None = None
+    step_type: str | None = None
     step_markers: str | None = None
     # 0-based outer (item) retry — pytest-rerunfailures rerun count of this
     # step. On step + scope-vector rows; NULL on run/measurement rows. The
@@ -385,12 +391,11 @@ class RunParquetRow(BaseModel):
     limit_high: float | None = None
     limit_nominal: float | None = None
     limit_comparator: str | None = None
-    characteristic_id: str | None = None
+    characteristic: str | None = None
     spec_ref: str | None = None
     uut_pin: str | None = None
     fixture_connection: str | None = None
-    instrument_name: str | None = None
-    instrument_resource: str | None = None
+    instrument_role: str | None = None
     instrument_channel: str | None = None
 
     # Outcomes (cascade rollups: measurement → vector → step → run)
@@ -487,13 +492,12 @@ def build_run_metadata(test_run: TestRun) -> dict[str, Any]:
         "uut_revision": test_run.uut.revision,
         "uut_lot_number": test_run.uut.lot_number,
         # Part
-        "part_id": test_run.part_id,
+        "part_definition": test_run.part_definition,
         "part_name": test_run.part_name,
         "part_revision": test_run.part_revision,
         # Station
-        "station_id": test_run.station_id,
+        "station_definition": test_run.station_definition,
         "station_name": test_run.station_name,
-        "station_type": test_run.station_type,
         "station_location": test_run.station_location,
         "station_hostname": test_run.station_hostname,
         "station_utc_offset_minutes": test_run.station_utc_offset_minutes,
@@ -501,7 +505,7 @@ def build_run_metadata(test_run: TestRun) -> dict[str, Any]:
         # Machine
         "machine_id": test_run.machine_id,
         # Fixture
-        "fixture_id": test_run.fixture_id,
+        "fixture_definition": test_run.fixture_definition,
         # Test context
         "test_phase": test_run.test_phase,
         "project_name": test_run.project_name,
@@ -560,19 +564,27 @@ def run_context_from_run_started(
             "uut_part_number": None,
             "uut_revision": None,
             "uut_lot_number": None,
-            "part_id": None,
+            "uut_identity_source": None,
+            "part_definition": None,
             "part_name": None,
             "part_revision": None,
-            "station_id": "unknown",
+            "station_definition": "unknown",
             "station_name": None,
-            "station_type": None,
             "station_location": None,
             "station_hostname": None,
+            "station_serial_number": None,
+            "station_manufacturer": None,
+            "station_model": None,
             "station_utc_offset_minutes": None,
             "station_timezone": None,
             "machine_id": None,
-            "fixture_id": None,
+            "fixture_definition": None,
+            "fixture_serial_number": None,
+            "fixture_manufacturer": None,
+            "fixture_model": None,
             "test_phase": None,
+            "sequence_id": None,
+            "profile_id": None,
             "project_name": None,
             "git_commit": None,
             "git_branch": None,
@@ -592,19 +604,27 @@ def run_context_from_run_started(
             "uut_part_number": run_started.uut_part_number,
             "uut_revision": run_started.uut_revision,
             "uut_lot_number": run_started.uut_lot_number,
-            "part_id": run_started.part_id,
+            "uut_identity_source": run_started.uut_identity_source,
+            "part_definition": run_started.part_definition,
             "part_name": run_started.part_name,
             "part_revision": run_started.part_revision,
-            "station_id": run_started.station_id,
+            "station_definition": run_started.station_definition,
             "station_name": run_started.station_name,
-            "station_type": run_started.station_type,
             "station_location": run_started.station_location,
             "station_hostname": run_started.station_hostname,
+            "station_serial_number": run_started.station_serial_number,
+            "station_manufacturer": run_started.station_manufacturer,
+            "station_model": run_started.station_model,
             "station_utc_offset_minutes": run_started.station_utc_offset_minutes,
             "station_timezone": run_started.station_timezone,
             "machine_id": run_started.machine_id,
-            "fixture_id": run_started.fixture_id,
+            "fixture_definition": run_started.fixture_definition,
+            "fixture_serial_number": run_started.fixture_serial_number,
+            "fixture_manufacturer": run_started.fixture_manufacturer,
+            "fixture_model": run_started.fixture_model,
             "test_phase": run_started.test_phase,
+            "sequence_id": run_started.sequence_id,
+            "profile_id": run_started.profile_id,
             "project_name": run_started.project_name,
             "git_commit": run_started.git_commit,
             "git_branch": run_started.git_branch,
@@ -632,13 +652,12 @@ def build_measurement_fields(measurement: Measurement) -> dict[str, Any]:
         "limit_nominal": measurement.limit_nominal,
         "limit_comparator": measurement.limit_comparator,
         # Spec traceability
-        "characteristic_id": measurement.characteristic_id,
+        "characteristic": measurement.characteristic,
         "spec_ref": measurement.spec_ref,
         # Signal path
         "uut_pin": measurement.uut_pin,
         "fixture_connection": measurement.fixture_connection,
-        "instrument_name": measurement.instrument_name,
-        "instrument_resource": measurement.instrument_resource,
+        "instrument_role": measurement.instrument_role,
         "instrument_channel": measurement.instrument_channel,
     }
 
@@ -659,12 +678,11 @@ def build_measurement_struct(measurement: Measurement) -> dict[str, Any]:
         "limit_high": measurement.limit_high,
         "limit_nominal": measurement.limit_nominal,
         "limit_comparator": measurement.limit_comparator,
-        "characteristic_id": measurement.characteristic_id,
+        "characteristic": measurement.characteristic,
         "spec_ref": measurement.spec_ref,
         "uut_pin": measurement.uut_pin,
         "fixture_connection": measurement.fixture_connection,
-        "instrument_name": measurement.instrument_name,
-        "instrument_resource": measurement.instrument_resource,
+        "instrument_role": measurement.instrument_role,
         "instrument_channel": measurement.instrument_channel,
     }
 
@@ -843,11 +861,8 @@ def build_run_row(
         step_path="",
         step_started_at=None,
         step_ended_at=None,
-        step_node_id=None,
-        step_module=None,
-        step_file=None,
-        step_class=None,
-        step_function=None,
+        step_target=None,
+        step_type=None,
         step_markers=None,
         step_outcome=None,
         vector_index=None,
@@ -902,11 +917,8 @@ def build_step_row(
         step_path=entry.get("step_path") or "",
         step_started_at=_to_datetime(entry.get("started_at")),
         step_ended_at=_to_datetime(entry.get("ended_at")),
-        step_node_id=entry.get("node_id"),
-        step_module=entry.get("module"),
-        step_file=entry.get("file"),
-        step_class=entry.get("class_name"),
-        step_function=entry.get("function"),
+        step_target=entry.get("step_target"),
+        step_type=entry.get("step_type"),
         step_markers=entry.get("markers"),
         step_outcome=entry.get("outcome"),
         step_retry=entry.get("step_retry") or 0,
@@ -961,11 +973,8 @@ def build_vector_row(
         step_path=entry.get("step_path") or "",
         step_started_at=_to_datetime(entry.get("step_started_at")),
         step_ended_at=_to_datetime(entry.get("step_ended_at")),
-        step_node_id=entry.get("node_id"),
-        step_module=entry.get("module"),
-        step_file=entry.get("file"),
-        step_class=entry.get("class_name"),
-        step_function=entry.get("function"),
+        step_target=entry.get("step_target"),
+        step_type=entry.get("step_type"),
         step_markers=entry.get("markers"),
         step_outcome=None,
         step_retry=entry.get("step_retry") or 0,
@@ -995,11 +1004,8 @@ def vector_entry_dict(
     *,
     index: int,
     name: str,
-    node_id: str | None,
-    file: str | None,
-    function: str | None,
-    class_name: str | None,
-    module: str | None,
+    step_target: str | None,
+    step_type: str | None,
     step_path: str,
     markers: str | None,
     step_started_at: datetime | None,
@@ -1029,11 +1035,8 @@ def vector_entry_dict(
     return {
         "index": index,
         "name": name,
-        "node_id": node_id,
-        "file": file,
-        "function": function,
-        "class_name": class_name,
-        "module": module,
+        "step_target": step_target,
+        "step_type": step_type,
         "step_path": step_path,
         "markers": markers,
         "step_started_at": step_started_at.isoformat() if step_started_at else None,
@@ -1059,11 +1062,8 @@ def step_entry_dict(
     *,
     index: int,
     name: str,
-    node_id: str | None,
-    file: str | None,
-    function: str | None,
-    class_name: str | None,
-    module: str | None,
+    step_target: str | None,
+    step_type: str | None,
     step_path: str,
     description: str | None,
     markers: str | None,
@@ -1099,11 +1099,8 @@ def step_entry_dict(
     return {
         "index": index,
         "name": name,
-        "node_id": node_id,
-        "file": file,
-        "function": function,
-        "class_name": class_name,
-        "module": module,
+        "step_target": step_target,
+        "step_type": step_type,
         "step_path": step_path,
         "description": description,
         "markers": markers,
@@ -1128,7 +1125,7 @@ def step_entry_dict(
 def _append_not_started(
     manifest: list[dict[str, Any]],
     collected_items: list[dict[str, str | int | None]],
-    executed_node_ids: set[str],
+    executed_step_targets: set[str],
     *,
     executed_vectors: set[tuple[str, int | None]] | None = None,
 ) -> None:
@@ -1150,25 +1147,23 @@ def _append_not_started(
     """
     next_index = len(manifest)
     for ci in collected_items:
-        node_id = ci.get("node_id") or ""
+        raw_target = ci.get("step_target")
+        step_target = raw_target if isinstance(raw_target, str) else ""
         step_path = ci.get("step_path") or ""
         raw_vi = ci.get("vector_index") or 0
         vi = raw_vi if isinstance(raw_vi, int) else 0
         if executed_vectors is not None and (step_path, vi) in executed_vectors:
             # This exact (step_path, vector_index) ran; nothing to fill in.
             continue
-        if node_id in executed_node_ids and executed_vectors is None:
-            # Legacy path (no per-vector info): node_id ran, so nothing to do.
+        if step_target in executed_step_targets and executed_vectors is None:
+            # Legacy path (no per-vector info): step_target ran, so nothing to do.
             continue
         manifest.append(
             {
                 "index": next_index,
-                "name": ci.get("function") or node_id,
-                "node_id": node_id,
-                "file": ci.get("file"),
-                "function": ci.get("function"),
-                "class_name": ci.get("class_name"),
-                "module": ci.get("module"),
+                "name": step_target.rsplit("::", 1)[-1],
+                "step_target": step_target,
+                "step_type": "test",
                 "step_path": step_path,
                 "description": None,
                 # No outcome stamped — the absence IS the receipt

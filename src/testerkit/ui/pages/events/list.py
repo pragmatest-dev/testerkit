@@ -255,9 +255,9 @@ def _summarize(event: dict[str, Any]) -> str:
         outcome = event.get("outcome") or ""
         return f"{name} = {val} ({outcome})".strip()
     if et in ("session.started", "session.ended"):
-        return event.get("station_id") or ""
+        return event.get("station_definition") or ""
     if et in ("run.started", "run.ended"):
-        return event.get("uut_serial_number") or event.get("station_id") or ""
+        return event.get("uut_serial_number") or event.get("station_definition") or ""
     if et.startswith("test.step"):
         return event.get("step_name") or ""
     return ""

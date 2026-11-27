@@ -35,7 +35,7 @@ class TestMaterializer:
             RunStarted(
                 session_id=session_id,
                 run_id=run_id,
-                station_id="st1",
+                station_definition="st1",
                 uut_serial_number="SN001",
                 occurred_at=datetime(2026, 3, 6, 14, 0, 0, tzinfo=UTC),
             )
@@ -73,7 +73,7 @@ class TestMaterializer:
         step_row = rows_by_kind["step"]
         assert [m["name"] for m in step_row["measurements"]] == ["vout"]
         assert step_row["measurements"][0]["value"] == 3.3
-        assert step_row["station_id"] == "st1"
+        assert step_row["station_definition"] == "st1"
         assert step_row["uut_serial_number"] == "SN001"
         assert step_row["run_outcome"] == "passed"
 
@@ -86,7 +86,7 @@ class TestMaterializer:
             RunStarted(
                 session_id=session_id,
                 run_id=run_id,
-                station_id="st1",
+                station_definition="st1",
                 uut_serial_number="SN001",
                 occurred_at=datetime(2026, 3, 6, 14, 0, 0, tzinfo=UTC),
             )
@@ -97,8 +97,8 @@ class TestMaterializer:
                 session_id=session_id,
                 run_id=run_id,
                 role="dmm",
-                instrument_id="keithley_001",
-                resource="GPIB::16",
+                definition="keithley_001",
+                resource_name="GPIB::16",
                 manufacturer="Keithley",
                 model="2000",
             )
@@ -123,7 +123,7 @@ class TestMaterializer:
         row = table.to_pylist()[0]
         instruments = row["instruments"]
         assert len(instruments) == 1
-        assert instruments[0]["name"] == "dmm"
+        assert instruments[0]["role"] == "dmm"
         assert instruments[0]["manufacturer"] == "Keithley"
 
     def test_materialize_without_outcome_falls_back_to_aborted(self, tmp_path):
@@ -133,7 +133,7 @@ class TestMaterializer:
         acc.on_event(
             RunStarted(
                 run_id=run_id,
-                station_id="st1",
+                station_definition="st1",
                 uut_serial_number="SN001",
                 occurred_at=datetime(2026, 3, 6, 14, 0, 0, tzinfo=UTC),
             )
@@ -170,7 +170,7 @@ class TestMaterializer:
         acc.on_event(
             RunStarted(
                 run_id=uuid4(),
-                station_id="st1",
+                station_definition="st1",
                 uut_serial_number="SN001",
                 occurred_at=datetime(2026, 3, 6, 14, 0, 0, tzinfo=UTC),
             )
@@ -185,7 +185,7 @@ class TestMaterializer:
         rows = table.to_pylist()
         assert len(rows) == 1
         assert rows[0]["record_type"] == "run"
-        assert rows[0]["station_id"] == "st1"
+        assert rows[0]["station_definition"] == "st1"
         assert rows[0]["uut_serial_number"] == "SN001"
 
     def test_step_identity_columns(self, tmp_path):
@@ -198,7 +198,7 @@ class TestMaterializer:
             RunStarted(
                 session_id=session_id,
                 run_id=run_id,
-                station_id="st1",
+                station_definition="st1",
                 uut_serial_number="SN001",
                 occurred_at=datetime(2026, 3, 6, 14, 0, 0, tzinfo=UTC),
             )
@@ -209,11 +209,8 @@ class TestMaterializer:
                 run_id=run_id,
                 step_name="test_5v_rail",
                 step_index=0,
-                node_id="tests/test_power.py::TestPower::test_5v_rail",
-                file="tests/test_power.py",
-                module="tests.test_power",
-                class_name="TestPower",
-                function="test_5v_rail",
+                step_type="test",
+                step_target="tests/test_power.py::TestPower::test_5v_rail",
             )
         )
         acc.on_event(
@@ -246,11 +243,8 @@ class TestMaterializer:
         rows = [r for r in table.to_pylist() if r["record_type"] == "step"]
         assert len(rows) == 1
         row = rows[0]
-        assert row["step_node_id"] == "tests/test_power.py::TestPower::test_5v_rail"
-        assert row["step_file"] == "tests/test_power.py"
-        assert row["step_module"] == "tests.test_power"
-        assert row["step_class"] == "TestPower"
-        assert row["step_function"] == "test_5v_rail"
+        assert row["step_target"] == "tests/test_power.py::TestPower::test_5v_rail"
+        assert row["step_type"] == "test"
 
     def test_step_results_rows(self, tmp_path):
         """Step results are readable from ``record_type='step'`` rows in parquet."""
@@ -262,7 +256,7 @@ class TestMaterializer:
             RunStarted(
                 session_id=session_id,
                 run_id=run_id,
-                station_id="st1",
+                station_definition="st1",
                 uut_serial_number="SN001",
                 occurred_at=datetime(2026, 3, 6, 14, 0, 0, tzinfo=UTC),
             )
@@ -274,9 +268,8 @@ class TestMaterializer:
                 run_id=run_id,
                 step_name="test_voltage",
                 step_index=0,
-                node_id="tests/test_hw.py::test_voltage",
-                file="tests/test_hw.py",
-                function="test_voltage",
+                step_type="test",
+                step_target="tests/test_hw.py::test_voltage",
             )
         )
         acc.on_event(
@@ -306,9 +299,8 @@ class TestMaterializer:
                 run_id=run_id,
                 step_name="configure_uut",
                 step_index=1,
-                node_id="tests/test_hw.py::configure_uut",
-                file="tests/test_hw.py",
-                function="configure_uut",
+                step_type="test",
+                step_target="tests/test_hw.py::configure_uut",
             )
         )
         acc.on_event(
@@ -342,7 +334,7 @@ class TestMaterializer:
         assert meas_by_step.get(steps[0]["step_index"], 0) == 1
         assert steps[1]["step_name"] == "configure_uut"
         assert meas_by_step.get(steps[1]["step_index"], 0) == 0
-        assert steps[1]["step_function"] == "configure_uut"
+        assert steps[1]["step_target"] == "tests/test_hw.py::configure_uut"
 
     def test_measurement_before_run_started(self, tmp_path):
         """Graceful fallback when RunStarted never arrives.

@@ -161,7 +161,7 @@ def test_characteristic_spec_derives_tolerance_limit(pytester: pytest.Pytester) 
                 for _ in context.connections:
                     assert 3.234 <= limits['v_rail'].low <= 3.234 + 1e-9
                     assert 3.366 - 1e-9 <= limits['v_rail'].high <= 3.366
-                    assert limits['v_rail'].characteristic_id == 'rail_3v3'
+                    assert limits['v_rail'].characteristic == 'rail_3v3'
                     verify("v_rail", 3.30)
             """
         )
@@ -341,7 +341,7 @@ def test_multi_char_marker_iterates_union(pytester: pytest.Pytester) -> None:
 def test_multi_char_default_iterator_stamps_per_connection_char(
     pytester: pytest.Pytester,
 ) -> None:
-    """Default iteration stamps the right ``characteristic_id`` per row."""
+    """Default iteration stamps the right ``characteristic`` per row."""
     pytester.makeini(_INI)
     _write_two_char_part(pytester)
     _write_fixture(pytester)
@@ -355,7 +355,7 @@ def test_multi_char_default_iterator_stamps_per_connection_char(
                         m = verify("v_rail", 3.30)
                     else:
                         m = verify("i_idle", 0.05)
-                    seen.append((m.name, m.characteristic_id))
+                    seen.append((m.name, m.characteristic))
                 assert seen == [("v_rail", "rail_3v3"), ("i_idle", "idle_current")]
             """
         )
@@ -390,11 +390,11 @@ def test_for_characteristic_narrows_and_pushes_active_char(
                 for conn in context.connections.for_characteristic("rail_3v3"):
                     assert conn.uut_pin == "TP_VOUT"
                     m = verify("v_rail", 3.30)
-                    assert m.characteristic_id == "rail_3v3"
+                    assert m.characteristic == "rail_3v3"
                 for conn in context.connections.for_characteristic("idle_current"):
                     assert conn.uut_pin == "TP_VIN"
                     m = verify("i_idle", 0.05)
-                    assert m.characteristic_id == "idle_current"
+                    assert m.characteristic == "idle_current"
             """
         )
     )
@@ -495,7 +495,7 @@ def test_verify_explicit_characteristic_override(
                 # on one verify to prove the kwarg overrides the ContextVar.
                 for conn in context.connections.for_characteristic("rail_3v3"):
                     m = verify("i_idle", 0.05, characteristic="idle_current")
-                    assert m.characteristic_id == "idle_current"
+                    assert m.characteristic == "idle_current"
             """
         )
     )

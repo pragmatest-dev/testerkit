@@ -550,7 +550,7 @@ concepts:
     category: primitive
     summary: >
       A resolved test limit — low/high/nominal + unit + comparator (GELE,
-      EQ, LE, …) + optional traceability (characteristic_id, spec_ref).
+      EQ, LE, …) + optional traceability (characteristic, spec_ref).
       Per-comparator membership check via Limit.__contains__.
     model: testerkit.models.test_config.Limit
 
@@ -599,8 +599,8 @@ concepts:
     category: runtime
     summary: >
       One pytest test function invocation. Contains TestVectors expanded
-      from sweep/parametrize. Carries code identity (node_id, file,
-      module, class, function, markers) and a stamped outcome.
+      from sweep/parametrize. Carries step_type, step_target
+      and markers, and a stamped outcome.
     model: testerkit.data.models.TestStep
     relationships:
       - { kind: stored_in,  target: run_store }
@@ -626,7 +626,7 @@ concepts:
     category: runtime
     summary: >
       Single measurement — name, value, unit, limit fields, outcome.
-      Carries full signal path (uut_pin, instrument_name, resource,
+      Carries full signal path (uut_pin, instrument_role,
       channel, fixture_connection) for traceability. check_limit() is
       the single comparator-aware judgment path.
     model: testerkit.data.models.Measurement

@@ -28,7 +28,7 @@ def labels(monkeypatch: pytest.MonkeyPatch) -> list[str]:
 
 def test_populated_caption_names_the_utc_dates(labels: list[str]) -> None:
     pairs: list[dict[str, Any]] = [
-        {"role": "dmm", "resource": "TCPIP::1", "sessions": 1, "connected_s": 10.0}
+        {"role": "dmm", "resource_name": "TCPIP::1", "sessions": 1, "connected_s": 10.0}
     ]
     metrics_page._render_assets_body(MagicMock(), pairs)
     assert any(_SENTENCE in text for text in labels)

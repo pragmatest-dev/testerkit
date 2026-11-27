@@ -120,7 +120,7 @@ class TestEventStorePerf:
         event_store.emit(
             SessionStarted(
                 session_id=sid,
-                station_id="bench",
+                station_definition="bench",
                 session_type="test",
                 pid=os.getpid(),
             )
@@ -252,8 +252,8 @@ class TestEventStorePayloadFilterPerf:
                     InstrumentConnected(
                         session_id=sid,
                         role="dmm",
-                        instrument_id=f"dmm_{i}",
-                        resource="GPIB::16",
+                        definition=f"dmm_{i}",
+                        resource_name="GPIB::16",
                     )
                 )
             else:
@@ -336,8 +336,8 @@ class TestEventStoreTypedColumnPushdownPerf:
                     InstrumentConnected(
                         session_id=sid,
                         role="dmm",
-                        instrument_id=f"dmm_{i}",
-                        resource="GPIB::16",
+                        definition=f"dmm_{i}",
+                        resource_name="GPIB::16",
                     )
                 )
             else:

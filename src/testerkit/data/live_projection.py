@@ -193,7 +193,7 @@ class PartitionedAccumulator(EventAccumulator):
     def _blank_like(self) -> EventAccumulator:
         sub = EventAccumulator()
         sub._run_started = self._run_started
-        sub._markers_by_node = self._markers_by_node
+        sub._markers_by_target = self._markers_by_target
         return sub
 
     def partition(self, path: str, bucket: int | None) -> EventAccumulator:
@@ -295,7 +295,7 @@ def _freeze(value: Any) -> Any:
 
 def _entry_key(entry: dict[str, Any]) -> _EntryKey:
     """A never-ran entry's cache key: the WHOLE entry except ``index`` (the one value that
-    moves as items start), so entries with an empty or duplicate ``node_id`` cannot collide."""
+    moves as items start), so entries with an empty or duplicate ``step_target`` cannot collide."""
     return tuple((k, _freeze(v)) for k, v in entry.items() if k != "index")
 
 

@@ -137,7 +137,7 @@ def main() -> None:
         started_at=started,
         ended_at=started,
         uut=UUT(serial="DEMO-UUT-001", part_number="ART-VIEW", revision="A"),
-        part_id=None,
+        part_definition=None,
         part_name="Artifact Viewing Demo",
         operator_id="demo",
         test_phase="development",

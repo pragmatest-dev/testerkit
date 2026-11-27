@@ -29,7 +29,7 @@
       "datasource": { "type": "grafana-postgresql-datasource", "uid": "${DS_TESTERKIT}" },
       "targets": [
         {
-          "rawSql": "SELECT role, instrument_id, driver, resource, manufacturer, model, serial_number AS serial, firmware, cal_due, cal_last, cal_lab, mocked, count(DISTINCT run_id) AS runs, round(sum(epoch(run_ended_at - run_started_at)), 1) AS total_seconds FROM instruments GROUP BY 1,2,3,4,5,6,7,8,9,10,11,12 ORDER BY role",
+          "rawSql": "SELECT role, definition, driver, resource_name, manufacturer, model, serial_number, firmware, cal_due, cal_last, cal_lab, mocked, count(DISTINCT run_id) AS runs, round(sum(epoch(run_ended_at - run_started_at)), 1) AS total_seconds FROM instruments GROUP BY 1,2,3,4,5,6,7,8,9,10,11,12 ORDER BY role",
           "format": "table"
         }
       ]
@@ -82,7 +82,7 @@
       "datasource": { "type": "grafana-postgresql-datasource", "uid": "${DS_TESTERKIT}" },
       "targets": [
         {
-          "rawSql": "SELECT occurred_at AS time, json_extract_string(json, 'instrument_role') AS instrument, event_type, json_extract_string(json, 'resource') AS resource, json_extract_string(json, 'method') AS method, session_id FROM events WHERE event_type LIKE 'instrument.%' AND occurred_at BETWEEN '${__from:date}' AND '${__to:date}' AND (json_extract_string(json, 'instrument_role') LIKE '${instrument}' OR '${instrument}' = '%') ORDER BY time DESC LIMIT 200",
+          "rawSql": "SELECT occurred_at AS time, json_extract_string(json, 'instrument_role') AS instrument, event_type, json_extract_string(json, 'resource_name') AS resource_name, json_extract_string(json, 'method') AS method, session_id FROM events WHERE event_type LIKE 'instrument.%' AND occurred_at BETWEEN '${__from:date}' AND '${__to:date}' AND (json_extract_string(json, 'instrument_role') LIKE '${instrument}' OR '${instrument}' = '%') ORDER BY time DESC LIMIT 200",
           "format": "table"
         }
       ]

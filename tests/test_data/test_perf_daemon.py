@@ -284,7 +284,7 @@ _PARAM_EXPECTED = _PARAM_RUNS * _PARAM_STEPS * _PARAM_MEAS  # nested measurement
 
 @pytest.fixture(scope="module")
 def parametric_dataset() -> str:
-    """Seed a controlled dynamic-axis dataset; return its part_id.
+    """Seed a controlled dynamic-axis dataset; return its part_definition.
 
     Each vector carries conditions (``temperature`` / ``vin``) so the
     parametric query exercises the ``inputs``/``outputs`` EAV join.
@@ -311,7 +311,7 @@ def parametric_dataset() -> str:
                 started_at=t0,
                 ended_at=t1,
                 uut=UUT(serial=f"PERF-{r:04d}", part_number=part),
-                part_id=part,
+                part_definition=part,
                 outcome=Outcome.PASSED,
                 steps=[
                     TestStep(
@@ -483,7 +483,7 @@ def test_ingest_throughput():
             started_at=t0d,
             ended_at=t1d,
             uut=UUT(serial=f"ING-{r:04d}"),
-            part_id=part,
+            part_definition=part,
             outcome=Outcome.PASSED,
             steps=[
                 TestStep(
@@ -567,7 +567,7 @@ def test_ingest_phase_breakdown(tmp_path):
         started_at=t0d,
         ended_at=t1d,
         uut=UUT(serial="PHASE-001"),
-        part_id="phase",
+        part_definition="phase",
         outcome=Outcome.PASSED,
         steps=[
             TestStep(
@@ -631,7 +631,7 @@ def _seed_phase_parquet(tmp_path, n_vec: int, n_meas: int, serial: str = "PHASE-
         started_at=t0d,
         ended_at=t1d,
         uut=UUT(serial=serial),
-        part_id="phase",
+        part_definition="phase",
         outcome=Outcome.PASSED,
         steps=[
             TestStep(

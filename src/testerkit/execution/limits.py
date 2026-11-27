@@ -27,7 +27,7 @@ def derive_limit(
     1. Finds the SpecBand matching the given conditions
     2. Calculates bounds from value ± accuracy (or explicit limits)
     3. Applies guardband to tighten the limits
-    4. Sets characteristic_id for structured traceability
+    4. Sets characteristic for structured traceability
 
     Args:
         char: The part characteristic containing spec values.
@@ -36,10 +36,10 @@ def derive_limit(
         comparator: How to compare measured value against limits.
         limit_low: Explicit low limit override.
         limit_high: Explicit high limit override.
-        char_id: Optional characteristic ID for characteristic_id traceability.
+        char_id: Optional characteristic ID for characteristic traceability.
 
     Returns:
-        A Limit object with derived low/high bounds and characteristic_id.
+        A Limit object with derived low/high bounds and characteristic.
 
     Raises:
         ValueError: If no SpecBand matches the given conditions.
@@ -59,7 +59,6 @@ def derive_limit(
     # Apply guardband (tighten limits)
     final_low, final_high = _apply_guardband(spec_low, spec_high, guardband_pct, comparator.value)
 
-    characteristic_id = char_id
     spec_ref = _build_spec_ref(char, params)
 
     nominal = float(band.value) if isinstance(band.value, (int, float)) else None
@@ -70,7 +69,7 @@ def derive_limit(
         nominal=nominal,
         unit=char.unit or "",
         comparator=comparator,
-        characteristic_id=characteristic_id,
+        characteristic=char_id,
         spec_ref=spec_ref,
     )
 

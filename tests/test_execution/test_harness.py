@@ -853,15 +853,15 @@ class TestHarnessContext:
 
 
 class TestHarnessSpecId:
-    """Tests for characteristic_id propagation in TestHarness."""
+    """Tests for characteristic propagation in TestHarness."""
 
     def test_measure_copies_spec_id_from_limit(self):
-        """Test that measure() copies characteristic_id from resolved limit."""
+        """Test that measure() copies characteristic from resolved limit."""
         limit = Limit(
             low=3.0,
             high=3.6,
             unit="V",
-            characteristic_id="output_voltage",
+            characteristic="output_voltage",
             spec_ref="Table 4.2 @ temp=25",
         )
         harness = TestHarness()
@@ -870,16 +870,16 @@ class TestHarnessSpecId:
             with harness.run_vector(Vector(_index=0)):
                 m = harness.measure("vout", 3.3, limit=limit)
 
-        assert m.characteristic_id == "output_voltage"
+        assert m.characteristic == "output_voltage"
         assert m.spec_ref == "Table 4.2 @ temp=25"
 
     def test_measure_spec_id_none_without_limit(self):
-        """Test that characteristic_id is None when no limit is provided."""
+        """Test that characteristic is None when no limit is provided."""
         harness = TestHarness()
 
         with harness.step():
             with harness.run_vector(Vector(_index=0)):
                 m = harness.measure("vout", 3.3)
 
-        assert m.characteristic_id is None
+        assert m.characteristic is None
         assert m.spec_ref is None

@@ -611,7 +611,7 @@ class ExploreState:
 
     step_path: str = ""
     measurement_name: str = ""
-    characteristic_id: str | None = None
+    characteristic: str | None = None
     uut_pin: str | None = None
     part: str = ""
     station: str = ""
@@ -631,7 +631,7 @@ class ExploreState:
 _SCALARS = {
     "step": "step_path",
     "measurement": "measurement_name",
-    "characteristic": "characteristic_id",
+    "characteristic": "characteristic",
     "pin": "uut_pin",
     "part": "part",
     "station": "station",

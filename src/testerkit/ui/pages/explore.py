@@ -125,7 +125,7 @@ def identity_key(identity: MeasurementIdentity) -> str:
         [
             identity.step_path,
             identity.measurement_name,
-            identity.characteristic_id or "",
+            identity.characteristic or "",
             identity.uut_pin or "",
         ]
     )
@@ -141,13 +141,13 @@ def identity_options(rows: list[MeasurementCombinationsCatalogRow]) -> dict[str,
         ident = MeasurementIdentity(
             step_path=r.step_path,
             measurement_name=r.measurement_name,
-            characteristic_id=r.characteristic_id,
+            characteristic=r.characteristic,
             uut_pin=r.uut_pin,
         )
         seen[identity_key(ident)] = ident
 
     def base(i: MeasurementIdentity) -> str:
-        return " · ".join(p for p in (i.measurement_name, i.uut_pin, i.characteristic_id) if p)
+        return " · ".join(p for p in (i.measurement_name, i.uut_pin, i.characteristic) if p)
 
     labels: dict[str, list[str]] = {}
     for key, ident in seen.items():
@@ -162,7 +162,7 @@ def identity_options(rows: list[MeasurementCombinationsCatalogRow]) -> dict[str,
 def identity_from_key(key: str) -> MeasurementIdentity:
     step, name, char, pin = key.split("\x1f")
     return MeasurementIdentity(
-        step_path=step, measurement_name=name, characteristic_id=char or None, uut_pin=pin or None
+        step_path=step, measurement_name=name, characteristic=char or None, uut_pin=pin or None
     )
 
 
@@ -170,7 +170,7 @@ def state_identity(state: ExploreState) -> MeasurementIdentity:
     return MeasurementIdentity(
         step_path=state.step_path,
         measurement_name=state.measurement_name,
-        characteristic_id=state.characteristic_id,
+        characteristic=state.characteristic,
         uut_pin=state.uut_pin,
     )
 
@@ -244,7 +244,7 @@ def cells_request(
     return InputSetCellsRequest(
         step_path=state.step_path,
         measurement_name=state.measurement_name,
-        characteristic_id=state.characteristic_id,
+        characteristic=state.characteristic,
         uut_pin=state.uut_pin,
         since=date.fromisoformat(window[0]),
         until=date.fromisoformat(window[1]) if window[1] else None,
@@ -309,7 +309,7 @@ def raw_request(
     fields: dict[str, Any] = {
         "step_path": base.step_path,
         "measurement_name": base.measurement_name,
-        "characteristic_id": base.characteristic_id,
+        "characteristic": base.characteristic,
         "uut_pin": base.uut_pin,
         "since": base.since,
         "until": base.until,
@@ -494,7 +494,7 @@ async def explore_page(request: Request):  # noqa: PLR0915
         chosen = pick_identity(state, options)
     assert chosen is not None
     state.step_path, state.measurement_name = chosen.step_path, chosen.measurement_name
-    state.characteristic_id, state.uut_pin = chosen.characteristic_id, chosen.uut_pin
+    state.characteristic, state.uut_pin = chosen.characteristic, chosen.uut_pin
     state.phases = [p for p in state.phases if p in [PHASE_ALL, *catalog.phases]]
 
     parts = sorted({r.uut_part_number for r in catalog.identities if r.uut_part_number})
@@ -1079,7 +1079,7 @@ async def explore_page(request: Request):  # noqa: PLR0915
 
     def _switch_identity(ident: MeasurementIdentity) -> None:
         state.step_path, state.measurement_name = ident.step_path, ident.measurement_name
-        state.characteristic_id, state.uut_pin = ident.characteristic_id, ident.uut_pin
+        state.characteristic, state.uut_pin = ident.characteristic, ident.uut_pin
         state.selection.clear()
         state.x = state.facet = ""
         widgets["cond_sig"] = None

@@ -109,7 +109,7 @@ def test_yaml_override_wins_over_the_os_zone(os_zone: Any) -> None:
 
 def test_run_scope_records_the_offset_of_its_own_started_at(os_zone: Any) -> None:
     os_zone("Asia/Kathmandu")
-    scope = RunScope(uut_serial="SN-P1B-1", station_id=None)
+    scope = RunScope(uut_serial="SN-P1B-1", station_definition=None)
     run = scope.test_run
     expected = run_scope_module.station_time_at(run.started_at, None)
     assert (run.station_utc_offset_minutes, run.station_timezone) == expected
@@ -118,7 +118,9 @@ def test_run_scope_records_the_offset_of_its_own_started_at(os_zone: Any) -> Non
 
 def test_run_scope_yaml_timezone_sets_both_fields(os_zone: Any) -> None:
     os_zone("Asia/Tokyo")
-    scope = RunScope(uut_serial="SN-P1B-2", station_id=None, station_timezone="Asia/Kathmandu")
+    scope = RunScope(
+        uut_serial="SN-P1B-2", station_definition=None, station_timezone="Asia/Kathmandu"
+    )
     assert scope.test_run.station_utc_offset_minutes == 345
     assert scope.test_run.station_timezone == "Asia/Kathmandu"
 
@@ -135,10 +137,10 @@ def test_station_config_timezone_is_validated_by_zoneinfo() -> None:
 def test_run_metadata_carries_the_station_yaml_timezone(tmp_path: Path) -> None:
     config = StationDefinition(id="s", name="S", timezone="Asia/Kathmandu")
     meta = build_run_metadata(
-        uut_serial="SN-P1B-3", station_id="s", station_config=config, project_dir=tmp_path
+        uut_serial="SN-P1B-3", station_definition="s", station_config=config, project_dir=tmp_path
     )
     assert meta["station_timezone"] == "Asia/Kathmandu"
-    bare = build_run_metadata(uut_serial="SN", station_id=None, project_dir=tmp_path)
+    bare = build_run_metadata(uut_serial="SN", station_definition=None, project_dir=tmp_path)
     assert bare["station_timezone"] is None
 
 
@@ -157,7 +159,9 @@ def test_offset_beyond_range_is_rejected(minutes: int) -> None:
 
 
 def test_run_started_event_carries_both_fields_run_only() -> None:
-    scope = RunScope(uut_serial="SN-P1B-4", station_id=None, station_timezone="Asia/Kathmandu")
+    scope = RunScope(
+        uut_serial="SN-P1B-4", station_definition=None, station_timezone="Asia/Kathmandu"
+    )
     emitted: list[Any] = []
     scope.event_log = SimpleNamespace(emit=emitted.append)  # type: ignore[assignment]
     _emit_run_start_events(scope)

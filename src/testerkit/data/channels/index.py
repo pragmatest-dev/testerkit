@@ -214,7 +214,7 @@ class ChannelIndex:
 
     _REGISTRY_COLUMNS = (
         "channel_id, session_id, hostname, value_type, instrument_role, "
-        "resource, unit, first_seen, last_updated"
+        "instrument_resource_name, unit, first_seen, last_updated"
     )
 
     def __init__(self, channels_dir: Path) -> None:
@@ -354,7 +354,7 @@ class ChannelIndex:
                 hostname VARCHAR,
                 value_type VARCHAR,
                 instrument_role VARCHAR,
-                resource VARCHAR,
+                instrument_resource_name VARCHAR,
                 unit VARCHAR,
                 first_seen TIMESTAMPTZ,
                 last_updated TIMESTAMPTZ,
@@ -472,7 +472,7 @@ class ChannelIndex:
                 """
                 INSERT INTO channel_registry
                     (channel_id, session_id, hostname, value_type, instrument_role,
-                     resource, unit, first_seen, last_updated)
+                     instrument_resource_name, unit, first_seen, last_updated)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL)
                 ON CONFLICT (channel_id, session_id) DO NOTHING
                 """,
@@ -482,7 +482,7 @@ class ChannelIndex:
                     desc.hostname,
                     desc.value_type,
                     desc.instrument_role,
-                    desc.resource,
+                    desc.instrument_resource_name,
                     desc.unit,
                     desc.first_seen,
                 ],

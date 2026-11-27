@@ -40,7 +40,7 @@ def _meas_struct(
     outcome: str = "passed",
     limit_low: float | None = None,
     limit_high: float | None = None,
-    characteristic_id: str | None = None,
+    characteristic: str | None = None,
     uut_pin: str | None = None,
 ) -> dict:
     """Build one nested measurement struct (the at-rest measurement shape)."""
@@ -54,12 +54,11 @@ def _meas_struct(
         "limit_high": limit_high,
         "limit_nominal": None,
         "limit_comparator": None,
-        "characteristic_id": characteristic_id,
+        "characteristic": characteristic,
         "spec_ref": None,
         "uut_pin": uut_pin,
         "fixture_connection": None,
-        "instrument_name": None,
-        "instrument_resource": None,
+        "instrument_role": None,
         "instrument_channel": None,
         "ref": None,
     }
@@ -79,7 +78,7 @@ def _row(
     outcome: str = "passed",
     limit_low: float | None = 3.0,
     limit_high: float | None = 3.6,
-    characteristic_id: str | None = None,
+    characteristic: str | None = None,
     uut_pin: str | None = None,
     station_name: str = "STA-MQS",
     test_phase: str = "production",
@@ -98,8 +97,8 @@ def _row(
         run_ended_at=datetime.fromisoformat(run_ended_at).replace(tzinfo=UTC),
         uut_serial_number=uut_serial,
         uut_part_number=uut_part_number,
-        part_id=uut_part_number,
-        station_id=station_name,
+        part_definition=uut_part_number,
+        station_definition=station_name,
         station_name=station_name,
         test_phase=test_phase,
         step_name=step_name,
@@ -113,7 +112,7 @@ def _row(
                 outcome=outcome,
                 limit_low=limit_low,
                 limit_high=limit_high,
-                characteristic_id=characteristic_id,
+                characteristic=characteristic,
                 uut_pin=uut_pin,
             )
         ],
@@ -550,7 +549,7 @@ def dynamic_axis_data() -> dict[str, str]:
             run_outcome="passed",
             uut_serial_number="SN-DYN",
             uut_part_number=part,
-            part_id=part,
+            part_definition=part,
             test_phase="production",
             step_name="sweep",
             step_index=0,
@@ -709,7 +708,7 @@ def parametric_scope_data() -> dict[str, str]:
             run_outcome="passed",
             uut_serial_number=f"SN-{i}",
             uut_part_number=part,
-            part_id=part,
+            part_definition=part,
             test_phase="production",
             step_name="sweep",
             step_index=0,
@@ -785,11 +784,11 @@ class TestDistinctValues:
         assert all(o.count == 2 for o in opts)
 
     def test_cross_filter_excludes_self(self, fixture_data):
-        """exclude_self=True means filtering on part_id doesn't narrow itself."""
+        """exclude_self=True means filtering on part_definition doesn't narrow itself."""
         store = MeasurementsQuery()
         filters = FilterSet(string_filters={"uut_part_number": [fixture_data["part"]]})
         opts = store.distinct_values("uut_part_number", filters=filters, exclude_self=True)
-        # Returns all known parts (since we excluded the part_id filter on itself).
+        # Returns all known parts (since we excluded the part_definition filter on itself).
         assert fixture_data["part"] in {o.value for o in opts}
 
     def test_cross_filter_narrows_other(self, fixture_data):
@@ -876,7 +875,7 @@ def distinct_role_data() -> dict[str, str]:
                 run_outcome="passed",
                 uut_serial_number=f"SN-{i}",
                 uut_part_number=part,
-                part_id=part,
+                part_definition=part,
                 test_phase="production",
                 step_name="sweep",
                 step_index=0,
@@ -955,7 +954,7 @@ def mixed_type_field_data() -> dict[str, str]:
                 run_outcome="passed",
                 uut_serial_number="SN-MT",
                 uut_part_number=part,
-                part_id=part,
+                part_definition=part,
                 test_phase="production",
                 step_name="measure",
                 step_index=0,
@@ -1030,8 +1029,8 @@ def _step_row(
         run_ended_at=datetime.fromisoformat(run_ended_at).replace(tzinfo=UTC),
         uut_serial_number=uut_serial,
         uut_part_number=uut_part_number,
-        part_id=uut_part_number,
-        station_id=station_name,
+        part_definition=uut_part_number,
+        station_definition=station_name,
         station_name=station_name,
         test_phase=test_phase,
         step_name=step_name,

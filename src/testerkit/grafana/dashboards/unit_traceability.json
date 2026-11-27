@@ -42,7 +42,7 @@
       },
       "targets": [
         {
-          "rawSql": "SELECT run_id, session_id, started_at, ended_at, outcome, phase, station_id, station_name, num_measurements FROM runs WHERE uut_serial_number = '${serial}' ORDER BY started_at DESC",
+          "rawSql": "SELECT run_id, session_id, started_at, ended_at, outcome, phase, station_definition, station_name, num_measurements FROM runs WHERE uut_serial_number = '${serial}' ORDER BY started_at DESC",
           "format": "table"
         }
       ]

@@ -29,20 +29,20 @@ from testerkit.data.events import (
 
 class TestEventModels:
     def test_session_started_defaults(self):
-        e = SessionStarted(station_id="st1")
+        e = SessionStarted(station_definition="st1")
         assert e.event_type == "session.started"
-        assert e.station_id == "st1"
+        assert e.station_definition == "st1"
         assert e.site_count == 1
         assert e.id is not None
         assert e.occurred_at is not None
 
     def test_run_started_defaults(self):
         e = RunStarted(
-            station_id="st1",
+            station_definition="st1",
             uut_serial_number="SN001",
         )
         assert e.event_type == "run.started"
-        assert e.station_id == "st1"
+        assert e.station_definition == "st1"
         assert e.uut_serial_number == "SN001"
         assert e.test_phase is None
 
@@ -67,8 +67,8 @@ class TestEventModels:
     def test_instrument_connected(self):
         e = InstrumentConnected(
             role="dmm",
-            instrument_id="keithley_001",
-            resource="GPIB::16::INSTR",
+            definition="keithley_001",
+            resource_name="GPIB::16::INSTR",
             mocked=True,
         )
         assert e.event_type == "fixture.instrument_connected"
@@ -87,20 +87,20 @@ class TestEventModels:
 
     def test_serialization_roundtrip(self):
         e = RunStarted(
-            station_id="st1",
+            station_definition="st1",
             uut_serial_number="SN001",
             custom_metadata={"badge": "EMP-123"},
         )
         json_str = e.model_dump_json()
         restored = RunStarted.model_validate_json(json_str)
-        assert restored.station_id == "st1"
+        assert restored.station_definition == "st1"
         assert restored.custom_metadata == {"badge": "EMP-123"}
         assert restored.id == e.id
 
     def test_session_started_session_type(self):
-        e = SessionStarted(station_id="st1")
+        e = SessionStarted(station_definition="st1")
         assert e.session_type == "test_run"
-        e2 = SessionStarted(station_id="st1", session_type="characterization")
+        e2 = SessionStarted(station_definition="st1", session_type="characterization")
         assert e2.session_type == "characterization"
 
     def test_session_started_from_station(self):
@@ -109,13 +109,13 @@ class TestEventModels:
         sid = _uuid4()
         e = SessionStarted.from_station(
             session_id=sid,
-            station_id="st1",
+            station_definition="st1",
             station_name="Station 1",
             site_count=3,
             session_type="interactive",
         )
         assert e.session_id == sid
-        assert e.station_id == "st1"
+        assert e.station_definition == "st1"
         assert e.site_count == 3
         assert e.session_type == "interactive"
         assert e.pid is not None
@@ -126,7 +126,7 @@ class TestEventModels:
 
         e = SessionStarted.from_station(
             session_id=uuid4(),
-            station_id="st1",
+            station_definition="st1",
             idle_lease_seconds=1800.0,
             abandon_grace_seconds=120.0,
             abandon_reason="ci_timeout",
@@ -147,7 +147,7 @@ class TestEventModels:
         monkeypatch.setenv("_TESTERKIT_SITE_COUNT", "4")
         e = SessionStarted.from_station(
             session_id=uuid4(),
-            station_id="st1",
+            station_definition="st1",
         )
         assert e.site_count == 4
 
@@ -155,7 +155,7 @@ class TestEventModels:
         import pytest as _pytest
 
         with _pytest.raises(ValueError, match="must not have run_id"):
-            SessionStarted(station_id="st1", run_id=uuid4())
+            SessionStarted(station_definition="st1", run_id=uuid4())
 
     def test_session_ended_rejects_run_id(self):
         import pytest as _pytest
@@ -166,7 +166,7 @@ class TestEventModels:
             SessionEnded(run_id=uuid4())
 
     def test_session_started_has_no_run_id(self):
-        e = SessionStarted(station_id="st1")
+        e = SessionStarted(station_definition="st1")
         assert e.run_id is None
 
     def test_session_ended_has_no_run_id(self):
@@ -176,13 +176,13 @@ class TestEventModels:
         assert e.run_id is None
 
     def test_run_started_site_index(self):
-        e = RunStarted(station_id="st1", site_index=0)
+        e = RunStarted(station_definition="st1", site_index=0)
         assert e.site_index == 0
 
     def test_run_started_site_index_defaults_to_zero_not_none(self):
         """site_index is always present — a single-UUT run (no explicit
         site) resolves to 0 at construction, never null."""
-        e = RunStarted(station_id="st1")
+        e = RunStarted(station_definition="st1")
         assert e.site_index == 0
         assert e.site_index is not None
 

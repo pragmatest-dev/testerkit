@@ -35,7 +35,7 @@ class _FakeLog:
 
 
 def _scope() -> tuple[RunScope, _FakeLog]:
-    rs = RunScope(uut_serial="SN1", station_id="st1")
+    rs = RunScope(uut_serial="SN1", station_definition="st1")
     log = _FakeLog()
     rs.event_log = log  # type: ignore[assignment]
     return rs, log

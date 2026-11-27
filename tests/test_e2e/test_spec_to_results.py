@@ -302,8 +302,8 @@ class TestEndToEndWorkflow:
         assert m.value is not None
         assert m.outcome in [Outcome.PASSED, Outcome.FAILED]
 
-    def test_characteristic_id_populated_in_workflow(self):
-        """characteristic_id is populated for spec-driven measurements."""
+    def test_characteristic_populated_in_workflow(self):
+        """characteristic is populated for spec-driven measurements."""
         spec = PartContext.from_file(SPEC_PATH)
 
         char_id, conditions = _find_testable_characteristic(spec)
@@ -313,7 +313,7 @@ class TestEndToEndWorkflow:
         limit = spec.get_limit(char_id, **conditions)
 
         harness = TestHarness(
-            step_name="test_characteristic_id",
+            step_name="test_characteristic",
             part_context=spec,
             config={"vectors": [conditions]},
         )
@@ -324,9 +324,9 @@ class TestEndToEndWorkflow:
                     test_value = limit.nominal or limit.low or limit.high
                     harness.measure(char_id, test_value)
 
-        # Verify characteristic_id is populated
+        # Verify characteristic is populated
         m = step.vectors[0].measurements[0]
-        assert m.characteristic_id == char_id
+        assert m.characteristic == char_id
         assert m.spec_ref is not None
 
     def test_observations_captured_in_workflow(self):
@@ -442,7 +442,7 @@ def _find_testable_characteristic(spec: PartContext) -> tuple[str | None, dict]:
     """Find a characteristic with bands suitable for testing.
 
     Returns:
-        Tuple of (characteristic_id, conditions_dict) or (None, {}) if not found.
+        Tuple of (characteristic, conditions_dict) or (None, {}) if not found.
     """
     for char_id, char in spec.part.characteristics.items():
         if not char.bands:

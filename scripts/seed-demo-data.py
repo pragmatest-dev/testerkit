@@ -59,28 +59,26 @@ _PARTS = [
         "part_number": "DEMO-BUCK-3V3",
         "part_name": "Demo 3.3 V Buck Converter",
         "revision": "A",
-        "part_id": "buck_3v3",
+        "part_definition": "buck_3v3",
     },
     {
         "part_number": "DEMO-BUCK-5V0",
         "part_name": "Demo 5.0 V Buck Converter",
         "revision": "B",
-        "part_id": "buck_5v0",
+        "part_definition": "buck_5v0",
     },
 ]
 
 _STATIONS = [
     {
-        "station_id": "bench_01",
+        "station_definition": "bench_01",
         "station_name": "Bench 01",
         "station_hostname": "testerkit-station-01",
-        "station_type": "bench",
     },
     {
-        "station_id": "bench_02",
+        "station_definition": "bench_02",
         "station_name": "Bench 02",
         "station_hostname": "testerkit-station-02",
-        "station_type": "bench",
     },
 ]
 
@@ -254,7 +252,7 @@ def _emit_run(
 
     run: RunBuilder = client.start_run(
         uut_serial=entry["serial"],
-        station_id=station["station_id"],
+        station_definition=station["station_definition"],
         uut_part_number=part["part_number"],
         uut_revision=part["revision"],
         test_phase=entry["test_phase"],
@@ -264,8 +262,7 @@ def _emit_run(
     run._test_run.started_at = started_at
     run._test_run.station_name = station["station_name"]
     run._test_run.station_hostname = station["station_hostname"]
-    run._test_run.station_type = station["station_type"]
-    run._test_run.part_id = part["part_id"]
+    run._test_run.part_definition = part["part_definition"]
     run._test_run.part_name = part["part_name"]
     run._test_run.project_name = "profiles-example"
 

@@ -37,13 +37,13 @@ class InstrumentView(BaseModel):
     """
 
     role: str
-    instrument_id: str
+    definition: str | None = None
     driver: str | None = None
-    resource: str | None = None
+    resource_name: str | None = None
     protocol: str | None = None
     manufacturer: str | None = None
     model: str | None = None
-    serial: str | None = None
+    serial_number: str | None = None
     firmware: str | None = None
     cal_due: str | None = None
     cal_last: str | None = None
@@ -68,13 +68,12 @@ class MeasurementView(BaseModel):
     limit_high: float | None = None
     limit_nominal: float | None = None
     limit_comparator: str | None = None
-    characteristic_id: str | None = None
+    characteristic: str | None = None
     spec_ref: str | None = None
     # Per-measurement signal path (distinct from per-step instruments list)
     uut_pin: str | None = None
     fixture_connection: str | None = None
-    instrument_name: str | None = None
-    instrument_resource: str | None = None
+    instrument_role: str | None = None
     instrument_channel: str | None = None
     # Typed dicts decoded from the query-time inputs_map/outputs_map (one per role)
     inputs: dict[str, Any] = {}
@@ -124,10 +123,10 @@ class RunView(BaseModel):
 
     run_id: str
     session_id: str | None = None
-    station_id: str | None = None
+    station_definition: str | None = None
     uut_serial_number: str | None = None
     uut_part_number: str | None = None
-    part_id: str | None = None
+    part_definition: str | None = None
     test_phase: str | None = None
     started_at: datetime | None = None
     ended_at: datetime | None = None
@@ -149,14 +148,14 @@ def _instruments_from_step_rows(rows: list[dict[str, Any]]) -> list[InstrumentVi
             break
     return [
         InstrumentView(
-            role=str(rec.get("name") or ""),
-            instrument_id=str(rec.get("id") or ""),
+            role=str(rec.get("role") or ""),
+            definition=_opt_str(rec.get("definition")),
             driver=_opt_str(rec.get("driver")),
-            resource=_opt_str(rec.get("resource")),
+            resource_name=_opt_str(rec.get("resource_name")),
             protocol=_opt_str(rec.get("protocol")),
             manufacturer=_opt_str(rec.get("manufacturer")),
             model=_opt_str(rec.get("model")),
-            serial=_opt_str(rec.get("serial_number")),
+            serial_number=_opt_str(rec.get("serial_number")),
             firmware=_opt_str(rec.get("firmware")),
             cal_due=_opt_str(rec.get("cal_due")),
             cal_last=_opt_str(rec.get("cal_last")),
@@ -165,7 +164,7 @@ def _instruments_from_step_rows(rows: list[dict[str, Any]]) -> list[InstrumentVi
             mocked=bool(rec.get("mocked")),
         )
         for rec in records
-        if rec.get("name") is not None
+        if rec.get("role") is not None
     ]
 
 
@@ -188,12 +187,11 @@ def _measurements_for_step(
             limit_high=row.get("limit_high"),
             limit_nominal=row.get("limit_nominal"),
             limit_comparator=row.get("limit_comparator"),
-            characteristic_id=row.get("characteristic_id"),
+            characteristic=row.get("characteristic"),
             spec_ref=row.get("spec_ref"),
             uut_pin=row.get("uut_pin"),
             fixture_connection=row.get("fixture_connection"),
-            instrument_name=row.get("instrument_name"),
-            instrument_resource=row.get("instrument_resource"),
+            instrument_role=row.get("instrument_role"),
             instrument_channel=row.get("instrument_channel"),
             inputs=row.get("inputs") or {},
             outputs=row.get("outputs") or {},
@@ -262,10 +260,10 @@ def build_run_view(
     return RunView(
         run_id=run.run_id or "",
         session_id=run.session_id,
-        station_id=run.station_id,
+        station_definition=run.station_definition,
         uut_serial_number=run.uut_serial_number,
         uut_part_number=run.uut_part_number,
-        part_id=run.part_id,
+        part_definition=run.part_definition,
         test_phase=run.test_phase,
         started_at=run.started_at,
         ended_at=run.ended_at,

@@ -72,9 +72,9 @@ def _step_row(
             "run_ended_at": ended,
             "run_outcome": "passed",
             "uut_serial_number": uut_serial,
-            "station_id": "test-station",
+            "station_definition": "test-station",
             "test_phase": "production",
-            "part_id": "PN-100",
+            "part_definition": "PN-100",
         }
     )
     return populated

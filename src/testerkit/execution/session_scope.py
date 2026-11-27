@@ -120,14 +120,14 @@ def build_session_started(
     session_id: UUID,
     session_type: str = "test_run",
     operator_id: str | None = None,
-    station_id: str | None = None,
+    station_definition: str | None = None,
     session_options: SessionOptions | None = None,
 ) -> SessionStarted:
     """Build SessionStarted from a resolved StationDefinition (runner-neutral).
 
     The single station->session-event mapping shared by every producer
     (connect, pytest, future producer-UIs). Degrades gracefully when no
-    station config loaded: falls back to the explicit ``station_id`` (which
+    station config loaded: falls back to the explicit ``station_definition`` (which
     may itself be None for a bare bringup run). This is the growth point for
     richer auto-captured station context at session creation (task #35).
 
@@ -141,9 +141,8 @@ def build_session_started(
     opts = session_options or SessionOptions()
     return SessionStarted.from_station(
         session_id=session_id,
-        station_id=config.id if config is not None else station_id,
+        station_definition=config.id if config is not None else station_definition,
         station_name=config.name if config is not None else None,
-        station_type=config.station_type if config is not None else None,
         station_location=config.location if config is not None else None,
         operator_id=operator_id,
         session_type=session_type,

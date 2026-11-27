@@ -632,7 +632,7 @@ class Context:
                 step_retry=getattr(step, "retry", 0) if step else 0,
                 inputs=vs_inputs,
                 input_units=dict(vector.param_units) if vector is not None else {},
-                node_id=getattr(step, "node_id", None) if step else None,
+                step_target=getattr(step, "step_target", None) if step else None,
             )
         )
 
@@ -692,7 +692,7 @@ class Context:
                 input_units=input_units,
                 output_units=output_units,
                 output_pins=dict(vector.observation_pins) if vector is not None else {},
-                node_id=getattr(step, "node_id", None) if step else None,
+                step_target=getattr(step, "step_target", None) if step else None,
             )
         )
 
@@ -1096,7 +1096,7 @@ class Context:
         missing limit. Use when a value should be captured but not
         pass/fail judged (characterization, diagnostics, logged
         context). Auto-traceability (``uut_pin`` / ``instrument_*`` /
-        ``characteristic_id`` / ``spec_ref``) is pulled from the active
+        ``characteristic`` / ``spec_ref``) is pulled from the active
         :class:`PartContext` by measurement name — callers never pass it.
 
         Like :meth:`verify` / :meth:`observe`, routes through the active
@@ -1583,7 +1583,7 @@ class TestHarness:
             limit_high=resolved_limit.high if resolved_limit else None,
             limit_nominal=resolved_limit.nominal if resolved_limit else None,
             limit_comparator=resolved_limit.comparator if resolved_limit else None,
-            characteristic_id=resolved_limit.characteristic_id if resolved_limit else None,
+            characteristic=resolved_limit.characteristic if resolved_limit else None,
             spec_ref=resolved_limit.spec_ref if resolved_limit else None,
             uut_pin=resolved_uut_pin,
             instrument_channel=resolved_instrument_channel,
@@ -1918,11 +1918,8 @@ class TestHarness:
             name=name or self._step_name,
             description=description,
             started_at=_utcnow(),
-            node_id=identity.get("node_id"),
-            file=identity.get("file"),
-            module=identity.get("module"),
-            class_name=identity.get("class_name"),
-            function=identity.get("function"),
+            step_type="test" if identity.get("step_target") else None,
+            step_target=identity.get("step_target"),
             markers=identity.get("markers"),
         )
         # Create step context as child of run context
@@ -1946,7 +1943,7 @@ class TestHarness:
             # to FAILED. run_with_retry appends one TestVector per retry
             # attempt at the same index; a plain dict keyed by index keeps
             # "last write wins" (== last attempt, since attempts for one
-            # index are appended in order). Mirrors the node_id-based
+            # index are appended in order). Mirrors the step_target-based
             # collapse in retry_aware_rollup (testerkit.data.models), which
             # operates one level up (step containers, not vectors).
             final_attempt_by_index: dict[int, TestVector] = {}

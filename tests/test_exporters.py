@@ -26,7 +26,7 @@ def sample_test_run() -> TestRun:
         started_at=datetime(2026, 3, 4, 10, 0, 0, tzinfo=UTC),
         ended_at=datetime(2026, 3, 4, 10, 5, 0, tzinfo=UTC),
         uut=UUT(serial="UUT001", part_number="PN-100", revision="A"),
-        station_id="station_001",
+        station_definition="station_001",
         test_phase="development",
         outcome=Outcome.PASSED,
         custom_metadata={"operator_badge": "EMP-123"},
@@ -38,10 +38,10 @@ def sample_test_run() -> TestRun:
                 outcome=Outcome.PASSED,
                 instrument_records=[
                     {
-                        "name": "DMM_01",
-                        "id": "",
+                        "role": "DMM_01",
+                        "definition": None,
                         "driver": "Keysight34465A",
-                        "resource": "TCPIP::192.168.1.10",
+                        "resource_name": "TCPIP::192.168.1.10",
                         "protocol": None,
                         "manufacturer": None,
                         "model": None,
@@ -52,6 +52,9 @@ def sample_test_run() -> TestRun:
                         "cal_certificate": None,
                         "cal_lab": None,
                         "mocked": False,
+                        "identity_source": None,
+                        "cal_source": None,
+                        "connected": True,
                     }
                 ],
                 vectors=[
@@ -206,7 +209,7 @@ class TestJsonSubscriber:
         json_file = next(json_dir.glob("*.json"))
 
         data = json.loads(json_file.read_text())
-        assert data["station_id"] == "station_001"
+        assert data["station_definition"] == "station_001"
         assert data["uut"]["serial"] == "UUT001"
         assert len(data["steps"]) == 1
         assert len(data["steps"][0]["vectors"][0]["measurements"]) == 2
@@ -234,7 +237,7 @@ class TestExporterRobustness:
             started_at=ts,
             ended_at=ts,
             uut=UUT(serial="UUT001"),
-            station_id="s1",
+            station_definition="s1",
             test_phase="development",
             outcome=Outcome.ERRORED,
             custom_metadata={"captured_at": ts, "trace_id": uuid4()},
@@ -475,7 +478,7 @@ class TestInstrumentStructKeys:
             RunStarted(
                 session_id=session_id,
                 run_id=run_id,
-                station_id="st1",
+                station_definition="st1",
                 uut_serial_number="SN001",
                 occurred_at=datetime(2026, 1, 1, 0, 0, 0, tzinfo=UTC),
             )
@@ -485,11 +488,11 @@ class TestInstrumentStructKeys:
                 session_id=session_id,
                 run_id=run_id,
                 role="dmm",
-                instrument_id="inst_001",
-                resource="GPIB::1::INSTR",
+                definition="inst_001",
+                resource_name="GPIB::1::INSTR",
                 manufacturer="Acme",
                 model="M1",
-                serial="SN1",
+                serial_number="SN1",
                 driver="drivers.FakeDriver",
             )
         )
@@ -512,7 +515,7 @@ class TestReconstructTestRun:
         # Compare key fields
         assert rebuilt.id == sample_test_run.id
         assert rebuilt.uut.serial == sample_test_run.uut.serial
-        assert rebuilt.station_id == sample_test_run.station_id
+        assert rebuilt.station_definition == sample_test_run.station_definition
         assert rebuilt.outcome == sample_test_run.outcome
         assert len(rebuilt.steps) == len(sample_test_run.steps)
 
@@ -555,8 +558,8 @@ class TestReconstructTestRun:
         assert step.instrument_records is not None
         assert len(step.instrument_records) == 1
         rec = step.instrument_records[0]
-        assert rec["name"] == "DMM_01"
-        assert rec["resource"] == "TCPIP::192.168.1.10"
+        assert rec["role"] == "DMM_01"
+        assert rec["resource_name"] == "TCPIP::192.168.1.10"
         assert rec["driver"] == "Keysight34465A"
 
     def test_csv_subscriber_includes_custom_columns(self, sample_test_run: TestRun, tmp_path: Path):
@@ -588,7 +591,7 @@ class TestHarnessLoggerIntegration:
 
         logger = RunScope(
             uut_serial="UUT001",
-            station_id="station_001",
+            station_definition="station_001",
         )
 
         received = []
@@ -630,7 +633,7 @@ class TestHarnessLoggerIntegration:
 
         logger = RunScope(
             uut_serial="UUT001",
-            station_id="station_001",
+            station_definition="station_001",
         )
         harness = TestHarness(logger=logger, step_name="test_voltage")
         with harness.step("test_voltage") as step:

@@ -304,7 +304,7 @@ class TestSchemaVersion:
         old_sidecar_json = (
             b'{"mime": "application/octet-stream", "extension": ".bin",'
             b' "size_bytes": 5, "attributes": {}, "instrument_role": "",'
-            b' "resource": "", "run_id": null}'
+            b' "instrument_resource_name": "", "run_id": null}'
         )
         meta = FileArtifactMetadata.model_validate_json(old_sidecar_json)
         # Default fills in the current version — backward-tolerant reads

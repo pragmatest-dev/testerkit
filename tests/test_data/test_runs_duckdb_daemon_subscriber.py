@@ -121,7 +121,7 @@ def _emit_session(store: EventStore, session_id: UUID) -> None:
     store.emit(
         SessionStarted(
             session_id=session_id,
-            station_id="bench-01",
+            station_definition="bench-01",
             station_name="Bench 1",
             station_hostname="bench-01.local",
             session_type="test",
@@ -143,7 +143,7 @@ def _emit_run_started(
             session_id=session_id,
             run_id=run_id,
             occurred_at=started_at,
-            station_id="bench-01",
+            station_definition="bench-01",
             station_name="Bench 1",
             station_hostname="bench-01.local",
             uut_serial_number="SN-LIVE-001",

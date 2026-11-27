@@ -186,7 +186,7 @@ def escalate_outcome(
 def retry_aware_rollup(steps: Iterable[TestStep]) -> Outcome | None:
     """Roll up step outcomes for a parent container (class step / run).
 
-    Groups steps by ``node_id`` so multiple attempts of the same test
+    Groups steps by ``step_target`` so multiple attempts of the same test
     (``testerkit_retry`` / ``pytest-rerunfailures``) collapse to a single
     contribution. The LAST attempt's outcome wins per group — matching
     pytest-rerunfailures' final-attempt-is-the-outcome semantics and
@@ -194,23 +194,23 @@ def retry_aware_rollup(steps: Iterable[TestStep]) -> Outcome | None:
     disposition is the disposition). After per-group reduction the
     final attempts are escalated via the severity ladder.
 
-    Steps without a ``node_id`` (container steps, autouse-wrapped
+    Steps whose ``step_type`` is not ``"test"`` (container steps, autouse-wrapped
     cleanup) are not collapsed — each gets its own group keyed by
     object identity. Steps with ``outcome is None`` are skipped (they
     haven't recorded a verdict yet).
     """
     # Modern Python dicts preserve insertion order; a single dict is
-    # enough to bucket-by-node_id AND remember which bucket came first.
+    # enough to bucket-by-step_target AND remember which bucket came first.
     groups: dict[Any, list[TestStep]] = {}
     for step in steps:
         if step.outcome is None:
             continue
-        key: Any = step.node_id if step.node_id is not None else id(step)
+        key: Any = step.step_target if step.step_type == "test" else id(step)
         groups.setdefault(key, []).append(step)
 
     result: Outcome | None = None
     for bucket in groups.values():
-        # Last attempt's outcome is THE outcome for this node_id.
+        # Last attempt's outcome is THE outcome for this step_target.
         result = escalate_outcome(result, bucket[-1].outcome)
     return result
 
@@ -226,15 +226,14 @@ class Measurement(BaseModel):
     limit_high: float | None = None
     limit_nominal: float | None = None
     outcome: Outcome | None = None
-    characteristic_id: str | None = None  # Characteristic ID for structured traceability
+    characteristic: str | None = None  # Characteristic ID for structured traceability
     spec_ref: str | None = None  # Human-readable spec reference with conditions
     limit_comparator: str | None = None  # ATML comparator: EQ, NE, GE, LE, GELE, etc.
     timestamp: datetime = Field(default_factory=_utcnow)
 
     # Traceability (ATML: signal routing)
     uut_pin: str | None = None  # Which UUT pin was measured
-    instrument_name: str | None = None  # Station config name (e.g., "dmm_main")
-    instrument_resource: str | None = None  # VISA address or connection string
+    instrument_role: str | None = None  # Station role name (e.g., "dmm_main")
     instrument_channel: str | None = None  # Channel on instrument (e.g., "CH1")
     fixture_connection: str | None = None  # Fixture connection name (e.g., "VOUT")
 
@@ -263,7 +262,7 @@ class Measurement(BaseModel):
             nominal=self.limit_nominal,
             unit=self.unit,
             comparator=self.limit_comparator,
-            characteristic_id=self.characteristic_id,
+            characteristic=self.characteristic,
             spec_ref=self.spec_ref,
         )
         if limit is None:
@@ -336,12 +335,10 @@ class TestStep(BaseModel):
     step_path: str = ""
     description: str | None = None
 
-    # Code identity (populated from pytest.Item when available)
-    node_id: str | None = None
-    file: str | None = None
-    module: str | None = None
-    class_name: str | None = None
-    function: str | None = None
+    # What the step runs: ``step_type`` is "test" or "sequence"; ``step_target``
+    # is the pytest node id (populated from pytest.Item when available).
+    step_type: str | None = None
+    step_target: str | None = None
     markers: str | None = None
     started_at: datetime = Field(default_factory=_utcnow)
     ended_at: datetime | None = None
@@ -388,11 +385,7 @@ class CollectedItem(BaseModel):
       step. Lets the manifest detect unrun vectors after the run.
     """
 
-    node_id: str
-    file: str | None = None
-    module: str | None = None
-    class_name: str | None = None
-    function: str | None = None
+    step_target: str
     markers: str | None = None
     # step_path: computed at collection time so that unrun items
     # carry the same hierarchical identifier as executed step events.
@@ -425,12 +418,11 @@ class RunSummary(BaseModel):
     ended_at: datetime | None = None
     uut_serial_number: str | None = None
     uut_part_number: str | None = None
-    part_id: str | None = None
-    station_id: str | None = None
+    part_definition: str | None = None
+    station_definition: str | None = None
     station_name: str | None = None
-    station_type: str | None = None
     station_hostname: str | None = None
-    fixture_id: str | None = None
+    fixture_definition: str | None = None
     test_phase: str | None = None
     operator: str | None = None
     outcome: str | None = None
@@ -463,18 +455,17 @@ class TestRun(BaseModel):
     uut: UUT
 
     # Part traceability
-    part_id: str | None = None
+    part_definition: str | None = None
     part_name: str | None = None
     part_revision: str | None = None
 
-    # Station traceability — ``station_id`` is None for bringup tier
+    # Station traceability — ``station_definition`` is None for bringup tier
     # runs (no station YAML on disk; tests use conftest-defined
     # instrument fixtures). ``station_hostname`` always populates from
     # ``socket.gethostname()`` so the run is traceable to a machine
     # even without a station id.
-    station_id: str | None = None
+    station_definition: str | None = None
     station_name: str | None = None
-    station_type: str | None = None
     station_location: str | None = None
     station_hostname: str | None = None
     # The station's local time at ``started_at``: minutes EAST of UTC (local = UTC + offset;
@@ -486,13 +477,13 @@ class TestRun(BaseModel):
     # Machine identity — a random UUID4 assigned once per physical
     # controller (docs/_internal/explorations/paths-storage-and-dotfolder.md
     # §15), shared across every project checkout on the box. Distinct from
-    # ``station_id`` (the config-assigned test-station identity) and from
+    # ``station_definition`` (the config-assigned test-station identity) and from
     # the OS/systemd machine-id. Stamped by ``RunScope`` from
     # ``get_or_create_machine_id()``.
     machine_id: str | None = None
 
     # Fixture traceability
-    fixture_id: str | None = None
+    fixture_definition: str | None = None
 
     # Phase / profile traceability
     test_phase: str | None = None

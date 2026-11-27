@@ -2,7 +2,7 @@
 
 Uses the canonical singleton runs daemon. Synthetic measurement
 parquets land at ``canonical/runs/test-yield-cli/`` under a unique
-``part_id`` so the CLI's ``--part`` filter can scope cleanly
+``part_definition`` so the CLI's ``--part`` filter can scope cleanly
 past whatever else the canonical store holds.
 """
 
@@ -48,8 +48,8 @@ def _row(
         run_ended_at=run_ended_at,
         uut_serial_number=uut_serial,
         uut_part_number=uut_part_number,
-        part_id=uut_part_number,
-        station_id=station_name,
+        part_definition=uut_part_number,
+        station_definition=station_name,
         station_name=station_name,
         test_phase=test_phase,
         step_name=step_name,
@@ -68,12 +68,11 @@ def _row(
                 "limit_high": limit_high,
                 "limit_nominal": None,
                 "limit_comparator": None,
-                "characteristic_id": None,
+                "characteristic": None,
                 "spec_ref": None,
                 "uut_pin": None,
                 "fixture_connection": None,
-                "instrument_name": None,
-                "instrument_resource": None,
+                "instrument_role": None,
                 "instrument_channel": None,
                 "ref": None,
             }

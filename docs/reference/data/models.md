@@ -560,7 +560,7 @@ A test limit with unit and optional spec reference.
 | `high` | `float \| None` | `None` |
 | `nominal` | `float \| None` | `None` |
 | `unit` | `str` | *required* |
-| `characteristic_id` | `str \| None` | `None` |
+| `characteristic` | `str \| None` | `None` |
 | `spec_ref` | `str \| None` | `None` |
 | `comparator` | `Comparator` | `Comparator.GELE` |
 
@@ -660,7 +660,6 @@ Per-measurement limit policy — direct, characteristic-derived, or banded.
 | `high` | `float \| None` | `None` |
 | `nominal` | `float \| None` | `None` |
 | `unit` | `str \| None` | `None` |
-| `characteristic_id` | `str \| None` | `None` |
 | `spec_ref` | `str \| None` | `None` |
 | `characteristic` | `str \| None` | `None` |
 | `guardband_pct` | `float \| None` | `None` |
@@ -1001,13 +1000,12 @@ A single measurement with optional limit checking.
 | `limit_high` | `float \| None` | `None` |
 | `limit_nominal` | `float \| None` | `None` |
 | `outcome` | `Outcome \| None` | `None` |
-| `characteristic_id` | `str \| None` | `None` |
+| `characteristic` | `str \| None` | `None` |
 | `spec_ref` | `str \| None` | `None` |
 | `limit_comparator` | `str \| None` | `None` |
 | `timestamp` | `datetime` | *via* `_utcnow()` |
 | `uut_pin` | `str \| None` | `None` |
-| `instrument_name` | `str \| None` | `None` |
-| `instrument_resource` | `str \| None` | `None` |
+| `instrument_role` | `str \| None` | `None` |
 | `instrument_channel` | `str \| None` | `None` |
 | `fixture_connection` | `str \| None` | `None` |
 
@@ -1044,11 +1042,8 @@ A test step containing test vectors.
 | `name` | `str` | *required* |
 | `step_path` | `str` | `''` |
 | `description` | `str \| None` | `None` |
-| `node_id` | `str \| None` | `None` |
-| `file` | `str \| None` | `None` |
-| `module` | `str \| None` | `None` |
-| `class_name` | `str \| None` | `None` |
-| `function` | `str \| None` | `None` |
+| `step_type` | `str \| None` | `None` |
+| `step_target` | `str \| None` | `None` |
 | `markers` | `str \| None` | `None` |
 | `started_at` | `datetime` | *via* `_utcnow()` |
 | `ended_at` | `datetime \| None` | `None` |
@@ -1067,11 +1062,7 @@ A pytest item collected for execution (before any run).
 
 | Field | Type | Default |
 |---|---|---|
-| `node_id` | `str` | *required* |
-| `file` | `str \| None` | `None` |
-| `module` | `str \| None` | `None` |
-| `class_name` | `str \| None` | `None` |
-| `function` | `str \| None` | `None` |
+| `step_target` | `str` | *required* |
 | `markers` | `str \| None` | `None` |
 | `step_path` | `str` | `''` |
 | `step_index` | `int` | `0` |
@@ -1103,12 +1094,11 @@ Lightweight run header read from parquet index (no steps/measurements).
 | `ended_at` | `datetime \| None` | `None` |
 | `uut_serial_number` | `str \| None` | `None` |
 | `uut_part_number` | `str \| None` | `None` |
-| `part_id` | `str \| None` | `None` |
-| `station_id` | `str \| None` | `None` |
+| `part_definition` | `str \| None` | `None` |
+| `station_definition` | `str \| None` | `None` |
 | `station_name` | `str \| None` | `None` |
-| `station_type` | `str \| None` | `None` |
 | `station_hostname` | `str \| None` | `None` |
-| `fixture_id` | `str \| None` | `None` |
+| `fixture_definition` | `str \| None` | `None` |
 | `test_phase` | `str \| None` | `None` |
 | `operator` | `str \| None` | `None` |
 | `outcome` | `str \| None` | `None` |
@@ -1130,18 +1120,17 @@ A complete test run with steps and measurements.
 | `site_index` | `int` | `0` |
 | `site_name` | `str \| None` | `None` |
 | `uut` | `UUT` | *required* |
-| `part_id` | `str \| None` | `None` |
+| `part_definition` | `str \| None` | `None` |
 | `part_name` | `str \| None` | `None` |
 | `part_revision` | `str \| None` | `None` |
-| `station_id` | `str \| None` | `None` |
+| `station_definition` | `str \| None` | `None` |
 | `station_name` | `str \| None` | `None` |
-| `station_type` | `str \| None` | `None` |
 | `station_location` | `str \| None` | `None` |
 | `station_hostname` | `str \| None` | `None` |
 | `station_utc_offset_minutes` | `int \| None` | `None` |
 | `station_timezone` | `str \| None` | `None` |
 | `machine_id` | `str \| None` | `None` |
-| `fixture_id` | `str \| None` | `None` |
+| `fixture_definition` | `str \| None` | `None` |
 | `test_phase` | `str \| None` | `None` |
 | `profile` | `str \| None` | `None` |
 | `profile_facets` | `dict[str, str]` | `{}` |
@@ -1207,7 +1196,7 @@ Metadata for a single channel, written once when first seen.
 | `channel_id` | `str` | *required* |
 | `value_type` | `str` | `'scalar:float'` |
 | `instrument_role` | `str` | `''` |
-| `resource` | `str` | `''` |
+| `instrument_resource_name` | `str` | `''` |
 | `unit` | `str \| None` | `None` |
 | `hostname` | `str` | `''` |
 | `session_id` | `str` | `''` |
@@ -1548,26 +1537,34 @@ One row from the ``runs`` table — denormalized run-level summary.
 | `uut_part_number` | `str \| None` | `None` |
 | `uut_revision` | `str \| None` | `None` |
 | `uut_lot_number` | `str \| None` | `None` |
-| `station_id` | `str \| None` | `None` |
+| `uut_identity_source` | `str \| None` | `None` |
+| `station_definition` | `str \| None` | `None` |
 | `station_name` | `str \| None` | `None` |
 | `station_hostname` | `str \| None` | `None` |
+| `station_serial_number` | `str \| None` | `None` |
+| `station_manufacturer` | `str \| None` | `None` |
+| `station_model` | `str \| None` | `None` |
 | `station_utc_offset_minutes` | `int \| None` | `None` |
 | `station_timezone` | `str \| None` | `None` |
 | `machine_id` | `str \| None` | `None` |
-| `fixture_id` | `str \| None` | `None` |
+| `fixture_definition` | `str \| None` | `None` |
+| `fixture_serial_number` | `str \| None` | `None` |
+| `fixture_manufacturer` | `str \| None` | `None` |
+| `fixture_model` | `str \| None` | `None` |
 | `outcome` | `str \| None` | `None` |
 | `started_at` | `datetime \| None` | `None` |
 | `ended_at` | `datetime \| None` | `None` |
 | `num_measurements` | `int \| None` | `None` |
 | `num_steps` | `int \| None` | `None` |
 | `test_phase` | `str \| None` | `None` |
-| `part_id` | `str \| None` | `None` |
+| `sequence_id` | `str \| None` | `None` |
+| `profile_id` | `str \| None` | `None` |
+| `part_definition` | `str \| None` | `None` |
 | `part_name` | `str \| None` | `None` |
 | `part_revision` | `str \| None` | `None` |
 | `operator_id` | `str \| None` | `None` |
 | `operator_name` | `str \| None` | `None` |
 | `project_name` | `str \| None` | `None` |
-| `station_type` | `str \| None` | `None` |
 | `station_location` | `str \| None` | `None` |
 | `git_commit` | `str \| None` | `None` |
 | `git_branch` | `str \| None` | `None` |
@@ -1603,8 +1600,10 @@ One row from the ``steps`` table — full denormalized run + step context.
 | `measurement_count` | `int \| None` | `None` |
 | `step_retry` | `int \| None` | `None` |
 | `markers` | `str \| None` | `None` |
+| `step_type` | `str \| None` | `None` |
+| `step_target` | `str \| None` | `None` |
 | `uut_serial_number` | `str \| None` | `None` |
-| `station_id` | `str \| None` | `None` |
+| `station_definition` | `str \| None` | `None` |
 | `inputs` | `dict[str, Any]` | `{}` |
 | `outputs` | `dict[str, Any]` | `{}` |
 
@@ -1755,14 +1754,14 @@ One row from :meth:`MeasurementsQuery.pareto`.
 
 #### `PpkRow` {#model-ppkrow}
 
-One row from :meth:`MeasurementsQuery.ppk` — one homogeneous population: one (part, station, measurement_name, characteristic_id, uut_pin) sharing a single spec limit pair. Splitting on characteristic / pin / limits keeps Ppk over a single distribution instead of pooling differing specs under a shared name.
+One row from :meth:`MeasurementsQuery.ppk` — one homogeneous population: one (part, station, measurement_name, characteristic, uut_pin) sharing a single spec limit pair. Splitting on characteristic / pin / limits keeps Ppk over a single distribution instead of pooling differing specs under a shared name.
 
 | Field | Type | Default |
 |---|---|---|
 | `part` | `str` | *required* |
 | `station` | `str` | *required* |
 | `measurement_name` | `str` | *required* |
-| `characteristic_id` | `str \| None` | `None` |
+| `characteristic` | `str \| None` | `None` |
 | `uut_pin` | `str \| None` | `None` |
 | `n` | `int` | *required* |
 | `mean` | `float \| None` | `None` |

@@ -193,7 +193,7 @@ class StdfSubscriber(EventSubscriber):
             mir.set_value("LOT_ID", s.uut_lot_number)
         if s.uut_part_number:
             mir.set_value("PART_TYP", s.uut_part_number)
-        mir.set_value("NODE_NAM", s.station_id)
+        mir.set_value("NODE_NAM", s.station_definition)
         mir.set_value("JOB_NAM", s.project_name or "")
         if s.operator_id:
             mir.set_value("OPER_NAM", s.operator_id)

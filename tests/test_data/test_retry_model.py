@@ -62,7 +62,11 @@ def _new_acc():
     rid, sid = uuid4(), uuid4()
     acc.on_event(
         RunStarted(
-            session_id=sid, run_id=rid, station_id="st1", uut_serial_number="SN1", occurred_at=_T0
+            session_id=sid,
+            run_id=rid,
+            station_definition="st1",
+            uut_serial_number="SN1",
+            occurred_at=_T0,
         )
     )
     return acc, rid, sid
@@ -347,7 +351,7 @@ def test_rerun_iteration_vector_reads_own_attempt_step_span(tmp_path):
 def test_runscope_next_vector_occurrence_counts_per_point():
     from testerkit.execution.run_scope import RunScope
 
-    rs = RunScope(uut_serial="SN1", station_id="st1")
+    rs = RunScope(uut_serial="SN1", station_definition="st1")
     assert rs.next_vector_occurrence("s", None, 0) == 0
     assert rs.next_vector_occurrence("s", None, 1) == 0
     assert rs.next_vector_occurrence("s", None, 0) == 1  # step rerun re-runs point 0

@@ -1853,7 +1853,7 @@ def input_set_cells_tool(
     measurement_name: str,
     since: str,
     until: str | None = None,
-    characteristic_id: str | None = None,
+    characteristic: str | None = None,
     uut_pin: str | None = None,
     uut_part_number: str | None = None,
     station_hostname: str | None = None,
@@ -1865,7 +1865,7 @@ def input_set_cells_tool(
     date; ``since`` and ``until`` are those dates, passed through unconverted).
 
     A cell is the measurements sharing one input set, scope (part, station, phase), outcome,
-    attempt and limit set. ``characteristic_id`` and ``uut_pin`` match exactly: leave them
+    attempt and limit set. ``characteristic`` and ``uut_pin`` match exactly: leave them
     out to match measurements that have none.
 
     Args:
@@ -1873,7 +1873,7 @@ def input_set_cells_tool(
         measurement_name: Measurement name.
         since: First station day of the window (``YYYY-MM-DD``).
         until: Last station day of the window (default: no upper bound).
-        characteristic_id: Characteristic ID of the measurement (default: none).
+        characteristic: Characteristic of the measurement (default: none).
         uut_pin: UUT pin of the measurement (default: none).
         uut_part_number: Narrow to one part number.
         station_hostname: Narrow to one station hostname.
@@ -1890,7 +1890,7 @@ def input_set_cells_tool(
             {
                 "step_path": step_path,
                 "measurement_name": measurement_name,
-                "characteristic_id": characteristic_id,
+                "characteristic": characteristic,
                 "uut_pin": uut_pin,
                 "since": since,
                 "until": until,
@@ -1911,7 +1911,7 @@ def input_set_days_tool(
     measurement_name: str,
     since: str,
     until: str | None = None,
-    characteristic_id: str | None = None,
+    characteristic: str | None = None,
     uut_pin: str | None = None,
     uut_part_number: str | None = None,
     station_hostname: str | None = None,
@@ -1922,7 +1922,7 @@ def input_set_days_tool(
     """The cells of ``testerkit_input_set_cells`` one station day at a time, oldest day first.
 
     The same arguments and filters; a cell's trend is its rows across the days.
-    ``characteristic_id`` and ``uut_pin`` match exactly: leave them out to match
+    ``characteristic`` and ``uut_pin`` match exactly: leave them out to match
     measurements that have none.
 
     Args:
@@ -1930,7 +1930,7 @@ def input_set_days_tool(
         measurement_name: Measurement name.
         since: First station day of the window (``YYYY-MM-DD``).
         until: Last station day of the window (default: no upper bound).
-        characteristic_id: Characteristic ID of the measurement (default: none).
+        characteristic: Characteristic of the measurement (default: none).
         uut_pin: UUT pin of the measurement (default: none).
         uut_part_number: Narrow to one part number.
         station_hostname: Narrow to one station hostname.
@@ -1947,7 +1947,7 @@ def input_set_days_tool(
             {
                 "step_path": step_path,
                 "measurement_name": measurement_name,
-                "characteristic_id": characteristic_id,
+                "characteristic": characteristic,
                 "uut_pin": uut_pin,
                 "since": since,
                 "until": until,
@@ -1966,7 +1966,7 @@ def input_set_days_tool(
 def input_sets_tool(
     step_path: str,
     measurement_name: str,
-    characteristic_id: str | None = None,
+    characteristic: str | None = None,
     uut_pin: str | None = None,
     project: str | None = None,
 ) -> dict[str, Any]:
@@ -1977,7 +1977,7 @@ def input_sets_tool(
     Args:
         step_path: Step path of the measurement.
         measurement_name: Measurement name.
-        characteristic_id: Characteristic ID of the measurement (default: none).
+        characteristic: Characteristic of the measurement (default: none).
         uut_pin: UUT pin of the measurement (default: none).
         project: Project root path.
     """
@@ -1989,7 +1989,7 @@ def input_sets_tool(
             {
                 "step_path": step_path,
                 "measurement_name": measurement_name,
-                "characteristic_id": characteristic_id,
+                "characteristic": characteristic,
                 "uut_pin": uut_pin,
             }
         )
@@ -2066,7 +2066,7 @@ def input_set_values_tool(
     input_set_code: str,
     until: str | None = None,
     day: str | None = None,
-    characteristic_id: str | None = None,
+    characteristic: str | None = None,
     uut_pin: str | None = None,
     uut_part_number: str | None = None,
     station_hostname: str | None = None,
@@ -2085,7 +2085,7 @@ def input_set_values_tool(
     Pass the whole cell row as ``cell`` to get exactly that cell's rows (part, station, phase,
     outcome, attempt and limit set all matched exactly, null included). Or, for a hand-written
     query, pass the separate filters (``outcome``, the limit set, ...); each row says whether
-    it is the ``final`` or a ``retried`` attempt. ``characteristic_id`` and ``uut_pin`` match
+    it is the ``final`` or a ``retried`` attempt. ``characteristic`` and ``uut_pin`` match
     exactly: leave them out to match measurements that have none.
 
     Args:
@@ -2095,7 +2095,7 @@ def input_set_values_tool(
         input_set_code: The input set's code, from ``testerkit_input_set_cells``.
         until: Last station day of the window (default: no upper bound).
         day: Narrow to one station day of the window (``YYYY-MM-DD``).
-        characteristic_id: Characteristic ID of the measurement (default: none).
+        characteristic: Characteristic of the measurement (default: none).
         uut_pin: UUT pin of the measurement (default: none).
         uut_part_number: Narrow to one part number.
         station_hostname: Narrow to one station hostname.
@@ -2115,7 +2115,7 @@ def input_set_values_tool(
             ``uut_part_number``, ``station_hostname``, ``test_phase``, ``include_retried``,
             ``outcome`` and the limit fields, which must then be left out; its identity
             fields must equal this call's ``step_path``, ``measurement_name``,
-            ``characteristic_id``, ``uut_pin`` and ``input_set_code``.
+            ``characteristic``, ``uut_pin`` and ``input_set_code``.
         project: Project root path.
     """
     from testerkit.analysis.measurements_query import IncludeFieldTypeError, MeasurementsQuery
@@ -2133,7 +2133,7 @@ def input_set_values_tool(
                 "outcome": outcome,
                 "step_path": step_path,
                 "measurement_name": measurement_name,
-                "characteristic_id": characteristic_id,
+                "characteristic": characteristic,
                 "uut_pin": uut_pin,
                 "since": since,
                 "until": until,

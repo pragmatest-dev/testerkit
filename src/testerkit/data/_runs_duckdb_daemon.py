@@ -419,17 +419,17 @@ def _ensure_schema(conn: duckdb.DuckDBPyConnection) -> None:
             uut_part_number VARCHAR,
             uut_revision VARCHAR,
             uut_lot_number VARCHAR,
-            station_id VARCHAR,
+            station_definition VARCHAR,
             station_name VARCHAR,
             station_hostname VARCHAR,
-            fixture_id VARCHAR,
+            fixture_definition VARCHAR,
             outcome outcome_kind,
             started_at TIMESTAMPTZ,
             ended_at TIMESTAMPTZ,
             num_measurements INTEGER,
             num_steps INTEGER,
             test_phase VARCHAR,
-            part_id VARCHAR,
+            part_definition VARCHAR,
             operator_id VARCHAR,
             project_name VARCHAR
         )
@@ -439,7 +439,7 @@ def _ensure_schema(conn: duckdb.DuckDBPyConnection) -> None:
 
     # ── steps_materialized (LOGICAL steps only) ────────────────────────
     # Star schema: step's OWN columns + the run_id FK only. NO run identity
-    # (session_id / site_index / site_name / uut_serial_number / station_id) —
+    # (session_id / site_index / site_name / uut_serial_number / station_definition) —
     # that lives once in runs_materialized; the ``steps`` VIEW (see
     # _create_views) reconstructs it via JOIN. Same for the step's
     # inputs/outputs — no ``dynamic_attrs`` column; the view derives
@@ -629,12 +629,11 @@ def _ensure_schema(conn: duckdb.DuckDBPyConnection) -> None:
             limit_high            DOUBLE,
             limit_nominal         DOUBLE,
             limit_comparator      VARCHAR,
-            characteristic_id     VARCHAR,
+            characteristic        VARCHAR,
             spec_ref              VARCHAR,
             uut_pin               VARCHAR,
             fixture_connection    VARCHAR,
-            instrument_name       VARCHAR,
-            instrument_resource   VARCHAR,
+            instrument_role       VARCHAR,
             instrument_channel    VARCHAR,
             input_set             VARCHAR,
             input_set_code        VARCHAR
@@ -680,9 +679,9 @@ def _ensure_schema(conn: duckdb.DuckDBPyConnection) -> None:
             file_path         VARCHAR NOT NULL,
             run_id            VARCHAR,
             role              VARCHAR,
-            instrument_id     VARCHAR,
+            definition        VARCHAR,
             driver            VARCHAR,
-            resource          VARCHAR,
+            resource_name     VARCHAR,
             protocol          VARCHAR,
             manufacturer      VARCHAR,
             model             VARCHAR,
@@ -692,7 +691,10 @@ def _ensure_schema(conn: duckdb.DuckDBPyConnection) -> None:
             cal_last          VARCHAR,
             cal_certificate   VARCHAR,
             cal_lab           VARCHAR,
-            mocked            BOOLEAN
+            mocked            BOOLEAN,
+            identity_source   VARCHAR,
+            cal_source        VARCHAR,
+            connected         BOOLEAN
         )
     """)
     for col, sql_type in _INSTRUMENTS_PERSISTED_COLUMNS:
@@ -726,7 +728,7 @@ def _ensure_schema(conn: duckdb.DuckDBPyConnection) -> None:
         "CREATE INDEX IF NOT EXISTS idx_outputs_name ON outputs_materialized(name)",
         "CREATE INDEX IF NOT EXISTS idx_instr_run_id ON instruments_materialized(run_id)",
         "CREATE INDEX IF NOT EXISTS idx_instr_fp ON instruments_materialized(file_path)",
-        "CREATE INDEX IF NOT EXISTS idx_instr_id ON instruments_materialized(instrument_id)",
+        "CREATE INDEX IF NOT EXISTS idx_instr_id ON instruments_materialized(definition)",
     ):
         conn.execute(index_sql)
 
@@ -746,23 +748,31 @@ _RUNS_PERSISTED_COLUMNS: tuple[tuple[str, str], ...] = (
     ("uut_part_number", "VARCHAR"),
     ("uut_revision", "VARCHAR"),
     ("uut_lot_number", "VARCHAR"),
-    ("station_id", "VARCHAR"),
+    ("uut_identity_source", "VARCHAR"),
+    ("station_definition", "VARCHAR"),
     ("station_name", "VARCHAR"),
     ("station_hostname", "VARCHAR"),
+    ("station_serial_number", "VARCHAR"),
+    ("station_manufacturer", "VARCHAR"),
+    ("station_model", "VARCHAR"),
     ("station_utc_offset_minutes", "INTEGER"),
     ("station_timezone", "VARCHAR"),
     ("machine_id", "VARCHAR"),
-    ("fixture_id", "VARCHAR"),
+    ("fixture_definition", "VARCHAR"),
+    ("fixture_serial_number", "VARCHAR"),
+    ("fixture_manufacturer", "VARCHAR"),
+    ("fixture_model", "VARCHAR"),
     ("outcome", "outcome_kind"),
     ("started_at", "TIMESTAMPTZ"),
     ("ended_at", "TIMESTAMPTZ"),
     ("num_measurements", "INTEGER"),
     ("num_steps", "INTEGER"),
     ("test_phase", "VARCHAR"),
-    ("part_id", "VARCHAR"),
+    ("sequence_id", "VARCHAR"),
+    ("profile_id", "VARCHAR"),
+    ("part_definition", "VARCHAR"),
     ("part_name", "VARCHAR"),
     ("part_revision", "VARCHAR"),
-    ("station_type", "VARCHAR"),
     ("station_location", "VARCHAR"),
     ("operator_id", "VARCHAR"),
     ("operator_name", "VARCHAR"),
@@ -794,6 +804,8 @@ _STEPS_PERSISTED_COLUMNS: tuple[tuple[str, str], ...] = (
     ("vector_outer_index", "BIGINT"),
     ("measurement_count", "INTEGER"),
     ("markers", "VARCHAR"),
+    ("step_type", "VARCHAR"),
+    ("step_target", "VARCHAR"),
 )
 
 _VECTORS_PERSISTED_COLUMNS: tuple[tuple[str, str], ...] = (
@@ -831,12 +843,11 @@ _MEASUREMENTS_PERSISTED_COLUMNS: tuple[tuple[str, str], ...] = (
     ("limit_high", "DOUBLE"),
     ("limit_nominal", "DOUBLE"),
     ("limit_comparator", "VARCHAR"),
-    ("characteristic_id", "VARCHAR"),
+    ("characteristic", "VARCHAR"),
     ("spec_ref", "VARCHAR"),
     ("uut_pin", "VARCHAR"),
     ("fixture_connection", "VARCHAR"),
-    ("instrument_name", "VARCHAR"),
-    ("instrument_resource", "VARCHAR"),
+    ("instrument_role", "VARCHAR"),
     ("instrument_channel", "VARCHAR"),
     # D28: the carrier's canonical input set (text) and its short code, computed once at
     # ingest from the carrier's own nested inputs (``read_models.input_set_text_expr``).
@@ -848,9 +859,9 @@ _INSTRUMENTS_PERSISTED_COLUMNS: tuple[tuple[str, str], ...] = (
     ("file_path", "VARCHAR"),
     ("run_id", "VARCHAR"),
     ("role", "VARCHAR"),
-    ("instrument_id", "VARCHAR"),
+    ("definition", "VARCHAR"),
     ("driver", "VARCHAR"),
-    ("resource", "VARCHAR"),
+    ("resource_name", "VARCHAR"),
     ("protocol", "VARCHAR"),
     ("manufacturer", "VARCHAR"),
     ("model", "VARCHAR"),
@@ -861,6 +872,9 @@ _INSTRUMENTS_PERSISTED_COLUMNS: tuple[tuple[str, str], ...] = (
     ("cal_certificate", "VARCHAR"),
     ("cal_lab", "VARCHAR"),
     ("mocked", "BOOLEAN"),
+    ("identity_source", "VARCHAR"),
+    ("cal_source", "VARCHAR"),
+    ("connected", "BOOLEAN"),
 )
 
 # Canonical column list for ``inputs``/``outputs`` (both tables share this
@@ -1152,12 +1166,11 @@ _MEAS_STRUCT_TO_FACT: tuple[tuple[str, str], ...] = (
     ("limit_high", "limit_high"),
     ("limit_nominal", "limit_nominal"),
     ("limit_comparator", "limit_comparator"),
-    ("characteristic_id", "characteristic_id"),
+    ("characteristic", "characteristic"),
     ("spec_ref", "spec_ref"),
     ("uut_pin", "uut_pin"),
     ("fixture_connection", "fixture_connection"),
-    ("instrument_name", "instrument_name"),
-    ("instrument_resource", "instrument_resource"),
+    ("instrument_role", "instrument_role"),
     ("instrument_channel", "instrument_channel"),
 )
 
@@ -1289,9 +1302,8 @@ def _instrument_unnest_insert(src: str, *, file_path_expr: str) -> str:
     """INSERT that UNNESTs nested instruments from the run row into the fact.
 
     Instruments are stored on the run row (``WHERE record_type='run'``) as a
-    ``LIST<STRUCT>``; the grain is one row per instrument per run. Struct field
-    ``name`` maps to column ``role`` and ``id`` maps to ``instrument_id`` to
-    avoid shadowing run-level names; the rest are direct. ``INSERT BY NAME``
+    ``LIST<STRUCT>``; the grain is one row per instrument per run. Struct fields
+    map to same-named columns. ``INSERT BY NAME``
     aligns the SELECT output names with ``instruments_materialized`` (instrument's
     own fields + the run_id FK — no run identity; the ``instruments`` view joins
     ``runs`` for that — see _create_views).
@@ -1301,10 +1313,10 @@ def _instrument_unnest_insert(src: str, *, file_path_expr: str) -> str:
         SELECT
             {file_path_expr} AS file_path,
             r.run_id,
-            i.name AS role,
-            i.id AS instrument_id,
+            i.role,
+            i.definition,
             i.driver,
-            i.resource,
+            i.resource_name,
             i.protocol,
             i.manufacturer,
             i.model,
@@ -1314,7 +1326,10 @@ def _instrument_unnest_insert(src: str, *, file_path_expr: str) -> str:
             i.cal_last,
             i.cal_certificate,
             i.cal_lab,
-            i.mocked
+            i.mocked,
+            i.identity_source,
+            i.cal_source,
+            i.connected
         FROM {src} AS r, UNNEST(r.instruments) AS t(i)
         WHERE r.record_type = 'run'
     """
@@ -1356,25 +1371,33 @@ ON CONFLICT (run_id) DO UPDATE SET
             uut_part_number = excluded.uut_part_number,
             uut_revision = excluded.uut_revision,
             uut_lot_number = excluded.uut_lot_number,
-            station_id = excluded.station_id,
+            uut_identity_source = excluded.uut_identity_source,
+            station_definition = excluded.station_definition,
             station_name = excluded.station_name,
             station_hostname = excluded.station_hostname,
+            station_serial_number = excluded.station_serial_number,
+            station_manufacturer = excluded.station_manufacturer,
+            station_model = excluded.station_model,
             station_utc_offset_minutes = excluded.station_utc_offset_minutes,
             station_timezone = excluded.station_timezone,
             machine_id = excluded.machine_id,
-            fixture_id = excluded.fixture_id,
+            fixture_definition = excluded.fixture_definition,
+            fixture_serial_number = excluded.fixture_serial_number,
+            fixture_manufacturer = excluded.fixture_manufacturer,
+            fixture_model = excluded.fixture_model,
             outcome = excluded.outcome,
             started_at = excluded.started_at,
             ended_at = excluded.ended_at,
             num_measurements = excluded.num_measurements,
             num_steps = excluded.num_steps,
             test_phase = excluded.test_phase,
-            part_id = excluded.part_id,
+            sequence_id = excluded.sequence_id,
+            profile_id = excluded.profile_id,
+            part_definition = excluded.part_definition,
             operator_id = excluded.operator_id,
             project_name = excluded.project_name,
             part_name = excluded.part_name,
             part_revision = excluded.part_revision,
-            station_type = excluded.station_type,
             station_location = excluded.station_location,
             operator_name = excluded.operator_name,
             git_commit = excluded.git_commit,
@@ -1484,7 +1507,9 @@ def _bulk_insert_steps(conn: duckdb.DuckDBPyConnection, parquet_paths: list[str]
                 MIN(step_started_at) AS started_at,
                 MAX(step_ended_at) AS ended_at,
                 CAST(COALESCE(SUM(len(measurements)), 0) AS INTEGER) AS own_measurement_count,
-                ANY_VALUE(step_markers) AS markers
+                ANY_VALUE(step_markers) AS markers,
+                ANY_VALUE(step_type) AS step_type,
+                ANY_VALUE(step_target) AS step_target
             FROM {source}
             WHERE run_id IS NOT NULL AND record_type = 'step'
             GROUP BY
@@ -1498,7 +1523,7 @@ def _bulk_insert_steps(conn: duckdb.DuckDBPyConnection, parquet_paths: list[str]
             {_DURATION_S_EXPR},
             g.own_measurement_count + COALESCE(vc.vector_measurement_count, 0)
                 AS measurement_count,
-            g.markers
+            g.markers, g.step_type, g.step_target
         FROM grain g
         LEFT JOIN vector_counts vc
             ON vc.run_id = g.run_id AND vc.step_path = g.step_path
@@ -1514,7 +1539,9 @@ def _bulk_insert_steps(conn: duckdb.DuckDBPyConnection, parquet_paths: list[str]
             ended_at = excluded.ended_at,
             duration_s = excluded.duration_s,
             measurement_count = excluded.measurement_count,
-            markers = excluded.markers
+            markers = excluded.markers,
+            step_type = excluded.step_type,
+            step_target = excluded.step_target
     """)
     conn.execute(f"""
         INSERT INTO vectors_materialized BY NAME
@@ -1927,11 +1954,15 @@ def _create_views(conn: duckdb.DuckDBPyConnection) -> None:
             r.started_at AS run_started_at, r.ended_at AS run_ended_at,
             CAST(r.outcome AS VARCHAR) AS run_outcome,
             r.uut_serial_number, r.uut_part_number, r.uut_revision, r.uut_lot_number,
-            r.part_id, r.part_name, r.part_revision,
-            r.station_id, r.station_name, r.station_hostname,
+            r.uut_identity_source,
+            r.part_definition, r.part_name, r.part_revision,
+            r.station_definition, r.station_name, r.station_hostname,
+            r.station_serial_number, r.station_manufacturer, r.station_model,
             r.station_utc_offset_minutes, r.station_timezone,
-            r.station_type, r.station_location,
-            r.fixture_id, r.test_phase, r.project_name, r.operator_id, r.operator_name,
+            r.station_location,
+            r.fixture_definition, r.fixture_serial_number, r.fixture_manufacturer, r.fixture_model,
+            r.test_phase, r.sequence_id, r.profile_id,
+            r.project_name, r.operator_id, r.operator_name,
             r.git_commit, r.git_branch, r.git_remote,
             r.python_version, r.testerkit_version, r.env_fingerprint,
             st.step_name, m.step_index, m.step_path, m.step_retry,
@@ -1943,8 +1974,8 @@ def _create_views(conn: duckdb.DuckDBPyConnection) -> None:
             m.measurement_name, m.measurement_value, m.measurement_outcome,
             m.measurement_unit, m.measurement_timestamp,
             m.limit_low, m.limit_high, m.limit_nominal, m.limit_comparator,
-            m.characteristic_id, m.spec_ref, m.uut_pin, m.fixture_connection,
-            m.instrument_name, m.instrument_resource, m.instrument_channel
+            m.characteristic, m.spec_ref, m.uut_pin, m.fixture_connection,
+            m.instrument_role, m.instrument_channel
         FROM measurements_materialized m
         LEFT JOIN runs_materialized r ON r.run_id = m.run_id
         LEFT JOIN steps_materialized st
@@ -1961,11 +1992,14 @@ def _create_views(conn: duckdb.DuckDBPyConnection) -> None:
             run_id, session_id, site_index, site_name,
             run_started_at, run_ended_at, run_outcome,
             uut_serial_number, uut_part_number, uut_revision, uut_lot_number,
-            part_id, part_name, part_revision,
-            station_id, station_name, station_hostname,
+            uut_identity_source,
+            part_definition, part_name, part_revision,
+            station_definition, station_name, station_hostname,
+            station_serial_number, station_manufacturer, station_model,
             station_utc_offset_minutes, station_timezone,
-            station_type, station_location,
-            fixture_id, test_phase, project_name, operator_id, operator_name,
+            station_location,
+            fixture_definition, fixture_serial_number, fixture_manufacturer, fixture_model,
+            test_phase, sequence_id, profile_id, project_name, operator_id, operator_name,
             git_commit, git_branch, git_remote,
             python_version, testerkit_version, env_fingerprint,
             step_name, step_index, step_path, step_retry,
@@ -1976,8 +2010,8 @@ def _create_views(conn: duckdb.DuckDBPyConnection) -> None:
             measurement_name, measurement_value, measurement_outcome,
             measurement_unit, measurement_timestamp,
             limit_low, limit_high, limit_nominal, limit_comparator,
-            characteristic_id, spec_ref, uut_pin, fixture_connection,
-            instrument_name, instrument_resource, instrument_channel
+            characteristic, spec_ref, uut_pin, fixture_connection,
+            instrument_role, instrument_channel
         FROM overlay.inflight_measurements
         WHERE run_id NOT IN (
             SELECT DISTINCT run_id FROM measurements_materialized
@@ -2005,11 +2039,15 @@ def _create_views(conn: duckdb.DuckDBPyConnection) -> None:
             r.started_at AS run_started_at, r.ended_at AS run_ended_at,
             CAST(r.outcome AS VARCHAR) AS run_outcome,
             r.uut_serial_number, r.uut_part_number, r.uut_revision, r.uut_lot_number,
-            r.part_id, r.part_name, r.part_revision,
-            r.station_id, r.station_name, r.station_hostname,
+            r.uut_identity_source,
+            r.part_definition, r.part_name, r.part_revision,
+            r.station_definition, r.station_name, r.station_hostname,
+            r.station_serial_number, r.station_manufacturer, r.station_model,
             r.station_utc_offset_minutes, r.station_timezone,
-            r.station_type, r.station_location,
-            r.fixture_id, r.test_phase, r.project_name, r.operator_id, r.operator_name,
+            r.station_location,
+            r.fixture_definition, r.fixture_serial_number, r.fixture_manufacturer, r.fixture_model,
+            r.test_phase, r.sequence_id, r.profile_id,
+            r.project_name, r.operator_id, r.operator_name,
             r.git_commit, r.git_branch, r.git_remote,
             r.python_version, r.testerkit_version, r.env_fingerprint,
             m.step_index, m.step_path, m.step_retry,
@@ -2017,8 +2055,8 @@ def _create_views(conn: duckdb.DuckDBPyConnection) -> None:
             m.measurement_name, m.measurement_value, m.measurement_outcome,
             m.measurement_unit, m.measurement_timestamp,
             m.limit_low, m.limit_high, m.limit_nominal, m.limit_comparator,
-            m.characteristic_id, m.spec_ref, m.uut_pin, m.fixture_connection,
-            m.instrument_name, m.instrument_resource, m.instrument_channel
+            m.characteristic, m.spec_ref, m.uut_pin, m.fixture_connection,
+            m.instrument_role, m.instrument_channel
         FROM measurements_materialized m
         LEFT JOIN runs_materialized r ON r.run_id = m.run_id
         UNION BY NAME
@@ -2026,11 +2064,14 @@ def _create_views(conn: duckdb.DuckDBPyConnection) -> None:
             run_id, session_id, site_index, site_name,
             run_started_at, run_ended_at, run_outcome,
             uut_serial_number, uut_part_number, uut_revision, uut_lot_number,
-            part_id, part_name, part_revision,
-            station_id, station_name, station_hostname,
+            uut_identity_source,
+            part_definition, part_name, part_revision,
+            station_definition, station_name, station_hostname,
+            station_serial_number, station_manufacturer, station_model,
             station_utc_offset_minutes, station_timezone,
-            station_type, station_location,
-            fixture_id, test_phase, project_name, operator_id, operator_name,
+            station_location,
+            fixture_definition, fixture_serial_number, fixture_manufacturer, fixture_model,
+            test_phase, sequence_id, profile_id, project_name, operator_id, operator_name,
             git_commit, git_branch, git_remote,
             python_version, testerkit_version, env_fingerprint,
             step_index, step_path, step_retry,
@@ -2038,8 +2079,8 @@ def _create_views(conn: duckdb.DuckDBPyConnection) -> None:
             measurement_name, measurement_value, measurement_outcome,
             measurement_unit, measurement_timestamp,
             limit_low, limit_high, limit_nominal, limit_comparator,
-            characteristic_id, spec_ref, uut_pin, fixture_connection,
-            instrument_name, instrument_resource, instrument_channel
+            characteristic, spec_ref, uut_pin, fixture_connection,
+            instrument_role, instrument_channel
         FROM overlay.inflight_measurements
         WHERE run_id NOT IN (
             SELECT DISTINCT run_id FROM measurements_materialized
@@ -2059,13 +2100,16 @@ def _create_views(conn: duckdb.DuckDBPyConnection) -> None:
         SELECT
             run_id, file_path, session_id, site_index, site_name,
             uut_serial_number, uut_part_number, uut_revision, uut_lot_number,
-            station_id, station_name, station_hostname,
+            uut_identity_source,
+            station_definition, station_name, station_hostname,
+            station_serial_number, station_manufacturer, station_model,
             station_utc_offset_minutes, station_timezone,
-            machine_id, station_type, station_location,
-            fixture_id,
+            machine_id, station_location,
+            fixture_definition, fixture_serial_number, fixture_manufacturer, fixture_model,
             TRY_CAST(outcome AS outcome_kind) AS outcome,
             started_at, ended_at,
-            num_measurements, num_steps, test_phase, part_id, part_name, part_revision,
+            num_measurements, num_steps, test_phase, sequence_id, profile_id,
+            part_definition, part_name, part_revision,
             operator_id, operator_name, project_name,
             git_commit, git_branch, git_remote
         FROM overlay.inflight_runs
@@ -2104,7 +2148,8 @@ def _create_views(conn: duckdb.DuckDBPyConnection) -> None:
             r.session_id, r.site_index, r.site_name,
             sm.step_name, sm.outcome, sm.started_at, sm.ended_at,
             sm.duration_s, sm.measurement_count, sm.markers,
-            r.uut_serial_number, r.station_id,
+            sm.step_type, sm.step_target,
+            r.uut_serial_number, r.station_definition,
             {_EMPTY_MAP} AS inputs_map, {_EMPTY_MAP} AS outputs_map
         FROM steps_materialized sm
         LEFT JOIN runs_materialized r ON r.run_id = sm.run_id
@@ -2117,7 +2162,8 @@ def _create_views(conn: duckdb.DuckDBPyConnection) -> None:
             step_name,
             TRY_CAST(outcome AS outcome_kind) AS outcome,
             started_at, ended_at, duration_s, measurement_count,
-            markers, uut_serial_number, station_id, inputs_map, outputs_map
+            markers, step_type, step_target,
+            uut_serial_number, station_definition, inputs_map, outputs_map
         FROM overlay.inflight_steps
         WHERE vector_index IS NULL AND run_id NOT IN (SELECT run_id FROM runs_materialized)
     """)
@@ -2130,7 +2176,8 @@ def _create_views(conn: duckdb.DuckDBPyConnection) -> None:
             r.session_id, r.site_index, r.site_name,
             s.step_name, vm.outcome, vm.started_at, vm.ended_at,
             vm.duration_s, vm.measurement_count, CAST(NULL AS VARCHAR) AS markers,
-            r.uut_serial_number, r.station_id,
+            CAST(NULL AS VARCHAR) AS step_type, CAST(NULL AS VARCHAR) AS step_target,
+            r.uut_serial_number, r.station_definition,
             {_EMPTY_MAP} AS inputs_map, {_EMPTY_MAP} AS outputs_map
         FROM vectors_materialized vm
         LEFT JOIN runs_materialized r ON r.run_id = vm.run_id
@@ -2147,7 +2194,8 @@ def _create_views(conn: duckdb.DuckDBPyConnection) -> None:
             step_name,
             TRY_CAST(outcome AS outcome_kind) AS outcome,
             started_at, ended_at, duration_s, measurement_count,
-            markers, uut_serial_number, station_id, inputs_map, outputs_map
+            markers, step_type, step_target,
+            uut_serial_number, station_definition, inputs_map, outputs_map
         FROM overlay.inflight_steps
         WHERE vector_index IS NOT NULL AND run_id NOT IN (SELECT run_id FROM runs_materialized)
     """)
@@ -2164,11 +2212,12 @@ def _create_views(conn: duckdb.DuckDBPyConnection) -> None:
             r.session_id,
             r.started_at AS run_started_at, r.ended_at AS run_ended_at,
             CAST(r.outcome AS VARCHAR) AS run_outcome,
-            r.uut_serial_number, r.uut_part_number, r.part_id,
-            r.station_id, r.station_hostname, r.project_name, r.operator_name,
-            im.role, im.instrument_id, im.driver, im.resource, im.protocol,
+            r.uut_serial_number, r.uut_part_number, r.part_definition,
+            r.station_definition, r.station_hostname, r.project_name, r.operator_name,
+            im.role, im.definition, im.driver, im.resource_name, im.protocol,
             im.manufacturer, im.model, im.serial_number, im.firmware,
-            im.cal_due, im.cal_last, im.cal_certificate, im.cal_lab, im.mocked
+            im.cal_due, im.cal_last, im.cal_certificate, im.cal_lab, im.mocked,
+            im.identity_source, im.cal_source, im.connected
         FROM instruments_materialized im
         LEFT JOIN runs_materialized r ON r.run_id = im.run_id
     """)

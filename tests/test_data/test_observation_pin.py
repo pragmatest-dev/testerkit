@@ -226,7 +226,7 @@ def _make_vector_row(*, run_id: str, session_id: str, pins: dict[str, str]) -> d
             "run_ended_at": datetime(2026, 6, 20, 10, 1, 0, tzinfo=UTC),
             "run_outcome": "passed",
             "uut_serial_number": "SN-PIN-TEST",
-            "station_id": "test-station",
+            "station_definition": "test-station",
             "step_name": "test_pin",
             "step_index": 0,
             "vector_index": 0,

@@ -89,16 +89,16 @@ def _build_accumulator() -> EventAccumulator:
         RunStarted(
             session_id=_SESSION_ID,
             run_id=_RUN_ID,
-            station_id="st1",
+            station_definition="st1",
             station_name="Station One",
             station_hostname="host-1",
             site_index=0,
             uut_serial_number="SN001",
             uut_part_number="PN-100",
             uut_lot_number="LOT-9",
-            fixture_id="fix1",
+            fixture_definition="fix1",
             test_phase="production",
-            part_id="prod-1",
+            part_definition="prod-1",
             operator_id="op-1",
             project_name="proj-1",
             occurred_at=_T0,
@@ -110,8 +110,8 @@ def _build_accumulator() -> EventAccumulator:
             session_id=_SESSION_ID,
             run_id=_RUN_ID,
             role="dmm",
-            instrument_id="keithley_001",
-            resource="GPIB::16",
+            definition="keithley_001",
+            resource_name="GPIB::16",
             manufacturer="Keithley",
             model="2000",
         )
@@ -125,21 +125,21 @@ def _build_accumulator() -> EventAccumulator:
             run_id=_RUN_ID,
             items=[
                 {
-                    "node_id": "tests/test_hw.py::test_sweep",
+                    "step_target": "tests/test_hw.py::test_sweep",
                     "step_index": 0,
                     "step_path": "test_sweep",
                     "markers": "slow",
                     "vector_count_planned": 2,
                 },
                 {
-                    "node_id": "tests/test_hw.py::test_action",
+                    "step_target": "tests/test_hw.py::test_action",
                     "step_index": 1,
                     "step_path": "test_action",
                     "markers": None,
                     "vector_count_planned": 1,
                 },
                 {
-                    "node_id": "tests/test_hw.py::test_plain",
+                    "step_target": "tests/test_hw.py::test_plain",
                     "step_index": 2,
                     "step_path": "test_plain",
                     "markers": None,
@@ -159,10 +159,8 @@ def _build_accumulator() -> EventAccumulator:
             step_index=0,
             step_path="test_sweep",
             vector_index=0,
-            node_id="tests/test_hw.py::test_sweep",
-            file="tests/test_hw.py",
-            module="tests.test_hw",
-            function="test_sweep",
+            step_type="test",
+            step_target="tests/test_hw.py::test_sweep",
             occurred_at=_ts(1, 0),
         )
     )
@@ -232,10 +230,8 @@ def _build_accumulator() -> EventAccumulator:
             step_index=1,
             step_path="test_action",
             vector_index=0,
-            node_id="tests/test_hw.py::test_action",
-            file="tests/test_hw.py",
-            module="tests.test_hw",
-            function="test_action",
+            step_type="test",
+            step_target="tests/test_hw.py::test_action",
             occurred_at=_ts(3),
         )
     )
@@ -273,10 +269,8 @@ def _build_accumulator() -> EventAccumulator:
             step_index=2,
             step_path="test_plain",
             vector_index=0,
-            node_id="tests/test_hw.py::test_plain",
-            file="tests/test_hw.py",
-            module="tests.test_hw",
-            function="test_plain",
+            step_type="test",
+            step_target="tests/test_hw.py::test_plain",
             occurred_at=_ts(5),
         )
     )
@@ -585,7 +579,7 @@ def test_step_scope_measurement_reaches_materialized_with_null_vector_index() ->
         RunStarted(
             session_id=_SESSION_ID,
             run_id=_RUN_ID,
-            station_id="st1",
+            station_definition="st1",
             uut_serial_number="SN001",
             occurred_at=_T0,
         )

@@ -825,7 +825,7 @@ def file_blob_multipart(record: FileRecord) -> tuple[bytes, str]:
         "extension": record.metadata.extension,
         "size_bytes": record.metadata.size_bytes,
         "instrument_role": record.metadata.instrument_role,
-        "resource": record.metadata.resource,
+        "instrument_resource_name": record.metadata.instrument_resource_name,
         "attributes": record.metadata.attributes,
         "schema_version": record.metadata.schema_version,
         "created_at": record.created_at.isoformat(),

@@ -16,6 +16,7 @@ from testerkit.execution._state import (
     get_active_facets,
     get_active_limits,
     get_active_profile,
+    get_active_profile_name,
     get_channel_store,
     get_collected_items,
     get_current_context,
@@ -183,7 +184,7 @@ def _build_run_metadata(request: pytest.FixtureRequest) -> dict[str, Any]:
         uut_part_number=request.config.getoption("--uut-part-number"),
         uut_revision=request.config.getoption("--uut-revision"),
         uut_lot_number=request.config.getoption("--uut-lot-number"),
-        station_id=_resolve_station_id(request.config),
+        station_definition=_resolve_station_id(request.config),
         station_config=station_config,
         fixture_config=fixture_config,
         part=_safe_get_session_fixture(request, "part"),
@@ -217,9 +218,8 @@ def _emit_run_start_events(run_scope: RunScope) -> None:
             run_id=run_scope.test_run.id,
             site_index=run_scope.test_run.site_index,
             site_name=run_scope.test_run.site_name,
-            station_id=run_scope.test_run.station_id,
+            station_definition=run_scope.test_run.station_definition,
             station_name=run_scope.test_run.station_name,
-            station_type=run_scope.test_run.station_type,
             station_location=run_scope.test_run.station_location,
             station_hostname=run_scope.test_run.station_hostname,
             station_utc_offset_minutes=run_scope.test_run.station_utc_offset_minutes,
@@ -229,13 +229,14 @@ def _emit_run_start_events(run_scope: RunScope) -> None:
             uut_part_number=run_scope.test_run.uut.part_number,
             uut_revision=run_scope.test_run.uut.revision,
             uut_lot_number=run_scope.test_run.uut.lot_number,
-            part_id=run_scope.test_run.part_id,
+            part_definition=run_scope.test_run.part_definition,
             part_name=run_scope.test_run.part_name,
             part_revision=run_scope.test_run.part_revision,
             operator_id=run_scope.test_run.operator_id,
             operator_name=run_scope.test_run.operator_name,
-            fixture_id=run_scope.test_run.fixture_id,
+            fixture_definition=run_scope.test_run.fixture_definition,
             test_phase=run_scope.test_run.test_phase,
+            profile_id=get_active_profile_name(),
             project_name=run_scope.test_run.project_name,
             git_commit=run_scope.test_run.git_commit,
             git_branch=run_scope.test_run.git_branch,
@@ -799,7 +800,7 @@ def _route_manager(
 
     session_id = _run_scope._session_id if _run_scope else None
     event_log = _run_scope.event_log if _run_scope else None
-    station_id = _run_scope.test_run.station_id or "" if _run_scope else ""
+    station_id = _run_scope.test_run.station_definition or "" if _run_scope else ""
 
     rm = RouteManager(
         connections=fixture_config.connections,

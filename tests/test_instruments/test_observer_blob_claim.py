@@ -90,8 +90,8 @@ class FakeChannelStore:
                         run_id=run_id,
                         channel_id=channel_id,
                         instrument_role=instrument_role or None,
-                        method=source or None,
-                        resource=resource or None,
+                        source_method=source or None,
+                        instrument_resource_name=resource or None,
                     )
                 )
         return f"channel://{channel_id}?session=test"

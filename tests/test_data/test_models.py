@@ -176,10 +176,10 @@ class TestTestRun:
     def test_basic_test_run(self):
         run = TestRun(
             uut=UUT(serial="SN001"),
-            station_id="station_001",
+            station_definition="station_001",
         )
         assert run.uut.serial == "SN001"
-        assert run.station_id == "station_001"
+        assert run.station_definition == "station_001"
         # New runs have no outcome — see TestStep.test_basic_step.
         assert run.outcome is None
         assert run.steps == []
@@ -188,13 +188,13 @@ class TestTestRun:
         step = TestStep(name="measure_voltage")
         run = TestRun(
             uut=UUT(serial="SN001"),
-            station_id="station_001",
+            station_definition="station_001",
             steps=[step],
         )
         assert len(run.steps) == 1
 
     def test_test_run_bringup_tier_no_station(self):
-        """Bringup tier: no station YAML loaded, station_id is None.
+        """Bringup tier: no station YAML loaded, station_definition is None.
 
         ``station_hostname`` always populates from ``socket.gethostname()``
         downstream, so a bringup-tier run is still traceable to a
@@ -202,12 +202,12 @@ class TestTestRun:
         """
         run = TestRun(
             uut=UUT(serial="SN001"),
-            station_id=None,
+            station_definition=None,
         )
-        assert run.station_id is None
+        assert run.station_definition is None
 
         # Round-trip through Pydantic to confirm None survives serialization.
         payload = run.model_dump()
-        assert payload["station_id"] is None
+        assert payload["station_definition"] is None
         rehydrated = TestRun.model_validate(payload)
-        assert rehydrated.station_id is None
+        assert rehydrated.station_definition is None

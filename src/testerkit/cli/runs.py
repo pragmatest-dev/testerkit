@@ -110,7 +110,7 @@ def runs(
         started = format_ts(run.started_at, utc=utc_mode)
         uut = run.uut_serial_number or ""
         project = run.project_name or ""
-        station = run.station_id or ""
+        station = run.station_definition or ""
         outcome = run.outcome or "RUNNING"
         click.echo(
             f"{run_id:<10} {started:<26} {uut:<15} {project:<20} {station:<20} {outcome:<10}"
@@ -198,7 +198,7 @@ def show(
 
     click.echo(f"Test Run: {data.run_id}")
     click.echo(f"  UUT Serial: {data.uut_serial_number}")
-    click.echo(f"  Station: {data.station_id}")
+    click.echo(f"  Station: {data.station_definition}")
     click.echo(f"  Outcome: {data.outcome}")
     click.echo(f"  Started: {format_ts(data.started_at, utc=utc_mode)}")
     click.echo(f"  Ended:   {format_ts(data.ended_at, utc=utc_mode)}")

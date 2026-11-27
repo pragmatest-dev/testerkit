@@ -115,7 +115,7 @@ class ConnectionIterator:
         Iterates only the subset whose ``conn_to_char`` mapping matches
         ``char_id``. Each ``__next__`` pushes the active-char ContextVar
         to ``char_id`` (so ``verify`` stamps the right
-        ``characteristic_id``) AND marks the parent iterator
+        ``characteristic``) AND marks the parent iterator
         ``started`` — so the consumption guard in
         ``_testerkit_resolve_connections`` sees real iteration, not just
         iterator construction. Building a sub-iterator and never

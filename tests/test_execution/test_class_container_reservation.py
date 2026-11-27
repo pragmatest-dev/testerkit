@@ -66,8 +66,13 @@ def _isolate(tmp_path, monkeypatch):
 
 def _item(cls) -> Any:
     """Minimal stand-in for a pytest ``Item`` — only the attrs the container
-    helper reads (``cls``, ``execution_count``, ``callspec``)."""
-    return SimpleNamespace(cls=cls, execution_count=1, callspec=None)
+    helper reads (``cls``, ``execution_count``, ``callspec``, ``getparent``)."""
+    return SimpleNamespace(
+        cls=cls,
+        execution_count=1,
+        callspec=None,
+        getparent=lambda _kind: SimpleNamespace(nodeid=f"tests/test_x.py::{cls.__name__}"),
+    )
 
 
 class TestClassScopedRoleDetection:
@@ -93,7 +98,7 @@ class TestClassScopedRoleDetection:
 
 class TestContainerHold:
     def _setup_pool(self) -> tuple[RunScope, InstrumentPool]:
-        logger = RunScope(uut_serial="SN1", station_id="st1")
+        logger = RunScope(uut_serial="SN1", station_definition="st1")
         _state.set_registered_instrument_roles(frozenset({"dmm", "psu"}))
         pool = InstrumentPool(
             session_id=logger.test_run.session_id, event_log=None, channel_store=None

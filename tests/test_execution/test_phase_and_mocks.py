@@ -257,7 +257,7 @@ class TestProfileFacetsStamping:
             id=uuid4(),
             session_id=uuid4(),
             uut=UUT(serial="UUT001"),
-            station_id="s",
+            station_definition="s",
         )
         assert run.profile_facets == {}
 
@@ -270,7 +270,7 @@ class TestProfileFacetsStamping:
             id=uuid4(),
             session_id=uuid4(),
             uut=UUT(serial="UUT001"),
-            station_id="s",
+            station_definition="s",
             profile_facets={"test_phase": "production", "part": "tps54302"},
         )
         assert run.profile_facets == {

@@ -25,18 +25,19 @@ def emit_instrument_events(
     event_log: Any,
     records: dict[str, InstrumentRecord],
 ) -> None:
-    """Emit one ``InstrumentConnected`` event per resolved instrument."""
+    """Emit one declared (``connected=False``) ``InstrumentConnected`` per resolved instrument."""
     for role, rec in records.items():
         event = InstrumentConnected(
             session_id=logger._session_id,
             run_id=logger.test_run.id,
             role=role,
-            instrument_id=rec.instrument_id,
+            definition=rec.catalog_ref,
             driver=rec.driver,
-            resource=rec.resource,
+            resource_name=rec.resource,
             protocol=rec.protocol,
             **instrument_info_fields(rec),
             **instrument_cal_fields(rec),
             mocked=rec.mocked,
+            connected=False,
         )
         event_log.emit(event)

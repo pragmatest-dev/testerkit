@@ -9,7 +9,7 @@ date ranges.
 Closed sets (``Outcome``, ``Comparator``) come straight from the
 Pydantic models in ``testerkit.data.models`` / ``testerkit.models.enums`` —
 no DB query needed; the universe is known at import time. Open sets
-(``part_id``, ``station_id``, ``uut_serial_number``, ``step_name``,
+(``part_definition``, ``station_definition``, ``uut_serial_number``, ``step_name``,
 ``measurement_name``, ``test_phase``) require a ``SELECT DISTINCT``
 against the current filter set so the dropdowns reflect what the user
 can actually pick from given their other selections.
@@ -250,7 +250,7 @@ class ParetoRow(BaseModel):
 
 class PpkRow(BaseModel):
     """One row from :meth:`MeasurementsQuery.ppk` — one homogeneous population:
-    one (part, station, measurement_name, characteristic_id, uut_pin) sharing a
+    one (part, station, measurement_name, characteristic, uut_pin) sharing a
     single spec limit pair. Splitting on characteristic / pin / limits keeps Ppk
     over a single distribution instead of pooling differing specs under a shared
     name."""
@@ -258,7 +258,7 @@ class PpkRow(BaseModel):
     part: str
     station: str
     measurement_name: str
-    characteristic_id: str | None = None
+    characteristic: str | None = None
     uut_pin: str | None = None
     n: int
     mean: float | None = None

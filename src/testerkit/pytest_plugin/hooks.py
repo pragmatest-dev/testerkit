@@ -233,7 +233,7 @@ def pytest_configure(config):
         "class names to retry on (default: any exception).",
         "testerkit_limits(**kwargs): Inject limits by measurement name. "
         "Precedence per measurement name: code < sidecar < profile.",
-        "testerkit_characteristics([<characteristic_id>, ...]): Bind the test to one "
+        "testerkit_characteristics([<characteristic>, ...]): Bind the test to one "
         "or more part characteristics; provides spec-relative limit "
         "context and auto-derives fixture connections from the "
         "characteristic's pins. A test may list several characteristics.",
@@ -395,7 +395,7 @@ def _open_session_for_pytest(session) -> None:
         session_id=session_id,
         session_type="test_run",
         operator_id=config.getoption("--operator", default=None),
-        station_id=resolve_station_id(config),
+        station_definition=resolve_station_id(config),
         session_options=project.session,
     )
     scope = open_session(
@@ -804,7 +804,6 @@ def _build_collected_items(items: list[pytest.Item]) -> list[CollectedItem]:
         items, func_names, indices, strict=True
     ):
         cls = getattr(item, "cls", None)
-        mod = getattr(item, "module", None)
 
         # step_path mirrors what ``logger.start_step`` records for the
         # executed StepStarted — ``ClassName/function_name`` for class-
@@ -824,11 +823,7 @@ def _build_collected_items(items: list[pytest.Item]) -> list[CollectedItem]:
 
         collected.append(
             CollectedItem(
-                node_id=item.nodeid,
-                file=str(item.path) if hasattr(item, "path") else None,
-                module=mod.__name__ if mod else None,
-                class_name=cls.__name__ if cls else None,
-                function=func_name,
+                step_target=item.nodeid,
                 markers=join_marker_names(item.iter_markers(), sort=True),
                 step_path=step_path,
                 step_index=step_idx,
@@ -1209,28 +1204,12 @@ def pytest_addoption(parser):
 
 
 def _extract_code_identity(item: pytest.Item) -> dict[str, str | None]:
-    """Extract code identity fields from a pytest.Item node.
+    """Extract the step target and markers from a pytest.Item node.
 
-    ``nodeid``, ``path``, ``config``, ``own_markers`` are guaranteed by
-    the pytest.Item API and are accessed directly. ``module`` is a
-    :class:`pytest.Function`-specific attribute; non-Function items
-    (Doctest, etc.) don't have it, so it stays defensive.
+    ``nodeid`` and ``own_markers`` are guaranteed by the pytest.Item API.
     """
-    cls_name, func_name = node_cls_func(item)
-    mod = getattr(item, "module", None)
-
-    rootpath = item.config.rootpath
-    try:
-        file = str(item.path.relative_to(rootpath))
-    except ValueError:
-        file = str(item.path)
-
     return {
-        "node_id": item.nodeid,
-        "function": func_name,
-        "class_name": cls_name,
-        "module": mod.__name__ if mod else None,
-        "file": file,
+        "step_target": item.nodeid,
         "markers": join_marker_names(item.own_markers),
     }
 
@@ -1265,7 +1244,7 @@ def _step_vector_for_item(
     except LookupError:
         return None, None, {}
     for ci in items:
-        if ci.node_id == item.nodeid:
+        if ci.step_target == item.nodeid:
             inputs: dict[str, Any] = {}
             callspec = getattr(item, "callspec", None)
             if callspec is not None and callspec.params:
@@ -1418,10 +1397,12 @@ def _ensure_class_container(logger_inst: Any, item: pytest.Item) -> None:
         # is about to be appended (``len(steps)`` before append).  Children
         # appended afterwards are this iteration's children for rollup.
         first_step_index = len(logger_inst.test_run.steps)
+        class_node = item.getparent(pytest.Class)
         logger_inst.start_step(
             cls.__name__,
             class_name=cls.__name__,
-            module=getattr(cls, "__module__", None),
+            step_type="sequence",
+            step_target=class_node.nodeid if class_node is not None else None,
             step_retry=container_retry,
         )
         # A class-outer vector is a real condition point ONLY when the class
@@ -1498,7 +1479,7 @@ def _stamp_container_outcome(logger_inst: Any, open_state: dict[str, Any]) -> No
     # Retry-aware: a child test that ran twice (testerkit_retry +
     # pytest-rerunfailures) contributes only its FINAL attempt's
     # outcome to the container rollup. ``retry_aware_rollup`` groups
-    # by ``node_id`` (last-attempt-wins per group) — same shape as the
+    # by ``step_target`` (last-attempt-wins per group) — same shape as the
     # run-level rollup in ``logger.finalize``, just scoped to one
     # container's children. Industry convention: pytest-rerunfailures,
     # STDF MIR.RTST_COD, Jenkins flaky-test-handler all treat the
@@ -1568,10 +1549,9 @@ def pytest_runtest_call(item: pytest.Item) -> Iterator[None]:
                 raise
         logger_inst.start_step(
             func_name,
-            function=func_name,
-            module=getattr(func, "__module__", None) if func is not None else None,
             class_name=cls.__name__ if cls is not None else None,
-            node_id=item.nodeid,
+            step_type="test",
+            step_target=item.nodeid,
             step_index=step_idx,
             step_retry=step_retry,
         )
@@ -1722,10 +1702,10 @@ def pytest_runtest_makereport(item: pytest.Item, call: Any) -> Iterator[None]:
     _ = outcome_obj  # the wrapper returns the original outcome unmodified
 
 
-def _find_step_for_nodeid(logger_inst: Any, node_id: str) -> Any | None:
-    """Return the most recent step matching ``node_id`` on the active run."""
+def _find_step_for_nodeid(logger_inst: Any, step_target: str) -> Any | None:
+    """Return the most recent step matching ``step_target`` on the active run."""
     for step in reversed(logger_inst.test_run.steps):
-        if step.node_id == node_id:
+        if step.step_target == step_target:
             return step
     return None
 

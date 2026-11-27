@@ -308,7 +308,7 @@ class TestReservationEvents:
         assert len(reserved) == 1
         ev = reserved[0]
         assert ev.role == "dmm"
-        assert ev.resource == "GPIB::16::INSTR"
+        assert ev.resource_name == "GPIB::16::INSTR"
         assert ev.waited_ms >= 0.0
 
         pool.release_reservation("dmm")
@@ -329,7 +329,7 @@ class TestReservationEvents:
         assert len(released) == 1
         ev = released[0]
         assert ev.role == "dmm"
-        assert ev.resource == "GPIB::16::INSTR"
+        assert ev.resource_name == "GPIB::16::INSTR"
 
     def test_reserve_run_id_none_on_no_run_path(self):
         """run_id is None on events when no run is active (interactive/bench path)."""

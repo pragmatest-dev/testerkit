@@ -555,22 +555,20 @@ def _run_subprocess_mode(
 
     current_run_scope = get_current_run_scope()
 
-    station_id = ""
+    station_definition = ""
     station_name = None
-    station_type = None
     station_location = None
     operator_id = None
     operator_name = None
-    fixture_id = None
+    fixture_definition = None
     if current_run_scope:
         tr = current_run_scope.test_run
-        station_id = tr.station_id
+        station_definition = tr.station_definition
         station_name = tr.station_name
-        station_type = tr.station_type
         station_location = tr.station_location
         operator_id = tr.operator_id
         operator_name = tr.operator_name
-        fixture_id = tr.fixture_id
+        fixture_definition = tr.fixture_definition
 
     # Open the session via the shared primitive — the orchestrator owns it
     # (reuse the store if the logger fixture set one, else create + own). Emits
@@ -578,13 +576,12 @@ def _run_subprocess_mode(
     scope = open_session(
         SessionStarted.from_station(
             session_id=session_id,
-            station_id=station_id,
+            station_definition=station_definition,
             station_name=station_name,
-            station_type=station_type,
             station_location=station_location,
             operator_id=operator_id,
             operator_name=operator_name,
-            fixture_id=fixture_id,
+            fixture_definition=fixture_definition,
             site_count=len(sites),
         ),
         session_id=session_id,

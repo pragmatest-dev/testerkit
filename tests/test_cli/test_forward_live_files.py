@@ -57,7 +57,7 @@ DOC_FIELDS = {
     "session_id",
     "run_id",
     "instrument_role",
-    "resource",
+    "instrument_resource_name",
     "attributes",
     "created_at",
 }
@@ -115,7 +115,7 @@ def _row(uri: str = URI, session: str | None = SESSION, **over: Any) -> dict[str
         "extension": ".bin",
         "size_bytes": 5,
         "instrument_role": "dmm",
-        "resource": "TCPIP::1",
+        "instrument_resource_name": "TCPIP::1",
         "created_at": datetime(2026, 10, 3, 12, 0, tzinfo=UTC),
         "attributes": json.dumps({"k": 1}),
         **over,
@@ -190,7 +190,7 @@ def test_a_catalog_row_becomes_one_on_bench_entry() -> None:
     assert doc["size_bytes"] == 5
     assert doc["session_id"] == SESSION
     assert doc["run_id"] == "run-1"
-    assert (doc["instrument_role"], doc["resource"]) == ("dmm", "TCPIP::1")
+    assert (doc["instrument_role"], doc["instrument_resource_name"]) == ("dmm", "TCPIP::1")
     assert doc["attributes"] == {"k": 1}
     created = datetime.fromisoformat(doc["created_at"])
     assert created.tzinfo is not None and created == datetime(2026, 10, 3, 12, tzinfo=UTC)
@@ -678,7 +678,7 @@ def test_multipart_meta_carries_the_bench_creation_time(tmp_path: Path) -> None:
         "extension",
         "size_bytes",
         "instrument_role",
-        "resource",
+        "instrument_resource_name",
         "attributes",
         "schema_version",
         "created_at",

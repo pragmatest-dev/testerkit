@@ -74,11 +74,11 @@ class SchemaStore(StrEnum):
 # home for the current version — every store's public constant aliases the
 # matching entry here (do not hardcode the string at the write site).
 CURRENT_SCHEMA_VERSION: dict[SchemaStore, str] = {
-    SchemaStore.RUNS: "0.1",
+    SchemaStore.RUNS: "0.2",
     SchemaStore.EVENTS_ENVELOPE: "0.1",
-    SchemaStore.EVENT_CATALOG: "0.1",
-    SchemaStore.CHANNELS: "0.1",
-    SchemaStore.FILES: "0.1",
+    SchemaStore.EVENT_CATALOG: "0.2",
+    SchemaStore.CHANNELS: "0.2",
+    SchemaStore.FILES: "0.2",
 }
 
 # Older epochs a store still ships a read-time adapter for. Empty today

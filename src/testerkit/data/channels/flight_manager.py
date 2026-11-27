@@ -10,9 +10,11 @@ from __future__ import annotations
 import sys
 import warnings
 from pathlib import Path
+from typing import Any
 
-from testerkit.data._daemon_lifecycle import DaemonManager, wait_for_location
+from testerkit.data._daemon_lifecycle import DaemonManager, _installed_version, wait_for_location
 from testerkit.data._flight_query import probe_sql
+from testerkit.data.channels.models import CHANNEL_SCHEMA_VERSION
 
 
 class FlightDaemonManager(DaemonManager):
@@ -32,6 +34,18 @@ class FlightDaemonManager(DaemonManager):
         super().__init__(channels_dir)
         self._host = host
         self._port = port
+
+    def _daemon_identity(self) -> dict[str, Any]:
+        """The testerkit version plus the channels schema stamp, so a daemon
+        started under another schema epoch is not reused."""
+        return {"testerkit_version": _installed_version(), "schema_version": CHANNEL_SCHEMA_VERSION}
+
+    def _can_reuse(self, running_state: dict[str, Any]) -> bool:
+        """The version ratchet, and the running daemon's schema stamp must equal
+        ours. A daemon without a stamp predates the epoch and is replaced."""
+        return running_state.get("schema_version") == CHANNEL_SCHEMA_VERSION and super()._can_reuse(
+            running_state
+        )
 
     def _spawn_cmd(self) -> list[str]:
         return [

@@ -37,7 +37,7 @@ def _measurement_row(
     run_ended_at: datetime,
     run_outcome: str,
     uut_serial: str,
-    station_id: str,
+    station_definition: str,
     step_name: str,
     step_index: int,
     measurement_name: str,
@@ -55,7 +55,7 @@ def _measurement_row(
             "run_ended_at": run_ended_at,
             "run_outcome": run_outcome,
             "uut_serial_number": uut_serial,
-            "station_id": station_id,
+            "station_definition": station_definition,
             "step_name": step_name,
             "step_index": step_index,
             "step_path": step_name,
@@ -75,12 +75,11 @@ def _measurement_row(
                     "limit_high": 3.5,
                     "limit_nominal": 3.3,
                     "limit_comparator": None,
-                    "characteristic_id": None,
+                    "characteristic": None,
                     "spec_ref": None,
                     "uut_pin": None,
                     "fixture_connection": None,
-                    "instrument_name": None,
-                    "instrument_resource": None,
+                    "instrument_role": None,
                     "instrument_channel": None,
                 }
             ],
@@ -125,7 +124,7 @@ def fixture_data() -> dict[str, str]:
             run_ended_at=_dt("2026-03-01T10:05:00Z"),
             run_outcome="passed",
             uut_serial="SN001",
-            station_id="station-1",
+            station_definition="station-1",
             step_name="test_voltage",
             step_index=0,
             measurement_name="voltage",
@@ -145,7 +144,7 @@ def fixture_data() -> dict[str, str]:
             run_ended_at=_dt("2026-03-01T11:05:00Z"),
             run_outcome="failed",
             uut_serial="SN002",
-            station_id="station-1",
+            station_definition="station-1",
             step_name="test_voltage",
             step_index=0,
             measurement_name="voltage",
@@ -209,11 +208,11 @@ def test_get_run_site_fields_when_file_path_null(
         "ended_at": None,
         "uut_serial_number": "SN700",
         "uut_part_number": None,
-        "part_id": None,
-        "station_id": "station-9",
+        "part_definition": None,
+        "station_definition": "station-9",
         "station_name": None,
         "station_hostname": None,
-        "fixture_id": None,
+        "fixture_definition": None,
         "test_phase": None,
         "project_name": None,
         "operator_id": None,
@@ -227,7 +226,6 @@ def test_get_run_site_fields_when_file_path_null(
     assert found is not None
     assert found.site_index == 2
     assert found.site_name == "right"
-    assert found.station_type is None  # not denormalized; skipped for file_path IS NULL
 
 
 def test_find_run_file(runs_store: RunStore, fixture_data: dict[str, str]) -> None:
@@ -287,7 +285,7 @@ def test_notify_new_run(runs_store: RunStore) -> None:
             run_ended_at=_dt("2026-03-08T12:01:00Z"),
             run_outcome="passed",
             uut_serial="SN099",
-            station_id="station-2",
+            station_definition="station-2",
             step_name="test_current",
             step_index=0,
             measurement_name="current",

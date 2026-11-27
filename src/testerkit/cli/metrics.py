@@ -260,7 +260,7 @@ def metrics_ppk(
             name = str(r.measurement_name)
             if len(name) > 22:
                 name = name[:19] + "..."
-            char = str(r.characteristic_id or "-")
+            char = str(r.characteristic or "-")
             if len(char) > 14:
                 char = char[:11] + "..."
             pin = str(r.uut_pin or "-")

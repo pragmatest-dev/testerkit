@@ -296,7 +296,7 @@ class Limit(BaseModel):
         - etc.
 
     Traceability fields:
-        - characteristic_id: Structured identifier of the characteristic (e.g., "output_voltage")
+        - characteristic: Structured identifier of the characteristic (e.g., "output_voltage")
         - spec_ref: Human-readable reference with conditions (e.g., "Table 4.2 @ temp=25")
     """
 
@@ -304,7 +304,7 @@ class Limit(BaseModel):
     high: float | None = None
     nominal: float | None = None
     unit: str
-    characteristic_id: str | None = None  # Characteristic ID for structured traceability
+    characteristic: str | None = None  # Characteristic ID for structured traceability
     spec_ref: str | None = None  # Human-readable spec reference with conditions
     comparator: Comparator = Comparator.GELE
 
@@ -316,7 +316,7 @@ class Limit(BaseModel):
                 "high": 5.5,
                 "nominal": 5.0,
                 "unit": "V",
-                "characteristic_id": "output_voltage",
+                "characteristic": "output_voltage",
                 "spec_ref": "Table 4.2 @ temp=25, load=0.8",
                 "comparator": "GELE",
             }
@@ -362,7 +362,7 @@ class Limit(BaseModel):
         nominal: float | None,
         unit: str | None,
         comparator: str | None,
-        characteristic_id: str | None = None,
+        characteristic: str | None = None,
         spec_ref: str | None = None,
     ) -> Limit | None:
         """Build a Limit from row-level scalar fields, or None if no
@@ -382,7 +382,7 @@ class Limit(BaseModel):
             high=high,
             nominal=nominal,
             unit=unit or "",
-            characteristic_id=characteristic_id,
+            characteristic=characteristic,
             spec_ref=spec_ref,
             comparator=cmp,
         )
@@ -719,9 +719,7 @@ class MeasurementLimitConfig(BaseModel):
     high: float | None = None
     nominal: float | None = None
     unit: str | None = None
-    # characteristic_id = characteristic id (structured traceability, stamped on Limit)
     # spec_ref = human-readable note about limit origin (documentation)
-    characteristic_id: str | None = None
     spec_ref: str | None = None
 
     # Reference to a PartCharacteristic id on the active part.
@@ -768,7 +766,7 @@ class MeasurementLimitConfig(BaseModel):
                 high=self.high,
                 nominal=self.nominal,
                 unit=self.unit or "",
-                characteristic_id=self.characteristic_id,
+                characteristic=self.characteristic,
                 spec_ref=self.spec_ref,
                 comparator=self.comparator or Comparator.GELE,
             )

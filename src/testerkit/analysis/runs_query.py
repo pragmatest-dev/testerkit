@@ -26,7 +26,7 @@ from testerkit.data.data_dir import resolve_data_dir
 from testerkit.data.read_models import station_day_expr
 
 # Operator-facing group-by dimensions only — internal IDs like
-# ``station_id`` / ``part_id`` are not exposed.
+# ``station_definition`` / ``part_definition`` are not exposed.
 # See feedback_operator_facing_identifiers.md.
 _VALID_PARETO_GROUP_BY = frozenset(
     {
@@ -34,19 +34,19 @@ _VALID_PARETO_GROUP_BY = frozenset(
         "station_hostname",
         "operator_id",
         "test_phase",
-        "fixture_id",
+        "fixture_definition",
     }
 )
 
 # Group-by dimensions for usage_stats — broader than the pareto set:
-# asset/utilization reporting also allows the internal ``station_id`` and
+# asset/utilization reporting also allows the internal ``station_definition`` and
 # ``project_name``.
 _VALID_USAGE_STATS_COLUMNS = frozenset(
     {
         "uut_part_number",
         "station_hostname",
-        "station_id",
-        "fixture_id",
+        "station_definition",
+        "fixture_definition",
         "test_phase",
         "operator_id",
         "project_name",
@@ -101,26 +101,34 @@ class RunRow(BaseModel):
     uut_part_number: str | None = None
     uut_revision: str | None = None
     uut_lot_number: str | None = None
-    station_id: str | None = None
+    uut_identity_source: str | None = None
+    station_definition: str | None = None
     station_name: str | None = None
     station_hostname: str | None = None
+    station_serial_number: str | None = None
+    station_manufacturer: str | None = None
+    station_model: str | None = None
     station_utc_offset_minutes: int | None = None
     station_timezone: str | None = None
     machine_id: str | None = None
-    fixture_id: str | None = None
+    fixture_definition: str | None = None
+    fixture_serial_number: str | None = None
+    fixture_manufacturer: str | None = None
+    fixture_model: str | None = None
     outcome: str | None = None
     started_at: datetime | None = None
     ended_at: datetime | None = None
     num_measurements: int | None = None
     num_steps: int | None = None
     test_phase: str | None = None
-    part_id: str | None = None
+    sequence_id: str | None = None
+    profile_id: str | None = None
+    part_definition: str | None = None
     part_name: str | None = None
     part_revision: str | None = None
     operator_id: str | None = None
     operator_name: str | None = None
     project_name: str | None = None
-    station_type: str | None = None
     station_location: str | None = None
     git_commit: str | None = None
     git_branch: str | None = None
@@ -301,7 +309,7 @@ class RunsQuery:
         Args:
             group_by: Column to group by — ``uut_part_number``
                 (part), ``station_hostname``, ``operator_id``,
-                ``test_phase``, ``fixture_id``. Validated against an
+                ``test_phase``, ``fixture_definition``. Validated against an
                 allowlist; bad values raise ``ValueError``.
             top_n: Max rows.
             phase / part / station / lot / since / until: Filter the

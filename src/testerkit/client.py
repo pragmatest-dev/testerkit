@@ -12,7 +12,7 @@ Basic usage:
     # Start a test run
     run = client.start_run(
         uut_serial="ABC123",
-        station_id="station_001",
+        station_definition="station_001",
     )
 
     # Add a test step with measurements
@@ -284,12 +284,11 @@ class RunBuilder:
         self,
         client: "TesterKitClient",
         uut_serial: str,
-        station_id: str,
+        station_definition: str,
         *,
         uut_part_number: str | None = None,
         uut_revision: str | None = None,
         uut_lot_number: str | None = None,
-        station_type: str | None = None,
         operator: str | None = None,
         test_phase: str | None = None,
     ):
@@ -301,8 +300,7 @@ class RunBuilder:
                 revision=uut_revision,
                 lot_number=uut_lot_number,
             ),
-            station_id=station_id,
-            station_type=station_type,
+            station_definition=station_definition,
             operator_id=operator,
             test_phase=test_phase,
         )
@@ -367,7 +365,7 @@ class TesterKitClient:
 
         run = client.start_run(
             uut_serial="SN12345",
-            station_id="bench_1",
+            station_definition="bench_1",
         )
 
         with run.step("voltage_check") as step:
@@ -393,38 +391,47 @@ class TesterKitClient:
     def start_run(
         self,
         uut_serial: str,
-        station_id: str,
+        station_definition: str | None = None,
         *,
         uut_part_number: str | None = None,
         uut_revision: str | None = None,
         uut_lot_number: str | None = None,
-        station_type: str | None = None,
         operator: str | None = None,
         test_phase: str | None = None,
+        **removed: Any,
     ) -> RunBuilder:
         """Start a new test run.
 
         Args:
             uut_serial: Device under test serial number.
-            station_id: Test station identifier.
+            station_definition: The station definition the run used (the
+                ``station_definition`` column).
             uut_part_number: Optional UUT part number.
             uut_revision: Optional UUT revision.
             uut_lot_number: Optional UUT lot/batch number.
-            station_type: Optional station type.
             operator: Optional operator name/ID.
             test_phase: Test phase (e.g. "production", "characterization").
 
         Returns:
             A RunBuilder for adding steps and measurements.
+
+        Raises:
+            TypeError: ``station_id`` was passed (use ``station_definition``), an
+                unknown argument was passed, or ``station_definition`` is missing.
         """
+        if "station_id" in removed:
+            raise TypeError("start_run() no longer takes 'station_id'; use 'station_definition'")
+        if removed:
+            raise TypeError(f"start_run() got unexpected arguments: {', '.join(sorted(removed))}")
+        if station_definition is None:
+            raise TypeError("start_run() missing required argument: 'station_definition'")
         return RunBuilder(
             self,
             uut_serial=uut_serial,
-            station_id=station_id,
+            station_definition=station_definition,
             uut_part_number=uut_part_number,
             uut_revision=uut_revision,
             uut_lot_number=uut_lot_number,
-            station_type=station_type,
             operator=operator,
             test_phase=test_phase,
         )

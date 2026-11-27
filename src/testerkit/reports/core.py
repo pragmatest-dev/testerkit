@@ -36,17 +36,16 @@ class ReportData:
     uut_lot_number: str = ""
 
     # Part
-    part_id: str = ""
+    part_definition: str = ""
     part_name: str = ""
     part_revision: str = ""
 
     # Station
-    station_id: str = ""
-    station_type: str = ""
+    station_definition: str = ""
     station_location: str = ""
 
     # Fixture
-    fixture_id: str = ""
+    fixture_definition: str = ""
 
     # Execution context
     operator_id: str = ""
@@ -111,7 +110,7 @@ def load_run_data(run_id: str, data_dir: str | None = None) -> ReportData:
     instruments: list[dict[str, Any]] = []
     for step in run_view.steps:
         for instr in step.instruments:
-            key = f"{instr.role}:{instr.instrument_id}"
+            key = f"{instr.role}:{instr.definition}"
             if key not in seen_instr:
                 seen_instr.add(key)
                 instruments.append(instr.model_dump(mode="json"))
@@ -137,13 +136,12 @@ def load_run_data(run_id: str, data_dir: str | None = None) -> ReportData:
         uut_part_number=run_view.uut_part_number or "",
         uut_revision=extras.get("uut_revision", ""),
         uut_lot_number=extras.get("uut_lot_number", ""),
-        part_id=run_view.part_id or "",
+        part_definition=run_view.part_definition or "",
         part_name=extras.get("part_name", ""),
         part_revision=extras.get("part_revision", ""),
-        station_id=run_view.station_id or "",
-        station_type=extras.get("station_type", ""),
+        station_definition=run_view.station_definition or "",
         station_location=extras.get("station_location", ""),
-        fixture_id=extras.get("fixture_id", ""),
+        fixture_definition=extras.get("fixture_definition", ""),
         operator_id=extras.get("operator_id", ""),
         project_name=extras.get("project_name", ""),
         test_phase=run_view.test_phase or "",
@@ -191,9 +189,8 @@ def _load_extras_from_parquet(run_id: str, data_dir: str) -> dict[str, str]:
             "uut_lot_number",
             "part_name",
             "part_revision",
-            "station_type",
             "station_location",
-            "fixture_id",
+            "fixture_definition",
             "operator_id",
             "project_name",
             "git_commit",
@@ -339,16 +336,15 @@ def _write_json(data: ReportData, output: Path, *, utc: bool = False) -> None:
             "lot_number": data.uut_lot_number,
         },
         "part": {
-            "id": data.part_id,
+            "definition": data.part_definition,
             "name": data.part_name,
             "revision": data.part_revision,
         },
         "station": {
-            "id": data.station_id,
-            "type": data.station_type,
+            "definition": data.station_definition,
             "location": data.station_location,
         },
-        "fixture_id": data.fixture_id,
+        "fixture_definition": data.fixture_definition,
         "operator_id": data.operator_id,
         "project_name": data.project_name,
         "test_phase": data.test_phase,
@@ -386,9 +382,9 @@ def _write_csv(data: ReportData, output: Path) -> None:
         "limit_high",
         "nominal",
         "outcome",
-        "characteristic_id",
+        "characteristic",
         "uut_pin",
-        "instrument_name",
+        "instrument_role",
     ]
 
     buf = io.StringIO()

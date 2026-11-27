@@ -10,13 +10,15 @@ for any non-pytest writer (LabVIEW/TestStand/custom).
 
 from __future__ import annotations
 
+import pytest
+
 from testerkit.client import TesterKitClient
 from testerkit.data.models import Outcome
 
 
 def test_passing_measure_step_propagates_passed(tmp_path):
     client = TesterKitClient(data_dir=tmp_path)
-    run = client.start_run(uut_serial="SN-PASS", station_id="bench")
+    run = client.start_run(uut_serial="SN-PASS", station_definition="bench")
     with run.step("rail_check") as step:
         step.measure("vcc", 3.30, unit="V", low=3.0, high=3.6)
     tr = run.finish()
@@ -27,10 +29,22 @@ def test_passing_measure_step_propagates_passed(tmp_path):
 
 def test_failing_measure_step_propagates_failed(tmp_path):
     client = TesterKitClient(data_dir=tmp_path)
-    run = client.start_run(uut_serial="SN-FAIL", station_id="bench")
+    run = client.start_run(uut_serial="SN-FAIL", station_definition="bench")
     with run.step("rail_check") as step:
         step.measure("vcc", 9.99, unit="V", low=3.0, high=3.6)
     tr = run.finish()
 
     assert tr.steps[0].outcome == Outcome.FAILED
     assert tr.outcome == Outcome.FAILED
+
+
+def test_start_run_stores_station_definition(tmp_path):
+    client = TesterKitClient(data_dir=tmp_path)
+    run = client.start_run(uut_serial="SN-DEF", station_definition="bench_7")
+    assert run.finish().station_definition == "bench_7"
+
+
+def test_start_run_rejects_station_id_naming_station_definition(tmp_path):
+    client = TesterKitClient(data_dir=tmp_path)
+    with pytest.raises(TypeError, match="station_definition"):
+        client.start_run(uut_serial="SN-OLD", station_id="bench")

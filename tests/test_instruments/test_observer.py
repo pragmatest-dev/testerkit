@@ -44,8 +44,8 @@ class TestInstrumentEventBuilderRead:
         assert isinstance(event, ChannelStarted)
         assert event.channel_id == "dmm.voltage"
         assert event.instrument_role == "dmm"
-        assert event.method == "measure_voltage"
-        assert event.resource == "GPIB::16"
+        assert event.source_method == "measure_voltage"
+        assert event.instrument_resource_name == "GPIB::16"
 
     def test_subsequent_reads_do_not_emit_per_sample(self):
         """Only the first write per (channel, session) emits ChannelStarted."""
@@ -126,8 +126,8 @@ class TestInstrumentEventBuilderChannelStore:
                             run_id=run_id,
                             channel_id=channel_id,
                             instrument_role=instrument_role or None,
-                            method=source or None,
-                            resource=resource or None,
+                            source_method=source or None,
+                            instrument_resource_name=resource or None,
                         )
                     )
                 return f"channel://{channel_id}"

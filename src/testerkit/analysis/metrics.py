@@ -16,8 +16,9 @@ from testerkit.analysis._common import parse_datetime
 def _yield_by_position(runs: list[dict], position: int) -> float:
     """Calculate yield at a run position per serial (0=first, -1=last).
 
-    Groups runs by uut_serial_number, sorts each group by run_started_at,
-    then checks the run at the given position.
+    Groups runs by ``(uut_part_number, uut_serial_number, test_phase,
+    sequence_id)`` (a missing ``sequence_id`` is its own group), sorts each
+    group by run_started_at, then checks the run at the given position.
 
     Returns:
         Yield as a fraction (0.0–1.0). Returns 0.0 if no serials.
@@ -25,11 +26,17 @@ def _yield_by_position(runs: list[dict], position: int) -> float:
     if not runs:
         return 0.0
 
-    by_serial: dict[str, list[dict]] = defaultdict(list)
+    by_serial: dict[tuple, list[dict]] = defaultdict(list)
     for r in runs:
         serial = r.get("uut_serial_number")
         if serial:
-            by_serial[serial].append(r)
+            key = (
+                r.get("uut_part_number"),
+                serial,
+                r.get("test_phase"),
+                r.get("sequence_id"),
+            )
+            by_serial[key].append(r)
 
     if not by_serial:
         return 0.0

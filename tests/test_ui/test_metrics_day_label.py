@@ -85,7 +85,7 @@ def test_time_loss_period_is_named_with_the_label(capture: _Capture, label: str)
 
 def test_assets_carries_no_station_label(capture: _Capture) -> None:
     pairs: list[dict[str, Any]] = [
-        {"role": "dmm", "resource": "TCPIP::1", "sessions": 1, "connected_s": 10.0}
+        {"role": "dmm", "resource_name": "TCPIP::1", "sessions": 1, "connected_s": 10.0}
     ]
     metrics_page._render_assets_body(MagicMock(), pairs)
     shown = repr(capture.columns) + repr(capture.charts)

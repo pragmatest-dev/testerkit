@@ -20,10 +20,10 @@ def store() -> Generator[EventStore]:
     s.close()
 
 
-def _make_session_started(session_id, station_id="test-station"):
+def _make_session_started(session_id, station_definition="test-station"):
     return SessionStarted(
         session_id=session_id,
-        station_id=station_id,
+        station_definition=station_definition,
         station_name="Test",
         session_type="test",
         pid=os.getpid(),
@@ -63,7 +63,7 @@ class TestEmitAndQuery:
         store.emit(_make_session_started(sid))
         sessions = store.events(session_id=sid, event_type="session.started")
         assert len(sessions) == 1
-        assert sessions[0]["station_id"] == "test-station"
+        assert sessions[0]["station_definition"] == "test-station"
 
     def test_role_filter_pushdown_matches_three_branches(self, store: EventStore):
         """``role=`` pushes into SQL as ``role OR instrument_role OR channel_id LIKE``.
@@ -84,8 +84,8 @@ class TestEmitAndQuery:
             InstrumentConnected(
                 session_id=sid,
                 role="dmm",
-                instrument_id="dmm_a",
-                resource="GPIB::1",
+                definition="dmm_a",
+                resource_name="GPIB::1",
             )
         )
         # Branch 2: role= matches on ``instrument_role`` (InstrumentSet)

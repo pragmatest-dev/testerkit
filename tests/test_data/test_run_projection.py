@@ -45,22 +45,26 @@ def test_projection_runs_over_measurement_grain_rows() -> None:
             ('run1','f.parquet','sess1',0,'s',
              'SN1','PN1','A','LOT1','st1','St 1','host1',345,'Asia/Kathmandu','mach1','fix1',
              'passed', TIMESTAMP '2026-01-01 00:00:00', TIMESTAMP '2026-01-01 00:01:00',
-             'measurement', [], 'prod','part1','Part 1','A','ICT','L1','op1','Op 1','proj1',
-             'c','b','r','3.12','0.4','fp'),
+             'measurement', [], 'prod','part1','Part 1','A','ICT','op1','Op 1','proj1',
+             'c','b','r','3.12','0.4','fp',
+             'idsrc','ssn','smf','smod','fsn','fmf','fmod','seq','prof'),
             ('run1','f.parquet','sess1',0,'s',
              'SN1','PN1','A','LOT1','st1','St 1','host1',345,'Asia/Kathmandu','mach1','fix1',
              'passed', TIMESTAMP '2026-01-01 00:00:00', TIMESTAMP '2026-01-01 00:01:00',
-             'step', [], 'prod','part1','Part 1','A','ICT','L1','op1','Op 1','proj1',
-             'c','b','r','3.12','0.4','fp')
+             'step', [], 'prod','part1','Part 1','A','ICT','op1','Op 1','proj1',
+             'c','b','r','3.12','0.4','fp',
+             'idsrc','ssn','smf','smod','fsn','fmf','fmod','seq','prof')
         ) AS t(run_id, filename, session_id, site_index, site_name,
             uut_serial_number, uut_part_number, uut_revision, uut_lot_number,
-            station_id, station_name, station_hostname,
-            station_utc_offset_minutes, station_timezone, machine_id, fixture_id,
+            station_definition, station_name, station_hostname,
+            station_utc_offset_minutes, station_timezone, machine_id, fixture_definition,
             run_outcome, run_started_at, run_ended_at,
-            record_type, measurements, test_phase, part_id, part_name, part_revision,
-            station_type, station_location, operator_id, operator_name, project_name,
+            record_type, measurements, test_phase, part_definition, part_name, part_revision,
+            station_location, operator_id, operator_name, project_name,
             git_commit, git_branch, git_remote,
-            python_version, testerkit_version, env_fingerprint)
+            python_version, testerkit_version, env_fingerprint,
+            uut_identity_source, station_serial_number, station_manufacturer, station_model,
+            fixture_serial_number, fixture_manufacturer, fixture_model, sequence_id, profile_id)
     """)
     rows = con.execute(
         f"SELECT *, {DURATION_S_EXPR} FROM ({runs_projection_select('src')})"
@@ -74,6 +78,11 @@ def test_projection_runs_over_measurement_grain_rows() -> None:
     assert row["machine_id"] == "mach1"
     assert row["station_utc_offset_minutes"] == 345
     assert row["station_timezone"] == "Asia/Kathmandu"
+    assert row["uut_identity_source"] == "idsrc"
+    assert row["station_serial_number"] == "ssn"
+    assert row["fixture_model"] == "fmod"
+    assert row["sequence_id"] == "seq"
+    assert row["profile_id"] == "prof"
     assert row["num_steps"] == 1
     assert row["duration_s"] == 60.0
     con.close()

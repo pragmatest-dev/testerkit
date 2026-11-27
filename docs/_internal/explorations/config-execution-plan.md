@@ -862,6 +862,7 @@ No key or folder is renamed in this phase. Each card ships alone.
 - **N-5:** MCP list dispatch is now an if-chain plus a two-entry dict, not "three handler dicts"; MCP fixture/catalog list shape stays for L4/L5 (already planned).
 - **§2 rules:** every new or changed list, get, page or MCP tool follows Y143–Y145 (scan + `problems`, 422 problem+json, error card) — conformance G2.
 - **L2 (F-17):** the tolerance branch of `_resolve_single` still hard-codes `GELE` and `harness.py`'s comparator patch is now dead (review D7 / quality #10) — handled with the limit rebuild.
+- **L2 (limit rebuild):** a one-sided comparator with `characteristic:` / `tolerance_*` (e.g. `{characteristic: vout, comparator: LE}`) is rejected today by F-5's "'high' is required" check, although the bound can come from the part spec — define it with the band/characteristic rules (phase-F review G6).
 - **L7-3:** `check_no_config_usefixtures` and `_check_profiles` read `TestEntry.runner` / `.tests`; move them to the new shapes when those are deleted.
 - **L8-1:** `read_yaml_line` returns the value node's line (one late for a mapping key) — fix before use.
 - **D-10 (from the N reviews):** the sweep grep also covers `^id:` lines in user pages (19), old class names (9 pages) and `--type catalog` / `instrument_asset` (2) — conformance D8.

@@ -101,23 +101,31 @@ RUNS_COLUMNS: tuple[tuple[str, str], ...] = (
     ("uut_part_number", "STRING"),
     ("uut_revision", "STRING"),
     ("uut_lot_number", "STRING"),
-    ("station_id", "STRING"),
+    ("uut_identity_source", "STRING"),
+    ("station_definition", "STRING"),
     ("station_name", "STRING"),
     ("station_hostname", "STRING"),
+    ("station_serial_number", "STRING"),
+    ("station_manufacturer", "STRING"),
+    ("station_model", "STRING"),
     ("station_utc_offset_minutes", "INTEGER"),
     ("station_timezone", "STRING"),
     ("machine_id", "STRING"),
-    ("fixture_id", "STRING"),
+    ("fixture_definition", "STRING"),
+    ("fixture_serial_number", "STRING"),
+    ("fixture_manufacturer", "STRING"),
+    ("fixture_model", "STRING"),
     ("outcome", "STRING"),
     ("started_at", "TIMESTAMP"),
     ("ended_at", "TIMESTAMP"),
     ("num_measurements", "INTEGER"),
     ("num_steps", "INTEGER"),
     ("test_phase", "STRING"),
-    ("part_id", "STRING"),
+    ("sequence_id", "STRING"),
+    ("profile_id", "STRING"),
+    ("part_definition", "STRING"),
     ("part_name", "STRING"),
     ("part_revision", "STRING"),
-    ("station_type", "STRING"),
     ("station_location", "STRING"),
     ("operator_id", "STRING"),
     ("operator_name", "STRING"),
@@ -152,9 +160,10 @@ def runs_select(source_sql: str) -> str:
 # `run_outcome`) AND `testerkit-server-bench/bench/target.py`'s
 # `build_runs_ctas_sql` (the physical shape already benched under docs/48
 # D19: `run_id, run_started_at, run_ended_at, outcome, uut_serial_number,
-# part_id, station_id, fixture_id, test_phase` — CLUSTER BY `org_id, part_id,
-# station_id, test_phase`). The bench's filter columns are `part_id`/
-# `station_id` (the catalog identifiers docs/44 §1's Firestore menus already
+# part_definition, station_definition, fixture_definition, test_phase` — CLUSTER BY
+# `org_id, part_definition,
+# station_definition, test_phase`). The bench's filter columns are `part_definition`/
+# `station_definition` (the catalog identifiers docs/44 §1's Firestore menus already
 # use), NOT `metrics_service`'s current `uut_part_number`/`station_hostname`
 # — flagged in this task's report for track C, which must switch its filter
 # columns when it moves off `run_rows`/`measurements` onto this table; not
@@ -170,11 +179,12 @@ _RUNS_SLIM_NAMES: tuple[str, ...] = (
     "started_at",
     "ended_at",
     "test_phase",
+    "sequence_id",
     "uut_part_number",
     "station_hostname",
-    "part_id",
-    "station_id",
-    "fixture_id",
+    "part_definition",
+    "station_definition",
+    "fixture_definition",
 )
 _RUNS_TYPES: dict[str, str] = dict(RUNS_COLUMNS)
 assert set(_RUNS_SLIM_NAMES) <= set(_RUNS_TYPES), (
@@ -215,9 +225,9 @@ _MEASUREMENTS_SLIM_NAMES: tuple[str, ...] = (
     "uut_serial_number",
     "uut_part_number",
     "station_hostname",
-    "part_id",
-    "station_id",
-    "fixture_id",
+    "part_definition",
+    "station_definition",
+    "fixture_definition",
     "test_phase",
     "step_path",
     "step_name",
@@ -238,7 +248,7 @@ _MEASUREMENTS_SLIM_NAMES: tuple[str, ...] = (
     "limit_comparator",
     # Ppk's grouping keys (local measurements_query.ppk groups by these), so the
     # cloud's dashboard Ppk matches local instead of merging characteristics/pins.
-    "characteristic_id",
+    "characteristic",
     "uut_pin",
 )
 _MEASUREMENTS_TYPES: dict[str, str] = dict(mp.MEASUREMENTS_COLUMNS)
@@ -397,8 +407,8 @@ def measurements_slim_select(source_sql: str) -> str:
 # `step_retry` is included: RTY's pooled first-pass-yield formula needs each
 # step's FIRST attempt only (`step_retry = 0`) — a retried step's later
 # attempts must be filterable out at query time, not silently pooled in
-# alongside first attempts. `uut_serial_number`, `test_phase`, `part_id`,
-# `station_id`, `fixture_id`, `run_outcome` are `metrics_service._common_
+# alongside first attempts. `uut_serial_number`, `test_phase`, `part_definition`,
+# `station_definition`, `fixture_definition`, `run_outcome` are `metrics_service._common_
 # filters`'s (part/station/phase) and yield/retest's (serial, run outcome)
 # own filter/group columns, ALL already present on `STEPS_COLUMNS` (denorm-
 # alized run context every step row already carries) — none missing here.
@@ -411,9 +421,9 @@ _STEPS_SLIM_NAMES: tuple[str, ...] = (
     "test_phase",
     "uut_part_number",
     "station_hostname",
-    "part_id",
-    "station_id",
-    "fixture_id",
+    "part_definition",
+    "station_definition",
+    "fixture_definition",
     "run_outcome",
     "step_path",
     "step_retry",
@@ -438,8 +448,8 @@ def steps_slim_select(source_sql: str) -> str:
     `markers` — none of which time loss or RTY group, filter, or join by.
     KEEPS `step_retry` (RTY needs each step's first attempt, `step_retry ==
     0`) and the run-context columns the step metrics filter/group by
-    (`uut_serial_number`, `test_phase`, `part_id`, `station_id`,
-    `fixture_id`, `run_outcome`), already denormalized onto every step row by
+    (`uut_serial_number`, `test_phase`, `part_definition`, `station_definition`,
+    `fixture_definition`, `run_outcome`), already denormalized onto every step row by
     `steps_projection_select` — so RTY and time_loss need no steps⋈runs join
     (see the column comment above). No run-level DATE/timestamp column
     beyond what `STEPS_COLUMNS` itself carries is included (only the step's
@@ -544,21 +554,21 @@ MEASUREMENTS_CATALOG_COLUMNS: tuple[tuple[str, str], ...] = (
     ("step_path", "STRING"),
     ("step_name", "STRING"),
     ("measurement_name", "STRING"),
-    ("characteristic_id", "STRING"),
+    ("characteristic", "STRING"),
     ("uut_pin", "STRING"),
     ("measurement_unit", "STRING"),
 )
 
 
 def measurements_catalog_select(source_sql: str) -> str:
-    """Distinct (step_path, step_name, measurement_name, characteristic_id,
+    """Distinct (step_path, step_name, measurement_name, characteristic,
     uut_pin, measurement_unit) — serves `/measurements/series`; the measurement
     identity is step + name + characteristic ID + pin (docs/48 D28).
     `/measurements/names` is a further DISTINCT over `measurement_name` on top
     of this (plan-ingest-derivation.md §1.2: "names = distinct over series"),
     not a separate catalog here."""
     return (
-        "SELECT DISTINCT step_path, step_name, measurement_name, characteristic_id, "
+        "SELECT DISTINCT step_path, step_name, measurement_name, characteristic, "
         f"uut_pin, measurement_unit FROM ({mp.measurements_projection_select(source_sql)})"
     )
 
@@ -590,14 +600,13 @@ def outputs_catalog_select(source_sql: str) -> str:
 
 
 RUNS_CATALOG_COLUMNS: tuple[tuple[str, str], ...] = (
-    ("part_id", "STRING"),
+    ("part_definition", "STRING"),
     ("part_name", "STRING"),
     ("part_revision", "STRING"),
-    ("station_id", "STRING"),
+    ("station_definition", "STRING"),
     ("station_name", "STRING"),
-    ("station_type", "STRING"),
     ("station_location", "STRING"),
-    ("fixture_id", "STRING"),
+    ("fixture_definition", "STRING"),
     ("git_branch", "STRING"),
     ("uut_lot_number", "STRING"),
     # The values the runs filters, Parts/Stations pages and facet menus key on
@@ -613,16 +622,17 @@ def runs_catalog_select(source_sql: str) -> str:
     its own Parquet, same denormalization `_RUN_CONTEXT_COLUMNS` already
     assumes). Merges the former separate part/station/fixture catalogs into
     one `runs_catalog` (docs/44 §1: one catalog per logical view — `runs` —
-    not one per identity column). Excludes only rows where part_id,
-    station_id AND fixture_id are ALL NULL (the union of the three former
+    not one per identity column). Excludes only rows where part_definition,
+    station_definition AND fixture_definition are ALL NULL (the union of the three former
     per-column NULL exclusions, not their intersection: a row missing only
-    part_id still contributes its station/fixture identity)."""
+    part_definition still contributes its station/fixture identity)."""
     return (
-        "SELECT DISTINCT part_id, part_name, part_revision, "
-        "station_id, station_name, station_type, station_location, fixture_id, "
+        "SELECT DISTINCT part_definition, part_name, part_revision, "
+        "station_definition, station_name, station_location, fixture_definition, "
         "git_branch, uut_lot_number, uut_part_number, station_hostname "
         f"FROM {source_sql} WHERE run_id IS NOT NULL "
-        "AND NOT (part_id IS NULL AND station_id IS NULL AND fixture_id IS NULL "
+        "AND NOT (part_definition IS NULL AND station_definition IS NULL "
+        "AND fixture_definition IS NULL "
         "AND uut_part_number IS NULL AND station_hostname IS NULL)"
     )
 
@@ -631,7 +641,7 @@ INPUTS_MEASUREMENTS_CATALOG_COLUMNS: tuple[tuple[str, str], ...] = (
     ("input_name", "STRING"),
     ("step_path", "STRING"),
     ("measurement_name", "STRING"),
-    ("characteristic_id", "STRING"),
+    ("characteristic", "STRING"),
     ("uut_pin", "STRING"),
 )
 
@@ -653,7 +663,7 @@ def inputs_measurements_catalog_select(inputs_src: str, measurements_src: str) -
     return f"""
         SELECT DISTINCT L.name AS input_name, M.step_path AS step_path,
             M.measurement_name AS measurement_name,
-            M.characteristic_id AS characteristic_id, M.uut_pin AS uut_pin
+            M.characteristic AS characteristic, M.uut_pin AS uut_pin
         FROM ({inputs_src}) AS L
         JOIN ({measurements_src}) AS M
             ON L.run_id = M.run_id
@@ -675,7 +685,7 @@ Dialect = Literal["duckdb", "bigquery"]
 _IDENTITY_COLUMNS: tuple[str, ...] = (
     "step_path",
     "measurement_name",
-    "characteristic_id",
+    "characteristic",
     "uut_pin",
 )
 # The summary key after the identity and the input-set code: scope (part, station, phase),
@@ -701,7 +711,7 @@ MEASUREMENTS_RUN_SUMMARY_COLUMNS: tuple[tuple[str, str], ...] = (
     ("day", "DATE"),
     ("step_path", "STRING"),
     ("measurement_name", "STRING"),
-    ("characteristic_id", "STRING"),
+    ("characteristic", "STRING"),
     ("uut_pin", "STRING"),
     ("input_set_code", "STRING"),
     ("uut_part_number", "STRING"),
@@ -736,7 +746,7 @@ _RUN_KEY: tuple[str, ...] = ("run_id", *_DAY_KEY)
 INPUT_SETS_CATALOG_COLUMNS: tuple[tuple[str, str], ...] = (
     ("step_path", "STRING"),
     ("measurement_name", "STRING"),
-    ("characteristic_id", "STRING"),
+    ("characteristic", "STRING"),
     ("uut_pin", "STRING"),
     ("input_set_code", "STRING"),
     ("input_set", "STRING"),
@@ -745,7 +755,7 @@ INPUT_SETS_CATALOG_COLUMNS: tuple[tuple[str, str], ...] = (
 MEASUREMENT_COMBINATIONS_CATALOG_COLUMNS: tuple[tuple[str, str], ...] = (
     ("step_path", "STRING"),
     ("measurement_name", "STRING"),
-    ("characteristic_id", "STRING"),
+    ("characteristic", "STRING"),
     ("uut_pin", "STRING"),
     ("uut_part_number", "STRING"),
     ("station_hostname", "STRING"),
@@ -851,7 +861,7 @@ def measurements_run_summary_over(rows_sql: str, vectors_sql: str) -> str:
         ranked AS (
             SELECT r.run_id,
                 {station_day_expr("r.run_started_at", "r.station_utc_offset_minutes")} AS day,
-                r.step_path, r.measurement_name, r.characteristic_id, r.uut_pin,
+                r.step_path, r.measurement_name, r.characteristic, r.uut_pin,
                 r.input_set_code,
                 r.uut_part_number, r.station_hostname, r.test_phase, r.measurement_outcome,
                 CASE WHEN b.best IS NOT NULL AND {_attempt_rank("r.")} < b.best
@@ -893,7 +903,7 @@ def input_sets_catalog_over(rows_sql: str) -> str:
     text and `input_set_code` (see :func:`with_input_set`): for each measurement identity, the
     short code and the full canonical set. A count-free set union."""
     return f"""
-        SELECT DISTINCT step_path, measurement_name, characteristic_id, uut_pin,
+        SELECT DISTINCT step_path, measurement_name, characteristic, uut_pin,
             input_set_code, input_set
         FROM ({rows_sql})"""
 
@@ -908,7 +918,7 @@ def measurement_combinations_catalog_over(rows_sql: str) -> str:
     """Distinct (measurement identity, part, station) over measurement rows that carry those
     columns (the projection or any shape built on it). Count-free."""
     return (
-        "SELECT DISTINCT step_path, measurement_name, characteristic_id, uut_pin, "
+        "SELECT DISTINCT step_path, measurement_name, characteristic, uut_pin, "
         f"uut_part_number, station_hostname FROM ({rows_sql})"
     )
 
@@ -1123,7 +1133,7 @@ class InputSetCellsRequest(BaseModel):
 
     step_path: str
     measurement_name: str
-    characteristic_id: str | None = None
+    characteristic: str | None = None
     uut_pin: str | None = None
     since: date
     until: date | None = None
@@ -1138,14 +1148,14 @@ def _phase_in(column: str, phases: list[str], dialect: Dialect) -> str:
 
 
 class MeasurementIdentity(BaseModel):
-    """One measurement identity: step, name, characteristic ID and UUT pin. `characteristic_id`
+    """One measurement identity: step, name, characteristic ID and UUT pin. `characteristic`
     and `uut_pin` match exactly (none matches a measurement that has none)."""
 
     model_config = ConfigDict(extra="forbid")
 
     step_path: str
     measurement_name: str
-    characteristic_id: str | None = None
+    characteristic: str | None = None
     uut_pin: str | None = None
 
 
@@ -1154,12 +1164,12 @@ def input_sets_for_identity_select(identity: MeasurementIdentity, source_table: 
     `input_sets_catalog` view)."""
     table = _table_ref(source_table, "duckdb", what="source_table")
     return f"""
-        SELECT step_path, measurement_name, characteristic_id, uut_pin, input_set_code, input_set
+        SELECT step_path, measurement_name, characteristic, uut_pin, input_set_code, input_set
         FROM {table}
         WHERE step_path = {_string_literal(identity.step_path, "duckdb")}
           AND measurement_name = {_string_literal(identity.measurement_name, "duckdb")}
-          AND characteristic_id IS NOT DISTINCT FROM
-              {_nullable_literal(identity.characteristic_id, "duckdb")}
+          AND characteristic IS NOT DISTINCT FROM
+              {_nullable_literal(identity.characteristic, "duckdb")}
           AND uut_pin IS NOT DISTINCT FROM {_nullable_literal(identity.uut_pin, "duckdb")}
         ORDER BY input_set_code"""
 
@@ -1179,7 +1189,7 @@ def local_measurement_combinations_select(
     return (
         "SELECT * FROM ("
         + measurement_combinations_catalog_over(rows)
-        + f"){where} ORDER BY step_path, measurement_name, characteristic_id, uut_pin, "
+        + f"){where} ORDER BY step_path, measurement_name, characteristic, uut_pin, "
         "uut_part_number, station_hostname"
     )
 
@@ -1190,8 +1200,7 @@ def _cells_source(request: InputSetCellsRequest, source_table: str, dialect: Dia
     where = [
         f"step_path = {_string_literal(request.step_path, dialect)}",
         f"measurement_name = {_string_literal(request.measurement_name, dialect)}",
-        "characteristic_id IS NOT DISTINCT FROM "
-        f"{_nullable_literal(request.characteristic_id, dialect)}",
+        f"characteristic IS NOT DISTINCT FROM {_nullable_literal(request.characteristic, dialect)}",
         f"uut_pin IS NOT DISTINCT FROM {_nullable_literal(request.uut_pin, dialect)}",
         f"day >= {_date_literal(request.since)}",
     ]
@@ -1243,7 +1252,7 @@ class InputSetValuesRequest(InputSetCellsRequest):
     cell (part, station, phase, outcome, attempt, limit set) is then matched exactly, null
     matching null, and only that attempt's rows come back. `cell` replaces the separate
     filters above, so naming any of them with it is an error, and its identity fields
-    (`step_path`, `measurement_name`, `characteristic_id`, `uut_pin`, `input_set_code`) must
+    (`step_path`, `measurement_name`, `characteristic`, `uut_pin`, `input_set_code`) must
     equal the request's."""
 
     input_set_code: str
@@ -1284,7 +1293,7 @@ class InputSetValuesRequest(InputSetCellsRequest):
             for name in (
                 "step_path",
                 "measurement_name",
-                "characteristic_id",
+                "characteristic",
                 "uut_pin",
                 "input_set_code",
             )
@@ -1334,11 +1343,15 @@ _MEASUREMENT_ROW_COLUMNS = """
             r.started_at AS run_started_at, r.ended_at AS run_ended_at,
             CAST(r.outcome AS VARCHAR) AS run_outcome,
             r.uut_serial_number, r.uut_part_number, r.uut_revision, r.uut_lot_number,
-            r.part_id, r.part_name, r.part_revision,
-            r.station_id, r.station_name, r.station_hostname,
+            r.uut_identity_source,
+            r.part_definition, r.part_name, r.part_revision,
+            r.station_definition, r.station_name, r.station_hostname,
+            r.station_serial_number, r.station_manufacturer, r.station_model,
             r.station_utc_offset_minutes, r.station_timezone,
-            r.station_type, r.station_location,
-            r.fixture_id, r.test_phase, r.project_name, r.operator_id, r.operator_name,
+            r.station_location,
+            r.fixture_definition, r.fixture_serial_number, r.fixture_manufacturer, r.fixture_model,
+            r.test_phase, r.sequence_id, r.profile_id,
+            r.project_name, r.operator_id, r.operator_name,
             r.git_commit, r.git_branch, r.git_remote,
             r.python_version, r.testerkit_version, r.env_fingerprint,
             st.step_name, m.step_index, m.step_path, m.step_retry,
@@ -1350,8 +1363,8 @@ _MEASUREMENT_ROW_COLUMNS = """
             m.measurement_name, m.measurement_value, m.measurement_outcome,
             m.measurement_unit, m.measurement_timestamp,
             m.limit_low, m.limit_high, m.limit_nominal, m.limit_comparator,
-            m.characteristic_id, m.spec_ref, m.uut_pin, m.fixture_connection,
-            m.instrument_name, m.instrument_resource, m.instrument_channel"""
+            m.characteristic, m.spec_ref, m.uut_pin, m.fixture_connection,
+            m.instrument_role, m.instrument_channel"""
 
 
 def _input_set_picked_ctes(request: InputSetValuesRequest) -> str:
@@ -1369,8 +1382,8 @@ def _input_set_picked_ctes(request: InputSetValuesRequest) -> str:
     where = [
         f"mm.step_path = {_string_literal(request.step_path, 'duckdb')}",
         f"mm.measurement_name = {_string_literal(request.measurement_name, 'duckdb')}",
-        "mm.characteristic_id IS NOT DISTINCT FROM "
-        f"{_nullable_literal(request.characteristic_id, 'duckdb')}",
+        "mm.characteristic IS NOT DISTINCT FROM "
+        f"{_nullable_literal(request.characteristic, 'duckdb')}",
         f"mm.uut_pin IS NOT DISTINCT FROM {_nullable_literal(request.uut_pin, 'duckdb')}",
         f"mm.input_set_code = {_string_literal(request.input_set_code, 'duckdb')}",
         f"{day_expr} >= {_date_literal(request.since)}",
@@ -1510,7 +1523,7 @@ def local_measurement_rows_select(*, measurements: str, runs: str) -> str:
             m.vector_index, m.vector_outer_index, m.vector_retry,
             m.measurement_name, m.measurement_value, m.measurement_outcome,
             m.measurement_unit, m.limit_low, m.limit_high, m.limit_comparator,
-            m.characteristic_id, m.uut_pin,
+            m.characteristic, m.uut_pin,
             m.input_set, m.input_set_code
         FROM {measurements} AS m
         LEFT JOIN {runs} AS r ON r.run_id = m.run_id"""
@@ -1548,23 +1561,31 @@ class RunRow(BaseModel):
     uut_part_number: str | None = None
     uut_revision: str | None = None
     uut_lot_number: str | None = None
-    station_id: str | None = None
+    uut_identity_source: str | None = None
+    station_definition: str | None = None
     station_name: str | None = None
     station_hostname: str | None = None
+    station_serial_number: str | None = None
+    station_manufacturer: str | None = None
+    station_model: str | None = None
     station_utc_offset_minutes: int | None = None
     station_timezone: str | None = None
     machine_id: str | None = None
-    fixture_id: str | None = None
+    fixture_definition: str | None = None
+    fixture_serial_number: str | None = None
+    fixture_manufacturer: str | None = None
+    fixture_model: str | None = None
     outcome: str | None = None
     started_at: datetime | None = None
     ended_at: datetime | None = None
     num_measurements: int | None = None
     num_steps: int | None = None
     test_phase: str | None = None
-    part_id: str | None = None
+    sequence_id: str | None = None
+    profile_id: str | None = None
+    part_definition: str | None = None
     part_name: str | None = None
     part_revision: str | None = None
-    station_type: str | None = None
     station_location: str | None = None
     operator_id: str | None = None
     operator_name: str | None = None
@@ -1590,11 +1611,12 @@ class RunSlimRow(BaseModel):
     started_at: datetime | None = None
     ended_at: datetime | None = None
     test_phase: str | None = None
+    sequence_id: str | None = None
     uut_part_number: str | None = None
     station_hostname: str | None = None
-    part_id: str | None = None
-    station_id: str | None = None
-    fixture_id: str | None = None
+    part_definition: str | None = None
+    station_definition: str | None = None
+    fixture_definition: str | None = None
 
 
 class StepRow(BaseModel):
@@ -1611,17 +1633,25 @@ class StepRow(BaseModel):
     uut_part_number: str | None = None
     uut_revision: str | None = None
     uut_lot_number: str | None = None
-    station_id: str | None = None
+    uut_identity_source: str | None = None
+    station_definition: str | None = None
     station_name: str | None = None
     station_hostname: str | None = None
+    station_serial_number: str | None = None
+    station_manufacturer: str | None = None
+    station_model: str | None = None
     station_utc_offset_minutes: int | None = None
     station_timezone: str | None = None
-    fixture_id: str | None = None
+    fixture_definition: str | None = None
+    fixture_serial_number: str | None = None
+    fixture_manufacturer: str | None = None
+    fixture_model: str | None = None
     test_phase: str | None = None
-    part_id: str | None = None
+    sequence_id: str | None = None
+    profile_id: str | None = None
+    part_definition: str | None = None
     part_name: str | None = None
     part_revision: str | None = None
-    station_type: str | None = None
     station_location: str | None = None
     operator_id: str | None = None
     operator_name: str | None = None
@@ -1638,6 +1668,8 @@ class StepRow(BaseModel):
     duration_s: float | None = None
     measurement_count: int | None = None
     markers: str | None = None
+    step_type: str | None = None
+    step_target: str | None = None
 
 
 class StepSlimRow(BaseModel):
@@ -1651,9 +1683,9 @@ class StepSlimRow(BaseModel):
     test_phase: str | None = None
     uut_part_number: str | None = None
     station_hostname: str | None = None
-    part_id: str | None = None
-    station_id: str | None = None
-    fixture_id: str | None = None
+    part_definition: str | None = None
+    station_definition: str | None = None
+    fixture_definition: str | None = None
     run_outcome: str | None = None
     step_path: str | None = None
     step_retry: int | None = None
@@ -1676,17 +1708,25 @@ class VectorRow(BaseModel):
     uut_part_number: str | None = None
     uut_revision: str | None = None
     uut_lot_number: str | None = None
-    station_id: str | None = None
+    uut_identity_source: str | None = None
+    station_definition: str | None = None
     station_name: str | None = None
     station_hostname: str | None = None
+    station_serial_number: str | None = None
+    station_manufacturer: str | None = None
+    station_model: str | None = None
     station_utc_offset_minutes: int | None = None
     station_timezone: str | None = None
-    fixture_id: str | None = None
+    fixture_definition: str | None = None
+    fixture_serial_number: str | None = None
+    fixture_manufacturer: str | None = None
+    fixture_model: str | None = None
     test_phase: str | None = None
-    part_id: str | None = None
+    sequence_id: str | None = None
+    profile_id: str | None = None
+    part_definition: str | None = None
     part_name: str | None = None
     part_revision: str | None = None
-    station_type: str | None = None
     station_location: str | None = None
     operator_id: str | None = None
     operator_name: str | None = None
@@ -1721,17 +1761,25 @@ class MeasurementRow(BaseModel):
     uut_part_number: str | None = None
     uut_revision: str | None = None
     uut_lot_number: str | None = None
-    station_id: str | None = None
+    uut_identity_source: str | None = None
+    station_definition: str | None = None
     station_name: str | None = None
     station_hostname: str | None = None
+    station_serial_number: str | None = None
+    station_manufacturer: str | None = None
+    station_model: str | None = None
     station_utc_offset_minutes: int | None = None
     station_timezone: str | None = None
-    fixture_id: str | None = None
+    fixture_definition: str | None = None
+    fixture_serial_number: str | None = None
+    fixture_manufacturer: str | None = None
+    fixture_model: str | None = None
     test_phase: str | None = None
-    part_id: str | None = None
+    sequence_id: str | None = None
+    profile_id: str | None = None
+    part_definition: str | None = None
     part_name: str | None = None
     part_revision: str | None = None
-    station_type: str | None = None
     station_location: str | None = None
     operator_id: str | None = None
     operator_name: str | None = None
@@ -1761,12 +1809,11 @@ class MeasurementRow(BaseModel):
     limit_high: float | None = None
     limit_nominal: float | None = None
     limit_comparator: str | None = None
-    characteristic_id: str | None = None
+    characteristic: str | None = None
     spec_ref: str | None = None
     uut_pin: str | None = None
     fixture_connection: str | None = None
-    instrument_name: str | None = None
-    instrument_resource: str | None = None
+    instrument_role: str | None = None
     instrument_channel: str | None = None
     git_commit: str | None = None
     git_branch: str | None = None
@@ -1881,9 +1928,9 @@ class MeasurementSlimRow(BaseModel):
     uut_serial_number: str | None = None
     uut_part_number: str | None = None
     station_hostname: str | None = None
-    part_id: str | None = None
-    station_id: str | None = None
-    fixture_id: str | None = None
+    part_definition: str | None = None
+    station_definition: str | None = None
+    fixture_definition: str | None = None
     test_phase: str | None = None
     step_path: str | None = None
     step_name: str | None = None
@@ -1902,7 +1949,7 @@ class MeasurementSlimRow(BaseModel):
     limit_high: float | None = None
     limit_nominal: float | None = None
     limit_comparator: str | None = None
-    characteristic_id: str | None = None
+    characteristic: str | None = None
     uut_pin: str | None = None
     inputs: list[MeasurementInputEntry]
 
@@ -1920,23 +1967,31 @@ class RunAtRestRow(BaseModel):
     uut_part_number: str | None = None
     uut_revision: str | None = None
     uut_lot_number: str | None = None
-    station_id: str | None = None
+    uut_identity_source: str | None = None
+    station_definition: str | None = None
     station_name: str | None = None
     station_hostname: str | None = None
+    station_serial_number: str | None = None
+    station_manufacturer: str | None = None
+    station_model: str | None = None
     station_utc_offset_minutes: int | None = None
     station_timezone: str | None = None
     machine_id: str | None = None
-    fixture_id: str | None = None
+    fixture_definition: str | None = None
+    fixture_serial_number: str | None = None
+    fixture_manufacturer: str | None = None
+    fixture_model: str | None = None
     outcome: str | None = None
     started_at: datetime | None = None
     ended_at: datetime | None = None
     num_measurements: int | None = None
     num_steps: int | None = None
     test_phase: str | None = None
-    part_id: str | None = None
+    sequence_id: str | None = None
+    profile_id: str | None = None
+    part_definition: str | None = None
     part_name: str | None = None
     part_revision: str | None = None
-    station_type: str | None = None
     station_location: str | None = None
     operator_id: str | None = None
     operator_name: str | None = None
@@ -1964,17 +2019,25 @@ class StepAtRestRow(BaseModel):
     uut_part_number: str | None = None
     uut_revision: str | None = None
     uut_lot_number: str | None = None
-    station_id: str | None = None
+    uut_identity_source: str | None = None
+    station_definition: str | None = None
     station_name: str | None = None
     station_hostname: str | None = None
+    station_serial_number: str | None = None
+    station_manufacturer: str | None = None
+    station_model: str | None = None
     station_utc_offset_minutes: int | None = None
     station_timezone: str | None = None
-    fixture_id: str | None = None
+    fixture_definition: str | None = None
+    fixture_serial_number: str | None = None
+    fixture_manufacturer: str | None = None
+    fixture_model: str | None = None
     test_phase: str | None = None
-    part_id: str | None = None
+    sequence_id: str | None = None
+    profile_id: str | None = None
+    part_definition: str | None = None
     part_name: str | None = None
     part_revision: str | None = None
-    station_type: str | None = None
     station_location: str | None = None
     operator_id: str | None = None
     operator_name: str | None = None
@@ -1991,6 +2054,8 @@ class StepAtRestRow(BaseModel):
     duration_s: float | None = None
     measurement_count: int | None = None
     markers: str | None = None
+    step_type: str | None = None
+    step_target: str | None = None
     run_started_at: datetime | None = None
 
 
@@ -2008,17 +2073,25 @@ class MeasurementAtRestRow(BaseModel):
     uut_part_number: str | None = None
     uut_revision: str | None = None
     uut_lot_number: str | None = None
-    station_id: str | None = None
+    uut_identity_source: str | None = None
+    station_definition: str | None = None
     station_name: str | None = None
     station_hostname: str | None = None
+    station_serial_number: str | None = None
+    station_manufacturer: str | None = None
+    station_model: str | None = None
     station_utc_offset_minutes: int | None = None
     station_timezone: str | None = None
-    fixture_id: str | None = None
+    fixture_definition: str | None = None
+    fixture_serial_number: str | None = None
+    fixture_manufacturer: str | None = None
+    fixture_model: str | None = None
     test_phase: str | None = None
-    part_id: str | None = None
+    sequence_id: str | None = None
+    profile_id: str | None = None
+    part_definition: str | None = None
     part_name: str | None = None
     part_revision: str | None = None
-    station_type: str | None = None
     station_location: str | None = None
     operator_id: str | None = None
     operator_name: str | None = None
@@ -2048,12 +2121,11 @@ class MeasurementAtRestRow(BaseModel):
     limit_high: float | None = None
     limit_nominal: float | None = None
     limit_comparator: str | None = None
-    characteristic_id: str | None = None
+    characteristic: str | None = None
     spec_ref: str | None = None
     uut_pin: str | None = None
     fixture_connection: str | None = None
-    instrument_name: str | None = None
-    instrument_resource: str | None = None
+    instrument_role: str | None = None
     instrument_channel: str | None = None
     git_commit: str | None = None
     git_branch: str | None = None
@@ -2077,7 +2149,7 @@ class MeasurementsCatalogRow(BaseModel):
     step_path: str | None = None
     step_name: str | None = None
     measurement_name: str | None = None
-    characteristic_id: str | None = None
+    characteristic: str | None = None
     uut_pin: str | None = None
     measurement_unit: str | None = None
 
@@ -2103,14 +2175,13 @@ class RunsCatalogRow(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    part_id: str | None = None
+    part_definition: str | None = None
     part_name: str | None = None
     part_revision: str | None = None
-    station_id: str | None = None
+    station_definition: str | None = None
     station_name: str | None = None
-    station_type: str | None = None
     station_location: str | None = None
-    fixture_id: str | None = None
+    fixture_definition: str | None = None
     git_branch: str | None = None
     uut_lot_number: str | None = None
     uut_part_number: str | None = None
@@ -2123,7 +2194,7 @@ class InputsMeasurementsCatalogRow(BaseModel):
     input_name: str | None = None
     step_path: str | None = None
     measurement_name: str | None = None
-    characteristic_id: str | None = None
+    characteristic: str | None = None
     uut_pin: str | None = None
 
 
@@ -2135,7 +2206,7 @@ class InputSetsCatalogRow(BaseModel):
 
     step_path: str | None = None
     measurement_name: str | None = None
-    characteristic_id: str | None = None
+    characteristic: str | None = None
     uut_pin: str | None = None
     input_set_code: str
     input_set: str
@@ -2149,7 +2220,7 @@ class MeasurementCombinationsCatalogRow(BaseModel):
 
     step_path: str | None = None
     measurement_name: str | None = None
-    characteristic_id: str | None = None
+    characteristic: str | None = None
     uut_pin: str | None = None
     uut_part_number: str | None = None
     station_hostname: str | None = None
@@ -2164,7 +2235,7 @@ class MeasurementDaySummaryRow(BaseModel):
     day: date
     step_path: str | None = None
     measurement_name: str | None = None
-    characteristic_id: str | None = None
+    characteristic: str | None = None
     uut_pin: str | None = None
     input_set_code: str
     uut_part_number: str | None = None
@@ -2193,7 +2264,7 @@ class MeasurementRunSummaryRow(BaseModel):
     day: date
     step_path: str | None = None
     measurement_name: str | None = None
-    characteristic_id: str | None = None
+    characteristic: str | None = None
     uut_pin: str | None = None
     input_set_code: str
     uut_part_number: str | None = None
@@ -2221,7 +2292,7 @@ class InputSetCell(BaseModel):
 
     step_path: str | None = None
     measurement_name: str | None = None
-    characteristic_id: str | None = None
+    characteristic: str | None = None
     uut_pin: str | None = None
     input_set_code: str
     uut_part_number: str | None = None

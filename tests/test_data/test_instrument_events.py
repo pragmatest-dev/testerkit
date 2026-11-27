@@ -27,15 +27,16 @@ class TestSerialization:
             session_id=uuid4(),
             channel_id="dmm.dc_voltage",
             instrument_role="dmm",
-            method="measure_dc_voltage",
-            resource="GPIB0::22::INSTR",
+            source_method="measure_dc_voltage",
+            instrument_resource_name="GPIB0::22::INSTR",
             unit="V",
         )
         data = json.loads(event.model_dump_json())
         assert data["event_type"] == "channel.started"
         assert data["channel_id"] == "dmm.dc_voltage"
         assert data["instrument_role"] == "dmm"
-        assert data["method"] == "measure_dc_voltage"
+        assert data["source_method"] == "measure_dc_voltage"
+        assert data["instrument_resource_name"] == "GPIB0::22::INSTR"
         assert data["unit"] == "V"
 
     def test_instrument_set_roundtrip(self):
@@ -65,7 +66,8 @@ class TestSerialization:
         event = InstrumentDisconnected(
             session_id=uuid4(),
             role="dmm",
-            instrument_id="keithley_dmm_001",
+            definition="keithley_dmm_001",
+            serial_number="SN1",
         )
         data = json.loads(event.model_dump_json())
         assert data["event_type"] == "fixture.instrument_disconnected"
@@ -75,23 +77,21 @@ class TestSerialization:
         event = InstrumentReserved(
             session_id=uuid4(),
             role="dmm",
-            instrument_id="keithley_dmm_001",
-            resource="GPIB0::22::INSTR",
+            resource_name="GPIB0::22::INSTR",
             waited_ms=12.5,
         )
         data = json.loads(event.model_dump_json())
         assert data["event_type"] == "instrument.reserved"
         assert data["role"] == "dmm"
-        assert data["instrument_id"] == "keithley_dmm_001"
-        assert data["resource"] == "GPIB0::22::INSTR"
+        assert "instrument_id" not in data
+        assert data["resource_name"] == "GPIB0::22::INSTR"
         assert data["waited_ms"] == 12.5
 
     def test_instrument_reserved_uncontended_waited_ms_zero(self):
         event = InstrumentReserved(
             session_id=uuid4(),
             role="psu",
-            instrument_id="psu-001",
-            resource="GPIB0::5::INSTR",
+            resource_name="GPIB0::5::INSTR",
             waited_ms=0.0,
         )
         data = json.loads(event.model_dump_json())
@@ -101,17 +101,16 @@ class TestSerialization:
         event = InstrumentReleased(
             session_id=uuid4(),
             role="dmm",
-            instrument_id="keithley_dmm_001",
-            resource="GPIB0::22::INSTR",
+            resource_name="GPIB0::22::INSTR",
         )
         data = json.loads(event.model_dump_json())
         assert data["event_type"] == "instrument.released"
         assert data["role"] == "dmm"
-        assert data["instrument_id"] == "keithley_dmm_001"
-        assert data["resource"] == "GPIB0::22::INSTR"
+        assert "instrument_id" not in data
+        assert data["resource_name"] == "GPIB0::22::INSTR"
 
 
 def test_event_schema_versions_are_baseline():
-    # Events carries two coordinates (§3); both start on the 0.1 baseline (§2).
+    # Events carries two coordinates: the envelope stayed 0.1, the catalog moved to 0.2.
     assert EVENT_LOG_SCHEMA_VERSION == "0.1"  # storage envelope
-    assert EVENT_CATALOG_VERSION == "0.1"  # payload catalog
+    assert EVENT_CATALOG_VERSION == "0.2"  # payload catalog

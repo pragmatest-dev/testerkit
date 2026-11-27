@@ -354,7 +354,7 @@ def get_active_characteristic() -> str | None:
     ``ctx.connections`` (per-connection char) or
     ``ctx.connections.for_characteristic(...)`` (explicit scope). Read
     by limit resolution and ``logger.measure`` to stamp
-    ``characteristic_id`` on the row when no per-limit ``characteristic:``
+    ``characteristic`` on the row when no per-limit ``characteristic:``
     is set and the explicit ``verify(characteristic=...)`` override is
     not used.
     """

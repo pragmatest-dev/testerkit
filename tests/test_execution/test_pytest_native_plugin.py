@@ -312,7 +312,7 @@ _MEASURE_CONFTEST = textwrap.dedent(
         prev = get_current_run_scope()
         run_scope = RunScope(
             uut_serial="SN001",
-            station_id="station_001",
+            station_definition="station_001",
         )
         set_current_run_scope(run_scope)
         try:

@@ -384,7 +384,11 @@ def test_post_file_blob_builds_expected_multipart_body(monkeypatch) -> None:
     # the local files-catalog columns under their local names; no step_path / sidecar copy
     assert (meta["extension"], meta["size_bytes"]) == (".bin", 5)
     assert meta["mime"] == "application/octet-stream"
-    assert (meta["instrument_role"], meta["resource"], meta["attributes"]) == ("", "", {})
+    assert (meta["instrument_role"], meta["instrument_resource_name"], meta["attributes"]) == (
+        "",
+        "",
+        {},
+    )
     assert meta["schema_version"]
     assert "step_path" not in meta and "sidecar" not in meta
 

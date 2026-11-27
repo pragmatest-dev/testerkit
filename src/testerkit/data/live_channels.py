@@ -6,8 +6,9 @@ is the channels daemon's batch fan-out (``ChannelClient.on_channel_batch("*")``)
 batches follow :func:`testerkit.data.channels.models.sample_schema`. Three lists:
 
 * ``channels`` — one descriptor per ``(channel_id, session_id)``: the local registry
-  columns (``value_type``, ``unit``, ``hostname``, ``instrument_role``, ``resource``) and
-  the channel's ``attributes``. Sent when a (channel, session) is first seen or changes.
+  columns (``value_type``, ``unit``, ``hostname``, ``instrument_role``,
+  ``instrument_resource_name``) and the channel's ``attributes``. Sent when a
+  (channel, session) is first seen or changes.
 * ``chunks`` — columnar runs of consecutive samples of one (channel, session), under the
   local column names. ``lo`` / ``hi`` are the inclusive ``sample_offset`` range.
 * ``gaps`` — inclusive ``sample_offset`` ranges the bench could not deliver live: the
@@ -71,7 +72,7 @@ class LiveChannelDescriptor(BaseModel):
     unit: str | None = None
     hostname: str
     instrument_role: str
-    resource: str
+    instrument_resource_name: str
     attributes: dict[str, Any] | None = None
 
     @property
@@ -167,7 +168,7 @@ def descriptor_from_registry(
 ) -> LiveChannelDescriptor:
     """The wire descriptor of one ``ChannelClient.channel_registry()`` row (its
     ``channel_id`` / ``session_id`` / ``hostname`` / ``value_type`` / ``instrument_role`` /
-    ``resource`` / ``unit`` columns). ``attributes`` is the channel's
+    ``instrument_resource_name`` / ``unit`` columns). ``attributes`` is the channel's
     ``ChannelDescriptor.attributes`` (the registry table does not carry it); empty means
     none."""
     return LiveChannelDescriptor(
@@ -177,7 +178,7 @@ def descriptor_from_registry(
         unit=row.get("unit") or None,
         hostname=str(row.get("hostname") or ""),
         instrument_role=str(row.get("instrument_role") or ""),
-        resource=str(row.get("resource") or ""),
+        instrument_resource_name=str(row.get("instrument_resource_name") or ""),
         attributes=dict(attributes) if attributes else None,
     )
 

@@ -43,7 +43,7 @@ def main() -> None:
         run = client.start_run(
             uut_serial=serial,
             uut_part_number=part_no,
-            station_id=station,
+            station_definition=station,
             test_phase="production",
             operator="bench_tech",
         )

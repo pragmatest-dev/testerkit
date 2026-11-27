@@ -19,7 +19,12 @@ from typing import Any
 import pyarrow as pa
 import pyarrow.flight as flight
 
-from testerkit.data._daemon_lifecycle import DaemonManager, _pid_alive, wait_for_location
+from testerkit.data._daemon_lifecycle import (
+    DaemonManager,
+    _installed_version,
+    _pid_alive,
+    wait_for_location,
+)
 from testerkit.data._flight_query import (
     FlightQueryClient,
     _drop_pooled_client,
@@ -34,6 +39,7 @@ from testerkit.data.files.catalog import (
     FRAME_ARROW_SCHEMA,
     FRAMES_DB,
 )
+from testerkit.data.files.models import FILE_METADATA_SCHEMA_VERSION
 from testerkit.models.data_options import FileOptions
 
 
@@ -46,6 +52,21 @@ class FilesCatalogManager(DaemonManager):
     _pid_name = "_files_catalog_pid"
     _daemon_module = "testerkit.data.files._catalog_daemon"
     _port_file = "_files_catalog_flight_port"
+
+    def _daemon_identity(self) -> dict[str, Any]:
+        """The testerkit version plus the files schema stamp, so a daemon
+        started under another schema epoch is not reused."""
+        return {
+            "testerkit_version": _installed_version(),
+            "schema_version": FILE_METADATA_SCHEMA_VERSION,
+        }
+
+    def _can_reuse(self, running_state: dict[str, Any]) -> bool:
+        """The version ratchet, and the running daemon's schema stamp must equal
+        ours. A daemon without a stamp predates the epoch and is replaced."""
+        return running_state.get(
+            "schema_version"
+        ) == FILE_METADATA_SCHEMA_VERSION and super()._can_reuse(running_state)
 
 
 def acquire(files_dir: Path) -> str:

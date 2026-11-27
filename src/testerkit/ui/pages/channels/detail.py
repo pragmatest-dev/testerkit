@@ -266,7 +266,7 @@ def _render_descriptor_card(descriptor: dict[str, Any]) -> None:
             with ui.grid(columns=4).classes("gap-4"):
                 info_field("Data type", descriptor.get("value_type") or "")
                 info_field("Instrument role", descriptor.get("instrument_role") or "")
-                info_field("Resource", descriptor.get("resource") or "")
+                info_field("Resource", descriptor.get("instrument_resource_name") or "")
                 info_field("Units", descriptor.get("unit") or "")
                 info_field("First seen", format_datetime(descriptor.get("first_seen")))
                 attrs = descriptor.get("attributes") or {}

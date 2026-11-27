@@ -28,7 +28,7 @@ def build_run_metadata(
     uut_part_number: str | None = None,
     uut_revision: str | None = None,
     uut_lot_number: str | None = None,
-    station_id: str | None = None,
+    station_definition: str | None = None,
     station_config: Any | None = None,
     fixture_config: Any | None = None,
     part: Any | None = None,
@@ -50,25 +50,24 @@ def build_run_metadata(
     supplied explicitly.
     """
     # Part identity from the active Part
-    part_id = part_name = part_revision = None
+    part_definition = part_name = part_revision = None
     if part is not None:
-        part_id = part.id
+        part_definition = part.id
         part_name = part.name
         part_revision = part.revision
 
     # Fixture id
-    fixture_id = None
+    fixture_definition = None
     if fixture_config is not None:
-        fixture_id = getattr(fixture_config, "id", None) or getattr(fixture_config, "name", None)
+        fixture_definition = getattr(fixture_config, "id", None) or getattr(
+            fixture_config, "name", None
+        )
 
     # Station info
-    station_name = station_type = station_location = station_timezone = None
+    station_name = station_location = station_timezone = None
     if station_config is not None:
         station_timezone = station_config.timezone
         station_name = station_config.name
-        station_type = getattr(station_config, "station_type", None) or getattr(
-            station_config, "type", None
-        )
         station_location = station_config.location
 
     # UUT defaults from part spec
@@ -82,16 +81,15 @@ def build_run_metadata(
         "uut_part_number": uut_part_number,
         "uut_revision": uut_revision,
         "uut_lot_number": uut_lot_number,
-        "station_id": station_id,
+        "station_definition": station_definition,
         "station_name": station_name,
-        "station_type": station_type,
         "station_location": station_location,
         "station_timezone": station_timezone,
         "operator_id": operator_id,
-        "part_id": part_id,
+        "part_definition": part_definition,
         "part_name": part_name,
         "part_revision": part_revision,
-        "fixture_id": fixture_id,
+        "fixture_definition": fixture_definition,
         "project_name": get_project_name(project_dir),
         "project_dir": project_dir,
         "data_dir": data_dir,

@@ -88,10 +88,10 @@ class TestInstrumentsColumn:
         schema_field = RUN_ROW_SCHEMA.field("instruments")
         assert schema_field.type == _INSTRUMENT_LIST
 
-    def test_instruments_struct_has_14_fields(self):
+    def test_instruments_struct_has_17_fields(self):
         from testerkit.data.schemas import _INSTRUMENT_STRUCT
 
-        assert len(_INSTRUMENT_STRUCT) == 14
+        assert len(_INSTRUMENT_STRUCT) == 17
 
     def test_instruments_struct_has_serial_number_not_serial(self):
         from testerkit.data.schemas import _INSTRUMENT_STRUCT
@@ -141,7 +141,7 @@ class TestRoundTripExplicitSchema:
         run = TestRun(
             uut=UUT(serial="SN001"),
             steps=[s],
-            station_id="bench_1",
+            station_definition="bench_1",
             outcome=Outcome.PASSED,
         )
 
@@ -176,7 +176,7 @@ class TestRoundTripExplicitSchema:
         run = TestRun(
             uut=UUT(serial="SN001"),
             steps=[s],
-            station_id="bench_1",
+            station_definition="bench_1",
             outcome=Outcome.PASSED,
         )
 

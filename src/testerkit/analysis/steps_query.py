@@ -129,8 +129,10 @@ class StepRow(BaseModel):
     # execution is its own row, so ``WHERE step_retry > 0`` finds reruns.
     step_retry: int | None = None
     markers: str | None = None
+    step_type: str | None = None
+    step_target: str | None = None
     uut_serial_number: str | None = None
-    station_id: str | None = None
+    station_definition: str | None = None
     # Per-vector commanded inputs and recorded outputs — decoded from the
     # query-time inputs_map/outputs_map (see _STEP_IO_JOINS) into a dict per
     # (step, vector). Empty for steps with no inputs/outputs rows.
@@ -309,7 +311,7 @@ class StepsQuery:
         run_filters = ["runs.ended_at IS NOT NULL"]
         # Operator-facing filters — see
         # feedback_operator_facing_identifiers.md (universal rule:
-        # match against ``station_hostname``, never ``station_id``).
+        # match against ``station_hostname``, never ``station_definition``).
         run_filters.extend(
             multi_filter_clauses(
                 {

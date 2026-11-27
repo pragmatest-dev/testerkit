@@ -86,9 +86,9 @@ class RunStore:
     def list_runs(self, limit: int = 50) -> list[RunSummary]:
         """List recent test runs, most recent first."""
         rows = self._flight_query(f"""
-            SELECT file_path, run_id, session_id, uut_serial_number, station_id,
+            SELECT file_path, run_id, session_id, uut_serial_number, station_definition,
                    outcome, started_at, num_measurements,
-                   test_phase, part_id, operator_id,
+                   test_phase, part_definition, operator_id,
                    project_name
             FROM runs
             ORDER BY started_at DESC
@@ -101,11 +101,11 @@ class RunStore:
                 session_id=r.get("session_id"),
                 started_at=r.get("started_at"),
                 uut_serial_number=r.get("uut_serial_number"),
-                station_id=r.get("station_id"),
+                station_definition=r.get("station_definition"),
                 outcome=r.get("outcome"),
                 total_measurements=r.get("num_measurements", 0),
                 test_phase=r.get("test_phase"),
-                part_id=r.get("part_id"),
+                part_definition=r.get("part_definition"),
                 operator=r.get("operator_id"),
                 project_name=r.get("project_name"),
                 file_path=r.get("file_path"),
@@ -139,10 +139,7 @@ class RunStore:
         in-flight overlay row — see ``runs`` view) carries every
         run-level field needed to render the summary card, including
         ``site_index`` / ``site_name`` (denormalized onto every row at
-        ingest, per ``_RUNS_PERSISTED_COLUMNS``). Only ``station_type``
-        isn't denormalized onto the runs table — we crack open the
-        measurements parquet just for that one, skipped silently when
-        ``file_path`` is NULL (a not-yet-materialized / in-flight run).
+        ingest, per ``_RUNS_PERSISTED_COLUMNS``).
         """
         prefix = self._id_prefix(run_id)
         rows = self._flight_query(f"""
@@ -166,11 +163,11 @@ class RunStore:
             ended_at=r.get("ended_at"),
             uut_serial_number=r.get("uut_serial_number"),
             uut_part_number=r.get("uut_part_number"),
-            part_id=r.get("part_id"),
-            station_id=r.get("station_id"),
+            part_definition=r.get("part_definition"),
+            station_definition=r.get("station_definition"),
             station_name=r.get("station_name"),
             station_hostname=r.get("station_hostname"),
-            fixture_id=r.get("fixture_id"),
+            fixture_definition=r.get("fixture_definition"),
             test_phase=r.get("test_phase"),
             project_name=r.get("project_name"),
             operator=r.get("operator_id"),
@@ -179,20 +176,6 @@ class RunStore:
             file_path=r.get("file_path"),
         )
 
-        # station_type isn't in the runs table — sourced from the
-        # measurements parquet when available. Skipped silently for
-        # not-yet-materialized (in-flight) runs.
-        pq_path_str = r.get("file_path")
-        if pq_path_str:
-            pq_path = Path(pq_path_str)
-            if pq_path.exists():
-                try:
-                    table = pq.read_table(pq_path)
-                    if table.num_rows > 0:
-                        first = table.to_pylist()[0]
-                        summary.station_type = first.get("station_type")
-                except Exception as exc:
-                    logger.debug("Failed to enrich run %s from parquet: %s", run_id, exc)
         return summary
 
     def get_measurements(self, run_id: str) -> list[dict[str, Any]]:
@@ -269,7 +252,8 @@ class RunStore:
             SELECT step_index, step_name, step_path, outcome,
                    CAST(started_at AT TIME ZONE 'UTC' AS VARCHAR) AS started_at,
                    CAST(ended_at AT TIME ZONE 'UTC' AS VARCHAR) AS ended_at,
-                   duration_s, measurement_count, step_retry, markers
+                   duration_s, measurement_count, step_retry, markers,
+                   step_type, step_target
             FROM steps
             WHERE run_id LIKE '{_sql_escape(prefix)}%'
             ORDER BY step_index, step_retry, vector_index

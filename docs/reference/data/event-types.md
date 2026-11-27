@@ -36,9 +36,8 @@ Emitted once at the start of a session (interactive or test orchestrator).
 | Field | Type | Default |
 |---|---|---|
 | `session_type` | `str` | `'test_run'` |
-| `station_id` | `str \| None` | `None` |
+| `station_definition` | `str \| None` | `None` |
 | `station_name` | `str \| None` | `None` |
-| `station_type` | `str \| None` | `None` |
 | `station_location` | `str \| None` | `None` |
 | `station_hostname` | `str \| None` | `None` |
 | `machine_id` | `str \| None` | `None` |
@@ -46,7 +45,7 @@ Emitted once at the start of a session (interactive or test orchestrator).
 | `client` | `str` | *via* `_detect_client()` |
 | `operator_id` | `str \| None` | `None` |
 | `operator_name` | `str \| None` | `None` |
-| `fixture_id` | `str \| None` | `None` |
+| `fixture_definition` | `str \| None` | `None` |
 | `site_count` | `int` | `1` |
 | `site_names` | `list[str \| None]` | `[]` |
 | `process_uuid` | `str \| None` | `None` |
@@ -70,11 +69,13 @@ Emitted once per test run. Contains full run context.
 
 | Field | Type | Default |
 |---|---|---|
-| `station_id` | `str \| None` | `None` |
+| `station_definition` | `str \| None` | `None` |
 | `station_name` | `str \| None` | `None` |
-| `station_type` | `str \| None` | `None` |
 | `station_location` | `str \| None` | `None` |
 | `station_hostname` | `str \| None` | `None` |
+| `station_serial_number` | `str \| None` | `None` |
+| `station_manufacturer` | `str \| None` | `None` |
+| `station_model` | `str \| None` | `None` |
 | `site_index` | `int` | `0` |
 | `site_name` | `str \| None` | `None` |
 | `station_utc_offset_minutes` | `int \| None` | `None` |
@@ -86,13 +87,19 @@ Emitted once per test run. Contains full run context.
 | `uut_part_number` | `str \| None` | `None` |
 | `uut_revision` | `str \| None` | `None` |
 | `uut_lot_number` | `str \| None` | `None` |
-| `part_id` | `str \| None` | `None` |
+| `uut_identity_source` | `str \| None` | `None` |
+| `part_definition` | `str \| None` | `None` |
 | `part_name` | `str \| None` | `None` |
 | `part_revision` | `str \| None` | `None` |
 | `operator_id` | `str \| None` | `None` |
 | `operator_name` | `str \| None` | `None` |
-| `fixture_id` | `str \| None` | `None` |
+| `fixture_definition` | `str \| None` | `None` |
+| `fixture_serial_number` | `str \| None` | `None` |
+| `fixture_manufacturer` | `str \| None` | `None` |
+| `fixture_model` | `str \| None` | `None` |
 | `test_phase` | `str \| None` | `None` |
+| `sequence_id` | `str \| None` | `None` |
+| `profile_id` | `str \| None` | `None` |
 | `project_name` | `str \| None` | `None` |
 | `git_commit` | `str \| None` | `None` |
 | `git_branch` | `str \| None` | `None` |
@@ -168,19 +175,20 @@ Emitted when an instrument is connected and identified.
 | Field | Type | Default |
 |---|---|---|
 | `role` | `str` | *required* |
-| `instrument_id` | `str` | *required* |
+| `definition` | `str \| None` | `None` |
 | `driver` | `str \| None` | `None` |
-| `resource` | `str` | *required* |
+| `resource_name` | `str` | *required* |
 | `protocol` | `str` | `'visa'` |
 | `manufacturer` | `str \| None` | `None` |
 | `model` | `str \| None` | `None` |
-| `serial` | `str \| None` | `None` |
+| `serial_number` | `str \| None` | `None` |
 | `firmware` | `str \| None` | `None` |
 | `cal_due` | `str \| None` | `None` |
 | `cal_last` | `str \| None` | `None` |
 | `cal_certificate` | `str \| None` | `None` |
 | `cal_lab` | `str \| None` | `None` |
 | `mocked` | `bool` | `False` |
+| `connected` | `bool` | `False` |
 
 ### `fixture.identity_verified` — `IdentityVerified`
 
@@ -197,7 +205,8 @@ Emitted when an instrument is connected and identified.
 | Field | Type | Default |
 |---|---|---|
 | `role` | `str` | *required* |
-| `instrument_id` | `str` | *required* |
+| `definition` | `str \| None` | `None` |
+| `serial_number` | `str \| None` | `None` |
 | `days_until_due` | `int \| None` | `None` |
 | `message` | `str` | `''` |
 
@@ -215,7 +224,8 @@ Emitted when an instrument is disconnected during teardown.
 | Field | Type | Default |
 |---|---|---|
 | `role` | `str` | *required* |
-| `instrument_id` | `str` | *required* |
+| `definition` | `str \| None` | `None` |
+| `serial_number` | `str \| None` | `None` |
 
 ## Test events
 
@@ -232,11 +242,8 @@ Emitted when an instrument is disconnected during teardown.
 | `retry` | `int` | `0` |
 | `inputs` | `dict[str, Any]` | `{}` |
 | `input_units` | `dict[str, str]` | `{}` |
-| `node_id` | `str \| None` | `None` |
-| `file` | `str \| None` | `None` |
-| `module` | `str \| None` | `None` |
-| `class_name` | `str \| None` | `None` |
-| `function` | `str \| None` | `None` |
+| `step_type` | `str \| None` | `None` |
+| `step_target` | `str \| None` | `None` |
 
 ### `test.step_ended` — `StepEnded`
 
@@ -254,11 +261,8 @@ Emitted when an instrument is disconnected during teardown.
 | `input_units` | `dict[str, str]` | `{}` |
 | `output_units` | `dict[str, str]` | `{}` |
 | `output_pins` | `dict[str, str]` | `{}` |
-| `node_id` | `str \| None` | `None` |
-| `file` | `str \| None` | `None` |
-| `module` | `str \| None` | `None` |
-| `class_name` | `str \| None` | `None` |
-| `function` | `str \| None` | `None` |
+| `step_type` | `str \| None` | `None` |
+| `step_target` | `str \| None` | `None` |
 
 ### `test.vector_started` — `VectorStarted`
 
@@ -275,7 +279,7 @@ An in-body loop vector is entered (Mode 2: the ``vectors`` fixture or a ``run_ve
 | `step_retry` | `int` | `0` |
 | `inputs` | `dict[str, Any]` | `{}` |
 | `input_units` | `dict[str, str]` | `{}` |
-| `node_id` | `str \| None` | `None` |
+| `step_target` | `str \| None` | `None` |
 
 ### `test.vector_ended` — `VectorEnded`
 
@@ -296,7 +300,7 @@ Completion of an in-body loop vector (Mode 2). Carries the vector's verdict and 
 | `input_units` | `dict[str, str]` | `{}` |
 | `output_units` | `dict[str, str]` | `{}` |
 | `output_pins` | `dict[str, str]` | `{}` |
-| `node_id` | `str \| None` | `None` |
+| `step_target` | `str \| None` | `None` |
 
 ### `test.measurement` — `MeasurementRecorded`
 
@@ -320,12 +324,11 @@ A single measurement. Normalized: carries only measurement-specific fields.
 | `limit_high` | `float \| None` | `None` |
 | `limit_nominal` | `float \| None` | `None` |
 | `limit_comparator` | `str \| None` | `None` |
-| `characteristic_id` | `str \| None` | `None` |
+| `characteristic` | `str \| None` | `None` |
 | `spec_ref` | `str \| None` | `None` |
 | `uut_pin` | `str \| None` | `None` |
 | `fixture_connection` | `str \| None` | `None` |
-| `instrument_name` | `str \| None` | `None` |
-| `instrument_resource` | `str \| None` | `None` |
+| `instrument_role` | `str \| None` | `None` |
 | `instrument_channel` | `str \| None` | `None` |
 | `inputs` | `dict[str, Any]` | `{}` |
 | `outputs` | `dict[str, Any]` | `{}` |
@@ -389,7 +392,7 @@ Emitted when a driver set method is called via proxy.
 | `attribute` | `str` | *required* |
 | `value` | `Any` | `None` |
 | `unit` | `str \| None` | `None` |
-| `resource` | `str` | `''` |
+| `resource_name` | `str` | `''` |
 
 ### `instrument.configure` — `InstrumentConfigure`
 
@@ -400,7 +403,7 @@ Emitted when a driver configure method is called via proxy.
 | `instrument_role` | `str` | *required* |
 | `method` | `str` | *required* |
 | `parameters` | `dict[str, Any]` | `{}` |
-| `resource` | `str` | `''` |
+| `resource_name` | `str` | `''` |
 
 ## Instrument (reservation) events
 
@@ -411,8 +414,7 @@ Emitted by the pool when an exclusive instrument reservation is acquired.
 | Field | Type | Default |
 |---|---|---|
 | `role` | `str` | *required* |
-| `instrument_id` | `str` | *required* |
-| `resource` | `str` | *required* |
+| `resource_name` | `str` | *required* |
 | `waited_ms` | `float` | *required* |
 | `step_index` | `int \| None` | `None` |
 | `step_retry` | `int \| None` | `None` |
@@ -424,8 +426,7 @@ Emitted by the pool when an instrument reservation is released.
 | Field | Type | Default |
 |---|---|---|
 | `role` | `str` | *required* |
-| `instrument_id` | `str` | *required* |
-| `resource` | `str` | *required* |
+| `resource_name` | `str` | *required* |
 | `step_index` | `int \| None` | `None` |
 | `step_retry` | `int \| None` | `None` |
 
@@ -440,8 +441,8 @@ A channel received its first sample in this session.
 | `channel_id` | `str` | *required* |
 | `unit` | `str \| None` | `None` |
 | `instrument_role` | `str \| None` | `None` |
-| `method` | `str \| None` | `None` |
-| `resource` | `str \| None` | `None` |
+| `source_method` | `str \| None` | `None` |
+| `instrument_resource_name` | `str \| None` | `None` |
 
 ### `channel.ended` — `ChannelEnded`
 

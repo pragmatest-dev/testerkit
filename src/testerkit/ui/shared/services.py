@@ -340,7 +340,7 @@ def stations_with_provenance(
     """
     configured = {s.id: s for s in (scan.items if scan is not None else discover_stations())}
     flagged = {p.id for p in scan.problems} if scan is not None else set()
-    usage = usage_stats_by("station_id")
+    usage = usage_stats_by("station_definition")
 
     rows: list[StationRow] = []
     for station_id, station in configured.items():
@@ -528,10 +528,10 @@ def uuts_from_runs() -> list[UUTRow]:
 
 
 def _instrument_id_usage_stats() -> dict[str, dict[str, Any]]:
-    """Run-count stats keyed by instrument id from the ``instruments`` view.
+    """Run-count stats keyed by instrument role from the ``instruments`` view.
 
     One row per (run, instrument) — no UNNEST needed. Groups by
-    ``instrument_id`` and counts distinct ``run_id`` per instrument. Reads the
+    ``role`` and counts distinct ``run_id`` per instrument. Reads the
     ``instruments`` VIEW (not the ``instruments_materialized`` table directly)
     for ``run_outcome``/``run_started_at`` — those are run identity, joined in
     from ``runs`` by the view (projection-normalization, 0.3.1); the
@@ -541,14 +541,14 @@ def _instrument_id_usage_stats() -> dict[str, dict[str, Any]]:
 
     sql = """
         SELECT
-            instrument_id AS value,
+            role AS value,
             COUNT(DISTINCT run_id) AS runs,
             COUNT(DISTINCT run_id) FILTER (WHERE run_outcome = 'passed') AS pass_count,
             COUNT(DISTINCT run_id) FILTER (WHERE run_outcome = 'failed') AS fail_count,
             MAX(run_started_at) AS last_run
         FROM instruments
-        WHERE instrument_id IS NOT NULL AND instrument_id <> ''
-        GROUP BY instrument_id
+        WHERE role IS NOT NULL AND role <> ''
+        GROUP BY role
         ORDER BY runs DESC
     """
     try:
@@ -1058,7 +1058,7 @@ def fixtures_with_provenance(
     configured = {f.id: f for f in (scan.items if scan is not None else discover_fixtures())}
     flagged = {p.id for p in scan.problems} if scan is not None else set()
     parts = {p["id"]: p for p in discover_parts(parts_scan)}
-    usage = usage_stats_by("fixture_id")
+    usage = usage_stats_by("fixture_definition")
 
     rows: list[FixtureRow] = []
     for fixture_id, fixture in configured.items():
@@ -1292,11 +1292,11 @@ def _run_row_to_summary(row: Any) -> RunSummary:
         ended_at=row.ended_at,
         uut_serial_number=row.uut_serial_number,
         uut_part_number=row.uut_part_number,
-        part_id=row.part_id,
-        station_id=row.station_id,
+        part_definition=row.part_definition,
+        station_definition=row.station_definition,
         station_name=row.station_name,
         station_hostname=row.station_hostname,
-        fixture_id=row.fixture_id,
+        fixture_definition=row.fixture_definition,
         test_phase=row.test_phase,
         project_name=row.project_name,
         operator=row.operator_id,
@@ -1437,7 +1437,7 @@ def usage_stats_by(field: str) -> dict[str, dict[str, Any]]:
     Fixtures, Instruments, Tests) to show "how busy is this entity"
     columns next to each row. Returns
     ``{value: {runs, passed, failed, last_run}}`` keyed by the
-    grouped field's value (e.g. ``station_id``).
+    grouped field's value (e.g. ``station_definition``).
 
     Skips runs where the grouped field is null. Aggregation is pushed
     into SQL so the daemon returns one row per distinct value — safe

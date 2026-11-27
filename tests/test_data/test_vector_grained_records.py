@@ -67,7 +67,7 @@ def _run_started(run_id, session_id):
     return RunStarted(
         session_id=session_id,
         run_id=run_id,
-        station_id="st1",
+        station_definition="st1",
         uut_serial_number="SN001",
         occurred_at=_T0,
     )
@@ -161,7 +161,8 @@ def test_scenario_2_parametrize_mode1(tmp_path):
                 step_index=0,
                 step_path="test_rail",
                 vector_index=0,
-                node_id=node_id,
+                step_type="test",
+                step_target=node_id,
             )
         )
         acc.on_event(
@@ -209,7 +210,8 @@ def test_scenario_2_parametrize_mode1(tmp_path):
                 step_path="test_rail",
                 vector_index=0,
                 outcome="passed",
-                node_id=node_id,
+                step_type="test",
+                step_target=node_id,
             )
         )
 
@@ -338,7 +340,8 @@ def test_scenario_4_class_container_x_method(tmp_path):
             step_index=0,
             step_path="TestC",
             vector_index=0,
-            class_name="TestC",
+            step_type="sequence",
+            step_target="test_file.py::TestC",
         )
     )
     acc.on_event(
@@ -365,8 +368,8 @@ def test_scenario_4_class_container_x_method(tmp_path):
             vector_index=0,
             vector_outer_index=0,
             inputs={"temp": 25},
-            class_name="TestC",
-            function="test_m",
+            step_type="test",
+            step_target="test_file.py::TestC::test_m",
         )
     )
     acc.on_event(
@@ -948,7 +951,8 @@ def test_row_g_nested_method_unswept_class_vector_index_null(tmp_path):
             step_name="TestC",
             step_index=0,
             step_path="TestC",
-            class_name="TestC",
+            step_type="sequence",
+            step_target="test_file.py::TestC",
         )
     )
     # Method m nested under C — no own vectors (m is not parametrized).
@@ -959,8 +963,8 @@ def test_row_g_nested_method_unswept_class_vector_index_null(tmp_path):
             step_name="test_m",
             step_index=0,
             step_path="TestC/test_m",
-            class_name="TestC",
-            function="test_m",
+            step_type="test",
+            step_target="test_file.py::TestC::test_m",
         )
     )
     acc.on_event(
@@ -1042,7 +1046,8 @@ def test_row_j_parametrize_method_in_plain_class(tmp_path):
             step_name="TestC",
             step_index=0,
             step_path="TestC",
-            class_name="TestC",
+            step_type="sequence",
+            step_target="test_file.py::TestC",
         )
     )
     # Mode-1 parametrize: each variant is a separate pytest item sharing step_path.
@@ -1057,9 +1062,8 @@ def test_row_j_parametrize_method_in_plain_class(tmp_path):
                 step_index=0,
                 step_path="TestC/test_m",
                 vector_index=None,
-                class_name="TestC",
-                function="test_m",
-                node_id=node_id,
+                step_type="test",
+                step_target=node_id,
             )
         )
         acc.on_event(
@@ -1107,7 +1111,8 @@ def test_row_j_parametrize_method_in_plain_class(tmp_path):
                 step_path="TestC/test_m",
                 vector_index=0,
                 outcome="passed",
-                node_id=node_id,
+                step_type="test",
+                step_target=node_id,
             )
         )
     acc.on_event(

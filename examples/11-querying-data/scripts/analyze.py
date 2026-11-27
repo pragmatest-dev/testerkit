@@ -62,7 +62,7 @@ def main() -> None:
             started = r.started_at.isoformat(timespec="seconds") if r.started_at else "?"
             print(
                 f"  {r.uut_serial_number or '-':<10}  {r.uut_part_number or '-':<18}  "
-                f"{r.station_id or '-':<10}  {outcome:<8}  started {started}"
+                f"{r.station_definition or '-':<10}  {outcome:<8}  started {started}"
             )
 
         # 2. Filter by UUT — every run on SN-001

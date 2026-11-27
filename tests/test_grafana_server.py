@@ -36,12 +36,11 @@ def _measurement(name: str, value: float, outcome: str) -> dict:
         "limit_high": 3.5,
         "limit_nominal": 3.3,
         "limit_comparator": "GELE",
-        "characteristic_id": None,
+        "characteristic": None,
         "spec_ref": None,
         "uut_pin": None,
         "fixture_connection": None,
-        "instrument_name": "dmm",
-        "instrument_resource": None,
+        "instrument_role": "dmm",
         "instrument_channel": None,
     }
 
@@ -68,7 +67,7 @@ def _write_vector_row(runs_dir: Path, measurements: list[dict]) -> None:
             "vector_ended_at": _TS,
             "uut_serial_number": "SN001",
             "uut_part_number": "PN-100",
-            "part_id": "PN-100",
+            "part_definition": "PN-100",
             "test_phase": "production",
             "measurements": measurements,
         }
@@ -87,7 +86,7 @@ def test_measurement_values_unnests_one_row_per_measurement(tmp_path: Path) -> N
     try:
         rows = conn.execute(
             "SELECT measurement_name, value, outcome, units, nominal, "
-            "limit_low, limit_high, instrument_name "
+            "limit_low, limit_high, instrument_role "
             "FROM measurement_values ORDER BY measurement_name"
         ).fetchall()
     finally:
@@ -102,7 +101,7 @@ def test_measurement_values_unnests_one_row_per_measurement(tmp_path: Path) -> N
     assert by_name["vout"][4] == 3.3  # nominal <- struct.limit_nominal
     assert by_name["vout"][5] == 3.1  # limit_low
     assert by_name["iout"][2] == "FAIL"
-    assert by_name["iout"][7] == "dmm"  # instrument_name
+    assert by_name["iout"][7] == "dmm"  # instrument_role
 
 
 def test_measurement_values_exposes_dashboard_columns(tmp_path: Path) -> None:
@@ -133,6 +132,6 @@ def test_measurement_values_exposes_dashboard_columns(tmp_path: Path) -> None:
         "measurement_timestamp",
         "uut_serial_number",
         "test_phase",
-        "part_id",
+        "part_definition",
     ):
         assert col in present, f"dashboard column {col!r} missing from measurement_values"

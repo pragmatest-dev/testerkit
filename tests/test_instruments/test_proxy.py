@@ -76,7 +76,7 @@ class TestReadMethods:
         assert isinstance(event, ChannelStarted)
         assert event.instrument_role == "dmm"
         assert event.channel_id == "dmm.dc_voltage"
-        assert event.method == "measure_dc_voltage"
+        assert event.source_method == "measure_dc_voltage"
 
     def test_return_value_preserved(self):
         proxy, _ = _make_proxy()
@@ -242,4 +242,4 @@ class TestMixedMethodAndProperty:
         assert t == 25.0
         assert len(log.events) == 1
         assert isinstance(log.events[0], ChannelStarted)
-        assert log.events[0].method == "measure_temperature"
+        assert log.events[0].source_method == "measure_temperature"

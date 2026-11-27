@@ -54,11 +54,11 @@ def _detail_set(e: dict) -> str:
 
 
 def _detail_session_started(e: dict) -> str:
-    return f"station={e.get('station_id', '')}"
+    return f"station={e.get('station_definition', '')}"
 
 
 def _detail_run_started(e: dict) -> str:
-    return f"station={e.get('station_id', '')} uut={e.get('uut_serial_number', '')}"
+    return f"station={e.get('station_definition', '')} uut={e.get('uut_serial_number', '')}"
 
 
 def _detail_step_ended(e: dict) -> str:
@@ -67,12 +67,12 @@ def _detail_step_ended(e: dict) -> str:
 
 def _detail_channel_started(e: dict) -> str:
     role = e.get("instrument_role")
-    method = e.get("method")
+    method = e.get("source_method")
     parts = [e.get("channel_id", "")]
     if role:
         parts.append(f"role={role}")
     if method:
-        parts.append(f"method={method}")
+        parts.append(f"source_method={method}")
     return " ".join(parts)
 
 

@@ -828,7 +828,8 @@ def test_steps_and_vectors_projection_matches_daemon_materialized(tmp_path: Path
             step_name="sweep",
             step_index=0,
             step_path="power/sweep",
-            node_id="tests/test_hw.py::test_sweep",
+            step_type="test",
+            step_target="tests/test_hw.py::test_sweep",
         )
     )
     for vec, vin in ((0, 2.0), (1, 3.0)):

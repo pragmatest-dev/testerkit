@@ -32,7 +32,7 @@ def _step(
     outcome: str = "passed",
     measurement_count: int = 1,
     uut_serial: str = "SN001",
-    station_id: str = "STA-01",
+    station_definition: str = "STA-01",
     site_index: int | None = None,
     site_name: str | None = None,
 ) -> dict:
@@ -63,7 +63,7 @@ def _step(
             "run_ended_at": ended,
             "run_outcome": outcome,
             "uut_serial_number": uut_serial,
-            "station_id": station_id,
+            "station_definition": station_definition,
         }
     )
     return populated

@@ -57,7 +57,7 @@ def session(tmp_path: Path):
 
     run_scope = RunScope(
         uut_serial="POC-UUT-001",
-        station_id="poc-station",
+        station_definition="poc-station",
         run_id=run_id,
         session_id=session_id,
         data_dir=tmp_path,

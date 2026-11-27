@@ -39,7 +39,6 @@ from testerkit.data.models import (
 from testerkit.execution._state import (
     get_active_characteristic,
     get_active_connection,
-    get_active_instruments,
     get_active_limits,
     get_active_part_context,
     get_current_context,
@@ -75,7 +74,7 @@ _UNSET: Any = object()
 
 
 def instrument_info_fields(rec: InstrumentRecord) -> dict[str, Any]:
-    """Return ``{manufacturer, model, serial, firmware}`` from a record.
+    """Return ``{manufacturer, model, serial_number, firmware}`` from a record.
 
     Used by the plugin's ``InstrumentConnected`` event emitter — keeps the
     ``if rec.info else None`` dance in one place.
@@ -84,7 +83,7 @@ def instrument_info_fields(rec: InstrumentRecord) -> dict[str, Any]:
     return {
         "manufacturer": info.manufacturer if info else None,
         "model": info.model if info else None,
-        "serial": info.serial if info else None,
+        "serial_number": info.serial if info else None,
         "firmware": info.firmware if info else None,
     }
 
@@ -145,7 +144,7 @@ def _auto_traceability(name: str) -> dict[str, Any]:
        pushed by ``ConnectionIterator`` while the test iterates
        ``ctx.connections``). When set, this is the authoritative source
        for ``uut_pin`` / ``net`` / ``fixture_connection`` /
-       ``instrument_name`` / ``instrument_channel`` /
+       ``instrument_role`` / ``instrument_channel`` /
        ``instrument_terminal`` — the connection IS the row's pin.
     2. **Legacy name-match against the active PartContext**: when no
        connection is active, fall back to ``spec.get_pin_info(name)``
@@ -154,8 +153,8 @@ def _auto_traceability(name: str) -> dict[str, Any]:
        dropped once demos and tests have moved to the spec/connections markers.
 
     Returns a dict with any of ``uut_pin``, ``net``, ``fixture_connection``,
-    ``instrument_name``, ``instrument_resource``, ``instrument_channel``,
-    ``instrument_terminal``, ``characteristic_id``, ``spec_ref`` — callers use
+    ``instrument_role``, ``instrument_channel``,
+    ``instrument_terminal``, ``characteristic``, ``spec_ref`` — callers use
     ``.get(...)`` so pure-pytest runs (no spec, no connections) fall through
     silently.
     """
@@ -168,17 +167,11 @@ def _auto_traceability(name: str) -> dict[str, Any]:
         if conn.net is not None:
             result["net"] = conn.net
         result["fixture_connection"] = conn.name
-        result["instrument_name"] = conn.instrument
+        result["instrument_role"] = conn.instrument
         if conn.instrument_channel is not None:
             result["instrument_channel"] = conn.instrument_channel
         if conn.instrument_terminal is not None:
             result["instrument_terminal"] = conn.instrument_terminal
-
-        instruments = get_active_instruments()
-        inst = instruments.get(conn.instrument)
-        resource = getattr(inst, "_resource", None) or getattr(inst, "resource", None)
-        if resource:
-            result["instrument_resource"] = str(resource)
         return result
 
     spec = get_active_part_context()
@@ -195,18 +188,13 @@ def _auto_traceability(name: str) -> dict[str, Any]:
     result["uut_pin"] = pin_info.get("uut_pin")
     result["fixture_connection"] = pin_info.get("fixture_connection")
     result["instrument_channel"] = pin_info.get("instrument_channel")
-    result["characteristic_id"] = name
+    result["characteristic"] = name
 
     fc_name = pin_info.get("fixture_connection")
     if fc_name and spec.fixture is not None:
         fc = spec.fixture.connections.get(fc_name)
         if fc is not None:
-            result["instrument_name"] = fc.instrument
-            instruments = get_active_instruments()
-            inst = instruments.get(fc.instrument)
-            resource = getattr(inst, "_resource", None) or getattr(inst, "resource", None)
-            if resource:
-                result["instrument_resource"] = str(resource)
+            result["instrument_role"] = fc.instrument
 
     return result
 
@@ -416,9 +404,8 @@ class RunScope:
     def __init__(
         self,
         uut_serial: str,
-        station_id: str | None,
+        station_definition: str | None,
         station_name: str | None = None,
-        station_type: str | None = None,
         station_location: str | None = None,
         station_hostname: str | None = None,
         station_timezone: str | None = None,
@@ -432,11 +419,11 @@ class RunScope:
         session_id: UUID | None = None,
         run_id: UUID | str | None = None,
         # Part traceability
-        part_id: str | None = None,
+        part_definition: str | None = None,
         part_name: str | None = None,
         part_revision: str | None = None,
         # Fixture traceability
-        fixture_id: str | None = None,
+        fixture_definition: str | None = None,
         # UUT details
         uut_part_number: str | None = None,
         uut_revision: str | None = None,
@@ -496,9 +483,8 @@ class RunScope:
                 revision=uut_revision,
                 lot_number=uut_lot_number,
             ),
-            station_id=station_id,
+            station_definition=station_definition,
             station_name=station_name,
-            station_type=station_type,
             station_location=station_location,
             station_hostname=station_hostname or socket.gethostname(),
             # Inherited from the session (the source-of-truth capture point —
@@ -512,10 +498,10 @@ class RunScope:
             profile=profile,
             profile_facets=profile_facets or {},
             session_inputs=session_inputs or {},
-            part_id=part_id,
+            part_definition=part_definition,
             part_name=part_name,
             part_revision=part_revision,
-            fixture_id=fixture_id,
+            fixture_definition=fixture_definition,
             git_commit=git_commit,
             git_branch=git_branch,
             git_remote=git_remote,
@@ -685,11 +671,9 @@ class RunScope:
         *,
         step_index: int | None = None,
         step_retry: int = 0,
-        node_id: str | None = None,
-        file: str | None = None,
-        module: str | None = None,
+        step_type: str | None = None,
+        step_target: str | None = None,
         class_name: str | None = None,
-        function: str | None = None,
         markers: str | None = None,
     ):
         """Begin a new test step. Supports nesting via step_path.
@@ -731,11 +715,8 @@ class RunScope:
             name=name,
             description=description,
             step_path=step_path,
-            node_id=node_id,
-            file=file,
-            module=module,
-            class_name=class_name,
-            function=function,
+            step_type=step_type,
+            step_target=step_target,
             markers=markers,
             retry=step_retry,
         )
@@ -858,11 +839,8 @@ class RunScope:
                 retry=step.retry,
                 inputs=enc_inputs,
                 input_units=enc_units,
-                node_id=step.node_id,
-                file=step.file,
-                module=step.module,
-                class_name=step.class_name,
-                function=step.function,
+                step_type=step.step_type,
+                step_target=step.step_target,
             )
         else:
             ctx = owning_context if owning_context is not None else get_current_context()
@@ -894,11 +872,8 @@ class RunScope:
                 input_units={**enc_units, **own_units},
                 output_units=coerce_dict(ctx.observed_units) if ctx is not None else {},
                 output_pins={},
-                node_id=step.node_id,
-                file=step.file,
-                module=step.module,
-                class_name=step.class_name,
-                function=step.function,
+                step_type=step.step_type,
+                step_target=step.step_target,
             )
         self._event_log.emit(event)
 
@@ -1011,12 +986,11 @@ class RunScope:
                 limit_high=measurement.limit_high,
                 limit_nominal=measurement.limit_nominal,
                 limit_comparator=measurement.limit_comparator,
-                characteristic_id=measurement.characteristic_id,
+                characteristic=measurement.characteristic,
                 spec_ref=measurement.spec_ref,
                 uut_pin=measurement.uut_pin,
                 fixture_connection=measurement.fixture_connection,
-                instrument_name=measurement.instrument_name,
-                instrument_resource=measurement.instrument_resource,
+                instrument_role=measurement.instrument_role,
                 instrument_channel=measurement.instrument_channel,
                 inputs=inputs,
                 outputs=build_output_columns(
@@ -1138,7 +1112,7 @@ class RunScope:
                 step_retry=getattr(step, "retry", 0) if step else 0,
                 inputs=coerce_dict(vector.params),
                 input_units=dict(vector.param_units),
-                node_id=getattr(step, "node_id", None) if step else None,
+                step_target=getattr(step, "step_target", None) if step else None,
             )
         )
 
@@ -1187,7 +1161,7 @@ class RunScope:
                     input_units={**dict(vector.param_units), **end_configured_units},
                     output_units={**dict(vector.observation_units), **end_observed_units},
                     output_pins=dict(vector.observation_pins),
-                    node_id=getattr(step, "node_id", None) if step else None,
+                    step_target=getattr(step, "step_target", None) if step else None,
                 )
             )
         if self._outer_vector_tokens:
@@ -1220,7 +1194,7 @@ class RunScope:
         4. None — row records no limit fields.
 
         **Auto-traceability** — ``uut_pin`` / ``instrument_*`` /
-        ``fixture_connection`` / ``characteristic_id`` / ``spec_ref`` are pulled
+        ``fixture_connection`` / ``characteristic`` / ``spec_ref`` are pulled
         from the active :class:`PartContext` by measurement name when
         available. Callers never pass these.
 
@@ -1270,7 +1244,7 @@ class RunScope:
             limit_high = resolved_limit.high
             nom = resolved_limit.nominal
             meas_unit = resolved_limit.unit
-            meas_char_id = resolved_limit.characteristic_id
+            meas_char_id = resolved_limit.characteristic
             meas_spec_ref = resolved_limit.spec_ref
             cmp_str = _stringify_comparator(resolved_limit.comparator)
 
@@ -1293,11 +1267,10 @@ class RunScope:
             limit_high=limit_high,
             limit_nominal=nom,
             limit_comparator=cmp_str,
-            characteristic_id=meas_char_id or trace.get("characteristic_id"),
+            characteristic=meas_char_id or trace.get("characteristic"),
             spec_ref=meas_spec_ref or trace.get("spec_ref"),
             uut_pin=trace.get("uut_pin"),
-            instrument_name=trace.get("instrument_name"),
-            instrument_resource=trace.get("instrument_resource"),
+            instrument_role=trace.get("instrument_role"),
             instrument_channel=trace.get("instrument_channel"),
             outcome=outcome,
             fixture_connection=trace.get("fixture_connection"),
@@ -1380,7 +1353,7 @@ class RunScope:
         """Complete test run and return result.
 
         Computes the final run outcome with retry awareness via
-        :func:`retry_aware_rollup`: steps that share a ``node_id``
+        :func:`retry_aware_rollup`: steps that share a ``step_target``
         (``testerkit_retry`` / ``pytest-rerunfailures`` reruns) collapse
         to their final attempt before the severity ladder fires. The
         :attr:`_external_run_outcome` accumulator (setup-phase

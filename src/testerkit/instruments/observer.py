@@ -158,8 +158,8 @@ class InstrumentEventBuilder:
                     run_id=self._run_id,
                     channel_id=channel,
                     instrument_role=self._role,
-                    method=method,
-                    resource=self._resource,
+                    source_method=method,
+                    instrument_resource_name=self._resource,
                 )
             )
 
@@ -183,7 +183,7 @@ class InstrumentEventBuilder:
                 channel_id=channel,
                 attribute=attr,
                 value=event_value,
-                resource=self._resource,
+                resource_name=self._resource,
             )
         )
 
@@ -196,7 +196,7 @@ class InstrumentEventBuilder:
                 instrument_role=self._role,
                 method=method,
                 parameters=parameters,
-                resource=self._resource,
+                resource_name=self._resource,
             )
         )
 

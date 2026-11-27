@@ -75,7 +75,7 @@ def get_or_create_machine_id() -> str:
     every project checkout and every installed TesterKit version on the box
     — an application-level GUID this accessor owns, deliberately NOT the
     systemd/OS ``/etc/machine-id``, and NOT derived from hostname or any
-    other hardware signal. Distinct from ``station_id`` (the config-assigned
+    other hardware signal. Distinct from ``station_definition`` (the config-assigned
     test-station identity).
 
     Persisted at ``<global-home>/machine_id`` (a sibling of ``credentials``

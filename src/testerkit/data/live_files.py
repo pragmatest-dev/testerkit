@@ -12,8 +12,8 @@
 Every file is identified by its ``uri`` — the same key as the local files catalog. A sink's
 uri is valid from construction and rides every frame, so a stream is keyed by uri from its
 first frame; entries carry the local catalog columns under their local names
-(``size_bytes``, ``extension``, ``instrument_role``, ``resource``, ``attributes``), minus the
-local filesystem ``path``.
+(``size_bytes``, ``extension``, ``instrument_role``, ``instrument_resource_name``,
+``attributes``), minus the local filesystem ``path``.
 
 The bytes of a file at rest still arrive through the durable ``POST /ingest/files``. This
 module is the ONE definition of the body, imported by the bench pusher and by contract
@@ -63,7 +63,7 @@ class LiveFileDoc(BaseModel):
     """Every local file is written under a session; a record without one is a bug."""
     run_id: str | None = None
     instrument_role: str | None = None
-    resource: str | None = None
+    instrument_resource_name: str | None = None
     attributes: dict[str, Any] | None = None
     """The local catalog's ``attributes`` column, parsed from its JSON text."""
     created_at: AwareDatetime
@@ -322,7 +322,7 @@ def _catalog_fields(row: dict[str, Any]) -> dict[str, Any]:
         "session_id": str(session_id),
         "run_id": row.get("run_id"),
         "instrument_role": row.get("instrument_role"),
-        "resource": row.get("resource"),
+        "instrument_resource_name": row.get("instrument_resource_name"),
         "attributes": attributes if isinstance(attributes, dict) else None,
         "created_at": created,
     }
