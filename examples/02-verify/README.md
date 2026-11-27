@@ -47,12 +47,13 @@ uv run testerkit runs        # list recent runs
 uv run testerkit show <id>   # show the measurement rows for one run
 ```
 
-You can query the log with DuckDB:
+You can query the stored results with DuckDB (measurements are nested in each step / vector row):
 
 ```sql
-SELECT name, value, limit_low, limit_high, outcome
-FROM measurements
-WHERE run_id = '...'
+SELECT m.name, m.value, m.limit_low, m.limit_high, m.outcome
+FROM read_parquet('data/runs/**/*.parquet', union_by_name=true),
+     UNNEST(measurements) AS t(m)
+WHERE record_type IN ('step', 'vector') AND run_id LIKE '...%'
 ```
 
 ## `testerkit_retry` — transient failures

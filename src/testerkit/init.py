@@ -308,7 +308,7 @@ A [TesterKit](https://github.com/pragmatest-dev/testerkit) hardware test project
 | `fixtures/` | Test fixture definitions (YAML) |
 | `tests/` | Test code (Python) |
 | `instruments/` | Custom instrument definitions (YAML) |
-| `data/` | Local test output (starter only; gitignored). See `testerkit data promote`. |
+| `data/` | Local test output, kept here (gitignored). `testerkit data promote` moves it. |
 | `reports/` | Generated HTML / PDF / CSV / JSON reports (gitignored) |
 
 ## Running tests
