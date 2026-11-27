@@ -21,7 +21,7 @@ Grading dimensions per task:
 - negative_control — (glob, find, replace): a mutated copy must FAIL, proving the
                      test judges. Best-effort (matches a literal value string).
 - validate_yaml   — "station" | "part": validate the emitted YAML against the
-                     real StationConfig / Part model instead of running pytest.
+                     real StationDefinition / PartDefinition model instead of running pytest.
 - expect_cli      — structural check: the candidate's output/files must contain
                      this literal ``testerkit <subcommand>`` invocation.
 - manual          — True to skip in the automated harness (needs an external

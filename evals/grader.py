@@ -15,7 +15,7 @@ are runnable pytest tests, graded by RUNNING them:
 A few tasks aren't runnable tests at all (``requires_pytest=False``):
 
 - station/part scaffold tasks — the artifact is ``stations/*.yaml`` /
-  ``parts/*.yaml``, validated against the real ``StationConfig`` / ``Part``.
+  ``parts/*.yaml``, validated against the real ``StationDefinition`` / ``PartDefinition``.
 - CLI-answer tasks (``expect_cli``) — the candidate should answer with the
   right ``testerkit <subcommand>`` invocation, not prose. Checked structurally by
   grepping the candidate's response/files for the literal command.
@@ -187,17 +187,17 @@ def _yaml_dir_valid(project: Path, subdir: str, model_cls):
 
 
 def _station_yaml_valid(project: Path):
-    """Validate emitted ``stations/*.yaml`` against the real ``StationConfig``."""
-    from testerkit.models.station import StationConfig
+    """Validate emitted ``stations/*.yaml`` against the real ``StationDefinition``."""
+    from testerkit.models.station import StationDefinition
 
-    return _yaml_dir_valid(project, "stations", StationConfig)
+    return _yaml_dir_valid(project, "stations", StationDefinition)
 
 
 def _part_yaml_valid(project: Path):
-    """Validate emitted ``parts/*.yaml`` against the real ``Part`` model."""
-    from testerkit.models.part import Part
+    """Validate emitted ``parts/*.yaml`` against the real ``PartDefinition`` model."""
+    from testerkit.models.part import PartDefinition
 
-    return _yaml_dir_valid(project, "parts", Part)
+    return _yaml_dir_valid(project, "parts", PartDefinition)
 
 
 def _measurement_limit_valid(entry: dict) -> tuple:
