@@ -15,7 +15,7 @@ are runnable pytest tests, graded by RUNNING them:
 A few tasks aren't runnable tests at all (``requires_pytest=False``):
 
 - station/part scaffold tasks — the artifact is ``stations/*.yaml`` /
-  ``parts/*.yaml``, validated against the real ``StationDefinition`` / ``PartDefinition``.
+  ``parts/*.yaml``, loaded through ``store.load_station`` / ``load_part``.
 - CLI-answer tasks (``expect_cli``) — the candidate should answer with the
   right ``testerkit <subcommand>`` invocation, not prose. Checked structurally by
   grepping the candidate's response/files for the literal command.
@@ -164,22 +164,22 @@ def _negative(project: Path, task):
         shutil.rmtree(neg, ignore_errors=True)
 
 
-def _yaml_dir_valid(project: Path, subdir: str, model_cls):
-    """Validate every ``<subdir>/*.yaml`` against ``model_cls``.
+def _yaml_dir_valid(project: Path, subdir: str, loader):
+    """Validate every ``<subdir>/*.yaml`` through the store ``loader``.
+
+    The loader takes the file name as the id, as ``pytest`` does.
 
     Unlike sidecars (optional at every rung), a task that names
     ``validate_yaml="station"``/``"part"`` REQUIRES the artifact to exist —
     no files emitted is a hard failure, not "not applicable".
     """
-    import yaml
-
     files = sorted((project / subdir).glob("*.yaml")) if (project / subdir).is_dir() else []
     if not files:
         return False, [f"no {subdir}/*.yaml emitted"]
     ok, notes = True, []
     for f in files:
         try:
-            model_cls.model_validate(yaml.safe_load(f.read_text()) or {})
+            loader(f)
         except Exception as e:  # noqa: BLE001 — grader reports any validation failure
             ok = False
             notes.append(f"{subdir}/{f.name} invalid: {type(e).__name__}: {str(e).splitlines()[0]}")
@@ -187,17 +187,17 @@ def _yaml_dir_valid(project: Path, subdir: str, model_cls):
 
 
 def _station_yaml_valid(project: Path):
-    """Validate emitted ``stations/*.yaml`` against the real ``StationDefinition``."""
-    from testerkit.models.station import StationDefinition
+    """Validate emitted ``stations/*.yaml`` through ``store.load_station``."""
+    from testerkit.store import load_station
 
-    return _yaml_dir_valid(project, "stations", StationDefinition)
+    return _yaml_dir_valid(project, "stations", load_station)
 
 
 def _part_yaml_valid(project: Path):
-    """Validate emitted ``parts/*.yaml`` against the real ``PartDefinition`` model."""
-    from testerkit.models.part import PartDefinition
+    """Validate emitted ``parts/*.yaml`` through ``store.load_part``."""
+    from testerkit.store import load_part
 
-    return _yaml_dir_valid(project, "parts", PartDefinition)
+    return _yaml_dir_valid(project, "parts", load_part)
 
 
 def _measurement_limit_valid(entry: dict) -> tuple:

@@ -82,7 +82,9 @@ def main() -> int:
     # 3. a station YAML missing a required field must FAIL station validation
     bad_station = Path(tempfile.mkdtemp(prefix="eval_bad_station_"))
     (bad_station / "stations").mkdir()
-    (bad_station / "stations" / "bench_01.yaml").write_text("id: bench_01\n")  # missing `name`
+    (bad_station / "stations" / "bench_01.yaml").write_text(
+        "description: no name\n"
+    )  # missing `name`
     g = grade(bad_station, BY_ID["stations_scaffold_bench"])
     print(g.summary())
     if g.station_valid is not False:
@@ -94,7 +96,7 @@ def main() -> int:
     bad_part = Path(tempfile.mkdtemp(prefix="eval_bad_part_"))
     (bad_part / "parts").mkdir()
     (bad_part / "parts" / "buck_3v3.yaml").write_text(
-        "id: buck_3v3\nname: Demo\ncharacteristics:\n  rail_3v3:\n    pin: TP_VOUT\n"
+        "name: Demo\ncharacteristics:\n  rail_3v3:\n    pin: TP_VOUT\n"
     )
     g = grade(bad_part, BY_ID["parts_spec_buck"])
     print(g.summary())
