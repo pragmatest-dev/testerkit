@@ -129,6 +129,15 @@ class TestParamsAndSweeps:
     def test_different_names_pass(self):
         _step(params={"vin": 5}, sweeps=[{"load": [1, 2]}])
 
+    def test_same_key_in_two_sweep_layers_fails_naming_step_and_key(self):
+        msg = _fail(SequenceStep, STEP | {"sweeps": [{"vin": [1, 2]}, {"vin": [3, 4]}]})
+        assert "step 'rail'" in msg
+        assert "vin" in msg
+        assert "more than one sweep layer" in msg
+
+    def test_distinct_keys_across_sweep_layers_pass(self):
+        _step(sweeps=[{"vin": [1, 2]}, {"load": [3, 4]}])
+
     def test_sequence_level_sweep_of_a_declared_param_passes(self):
         SequenceConfig.model_validate(
             {"id": "s", "params": {"vin": 5.0}, "sweeps": [{"vin": [4.5, 5.0]}]}
