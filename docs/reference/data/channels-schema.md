@@ -1,20 +1,20 @@
 # Channel Storage Schema
 
-Each TesterKit channel produces one or more **Arrow IPC stream files** (`.arrow` extension). These are standard Apache Arrow IPC format files — DuckDB, pandas, Polars, and PyArrow all read them directly without TesterKit.
+Each TesterKit channel produces one or more **Arrow IPC stream files** (`.arrow` extension). These are standard Apache Arrow IPC format files — PyArrow reads them directly without TesterKit, and DuckDB, pandas, and Polars read the resulting Arrow table.
 
 ## File layout
 
 ```
 <data_dir>/channels/{date}/
 ├── {channel_id}_{session8}.arrow          # First segment for this channel + session
-├── {channel_id}_{session8}_001.arrow      # Rotation: written when segment reaches flush threshold
+├── {channel_id}_{session8}_001.arrow      # Rotation: written when the segment reaches the flush threshold or the idle timer fires
 ├── {channel_id}_{session8}_002.arrow      # Further rotations as data accumulates
 └── ...
 ```
 
 `{date}` is the UTC date of the first write to the channel (`YYYY-MM-DD`). `{session8}` is the first eight hex characters of the session UUID. Each channel gets its own file tree — two channels from the same session land in two separate files.
 
-**Segment rotation.** Instead of a single growing file, the store writes a new segment file each time the buffered sample count reaches the flush threshold. Closed segments are immediately readable by any Arrow-capable reader; the in-progress segment becomes readable once it is flushed and closed. This means a long-running session produces several numbered segments per channel; all are needed for a complete picture.
+**Segment rotation.** Instead of a single growing file, the store writes a new segment file each time the buffered sample count reaches the flush threshold, or `writer_flush_interval` seconds (default 1.0) after the first unflushed batch, whichever comes first. A slow channel therefore produces about one segment per second, not one per flush-threshold samples. Closed segments are immediately readable by any Arrow-capable reader; the in-progress segment becomes readable once it is flushed and closed. This means a long-running session produces several numbered segments per channel; all are needed for a complete picture.
 
 ## Arrow IPC format
 
@@ -30,10 +30,20 @@ print(table.schema)
 print(table.to_pandas())
 ```
 
-Or with DuckDB (reads multiple segments in one query):
+To query several segments with SQL, read them with PyArrow and register the table with DuckDB:
 
-```sql
-SELECT * FROM read_ipc_stream('data/channels/2026-06-01/psu.voltage_a1b2c3d4*.arrow');
+```python
+import glob
+import duckdb
+import pyarrow as pa
+import pyarrow.ipc as ipc
+
+paths = sorted(glob.glob("data/channels/2026-06-01/psu.voltage_a1b2c3d4*.arrow"))
+voltage = pa.concat_tables([ipc.open_stream(pa.OSFile(p, "rb")).read_all() for p in paths])
+
+con = duckdb.connect()
+con.register("voltage", voltage)
+print(con.sql("SELECT * FROM voltage ORDER BY received_at"))
 ```
 
 ## Common columns (all channel shapes)
@@ -44,7 +54,7 @@ Every channel file carries these columns regardless of value type:
 |--------|-----------|-------------|
 | `received_at` | `timestamp[us, UTC]` | When the system received the sample (always set; never null) |
 | `sampled_at` | `timestamp[us, UTC]` (nullable) | When the instrument captured the value at the source. Null if the driver does not provide a hardware timestamp |
-| `source_method` | `utf8` | How the sample was captured — typically the driver method name (e.g. `"measure"`, `"get_waveform"`) |
+| `source_method` | `utf8` | How the sample was captured — the driver method name for instrument reads observed by the harness (e.g. `"measure"`, `"get_waveform"`); `"observe"` for `Context.observe`; `"stream"` for `testerkit.channels.write` and `stream` |
 | `session_id` | `utf8` | Session UUID — groups all channels captured in one session (a session can exist with no run) |
 | `sample_offset` | `int64` | Monotonically increasing per-`(channel, session)` position. Use `(session_id, sample_offset)` to deduplicate when stitching live and at-rest data |
 
@@ -115,15 +125,20 @@ print(meta[b"testerkit.channel_descriptor"])  # JSON blob with channel identity
 
 ## Querying across sessions
 
-To query all segments for a channel across sessions, glob all matching files and concatenate:
+To query all segments for a channel across sessions, glob all matching files and concatenate. The pattern `psu.voltage_*.arrow` also matches other channels that share the prefix, such as `psu.voltage_setpoint_*`; the regular expression in the example keeps only `psu.voltage` segments (`{session8}` followed by an optional `_NNN` rotation suffix):
 
 ```python
+import re
 import pyarrow as pa
 import pyarrow.ipc as ipc
 from pathlib import Path
 
+segment = re.compile(r"psu\.voltage_[0-9a-f]{8}(_\d{3})?\.arrow")
+
 tables = []
 for seg in sorted(Path("data/channels").glob("*/psu.voltage_*.arrow")):
+    if not segment.fullmatch(seg.name):
+        continue  # e.g. psu.voltage_setpoint_*
     try:
         tables.append(ipc.open_stream(pa.OSFile(str(seg), "rb")).read_all())
     except pa.ArrowInvalid:
@@ -132,11 +147,14 @@ if tables:
     result = pa.concat_tables(tables, promote_options="permissive")
 ```
 
-The same glob works in DuckDB:
+Register the concatenated table with DuckDB to query it with SQL:
 
-```sql
-SELECT * FROM read_ipc_stream('data/channels/*/psu.voltage_*.arrow')
-ORDER BY received_at;
+```python
+import duckdb
+
+con = duckdb.connect()
+con.register("voltage", result)
+print(con.sql("SELECT * FROM voltage ORDER BY received_at"))
 ```
 
 ## See also
