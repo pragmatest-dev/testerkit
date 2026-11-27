@@ -51,12 +51,12 @@ jobs:
           uv run testerkit init smoke_project --starter --no-git --name smoke_test
           test -f /tmp/smoke_project/testerkit.yaml
           test -f /tmp/smoke_project/tests/test_example.py
-          test -f /tmp/smoke_project/stations/starter_station.yaml
+          test -f /tmp/smoke_project/stations/starter.yaml
       - name: "Smoke: pytest with mock instruments"
         run: |
           cd /tmp/smoke_project
           uv run --project ${{ github.workspace }} pytest tests/ -q \
-            --station=starter_station \
+            --station=starter \
             --mock-instruments --uut-serial=SMOKE001
       - name: "Smoke: testerkit runs"
         run: |
@@ -96,7 +96,7 @@ jobs:
           if [ -f /tmp/upgrade_project/tests/test_example.py ]; then
             cd /tmp/upgrade_project
             uv run --project ${{ github.workspace }} pytest tests/ -q \
-              --station=starter_station \
+              --station=starter \
               --mock-instruments --uut-serial=UPGRADE001 || true
           fi
           git restore uv.lock
