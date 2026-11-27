@@ -47,7 +47,7 @@ from testerkit.execution._state import (
     reset_current_vector,
     resolve_session_id,
 )
-from testerkit.execution.run_scope import _auto_traceability
+from testerkit.execution.run_scope import _auto_traceability, _resolve_measurement_limit
 from testerkit.execution.vectors import Vector, expand_vectors
 from testerkit.execution.verify import _perform_measure, _perform_verify
 from testerkit.models.test_config import Limit, MeasurementLimitConfig, PromptConfig, RetryConfig
@@ -1076,7 +1076,18 @@ class Context:
                     samples = 10 if limit.tolerance < 0.05 else 5
         """
         if self._harness is None:
-            return None
+            # pytest runs: the resolver ``verify`` uses (marker / sidecar /
+            # profile limits, then the part spec).
+            return _resolve_measurement_limit(
+                name,
+                inline_any=False,
+                low=None,
+                high=None,
+                nominal=None,
+                comparator=None,
+                limit=None,
+                unit=None,
+            )
         return self._harness._resolve_limit(name)
 
     def measure(
