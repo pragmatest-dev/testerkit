@@ -67,9 +67,9 @@ def test_serial_stamp(self, context, verify):
 |-------------------|----------------------------|--------------------------|
 | `context.run`     | `TestRun \| None`          | (no fixture — read here) |
 | `context.station` | `StationDefinition \| None`    | `station_config`         |
-| `context.part` | `Part \| None`   | `part`        |
+| `context.part`    | `PartDefinition \| None`  | `part`                   |
 
-Each returns `None` when the corresponding tier is absent. Bringup tests (no `stations/` YAML) get `context.station is None`; tests that don't load a part get `context.part is None`. Guard with `if context.station:` before reaching for fields, or take the typed fixture (`station_config`) when the test only runs with a station present — pytest will skip it otherwise.
+Each returns `None` when the corresponding tier is absent. Bringup tests (no `stations/` YAML) get `context.station is None`; tests that don't load a part get `context.part is None`. Guard with `if context.station:` before reaching for fields, or take the typed fixture (`station_config`), which also returns `None` when no station is loaded. With `--station` passed explicitly and no matching file, it warns first.
 
 See [Stations](../../concepts/configuration/stations.md) and [Parts](../../concepts/configuration/parts.md) for the underlying entities.
 
@@ -145,14 +145,15 @@ See [Limits](limits.md) for limit resolution order and [Spec-driven testing](spe
 
 ## Iterate active fixture connections
 
-To take the same measurement on every rail, iterate `context.connections` (after declaring `@pytest.mark.testerkit_characteristics([...])` or `@pytest.mark.testerkit_connections(...)`). Each step of the loop closes the switch matrix to that connection's pin, so the same `dmm.measure_dc_voltage()` call lands on a different rail every time around — and the platform stamps the row with the connection's `uut_pin` and the matching characteristic id automatically. (What a fixture connection is: see [Fixtures](../../concepts/configuration/fixtures.md).)
+To take the same measurement on every rail, iterate `context.connections` (after declaring `@pytest.mark.testerkit_characteristics([...])` or `@pytest.mark.testerkit_connections(...)`). Each step of the loop closes the switch matrix to that connection's pin, so the same `dmm.measure_dc_voltage()` call lands on a different rail every time around — and the platform stamps the row with the connection's `uut_pin`, `fixture_connection`, `instrument_role` and `instrument_channel` automatically. The row's `characteristic` comes from the limit for that measurement name, which takes the loop's active characteristic when the limit entry names none. (What a fixture connection is: see [Fixtures](../../concepts/configuration/fixtures.md).)
 
 ```python
 @pytest.mark.testerkit_characteristics(["rail_3v3", "rail_5v"])
+@pytest.mark.testerkit_limits(voltage={"tolerance_pct": 2.0})
 def test_all_rails(self, context, dmm, verify):
     for conn in context.connections:
         # Switch matrix is now routed to conn.uut_pin; verify stamps the row
-        # with uut_pin + the matching characteristic automatically.
+        # with uut_pin, and the voltage limit takes this rail's characteristic.
         verify("voltage", dmm.measure_dc_voltage())
 ```
 

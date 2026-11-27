@@ -25,6 +25,9 @@ instruments:
 | Field | Required | Description |
 |-------|----------|-------------|
 | `name` | Yes | Display name |
+| `station_type` | No | Name of the station-type file this station implements; the session checks that the station's instruments cover the type's required roles |
+| `hostname` | No | Hostname of the bench machine; on a matching machine the station is selected without `--station` |
+| `instruments` | No | Instrument roles for this station; see [Instrument Fields](#instrument-fields) |
 | `location` | No | Physical location |
 | `timezone` | No | Standard IANA zone name of the station's site (`Region/City`), for example `America/Los_Angeles`. It decides each run's [station day](../../reference/operator-ui/measurements.md#station-days). See [Setting the station's time zone](#setting-the-stations-time-zone) |
 | `description` | No | Description |
@@ -44,9 +47,7 @@ timezone: America/Los_Angeles
 - **Bad name.** pytest stops before any test runs with a usage error that contains the validation message:
 
   ```
-  ERROR: Failed to load station config stations/bench_1.yaml: 1 validation error for StationDefinition
-  timezone
-    Value error, timezone 'america/los_angeles' is not a known IANA zone name
+  ERROR: stations/bench_1.yaml: timezone: Value error, timezone 'america/los_angeles' is not a known IANA zone name
   ```
 
 - **Daylight saving.** TesterKit works out the offset from the zone at each run's start time, so `America/Los_Angeles` follows daylight saving with no YAML change. Fixed-offset names (`Etc/GMT+8`, `EST`) are accepted but do not follow daylight saving. Use a `Region/City` name.
@@ -321,7 +322,7 @@ To validate a station file before a run, point pytest at it — a bad config fai
 pytest --collect-only --station=stations/bench_1.yaml
 ```
 
-A missing required field or a type mismatch raises a `pydantic.ValidationError` before any test is collected.
+A missing required field or a type mismatch stops pytest with a usage error before any test is collected. The message names the file, the field, and the problem: `stations/bench_1.yaml: name: Field required`.
 
 ## Shared Instruments (Multi-UUT)
 

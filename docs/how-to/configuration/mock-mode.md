@@ -282,10 +282,10 @@ When a station instrument is mocked, TesterKit substitutes a stand-in object wit
 
 What still runs:
 
-- **Calibration check.** Runs unconditionally. If the instrument's asset file (`assets/<id>.yaml`) has a `calibration:` block with an expired or near-due date, the warning appears whether the instrument is real or mocked.
+- **Calibration check.** Runs unconditionally. If the instrument's asset file (`assets/<role>.yaml`, named after the station role, for example `assets/dmm.yaml`) has a `calibration:` block with an expired or near-due date, the warning appears whether the instrument is real or mocked.
 - **`test_phase` auto-demotion to `"development"`.** Any mocked instrument (session-wide or per-instrument) demotes the run's `test_phase` regardless of what `--test-phase=` requested. Dashboards and queries can filter mock data out of production yield by `WHERE test_phase = 'production'`.
 
-When the station entry references an instrument-asset file (`assets/<id>.yaml`), the stand-in carries the asset's identity fields (`manufacturer` / `model` / `serial` / `firmware`) so traceability rows still show meaningful values.
+The station entry has no field that points at an asset file; the asset is matched by role name. When `assets/<role>.yaml` exists, the stand-in carries the asset's identity fields (`manufacturer` / `model` / `serial` / `firmware`) so traceability rows still show meaningful values. An asset file under any other name is ignored.
 
 ## Best practices
 

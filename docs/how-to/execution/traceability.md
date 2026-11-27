@@ -39,14 +39,15 @@ Every measurement row also carries the run's context fields — `uut_serial_numb
 
 ### Automatic (via `verify` with fixture connections)
 
-When your test uses `context.connections` or declares `@pytest.mark.testerkit_characteristics`, `verify` stamps `uut_pin` and `characteristic` automatically from the active connection.
+When your test uses `context.connections` or declares `@pytest.mark.testerkit_characteristics`, `verify` stamps `uut_pin`, `fixture_connection`, `instrument_role` and `instrument_channel` from the active connection. `characteristic` comes from the limit for the measurement name, which takes the loop's active characteristic. `verify` needs a `limits:` entry for that name (here a `testerkit_limits` marker) or it raises `MissingLimitError`.
 
 ```python
 @pytest.mark.testerkit_characteristics(["rail_3v3", "rail_5v"])
+@pytest.mark.testerkit_limits(voltage={"tolerance_pct": 2.0})
 def test_all_rails(self, context, dmm, verify):
     for conn in context.connections:
         verify("voltage", dmm.measure_dc_voltage())
-        # uut_pin and characteristic are stamped from conn
+        # uut_pin is stamped from conn; characteristic from the voltage limit
 ```
 
 ### How `uut_pin` and `instrument_role` are stamped
@@ -234,7 +235,7 @@ flowchart LR
     meas -- uut_pin --> pin
     meas -- fixture_connection --> fix
     meas -- instrument_role --> sta
-    sta -- resource_name --> res
+    sta -- resource --> res
 
     inputs["inputs lane\n(configure())"]
     outputs["outputs lane\n(observe())"]
