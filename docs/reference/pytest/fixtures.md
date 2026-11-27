@@ -207,7 +207,7 @@ Returns a `Context` exposing the run / UUT / station / vector state for the acti
 | `context.last(key, default=None)` | `Any` | Prior iteration's value for `key`. |
 | `context.observe(key, value)` | `None` | Record a free-form observation. |
 | `context.observations` | `dict` | All recorded observations. |
-| `context.part` | `Part \| None` | Active part definition (= `part` fixture). |
+| `context.part` | `PartDefinition \| None` | Active part definition (= `part` fixture). |
 | `context.station` | `StationDefinition \| None` | Active station config (= `station_config` fixture). |
 | `context.run` | `TestRun \| None` | The current `TestRun`. |
 | `context.limits` | `LimitsView` | Read-only view of the active limits. |
