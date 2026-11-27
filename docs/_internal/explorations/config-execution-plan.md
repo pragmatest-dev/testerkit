@@ -1765,6 +1765,24 @@ arguments; the station is chosen by rule and announced.
 After this phase: limits come from a part file; the part is chosen by one
 input; names and units are checked at load.
 
+### L1-9 · Phase-L1 review fixes — sonnet
+- **Goal:** L1 reviews 2026-11-27 (`.tmp/config-build/review-L1-quality.md`, the L1 page audit in the progress log, `review-L1-conformance.md` when done); Y46, Y63, Y64, Y78, Y96, Y105, Y143.
+- **Code — each with a test that fails before the fix:**
+  1. `testerkit station init` writes the current station format (`name`, `instruments: {role: {type, definition, resource_name, …}}`, no `id:` / `station:` / `resources:`) so the file loads; L6-10 still replaces the command with `station setup`.
+  2. Station edit page keeps a `base:` child sparse (save only what the child file itself holds — never write inherited roles or empty `location`/`description`) and keeps `hostname` / `timezone`.
+  3. `sites:` fixtures keep `stations:` through the per-site flatten, so the wiring check runs for every site.
+  4. An error in a base file names the base file and its field path (not the child); `testerkit station list` lists every good station and shows broken files as problems (Y143), exit 0 unless asked to be strict.
+  5. `--station` / `default_station` naming no file is an error naming the value and the available stations (Y96: an explicit choice that matches nothing never falls back to "none").
+  6. The `stations:` wiring check runs once at session start and stops the run with one usage error (not one traceback per test).
+  7. Station selection runs once per session and is stashed (one implementation; hooks, plugin and fixtures read the stash).
+  8. The base-chain walk for the wiring check reads the station file's own folder (not the cwd project), so `--station <path>` into another project works.
+  9. A `base:` cycle of any length is a `ConfigError` naming the chain (no "depth exceeds 5" `ValueError`).
+  10. Hostname match uses loaded definitions (no raw-YAML `id:` read); a `hostname:` on a base file selects the child that inherits it only if exactly one does — otherwise the base itself is not a selectable station unless it is a complete definition. If this rule needs a choice beyond that, STOP.
+  11. Remove the dead `yaml_overrides` parameter/branches (observer, observers, pymeasure channel map) left by L1-1.
+  12. Station validator hint uses the dotted driver form `load_driver_class` accepts.
+- **Text:** shipped AI files (`templates/project-instructions.md`, `testerkit-profiles`, `testerkit-datasheets` skills), `examples/07-profiles/pytest.ini`, `examples/06-station-catalog/README.md`, `cli/project.py` factory help + next step, `release.yml` upgrade comment — current keys and true statements.
+- **Docs (each page then re-audited):** the L1 page-audit criticals and warnings (tutorial 07 `station init` text after code fix 1 and asset files named by role; tutorial 13 stations check (true after fix 3); reference/configuration sidecar `retry: on:` quoted, `default_*` fallback; concepts/stations check timing (after fix 6); mock-mode: only the session-wide mock setting demotes the phase; configuring-stations: no part_id/part_family check; operator-ui/stations save behaviour (after fix 2) and the New-page role rule; examples/README profiles restrict, not select) plus the suggestions.
+
 ### L2-1 · Part definition keys — sonnet
 - **Goal:** Y114 (`designator`, `type`), Y103 (no `name:` inside a dict entry),
   Y87 / Y31 (`part_number` falls back to the file name), Y66 (natural key).
