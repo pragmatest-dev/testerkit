@@ -1114,9 +1114,9 @@ def create_fixture(
     return store_create_fixture(fixture_id, name, part_id, part_revision, description)
 
 
-def save_fixture(_fixture_id: str, fixture_data: dict, connections_data: dict) -> None:
-    """Save fixture configuration to YAML file."""
-    fixture_dict = {**fixture_data, "connections": connections_data}
+def save_fixture(fixture_id: str, fixture_data: dict, connections_data: dict) -> None:
+    """Save fixture configuration to YAML file (``fixture_id`` = the file name)."""
+    fixture_dict = {**fixture_data, "id": fixture_id, "connections": connections_data}
     fixture = FixtureDefinition.model_validate(fixture_dict)
     store_save_fixture(fixture)
 

@@ -342,8 +342,8 @@ class DesignerState:
 
     def to_fixture_yaml(self) -> dict:
         """Serialize to FixtureDefinition YAML format."""
+        # No ``id`` key: the file name is the id (N-2); ``save_fixture`` supplies it.
         fixture = {
-            "id": self.fixture_id,
             "name": self.fixture_id.replace("_", " ").replace("-", " ").title(),
         }
         if self.part_id:
