@@ -55,11 +55,12 @@ instrument you want config-driven values for:
 
 ```yaml
 # stations/bench_01.yaml
+name: Bench 01
 instruments:
   dmm:
     type: dmm
     driver: drivers.DMM
-    resource: TCPIP::192.168.1.102::INSTR
+    resource_name: TCPIP::192.168.1.102::INSTR
     mock_config:
       measure_dc_voltage: 3.3
       measure_dc_current: 0.042

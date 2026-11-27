@@ -72,7 +72,13 @@ testerkit station init          # interactive: discovers, then prompts for a rol
 ```
 
 `testerkit discover` is read-only. `testerkit station init` walks each discovered
-instrument, asks for a role, and writes `stations/<id>.yaml` for you.
+instrument, asks for a role, and writes `stations/<id>.yaml` (each role has
+`type` = the role you typed, `resource_name`, and `driver` when you gave one) plus
+one asset file per instrument, `assets/<role>_<serial>.yaml`. An asset attaches
+to a role only when the file is named after the role: rename it to
+`assets/<role>.yaml` and delete its `id:` line. `init` writes no `mock_config:`;
+add it before a `--mock-instruments` run needs values. The new file is a second
+station definition, so pass `--station <id>` afterwards.
 
 ## 4. Wire pins to instruments — a fixture (only past one bench/one DUT)
 
@@ -127,9 +133,10 @@ header says which rule chose it:
 station:  bench_01   (--station)
 ```
 
-`base: <other_station_id>` builds a variant: same-named roles replace the
-inherited role whole, new names add, `name: null` removes. A base file counts
-as a station definition, so a base plus a variant needs a selector.
+`base: <other_station_id>` builds a different design on another: same-named
+roles replace the inherited role whole, new names add, `<role>: null` removes.
+A second physical bench of the same design is not a `base:` file. A base file
+counts as a station definition, so a base plus a variant needs a selector.
 
 MCP equivalent (agent writing on the user's behalf) — call the schema before
 any save:
@@ -140,6 +147,15 @@ testerkit_project(action="save", type="station", id="bench_01", content={...}, p
 ```
 
 ## Gotchas
+
+- `--station <id>` or `default_station:` naming a file that does not exist stops
+  the run: `--station 'nope' matches no station definition (found: ...)`. It
+  never falls back to the only station.
+- A fixture's or profile's `stations:` list is checked once at session start; a
+  station outside it stops the run with one error naming the list.
+- `testerkit station list` prints a file that fails to load as a `problem`
+  line and still exits 0; a run that does not name its station loads every
+  station file for the `hostname:` match, so one broken file stops it.
 
 - Several station files and nothing selects one → the run stops before any
   test: `station: 2 station definitions found (a, b) and nothing selects one`.

@@ -136,5 +136,5 @@ Read the docs:
 testerkit docs show how-to/execution/profiles
 ```
 Sibling skills: `testerkit-tests` (sidecar layer, verb choice), `testerkit-mocks`
-(per-test mock cascade), `testerkit-stations` (station types), `testerkit-sites`
+(per-test mock cascade), `testerkit-stations` (station definitions), `testerkit-sites`
 (multi-site execution).
