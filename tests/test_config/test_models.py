@@ -5,12 +5,7 @@ from pydantic import ValidationError
 
 from testerkit.models.capability import Capability, Condition, Control, RangeSpec, Signal
 from testerkit.models.enums import Comparator, Direction, MeasurementFunction
-from testerkit.models.station import (
-    InstrumentConfig,
-    StationDefinition,
-    StationInstrumentConfig,
-    StationType,
-)
+from testerkit.models.station import StationDefinition, StationInstrumentConfig
 from testerkit.models.test_config import (
     FixtureConnection,
     FixtureDefinition,
@@ -149,42 +144,6 @@ class TestStationRoleKeys:
             StationDefinition.model_validate(
                 {"id": "bench", "name": "Bench", "supported_phases": ["production"]}
             )
-
-
-class TestInstrumentConfig:
-    def test_instrument_config_minimal(self):
-        config = InstrumentConfig(type="dmm", driver="pyvisa")
-        assert config.type == "dmm"
-        assert config.driver == "pyvisa"
-        assert config.resource is None
-        assert config.settings == {}
-
-    def test_instrument_config_with_settings(self):
-        config = InstrumentConfig(
-            type="dmm",
-            driver="pyvisa",
-            resource="TCPIP::192.168.1.100::INSTR",
-            settings={"nplc": 1, "auto_range": True},
-        )
-        assert config.resource == "TCPIP::192.168.1.100::INSTR"
-        assert config.settings["nplc"] == 1
-
-
-class TestStationType:
-    def test_station_type(self):
-        station_type = StationType(
-            id="universal_bench",
-            description="Universal test bench",
-            instruments={
-                "dmm": InstrumentConfig(type="dmm", driver="pyvisa"),
-                "psu": InstrumentConfig(type="power_supply", driver="pyvisa"),
-            },
-            capabilities=["functional", "parametric"],
-        )
-        assert station_type.id == "universal_bench"
-        assert "dmm" in station_type.instruments
-        assert "psu" in station_type.instruments
-        assert "functional" in station_type.capabilities
 
 
 class TestFixtureConfig:

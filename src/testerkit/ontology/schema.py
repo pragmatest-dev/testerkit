@@ -59,7 +59,6 @@ class VerbKind(StrEnum):
     # Execution semantics
     TESTS = "tests"  # TestRun tests UUT
     RUNS_ON = "runs_on"  # TestRun runs_on Station
-    VALIDATES_AGAINST = "validates_against"  # StationDefinition validates_against StationType
 
     # Event semantics
     EMITS = "emits"  # Entity emits Event

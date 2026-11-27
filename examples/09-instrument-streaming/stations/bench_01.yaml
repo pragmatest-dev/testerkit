@@ -1,5 +1,4 @@
 name: Bench 01 (streaming demo)
-station_type: bench
 description: Single-DMM bench used to demo continuous streaming + live UI.
 instruments:
   dmm:

@@ -360,24 +360,6 @@ class DesignerState:
 
         return {"fixture": fixture, "connections": connections}
 
-    def to_station_type_yaml(self) -> dict:
-        """Serialize to StationType YAML format."""
-        station_type = {
-            "id": self.system_id,
-            "description": f"Station type for {self.part_id or 'system'}",
-            "instruments": {},
-        }
-
-        for role, inst in self.instruments.items():
-            inst_config: dict[str, str] = {}
-            if inst.get("type"):
-                inst_config["type"] = inst["type"]
-            if inst.get("driver"):
-                inst_config["driver"] = inst["driver"]
-            station_type["instruments"][role] = inst_config
-
-        return {"station_type": station_type}
-
     def to_part_pins_patch(self) -> dict:
         """Generate pin updates for part spec YAML."""
         pins = {}

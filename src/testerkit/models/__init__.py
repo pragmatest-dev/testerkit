@@ -10,7 +10,7 @@ Each submodule defines one schema family:
 * :mod:`testerkit.models.part`           — part + characteristic + pin schemas
 * :mod:`testerkit.models.part_manifest`  — per-part workflow manifest
 * :mod:`testerkit.models.project`           — ``testerkit.yaml`` + profile schema
-* :mod:`testerkit.models.station`           — station deployment + station-type template
+* :mod:`testerkit.models.station`           — station definitions
 * :mod:`testerkit.models.test_config`       — sidecar test config + fixture schema
 
 Import directly from the submodule that owns the type. There is no

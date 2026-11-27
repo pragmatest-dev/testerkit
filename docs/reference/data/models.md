@@ -336,34 +336,12 @@ Schema for stations/*.yaml files — all fields at root.
 |---|---|---|
 | `id` | `str` | *required* |
 | `name` | `str` | *required* |
-| `station_type` | `str \| None` | `None` |
+| `base` | `str \| None` | `None` |
 | `hostname` | `str \| None` | `None` |
 | `location` | `str \| None` | `None` |
 | `timezone` | `str \| None` | `None` |
 | `description` | `str \| None` | `None` |
 | `instruments` | `dict[str, StationInstrumentConfig]` | `{}` |
-
-#### `InstrumentConfig` {#model-instrumentconfig}
-
-Configuration for a single instrument in a :class:`StationType` template.
-
-| Field | Type | Default |
-|---|---|---|
-| `type` | `str` | *required* |
-| `driver` | `str` | *required* |
-| `resource` | `str \| None` | `None` |
-| `settings` | `dict` | `{}` |
-
-#### `StationType` {#model-stationtype}
-
-Abstract station-type template (``stations/types/*.yaml``).
-
-| Field | Type | Default |
-|---|---|---|
-| `id` | `str` | *required* |
-| `description` | `str` | *required* |
-| `instruments` | `dict[str, InstrumentConfig]` | *required* |
-| `capabilities` | `list[str]` | `[]` |
 
 ### Part — `testerkit.models.part`
 

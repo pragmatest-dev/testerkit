@@ -154,7 +154,6 @@ def _require_fixture_and_instruments(
 def _build_run_metadata(request: pytest.FixtureRequest) -> dict[str, Any]:
     """Pytest adapter — read session fixtures + CLI options, delegate to runner-neutral builder."""
     from testerkit.execution.profiles import validate_phase_wiring
-    from testerkit.store import load_station_type
 
     requested_phase = request.config.getoption("--test-phase") or os.environ.get(
         "TESTERKIT_TEST_PHASE"
@@ -163,20 +162,12 @@ def _build_run_metadata(request: pytest.FixtureRequest) -> dict[str, Any]:
     fixture_config = _safe_get_session_fixture(request, "fixture_config")
     profile = get_active_profile()
 
-    # Cross-check phase wiring (Step 5). Loads the StationType template
-    # if the active station declares one; runs the four checks; raises
-    # pytest.UsageError on mismatch.
-    station_type_template = None
-    if station_config is not None and station_config.station_type:
-        station_type_template = load_station_type(
-            station_config.station_type, project_root=request.config.rootpath
-        )
+    # Cross-check phase wiring (Step 5); raises pytest.UsageError on mismatch.
     with _profile_errors_as_usage():
         validate_phase_wiring(
             profile=profile,
             station_config=station_config,
             fixture_config=fixture_config,
-            station_type_template=station_type_template,
         )
 
     return build_run_metadata(

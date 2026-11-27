@@ -50,7 +50,6 @@ THICK_VERBS = {
     VerbKind.RUNS_ON,
     VerbKind.INSTANCE_OF,
     VerbKind.INSTANTIATED_AS,
-    VerbKind.VALIDATES_AGAINST,
     VerbKind.RESOLVES_TO,
     VerbKind.DERIVES_FROM,
 }
@@ -348,7 +347,6 @@ VERB_CATEGORIES = {
     # Execution + derivation semantics.
     VerbKind.TESTS: "semantic",
     VerbKind.RUNS_ON: "semantic",
-    VerbKind.VALIDATES_AGAINST: "semantic",
     VerbKind.RESOLVES_TO: "semantic",
     VerbKind.DERIVES_FROM: "semantic",
     # Event semantics.

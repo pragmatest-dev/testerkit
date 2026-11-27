@@ -80,8 +80,6 @@ def designer_page(part: str = "", station: str = "", fixture: str = ""):
             _rebuild_chart(state, containers["chart"], drawer, rebuild)
         if "connections" in containers:
             _rebuild_connections_tab(state, containers["connections"], drawer, rebuild)
-        if "station_type" in containers:
-            _rebuild_station_type_tab(state, containers["station_type"])
         if "yaml" in containers:
             _rebuild_yaml_tab(state, containers["yaml"])
         if "status" in containers:
@@ -192,14 +190,11 @@ def designer_page(part: str = "", station: str = "", fixture: str = ""):
         with ui.card().classes("w-full"):
             with ui.tabs().classes("w-full") as tabs:
                 conn_tab = ui.tab("Connections", icon="cable")
-                st_tab = ui.tab("Station Type", icon="dns")
                 yaml_tab = ui.tab("YAML Preview", icon="code")
 
             with ui.tab_panels(tabs, value=conn_tab).classes("w-full"):
                 with ui.tab_panel(conn_tab):
                     containers["connections"] = ui.column().classes("w-full")
-                with ui.tab_panel(st_tab):
-                    containers["station_type"] = ui.column().classes("w-full")
                 with ui.tab_panel(yaml_tab):
                     containers["yaml"] = ui.column().classes("w-full")
 
@@ -445,19 +440,6 @@ def _rebuild_connections_tab(state, container, drawer, rebuild) -> None:
             row_key="point",
             on_row_click=lambda r: show_connection_properties(r["point"], state, drawer, rebuild),
         )
-
-
-def _rebuild_station_type_tab(state, container) -> None:
-    """Rebuild the station type preview."""
-    container.clear()
-    with container:
-        if not state.instruments:
-            ui.label("No instruments added yet.").classes("text-slate-400 text-sm py-4")
-            return
-
-        data = state.to_station_type_yaml()
-        yaml_str = dump_yaml(data)
-        ui.code(yaml_str, language="yaml").classes("w-full")
 
 
 def _rebuild_yaml_tab(state, container) -> None:

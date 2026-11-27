@@ -129,12 +129,11 @@ class TestOneFileWalkPerKind:
         result = CliRunner().invoke(validate, [])
 
         assert result.exit_code == 0, result.output
-        assert "stations/types" not in result.output
 
-    def test_a_station_type_file_is_not_a_station(self, tmp_path):
-        types = _write(tmp_path, "stations/types/bench.yaml", "id: bench\n")
+    def test_a_file_in_a_stations_subfolder_named_types_is_a_station(self, tmp_path):
+        types = _write(tmp_path, "stations/types/bench.yaml", "name: bench\n")
 
-        assert detect_file_type(types, project_root=tmp_path) is None
+        assert detect_file_type(types, project_root=tmp_path) == "station"
 
     def test_a_pytest_fixtures_folder_outside_a_project_is_not_a_fixture(self, tmp_path):
         spec = _write(tmp_path, "tests/fixtures/specs/x.yaml", "name: x\n")
@@ -191,14 +190,12 @@ class TestOneFileWalkPerKind:
 
     def test_validate_of_a_folder_skips_files_the_loaders_skip(self, tmp_path, monkeypatch):
         _write(tmp_path, "stations/bench.yaml", "name: bench\n")
-        _write(tmp_path, "stations/types/bench.yaml", "id: bench\n")
         _write(tmp_path, "parts/p/manifest.yaml", "anything: 1\n")
         _write(tmp_path, "parts/_draft.yaml", "anything: 1\n")
         monkeypatch.chdir(tmp_path)
 
         result = CliRunner().invoke(validate, ["."])
 
-        assert "types" not in result.output
         assert "manifest" not in result.output
         assert "_draft" not in result.output
 

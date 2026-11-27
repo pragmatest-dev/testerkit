@@ -321,48 +321,17 @@ def validate_phase_wiring(
     profile: ProfileConfig | None,
     station_config: Any | None,
     fixture_config: Any | None,
-    station_type_template: Any | None,
 ) -> None:
     """Cross-check the resolved phase wiring at session start.
 
-    Each failure raises :class:`ProfileError`; the pytest hook wraps
-    that as ``pytest.UsageError``. Runs four checks in order:
-
-    1. **Station compliance.** If the active station declares
-       ``station_type`` AND its template is loaded
-       (``station_type_template``), every role the type requires must
-       exist on the station with a matching ``type:`` value. Uses
-       :func:`testerkit.models.station.validate_station_against_type`.
-    2. **Profile → station type.** If profile declares
-       ``station_type``, the active station's ``station_type`` must
-       match.
-    3. **Profile → fixture compatibility.** If profile declares
-       ``station_type`` AND active fixture has non-empty
-       ``station_types: [...]``, the profile's type must appear in
-       that list.
-    4. **CLI fixture override + profile fixture conflict.** Logged as
-       a warning by :func:`find_fixture_file` already; this function
-       leaves it alone.
+    Failure raises :class:`ProfileError`; the pytest hook wraps that as
+    ``pytest.UsageError``. If the profile declares ``station_type`` AND the
+    active fixture has a non-empty ``station_types: [...]``, the profile's
+    type must appear in that list.
 
     No-op when the relevant fields aren't set — additive schema
     behaves transparently for projects that haven't tagged anything.
     """
-    from testerkit.models.station import validate_station_against_type
-
-    # 1. Compliance — station's declared instruments cover the type.
-    if (
-        station_config is not None
-        and station_type_template is not None
-        and station_config.station_type
-    ):
-        mismatches = validate_station_against_type(station_config, station_type_template)
-        if mismatches:
-            details = "\n  - ".join(mismatches)
-            raise ProfileError(
-                f"Station {station_config.id!r} does not comport with "
-                f"station_type {station_type_template.id!r}:\n  - {details}"
-            )
-
     if profile is None:
         return
 
@@ -370,15 +339,6 @@ def validate_phase_wiring(
     if profile_station_type is None:
         return
 
-    # 2. Profile → station type.
-    if station_config is not None and station_config.station_type != profile_station_type:
-        raise ProfileError(
-            f"Profile requires station_type={profile_station_type!r}; "
-            f"active station {station_config.id!r} has "
-            f"station_type={station_config.station_type!r}."
-        )
-
-    # 3. Profile → fixture compatibility.
     if fixture_config is not None and fixture_config.station_types:
         if profile_station_type not in fixture_config.station_types:
             raise ProfileError(

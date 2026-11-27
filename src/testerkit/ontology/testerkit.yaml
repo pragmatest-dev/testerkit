@@ -25,7 +25,7 @@
 #     bundles            SignalGroup bundles BusSignal (bus members).
 #     parameterized_by   Capability parameterized_by Signal/Condition/Control/
 #                        Attribute/SpecBand (its measurable dimensions).
-#     equips             StationDefinition/StationType equips instruments.
+#     equips             StationDefinition equips instruments.
 #     offers             InstrumentDefinition offers channels/attributes/
 #                        capabilities (what a make/model can do).
 #     identifies         Asset/Record identifies via InstrumentInfo.
@@ -62,7 +62,6 @@
 #   Execution semantics —
 #     tests              TestRun tests UUT (the subject of testing).
 #     runs_on            TestRun runs_on Station (the bench).
-#     validates_against  Load-time contract check (StationDefinition vs StationType).
 #
 #   Event semantics —
 #     emits              Entity emits Event during its lifecycle.
@@ -131,7 +130,7 @@ concepts:
     relationships:
       - { kind: inherits_from,     target: test_entry }
       - { kind: extends,           target: profile_config }   # ProfileConfig.extends
-      - { kind: references,        target: station_type }     # station_type binding
+      - { kind: references,        target: station_config }   # station_type binding
       - { kind: references,        target: fixture_config }   # fixture binding
 
   - id: multi_site_config
@@ -256,16 +255,14 @@ concepts:
   - id: station_config
     category: definition
     summary: >
-      Concrete bench deployment. Names a station_type for contract
-      validation; hostname enables session-start auto-match against
+      Concrete bench deployment, optionally building on another station
+      definition with base:; hostname enables session-start auto-match against
       socket.gethostname().
     model: testerkit.models.station.StationDefinition
     authored_at: stations/*.yaml
     docs: docs/concepts/configuration/stations.md
     relationships:
       - { kind: equips,  target: station_instrument_config }
-      - { kind: references,         target: station_type }
-      - { kind: validates_against,  target: station_type }   # role-coverage check at session start
 
   - id: station_instrument_config
     category: primitive
@@ -275,23 +272,6 @@ concepts:
     model: testerkit.models.station.StationInstrumentConfig
     relationships:
       - { kind: references, target: instrument_catalog_entry }   # definition
-
-  - id: station_type
-    category: definition
-    summary: >
-      Abstract station-type template. Declares required instrument roles +
-      types that concrete StationDefinition deployments must cover.
-    model: testerkit.models.station.StationType
-    authored_at: stations/types/*.yaml
-    relationships:
-      - { kind: equips,  target: instrument_config }
-
-  - id: instrument_config
-    category: primitive
-    summary: >
-      Instrument-role declaration inside a StationType (type + driver +
-      settings, no resource). The contract a deployment must satisfy.
-    model: testerkit.models.station.InstrumentConfig
 
   - id: instrument_catalog_entry
     category: definition
@@ -324,8 +304,8 @@ concepts:
     category: definition
     summary: >
       Bench-to-UUT wiring. Either single-UUT connections or multi-site
-      sites; never both. station_types[] declares which abstract station
-      layouts this fixture can wire against.
+      sites; never both. station_types[] declares which station
+      definitions this fixture can wire against.
     model: testerkit.models.test_config.FixtureDefinition
     authored_at: fixtures/*.yaml
     docs: docs/concepts/configuration/fixtures.md
@@ -333,7 +313,7 @@ concepts:
       - { kind: wires,  target: fixture_connection }
       - { kind: partitions_into,  target: fixture_site }
       - { kind: references, target: part }         # part_id / part_family
-      - { kind: references, target: station_type }    # station_types[]
+      - { kind: references, target: station_config }  # station_types[]
 
   - id: fixture_connection
     category: primitive
@@ -1265,7 +1245,6 @@ slices:
       - part
       - part_characteristic
       - station_config
-      - station_type
       - fixture_config
       - uut
       - test_run

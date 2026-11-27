@@ -18,7 +18,7 @@ from testerkit.models.config_problem import DefinitionScan
 from testerkit.models.instrument_asset import InstrumentAssetFile
 from testerkit.models.part import PartDefinition
 from testerkit.models.project import ProfileEntry
-from testerkit.models.station import StationDefinition, StationType
+from testerkit.models.station import StationDefinition
 from testerkit.models.test_config import FixtureDefinition
 from testerkit.store import (
     create_catalog_entry as store_create_catalog_entry,
@@ -65,9 +65,6 @@ from testerkit.store import (
     list_stations as store_list_stations,
 )
 from testerkit.store import (
-    load_station_type as store_load_station_type,
-)
-from testerkit.store import (
     save_catalog_entry as store_save_catalog_entry,
 )
 from testerkit.store import (
@@ -78,9 +75,6 @@ from testerkit.store import (
 )
 from testerkit.store import (
     save_station as store_save_station,
-)
-from testerkit.store import (
-    save_station_type as store_save_station_type,
 )
 from testerkit.utils.paths import get_asset_paths
 
@@ -1119,21 +1113,6 @@ def save_fixture(fixture_id: str, fixture_data: dict, connections_data: dict) ->
     fixture_dict = {**fixture_data, "id": fixture_id, "connections": connections_data}
     fixture = FixtureDefinition.model_validate(fixture_dict)
     store_save_fixture(fixture)
-
-
-# -----------------------------------------------------------------------------
-# Station Type Services
-# -----------------------------------------------------------------------------
-
-
-def save_station_type(station_type: StationType) -> None:
-    """Save station type YAML."""
-    store_save_station_type(station_type)
-
-
-def load_station_type(type_id: str) -> StationType | None:
-    """Load station type by ID."""
-    return store_load_station_type(type_id)
 
 
 def get_instrument_channels_from_library(instrument_type: str) -> list[str]:

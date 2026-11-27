@@ -1,5 +1,4 @@
 name: Bench 01
-station_type: bench
 description: Minimal bench — PSU sources the rail input, DMM measures the rail.
 instruments:
   psu:

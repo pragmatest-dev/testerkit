@@ -19,9 +19,6 @@ Carve-outs from the four-verb pattern:
 * ``PartManifest`` only exposes ``load_manifest`` / ``save_manifest`` —
   manifests are co-located with their part folder rather than indexed,
   so callers manage the path explicitly.
-* ``StationType`` only exposes ``load_station_type`` / ``save_station_type``
-  — types live in ``stations/types/`` and are typically authored once per
-  fleet, not enumerated programmatically.
 * ``load_project_config`` returns a default ``ProjectConfig(name="testerkit")``
   if ``testerkit.yaml`` is missing instead of raising; use ``load_project``
   for strict file-must-exist semantics.
@@ -74,7 +71,7 @@ from testerkit.models.instrument_asset import InstrumentAssetFile
 from testerkit.models.part import PartDefinition
 from testerkit.models.part_manifest import PartManifest
 from testerkit.models.project import ProfileConfig, ProfileEntry, ProjectConfig
-from testerkit.models.station import StationDefinition, StationType
+from testerkit.models.station import StationDefinition
 from testerkit.models.test_config import FixtureDefinition
 from testerkit.utils.paths import (
     _resolve_root,
@@ -193,9 +190,8 @@ __all__ = [
     "get_station",
     "list_stations",
     "load_station",
-    "load_station_type",
+    "merge_definition",
     "save_station",
-    "save_station_type",
     # YAML formatting
     "dump_yaml",
     "format_file",
@@ -308,16 +304,13 @@ _KIND_FOLDERS: dict[str, str] = {
 def _is_skipped(kind_folder: str, inside: tuple[str, ...]) -> bool:
     """Whether the loaders skip a file at *inside* (its path below the kind folder).
 
-    ``_``-prefixed files are never definitions, ``parts/**/manifest.yaml`` is a
-    manifest, and station-type templates under ``stations/types/`` are not
-    station definitions.
+    ``_``-prefixed files are never definitions and ``parts/**/manifest.yaml`` is a
+    manifest.
     """
     name = inside[-1]
     if name.startswith("_"):
         return True
-    if kind_folder == "parts" and name == "manifest.yaml":
-        return True
-    return kind_folder == "stations" and "types" in inside[:-1]
+    return kind_folder == "parts" and name == "manifest.yaml"
 
 
 def kind_yaml_files(kind_dir: Path) -> Iterator[Path]:
@@ -359,8 +352,8 @@ def detect_file_type(path: Path, *, project_root: Path | None = None) -> str | N
     The kind is that of the folder directly under the project root
     (``instruments``, ``parts``, ``stations``, ``fixtures``, ``assets`` or
     ``profiles``); a file named ``testerkit.yaml`` is the ``project``. A file
-    outside the project root, outside those folders, or in ``stations/types/``
-    returns ``None``. The result is a :data:`FILE_LOADERS` key.
+    outside the project root or outside those folders returns ``None``. The result is a
+    :data:`FILE_LOADERS` key.
     """
     resolved = path.resolve()
     if resolved.name == "testerkit.yaml":
@@ -371,10 +364,7 @@ def detect_file_type(path: Path, *, project_root: Path | None = None) -> str | N
         return None
     if len(parts) < 2:
         return None
-    kind = _KIND_FOLDERS.get(parts[0])
-    if kind == "station" and "types" in parts[1:-1]:
-        return None
-    return kind
+    return _KIND_FOLDERS.get(parts[0])
 
 
 def _find_yaml_files(search_paths: list[Path]) -> Iterator[Path]:
@@ -720,13 +710,66 @@ def save_global_config(config: GlobalConfig, path: Path) -> None:
 # =============================================================================
 
 
-def load_station(path: Path) -> StationDefinition:
-    """Load and validate a station YAML file.
+_STATION_KEYED_MAPS = ("instruments",)
 
-    The YAML's ``id`` field is filled from the filename stem if absent,
-    and asserted equal to the stem otherwise.
+
+def merge_definition(
+    base: dict[str, Any],
+    variant: dict[str, Any],
+    keyed_maps: tuple[str, ...],
+) -> dict[str, Any]:
+    """The one ``base:`` merge rule (Y78): *variant* applied on top of *base*.
+
+    Each key in *keyed_maps* merges by entry name: the same name replaces the
+    inherited entry whole, a new name adds, and ``name: null`` removes (removing
+    a name the base lacks is a ``ConfigError``). Every other key the variant
+    states — plain values and lists — replaces the base's whole; keys it does
+    not state are inherited. A keyed map the variant writes as something other
+    than a mapping is left for the model to reject.
     """
-    return _validate_with_filename_id(StationDefinition, read_yaml(path), path)
+    merged = {**copy.deepcopy(base), **copy.deepcopy(variant)}
+    for key in keyed_maps:
+        variant_map = variant.get(key)
+        if not isinstance(variant_map, dict):
+            continue
+        base_map = base.get(key)
+        entries = copy.deepcopy(base_map) if isinstance(base_map, dict) else {}
+        for name, entry in variant_map.items():
+            if entry is not None:
+                entries[name] = copy.deepcopy(entry)
+            elif name in entries:
+                del entries[name]
+            else:
+                raise ConfigError(
+                    field=f"{key}.{name}",
+                    problem=f"`{name}: null` removes an entry but the base has no {name!r}",
+                    fix=f"delete the `{name}: null` line, or name an entry the base has",
+                )
+        merged[key] = entries
+    return merged
+
+
+def load_station(path: Path) -> StationDefinition:
+    """Load and validate a station YAML file, resolving ``base:`` (Y78).
+
+    The file name stem is the id; an ``id:`` key is an error.
+    """
+    stations_dir = next(
+        (folder for folder in path.parents if folder.name == "stations"), path.parent
+    )
+
+    def find_base(base_ref: str, _current: Path) -> Path | None:
+        return find_definition_file(stations_dir, base_ref)
+
+    data = _load_with_inheritance(
+        path,
+        label="Station",
+        find_base=find_base,
+        merge=lambda base, variant: merge_definition(base, variant, _STATION_KEYED_MAPS),
+        seen=[],
+        depth=0,
+    )
+    return _validate_with_filename_id(StationDefinition, data, path)
 
 
 def get_station(
@@ -916,17 +959,18 @@ def _load_with_inheritance(
     label: str,
     find_base: Callable[[str, Path], Path | None],
     merge: Callable[[dict[str, Any], dict[str, Any]], dict[str, Any]],
-    seen: set[str],
+    seen: list[str],
     depth: int,
 ) -> dict[str, Any]:
     """Recursive ``base:``-resolving YAML loader.
 
-    Shared by :func:`load_part` and :func:`load_catalog_entry` —
-    both walk the same scaffolding (depth check, cycle guard, recurse,
-    merge) but differ on how to find a base file and how to merge the
-    raw data. ``find_base(base_ref, current_path)`` returns the resolved
-    base path or ``None``; ``merge(base, variant)`` returns the merged
-    dict.
+    Shared by :func:`load_part`, :func:`load_catalog_entry` and
+    :func:`load_station` — all walk the same scaffolding (depth check,
+    cycle guard, recurse, merge) but differ on how to find a base file
+    and how to merge the raw data. ``find_base(base_ref, current_path)``
+    returns the resolved base path or ``None``; ``merge(base, variant)``
+    returns the merged dict. *seen* is the chain of ids visited so far; a
+    ``base:`` that loops back is a ``ConfigError`` naming the chain.
     """
     _check_inherit_depth(depth, label, path)
 
@@ -938,15 +982,22 @@ def _load_with_inheritance(
         return data
 
     if entity_id in seen:
-        raise ValueError(
-            f"Circular {label.lower()} inheritance: {entity_id!r} already in chain {seen}"
+        chain = " -> ".join([*seen, entity_id])
+        raise ConfigError(
+            file=path,
+            field="base",
+            problem=f"Circular {label.lower()} `base:` chain: {chain}",
+            fix="change one `base:` in the chain so it ends at a definition with no `base:`",
         )
-    seen.add(entity_id)
+    seen.append(entity_id)
 
     base_path = find_base(base_ref, path)
     if base_path is None:
-        raise ValueError(
-            f"Base {label.lower()} {base_ref!r} not found (referenced by {entity_id!r} in {path})"
+        raise ConfigError(
+            file=path,
+            field="base",
+            problem=(f"Base {label.lower()} {base_ref!r} not found (referenced by {entity_id!r})"),
+            fix=f"name an existing {label.lower()} in `base:`, or remove it",
         )
 
     base_data = _load_with_inheritance(
@@ -957,7 +1008,14 @@ def _load_with_inheritance(
         seen=seen,
         depth=depth + 1,
     )
-    return merge(base_data, data)
+    try:
+        return merge(base_data, data)
+    except ConfigError as exc:
+        if exc.file is not None:
+            raise
+        raise ConfigError(
+            file=path, field=exc.field, problem=exc.problem, line=exc.line, fix=exc.fix
+        ) from exc
 
 
 def load_part(path: Path, parts_dir: Path | None = None) -> PartDefinition:
@@ -978,7 +1036,7 @@ def load_part(path: Path, parts_dir: Path | None = None) -> PartDefinition:
         label="Part",
         find_base=find_base,
         merge=_merge_part_data,
-        seen=set(),
+        seen=[],
         depth=0,
     )
     return _validate_with_filename_id(PartDefinition, data, path)
@@ -1151,7 +1209,7 @@ def load_catalog_entry(
         label="Catalog",
         find_base=find_base,
         merge=_merge_catalog_data,
-        seen=set(),
+        seen=[],
         depth=0,
     )
     return _validate_with_filename_id(InstrumentDefinition, _with_catalog_defaults(data), path)
@@ -1604,44 +1662,6 @@ def save_instrument_asset(
         )
 
     _write_model(target_file, asset.model_dump(exclude_none=True))
-
-
-# =============================================================================
-# Station Type: load / save
-# =============================================================================
-
-
-def save_station_type(
-    station_type: StationType,
-    *,
-    project_root: Path | None = None,
-) -> None:
-    """Save station type YAML to stations/types/{id}.yaml."""
-    root = _resolve_root(project_root)
-    types_dir = root / "stations" / "types"
-    types_dir.mkdir(parents=True, exist_ok=True)
-
-    target_file = types_dir / f"{station_type.id}.yaml"
-    _write_model(target_file, station_type.model_dump(exclude_none=True))
-
-
-def load_station_type(
-    type_id: str,
-    *,
-    project_root: Path | None = None,
-) -> StationType | None:
-    """Load station type by ID."""
-    root = _resolve_root(project_root)
-    types_dir = root / "stations" / "types"
-    if not types_dir.is_dir():
-        return None
-    yaml_file = types_dir / f"{type_id}.yaml"
-    if not yaml_file.exists():
-        return None
-    try:
-        return _validate_with_declared_id(StationType, read_yaml(yaml_file), yaml_file)
-    except (yaml.YAMLError, ValidationError, OSError):
-        return None
 
 
 # =============================================================================

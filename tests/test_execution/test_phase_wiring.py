@@ -11,39 +11,17 @@ import pytest
 
 from testerkit.execution.profiles import ProfileError, validate_phase_wiring
 from testerkit.models.project import ProfileConfig
-from testerkit.models.station import (
-    InstrumentConfig,
-    StationDefinition,
-    StationInstrumentConfig,
-    StationType,
-)
+from testerkit.models.station import StationDefinition, StationInstrumentConfig
 from testerkit.models.test_config import FixtureDefinition
 
 
-def _station(station_type: str | None = None, **roles: str) -> StationDefinition:
+def _station(**roles: str) -> StationDefinition:
     """Build a minimal mock station with the given role → type entries."""
     instruments = {
         role: StationInstrumentConfig(type=t, driver="drivers.test:Test", mock=True)
         for role, t in roles.items()
     }
-    return StationDefinition(
-        id="bench_test",
-        name="Test Bench",
-        station_type=station_type,
-        instruments=instruments,
-    )
-
-
-def _station_type(**roles: str) -> StationType:
-    """Build a station-type template requiring the given role → type entries."""
-    instruments = {
-        role: InstrumentConfig(type=t, driver="drivers.test:Test") for role, t in roles.items()
-    }
-    return StationType(
-        id="lab_bench",
-        description="lab",
-        instruments=instruments,
-    )
+    return StationDefinition(id="bench_test", name="Test Bench", instruments=instruments)
 
 
 def _fixture(station_types: list[str] | None = None) -> FixtureDefinition:
@@ -60,116 +38,40 @@ def _profile(station_type: str | None = None, fixture: str | None = None) -> Pro
     return ProfileConfig(station_type=station_type, fixture=fixture)
 
 
-class TestStationCompliance:
-    def test_compliant_station_passes(self) -> None:
-        station = _station(station_type="lab_bench", dmm="DMM", psu="PSU")
-        template = _station_type(dmm="DMM", psu="PSU")
-        # No profile set; only compliance check fires.
-        validate_phase_wiring(
-            profile=None,
-            station_config=station,
-            fixture_config=None,
-            station_type_template=template,
-        )
-
-    def test_missing_role_raises(self) -> None:
-        station = _station(station_type="lab_bench", dmm="DMM")
-        template = _station_type(dmm="DMM", psu="PSU")
-        with pytest.raises(ProfileError, match="psu"):
-            validate_phase_wiring(
-                profile=None,
-                station_config=station,
-                fixture_config=None,
-                station_type_template=template,
-            )
-
-    def test_missing_template_skips_compliance(self) -> None:
-        station = _station(station_type="lab_bench", dmm="DMM")
-        # template not loaded — compliance check is skipped, no error.
-        validate_phase_wiring(
-            profile=None,
-            station_config=station,
-            fixture_config=None,
-            station_type_template=None,
-        )
-
-
-class TestProfileStationTypeMatch:
-    def test_matching_types_pass(self) -> None:
-        station = _station(station_type="lab_bench", dmm="DMM")
-        validate_phase_wiring(
-            profile=_profile(station_type="lab_bench"),
-            station_config=station,
-            fixture_config=None,
-            station_type_template=None,
-        )
-
-    def test_mismatched_station_type_raises(self) -> None:
-        station = _station(station_type="dev_bench", dmm="DMM")
-        with pytest.raises(ProfileError, match="dev_bench"):
-            validate_phase_wiring(
-                profile=_profile(station_type="lab_bench"),
-                station_config=station,
-                fixture_config=None,
-                station_type_template=None,
-            )
-
-    def test_profile_without_station_type_skips_match(self) -> None:
-        station = _station(station_type="dev_bench")
-        # Profile doesn't bind station_type — no cross-check fires.
-        validate_phase_wiring(
-            profile=_profile(),
-            station_config=station,
-            fixture_config=None,
-            station_type_template=None,
-        )
-
-
 class TestProfileFixtureCompatibility:
     def test_fixture_with_compatible_type_passes(self) -> None:
         validate_phase_wiring(
             profile=_profile(station_type="lab_bench"),
-            station_config=_station(station_type="lab_bench"),
+            station_config=_station(),
             fixture_config=_fixture(["lab_bench", "dev_bench"]),
-            station_type_template=None,
         )
 
     def test_fixture_with_incompatible_types_raises(self) -> None:
         with pytest.raises(ProfileError, match="dev_bench"):
             validate_phase_wiring(
                 profile=_profile(station_type="lab_bench"),
-                station_config=_station(station_type="lab_bench"),
+                station_config=_station(),
                 fixture_config=_fixture(["dev_bench"]),
-                station_type_template=None,
             )
 
     def test_fixture_with_empty_station_types_skips_check(self) -> None:
         # Empty station_types list = "any station" — cross-check skipped.
         validate_phase_wiring(
             profile=_profile(station_type="lab_bench"),
-            station_config=_station(station_type="lab_bench"),
+            station_config=_station(),
             fixture_config=_fixture([]),
-            station_type_template=None,
         )
 
 
 class TestNoOpCases:
     def test_no_profile_no_station_no_fixture(self) -> None:
-        validate_phase_wiring(
-            profile=None,
-            station_config=None,
-            fixture_config=None,
-            station_type_template=None,
-        )
+        validate_phase_wiring(profile=None, station_config=None, fixture_config=None)
 
-    def test_only_station_no_template(self) -> None:
-        # Station has station_type label but template isn't loaded —
-        # compliance check skipped, profile-side checks no-op (no profile).
+    def test_profile_without_station_type_skips_check(self) -> None:
         validate_phase_wiring(
-            profile=None,
-            station_config=_station(station_type="lab_bench"),
-            fixture_config=None,
-            station_type_template=None,
+            profile=_profile(),
+            station_config=_station(),
+            fixture_config=_fixture(["dev_bench"]),
         )
 
 
