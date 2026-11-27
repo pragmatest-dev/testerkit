@@ -38,18 +38,18 @@ INSERT INTO runs
 SELECT DISTINCT run_id, session_id, run_started_at, run_ended_at,
        uut_serial_number, uut_part_number, station_definition, station_hostname,
        run_outcome, project_name, git_commit
-FROM read_parquet('data/runs/2026-05-08/20260508T120000Z_a1b2c3d4_SN001.parquet');
+FROM read_parquet('data/runs/runs/2026-05-08/20260508T120000Z_a1b2c3d4_SN001.parquet');
 
 INSERT INTO steps
 SELECT * EXCLUDE (record_type, measurements, inputs, outputs, instruments)
-FROM read_parquet('data/runs/2026-05-08/20260508T120000Z_a1b2c3d4_SN001.parquet')
+FROM read_parquet('data/runs/runs/2026-05-08/20260508T120000Z_a1b2c3d4_SN001.parquet')
 WHERE record_type = 'step';
 
 -- Measurements are nested under each step and vector row (a LIST<STRUCT>).
 -- UNNEST flattens one row per measurement; m.* expands the struct fields.
 INSERT INTO measurements
 SELECT run_id, session_id, step_path, vector_index, vector_retry, m.*
-FROM read_parquet('data/runs/2026-05-08/20260508T120000Z_a1b2c3d4_SN001.parquet'),
+FROM read_parquet('data/runs/runs/2026-05-08/20260508T120000Z_a1b2c3d4_SN001.parquet'),
      UNNEST(measurements) AS t(m)
 WHERE record_type IN ('step', 'vector');
 ```
@@ -168,9 +168,9 @@ import duckdb
 # Three logical views over the parquet glob. runs is DISTINCT over the
 # denormalized run-identity columns; steps filters by record_type;
 # measurements UNNESTs the nested list off the step and vector rows.
-runs   = duckdb.sql("SELECT DISTINCT run_id, uut_serial_number, station_hostname, run_started_at, run_ended_at, run_outcome FROM read_parquet('data/runs/*/*.parquet')").df()
-steps  = duckdb.sql("SELECT * EXCLUDE (measurements, inputs, outputs, instruments) FROM read_parquet('data/runs/*/*.parquet') WHERE record_type = 'step'").df()
-meas   = duckdb.sql("SELECT run_id, step_path, vector_index, vector_retry, m.* FROM read_parquet('data/runs/*/*.parquet'), UNNEST(measurements) AS t(m) WHERE record_type IN ('step', 'vector')").df()
+runs   = duckdb.sql("SELECT DISTINCT run_id, uut_serial_number, station_hostname, run_started_at, run_ended_at, run_outcome FROM read_parquet('data/runs/**/*.parquet', union_by_name=true)").df()
+steps  = duckdb.sql("SELECT * EXCLUDE (measurements, inputs, outputs, instruments) FROM read_parquet('data/runs/**/*.parquet', union_by_name=true) WHERE record_type = 'step'").df()
+meas   = duckdb.sql("SELECT run_id, step_path, vector_index, vector_retry, m.* FROM read_parquet('data/runs/**/*.parquet', union_by_name=true), UNNEST(measurements) AS t(m) WHERE record_type IN ('step', 'vector')").df()
 ```
 
 ## Why a single parquet (not three)
