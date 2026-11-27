@@ -2,11 +2,11 @@
 
 import pytest
 
+from testerkit.config_errors import ConfigError
 from testerkit.execution.vectors import (
     Vector,
     expand_product,
     expand_vectors,
-    expand_zip,
 )
 
 
@@ -82,80 +82,11 @@ class TestExpandPart:
             assert v["_index"] == i
         assert result[2]["_prev"] is result[1]
 
-    def test_range_strings_in_part(self):
-        """expand_product should expand string range values."""
-        result = expand_product(voltage="3.0:3.2:0.1", load=[0.1, 0.5])
-        assert len(result) == 6  # 3 voltages x 2 loads
-
-        voltages = sorted(set(v["voltage"] for v in result))
-        assert voltages == [3.0, 3.1, 3.2]
-
-
-class TestExpandZip:
-    """Tests for expand_zip function (parallel iteration)."""
-
-    def test_basic_zip(self):
-        result = expand_zip(voltage=[3.3, 5.0, 12.0], expected=[3.2, 4.9, 11.8])
-        assert len(result) == 3
-
-        assert result[0]["voltage"] == 3.3
-        assert result[0]["expected"] == 3.2
-        assert result[1]["voltage"] == 5.0
-        assert result[1]["expected"] == 4.9
-        assert result[2]["voltage"] == 12.0
-        assert result[2]["expected"] == 11.8
-
-    def test_mismatched_lengths_raises(self):
-        with pytest.raises(ValueError, match="equal-length"):
-            expand_zip(a=[1, 2, 3], b=[1, 2])
-
-    def test_single_param(self):
-        result = expand_zip(voltage=[3.3, 5.0])
-        assert len(result) == 2
-
-    def test_empty_params(self):
-        result = expand_zip()
-        assert len(result) == 1
-
-    def test_range_strings_in_zip(self):
-        """expand_zip should expand string range values."""
-        result = expand_zip(voltage="3.0:3.2:0.1", expected="2.9:3.1:0.1")
-        assert len(result) == 3
-
-        assert result[0]["voltage"] == 3.0
-        assert result[0]["expected"] == 2.9
-
-
-class TestExpandVectors:
-    """Tests for expand_vectors function (config-based dispatch)."""
-
-    def test_simple_part(self):
-        config = {
-            "expand": "product",
-            "voltage": [3.3, 5.0],
-            "current": [0.1, 0.5],
-        }
-        result = expand_vectors(config)
-        assert len(result) == 4
-
-    def test_simple_zip(self):
-        config = {
-            "expand": "zip",
-            "voltage": [3.3, 5.0],
-            "expected": [3.2, 4.9],
-        }
-        result = expand_vectors(config)
-        assert len(result) == 2
-
-    def test_range_strings_in_part(self):
-        """Part mode should handle string ranges."""
-        config = {
-            "expand": "product",
-            "temperature": "-40:85:125",  # -40, 85 (step 125 gives 2 values)
-            "voltage": [3.3, 5.0],
-        }
-        result = expand_vectors(config)
-        assert len(result) == 4  # 2 temps x 2 voltages
+    def test_range_strings_are_an_error(self):
+        config = {"expand": "product", "temperature": "-40:85:125", "voltage": [3.3, 5.0]}
+        with pytest.raises(ConfigError, match="range strings were removed") as caught:
+            expand_vectors(config)
+        assert "use {linear: {start, stop, step}} or a list" in str(caught.value)
 
     def test_recursive_part_with_zip_sub_block(self):
         """Part with a vectors sub-block (zip inside)."""

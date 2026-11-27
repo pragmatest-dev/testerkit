@@ -1,6 +1,6 @@
 """Tests for range expansion utilities."""
 
-from testerkit.utils.ranges import expand_numeric_range, expand_range
+from testerkit.utils.ranges import expand_range
 
 
 class TestExpandRange:
@@ -103,98 +103,6 @@ class TestExpandRange:
         # Note: this may or may not be supported depending on implementation
         result = expand_range("7:4")
         assert result == ["7", "6", "5", "4"]
-
-
-class TestExpandNumericRange:
-    """Tests for expand_numeric_range() function."""
-
-    # === Simple ranges ===
-
-    def test_simple_range(self):
-        """1:4 → [1, 2, 3, 4] as floats."""
-        result = expand_numeric_range("1:4")
-        assert result == [1.0, 2.0, 3.0, 4.0]
-
-    def test_range_with_step(self):
-        """-40:125:55 → [-40, 15, 70, 125]."""
-        result = expand_numeric_range("-40:125:55")
-        assert result == [-40.0, 15.0, 70.0, 125.0]
-
-    def test_float_range_with_step(self):
-        """0.1:0.5:0.1 → [0.1, 0.2, 0.3, 0.4, 0.5]."""
-        result = expand_numeric_range("0.1:0.5:0.1")
-        assert len(result) == 5
-        assert result[0] == 0.1
-        assert result[4] == 0.5
-
-    def test_comma_separated(self):
-        """3.3,5.0,12.0 → [3.3, 5.0, 12.0]."""
-        result = expand_numeric_range("3.3,5.0,12.0")
-        assert result == [3.3, 5.0, 12.0]
-
-    def test_mixed_comma_and_range(self):
-        """0,0.5:2:0.5,5 → [0, 0.5, 1.0, 1.5, 2.0, 5]."""
-        result = expand_numeric_range("0,0.5:2:0.5,5")
-        expected = [
-            0.0,
-            0.5,
-            1.0,
-            1.5,
-            2.0,
-            5.0,
-        ]
-        assert result == expected
-
-    # === List pass-through ===
-
-    def test_list_passthrough(self):
-        """List input passes through with float conversion."""
-        result = expand_numeric_range([1, 2, 3])
-        assert result == [1.0, 2.0, 3.0]
-
-    def test_list_float_passthrough(self):
-        """Float list passes through."""
-        result = expand_numeric_range([0.1, 0.2, 0.3])
-        assert result == [0.1, 0.2, 0.3]
-
-    # === Single values ===
-
-    def test_single_int(self):
-        """Single int returns single-item list."""
-        assert expand_numeric_range(5) == [5.0]
-
-    def test_single_float(self):
-        """Single float returns single-item list."""
-        assert expand_numeric_range(3.14) == [3.14]
-
-    # === Edge cases ===
-
-    def test_negative_step(self):
-        """125:-40:-55 → [125, 70, 15, -40] (descending)."""
-        result = expand_numeric_range("125:-40:-55")
-        assert result == [125.0, 70.0, 15.0, -40.0]
-
-    def test_temperature_sweep(self):
-        """Realistic temperature sweep: -40:85:25."""
-        result = expand_numeric_range("-40:85:25")
-        expected = [
-            -40.0,
-            -15.0,
-            10.0,
-            35.0,
-            60.0,
-            85.0,
-        ]
-        assert result == expected
-
-    def test_voltage_sweep(self):
-        """Realistic voltage sweep: 3.0:3.6:0.1."""
-        import pytest
-
-        result = expand_numeric_range("3.0:3.6:0.1")
-        assert len(result) == 7
-        assert result[0] == 3.0
-        assert result[-1] == pytest.approx(3.6)
 
 
 class TestIntegrationWithModels:

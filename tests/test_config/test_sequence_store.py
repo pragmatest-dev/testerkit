@@ -26,7 +26,7 @@ steps:
     test: tests/test_rail.py::test_rail
     params: {vin: {param: vin}}
     sweeps:
-      - load: {linear: {start: 0, stop: 1, count: 3}}
+      - load: {linear: {start: {param: vmin}, stop: 1, count: 3}}
       - temp: {param: temps}
     limits: {v_rail: {characteristic: rail_3v3}}
 """
@@ -45,6 +45,27 @@ def test_load_sequence_takes_id_from_file_name_and_keeps_generators(project: Pat
     sweeps = seq.steps[0].sweeps
     assert isinstance(sweeps[0].root["load"], GeneratorCall)
     assert sweeps[1].root["temp"] == ParamRef(param="temps")
+
+
+def test_a_generator_without_param_arguments_expands_when_the_file_is_read(tmp_path: Path):
+    (tmp_path / "sequences").mkdir()
+    (tmp_path / "sequences" / "buck.yaml").write_text(
+        "steps:\n  - name: rail\n    test: t.py::t\n"
+        "    sweeps:\n      - load: {linear: {start: 0, stop: 1, count: 3}}\n"
+    )
+    seq = load_sequence(tmp_path / "sequences" / "buck.yaml")
+    assert seq.steps[0].sweeps[0].root["load"] == [0.0, 0.5, 1.0]
+
+
+def test_a_held_generator_checks_its_name_and_argument_names(tmp_path: Path):
+    (tmp_path / "sequences").mkdir()
+    path = tmp_path / "sequences" / "buck.yaml"
+    path.write_text(
+        "steps:\n  - name: rail\n    test: t.py::t\n"
+        "    sweeps:\n      - load: {linear: {start: {param: a}, stop: 1, num: 3}}\n"
+    )
+    with pytest.raises(ConfigError, match="linear has no argument 'num'"):
+        load_sequence(path)
 
 
 def test_id_key_is_an_error(project: Path):

@@ -285,7 +285,7 @@ def test_testerkit_mocks_forwards_side_effect(pytester: pytest.Pytester) -> None
 
 
 def test_range_expander_in_parametrize_argvalues(pytester: pytest.Pytester) -> None:
-    """``{linspace: [...]}`` in argvalues expands to a plain list."""
+    """``{linear: {...}}`` in argvalues expands to a plain list."""
     pytester.makeini(_INI)
     pytester.makepyfile(
         test_seq=textwrap.dedent(
@@ -302,7 +302,7 @@ def test_range_expander_in_parametrize_argvalues(pytester: pytest.Pytester) -> N
               test_sweep:
                 runner:
                   markers:
-                    - parametrize: ["vin", {linspace: [4.5, 5.5, 11]}]
+                    - parametrize: ["vin", {linear: {start: 4.5, stop: 5.5, count: 11}}]
             """
         )
     )

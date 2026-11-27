@@ -13,43 +13,43 @@ from testerkit.store import expand_ranges
 pytest_plugins = ["pytester"]
 
 
-def test_linspace_matches_yaml_expander() -> None:
+def test_linspace_matches_yaml_linear_count() -> None:
     inline = linspace(3.3, 5.5, 5)
-    yaml_form = expand_ranges({"linspace": [3.3, 5.5, 5]})
-    assert inline == yaml_form
+    yaml_form = expand_ranges({"linear": {"start": 3.3, "stop": 5.5, "count": 5}})
+    assert inline == pytest.approx(yaml_form)
     assert len(inline) == 5
     assert inline[0] == pytest.approx(3.3)
     assert inline[-1] == pytest.approx(5.5)
 
 
-def test_arange_matches_yaml_expander() -> None:
+def test_arange_matches_yaml_linear_step_up_to_its_last_value() -> None:
     inline = arange(0.0, 1.0, 0.25)
-    yaml_form = expand_ranges({"arange": [0.0, 1.0, 0.25]})
+    yaml_form = expand_ranges({"linear": {"start": 0.0, "stop": 0.75, "step": 0.25}})
     assert inline == yaml_form
     assert inline == [0.0, 0.25, 0.5, 0.75]
 
 
-def test_logspace_matches_yaml_expander() -> None:
+def test_logspace_matches_yaml_logarithmic() -> None:
     inline = logspace(1, 3, 3)
-    yaml_form = expand_ranges({"logspace": [1, 3, 3]})
-    assert inline == yaml_form
+    yaml_form = expand_ranges({"logarithmic": {"start": 10, "stop": 1000, "count": 3}})
+    assert inline == pytest.approx(yaml_form)
 
 
-def test_geomspace_matches_yaml_expander() -> None:
+def test_geomspace_matches_yaml_logarithmic() -> None:
     inline = geomspace(1, 1000, 4)
-    yaml_form = expand_ranges({"geomspace": [1, 1000, 4]})
-    assert inline == yaml_form
+    yaml_form = expand_ranges({"logarithmic": {"start": 1, "stop": 1000, "count": 4}})
+    assert inline == pytest.approx(yaml_form)
 
 
 def test_repeat_matches_yaml_expander() -> None:
     inline = repeat(5.0, 4)
-    yaml_form = expand_ranges({"repeat": [5.0, 4]})
+    yaml_form = expand_ranges({"repeat": {"value": 5.0, "count": 4}})
     assert inline == yaml_form
     assert inline == [5.0, 5.0, 5.0, 5.0]
 
 
 def test_yaml_zipped_axes_via_multi_key(pytester: pytest.Pytester) -> None:
-    """YAML zip via multi-key sweep dict, each key using its own range expander."""
+    """YAML zip via multi-key sweep dict, each key using its own generator."""
     pytester.makeini(
         textwrap.dedent(
             """
@@ -70,7 +70,7 @@ def test_yaml_zipped_axes_via_multi_key(pytester: pytest.Pytester) -> None:
                 seen.append((round(vin, 4), round(vout, 4)))
 
             def test_seen_after():
-                # 5 zipped pairs from two linspace expanders.
+                # 5 zipped pairs from two linear generators.
                 assert len(seen) == 5
                 assert seen[0] == (3.3, 3.3)
                 assert seen[-1] == (5.5, 3.32)
@@ -83,8 +83,8 @@ def test_yaml_zipped_axes_via_multi_key(pytester: pytest.Pytester) -> None:
             tests:
               test_pairs:
                 sweeps:
-                  - vin: {linspace: [3.3, 5.5, 5]}
-                    vout: {linspace: [3.30, 3.32, 5]}
+                  - vin: {linear: {start: 3.3, stop: 5.5, count: 5}}
+                    vout: {linear: {start: 3.30, stop: 3.32, count: 5}}
             """
         )
     )

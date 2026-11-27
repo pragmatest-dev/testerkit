@@ -53,11 +53,18 @@ class TestSweepValues:
         entry = SweepEntry.model_validate({"vin": {"param": "volts"}})
         assert entry.root["vin"] == ParamRef(param="volts")
 
-    def test_generator_shape_only(self):
-        entry = SweepEntry.model_validate({"vin": {"anything": {"x": 1}}})
-        value = entry.root["vin"]
-        assert isinstance(value, GeneratorCall)
-        assert value.name == "anything"
+    def test_generator_name_is_checked(self):
+        assert "unknown generator 'anything'" in _fail(SweepEntry, {"vin": {"anything": {"x": 1}}})
+
+    def test_old_generator_name_errors_with_the_replacement(self):
+        message = _fail(SweepEntry, {"vin": {"linspace": {"start": 0, "stop": 1, "count": 3}}})
+        assert "'linspace' was removed" in message
+        assert "{linear: {start, stop, count}}" in message
+
+    def test_generator_argument_names_are_checked(self):
+        assert "linear has no argument 'num'" in _fail(
+            SweepEntry, {"vin": {"linear": {"start": {"param": "a"}, "num": 3}}}
+        )
 
     def test_generator_needs_named_arguments(self):
         assert "named arguments" in _fail(SweepEntry, {"vin": {"linear": [0, 1, 3]}})

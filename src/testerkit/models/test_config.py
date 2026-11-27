@@ -25,6 +25,7 @@ from testerkit.models.bounds import COMPARATOR_CHECKS, check_bound_sides
 from testerkit.models.capability import check_band_list, parse_when_value
 from testerkit.models.enums import Comparator, MeasurementFunction
 from testerkit.models.names_and_units import UnitSymbol, standard_when_keys
+from testerkit.utils.generators import check_call
 
 # =============================================================================
 # Marker-scope schema — runner-neutral TesterKit-marker fields, flat
@@ -66,8 +67,9 @@ class ParamRef(BaseModel):
 class GeneratorCall(BaseModel):
     """A single-key generator mapping ``{<generator name>: {named args}}``, held unexpanded.
 
-    Only the shape is checked here; the generator names and their arguments are
-    validated and expanded where the values are used.
+    The generator name and argument names are checked here. A mapping with no
+    ``{param: name}`` argument is expanded when the file is read, so a held
+    call is one that still waits for its param values.
     """
 
     name: str
@@ -83,6 +85,11 @@ class GeneratorCall(BaseModel):
         ((name, args),) = data.items()
         if not isinstance(args, dict):
             raise ValueError(f"generator {name!r} takes named arguments: {{{name}: {{...}}}}")
+        try:
+            check_call(name, args)
+        except ValueError as exc:
+            problem, _, fix = str(exc).partition(". Fix: ")
+            raise ConfigError(problem=problem, fix=fix or None) from exc
         return {"name": name, "args": args}
 
     @model_serializer

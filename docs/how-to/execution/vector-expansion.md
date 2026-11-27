@@ -249,8 +249,8 @@ from testerkit import linspace, arange, logspace, repeat
 
 ```yaml
 sweeps:
-  - {vin: {linspace: [3.3, 5.5, 11]}}
-  - {freq: {logspace: [1, 6, 6]}}
+  - {vin: {linear: {start: 3.3, stop: 5.5, count: 11}}}
+  - {freq: {logarithmic: {start: 10, stop: 1000000, count: 6}}}
 ```
 
 The dict-form generators work anywhere a list is expected — station
@@ -271,8 +271,8 @@ as its own key. The list-length check catches mistakes:
 
 ```yaml
 sweeps:
-  - vin:      {linspace: [3.3, 5.5, 5]}
-    expected: {linspace: [3.30, 3.32, 5]}
+  - vin:      {linear: {start: 3.3, stop: 5.5, count: 5}}
+    expected: {linear: {start: 3.30, stop: 3.32, count: 5}}
 ```
 
 If the two generators produce different counts, you get a clear

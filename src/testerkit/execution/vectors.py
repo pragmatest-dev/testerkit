@@ -19,15 +19,13 @@ Recursive composition via the ``vectors`` key:
         expand: zip
         voltage: [3.3, 5.0]
         expected: [3.2, 4.9]
-
-Range strings (``"start:stop:step"``) work anywhere a value list is expected.
 """
 
 from collections.abc import Mapping
 from itertools import product as itertools_product
 from typing import Any
 
-from testerkit.utils.ranges import expand_numeric_range
+from testerkit.config_errors import ConfigError
 
 _RESERVED_KEYS = frozenset({"expand", "vectors"})
 
@@ -66,9 +64,12 @@ class Vector(dict):
 
 
 def _expand_values(values: Any) -> list[Any]:
-    """Expand a parameter's values — range strings become lists."""
+    """Expand a parameter's values: a list stays, a single value becomes a one-item list."""
     if isinstance(values, str):
-        return expand_numeric_range(values)
+        raise ConfigError(
+            problem="range strings were removed",
+            fix="use {linear: {start, stop, step}} or a list",
+        )
     if isinstance(values, list):
         return values
     return [values]
@@ -183,7 +184,7 @@ def expand_product(**params: Any) -> list[Vector]:
     """Expand parameters using Cartesian product.
 
     Args:
-        **params: Named parameters with values as lists or range strings.
+        **params: Named parameters with values as lists.
 
     Example:
         >>> expand_product(voltage=[3.3, 5.0], current=[0.1, 0.5])
@@ -196,7 +197,7 @@ def expand_zip(**params: Any) -> list[Vector]:
     """Expand parameters by zipping (pairing) them together.
 
     Args:
-        **params: Named parameters with values as lists or range strings.
+        **params: Named parameters with values as lists.
 
     Example:
         >>> expand_zip(voltage=[3.3, 5.0], expected=[3.2, 4.9])

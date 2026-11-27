@@ -1,0 +1,173 @@
+"""YAML sweep-value generators with named arguments: ``linear``, ``logarithmic``, ``repeat``.
+
+Arithmetic runs in :class:`~decimal.Decimal` from the typed values (``Decimal(str(value))``),
+so there is no float drift. Results come back as ``float``, or ``int`` when every input is
+an ``int`` and every value is integral. Not exported from ``testerkit``.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Mapping
+from decimal import Decimal
+from fractions import Fraction
+from math import ceil, floor
+from typing import Any
+
+__all__ = ["GENERATORS", "OLD_GENERATOR_FIXES", "check_call", "generate"]
+
+# An old expander name and the replacement its error points to.
+OLD_GENERATOR_FIXES: dict[str, str] = {
+    "linspace": "{linear: {start, stop, count}}",
+    "arange": "{linear: {start, stop, step}}",
+    "range": "{linear: {start, stop, step}}",
+    "logspace": "{logarithmic: {start, stop, count}}",
+    "geomspace": "{logarithmic: {start, stop, count}}",
+}
+
+_MAX_STEP_SUGGESTION_COUNT = 1000
+
+
+def _number(name: str, key: str, value: Any) -> Decimal:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ValueError(f"{name} {key} must be a number; got {value!r}")
+    return Decimal(str(value))
+
+
+def _count(name: str, value: Any, minimum: int) -> int:
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise ValueError(f"{name} count must be a whole number; got {value!r}")
+    if value < minimum:
+        raise ValueError(f"{name} count must be at least {minimum}; got {value}")
+    return value
+
+
+def _show(value: Decimal) -> str:
+    return format(value.normalize(), "f")
+
+
+def _check_keys(name: str, args: Mapping[str, Any], allowed: tuple[str, ...]) -> None:
+    unknown = sorted(set(args) - set(allowed))
+    if unknown:
+        raise ValueError(
+            f"{name} has no argument {unknown[0]!r}; its arguments are {', '.join(allowed)}"
+        )
+
+
+def _require(name: str, args: Mapping[str, Any], *keys: str) -> None:
+    for key in keys:
+        if key not in args:
+            raise ValueError(f"{name} needs {key}")
+
+
+def _as_numbers(values: list[Decimal], all_int: bool) -> list[float] | list[int]:
+    if all_int and all(v == v.to_integral_value() for v in values):
+        return [int(v) for v in values]
+    return [float(v) for v in values]
+
+
+def _terminating(value: Fraction) -> bool:
+    """True when *value* has a finite decimal expansion (denominator is 2^a * 5^b)."""
+    denominator = value.denominator
+    for prime in (2, 5):
+        while denominator % prime == 0:
+            denominator //= prime
+    return denominator == 1
+
+
+def _suggest_step(span: Decimal, step: Decimal) -> str | None:
+    """The nearest smaller step that divides *span* into whole intervals, if one is short."""
+    ratio = Fraction(span) / Fraction(step)
+    for intervals in range(ceil(ratio), ceil(ratio) + _MAX_STEP_SUGGESTION_COUNT):
+        candidate = Fraction(span) / intervals
+        if _terminating(candidate):
+            return _show(Decimal(candidate.numerator) / Decimal(candidate.denominator))
+    return None
+
+
+_ARGUMENTS: dict[str, tuple[str, ...]] = {
+    "linear": ("start", "stop", "step", "count"),
+    "logarithmic": ("start", "stop", "count"),
+    "repeat": ("value", "count"),
+}
+
+
+def linear(args: Mapping[str, Any]) -> list[float] | list[int]:
+    """``{start, stop, step | count}``: both ends included, direction from start to stop."""
+    _check_keys("linear", args, _ARGUMENTS["linear"])
+    _require("linear", args, "start", "stop")
+    if ("step" in args) == ("count" in args):
+        raise ValueError("linear needs exactly one of step or count")
+    start = _number("linear", "start", args["start"])
+    stop = _number("linear", "stop", args["stop"])
+    all_int = isinstance(args["start"], int) and isinstance(args["stop"], int)
+    values: list[Decimal]
+    if "count" in args:
+        count = _count("linear", args["count"], 2)
+        values = [start + (stop - start) * i / (count - 1) for i in range(count)]
+        values[-1] = stop
+        return _as_numbers(values, all_int)
+    step = _number("linear", "step", args["step"])
+    all_int = all_int and isinstance(args["step"], int)
+    if step <= 0:
+        raise ValueError(f"linear step must be a positive size; got {_show(step)}")
+    span = abs(stop - start)
+    whole = floor(span / step)
+    if whole * step != span:
+        last = start + (step * whole if stop >= start else -step * whole)
+        fixes = []
+        suggested = _suggest_step(span, step)
+        if suggested is not None:
+            fixes.append(f"step {suggested}")
+        fixes.extend(["count", f"stop {_show(last)}"])
+        raise ValueError(
+            f"linear step {_show(step)} does not land on stop {_show(stop)} "
+            f"(last value {_show(last)}). Fix: use {', or '.join(fixes)}"
+        )
+    sign = 1 if stop >= start else -1
+    values = [start + sign * step * i for i in range(whole + 1)]
+    return _as_numbers(values, all_int)
+
+
+def logarithmic(args: Mapping[str, Any]) -> list[float]:
+    """``{start, stop, count}``: real values (never exponents), both > 0, both ends included."""
+    _check_keys("logarithmic", args, _ARGUMENTS["logarithmic"])
+    _require("logarithmic", args, "start", "stop", "count")
+    start = _number("logarithmic", "start", args["start"])
+    stop = _number("logarithmic", "stop", args["stop"])
+    count = _count("logarithmic", args["count"], 2)
+    if start <= 0 or stop <= 0:
+        raise ValueError("logarithmic start and stop must both be greater than 0")
+    low, high = start.ln(), stop.ln()
+    values = [(low + (high - low) * i / (count - 1)).exp() for i in range(count)]
+    values[0], values[-1] = start, stop
+    return [float(v) for v in values]
+
+
+def repeat(args: Mapping[str, Any]) -> list[Any]:
+    """``{value, count}``: *value* *count* times."""
+    _check_keys("repeat", args, _ARGUMENTS["repeat"])
+    _require("repeat", args, "value", "count")
+    return [args["value"]] * _count("repeat", args["count"], 1)
+
+
+GENERATORS: dict[str, Callable[[Mapping[str, Any]], list[Any]]] = {
+    "linear": linear,
+    "logarithmic": logarithmic,
+    "repeat": repeat,
+}
+
+
+def check_call(name: str, args: Mapping[str, Any]) -> None:
+    """Check a generator's name and argument names (values may still be ``{param: name}``)."""
+    if name in OLD_GENERATOR_FIXES:
+        raise ValueError(f"'{name}' was removed. Fix: use {OLD_GENERATOR_FIXES[name]}")
+    if name not in GENERATORS:
+        raise ValueError(f"unknown generator {name!r}; the generators are {', '.join(GENERATORS)}")
+    _check_keys(name, args, _ARGUMENTS[name])
+
+
+def generate(name: str, args: Mapping[str, Any]) -> list[Any]:
+    """Expand generator *name* with named *args*; raises ``ValueError`` on a bad call."""
+    if name not in GENERATORS:
+        raise ValueError(f"unknown generator {name!r}; the generators are {', '.join(GENERATORS)}")
+    return GENERATORS[name](args)

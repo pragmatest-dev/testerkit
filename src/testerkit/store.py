@@ -41,7 +41,6 @@ from io import StringIO
 from pathlib import Path
 from typing import Any, Protocol, TypeVar
 
-import numpy as np
 import platformdirs
 import yaml
 from pydantic import BaseModel, ValidationError
@@ -79,6 +78,7 @@ from testerkit.models.project import ProfileConfig, ProfileEntry, ProjectConfig
 from testerkit.models.sequence import SequenceConfig
 from testerkit.models.station import StationDefinition
 from testerkit.models.test_config import FixtureDefinition
+from testerkit.utils.generators import GENERATORS, OLD_GENERATOR_FIXES, generate
 from testerkit.utils.paths import (
     _resolve_root,
     get_asset_paths,
@@ -272,12 +272,12 @@ def read_yaml(path: Path) -> dict[str, Any]:
     """Read a YAML file and return parsed dict (or empty dict).
 
     A map key repeated at one level raises :class:`ConfigError` with the
-    file, line and key. Range-expander dicts (``{linspace: [...]}`` and
+    file, line and key. Generator mappings (``{linear: {...}}`` and
     friends) are expanded in place before the result is handed to callers.
     See :func:`expand_ranges` below for the supported keys.
     """
     loaded = _load_yaml_text(path.read_text(), path) or {}
-    return expand_ranges(loaded)
+    return expand_ranges(loaded, path)
 
 
 def read_yaml_line(path: Path, key_path: list[str | int]) -> int | None:
@@ -2081,7 +2081,7 @@ def format_file_inplace(path: Path) -> bool:
     Returns True if the file content changed.
     """
     original = path.read_text()
-    formatted = dump_yaml(expand_ranges(_load_yaml_text(original, path) or {}))
+    formatted = dump_yaml(expand_ranges(_load_yaml_text(original, path) or {}, path))
     if formatted != original:
         path.write_text(formatted)
         return True
@@ -2109,52 +2109,67 @@ FILE_LOADERS: dict[str, Callable[[Path], object]] = {
 # =============================================================================
 #
 # Any list-producing position in a TesterKit YAML file accepts a single-key
-# dict whose key names a generator. The loader walks the tree and
-# replaces every such dict with the expanded list *before* Pydantic
-# validation — so schema shapes only ever see plain lists.
+# mapping whose key names a generator and whose value holds the named
+# arguments. The loader walks the tree and replaces every such mapping with
+# the expanded list *before* Pydantic validation — so schema shapes only ever
+# see plain lists. A mapping with a ``{param: name}`` argument is left for the
+# sequence's param resolver, which expands it after substitution.
 #
-# Supported generators:
-#     {linspace: [start, stop, num]}     -> numpy.linspace
-#     {arange:   [start, stop, step]}    -> numpy.arange  (stop exclusive)
-#     {logspace: [start, stop, num]}     -> numpy.logspace (base 10)
-#     {geomspace:[start, stop, num]}     -> numpy.geomspace
-#     {repeat:   [value, n]}             -> [value] * n
-#     {range:    [start, stop[, step]]}  -> list(range(...))
+# Generators (testerkit.utils.generators):
+#     {linear: {start, stop, step | count}}   both ends included
+#     {logarithmic: {start, stop, count}}     real values, both ends included
+#     {repeat: {value, count}}
 
 
-_RANGE_EXPANDERS: dict[str, Callable[[list[Any]], list[Any]]] = {
-    "linspace": lambda args: np.linspace(*args).tolist(),
-    "arange": lambda args: np.arange(*args).tolist(),
-    "logspace": lambda args: np.logspace(*args).tolist(),
-    "geomspace": lambda args: np.geomspace(*args).tolist(),
-    "repeat": lambda args: [args[0]] * int(args[1]),
-    "range": lambda args: list(range(*args)),
-}
+def _has_param_ref(args: Mapping[str, Any]) -> bool:
+    return any(isinstance(v, dict) and "param" in v for v in args.values())
 
 
-def expand_ranges(data: Any) -> Any:
-    """Recursively replace ``{<expander>: [...]}`` nodes with expanded lists.
+def expand_ranges(data: Any, file: Path | None = None, _field: str = "") -> Any:
+    """Recursively replace ``{<generator>: {named args}}`` nodes with expanded lists.
 
     Returns a new object so the caller can reassign. Unknown dict shapes
-    pass through unchanged; lists and nested dicts are walked.
+    pass through unchanged; lists and nested dicts are walked. A bad generator
+    call or an unsupported form raises :class:`ConfigError` naming the fix.
     """
     if isinstance(data, dict):
         if len(data) == 1:
             (key, value) = next(iter(data.items()))
-            if key in _RANGE_EXPANDERS and isinstance(value, list):
-                # Expanders delegate to numpy / builtins, which can raise a
-                # wide range of errors (TypeError, ValueError, ZeroDivisionError,
-                # numpy-specific). Re-wrap them all into one ValueError with the
-                # offending key + args so users can fix the YAML.
+            if key in OLD_GENERATOR_FIXES and isinstance(value, list):
+                raise ConfigError(
+                    file=file,
+                    field=_field or None,
+                    problem=f"'{key}' was removed",
+                    fix=f"use {OLD_GENERATOR_FIXES[key]}",
+                )
+            if key == "repeat" and isinstance(value, list):
+                raise ConfigError(
+                    file=file,
+                    field=_field or None,
+                    problem="'repeat' with a list was removed",
+                    fix="use {repeat: {value, count}}",
+                )
+            if key in GENERATORS and isinstance(value, dict) and not _has_param_ref(value):
                 try:
-                    return _RANGE_EXPANDERS[key](value)
-                except Exception as exc:  # noqa: BLE001
-                    raise ValueError(
-                        f"Range expander {key!r} failed on args {value!r}: {exc}"
+                    return generate(key, value)
+                except ValueError as exc:
+                    problem, _, fix = str(exc).partition(". Fix: ")
+                    raise ConfigError(
+                        file=file, field=_field or None, problem=problem, fix=fix or None
                     ) from exc
-        return {k: expand_ranges(v) for k, v in data.items()}
+            if key in GENERATORS and isinstance(value, list):
+                raise ConfigError(
+                    file=file,
+                    field=_field or None,
+                    problem=f"generator '{key}' takes named arguments",
+                    fix=f"use {{{key}: {{...}}}} with named arguments",
+                )
+        return {
+            k: expand_ranges(v, file, f"{_field}.{k}" if _field else str(k))
+            for k, v in data.items()
+        }
     if isinstance(data, list):
-        return [expand_ranges(item) for item in data]
+        return [expand_ranges(item, file, f"{_field}[{i}]") for i, item in enumerate(data)]
     return data
 
 

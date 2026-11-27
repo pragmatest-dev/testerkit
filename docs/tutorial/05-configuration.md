@@ -124,10 +124,10 @@ Instead of listing every value, use a range-expander to generate the list:
 
 ```yaml
 sweeps:
-  - {voltage: {linspace: [3.0, 5.0, 5]}}      # 5 evenly-spaced points
-  - {frequency: {logspace: [1, 6, 6]}}        # 6 points 10^1 to 10^6
-  - {soak_count: {repeat: [5.0, 100]}}        # 100 copies of 5.0
-  - {pin: {range: [1, 17]}}                   # 1..16
+  - {voltage: {linear: {start: 3.0, stop: 5.0, count: 5}}}     # 5 evenly-spaced points
+  - {frequency: {logarithmic: {start: 10, stop: 1000000, count: 6}}}     # 6 points 10^1 to 10^6
+  - {soak_count: {repeat: {value: 5.0, count: 100}}}      # 100 copies of 5.0
+  - {pin: {linear: {start: 1, stop: 16, step: 1}}}      # 1..16
 ```
 
 Available expanders: `linspace`, `arange`, `logspace`, `geomspace`,
