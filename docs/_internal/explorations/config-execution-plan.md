@@ -2040,11 +2040,6 @@ input; names and units are checked at load.
 
 ---
 
-## 13. Phase L3 — A sequence
-
-Gated on G-7. Every card here uses the collection route and the join key the
-spike proved; where a card says "the proven route", read the G-7 report.
-
 ### L2-10a · Phase-L2 review fixes: limits, bands, units — sonnet
 - **Goal:** L2 reviews 2026-11-27 (`.tmp/config-build/review-L2-quality.md`, `review-L2-conformance.md`); Y22, Y23, Y24, Y34, Y79, Y82, Y99; design §5.3, §5.4. Coordinator corrections: the earlier L2-6 ruling "every `when:` name must be a known dimension" was too strict (design §5.4: params may use any names) — replaced below; F-15's "states `nominal` = direct" is narrowed to keep Y22's tolerance shape.
 - **Steps (failing test first for each):**
@@ -2068,6 +2063,11 @@ spike proved; where a card says "the proven route", read the G-7 report.
   2. UI: `_format_range` reads `low`/`high` (ranges show again); the Launch page and `LaunchRequest` send the revision; the part edit-page save writes only what the file held or the user changed (no frozen `part_number` default, no empty sections, no `comparator: GELE, unit: ""` injected).
   3. Docs and skills: `limits.md` (`unit: MOhm` example loads; band-row inheritance and tolerance shapes after L2-10a), datasheets skill `scaffold-writer.md` (`unit: min` → a unit that loads), `parts.md` / `fixtures.md` removal narration (rule 5), the generated pytest reference stops listing hidden options (generator skips suppressed options; regenerate), the ontology / `section-writer.md` text left as "min/high" / "first matching" by the bulk rename, a user note that sweep values for a known dimension are read in its standard unit.
 - **Then:** per-page re-audit of every page L2-9 and L2-10 changed (rule 15), saved to `.tmp/page-audits/`.
+
+## 13. Phase L3 — A sequence
+
+Gated on G-7. Every card here uses the collection route and the join key the
+spike proved; where a card says "the proven route", read the G-7 report.
 
 ### 13.1 Phase L3a — sequence file, steps, params, sweeps
 
