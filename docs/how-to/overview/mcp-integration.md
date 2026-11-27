@@ -82,7 +82,7 @@ Five calls answer "how does this measurement behave at each test condition, and 
 
 Two read-only calls tell you what to ask the others, and neither takes a time window:
 
-- `testerkit_measurement_identities` takes optional `part` and `station` and returns one row per measurement, part and station it was seen on. `part` matches `uut_part_number` and `station` matches `station_hostname`, exactly. They do not match the part-spec ID (`tps54302`) or the station ID (`bench_1`), and a value that matches nothing returns an empty `data`, not an error. It never returns `error`. See [`MeasurementsQuery.measurement_identities`](../../reference/data/query-api.md#measurementsquery-measurement_identities).
+- `testerkit_measurement_identities` takes optional `part` and `station` and returns one row per measurement, part and station it was seen on. `part` matches `uut_part_number` and `station` matches `station_hostname`, exactly. They do not match `part_definition` (`tps54302`) or `station_definition` (`bench_1`), and a value that matches nothing returns an empty `data`, not an error. It never returns `error`. See [`MeasurementsQuery.measurement_identities`](../../reference/data/query-api.md#measurementsquery-measurement_identities).
 
   ```json
   {"step_path": "vout/regulation", "measurement_name": "v_out",

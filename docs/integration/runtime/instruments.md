@@ -222,15 +222,13 @@ if __name__ == "__main__":
 
 ## Traceability
 
-Every measurement records the instrument that took it (name, serial, model, firmware, resource),
-joined from the instrument asset YAML. For the per-step column layout, see
-[query API reference](../../reference/data/query-api.md).
+Every measurement row records `instrument_role` and, when the instrument has channels, `instrument_channel`. The run records each instrument with `role`, `definition`, `resource_name`, `serial_number`, `model`, `firmware`, calibration fields and a `connected` flag, joined from the instrument asset YAML. For the column layout, see the [parquet schema](../../reference/data/parquet-schema.md).
 
 ### Instrument Asset Files
 
 Per-device identity and calibration live in `assets/<id>.yaml` (the `InstrumentAssetFile`
-schema). The `id:` field in the asset YAML must match the instrument's role key in the station
-YAML — that is how the loader joins them at session start.
+schema). The asset's id is its file name, and it must match the instrument's role key in the station
+YAML — that is how the loader joins them at session start. An `id:` line in the file is optional; if present it must equal the file name.
 
 ```yaml
 # assets/dmm.yaml     ← filename and id both match the station role "dmm"

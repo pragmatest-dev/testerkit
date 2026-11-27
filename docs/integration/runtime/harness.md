@@ -80,7 +80,7 @@ testerkit show <run_id>   # full run detail
 
 Runs write under the `data_dir` you passed to `RunScope`.
 
-`RunScope` takes the run-level metadata directly (`uut_serial`, `station_definition`, `station_name`, `operator_id`, `test_phase`, `part_definition`, `data_dir`, etc.). It constructs a `TestRun` and a `RunContext` (which exposes a `.set(key, value)` method for custom metadata) for you; you don't construct either.
+`RunScope` takes the run-level metadata directly (`uut_serial`, `station_definition` (required; pass `None` when no station applies), `station_name`, `operator_id`, `test_phase`, `part_definition`, `data_dir`, etc.). It constructs a `TestRun` and a `RunContext` (which exposes a `.set(key, value)` method for custom metadata) for you; you don't construct either.
 
 A harness whose logger has no `event_log` still runs, but **nothing is persisted** — every event the harness would emit silently no-ops. Useful for unit-testing the harness loop without writing to disk; not what you want for a real run. If your data dir stays empty, this is the first thing to check.
 
@@ -97,6 +97,7 @@ TestHarness(
     instruments: dict[str, Any] | None = None,
     mock_instruments: bool = False,
     channel_store: Any | None = None,
+    session_id: UUID | None = None,
 )
 ```
 
@@ -111,6 +112,7 @@ TestHarness(
 | `instruments` | Dict of instrument instances; used by mock-configuration to patch return values |
 | `mock_instruments` | Whether mocks are enabled |
 | `channel_store` | Optional `ChannelStore` for direct time-series writes |
+| `session_id` | Session this harness's events belong to; needed for blob outputs |
 
 ## Running vectors
 

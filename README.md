@@ -26,6 +26,7 @@ The starter's test passes against mock instruments. The [tutorial](./docs/tutori
 ```yaml
 # stations/starter_station.yaml — mock instruments for getting started
 name: Starter Station
+description: Auto-generated starter station with mock instruments
 instruments:
   psu:
     type: psu
@@ -35,6 +36,7 @@ instruments:
       set_voltage: null
       enable_output: null
       measure_voltage: 5.0
+      measure_current: 0.25
   dmm:
     type: dmm
     resource: "TCPIP::192.168.1.101::INSTR"

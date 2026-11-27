@@ -12,12 +12,13 @@ Full column list and types: [Reference → Parquet schema](../../reference/data/
 | `record_type` | Cardinality | Carries |
 |---|---|---|
 | `'run'` | Exactly one per file | Run-level identity, timing, outcome — start/end timestamps, UUT, station, project, git, environment |
-| `'step'` | One per `(step_path, vector_index)` | Step identity + outcome + timing + denormalized run / UUT / station context |
+| `'step'` | One per `(step_path, vector_index)` | Step identity + outcome + timing + denormalized run / UUT / station context, plus the `inputs` / `outputs` lanes and nested `measurements` of measurements taken outside any vector |
 | `'vector'` | One per execution | The `inputs` / `outputs` lanes and the nested `measurements` list (`LIST<STRUCT>`) for that execution |
 
-Measurements are **nested** inside each vector row's `measurements` list —
-there is no `record_type='measurement'` row on disk; `UNNEST` them to build
-a flat measurement table. Run-level identity is denormalized onto step and
+Measurements are **nested** inside each `step` or `vector` row's `measurements` list —
+there is no `record_type='measurement'` row on disk; `UNNEST` them from rows with
+`record_type IN ('step','vector')` to build a flat measurement table. The nested
+`instruments` list (one struct per instrument) sits on the same rows. Run-level identity is denormalized onto step and
 vector rows, so you can reconstruct a runs-table either by filtering
 `record_type = 'run'` or by taking `DISTINCT` run-level columns from any
 row kind.
@@ -40,21 +41,21 @@ SELECT DISTINCT run_id, session_id, run_started_at, run_ended_at,
 FROM read_parquet('data/runs/2026-05-08/20260508T120000Z_a1b2c3d4_SN001.parquet');
 
 INSERT INTO steps
-SELECT * EXCLUDE (record_type, measurements, inputs, outputs)
+SELECT * EXCLUDE (record_type, measurements, inputs, outputs, instruments)
 FROM read_parquet('data/runs/2026-05-08/20260508T120000Z_a1b2c3d4_SN001.parquet')
 WHERE record_type = 'step';
 
--- Measurements are nested under each vector row (a LIST<STRUCT>).
+-- Measurements are nested under each step and vector row (a LIST<STRUCT>).
 -- UNNEST flattens one row per measurement; m.* expands the struct fields.
 INSERT INTO measurements
 SELECT run_id, session_id, step_path, vector_index, vector_retry, m.*
 FROM read_parquet('data/runs/2026-05-08/20260508T120000Z_a1b2c3d4_SN001.parquet'),
      UNNEST(measurements) AS t(m)
-WHERE record_type = 'vector';
+WHERE record_type IN ('step', 'vector');
 ```
 
 `EXCLUDE` lists the columns each target table doesn't need — for steps,
-the nested `measurements` / `inputs` / `outputs` lists. DuckDB's
+the nested `measurements` / `inputs` / `outputs` / `instruments` lists. DuckDB's
 `SELECT * EXCLUDE` is the cleanest way to do this; other engines have
 equivalents (`SELECT col1, col2, …` or column lists at COPY time).
 
@@ -75,13 +76,13 @@ COPY INTO runs FROM (
 
 COPY INTO steps        FROM (… WHERE $1:record_type = 'step');
 
--- Measurements are nested under each vector row — FLATTEN the array
+-- Measurements are nested under each step and vector row — FLATTEN the array
 COPY INTO measurements FROM (
   SELECT $1:run_id::STRING, $1:step_path::STRING,
          m.value:name::STRING, m.value:value::FLOAT, m.value:outcome::STRING, /* … */
   FROM @testerkit_runs/2026-05-08/20260508T120000Z_a1b2c3d4_SN001.parquet (FILE_FORMAT => 'PARQUET'),
        LATERAL FLATTEN(input => $1:measurements) m
-  WHERE $1:record_type = 'vector'
+  WHERE $1:record_type IN ('step', 'vector')
 );
 ```
 
@@ -110,7 +111,7 @@ INSERT INTO testerkit.steps        SELECT … WHERE record_type = 'step';
 INSERT INTO testerkit.measurements
 SELECT run_id, step_path, m.name, m.value, m.outcome, /* … */
 FROM testerkit.run_rows, UNNEST(measurements) AS m
-WHERE record_type = 'vector';
+WHERE record_type IN ('step', 'vector');
 ```
 
 ## Databricks / Delta Lake
@@ -126,11 +127,11 @@ df = spark.read.parquet("s3://my-bucket/data/runs/")
    .write.mode("append").format("delta").saveAsTable("testerkit.runs"))
 
 (df.where(F.col("record_type") == "step")
-   .drop("measurements", "inputs", "outputs")
+   .drop("measurements", "inputs", "outputs", "instruments")
    .write.mode("append").format("delta").saveAsTable("testerkit.steps"))
 
 # Measurements are nested — explode the array, then expand the struct
-(df.where(F.col("record_type") == "vector")
+(df.where(F.col("record_type").isin("step", "vector"))
    .select("run_id", "step_path", F.explode("measurements").alias("m"))
    .select("run_id", "step_path", "m.*")
    .write.mode("append").format("delta").saveAsTable("testerkit.measurements"))
@@ -152,11 +153,11 @@ WITH (
 INSERT INTO testerkit.runs         SELECT DISTINCT run_id, uut_serial_number, … FROM testerkit.run_rows;
 INSERT INTO testerkit.steps        SELECT … FROM testerkit.run_rows WHERE record_type = 'step';
 
--- measurements is an ARRAY(ROW(...)) column on the vector rows — UNNEST it
+-- measurements is an ARRAY(ROW(...)) column on the step and vector rows — UNNEST it
 INSERT INTO testerkit.measurements
 SELECT run_id, step_path, m.name, m.value, m.outcome  -- …
 FROM testerkit.run_rows, UNNEST(measurements) AS t(m)
-WHERE record_type = 'vector';
+WHERE record_type IN ('step', 'vector');
 ```
 
 ## Pandas / Polars (one-off analysis)
@@ -166,10 +167,10 @@ import duckdb
 
 # Three logical views over the parquet glob. runs is DISTINCT over the
 # denormalized run-identity columns; steps filters by record_type;
-# measurements UNNESTs the nested list off the vector rows.
+# measurements UNNESTs the nested list off the step and vector rows.
 runs   = duckdb.sql("SELECT DISTINCT run_id, uut_serial_number, station_hostname, run_started_at, run_ended_at, run_outcome FROM read_parquet('data/runs/*/*.parquet')").df()
-steps  = duckdb.sql("SELECT * EXCLUDE (measurements, inputs, outputs) FROM read_parquet('data/runs/*/*.parquet') WHERE record_type = 'step'").df()
-meas   = duckdb.sql("SELECT run_id, step_path, vector_index, vector_retry, m.* FROM read_parquet('data/runs/*/*.parquet'), UNNEST(measurements) AS t(m) WHERE record_type = 'vector'").df()
+steps  = duckdb.sql("SELECT * EXCLUDE (measurements, inputs, outputs, instruments) FROM read_parquet('data/runs/*/*.parquet') WHERE record_type = 'step'").df()
+meas   = duckdb.sql("SELECT run_id, step_path, vector_index, vector_retry, m.* FROM read_parquet('data/runs/*/*.parquet'), UNNEST(measurements) AS t(m) WHERE record_type IN ('step', 'vector')").df()
 ```
 
 ## Why a single parquet (not three)
@@ -209,7 +210,7 @@ short enough to live in any of them.
   blob output's URI lives inside a lane struct's `value_text` field. New
   parquets route all blobs through the FileStore; the URI form is
   `file://{date}/{session_id}/{filename}` where filename is
-  `{vector_id_short}_{name}.{ext}`. Pre-2.0 parquets carried
+  `{vector_id_short}_{name}.{ext}`. Legacy parquets carried
   `file://_ref/…` URIs pointing to a sibling `{stem}_ref/` directory —
   that layout is legacy; treat those URIs as opaque and use `load_ref`
   from `testerkit.data.backends.parquet` to dereference either form. For the
