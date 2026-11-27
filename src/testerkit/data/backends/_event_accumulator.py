@@ -37,6 +37,7 @@ from testerkit.data.events import (
     VectorEnded,
     VectorStarted,
 )
+from testerkit.data.models import Outcome, escalate_outcome
 
 
 def _safe_str(value: Any) -> str | None:
@@ -217,6 +218,9 @@ class EventAccumulator:
         # latest end, per key (testerkit#83).
         self._step_span_start: dict[tuple[str, int, int | None], Any] = {}
         self._step_span_end: dict[tuple[str, int, int | None], Any] = {}
+        # Every call's verdict per key, so the fused step's outcome is the worst
+        # across all calls (the severity ladder), not the last call's.
+        self._step_call_outcomes: dict[tuple[str, int, int | None], list[str]] = {}
         # In-body loop vectors (Mode 2) keyed by (step_path, vector_outer_index,
         # vector_index, retry). Present ONLY when VectorStarted/VectorEnded were
         # emitted; their presence is the Mode-2 signal that produces ``vector`` rows.
@@ -277,6 +281,8 @@ class EventAccumulator:
         elif isinstance(event, StepEnded):
             key = _step_key(event)
             self._step_ends[key] = event
+            if event.outcome is not None:
+                self._step_call_outcomes.setdefault(key, []).append(event.outcome)
             prev = self._step_span_end.get(key)
             if prev is None or event.occurred_at > prev:
                 self._step_span_end[key] = event.occurred_at
@@ -622,6 +628,16 @@ class EventAccumulator:
             return None
         return span_end
 
+    def _step_outcome_of(self, end: Any) -> str | None:
+        """The step's verdict across every call fused under ``end``'s key: the worst
+        call outcome on the severity ladder (the rule the container rollup applies)."""
+        if end is None:
+            return None
+        worst: Outcome | None = None
+        for raw in self._step_call_outcomes.get(_step_key(end), ()):
+            worst = escalate_outcome(worst, Outcome(raw))
+        return worst.value if worst is not None else end.outcome
+
     def _step_start_for(self, step_path: str, vector_outer_index: int | None) -> Any:
         return self._min_retry_match(self._step_starts, step_path, vector_outer_index)
 
@@ -761,7 +777,7 @@ class EventAccumulator:
             step_target=step_target,
             step_type=self._step_start_field(path, vec, "step_type"),
             step_markers=self._markers_by_target.get(step_target) if step_target else None,
-            step_outcome=end.outcome if end else None,
+            step_outcome=self._step_outcome_of(end),
             vector_index=vec,
             vector_outer_index=getattr(event, "vector_outer_index", None),
             vector_retry=event.retry,
@@ -1000,7 +1016,7 @@ class EventAccumulator:
             ),
             description=start.description if start else None,
             markers=self._markers_by_target.get(step_target) if step_target else None,
-            outcome=end.outcome if end else None,
+            outcome=self._step_outcome_of(end),
             started_at=self._span_started_at(start),
             ended_at=self._span_ended_at(end),
             vector_index=None,
