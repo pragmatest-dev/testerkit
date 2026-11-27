@@ -14,7 +14,7 @@ That matters for:
 
 ## StepsDiscovered event
 
-The `StepsDiscovered` event fires after instruments connect but before any steps execute. It carries the complete list of pytest-collected items:
+The `StepsDiscovered` event fires at run start — after the declared instrument entries, before the instruments actually connect and before any steps execute. It carries the complete list of pytest-collected items:
 
 ```python
 class StepsDiscovered(EventBase):
@@ -27,7 +27,7 @@ Each item in `items` contains the step's pytest address and collection-time mani
 | Field | Description |
 |-------|-------------|
 | `step_target` | The step's pytest address — file plus test name, e.g. `tests/test_power.py::test_voltage` |
-| `markers` | pytest markers on the item |
+| `markers` | Names of the item's markers, sorted and comma-joined (no arguments), or empty |
 | `step_path` | Hierarchical step identifier, matching executed step events |
 | `step_index` | Position within the parent sequence |
 | `vector_index` | 0-based position within the sweep expansion |
@@ -62,15 +62,15 @@ Key step-row columns (full list in [Parquet schema](../../reference/data/parquet
 
 ## Steps that never ran {#never-ran}
 
-A run can finish before every planned step executes — an early abort, `--maxfail`, or a skip. TesterKit still records those steps so the run shows the full plan, not just what ran. Each unrun item gets a placeholder row with a blank outcome and no start/end time (query hint: `step_outcome IS NULL AND step_started_at IS NULL`). A placeholder is always a step row with `vector_index` NULL, even when the item was one vector of a sweep.
+A run can finish before every planned step executes — an early abort, `--maxfail`, or a skip. TesterKit still records those steps so the run shows the full plan, not just what ran. Each unrun item gets a placeholder row with a blank outcome and no start/end time (query hint: `step_outcome IS NULL AND step_started_at IS NULL AND step_ended_at IS NULL`). A placeholder is always a step row with `vector_index` NULL, even when the item was one vector of a sweep.
 
 - `step_outcome`: NULL
 - Timing fields: NULL
-- `step_path`, `step_target`, `step_type`: taken from the collected item
+- `step_path`, `step_target`: taken from the collected item; `step_type` is `test`
 - `step_name`: the tail of the pytest address, so a parametrized item keeps its `[param]` suffix
 - `step_index`: the next free position in the manifest, not the item's collected position
 
-Every run thus has a complete picture — executed steps with real data, plus placeholder rows for the rest.
+Every run's parquet file thus has a complete picture — executed steps with real data, plus placeholder rows for the rest. One gap today: when a sweep runs partway, the placeholder for an unrun variant shares the executed step's key, so the Query API's `steps` view (and `RunStore().get_steps`) folds it into the executed row and it does not appear there; read the parquet file to see it. Whole items that never ran do appear in both.
 
 ## Querying step results
 
@@ -84,7 +84,7 @@ WHERE record_type = 'step'
   AND run_id LIKE 'abc123%'
 ORDER BY step_index;
 
--- Find steps that are frequently skipped or never run
+-- Find steps that never ran (a pytest.skip() inside a test body records step_outcome = 'skipped' instead)
 SELECT step_path,
        COUNT(*) AS total,
        SUM(CASE WHEN step_outcome IS NULL AND step_started_at IS NULL THEN 1 ELSE 0 END) AS never_ran
