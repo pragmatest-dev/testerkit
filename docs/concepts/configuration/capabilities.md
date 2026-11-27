@@ -125,7 +125,7 @@ You always write `direction` from the point of view of the hardware it sits on: 
 
 ## Capability Matching
 
-The matcher determines whether a station can test a part by checking in tiers — you can stop at any tier, from function-only down through accuracy and resolution:
+Capabilities can be compared in five tiers, from function-only down through accuracy and resolution. Station matching (`find_compatible_stations`, `check_station_compatibility`, and the `/api/match` endpoint) checks the first three — function, direction and range — today; accuracy and resolution are used only when recommending instruments from the catalog:
 
 1. **Function match** — instrument has same `MeasurementFunction` as requirement
 2. **Direction match** — directions pair correctly (part OUTPUT ↔ instrument INPUT, and vice versa). A `bidir` instrument satisfies any part direction; a `bidir` part needs a `bidir` instrument.
@@ -260,7 +260,7 @@ Each collection has a well-defined purpose:
 - **Signals** participate in matching and have accuracy/range specs.
 - **Conditions** appear in SpecBand `when:` constraints but don't participate directly in matching logic.
 - **Controls** are user-configurable but don't affect the fundamental capability.
-- **Attributes** are hardware facts that may participate in matching (e.g. scope bandwidth must exceed signal frequency), but are never measured — they're just limits.
+- **Attributes** are hardware facts (e.g. scope bandwidth). They are never measured, and station matching does not compare them today.
 
 A dimension name can't appear in more than one of `signals` / `conditions` / `controls` — TesterKit won't load a capability with that overlap. A name in `attributes` doesn't collide with the others.
 
@@ -444,8 +444,8 @@ characteristics:
 
 Matching: dc_voltage OUTPUT ↔ dc_voltage INPUT
           3.3 V within 0–1000 V range
-          0.0035% << 5% (instrument is more accurate)
-          MATCH
+          MATCH (station matching stops at range; the
+          0.0035% vs 5% accuracy comparison is not made today)
 ```
 
 ## Next Steps
