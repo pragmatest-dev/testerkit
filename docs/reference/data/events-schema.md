@@ -9,14 +9,14 @@ This page covers the on-disk layout, the envelope columns every event row carrie
 ```
 <data_dir>/events/{date}/
 ├── {session_id}-{pid}.arrow           # First segment for this writer
-├── {session_id}-{pid}_0001.arrow      # Rotation: written once the segment hits 10,000 events
+├── {session_id}-{pid}_0001.arrow      # Rotation: written once the segment reaches about 10,000 events
 ├── {session_id}-{pid}_0002.arrow      # Further rotations as the session runs long
 └── ...
 ```
 
 `{date}` is the UTC date the writer opened its first file for the session (`YYYY-MM-DD`). `{session_id}` is the session UUID; `{pid}` is the OS process ID of the writer. A session with one process — a single `pytest` invocation — produces one filename stem. A multi-process session, such as an orchestrator plus per-site worker processes on a multi-UUT run, produces one file per process, all under the same session and date. No two processes ever write the same file.
 
-**Segment rotation.** Instead of one file growing without bound, a writer closes the current segment and opens a new numbered one once the segment has accumulated 10,000 events. A closed segment carries a valid Arrow end-of-stream and is immediately readable. Reading a session's complete event history means reading every segment for every writer PID under that session — not just the first file.
+**Segment rotation.** Instead of one file growing without bound, a writer closes the current segment and opens a new numbered one once the segment has accumulated about 10,000 events. Rotation is checked after each flush, so a segment can run over 10,000 by up to one flush batch. A closed segment carries a valid Arrow end-of-stream and is immediately readable. Reading a session's complete event history means reading every segment for every writer PID under that session — not just the first file.
 
 ## Arrow IPC format
 
@@ -34,13 +34,24 @@ print(table.schema)
 print(table.to_pandas())
 ```
 
-Or with DuckDB, globbing across every writer and segment for one session in a single query:
+To query several segments with SQL, read them with PyArrow and register the table with DuckDB:
 
-```sql
-SELECT * FROM read_ipc_stream(
-    'data/events/2026-06-01/3f6b1a2c-0d4e-4f8a-b2c7-1e3d5a7f9b0e-*.arrow'
-)
-ORDER BY session_id, writer_key, event_offset;
+```python
+import glob
+import duckdb
+import pyarrow as pa
+import pyarrow.ipc as ipc
+
+paths = sorted(glob.glob("data/events/2026-06-01/3f6b1a2c-0d4e-4f8a-b2c7-1e3d5a7f9b0e-*.arrow"))
+events = pa.concat_tables([ipc.open_stream(pa.OSFile(p, "rb")).read_all() for p in paths])
+
+con = duckdb.connect()
+con.register("events", events)
+print(con.sql("""
+    SELECT session_id, writer_key, event_offset, event_type
+    FROM events
+    ORDER BY session_id, writer_key, event_offset
+"""))
 ```
 
 ## Envelope columns
@@ -54,17 +65,18 @@ Every event row — regardless of `event_type` — carries this fixed set of col
 | `occurred_at` | `timestamp[us, UTC]` | When the event happened, stamped by the code that raised it |
 | `received_at` | `timestamp[us, UTC]` | When the event log accepted it for writing |
 | `session_id` | `utf8` | Session UUID this event belongs to |
-| `run_id` | `utf8` (nullable) | Run UUID, if the event is scoped to a run. Null for session-scoped events (`session.started`, `session.ended`) |
-| `writer_key` | `utf8` | UUID of the writer that emitted this event — one per process per session. Concurrent processes writing the same session never share a `writer_key` |
+| `run_id` | `utf8` (nullable) | Run UUID, if the event is scoped to a run. Null for any event emitted outside a run; `session.started` and `session.ended` are refused a `run_id` |
+| `writer_key` | `utf8` | UUID of the writer that emitted this event — one per writer instance, which is usually one per process per session. Concurrent processes writing the same session never share a `writer_key` |
 | `event_offset` | `int64` | This writer's emit position, starting at 0 and increasing by one per event. Combined with `writer_key`, gives the true emit order for one process, independent of how batches later land on disk |
 | `json` | `utf8` | The full event payload — every field of the typed event class — as a JSON object. This is the lossless record; nothing is dropped here even when a field is also promoted to its own column below |
 
 To recover one event's full, typed payload, parse its `json` column:
 
 ```python
+from pydantic import TypeAdapter
 from testerkit.data.events import Event
 
-event = Event.model_validate_json(row["json"])   # picks the subclass by event_type
+event = TypeAdapter(Event).validate_json(row["json"])   # picks the subclass by event_type
 ```
 
 ### Promoted identifier and name columns
@@ -110,7 +122,7 @@ print(meta[b"schema_version"])           # b"0.1"
 print(meta[b"event_catalog_version"])    # b"0.2"
 ```
 
-A file with no `schema_version` stamp, or a stamp TesterKit doesn't recognize, is skipped rather than blocking the rest of the log — one bad or unstamped file never stalls ingestion of the good ones. Regenerate an unstamped file if you need its events read.
+Both stamps are checked when a file is ingested. A file whose stamp is absent, or older than and unknown to this TesterKit, is quarantined: skipped and recorded as such, so one bad file never stalls ingestion of the good ones. A file stamped with a *newer* version than this TesterKit knows is left out of the ingest record, so a newer TesterKit can ingest it later. Regenerate an unstamped file if you need its events read.
 
 ## See also
 
