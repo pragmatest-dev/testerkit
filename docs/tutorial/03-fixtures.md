@@ -2,13 +2,13 @@
 
 **Goal:** Adopt TesterKit's per-test fixtures so measurements get recorded with full [traceability](../how-to/execution/traceability.md).
 
-In step 2, your tests called driver methods and used `assert` for pass/fail. TesterKit's `measure` and `verify` fixtures slot in alongside that, recording each measurement to the run record (see [data stores](../concepts/data/data-stores.md)) without changing how your test reads.
+The test from step 1 already calls `verify`. This step looks at `verify`, `measure` and `context`, which record each measurement to the run record (see [data stores](../concepts/data/data-stores.md)) without changing how your test reads.
 
-You don't need any new YAML for this step. Keep the `conftest.py` from step 2 — the `psu` / `dmm` fixtures still work.
+You don't need any new files for this step. The scaffold's `conftest.py` provides the `psu` and `dmm` fixtures, and each test below carries its limit inline.
 
 ## The fixtures you add
 
-All three are available on every test run — no station, no sidecar, no sweep required. `measure` and `verify` record measurements; `context` exposes what's active for this test — the run, UUT, station, and any sweep values.
+All three are available on every test run — no station and no sweep required. `measure` and `verify` record measurements; `context` exposes what's active for this test — the run, UUT, station, and any sweep values.
 
 | Fixture  | What it gives the test                                 | Verbs                                            |
 |----------|--------------------------------------------------------|--------------------------------------------------|
@@ -20,7 +20,7 @@ These are the three you'll reach for most. The TesterKit plugin for pytest provi
 
 ## From assert to measure
 
-Take the test from step 2:
+A plain pytest test with an `assert`:
 
 ```python
 def test_output_voltage(psu, dmm):
@@ -55,7 +55,7 @@ def test_output_voltage(psu, dmm, verify):
            limit={"low": 3.2, "high": 3.4, "unit": "V"})
 ```
 
-For one-off tests, passing `limit=` inline is fine. The cleaner home for limits is the part spec or the sidecar YAML — both arrive in later steps.
+Passing `limit=` inline is the simplest form. [Step 4](04-limits.md) shows the `testerkit_limits` marker, which keeps the limit out of the test body.
 
 ## Classes group related tests
 
@@ -92,7 +92,7 @@ def test_output_voltage(vin, psu, dmm, verify):
            limit={"low": 3.2, "high": 3.4, "unit": "V"})
 ```
 
-Each parametrized `vin` value is recorded as an **input** named `vin` on the measurement (its role is `input` — see [traceability](../how-to/execution/traceability.md)), so you can later query "how did output_voltage track vin?" — inputs are addressable by name and role — without adding extra code to the test. Sweeping from YAML instead of inline arrives in step 5.
+Each parametrized `vin` value is recorded as an **input** named `vin` on the measurement (its role is `input` — see [traceability](../how-to/execution/traceability.md)), so you can later query "how did output_voltage track vin?" — inputs are addressable by name and role — without adding extra code to the test.
 
 TesterKit also adds a native sweep marker, `@pytest.mark.testerkit_sweeps`, that records the same inputs and supports range expanders (`linspace`, `arange`, `logspace`):
 
@@ -104,7 +104,7 @@ def test_output_voltage(vin, psu, dmm, verify):
     ...
 ```
 
-Use `@pytest.mark.parametrize` when you want pytest's per-row `pytest.param(..., id="...")` metadata; use `@pytest.mark.testerkit_sweeps` when you want range expanders (`linspace` / `arange` / `logspace`) or want the sweep to match how you'll define it in YAML (step 5). See [`testerkit_sweeps`](../reference/pytest/markers.md#testerkit_sweeps) and the [TesterKit markers reference](../reference/pytest/markers.md) for all seven `testerkit_*` markers.
+Use `@pytest.mark.parametrize` when you want pytest's per-row `pytest.param(..., id="...")` metadata; use `@pytest.mark.testerkit_sweeps` when you want range expanders (`linspace` / `arange` / `logspace`). See [`testerkit_sweeps`](../reference/pytest/markers.md#testerkit_sweeps) and the [TesterKit markers reference](../reference/pytest/markers.md) for all seven `testerkit_*` markers.
 
 ## Multiple measurements per test
 
@@ -126,10 +126,10 @@ def test_power_analysis(psu, dmm, verify):
 
 ## Running the tests
 
-Nothing new on the command line — same `pytest` invocation from step 2:
+Nothing new on the command line. The scaffold's `testerkit.yaml` already turns mock mode on:
 
 ```bash
-pytest tests/ --mock-instruments -v
+pytest -v
 ```
 
 If you want to see the recorded measurements, list runs from the CLI:
@@ -164,6 +164,6 @@ Read these with `testerkit runs` / the operator UI, or the [Query API](../refere
 
 ## Continue
 
-So far you've been passing `limit=` inline on every `verify` call. Step 4 separates the limit shape from the test code.
+You have passed `limit=` inline on every `verify` call. Step 4 covers the limit shape and the marker that moves it to the top of the test.
 
 ← [Step 2: Mock Instruments](02-mock-instruments.md)  |  [Step 4: Add Limits →](04-limits.md)

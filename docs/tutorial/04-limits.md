@@ -2,13 +2,11 @@
 
 **Goal:** Decide pass/fail for a measurement.
 
-In step 3 your tests called `verify(name, value, limit=...)`. The pass/fail decision happens because a **limit** is attached. This step covers the limit shape and the two ways to attach a limit from code: inline on the call, or via the `testerkit_limits` marker on the test function. Both end up as the same limit.
-
-Step 5 moves limits out of code into a YAML file next to the test — keep that destination in mind, but don't reach for YAML yet.
+The scaffold's test from step 1 decides pass/fail because a **limit** is attached to it with the `testerkit_limits` marker. This step covers the limit shape and the two ways to attach a limit from code: inline on the call with `limit=`, or via the `testerkit_limits` marker on the test function. Both end up as the same limit.
 
 ## The limit shape
 
-A limit is a plain dict — same shape whether it lives inline, on a marker, or in YAML:
+A limit is a plain dict — same shape inline or on a marker:
 
 ```python
 limit = {
@@ -115,13 +113,11 @@ def test_voltage(dmm, measure):
     measure("output_voltage", dmm.measure_dc_voltage())
 ```
 
-`verify` requires a limit: calling it with none (no inline `limit=`, no marker, no sidecar, no part spec) raises `MissingLimitError`. For a wide characterization sweep where you want the same `verify()` test code to record values without judging, set `verify_requires_limit: false` on a [profile](../how-to/execution/profiles.md) — `verify` then falls back to `measure` semantics for that session.
+`verify` requires a limit: calling it with none (no inline `limit=`, no marker, no part spec) raises `MissingLimitError`. For a wide characterization sweep where you want the same `verify()` test code to record values without judging, set `verify_requires_limit: false` on a [profile](../how-to/execution/profiles.md) — `verify` then falls back to `measure` semantics for that session.
 
-## What's missing — and what step 5 fixes
+## Next
 
-Inline limits and markers live in the test code. That means a non-developer can't change them, condition-dependent limits get awkward, and limits can't be reused across multiple test files. Step 5 introduces the **[sidecar YAML](05-configuration.md)** — a file next to the test that carries limits (and sweeps, mocks, retries, prompts) without changing the test code.
-
-For [condition-indexed bands](../how-to/execution/limits.md#condition-indexed-bands) (different bands at different temperatures or loads) jump to [Test limits](../how-to/execution/limits.md#condition-indexed-bands) when you need it.
+For limits that differ by temperature or load, see [condition-indexed bands](../how-to/execution/limits.md#condition-indexed-bands). [Test limits](../how-to/execution/limits.md) lists every place a limit can come from.
 
 ## What you learned
 
@@ -134,6 +130,6 @@ For [condition-indexed bands](../how-to/execution/limits.md#condition-indexed-ba
 
 ## Continue
 
-Move the limits out of code and into a YAML file next to your test.
+[Step 5](05-configuration.md) covers test configuration in YAML. It is optional: a project whose limits live in markers can stop here.
 
 ← [Step 3: pytest-native tests](03-fixtures.md)  |  [Step 5: Test Configuration →](05-configuration.md)

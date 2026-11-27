@@ -17,10 +17,14 @@ TesterKit is a Python-native hardware test platform for the AI-assisted era.
 
 ## Quick Start
 
-**Run an example:**
+**Run your first test:**
 ```bash
-cd examples/01-vanilla && uv run pytest -v
+pip install testerkit
+testerkit init my_project --tier bringup && cd my_project
+pytest -v
 ```
+
+One test passes against a mock instrument with no station or hardware. [Quick Start](tutorial/quickstart.md) shows the output and the files; [Tiers](concepts/overview/tiers.md) lists what the other `--tier` values add.
 
 **Start the UI:**
 ```bash

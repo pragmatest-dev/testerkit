@@ -1,54 +1,74 @@
 # Step 2: Running Without Hardware
 
-**Goal:** Run your tests without real instruments by wrapping your driver classes with TesterKit's `Mock` helper.
+**Goal:** Replace the scaffold's `MagicMock` with a driver class wrapped by TesterKit's `Mock`, so the same fixture runs mocked on a laptop and real on the bench.
 
-In step 1 you wrote vanilla pytest tests against `psu` and `dmm` fixtures defined in `conftest.py`. This step shows the smallest change that lets the same tests run on a laptop with no hardware attached.
+Step 1's `conftest.py` returns a `MagicMock` for `dmm` every time. The test never sees a driver class, so there is nothing to swap for hardware. Add a driver class and let `conftest.py` choose.
 
-## The conftest pattern
+## Add a driver class
 
-Your `conftest.py` already returns driver instances. Wrap them in `testerkit.instruments.mocks.Mock` when the `--mock-instruments` flag is set:
+```python
+# tests/drivers.py
+class DMM:
+    """Placeholder driver. Replace with PyVISA / PyMeasure / a vendor library."""
+
+    def __init__(self, resource: str) -> None:
+        self.resource = resource
+
+    def measure_dc_voltage(self) -> float:
+        raise NotImplementedError("talk to the real instrument here")
+```
+
+TesterKit does not ship instrument drivers. Use [PyMeasure](https://pymeasure.readthedocs.io/), [PyVISA](https://pyvisa.readthedocs.io/), a vendor library, or your own class. `Mock` works with any of them.
+
+## Let `conftest.py` choose
 
 ```python
 # tests/conftest.py
 import pytest
-from drivers import DMM, PSU
+from drivers import DMM
 from testerkit import Mock
 
 
-@pytest.fixture(scope="session")
-def psu(mock_instruments) -> PSU:
-    if mock_instruments:
-        return Mock(PSU, measure_voltage=5.0, measure_current=0.042)
-    return PSU(resource="TCPIP::192.168.1.101::INSTR")
-
-
-@pytest.fixture(scope="session")
+@pytest.fixture
 def dmm(mock_instruments) -> DMM:
     if mock_instruments:
         return Mock(DMM, measure_dc_voltage=3.31)
     return DMM(resource="TCPIP::192.168.1.102::INSTR")
 ```
 
-`mock_instruments` is a fixture TesterKit provides — it returns `True` whenever `--mock-instruments` is on the command line or `TESTERKIT_MOCK_INSTRUMENTS=1` is set.
+`mock_instruments` is a fixture from the TesterKit plugin. It is `True` when mock mode is on. `Mock(DMM, measure_dc_voltage=3.31)` returns a stand-in `DMM` whose `measure_dc_voltage()` returns `3.31`. The test from step 1 is unchanged.
 
-`Mock(DMM, measure_dc_voltage=3.31)` returns a stand-in `DMM` — every method call does nothing and returns `None` unless you give it a return value. Pass a literal for a constant reading, a `dict` to map an argument value to a reading, or a function for dynamic behavior.
+## Run it
 
-This is exactly what [`examples/01-vanilla`](https://github.com/pragmatest-dev/testerkit/tree/main/examples/01-vanilla) and [`examples/02-verify`](https://github.com/pragmatest-dev/testerkit/tree/main/examples/02-verify) ship.
+The scaffold's `testerkit.yaml` has `mock_instruments: true`, so plain `pytest` runs mocked:
 
-## Running with mocks
+```
+$ pytest -v
+tests/test_example.py::test_rail_within_spec PASSED                      [100%]
 
-```bash
-pytest tests/ --mock-instruments -v
+============================== 1 passed in 0.06s ===============================
 ```
 
-Same test code as step 1, no hardware required.
+Turn mock mode off and the fixture builds the real driver. This placeholder driver has no instrument behind it:
 
-```bash
-# Or via env var
-TESTERKIT_MOCK_INSTRUMENTS=1 pytest tests/ -v
+```
+$ pytest -v --no-mock-instruments
+tests/test_example.py::test_rail_within_spec FAILED                      [100%]
+...
+E       NotImplementedError: talk to the real instrument here
+tests/drivers.py:8: NotImplementedError
 ```
 
-## Mock cheat sheet
+Mock mode resolves in this order, highest first:
+
+1. `--mock-instruments` or `--no-mock-instruments` on the command line.
+2. `TESTERKIT_MOCK_INSTRUMENTS=1` in the environment.
+3. `mock_instruments:` in `testerkit.yaml`.
+4. Off.
+
+A command-line flag beats the environment variable. `TESTERKIT_MOCK_INSTRUMENTS=1 pytest --no-mock-instruments` runs against real hardware.
+
+## What `Mock` returns
 
 ```python
 # Constant return
@@ -62,27 +82,14 @@ import random
 dmm = Mock(DMM, measure_dc_voltage=lambda: 3.3 + random.gauss(0, 0.005))
 ```
 
-Every method you don't configure does nothing and returns `None`. Reading an attribute you never configured raises an `AttributeError` instead — so a missing mock value fails loudly rather than silently returning nothing.
-
-## Mocks vs real hardware
-
-| You run | `mock_instruments` is | Test code |
-|---|---|---|
-| `pytest tests/` | `False` | identical |
-| `pytest tests/ --mock-instruments` | `True` | identical |
-
-The point of the wrap-in-conftest pattern: **the test code is the same on a laptop and on the bench**. Tests don't know which mode they're in.
+A method you do not configure does nothing and returns `None`. Reading an attribute you never configured raises `AttributeError`, so a missing mock value fails loudly.
 
 ## What you learned
 
-- `--mock-instruments` flag + the `mock_instruments` fixture
-- `Mock(DriverClass, method=return_value, ...)` wraps any driver class
-- The conftest fixture decides real vs mock — tests don't change
+- `mock_instruments` is on from `testerkit.yaml`, the environment, or a command-line flag.
+- `Mock(DriverClass, method=return_value, ...)` wraps any driver class.
+- The `conftest.py` fixture decides real or mock. The test body does not change.
 
-In later steps you'll move this real-vs-mock choice out of `conftest.py` and into station YAML (step 7), so one setting serves a whole bench of tests. For now, conftest is enough.
-
-## Continue
-
-Now let's adopt three of [TesterKit's per-test fixtures](../reference/pytest/fixtures.md) — `context`, `verify`, `measure` — to start recording measurements with limits.
+Later steps move this choice out of `conftest.py` into a station file ([Step 7](07-real-instruments.md)), so one setting covers every test on a bench. [Mock mode](../how-to/configuration/mock-mode.md) covers it in full.
 
 ← [Step 1: Run Something](01-first-test.md)  |  [Step 3: pytest-native tests →](03-fixtures.md)

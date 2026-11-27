@@ -1,27 +1,19 @@
 # Tutorials
 
-Two independent ways to learn TesterKit — pick the one that fits how you want to start. They are not a sequence: the Quick Start is **not** "step 0" of the step-by-step path.
-
-## Quick Start
-
-`testerkit init quick_start --starter` scaffolds a complete project — part spec, station, fixture, a test, and config — that passes `pytest` immediately with mock instruments. Best when you want to see the whole thing working first, then read the walkthrough to understand each piece.
-
 ```bash
 pip install testerkit
-testerkit init quick_start --starter && cd quick_start
+testerkit init my_project --tier bringup && cd my_project
 pytest
 ```
 
-[Quick Start walkthrough →](quickstart.md)
+`testerkit init --tier bringup` writes one test with an inline limit, mock `dmm` and `psu` fixtures in `tests/conftest.py`, and a `testerkit.yaml`. `pytest` passes with no station, part or hardware, and records the run under `my_project/data/`. [Quick Start](quickstart.md) shows the exact output.
 
-## Step-by-step tutorial
-
-Start from nothing — a bare `conftest.py` with one mock fixture — and add a single concept per step, up to a production-ready, fully traceable suite with live monitoring. Best when you want to learn each piece as you introduce it; each step builds on the previous one.
+Each step below adds one thing to that project. Steps 1 to 4 stay inside the scaffold: you edit `tests/` and nothing else. Each later step is opt-in: stop at the step where the project is complete enough for your bench. [Tiers](../concepts/overview/tiers.md) lists what each `testerkit init --tier` adds.
 
 | Step | Goal | What You'll Learn |
 |------|------|-------------------|
-| [1. First Test](01-first-test.md) | Run something | pytest, project structure |
-| [2. Running Without Hardware](02-mock-instruments.md) | Use mock mode | `--mock-instruments`, `mock_config` (station-config block of canned return values used when `--mock-instruments` is on) |
+| [1. First Test](01-first-test.md) | Run something | the bringup scaffold, `verify`, an inline limit |
+| [2. Running Without Hardware](02-mock-instruments.md) | Use mock mode | `mock_instruments` (flag, environment variable, `testerkit.yaml`), `Mock(DriverClass, ...)` |
 | [3. pytest-native tests](03-fixtures.md) | Log measurements | the core per-test [TesterKit fixtures](../reference/overview/pytest-native.md) — `context` is the ambient run/UUT/station/vector state (always available; carries sweep params when present, observations always), `verify` records the measurement row AND raises on FAIL, `measure` records the row without raising (plus ~17 other public fixtures the plugin exposes — see [testerkit-fixtures](../reference/pytest/fixtures.md)) |
 | [4. Add Limits](04-limits.md) | Pass/fail criteria | [Limit](../reference/data/models.md), Measurement, [Outcome](../reference/data/models.md#enum-outcome) |
 | [5. Test Configuration](05-configuration.md) | Configure in YAML | [sidecar](05-configuration.md) (YAML next to a test file carrying vectors and limits) |
@@ -58,4 +50,4 @@ By the end of this tutorial, you'll have:
 ## Ready?
 
 - See it working now → [Quick Start](quickstart.md)
-- Learn it from the ground up → [Step 1: First Test](01-first-test.md)
+- Walk through the files it wrote → [Step 1: First Test](01-first-test.md)

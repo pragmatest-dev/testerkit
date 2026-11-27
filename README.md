@@ -13,54 +13,34 @@ TesterKit is a hardware test platform for test engineers. The main path is plain
 
 ```bash
 pip install testerkit
-testerkit init my_project --starter && cd my_project
-pytest
+testerkit init my_project --tier bringup && cd my_project
+pytest -v
 ```
 
-The starter's test passes against mock instruments. The [tutorial](./docs/tutorial/index.md) walks you from this starter project to a production-ready suite, one concept at a time.
+```
+tests/test_example.py::test_rail_within_spec PASSED                      [100%]
+
+============================== 1 passed in 0.06s ===============================
+```
+
+The test passes against a mock instrument, with no station, part or hardware. The [tutorial](./docs/tutorial/index.md) adds one concept per step from this project.
 
 **Or explore it without installing:** [![Open in GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://codespaces.new/pragmatest-dev/testerkit-starter) — a browser sandbox with mock instruments, the UI, analytics, and AI. Real instrument control needs a local install.
 
-## What `--starter` generated
-
-```yaml
-# stations/starter_station.yaml — mock instruments for getting started
-name: Starter Station
-description: Auto-generated starter station with mock instruments
-instruments:
-  psu:
-    type: psu
-    resource: "TCPIP::192.168.1.100::INSTR"
-    mock: true
-    mock_config:
-      set_voltage: null
-      enable_output: null
-      measure_voltage: 5.0
-      measure_current: 0.25
-  dmm:
-    type: dmm
-    resource: "TCPIP::192.168.1.101::INSTR"
-    mock: true
-    mock_config:
-      measure_dc_voltage: 3.3
-```
+## What `--tier bringup` generated
 
 ```python
 # tests/test_example.py
-def test_output_voltage(context, psu, dmm, verify):
-    """Verify output voltage is within spec."""
-    vin = context.get_param("vin", 5.0)
-    psu.set_voltage(vin)
-    psu.enable_output()
-    verify("output_voltage", float(dmm.measure_dc_voltage()))
+@pytest.mark.testerkit_limits(v_rail={"low": 3.2, "high": 3.4, "nominal": 3.3, "unit": "V"})
+def test_rail_within_spec(dmm, verify) -> None:
+    verify("v_rail", float(dmm.measure_dc_voltage()))
 ```
 
-`psu` and `dmm` come from your station config. `context` and `verify`
-come from the TesterKit plugin for pytest. No conftest.py needed.
+`dmm` is a mock fixture from `tests/conftest.py`. `verify` comes from the TesterKit plugin for pytest: it records the measurement and checks it against the `v_rail` limit. `testerkit.yaml` sets `data_dir: data` and `mock_instruments: true`, so runs land in `my_project/data/`. Add a station, part and fixture with `--tier bench`; see [Tiers](./docs/concepts/overview/tiers.md).
 
 ## Learning path
 
-After the starter project runs, the recommended progression:
+After the first test runs, the recommended progression:
 
 1. **[Tutorial](./docs/tutorial/index.md)** — Twelve short chapters from a first test through continuous production monitoring. Read in order; each builds on the last.
 2. **[Examples](./examples/README.md)** — A seven-step learning chain (`01-vanilla` → `07-profiles`), each a diff off the last, plus five standalone topical examples (`08-waveform-evidence` → `12-parallel-sites`) covering evidence, streaming, artifacts, querying, and multi-site. Clone, run, modify.
@@ -152,7 +132,7 @@ An AI assistant can read a datasheet, extract specs, recommend instruments, gene
 ## CLI
 
 ```bash
-testerkit init <name> [--starter]  # New project (--starter for full example)
+testerkit init <name> [--tier bringup|bench|factory]  # New project
 testerkit discover [--visa]        # Scan for instruments
 testerkit station init             # Interactive station setup
 testerkit new-test <name>          # Scaffold a test file
