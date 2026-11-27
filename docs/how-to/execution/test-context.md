@@ -145,17 +145,19 @@ See [Limits](limits.md) for limit resolution order and [Spec-driven testing](spe
 
 ## Iterate active fixture connections
 
-To take the same measurement on every rail, iterate `context.connections` (after declaring `@pytest.mark.testerkit_characteristics([...])` or `@pytest.mark.testerkit_connections(...)`). Each step of the loop closes the switch matrix to that connection's pin, so the same `dmm.measure_dc_voltage()` call lands on a different rail every time around — and the platform stamps the row with the connection's `uut_pin`, `fixture_connection`, `instrument_role` and `instrument_channel` automatically. The row's `characteristic` comes from the limit for that measurement name, which takes the loop's active characteristic when the limit entry names none. (What a fixture connection is: see [Fixtures](../../concepts/configuration/fixtures.md).)
+To take the same measurement on every rail, iterate `context.connections` (after declaring `@pytest.mark.testerkit_characteristics([...])` or `@pytest.mark.testerkit_connections(...)`). Each step of the loop makes that connection the active one, and the platform stamps the row with the connection's `uut_pin`, `fixture_connection`, `instrument_role` and `instrument_channel` automatically. The row's `characteristic` comes from the limit for that measurement name, which takes the loop's active characteristic when the limit entry names none. (What a fixture connection is: see [Fixtures](../../concepts/configuration/fixtures.md).)
 
 ```python
 @pytest.mark.testerkit_characteristics(["rail_3v3", "rail_5v"])
 @pytest.mark.testerkit_limits(voltage={"tolerance_pct": 2.0})
 def test_all_rails(self, context, dmm, verify):
     for conn in context.connections:
-        # Switch matrix is now routed to conn.uut_pin; verify stamps the row
-        # with uut_pin, and the voltage limit takes this rail's characteristic.
+        # conn is the active connection; verify stamps the row with its
+        # uut_pin, and the voltage limit takes this rail's characteristic.
         verify("voltage", dmm.measure_dc_voltage())
 ```
+
+Iterating connections does not close any switches. Switches close only when you reach the instrument through the `pins` fixture (or `fixture_manager`) for a connection that declares `route:` in the fixture YAML.
 
 The loop variable `conn` carries the connection's `uut_pin`, `instrument`, `instrument_channel`, and `instrument_terminal` if you need them for diagnostics or per-rail setup — but for the measurement itself, the platform handles routing and traceability stamping. Test code reads the same whether you have one rail or ten.
 
@@ -163,6 +165,10 @@ To walk one characteristic at a time when several are in scope, scope the iterat
 
 ```python
 @pytest.mark.testerkit_characteristics(["rail_3v3", "rail_5v"])
+@pytest.mark.testerkit_limits(**{
+    "rail_3v3.voltage": {"tolerance_pct": 2.0},
+    "rail_5v.voltage": {"tolerance_pct": 2.0},
+})
 def test_all_rails(self, context, dmm, verify):
     for char_id in context.characteristics:
         for conn in context.connections.for_characteristic(char_id):
@@ -200,7 +206,7 @@ class TestPowerBoard:
 - **`context.changed("foo")` is `True` on the first iteration.** Use `context.last("foo") is not None` if you mean "from the second iteration onward."
 - **`context.last("output_voltage")` returns `None` when you `verify`d but didn't `configure`/`observe`.** It reads the prior context's `configure` / `observe` stash, not the measurement log.
 - **`context.limits["x"]` is the config, not the resolved limit.** Use `context.get_limit("x")` for `low` / `high` / `nominal`.
-- **Reading the station inside a helper? Take the `station_config` fixture argument** instead of reaching through `context.run` — it's cleaner and lets pytest skip the helper automatically when no station is loaded.
+- **Reading the station inside a helper? Take the `station_config` fixture argument** instead of reaching through `context.run` — it's cleaner. The fixture returns `None` when no station is loaded; it never skips the test.
 
 ## See also
 

@@ -39,7 +39,7 @@ Every measurement row also carries the run's context fields — `uut_serial_numb
 
 ### Automatic (via `verify` with fixture connections)
 
-When your test uses `context.connections` or declares `@pytest.mark.testerkit_characteristics`, `verify` stamps `uut_pin`, `fixture_connection`, `instrument_role` and `instrument_channel` from the active connection. `characteristic` comes from the limit for the measurement name, which takes the loop's active characteristic. `verify` needs a `limits:` entry for that name (here a `testerkit_limits` marker) or it raises `MissingLimitError`.
+When your test uses `context.connections` or declares `@pytest.mark.testerkit_characteristics`, `verify` stamps `uut_pin`, `fixture_connection`, `instrument_role` and `instrument_channel` from the active connection. `characteristic` comes from the limit for the measurement name, which takes the loop's active characteristic. `verify` needs a limit for the name — from `limit=`, a `testerkit_limits` marker (as here), a sidecar, a profile, or the part spec — or it raises `MissingLimitError`. With `verify_requires_limit: false` on the active profile it records the value without judging instead of raising.
 
 ```python
 @pytest.mark.testerkit_characteristics(["rail_3v3", "rail_5v"])
