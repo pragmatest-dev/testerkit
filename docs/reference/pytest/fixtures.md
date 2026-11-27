@@ -337,6 +337,6 @@ These names are not hard-coded — they come from your station YAML at session s
 
 - [TesterKit markers](markers.md) — the seven `@pytest.mark.testerkit_*` decorators and their sidecar equivalents
 - [pytest-native reference](../overview/pytest-native.md) — how the bundled plugin uses pytest's own collection / fixtures / markers
-- [Models](../data/models.md) — `Limit`, `MeasurementLimitConfig`, `PartContext`, `StationDefinition`, `FixtureDefinition` field shapes
+- [Models](../data/models.md) — `Limit`, `MeasurementLimitConfig`, `StationDefinition`, `FixtureDefinition` field shapes
 - [Test vectors & sweeps](../../how-to/execution/vector-expansion.md) — `testerkit_sweeps`, `parametrize`, and the `vectors` self-loop fixture
 - [Spec-driven testing](../../how-to/execution/spec-driven-testing.md) — `testerkit_characteristics` + `connections` workflow

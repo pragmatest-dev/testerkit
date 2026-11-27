@@ -13,7 +13,7 @@ from testerkit import TesterKitClient
 ```python
 from testerkit import TesterKitClient
 
-# Create client (results saved to ./results by default)
+# Create client (results save to the project's data dir: `data_dir:` in testerkit.yaml, else TESTERKIT_HOME, else the platform default)
 client = TesterKitClient()
 
 # Start a test run

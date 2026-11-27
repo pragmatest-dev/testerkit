@@ -46,7 +46,7 @@ Field reference — `InstrumentDefinition`:
 | `name` | `str \| None` | no | Defaults to `"{manufacturer} {model}"` |
 | `description` | `str \| None` | no | |
 | `type` | `str` | yes | Loose convention: `dmm`, `psu`, `scope`, `fgen`, `smu`, `eload`, … |
-| `base` | `str \| None` | no | Sibling catalog stem to inherit from (see Variants) |
+| `base` | `str \| None` | no | Id of the instrument definition to inherit from, found anywhere under `instruments/` or among the shipped definitions (see Variants) |
 | `scaffold` | `bool` | no | `true` marks an approximate entry that needs verification |
 | `driver` | `str \| None` | no | Dotted path used as default when a station omits `driver:` |
 | `interfaces` | `list[str]` | no | |
@@ -328,7 +328,7 @@ capabilities:
 
 `base:` names another instrument definition by its id (file name); it is found anywhere under `instruments/` or among the shipped definitions. Circular inheritance and missing-base references fail to load, naming the offending `base:`.
 
-**What `base:` merges and what it replaces:** a variant capability is matched to its base by its `function` + `direction`; inside a matched capability you declare only the values that change — everything else is inherited from the base. Root-level dicts (`channels:`, `interfaces:`, `attributes:`) and root-level scalars (`type:`, `model:`, etc.) are *replaced wholesale* by the variant if present, *inherited* from the base otherwise. So a variant that needs one extra channel must redeclare all the channels, not just the new one.
+**What `base:` merges and what it replaces:** a variant capability is matched to its base by its `function` + `direction`; inside a matched capability you declare only the values that change — everything else is inherited from the base. Root-level dicts (`channels:`, `interfaces:`, `attributes:`) are *replaced wholesale* by the variant if present, *inherited* from the base otherwise. Of the root-level scalars, only `manufacturer`, `type`, `name` and `description` are inherited; `model`, `driver`, `form_factor` and `scaffold` are not, so declare them on the variant. So a variant that needs one extra channel must redeclare all the channels, not just the new one.
 
 ## Same quantity, different roles
 

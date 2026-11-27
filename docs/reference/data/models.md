@@ -1920,7 +1920,7 @@ erDiagram
         accuracy AccuracySpec
         resolution ResolutionSpec
         value float
-        units string
+        unit string
         bands list
         qualifier SpecQualifier
     }
@@ -1932,13 +1932,13 @@ erDiagram
     Control {
         range RangeSpec
         options list
-        units string
+        unit string
         default string
     }
 
     Attribute {
         value string
-        units string
+        unit string
     }
 
     InstrumentCapability {
@@ -2006,7 +2006,7 @@ erDiagram
     PartCharacteristic {
         function MeasurementFunction
         direction Direction
-        units string
+        unit string
         pin string
         net string
         signal_group string
@@ -2027,7 +2027,7 @@ erDiagram
         name string
         station_type string FK
         location string
-        station_hostname string
+        hostname string
         instruments dict
         supported_phases list
     }
@@ -2129,7 +2129,7 @@ erDiagram
         low float
         high float
         nominal float
-        units string
+        unit string
         spec_ref string FK
         comparator Comparator
     }
@@ -2183,7 +2183,7 @@ erDiagram
     StimulusRecord {
         param string
         value float
-        units string
+        unit string
         instrument string
         resource string
         channel string
@@ -2194,7 +2194,7 @@ erDiagram
     Measurement {
         name string
         value float
-        units string
+        unit string
         limit_low float
         limit_high float
         limit_nominal float

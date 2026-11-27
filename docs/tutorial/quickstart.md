@@ -220,8 +220,8 @@ testerkit serve
 
 ### Programmatic
 
-Each run writes one parquet at `data/runs/{date}/*.parquet`. Measurements are
-nested under the vector rows (`record_type = 'vector'`), so read them with a
+Each run writes one parquet at `data/runs/runs/<date>/*.parquet`. Measurements are
+nested under the step and vector rows (`record_type IN ('step', 'vector')`), so read them with a
 DuckDB `UNNEST`:
 
 ```python
@@ -231,7 +231,7 @@ rows = duckdb.sql("""
     SELECT run_id, m.name, m.value, m.unit, m.outcome
     FROM read_parquet('data/runs/**/*.parquet', union_by_name=true),
          UNNEST(measurements) AS t(m)
-    WHERE record_type = 'vector'
+    WHERE record_type IN ('step', 'vector')
 """).fetchall()
 for row in rows:
     print(row)
@@ -250,7 +250,7 @@ parquet directly.
 | `fixtures/` | Pin-to-instrument mappings | /fixtures |
 | `assets/` | Instrument asset records (identity, calibration); created when you add one | /instruments |
 | `tests/` | Test code + sidecar config | - |
-| `data/` | Parquet + event log output (gitignored) | /runs |
+| `data/` | Parquet + event log output (gitignored) | /results |
 
 ## Optional: Set Up AI Assistance
 
