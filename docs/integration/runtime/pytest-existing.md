@@ -17,7 +17,7 @@ That's it. TesterKit's pytest plugin registers via its entry point in `pyproject
 The plugin registers these CLI flags out of the box:
 
 - `--uut-serial`, `--uut-serials`, `--uut-part-number`, `--uut-revision`, `--uut-lot-number`
-- `--station`, `--site`, `--fixture`, `--part`
+- `--station`, `--site`, `--fixture`
 - `--mock-instruments` / `--no-mock-instruments`, `--test-phase`, `--test-profile` / `--no-test-profile`, `--operator`
 - `--data-dir`, `--strict-traceability`
 

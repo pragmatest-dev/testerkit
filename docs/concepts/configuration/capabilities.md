@@ -43,7 +43,7 @@ capabilities:
     direction: input      # Instrument measures (receives signal)
     signals:
       voltage:
-        range: {min: 0.0001, max: 1000, unit: V}
+        range: {low: 0.0001, high: 1000, unit: V}
         accuracy: {pct_reading: 0.0035, pct_range: 0.0006}
         resolution: {digits: 6.5}
 
@@ -51,13 +51,13 @@ capabilities:
     direction: input
     signals:
       current:
-        range: {min: 0.000001, max: 10, unit: A}
+        range: {low: 0.000001, high: 10, unit: A}
 
   - function: resistance
     direction: input
     signals:
       resistance:
-        range: {min: 0.01, max: 100000000, unit: Ohm}
+        range: {low: 0.01, high: 100000000, unit: ohm}
 ```
 
 ### Example: Power Supply Capabilities
@@ -78,9 +78,9 @@ capabilities:
     direction: output     # Instrument sources (provides signal)
     signals:
       voltage:
-        range: {min: 0, max: 30, unit: V}
+        range: {low: 0, high: 30, unit: V}
       current:
-        range: {min: 0, max: 5, unit: A}
+        range: {low: 0, high: 5, unit: A}
     channels: ["1", "2"]  # References to top-level channel keys
 
   - function: dc_voltage
@@ -88,7 +88,7 @@ capabilities:
     readback: true        # Marks a built-in readback meter
     signals:
       voltage:
-        range: {min: 0, max: 30, unit: V}
+        range: {low: 0, high: 30, unit: V}
     channels: ["1", "2"]
 ```
 
@@ -271,24 +271,24 @@ Instrument accuracy often varies with operating conditions. A DMM's AC voltage a
 ```yaml
 signals:
   voltage:
-    range: {min: 0.1, max: 750, unit: V}
+    range: {low: 0.1, high: 750, unit: V}
     accuracy: {pct_reading: 0.07, pct_range: 0.02}  # default
     bands:
       - when:
-          frequency: {min: 3, max: 5, unit: Hz}
+          frequency: {low: 3, high: 5, comparator: GELT, unit: Hz}
         accuracy: {pct_reading: 0.35, pct_range: 0.03}
       - when:
-          frequency: {min: 5, max: 300, unit: Hz}
+          frequency: {low: 5, high: 300, comparator: GELT, unit: Hz}
         accuracy: {pct_reading: 0.07, pct_range: 0.02}
       - when:
-          frequency: {min: 300, max: 300000, unit: Hz}
+          frequency: {low: 300, high: 300000, unit: Hz}
         accuracy: {pct_reading: 0.14, pct_range: 0.05}
 conditions:
   frequency:
-    range: {min: 3, max: 300000, unit: Hz}
+    range: {low: 3, high: 300000, unit: Hz}
 ```
 
-The `when:` keys reference the flat union of `signals`, `conditions`, and `controls` on the parent capability — any sibling dimension name is valid. Multiple keys are ANDed (all must match). When no band matches, the top-level accuracy/resolution applies as a default.
+The `when:` keys reference the flat union of `signals`, `conditions`, and `controls` on the parent capability — any sibling dimension name is valid — or any other known condition name. Multiple keys are ANDed (all must match). A bound is `{low, high, comparator, unit}` and includes both ends unless `comparator` says otherwise; bands that overlap must be nested, so rows that meet at an edge (5 Hz above) end the first with `comparator: GELT`. When no band matches, the top-level accuracy/resolution applies as a default.
 
 ### Canonical condition keys
 
@@ -398,7 +398,7 @@ capabilities:
     direction: input
     signals:
       temperature:
-        range: {min: -200, max: 850, unit: "°C"}
+        range: {low: -200, high: 850, unit: "°C"}
     channels: ["T1", "T2", "T3", "T4", "T5", "T6", "T7", "T8"]
 ```
 
@@ -418,7 +418,7 @@ capabilities:
     direction: input             │  Capability
     signals:                     │  (shared base class)
       voltage:                   │
-        range: {min: 0, max: 1000, unit: V}
+        range: {low: 0, high: 1000, unit: V}
         accuracy: {pct_reading: 0.0035}
         resolution: {digits: 6.5}
 
@@ -426,7 +426,7 @@ Part spec (parts/power_board.yaml) — what the UUT NEEDS tested
 ──────────────────────────────────────────────────────────────
 name: DC-DC Power Board
 pins:
-  VOUT: {name: "J1.3", net: "VOUT_3V3", role: signal}
+  VOUT: {designator: "J1.3", net: "VOUT_3V3", type: signal}
 
 characteristics:
   rail_3v3:
@@ -439,7 +439,7 @@ characteristics:
         unit: V                    │
     bands:                         │
       - when:                      │
-          load: {min: 0, max: 1}   │
+          load: {low: 0, high: 1}   │
         accuracy: {pct_reading: 5.0}
 
 Matching: dc_voltage OUTPUT ↔ dc_voltage INPUT

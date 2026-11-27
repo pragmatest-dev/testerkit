@@ -56,9 +56,12 @@ characteristics:
 `function` and `direction` are required on every characteristic. At least
 one physical interface is required — `pin` (single), `pins` (a list or a
 range string like `"GPIO[0:7]"`), `net`, or `signal_group`; `pin` wins if
-more than one is set. `bands:` is an ordered list — the first `when:` clause
-that matches the active vector params wins; a band with no `when:` is the
-catch-all and should sit last.
+more than one is set. `bands:` is unordered: the band whose `when:` holds for
+the active vector params wins, and when several hold the innermost one (the
+one wholly inside the others) wins. Bands that overlap must be nested, so two
+rows meeting at an edge need `comparator: GELT` on one of them (as above). A
+band with no `when:` holds everywhere. A vector that falls in no band errors the
+step.
 
 ## 3. Selecting the active part
 
@@ -81,7 +84,11 @@ an error listing the part numbers. The session header shows
 # parts/buck_3v3_industrial.yaml
 base: buck_3v3           # inherits pins + characteristics from the parent
 characteristics:
-  rail_3v3:
+  rail_3v3:                        # replaces the inherited entry whole: restate all of it
+    function: dc_voltage
+    direction: output
+    unit: V
+    pin: TP_VOUT
     bands:
       - value: 3.3
         accuracy: {pct_reading: 1.0}   # tighter accuracy on this SKU
@@ -97,6 +104,8 @@ an inherited entry.
 ```bash
 testerkit validate parts/buck_3v3.yaml
 testerkit validate                         # scans parts/, stations/, fixtures/, instruments/
+testerkit part list                        # one part id per line; a broken file shows its problem
+testerkit part show buck_3v3               # the part as loaded, `base:` resolved
 ```
 
 MCP equivalent (agent writing on the user's behalf) — call the schema before
@@ -113,9 +122,13 @@ testerkit_project(action="save", type="part", id="buck_3v3", content={...}, proj
   validation immediately — both are required, no defaults.
 - A characteristic with no physical interface (`pin`/`pins`/`net`/
   `signal_group`) fails validation at load, not at test time.
-- `bands[].when` keys must match a sibling `signals`/`conditions`/`controls`
-  name *if any of those are declared* on the characteristic — a bare
-  `bands:` list with no siblings (as in the example above) skips that check.
+- A `when:` key must be a known condition name (shipped, or added under
+  `dimensions:` in `testerkit.yaml`); an unknown one fails at load and names the
+  closest. A bound is `{low, high, comparator, unit}` — `min` / `max` are errors.
+  On an instrument capability a key may instead be a sibling
+  `signals`/`conditions`/`controls` name.
+- Pins take `designator` (required), `net`, `type`; `name:` / `role:` on a pin
+  are errors. `unit:` is checked against the shipped and project units.
 
 ## Deeper
 Read the docs:

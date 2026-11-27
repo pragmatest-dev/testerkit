@@ -16,7 +16,7 @@ only referenced by past runs). Columns:
 | Column | What it shows |
 |---|---|
 | Status | **Configured** chip (grey) — a YAML file exists. **Observed** chip (amber) — appears in run history but has no YAML file. |
-| ID | Part identifier |
+| ID | Part identifier (the part file's name) |
 | Name | Human-readable name |
 | Rev | Revision string (when set) |
 | Chars | Count of characteristics defined on the part; `—` for Observed rows |
@@ -44,7 +44,7 @@ with three tabs:
 
 | Tab | Content |
 |---|---|
-| Pins | The part's pin map (one row per pin: Name, Net, Description) |
+| Pins | The part's pin map (one row per pin: Pin, Designator, Type, Net, Description). Pin is the key the part file names the pin by; Type is `signal`, `power`, `ground` or `reference`. |
 | Characteristics | One row per characteristic: name, function, direction, units, limit shape |
 | Stations | Compatible stations + the required capabilities the matcher resolved against. Each entry is a card with a View button that opens the matching station detail page. |
 
@@ -59,7 +59,7 @@ A header bar with the part name + a "Changes auto-saved" hint
 | Tab | Content |
 |---|---|
 | Info | Name / Description / Revision (Part ID is read-only) |
-| Pins | Per-pin rows — add, remove, or edit Name / Net / Description |
+| Pins | The pin map (Pin, Designator, Type, Net). **Add Pin** asks for the pin's key, its designator (required) and its type (default `signal`), and an optional net. |
 | Characteristics | Existing characteristics show Function / Direction / Units as a read-only summary; the **Add Characteristic** dialog is where you set those fields on new entries. |
 
 ## New — `/parts/new`
@@ -71,9 +71,7 @@ characteristics in their dedicated tabs.
 
 ## Underlying data
 
-Parts are stored as YAML — either flat (`parts/<id>.yaml`) or as a
-per-part folder (`parts/<id>/spec.yaml`, with an optional
-`manifest.yaml`); both layouts are supported.
+Parts are stored as YAML in `parts/<id>.yaml`, flat or in a subfolder.
 
 For the YAML schema, see
 [Configuration reference → Parts](../configuration.md#part-yaml).
@@ -85,7 +83,7 @@ For the concept, see [Concepts → Parts](../../concepts/configuration/parts.md)
   the Characteristics tab, click Add. The dialog captures name,
   function, direction, and units. **Limits and tolerance bands are
   set in the part YAML**, not in this UI — edit the part YAML
-  (`parts/<id>.yaml` or `parts/<id>/spec.yaml`) and the Detail page
+  (`parts/<id>.yaml`) and the Detail page
   picks them up on next load.
 - **Check which stations can run this part** — pre-fill the
   [Launch Test](launch.md) page with `?part=<id>` and read the

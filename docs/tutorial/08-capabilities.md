@@ -127,11 +127,11 @@ name: "My Test Part"
 
 pins:
   VOUT:
-    name: "J1.3"
-    role: signal
+    designator: "J1.3"
+    type: signal
   CLK:
-    name: "J1.5"
-    role: signal
+    designator: "J1.5"
+    type: signal
 
 characteristics:
   output_voltage:

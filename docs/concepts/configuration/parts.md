@@ -4,7 +4,7 @@ A **Part** is what you're testing — a PCB, module, or device. Part specs defin
 
 ## Part Specification
 
-Part specs are defined in YAML files, in `parts/{part_id}.yaml`:
+Part specs are defined in YAML files, in `parts/<name>.yaml`. The file name is the part's id; an `id:` key inside the file is an error.
 
 ```yaml
 # parts/power_board.yaml
@@ -14,13 +14,13 @@ revision: "A"
 
 pins:
   VIN:
-    name: "J1.1"
+    designator: "J1.1"
     net: "VIN_5V"
-    role: power
+    type: power
   VOUT:
-    name: "J1.3"
+    designator: "J1.3"
     net: "VOUT_3V3"
-    role: signal
+    type: signal
 characteristics:
   input_voltage:
     direction: input       # UUT receives this
@@ -43,29 +43,42 @@ characteristics:
           pct_reading: 5   # ±5% tolerance
 ```
 
+List the parts in a project with `testerkit part list`, and print one with its `base:` resolved with `testerkit part show <name>`:
+
+```text
+$ testerkit part list
+example_part
+power_board
+power_board_industrial
+```
+
+A file that fails to load is listed as `<name>  (problem: <file>: <field>: <what is wrong>)` and the command still exits 0.
+
 ## Pins
 
-**Pins** represent physical connection points on the UUT — connectors, test points, or pads.
+**Pins** represent physical connection points on the UUT — connectors, test points, or pads. The key (`VIN`, `VOUT`) is the pin's name; `designator` is the label on the board.
 
 ```yaml
 pins:
   VIN:
-    name: "J1.1"           # Physical designator
+    designator: "J1.1"     # Physical designator
     net: "VIN_5V"          # Schematic net name
-    role: power
+    type: power
   VOUT:
-    name: "J1.3"
+    designator: "J1.3"
     net: "VOUT_3V3"
-    role: signal
+    type: signal
   SDA:
-    name: "J2.1"
+    designator: "J2.1"
     net: "I2C_SDA"
-    role: signal
+    type: signal
 ```
+
+`designator` is required; `net`, `type` and `description` are optional. The old pin keys `name:` and `role:` are errors that name the replacement (`designator`, `type`).
 
 ### Pin Types
 
-| Role | Description |
+| Type | Description |
 |------|-------------|
 | `signal` | General measured/stimulated signal (default) |
 | `ground` | Current return / reference |
@@ -74,12 +87,12 @@ pins:
 
 ## Characteristics
 
-**Characteristics** are measurable properties of the part. Each one is written with these keys:
+**Characteristics** are measurable properties of the part. The key of each entry is its name; do not repeat it as `name:` (that is an error). Each one is written with these keys:
 
 - **`direction`** — does the UUT provide or receive this? (`input` / `output` / `bidir`)
 - **`function`** — the measurement function (`dc_voltage`, `ac_voltage`, …); see [MeasurementFunction](../../reference/configuration.md)
-- **`unit`** — the engineering unit (`V`, `mV`, `A`, …)
-- **`pins`** — which pin(s) the measurement is taken on
+- **`unit`** — the engineering unit (`V`, `mV`, `A`, …); checked against the [names and units](../../reference/configuration.md) at load
+- **`pin`** or **`pins`** — which pin(s) the measurement is taken on (`pins` takes a list; `net` or `signal_group` also work)
 - **`bands`** — expected values and tolerances, per operating point
 
 ### Direction Matters
@@ -99,8 +112,8 @@ A single pin can have multiple characteristics:
 ```yaml
 pins:
   VOUT:
-    name: "J1.3"
-    role: signal
+    designator: "J1.3"
+    type: signal
 characteristics:
   output_voltage:
     pins: [VOUT]
@@ -125,7 +138,7 @@ characteristics:
 
 ## Specifications with Conditions
 
-Each characteristic has one or more **spec bands** (the entries under `bands:`) that define expected values at specific operating conditions:
+Each characteristic has one or more **spec bands** (the entries under `bands:`) that define expected values at specific operating conditions. A band's `when:` names condition dimensions (`temperature`, `load`, `input_voltage`, …) and gives each one a bound `{low, high, comparator, unit}`, a single value, or a list of values:
 
 ```yaml
 characteristics:
@@ -136,19 +149,31 @@ characteristics:
     pins: [VOUT]
     bands:
       - when:
-          temperature: {min: 0, max: 50}
-          load: {min: 0.1, max: 0.5}
+          temperature: {low: 0, high: 50, comparator: GELT, unit: degC}
         value: 3.3
         accuracy:
           pct_reading: 5     # ±5% tolerance
 
       - when:
-          temperature: {min: 50, max: 85}
-          load: {min: 0.5, max: 1.0}
+          temperature: {low: 50, high: 85, unit: degC}
         value: 3.3
         accuracy:
           pct_reading: 7     # Wider tolerance at high temp
 ```
+
+`comparator` says which ends of the bound are included. The default `GELE` includes both ends, so the first band above uses `GELT` (low end in, high end out) to leave 50 °C to the second band. The other two-sided comparators are `GTLE` (low end out, high end in) and `GTLT` (both out); a one-sided comparator (`LT`, `LE`, `GT`, `GE`) takes only its own bound.
+
+How bands are read:
+
+- **Order does not matter.** When a value falls in more than one band, the innermost band — the one that lies wholly inside the others — is used.
+- **Bands that overlap must be nested.** Two bands that partly overlap, or describe the same region, are an error when the part loads:
+
+  ```text
+  parts/overlap.yaml: characteristics.output_voltage.bands[1]: bands[0] and bands[1] overlap on temperature but neither lies inside the other
+    Fix: make one row's conditions fall wholly inside the other's, or change an edge so the rows do not overlap
+  ```
+- **A `when:` name must be a known dimension.** The names and units TesterKit ships are listed in the [configuration reference](../../reference/configuration.md); add your own under `dimensions:` in `testerkit.yaml`.
+- **A gap is an error at run time.** A value that falls in no band errors the step (unless the test's own limit supplies `low`/`high` to fall back on); it never runs with no limit.
 
 ### Accuracy Options
 
@@ -167,11 +192,11 @@ Group related signals for protocols like I2C, SPI, or UART:
 ```yaml
 pins:
   SDA:
-    name: "J2.1"
-    role: signal
+    designator: "J2.1"
+    type: signal
   SCL:
-    name: "J2.2"
-    role: signal
+    designator: "J2.2"
+    type: signal
 signal_groups:
   i2c_main:
     protocol: i2c
@@ -184,6 +209,8 @@ signal_groups:
       frequency: 400000
 ```
 
+`role:` inside a signal group's `signals:` names the signal's job on the bus (`data`, `clock`, `chip_select`, …); that key stays.
+
 ## Minimal Spec
 
 The simplest spec that works:
@@ -193,7 +220,7 @@ name: "Minimal Example"
 
 pins:
   VOUT:
-    name: "J1.1"
+    designator: "J1.1"
 
 characteristics:
   output_voltage:
@@ -209,16 +236,38 @@ characteristics:
 
 ## Part Numbers
 
-The `part_number` field is the manufacturing part number — the one printed or scanned on the unit. When set, every test result records it as `uut_part_number`, the operator-facing identifier (distinct from the part's file-name id, which results record as `part_definition`). You can override it per run with `--uut-part-number`, then filter yield by part number. See [traceability](../../how-to/execution/traceability.md).
+The `part_number` field is the manufacturing part number — the one printed or scanned on the unit. When a file does not set it, the part number is the file name. Every test result records it as `uut_part_number`, the operator-facing identifier (distinct from the part's file-name id, which results record as `part_definition`). Then filter yield by part number. See [traceability](../../how-to/execution/traceability.md).
 
 ```yaml
 part_number: "DPB-001"
 name: "5V to 3.3V Converter"
 ```
 
+## Choosing the Part
+
+A run uses one part, chosen once at session start, and the header says which and why:
+
+```text
+station:  starter   (the only station definition)
+part:  example_part   (the only part definition)
+```
+
+The order is:
+
+1. `--uut-part-number <number>` (with `--uut-revision <rev>` when part files differ by revision) selects the file whose `part_number` matches. The number matches without regard to case; a file that sets `revision:` serves only that revision, a file without one serves every revision.
+2. Otherwise the project's only part file.
+3. Several part files and no flag is an error that lists the part numbers:
+
+   ```text
+   ERROR: part: 3 part definitions found (DPB-001, DPB-001-IND, example_part) and nothing selects one
+     Fix: pass --uut-part-number <number> (and --uut-revision <rev>)
+   ```
+
+A number no file claims is also an error, listing the numbers found. Two files claiming one part number and revision is an error naming both. The old `--part` option is gone and says so: `--part was removed; use --uut-part-number <number> (and --uut-revision <rev>)`.
+
 ## Variant Inheritance
 
-Part families can share specs using the `base` field. A variant inherits all fields from its base part and overrides specific sections:
+Part families can share specs using the `base` field. A variant inherits everything from its base part and overrides what it states:
 
 ```yaml
 # parts/power_board_industrial.yaml
@@ -226,8 +275,8 @@ base: power_board              # Inherits from parts/power_board.yaml
 part_number: "DPB-001-IND"
 name: "5V to 3.3V Converter (Industrial)"
 
-# Omitted sections (pins, signal_groups) are inherited from base.
-# Sections that ARE present replace the base entirely:
+# Entries merge by name: output_voltage replaces the base's entry whole,
+# input_voltage and the pins are inherited.
 characteristics:
   output_voltage:
     direction: output
@@ -241,10 +290,11 @@ characteristics:
 ```
 
 Inheritance rules:
-- **Header fields** (`name`, `description`, `revision`, `part_number`, `datasheet`, `schematic`, `driver`) — inherited when absent in variant
-- **Sections** (`pins`, `characteristics`, `signal_groups`) — variant replaces entirely if present, otherwise inherited
-- The id (the variant's file name) and `base` always come from the variant
-- Max inheritance depth: 5 levels. Circular references raise an error.
+- **Header fields** (`name`, `description`, `revision`, `part_number`, `datasheet`, `schematic`, `driver`) — inherited when absent in the variant. Give each variant its own `part_number` (or `revision:`): a variant that inherits its base's number claims the same number, and selecting that number is an error naming both files.
+- **Entries** (`pins`, `characteristics`, `signal_groups`) — merge by name: an entry the variant names replaces the inherited entry whole, a new name is added, and `name: null` removes an inherited entry.
+- Any other key the variant states replaces the base's whole.
+- The id (the variant's file name) always comes from the variant.
+- A `base:` chain that loops back is an error naming the chain.
 
 ## Loading Parts
 

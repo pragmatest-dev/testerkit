@@ -14,22 +14,22 @@ Worked recipes for the recurring datasheet shapes you'll meet when authoring `in
   channels: [input]
   signals:
     voltage:
-      range: {min: 0, max: 750, unit: V}
+      range: {low: 0, high: 750, unit: V}
       accuracy: {pct_reading: 0.05, pct_range: 0.01}  # best-case default
       resolution: {digits: 6.5}
       bands:
         - when:
-            frequency: {min: 20, max: 100, unit: Hz}
+            frequency: {low: 20, high: 100, comparator: GELT, unit: Hz}
           accuracy: {pct_reading: 0.1, pct_range: 0.02}
         - when:
-            frequency: {min: 100, max: 20000, unit: Hz}
+            frequency: {low: 100, high: 20000, comparator: GELT, unit: Hz}
           accuracy: {pct_reading: 0.05, pct_range: 0.01}
         - when:
-            frequency: {min: 20000, max: 100000, unit: Hz}
+            frequency: {low: 20000, high: 100000, unit: Hz}
           accuracy: {pct_reading: 0.2, pct_range: 0.05}
   conditions:
     frequency:
-      range: {min: 20, max: 100000, unit: Hz}
+      range: {low: 20, high: 100000, unit: Hz}
 ```
 
 ## 2. Multi-row performance table → SpecBands (NEVER flat attributes)
@@ -50,23 +50,23 @@ Any table where a value varies by a condition MUST become SpecBands on a signal.
 # the acquisition_mode control matches by option value, not a range):
   signals:
     reading_rate:
-      range: {min: 5.5, max: 28, unit: readings/s}
+      range: {low: 5.5, high: 28, unit: readings/s}
       bands:
         - when:
             acquisition_mode: single
-            fundamental_frequency: {min: 20, max: 100, unit: Hz}
+            fundamental_frequency: {low: 20, high: 100, unit: Hz}
           value: 14
         - when:
             acquisition_mode: single
-            fundamental_frequency: {min: 100, max: 1000, unit: Hz}
+            fundamental_frequency: {low: 100, high: 1000, unit: Hz}
           value: 24
         - when:
             acquisition_mode: automatic
-            fundamental_frequency: {min: 400, max: 20000, unit: Hz}
+            fundamental_frequency: {low: 400, high: 20000, unit: Hz}
           value: 6.6
   conditions:
     fundamental_frequency:
-      range: {min: 20, max: 20000, unit: Hz}
+      range: {low: 20, high: 20000, unit: Hz}
   controls:
     acquisition_mode:
       options: ["single", "automatic"]
@@ -85,19 +85,19 @@ Same pattern applies to sweep time, settling time, or ANY table with rows:
 # RIGHT — SpecBands:
   signals:
     sweep_time:
-      range: {min: 0.2, max: 6.9, unit: s}
+      range: {low: 0.2, high: 6.9, unit: s}
       bands:
-        - when: {num_frequencies: {min: 5, max: 5}}
+        - when: {num_frequencies: {low: 5, high: 5}}
           value: 0.2
-        - when: {num_frequencies: {min: 30, max: 30}}
+        - when: {num_frequencies: {low: 30, high: 30}}
           value: 1.1
-        - when: {num_frequencies: {min: 100, max: 100}}
+        - when: {num_frequencies: {low: 100, high: 100}}
           value: 3.5
-        - when: {num_frequencies: {min: 200, max: 200}}
+        - when: {num_frequencies: {low: 200, high: 200}}
           value: 6.9
   controls:
     num_frequencies:
-      range: {min: 5, max: 200}
+      range: {low: 5, high: 200}
 ```
 
 ## 3. Dual-unit values → two attributes
@@ -126,7 +126,7 @@ attributes:
 # Example: signal range in percent, accuracy specified as ±0.8 dB
 signals:
   distortion:
-    range: {min: 0, max: 100, unit: pct}
+    range: {low: 0, high: 100, unit: pct}
     accuracy: {absolute: 0.8, unit: dB}
     resolution: {value: 0.0001, unit: pct}
 
@@ -136,7 +136,7 @@ signals:
 # Example: signal in watts, accuracy in dBm
 signals:
   power:
-    range: {min: 0, max: 10, unit: W}
+    range: {low: 0, high: 10, unit: W}
     accuracy: {absolute: 0.5, unit: dBm}
 ```
 
@@ -193,7 +193,7 @@ signals:
 # RIGHT — condition:
 conditions:
   harmonic_frequency:
-    range: {min: 40, max: 50000, unit: Hz}
+    range: {low: 40, high: 50000, unit: Hz}
 ```
 
 ## 7. Shared controls — follow the datasheet's "applies to" EXACTLY
@@ -216,7 +216,7 @@ conditions:
       options: [0.1, 1, 10, 100]
       unit: V
     averaging_count:       # dc_voltage only
-      range: {min: 1, max: 100}
+      range: {low: 1, high: 100}
 
 - function: ac_voltage
   controls:
@@ -261,10 +261,10 @@ conditions:
 # Device-wide facts → the entry's root attributes: (ONE place, not on capabilities)
 # Capability-specific facts → capability attributes (repeated on each applicable cap)
 #
-# Board-level (root attributes:) — use range for min/max, value for scalars:
+# Board-level (root attributes:) — use range for low/high, value for scalars:
 attributes:
-  operating_temperature: {range: {min: 0, max: 55, unit: degC}}
-  storage_temperature: {range: {min: -40, max: 71, unit: degC}}
+  operating_temperature: {range: {low: 0, high: 55, unit: degC}}
+  storage_temperature: {range: {low: -40, high: 71, unit: degC}}
   weight: {value: 157, unit: g}
   warmup_time: {value: 15, unit: min}
 #
@@ -328,7 +328,7 @@ accuracy: {absolute: 1.5}  # ±1.5 dB, 100 Hz–20 kHz
 accuracy: {absolute: 1.5}
 conditions:
   fundamental_frequency:
-    range: {min: 100, max: 20000, unit: Hz}
+    range: {low: 100, high: 20000, unit: Hz}
 ```
 
 ## 12. Condition ranges must match the datasheet
@@ -338,7 +338,7 @@ conditions:
 # WRONG:
 conditions:
   fundamental_frequency:
-    range: {min: 20, max: 20000, unit: Hz}   # 20 Hz is wrong!
+    range: {low: 20, high: 20000, unit: Hz}   # 20 Hz is wrong!
 
 ```
 
@@ -346,7 +346,7 @@ conditions:
 # RIGHT:
 conditions:
   fundamental_frequency:
-    range: {min: 100, max: 20000, unit: Hz}  # matches datasheet
+    range: {low: 100, high: 20000, unit: Hz}  # matches datasheet
 ```
 
 ## 13. Resolution — match signal unit
@@ -356,7 +356,7 @@ conditions:
 # Signal uses dB → use dB form:
 signals:
   distortion:
-    range: {min: -120, max: 0, unit: dB}
+    range: {low: -120, high: 0, unit: dB}
     resolution: {value: 0.00001, unit: dB}
 
 ```
@@ -365,7 +365,7 @@ signals:
 # Signal uses pct → use pct form:
 signals:
   distortion:
-    range: {min: 0, max: 100, unit: pct}
+    range: {low: 0, high: 100, unit: pct}
     resolution: {value: 0.0001, unit: pct}
 ```
 
@@ -382,7 +382,7 @@ signals:
     accuracy: {absolute: 0.8}
     bands:
       - when:
-          fundamental_frequency: {min: 20, max: 20000, unit: Hz}
+          fundamental_frequency: {low: 20, high: 20000, unit: Hz}
         accuracy: {absolute: 0.8}  # same as top-level!
 
 ```

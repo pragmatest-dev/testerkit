@@ -2,12 +2,12 @@
 
 Derive test limits and [traceability](traceability.md) from the [part specification](../../concepts/configuration/parts.md). The `verify` fixture resolves the limit, UUT pin, and spec reference automatically from the active part (loaded from `parts/*.yaml`; the `part` fixture exposes that [`PartDefinition`](../../concepts/configuration/parts.md)) — you just call `verify(name, value)`.
 
-> **Prerequisites.** A `parts/<id>.yaml` file with at least one characteristic (see [tutorial step 6](../../tutorial/06-specifications.md)). The part context must be active — pass `--part=<id>` / `--part=<path>`, or `--uut-part-number=<pn>` to look it up by part number, or rely on single-file autodiscovery when there's exactly one part YAML in `parts/`. Limits also flow from sidecar YAML / markers / profiles — this page focuses on the part-spec path.
+> **Prerequisites.** A `parts/<id>.yaml` file with at least one characteristic (see [tutorial step 6](../../tutorial/06-specifications.md)). The part is chosen once per run: pass `--uut-part-number=<number>` (the file's `part_number:`, or its file name when it sets none), (with `--uut-revision` when part files differ by revision), or leave it out when there is exactly one part file in `parts/`. The session header says which part was used and why. Limits also flow from sidecar YAML / markers / profiles — this page focuses on the part-spec path.
 
 ## The workflow
 
 1. Define the part YAML with typed characteristics, pins, and operating conditions
-2. Run with `--part=<id>` (looks up `parts/<id>.yaml`) or `--part=<path>` (explicit path)
+2. Run with `--uut-part-number=<number>` (or let the only part file be used)
 3. Call `verify(name, value)` from the test body — everything else flows through
 
 ## Minimal example — unconditional characteristic
@@ -19,7 +19,7 @@ The simplest case: one band, no `when:` clauses. `verify("name", value)` picks u
 name: "5V to 3.3V Converter"
 pins:
   VOUT:
-    name: "J1.3"
+    designator: "J1.3"
     net: "VOUT_3V3"
 characteristics:
   output_voltage:
@@ -41,7 +41,7 @@ def test_output_voltage(dmm, verify):
 
 `verify` resolves the limit (3.3 V ± 5 % → 3.135..3.465), records the row, and raises `LimitFailure` on fail. The recorded fields:
 
-- `uut_pin = "J1.3"` — copied from the pin's `name:` field (the human designator), not from the dict key (`VOUT`) you reference it by.
+- `uut_pin = "J1.3"` — copied from the pin's `designator:` field, not from the dict key (`VOUT`) you reference it by.
 - `spec_ref = "Section 7.2"` — built from the characteristic's `datasheet_ref:`. When `datasheet_ref:` is absent, the literal string `"spec"` is used instead.
 - `characteristic = "output_voltage"` — the dict key under `characteristics:`.
 
@@ -59,10 +59,10 @@ characteristics:
     pins: [VOUT]
     datasheet_ref: "Section 7.2"
     bands:
-      - when: {temperature: {min: 0, max: 50}, load: {min: 0.1, max: 0.5}}
+      - when: {temperature: {low: 0, high: 50, comparator: GELT, unit: degC}, load: {low: 0.1, high: 0.5, unit: A}}
         value: 3.3
         accuracy: {pct_reading: 5}
-      - when: {temperature: {min: 50, max: 85}, load: {min: 0.5, max: 1.0}}
+      - when: {temperature: {low: 50, high: 85, unit: degC}, load: {low: 0.5, high: 1.0, unit: A}}
         value: 3.3
         accuracy: {pct_reading: 7}
 ```
@@ -79,7 +79,7 @@ def test_output_voltage(temperature, load, dmm, verify, chamber, eload):
     verify("output_voltage", dmm.measure_dc_voltage())
 ```
 
-The parametrize cases are paired `(25, 0.5)` and `(85, 1.0)`, not crossed. A crossed `{25,85} × {0.5,1.0}` would produce `(25, 1.0)`, which matches no declared band, and `verify` would raise `MissingLimitError`. Cover only the condition combinations your spec declares bands for.
+The parametrize cases are paired `(25, 0.5)` and `(85, 1.0)`, not crossed. A crossed `{25,85} × {0.5,1.0}` would produce `(25, 1.0)`, which matches no declared band, and the step stops with a `ConfigError` that begins `No spec band matches` and lists the conditions and the available `when:` clauses. Cover only the condition combinations your spec declares bands for.
 
 `spec_ref` on the recorded row reflects the matched band's conditions in **alphabetical order by key**:
 
@@ -91,7 +91,7 @@ spec_ref = "Section 7.2 @ load=0.5, temperature=25"
 
 ## Guardband
 
-Apply a manufacturing-margin tightening with `guardband_pct:` on the limit (see [Test limits](limits.md)), or inline on the spec load:
+Apply a manufacturing-margin tightening with `guardband_pct:` on the limit (see [Test limits](limits.md)), or, in code that builds the part context itself:
 
 ```python
 from testerkit.parts.context import PartContext
@@ -123,9 +123,9 @@ limits:
 
 ## Condition matching
 
-When the limit is pointed at a characteristic through `@pytest.mark.testerkit_limits(<name>={"characteristic": "<char_id>"})` (or a sidecar), TesterKit reads your active sweep conditions and uses the first `band` whose `when:` clauses all match. Drive different conditions by adding `parametrize` / `testerkit_sweeps` axes, not by passing condition kwargs to `verify`.
+When the limit is pointed at a characteristic through `@pytest.mark.testerkit_limits(<name>={"characteristic": "<char_id>"})` (or a sidecar), TesterKit reads your active sweep conditions and uses the band whose `when:` clauses all hold. Bands may overlap only when one lies wholly inside the other, and the innermost wins, so the order of the list does not matter. Drive different conditions by adding `parametrize` / `testerkit_sweeps` axes, not by passing condition kwargs to `verify`.
 
-A bare `verify` against a characteristic that has per-condition bands raises an error — point it at the characteristic through `testerkit_limits` so the conditions are available. The minimal example above works without this only because its single band has no conditions.
+A bare `verify` against a characteristic that has per-condition bands has no conditions to match and stops the step with a `ConfigError` (`No spec band matches`) — point it at the characteristic through `testerkit_limits` so the conditions are available. The minimal example above works without this only because its single band has no conditions.
 
 ## What ends up in the parquet row
 
@@ -138,7 +138,7 @@ Every `verify` records:
 | `limit_low` / `limit_high` / `limit_nominal` / `measurement_unit` | spec characteristic + tolerance |
 | `measurement_outcome` | `passed` / `failed` (lowercase enum value)        |
 | `spec_ref`       | e.g. `"Section 7.2 @ load=0.5, temperature=25"` — see [Condition-indexed example](#condition-indexed-example--when-accuracy-varies-with-operating-point) |
-| `uut_pin`        | the pin's `name:` from the part YAML (e.g. `"J1.3"`) |
+| `uut_pin`        | the pin's `designator:` from the part YAML (e.g. `"J1.3"`) |
 | `fixture_connection`  | from the active fixture YAML                          |
 | `instrument_*`   | filled in automatically from the active instrument driver |
 

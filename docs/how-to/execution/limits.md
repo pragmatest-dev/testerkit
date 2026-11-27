@@ -33,7 +33,7 @@ The explicit `limit=` argument takes a narrower shape; see [Explicit `limit=` kw
 | `callable`       |          | Dotted function path (`pkg.module.function`) or inline `Limit(...)` expression that returns the limit; see [Callable limits](#callable-limits) |
 | `bands`          |          | Condition-indexed list, see [Condition-indexed bands](#condition-indexed-bands) |
 
-\* At least one policy field is required: `low`, `high`, `nominal`, `characteristic`, `tolerance_pct`, `tolerance_abs`, `callable`, or `bands`. An entry with none of them fails at load.
+\* At least one policy field is required: `low`, `high`, `nominal`, `characteristic`, `tolerance_pct`, `tolerance_abs`, `callable`, or `bands`. An entry with none of them fails at load. `lookup:`, `steps:` and `expr:` are not limit keys and fail at load too: use `bands:` with a `when:` per row (formula limits are not supported).
 
 ## Where limits come from
 
@@ -41,7 +41,7 @@ The explicit `limit=` argument takes a narrower shape; see [Explicit `limit=` kw
 
 1. **Explicit `limit=`** — `verify("v", val, limit={"low": ..., "high": ..., "unit": "V"})` (dict literal or `Limit(...)`).
 2. **Active limits for `name`** — merged from the marker / sidecar / profile cascade (precedence below).
-3. **Part spec** — if nothing matched and a part is selected, an unmatched `name` falls back to a part-spec characteristic of the same name. This fallback passes no condition values, so if that characteristic is condition-indexed (its bands use `when:`), the call always raises `ValueError("No spec band matches: ...")` instead of falling through. For condition-indexed characteristics, declare `characteristic:` explicitly so sweep values forward correctly (see [Spec-driven testing](spec-driven-testing.md#condition-indexed-example-when-accuracy-varies-with-operating-point)).
+3. **Part spec** — if nothing matched and a part is selected, an unmatched `name` falls back to a part-spec characteristic of the same name. This fallback passes no condition values, so if that characteristic is condition-indexed (its bands use `when:`), the call always raises a `ConfigError` (`No spec band matches: ...`) instead of falling through. For condition-indexed characteristics, declare `characteristic:` explicitly so sweep values forward correctly (see [Spec-driven testing](spec-driven-testing.md#condition-indexed-example-when-accuracy-varies-with-operating-point)).
 4. **None** — characterization mode: `measure` records the value with `outcome = DONE` and no limit; `verify` raises `MissingLimitError`. To let `verify` record without a limit, set `verify_requires_limit: false` in the active profile.
 
 **Cascade precedence** (weakest → strongest, last to set a key wins): inline class marker → inline method marker → sidecar file → sidecar class → sidecar per-test → profile chain. So a sidecar entry overrides an inline decorator, and a profile overrides both.
@@ -91,28 +91,41 @@ Sidecar is the preferred home for operator-edited limits — non-developers can 
 
 ## Condition-indexed bands
 
-When a single measurement needs different limits under different conditions, add a `bands:` list inside the limit dict. Each band carries a `when:` mapping plus its own complete limit fields. At measurement time the first band whose `when:` matches the active conditions wins, and that band is resolved **on its own**: the fields next to `bands:` are not merged into it.
+When a single measurement needs different limits under different conditions, add a `bands:` list inside the limit dict. Each band carries a `when:` mapping plus its own complete limit fields. At measurement time the band whose `when:` holds for the active conditions wins, and that band is resolved **on its own**: the fields next to `bands:` are not merged into it.
 
 ```yaml
 # test_power_board.yaml
 limits:
   output_voltage:
-    unit: V                               # catch-all fields, used only when no band matches
+    unit: V                               # fallback fields, used only when no band holds
     low: 3.0
     high: 3.6
     bands:
-      - {when: {vin: 5.0, load: 0.1}, unit: V, low: 3.234, high: 3.366}
-      - {when: {vin: 5.0, load: 0.8}, unit: V, low: 3.2,   high: 3.4}
-      - {when: {vin: 3.3},            unit: V, low: 3.1,   high: 3.5}   # any load at vin=3.3
+      - {when: {input_voltage: 5.0},             unit: V, low: 3.2,   high: 3.4}
+      - {when: {input_voltage: 5.0, load: 0.1},  unit: V, low: 3.234, high: 3.366}
+      - {when: {input_voltage: 3.3},             unit: V, low: 3.1,   high: 3.5}
 ```
+
+A `when:` value is a single value, a list of values, or a bound `{low, high, comparator, unit}` (`input_voltage: {low: 3, high: 4, unit: V}`). The names are the shipped condition names or ones you add under `dimensions:` in `testerkit.yaml`; see [Names and units](../../reference/configuration.md#names-and-units). A name that is not known, such as `vin`, fails at load and names the fix. `min` / `max` are not bound keys: use `low` / `high`.
 
 Matching rules:
 
 - Keys inside `when:` are **ANDed** — every key must match for the band to apply.
-- Missing keys on a band mean "don't care" (the 3.3 V band above matches every `load`).
-- Bands are scanned top-to-bottom; the **first** match wins.
-- Siblings to `bands:` are the catch-all by design — used when no band's `when:` matches. No `when: {}` entry needed.
-- No catch-all + no band match: the parent has no policy fields, so no limit resolves. `measure` records the value with `outcome=DONE`; `verify` raises `MissingLimitError` (unless the profile sets `verify_requires_limit: false`). Provide siblings if you want a limit in every case.
+- Missing keys on a band mean "don't care": the first band above holds for every `load`.
+- Order does not matter. When several bands hold, the innermost one — the one that lies wholly inside the others — wins: at `input_voltage=5.0, load=0.1` the second band is used, at `input_voltage=5.0, load=0.8` the first.
+- Bands that overlap must be nested. Partly overlapping bands, or two bands for the same region, fail at load:
+
+  ```text
+  tests/test_pb4.yaml: limits.output_voltage.bands[1]: bands[0] and bands[1] overlap on input_voltage but neither lies inside the other
+    Fix: make one row's conditions fall wholly inside the other's, or change an edge so the rows do not overlap
+  ```
+  Two bands that meet at an edge share it under the default `GELE` comparator; end one of them with `GELT` (or start the next with `GTLE`) to hand the edge to one band.
+- Fields next to `bands:` are the fallback, used when no band holds the values. No `when: {}` entry needed.
+- A value no band holds, with no fallback fields next to `bands:` (`low`/`high`/`nominal`, `characteristic`, `tolerance_*` or `callable`), errors the step (outcome `errored`); it is never silently unchecked:
+
+  ```text
+  ConfigError: no limit band holds the values {'input_voltage': 3.3, 'load': 0.4}
+  ```
 
 The match is performed against the active row's values, so it works with both `@pytest.mark.parametrize` and TesterKit sweeps — every iteration re-checks against the current row.
 
@@ -125,8 +138,8 @@ limits:
   output_voltage:
     characteristic: output_voltage              # the test's one characteristic
     bands:
-      - {when: {vin: 5.0}, tolerance_pct: 2.0}     # ±2% at vin=5.0
-      - {when: {vin: 3.3}, tolerance_pct: 5.0}     # looser at vin=3.3
+      - {when: {input_voltage: 5.0}, tolerance_pct: 2.0}     # ±2% at input_voltage=5.0
+      - {when: {input_voltage: 3.3}, tolerance_pct: 5.0}     # looser at input_voltage=3.3
 ```
 
 When a test has one characteristic in scope, an entry that states no `low`, `high` or `nominal` (for example `{tolerance_pct: 2}`) resolves from that characteristic. An entry that states any of them is judged by exactly those values, with or without a part, and an entry's own `characteristic:` wins over the test-wide one.
@@ -146,7 +159,7 @@ Same shape works on `verify(name, value, limit={...})`. The dict is validated as
 `characteristic: "<char_name>"` looks up the characteristic on the active part and takes its limits and unit from the part spec. Without a `comparator:` the derived limit is a `GELE` range; a one-sided comparator (see [One-sided limits](#one-sided-limits)) takes the spec value as its bound. Works in markers and sidecar:
 
 ```python
-# part selected via --part=power_board_v1, --uut-part-number, or the only file in parts/
+# part selected via --uut-part-number, or the only file in parts/
 @pytest.mark.testerkit_limits(output_voltage={"characteristic": "output_voltage"})
 def test_rails(...): ...
 ```

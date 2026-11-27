@@ -102,13 +102,13 @@ Each `Signal` carries a `range`, optional `accuracy` and `resolution`, and optio
 ```yaml
 signals:
   voltage:
-    range:      {min: -10, max: 10, unit: V}
+    range:      {low: -10, high: 10, unit: V}
     accuracy:   {pct_reading: 0.05, pct_range: 0.01, absolute: 0.001}
     resolution: {digits: 6.5}                  # OR {bits: 16} OR {value: 0.001, unit: V}
     bands:                                     # apply only when the when-clause matches
-      - when:     {frequency: {min: 3, max: 5, unit: Hz}}
+      - when:     {frequency: {low: 3, high: 5, comparator: GELT, unit: Hz}}
         accuracy: {pct_reading: 0.35, pct_range: 0.03}
-      - when:     {nplc: {min: 10, max: 100}}
+      - when:     {frequency: {low: 5, high: 300, unit: Hz}}
         accuracy: {pct_reading: 0.01, pct_range: 0.005}
 ```
 
@@ -133,9 +133,9 @@ Continuous (`range`) or discrete (`options`), with optional `bands` for nested o
 ```yaml
 conditions:
   frequency:
-    range: {min: 3, max: 300000, unit: Hz}
+    range: {low: 3, high: 300000, unit: Hz}
   temperature:
-    range: {min: 18, max: 28, unit: degC}
+    range: {low: 18, high: 28, unit: degC}
   calibration_interval:
     options: ["24_hour", "90_day", "1_year", "2_year"]
 ```
@@ -150,13 +150,13 @@ controls:
     options: ["AC", "DC", "GND"]
     default: "DC"
   v_per_div:
-    range:      {min: 0.001, max: 10, unit: V/div}
+    range:      {low: 0.001, high: 10, unit: V/div}
     resolution: {value: 0.001, unit: V/div}
   power:
-    range: {min: -20, max: 20, unit: dBm}
+    range: {low: -20, high: 20, unit: dBm}
     bands:
-      - when:  {frequency: {min: 250000, max: 3200000000}}
-        range: {min: -20, max: 25, unit: dBm}
+      - when:  {frequency: {low: 250000, high: 3200000000}}
+        range: {low: -20, high: 25, unit: dBm}
 ```
 
 ### attributes (per-capability) — fixed hardware facts
@@ -180,7 +180,7 @@ attributes:
         value: 0.0001
 ```
 
-Each `Attribute` must carry exactly one of `value` (numeric, string, or bool), `range` (min/max), or `options` (enumerated list) — *or* it may carry only `bands` when every value is condition-dependent. Combining more than one of `value` / `range` / `options` raises a validation error at load time.
+Each `Attribute` must carry exactly one of `value` (numeric, string, or bool), `range` (low/high), or `options` (enumerated list) — *or* it may carry only `bands` when every value is condition-dependent. Combining more than one of `value` / `range` / `options` raises a validation error at load time.
 
 ### Board-level `attributes:` (file root)
 
@@ -188,8 +188,8 @@ Device-wide facts that don't belong to any single capability live at the root, *
 
 ```yaml
 attributes:
-  operating_temperature: {range: {min: 0, max: 55, unit: degC}}
-  storage_temperature:   {range: {min: -40, max: 71, unit: degC}}
+  operating_temperature: {range: {low: 0, high: 55, unit: degC}}
+  storage_temperature:   {range: {low: -40, high: 71, unit: degC}}
   weight:                {value: 157, unit: g}
   warmup_time:           {value: 15, unit: min}
   calibration_interval:  {value: 2, unit: yr}
@@ -208,11 +208,11 @@ A `SpecBand` says "at this operating point, here are the specs." Any field set o
 bands:
   - when:
       rate: "SLOW"                              # string match
-      frequency: {min: 20, max: 300}            # range match (units inherited from sibling)
+      frequency: {low: 20, high: 300}            # range match (units inherited from sibling)
     accuracy: {pct_reading: 0.10}
   - when:
       output_impedance: 50                      # scalar float match
-    range: {min: 0, max: 2, unit: Vrms}
+    range: {low: 0, high: 2, unit: Vrms}
   - when:
       output_impedance: [50, 600]               # list membership
     accuracy: {pct_reading: 0.3}
@@ -221,13 +221,13 @@ bands:
     accuracy: {pct_reading: 0.05}
 ```
 
-**`when:` keys** must reference a name in `signals`, `conditions`, or `controls` on the *same capability*. Unknown keys are rejected at load time, naming the offending key.
+**`when:` keys** must reference a name in `signals`, `conditions`, or `controls` on the *same capability*, or a known condition name (see [Names and units](../configuration.md#names-and-units)). Unknown keys are rejected at load time, naming the offending key. Bands that overlap must be nested, and the innermost holds; rows that meet at an edge end the first with `comparator: GELT`.
 
 **`when:` values** — pick by what you need to express:
 
 | YAML shape | Match logic |
 |---|---|
-| `{min: 20, max: 300}` | `RangeSpec` — `min <= val <= max` |
+| `{low: 20, high: 300}` | `RangeSpec` — `low <= val <= high` (comparator default `GELE`) |
 | `{value: 100e6, unit: Hz}` | `PointSpec` — exact equality with explicit unit |
 | `{values: [50, 600], unit: ohm}` | `ListSpec` — membership with explicit unit |
 | `"SLOW"` | bare string — exact equality |
@@ -254,10 +254,10 @@ Multiple `when:` keys are ANDed (every clause must match). An empty `when: {}` i
 ```yaml
 signals:
   voltage:
-    range:     {min: -10, max: 10, unit: V}
+    range:     {low: -10, high: 10, unit: V}
     qualifier: guaranteed
     bands:
-      - when:      {frequency: {min: 3, max: 5, unit: Hz}}
+      - when:      {frequency: {low: 3, high: 5, unit: Hz}}
         accuracy:  {pct_reading: 0.35}
         qualifier: typical
 ```
@@ -312,7 +312,7 @@ capabilities:
   - function: rf_cw
     direction: output
     signals:
-      power: {range: {min: -20, max: 20, unit: dBm}}
+      power: {range: {low: -20, high: 20, unit: dBm}}
 ```
 
 ```yaml
@@ -323,7 +323,7 @@ capabilities:
   - function: rf_cw
     direction: output
     signals:
-      power: {range: {min: -20, max: 25, unit: dBm}}    # higher output, same shape
+      power: {range: {low: -20, high: 25, unit: dBm}}    # higher output, same shape
 ```
 
 `base:` names another instrument definition by its id (file name); it is found anywhere under `instruments/` or among the shipped definitions. Circular inheritance and missing-base references fail to load, naming the offending `base:`.

@@ -46,6 +46,11 @@ required_inputs:                  # optional — dict[name, PromptConfig] (opera
 
 multi_site:                       # optional — multi-UUT orchestrator knobs
   child_grace_seconds: 5.0        # seconds from SIGTERM to SIGKILL per child pytest
+
+dimensions:                       # optional — extra condition names for `when:` (see Names and units)
+  supply_ripple: {unit: V}
+units:                            # optional — extra unit symbols
+  krpm: {quantity: frequency}
 ```
 
 - `runner:` is `dict[str, Any]` (default `{}`). It is *not* a string. The active runner's plugin validates the block against its own schema.
@@ -194,7 +199,7 @@ Part specification. Validated by [`PartDefinition`](data/models.md#model-partdef
 
 ```yaml
 name: "DC-DC Power Board"             # required
-part_number: PWR-CONV-001             # optional — operator-facing uut_part_number
+part_number: PWR-CONV-001             # optional — operator-facing uut_part_number (default: the file name)
 base: power_board_base                # optional — inherits from another part (see Variants)
 revision: rev_a
 description: "5 V → 3.3 V buck converter"
@@ -204,17 +209,17 @@ driver: drivers.power_board.PowerBoard   # optional — dotted import path for U
 
 pins:                                 # dict[key, Pin] — physical connection points
   VIN:
-    name: "J1.1"                      # physical designator
+    designator: "J1.1"                # required — physical designator
     net: VIN_5V                       # schematic net name
-    role: power                       # signal | power | ground | reference (default: signal)
+    type: power                       # signal | power | ground | reference (default: signal)
     description: "5 V input"
   VOUT:
-    name: "J1.3"
+    designator: "J1.3"
     net: VOUT_3V3
-    role: power
+    type: power
   GND:
-    name: "J1.2"
-    role: ground
+    designator: "J1.2"
+    type: ground
 
 signal_groups:                        # dict[name, SignalGroup] — bus interfaces
   i2c_control:
@@ -235,18 +240,22 @@ characteristics:                      # dict[name, PartCharacteristic]
     pin: VOUT                         # at least one of: pin, pins, net, signal_group
     datasheet_ref: "Table 4.2"
     bands:                            # list[SpecBand]
-      - when: {}                      # empty when: = unconditional default
-        value: 3.3
-        accuracy: {pct_reading: 3.0}
       - when:
-          temperature: {min: 0, max: 70, unit: degC}
+          temperature: {low: 0, high: 70, unit: degC}
         value: 3.3
         accuracy: {pct_reading: 2.0}
+      - when:
+          temperature: {low: 70, high: 85, comparator: GTLE, unit: degC}
+        value: 3.3
+        accuracy: {pct_reading: 3.0}
 ```
 
 - `bands:` lives inside each characteristic. There is no top-level `bands:` on `PartDefinition`.
 - `PartCharacteristic` fields: `function`, `direction`, `unit`, `pin`, `pins`, `net`, `signal_group`, `datasheet_ref`, plus the inherited `signals`/`conditions`/`controls`/`attributes`/`bands` from `Capability`. There is no `channel:` / `channels:` / `schematic_ref:` on characteristics — the loader rejects unknown keys.
-- `base:` lets a part inherit from another. The loader finds the base by file name anywhere under `parts/`; the same name in two files is a load error naming both. Circular and missing-base references raise an error at load time.
+- `bands:` entries may overlap only when one lies wholly inside the other; the innermost band holds. A `when:` bound is `{low, high, comparator, unit}` (default comparator `GELE`, both ends included), a single value, or a list of values, and its name must be a known dimension (see [Names and units](#names-and-units)). `min` / `max` are errors that name `low` / `high`.
+- `pins:` entries take `designator`, `net`, `type` and `description`; the old keys `name:` and `role:` are errors that name the replacement. A `name:` inside a characteristic entry is an error too: the entry's key is its name.
+- `base:` lets a part inherit from another. The loader finds the base by file name anywhere under `parts/`; the same name in two files is a load error naming both. `pins`, `signal_groups` and `characteristics` merge by name (the variant's entry replaces the inherited one whole; `name: null` removes it); every other key the variant states replaces the base's, and keys it leaves out are inherited. Circular and missing-base references raise an error at load time.
+- The part for a run is chosen by `--uut-part-number` (matched against `part_number:`), else the project's only part file.
 
 See [tutorial/06-specifications.md](../tutorial/06-specifications.md) for the workflow and [how-to/spec-driven-testing.md](../how-to/execution/spec-driven-testing.md) for spec-driven verify.
 
@@ -332,7 +341,7 @@ capabilities:
     direction: input
     signals:
       voltage:
-        range: {min: 0.0001, max: 1000, unit: V}
+        range: {low: 0.0001, high: 1000, unit: V}
         accuracy: {pct_reading: 0.0024, pct_range: 0.0005}
 ```
 
@@ -341,6 +350,23 @@ Variant SKUs use a separate file with `base:` pointing at the parent — the loa
 ## Names and units
 
 The shipped list of condition names (what a `when:` key may be) and units (what a `unit:` may be). Each name has either a standard unit or a list of named settings.
+
+A project adds its own under `dimensions:` and `units:` in `testerkit.yaml`:
+
+```yaml
+units:
+  krpm: {quantity: frequency}                # symbol: its quantity (a quantity in the units table below)
+dimensions:
+  supply_ripple: {unit: V}                   # a name with a standard unit
+  fan_speed: {unit: krpm}
+  load_mode: {values: [cc, cv], synonyms: [mode]}   # a name with named settings, and a synonym
+```
+
+- A dimension has exactly one of `unit:` (the standard unit; it must be a unit symbol without a prefix, such as `V`, not `mV`) or `values:` (named settings).
+- A project unit takes no SI prefixes (`si_prefix` is an error), and a symbol that already reads as a prefix on a shipped unit (`kV`) is an error.
+- A project name or synonym cannot reuse a shipped name, a shipped synonym or another project name. A project synonym is a plain string.
+- A `when:` key that is not a shipped or project name fails at load. A key that is a shipped synonym is rewritten to the standard name with a warning, and a key close to a shipped name warns and is kept.
+- Units written with SI prefixes (`mV`, `kohm`) convert between each other; nothing else converts.
 
 <!-- GENERATED:dimensions-table:start -->
 | Name | Standard unit or values | Synonyms (removed after) |

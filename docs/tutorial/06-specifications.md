@@ -30,17 +30,17 @@ description: "Low-dropout regulator module"
 
 pins:
   VIN:
-    name: "J1.1"
+    designator: "J1.1"
     net: "VIN_5V"
-    role: power
+    type: power
   VOUT:
-    name: "J1.3"
+    designator: "J1.3"
     net: "VOUT_3V3"
-    role: signal
+    type: signal
   GND:
-    name: "J1.2"
+    designator: "J1.2"
     net: "GND"
-    role: ground
+    type: ground
 
 characteristics:
   input_voltage:
@@ -62,6 +62,33 @@ characteristics:
         accuracy: {pct_reading: 5}
 ```
 
+The file name, `power_board`, is the part's id and, because the file sets no `part_number:`, its part number too. Check that the file loads:
+
+```text
+$ testerkit part list
+example_part
+power_board
+```
+
+`testerkit part show power_board` prints the part as TesterKit reads it. A file with a mistake is listed with the problem instead of being skipped.
+
+## Choosing the Part
+
+A run uses one part. A project made by `testerkit init --tier bench` already holds `parts/example_part.yaml`, so with `power_board.yaml` beside it a run has two parts to choose from and stops:
+
+```text
+ERROR: part: 2 part definitions found (example_part, power_board) and nothing selects one
+  Fix: pass --uut-part-number <number> (and --uut-revision <rev>)
+```
+
+Pass the part number, or delete `example_part.yaml` and the only part is used automatically:
+
+```text
+$ pytest --uut-part-number power_board
+station:  starter   (the only station definition)
+part:  power_board   (--uut-part-number)
+```
+
 ## What the Spec Defines
 
 ### Part Identity
@@ -74,14 +101,14 @@ description: "..."
 
 ### Pins
 
-Physical connection points on the device:
+Physical connection points on the device. The key (`VIN`) is the pin's name:
 
 ```yaml
 pins:
   VIN:
-    name: "J1.1"           # Physical marking
+    designator: "J1.1"     # Physical marking
     net: "VIN_5V"          # Schematic net name
-    role: power            # signal, ground, power, reference
+    type: power            # signal (default), ground, power, reference
 ```
 
 ### [Characteristics](../concepts/configuration/capabilities.md)
@@ -175,6 +202,8 @@ characteristics:
           load: 0.5
 ```
 
+A `when:` value is a single value (as above), a list of values, or a bound `{low, high, comparator, unit}` such as `temperature: {low: 0, high: 50, comparator: GELT, unit: degC}`. The names (`temperature`, `load`) must be known dimensions; an unknown name is a load error that suggests the closest one. Bands may overlap only when one lies wholly inside the other, and the innermost band wins; see [Parts](../concepts/configuration/parts.md#specifications-with-conditions).
+
 Sweep these conditions from the sidecar and bind the limit to the characteristic — TesterKit picks the `SpecBand` whose `when:` matches each vector:
 
 ```yaml
@@ -186,6 +215,8 @@ limits:
   output_voltage:
     characteristic: output_voltage    # ±5% at 25 °C, ±7% at 85 °C — picked per vector
 ```
+
+A vector no band covers is an error, never a missing limit. Sweeping `temperature: [25, 60]` against the two bands above, the 60 °C vector stops with `ConfigError: No spec band matches: temperature=60, load=0.5. Available when clauses: [{'temperature': 25.0, 'load': 0.5}, {'temperature': 85.0, 'load': 0.5}]` and the run's outcome is `errored`.
 
 Each sweep key becomes a test argument, so the test takes them:
 
@@ -211,11 +242,11 @@ name: "5V to 3.3V Converter"
 
 pins:
   VIN:
-    name: "J1.1"
-    role: power
+    designator: "J1.1"
+    type: power
   VOUT:
-    name: "J1.3"
-    role: signal
+    designator: "J1.3"
+    type: signal
 
 characteristics:
   input_voltage:

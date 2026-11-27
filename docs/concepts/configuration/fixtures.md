@@ -261,9 +261,9 @@ A complete single-UUT setup, four files:
 # parts/power_board.yaml
 name: "Power Board"
 pins:
-  VIN:  {name: "J1.1", role: power}
-  VOUT: {name: "J1.3", role: signal}
-  GND:  {name: "J1.2", role: ground}
+  VIN:  {designator: "J1.1", type: power}
+  VOUT: {designator: "J1.3", type: signal}
+  GND:  {designator: "J1.2", type: ground}
 characteristics:
   output_voltage:
     function: dc_voltage
@@ -321,13 +321,12 @@ Run it:
 
 ```bash
 pytest tests/ \
-  --part=parts/power_board.yaml \
   --station=stations/bench_1.yaml \
   --fixture=fixtures/power_board_fixture.yaml \
   --uut-serial=SN001
 ```
 
-The recorded measurement row carries `characteristic=output_voltage` (from the part spec, by matching the measurement name) and `uut_pin=J1.3` (the `name` of pin `VOUT` in the part). `fixture_connection`, `instrument_role` and `instrument_channel` are filled when the test iterates `connections`, as shown in [How a measurement reaches the row](#how-a-measurement-reaches-the-row).
+The recorded measurement row carries `characteristic=output_voltage` (from the part spec, by matching the measurement name) and `uut_pin=J1.3` (the `designator` of pin `VOUT` in the part). `fixture_connection`, `instrument_role` and `instrument_channel` are filled when the test iterates `connections`, as shown in [How a measurement reaches the row](#how-a-measurement-reaches-the-row).
 
 ## See also
 

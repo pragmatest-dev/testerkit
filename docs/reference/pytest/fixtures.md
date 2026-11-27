@@ -237,13 +237,14 @@ Typed accessors over the YAML / CLI that shaped this run. Each one resolves to i
 
 ### `part` — session
 
-Returns the active `PartDefinition` loaded from `parts/*.yaml` (identity, pins, characteristics), or `None` if the project has no `parts/` directory. A `--part` id with no matching file, a `--uut-part-number` that matches no part, and a `parts/` directory with several files and no selector each stop the run with a `UsageError`. For derived limits use the `limits` fixture or `context.get_limit(name)`.
+Returns the active `PartDefinition` loaded from `parts/*.yaml` (identity, pins, characteristics), or `None` if the project has no `parts/` directory. A `--uut-part-number` that matches no part and a `parts/` directory with several files and no selector each stop the run with a `UsageError`. For derived limits use the `limits` fixture or `context.get_limit(name)`.
 
 Resolution chain (first match wins):
-1. `--part <id-or-path>` — `<id>` looks up `parts/<id>.yaml`; `<path>` is used directly.
-2. `--uut-part-number <pn>` — content match against `part.part_number:` across `parts/*.yaml`.
-3. Single-file fallback when `parts/` holds exactly one part file. With several part files and neither option above, the fixture raises `pytest.UsageError: parts/ has 2 YAML files (example_part, power_board); pass --part <id-or-path> or --uut-part-number <pn> to choose one.`
-4. `None` when there is no `parts/` directory.
+1. `--uut-part-number <pn>` (with `--uut-revision <rev>`) — match against `part_number:` across `parts/*.yaml`, without regard to case; a part file without `part_number:` answers to its file name.
+2. Single-file fallback when `parts/` holds exactly one part file. With several part files and no `--uut-part-number`, the run stops with `ERROR: part: 2 part definitions found (example_part, power_board) and nothing selects one` and the fix `pass --uut-part-number <number> (and --uut-revision <rev>)`.
+3. `None` when there is no `parts/` directory.
+
+The session header names the choice: `part:  example_part   (the only part definition)`. The old `--part` option is gone and stops the run with `--part was removed; use --uut-part-number <number> (and --uut-revision <rev>)`.
 
 ```python
 def test_spec(part, context, dmm, verify):

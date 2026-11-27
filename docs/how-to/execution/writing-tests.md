@@ -192,9 +192,9 @@ For pytest's own markers and ecosystem plugins:
 | Test-to-test dependencies  | `@pytest.mark.dependency(...)` — `pytest-dependency`        |
 | Retry transient failures   | `@pytest.mark.flaky(reruns=N)` — `pytest-rerunfailures` (or use `testerkit_retry` for runner-neutral form) |
 
-Part is session-global: pick it with `--part=<id>` (looks up
-`parts/<id>.yaml`) or `--part=<path>` (explicit path). There is no
-per-test part override marker.
+Part is session-global: pick it with `--uut-part-number=<number>` (the
+part file's `part_number:`, or its file name when it sets none), or let the
+only part file be used. There is no per-test part override marker.
 
 ## Binding a test to characteristics or connections
 

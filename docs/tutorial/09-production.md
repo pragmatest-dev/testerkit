@@ -183,9 +183,9 @@ A test class runs its methods in definition order. To order tests across multipl
 name: "5V to 3.3V Converter"
 
 pins:
-  VIN: {name: "J1.1", role: power}
-  VOUT: {name: "J1.3", role: signal}
-  GND: {name: "J1.2", role: ground}
+  VIN: {designator: "J1.1", type: power}
+  VOUT: {designator: "J1.3", type: signal}
+  GND: {designator: "J1.2", type: ground}
 
 characteristics:
   output_voltage:
@@ -251,13 +251,13 @@ class TestPowerBoardProduction:
 
 ## Running Production Tests
 
-A project scaffolded with `testerkit init` already holds `parts/example_part.yaml`. With a second part file beside it, a run cannot pick the part and stops with `parts/ has 2 YAML files (example_part, power_board); pass --part <id-or-path> or --uut-part-number <pn> to choose one.`, so add `--part=power_board` to each command below (or delete the example part).
+A project scaffolded with `testerkit init` already holds `parts/example_part.yaml`. With a second part file beside it, a run cannot pick the part and stops with `ERROR: part: 2 part definitions found (example_part, power_board) and nothing selects one`, so add `--uut-part-number=power_board` to each command below (or delete the example part).
 
 ```bash
 pytest tests/ \
   --station=bench_1 \
   --fixture=power_board_fixture \
-  --part=power_board \
+  --uut-part-number=power_board \
   --uut-serial=SN12345 \
   --operator="Jane Doe" \
   -v
@@ -268,7 +268,7 @@ With simulation:
 pytest tests/ \
   --station=bench_1 \
   --fixture=power_board_fixture \
-  --part=power_board \
+  --uut-part-number=power_board \
   --mock-instruments \
   --uut-serial=SIM001 \
   -v
