@@ -5,7 +5,7 @@
 A profile is a named configuration set declared in `testerkit.yaml` under `profiles:` or
 as a standalone file in `profiles/*.yaml`. It carries session-wide test configuration —
 limits, mocks, markers, retry rules — plus metadata that ties the profile to a
-station type and a fixture, with optional facet labels. Profiles are config-only: they exist in YAML and
+list of stations and a fixture, with optional facet labels. Profiles are config-only: they exist in YAML and
 are resolved at session start. The Profiles pages browse declared profiles and inspect
 one profile's resolved state.
 
@@ -18,7 +18,7 @@ total count.
 |---|---|
 | Name | The profile name (key in `testerkit.yaml` or YAML filename stem) |
 | Extends | The parent profile this profile inherits from, or `—` if none |
-| Station Type | The `station_type` this profile requires at session start, or `—` if unset |
+| Stations | The `stations` list this profile accepts, comma-separated; a station outside the list stops the run at session start. `—` if unset (any station) |
 | Fixture | The fixture ID this profile selects, or `—` if unset |
 | Facets | Key=value pairs from the profile's `facets:` map, comma-separated, or `—` |
 | Tests | Count of test-level overrides declared in this profile's `tests:` block |
@@ -42,7 +42,7 @@ When no profiles are declared in the project, the table is replaced with a card:
 
 The detail page has no tabs. It renders three cards stacked vertically:
 
-**Summary card** — shows the same five fields as the list (Extends, Station type,
+**Summary card** — shows the same five fields as the list (Extends, Stations,
 Fixture, Facets, Tests count) in a row of labeled key-value pairs.
 
 **Inheritance card** — present only when the profile has one or more parents. It
@@ -93,11 +93,11 @@ For the workflow of authoring and selecting profiles, see
 ## See also
 
 - [Configuration reference → Profile blocks](../configuration.md#profile-blocks-under-profiles) —
-  every field in a `ProfileConfig`, including `extends`, `facets`, `station_type`,
+  every field in a `ProfileConfig`, including `extends`, `facets`, `stations`,
   `fixture`, and `verify_requires_limit`
 - [How-to → Profiles](../../how-to/execution/profiles.md) — how to author, extend,
   and select profiles at session start
 - [Launch Test](launch.md) — the `/launch` page the detail page's Launch button
   navigates to
-- [Stations](stations.md) — `station_type` ties a profile to a class of station
+- [Stations](stations.md) — `stations` restricts a profile to the listed station definitions
 - [Fixtures](fixtures.md) — `fixture` ties a profile to a fixture ID

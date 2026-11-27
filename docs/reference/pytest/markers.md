@@ -37,7 +37,7 @@ def test_power_rail(dmm, psu, verify):
     verify("output_current", psu.measure_current())
 ```
 
-**Sidecar equivalent:**
+**Sidecar equivalent** (quote `"on"`: a bare `on:` is read as a boolean and the sidecar fails to load):
 
 ```yaml
 limits:
@@ -88,7 +88,7 @@ keys in one sweep layer step together and must have equal lengths: load_a has 3,
 
 To multiply the two lists instead, put each key in its own entry (`[{"load_a": [...]}, {"load_b": [...]}]`).
 
-**Sidecar equivalent:**
+**Sidecar equivalent** (quote `"on"`: a bare `on:` is read as a boolean and the sidecar fails to load):
 
 ```yaml
 sweeps:
@@ -118,7 +118,7 @@ Install one or more mocks at test entry, unwound at teardown. Each entry has a `
 def test_mocked(dmm, psu, verify): ...
 ```
 
-**Sidecar equivalent:**
+**Sidecar equivalent** (quote `"on"`: a bare `on:` is read as a boolean and the sidecar fails to load):
 
 ```yaml
 mocks:
@@ -143,7 +143,7 @@ def test_rail(context, verify):
         verify(char_id, ...)
 ```
 
-**Sidecar equivalent:**
+**Sidecar equivalent** (quote `"on"`: a bare `on:` is read as a boolean and the sidecar fails to load):
 
 ```yaml
 characteristics: [output_voltage, output_current]
@@ -189,10 +189,10 @@ def test_flaky_settling(dmm, verify): ...
 | `delay` | `float >= 0` | `0.0` | Seconds between attempts |
 | `on` | `list[str] \| None` | `None` (any) | Regex patterns (`re.search`) matched against `"<ExceptionClassName>: <message>"`; a failure whose text matches any pattern is retried; chained exceptions (cause and context) are checked too, except the context of a `raise ... from None` |
 
-**Sidecar equivalent:**
+**Sidecar equivalent** (quote `"on"`: a bare `on:` is read as a boolean and the sidecar fails to load):
 
 ```yaml
-retry: {max_retries: 2, delay: 0.5, on: [LimitFailure]}
+retry: {max_retries: 2, delay: 0.5, "on": [LimitFailure]}
 ```
 
 `verify` raises `LimitFailure`, so `on=["LimitFailure"]` retries limit failures. `on=["AssertionError"]` does not: the pattern is matched against the text `LimitFailure: <message>`, which does not contain it. A bare `assert` failure has the text `AssertionError: ...` and is matched by `"AssertionError"`.
@@ -223,7 +223,7 @@ def test_visual(prompt, verify):
 | `choices` | `list[str] \| None` | `None` | For `"choice"` type |
 | `timeout_seconds` | `int \| None` | `None` | Stop waiting after N seconds. Honoured by the operator UI; on expiry (or if the operator cancels) `prompt(...)` raises `PromptUnavailableError`. The terminal fallback (stdin is a tty) has no timeout |
 
-**Sidecar equivalent:**
+**Sidecar equivalent** (quote `"on"`: a bare `on:` is read as a boolean and the sidecar fails to load):
 
 ```yaml
 prompts:

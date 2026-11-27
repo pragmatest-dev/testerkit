@@ -86,10 +86,14 @@ Type and Definition are dropdowns. Type lists the known instrument types;
 Definition lists the catalog entries in the project and can be cleared. A
 value already in the file that is not in either list is kept and shown.
 
-The page keeps a station's `base:` line when it saves. Saving a variant
-writes the resolved roles next to `base:`, so the file then lists every role,
-inherited ones included. `hostname` and `timezone` are not editable here and
-are not written back by an Edit-page save; set them in the YAML.
+The page keeps a station's `base:` line and writes a `base:` file sparse: the
+file keeps what it already held plus what the form changed. A role the variant
+did not write and you did not change stays inherited. A role you change is
+written whole, replacing the inherited one. A role you delete from the form is
+written as `<role>: null`, which removes it from the variant. Empty Location
+and Description fields are not written. `hostname` and `timezone` are not
+editable here; the page keeps their values when it saves, so set them in the
+YAML.
 
 ## New — `/stations/new`
 
@@ -98,8 +102,10 @@ Station ID at the top (renaming after creation means delete +
 recreate). The ID takes lowercase letters, numbers and hyphens, and a
 duplicate is refused; Name is required. Its Add Instrument dialog has Name,
 Type, Definition, Resource name, Serial number and Mocked; it has no Driver
-field, so add the driver on the Edit page. After creation, the page
-redirects to `/stations/{id}`.
+field, so add the driver on the Edit page. A role needs a Resource name
+or Mocked ticked; a role with neither fails validation when you click Create
+Station, and the station file has already been created by then, without
+roles. After creation, the page redirects to `/stations/{id}`.
 
 ## Underlying data
 

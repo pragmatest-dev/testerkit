@@ -2002,27 +2002,21 @@ erDiagram
     StationDefinition {
         id string PK
         name string
-        station_type string FK
-        location string
+        base string FK
         hostname string
-        instruments dict
-        supported_phases list
-    }
-
-    StationType {
-        id string PK
+        location string
+        timezone string
         description string
         instruments dict
-        capabilities list
     }
 
     StationInstrumentConfig {
         type string
         driver string
-        resource string
-        catalog_ref string
+        resource_name string
+        definition string FK
+        serial_number string
         mock bool
-        channels dict
         description string
         mock_config dict
     }
@@ -2218,10 +2212,9 @@ erDiagram
     PartCharacteristic }o--|| MeasurementFunction : "has"
 
     %% Station structure
-    StationType ||--o{ StationInstrumentConfig : "requires"
-    StationDefinition }o--|| StationType : "based on"
+    StationDefinition }o--o| StationDefinition : "base"
     StationDefinition ||--o{ StationInstrumentConfig : "has"
-    StationInstrumentConfig ||--o{ InstrumentCapability : "provides"
+    StationInstrumentConfig }o--o| InstrumentDefinition : "definition"
 
     %% Fixture structure
     FixtureDefinition }o--o| PartDefinition : "for"

@@ -36,8 +36,8 @@ dmm.close()
 
 ### With Station Config
 
-For raw PyVISA (no driver class), supply only `resource:` in your station YAML. TesterKit opens the
-resource via `rm.open_resource(resource)`:
+For raw PyVISA (no driver class), supply only `resource_name:` in your station YAML. TesterKit opens the
+resource via `rm.open_resource(resource_name)`:
 
 ```yaml
 # stations/bench_1.yaml
@@ -46,8 +46,8 @@ name: "Test Bench 1"
 instruments:
   dmm:
     type: dmm
-    resource: "TCPIP::192.168.1.100::INSTR"
-    # no driver: — TesterKit opens via rm.open_resource(resource)
+    resource_name: "TCPIP::192.168.1.100::INSTR"
+    # no driver: — TesterKit opens via rm.open_resource(resource_name)
 ```
 
 The `driver:` field is for a custom driver class that takes a resource string as its only argument.
@@ -80,12 +80,12 @@ instruments:
   dmm:
     type: dmm
     driver: pymeasure.instruments.keysight.Keysight34461A
-    resource: "TCPIP::192.168.1.100::INSTR"
+    resource_name: "TCPIP::192.168.1.100::INSTR"
 
   psu:
     type: psu
     driver: pymeasure.instruments.keysight.KeysightE36312A
-    resource: "TCPIP::192.168.1.101::INSTR"
+    resource_name: "TCPIP::192.168.1.101::INSTR"
 ```
 
 ```python
@@ -99,10 +99,10 @@ def test_output_voltage(psu, dmm, measure):
     psu.output_enabled = False
 ```
 
-**Driver instantiation rule:** When `driver:` is set, TesterKit calls `driver_class(resource)` with
+**Driver instantiation rule:** When `driver:` is set, TesterKit calls `driver_class(resource_name)` with
 the resource string as the only argument. Any class that accepts a resource string first arg works
 (PyMeasure, custom `VisaInstrument` subclasses, any SCPI wrapper with that convention). Omit
-`driver:` and supply `resource:` alone for raw PyVISA.
+`driver:` and supply `resource_name:` alone for raw PyVISA.
 
 ## Mock Instruments
 
@@ -127,7 +127,7 @@ instruments:
   dmm:
     type: dmm
     driver: my_pkg.MyDMM
-    resource: "TCPIP::192.168.1.100::INSTR"
+    resource_name: "TCPIP::192.168.1.100::INSTR"
     mock: true
     mock_config:
       measure_dc_voltage: 3.31
@@ -265,11 +265,11 @@ instruments:
   dmm:                                              # role key
     type: dmm
     driver: pymeasure.instruments.keysight.Keysight34461A
-    resource: "TCPIP::192.168.1.100::INSTR"
+    resource_name: "TCPIP::192.168.1.100::INSTR"
     # assets/dmm.yaml (id: dmm) is joined here automatically
 ```
 
-`catalog_ref:` on either the station instrument entry or the asset file points at the catalog
+`definition:` on the station instrument entry, or `catalog_ref:` in the asset file, points at the catalog
 entry the capability matcher reads — see [catalog schema](../../reference/catalog/schema.md).
 
 ## Next Steps

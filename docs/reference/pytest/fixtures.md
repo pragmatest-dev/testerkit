@@ -254,7 +254,7 @@ def test_spec(part, context, dmm, verify):
 
 ### `station_config` — session
 
-Returns the `StationDefinition` resolved from `--station` / `stations/*.yaml`, or `None`. Also publishes the value to the active-station ContextVar so `context.station` works without taking the fixture.
+Returns the `StationDefinition` of the one station chosen for the run (see [how one station is chosen](../../concepts/configuration/stations.md#how-one-station-is-chosen)), or `None` when the project has no station file. Also publishes the value to the active-station ContextVar so `context.station` works without taking the fixture.
 
 ### `fixture_config` — session
 

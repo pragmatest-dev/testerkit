@@ -67,8 +67,10 @@ Add / Edit / Delete one at a time via per-row buttons and an Add
 Connection dialog.
 
 Not every YAML field is editable here — `instrument_terminal`,
-`function`, `route`, `station_types`, `uut_resource`, and `sites` are
-YAML-only.
+`function`, `route`, `stations`, `uut_resource`, and `sites` are
+YAML-only. The page saves only the fields it shows, so saving a fixture
+from this page rewrites the file without its `stations:` and
+`uut_resource:` lines. Re-add them in the YAML after editing in the UI.
 
 ## New — `/fixtures/new`
 

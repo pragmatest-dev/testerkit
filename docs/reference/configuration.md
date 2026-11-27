@@ -25,7 +25,7 @@ The project root. Lives at the repo root; every other YAML resolves relative to 
 ```yaml
 name: my_project                  # required — project name
 data_dir: data                    # optional — runs/, events/, channels/ subtree (default: ./data)
-default_station: bench_1          # optional — fallback when no --station and no hostname match
+default_station: bench_1          # optional — used when no --station and no hostname match; a name with no file is an error
 default_fixture: power_board_fix  # optional — fallback when no --fixture and no profile binds one
 default_profile: production       # optional — fallback when no --test-profile
 mock_instruments: false           # optional — global mock toggle (CLI: --mock-instruments)
@@ -50,7 +50,10 @@ multi_site:                       # optional — multi-UUT orchestrator knobs
 
 - `runner:` is `dict[str, Any]` (default `{}`). It is *not* a string. The active runner's plugin validates the block against its own schema.
 - `required_inputs:` is `dict[str, PromptConfig]`, not a list.
-- `default_*` keys are CLI-overridable: explicit flag → this field → fail with a usage error if neither is present.
+- Each `default_*` key is a fallback behind an explicit choice; the three differ when nothing is found:
+  - `default_station` applies when there is no `--station` and no `hostname:` match. A name with no station file stops the run with an error listing the stations found. With no `default_station`, the project's only station definition is used; several definitions and nothing to choose between them stop the run. See [How one station is chosen](../concepts/configuration/stations.md#how-one-station-is-chosen).
+  - `default_fixture` applies when there is no `--fixture` and the active profile names no fixture. A name with no file is skipped; the only file in `fixtures/` is used if there is exactly one, otherwise the run has no fixture.
+  - `default_profile` applies to a bare `pytest` (no `--test-profile`, no facet flag, no `--no-test-profile`) in a project that declares profiles. Without it, no profile applies.
 
 ### Profile blocks under `profiles:`
 
@@ -110,7 +113,7 @@ instruments:                      # dict[role, StationInstrumentConfig]; the key
     resource_name: "USB0::0x1AB1::0x0E11::DP8B240500001::INSTR"
 ```
 
-- `base:` merges roles by name: a role the variant writes replaces the inherited one whole, a new name adds one, `<role>: null` removes one. See [Stations](../concepts/configuration/stations.md#one-station-several-variants) and [Configuring stations](../how-to/configuration/configuring-stations.md#variants-with-base).
+- `base:` merges roles by name: a role the variant writes replaces the inherited one whole, a new name adds one, `<role>: null` removes one. See [Stations](../concepts/configuration/stations.md#a-station-design-built-on-another) and [Configuring stations](../how-to/configuration/configuring-stations.md#variants-with-base).
 - `mock_config` keys are driver method names (`measure_dc_voltage`, `set_voltage`), not signal names. See [how-to/mock-mode.md](../how-to/configuration/mock-mode.md).
 - `type:` loads with any string; the known values are the [`InstrumentType`](data/models.md#enum-instrumenttype) list.
 - Validator: real-hardware instruments (`mock: false`) require at least one of `resource_name:` or `driver:`. Mock-only instruments don't.
@@ -127,7 +130,7 @@ name: "Power Board Test Fixture"
 part_id: power_board                   # specific part (preferred)
 part_family: power_boards              # OR part family for shared fixtures
 part_revision: rev_a                   # optional — refinement
-stations: [bench_01, bench_02]            # station definitions this fixture accepts (a variant passes when its base is listed)
+stations: [bench_01, bench_hv]            # station definitions this fixture accepts (a variant passes when its base is listed)
 uut_resource: "/dev/ttyUSB0"           # optional — UUT control connection
 description: "Standard 4-rail board fixture"
 
@@ -273,7 +276,7 @@ connections: ["vout_measure"]         # constrain to a subset of fixture connect
 retry:                                # RetryConfig
   max_retries: 2                      # not "max_attempts"
   delay: 1.0                          # seconds; not "delay_seconds"
-  on: [AssertionError, TimeoutError]  # exception class names; None = retry on any
+  "on": [AssertionError, TimeoutError]  # quote the key: an unquoted on: is read as a boolean and the load fails; omitted = retry on any failure
 
 prompts:                              # dict[id, PromptConfig]
   confirm_uut_seated:
@@ -294,7 +297,7 @@ tests:                                # recursive — keyed by pytest node-id se
 
 - `limits:` value shape: see [`MeasurementLimitConfig`](data/models.md#model-measurementlimitconfig). Supports direct `{low, high, nominal, unit}`, characteristic-driven `{characteristic, tolerance_pct}`, conditional `{bands: [...]}`, callable, lookup tables, and stepped — see [how-to/limits.md](../how-to/execution/limits.md).
 - `sweeps:` value shape is a list of dicts; each dict maps param name → list of values. Multiple dicts in the list compose as axes (cross-product).
-- `retry:` field names are `max_retries` and `delay`, not `max_attempts` / `delay_seconds`.
+- `retry:` field names are `max_retries` and `delay`, not `max_attempts` / `delay_seconds`. Write the third key as `"on":` — YAML reads a bare `on:` as the boolean `true`, and the sidecar then fails to load with `Keys should be strings`. Each entry in `on` is a regex matched against `"<ExceptionClassName>: <message>"`; see [markers](pytest/markers.md).
 
 Resolution order for any field (least → most specific):
 

@@ -157,7 +157,7 @@ tests:
         retry:
           max_retries: 2
           delay: 0.5
-          on: [AssertionError]  # only retry on this exception name
+          "on": [AssertionError]  # quoted: a bare on: is read as a boolean; retries only failures matching this pattern
 ```
 
 ### prompts: Operator Prompts

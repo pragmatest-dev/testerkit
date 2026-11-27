@@ -7,8 +7,8 @@ UUT pins to a station's instrument channels. Pick a part, pick
 a station, click a pin, click an instrument channel — the page
 draws the wire and auto-saves a fixture YAML to disk.
 
-The bottom of the page has three tabs (Connections, Station Type,
-YAML Preview) that always reflect the current graph state.
+The bottom of the page has two tabs (Connections, YAML Preview) that
+always reflect the current graph state.
 
 > **Experimental.** The System Designer is less mature than the rest
 > of TesterKit, and the screen carries an "Experimental" banner. Expect
@@ -28,7 +28,7 @@ YAML Preview) that always reflect the current graph state.
 
 | Field | Purpose |
 |---|---|
-| System ID | Identifier the Station Type tab uses when rendering the station-type YAML preview. The designer does not write a station-type YAML on its own — the preview is for copy-paste or for matching against a hand-written `stations/<id>.yaml`. |
+| System ID | Name of the design. Picking a part fills it with `<part_id>_system`. Auto-save needs it set, and the page URL carries it as `station=`. It is not written to the fixture file or to any station file. |
 | Fixture ID | Identifier for the fixture YAML the designer writes on auto-save. |
 
 **Auto-save** writes `fixtures/<fixture_id>.yaml` whenever both IDs
@@ -103,23 +103,12 @@ graph wires open.
 When the fixture has no connections, the tab shows: "No connections
 yet. Wire pins to instrument channels above."
 
-### Station Type tab
-
-A live YAML preview of a station-type document derived from the
-current station's instruments. The structure mirrors what
-`/stations` consumes — useful for copying out to a
-`stations/<id>.yaml` file by hand. The designer does not save this
-on its own; you write it to disk yourself.
-
-When no instruments are loaded, the tab shows: "No instruments
-added yet."
-
 ### YAML Preview tab
 
 A live YAML preview of the **fixture** document — the file that
 gets auto-saved to `fixtures/<fixture_id>.yaml`. Cross-check this
 against the [Fixture YAML schema](../configuration.md#fixture-yaml)
-to confirm the shape before you depend on the fixture in a run.
+to confirm the shape before you depend on the fixture in a run. The designer writes only `name`, `part_id` and `connections`, so a fixture file that has `stations:`, `uut_resource:` or `sites:` lines loses them when the designer auto-saves over it.
 
 When the fixture has no connections, the tab shows: "No connections
 to preview."
