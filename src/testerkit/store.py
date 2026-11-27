@@ -174,6 +174,7 @@ __all__ = [
     "save_instrument_asset",
     # Part
     "create_part",
+    "find_part",
     "get_part",
     "list_parts",
     "load_manifest",
@@ -470,7 +471,7 @@ def find_definition_file(kind_dir: Path, entity_id: str) -> Path | None:
     """Return the file ``<kind_dir>/**/<entity_id>.yaml``, or ``None``.
 
     The file name is the id. The same id in two files raises ``ConfigError``
-    naming both. Runs use it to resolve ``--station`` / ``--fixture`` / ``--part``.
+    naming both. Runs use it to resolve ``--station`` / ``--fixture``.
     """
     return _unique_hit([kind_dir], entity_id, _KIND_FOLDERS.get(kind_dir.name, "definition"))
 
@@ -1165,6 +1166,39 @@ def get_part(
     files (flat and nested layout) raises ``ConfigError`` naming both.
     """
     return _get_by_id(part_id, load_part, get_part_paths(project_root), "part")
+
+
+def find_part(
+    part_number: str,
+    revision: str | None = None,
+    *,
+    project_root: Path | None = None,
+) -> Path | None:
+    """The part file for a part number (and revision), or ``None`` when no file claims it.
+
+    The part number matches case-insensitively. A file with ``revision:`` serves only that
+    revision; a file without it serves every revision. Two files claiming one
+    (part number, revision) raise ``ConfigError`` naming both.
+    """
+    claims: list[Path] = []
+    for path in _find_yaml_files(get_part_paths(project_root)):
+        definition = load_strict(load_part, path)
+        if (definition.part_number or "").lower() != part_number.lower():
+            continue
+        if revision is None or definition.revision is None or definition.revision == revision:
+            claims.append(path)
+    if len(claims) > 1:
+        raise ConfigError(
+            file=claims[0],
+            field="part_number",
+            problem=(
+                f"part number {part_number!r}"
+                + (f" revision {revision!r}" if revision is not None else "")
+                + f" is also claimed by {claims[1]}"
+            ),
+            fix="give each part file its own part number, or its own `revision:`",
+        )
+    return claims[0] if claims else None
 
 
 def list_parts(*, project_root: Path | None = None) -> list[PartDefinition]:

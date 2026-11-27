@@ -10,6 +10,7 @@ defined here so the entry-point sees them.
 
 from __future__ import annotations
 
+import argparse
 import os
 import warnings
 from collections.abc import Iterator
@@ -81,6 +82,7 @@ from testerkit.pytest_plugin.helpers import (
     mocks_active,
     node_cls_func,
     prompt_for_serial,
+    select_part,
     select_station,
 )
 from testerkit.pytest_plugin.markers import (
@@ -224,6 +226,10 @@ def _config_errors_as_usage() -> Iterator[None]:
 def pytest_configure(config):
     """Register TesterKit markers and auto-register instrument role fixtures."""
     clear_selection_lines()
+    if config.getoption("--part"):
+        raise pytest.UsageError(
+            "--part was removed; use --uut-part-number <number> (and --uut-revision <rev>)"
+        )
     for marker in (
         "testerkit_sweeps([{argname: argvalues}, ...]): Declare nested "
         "parametric sweeps — runner-neutral alias for parametrize. The "
@@ -270,10 +276,14 @@ def pytest_configure(config):
     # Auto-register instrument role fixtures from station config
     with _config_errors_as_usage():
         station_choice = select_station(config)
+        part_choice = select_part(config)
+    if station_choice is not None:
+        add_selection_line("station", station_choice[0].stem, station_choice[1])
+    if part_choice is not None:
+        add_selection_line("part", part_choice[0].stem, part_choice[1])
     if station_choice is None:
         return
-    station_path, station_why = station_choice
-    add_selection_line("station", station_path.stem, station_why)
+    station_path = station_choice[0]
 
     try:
         from testerkit.store import load_station
@@ -1146,13 +1156,7 @@ def pytest_addoption(parser):
         default=project.data_dir,
         help="Directory for Parquet results (default: platform data dir)",
     )
-    group.addoption(
-        "--part",
-        default=None,
-        help="Part ID or YAML path. Bare id looks up "
-        "``parts/<id>.yaml``; a value with ``/`` or ``.yaml``/"
-        "``.yml`` is used as an explicit path.",
-    )
+    group.addoption("--part", default=None, help=argparse.SUPPRESS)
     group.addoption("--guardband", default="0", help="Default guardband percentage")
     group.addoption(
         "--mock-instruments",

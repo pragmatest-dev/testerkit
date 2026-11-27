@@ -453,6 +453,7 @@ class TestRun(BaseModel):
 
     # UUT identification
     uut: UUT
+    uut_identity_source: str | None = None
 
     # Part traceability
     part_definition: str | None = None

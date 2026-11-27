@@ -78,9 +78,6 @@ from testerkit.pytest_plugin.helpers import (
     find_station_file as _find_station_file,
 )
 from testerkit.pytest_plugin.helpers import (
-    find_yaml_in_subdir as _find_yaml_in_subdir,
-)
-from testerkit.pytest_plugin.helpers import (
     mocks_active as _mocks_active,
 )
 from testerkit.pytest_plugin.helpers import (
@@ -88,6 +85,9 @@ from testerkit.pytest_plugin.helpers import (
 )
 from testerkit.pytest_plugin.helpers import (
     safe_get_session_fixture as _safe_get_session_fixture,
+)
+from testerkit.pytest_plugin.helpers import (
+    select_part,
 )
 from testerkit.pytest_plugin.hooks import (
     VECTORS_MATRIX_KEY,
@@ -207,6 +207,7 @@ def _emit_run_start_events(run_scope: RunScope) -> None:
             uut_part_number=run_scope.test_run.uut.part_number,
             uut_revision=run_scope.test_run.uut.revision,
             uut_lot_number=run_scope.test_run.uut.lot_number,
+            uut_identity_source=run_scope.test_run.uut_identity_source,
             part_definition=run_scope.test_run.part_definition,
             part_name=run_scope.test_run.part_name,
             part_revision=run_scope.test_run.part_revision,
@@ -347,15 +348,13 @@ def run_context(_run_scope) -> RunContext:
 def part(request) -> PartDefinition | None:
     """The active :class:`PartDefinition` definition for spec-driven testing.
 
-    Resolution chain (first match wins):
+    The part is chosen once per session at startup (the session header shows
+    ``part: <name>   (<why>)``):
 
-    1. ``--part <id-or-path>`` — bare id looks up
-       ``parts/<id>.yaml``; a value with ``/`` or ``.yaml``/``.yml``
-       is used as an explicit path. Mirrors ``--station``/``--fixture``
-       resolution shape.
-    2. ``--uut-part-number <pn>`` — content match against
-       ``part.part_number:`` across ``parts/*.yaml``.
-    3. Single-file fallback when ``parts/`` holds exactly one file.
+    1. ``--uut-part-number <number>`` (with ``--uut-revision <rev>``) — the part
+       file that claims that part number.
+    2. The only part file in ``parts/``.
+    3. Several part files and nothing given — a usage error listing the part numbers.
     4. ``None`` — bringup tier without a part YAML.
 
     Exposes the part's identity, pins, and characteristics. For derived
@@ -370,103 +369,15 @@ def part(request) -> PartDefinition | None:
     Returns:
         :class:`PartDefinition`, or ``None`` if no part YAML is loaded.
     """
-    from testerkit.pytest_plugin.helpers import is_yaml_path
-
-    part_value = request.config.getoption("--part")
+    choice = select_part(request.config)
     guardband = float(request.config.getoption("--guardband"))
-    part_number = request.config.getoption("--uut-part-number")
-
-    ctx = None
-
-    if part_value:
-        if is_yaml_path(part_value):
-            ctx = PartContext.from_file(part_value, guardband_pct=guardband)
-        else:
-            part_path = _find_yaml_in_subdir(request.config, "parts", f"{part_value}.yaml")
-            if part_path is None:
-                raise pytest.UsageError(
-                    f"--part={part_value!r} did not find "
-                    f"parts/{part_value}.yaml. Pass an explicit path "
-                    "(e.g. --part=path/to/foo.yaml) for files outside "
-                    "the project's ``parts/`` directory."
-                )
-            ctx = PartContext.from_file(part_path, guardband_pct=guardband)
-    else:
-        ctx = _autodiscover_part(request.config, guardband, part_number)
+    ctx = PartContext.from_file(choice[0], guardband_pct=guardband) if choice else None
 
     # The PartContext stays the internal derivation engine (limit resolution
     # reaches it via the active-part-context ContextVar); the fixture exposes
     # the Part definition itself.
     set_active_part_context(ctx)
     return ctx.part if ctx else None
-
-
-def _autodiscover_part(
-    config: pytest.Config,
-    guardband: float,
-    part_number: str | None,
-) -> PartContext | None:
-    """Pick a part YAML from ``parts/`` in the project or cwd.
-
-    Selection rules:
-    1. If ``--uut-part-number`` is set and exactly one part's
-       ``part_number:`` matches (case-insensitive), use it.
-    2. If ``--uut-part-number`` is set but no file matches, raise
-       ``pytest.UsageError`` — a typo in the selector is worse than a
-       silent wrong-part pick.
-    3. Otherwise, take the first sorted ``parts/*.yaml`` file. If
-       the directory holds multiple parts and ``--uut-part-number``
-       was not provided, raise ``pytest.UsageError`` — Rev-B flows
-       need an explicit selector.
-    """
-    search_roots = [
-        config.rootpath,
-        Path(config.invocation_params.dir),
-    ]
-
-    part_files: list[Path] = []
-    for root in search_roots:
-        parts_dir = root / "parts"
-        if not parts_dir.exists():
-            continue
-        part_files = [p for p in sorted(parts_dir.rglob("*.yaml")) if not p.name.startswith("_")]
-        if part_files:
-            break
-
-    if not part_files:
-        return None
-
-    if part_number:
-        matches: list[Path] = []
-        pn_lower = part_number.lower()
-        for yaml_file in part_files:
-            try:
-                loaded = PartContext.from_file(yaml_file, guardband_pct=guardband)
-            except (ValueError, OSError):
-                continue
-            if (loaded.part.part_number or "").lower() == pn_lower:
-                matches.append(yaml_file)
-        if len(matches) == 1:
-            return PartContext.from_file(matches[0], guardband_pct=guardband)
-        if not matches:
-            raise pytest.UsageError(
-                f"--uut-part-number={part_number!r} did not match any part in "
-                f"parts/. Available: " + ", ".join(sorted(p.stem for p in part_files))
-            )
-        raise pytest.UsageError(
-            f"--uut-part-number={part_number!r} matched multiple parts: "
-            + ", ".join(sorted(str(m.relative_to(m.parents[1])) for m in matches))
-            + ". Use --part=<path> to disambiguate."
-        )
-
-    if len(part_files) > 1:
-        raise pytest.UsageError(
-            f"parts/ has {len(part_files)} YAML files "
-            f"({', '.join(p.stem for p in part_files)}); "
-            "pass --part <id-or-path> or --uut-part-number <pn> to choose one."
-        )
-
-    return PartContext.from_file(part_files[0], guardband_pct=guardband)
 
 
 @pytest.fixture(scope="session")

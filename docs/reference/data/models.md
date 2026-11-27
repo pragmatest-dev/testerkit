@@ -1097,6 +1097,7 @@ A complete test run with steps and measurements.
 | `site_index` | `int` | `0` |
 | `site_name` | `str \| None` | `None` |
 | `uut` | `UUT` | *required* |
+| `uut_identity_source` | `str \| None` | `None` |
 | `part_definition` | `str \| None` | `None` |
 | `part_name` | `str \| None` | `None` |
 | `part_revision` | `str \| None` | `None` |
@@ -1213,7 +1214,7 @@ Request to launch a test run.
 
 | Field | Type | Default |
 |---|---|---|
-| `part_id` | `str \| None` | `None` |
+| `uut_part_number` | `str \| None` | `None` |
 | `uut_serial_number` | `str` | *required* |
 | `station_id` | `str` | *required* |
 | `test_path` | `str` | `'tests'` |

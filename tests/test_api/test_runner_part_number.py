@@ -1,0 +1,56 @@
+"""The UI runner passes the part number as ``--uut-part-number`` (Y31, Y96)."""
+
+from __future__ import annotations
+
+import asyncio
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from testerkit.api.models import LaunchRequest
+from testerkit.api.runner import RunInfo, TestRunner
+
+
+class _FakeProcess:
+    stdout = None
+    returncode = 0
+
+    async def wait(self) -> int:
+        return 0
+
+
+def _launched_command(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, request: LaunchRequest
+) -> list[str]:
+    captured: list[str] = []
+
+    async def fake_exec(*cmd: str, **_kwargs: Any) -> _FakeProcess:
+        captured.extend(cmd)
+        return _FakeProcess()
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", fake_exec)
+    runner = TestRunner(data_dir=tmp_path)
+    asyncio.run(runner._run_tests(RunInfo(run_id="r1", request=request)))
+    return captured
+
+
+def test_the_part_number_becomes_the_uut_part_number_flag(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    cmd = _launched_command(
+        monkeypatch,
+        tmp_path,
+        LaunchRequest(uut_serial_number="SN1", station_id="bench", uut_part_number="PN-100"),
+    )
+
+    assert "--uut-part-number=PN-100" in cmd
+    assert not any(arg.startswith("--part") for arg in cmd)
+
+
+def test_no_part_number_adds_no_flag(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    cmd = _launched_command(
+        monkeypatch, tmp_path, LaunchRequest(uut_serial_number="SN1", station_id="bench")
+    )
+
+    assert not any(arg.startswith("--uut-part-number") for arg in cmd)

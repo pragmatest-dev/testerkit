@@ -1,16 +1,10 @@
-"""Part YAML resolution chain for the ``part`` fixture.
+"""Part choice for the ``part`` fixture: one input, ``--uut-part-number`` (Y31, Y96, Y66).
 
-Single ``--part`` flag with path-or-id dispatch (matches
-``--station`` / ``--fixture`` shape):
-
-* ``--part=<id>`` — looks up ``parts/<id>.yaml`` (filename
-  match, same shape as ``--station=<id>`` resolving to
-  ``stations/<id>.yaml``).
-* ``--part=<path>`` — values containing ``/`` or ending in
-  ``.yaml``/``.yml`` are loaded as explicit paths.
-* ``--uut-part-number=<pn>`` — content match against
-  ``part.part_number:`` for auto-discovery.
-* Single-file fallback when ``parts/`` holds exactly one YAML.
+* ``--uut-part-number=<pn>`` (+ ``--uut-revision``) — the part file claiming that
+  part number, case-insensitive; ``revision:`` in a file serves only that revision.
+* The only part file when ``parts/`` holds exactly one.
+* Several files and nothing given — an error listing the part numbers.
+* ``--part`` was removed and errors naming ``--uut-part-number``.
 """
 
 from __future__ import annotations
@@ -31,16 +25,25 @@ _INI = textwrap.dedent(
 )
 
 
-def _make_part_yaml(pytester: pytest.Pytester, name: str, *, part_number: str = "PN-XX") -> None:
+def _make_part_yaml(
+    pytester: pytest.Pytester,
+    name: str,
+    *,
+    part_number: str | None = None,
+    revision: str | None = "A",
+) -> None:
     """Write a minimal part YAML under ``parts/<name>.yaml``."""
     parts_dir = pytester.path / "parts"
     parts_dir.mkdir(exist_ok=True)
+    header = f"name: {name.replace('_', ' ').title()}\n"
+    if revision is not None:
+        header += f"revision: {revision}\n"
+    if part_number is not None:
+        header += f"part_number: {part_number}\n"
     (parts_dir / f"{name}.yaml").write_text(
-        textwrap.dedent(
-            f"""
-            name: {name.replace("_", " ").title()}
-            revision: A
-            part_number: {part_number}
+        header
+        + textwrap.dedent(
+            """
             characteristics:
               v_rail:
                 function: dc_voltage
@@ -58,54 +61,116 @@ def _make_part_yaml(pytester: pytest.Pytester, name: str, *, part_number: str = 
     )
 
 
-def test_part_id_lookup_picks_matching_file(pytester: pytest.Pytester) -> None:
-    """``--part=<id>`` selects ``parts/<id>.yaml`` even when siblings exist."""
-    pytester.makeini(_INI)
-    _make_part_yaml(pytester, "alpha")
-    _make_part_yaml(pytester, "beta")
+def _test_reports_part(pytester: pytest.Pytester, expected_id: str) -> None:
     pytester.makepyfile(
         test_pick=textwrap.dedent(
-            """
-            def test_picks_alpha(part):
+            f"""
+            def test_picks(part):
                 assert part is not None
-                assert part.id == "alpha"
+                assert part.id == "{expected_id}"
             """
         )
     )
-    result = pytester.runpytest("-v", "--part=alpha")
+
+
+def test_uut_part_number_picks_the_file_that_claims_it(pytester: pytest.Pytester) -> None:
+    pytester.makeini(_INI)
+    _make_part_yaml(pytester, "alpha", part_number="PN-A")
+    _make_part_yaml(pytester, "beta", part_number="PN-B")
+    _test_reports_part(pytester, "beta")
+
+    result = pytester.runpytest("-v", "--uut-part-number=pn-b")
+
+    result.assert_outcomes(passed=1)
+    assert any(line.startswith("part:  beta   (--uut-part-number)") for line in result.outlines)
+
+
+def test_the_only_part_file_is_used_and_named_in_the_header(pytester: pytest.Pytester) -> None:
+    pytester.makeini(_INI)
+    _make_part_yaml(pytester, "alpha")
+    _test_reports_part(pytester, "alpha")
+
+    result = pytester.runpytest("-v")
+
+    result.assert_outcomes(passed=1)
+    assert any(
+        line.startswith("part:  alpha   (the only part definition)") for line in result.outlines
+    )
+
+
+def test_several_part_files_and_no_selector_lists_the_part_numbers(
+    pytester: pytest.Pytester,
+) -> None:
+    pytester.makeini(_INI)
+    _make_part_yaml(pytester, "alpha", part_number="PN-A")
+    _make_part_yaml(pytester, "beta", part_number="PN-B")
+    _test_reports_part(pytester, "alpha")
+
+    result = pytester.runpytest("-v")
+
+    assert result.ret != 0
+    combined = "\n".join(result.outlines + result.errlines)
+    assert "PN-A, PN-B" in combined
+    assert "--uut-part-number" in combined
+
+
+def test_an_unknown_part_number_is_an_error_not_a_fallback(pytester: pytest.Pytester) -> None:
+    pytester.makeini(_INI)
+    _make_part_yaml(pytester, "alpha", part_number="PN-A")
+    _test_reports_part(pytester, "alpha")
+
+    result = pytester.runpytest("-v", "--uut-part-number=PN-ZZ")
+
+    assert result.ret != 0
+    combined = "\n".join(result.outlines + result.errlines)
+    assert "PN-ZZ" in combined
+    assert "PN-A" in combined
+
+
+def test_revision_picks_between_files_with_one_part_number(pytester: pytest.Pytester) -> None:
+    pytester.makeini(_INI)
+    _make_part_yaml(pytester, "widget_a", part_number="PN-W", revision="A")
+    _make_part_yaml(pytester, "widget_b", part_number="PN-W", revision="B")
+    _test_reports_part(pytester, "widget_b")
+
+    result = pytester.runpytest("-v", "--uut-part-number=PN-W", "--uut-revision=B")
+
     result.assert_outcomes(passed=1)
 
 
-def test_part_id_missing_yaml_raises_usage_error(pytester: pytest.Pytester) -> None:
-    """``--part=<id>`` with no matching file errors instead of silently falling through."""
+def test_a_file_without_revision_serves_every_revision(pytester: pytest.Pytester) -> None:
     pytester.makeini(_INI)
-    _make_part_yaml(pytester, "alpha")
-    pytester.makepyfile(
-        test_missing=textwrap.dedent(
-            """
-            def test_unreachable(part):
-                assert False, "fixture resolution should have failed"
-            """
-        )
-    )
-    result = pytester.runpytest("-v", "--part=does_not_exist")
+    _make_part_yaml(pytester, "widget", part_number="PN-W", revision=None)
+    _make_part_yaml(pytester, "other", part_number="PN-O")
+    _test_reports_part(pytester, "widget")
+
+    result = pytester.runpytest("-v", "--uut-part-number=PN-W", "--uut-revision=Z")
+
+    result.assert_outcomes(passed=1)
+
+
+def test_two_files_claiming_one_part_number_and_revision_is_an_error(
+    pytester: pytest.Pytester,
+) -> None:
+    pytester.makeini(_INI)
+    _make_part_yaml(pytester, "widget_one", part_number="PN-W", revision="A")
+    _make_part_yaml(pytester, "widget_two", part_number="PN-W", revision="A")
+    _test_reports_part(pytester, "widget_one")
+
+    result = pytester.runpytest("-v", "--uut-part-number=PN-W", "--uut-revision=A")
+
     assert result.ret != 0
     combined = "\n".join(result.outlines + result.errlines)
-    assert "does_not_exist" in combined
-    assert "--part" in combined
+    assert "widget_one" in combined
+    assert "widget_two" in combined
 
 
-def test_part_accepts_path_shape(pytester: pytest.Pytester) -> None:
-    """``--part=<path>`` (containing ``/`` or ``.yaml``) loads the path directly."""
+def test_part_number_defaults_to_the_file_name(pytester: pytest.Pytester) -> None:
     pytester.makeini(_INI)
+    _make_part_yaml(pytester, "alpha")
     _make_part_yaml(pytester, "beta")
-    pytester.makepyfile(
-        test_path=textwrap.dedent(
-            """
-            def test_loads(part):
-                assert part.id == "beta"
-            """
-        )
-    )
-    result = pytester.runpytest("-v", "--part=parts/beta.yaml")
+    _test_reports_part(pytester, "beta")
+
+    result = pytester.runpytest("-v", "--uut-part-number=beta")
+
     result.assert_outcomes(passed=1)

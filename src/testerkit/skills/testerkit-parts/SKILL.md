@@ -63,15 +63,17 @@ catch-all and should sit last.
 ## 3. Selecting the active part
 
 ```bash
-pytest --part buck_3v3
 pytest --uut-part-number DEMO-BUCK-3V3
+pytest --uut-part-number DEMO-BUCK-3V3 --uut-revision B
 ```
 
-Resolution order (first match wins): `--part <id-or-path>` →
-`--uut-part-number <pn>` (matched against `part_number:`) → the single file
-in `parts/` if there's exactly one → no active part (bringup tier). Two or
-more `parts/*.yaml` files with neither flag set is a `UsageError` — a Rev-B
-variant needs an explicit selector.
+Resolution order (first match wins): `--uut-part-number <number>` (matched
+case-insensitively against `part_number:`, which defaults to the file name;
+`--uut-revision` narrows it, and a file with `revision:` serves only that
+revision) → the single file in `parts/` if there's exactly one → no active
+part (bringup tier). Two or more `parts/*.yaml` files with neither flag set is
+an error listing the part numbers. The session header shows
+`part:  <name>   (<why>)`.
 
 ## 4. Product families — variants share a base
 
@@ -86,7 +88,9 @@ characteristics:
 ```
 
 Use `base:` when only a few characteristics differ across an otherwise
-identical family — the variant overrides just those sections.
+identical family — the variant restates only those entries; `pins`,
+`signal_groups` and `characteristics` merge by name, and `name: null` removes
+an inherited entry.
 
 ## 5. Save and validate
 

@@ -70,17 +70,23 @@ def build_run_metadata(
         station_name = station_config.name
         station_location = station_config.location
 
-    # UUT defaults from part spec
-    if uut_part_number is None and part is not None:
+    # The part number is recorded in the part file's spelling. ``entered``: the flag gave
+    # the part number; ``config``: it was copied from the only part file.
+    uut_identity_source = None
+    if part is not None:
+        uut_identity_source = "entered" if uut_part_number is not None else "config"
         uut_part_number = part.part_number
-    if uut_revision is None and part is not None:
-        uut_revision = part.revision
+        if uut_revision is None:
+            uut_revision = part.revision
+    elif uut_part_number is not None:
+        uut_identity_source = "entered"
 
     return {
         "uut_serial": uut_serial,
         "uut_part_number": uut_part_number,
         "uut_revision": uut_revision,
         "uut_lot_number": uut_lot_number,
+        "uut_identity_source": uut_identity_source,
         "station_definition": station_definition,
         "station_name": station_name,
         "station_location": station_location,

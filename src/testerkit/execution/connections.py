@@ -161,7 +161,7 @@ def _per_char_pins(characteristics: Sequence[str], spec_ctx: Any) -> dict[str, l
     if spec_ctx is None:
         raise ConnectionResolutionError(
             f"testerkit_characteristics({list(characteristics)!r}) "
-            "requires a part (load via --part=<id-or-path> / parts/ auto-discovery)."
+            "requires a part (add a file to parts/, or pass --uut-part-number <number>)."
         )
     out: dict[str, list[str]] = {}
     for char_id in characteristics:

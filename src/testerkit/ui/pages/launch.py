@@ -137,8 +137,12 @@ def launch_page(part: str = "", station: str = "", test_profile: str = "", mock:
             ui.notify("Select a test directory", type="warning")
             return
 
+        part_number = next(
+            (p["part_number"] for p in parts if p["id"] == form["part_id"]),
+            None,
+        )
         request = LaunchRequest(
-            part_id=form["part_id"] or None,
+            uut_part_number=part_number,
             uut_serial_number=form["uut_serial"],
             station_id=form["station_id"],
             test_path=form["test_path"] or "tests",

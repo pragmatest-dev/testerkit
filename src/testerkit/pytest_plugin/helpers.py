@@ -23,8 +23,11 @@ from testerkit.execution.profiles import load_project_defaults
 from testerkit.execution.site_runner import is_worker_mode
 from testerkit.store import (
     find_definition_file,
+    find_part,
     kind_yaml_files,
+    load_part,
     load_station,
+    load_strict,
     station_base_chain,
 )
 
@@ -51,7 +54,7 @@ def find_yaml_in_subdir(config, subdir: str, filename: str) -> Path | None:
 def is_yaml_path(value: str) -> bool:
     """Return True if ``value`` looks like a path to a YAML file.
 
-    Used by the unified ``--station`` / ``--fixture`` / ``--part``
+    Used by the unified ``--station`` / ``--fixture``
     flags to dispatch between "look up ``<subdir>/<id>.yaml``" and "use
     this string as a path verbatim." A real ID never contains ``/`` or
     a ``.yaml`` / ``.yml`` extension, so the heuristic is safe.
@@ -188,6 +191,74 @@ def _no_such_station(selector: str, value: str, config) -> ConfigError:
             f"({'found: ' + found if found else 'no station files found'})"
         ),
         fix=f"name an existing station definition, or add stations/{value}.yaml",
+    )
+
+
+_PART_CHOICE_KEY: pytest.StashKey[tuple[Path, str] | None] = pytest.StashKey()
+
+
+def select_part(config) -> tuple[Path, str] | None:
+    """The part definition file and why it was chosen, or ``None`` when there is no part.
+
+    The choice is made on the first call and kept on ``config.stash``, once per session,
+    so the session header, the ``part`` fixture and the run metadata read the same answer.
+
+    Order (first match wins), Y96:
+
+    1. ``--uut-part-number <number>`` (with ``--uut-revision <rev>``) — the part file
+       that claims that part number. A number no file claims is a :class:`ConfigError`.
+    2. The only part definition in the project.
+    3. Several part definitions and nothing given: :class:`ConfigError` listing the
+       part numbers.
+    4. No part files: ``None`` (the bringup case).
+
+    The second item is the reason: ``--uut-part-number`` or ``the only part definition``.
+    """
+    stash = getattr(config, "stash", None)
+    if stash is not None and _PART_CHOICE_KEY in stash:
+        return stash[_PART_CHOICE_KEY]
+    choice = _choose_part(config)
+    if stash is not None:
+        stash[_PART_CHOICE_KEY] = choice
+    return choice
+
+
+def _part_files(config) -> list[Path]:
+    """Every part definition file under the project's search roots, each file once."""
+    files: list[Path] = []
+    seen: set[Path] = set()
+    for root in config_search_roots(config):
+        for yaml_path in kind_yaml_files(root / "parts"):
+            resolved = yaml_path.resolve()
+            if resolved not in seen:
+                seen.add(resolved)
+                files.append(yaml_path)
+    return files
+
+
+def _choose_part(config) -> tuple[Path, str] | None:
+    files = _part_files(config)
+    if not files:
+        return None
+    numbers = ", ".join(sorted(load_strict(load_part, path).part_number or "" for path in files))
+    part_number = config.getoption("--uut-part-number")
+    if part_number:
+        revision = config.getoption("--uut-revision")
+        for root in config_search_roots(config):
+            path = find_part(part_number, revision, project_root=root)
+            if path is not None:
+                return path, "--uut-part-number"
+        raise ConfigError(
+            field="--uut-part-number",
+            problem=f"no part definition has part number {part_number!r} (found: {numbers})",
+            fix="name a part number one of the parts/ files carries",
+        )
+    if len(files) == 1:
+        return files[0], "the only part definition"
+    raise ConfigError(
+        field="part",
+        problem=f"{len(files)} part definitions found ({numbers}) and nothing selects one",
+        fix="pass --uut-part-number <number> (and --uut-revision <rev>)",
     )
 
 

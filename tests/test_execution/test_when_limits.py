@@ -329,5 +329,5 @@ def test_band_with_tolerance_pct_and_characteristic(pytester: pytest.Pytester) -
 """
         )
     )
-    result = pytester.runpytest("-v", "--part=parts/mini.yaml")
+    result = pytester.runpytest("-v")
     result.assert_outcomes(passed=2)

@@ -10,7 +10,7 @@ from pydantic import BaseModel
 class LaunchRequest(BaseModel):
     """Request to launch a test run."""
 
-    part_id: str | None = None  # Part being tested
+    uut_part_number: str | None = None  # Part number of the UUT; passed as --uut-part-number
     uut_serial_number: str
     station_id: str
     test_path: str = "tests"  # pytest target — directory or node-id list

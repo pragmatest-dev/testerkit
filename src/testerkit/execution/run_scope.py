@@ -428,6 +428,7 @@ class RunScope:
         uut_part_number: str | None = None,
         uut_revision: str | None = None,
         uut_lot_number: str | None = None,
+        uut_identity_source: str | None = None,
         # Code traceability
         git_commit: str | None = None,
         git_branch: str | None = None,
@@ -483,6 +484,7 @@ class RunScope:
                 revision=uut_revision,
                 lot_number=uut_lot_number,
             ),
+            uut_identity_source=uut_identity_source,
             station_definition=station_definition,
             station_name=station_name,
             station_location=station_location,

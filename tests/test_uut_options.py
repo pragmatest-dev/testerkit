@@ -103,3 +103,62 @@ def test_uut_options_default_to_none(pytester_with_test, monkeypatch):
     assert run.uut_part_number is None
     assert run.uut_revision is None
     assert run.uut_lot_number is None
+    assert run.uut_identity_source is None
+
+
+def test_part_flag_was_removed_and_names_its_replacement(pytester_with_test):
+    """``--part`` errors naming ``--uut-part-number``; ``--help`` does not list it."""
+    result = pytester_with_test.runpytest_subprocess("--part=anything", "--mock-instruments")
+
+    assert result.ret != 0
+    combined = "\n".join(result.outlines + result.errlines)
+    assert "--part was removed; use --uut-part-number <number> (and --uut-revision <rev>)" in (
+        combined
+    )
+
+    help_result = pytester_with_test.runpytest_subprocess("--help")
+    assert "--part " not in "\n".join(help_result.outlines)
+    assert "--part=" not in "\n".join(help_result.outlines)
+
+
+def _add_part(pytester, name: str, part_number: str) -> None:
+    (pytester.path / "parts").mkdir(exist_ok=True)
+    (pytester.path / "parts" / f"{name}.yaml").write_text(
+        f"name: {name}\npart_number: {part_number}\n"
+    )
+
+
+def test_identity_source_is_entered_when_the_flag_gave_the_part_number(
+    pytester_with_test, monkeypatch
+):
+    """The part number is recorded in the part file's spelling; source ``entered``."""
+    _add_part(pytester_with_test, "widget", "WIDGET-200")
+    _add_part(pytester_with_test, "gadget", "GADGET-1")
+    session_id = str(uuid4())
+    monkeypatch.setenv("_TESTERKIT_SESSION_ID", session_id)
+    result = pytester_with_test.runpytest_subprocess(
+        "--uut-part-number=widget-200", "--mock-instruments", "-q"
+    )
+    result.assert_outcomes(passed=1)
+
+    run = _run_for_session(session_id)
+    assert run is not None, f"no run materialized for session {session_id}"
+    assert run.uut_part_number == "WIDGET-200"
+    assert run.part_definition == "widget"
+    assert run.uut_identity_source == "entered"
+
+
+def test_identity_source_is_config_when_copied_from_the_only_part_file(
+    pytester_with_test, monkeypatch
+):
+    _add_part(pytester_with_test, "widget", "WIDGET-200")
+    session_id = str(uuid4())
+    monkeypatch.setenv("_TESTERKIT_SESSION_ID", session_id)
+    result = pytester_with_test.runpytest_subprocess("--mock-instruments", "-q")
+    result.assert_outcomes(passed=1)
+
+    run = _run_for_session(session_id)
+    assert run is not None, f"no run materialized for session {session_id}"
+    assert run.uut_part_number == "WIDGET-200"
+    assert run.part_definition == "widget"
+    assert run.uut_identity_source == "config"

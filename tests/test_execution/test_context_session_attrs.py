@@ -104,7 +104,7 @@ def test_context_part_none_when_no_yaml(pytester: pytest.Pytester) -> None:
 
 
 def test_context_part_resolves_when_loaded(pytester: pytest.Pytester) -> None:
-    """With ``--part``, ``context.part`` exposes the :class:`PartDefinition`."""
+    """With the only part file loaded, ``context.part`` exposes the :class:`PartDefinition`."""
     pytester.makeini(_INI)
     (pytester.path / "parts").mkdir()
     (pytester.path / "parts" / "widget.yaml").write_text(
@@ -135,5 +135,5 @@ def test_context_part_resolves_when_loaded(pytester: pytest.Pytester) -> None:
             """
         )
     )
-    result = pytester.runpytest("-v", "--uut-serial=test", "--part=parts/widget.yaml")
+    result = pytester.runpytest("-v", "--uut-serial=test")
     result.assert_outcomes(passed=1)
