@@ -160,6 +160,7 @@ characteristics:
     direction: output
     function: dc_voltage
     unit: V
+    pins: [VOUT]
     bands:
       - value: 3.3
         accuracy: {pct_reading: 5}
@@ -214,6 +215,7 @@ characteristics:
     direction: input
     function: dc_voltage
     unit: V
+    pins: [VIN]
     bands:
       - value: 5.0
         accuracy: {pct_reading: 10}
@@ -222,6 +224,7 @@ characteristics:
     direction: output
     function: dc_voltage
     unit: V
+    pins: [VOUT]
     bands:
       - value: 3.3
         accuracy: {pct_reading: 5}
