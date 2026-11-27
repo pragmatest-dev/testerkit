@@ -17,6 +17,7 @@ from testerkit.ui.shared.services import (
     get_station_capabilities,
     load_station_config,
     resolve_station_instrument_records,
+    usage_stats_by,
 )
 
 
@@ -55,7 +56,7 @@ def _render_station_detail(station_id: str, config):
             with ui.row().classes("items-center justify-between w-full"):
                 with ui.row().classes("items-center gap-4"):
                     ui.label("Station Information").classes("text-lg font-semibold")
-                    ui.badge("Online", color="green").props("outline")
+                    _render_last_run(station_id)
                 with ui.row().classes("gap-2"):
                     ui.button(
                         "Back",
@@ -106,6 +107,15 @@ def _render_station_detail(station_id: str, config):
         ui.link("← Back to Stations", "/stations").classes(
             "text-blue-600 hover:underline self-center"
         )
+
+
+def _render_last_run(station_id: str):
+    """The last run recorded for this station, from the Query API."""
+    last_run = usage_stats_by("station_definition").get(station_id, {}).get("last_run")
+    if last_run:
+        ui.badge(f"Last run {format_datetime(last_run)}", color="grey").props("outline")
+    else:
+        ui.badge("No runs from this station yet", color="grey").props("outline")
 
 
 def _render_instruments_tab(station_id: str, instruments: dict):

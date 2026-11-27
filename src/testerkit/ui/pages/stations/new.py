@@ -3,6 +3,7 @@
 from collections.abc import Callable
 
 from nicegui import ui
+from pydantic import ValidationError
 
 from testerkit.config_errors import ConfigError
 from testerkit.ui.shared.components import render_definition_error, validate_resource_id
@@ -12,7 +13,6 @@ from testerkit.ui.shared.services import (
     definition_options,
     discover_stations,
     instrument_type_options,
-    save_station,
 )
 
 
@@ -183,31 +183,20 @@ def new_station_page():
                         ui.notify("Please fix validation errors", type="warning")
                         return
 
-                    # Create station
-                    result = create_station(
-                        station_id=form["station_id"],
-                        name=form["name"],
-                        location=form["location"],
-                        description=form["description"],
-                    )
+                    # Create station (roles are validated before the file is written)
+                    try:
+                        result = create_station(
+                            station_id=form["station_id"],
+                            name=form["name"],
+                            location=form["location"],
+                            description=form["description"],
+                            instruments_data=form["instruments"],
+                        )
+                    except (ValidationError, ValueError) as exc:
+                        ui.notify(f"Failed to create station: {exc}", type="negative")
+                        return
 
                     if result:
-                        # If instruments were added, save them too
-                        if form["instruments"]:
-                            station_data = {
-                                "id": form["station_id"],
-                                "name": form["name"],
-                            }
-                            if form["location"]:
-                                station_data["location"] = form["location"]
-                            if form["description"]:
-                                station_data["description"] = form["description"]
-                            save_station(
-                                form["station_id"],
-                                station_data,
-                                form["instruments"],
-                            )
-
                         ui.notify(
                             f"Station '{result.name}' created successfully",
                             type="positive",

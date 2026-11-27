@@ -117,14 +117,7 @@ def station_init(station_id: str, name: str, location: str | None):
             if role.lower() == "skip":
                 continue
 
-            # Generate instrument ID
-            if info and info.serial:
-                inst_id = f"{role}_{info.serial}".lower().replace(" ", "_")
-            else:
-                inst_id = f"{role}_{instrument_count}".lower()
-
-            inst_id = click.prompt("  Instrument ID", default=inst_id)
-
+            # The asset file is named after the role, so it attaches to that role
             # Ask for driver
             driver = click.prompt(
                 "  Driver class (e.g., pymeasure.instruments.keithley.Keithley2000)",
@@ -137,12 +130,12 @@ def station_init(station_id: str, name: str, location: str | None):
             from testerkit.store import save_instrument_asset
 
             asset = InstrumentAssetFile(
-                id=inst_id,
+                id=role,
                 protocol=proto,
                 driver=driver or None,
                 info=info if info else InstrumentInfo(),
             )
-            inst_file = instruments_dir / f"{inst_id}.yaml"
+            inst_file = instruments_dir / f"{role}.yaml"
             save_instrument_asset(asset, target_path=inst_file)
             click.echo(f"  Created {inst_file}")
 

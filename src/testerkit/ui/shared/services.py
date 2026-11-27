@@ -384,9 +384,25 @@ def create_station(
     name: str,
     location: str = "",
     description: str = "",
+    instruments_data: dict | None = None,
 ):
-    """Create a new station configuration file."""
-    return store_create_station(station_id, name, location, description)
+    """Create a new station file; the roles are validated first, so a bad role leaves no file."""
+    station = None
+    if instruments_data:
+        normalize_and_check_instrument_types(instruments_data)
+        station = StationDefinition.model_validate(
+            {
+                "id": station_id,
+                "name": name,
+                "location": location or None,
+                "description": description or None,
+                "instruments": instruments_data,
+            }
+        )
+    created = store_create_station(station_id, name, location, description)
+    if created and station:
+        store_save_station(station)
+    return created
 
 
 def save_station(_station_id: str, station_data: dict, instruments_data: dict) -> None:
@@ -1124,8 +1140,20 @@ def create_fixture(
 
 
 def save_fixture(fixture_id: str, fixture_data: dict, connections_data: dict) -> None:
-    """Save fixture configuration to YAML file (``fixture_id`` = the file name)."""
-    fixture_dict = {**fixture_data, "id": fixture_id, "connections": connections_data}
+    """Save a fixture (``fixture_id`` = the file name).
+
+    The form fields and connections overlay the file's loaded model, so every
+    field the form does not show (``stations``, ``uut_resource``, ``sites``…) is kept.
+    """
+    existing = store_get_fixture(fixture_id)
+    held = existing.model_dump(exclude_none=True) if existing else {}
+    form = dict(fixture_data)
+    if existing and existing.part_family and form.get("part_id") == existing.part_family:
+        form.pop("part_id")
+    fixture_dict = {key: value for key, value in {**held, **form}.items() if value != ""}
+    fixture_dict["id"] = fixture_id
+    if connections_data or "sites" not in held:
+        fixture_dict["connections"] = connections_data
     fixture = FixtureDefinition.model_validate(fixture_dict)
     store_save_fixture(fixture)
 
