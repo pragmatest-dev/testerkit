@@ -41,9 +41,9 @@ A power converter:
 
 ## How Matching Works
 
-**Part spec defines requirements:**
+**Part spec defines requirements** (excerpt — `characteristics:` only; each characteristic also needs `pins:`, as in [Step 6](06-specifications.md)):
 ```yaml
-# parts/power_board.yaml
+# parts/power_board.yaml (excerpt)
 characteristics:
   input_voltage:
     function: dc_voltage
@@ -56,16 +56,16 @@ characteristics:
     unit: V
 ```
 
-**Station provides capabilities:** (`catalog_ref` points at an instrument definition — `instruments/*.yaml` — that declares this instrument model's full capability shape. See [reference/catalog-schema](../reference/catalog/schema.md).)
+**Station provides capabilities** (excerpt — `instruments:` only; the station file also needs `name:`). `catalog_ref` points at an instrument definition — `instruments/*.yaml` — that declares this instrument model's full capability shape. See [reference/catalog-schema](../reference/catalog/schema.md).
 ```yaml
-# stations/bench_1.yaml
+# stations/bench_1.yaml (excerpt)
 instruments:
   psu:
-    type: psu    # Provides dc_voltage OUTPUT
-    catalog_ref: keysight_e36312a
+    type: psu             # Provides dc_voltage OUTPUT
+    catalog_ref: generic_psu
   dmm:
     type: dmm             # Provides dc_voltage INPUT
-    catalog_ref: keysight_34461a
+    catalog_ref: generic_dmm
 ```
 
 **Match result:** bench_1 CAN test power_board ✓
@@ -123,21 +123,31 @@ Create files to see matching in action:
 # parts/my_part.yaml
 name: "My Test Part"
 
+pins:
+  VOUT:
+    name: "J1.3"
+    role: signal
+  CLK:
+    name: "J1.5"
+    role: signal
+
 characteristics:
   output_voltage:
     function: dc_voltage
     direction: output
     unit: V
+    pins: [VOUT]
     bands:
       - value: 3.3
         accuracy: {pct_reading: 5}
 
-  output_current:
-    function: dc_current
+  clock_out:
+    function: waveform
     direction: output
-    unit: A
+    unit: V
+    pins: [CLK]
     bands:
-      - value: 0.5
+      - value: 3.3
         accuracy: {pct_reading: 10}
 ```
 
@@ -154,23 +164,37 @@ instruments:
 ```
 
 ```yaml
-# stations/station_b.yaml — DMM + current clamp
-name: "Station B - DMM + Clamp meter"
+# stations/station_b.yaml — DMM + oscilloscope
+name: "Station B - DMM + scope"
 instruments:
   dmm:
     type: dmm
     mock: true
     catalog_ref: generic_dmm
-  clamp:
-    type: current_clamp
+  scope:
+    type: scope
     mock: true
-    catalog_ref: generic_current_clamp
+    catalog_ref: generic_oscilloscope
 ```
 
-**3. Run the matcher:**
+`generic_dmm` and `generic_oscilloscope` ship with TesterKit. The DMM measures `dc_voltage`; the scope captures `waveform`; nothing in Station A captures `waveform`.
 
-Station A can measure dc_voltage but not dc_current → Missing capabilities.
-Station B can measure both → Compatible.
+**3. Run the matcher** from the project directory:
+
+```python
+from testerkit.matching.service import check_station_compatibility
+
+for station_id in ("station_a", "station_b"):
+    result = check_station_compatibility("my_part", station_id)
+    print(station_id, "compatible:", result["compatible"])
+```
+
+```
+station_a compatible: False
+station_b compatible: True
+```
+
+Station A has no `waveform` input for `clock_out` → missing capability. Station B has both → compatible.
 
 ## Functions Are Specific
 
@@ -192,10 +216,10 @@ if result and not result["compatible"]:
 
 Output:
 ```
-Need: INPUT dc_current
+Need: output waveform
 ```
 
-This tells you: add a current measurement instrument to test this part.
+The printed direction is the characteristic's own (`output`), not the instrument direction that would satisfy it. This tells you: add an instrument with a `waveform` input to test this part.
 
 ## Benefits of Capability Matching
 
