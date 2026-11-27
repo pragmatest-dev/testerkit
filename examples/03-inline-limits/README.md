@@ -8,7 +8,7 @@ the body.
 
 - Deleted the module-level `V_RAIL = {...}` constant
 - Removed `limit=V_RAIL` from each `verify(...)` call
-- Added `@pytest.mark.testerkit_limits(v_rail={"low": 3.2, "high": 3.4, "units": "V"})` on each test
+- Added `@pytest.mark.testerkit_limits(v_rail={"low": 3.2, "high": 3.4, "unit": "V"})` on each test
 
 ## Run it
 

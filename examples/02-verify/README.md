@@ -9,7 +9,7 @@ unchanged.
 
 - Added dep: `testerkit` (the TesterKit platform)
 - Replaced `assert 3.2 <= v <= 3.4` with `verify("v_rail", v, limit=V_RAIL)`
-- Added a module-level `V_RAIL = {"low": 3.2, "high": 3.4, "units": "V"}`
+- Added a module-level `V_RAIL = {"low": 3.2, "high": 3.4, "unit": "V"}`
   dict — same shape verify accepts inline
 - Added `test_intermittent_glitch` decorated with
   `@pytest.mark.testerkit_retry(max_retries=2, delay=0.05)` — retry
@@ -50,7 +50,7 @@ uv run testerkit show <id>   # show the measurement rows for one run
 You can query the log with DuckDB:
 
 ```sql
-SELECT name, value, low_limit, high_limit, outcome
+SELECT name, value, limit_low, limit_high, outcome
 FROM measurements
 WHERE run_id = '...'
 ```
