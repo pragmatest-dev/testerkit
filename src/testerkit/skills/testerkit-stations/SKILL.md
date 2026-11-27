@@ -6,7 +6,8 @@ description: Use when a user wants to set up the bench — declare a station's i
 # Setting up a station
 
 A station is `stations/<id>.yaml` — the bench's instrument roster, one entry
-per role (`psu`, `dmm`, `scope`, ...). TesterKit ships **no drivers**. Every
+per role (`psu`, `dmm`, `scope`, ...). The file name is the station id; the
+file has no `id:` key. TesterKit ships **no drivers**. Every
 `driver:` you write points at a class the user already has — PyVISA, PyMeasure,
 a vendor SDK, or a plain class with `connect()`/`disconnect()`.
 
@@ -27,21 +28,21 @@ Don't scaffold a station for a request that doesn't need one — a bare
 ```yaml
 # stations/bench_01.yaml
 name: Bench 01
-station_type: bench            # optional — names an abstract stations/types/*.yaml template
 instruments:
   psu:
     type: psu
-    driver: drivers.PSU                     # dotted path: module.Class
-    resource: TCPIP::192.168.1.101::INSTR   # PyVISA resource string
-    catalog_ref: generic_psu                # optional — see §5
+    driver: drivers.PSU                          # dotted path: module.Class
+    resource_name: TCPIP::192.168.1.101::INSTR   # PyVISA resource string
+    definition: generic_psu                      # optional — see §5
     mock_config:
       set_voltage: 5.0
       measure_current: 0.042
   dmm:
     type: dmm
     driver: drivers.DMM
-    resource: TCPIP::192.168.1.102::INSTR
-    catalog_ref: generic_dmm
+    resource_name: TCPIP::192.168.1.102::INSTR
+    definition: generic_dmm
+    serial_number: MY12345678                    # optional — the unit meant for this role
     mock_config:
       measure_dc_voltage: 3.31
 ```
@@ -55,12 +56,12 @@ def test_rail_within_spec(verify, psu, dmm) -> None:
     verify("v_rail", dmm.measure_dc_voltage(), limit={"low": 3.2, "high": 3.4, "unit": "V"})
 ```
 
-One of `resource`, `driver`, or `mock: true` is required per instrument — a
+One of `resource_name`, `driver`, or `mock: true` is required per instrument — a
 real-hardware entry with none of the three fails validation at load, naming
 which to set. `driver:` resolves as a dotted import path
 (`importlib.import_module`) — the user's own package, or a third-party path
 like `pymeasure.instruments.keithley.Keithley2400`. If `driver:` is unset but
-`resource:` is a VISA string, TesterKit opens it as a raw PyVISA resource instead.
+`resource_name:` is a VISA string, TesterKit opens it as a raw PyVISA resource instead.
 
 ## 3. Discover what's connected
 
@@ -95,7 +96,7 @@ part (`part_family` shares it across variants).
 
 `instruments/<id>.yaml` describes a make/model independent of any project
 (capabilities, channels, an optional catalog-level `driver` default).
-`catalog_ref:` on a station instrument links to it, and covers `driver:`
+`definition:` on a station role links to it, and covers `driver:`
 when the station entry omits one. Skip it for a one-bench project — it
 earns its keep once you're matching a part against several candidate
 stations (MCP `testerkit_match(part_id=...)`).
@@ -111,9 +112,24 @@ are `testerkit-mocks`, not this skill.
 
 ```bash
 testerkit validate stations/bench_01.yaml   # or: testerkit validate (scans stations/, parts/, fixtures/, instruments/)
+testerkit station list                      # one station id per line
+testerkit station show bench_01             # roles with type, definition, resource_name
 pytest --station=bench_01
 pytest --mock-instruments --station=bench_01
 ```
+
+A run uses one station. One station file in the project: pytest takes it.
+More than one: `--station <id>`, a `hostname:` that matches the machine, or
+`default_station:` in `testerkit.yaml` picks it, in that order. The pytest
+header says which rule chose it:
+
+```
+station:  bench_01   (--station)
+```
+
+`base: <other_station_id>` builds a variant: same-named roles replace the
+inherited role whole, new names add, `name: null` removes. A base file counts
+as a station definition, so a base plus a variant needs a selector.
 
 MCP equivalent (agent writing on the user's behalf) — call the schema before
 any save:
@@ -125,9 +141,13 @@ testerkit_project(action="save", type="station", id="bench_01", content={...}, p
 
 ## Gotchas
 
-- No resolvable `stations/<id>.yaml` and `--station` wasn't passed →
-  an instrument-named fixture (`psu`) fails as a missing pytest fixture,
-  not a clear "no station" error.
+- Several station files and nothing selects one → the run stops before any
+  test: `station: 2 station definitions found (a, b) and nothing selects one`.
+  Pass `--station <id>` or set `default_station`.
+- No station file at all → an instrument-named fixture (`psu`) fails as a
+  missing pytest fixture, not a clear "no station" error.
+- `serial_number:` is stored but not yet checked against the instrument's
+  `*IDN?` reply.
 - A station or fixture YAML that fails Pydantic validation aborts test
   collection — fix the file, don't work around it.
 

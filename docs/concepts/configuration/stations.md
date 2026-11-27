@@ -1,211 +1,108 @@
 # Stations
 
-A **Station** is where you test — a physical bench with instruments. Station configs define what instruments are available and how to connect to them.
-
-## Station Configuration
-
-Station configs are YAML files in `stations/`:
-
 ```yaml
-# stations/bench_1.yaml
-name: "Production Bench 1"
-location: "Lab A"
-
+# stations/bench_01.yaml
+name: Bench 01
+location: Lab A
 instruments:
-  dmm:
-    type: dmm
-    driver: pymeasure.instruments.keysight.Keysight34461A
-    resource: "TCPIP::192.168.1.100::INSTR"
-
   psu:
     type: psu
     driver: pymeasure.instruments.keysight.KeysightE36312A
-    resource: "GPIB0::5::INSTR"
+    resource_name: "GPIB0::5::INSTR"
+    definition: keysight_e36312a
+  dmm:
+    type: dmm
+    driver: pymeasure.instruments.keysight.Keysight34461A
+    resource_name: "TCPIP::192.168.1.100::INSTR"
+    definition: keysight_34461a
+    serial_number: "MY12345678"
 ```
 
-## Instrument Configuration
+A **station** is the bench: the instruments one test setup has and how to reach them. It is a **station definition** — one YAML file in `stations/`. The file name is the station's id (`bench_01`); the file has no `id:` key. Each key under `instruments:` is a **role**. A role is the name your tests use for an instrument (`psu`, `dmm`); TesterKit registers a pytest fixture with that name. [Tutorial step 7](../../tutorial/07-real-instruments.md) writes one.
 
-Each instrument has:
+TesterKit ships no instrument drivers. `driver:` points at a class you bring (PyMeasure, PyVISA, a vendor library, your own).
 
-| Field | Description |
-|-------|-------------|
-| `type` | Instrument type (dmm, scope, psu, eload, etc.) |
-| `driver` | Import path to the driver class (PyMeasure / PyVISA / vendor) |
-| `resource` | VISA address or connection string |
-| `mock_config` | Canned return values used in `--mock-instruments` mode |
-| `mock` | Force mock mode for this instrument |
+## What a role entry says
 
-Instruments can be shared across multiple UUT sites in a multi-UUT fixture. TesterKit connects a shared instrument once and lets each UUT's test use it one at a time, so two tests never drive the same instrument at the same moment. Sharing is detected automatically — no extra flags. See [Configuring Stations](../../how-to/configuration/configuring-stations.md#shared-instruments-multi-uut) for details.
+| Key | Meaning |
+|---|---|
+| `type` | What kind of instrument fills the role: `dmm`, `psu`, `electronic_load`, `oscilloscope`, `smu`, and so on. Required. The file loads with any string; the known values are the `InstrumentType` list. |
+| `driver` | Dotted import path of your driver class. |
+| `resource_name` | VISA address, COM port or other connection string. TesterKit passes it to the driver class as its first argument. |
+| `definition` | The name of the catalog entry for this instrument model. The catalog entry lists what the model can measure or source; capability matching reads it. See [Capabilities](capabilities.md). |
+| `serial_number` | Optional. The serial number of the unit this role is meant to hold. TesterKit accepts and stores the key; it does not yet compare it with the instrument's `*IDN?` reply. |
+| `mock`, `mock_config` | Run this role as a stand-in, and the canned values it returns. See [Mock mode](../../how-to/configuration/mock-mode.md). |
+| `description` | Free text. |
 
-### Common Instrument Types
+A real-hardware role needs `driver` or `resource_name`. A role with `mock: true` needs neither.
 
-| Type | Description | Typical Capabilities |
-|------|-------------|---------------------|
-| `dmm` | Digital Multimeter | voltage (DC/AC), current, resistance |
-| `scope` | Oscilloscope | voltage (AC), frequency, time |
-| `psu` | DC Power Supply | voltage output, current output |
-| `eload` | Electronic Load | current sink |
-| `funcgen` | Function Generator | waveform output |
+`type` and `definition` answer different questions. `type` says what the role is (any DMM). `definition` says which model sits there (a 34461A), so the catalog can say what it measures and to what accuracy.
 
-## Mock Mode
+An **asset** is the other half: the record of one physical unit — its serial number, firmware and calibration due date — kept in `assets/`. An asset file is matched to a role by the role's name (`assets/dmm.yaml` for the role `dmm`). [Mock mode](../../how-to/configuration/mock-mode.md#how-it-works) shows what TesterKit reads from one.
 
-For development without hardware, use `--mock-instruments`:
+The full key list with types is in the [station reference](../../reference/configuration.md#station-yaml) and the [`StationDefinition`](../../reference/data/models.md#model-stationdefinition) model. A key that is not in that list fails the load, naming the key.
 
-```bash
-pytest tests/ --station=stations/bench_1.yaml --mock-instruments --uut-serial=SIM001
-```
+## One station, several variants
 
-Configure mock values in the station:
+`base:` builds a station on top of another:
 
 ```yaml
+# stations/bench_02.yaml
+name: Bench 02
+base: bench_01
+location: Lab B
 instruments:
   dmm:
     type: dmm
     driver: pymeasure.instruments.keysight.Keysight34461A
-    resource: "TCPIP::192.168.1.100::INSTR"
-    mock_config:
-      measure_dc_voltage: 3.31
-      measure_current: 0.1
+    resource_name: "TCPIP::192.168.1.120::INSTR"
+  psu: null
 ```
 
-### When to Use Mock Mode
+`bench_02` inherits everything `bench_01` states and changes only what it writes. A role with the same name replaces the inherited role whole. A new role name adds one. `psu: null` removes the inherited `psu`. Plain keys such as `location` replace the base's value. `bench_02` above has `dmm` only, at a different address.
 
-| Approach | Use Case |
-|----------|----------|
-| `--mock-instruments` flag | Development, CI, station without hardware |
-| Real hardware | Production, calibration |
+A base file is a station definition like any other, so a base plus one variant counts as two definitions for [station selection](#how-one-station-is-chosen).
 
-## Station Types and Instances
+## How one station is chosen
 
-A station can be split into a reusable template and the actual bench that fills it in:
+A pytest run uses exactly one station. TesterKit picks it in this order, first match wins, and prints which rule picked it in the pytest header:
 
-### Station Types (Templates)
+| Order | Rule | Header line |
+|---|---|---|
+| 1 | `--station <id>` (or a path to a YAML file) | `station:  bench_01   (--station)` |
+| 2 | A station's `hostname:` equals this machine's hostname | `station:  bench_01   (hostname bench-pc-01)` |
+| 3 | `default_station` in `testerkit.yaml` | `station:  starter   (default_station)` |
+| 4 | The project has exactly one station definition | `station:  starter   (the only station definition)` |
+| 5 | Several definitions and no rule above applies | the run stops before any test |
 
-List the instrument roles and drivers a station needs:
+Rule 5 prints:
 
-```yaml
-# stations/types/voltage_tester.yaml
-id: voltage_tester
-description: "Station for voltage testing"
-instruments:
-  dmm: {type: dmm, driver: pymeasure.instruments.keysight.Keysight34461A}
-  psu: {type: psu, driver: pymeasure.instruments.keysight.KeysightE36312A}
-capabilities:                                # catalog capability ids
-  - keysight.34461a.dc_voltage
-  - keysight.e36312a.dc_source
+```
+ERROR: station: 2 station definitions found (bench_01, starter) and nothing selects one
+  Fix: pass --station <id>, or set default_station in testerkit.yaml
 ```
 
-One file per station type under `stations/types/`. Every role listed under `instruments:` is required (there is no `required:` field). `capabilities:` is a list of catalog capability id strings — not inline `Capability` dicts.
+A project with no station file runs without a station; that is the bringup case in [Tiers](../overview/tiers.md).
 
-### Station Instances (Real Benches)
+Fixtures and profiles can restrict which stations they accept with a `stations:` list of station definition names. A selected station that is not in the list stops the run and names the list. A variant passes when its base is in the list. See [Fixtures](fixtures.md) and [Profiles](../../how-to/execution/profiles.md).
 
-Concrete stations that implement a type:
-
-```yaml
-# stations/bench_1.yaml
-name: "Bench 1"
-station_type: voltage_tester
-location: "Lab A, Bench 1"
-
-instruments:
-  dmm:
-    type: dmm
-    driver: pymeasure.instruments.keysight.Keysight34461A
-    resource: "TCPIP::192.168.1.100::INSTR"
-  psu:
-    type: psu
-    driver: pymeasure.instruments.keysight.KeysightE36312A
-    resource: "GPIB0::5::INSTR"
-```
-
-### Instrument aliases per test
-
-Station configs define the physical instrument inventory. You can override which station instrument a fixture name points to for a specific test or class — without editing the station config — using a per-test override file. See [Writing Tests](../../how-to/execution/writing-tests.md) for details.
-
-## Using Stations in Tests
-
-### Via pytest
+Check what a project holds without running a test:
 
 ```bash
-pytest tests/ --station=bench_1 --uut-serial=SN001
+testerkit station list
+testerkit station show bench_01
 ```
 
-### Via fixtures
+`list` prints one station id per line, with a base file marked `(base of <variant>)`. `show` prints the station with its `base:` resolved: each role with its `type`, `definition` and `resource_name`.
 
-```python
-def test_voltage(dmm, measure):
-    """Each instrument role in the station config is available as a fixture (here: dmm)."""
-    measure("voltage", dmm.measure_voltage())
-```
+## Mock mode
 
-### Via CLI
+`--mock-instruments`, `TESTERKIT_MOCK_INSTRUMENTS=1` or `mock_instruments: true` in `testerkit.yaml` replaces every role with a stand-in; `mock: true` does it for one role. The same station file serves the mock run and the bench run, so a CI machine and the bench differ by one flag. See [Mock mode](../../how-to/configuration/mock-mode.md).
 
-```bash
-testerkit serve                    # Start UI
-testerkit runs                     # List recent runs
-testerkit show <run_id>            # Show run details
-```
+## Next steps
 
-## Supported Test Phases
-
-Stations can optionally declare which test phases they support, via `supported_phases`. This lets you filter stations when selecting one for a run or profile (see [Profiles](../../how-to/execution/profiles.md)):
-
-```yaml
-name: "Production Bench 1"
-
-supported_phases:
-  - validation
-  - production
-  - debug
-
-instruments:
-  # ...
-```
-
-## Multiple Stations
-
-Large test environments may have multiple stations:
-
-```
-stations/
-├── types/
-│   └── voltage_tester.yaml  # Station type definition
-├── bench_1.yaml         # Production bench 1
-├── bench_2.yaml         # Production bench 2
-├── debug_bench.yaml     # Debug station
-└── ci_station.yaml      # CI (simulated) station
-```
-
-### CI Station Example
-
-```yaml
-# stations/ci_station.yaml
-name: "CI Environment"
-description: "For CI/CD with --mock-instruments"
-
-instruments:
-  dmm:
-    type: dmm
-    mock: true
-    catalog_ref: generic_dmm
-    mock_config:
-      measure_dc_voltage: 3.3
-      measure_current: 0.1
-  psu:
-    type: psu
-    mock: true
-    catalog_ref: generic_psu
-    mock_config:
-      measure_voltage: 5.0
-```
-
-Run in CI:
-```bash
-pytest tests/ --station=stations/ci_station.yaml --mock-instruments --uut-serial=CI-TEST
-```
-
-## Next Steps
-
-- [Capabilities](capabilities.md) — Understanding what stations can do
-- [Fixtures](fixtures.md) — Mapping UUT pins to instruments
-- [Configuration Reference](../../reference/configuration.md) — YAML schema details
+- [Configuring stations](../../how-to/configuration/configuring-stations.md) — write and check a station file
+- [Custom drivers](../../how-to/configuration/custom-drivers.md) — the class `driver:` points at
+- [Capabilities](capabilities.md) — what `definition:` feeds
+- [Fixtures](fixtures.md) — which DUT pin goes to which role's channel
+- [Operator UI → Stations](../../reference/operator-ui/stations.md)

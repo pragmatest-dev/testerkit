@@ -27,7 +27,7 @@ If your instrument speaks SCPI over VISA, [start with `VisaInstrument`](#scpi-in
 
 `Mock` is top-level (`from testerkit import Mock`). `Mock(MyDMM, ...)` returns a stand-in that passes `isinstance(x, MyDMM)`, no-ops `connect()`/`disconnect()`, and returns only the values you configure.
 
-Capabilities (what the matcher pairs against parts) live in the catalog YAML you point `catalog_ref:` at, not in your driver class — see [catalog schema](../../reference/catalog/schema.md).
+Capabilities (what the matcher pairs against parts) live in the catalog YAML you point `definition:` at, not in your driver class — see [catalog schema](../../reference/catalog/schema.md).
 
 ---
 
@@ -315,7 +315,7 @@ instruments:
   dmm:
     type: dmm
     driver: my_pkg.MyDMM
-    resource: "TCPIP::192.168.1.100::INSTR"
+    resource_name: "TCPIP::192.168.1.100::INSTR"
     mock: true                       # opt in at the instrument level
     mock_config:
       measure_voltage: 5.0           # dmm.measure_voltage() → 5.0 inside tests
@@ -360,7 +360,7 @@ Use `simulate=True` when you've put real work into the driver's own simulation l
 
 ### Station YAML (production path)
 
-Point `driver:` at your driver class's dotted path. TesterKit loads that class, constructs it with the `resource:` you give, and exposes it to tests as a fixture named after the YAML key (`dmm:` → `dmm` fixture):
+Point `driver:` at your driver class's dotted path. TesterKit loads that class, constructs it with the `resource_name:` you give (as the class's first positional argument), and exposes it to tests as a fixture named after the YAML key (`dmm:` → `dmm` fixture):
 
 ```yaml
 # stations/my_station.yaml
@@ -370,13 +370,13 @@ instruments:
   dmm:                              # ← becomes the `dmm` pytest fixture
     type: dmm
     driver: my_pkg.drivers.MyDMM    # dotted path to your driver class
-    catalog_ref: my_pkg.my_dmm      # ← what the matcher reads
-    resource: "TCPIP::192.168.1.100::INSTR"
+    definition: my_pkg.my_dmm       # ← the catalog entry the matcher reads
+    resource_name: "TCPIP::192.168.1.100::INSTR"
 ```
 
 Now `def test_voltage(dmm, verify): ...` resolves `dmm` to a connected `MyDMM` instance.
 
-For [station configuration](configuring-stations.md) details (other `driver:` examples, multi-channel routing, the `catalog_ref:` link) see the how-to. For the `catalog_ref:` target schema see [catalog schema](../../reference/catalog/schema.md).
+For [station configuration](configuring-stations.md) details (other `driver:` examples, multi-channel routing, the `definition:` link) see the how-to. For the `definition:` target schema see [catalog schema](../../reference/catalog/schema.md).
 
 ### conftest.py (bringup tier — no station YAML yet)
 
@@ -471,7 +471,7 @@ pytest -m "not hardware"            # only simulation tests (CI default)
 - **Pass `resource=` to the base.** Non-VISA drivers should pass the connection identifier (port, channel, vendor:product) to `super().__init__(resource=...)` so traceability and the operator UI display something meaningful.
 - **Guard optional dependencies.** Wrap `import nidaqmx` / `import usb.core` / etc. in a `try / except ImportError` block so the driver imports cleanly on hardware-free hosts.
 - **Let the station YAML decide mock vs real.** Don't import any mock class in your driver or test code. `mock: true` + `mock_config:` in the station block is the canonical path; the platform substitutes a stand-in that returns your listed method values. Reach for driver-internal `simulate=True` only when you've written non-trivial simulation logic that the test should exercise.
-- **Capabilities live in the catalog, not in code.** Your driver class is just code — TesterKit learns "this is a DMM that measures DC voltage" from the catalog YAML you point `catalog_ref:` at. Don't try to declare capabilities via Python mixins or class attributes.
+- **Capabilities live in the catalog, not in code.** Your driver class is just code — TesterKit learns "this is a DMM that measures DC voltage" from the catalog YAML you point `definition:` at. Don't try to declare capabilities via Python mixins or class attributes.
 
 ## See also
 

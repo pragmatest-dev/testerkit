@@ -19,6 +19,20 @@ pytest tests/ --station=bench_1 --uut-serial=SIM001
 
 Or set `mock_instruments: true` in your project's `testerkit.yaml` so every run mocks by default; override per-run with `--no-mock-instruments`.
 
+A project made with `testerkit init <name> --tier bench` already has `mock_instruments: true` and one station, `stations/starter.yaml`, so a bare `pytest` mocks it. The pytest header names the station and the rule that chose it:
+
+```cli
+$ pytest
+testerkit: results → data (local — remove data_dir from testerkit.yaml for global storage)
+station:  starter   (the only station definition)
+...
+tests/test_example.py::test_output_voltage[3.3] PASSED                   [ 33%]
+tests/test_example.py::test_output_voltage[5.0] PASSED                   [ 66%]
+tests/test_example.py::test_output_voltage[5.5] PASSED                   [100%]
+```
+
+With more than one station file and no `--station`, no `default_station` and no `hostname:` match, the run stops before any test with `station: 2 station definitions found (...) and nothing selects one`. [Stations → How one station is chosen](../../concepts/configuration/stations.md#how-one-station-is-chosen) lists the rules.
+
 Take the [`mock_instruments`](../../reference/pytest/fixtures.md#mock_instruments-session) fixture inside a test if you need to branch:
 
 ```python
@@ -49,7 +63,7 @@ instruments:
   dmm:
     type: dmm
     driver: pymeasure.instruments.keysight.Keysight34461A
-    resource: "TCPIP::192.168.1.100::INSTR"
+    resource_name: "TCPIP::192.168.1.100::INSTR"
     mock_config:
       measure_dc_voltage: 3.31
       measure_current: 0.1
@@ -58,7 +72,7 @@ instruments:
   psu:
     type: psu
     driver: pymeasure.instruments.keysight.KeysightE36312A
-    resource: "GPIB0::5::INSTR"
+    resource_name: "GPIB0::5::INSTR"
     mock_config:
       measure_voltage: 5.0
       measure_current: 0.5
@@ -187,7 +201,7 @@ Layer ① accepts the same dict-form and callable-form values in `mock_config:`.
 
 ## Per-instrument mock on real stations
 
-Mock one instrument while keeping others on real hardware. Set `mock: true` on the instrument's station entry. With `mock: true`, the entry does not need `driver:` or `resource:` — the validator skips both requirements when the instrument is declared as a mock:
+Mock one instrument while keeping others on real hardware. Set `mock: true` on the instrument's station entry. With `mock: true`, the entry does not need `driver:` or `resource_name:` — the validator skips both requirements when the instrument is declared as a mock:
 
 ```yaml
 # stations/mixed_bench.yaml
@@ -197,7 +211,7 @@ instruments:
   psu:
     type: psu
     driver: pymeasure.instruments.keysight.KeysightE36312A
-    resource: "GPIB0::5::INSTR"
+    resource_name: "GPIB0::5::INSTR"
     # Real hardware
 
   dmm:
@@ -209,7 +223,7 @@ instruments:
   eload:
     type: eload
     driver: drivers.eload.MyELoad
-    resource: "TCPIP::192.168.1.101::INSTR"
+    resource_name: "TCPIP::192.168.1.101::INSTR"
     # Real hardware
 ```
 

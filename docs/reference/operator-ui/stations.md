@@ -7,7 +7,8 @@ that run tests against UUTs. The Stations entity pages are the
 browser surface for configuring them. Test engineers usually author
 station YAML directly in `stations/*.yaml`; the UI exists for quick
 edits, bench operators who don't want to touch YAML, and a usage
-overview that the YAML files don't give you on their own.
+overview that the YAML files don't give you on their own. The station id
+is the YAML file name.
 
 ## List — `/stations`
 
@@ -18,10 +19,11 @@ only referenced by past runs). Columns:
 | Column | What it shows |
 |---|---|
 | Status | **Configured** chip (grey) — a YAML file exists. **Observed** chip (amber) — appears in run history but has no YAML file. |
-| ID | Station identifier |
-| Name | Human-readable station name (falls back to ID when blank) |
+| ID | Station identifier (the file name) |
+| Name | Human-readable station name |
+| Base | The station definition this one builds on (`base:`), blank when it has none |
 | Location | Physical location, when set |
-| Instruments | Count of instruments configured on the station; `—` for Observed rows |
+| Instruments | Count of roles on the station; `—` for Observed rows |
 | Runs | Total runs that have used this station |
 | Passed | Run count with outcome `passed` |
 | Failed | Run count with outcome `failed` |
@@ -30,6 +32,13 @@ only referenced by past runs). Columns:
 Above the table, a filter card with **All / Configured / Observed** buttons
 narrows the view. The active filter is mirrored into the URL so the view is
 bookmarkable.
+
+A station file that fails to load does not hide the rest of the list. The
+header shows a **⚠ N with problems** chip, the table gains a Problem column,
+and each broken file gets a row with status `error` and the file path plus
+the first line of the problem. The chip toggles `?status=problems`, which
+shows only those rows. The full message with its fix is on the broken
+station's detail page.
 
 A **New Station** button at the top right jumps to `/stations/new`.
 Clicking a Configured row jumps to the detail view at `/stations/{id}`.
@@ -40,18 +49,27 @@ empty-state card explaining the entity and offering a Create Station button.
 
 ## Detail — `/stations/{id}`
 
-A header bar (Back + Edit buttons — no Delete), one Station
-Information card with ID / name / description / location / supported
-test phases, then a tab strip with three tabs:
+A Station Information card with Back and Edit buttons (no Delete) and the
+fields Station ID, Name, Location, Base and Description. Below it a tab strip
+with three tabs, and a **Start Test** button that opens
+[Launch Test](launch.md) with this station selected.
 
 | Tab | Content |
 |---|---|
-| Instruments | One row per instrument: Name, Driver, Resource, Manufacturer / Model, Serial, Cal Due, Status |
+| Instruments | One row per role: Name, Driver, Definition, Resource name, Pinned serial number, Manufacturer / Model, Serial, Cal Due, Status |
 | Capabilities | A table of what this station's instruments can measure or source: Instrument, Capability, Function, Direction |
 | Recent Runs | A run table scoped to this station (UUT, Project, Started, Outcome) |
 
+On the Instruments tab, Definition, Resource name and Pinned serial number
+are the role's `definition`, `resource_name` and `serial_number` keys.
+Manufacturer / Model, Serial and Cal Due come from the role's asset file;
+Status reads **Mocked** for a role with `mock: true` and **Ready** otherwise.
+The page shows the station with its `base:` resolved, so inherited roles
+appear as if the variant had written them.
+
 When the URL points at a station that doesn't exist, the page shows
-a "Station not found." card.
+a "Station not found." card. When the file exists but fails to load, the page
+shows an error card with the file, the field and the fix.
 
 ## Edit — `/stations/{id}/edit`
 
@@ -62,15 +80,26 @@ header, a tab strip with two tabs:
 | Tab | Content |
 |---|---|
 | Info | Name, Location, Description. Station ID is read-only after creation. |
-| Instruments | Per-instrument rows with Name, Driver, Resource. An "Add Instrument" button opens a dialog where you can pick a driver from the bundled library or type a Python import path. |
+| Instruments | One expandable row per role with Driver, Resource name, Type, Definition, Serial number and a Mocked checkbox. An "Add Instrument" button opens a dialog with Name, Type, Definition, Driver (Python import path), Resource name, Serial number and Mocked. |
+
+Type and Definition are dropdowns. Type lists the known instrument types;
+Definition lists the catalog entries in the project and can be cleared. A
+value already in the file that is not in either list is kept and shown.
+
+The page keeps a station's `base:` line when it saves. Saving a variant
+writes the resolved roles next to `base:`, so the file then lists every role,
+inherited ones included. `hostname` and `timezone` are not editable here and
+are not written back by an Edit-page save; set them in the YAML.
 
 ## New — `/stations/new`
 
 A single form with the same Info fields as Edit, plus an editable
 Station ID at the top (renaming after creation means delete +
-recreate). Its Add Instrument dialog selects an instrument **type**
-(Edit's dialog instead takes a driver / import path). After creation,
-the page redirects to `/stations/{id}`.
+recreate). The ID takes lowercase letters, numbers and hyphens, and a
+duplicate is refused; Name is required. Its Add Instrument dialog has Name,
+Type, Definition, Resource name, Serial number and Mocked; it has no Driver
+field, so add the driver on the Edit page. After creation, the page
+redirects to `/stations/{id}`.
 
 ## Underlying data
 
