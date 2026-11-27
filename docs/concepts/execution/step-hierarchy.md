@@ -28,20 +28,20 @@ Events: `RunStarted` at session start, `RunEnded` at session end. The session al
 
 Container steps and method steps share one event type and one shape. `step_type` tells them apart:
 
-- **Container step** (`step_type = sequence`). Opened when execution enters a test class. Methods inside the class nest beneath it. When the class carries a class-level `@pytest.mark.testerkit_sweeps`, one container step is emitted **per class iteration**, and each iteration opens its own vector holding the class sweep values.
+- **Container step** (`step_type = sequence`). Opened when execution enters a test class. Methods inside the class nest beneath it. When the class carries a class-level `@pytest.mark.testerkit_sweeps`, the container emits one `StepStarted` / `StepEnded` pair **per class iteration**, and each iteration opens its own vector holding the class sweep values. All of those pairs land in ONE container `step` row; the per-iteration verdicts are on the container's vector rows.
 - **Method step** (`step_type = test`). One per pytest-collected item. The test function's body is the step's work.
 
 Events: `StepStarted` when the step opens, `StepEnded` when it closes. `step_path` encodes the hierarchy (`TestPower/test_load`).
 
 A step never has a `vector_index` of its own: `vector_index` is `None` on every `StepStarted` and `StepEnded`. When the step runs inside a swept class, the class iteration it ran under is on `vector_outer_index`.
 
-Identity: a step row is keyed `(step_path, step_retry, vector_outer_index)`. A method inside a class swept over three values produces three step rows with the same `step_path` and `vector_outer_index` 0, 1, 2. A rerun of the same step gets a new `step_retry`, so it is a separate row.
+Identity: a step row is keyed `(step_path, step_retry, vector_outer_index)`. A method inside a class swept over three values produces three step rows with the same `step_path` and `vector_outer_index` 0, 1, 2. The class's own container has `vector_outer_index` `None`, so all its iterations share one step row. A rerun of the same step gets a new `step_retry`, so it is a separate row. Events name this field `retry`; the column is `step_retry`.
 
 ### Vector — one condition point
 
 A vector is emitted when a step loops. `VectorStarted` / `VectorEnded` bracket it, and the vector carries the full effective `inputs` for that point. Two cases:
 
-- **Swept test (one pytest item per variant).** A test with its own sweep, such as `@pytest.mark.testerkit_sweeps([{"current": [4, 5, 6]}])` on a method or `@pytest.mark.parametrize`, emits `VectorStarted` / `VectorEnded` for each variant. `vector_index` is the variant's position in the sweep. All variants of one method share a single step row; each variant is its own vector row.
+- **Swept test (one pytest item per variant).** A test with its own sweep, such as `@pytest.mark.testerkit_sweeps([{"current": [4, 5, 6]}])` on a method or `@pytest.mark.parametrize`, emits `VectorStarted` / `VectorEnded` for each variant. `vector_index` is the variant's position in the item's full collected expansion, which includes the class dimension when the class is swept (see the worked example). Each variant emits its own `StepStarted` / `StepEnded` with that variant's verdict. All variants of one method share a single step row, whose outcome is the worst across them; each variant is its own vector row.
 - **`vectors` fixture.** One pytest item; the test body iterates the matrix and each iteration is a vector (see [below](#vectors-fixture-one-step-many-in-body-vectors)).
 
 A swept class gets one vector per class iteration, opened on its container step. An unswept class has no vector: its container is a structural step only.
@@ -57,9 +57,9 @@ Events: `MeasurementRecorded`. Its `inputs` carry the full effective condition �
 | Field | Where it's set | Used for |
 |---|---|---|
 | `step_path` | Built from the chain of enclosing steps (e.g. `TestPower/test_load`) | Hierarchical identity; the parent is everything before the last `/` |
-| `step_index` | Method steps: assigned at collection, position within the class (or among root-level tests). Container steps: counted as the run proceeds, the first is 0 | Ordering within a parent |
+| `step_index` | Method steps: assigned at collection, position within the class (or among root-level tests). Container steps: no pre-assigned index; the value is not a stable identifier, use `step_path` | Ordering of method steps within a parent |
 | `step_retry` | 0-based rerun count of the step | Keeps reruns as separate rows |
-| `vector_index` | Vector rows only: position in the loop. `None` on steps | Distinguishes sweep variants and in-body iterations |
+| `vector_index` | Vector rows only: position in the item's full collected expansion (includes the class dimension); restarts per class iteration only for the `vectors` fixture. `None` on steps | Distinguishes sweep variants and in-body iterations |
 | `vector_outer_index` | The enclosing class iteration a step or vector ran under. `None` when not inside a swept class | Tells which class iteration a row belongs to |
 | `vector_retry` | Vector rows only: 0-based occurrence of that vector in the run | Keeps repeated vectors as separate rows |
 | `step_name` | The function or class name | Display |
@@ -118,11 +118,11 @@ VectorStarted ("TestPower",     vi=1, voi=None, inputs={voltage:2})
 
 What lands in the run's rows:
 
-- 3 container step rows for `TestPower` and 3 container vector rows (`vector_index` 0, 1, 2).
+- 1 container step row for `TestPower` (key `(TestPower, 0, None)`), fed by 3 `StepStarted` / `StepEnded` pairs, and 3 container vector rows (`vector_index` 0, 1, 2).
 - `test_warmup` and `test_cooldown`: one step row per class iteration (`vector_outer_index` 0, 1, 2), no vector rows of their own.
-- `test_load`: one step row per class iteration, and 3 vector rows under each (`vector_index` 0, 1, 2), 9 in total. Their `vector_outer_index` is the class iteration.
+- `test_load`: one step row per class iteration, and 3 vector rows under each, 9 in total. Their `vector_outer_index` is the class iteration. `vector_index` runs across the whole collected expansion: class iteration 0 holds 0, 1, 2; iteration 1 holds 3, 4, 5; iteration 2 holds 6, 7, 8.
 
-Each container's `step_index` counts up as the run proceeds (the first is 0). Each method's `step_index` is its position within `TestPower` (0, 1, 2), the same for every class iteration.
+Container `step_index` values are not monotonic and are not an identifier; use `step_path`. Each method's `step_index` is its position within `TestPower` (0, 1, 2), the same for every class iteration.
 
 ## `vectors` fixture — one step, many in-body vectors
 
@@ -164,7 +164,7 @@ measurement.outcome
    ↓ escalate (severity-max ladder)
 vector.outcome       (per condition point)
    ↓ escalate
-StepEnded.outcome    (a method's aggregate verdict)
+StepEnded.outcome    (a method call's verdict; the step row takes the worst across its calls)
    ↓ retry-aware rollup
 container.outcome    (the class iteration's verdict, on its StepEnded)
    ↓ retry-aware rollup
@@ -177,13 +177,13 @@ The container and the run use a retry-aware rollup: for each test (`step_target`
 
 ## Materialized record identity
 
-The at-rest per-run parquet contains three `record_type` values: `run`, `step` and `vector`. Querying also exposes a `measurement` record type, expanded from the measurements nested in each vector.
+The at-rest per-run parquet contains three `record_type` values: `run`, `step` and `vector`. Querying also exposes a `measurement` record type, expanded from the measurements nested in vector rows and in step rows (a step that measures directly).
 
 - `step` rows cover both container and method steps. Filter on `step_type` (`sequence` or `test`) to separate them.
 - `vector` rows exist only for steps that loop: a swept class's container, a method with its own sweep, or a `vectors`-fixture test. A step that measures directly has no vector rows.
 - The parent of any step is `step_path` without its last `/` segment: no `/` means root level, one `/` means a method directly under a class container, deeper means a nested step.
 
-To ask "did this class ever fail in this run" across its iterations, count `step` rows for that `step_path` whose `step_outcome` is `failed`, or rank outcomes with a `CASE` over `step_outcome` following the ladder above and take the worst. See the [results storage reference](../../reference/data/parquet-schema.md) for the column schema.
+To ask "did this class ever fail in this run", read `step_outcome` on the class's single container `step` row: it is the worst verdict over every class iteration, and likewise for a swept method's step row over its variants. For the verdict of one iteration or variant, read the `vector` rows' outcome. See the [results storage reference](../../reference/data/parquet-schema.md) for the column schema.
 
 
 ## See also
