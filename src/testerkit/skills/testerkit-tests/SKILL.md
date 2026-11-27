@@ -1,6 +1,6 @@
 ---
 name: testerkit-tests
-description: Use whenever a user wants to test, measure, characterize, or log any hardware value with TesterKit — from a single bench reading to a limit-checked production test. Starts simple (zero config) and grows only as needed (sidecar limits, mock instruments, guardbands, sweeps). The front door for building a TesterKit test solution.
+description: Use whenever a user wants to test, measure, characterize, or log any hardware value with TesterKit — from a single bench reading to a limit-checked production test. Starts simple (one test, inline limit, mock fixtures) and grows only as needed (station, part spec, mock instruments, guardbands, sweeps). The front door for building a TesterKit test solution.
 ---
 
 # Building a TesterKit test
@@ -35,12 +35,27 @@ the outputs lane.
 
 ## 2. Write the smallest test — zero config
 
-No station, no YAML:
+No station, no YAML. The limit is inline, either as the `limit=` argument:
 
 ```python
 def test_rail_voltage(verify):
     verify("rail_voltage", 3.31, limit={"low": 3.2, "high": 3.4, "unit": "V"})
 ```
+
+or as a `testerkit_limits` marker, which is what `testerkit init --tier bringup` writes:
+
+```python
+import pytest
+
+@pytest.mark.testerkit_limits(v_rail={"low": 3.2, "high": 3.4, "nominal": 3.3, "unit": "V"})
+def test_rail_within_spec(dmm, verify) -> None:
+    verify("v_rail", float(dmm.measure_dc_voltage()))
+```
+
+`dmm` comes from the mock fixtures in the `tests/conftest.py` that
+`testerkit init <name> --tier bringup` writes (`MagicMock` stand-ins for `dmm`
+and `psu`, with `mock_instruments: true` in `testerkit.yaml`). `pytest` passes
+on that scaffold with no hardware.
 
 Record-only (no limit needed):
 
@@ -52,7 +67,7 @@ def test_rail_readout(observe):
 Scaffold a starting file with `testerkit new-test <name>` (writes
 `tests/test_<name>.py` with a `context, <roles>, verify` signature), or just write
 it directly. `verify` with no resolvable limit raises — always supply one (inline,
-or from a sidecar/spec below).
+or from a part spec below).
 
 ## 3. Where does the limit live? (right-size the config)
 
@@ -60,18 +75,10 @@ Climb only as far as the request needs — stop at the lowest rung that works:
 
 | Rung | You write | You add |
 |---|---|---|
-| 0 | `verify("v", x, limit={...})` | nothing |
-| 1 | `verify("v", x)` (limit in sidecar) | a `<test>.yaml` sidecar |
-| 2 | `test(psu, dmm)` + `--mock-instruments` | a station (or `testerkit init --tier bringup`) → `testerkit-stations`, `testerkit-mocks` |
-| 3 | `verify("v", x)` (limit from spec) | a part spec + `characteristic:` in the sidecar → `testerkit-parts` |
-| 4 | `--test-profile` / `--test-phase` | profiles → `testerkit-profiles` |
-
-Sidecar `<test>.yaml` sits next to the test file (same stem), operator-editable:
-
-```yaml
-limits:
-  rail_voltage: {low: 3.2, high: 3.4, unit: V}
-```
+| 0 | `verify("v", x, limit={...})` or `@pytest.mark.testerkit_limits(v={...})` | nothing |
+| 1 | `test(psu, dmm)` + `--mock-instruments` | mock fixtures (`testerkit init --tier bringup`) or a station → `testerkit-stations`, `testerkit-mocks` |
+| 2 | `verify("v", x)` (limit from spec) | a part spec + `@pytest.mark.testerkit_limits(v={"characteristic": "v"})` → `testerkit-parts` |
+| 3 | `--test-profile` / `--test-phase` | profiles → `testerkit-profiles` |
 
 ## 4. Limits & guardbands (accuracy matters)
 
@@ -103,18 +110,18 @@ import pytest
 def test_line_reg(verify, vin): ...
 ```
 
-or a sidecar `sweeps: [{vin: [4.5, 5.0, 5.5]}]`. Inner looping (the `vectors`
+or `@pytest.mark.testerkit_sweeps([{"vin": [4.5, 5.0, 5.5]}])`. Inner looping (the `vectors`
 fixture inside the body) is an optimization for expensive setup — teach outer first.
 
 ## 6. Run it, then validate
 
 ```bash
-pytest                     # zero-config tests
-pytest --mock-instruments  # with mock instruments (needs a station)
+pytest                     # zero-config tests; the bringup scaffold mocks via testerkit.yaml
+pytest --mock-instruments  # force mock mode (a station's instruments mock too)
 testerkit validate            # check any YAML you emitted
 ```
 
-Run the test, and if you emitted any sidecar / station / part YAML, `testerkit
+Run the test, and if you emitted any station / part YAML, `testerkit
 validate` it before declaring done — correct by construction.
 
 ## Best-practice defaults

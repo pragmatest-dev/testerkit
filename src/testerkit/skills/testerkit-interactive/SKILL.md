@@ -41,10 +41,6 @@ handler wins, then `TESTERKIT_AUTO_CONFIRM=1`, then a tty fallback, else
 auto-resolve instead of hanging the run — check that a `choice` prompt's
 first option is a sane default, since auto-confirm picks index 0.
 
-A sidecar `<test>.yaml` can declare the same shape under `prompts:` — it
-cascades into the marker like any other TesterKit field (right-sizing lives in
-`testerkit-tests`).
-
 **Session-level prompts are a different thing.** `required_inputs:` in
 `testerkit.yaml` asks once, at session start, before any test runs — for a
 serial number or operator badge every test in the session needs:

@@ -5,13 +5,48 @@ description: Use when a user wants to run TesterKit tests without real hardware 
 
 # Running TesterKit tests without hardware
 
+## Simplest path: mock fixtures in `conftest.py`
+
+`testerkit init <name> --tier bringup` writes `tests/conftest.py` with `dmm` and
+`psu` fixtures that return `MagicMock` objects, and `testerkit.yaml` with
+`mock_instruments: true`. One test with an inline limit passes under plain
+`pytest` — no station, no hardware:
+
+```python
+@pytest.fixture
+def dmm() -> MagicMock:
+    inst = MagicMock()
+    inst.measure_dc_voltage.return_value = 3.3
+    return inst
+```
+
+To switch the same fixture between mock and a real driver class, take the
+`mock_instruments` fixture and wrap the class with `testerkit.Mock`:
+
+```python
+from testerkit import Mock
+
+@pytest.fixture
+def dmm(mock_instruments) -> DMM:
+    if mock_instruments:
+        return Mock(DMM, measure_dc_voltage=3.31)
+    return DMM(resource="TCPIP::192.168.1.102::INSTR")
+```
+
+`mock_instruments` resolves: `--mock-instruments` / `--no-mock-instruments` on the
+command line, then `TESTERKIT_MOCK_INSTRUMENTS`, then `testerkit.yaml:
+mock_instruments:`, then off. TesterKit ships no instrument drivers; `DMM` is
+the user's own class (PyVISA, PyMeasure, vendor library).
+
+## Two mock layers once a station exists
+
 Two independent mock layers stack on top of each other. Pick the right one —
 they solve different problems.
 
 | Layer | Turns on | Scope | Use it to… |
 |---|---|---|---|
 | Station mock | `--mock-instruments` + `mock_config:` in the station YAML | every instrument, every test | make the whole session bench-less and instant |
-| Per-test mock | `testerkit_mocks` marker (inline / sidecar / profile) | one fixture attribute, one test | pin an exact return value one test needs |
+| Per-test mock | `testerkit_mocks` marker (inline / profile) | one fixture attribute, one test | pin an exact return value one test needs |
 
 ## 1. Station-level mock (bench-less session)
 
@@ -63,16 +98,6 @@ def test_voltreg(dmm, psu, verify):
     verify("vout", dmm.measure_dc_voltage())
 ```
 
-or sidecar (same shape, same file that carries `limits:` — see
-`testerkit-tests`):
-
-```yaml
-# test_voltreg.yaml
-mocks:
-  - target: dmm.measure_dc_voltage
-    return_value: 3.31
-```
-
 `target` is always `"<fixture>.<attr>"` — the fixture name from the test's
 signature, then the attribute to patch on it. Every other key forwards
 verbatim to `unittest.mock.patch.object` (`return_value`, `side_effect`,
@@ -86,7 +111,7 @@ load time.
 
 ## Cascade
 
-`testerkit_mocks` entries merge inline → sidecar → profile, last-wins by
+`testerkit_mocks` entries merge inline → profile, last-wins by
 `target` — the same merge rule as `testerkit_limits` and every other TesterKit
 marker field. See `testerkit-profiles` for the full cascade and how a
 profile can swap mock values per test phase.
@@ -108,7 +133,7 @@ profile can swap mock values per test phase.
 ```bash
 pytest --mock-instruments          # station mock, whole session
 pytest -k test_voltreg              # exercise one testerkit_mocks test
-testerkit validate                     # check any station/sidecar YAML you edited
+testerkit validate                     # check any station YAML you edited
 ```
 
 ## Best-practice defaults
@@ -124,5 +149,5 @@ Read the docs:
 ```bash
 testerkit docs show how-to/configuration/mock-mode
 ```
-Sibling skills: `testerkit-tests` (verb choice, sidecar), `testerkit-stations`
+Sibling skills: `testerkit-tests` (verb choice, inline limits), `testerkit-stations`
 (station YAML, driver wiring), `testerkit-profiles` (phase-varying mocks).

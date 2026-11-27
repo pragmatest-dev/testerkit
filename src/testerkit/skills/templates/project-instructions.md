@@ -12,7 +12,7 @@ Entity-aligned folders contain YAML configuration files:
 - `instruments/` — Instrument capability definitions
 
 Code folders contain Python scripts:
-- `tests/` — pytest test files (with optional `<test_file>.yaml` sidecars next to each test file)
+- `tests/` — pytest test files
 - `drivers/` — Custom instrument drivers (if needed)
 
 ## Common Commands
@@ -51,11 +51,13 @@ provides these verbs; no YAML, station, or part spec is required to begin. The v
 
 - `observe(name, value)` — record a reading (characterization / setup readouts). Never judges.
 - `verify(name, value, limit=...)` — judge a measurement against a limit. **The limit is
-  required** — pass it inline (below), or supply it from a `<test_file>.yaml` sidecar or a part
+  required** — pass it inline (below), with a `testerkit_limits` marker, or supply it from a part
   spec. `verify` with no resolvable limit raises.
 - `measure` / `stream` — record-only variants (bare value / streaming samples).
 
-Simplest passing test — **no config at all**:
+Simplest passing test — **no config at all** (`testerkit init <name> --tier bringup` writes one
+test with its limit inline as a `testerkit_limits` marker, mock `dmm` / `psu` fixtures in
+`tests/conftest.py`, and `testerkit.yaml` with `mock_instruments: true`):
 
 ```python
 def test_output_voltage(verify) -> None:
@@ -79,9 +81,8 @@ def test_output_voltage(verify, psu, dmm) -> None:
            limit={"low": 3.0, "high": 3.6, "unit": "V"})
 ```
 
-**Grow as needed** — a station, a part spec, a sidecar, or a profile only when the
-request calls for it. Sidecar `<test_file>.yaml` keys (all optional): `limits:`,
-`sweeps:`, `mocks:` (a list).
+**Grow as needed** — a station, a part spec, or a profile only when the
+request calls for it.
 
 ## Agent Skills
 
