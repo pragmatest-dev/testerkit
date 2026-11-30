@@ -1,0 +1,37 @@
+# Per-step spec-driven limits.
+#
+# Each limit names a characteristic from parts/buck_3v3.yaml and a
+# tolerance. The resolver reads the band off the part at
+# measurement time — change rail_3v3's nominal in the part YAML
+# and every step recomputes its limit band.
+#
+# This chapter has no station YAML and no fixture YAML; instruments
+# come from conftest.py. Chapter 6 introduces both, and the
+# corresponding ``ctx.connections`` iteration that goes with them.
+
+steps:
+  - name: rail_within_spec
+    test: tests/test_rail.py::test_rail_within_spec
+    limits:
+      v_rail: {characteristic: rail_3v3, tolerance_pct: 2}
+
+  - name: rail_holds_across_input
+    test: tests/test_rail.py::test_rail_holds_across_input
+    sweeps:
+      - {vin: [3.3, 5.0, 5.5]}
+    limits:
+      v_rail: {characteristic: rail_3v3, tolerance_pct: 2}
+
+  # States no limits: the test's own testerkit_limits marker applies.
+  - name: rail_inline_marker
+    test: tests/test_rail.py::test_rail_inline_marker
+
+  - name: idle_current
+    test: tests/test_rail.py::test_idle_current
+    limits:
+      i_idle: {characteristic: idle_current, tolerance_pct: 20}
+
+  - name: no_load_voltage
+    test: tests/test_rail.py::test_no_load_voltage
+    limits:
+      v_rail: {characteristic: rail_3v3, tolerance_pct: 2}

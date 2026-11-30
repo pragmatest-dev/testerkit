@@ -61,5 +61,6 @@ def test_bench_scaffold_passes_with_the_only_station(scaffold: Path, tmp_path: P
     assert result.returncode == 0, f"STDOUT:\n{result.stdout}\nSTDERR:\n{result.stderr}"
     assert "station:  starter   (the only station definition)" in result.stdout
     assert "part:  example_part   (the only part definition)" in result.stdout
+    assert "sequence:  example   (default_sequence)" in result.stdout
     assert list((scaffold / "data" / "runs").rglob("*.parquet"))
     assert not list(global_home.rglob("*.parquet")), "no run should reach the global store"

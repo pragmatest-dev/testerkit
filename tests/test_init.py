@@ -238,6 +238,27 @@ class TestInitProject:
             "TP_VOUT": {"designator": "TP1", "net": "VOUT_3V3", "type": "signal"}
         }
 
+    def test_bench_writes_a_sequence_and_makes_it_the_default(self, tmp_path):
+        """--tier bench writes sequences/example.yaml, one step, and default_sequence."""
+        project = tmp_path / "proj"
+        project.mkdir()
+        init_project(project, git=False, tier="bench", name="proj")
+        sequence = yaml.safe_load((project / "sequences" / "example.yaml").read_text())
+        assert sequence == {
+            "steps": [
+                {"name": "output_voltage", "test": "tests/test_example.py::test_output_voltage"}
+            ]
+        }
+        assert self._read_testerkit_yaml(project)["default_sequence"] == "example"
+
+    def test_bringup_and_plain_write_no_sequence(self, tmp_path):
+        for tier in ("bringup", None):
+            project = tmp_path / str(tier)
+            project.mkdir()
+            init_project(project, git=False, tier=tier, name="proj")
+            assert not (project / "sequences").exists()
+            assert "default_sequence" not in self._read_testerkit_yaml(project)
+
     def test_tier_factory_writes_everything_bench_writes(self, tmp_path):
         bench = tmp_path / "bench"
         factory = tmp_path / "factory"

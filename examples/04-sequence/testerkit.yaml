@@ -1,3 +1,4 @@
-name: 04-sidecar-markers-example
+name: 04-sequence-example
 data_dir: data   # keep example data local — don't pollute global
+default_sequence: rail
 mock_instruments: true

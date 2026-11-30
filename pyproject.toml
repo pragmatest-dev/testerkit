@@ -195,7 +195,7 @@ members = [
     "examples/01-vanilla",
     "examples/02-verify",
     "examples/03-inline-limits",
-    "examples/04-sidecar-markers",
+    "examples/04-sequence",
     "examples/05-part-spec",
     "examples/06-station-catalog",
     "examples/07-profiles",
@@ -210,7 +210,7 @@ members = [
 testerkit-example-01-vanilla = { workspace = true }
 testerkit-example-02-verify = { workspace = true }
 testerkit-example-03-inline-limits = { workspace = true }
-testerkit-example-04-sidecar-markers = { workspace = true }
+testerkit-example-04-sequence = { workspace = true }
 testerkit-example-05-part-spec = { workspace = true }
 testerkit-example-06-station-catalog = { workspace = true }
 testerkit-example-07-profiles = { workspace = true }

@@ -62,7 +62,8 @@ def init_project(
             ``"factory"``). ``"bringup"`` writes MagicMock fixtures in
             conftest and one test with inline limits — no station, part or
             fixture YAML. ``"bench"`` is equivalent to ``starter=True``: a
-            station, part and fixture plus a swept example test.
+            station, part and fixture plus a swept example test and a
+            one-step sequence that is the project's ``default_sequence``.
             ``"factory"`` writes everything ``"bench"`` writes; profiles and
             phases arrive in later releases.
 
@@ -88,6 +89,8 @@ def init_project(
             "tests",
             "reports",
         ]
+        if starter:
+            subdirs.insert(3, "sequences")
     for subdir in subdirs:
         dir_path = path / subdir
         if not dir_path.exists():
@@ -244,6 +247,7 @@ Run with --mock-instruments for hardware-free testing:
                 {
                     "data_dir": "data",
                     "default_fixture": "example_fixture",
+                    "default_sequence": "example",
                     "mock_instruments": True,
                 }
             )
@@ -307,6 +311,7 @@ uv.lock
             "parts/": "part definitions (YAML)",
             "stations/": "Station configurations (YAML)",
             "fixtures/": "Test fixture definitions (YAML)",
+            "sequences/": "Test sequences: which tests run, with their limits and sweeps (YAML)",
             "tests/": "Test code (Python)",
             "data/": "Local test output, kept here (gitignored). `testerkit data promote` moves it.",  # noqa: E501
             "reports/": "Generated HTML / PDF / CSV / JSON reports (gitignored)",
@@ -609,6 +614,17 @@ def _create_starter_files(path: Path) -> list[str]:
         )
         fixture_file.write_text(comment_header + dump_yaml(fixture_content))
         created_files.append("fixtures/example_fixture.yaml")
+
+    # Create sequences/example.yaml
+    sequence_file = path / "sequences" / "example.yaml"
+    if not sequence_file.exists():
+        sequence_content = {
+            "steps": [
+                {"name": "output_voltage", "test": "tests/test_example.py::test_output_voltage"}
+            ]
+        }
+        sequence_file.write_text(dump_yaml(sequence_content))
+        created_files.append("sequences/example.yaml")
 
     # Create tests/test_example.py
     test_file = path / "tests" / "test_example.py"

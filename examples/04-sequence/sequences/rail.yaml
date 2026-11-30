@@ -1,0 +1,28 @@
+# Every marker that decorated a test in stage 3 lives here as a step field.
+# Same vocabulary (limits, sweeps, retry), same replace-or-add rules.
+
+# Sequence-level limits: every step inherits them.
+limits:
+  v_rail: {low: 3.2, high: 3.4, unit: V}
+
+steps:
+  - name: rail_within_spec
+    test: tests/test_rail.py::test_rail_within_spec
+
+  - name: rail_holds_across_input
+    test: tests/test_rail.py::test_rail_holds_across_input
+    sweeps:
+      - {vin: [3.3, 5.0, 5.5]}
+
+  - name: intermittent_glitch
+    test: tests/test_rail.py::test_intermittent_glitch
+    retry: {max_retries: 2, delay: 0.05}
+
+  # A step's own limits add to the sequence's (a name it repeats replaces the inherited one).
+  - name: idle_current
+    test: tests/test_rail.py::test_idle_current
+    limits:
+      i_idle: {low: 0.0, high: 0.1, unit: A}
+
+  - name: no_load_voltage
+    test: tests/test_rail.py::test_no_load_voltage

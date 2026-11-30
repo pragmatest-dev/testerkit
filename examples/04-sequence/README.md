@@ -16,7 +16,7 @@ are branches and functions are leaves.
 ## Run it
 
 ```bash
-cd examples/04-sidecar-markers
+cd examples/04-sequence
 uv run pytest -v
 ```
 

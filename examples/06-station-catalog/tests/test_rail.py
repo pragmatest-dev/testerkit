@@ -3,16 +3,20 @@ and pin↔channel routing comes from the fixture YAML. Tests iterate
 ``ctx.connections`` instead of naming an instrument explicitly per
 measurement.
 
-Two new markers also land here:
+Two new step fields also land here (both in ``sequences/rail.yaml``):
 
-* ``testerkit_mocks`` — patch one or more methods on a fixture for one
-  test. Use case: the station's ``mock_config`` returns a nominal
+* ``mocks`` — patch one or more methods on a fixture for one step.
+  Use case: the station's ``mock_config`` returns a nominal
   value; to exercise a fault path (OVP, undervoltage) you need a
-  *different* return for one test.
-* ``testerkit_prompts`` — gate the test on operator interaction (a
+  *different* return for one step.
+* ``prompts`` — gate the step on operator interaction (a
   confirmation, a choice, an input). ``TESTERKIT_AUTO_CONFIRM=1``
   drives the demo without a tty; production runs route through a
   UI handler or terminal.
+
+One test keeps all three markers inline (``testerkit_characteristics``,
+``testerkit_connections``, ``testerkit_limits``): a step that states none
+of those fields uses the markers its test carries.
 
 The conftest from earlier stages is gone — instrument fixtures
 (``psu``, ``dmm``) are auto-registered from
@@ -25,12 +29,7 @@ from __future__ import annotations
 
 import pytest
 
-# Raw band so the OVP fault-injection demo has something to fail against.
-pytestmark = pytest.mark.testerkit_limits(v_overvoltage={"low": 4.0, "high": 5.0, "unit": "V"})
 
-
-@pytest.mark.testerkit_characteristics(["rail_3v3"])
-@pytest.mark.testerkit_limits(v_rail={"characteristic": "rail_3v3", "tolerance_pct": 2})
 def test_rail_within_spec(verify, psu, dmm, context) -> None:
     """5 V in → 3.3 V out; iterate the rail_3v3 fixture connection."""
     psu.set_voltage(5.0)
@@ -39,9 +38,6 @@ def test_rail_within_spec(verify, psu, dmm, context) -> None:
         verify("v_rail", dmm.measure_dc_voltage())
 
 
-@pytest.mark.testerkit_sweeps([{"vin": [3.3, 5.0, 5.5]}])
-@pytest.mark.testerkit_characteristics(["rail_3v3"])
-@pytest.mark.testerkit_limits(v_rail={"characteristic": "rail_3v3", "tolerance_pct": 2})
 def test_rail_holds_across_input(verify, psu, dmm, context, vin: float) -> None:
     """Sweep vin; same connection iteration, same spec-driven limit."""
     psu.set_voltage(vin)
@@ -60,32 +56,18 @@ def test_rail_inline_markers(verify, psu, dmm, connections) -> None:
         verify("v_rail", dmm.measure_dc_voltage())
 
 
-# --- testerkit_mocks ---
-
-
-@pytest.mark.testerkit_mocks([{"target": "dmm.measure_dc_voltage", "return_value": 4.5}])
-def test_ovp_path_inline(verify, psu, dmm) -> None:
-    """Override the bench mock so the OVP band sees a real OVP value.
+def test_ovp_path(verify, psu, dmm) -> None:
+    """The step's ``mocks`` override the bench mock so the OVP band sees a real OVP value.
 
     Without the override, ``dmm.measure_dc_voltage()`` returns 3.31
     (from ``stations/bench_01.yaml: mock_config:``) which falls below
-    the ``v_overvoltage`` band (4.0-5.0) and the test fails.
+    the ``v_overvoltage`` band (4.0-5.0) and the step fails.
     """
     psu.set_voltage(5.0)
     verify("v_overvoltage", dmm.measure_dc_voltage())
 
 
-# --- testerkit_prompts ---
-
-
-@pytest.mark.testerkit_prompts(
-    pick_fixture={
-        "message": "Pick a fixture variant",
-        "prompt_type": "choice",
-        "choices": ["bench_01", "bench_02"],
-    }
-)
-def test_operator_choice_inline(measure, prompt, psu, dmm) -> None:
+def test_operator_choice(measure, prompt, psu, dmm) -> None:
     """Auto-confirm returns the first choice; the assert proves the prompt fired.
 
     No limit is configured for this gate — the rail value is recorded as
@@ -98,16 +80,11 @@ def test_operator_choice_inline(measure, prompt, psu, dmm) -> None:
     measure("v_rail", dmm.measure_dc_voltage())
 
 
-@pytest.mark.testerkit_characteristics(["rail_3v3", "idle_current"])
-@pytest.mark.testerkit_limits(
-    v_rail={"characteristic": "rail_3v3", "tolerance_pct": 2},
-    i_idle={"characteristic": "idle_current", "tolerance_pct": 20},
-)
-class TestIdle:
-    def test_idle_current(self, verify, psu, context) -> None:
-        for _ in context.connections:
-            verify("i_idle", psu.measure_current())
+def test_idle_current(verify, psu, context) -> None:
+    for _ in context.connections:
+        verify("i_idle", psu.measure_current())
 
-    def test_no_load_voltage(self, verify, dmm, context) -> None:
-        for _ in context.connections:
-            verify("v_rail", dmm.measure_dc_voltage())
+
+def test_no_load_voltage(verify, dmm, context) -> None:
+    for _ in context.connections:
+        verify("v_rail", dmm.measure_dc_voltage())

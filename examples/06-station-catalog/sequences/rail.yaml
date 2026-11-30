@@ -1,0 +1,59 @@
+# Spec-driven limits + bench wiring.
+#
+# - ``characteristic + tolerance_pct`` reads the band from
+#   parts/buck_3v3.yaml (introduced in stage 5).
+# - ``characteristics: [rail_3v3]`` declares which spec a step
+#   binds to; auto-derives connections from the loaded fixture.
+# - ``v_overvoltage`` keeps a raw band so the OVP fault-injection
+#   demo has something to fail against.
+
+# Sequence-level limits: every step inherits them.
+limits:
+  v_overvoltage: {low: 4.0, high: 5.0, unit: V}    # raw band; OVP demo
+
+steps:
+  - name: rail_within_spec
+    test: tests/test_rail.py::test_rail_within_spec
+    characteristics: [rail_3v3]
+    limits:
+      v_rail: {characteristic: rail_3v3, tolerance_pct: 2}
+
+  - name: rail_holds_across_input
+    test: tests/test_rail.py::test_rail_holds_across_input
+    sweeps:
+      - {vin: [3.3, 5.0, 5.5]}
+    characteristics: [rail_3v3]
+    limits:
+      v_rail: {characteristic: rail_3v3, tolerance_pct: 2}
+
+  # States none of these: the test's own markers (characteristics, connections, limits) apply.
+  - name: rail_inline_markers
+    test: tests/test_rail.py::test_rail_inline_markers
+
+  # Override the bench mock so the OVP band sees a real OVP value.
+  - name: ovp_path
+    test: tests/test_rail.py::test_ovp_path
+    mocks:
+      - {target: dmm.measure_dc_voltage, return_value: 4.5}
+
+  - name: operator_choice
+    test: tests/test_rail.py::test_operator_choice
+    prompts:
+      pick_fixture:
+        message: "Pick a fixture variant"
+        prompt_type: choice
+        choices: [bench_01, bench_02]
+
+  - name: idle_current
+    test: tests/test_rail.py::test_idle_current
+    characteristics: [rail_3v3, idle_current]
+    limits:
+      v_rail: {characteristic: rail_3v3, tolerance_pct: 2}
+      i_idle: {characteristic: idle_current, tolerance_pct: 20}
+
+  - name: no_load_voltage
+    test: tests/test_rail.py::test_no_load_voltage
+    characteristics: [rail_3v3, idle_current]
+    limits:
+      v_rail: {characteristic: rail_3v3, tolerance_pct: 2}
+      i_idle: {characteristic: idle_current, tolerance_pct: 20}

@@ -2,4 +2,5 @@ name: station-catalog-example
 data_dir: data   # keep example data local — don't pollute global
 default_station: bench_01
 default_fixture: buck_3v3_bench
+default_sequence: rail
 mock_instruments: true

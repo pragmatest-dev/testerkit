@@ -15,7 +15,7 @@ what you need.
 | **1** | `01-vanilla/` | Pure pytest + real `psu` / `dmm` driver classes; TesterKit mocks them when no bench is attached. | Baseline. Measurements aren't captured anywhere. |
 | **2** | `02-verify/` | `verify(name, value, limit=...)` + Parquet log; `testerkit_retry` for transient failures. | Measurements get persisted; flake handling on day one. |
 | **3** | `03-inline-limits/` | `@pytest.mark.testerkit_limits` decorator. | Limit is now declarative on the test function, not inline in the body. |
-| **4** | `04-sidecar-markers/` | Markers move to a sibling `test_*.yaml`; classes for grouping. | Ops can tune limits without editing Python. |
+| **4** | `04-sequence/` | Markers move to a step of `sequences/rail.yaml`; `default_sequence` runs it. | Ops can tune limits without editing Python. |
 | **5** | `05-part-spec/` | Part YAML drives spec-aware limits (`characteristic` + `tolerance_pct`); still on the conftest bench. | Limit values live once in the datasheet, not duplicated per test. |
 | **6** | `06-station-catalog/` | Station YAML + catalog + fixture connections; conftest disappears; `ctx.connections` iteration; `testerkit_mocks` for per-test overrides; `testerkit_prompts` for operator-in-the-loop. | Bench is config-driven; tests iterate connections; mock + prompt gates land. |
 | **7** | `07-profiles/` | Profiles under `profiles/*.yaml` with `extends:` chains; `stations:` restricts which stations a phase accepts and `fixture` selects its wiring. | Scenarios (dev / production / characterization) load the right limits AND the right wiring, and refuse the wrong station, without per-test forking. |

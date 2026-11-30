@@ -22,7 +22,7 @@ CHAPTERS: tuple[str, ...] = (
     "01-vanilla",
     "02-verify",
     "03-inline-limits",
-    "04-sidecar-markers",
+    "04-sequence",
     "05-part-spec",
     "06-station-catalog",
     "07-profiles",

@@ -14,7 +14,7 @@ members = [
     "testerkit-example-01-vanilla",
     "testerkit-example-02-verify",
     "testerkit-example-03-inline-limits",
-    "testerkit-example-04-sidecar-markers",
+    "testerkit-example-04-sequence",
     "testerkit-example-05-part-spec",
     "testerkit-example-06-station-catalog",
     "testerkit-example-07-profiles",
@@ -4014,9 +4014,9 @@ requires-dist = [
 ]
 
 [[package]]
-name = "testerkit-example-04-sidecar-markers"
+name = "testerkit-example-04-sequence"
 version = "0.0.0"
-source = { editable = "examples/04-sidecar-markers" }
+source = { editable = "examples/04-sequence" }
 dependencies = [
     { name = "pytest" },
     { name = "testerkit" },

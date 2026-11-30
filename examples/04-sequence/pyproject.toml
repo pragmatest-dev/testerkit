@@ -3,9 +3,9 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [project]
-name = "testerkit-example-04-sidecar-markers"
+name = "testerkit-example-04-sequence"
 version = "0.0.0"
-description = "Stage 4: move markers from @decorator to a sibling YAML sidecar"
+description = "Stage 4: move markers from @decorator to a sequence YAML"
 requires-python = ">=3.11"
 dependencies = ["testerkit", "pytest"]
 
