@@ -18,8 +18,8 @@ limits from stage 5 still apply.
   class → catalog entry → mock values.
 - Added ``fixtures/buck_3v3_bench.yaml`` — connections that route UUT
   pins to station instrument channels.
-- Tests gained ``for connection in ctx.connections:`` loops; sidecar
-  added ``characteristics: [rail_3v3]`` per test so the resolver
+- Tests gained ``for connection in ctx.connections:`` loops; the
+  sequence steps added ``characteristics: [rail_3v3]`` so the resolver
   auto-derives the right connections.
 - ``testerkit.yaml`` adds ``default_station: bench_01`` and
   ``default_fixture: buck_3v3_bench``.
@@ -68,11 +68,12 @@ def test_ovp_path_inline(verify, psu, dmm):
     verify("v_overvoltage", dmm.measure_dc_voltage())   # 4.5, not 3.31
 ```
 
-Sidecar form (same effect, on ``test_ovp_path_sidecar``):
+Sequence form (same effect; the ``ovp_path`` step of
+``sequences/rail.yaml`` runs ``test_ovp_path``):
 
 ```yaml
-tests:
-  test_ovp_path_sidecar:
+  - name: ovp_path
+    test: tests/test_rail.py::test_ovp_path
     mocks:
       - {target: dmm.measure_dc_voltage, return_value: 4.5}
 ```
@@ -89,7 +90,7 @@ straight to ``unittest.mock.patch.object``, so ``side_effect``,
 Hardware test routinely needs a human in the loop: confirm the UUT
 is seated, pick a fixture variant, acknowledge a high-voltage step.
 The ``prompt`` fixture resolves named entries declared by ``prompts``
-fields (sidecar) or ``@pytest.mark.testerkit_prompts`` decorators
+fields (sequence step) or ``@pytest.mark.testerkit_prompts`` decorators
 (inline) anywhere in scope:
 
 ```python
@@ -107,11 +108,11 @@ def test_operator_choice_inline(measure, prompt, psu, dmm):
     measure("v_rail", dmm.measure_dc_voltage())  # no limit → DONE
 ```
 
-Sidecar form (same effect):
+Sequence form (same effect; the ``operator_choice`` step):
 
 ```yaml
-tests:
-  test_operator_choice_sidecar:
+  - name: operator_choice
+    test: tests/test_rail.py::test_operator_choice
     prompts:
       pick_fixture:
         message: "Pick a fixture variant"
@@ -127,9 +128,9 @@ handler.
 
 ## The gap this stage leaves
 
-One sidecar's worth of limits (the defaults) might fit dev bringup,
+One sequence's worth of limits (the defaults) might fit dev bringup,
 but real manufacturing separates dev / characterization / production
-phases with different tolerances. Putting all three in one sidecar
+phases with different tolerances. Putting all three in one sequence
 with ``when:`` blocks works but forces every engineer editing a test
 to read every scenario's bands. Stage 7 introduces **profiles** — one
 file per scenario, with ``extends:`` chains for shared bases, plus

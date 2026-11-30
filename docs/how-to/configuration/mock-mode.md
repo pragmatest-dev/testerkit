@@ -101,12 +101,12 @@ Mock values come from three places, applied in order. They are not a priority ch
 | Where you set it | When it applies | Use it when |
 |---|---|---|
 | Station YAML `mock_config:` | Session start — every test sees it | You want a station-wide default for the role |
-| Sidecar `mocks:` or `@pytest.mark.testerkit_mocks([...])` | Per-test setup, torn down after | One test needs different readings than the station default |
+| A sequence step's `mocks:` or `@pytest.mark.testerkit_mocks([...])` | Per-test setup, torn down after | One test needs different readings than the station default |
 | `mocker.patch.object(...)` in the test body | Per-call, inside one test only | Per-vector values, or raising exceptions — requires `pytest-mock` |
 
-### Layer ② — Sidecar `mocks:` (the `testerkit_mocks` marker)
+### Layer ② — Step `mocks:` (the `testerkit_mocks` marker)
 
-Per-test overrides written in the sidecar YAML next to the test module, or inline via `@pytest.mark.testerkit_mocks([...])`. The sidecar form is the YAML serialization of the marker; both feed the same [`testerkit_mocks`](../../reference/pytest/markers.md#testerkit_mocks) pipeline.
+Per-test overrides written on a step of a sequence file, or inline via `@pytest.mark.testerkit_mocks([...])`. The step form is the YAML serialization of the marker; both feed the same [`testerkit_mocks`](../../reference/pytest/markers.md#testerkit_mocks) pipeline.
 
 Each entry is a `target:` plus any kwargs `unittest.mock.patch.object` accepts:
 
@@ -118,35 +118,38 @@ Each entry is a `target:` plus any kwargs `unittest.mock.patch.object` accepts:
 | `wraps` | Pass-through to the underlying object (record calls without overriding return value). |
 | `spec` / `spec_set` / `autospec` / `new_callable` | Forwarded verbatim to `patch.object`. |
 
-File-level `mocks:` applies to every test in the file. Per-test override goes under `tests.<test_name>.mocks:`:
+`mocks:` at the top of a [sequence](../execution/sequences.md) is the default for every step. A step's own `mocks:` replace that list whole for the step:
 
 ```yaml
-# tests/test_power.yaml
-
-# File-level: every test in test_power.py uses these unless overridden
+# sequences/power.yaml
+# Sequence-level: every step uses these unless it states its own
 mocks:
   - target: dmm.measure_dc_voltage
     return_value: 3.31
 
-# Per-test override
-tests:
-  test_output_voltage:
-    mocks:
+steps:
+  - name: output_voltage
+    test: tests/test_power.py::test_output_voltage    # uses the 3.31 default
+
+  - name: output_voltage_high
+    test: tests/test_power.py::test_output_voltage
+    mocks:                                            # replaces the sequence list for this step
       - target: dmm.measure_dc_voltage
-        return_value: 3.32         # overrides the file-level value
+        return_value: 3.32
       - target: psu.measure_current
         return_value: 0.5
 ```
 
-The cascade order is file → class → test → profile, by `target`. Later wins; non-overlapping entries pass through. `mocks: []` in a profile does not strip earlier entries. To remove a specific target, re-declare it with the value you want.
+A step that states `mocks:` also replaces the `testerkit_mocks` marker on its test; a step that does not state it leaves the marker in force. A step's `mocks:` list is not merged by `target`: list every target the step needs. Profile `mocks:` apply to bare `pytest` runs, not to sequence steps.
 
 #### `side_effect`: sequence of values
 
 Yields one value per call:
 
 ```yaml
-tests:
-  test_settling:
+steps:
+  - name: settling
+    test: tests/test_power.py::test_settling
     mocks:
       - target: dmm.measure_dc_voltage
         side_effect: [3.1, 3.2, 3.28, 3.3, 3.3]   # one value per call
@@ -174,17 +177,18 @@ def test_load_regulation(load, dmm, verify, mocker):
     verify("output_voltage", dmm.measure_dc_voltage())
 ```
 
-Pair with a sidecar sweep so pytest parametrizes the test:
+Pair with a step sweep so pytest parametrizes the test:
 
 ```yaml
-# tests/test_power.yaml
-tests:
-  test_load_regulation:
+# sequences/power.yaml
+steps:
+  - name: load_regulation
+    test: tests/test_power.py::test_load_regulation
     sweeps:
       - {load: [0.1, 0.5, 0.8]}
 ```
 
-`mocker.patch.object` runs after sidecar / marker mocks are installed, so it layers on top of them.
+`mocker.patch.object` runs after step / marker mocks are installed, so it layers on top of them.
 
 This is also the path for callable values — useful for SCPI-style mocks that need to respond differently to different commands:
 
@@ -340,17 +344,18 @@ mock_config:
   measure_dc_voltage: 1234
 ```
 
-### Don't write per-vector values in the sidecar
+### Don't write per-vector values in the sequence
 
-Sidecar YAML supports file-level, class-level, and per-test `mocks:` entries, but not per-vector. For per-vector values, drive them from the test body via `mocker.patch.object(...)` (layer ③ above).
+A sequence supports sequence-level and per-step `mocks:` entries, but not per-vector. For per-vector values, drive them from the test body via `mocker.patch.object(...)` (layer ③ above).
 
 ## See also
 
 - [TesterKit fixtures → `mock_instruments`](../../reference/pytest/fixtures.md#mock_instruments-session) — the boolean fixture this page demonstrates
-- [TesterKit markers → `testerkit_mocks`](../../reference/pytest/markers.md#testerkit_mocks) — the marker that sidecar `mocks:` blocks compile to
+- [TesterKit markers → `testerkit_mocks`](../../reference/pytest/markers.md#testerkit_mocks) — the marker whose YAML form is a step's `mocks:`
 - [Custom drivers](custom-drivers.md) — driver authoring, including the bringup-tier conftest pattern for hand-built mocks
 - [Configuration reference → Station YAML](../../reference/configuration.md#station-yaml) — `mock_config:`, `mock:` field shapes
 - [Limits](../execution/limits.md) — limit resolution chain (what the nominal you matched feeds into)
-- [Profiles](../execution/profiles.md) — sidecar / marker cascade rules including how `mocks:` lists merge
+- [Sequences](../execution/sequences.md) — where a step's `mocks:` sit among the sequence defaults and the test's own marker
+- [Profiles](../execution/profiles.md) — profile cascade rules for bare `pytest` runs, including how `mocks:` lists merge
 - [Configuring stations](configuring-stations.md) — full station YAML reference
 - [Writing tests](../execution/writing-tests.md) — pytest-test authoring patterns

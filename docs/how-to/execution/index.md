@@ -2,9 +2,10 @@
 
 Author test code and run it — limits, sweeps, retries, traceability, operator prompts.
 
-- [Writing tests](writing-tests.md) — pytest classes, sidecar YAML, the `verify` pattern
+- [Sequences](sequences.md) — a YAML file that lists the tests a run executes, with each step's limits, params and sweeps
+- [Writing tests](writing-tests.md) — pytest classes, sequence YAML, the `verify` pattern
 - [Test limits](limits.md) — limit shapes, condition-indexed bands, comparator semantics
-- [Test vectors & sweeps](vector-expansion.md) — sidecar `sweeps:`, `@parametrize`, the `vectors` fixture
+- [Test vectors & sweeps](vector-expansion.md) — step `sweeps:`, `@parametrize`, the `vectors` fixture
 - [Spec-driven testing](spec-driven-testing.md) — derive limits from the part YAML
 - [Read and write the test context](test-context.md) — what `context` knows and how to use it
 - [Profiles — named config sets](profiles.md) — select which tests run and how

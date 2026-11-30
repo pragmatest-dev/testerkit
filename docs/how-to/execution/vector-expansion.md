@@ -3,26 +3,32 @@
 Most hardware tests vary one or more inputs and measure the result at
 each combination. In code, that's a nested loop:
 
-```python
-for temp in [-40, 25, 85]:               # outer — slow to change
-    for vin in [3.3, 5.0, 5.5]:           # middle
-        for load in arange(0.0, 1.0, 0.1):  # inner — fast to change
-            measure()
+```yaml
+# sequences/buck.yaml
+steps:
+  - name: load_regulation
+    test: tests/test_rail.py::test_load_regulation
+    sweeps:
+      - {temp: [-40, 25, 85]}                                  # outer — slow to change
+      - {vin: [3.3, 5.0, 5.5]}                                 # middle
+      - {load: {linear: {start: 0.0, stop: 1.0, step: 0.1}}}   # inner — fast to change
 ```
 
-`@pytest.mark.testerkit_sweeps` declares that nested loop without you
-writing it. Each loop becomes one **test vector** — pytest runs your
+A step's `sweeps:` declares the nested loop `for temp: for vin: for load: measure()` without you
+writing it. Each combination is one **test vector** — pytest runs your
 test once per combination, logs the values, and `context.changed("temp")`
 tells you when an outer loop just rolled over so you can do the
 expensive setup (chamber soak) only when needed.
 
 Three places to declare vectors, all using the same shape:
 
-- **Inline Python** — `@pytest.mark.testerkit_sweeps(...)` on the test function
-- **Sidecar YAML** — `sweeps: [...]` next to the test file
-- **Profile YAML** — same shape, applied via the active profile (see [profiles guide](profiles.md))
+- **Sequence step** — `sweeps: [...]` on a step of a [sequence](sequences.md). The usual home for operator-edited sweeps.
+- **Inline Python** — `@pytest.mark.testerkit_sweeps(...)` on the test function. Bare `pytest` runs use it.
+- **Profile YAML** — same shape, applied via the active profile to bare `pytest` runs (see [profiles guide](profiles.md))
 
-`testerkit_sweeps` is the **recommended** marker for new tests.
+A step that states `sweeps:` uses its own value and replaces the test's inline marker for it. See [Concepts → Sequences](../../concepts/execution/sequences.md).
+
+`testerkit_sweeps` is the **recommended** marker for code-owned sweeps.
 Pytest's own `@pytest.mark.parametrize` keeps working unchanged for
 existing tests. Don't *mix* the two on a single test — pick one.
 
@@ -34,15 +40,16 @@ existing tests. Don't *mix* the two on a single test — pick one.
 
 Sweep one variable across some values. Test runs once per value:
 
-```python
-@pytest.mark.testerkit_sweeps([{"vin": [3.3, 5.0, 5.5]}])
-def test_x(vin): ...
-# 3 cases
-```
-
 ```yaml
+# on a sequence step
 sweeps:
   - {vin: [3.3, 5.0, 5.5]}
+```
+
+```python
+@pytest.mark.testerkit_sweeps([{"vin": [3.3, 5.0, 5.5]}])   # the same sweep, inline
+def test_x(vin): ...
+# 3 cases
 ```
 
 ### Paired values (one loop, two variables stepping together)
@@ -63,12 +70,11 @@ sweeps:
   - {vin: [3.3, 5.0, 5.5], expected: [3.30, 3.31, 3.30]}
 ```
 
-If you write `vin=[3, 4]` and `expected=[5, 6, 7]` (two vs three),
-pytest reports the mismatch at decoration time:
+If the two lists differ in length (two vs three), collection stops with
+an error that names both lengths:
 
 ```
-sweep zip requires all argvalues to have the same length;
-got {'vin': 2, 'expected': 3}
+keys in one sweep layer step together and must have equal lengths: vin has 2, expected has 3. Put them in separate layers to multiply them.
 ```
 
 ### Nested loops (every combination)
@@ -179,7 +185,7 @@ changes least often:
 @pytest.mark.testerkit_sweeps([
     {"temp": [-40, 25, 85]},              # outer — 20-min soak per change, runs 3 times
     {"vin": [4.5, 5.0, 5.5]},             # middle — 500-ms PSU settle, runs 9 times
-    {"load": arange(0.0, 1.0, 0.2)},      # inner — instant, runs 45 times
+    {"load": [0.0, 0.2, 0.4, 0.6, 0.8]},  # inner — instant, runs 45 times
 ])
 ```
 
@@ -201,7 +207,7 @@ ordering to set up expensive things only when they actually change:
 @pytest.mark.testerkit_sweeps([
     {"temp": [-40, 25, 85]},
     {"vin": [4.5, 5.0, 5.5]},
-    {"load": arange(0.0, 1.0, 0.2)},
+    {"load": [0.0, 0.2, 0.4, 0.6, 0.8]},
 ])
 def test_load_regulation(temp, vin, load, context, psu, eload, chamber, dmm, verify):
     if context.changed("temp"):                       # 3 times in 45 cases
@@ -220,54 +226,33 @@ Chamber sets 3 times. PSU sets 9 times. Load sets 45 times. The
 
 ---
 
-## Generating values — `linspace`, `arange`, etc.
+## Generating values
 
-Numeric sweeps usually want evenly-spaced or log-spaced points.
-TesterKit provides Python helpers for inline use (with IDE autocomplete
-and type checking) and equivalent dict-form generators for YAML:
-
-| Inline helper | YAML form | What it does |
-|---|---|---|
-| `linspace(start, stop, num)` | `{linspace: [start, stop, num]}` | N evenly-spaced points, exact endpoints |
-| `arange(start, stop, step)` | `{arange: [start, stop, step]}` | Floating step; stop excluded |
-| `logspace(start, stop, num)` | `{logspace: [start, stop, num]}` | Log-spaced (base 10) |
-| `geomspace(start, stop, num)` | `{geomspace: [start, stop, num]}` | Geometrically-spaced |
-| `repeat(value, n)` | `{repeat: [value, n]}` | N copies of `value` |
-| `list(range(start, stop))` | `{range: [start, stop]}` | Integer range |
-
-```python
-from testerkit import linspace, arange, logspace, repeat
-
-@pytest.mark.testerkit_sweeps([
-    {"vin": linspace(3.3, 5.5, 11)},      # 11 evenly-spaced
-    {"freq": logspace(1, 6, 6)},          # 10 Hz to 1 MHz
-    {"load": arange(0.0, 1.0, 0.1)},      # 0.0..0.9 step 0.1
-    {"soak": repeat(5.0, 100)},           # 100 copies of 5.0
-    {"channel": list(range(1, 17))},      # channels 1..16
-])
-```
+Numeric sweeps usually want evenly-spaced or log-spaced values. In YAML, a sweep dimension can be a generator with named arguments instead of a list:
 
 ```yaml
 sweeps:
-  - {vin: {linear: {start: 3.3, stop: 5.5, count: 11}}}
-  - {freq: {logarithmic: {start: 10, stop: 1000000, count: 6}}}
+  - {vin: {linear: {start: 3.3, stop: 5.5, count: 11}}}            # 11 evenly spaced
+  - {load: {linear: {start: 0.0, stop: 0.9, step: 0.1}}}           # 0.0, 0.1, ... 0.9
+  - {freq: {logarithmic: {start: 10, stop: 1000000, count: 6}}}    # 10 Hz ... 1 MHz
+  - {soak: {repeat: {value: 5.0, count: 100}}}                     # 100 copies of 5.0
 ```
 
-The dict-form generators work anywhere a list is expected — station
-channel arrays, fixture pin arrays, part spec conditions — not
-just inside `testerkit_sweeps`.
+| Generator | Arguments | Result |
+|---|---|---|
+| `linear` | `start`, `stop`, and one of `step` or `count` | Evenly spaced; both ends included; goes down when `stop` is below `start` |
+| `logarithmic` | `start`, `stop`, `count` | Log-spaced real values (not exponents); `start` and `stop` both greater than 0; both ends included |
+| `repeat` | `value`, `count` | `value` repeated `count` times |
+
+A `linear` `step` that does not land on `stop` is a load error that suggests a step or count that does. `linspace`, `arange`, `logspace`, `geomspace`, `range` and range strings such as `"0:1:0.1"` are load errors that name the generator to use instead.
+
+A generator argument can be a `{param: name}` reference to a [sequence param](sequences.md#sequence-params), and a whole dimension can be one: `{vin: {param: vin_list}}`.
+
+The inline `testerkit_sweeps` marker takes plain lists. Write the values out, or build the list in Python before the decorator.
 
 ### Generated paired values
 
-When two paired variables both come from generators, just put each
-as its own key. The list-length check catches mistakes:
-
-```python
-@pytest.mark.testerkit_sweeps([{
-    "vin": linspace(3.3, 5.5, 5),           # 5 points
-    "expected": linspace(3.30, 3.32, 5),    # 5 points — pairs cleanly
-}])
-```
+When two paired variables both come from generators, put each as its own key. The list-length check catches mismatches:
 
 ```yaml
 sweeps:
@@ -280,14 +265,35 @@ error pointing at the mismatch.
 
 ---
 
+## Looping the whole sequence
+
+`sweeps:` at the top of a sequence file loops every step, in file order, once per row. The loop key must be declared under the sequence's `params:`, and a step receives the value with `{param: name}`:
+
+```yaml
+params:
+  temp: 25
+
+sweeps:
+  - {temp: [25, 85]}
+
+steps:
+  - name: rail_a
+    test: tests/test_rail.py::test_rail
+    params: {temp: {param: temp}}
+```
+
+This is the YAML form of a test class under `testerkit_sweeps`: the whole class repeats per value. See [How-to → Sequences](sequences.md#looping-the-whole-sequence).
+
+---
+
 ## Inline ↔ YAML cheat sheet
 
-| Inline Python | YAML |
+| Inline Python | YAML on a sequence step |
 |---|---|
 | `testerkit_sweeps([{"vin": [3, 4]}])` | `sweeps:`<br>`  - {vin: [3, 4]}` |
 | `testerkit_sweeps([{"vin": [3, 4], "expected": [5, 6]}])` | `sweeps:`<br>`  - {vin: [3, 4], expected: [5, 6]}` |
 | `testerkit_sweeps([{"outer": [...]}, {"inner": [...]}])` | `sweeps:`<br>`  - {outer: [...]}`<br>`  - {inner: [...]}` |
-| `testerkit_sweeps([{"vin": linspace(3, 5, 5)}])` | `sweeps:`<br>`  - {vin: {linspace: [3, 5, 5]}}` |
+| `testerkit_sweeps([{"vin": [3, 4, 5]}])` | `sweeps:`<br>`  - {vin: {linear: {start: 3, stop: 5, count: 3}}}` |
 
 ---
 
@@ -299,7 +305,7 @@ the `vectors` fixture; TesterKit pre-builds the full table and your
 test iterates it as one pytest case:
 
 ```python
-@pytest.mark.testerkit_sweeps([{"vin": linspace(3.3, 5.5, 5)}])
+@pytest.mark.testerkit_sweeps([{"vin": [3.3, 3.85, 4.4, 4.95, 5.5]}])
 def test_sweep(vectors, psu, dmm, verify):
     psu.enable_output()
     for v in vectors:
@@ -359,13 +365,13 @@ condition before the inner loop fires off measurements.
 
 | Scenario | Use |
 |---|---|
-| Code-owned sweep, IDE-friendly | Inline `@pytest.mark.testerkit_sweeps(...)` with `linspace` etc. |
-| Operator-edited sweep (no code deploy) | Sidecar `sweeps: ...` |
-| Different sweeps per scenario | Profile YAML (selected by CLI facet) |
+| Code-owned sweep, IDE-friendly | Inline `@pytest.mark.testerkit_sweeps(...)` |
+| Operator-edited sweep (no code deploy) | `sweeps:` on a sequence step |
+| Different sweeps per scenario, bare `pytest` runs | Profile YAML (selected by CLI facet) |
 | Test owns the loop (amortize setup) | `vectors` fixture in the signature |
 | Input / expected pairs from a spec table | Paired values (multi-kwarg or multi-key) |
 | All combinations of N parameters | Stacked decorators / multiple list items |
-| Dense numeric range | `linspace`/`arange`/etc. |
+| Dense numeric range | `linear` / `logarithmic` generator in a step's `sweeps:` |
 
 ---
 
@@ -375,9 +381,8 @@ condition before the inner loop fires off measurements.
    the top decorator (or first list item). They'll change least often
    in the nested loop. Pair with `context.changed("name")` to skip
    redundant setup.
-2. **Generators run at collection time** — `linspace(3.3, 5.5, 1000)`
-   doesn't allocate until pytest collects, and there's no per-iteration
-   cost. If you're generating thousands of points, the overhead is in
+2. **Generators run at collection time** — `{linear: {start: 3.3, stop: 5.5, count: 1000}}`
+   has no per-iteration cost. With thousands of vectors, the overhead is in
    pytest's collection, not the loop.
 3. **Use `vectors` fixture** when per-test pytest setup/teardown is
    the bottleneck — one pytest case with N internal iterations is

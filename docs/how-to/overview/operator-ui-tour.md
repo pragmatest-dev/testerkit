@@ -189,8 +189,7 @@ number, lot, runs, passed, failed, last run.
 
 A flat table inventory of the test directories TesterKit discovered
 under `tests/`. Click a row for the detail view at `/tests/<path>`:
-the test source (read-only) and the colocated sidecar YAML side by
-side, plus a per-file `Launch Test` shortcut. The Launch Test form's
+the test source (read-only), plus a per-file `Launch Test` shortcut. The Launch Test form's
 Test Path dropdown is populated from the same source.
 
 ![Tests](../../_assets/operator-ui/tour/tests.png)
@@ -201,8 +200,8 @@ Test Path dropdown is populated from the same source.
 
 Browse the project's configured profiles. One profile = one
 named bundle of test config (`limits`, `sweeps`, `mocks`,
-`characteristics`, etc.) that overrides each test's sidecar at
-session start. Loaded from `testerkit.yaml: profiles:` and
+`characteristics`, etc.) that overrides each test's own markers at
+session start of a bare `pytest` run. Loaded from `testerkit.yaml: profiles:` and
 `profiles/*.yaml`. Detail view shows the resolved YAML, the
 `extends:` inheritance chain, and a `Launch Test` shortcut that
 pre-fills `?test_profile=<name>`.

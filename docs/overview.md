@@ -108,7 +108,7 @@ testerkit/
 ├── instruments/     # Instrument base classes (Instrument, VisaInstrument) + Mock factory
 ├── matching/        # Capability matching service
 ├── pytest_plugin/   # pytest plugin (fixtures, markers, sweeps, hooks)
-├── execution/       # Test-execution helpers (verify, limits, cascade, sidecar loader, run and session scope, sites)
+├── execution/       # Test-execution helpers (verify, limits, cascade, sequence layering, run and session scope, sites)
 ├── data/            # Parquet schema + backend, event log/store, run store, channel store
 ├── mcp/             # MCP server (19 `testerkit_*` tools)
 ├── api/             # HTTP API (FastAPI)

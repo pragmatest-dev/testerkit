@@ -11,7 +11,7 @@ pin map. It exists so a limit and a pin mapping live once and get referenced
 by name from every test, instead of retyped per test file.
 
 Don't scaffold `parts/` for a one-off bench check — an inline `limit={...}`
-or a sidecar `limits:` entry (`testerkit-tests`) covers that. Reach for a part
+or a sequence `limits:` entry (`testerkit-tests`) covers that. Reach for a part
 spec once several tests share a limit, or a non-developer needs to edit a
 spec value without touching test code.
 

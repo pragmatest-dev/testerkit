@@ -5,7 +5,7 @@
 ## Prerequisites
 
 - [Step 7: Real Instruments](07-real-instruments.md) — station YAML, instrument channels
-- [Step 9: Production Ready](09-production.md) — fixture YAML, pin-to-instrument mapping, sidecar limits
+- [Step 9: Production Ready](09-production.md) — fixture YAML, pin-to-instrument mapping, sequence limits
 
 ## The scenario
 
@@ -104,15 +104,18 @@ def test_vout_within_spec(verify, psu, dmm, context) -> None:
 ```
 
 ```yaml
-# tests/test_dual_rail.yaml — sidecar
-tests:
-  test_vout_within_spec:
+# sequences/dual_rail.yaml
+steps:
+  - name: vout_within_spec
+    test: tests/test_dual_rail.py::test_vout_within_spec
     connections: [vout]
     limits:
       vout: {low: 3.2, high: 3.4, unit: V}
 ```
 
-`context.connections` iterates the connections the sidecar's `connections: [vout]` list resolved for *this site* — see the [`connections` fixture reference](../reference/pytest/fixtures.md#connections-function). The test never names `left`, `right`, a channel, or an index; it just reads `dmm` and `psu` through its own site's wiring. The site-specific channel routing lives entirely in the fixture YAML from the previous section — that's what let the station and test files stay unmodified while the fixture grew from one site to two.
+`testerkit.yaml` sets `default_sequence: dual_rail`, so a bare `pytest` runs this [sequence](../how-to/execution/sequences.md).
+
+`context.connections` iterates the connections the step's `connections: [vout]` list resolved for *this site* — see the [`connections` fixture reference](../reference/pytest/fixtures.md#connections-function). The test never names `left`, `right`, a channel, or an index; it just reads `dmm` and `psu` through its own site's wiring. The site-specific channel routing lives entirely in the fixture YAML from the previous section — that's what let the station and test files stay unmodified while the fixture grew from one site to two.
 
 ## Launching a parallel run
 

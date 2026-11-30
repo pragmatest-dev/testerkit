@@ -103,11 +103,11 @@ TestHarness(
 
 | Argument | Purpose |
 |---|---|
-| `config` | Optional dict with `vectors:` / `limits:` / `mocks:` / `retry:` keys — same shape as the [sidecar YAML](../../reference/pytest/markers.md). This is the integrator's only way to get vector expansion outside pytest. Example: `config={"vectors": [{"vin": 4.75}, {"vin": 5.0}, {"vin": 5.25}], "retry": {"max_retries": 2}}` |
+| `config` | Optional dict with `vectors:` / `limits:` / `mocks:` / `retry:` keys — the same entry shapes as the [pytest markers](../../reference/pytest/markers.md) and a [sequence](../../how-to/execution/sequences.md) step's `limits:` / `mocks:` / `retry:`. This is the integrator's only way to get vector expansion outside pytest. Example: `config={"vectors": [{"vin": 4.75}, {"vin": 5.0}, {"vin": 5.25}], "retry": {"max_retries": 2}}` |
 | `logger` | `RunScope` that owns the event log writes |
 | `step_name` | Name attached to the step records this harness emits; defaults to `"test"` if not passed |
 | `retry` | Explicit `RetryConfig` (overrides `config["retry"]`) |
-| `limits` | Map of measurement name → `MeasurementLimitConfig` (the limit entry, as in a sidecar) or `Limit`; overrides `config["limits"]` |
+| `limits` | Map of measurement name → `MeasurementLimitConfig` (the limit entry, as in a sequence's `limits:`) or `Limit`; overrides `config["limits"]` |
 | `part_context` | Active part spec — enables `verify(name, value)` style limit + traceability resolution |
 | `instruments` | Dict of instrument instances; used by mock-configuration to patch return values |
 | `mock_instruments` | Whether mocks are enabled |
@@ -149,7 +149,7 @@ step = harness.run_all(measure_rail, step_name="output_voltage")
 | `harness.run_all(test_fn, step_name=None)` | `Callable[[Vector], Any] → TestStep` | Opens a step, iterates `harness.vectors`, runs each through `run_with_retry`. Returns the completed step. |
 | `harness.run_with_retry(vector, test_fn)` | `(Vector, Callable[[Vector], Any]) → TestVector` | Runs `test_fn(vector)` inside `run_vector`, retrying up to `retry_config.max_retries` times. Returns the final `TestVector`. |
 | `harness.current_vector` (property) | → `Vector \| None` | The vector currently inside `run_vector`, or `None` when called outside a vector boundary. |
-| `harness.retry_config` (property) | → `RetryConfig` | The active `RetryConfig` (constructor arg, sidecar `retry:`, or the default `max_retries=0, delay=0`). |
+| `harness.retry_config` (property) | → `RetryConfig` | The active `RetryConfig` (constructor arg, `config["retry"]`, or the default `max_retries=0, delay=0`). |
 
 `test_fn` can return a single value (logged under the inferred measurement name) or yield `(name, value)` tuples for multiple measurements per vector. See `harness.measure(...)` below for the per-call form.
 
@@ -174,7 +174,7 @@ Limit resolution order (when `limit=` is not passed):
 3. The active part context's `get_limit(name, **vector_params)` — vector params are passed as condition kwargs so the right `SpecBand` is selected
 4. `None` — measurement recorded as unchecked
 
-Pass a `Limit` object (`from testerkit import Limit`) for explicit limits. The sidecar-style dict shape (`{"low": 3.0, "high": 3.6, "unit": "V"}`) goes in `config["limits"]`, not as the `limit=` kwarg.
+Pass a `Limit` object (`from testerkit import Limit`) for explicit limits. The limit dict shape (`{"low": 3.0, "high": 3.6, "unit": "V"}`) goes in `config["limits"]`, not as the `limit=` kwarg.
 
 ## Steps
 
@@ -271,7 +271,7 @@ harness.measure("output_voltage", float(dmm.measure_dc_voltage()))
 |---|---|---|---|
 | Use when | Recording results only (no vectors/retry/limits/prompts); persistence handled for you | Embedding execution machinery (vectors, retry, limits, prompts, channel writes) in a non-pytest runner | Writing new tests under pytest |
 | Lifecycle | `start_run()` / `run.finish()` | Explicit (`step()`, `run_vector()`) | Implicit (pytest collection + hooks) |
-| Vector expansion | Not supported | Configure via `config["vectors"]` | `@pytest.mark.parametrize` / sidecar `sweeps:` |
+| Vector expansion | Not supported | Configure via `config["vectors"]` | `@pytest.mark.parametrize` / sequence step `sweeps:` |
 | Limit resolution | Inline `low=`/`high=` per measurement | Explicit `limits=` / `part_context=` | Fixture + marker chain (see [TesterKit fixtures](../../reference/pytest/fixtures.md) + [TesterKit markers](../../reference/pytest/markers.md)) |
 | Trace context | Not supported | `harness.context.*` | `context` fixture |
 | Instrument access | Caller-managed | Caller-managed | Auto-fixtures from station YAML |

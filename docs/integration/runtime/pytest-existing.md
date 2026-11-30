@@ -43,7 +43,7 @@ def test_output_voltage(dmm, verify):
     verify("output_voltage", dmm.measure_dc_voltage())
 ```
 
-The `dmm` fixture resolves to a connected DMM driver from your station YAML. The `verify` fixture resolves the limit (sidecar / marker / part spec / inline `limit=`), records the measurement to parquet, and raises `LimitFailure` if it's out of range.
+The `dmm` fixture resolves to a connected DMM driver from your station YAML. The `verify` fixture resolves the limit (sequence step / marker / part spec / inline `limit=`), records the measurement to parquet, and raises `LimitFailure` if it's out of range.
 
 Your existing tests keep running unmodified — pytest treats them as ordinary tests with no fixture dependencies on the TesterKit surface.
 
@@ -81,26 +81,23 @@ data_dir: results              # writes to ./results/ instead of the global pool
 default_station: bench_1
 ```
 
-A minimal sidecar (per-test YAML, optional):
+A minimal [sequence](../../how-to/execution/sequences.md) (optional) lists your existing and new tests as steps, with limits an operator can edit without touching Python:
 
 ```yaml
-# tests/test_voltage.yaml — colocated with the test module
-limits:                        # applied to every test in the file
-  voltage:
-    low: 3.0
-    high: 3.6
-    unit: V
+# sequences/power.yaml
+limits:                        # every step inherits these
+  voltage: {low: 3.0, high: 3.6, unit: V}
 
-tests:
-  test_power_rails:            # per-test overrides nested under tests:
+steps:
+  - name: output_voltage
+    test: tests/test_voltage.py::test_output_voltage
+  - name: power_rails
+    test: tests/test_voltage.py::test_power_rails
     limits:
-      vcc:
-        low: 3.2
-        high: 3.4
-        unit: V
+      vcc: {low: 3.2, high: 3.4, unit: V}
 ```
 
-Top-level keys must be [SidecarConfig fields](../../reference/configuration.md#sidecar-yaml) (`limits`, `sweeps`, `mocks`, `prompts`, `retry`, `connections`, `characteristics`, `tests`, `runner`). A test name at the YAML root fails validation because the model rejects unknown keys.
+Run it with `pytest --sequence power`. Without `--sequence`, pytest runs the tests it collects and the tests' inline markers apply. A mistyped key in the file is a load error that names it; see [Concepts → Sequences](../../concepts/execution/sequences.md).
 
 ## Four ways to mix TesterKit in
 
@@ -306,7 +303,7 @@ Pick what you need. The plugin doesn't force any of it — without YAMLs, you st
 - [TesterKit markers](../../reference/pytest/markers.md) — `testerkit_limits`, `testerkit_sweeps`, `testerkit_mocks`, `testerkit_characteristics`, `testerkit_connections`, `testerkit_retry`, `testerkit_prompts`
 - [pytest-native reference](../../reference/overview/pytest-native.md) — how TesterKit tests use pytest's own collection / fixtures / markers / CLI flags
 - [Writing tests](../../how-to/execution/writing-tests.md) — end-to-end patterns for new TesterKit-flavored tests
-- [Configuration reference](../../reference/configuration.md) — full YAML schemas for `testerkit.yaml`, station, fixture, sidecar, profile
+- [Configuration reference](../../reference/configuration.md) — full YAML schemas for `testerkit.yaml`, station, fixture, sequence, profile
 - [Mock mode](../../how-to/configuration/mock-mode.md) — `--mock-instruments`, `mock_config:`, the mock pipeline
 - [Configuring stations](../../how-to/configuration/configuring-stations.md) — station YAML reference + the `driver:` field
 - [Python client reference](../../reference/runtime/client.md) — full `TesterKitClient` / `RunBuilder` / `StepBuilder` API (Path B above)

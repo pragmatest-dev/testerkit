@@ -78,7 +78,7 @@ which exceptions trigger a retry. Translates to
 pytest-rerunfailures owns the rerun loop. OpenHTF / unittest
 wrappers map to their native retry primitives.
 
-Stage 4 shows the same marker in the sibling sidecar.
+Stage 4 shows the same setting as `retry:` on a sequence step.
 
 ## Why this shape
 

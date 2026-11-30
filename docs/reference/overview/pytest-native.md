@@ -15,10 +15,10 @@ The bundled pytest plugin uses pytest's default collection — no custom file co
 
 What TesterKit adds at collection time:
 
-- A `pytest_collection_modifyitems` hook merges per-test sidecar YAML (`tests/test_<module>.yaml`) into each item's marker set. This expands `testerkit_sweeps` into one pytest case per row exactly as if you had written `@pytest.mark.parametrize` — pytest still owns the case multiplication.
+- With `--sequence <id>` (or `default_sequence` in `testerkit.yaml`), `sequences/<id>.yaml` is collected as one item per step, in file order. Each step's `limits`, `sweeps`, `mocks` and the other step keys become the item's TesterKit markers. `testerkit_sweeps` expands into one pytest case per row exactly as if you had written `@pytest.mark.parametrize` — pytest still owns the case multiplication. See [Sequence configuration](../configuration.md#sequence-yaml) and [How-to → Sequences](../../how-to/execution/sequences.md).
 - Profiles (`--test-profile=<name>`) add `pytest.mark.skip` to items they exclude. The selection is visible in `pytest --collect-only -q`.
 
-The sidecar is recursive: top-level keys apply to every test in the file; `tests: { ClassName: { ... } }` scopes per class; `tests: { ClassName: { tests: { test_method: { ... } } } }` scopes per method. See [Sidecar configuration](../configuration.md#sidecar-yaml).
+With no sequence selected, pytest collects tests as usual and the inline `testerkit_*` markers drive limits and sweeps.
 
 ## Fixtures
 
@@ -128,8 +128,8 @@ A test that runs on a bringup tier with no station YAML and a test that runs on 
 ## See also
 
 - [TesterKit fixtures](../pytest/fixtures.md) — all the fixtures the plugin contributes
-- [TesterKit markers](../pytest/markers.md) — the seven `testerkit_*` markers and their sidecar equivalents
-- [Sidecar configuration](../configuration.md#sidecar-yaml) — sidecar YAML merge semantics
+- [TesterKit markers](../pytest/markers.md) — the eight `testerkit_*` markers and their sequence-step equivalents
+- [Sequence configuration](../configuration.md#sequence-yaml) — sequence file keys and how a step's fields combine
 - [CLI reference](../cli.md) — full flag list, including the non-pytest commands (`testerkit serve`, `testerkit runs`, etc.)
 - [pytest documentation](https://docs.pytest.org/en/stable/) — canonical reference for everything in the "pytest-native" half of this page
 

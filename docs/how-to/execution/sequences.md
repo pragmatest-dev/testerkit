@@ -1,0 +1,284 @@
+# Sequences
+
+A **sequence** is a YAML file that lists the tests a run executes, in order, with the limits, params, sweeps, mocks and retries each one uses. The tests stay plain pytest functions; the file says which ones run and with what. Operators and reviewers change limits and sweeps in the YAML without touching Python.
+
+Each entry in the list is a **step**. The same test can be a step more than once, each time with its own configuration.
+
+For how the layers fit together, read [Concepts → Sequences](../../concepts/execution/sequences.md).
+
+## Write a sequence
+
+A sequence is `sequences/<id>.yaml`. The file name is the id; do not write an `id:` key.
+
+```yaml
+# sequences/buck.yaml
+limits:                                   # every step inherits these
+  v_rail: {low: 3.2, high: 3.4, unit: V}
+
+steps:
+  - name: rail_within_spec
+    test: tests/test_rail.py::test_rail_within_spec
+
+  - name: rail_holds_across_input
+    test: tests/test_rail.py::test_rail_holds_across_input
+    sweeps:
+      - {vin: [3.3, 5.0, 5.5]}
+
+  - name: idle_current
+    test: tests/test_rail.py::test_idle_current
+    limits:
+      i_idle: {low: 0.0, high: 0.1, unit: A}
+```
+
+```python
+# tests/test_rail.py — no TesterKit decorators; the sequence carries the config
+def test_rail_within_spec(verify, psu, dmm):
+    psu.set_voltage(5.0)
+    psu.enable_output()
+    verify("v_rail", dmm.measure_dc_voltage())
+
+
+def test_rail_holds_across_input(verify, psu, dmm, vin: float):
+    psu.set_voltage(vin)
+    psu.enable_output()
+    verify("v_rail", dmm.measure_dc_voltage())
+
+
+def test_idle_current(verify, psu):
+    verify("i_idle", psu.measure_current())
+```
+
+A step has two required keys:
+
+| Key | Meaning |
+|---|---|
+| `name` | The step's name: letters, digits and underscores, starting with a letter or underscore. Unique within the sequence. It is the step's name in the run data and in `-k`. |
+| `test` | The test it runs. `path/to/file.py::function` for a test file in your project, or `package.module::function` for a test in an installed package. The test is a module-level function. |
+
+Two steps can name the same `test:` under different `name:` values, for example one per rail of a board. Each records as its own step.
+
+The rest of a step's keys are optional and use the same vocabulary as the [pytest markers](../../reference/pytest/markers.md): `limits`, `sweeps`, `mocks`, `retry`, `prompts`, `characteristics`, `connections`. The step adds `params`, `roles`, `description` and `auto_answers`. A mistyped key is a load error that names it.
+
+`testerkit validate sequences/buck.yaml` checks the file and prints a preview line for every step that loops:
+
+```
+sequences/buck.yaml OK
+  rail_holds_across_input: vin(3) = 3 vectors, outer: vin
+```
+
+## Run it
+
+```bash
+pytest --sequence buck                    # run sequences/buck.yaml
+pytest                                    # runs default_sequence, when testerkit.yaml sets one
+pytest --no-sequence                      # ignore default_sequence for this run
+```
+
+Set `default_sequence` in `testerkit.yaml` to make a sequence the project's default:
+
+```yaml
+# testerkit.yaml
+default_sequence: buck
+```
+
+The session header names the sequence and why it was chosen:
+
+```
+sequence:  buck   (default_sequence)
+```
+
+`default_sequence` applies only when you give no test paths on the command line. With no `--sequence` and no default, the run is a bare pytest run and the header prints one line listing the available sequences. A single sequence file alone is never picked for you.
+
+`--sequence` takes an id, not a path. An id that matches no file is a startup error that lists the available ids.
+
+### Run part of a sequence
+
+Test paths, `-k` and `-m` narrow a sequence to the steps they match. They filter the sequence; they never add tests it does not list.
+
+```bash
+pytest --sequence buck -k idle            # only steps whose name matches "idle"
+pytest --sequence buck tests/test_rail.py # only steps whose test is in that file
+```
+
+The header adds what narrowed the run (`sequence:  buck   (--sequence, narrowed by -k idle)`). The steps that did not match are recorded as **skipped**, so the run still shows the whole sequence. Run `pytest -rs` to see why each was skipped: the reason (`not selected (narrowed by -k idle)`) appears in pytest's skip output only; it is not stored with the run.
+
+## Limits
+
+`limits:` at the top of the file are the sequence's defaults. A step's `limits:` add to them; a name the step repeats replaces the inherited entry whole.
+
+```yaml
+limits:
+  v_rail: {low: 3.2, high: 3.4, unit: V}
+
+steps:
+  - name: tight_rail
+    test: tests/test_rail.py::test_rail_within_spec
+    limits:
+      v_rail: {low: 3.28, high: 3.32, unit: V}   # replaces the sequence's v_rail for this step
+  - name: recorded_only
+    test: tests/test_rail.py::test_no_load_voltage
+    limits:
+      v_rail: null                               # removes the inherited limit for this step
+```
+
+`name: null` removes an inherited limit. A `verify` on a measurement with no limit raises `MissingLimitError`, unless the active profile sets `verify_requires_limit: false`; with that setting the value is recorded and not judged. A test that only records the value uses `measure`. Every limit form in [Test limits](limits.md) works here, including `characteristic:` limits read from the part. A `{param: ...}` reference is not allowed under `limits:`.
+
+`prompts:` and `auto_answers:` merge the same way.
+
+## Params
+
+A test argument that is not a fixture takes its value from the step's `params:`:
+
+```python
+def test_rail(verify, psu, dmm, vin: float = 5.0, load: float = 0.0, temp: float = 25.0):
+    ...
+```
+
+```yaml
+  - name: rail_light_load
+    test: tests/test_rail.py::test_rail
+    params: {vin: 3.3, load: 0.1}
+```
+
+- A name the test has no argument for is a load error listing the arguments it does have.
+- If the test gives the argument a default, the value must be the same kind (number, string, boolean); a mismatch is a load error naming both.
+- The values are recorded as the step's vector inputs.
+- A name in `params:` cannot also be a key in the same step's `sweeps:`: it is a constant or a loop.
+
+`@pytest.mark.testerkit_params(vin=3.3)` on the test gives the same constants from code; a step's `params:` win over it.
+
+### Sequence params
+
+`params:` at the top of the file declares the sequence's **interface**: the names, with their defaults, that the sequence exposes. A step uses one with `{param: name}`:
+
+```yaml
+params:
+  vin_max: 5.5
+
+steps:
+  - name: rail_high_line
+    test: tests/test_rail.py::test_rail
+    params: {vin: {param: vin_max}}
+```
+
+A sequence param is not handed to every test by name; only a step that writes `{param: name}` receives it. A `{param: name}` for a name the sequence does not declare is a load error that lists the declared names. A declared param no step uses is a warning. `testerkit sequence list` shows each sequence as its interface, for example `buck(vin_max=5.5)`.
+
+## Sweeps
+
+A step's `sweeps:` is a list of layers, the same shape as `@pytest.mark.testerkit_sweeps`. The step runs once per vector.
+
+```yaml
+    sweeps:
+      - {temp: [25, 85]}                      # outer layer
+      - {vin: [3.3, 5.0, 5.5]}                # inner layer
+```
+
+- Keys in one layer step together and must be the same length.
+- Separate layers multiply; the first layer is the outermost loop.
+- A key in two layers of one step is a load error.
+- Every sweep key must be an argument of the test, unless the test takes the [`vectors` fixture](vector-expansion.md); then one test run walks all the vectors. A key the test does not take is a load error.
+
+See [Test vectors and sweeps](vector-expansion.md) for the full semantics.
+
+### Generators
+
+Instead of a list, a sweep dimension can be a generator with named arguments:
+
+```yaml
+    sweeps:
+      - {vin: {linear: {start: 3.0, stop: 5.0, step: 0.5}}}      # 3.0, 3.5, ... 5.0
+      - {load: {linear: {start: 0, stop: 1, count: 5}}}          # 0, 0.25, ... 1
+      - {freq: {logarithmic: {start: 10, stop: 10000, count: 4}}}  # 10, 100, 1000, 10000
+      - {cycle: {repeat: {value: 1, count: 3}}}                  # 1, 1, 1
+```
+
+| Generator | Arguments | Result |
+|---|---|---|
+| `linear` | `start`, `stop`, and one of `step` or `count` | Evenly spaced; both ends included; goes down when `stop` is below `start` |
+| `logarithmic` | `start`, `stop`, `count` | Log-spaced real values (not exponents); both greater than 0; both ends included |
+| `repeat` | `value`, `count` | `value` repeated `count` times |
+
+A `linear` step that does not land on `stop` is a load error that suggests a step or count that does. The old names (`linspace`, `arange`, `logspace`, `geomspace`, `range`) and range strings were removed; each errors with its replacement.
+
+An argument can be a `{param: name}`, and a whole sweep dimension can be one: `{vin: {param: vin_list}}`.
+
+### Looping the whole sequence
+
+`sweeps:` at the top of the file loops the **whole sequence**: every step runs once per row, in file order, then the next row.
+
+```yaml
+params:
+  temp: 25                                  # the loop key must be declared
+
+sweeps:
+  - {temp: [25, 85]}
+
+steps:
+  - name: rail_a
+    test: tests/test_rail.py::test_rail
+    params: {temp: {param: temp}}           # the loop value reaches a test only this way
+```
+
+A loop key must be declared under `params:`. A loop value reaches a test only through `{param: name}`. The loop appears in the run data as a sequence-level step with one vector per row, and each step records the row's values as inputs.
+
+## Roles
+
+A test that asks for the `psu` fixture gets the station's `psu` instrument. `roles:` points a name the test uses at a different instrument role of the station:
+
+```yaml
+  - name: aux_rail
+    test: tests/test_rail.py::test_rail
+    roles: {psu: psu_aux}                   # this step's `psu` is the station's `psu_aux`
+```
+
+The target must be a role of the active station; one that is not is a load error listing the station's roles. The test must use the name, as an argument or as a string such as `instrument("psu")`.
+
+## Mocks and retries
+
+`mocks:` and `retry:` take the same shapes as the markers; see [Mock mode](../configuration/mock-mode.md) and [`testerkit_retry`](../../reference/pytest/markers.md#testerkit_retry).
+
+```yaml
+  - name: ovp_path
+    test: tests/test_rail.py::test_ovp_path
+    mocks:
+      - {target: dmm.measure_dc_voltage, return_value: 4.5}
+  - name: intermittent_glitch
+    test: tests/test_rail.py::test_intermittent_glitch
+    retry: {max_retries: 2, delay: 0.05}
+```
+
+A step that states `sweeps`, `mocks`, `retry`, `characteristics` or `connections` uses its own value and ignores the test's own marker for that field. A step that does not state the field leaves the test's marker in force. At the top of the file only `mocks` and `retry` act as defaults for the steps (`sweeps` there loop the whole sequence; `characteristics` and `connections` are step keys only). For `limits` and `prompts` the layers merge by name as described above.
+
+## Fixtures
+
+A step whose `test:` is a file path sees the fixtures defined in that test file and in the `conftest.py` files from the project root down to the file's folder. A step whose `test:` is `package.module::function` sees the fixtures from the project's root `conftest.py` and from plugins, not the module's own.
+
+## Inspect sequences
+
+```bash
+testerkit sequence list                   # every sequence with its interface
+testerkit sequence show buck              # params and steps, with each step's description
+testerkit validate sequences/buck.yaml    # check the file; prints the vector preview
+```
+
+`description:` on a step is shown by `sequence show`. The MCP tools list, get and save sequences like any other definition (`sequence` type).
+
+## Errors you can expect
+
+Every sequence mistake is a load error that names the file, the field and the fix; nothing runs. The common ones:
+
+| Mistake | Message points to |
+|---|---|
+| `id:` on a step | use `name:` |
+| `gate:`, `expect:`, `confirm:`, `aliases:` | what replaced the key |
+| A `test:` that does not resolve | the accepted `path.py::function` and `package.module::function` forms |
+| `{param: x}` with no declared `x` | the declared names |
+| A `params:` or sweep name the test has no argument for | the test's arguments |
+| Two steps with one `name:` | give each a different `name:` |
+
+## Where next
+
+- [Concepts → Sequences](../../concepts/execution/sequences.md) — how a step's configuration is layered
+- [Test limits](limits.md) — every limit form a step's `limits:` accepts
+- [Test vectors and sweeps](vector-expansion.md) — layers, pairing and the `vectors` fixture
+- [Reference → Configuration](../../reference/configuration.md) — the sequence file's keys

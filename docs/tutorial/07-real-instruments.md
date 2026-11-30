@@ -85,22 +85,26 @@ When `--mock-instruments` is set:
 
 ## Per-Test Mock Values
 
-For tests that need specific mock values, add a `mocks:` block to the sidecar. The sidecar sits next to the test file and takes its name (`tests/test_power.py` reads `tests/test_power.yaml`). Entries under `limits:` are keyed by the measurement name you pass to `verify`, not by the test name:
+For tests that need specific mock values, add a `mocks:` block to the step in your [sequence](../how-to/execution/sequences.md). Entries under `limits:` are keyed by the measurement name you pass to `verify`, not by the test name:
 
 ```yaml
-# tests/test_power.yaml
-mocks:
-  - {target: dmm.measure_dc_voltage, return_value: 3.31}
-  - {target: psu.measure_current, return_value: 0.5}
+# sequences/power.yaml
 limits:
   output_voltage: {low: 3.2, high: 3.4, unit: V}
+
+steps:
+  - name: output_voltage
+    test: tests/test_power.py::test_output_voltage
+    mocks:
+      - {target: dmm.measure_dc_voltage, return_value: 3.31}
+      - {target: psu.measure_current, return_value: 0.5}
 ```
 
 ## Mock Value Priority
 
 When running with `--mock-instruments`, a mock value is taken from the first of these that's set:
 
-1. **`mocks:` in the sidecar** (or the `testerkit_mocks` marker inline) — Per-test mock values
+1. **`mocks:` on a sequence step** (or the `testerkit_mocks` marker inline) — Per-test mock values
 2. **Station `mock_config`** — Default for this instrument
 3. **`None`** — If nothing else is configured
 
@@ -258,7 +262,7 @@ instruments:
       measure_voltage: 5.0
 ```
 
-**tests/test_power.yaml** (sidecar):
+**sequences/power.yaml:**
 ```yaml
 limits:
   output_voltage:
@@ -266,9 +270,13 @@ limits:
     high: 3.465
     nominal: 3.3
     unit: V
-mocks:
-  - target: dmm.measure_dc_voltage
-    return_value: 3.31
+
+steps:
+  - name: output_voltage
+    test: tests/test_power.py::test_output_voltage
+    mocks:
+      - target: dmm.measure_dc_voltage
+        return_value: 3.31
 ```
 
 **tests/test_power.py:**
@@ -287,12 +295,12 @@ def test_output_voltage(psu, dmm, verify):
 
 **Run with hardware:**
 ```bash
-pytest tests/ --station=bench_1 --uut-serial=SN12345
+pytest --sequence power --station=bench_1 --uut-serial=SN12345
 ```
 
 **Run with mocks:**
 ```bash
-pytest tests/ --station=bench_1 --mock-instruments --uut-serial=SIM001
+pytest --sequence power --station=bench_1 --mock-instruments --uut-serial=SIM001
 ```
 
 ## What You Learned
@@ -300,7 +308,7 @@ pytest tests/ --station=bench_1 --mock-instruments --uut-serial=SIM001
 - Station configuration with instruments and `mock_config`
 - Instrument role fixtures from station config (e.g. `psu`, `dmm`)
 - `--mock-instruments` flag for hardware-free testing
-- Per-test mock values with `mocks` in the sidecar YAML
+- Per-test mock values with `mocks` on a sequence step
 - VISA address formats
 
 ## Continue

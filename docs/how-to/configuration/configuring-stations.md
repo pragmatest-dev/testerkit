@@ -140,7 +140,7 @@ instruments:
 pytest tests/ --station=stations/bench_1.yaml --mock-instruments --uut-serial=SIM001
 ```
 
-The `--mock-instruments` flag uses mock instruments instead of real hardware. Mock values come from `mock_config` in the station, or can be overridden per-test in the sidecar YAML next to your test file (`tests/test_*.yaml`).
+The `--mock-instruments` flag uses mock instruments instead of real hardware. Mock values come from `mock_config` in the station, or can be overridden per step with `mocks:` in a [sequence](../execution/sequences.md) (see [Mock mode](mock-mode.md)).
 
 ## Variants with `base:`
 

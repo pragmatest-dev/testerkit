@@ -27,6 +27,7 @@ data_dir: data                    # optional — runs/, events/, channels/ subtr
 default_station: bench_1          # optional — used when no --station and no hostname match; a name with no file is an error
 default_fixture: power_board_fix  # optional — fallback when no --fixture and no profile binds one
 default_profile: production       # optional — fallback when no --test-profile
+default_sequence: buck            # optional — sequences/<id>.yaml run when no --sequence and no test paths are given (--no-sequence turns it off for one run)
 mock_instruments: false           # optional — global mock toggle (CLI: --mock-instruments)
 
 profiles:                         # optional — named ProfileConfig blocks (see below)
@@ -258,67 +259,129 @@ characteristics:                      # dict[name, PartCharacteristic]
 
 See [tutorial/06-specifications.md](../tutorial/06-specifications.md) for the workflow and [how-to/spec-driven-testing.md](../how-to/execution/spec-driven-testing.md) for spec-driven verify.
 
-## Sidecar — `tests/test_<name>.yaml` {#sidecar-yaml}
+## Sequence — `sequences/<id>.yaml` {#sequence-yaml}
 
-Co-located with each test module. Validated by [`SidecarConfig`](data/models.md#model-sidecarconfig). Top-level shape is the same as a `TestEntry`, plus a recursive `tests:` tree for per-class / per-method overrides.
+An ordered list of test steps with their own limits, params and sweeps, plus defaults for every step. The file name is the id; an `id:` key is a load error. Validated by `SequenceConfig` (top level) and `SequenceStep` (each entry of `steps:`). Both reject unknown keys. For writing and running one, see [How-to → Sequences](../how-to/execution/sequences.md); for how the layers combine, see [Concepts → Sequences](../concepts/execution/sequences.md).
 
 ```yaml
-# tests/test_power.yaml — sibling to tests/test_power.py
-limits:                               # dict[measurement_name, MeasurementLimitConfig]
-  output_voltage: {low: 3.2, high: 3.4, unit: V}
-  ripple_mv:    {high: 50, unit: mV, characteristic: ripple_spec}
+# sequences/buck.yaml
+params:                               # the sequence's interface: names and defaults
+  vin_max: 5.5
 
-sweeps:                               # list[SweepEntry] — vector cross-products
-  - {vin: [4.5, 5.0, 5.5], load: [0.1, 0.5, 1.0]}
+sweeps:                               # loops the WHOLE sequence, one pass per row
+  - {temp: [25, 85]}                  # keys must be declared under params:
 
-mocks:                                # list[MockEntry] — override a driver method per entry
-  - target: psu.set_voltage
-    return_value: null
-  - target: dmm.measure_dc_voltage
-    return_value: 3.31
+limits:                               # dict[measurement_name, MeasurementLimitConfig | null]
+  v_rail: {low: 3.2, high: 3.4, unit: V}
 
-characteristics: [rail_3v3_output]    # bind tests to part characteristics
+retry: {max_retries: 1, delay: 0.5}   # RetryConfig
+prompts: {}                           # dict[name, PromptConfig | null]
+mocks: []                             # list[MockEntry]
+auto_answers: {}                      # dict
 
-connections: ["vout_measure"]         # constrain to a subset of fixture connections
-
-retry:                                # RetryConfig
-  max_retries: 2                      # not "max_attempts"
-  delay: 1.0                          # seconds; not "delay_seconds"
-  "on": [AssertionError, TimeoutError]  # quote the key: an unquoted on: is read as a boolean and the load fails; omitted = retry on any failure
-
-prompts:                              # dict[id, PromptConfig]
-  confirm_uut_seated:
-    message: "Confirm UUT is seated correctly"
-    prompt_type: confirm
-
-runner: {}                            # opaque per-runner config
-
-tests:                                # recursive — keyed by pytest node-id segment
-  TestRails:                          # class-level entry — overrides apply to its methods
+steps:
+  - name: rail_high_line              # required; letters, digits, underscores; unique
+    test: tests/test_rail.py::test_rail   # required; path.py::function or package.module::function
+    description: Rail at high line    # shown by `testerkit sequence show`
+    params: {vin: {param: vin_max}}   # constants for the test's own arguments
+    sweeps:                           # list[SweepEntry]; first layer is the outermost loop
+      - {load: {linear: {start: 0, stop: 1, count: 5}}}
     limits:
-      output_voltage: {low: 3.25, high: 3.35, unit: V}
-    tests:                            # per-method entries live under another `tests:` key
-      test_rail_under_load:           # most specific
-        sweeps:
-          - {load: [0.1, 1.0, 2.0]}
+      v_rail: {low: 3.28, high: 3.32, unit: V}
+    mocks:
+      - {target: dmm.measure_dc_voltage, return_value: 3.31}
+    retry:
+      max_retries: 2                  # not "max_attempts"
+      delay: 1.0                      # seconds; not "delay_seconds"
+      "on": [AssertionError, TimeoutError]  # quote the key: an unquoted on: is read as a boolean and the load fails; omitted = retry on any failure
+    prompts:
+      confirm_uut_seated:
+        message: "Confirm UUT is seated correctly"
+        prompt_type: confirm
+    characteristics: [rail_3v3_output]    # bind the test to part characteristics
+    connections: [vout_measure]           # constrain to a subset of fixture connections
+    roles: {psu: psu_aux}                 # this step's `psu` is the station's `psu_aux`
+    auto_answers: {confirm_uut_seated: true}
 ```
 
-- `limits:` value shape: see [`MeasurementLimitConfig`](data/models.md#model-measurementlimitconfig). Supports direct `{low, high, nominal, unit}`, characteristic-driven `{characteristic, tolerance_pct}`, conditional `{bands: [...]}`, and `callable:`, each with an optional `guardband_pct` — see [how-to/limits.md](../how-to/execution/limits.md).
-- `sweeps:` value shape is a list of dicts; each dict maps param name → list of values. Multiple dicts in the list compose as axes (cross-product).
-- `retry:` field names are `max_retries` and `delay`, not `max_attempts` / `delay_seconds`. Write the third key as `"on":` — YAML reads a bare `on:` as the boolean `true`, and the sidecar then fails to load with `Keys should be strings`. Each entry in `on` is a regex matched against `"<ExceptionClassName>: <message>"`; see [markers](pytest/markers.md).
+Top-level keys of `SequenceConfig`:
 
-Resolution order for any field (least → most specific):
+| Key | Meaning |
+|---|---|
+| `params` | The sequence's interface: names with default values. A step receives one only through `{param: name}`. |
+| `sweeps` | Loops the whole sequence, one pass per row. Every key must be declared under `params:`. |
+| `limits`, `prompts` | Defaults for every step; merge by name with the step's own. |
+| `retry`, `mocks` | Defaults for every step; a step that states the field replaces the default whole. |
+| `auto_answers` | Default prompt answers for every step; merge by name. |
+| `marks` | Plugin marks for every step; see [Escape hatches](#escape-hatches). |
+| `steps` | The ordered list of steps. |
 
-1. Inline `@pytest.mark.<name>(...)` decorator on the test's class
-2. Inline `@pytest.mark.<name>(...)` decorator on the method
-3. Sidecar file-level (top-level entry, applies to every test in the module)
-4. Sidecar class-branch (`tests.<ClassName>`)
-5. Sidecar per-test leaf (`tests.<ClassName>.tests.<method_name>`)
-6. Profile chain (parent-first, last-wins) injected as markers at collection time
+Keys of `SequenceStep`:
 
-Sidecar entries override inline decorators because sidecar-derived markers are applied to test items *after* the inline ones, and the resolver walks markers in insertion order with last-wins.
+| Key | Meaning |
+|---|---|
+| `name` | Required. Letters, digits and underscores, starting with a letter or underscore; unique in the sequence. |
+| `test` | Required. `path/to/file.py::function` or `package.module::function`. |
+| `description` | Free text, shown by `testerkit sequence show`. |
+| `params` | Constants for the test's own non-fixture arguments. A value may be `{param: name}`. A name here cannot also be a key in the step's `sweeps:`. |
+| `sweeps` | List of layers. Keys in one layer step together; layers multiply; a key in two layers is a load error. A value is a list, `{param: name}`, or a generator: `linear` (`start`, `stop`, and `step` or `count`), `logarithmic` (`start`, `stop`, `count`; real values, both above 0), `repeat` (`value`, `count`). |
+| `limits` | See [`MeasurementLimitConfig`](data/models.md#model-measurementlimitconfig). Supports direct `{low, high, nominal, unit}`, characteristic-driven `{characteristic, tolerance_pct}`, conditional `{bands: [...]}`, and `callable:`, each with an optional `guardband_pct` — see [how-to/limits.md](../how-to/execution/limits.md). `name: null` removes an inherited limit. A `{param: ...}` is a load error here. |
+| `mocks` | List of `MockEntry`: `target:` plus the keyword arguments of `unittest.mock.patch.object`. |
+| `retry` | `max_retries`, `delay`, `on`. Each entry in `on` is a regex matched against `"<ExceptionClassName>: <message>"`; see [markers](pytest/markers.md#testerkit_retry). |
+| `prompts` | `dict[name, PromptConfig]`. `name: null` removes an inherited prompt. |
+| `characteristics` | List of part characteristic ids the test binds to. |
+| `connections` | A list of fixture-connection names, or a mapping of instrument to channels. |
+| `roles` | `{role_the_test_uses: station_role}`. The target must be a role of the active station. |
+| `auto_answers` | Answers to the step's prompts, by prompt name. |
 
-CLI flags compose with this chain rather than overriding it wholesale. For example `--mock-instruments` overrides `ProjectConfig.mock_instruments`; `-k` / `-m` compose with `runner.keyword` / `runner.markexpr`.
+A key that was removed or renamed (`id`, `gate`, `expect`, `confirm`, `aliases`, `runner`) is a load error that names its replacement.
+
+### Selecting a sequence
+
+`pytest --sequence <id>` runs `sequences/<id>.yaml`; the argument is an id, not a path. `default_sequence: <id>` in `testerkit.yaml` runs that sequence when the command line gives no test paths. `pytest --no-sequence` ignores `default_sequence` for one run. With neither, the run is a bare pytest run. Test paths, `-k` and `-m` narrow the sequence to the steps they match; the steps left out are recorded as skipped.
+
+```yaml
+# testerkit.yaml
+default_sequence: buck
+```
+
+### How a step's fields combine
+
+Lowest first: the test's own markers, the sequence's top-level values, the step.
+
+| Field | Combination |
+|---|---|
+| `limits`, `prompts`, `params`, `auto_answers` | Merge by name. A repeated name replaces the entry whole; `name: null` removes it. |
+| `sweeps`, `mocks`, `retry`, `characteristics`, `connections`, `roles` | A step that states the field uses its own value and replaces the test's own marker for it whole. A step that does not state it leaves the test's own marker in force. |
+
+The sequence's `sweeps:` and `params:` are not defaults for steps; see the table above.
+
+### Escape hatches {#escape-hatches}
+
+`marks:` on a step or at the top of the sequence attaches plugin marks that have no key of their own, such as `timeout` from `pytest-timeout`. It is a list of single-key mappings; the key is the mark name and the value is its argument.
+
+```yaml
+marks:
+  - timeout: 600            # every step
+
+steps:
+  - name: soak
+    test: tests/test_rail.py::test_soak
+    marks:
+      - timeout: 3600       # replaces the sequence's marks for this step
+```
+
+A step that states `marks:` replaces the sequence's `marks:` whole. Three entries are load errors:
+
+| Entry | Error points to |
+|---|---|
+| `testerkit_<name>` (any TesterKit mark) | the real key: `<name>:` |
+| `parametrize` | `sweeps:` |
+| `usefixtures` | put `@pytest.mark.usefixtures(...)` on the test, or use an autouse fixture in `conftest.py` |
+
+In a bare pytest run (no sequence), the inline `@pytest.mark.<name>(...)` decorators on the test's class and method apply, then the profile chain (parent-first, last-wins) injected as markers at collection time. See [Markers → Where markers live](pytest/markers.md#where-markers-live).
+
+CLI flags compose with these layers rather than overriding them wholesale. For example `--mock-instruments` overrides `ProjectConfig.mock_instruments`; `-k` / `-m` compose with `runner.keyword` / `runner.markexpr`.
 
 See [pytest-native.md](overview/pytest-native.md) for pytest node IDs and [reference/markers.md](pytest/markers.md) for the full marker surface.
 
@@ -454,15 +517,6 @@ project = load_project(Path("testerkit.yaml"))
 station = load_station(Path("stations/bench_1.yaml"))
 ```
 
-The sidecar loader is separate, because the sidecar is keyed by the **test module file** (`tests/test_power.py`), not the YAML file directly. It derives the matching YAML by swapping `.py` → `.yaml`:
-
-```python
-from pathlib import Path
-from testerkit.execution.sidecar import load_sidecar
-
-sidecar = load_sidecar(Path("tests/test_power.py"))   # reads tests/test_power.yaml
-```
-
 Every loader raises with the offending field path on type / shape errors and a clear message on semantic problems (unknown SpecBand `when:` keys, namespace overlap, mutually-exclusive fields). See [models.md](data/models.md) for the full model surface, [api.md](runtime/api.md) for the JSON / MCP entry points.
 
 ## See also
@@ -470,11 +524,13 @@ Every loader raises with the offending field path on type / shape errors and a c
 - [Models](data/models.md) — every Pydantic model with field tables
 - [Catalog schema](catalog/schema.md) — full `InstrumentDefinition` reference
 - [Catalog cookbook](catalog/cookbook.md) — recipes per datasheet shape
+- [Sequences (how-to)](../how-to/execution/sequences.md) — write, run and narrow a sequence
+- [Sequences (concepts)](../concepts/execution/sequences.md) — how a step's configuration is layered
 - [Profiles (how-to)](../how-to/execution/profiles.md) — workflow for the `profiles:` block
 - [Limits (how-to)](../how-to/execution/limits.md) — `MeasurementLimitConfig` shapes
 - [Spec-driven testing (how-to)](../how-to/execution/spec-driven-testing.md) — characteristic-driven limits
 - [Multi-UUT testing (how-to)](../how-to/execution/multi-uut-testing.md) — fixture `sites:` workflow
-- [Mock mode (how-to)](../how-to/configuration/mock-mode.md) — station `mock_config:` and sidecar `mocks:`
+- [Mock mode (how-to)](../how-to/configuration/mock-mode.md) — station `mock_config:` and sequence `mocks:`
 - [Pytest-native (reference)](overview/pytest-native.md) — node IDs, marker surface
 - [TesterKit markers (reference)](pytest/markers.md) — every marker with payload shape
 - [Fixtures (concept)](../concepts/configuration/fixtures.md) — design rationale for fixtures

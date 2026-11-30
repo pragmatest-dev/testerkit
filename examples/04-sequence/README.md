@@ -1,17 +1,17 @@
-# Stage 4 — Sidecar config
+# Stage 4 — Sequence
 
-Test config moved out of Python into a sibling YAML file. Same
-vocabulary as pytest decorators — minus the `testerkit_` prefix. The
-sidecar mirrors pytest's node-id structure: file-level marker fields
-(`limits`, `sweeps`, …) plus a recursive `tests:` tree where classes
-are branches and functions are leaves.
+Test config moved out of Python into a sequence file,
+`sequences/rail.yaml`. Same vocabulary as the pytest markers of stage 3
+(`limits`, `sweeps`, `retry`) with no `testerkit_` prefix, written as
+fields of a step.
 
 ## Diff from stage 3
 
 - Deleted every `@pytest.mark.*` decorator from `test_rail.py`
 - Deleted `import pytest` (not needed anymore)
-- Added `tests/test_rail.yaml` as a sibling sidecar
-- Grouped two idle-state tests under a `TestIdle` class
+- Added `sequences/rail.yaml`
+- Added `default_sequence: rail` to `testerkit.yaml`, so a bare `pytest`
+  runs the sequence
 
 ## Run it
 
@@ -20,47 +20,55 @@ cd examples/04-sequence
 uv run pytest -v
 ```
 
-## Why sidecars
+The session header names the sequence and why it was chosen:
+`sequence:  rail   (default_sequence)`. `uv run pytest --sequence rail`
+selects it explicitly; `--no-sequence` runs the test files bare.
 
-Limits and vectors are **configuration**. Keeping them in YAML
-separates *what a test does* (Python) from *what values it runs with
-or checks against* (YAML). Ops teams can tune limits without
-touching code. Reviewers can read a one-file diff for a tolerance
-change without scanning test logic.
-
-## Sidecar structure
-
-File-level marker fields plus a recursive `tests:` tree. Each entry
-under `tests:` is a function (leaf — just marker fields) or a class
-(branch — marker fields plus its own nested `tests:`). Reserved
-keys at every level are `runner:` (opaque per-runner config) and
-`tests:` (nested tree); everything else is a TesterKit marker name.
+## The sequence file
 
 ```yaml
-limits:                           # file-wide: applies to every test
-  v_rail: ...
+limits:                                   # sequence-level: every step inherits
+  v_rail: {low: 3.2, high: 3.4, unit: V}
 
-tests:
-  test_rail_holds_across_input:   # module-level test (leaf)
+steps:
+  - name: rail_holds_across_input
+    test: tests/test_rail.py::test_rail_holds_across_input
     sweeps:
-      - {vin: [...]}
+      - {vin: [3.3, 5.0, 5.5]}            # one vector per vin
 
-  TestIdle:                       # class branch
-    limits:                       # class-wide: applies to every TestIdle method
-      i_idle: ...
-    tests:
-      test_idle_current:          # nested method (leaf)
-        limits:
-          i_idle: ...              # tightens just this method
+  - name: intermittent_glitch
+    test: tests/test_rail.py::test_intermittent_glitch
+    retry: {max_retries: 2, delay: 0.05}
+
+  - name: idle_current
+    test: tests/test_rail.py::test_idle_current
+    limits:                               # adds i_idle to the inherited v_rail
+      i_idle: {low: 0.0, high: 0.1, unit: A}
 ```
 
-## Classes as sequences
+- `limits:` at the top applies to every step. A step's own `limits:` add
+  to them; a name the step repeats replaces the inherited entry.
+- `sweeps:` on a step is the same list of layers as
+  `@pytest.mark.testerkit_sweeps`. The test takes `vin` as an argument.
+- `retry:` on a step is the YAML form of `testerkit_retry`.
+- `test:` is `path/file.py::function`. The same test can be a step twice
+  under different `name:` values.
 
-`TestIdle` is a regular pytest class. The methods share setup and a
-class-scoped `limits` entry. Think of a class as "this group of
-checks always runs together." Pytest fixture scoping, xunit-style
-setup/teardown, and `sweeps` parametric sweeps all work as they
-normally do.
+Limits and vectors are **configuration**. Keeping them in YAML separates
+*what a test does* (Python) from *what values it runs with or checks
+against* (YAML). Ops teams can tune limits without touching code, and
+reviewers read a one-file diff for a tolerance change.
+
+`testerkit validate sequences/rail.yaml` checks the file and prints a
+vector preview for each step that loops.
+
+## Classes and sequences
+
+A pytest test class is a group of checks that run together, written in
+Python. A sequence file is the same idea written in YAML, so an operator
+can edit or reorder the list without a code change. See
+[Concepts → Sequences](../../docs/concepts/execution/sequences.md) and
+[How-to → Sequences](../../docs/how-to/execution/sequences.md).
 
 ## The gap this stage leaves
 

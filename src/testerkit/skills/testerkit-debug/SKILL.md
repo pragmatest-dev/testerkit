@@ -40,7 +40,7 @@ printing. For the UI: `/results/<run_id>` (finished) or `/live/<run_id>`
 
 `testerkit show` prints the value and outcome, not the limit's origin. The
 limit is resolved from the innermost layer that owns it: inline
-`limit={...}` on the call, then a `<test>.yaml` sidecar, then a part spec
+`limit={...}` on the call, then the sequence step's `limits:` (when run with `--sequence`), then a part spec
 `characteristic:`, then a profile override — see `testerkit-tests` (usage)
 and `testerkit-parts` (spec lookup) for the resolution order.
 

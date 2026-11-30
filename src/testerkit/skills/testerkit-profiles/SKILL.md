@@ -9,11 +9,11 @@ A **profile** is a named set of session-level overrides, selected by a
 facet flag at run time. Reach for one only when the request is a
 **recurring lab condition** ("production", "characterization on
 tps54302") — not a one-off knob (use a CLI flag) and not a permanent
-change (edit the sidecar or the test).
+change (edit the test's inline markers, or the sequence file; see `testerkit-tests`).
 
 ## 1. Write the profile
 
-`profiles/<name>.yaml` — same field vocabulary as a sidecar (`limits`,
+`profiles/<name>.yaml` — same field vocabulary as the test markers (`limits`,
 `sweeps`, `mocks`, `characteristics`, `connections`, `retry`, `prompts`; see
 `testerkit-tests`), plus profile-only `description` / `facets` / `extends`:
 
@@ -103,11 +103,12 @@ with a warning. The station itself is still chosen by `--station`, hostname,
 Merge order, least → most specific, last-wins per field:
 
 ```
-sidecar (file → class → leaf) → profile (root → class → leaf) → CLI flags
+inline markers → profile (root → class → leaf) → CLI flags
 ```
 
-A profile always overrides the sidecar for the same field — it's the
-top of the stack, not a peer. See `testerkit-mocks` for the same rule
+A profile always overrides the inline markers for the same field — it's the
+top of the stack, not a peer. Profile `tests:` apply to bare pytest runs; they
+do not apply to the steps of a sequence yet. See `testerkit-mocks` for the same rule
 applied to `mocks:`.
 
 ## Run it, then validate
@@ -135,6 +136,6 @@ Read the docs:
 ```bash
 testerkit docs show how-to/execution/profiles
 ```
-Sibling skills: `testerkit-tests` (sidecar layer, verb choice), `testerkit-mocks`
+Sibling skills: `testerkit-tests` (inline limits, sequences, verb choice), `testerkit-mocks`
 (per-test mock cascade), `testerkit-stations` (station definitions), `testerkit-sites`
 (multi-site execution).

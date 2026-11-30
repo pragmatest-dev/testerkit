@@ -51,7 +51,7 @@ In outline: parse the datasheet into characteristics + pins → save a part spec
 via `testerkit_project(action="save", type="part", ...)` → recommend catalog
 instruments via `testerkit_match` (falling back to generic instruments or the
 scaffold path below if the catalog has no match) → build a station → generate
-the test file plus its sidecar YAML. Characteristic and limit shapes match what
+the test file plus, when operators need to edit values, a sequence YAML. Characteristic and limit shapes match what
 `testerkit-parts` and `testerkit-tests` describe — this pipeline is how those artifacts
 get their first draft from a datasheet instead of from scratch.
 

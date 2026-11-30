@@ -29,13 +29,13 @@ The verbs you write into test bodies. Most tests need `verify` and nothing else 
 
 ### `verify` — function
 
-Callable: `verify(name, value, limit=None, characteristic=None)`. Records the measurement row (value, units, limits, traceability), resolves a limit from the active chain (sidecar / inline marker / part spec), stamps `measurement_outcome`, and **raises `AssertionError`** when the value is out of range.
+Callable: `verify(name, value, limit=None, characteristic=None)`. Records the measurement row (value, units, limits, traceability), resolves a limit from the active chain (sequence step / inline marker / part spec), stamps `measurement_outcome`, and **raises `AssertionError`** when the value is out of range.
 
 `limit=` accepts either a `Limit` model or a dict literal — `verify` coerces dicts via `Limit.model_validate(...)`.
 
 ```python
 def test_rail(dmm, verify):
-    verify("output_voltage", dmm.measure_dc_voltage())            # limit resolves from sidecar/marker
+    verify("output_voltage", dmm.measure_dc_voltage())            # limit resolves from step/marker
 
 def test_rail_inline(dmm, verify):
     verify("vout", dmm.measure_dc_voltage(),
@@ -284,7 +284,7 @@ Two fixtures that drive the test body's iteration shape, not just expose data. `
 
 ### `vectors` — function
 
-Taking `vectors` in the test signature switches collection to **self-loop mode**: the function-level vector sources (`@pytest.mark.parametrize`, function-level `testerkit_sweeps`, sidecar `sweeps:`, profile overrides) are consolidated into one matrix at collection time, and the test runs as a single pytest case. (Class- or module-level `testerkit_sweeps` still fan out as separate pytest cases — one per outer condition — each running the consolidated inner matrix.) The test body iterates the matrix itself:
+Taking `vectors` in the test signature switches collection to **self-loop mode**: the function-level vector sources (`@pytest.mark.parametrize`, function-level `testerkit_sweeps`, a sequence step's `sweeps:`, profile overrides) are consolidated into one matrix at collection time, and the test runs as a single pytest case. (Class- or module-level `testerkit_sweeps` still fan out as separate pytest cases — one per outer condition — each running the consolidated inner matrix.) The test body iterates the matrix itself:
 
 ```python
 def test_sweep(vectors, psu, dmm, measure):
@@ -336,7 +336,7 @@ These names are not hard-coded — they come from your station YAML at session s
 
 ## See also
 
-- [TesterKit markers](markers.md) — the seven `@pytest.mark.testerkit_*` decorators and their sidecar equivalents
+- [TesterKit markers](markers.md) — the eight `@pytest.mark.testerkit_*` decorators and their sequence-step equivalents
 - [pytest-native reference](../overview/pytest-native.md) — how the bundled plugin uses pytest's own collection / fixtures / markers
 - [Models](../data/models.md) — `Limit`, `MeasurementLimitConfig`, `StationDefinition`, `FixtureDefinition` field shapes
 - [Test vectors & sweeps](../../how-to/execution/vector-expansion.md) — `testerkit_sweeps`, `parametrize`, and the `vectors` self-loop fixture

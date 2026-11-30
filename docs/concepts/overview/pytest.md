@@ -1,6 +1,6 @@
 # pytest as the primary runner
 
-TesterKit is a hardware test platform; the bundled pytest plugin is its primary runner integration. OpenHTF and the LabVIEW / TestStand results API are the alternatives — see [Integrations](../../integration/). Tests under the pytest path are **plain pytest** — no decorator, no base class. The plugin contributes a set of [fixtures](../../reference/pytest/fixtures.md) (`context`, `verify`, `measure` are the three a test hits every time), [seven markers](../../reference/pytest/markers.md), and a [sidecar YAML](../../reference/configuration.md); everything else is stock pytest.
+TesterKit is a hardware test platform; the bundled pytest plugin is its primary runner integration. OpenHTF and the LabVIEW / TestStand results API are the alternatives — see [Integrations](../../integration/). Tests under the pytest path are **plain pytest** — no decorator, no base class. The plugin contributes a set of [fixtures](../../reference/pytest/fixtures.md) (`context`, `verify`, `measure` are the three a test hits every time), [seven markers](../../reference/pytest/markers.md), and the [sequence YAML](../execution/sequences.md); everything else is stock pytest.
 
 The choice carries the rest of the pytest ecosystem with it. The sections below cover what pytest already gives you, what TesterKit adds on top, and why that split helps when an AI assistant writes the tests.
 
@@ -32,9 +32,9 @@ Plain pytest collection — no proprietary IDE, no test DSL. Runs with the `pyte
 | Measurement/event persistence     | `measure(name, v, ...)` → parquet, traceable  |
 | Part-spec-driven limits + pins | `verify(name, v)` resolves from part YAML     |
 | Vector parameters + change detect | `context.get_param(k)`, `context.changed(k)`         |
-| Operator-editable sweeps          | Sidecar `test_<module>.yaml` `sweeps:` overrides     |
+| Operator-editable sweeps          | [Sequence](../execution/sequences.md) `sweeps:` per step |
 | Instrument role fixtures          | Station config → `dmm`, `psu`, `scope` auto-fixtures |
-| Mock mode                         | `--mock-instruments`, sidecar `mocks:`, `pytest-mock` |
+| Mock mode                         | `--mock-instruments`, sequence `mocks:`, `pytest-mock` |
 | Session flags                     | `--station`, `--uut-part-number`, `--operator`, `--uut-serial`, `--test-phase` |
 | Per-test-imposed limits           | `@pytest.mark.testerkit_limits(name={...})`             |
 

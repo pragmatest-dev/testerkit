@@ -2056,22 +2056,34 @@ erDiagram
     }
 
     %% ============================================
-    %% TEST CONFIGURATION — sidecar YAML next to test files
+    %% TEST CONFIGURATION — sequences/<id>.yaml
     %% ============================================
-    %% Tests are code-driven (pytest classes/functions in tests/test_*.py).
-    %% A sidecar YAML co-located with each test file carries vectors,
-    %% limits, mocks, retry, prompts as a recursive tests: tree.
+    %% Tests are code-driven (pytest functions in tests/test_*.py).
+    %% A sequence file lists steps; each step runs one test with its own
+    %% limits, params, sweeps, mocks, retry, prompts.
 
-    SidecarConfig {
-        limits dict
+    SequenceConfig {
+        params dict
         sweeps list
-        mocks list
-        characteristics list
-        connections any
+        limits dict
         retry RetryConfig
         prompts dict
-        runner opaque
-        tests dict
+        mocks list
+        steps list
+    }
+
+    SequenceStep {
+        name string
+        test string
+        limits dict
+        params dict
+        sweeps list
+        mocks list
+        retry RetryConfig
+        prompts dict
+        characteristics list
+        connections any
+        roles dict
     }
 
     TestEntry {
@@ -2235,13 +2247,13 @@ erDiagram
     FixtureConnection }o--o| Pin : "connects"
     FixtureConnection }o--|| StationInstrumentConfig : "routes to"
 
-    %% Test configuration (sidecar YAML)
-    SidecarConfig ||--o{ TestEntry : "tests:"
-    SidecarConfig ||--o{ SweepEntry : "sweeps:"
-    SidecarConfig ||--o{ MockEntry : "mocks:"
-    SidecarConfig ||--o{ Limit : "limits:"
-    SidecarConfig ||--o{ PromptConfig : "prompts:"
-    SidecarConfig }o--o| RetryConfig : "retry:"
+    %% Test configuration (sequence YAML)
+    SequenceConfig ||--o{ SequenceStep : "steps:"
+    SequenceStep ||--o{ SweepEntry : "sweeps:"
+    SequenceStep ||--o{ MockEntry : "mocks:"
+    SequenceStep ||--o{ Limit : "limits:"
+    SequenceStep ||--o{ PromptConfig : "prompts:"
+    SequenceStep }o--o| RetryConfig : "retry:"
     Limit }o--o| PartCharacteristic : "from"
 
     %% Test execution results

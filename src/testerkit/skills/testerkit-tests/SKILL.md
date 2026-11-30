@@ -79,6 +79,11 @@ Climb only as far as the request needs — stop at the lowest rung that works:
 | 1 | `test(psu, dmm)` + `--mock-instruments` | mock fixtures (`testerkit init --tier bringup`) or a station → `testerkit-stations`, `testerkit-mocks` |
 | 2 | `verify("v", x)` (limit from spec) | a part spec + `@pytest.mark.testerkit_limits(v={"characteristic": "v"})` → `testerkit-parts` |
 | 3 | `--test-profile` / `--test-phase` | profiles → `testerkit-profiles` |
+| 4 | `pytest --sequence <id>` | a sequence `sequences/<id>.yaml`: when an operator or a second product needs to change limits/sweeps without code |
+
+A sequence lists the tests a run executes as steps; each step carries its own
+`limits`, `sweeps`, `params`, `mocks`, `retry`, `prompts`. The tests stay plain
+pytest functions. Depth: `testerkit docs show how-to/execution/sequences`.
 
 ## 4. Limits & guardbands (accuracy matters)
 
@@ -86,11 +91,15 @@ A **part-spec characteristic** is the documented datasheet spec. A **test limit*
 usually *tighter*, set with a guardband. Emit the guardband form — never a hardcoded
 band that silently detaches from the spec:
 
-```yaml
+```python
 # test limit = the datasheet nominal, tightened by 5%
-# This block goes in the test's sidecar YAML (tests/test_<name>.yaml); the same
-# dict also works inline:
-#   @pytest.mark.testerkit_limits(rail_voltage={"characteristic": "rail_voltage", "guardband_pct": 5.0})
+@pytest.mark.testerkit_limits(rail_voltage={"characteristic": "rail_voltage", "guardband_pct": 5.0})
+def test_rail(verify, dmm): ...
+```
+
+The same entry goes under `limits:` in a sequence (top of the file or on a step):
+
+```yaml
 limits:
   rail_voltage: {characteristic: rail_voltage, guardband_pct: 5}
 ```
@@ -115,6 +124,8 @@ def test_line_reg(verify, vin): ...
 
 or `@pytest.mark.testerkit_sweeps([{"vin": [4.5, 5.0, 5.5]}])`. Inner looping (the `vectors`
 fixture inside the body) is an optimization for expensive setup — teach outer first.
+Operator-editable sweeps go in a sequence step: `sweeps: [{vin: [4.5, 5.0, 5.5]}]`
+(see `how-to/execution/sequences`).
 
 ## 6. Run it, then validate
 
@@ -139,6 +150,7 @@ Read the docs:
 testerkit docs show concepts/overview/tiers
 testerkit docs show how-to/execution/writing-tests
 testerkit docs show how-to/execution/limits
+testerkit docs show how-to/execution/sequences
 testerkit docs show how-to/execution/spec-driven-testing
 testerkit docs show how-to/execution/test-context
 ```

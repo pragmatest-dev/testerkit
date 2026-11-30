@@ -15,7 +15,7 @@ measurement_name:
   characteristic: "..."    # delegate to a part-spec characteristic
 ```
 
-This shape is what a marker, a sidecar `limits:` entry, or a profile accepts. A limit needs at least one policy field that tells `verify` what to check. The flat-scalar shape above (`low` / `high` / `nominal` / `characteristic`) is the common case; the [Condition-indexed bands](#condition-indexed-bands) section below covers the `bands:` shape. To set a window, state a `nominal` and add `tolerance_pct` or `tolerance_abs` (percent or absolute): `{nominal: 3.3, tolerance_pct: 5}` judges 3.135 to 3.465. To take the nominal from the part spec instead, leave `nominal` out and add the tolerance alongside a `characteristic:`, either the entry's own or the test's single characteristic in scope. A tolerance with neither a `nominal` nor a characteristic fails when a part is loaded. `low` / `high` and a tolerance are two ways to write one window, so an entry states one of them.
+This shape is what a marker, a `limits:` entry in a [sequence](sequences.md), or a profile accepts. A limit needs at least one policy field that tells `verify` what to check. The flat-scalar shape above (`low` / `high` / `nominal` / `characteristic`) is the common case; the [Condition-indexed bands](#condition-indexed-bands) section below covers the `bands:` shape. To set a window, state a `nominal` and add `tolerance_pct` or `tolerance_abs` (percent or absolute): `{nominal: 3.3, tolerance_pct: 5}` judges 3.135 to 3.465. To take the nominal from the part spec instead, leave `nominal` out and add the tolerance alongside a `characteristic:`, either the entry's own or the test's single characteristic in scope. A tolerance with neither a `nominal` nor a characteristic fails when a part is loaded. `low` / `high` and a tolerance are two ways to write one window, so an entry states one of them.
 
 The explicit `limit=` argument takes a narrower shape; see [Explicit `limit=` kwarg](#explicit-limit-kwarg).
 
@@ -40,11 +40,11 @@ The explicit `limit=` argument takes a narrower shape; see [Explicit `limit=` kw
 `verify` and `measure` look up the limit the same way, and both stamp the resolved limit on the row. If you pass `limit=` explicitly, it's used as-is and nothing else is checked. Otherwise the lookup tries, in order, and the **first match wins**:
 
 1. **Explicit `limit=`** — `verify("v", val, limit={"low": ..., "high": ..., "unit": "V"})` (dict literal or `Limit(...)`).
-2. **Active limits for `name`** — merged from the marker / sidecar / profile cascade (precedence below).
+2. **Active limits for `name`** — merged from the marker / sequence / profile cascade (precedence below).
 3. **Part spec** — if nothing matched and a part is selected, an unmatched `name` falls back to the part-spec characteristic of the same name, read at the active vector's values. If that characteristic is condition-indexed (its bands use `when:`) and no band holds those values, the step errors with a `ConfigError` naming the characteristic and the values; it is never silently unchecked. A `name` that is not a characteristic of the part gets no limit from this step (see [Spec-driven testing](spec-driven-testing.md#condition-indexed-example-when-accuracy-varies-with-operating-point)).
 4. **None** — characterization mode: `measure` records the value with `outcome = DONE` and no limit; `verify` raises `MissingLimitError`. To let `verify` record without a limit, set `verify_requires_limit: false` in the active profile.
 
-**Cascade precedence** (weakest → strongest, last to set a key wins): inline class marker → inline method marker → sidecar file → sidecar class → sidecar per-test → profile chain. So a sidecar entry overrides an inline decorator, and a profile overrides both.
+**Cascade precedence** (weakest → strongest, last to set a key wins): inline class marker → inline method marker → sequence `limits:` → step `limits:`. So a sequence entry overrides an inline decorator, and a step entry overrides the sequence's. A profile's `limits:` apply to bare `pytest` runs, on top of the inline markers; they do not apply to sequence steps.
 
 ## Marker form
 
@@ -74,29 +74,35 @@ class TestPowerBoard:
     def test_normal(self, measure, dmm): ...     # uses class-level
 ```
 
-## Sidecar YAML form
+## Sequence YAML form
 
 ```yaml
-# tests/test_power_board.yaml
-limits:
+# sequences/power_board.yaml
+limits:                                           # every step inherits these
   output_voltage:  {low: 3.135, high: 3.465, unit: V}
   efficiency:      {characteristic: efficiency}   # part-spec delegation
   startup_current: {high: 50, comparator: LE, unit: mA}
+
+steps:
+  - name: rails
+    test: tests/test_power_board.py::test_rails
+  - name: tight_rails
+    test: tests/test_power_board.py::test_rails
+    limits:
+      output_voltage: {low: 3.234, high: 3.366, unit: V}   # replaces the sequence's entry for this step
+      startup_current: null                                 # removes it for this step
 ```
 
-The same `limits:` field works at class-branch scope
-(`tests.<Cls>.limits:`) and per-test scope (`tests.<name>.limits:`
-or nested `tests.<Cls>.tests.<method>.limits:`). Per-test overrides
-class overrides file-level, key-by-key.
+`limits:` at the top of the file are defaults for every step; a step's `limits:` merge by name, a repeated name replaces the entry whole, and `name: null` removes it. See [How-to → Sequences](sequences.md#limits).
 
-Sidecar is the preferred home for operator-edited limits — non-developers can tune without touching Python.
+A sequence is the preferred home for operator-edited limits — non-developers can tune without touching Python.
 
 ## Condition-indexed bands
 
 When a single measurement needs different limits under different conditions, add a `bands:` list inside the limit dict. Each band carries a `when:` mapping plus its own limit fields. At measurement time the band whose `when:` holds for the active conditions wins, and that band is resolved on its own: the fields next to `bands:` are not merged into it, except the four a band inherits (see below).
 
 ```yaml
-# test_power_board.yaml
+# sequences/power_board.yaml (the sequence's top-level limits:)
 limits:
   output_voltage:
     unit: V                               # inherited by the bands; low/high below are the fallback
@@ -178,11 +184,11 @@ A limit without `bands:` is the flat scalar shape (`output_voltage: {low: 3.2, h
 measure("v", val, limit={"low": 3.2, "high": 3.4, "unit": "V"})
 ```
 
-Same shape works on `verify(name, value, limit={...})`. The dict is validated as a `Limit`: it takes `low`, `high`, `nominal`, `unit`, `comparator`, `spec_ref`, and `characteristic`. `unit` is required. Here `characteristic` only labels the row; it does not look up the part spec. Part-spec derivation, `bands`, and `tolerance_*` are not accepted here; use a marker, sidecar, or profile for those. An explicit limit is used as given, so `comparator` works here exactly as in the table below. Need the model object for type-checking or as a shared constant? Import from the top-level package: `from testerkit import Limit`.
+Same shape works on `verify(name, value, limit={...})`. The dict is validated as a `Limit`: it takes `low`, `high`, `nominal`, `unit`, `comparator`, `spec_ref`, and `characteristic`. `unit` is required. Here `characteristic` only labels the row; it does not look up the part spec. Part-spec derivation, `bands`, and `tolerance_*` are not accepted here; use a marker, a sequence, or a profile for those. An explicit limit is used as given, so `comparator` works here exactly as in the table below. Need the model object for type-checking or as a shared constant? Import from the top-level package: `from testerkit import Limit`.
 
 ## Part-spec delegation (`characteristic:`)
 
-`characteristic: "<char_name>"` looks up the characteristic on the active part and takes its limits and unit from the part spec. Without a `comparator:` the derived limit is a `GELE` range; a one-sided comparator (see [One-sided limits](#one-sided-limits)) takes the spec value as its bound. Works in markers and sidecar:
+`characteristic: "<char_name>"` looks up the characteristic on the active part and takes its limits and unit from the part spec. Without a `comparator:` the derived limit is a `GELE` range; a one-sided comparator (see [One-sided limits](#one-sided-limits)) takes the spec value as its bound. Works in markers and sequences:
 
 ```python
 # part selected via --uut-part-number, or the only file in parts/
@@ -213,7 +219,7 @@ Use this when the part YAML is the source of truth and tests are thin wrappers.
 
 ### One-sided limits
 
-`comparator:` applies to limits with direct `low` / `high` / `nominal` values, in markers, sidecar, profile, and `limit=` alike. `LT` / `LE` take only `high`; `GT` / `GE` take only `low`:
+`comparator:` applies to limits with direct `low` / `high` / `nominal` values, in markers, sequences, profile, and `limit=` alike. `LT` / `LE` take only `high`; `GT` / `GE` take only `low`:
 
 ```yaml
 limits:
@@ -253,7 +259,7 @@ limits:
   output_voltage: {low: 1, high: 3, guardband_pct: 50}   # judged as 1.5 .. 2.5
 ```
 
-There is no run-wide guardband option. A profile that wants a different margin names the limit again with the margin it wants; a profile's entry replaces the marker's or sidecar's whole.
+There is no run-wide guardband option. A profile that wants a different margin names the limit again with the margin it wants; a profile's entry replaces the marker's or sequence's whole.
 
 ## Callable limits
 
@@ -265,7 +271,7 @@ limits:
   ripple:         {callable: "Limit(high=ctx.get_param('vin') * 0.01, unit='V')"}
 ```
 
-It works from a marker, a sidecar or a profile, in pytest tests and with `TestHarness` alike. Inline expressions run as Python: use them only in config you wrote.
+It works from a marker, a sequence or a profile, in pytest tests and with `TestHarness` alike. Inline expressions run as Python: use them only in config you wrote.
 
 ## Characterization mode (no limits)
 
@@ -279,7 +285,7 @@ Values show up in the parquet output for post-hoc analysis.
 
 ### `MissingLimitError` — why `verify` won't fall through to "unchecked"
 
-`verify` is judgment-bearing — calling it with no resolvable limit raises `MissingLimitError` rather than silently recording the value. The error lists the ways to supply one: pass `limit=`, configure a limit through `@pytest.mark.testerkit_limits` / sidecar / profile / part spec, or set `verify_requires_limit: false` on the active profile.
+`verify` is judgment-bearing — calling it with no resolvable limit raises `MissingLimitError` rather than silently recording the value. The error lists the ways to supply one: pass `limit=`, configure a limit through `@pytest.mark.testerkit_limits` / sequence / profile / part spec, or set `verify_requires_limit: false` on the active profile.
 
 If you genuinely want to record without judging, use `measure(name, value)` instead — it records the value with `outcome = DONE` and never raises on missing limits. The two methods divide cleanly: `verify` if a pass/fail decision belongs on the row, `measure` if not.
 
@@ -287,9 +293,9 @@ If you genuinely want to record without judging, use `measure(name, value)` inst
 
 1. **Prefer `verify(name, v)`** when a part spec exists — limits, UUT pin, and `spec_ref` all flow automatically
 2. **Use `characteristic:`** to delegate to part-spec characteristics instead of duplicating values
-3. **Keep operator-tuned values in a sidecar `limits:` field** so non-developers can edit them
+3. **Keep operator-tuned values in a sequence's `limits:`** so non-developers can edit them
 4. **Match names** — the first argument to `verify` / `measure` must match the limit key
-5. **Never hardcode** — no `assert 3.0 <= v <= 3.6` in test bodies; use `limits` (sidecar / profile) or `@pytest.mark.testerkit_limits` (inline) or the part spec
+5. **Never hardcode** — no `assert 3.0 <= v <= 3.6` in test bodies; use `limits` (sequence / profile) or `@pytest.mark.testerkit_limits` (inline) or the part spec
 
 
 ## See also

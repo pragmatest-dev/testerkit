@@ -14,7 +14,8 @@ my_project/
 │   └── power_board.yaml         # Part specification
 ├── tests/
 │   ├── test_power.py            # Test code (pytest functions or classes)
-│   └── test_power.yaml          # Sidecar — limits, sweeps, mocks for test_power.py
+├── sequences/
+│   └── power.yaml               # Sequence — limits, sweeps, mocks per step
 └── pyproject.toml
 ```
 
@@ -130,13 +131,17 @@ characteristics:
 
 ## Deriving Limits from Specs
 
-A sidecar limit can pull its bounds straight from the part spec. Set `characteristic:` on the limit and TesterKit reads that characteristic's value and accuracy from the part spec — at the operating condition in play — and turns it into `low`/`high`:
+A limit in a [sequence](../how-to/execution/sequences.md) can pull its bounds straight from the part spec. Set `characteristic:` on the limit and TesterKit reads that characteristic's value and accuracy from the part spec — at the operating condition in play — and turns it into `low`/`high`:
 
 ```yaml
-# tests/test_power.yaml
+# sequences/power.yaml
 limits:
   output_voltage:
     characteristic: output_voltage    # pull value + accuracy from the part spec
+
+steps:
+  - name: output_voltage
+    test: tests/test_power.py::test_output_voltage
 ```
 
 With the spec above (`3.3 V ± 5%`) that resolves to `low: 3.135`, `high: 3.465` automatically. Change the spec and every test that references it follows — no hand-computed numbers to keep in sync.
@@ -168,7 +173,7 @@ Production: 3.1515V to 3.4485V
 Guardband lives on the limit. Add `guardband_pct:` to a limit and the resolved window tightens by that percentage (half of it off each end of a two-sided window):
 
 ```yaml
-# tests/test_power.yaml
+# sequences/power.yaml (limits: block)
 limits:
   output_voltage:
     characteristic: output_voltage    # spec band 3.135 .. 3.465
@@ -204,16 +209,20 @@ characteristics:
 
 A `when:` value is a single value (as above), a list of values, or a bound `{low, high, comparator, unit}` such as `temperature: {low: 0, high: 50, comparator: GELT, unit: degC}`. The names (`temperature`, `load`) are shipped dimensions; a name of your own works as written, and one that is close to a shipped name loads with a warning that names it. Sweep values for a known dimension are read in its standard unit. Bands may overlap only when one lies wholly inside the other, and the innermost band wins; see [Parts](../concepts/configuration/parts.md#specifications-with-conditions).
 
-Sweep these conditions from the sidecar and bind the limit to the characteristic — TesterKit picks the `SpecBand` whose `when:` matches each vector:
+Sweep these conditions from the step and bind the limit to the characteristic — TesterKit picks the `SpecBand` whose `when:` matches each vector:
 
 ```yaml
-# tests/test_power.yaml
-sweeps:
-  - temperature: [25, 85]
-  - load: [0.5]
+# sequences/power.yaml
 limits:
   output_voltage:
     characteristic: output_voltage    # ±5% at 25 °C, ±7% at 85 °C — picked per vector
+
+steps:
+  - name: output_voltage
+    test: tests/test_power.py::test_output_voltage
+    sweeps:
+      - temperature: [25, 85]
+      - load: [0.5]
 ```
 
 A vector no band covers is an error, never a missing limit. Sweeping `temperature: [25, 60]` against the two bands above, the 25 °C vector passes and the 60 °C vector stops with:
@@ -230,14 +239,14 @@ def test_output_voltage(dmm, verify, temperature, load):
     verify("output_voltage", dmm.measure_dc_voltage())
 ```
 
-## Why Separate Spec from Sidecar?
+## Why Separate Spec from Sequence?
 
-| Spec (parts/*.yaml) | Sidecar (tests/test_*.yaml) |
+| Spec (parts/*.yaml) | Sequence (sequences/*.yaml) |
 |-------|--------|
-| What the part SHOULD do | How this test file exercises it |
+| What the part SHOULD do | Which tests run and how they exercise it |
 | From datasheet/requirements | Test-specific parameters |
 | Rarely changes | May change per environment |
-| Shared across test files | Co-located with one test file |
+| Shared across sequences | One sequence per test flow |
 
 ## Complete Example
 
@@ -273,14 +282,18 @@ characteristics:
         accuracy: {pct_reading: 5}
 ```
 
-**tests/test_power.yaml** (sidecar):
+**sequences/power.yaml:**
 ```yaml
 limits:
   output_voltage:
     characteristic: output_voltage
-mocks:
-  - target: dmm.measure_dc_voltage
-    return_value: 3.31
+
+steps:
+  - name: output_voltage
+    test: tests/test_power.py::test_output_voltage
+    mocks:
+      - target: dmm.measure_dc_voltage
+        return_value: 3.31
 ```
 
 **tests/test_power.py:**
@@ -293,7 +306,7 @@ def test_output_voltage(dmm, verify):
 ## Traceability Chain
 
 ```
-Datasheet → Spec → Test Requirement → Sidecar Limits → Test Code → Measurement
+Datasheet → Spec → Test Requirement → Sequence Limits → Test Code → Measurement
      ↓          ↓           ↓                ↓             ↓           ↓
   3.3V±5%   conditions   limit          low/high      verify     3.31V PASS
 ```

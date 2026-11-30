@@ -61,6 +61,10 @@ or a non-tty session rather than falling back to auto-confirm. It is not
 part of the `testerkit_prompts`/`required_inputs` path; don't reach for it in
 new tests.
 
+When a run uses a sequence (`pytest --sequence <id>`), the same entries go under
+`prompts:` at the top of `sequences/<id>.yaml` or on a step, so an operator can
+edit the wording without code (`testerkit docs show how-to/execution/sequences`).
+
 Depth: `testerkit docs show how-to/execution/operator-prompts` — the three
 prompt types, marker-scope rules, and message-wording guidance in full.
 Hung/timed-out prompts in CI are a `testerkit-debug` triage case

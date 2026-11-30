@@ -202,14 +202,14 @@ testerkit_project(action="read", path="template:test", project=project)
 
 **Entity types depend on the action:**
 
-- `list` / `get` accept: `station`, `part`, `fixture`, `instrument`, `asset`, `run`
-- `save` accepts: `station`, `part`, `fixture`, `instrument`, `asset`, `test`
+- `list` / `get` accept: `station`, `part`, `sequence`, `fixture`, `instrument`, `asset`, `run`
+- `save` accepts: `station`, `part`, `sequence`, `fixture`, `instrument`, `asset`, `test`
 
 `test` is save-only; `run` is read-only. `project` is not a type — it's the path argument every other call passes.
 
 #### Saving test code with `action="save", type="test"`
 
-When `type="test"`, the tool writes a **Python file** under `<project_root>/tests/`. The `id` is treated as the path, and if it doesn't end in `.py` the tool appends `.py`. So this tool cannot write the colocated sidecar (`tests/test_<module>.yaml`) — it would force a `.py` extension. Write the sidecar YAML directly to disk with your AI client's filesystem tool, not via `testerkit_project`.
+When `type="test"`, the tool writes a **Python file** under `<project_root>/tests/`. The `id` is treated as the path, and if it doesn't end in `.py` the tool appends `.py`. Test configuration (limits, sweeps, mocks) goes in a [sequence](../execution/sequences.md) saved with `type="sequence"`; the `id` is the file name under `sequences/`, and the content is validated against the sequence schema on save.
 
 ### `testerkit_run`
 
@@ -276,7 +276,7 @@ Then hand the agent the datasheet. See [Datasheet → tests](../catalog/datashee
 - [TesterKit fixtures](../../reference/pytest/fixtures.md) — `context`, `verify`, `measure`, and every other fixture this page references
 - [outcomes](../../concepts/execution/outcomes.md) — what each `run_outcome` / `step_outcome` / `measurement_outcome` value means
 - [capabilities](../../concepts/configuration/capabilities.md) — characteristics, SpecBand, the matching model
-- [limits](../execution/limits.md) — the full limit-resolution chain (sidecar / marker / part spec / inline)
+- [limits](../execution/limits.md) — the full limit-resolution chain (sequence step / marker / part spec / inline)
 - [vector-expansion](../execution/vector-expansion.md) — `sweeps:` shape (cross-product vs zipped), range expanders
 - [spec-driven-testing](../execution/spec-driven-testing.md) — `testerkit_characteristics` + part-spec workflow
 - [mock-mode](../configuration/mock-mode.md) — `--mock-instruments`, `mock_config:`, the substitution pipeline

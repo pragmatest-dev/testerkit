@@ -1,8 +1,8 @@
 # Stage 5 — Part YAML drives spec-aware limits
 
 The part is a first-class artifact: characteristics declare each
-parameter's nominal value once (`rail_3v3 = 3.3 V`), and sidecar
-limits reference the characteristic plus a tolerance. The resolver
+parameter's nominal value once (`rail_3v3 = 3.3 V`), and the
+sequence's step limits reference the characteristic plus a tolerance. The resolver
 reads the band from the part at measurement time.
 
 The bench is still the conftest from stages 2-4. This chapter shows
@@ -14,8 +14,10 @@ fixture YAML, no connection iteration. Stage 6 introduces those.
 
 - Added `parts/buck_3v3.yaml` — characteristics (`rail_3v3`,
   `input_voltage`, `idle_current`) + the UUT pin map.
-- Replaced raw `low: / high:` limits in the sidecar with
+- Replaced raw `low: / high:` limits in `sequences/rail.yaml` with
   `characteristic: rail_3v3, tolerance_pct: 2`.
+- One step, `rail_inline_marker`, states no limits, so the test's own
+  `testerkit_limits` marker (also a `characteristic` limit) applies.
 - Same `conftest.py` from stages 2-4 — `psu` / `dmm` fixtures are
   still hand-written and mocked under `--mock-instruments`.
 

@@ -1,6 +1,27 @@
 # Writing Tests
 
-TesterKit tests are **plain pytest** — pytest classes or loose module-level functions that consume a few TesterKit-provided fixtures. For everything that isn't TesterKit-specific (fixtures, conftest, CLI, markers, the basics of parametrize for vanilla projects), refer to the official pytest docs at <https://docs.pytest.org/>.
+```python
+# tests/test_rail.py — no TesterKit decorators
+def test_rail_within_spec(verify, psu, dmm):
+    psu.set_voltage(5.0)
+    psu.enable_output()
+    verify("v_rail", dmm.measure_dc_voltage())
+```
+
+```yaml
+# sequences/buck.yaml — the limits, params and sweeps live here
+steps:
+  - name: rail_within_spec
+    test: tests/test_rail.py::test_rail_within_spec
+    limits:
+      v_rail: {low: 3.2, high: 3.4, unit: V}
+```
+
+```bash
+pytest --sequence buck
+```
+
+TesterKit tests are **plain pytest** — pytest classes or loose module-level functions that consume a few TesterKit-provided fixtures. The test says what to do; a [sequence](sequences.md) says which tests run and with which limits, params and sweeps. The same settings can also be written on the test as inline markers (below), which is what a bare `pytest` run uses. For everything that isn't TesterKit-specific (fixtures, conftest, CLI, markers, the basics of parametrize for vanilla projects), refer to the official pytest docs at <https://docs.pytest.org/>.
 
 ## `verify` vs `measure` — pick one
 
@@ -11,7 +32,7 @@ Both produce identical rows on PASS. They differ only on FAIL:
 
 Rule of thumb: _would a fail here stop the line?_ → `verify`. Else → `measure`.
 
-`verify` also raises `MissingLimitError` when no limit can be resolved for the measurement — markers, sidecar, profile, and part spec are all checked, and an empty result is a config bug rather than an "unchecked" path. Switch to `measure` if you intentionally want to record a value without judging it.
+`verify` also raises `MissingLimitError` when no limit can be resolved for the measurement — markers, the sequence step, profile, and part spec are all checked, and an empty result is a config bug rather than an "unchecked" path. Switch to `measure` if you intentionally want to record a value without judging it.
 
 ## The core per-test fixtures
 
@@ -37,7 +58,7 @@ class TestPowerUp:
 
 ## Test classes are sequences
 
-A pytest test class is a hardware-test **sequence** — a named, ordered group of methods that run together. Each class run logs its own step start/end events, with the methods nested under it. The worst result wins: a failed measurement fails its test, which fails the class, which fails the run.
+A pytest test class is a hardware-test **sequence** written in code — a named, ordered group of methods that run together. Each class run logs its own step start/end events, with the methods nested under it. The worst result wins: a failed measurement fails its test, which fails the class, which fails the run. The YAML form of the same idea is a sequence file; see [Concepts → Sequences](../../concepts/execution/sequences.md) for how the two relate.
 
 It's the sequence you'd write by hand: `for each voltage: warmup → load test → cooldown`.
 
@@ -89,19 +110,20 @@ def test_rails(temp, vin, context, verify, psu, chamber, dmm): ...
 def test_rails(vin, expected, ...): ...
 ```
 
-The same shape works in YAML — operator-editable, no code change:
+The same shape works on a sequence step — operator-editable, no code change:
 
 ```yaml
-# test_rails.yaml
-tests:
-  test_rails:
+# sequences/buck.yaml
+steps:
+  - name: rails
+    test: tests/test_rails.py::test_rails
     sweeps:
       - {temp: [25, 85]}                # outer
       - {vin: [4.5, 5.0, 5.5]}          # inner
 ```
 
 See the [Test Vectors guide](vector-expansion.md) for the full
-shape, generators (`linspace`, `arange`, …), and the loop-ordering
+shape, generators (`linear`, `logarithmic`, `repeat`), and the loop-ordering
 note for migrating projects from `@pytest.mark.parametrize`.
 
 ### Skip expensive reconfiguration with `context.changed()`
@@ -129,7 +151,7 @@ def test_rails(temp, vin, load, context, psu, chamber, uut_load, dmm, verify):
 Sometimes you want to own the iteration yourself: amortize an expensive
 per-test setup, stream samples into one measurement, or skip interior
 rows conditionally. Ask for the ``vectors`` fixture in your signature
-and TesterKit consolidates every source (inline + sidecar + profile) into
+and TesterKit consolidates every source (inline marker, sequence step, profile) into
 one matrix. The test executes as **one** pytest case; you iterate the
 matrix inside:
 
@@ -147,11 +169,10 @@ and row stamping behave the same as in parametrized mode.
 ## Limits
 
 When `measure(name, value)` is called without `limit=`, resolution
-walks the marker merge cascade (see *Merge cascade* below) looking for
-the closest `testerkit_limits` entry by measurement name, falling back to:
+looks for a limit by measurement name through the layers (the test's inline markers, then the sequence, then the step; see [Concepts → Sequences](../../concepts/execution/sequences.md)), falling back to:
 
 1. Explicit limit — `measure("v", val, limit={"low": ..., "high": ..., "unit": "V"})` (dict literal or `Limit(...)` both work)
-2. Any `testerkit_limits` marker (inline decorator, sidecar, profile) whose
+2. Any limit from the active layers (inline `testerkit_limits` marker, sequence step, profile) whose
    key matches `name`
 3. Part spec via `characteristic: "<name>"` delegation
 4. None — unchecked, recorded anyway (characterization mode)
@@ -178,11 +199,11 @@ def test_rails(context, verify, measure, dmm):
 | `testerkit_prompts(message=...)`      | Pause for manual operator setup before, during, or after a test |
 | `testerkit_retry(max_retries=N)`     | Retry on transient failure (N retries beyond original; translates to `flaky` for pytest) |
 
-Markers can be authored three ways and all merge into the same cascade:
+Marker fields can be authored three ways:
 
 1. Inline Python — `@pytest.mark.testerkit_limits(...)` on the method/class
-2. Sidecar YAML — marker fields at file / class / per-test scope
-3. Profile YAML — marker fields in a profile under `profiles/*.yaml`
+2. Sequence YAML — the same fields as keys on a step (or sequence-wide defaults) in `sequences/<id>.yaml`; see [How-to → Sequences](sequences.md)
+3. Profile YAML — marker fields in a profile under `profiles/*.yaml`, applied to bare `pytest` runs
 
 For pytest's own markers and ecosystem plugins:
 
@@ -209,43 +230,36 @@ only part file be used. There is no per-test part override marker.
 
 The two markers compose — a characteristic constrains which connections are valid. If you declare `testerkit_connections` but never iterate `context.connections` in the test body, the test fails, so the binding can't be silently ignored. For the full resolution rules — every combination of marker presence and fixture state — see the [markers reference](../../reference/pytest/markers.md).
 
-## Sidecar YAML
+## Sequence YAML
 
-A sibling `test_<module>.yaml` adds marker config without touching code. Fields at the top apply to every test in the file; nest under `tests:` to scope to a class or method. (`runner:` and `tests:` are reserved keys; everything else is a TesterKit marker name.)
+A sequence file adds marker config without touching code. Keys at the top apply to every step; keys on a step apply to that step. The test is a module-level function.
 
 ```yaml
-# test_power_board.yaml
-limits:                                           # applied to every test in file
+# sequences/power_board.yaml
+limits:                                           # every step inherits these
   output_voltage: {characteristic: output_voltage}   # delegates to part spec
 mocks:
   - {target: "dmm.measure_dc_voltage", return_value: 3.3}
 
-tests:
-  TestPowerRails:                                 # class branch
+steps:
+  - name: rails
+    test: tests/test_power_board.py::test_rails
     sweeps:
       - {vin: [4.5, 5.0, 5.5]}                    # outer loop
       - {load_current: [0.1, 0.4, 0.8]}           # inner loop
-    tests:
-      test_efficiency:                            # nested method
-        limits:
-          efficiency: {low: 55, high: 100, unit: "%"}
-
-  test_standalone:                                # module-level test (leaf)
-    runner:
-      markers:
-        - skipif: "not os.getenv('HAS_BENCH')"
+    limits:
+      efficiency: {low: 55, high: 100, unit: "%"}
 ```
 
-Merge order, least → most specific: file-root → class → per-test → inline
-decorators → profile chain → CLI. Later entries override earlier ones
-key-by-key.
+Layers, least → most specific: the test's inline markers → the sequence's top-level keys → the step. `limits` merge by name; a step that states `sweeps`, `mocks`, `retry`, `characteristics` or `connections` replaces the test's own marker for that field. The full rules are in [Concepts → Sequences](../../concepts/execution/sequences.md).
 
 Limits that depend on the active sweep values can use a **list of
 condition-indexed bands** instead of a flat dict:
 
 ```yaml
-tests:
-  test_rails:
+steps:
+  - name: rails
+    test: tests/test_power_board.py::test_rails
     limits:
       output_voltage:
         bands:
@@ -295,12 +309,12 @@ Each step rejects a duplicate measurement name: `verify("v")` followed by a stra
 
 All three config sources are independent — tests work under any combination:
 
-| Sidecar | Spec | Shape                                                          |
-|---------|------|----------------------------------------------------------------|
-| —       | —    | `measure("v", val, limit={"low": ..., "high": ..., "unit": "V"})` — explicit |
-| —       | ✓    | `verify("output_voltage", val)`                            |
-| ✓       | —    | `measure("efficiency", eff)` — auto-resolves            |
-| ✓       | ✓    | `verify` for characteristics; `measure` for procedure |
+| Sequence / markers | Spec | Shape                                                   |
+|--------------------|------|---------------------------------------------------------|
+| —                  | —    | `measure("v", val, limit={"low": ..., "high": ..., "unit": "V"})` — explicit |
+| —                  | ✓    | `verify("output_voltage", val)`                         |
+| ✓                  | —    | `measure("efficiency", eff)` — auto-resolves            |
+| ✓                  | ✓    | `verify` for characteristics; `measure` for procedure   |
 | —       | —    | `assert 3.2 <= val <= 3.4` — pure pytest, no TesterKit machinery  |
 
 ## Instrument access
@@ -338,11 +352,11 @@ Everything else is standard pytest — see <https://docs.pytest.org/en/stable/re
 ## Best practices
 
 1. Prefer `verify(name, v)` when a part spec exists — limits, UUT pin, and spec ref resolve automatically
-2. Use `measure` with inline kwargs or a sidecar `testerkit_limits` marker for procedure-only measurements
+2. Use `measure` with inline kwargs or a step's `limits:` for procedure-only measurements
 3. Use `context.changed()` to skip expensive reconfig across sweep iterations
-4. Prefer inline `@pytest.mark.testerkit_limits` for code-owned sweeps; sidecar YAML for operator-edited sweeps
-5. Keep one measurement focus per test — let `testerkit_sweeps` expand sweeps, not in-function loops
-6. Never hardcode limits in `assert` — put them in a `testerkit_limits` marker, sidecar, or part spec
+4. Prefer inline `@pytest.mark.testerkit_limits` for code-owned sweeps; a sequence step's `sweeps:` for operator-edited sweeps
+5. Keep one measurement focus per test — let `sweeps` expand sweeps, not in-function loops
+6. Never hardcode limits in `assert` — put them in a step's `limits:`, a `testerkit_limits` marker, or the part spec
 
 ## Same tests, different labs
 
@@ -354,6 +368,7 @@ flags (e.g. `--test-phase=production`) select exactly one. See
 
 ## Next Steps
 
+- [Sequences](sequences.md) — put limits, params and sweeps in a YAML file and run it with `--sequence`
 - [TesterKit fixtures](../../reference/pytest/fixtures.md) — all the fixtures with signatures and examples
 - [TesterKit markers](../../reference/pytest/markers.md) — the seven `testerkit_*` markers
 - [pytest-native reference](../../reference/overview/pytest-native.md) — how TesterKit tests use pytest's own collection / fixtures / markers

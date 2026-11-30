@@ -25,7 +25,7 @@ imperative code. That matters for two reasons:
 1. **The marker composes.** Stack `@pytest.mark.testerkit_sweeps` and
    `@pytest.mark.testerkit_limits` — pytest handles both the same way.
 2. **Configuration has a migration path.** Markers can move from
-   decorator → sidecar YAML → profile YAML without touching the test
+   decorator → sequence YAML → profile YAML without touching the test
    function. The next stage shows that move.
 
 ## The gap this stage leaves
@@ -33,5 +33,5 @@ imperative code. That matters for two reasons:
 Limits are still in Python source. Ops teams who want to tighten
 production limits ("keep dev's ±5 %, run prod at ±2 %") need a code
 change + PR review + deploy. Stage 4 moves limits out of the `.py`
-file into a sibling YAML sidecar so they can tune without editing
+file into a sequence YAML so they can tune without editing
 code.

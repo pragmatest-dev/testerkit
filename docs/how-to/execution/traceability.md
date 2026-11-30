@@ -39,7 +39,7 @@ Every measurement row also carries the run's context fields — `uut_serial_numb
 
 ### Automatic (via `verify` with fixture connections)
 
-When your test uses `context.connections` or declares `@pytest.mark.testerkit_characteristics`, `verify` stamps `uut_pin`, `fixture_connection`, `instrument_role` and `instrument_channel` from the active connection. `characteristic` comes from the limit for the measurement name, which takes the loop's active characteristic. `verify` needs a limit for the name — from `limit=`, a `testerkit_limits` marker (as here), a sidecar, a profile, or the part spec — or it raises `MissingLimitError`. With `verify_requires_limit: false` on the active profile it records the value without judging instead of raising.
+When your test uses `context.connections` or declares `@pytest.mark.testerkit_characteristics`, `verify` stamps `uut_pin`, `fixture_connection`, `instrument_role` and `instrument_channel` from the active connection. `characteristic` comes from the limit for the measurement name, which takes the loop's active characteristic. `verify` needs a limit for the name — from `limit=`, a `testerkit_limits` marker (as here), a sequence, a profile, or the part spec — or it raises `MissingLimitError`. With `verify_requires_limit: false` on the active profile it records the value without judging instead of raising.
 
 ```python
 @pytest.mark.testerkit_characteristics(["rail_3v3", "rail_5v"])
@@ -115,11 +115,13 @@ The `limit_comparator` field controls how the measured value is checked against 
 | `EQ` | `value == nominal` |
 | `NE` | `value != nominal` |
 
-Set the comparator in the sidecar YAML alongside the limit:
+Set the comparator in the [sequence](sequences.md) alongside the limit:
 
 ```yaml
-tests:
-  test_output_voltage:
+# sequences/power.yaml
+steps:
+  - name: output_voltage
+    test: tests/test_power.py::test_output_voltage
     limits:
       output_voltage:
         low: 3.135
@@ -128,7 +130,8 @@ tests:
         comparator: GELE
         unit: V
 
-  test_minimum_current:
+  - name: minimum_current
+    test: tests/test_power.py::test_minimum_current
     limits:
       load_current:
         low: 0.1

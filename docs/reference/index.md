@@ -13,7 +13,7 @@ The foundational pages — pytest mechanics every TesterKit test uses, plus the 
 
 The YAML schemas every entity validates against, plus the catalog (its own thing because the catalog is shared across projects).
 
-- [Configuration](configuration.md) — `testerkit.yaml`, station YAML, fixture YAML, part YAML, sidecar YAML, profile YAML — all schemas the fixtures and markers read from (generated from the Pydantic models).
+- [Configuration](configuration.md) — `testerkit.yaml`, station YAML, fixture YAML, part YAML, sequence YAML, profile YAML — all schemas the fixtures and markers read from (generated from the Pydantic models).
 - [Catalog → schema](catalog/schema.md) — every field in an `instruments/<vendor>/<model>.yaml` definition, the rules, the "what goes WHERE" decision tree.
 - [Catalog → cookbook](catalog/cookbook.md) — worked recipes for the recurring datasheet shapes (accuracy bands, dual-unit values, shared controls, conditional attributes, etc.).
 
@@ -22,7 +22,7 @@ The YAML schemas every entity validates against, plus the catalog (its own thing
 The fixtures and markers the bundled pytest plugin contributes on top of stock pytest.
 
 - [Fixtures](pytest/fixtures.md) — all the fixtures the plugin contributes on top of pytest's, with signatures, scopes, and per-fixture examples.
-- [Markers](pytest/markers.md) — the seven `@pytest.mark.testerkit_*` decorators the plugin registers and their 1:1 sidecar equivalents.
+- [Markers](pytest/markers.md) — the eight `@pytest.mark.testerkit_*` decorators the plugin registers and their sequence-step equivalents.
 
 ## Data
 

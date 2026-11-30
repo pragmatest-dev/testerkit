@@ -4,47 +4,55 @@
 
 ## Where Test Config Lives
 
-Test configuration (vectors, limits, mocks) can come from two places, listed
-lowest-priority first:
+Test configuration (vectors, limits, mocks) can come from two places:
 
-1. **Inline pytest markers** — `@pytest.mark.parametrize(...)`, `@pytest.mark.testerkit_limits`
-2. **Sidecar YAML** — a `test_<module>.yaml` next to the test file
+1. **A sequence file** — `sequences/<id>.yaml` lists the tests a run executes and the limits, sweeps, mocks and retries each one uses. It is the form an operator edits.
+2. **Inline pytest markers** — `@pytest.mark.parametrize(...)`, `@pytest.mark.testerkit_limits` on the test function. Bare `pytest` runs use them.
 
-When a marker and a sidecar entry set the same value, the **sidecar wins** —
-they combine by test name and value name. (Profiles add a third layer that
-overrides both; see [profiles](../how-to/execution/profiles.md).)
+A step of a sequence that states a field replaces the test's own marker for it. (Profiles add a layer for bare `pytest` runs; see [profiles](../how-to/execution/profiles.md).)
 
-## Sidecar YAML
+## A one-step sequence
 
-A **sidecar** is a YAML file next to your test module (`test_foo.py` → `test_foo.yaml`) carrying vectors, limits, and mocks for that file's tests. See [reference/configuration](../reference/configuration.md) for the full schema.
+Take one test and move its limits, mock and sweep into YAML. The project from step 4 ran bare `pytest`; add `sequences/power.yaml`:
 
 ```yaml
-# tests/test_power.yaml
+# sequences/power.yaml
 limits:
   output_voltage: {low: 3.135, high: 3.465, nominal: 3.3, unit: "V"}
-mocks:
-  - {target: dmm.measure_dc_voltage, return_value: 3.31}
-tests:
-  test_output_voltage:
+
+steps:
+  - name: output_voltage
+    test: tests/test_power.py::test_output_voltage
+    mocks:
+      - {target: dmm.measure_dc_voltage, return_value: 3.31}
     sweeps:
       - {vin: [4.5, 5.0, 5.5], load_current: [0.1, 0.4, 0.8]}
 ```
 
-The test is then:
+The test carries no TesterKit markers. A sweep key is an argument of the test:
 
 ```python
 # tests/test_power.py
-def test_output_voltage(context, psu, dmm, verify):
-    psu.set_voltage(context.get_param("vin"))
+def test_output_voltage(psu, dmm, verify, vin: float, load_current: float):
+    psu.set_voltage(vin)
     psu.enable_output()
     verify("output_voltage", dmm.measure_dc_voltage())
 ```
 
-Run directly with pytest:
+Make it the project's default sequence in `testerkit.yaml`:
+
+```yaml
+default_sequence: power
+```
+
+Then bare `pytest` runs it, one vector per `vin` / `load_current` pair:
 
 ```bash
-pytest tests/test_power.py::test_output_voltage -v --uut-serial=TEST001
+pytest -v --uut-serial=TEST001
+pytest --sequence power -k output       # the same sequence, narrowed to matching steps
 ```
+
+`testerkit validate sequences/power.yaml` checks the file and prints the vector preview. See [How-to → Sequences](../how-to/execution/sequences.md) for every step key, and [Concepts → Sequences](../concepts/execution/sequences.md) for how a step's config is layered over the test's own markers. The full schema is in [reference/configuration](../reference/configuration.md).
 
 ## Inline Markers
 
@@ -72,7 +80,7 @@ def test_sweep(vin, load, psu, dmm, measure):
 
 ## Vector Expansion
 
-Vectors define test conditions. They work identically inline and in sidecar.
+Vectors define test conditions. They work identically inline and on a sequence step.
 
 ```yaml
 sweeps:
@@ -90,16 +98,16 @@ sweeps:
 ```
 
 ```python
-def test_voltage_sweep(context, dmm, measure):
-    vin = context.get_param("input_voltage")
-    load = context.get_param("load_percent")
+def test_voltage_sweep(dmm, measure, input_voltage, load_percent):
     measure("output_voltage", dmm.measure_voltage())
 ```
+
+Every sweep key is an argument of the test, or the test takes the `vectors` fixture and loops itself (see [Test vectors and sweeps](../how-to/execution/vector-expansion.md)).
 
 ## Accessing Vector Parameters via Context
 
 ```python
-def test_sweep(context, psu, dmm, measure):
+def test_sweep(context, psu, dmm, measure, input_voltage, load_percent):
     # Get a parameter (returns None if not set)
     vin = context.get_param("input_voltage")
 
@@ -130,9 +138,7 @@ sweeps:
   - {pin: {linear: {start: 1, stop: 16, step: 1}}}      # 1..16
 ```
 
-Available expanders: `linspace`, `arange`, `logspace`, `geomspace`,
-`repeat`, `range`. They work anywhere a list of values is accepted — in
-sidecars, profiles, stations, and parts.
+Available expanders: `linear` (with `step` or `count`), `logarithmic` and `repeat`, each with named arguments. They work in a sequence step's `sweeps:`; see [Generators](../how-to/execution/sequences.md#generators). In code, `testerkit_sweeps` takes plain lists.
 
 ## Part with Change Detection
 
@@ -145,7 +151,10 @@ sweeps:
 ```
 
 ```python
-def test_temp_sweep(context, chamber, dmm, measure):
+import time
+
+
+def test_temp_sweep(context, chamber, dmm, measure, temperature, load):
     if context.changed("temperature"):
         # Only reconfigure when temperature changes
         chamber.set_temp(context.get_param("temperature"))
@@ -167,11 +176,12 @@ def test_voltage(dmm, measure):
     measure("voltage", dmm.measure_voltage())
 ```
 
-`max_retries=2` allows up to two retries (three runs total); `delay` is the wait between them. In a sidecar, the same config goes under the test as a `retry:` block:
+`max_retries=2` allows up to two retries (three runs total); `delay` is the wait between them. On a sequence step, the same config goes under the step as a `retry:` block:
 
 ```yaml
-tests:
-  test_voltage:
+steps:
+  - name: voltage
+    test: tests/test_power.py::test_voltage
     retry: {max_retries: 2, delay: 0.5}
 ```
 
@@ -179,10 +189,10 @@ Retries are for transient hardware conditions — not for masking a test that fa
 
 ## What You Learned
 
-- Config lives in inline markers or a sidecar YAML file
-- When a marker and a sidecar entry set the same value, the sidecar wins
-- Vector expansion: cross-product across keys, zip via comma-joined argnames
-- Range expanders (`linspace`, `arange`, `logspace`, …) for compact sweeps
+- Config lives in inline markers or a sequence file (`sequences/<id>.yaml`, selected with `default_sequence` or `--sequence`)
+- A sequence step that states a field replaces the test's own marker for it
+- Vector expansion: cross-product across keys, keys in one sweep layer zip
+- Range expanders (`linear`, `logarithmic`, `repeat`) for compact sweeps
 - Accessing vector parameters via `context.get_param()` and `context.params`
 - Using `context.changed()` for outer-loop detection
 - Retries via the `testerkit_retry` marker

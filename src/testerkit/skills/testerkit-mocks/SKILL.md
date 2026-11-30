@@ -46,7 +46,7 @@ they solve different problems.
 | Layer | Turns on | Scope | Use it to… |
 |---|---|---|---|
 | Station mock | `--mock-instruments` + `mock_config:` in the station YAML | every instrument, every test | make the whole session bench-less and instant |
-| Per-test mock | `testerkit_mocks` marker (inline / sidecar / profile) | one fixture attribute, one test | pin an exact return value one test needs |
+| Per-test mock | `testerkit_mocks` marker (inline / sequence step / profile) | one fixture attribute, one test | pin an exact return value one test needs |
 
 ## 1. Station-level mock (bench-less session)
 
@@ -113,11 +113,12 @@ skipped — it does not fail the run. A `target` with no `.` raises at load time
 
 ## Cascade
 
-`testerkit_mocks` entries merge inline → sidecar → profile, last-wins by
-`target` — the same rule as `testerkit_limits` and `testerkit_prompts`
-(sweeps stack instead; retry, connections and characteristics take the config
-value over the test's own). See `testerkit-profiles` for the full cascade and how a
-profile can swap mock values per test phase.
+In a bare pytest run, `testerkit_mocks` entries merge inline → profile,
+last-wins by `target`. In a sequence, a step that states `mocks:` uses its own
+list and replaces the test's own `testerkit_mocks` marker whole; a step that
+does not state it leaves the marker in force. Sequence-level `mocks:` are the
+defaults for steps. See `how-to/execution/sequences`, and `testerkit-profiles`
+for how a profile can swap mock values per test phase.
 
 ## When to reach for which
 
@@ -130,7 +131,7 @@ profile can swap mock values per test phase.
   differs between two tests sharing the same station.
 - **Real hardware, no flags** — `mock_config:` is inert and `dmm` resolves
   to the real driver. `testerkit_mocks` is not inert: it still patches the
-  attribute on the real driver object, so remove the markers and sidecar
+  attribute on the real driver object, so remove the markers and sequence
   `mocks:` entries before a hardware run.
 
 ## Run it

@@ -101,7 +101,7 @@ flowchart TB
 | Scenario | Approach |
 |---|---|
 | New pytest project | pytest-native tests with `context` / `verify` / `measure` fixtures (see [tutorial step 3](../../tutorial/03-fixtures.md)). |
-| Existing pytest tests | Drop in TesterKit fixtures + sidecar YAML incrementally — see [integration/pytest-existing](../../integration/runtime/pytest-existing.md). |
+| Existing pytest tests | Drop in TesterKit fixtures, then a [sequence](../../how-to/execution/sequences.md) YAML, incrementally — see [integration/pytest-existing](../../integration/runtime/pytest-existing.md). |
 | LabVIEW / TestStand / non-pytest runners | Use [`TesterKitClient`](../../reference/runtime/client.md) to write run results from any Python boundary the other runner can shell out to. |
 | AI-assisted test authoring | Run the [MCP server](../../how-to/overview/mcp-integration.md) and point Claude Code / Cursor / Cline at it. |
 

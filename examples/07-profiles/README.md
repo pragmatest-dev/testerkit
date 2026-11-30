@@ -15,10 +15,12 @@ lives in its own file; shared behavior factors up through an
   (±1 %) limits
 - Added `profiles/characterization.yaml` — standalone, wide vectors
   sweep, no limits
-- Stripped the per-test `testerkit_sweeps` + `testerkit_limits` out of the
-  sidecar (`tests/test_rail.yaml`) for the rail tests — they come from
-  the profile now. `TestIdle` still owns its limits in the sidecar
-  because idle current doesn't vary by phase.
+- Stripped the per-test `testerkit_sweeps` + `testerkit_limits` markers
+  from the rail tests — they come from the profile now. `TestIdle` still
+  owns its limits in an inline `testerkit_limits` marker because idle
+  current doesn't vary by phase.
+- Runs as bare pytest (no sequence): a profile's `tests:` entries apply
+  to bare runs, not to sequence steps.
 
 ## Run it
 
@@ -66,7 +68,7 @@ With all seven stages in place you've seen the full arc:
 vanilla pytest
   → verify + Parquet
     → testerkit_limits marker
-      → sidecar markers
+      → sequence file
         → station + catalog
           → part + fixture connections
             → profiles + extends

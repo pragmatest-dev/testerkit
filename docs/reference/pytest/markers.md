@@ -1,6 +1,6 @@
 # TesterKit markers
 
-The TesterKit pytest plugin registers **seven markers**. Each maps 1:1 to a field on `TestEntry` (the recursive node type in the sidecar YAML), so anything you can write inline as a marker, you can write in the sidecar — and vice versa.
+The TesterKit pytest plugin registers **eight markers**: `testerkit_params`, `testerkit_sweeps`, `testerkit_retry`, `testerkit_limits`, `testerkit_characteristics`, `testerkit_connections`, `testerkit_prompts` and `testerkit_mocks`. Seven carry the fields a [sequence](../../how-to/execution/sequences.md) step and a profile `tests:` entry also take (`limits`, `sweeps`, `mocks`, `characteristics`, `connections`, `retry`, `prompts`), so a value you write inline as a marker you can write in a step. `testerkit_params` has the step's `params:` as its counterpart. The sequence form of each marker is shown under it as **Sequence step equivalent**.
 
 Pytest's own markers (`@pytest.mark.parametrize`, `@pytest.mark.skip`, `@pytest.mark.flaky` from `pytest-rerunfailures`, etc.) work unchanged. TesterKit's markers slot in alongside them.
 
@@ -19,11 +19,34 @@ def test_x(...): ...
 def test_x(...): ...
 ```
 
+The stacking rule covers the seven markers that carry config fields; `testerkit_params` merges across stacked markers (the upper decorator wins).
+
+---
+
+## `testerkit_params`
+
+Give a test's own arguments constant values. Each keyword is the name of an argument of the test that is not a fixture; the value is passed to every run of the test.
+
+**Signature:** `@pytest.mark.testerkit_params(**by_name)`
+
+```python
+@pytest.mark.testerkit_params(vin=3.3, load=0.1)
+def test_rail(verify, psu, dmm, vin: float = 5.0, load: float = 0.0): ...
+```
+
+**Sequence step equivalent:**
+
+```yaml
+params: {vin: 3.3, load: 0.1}
+```
+
+A name the test has no argument for fails collection with an error listing the test's arguments. In a sequence, the step's `params:` win over the marker. See [How-to → Sequences](../../how-to/execution/sequences.md#params).
+
 ---
 
 ## `testerkit_limits`
 
-Pin a `Limit` per measurement name. `verify(name, value)` resolves the limit for `name` from this marker, the sidecar's `limits:` block, the profile, or the active part spec, and judges the value: outside the limit it raises `LimitFailure` (a subclass of `AssertionError`) and the row is FAILED; with no limit anywhere it raises `MissingLimitError` (unless the active profile sets `verify_requires_limit: false`, in which case `verify` records the value with outcome DONE and does not judge). `measure(name, value)` only records the value with outcome DONE — it never judges, never raises on a missing limit, and a limit passed to it is recorded on the row but not evaluated.
+Pin a `Limit` per measurement name. `verify(name, value)` resolves the limit for `name` from this marker, the sequence step's `limits:`, the profile, or the active part spec, and judges the value: outside the limit it raises `LimitFailure` (a subclass of `AssertionError`) and the row is FAILED; with no limit anywhere it raises `MissingLimitError` (unless the active profile sets `verify_requires_limit: false`, in which case `verify` records the value with outcome DONE and does not judge). `measure(name, value)` only records the value with outcome DONE — it never judges, never raises on a missing limit, and a limit passed to it is recorded on the row but not evaluated.
 
 **Signature:** `@pytest.mark.testerkit_limits(**by_name)` — one keyword per measurement name; each value is a dict matching `MeasurementLimitConfig`.
 
@@ -37,7 +60,7 @@ def test_power_rail(dmm, psu, verify):
     verify("output_current", psu.measure_current())
 ```
 
-**Sidecar equivalent** (quote `"on"`: a bare `on:` is read as a boolean and the sidecar fails to load):
+**Sequence step equivalent:**
 
 ```yaml
 limits:
@@ -47,7 +70,7 @@ limits:
 
 `LT` / `LE` take only `high`; `GT` / `GE` take only `low`. A wrong-side or missing bound, and the keys `min`, `max`, `above` and `below`, are errors; see [One-sided limits](../../how-to/execution/limits.md#one-sided-limits).
 
-**Full shape:** `low`, `high`, `nominal`, `unit`, `comparator`, `spec_ref`; a `tolerance_pct:` or `tolerance_abs:` window around a `nominal` or a `characteristic:`, and `guardband_pct:`; and the `bands:` list with a `when:` predicate for condition-indexed limits. `callable:` names a function (`pkg.module.function`, called with the context) or an inline `Limit(...)` expression that returns the limit. `expr:`, `lookup:` and `steps:` are load errors: use `bands:` with a `when:` per row, and formula limits are not supported. A characteristic is active for a measurement when the test has exactly one characteristic in scope, when the test body is iterating `ctx.connections`, or when the call passes `verify(..., characteristic=...)`. An entry that states `low`, `high` or `nominal` is judged by exactly those values; the test-wide characteristic is used only by an entry that states none of them. `guardband_pct:` tightens whichever limit the entry resolves to, and there is no `--guardband` option. `comparator:` is honoured the same way whether the limit comes from the inline marker, the sidecar or a profile; with `characteristic:` or `tolerance_*` a one-sided comparator takes its bound from the part spec. See [`MeasurementLimitConfig`](../data/models.md) for the full schema and [Test limits](../../how-to/execution/limits.md#condition-indexed-bands) for the band semantics.
+**Full shape:** `low`, `high`, `nominal`, `unit`, `comparator`, `spec_ref`; a `tolerance_pct:` or `tolerance_abs:` window around a `nominal` or a `characteristic:`, and `guardband_pct:`; and the `bands:` list with a `when:` predicate for condition-indexed limits. `callable:` names a function (`pkg.module.function`, called with the context) or an inline `Limit(...)` expression that returns the limit. `expr:`, `lookup:` and `steps:` are load errors: use `bands:` with a `when:` per row, and formula limits are not supported. A characteristic is active for a measurement when the test has exactly one characteristic in scope, when the test body is iterating `ctx.connections`, or when the call passes `verify(..., characteristic=...)`. An entry that states `low`, `high` or `nominal` is judged by exactly those values; the test-wide characteristic is used only by an entry that states none of them. `guardband_pct:` tightens whichever limit the entry resolves to, and there is no `--guardband` option. `comparator:` is honoured the same way whether the limit comes from the inline marker, a sequence step or a profile; with `characteristic:` or `tolerance_*` a one-sided comparator takes its bound from the part spec. See [`MeasurementLimitConfig`](../data/models.md) for the full schema and [Test limits](../../how-to/execution/limits.md#condition-indexed-bands) for the band semantics.
 
 ---
 
@@ -88,7 +111,7 @@ keys in one sweep layer step together and must have equal lengths: load_a has 3,
 
 To multiply the two lists instead, put each key in its own entry (`[{"load_a": [...]}, {"load_b": [...]}]`).
 
-**Sidecar equivalent** (quote `"on"`: a bare `on:` is read as a boolean and the sidecar fails to load):
+**Sequence step equivalent:**
 
 ```yaml
 sweeps:
@@ -96,11 +119,11 @@ sweeps:
   - {vin: [3.3, 5.0, 12.0]}
 ```
 
-**Sweeps from code and config accumulate.** An inline `testerkit_sweeps` marker and the `sweeps:` of a sidecar or profile are all applied: every one parametrizes the test, and the vectors multiply. Nothing is overridden. Two levels that sweep the same argument name fail collection with pytest's `duplicate parametrization` error; sweep a given argument at one level only. Override rules for sweeps are not defined yet.
+**In a sequence step**, a step that states `sweeps:` replaces the test's own `testerkit_sweeps` marker whole; a step that does not state it leaves the marker in force. In a bare pytest run, an inline `testerkit_sweeps` marker and the `sweeps:` of a profile are all applied: every one parametrizes the test, and the vectors multiply. Two levels that sweep the same argument name fail collection with pytest's `duplicate parametrization` error; sweep a given argument at one level only.
 
 In a single-key axis, argument values can be plain values or `{value: ..., id: "...", marks: [name, ...]}` dicts, which become `pytest.param` entries with that id and those pytest marks. Zipped multi-key axes and the `vectors` self-loop fixture do not take `{value, id, marks}`.
 
-**`testerkit_sweeps` vs `@pytest.mark.parametrize`:** both work; both feed the same `inputs` lane on the vector row (query with `FieldRef.input(name)`). Use `testerkit_sweeps` when you want sidecar parity or zipped and cross-product axes in one marker. Range expanders (`linspace`, `arange`, `logspace`, etc.) are plain functions returning lists, so they work in both: `@pytest.mark.testerkit_sweeps([{"vin": linspace(3.0, 5.0, 5)}])` or `@pytest.mark.parametrize("vin", linspace(3.0, 5.0, 5))`. The YAML dict form `{linspace: [...]}` is not accepted inline in `testerkit_sweeps`; the inline value must be a list. See [Test vectors & sweeps](../../how-to/execution/vector-expansion.md) for full semantics including range expanders and the `vectors` self-loop fixture.
+**`testerkit_sweeps` vs `@pytest.mark.parametrize`:** both work; both feed the same `inputs` lane on the vector row (query with `FieldRef.input(name)`). Use `testerkit_sweeps` when you want the same shape as a sequence step's `sweeps:` or zipped and cross-product axes in one marker. The range functions `linspace`, `arange`, `logspace` and `geomspace` (imported from `testerkit`) return lists, so they work in both: `@pytest.mark.testerkit_sweeps([{"vin": linspace(3.0, 5.0, 5)}])` or `@pytest.mark.parametrize("vin", linspace(3.0, 5.0, 5))`. The generator dicts a sequence step takes (`{linear: {...}}`, `{logarithmic: {...}}`, `{repeat: {...}}`) are not accepted inline in `testerkit_sweeps`; the inline value must be a list. See [Test vectors & sweeps](../../how-to/execution/vector-expansion.md) for full semantics including range expanders and the `vectors` self-loop fixture.
 
 ---
 
@@ -118,7 +141,7 @@ Install one or more mocks at test entry, unwound at teardown. Each entry has a `
 def test_mocked(dmm, psu, verify): ...
 ```
 
-**Sidecar equivalent** (quote `"on"`: a bare `on:` is read as a boolean and the sidecar fails to load):
+**Sequence step equivalent:**
 
 ```yaml
 mocks:
@@ -126,7 +149,7 @@ mocks:
   - {target: psu.measure_current, side_effect: [0.1, 0.2, 0.3]}
 ```
 
-The target is `"<fixture>.<attr>"` — the pytest fixture name plus the attribute on the resolved fixture value. In the mock instruments stand-in (station `mock_config`), a method with no configured value returns `None`; that is different from a `testerkit_mocks` entry with only `target:`. See [Mock mode](../../how-to/configuration/mock-mode.md) for the three mock layers (station `mock_config`, sidecar or marker mocks, `mocker` in the test body); each layer adds to or overrides the previous one, and they are not a strict priority chain.
+The target is `"<fixture>.<attr>"` — the pytest fixture name plus the attribute on the resolved fixture value. In the mock instruments stand-in (station `mock_config`), a method with no configured value returns `None`; that is different from a `testerkit_mocks` entry with only `target:`. See [Mock mode](../../how-to/configuration/mock-mode.md) for the three mock layers (station `mock_config`, sequence step or marker mocks, `mocker` in the test body); each layer adds to or overrides the previous one, and they are not a strict priority chain.
 
 ---
 
@@ -143,7 +166,7 @@ def test_rail(context, verify):
         verify(char_id, ...)
 ```
 
-**Sidecar equivalent** (quote `"on"`: a bare `on:` is read as a boolean and the sidecar fails to load):
+**Sequence step equivalent:**
 
 ```yaml
 characteristics: [output_voltage, output_current]
@@ -158,7 +181,7 @@ Select which fixture connections the test iterates over. Pairs with `testerkit_c
 - **List of names** — bind by fixture-connection name: `@pytest.mark.testerkit_connections(["VOUT", "VIN"])`
 - **Dict mapping instrument → channels** — bind by instrument and channel selector: `@pytest.mark.testerkit_connections(dmm=["CH1", "CH2"])`
 
-**Sidecar equivalents:**
+**Sequence step equivalents:**
 
 ```yaml
 connections: [VOUT, VIN]              # list form
@@ -189,7 +212,7 @@ def test_flaky_settling(dmm, verify): ...
 | `delay` | `float >= 0` | `0.0` | Seconds between attempts |
 | `on` | `list[str] \| None` | `None` (any) | Regex patterns (`re.search`) matched against `"<ExceptionClassName>: <message>"`; a failure whose text matches any pattern is retried; chained exceptions (cause and context) are checked too, except the context of a `raise ... from None` |
 
-**Sidecar equivalent** (quote `"on"`: a bare `on:` is read as a boolean and the sidecar fails to load):
+**Sequence step equivalent** (quote `"on"`: a bare `on:` is read as a boolean and the sequence fails to load):
 
 ```yaml
 retry: {max_retries: 2, delay: 0.5, "on": [LimitFailure]}
@@ -223,7 +246,7 @@ def test_visual(prompt, verify):
 | `choices` | `list[str] \| None` | `None` | For `"choice"` type |
 | `timeout_seconds` | `int \| None` | `None` | Stop waiting after N seconds. Honoured by the operator UI; on expiry (or if the operator cancels) `prompt(...)` raises `PromptUnavailableError`. The terminal fallback (stdin is a tty) has no timeout |
 
-**Sidecar equivalent** (quote `"on"`: a bare `on:` is read as a boolean and the sidecar fails to load):
+**Sequence step equivalent:**
 
 ```yaml
 prompts:
@@ -234,7 +257,7 @@ prompts:
 
 ## Composing `testerkit_characteristics` + `testerkit_connections`
 
-In the matrix, a `testerkit_characteristics` column of `[X]` also holds when the marker is absent but a limit in `testerkit_limits` (inline, sidecar or profile) carries `characteristic: X`: the characteristics in scope are then the distinct `characteristic:` values of the limits, in first-seen order, so cases 2, 3, 8, 9, 10 and 11 apply to that test. With the marker present, every limit's `characteristic:` must be in its list or the affected test is reported as ERROR in setup (`pytest.UsageError`); the session continues and other tests run.
+In the matrix, a `testerkit_characteristics` column of `[X]` also holds when the marker is absent but a limit in `testerkit_limits` (inline, sequence step or profile) carries `characteristic: X`: the characteristics in scope are then the distinct `characteristic:` values of the limits, in first-seen order, so cases 2, 3, 8, 9, 10 and 11 apply to that test. With the marker present, every limit's `characteristic:` must be in its list or the affected test is reported as ERROR in setup (`pytest.UsageError`); the session continues and other tests run.
 
 These two markers are the two halves of selecting which connections a test iterates over `ctx.connections` (the `connections` fixture): `testerkit_characteristics` says *which characteristic* on the part, and `testerkit_connections` says *which fixture connections* to bind. They're independent, so every combination of present / absent / by-name / by-channel / fixture-loaded / fixture-absent has a defined behavior. Find the row that matches your test.
 
@@ -270,22 +293,34 @@ Same vocabulary, three delivery channels:
 | Channel | Example |
 |---|---|
 | Inline decorator | `@pytest.mark.testerkit_limits(output_voltage={"low": 3.135, "high": 3.465, "unit": "V"})` |
-| Sidecar YAML (the test module's path with `.yaml` in place of `.py`, for example `tests/test_power.yaml` for `tests/test_power.py`) | `limits: { output_voltage: { low: 3.135, high: 3.465, unit: V } }` |
-| Profile YAML (`profiles/*.yaml`) | Same shape; applies session-wide via `--test-profile=<name>` |
+| Sequence step (`sequences/<id>.yaml`, selected with `--sequence <id>`) | `limits: { output_voltage: { low: 3.135, high: 3.465, unit: V } }` |
+| Profile YAML (`profiles/*.yaml`) | Same shape; applies session-wide via `--test-profile=<name>` to bare pytest runs |
 
-Precedence depends on the marker kind. "Config" below means the sidecar (file-level, then class, then method) and then the profile chain; config markers are attached to each test after collection.
+### In a sequence
+
+Lowest first: the test's own inline markers, the sequence's top-level values, the step. See [Reference → Configuration](../configuration.md#sequence-yaml) for every key.
 
 | Marker | Rule |
 |---|---|
-| `testerkit_limits`, `testerkit_prompts`, `testerkit_mocks` | Merged by key (measurement name, prompt name, mock `target`). A later source replaces the whole entry of the same key; entries with different keys accumulate. Order, lowest to highest: inline marker on the module or class, inline marker on the method, sidecar, profile. Config beats code. |
-| `testerkit_retry`, `testerkit_connections`, `testerkit_characteristics` | One value is used, the nearest one: config (a profile beats a sidecar) beats the inline decorator on the method, which beats an inline marker on the class or module. The value is replaced whole, not merged. |
-| `testerkit_sweeps` | Not overridden. Inline sweeps and config sweeps all parametrize the test (see [`testerkit_sweeps`](#testerkit_sweeps)). |
+| `testerkit_limits`, `testerkit_prompts` | Merged by name (measurement name, prompt name). A later layer replaces the whole entry of the same name; a new name adds; `name: null` removes. |
+| `testerkit_params` | The step's `params:` merge by name over the marker's; a step's value wins. |
+| `testerkit_sweeps`, `testerkit_mocks`, `testerkit_retry`, `testerkit_characteristics`, `testerkit_connections` | A step that states the field uses its own value and replaces the test's own marker for it whole. A step that does not state it leaves the marker in force. |
 
-CLI flags (`-k`, `-m`, `--mock-instruments`, etc.) compose with these rules rather than overriding them wholesale. See [Test configuration](../configuration.md#sidecar-yaml) for the sidecar and profile merge semantics.
+### In a bare pytest run
+
+A profile's `tests:` entries apply to bare pytest runs, not to sequence steps. Order, lowest to highest:
+
+| Marker | Rule |
+|---|---|
+| `testerkit_limits`, `testerkit_prompts`, `testerkit_mocks` | Merged by key (measurement name, prompt name, mock `target`). A later source replaces the whole entry of the same key; entries with different keys accumulate. Inline marker on the module or class, inline marker on the method, then profile. Profile beats code. |
+| `testerkit_retry`, `testerkit_connections`, `testerkit_characteristics` | One value is used, the nearest one: the profile beats the inline decorator on the method, which beats an inline marker on the class or module. The value is replaced whole, not merged. |
+| `testerkit_sweeps` | Not overridden. Inline sweeps and profile sweeps all parametrize the test (see [`testerkit_sweeps`](#testerkit_sweeps)). |
+
+CLI flags (`-k`, `-m`, `--mock-instruments`, etc.) compose with these rules rather than overriding them wholesale. In a sequence run, `-k`, `-m` and test paths narrow the sequence to the steps they match. See [Test configuration](../configuration.md#sequence-yaml) for the sequence file and [profiles](../../how-to/execution/profiles.md) for the profile.
 
 ## `runner.markers` vs inline decorators
 
-A [profile](../../how-to/execution/profiles.md) or sidecar can attach ecosystem marks (`flaky`, `skip`, `timeout`, ...) under `runner.markers:`. Those marks are placed ahead of the inline decorators on the test, so for a single-valued mark the config value is the closest mark and wins:
+A [profile](../../how-to/execution/profiles.md) can attach ecosystem marks (`flaky`, `skip`, `timeout`, ...) under `runner.markers:`. For a sequence step, see [Escape hatches](../configuration.md#escape-hatches). Those marks are placed ahead of the inline decorators on the test, so for a single-valued mark the config value is the closest mark and wins:
 
 ```python
 @pytest.mark.timeout(5)
@@ -293,7 +328,7 @@ def test_slow(dmm): ...
 ```
 
 ```yaml
-# profile or sidecar
+# profile
 tests:
   test_slow:
     runner:

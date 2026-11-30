@@ -342,7 +342,7 @@ def test_voltage(dmm, verify):
 
 The test calls `dmm.measure_voltage()` whether `dmm` is a real `MyDMM` or the stand-in returning `5.0` from `mock_config:` — pytest never sees the difference. The auto-fixture is registered from the station YAML's `instruments:` keys; see [TesterKit fixtures](../../reference/pytest/fixtures.md#per-role-auto-fixtures). One thing to note: `isinstance(dmm, MyDMM)` is `False` under platform mock-mode (the stand-in isn't a subclass of your driver class). If a test path depends on that check, use the bringup-tier `conftest.py` pattern below where `Mock(MyDMM, ...)` does preserve isinstance.
 
-For sidecar `mocks:` overrides and resolution order — see [mock-mode.md](mock-mode.md).
+For per-step `mocks:` overrides in a sequence and resolution order — see [mock-mode.md](mock-mode.md).
 
 ### Driver-internal `simulate=True` — when you write the simulation yourself
 

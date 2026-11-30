@@ -7,12 +7,13 @@ per scenario under `profiles/*.yaml` (or inline under `testerkit.yaml`) and
 are selected by matching selection tags — `--test-phase=production --variant=tps54302`
 picks exactly one profile whose declared `facets:` tags match.
 
-Profiles speak the **same language as sidecars**: TesterKit marker
-fields (`limits`, `sweeps`, …) at the profile root and a recursive
+Profiles use the **same marker fields as a [sequence](sequences.md) step**:
+TesterKit marker fields (`limits`, `sweeps`, …) at the profile root and a recursive
 `tests:` tree mirroring pytest's node-id structure (classes are
 branches with their own marker fields plus nested `tests:`; functions
-are leaves). If you already know how to write a sidecar, you already
-know how to write a profile — same shape, session scope.
+are leaves). If you already know how to write a sequence step, you already
+know the fields of a profile — session scope. A profile applies to bare
+`pytest` runs; it does not apply to the steps of a sequence yet.
 
 ## Create and run a profile
 
@@ -54,14 +55,14 @@ Hardware test suites run the same tree under many conditions:
 - Production: full vectors, corner temperatures, retries on flaky cases.
 - Debug: single test (verbosity and fail-fast are command-line flags).
 
-Neither CLI flags nor the per-module sidecar fit this:
+Neither CLI flags nor inline markers fit this:
 
 - CLI flags are ephemeral and can't declare per-test overrides.
-- Sidecars are code-adjacent: one set per test module, versioned with
+- Inline markers are code-adjacent: one set per test, versioned with
   the test.
 
 Profiles sit between those two — versioned YAML, session-wide,
-overlaid on top of sidecars.
+overlaid on top of inline markers.
 
 ## Selecting a profile
 
@@ -100,7 +101,7 @@ named profile's declared facets and error on mismatch.
 
 ## Profile shape
 
-A profile uses the same per-test config shape as a sidecar (`TestEntry`)
+A profile uses the same marker fields as a sequence step
 plus these profile-only fields:
 
 | Field                | Type                                 | Purpose                                     |
@@ -115,7 +116,7 @@ plus these profile-only fields:
 | `limits` / `sweeps` / `mocks` / `characteristics` / `connections` / `retry` / `prompts` | (TesterKit marker fields) | Applied to **every** test in the session |
 | `tests`              | `dict[str, TestEntry]`               | Per-class / per-test overrides (recursive)  |
 
-A profile `limits:` entry replaces the marker or sidecar entry of the same
+A profile `limits:` entry replaces the inline marker entry of the same
 name whole, so it restates everything the limit needs: a `tolerance_pct`
 entry names its own `characteristic:` (or `nominal`), as in the example below, and the test
 iterates `context.connections` when the fixture maps that characteristic's pin.
@@ -142,8 +143,8 @@ argument fails at collection. Put per-test sweeps under `tests:`.
 A config mark beats an inline decorator of the same name for single-valued
 marks: a test decorated `@pytest.mark.timeout(5)` under a profile with
 `runner.markers: [{timeout: 60}]` sees `timeout(60)` as its closest `timeout` mark. The same
-holds for `retry`, `connections` and `characteristics` set in a profile or
-sidecar: they beat the test's `@pytest.mark.testerkit_retry`,
+holds for `retry`, `connections` and `characteristics` set in a profile:
+they beat the test's `@pytest.mark.testerkit_retry`,
 `testerkit_connections` and `testerkit_characteristics` decorators. See
 [`runner.markers` vs decorators](../../reference/pytest/markers.md#runnermarkers-vs-inline-decorators).
 
@@ -221,8 +222,8 @@ selected with `--test-profile=<name>` or `default_profile`.
 
 A child profile inherits from a single parent via `extends:`. Child
 values override the parent on the same key; everything else is inherited.
-For the full merge order across sidecars, decorators, profiles, and CLI,
-see [writing-tests.md](writing-tests.md).
+For how inline markers and sequences layer, see
+[Concepts → Sequences](../../concepts/execution/sequences.md).
 
 ```yaml
 # profiles/power_family.yaml — shared base, no facets
@@ -273,7 +274,7 @@ tests:
   parent's `{low: 3.2, high: 3.4}`.
 - `runner.markexpr: "not slow"` inherited from family.
 
-Merge rules across the chain (and from sidecar to profile):
+Merge rules across the chain (and from inline marker to profile):
 
 - `limits` and `prompts` merge per key; the child's entry replaces the parent's.
 - `sweeps`, `mocks` and `runner.markers` concatenate, parent first. Two
@@ -378,7 +379,8 @@ run, check out the recorded commit and repeat the same command line.
 ## See also
 
 - `docs/reference/configuration.md` — full `profiles:` schema
-- [writing-tests.md](writing-tests.md) — sidecar and marker mechanics
+- [writing-tests.md](writing-tests.md) — marker mechanics and sequence YAML
+- [sequences.md](sequences.md) — the list of tests a run executes, with per-step config
 - Pytest plugins commonly combined with profiles:
   - [pytest-rerunfailures](https://github.com/pytest-dev/pytest-rerunfailures)
   - [pytest-xdist](https://github.com/pytest-dev/pytest-xdist)

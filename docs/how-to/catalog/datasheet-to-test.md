@@ -102,25 +102,25 @@ Approval gate: review the wiring. Most edits here are around VISA resource strin
 Two files generated:
 
 - `tests/test_<part>.py` — pytest-native test code using the TesterKit fixtures (`context`, `verify`, `measure`, plus instrument role fixtures like `psu`, `dmm`)
-- `tests/test_<part>.yaml` — sidecar YAML with `sweeps:`, `limits:`, `mocks:` for operator-editable values
+- `sequences/<part>.yaml` — a [sequence](../execution/sequences.md) with `sweeps:`, `limits:`, `mocks:` per step for operator-editable values (saved with `testerkit_project(action="save", type="sequence", ...)`)
 
 The generated tests use:
-- `verify(name, value)` for judgment-bearing measurements — limits resolve from the active part spec / sidecar / profile, raises on out-of-band
+- `verify(name, value)` for judgment-bearing measurements — limits resolve from the active part spec / sequence step / profile, raises on out-of-band
 - `measure(name, value)` for record-only setup readouts
 - `context.changed("vin")` in parametrized sweeps to skip expensive reconfig
-- Native `@pytest.mark.parametrize` for code-owned sweeps; sidecar `sweeps:` for operator-edited sweeps
+- Native `@pytest.mark.parametrize` for code-owned sweeps; a step's `sweeps:` for operator-edited sweeps
 
 Approval gate: review both files. Edit directly — pytest and the YAML are the source of truth, not Claude's memory of what it generated.
 
 ### Phase 5 — Execute and analyze
 
-Claude calls `testerkit_run(test="tests/test_<id>.py", station="<station_id>", serial="<UUT-SERIAL>", project=<root>)`. The test executes against the configured station (with `mocks:` from the sidecar if `--mock-instruments` is implied, otherwise against the real bench).
+Claude calls `testerkit_run(test="tests/test_<id>.py", station="<station_id>", serial="<UUT-SERIAL>", project=<root>)`. `testerkit_run` always passes `--mock-instruments` and runs the test file as a bare `pytest` run, without `--sequence`: the sequence's limits, sweeps and mocks apply when you run `pytest --sequence <part>` yourself.
 
 Claude shows you the results table — rows are measurements, columns are sweep axes, cells colored pass/fail/skip. From here you can ask follow-ups:
 
 - "Why did the load=0.8 row fail at vin=4.5?" → Claude pulls the measurement detail via `testerkit_runs` + `testerkit_steps`
 - "Open this run in the browser" → `testerkit_open(type="run", id=<run-id>)` returns a `testerkit serve` URL
-- "Tighten the output_voltage tolerance to ±1%" → Claude edits the sidecar and re-runs
+- "Tighten the output_voltage tolerance to ±1%" → Claude edits the sequence's limit and re-runs
 
 ## What's actually saved to your project
 
@@ -133,9 +133,10 @@ my_project/
 │   └── <id>.yaml                        # phase 2
 ├── stations/
 │   └── <station_id>.yaml                # phase 3
+├── sequences/
+│   └── <part>.yaml                   # phase 4 sequence
 ├── tests/
-│   ├── test_<part>.py                # phase 4
-│   └── test_<part>.yaml              # phase 4 sidecar
+│   └── test_<part>.py                # phase 4
 └── instruments/                         # only if Phase 2b added an instrument entry
     └── <instrument>.yaml
 ```
@@ -148,7 +149,7 @@ Every file is plain YAML or Python. Git diffs work. Code review works. If you wa
 |---|---|---|
 | Claude can't find the workflow | MCP server not registered or Claude not restarted after `testerkit setup` | `claude mcp list` to verify; restart Claude Code |
 | Agent loops trying to save an invalid YAML | The save was rejected because the YAML didn't match the catalog schema | Let it iterate — validation is the feedback signal; or stop it and edit the YAML by hand |
-| Test runs but every row is `SKIP` / `MISSING_LIMIT` | Phase 4 generated `verify()` calls without limits, and no sidecar / part spec covers them | Either add limits to the sidecar `limits:` block or switch the calls to `measure()` for characterization-only |
+| Test runs but every row is `SKIP` / `MISSING_LIMIT` | Phase 4 generated `verify()` calls without limits, and no sequence / part spec covers them | Either add limits to the sequence's `limits:` block or switch the calls to `measure()` for characterization-only |
 | Instrument match returns nothing | Catalog is empty or capability requirements aren't covered | Use generics for development, or run `/catalog-from-datasheet` for the missing instruments |
 | Agent picks the wrong instrument | The capability match is correct but the agent's preference doesn't match yours | Tell it directly: "I want the Keithley 2400 for the load instead of the eload" — it'll update the station and re-validate |
 

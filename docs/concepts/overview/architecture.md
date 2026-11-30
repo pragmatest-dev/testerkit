@@ -2,14 +2,14 @@
 
 ## How TesterKit Works
 
-> **Vocabulary primer.** This page packs several concepts into one diagram. If you haven't seen them yet: **[part](../configuration/parts.md)** and **[station](../configuration/stations.md)** are YAML definitions; **[sidecar](../../reference/configuration.md)** is the per-test YAML carrying limits / sweeps / mocks; **`verify` / `context` / `measure`** are three of the pytest fixtures TesterKit adds — the common per-test entry points (see [reference/testerkit-fixtures](../../reference/pytest/fixtures.md)); **[characteristic](../configuration/capabilities.md)** is a measurable property on a part; **[capability](../configuration/capabilities.md)** is what an instrument can do.
+> **Vocabulary primer.** This page packs several concepts into one diagram. If you haven't seen them yet: **[part](../configuration/parts.md)** and **[station](../configuration/stations.md)** are YAML definitions; **[sequence](../execution/sequences.md)** is the YAML file that lists the tests a run executes, with the limits / sweeps / mocks each one uses; **`verify` / `context` / `measure`** are three of the pytest fixtures TesterKit adds — the common per-test entry points (see [reference/testerkit-fixtures](../../reference/pytest/fixtures.md)); **[characteristic](../configuration/capabilities.md)** is a measurable property on a part; **[capability](../configuration/capabilities.md)** is what an instrument can do.
 
 ```mermaid
 flowchart LR
     subgraph Inputs
         P[Part spec<br/>parts/*.yaml<br/>pins, chars, bands]
         S[Station YAML<br/>stations/*.yaml<br/>instruments, resources]
-        SC[Sidecar YAML<br/>tests/test_*.yaml<br/>limits, sweeps, mocks, retry, prompts]
+        SC[Sequence YAML<br/>sequences/*.yaml<br/>steps: limits, sweeps, mocks, retry, prompts]
         T[Test code<br/>tests/test_*.py<br/>verify / context / measure]
     end
 
@@ -36,8 +36,8 @@ flowchart LR
 | **[Characteristic](../configuration/capabilities.md)** | Measurable property of part | output_voltage: 3.3V ±5% |
 | **[Station](../configuration/stations.md)** | Physical test bench with instruments | Bench 1 with DMM, PSU, ELoad |
 | **[Capability](../configuration/capabilities.md)** | What an instrument can do | DMM: measure DC voltage |
-| **[Sidecar](../../reference/configuration.md)** | YAML alongside a test file declaring limits, sweeps, mocks, retry, prompts | `tests/test_power.yaml` |
-| **[TestRun](../../reference/data/models.md)** | One execution of a test file | Run abc123 on SN001 |
+| **[Sequence](../execution/sequences.md)** | YAML listing the tests a run executes, each step with its limits, sweeps, mocks, retry, prompts | `sequences/power.yaml` |
+| **[TestRun](../../reference/data/models.md)** | One execution of a sequence, or of the tests pytest collects | Run abc123 on SN001 |
 | **Measurement** | Single data point with pass/fail | VOUT = 3.31V PASS |
 
 ## System Overview
@@ -47,7 +47,7 @@ flowchart LR
     subgraph Definitions["DEFINITIONS (YAML)"]
         PS["Part spec<br/>parts/*.yaml"]
         ST["Station definition<br/>stations/*.yaml"]
-        TC["Test code + sidecar<br/>tests/test_*.py + .yaml"]
+        TC["Test code + sequence<br/>tests/test_*.py + sequences/*.yaml"]
     end
 
     subgraph Runtime["RUNTIME"]
@@ -72,7 +72,7 @@ flowchart LR
 
 ## Entity Relationships
 
-The platform's data model covers three concerns: **what you're testing** (parts and their specs), **how you test it** (stations, fixtures, capabilities), and **what gets executed and recorded** (sidecar configuration and runs). Each diagram below covers one concern. For the full per-model schema with every field, see [reference/models](../../reference/data/models.md) and [reference/catalog-schema](../../reference/catalog/schema.md). Click any diagram to expand.
+The platform's data model covers three concerns: **what you're testing** (parts and their specs), **how you test it** (stations, fixtures, capabilities), and **what gets executed and recorded** (sequences and runs). Each diagram below covers one concern. For the full per-model schema with every field, see [reference/models](../../reference/data/models.md) and [reference/catalog-schema](../../reference/catalog/schema.md). Click any diagram to expand.
 
 ### 1. Parts & Specs
 
@@ -179,31 +179,33 @@ erDiagram
 
 ### 3. Test Configuration & Execution
 
-The sidecar YAML tree on the left, the runtime objects it produces on the right. `TestEntry` is a recursive node — file-scope, class-scope, and method-scope all share the same shape.
+The sequence YAML on the left, the runtime objects it produces on the right. A sequence's top-level `limits`, `mocks`, `retry`, `prompts` are defaults; each step states its own on top. See [Concepts → Sequences](../execution/sequences.md).
 
 ```mermaid
 erDiagram
-    SidecarConfig {
-        limits dict
+    SequenceConfig {
+        params dict
         sweeps list
-        mocks list
-        characteristics list
-        connections any
+        limits dict
         retry RetryConfig
         prompts dict
-        runner dict
-        tests dict
+        mocks list
+        auto_answers dict
+        steps list
     }
-    TestEntry {
+    SequenceStep {
+        name string
+        test string
         limits dict
+        params dict
         sweeps list
         mocks list
-        characteristics list
-        connections any
         retry RetryConfig
         prompts dict
-        runner dict
-        tests dict
+        characteristics list
+        connections any
+        roles dict
+        description string
     }
     UUT {
         serial string PK
@@ -240,7 +242,7 @@ erDiagram
         id string PK
     }
 
-    SidecarConfig ||--o{ TestEntry : "tests{}"
+    SequenceConfig ||--o{ SequenceStep : "steps[]"
     UUT }o--|| PartDefinition : "instance of"
     TestRun }o--|| UUT : "for UUT"
     TestRun }o--|| StationDefinition : "on station"
@@ -257,20 +259,20 @@ In every `*Definition` entity below, `id` is the YAML file name; an `id:` key in
 |---------|------------------------|-------------------|
 | What to test | `PartDefinition` | `UUT` |
 | Where to test | `StationDefinition` (a station design; `base:` builds one on another) | The station chosen for the run |
-| What to run | `SidecarConfig` (file scope) + pytest collection | `TestRun` |
-| Single iteration | `TestEntry` (per-method scope) | `TestVector` |
+| What to run | `SequenceConfig` + pytest collection | `TestRun` |
+| Single iteration | `SequenceStep` (one test, one configuration) | `TestVector` per swept row |
 | Expected value | [`Limit`](../../reference/data/models.md#model-limit) / [`SpecBand`](../../reference/data/models.md#model-specband) | [`Measurement`](../../reference/data/models.md#model-measurement) |
 
 ## Core Flows
 
 ### 1. Spec → Config → Test Flow
 
-**Limits can come from three places** — part spec, sidecar override, or inline in the test:
+**Limits can come from three places** — part spec, sequence limits, or inline in the test:
 
 ```mermaid
 flowchart LR
     A["Part spec<br/>parts/*.yaml<br/>characteristic.bands"]
-    B["Sidecar override<br/>tests/test_*.yaml<br/>limits: {name: {...}}"]
+    B["Sequence limits<br/>sequences/*.yaml<br/>limits: {name: {...}}"]
     C["Inline limit<br/>measure(name, v, limit=Limit(...))"]
     R["Limit resolution<br/>(per measurement)"]
     A --> R
@@ -285,7 +287,7 @@ Part-spec bands derive a production limit by applying any configured guardband (
 ```mermaid
 flowchart LR
     PS["Part spec<br/>parts/tps54302.yaml<br/>characteristics.output_voltage.bands<br/>(N bands keyed by when:)"]
-    SC["Sidecar<br/>tests/test_*.yaml<br/>sweeps: [{temp:[25,85], load:[.5,3]}]<br/>characteristics: [output_voltage]"]
+    SC["Sequence step<br/>sequences/*.yaml<br/>sweeps: [{temp:[25,85], load:[.5,3]}]<br/>characteristics: [output_voltage]"]
     TC["Test code<br/>tests/test_*.py<br/>verify('output_voltage', dmm.measure())"]
 
     subgraph Runtime["Runtime (per vector)"]
@@ -317,7 +319,7 @@ flowchart LR
 
 ```mermaid
 flowchart LR
-    SC["SidecarConfig + test code<br/>(definition)"]
+    SC["SequenceConfig + test code<br/>(definition)"]
     TR["TestRun<br/>(instance)"]
     TV["TestVector<br/>(iteration)"]
     M["Measurement<br/>(data point)"]
@@ -332,7 +334,7 @@ flowchart LR
 | Part specs | `parts/*.yaml` |
 | Station configs | `stations/*.yaml` |
 | Test code | `tests/test_*.py` |
-| Test sidecars | `tests/test_*.yaml` |
+| Sequences | `sequences/*.yaml` |
 | Fixtures | `fixtures/*.yaml` |
 | Instrument definitions | `instruments/**/*.yaml` |
 | Instrument assets | `assets/**/*.yaml` |

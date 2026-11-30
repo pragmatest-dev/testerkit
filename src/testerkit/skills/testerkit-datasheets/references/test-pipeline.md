@@ -233,35 +233,41 @@ class TestRails:
 ```
 
 Notes for good generation:
-- Use `verify(name, v)` for judgment-bearing measurements — limits resolve from active part/sidecar/profile; raises `LimitFailure` on out-of-band, `MissingLimitError` if no limit configured
+- Use `verify(name, v)` for judgment-bearing measurements — limits resolve from active part/sequence/profile; raises `LimitFailure` on out-of-band, `MissingLimitError` if no limit configured
 - Use `observe(name, v)` for record-only measurements and evidence (setup readouts, characterization, captures) — no judgment, never raises. Routes by shape: scalars land inline, arrays / `Waveform` go to ChannelStore, blobs / images go to FileStore as a `file://` artifact auto-linked from the run
 - Use `stream(name, sample)` to push one time-series sample to ChannelStore across a sweep (e.g. a rail logged under increasing load)
 - `observe` / `verify` / `stream` are the three test-author verbs — see `testerkit docs show concepts/data/three-verbs`
 - Use `context.changed(k)` in parametrized sweeps to skip expensive reconfig
-- Prefer native `@pytest.mark.parametrize` for code-owned sweeps; use sidecar `sweeps:` for operator-edited sweeps
+- Prefer native `@pytest.mark.parametrize` for code-owned sweeps; use a sequence step's `sweeps:` for operator-edited sweeps
 </step>
 
 <step id="4.2">
-Create a **sidecar YAML** (`tests/test_<part>.yaml`) with any combination of `sweeps:`, `limits:`, `mocks:`, `characteristics:`. Sidecar is for operator-editable values; inline markers are for values that belong with the code. Limit shapes: `{low, high, unit, nominal?, comparator?}` for an explicit band, or `{characteristic: <id>, tolerance_pct: <n>}` to bind to a part characteristic.
+When operators need to edit limits or sweeps without touching code, create a **sequence** (`sequences/<part>.yaml`; see `testerkit docs show how-to/execution/sequences`). Each step names a module-level test function and carries any combination of `sweeps:`, `limits:`, `mocks:`, `characteristics:`. A sequence is for operator-editable values; inline markers are for values that belong with the code. Limit shapes: `{low, high, unit, nominal?, comparator?}` for an explicit band, or `{characteristic: <id>, tolerance_pct: <n>}` to bind to a part characteristic.
 
-Example:
+Example (the step's test is a module-level function that takes `vin` and `load` as arguments):
 
 ```yaml
-# tests/test_<part>.yaml
-sweeps:
-  - {vin: [4.5, 5.0, 5.5]}
-  - {load: [0.1, 0.4, 0.8]}
+# sequences/<part>.yaml
 limits:
   efficiency:     {low: 55, high: 100, unit: "%"}
   output_voltage: {characteristic: "output_voltage"}    # delegates to part spec
-mocks:
-  - target: dmm.measure_dc_voltage
-    return_value: 3.3
+
+steps:
+  - name: output_voltage_sweep
+    test: tests/test_<part>.py::test_output_voltage
+    sweeps:
+      - {vin: [4.5, 5.0, 5.5]}
+      - {load: [0.1, 0.4, 0.8]}
+    mocks:
+      - target: dmm.measure_dc_voltage
+        return_value: 3.3
 ```
+
+Run it with `pytest --sequence <part>`.
 </step>
 
 <step id="4.3">
-Show both files for review. MUST create BOTH files (test .py AND sidecar .yaml unless all config lives in markers).
+Show the files for review: the test `.py`, plus the sequence `.yaml` when the user asked for operator-editable values (otherwise all config lives in markers).
 </step>
 
 <gate id="4">

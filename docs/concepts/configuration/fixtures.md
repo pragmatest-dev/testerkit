@@ -333,7 +333,7 @@ The recorded measurement row carries `characteristic=output_voltage` (from the p
 - [Parts](parts.md) — what pins and characteristics get declared on the UUT side
 - [Stations](stations.md) — what instruments and roles get declared on the bench side
 - [Capabilities](capabilities.md) — the function / direction / signal model that drives matching (and the `function:` field on connections)
-- [Tutorial step 9 — Production ready](../../tutorial/09-production.md) — first hands-on with fixtures + sidecar config
+- [Tutorial step 9 — Production ready](../../tutorial/09-production.md) — first hands-on with fixtures + per-test config
 - [How-to — Configuring stations](../../how-to/configuration/configuring-stations.md) — the station YAML reference
 - [How-to — Multi-UUT testing](../../how-to/execution/multi-uut-testing.md) — sites, shared instruments, parallel workers in practice
 - [TesterKit fixtures](../../reference/pytest/fixtures.md) — the `pins`, `instruments`, `instrument`, `fixture_manager`, `connections` pytest fixtures that read this YAML

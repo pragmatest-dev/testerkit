@@ -25,7 +25,6 @@ Each row shows:
 | Markers | Up to four marker chips (decorator names, without the `pytest.mark.` prefix), then `+N` when there are more |
 | Runs | Count of distinct `run_id` values in history where any step from this file executed; omitted when zero |
 | Failed | Count of those runs with at least one failed step; omitted when there are no runs or no failures |
-| Sidecar | A `sidecar` badge when a `.yaml` file with the same stem exists alongside the `.py`; a dash otherwise |
 
 Clicking any row navigates to `/tests/{path}` for that file.
 
@@ -83,16 +82,14 @@ current working directory; only files inside the working tree are served.
 
 ### Header
 
-The page header shows the file path, a `N tests` badge, a `sidecar` badge
-when a sidecar exists, and a **Launch Test** button (top right) that navigates
-to `/launch?test={path}`.
+The page header shows the file path, a `N tests` badge, and a **Launch Test**
+button (top right) that navigates to `/launch?test={path}`.
 
 A note below the header reads:
 
-> What actually runs depends on the active profile — sidecar < profile
-> (last-wins). See Profiles.
+> What actually runs depends on the active profile. See Profiles.
 
-"Profiles" is a link to `/profiles`. For the cascade order, see
+"Profiles" is a link to `/profiles`. For the profile blocks, see
 [Profiles](../configuration.md#profile-blocks-under-profiles).
 
 ### Test functions table
@@ -105,7 +102,6 @@ A table with one row per `def test_*` function found in the file. Columns:
 | Class | Parent `class Test*` name, or `—` for top-level functions |
 | Markers | Comma-separated decorator names (without `pytest.mark.` prefix), or `—` |
 | Vectors | Estimated parametrize / `testerkit_sweeps` vector count, or `—` when zero |
-| Sidecar | `✓` when this function (or its parent class) has an entry in the sidecar `tests:` block; `—` otherwise |
 | Runs | Distinct run count from history for this step path; `0` when never run |
 | Passed | Runs with outcome `passed` |
 | Failed | Runs with outcome `failed` |
@@ -121,14 +117,8 @@ Data-testid anchor: `test-functions-table`.
 
 ### Tabs
 
-Below the test functions table, two tabs are available:
-
-| Tab | Content |
-|---|---|
-| Code | The `.py` file rendered as a read-only Python code block |
-| Sidecar YAML | The colocated `.yaml` file rendered as a read-only YAML code block; present only when a sidecar exists |
-
-When no sidecar exists, only the **Code** tab appears.
+Below the test functions table, one **Code** tab shows the `.py` file as a
+read-only Python code block.
 
 ### Parse error state
 
@@ -156,18 +146,19 @@ Run history (Runs / Passed / Failed / Last Run) is tallied from run history
 for each test, by step path. For the full step record schema, see
 [Parquet schema](../data/parquet-schema.md).
 
-A test shows the `sidecar` badge when a `.yaml` file with the same stem sits
-alongside the `.py`. On the detail page, a function gets the `✓` when it (or
-its class) has an entry in the sidecar's `tests:` block.
+The Tests pages read test files only. Sequences are not shown here; list them
+with `testerkit sequence list`
+([How-to → Sequences](../../how-to/execution/sequences.md#inspect-sequences)).
 
 ## See also
 
 - [How-to → Writing Tests](../../how-to/execution/writing-tests.md) — pytest
-  classes, sidecar YAML, the `verify` pattern
+  classes, the `verify` pattern
+- [How-to → Sequences](../../how-to/execution/sequences.md) — the YAML list of
+  steps that configures a run
 - [pytest markers reference](../pytest/markers.md) — every `@testerkit.mark.*`
   decorator that appears in the Markers column
-- [Profiles](profiles.md) — how profiles override sidecar config at session
-  start (the cascade note on the detail page)
+- [Profiles](profiles.md) — the profile the note on the detail page refers to
 - [Launch Test](launch.md) — start a run targeting one of these test files
 - [Results](results/list.md) — per-run view; the step-level detail that feeds
   the Runs / Passed / Failed counts on this page

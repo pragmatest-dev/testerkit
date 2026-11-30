@@ -1,13 +1,13 @@
 # Step 9: Production Ready
 
-**Goal:** Build a complete production test class with fixtures, sidecar configuration, and full traceability.
+**Goal:** Build a complete production sequence with fixtures, per-step configuration, and full traceability.
 
 ## What You'll Build
 
-A production-ready test class with:
+A production-ready sequence with:
 - Pin-to-instrument mapping (fixtures)
-- Ordered test execution (pytest class methods, in the order you write them)
-- Per-test limits, mocks, sweeps, and retries (sidecar YAML)
+- Ordered test execution (the order of the steps in the sequence file)
+- Per-step limits, mocks, sweeps, and retries (sequence YAML)
 - Full signal traceability
 
 ## Complete Project Structure
@@ -20,10 +20,11 @@ my_project/
 │   └── bench_1.yaml
 ├── fixtures/                       # HOW parts are connected to instruments
 │   └── power_board_fixture.yaml
-├── tests/                          # Test code + sidecar
+├── sequences/                      # WHICH tests run, in what order, with what config
+│   └── production.yaml
+├── tests/                          # Test code
 │   ├── conftest.py
-│   ├── test_power_board.py         # Test class — execution order = method order
-│   └── test_power_board.yaml       # Sidecar — limits, sweeps, mocks per method
+│   └── test_power_board.py         # Test functions — no config in the file
 └── data/                           # Run output (gitignored)
 ```
 
@@ -92,31 +93,30 @@ The `pins` approach provides:
 - **Portability** — Same test works on stations with different instruments
 - **Traceability** — Measurements linked to UUT pins
 
-## The Production Test Class
+## The Production Sequence
 
-A test class groups related test methods that run in definition order. Each method gets its own row in the run, with its own limits, sweeps, mocks, and retries from the sidecar.
+A sequence lists the tests a run executes, in file order. Each step gets its own row in the run, with its own limits, sweeps, mocks, and retries.
 
 ```python
 # tests/test_power_board.py
-class TestPowerBoardProduction:
-    """Production test for power_board — runs in method order."""
+def test_input_voltage(pins, verify):
+    pins["VIN"].set_voltage(5.0)
+    pins["VIN"].enable_output()
+    verify("input_voltage", pins["VIN"].measure_voltage())
 
-    def test_input_voltage(self, pins, verify):
-        pins["VIN"].set_voltage(5.0)
-        pins["VIN"].enable_output()
-        verify("input_voltage", pins["VIN"].measure_voltage())
 
-    def test_output_voltage(self, pins, verify):
-        verify("output_voltage", pins["VOUT"].measure_dc_voltage())
+def test_output_voltage(pins, verify):
+    verify("output_voltage", pins["VOUT"].measure_dc_voltage())
 
-    def test_load_sweep(self, pins, verify, load_percent):
-        # load_percent is parametrized via the sidecar's sweeps:
-        verify("output_voltage", pins["VOUT"].measure_dc_voltage())
+
+def test_load_sweep(pins, verify, load_percent: float):
+    # load_percent is a sweep key on the step, so the test takes it as an argument
+    verify("output_voltage", pins["VOUT"].measure_dc_voltage())
 ```
 
 ```yaml
-# tests/test_power_board.yaml — sidecar
-limits:
+# sequences/production.yaml
+limits:                                # every step inherits these
   input_voltage:
     low: 4.5
     high: 5.5
@@ -127,37 +127,39 @@ limits:
     high: 3.465
     unit: V
 
-mocks:
+mocks:                                 # default for every step
   - target: psu.measure_voltage
     return_value: 5.0
   - target: dmm.measure_dc_voltage
     return_value: 3.31
 
-tests:
-  TestPowerBoardProduction:
-    tests:
-      test_load_sweep:
-        sweeps:
-          - load_percent: [0, 50, 100]
-        retry:
-          max_retries: 2
+steps:
+  - name: input_voltage
+    test: tests/test_power_board.py::test_input_voltage
+  - name: output_voltage
+    test: tests/test_power_board.py::test_output_voltage
+  - name: load_sweep
+    test: tests/test_power_board.py::test_load_sweep
+    sweeps:
+      - load_percent: [0, 50, 100]
+    retry:
+      max_retries: 2
 ```
 
-The sidecar keys follow the same `path::Class::method` naming pytest gives each test. Top-level keys (`limits`, `mocks`) apply to the whole file; nest under `tests:` → class name → method name to override limits, sweeps, mocks, or retries for one class or one method.
+Set `default_sequence: production` in `testerkit.yaml` and bare `pytest` runs it. Top-level `limits:` and `mocks:` apply to every step. A step's `limits:` add to them by name; a step that states `mocks:` replaces the top-level mocks whole. [How-to → Sequences](../how-to/execution/sequences.md) lists every step key; [Concepts → Sequences](../concepts/execution/sequences.md) explains the layering.
 
-## Sidecar Features
+## Step Features
 
-### retry: Per-Test Retry on Failure
+### retry: Per-Step Retry on Failure
 
 ```yaml
-tests:
-  TestPowerBoardProduction:
-    tests:
-      test_margin:
-        retry:
-          max_retries: 2
-          delay: 0.5
-          "on": [AssertionError]  # quoted: a bare on: is read as a boolean; retries only failures matching this pattern
+steps:
+  - name: margin
+    test: tests/test_power_board.py::test_margin
+    retry:
+      max_retries: 2
+      delay: 0.5
+      "on": [AssertionError]  # quoted: a bare on: is read as a boolean; retries only failures matching this pattern
 ```
 
 ### prompts: Operator Prompts
@@ -170,11 +172,11 @@ prompts:
     timeout_seconds: 30
 ```
 
-Reference the prompt from a test method via the [`prompt()`](../reference/pytest/fixtures.md#prompt-function) fixture (TesterKit's operator-prompt helper for paused interactions).
+Put `prompts:` at the top of the sequence file or under a step. Reference the prompt from the test via the [`prompt()`](../reference/pytest/fixtures.md#prompt-function) fixture (TesterKit's operator-prompt helper for paused interactions).
 
-### Ordering across files
+### Ordering
 
-A test class runs its methods in definition order. To order tests across multiple files, name the files so pytest collects them in the desired order (`test_01_power.py`, `test_02_thermal.py`) or filter via a profile (see [Profiles](../how-to/execution/profiles.md)).
+Steps run in the order they are listed in the sequence file. Reorder the list to reorder the run. A pytest test class is the same idea written in Python; see [Concepts → Sequences](../concepts/execution/sequences.md#classes-are-sequences-written-in-code).
 
 ## Complete Example
 
@@ -230,23 +232,29 @@ connections:
     instrument: dmm
 ```
 
-**tests/test_power_board.yaml** (sidecar; both `verify` calls need a limit):
+**sequences/production.yaml** (both `verify` calls need a limit):
 ```yaml
 limits:
   input_voltage: {low: 4.5, high: 5.5, nominal: 5.0, unit: V}
   output_voltage: {low: 3.135, high: 3.465, unit: V}
+
+steps:
+  - name: input_voltage
+    test: tests/test_power_board.py::test_input_voltage
+  - name: output_voltage
+    test: tests/test_power_board.py::test_output_voltage
 ```
 
 **tests/test_power_board.py:**
 ```python
-class TestPowerBoardProduction:
-    def test_input_voltage(self, pins, verify):
-        pins["VIN"].set_voltage(5.0)
-        pins["VIN"].enable_output()
-        verify("input_voltage", pins["VIN"].measure_voltage())
+def test_input_voltage(pins, verify):
+    pins["VIN"].set_voltage(5.0)
+    pins["VIN"].enable_output()
+    verify("input_voltage", pins["VIN"].measure_voltage())
 
-    def test_output_voltage(self, pins, verify):
-        verify("output_voltage", pins["VOUT"].measure_dc_voltage())
+
+def test_output_voltage(pins, verify):
+    verify("output_voltage", pins["VOUT"].measure_dc_voltage())
 ```
 
 ## Running Production Tests
@@ -254,7 +262,7 @@ class TestPowerBoardProduction:
 A project scaffolded with `testerkit init` already holds `parts/example_part.yaml`. With a second part file beside it, a run cannot pick the part and stops with `ERROR: part: 2 part definitions found (example_part, power_board) and nothing selects one`, so add `--uut-part-number=power_board` to each command below (or delete the example part).
 
 ```bash
-pytest tests/ \
+pytest --sequence production \
   --station=bench_1 \
   --fixture=power_board_fixture \
   --uut-part-number=power_board \
@@ -265,7 +273,7 @@ pytest tests/ \
 
 With simulation:
 ```bash
-pytest tests/ \
+pytest --sequence production \
   --station=bench_1 \
   --fixture=power_board_fixture \
   --uut-part-number=power_board \
@@ -333,15 +341,15 @@ Spec: output_voltage @ tolerance=5%
 | Part spec | `parts/power_board.yaml` | What to test |
 | Station | `stations/bench_1.yaml` | Where to test |
 | Fixture | `fixtures/power_board_fixture.yaml` | Pin-to-instrument mapping |
-| Test class | `tests/test_power_board.py` | Test code, methods run in definition order |
-| Sidecar | `tests/test_power_board.yaml` | Limits, sweeps, mocks, retries per method |
+| Tests | `tests/test_power_board.py` | Test functions, no config in the file |
+| Sequence | `sequences/production.yaml` | Steps in run order; limits, sweeps, mocks, retries per step |
 
 ## What You Learned
 
 - Fixture configuration for pin-to-instrument mapping
 - The `pins` fixture for UUT-centric testing
-- Pytest classes as the unit of ordered execution
-- Sidecar YAML for per-test limits, sweeps, mocks, and retries
+- A sequence file as the unit of ordered execution
+- Per-step limits, sweeps, mocks, and retries in sequence YAML
 - Full traceability from spec to measurement
 
 ## Sharing data across projects: `testerkit data promote`
@@ -376,6 +384,6 @@ You've completed the tutorial. You now have a foundation for production hardware
 - [API Reference](../reference/runtime/api.md) — MCP tools and HTTP endpoints
 - [Configuration Reference](../reference/configuration.md) — All YAML options
 - [TesterKit fixtures](../reference/pytest/fixtures.md) — every fixture the pytest plugin provides
-- [TesterKit markers](../reference/pytest/markers.md) — the `testerkit_*` markers and their sidecar equivalents
+- [TesterKit markers](../reference/pytest/markers.md) — the `testerkit_*` markers; each has a same-named field on a sequence step
 - [pytest-native Reference](../reference/overview/pytest-native.md) — how TesterKit tests use pytest's own collection / fixtures / markers
 - [Test Harness Integration](../integration/runtime/harness.md) — Advanced patterns
