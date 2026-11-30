@@ -45,14 +45,14 @@ steps:
         choices: [bench_01, bench_02]
 
   - name: idle_current
-    test: tests/test_rail.py::test_idle_current
+    test: tests/test_rail.py::TestIdle::test_idle_current
     characteristics: [rail_3v3, idle_current]
     limits:
       v_rail: {characteristic: rail_3v3, tolerance_pct: 2}
       i_idle: {characteristic: idle_current, tolerance_pct: 20}
 
   - name: no_load_voltage
-    test: tests/test_rail.py::test_no_load_voltage
+    test: tests/test_rail.py::TestIdle::test_no_load_voltage
     characteristics: [rail_3v3, idle_current]
     limits:
       v_rail: {characteristic: rail_3v3, tolerance_pct: 2}

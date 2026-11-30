@@ -80,11 +80,11 @@ def test_operator_choice(measure, prompt, psu, dmm) -> None:
     measure("v_rail", dmm.measure_dc_voltage())
 
 
-def test_idle_current(verify, psu, context) -> None:
-    for _ in context.connections:
-        verify("i_idle", psu.measure_current())
+class TestIdle:
+    def test_idle_current(self, verify, psu, context) -> None:
+        for _ in context.connections:
+            verify("i_idle", psu.measure_current())
 
-
-def test_no_load_voltage(verify, dmm, context) -> None:
-    for _ in context.connections:
-        verify("v_rail", dmm.measure_dc_voltage())
+    def test_no_load_voltage(self, verify, dmm, context) -> None:
+        for _ in context.connections:
+            verify("v_rail", dmm.measure_dc_voltage())

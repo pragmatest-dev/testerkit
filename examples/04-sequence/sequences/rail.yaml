@@ -20,9 +20,9 @@ steps:
 
   # A step's own limits add to the sequence's (a name it repeats replaces the inherited one).
   - name: idle_current
-    test: tests/test_rail.py::test_idle_current
+    test: tests/test_rail.py::TestIdle::test_idle_current
     limits:
       i_idle: {low: 0.0, high: 0.1, unit: A}
 
   - name: no_load_voltage
-    test: tests/test_rail.py::test_no_load_voltage
+    test: tests/test_rail.py::TestIdle::test_no_load_voltage

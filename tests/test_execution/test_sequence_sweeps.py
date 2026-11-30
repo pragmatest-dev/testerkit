@@ -196,9 +196,11 @@ def test_a_sequence_sweep_runs_every_step_once_per_outer_value_in_order(
         1,
         2,
     ]
+    # A step's path is its name, with or without the sequence's own loop (Y76).
+    assert {v.step_path for v in vectors} <= {"buck", "rail_a", "rail_b"}
     # Loop values reach a step only through {param: temp}; they are recorded as inputs.
-    assert [v.inputs["temp"] for v in by_path["buck/rail_a"]] == [25, 85, 125]
-    assert [v.inputs["vin"] for v in by_path["buck/rail_b"]] == [25, 85, 125]
+    assert [v.inputs["temp"] for v in by_path["rail_a"]] == [25, 85, 125]
+    assert [v.inputs["vin"] for v in by_path["rail_b"]] == [25, 85, 125]
 
 
 def test_a_sequence_sweep_key_must_be_a_declared_param(pytester: pytest.Pytester) -> None:

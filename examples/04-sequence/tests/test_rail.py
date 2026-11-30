@@ -43,9 +43,11 @@ def test_intermittent_glitch(verify, psu, dmm) -> None:
     verify("v_rail", dmm.measure_dc_voltage())
 
 
-def test_idle_current(verify, psu) -> None:
-    verify("i_idle", psu.measure_current())
+class TestIdle:
+    """Group related checks with a class; a step names one as ``TestIdle::test_idle_current``."""
 
+    def test_idle_current(self, verify, psu) -> None:
+        verify("i_idle", psu.measure_current())
 
-def test_no_load_voltage(verify, dmm) -> None:
-    verify("v_rail", dmm.measure_dc_voltage())
+    def test_no_load_voltage(self, verify, dmm) -> None:
+        verify("v_rail", dmm.measure_dc_voltage())

@@ -46,9 +46,11 @@ def test_rail_inline_marker(verify, psu, dmm) -> None:
     verify("v_rail", dmm.measure_dc_voltage())
 
 
-def test_idle_current(verify, psu) -> None:
-    verify("i_idle", psu.measure_current())
+class TestIdle:
+    """Two checks under one class. Both bind their own characteristic."""
 
+    def test_idle_current(self, verify, psu) -> None:
+        verify("i_idle", psu.measure_current())
 
-def test_no_load_voltage(verify, dmm) -> None:
-    verify("v_rail", dmm.measure_dc_voltage())
+    def test_no_load_voltage(self, verify, dmm) -> None:
+        verify("v_rail", dmm.measure_dc_voltage())

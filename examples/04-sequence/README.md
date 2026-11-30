@@ -41,7 +41,7 @@ steps:
     retry: {max_retries: 2, delay: 0.05}
 
   - name: idle_current
-    test: tests/test_rail.py::test_idle_current
+    test: tests/test_rail.py::TestIdle::test_idle_current
     limits:                               # adds i_idle to the inherited v_rail
       i_idle: {low: 0.0, high: 0.1, unit: A}
 ```

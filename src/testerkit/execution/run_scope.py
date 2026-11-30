@@ -673,8 +673,12 @@ class RunScope:
         step_target: str | None = None,
         class_name: str | None = None,
         markers: str | None = None,
+        step_path: str | None = None,
     ):
         """Begin a new test step. Supports nesting via step_path.
+
+        ``step_path`` overrides the recorded path (the step stack's names joined by ``/``)
+        for a step that nests under a container but is recorded at the top level.
 
         ``step_index`` is pre-assigned by the pytest plugin during collection so
         sweep variants of the same logical step share one (sequence-relative)
@@ -707,7 +711,7 @@ class RunScope:
 
         # Build hierarchy path
         self._step_stack.append(name)
-        step_path = "/".join(self._step_stack)
+        step_path = step_path or "/".join(self._step_stack)
 
         step = TestStep(
             name=name,
