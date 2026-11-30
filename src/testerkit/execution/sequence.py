@@ -30,6 +30,7 @@ from typing import Any
 from pydantic import BaseModel, Field, ValidationError
 
 from testerkit.config_errors import ConfigError
+from testerkit.data.models import Outcome
 from testerkit.models.capability import describe_values, describe_when, select_band
 from testerkit.models.names_and_units import project_names_and_units, resolve_dimension
 from testerkit.models.sequence import SequenceConfig, SequenceStep, Step, check_stand_in
@@ -50,14 +51,17 @@ __all__ = [
     "CodeLayers",
     "EffectiveStep",
     "check_declared_params",
+    "check_requires",
     "check_sequence",
     "check_when_names",
     "effective_step",
     "plan_step",
+    "required_steps",
     "resolve_step_params",
     "sequence_passes",
     "stated_fields",
     "sweep_rows",
+    "unmet_requirement",
     "unused_params",
 ]
 
@@ -413,7 +417,7 @@ def check_sequence(
     checked.
     """
     check_declared_params(sequence, file)
-    _check_requires(sequence, file)
+    check_requires(sequence, file)
     loop = _sequence_loop(sequence, file)
     previews: list[str] = []
     for step in sequence.steps:
@@ -455,18 +459,101 @@ def check_sequence(
     return previews
 
 
-def _check_requires(sequence: SequenceConfig, file: Path) -> None:
-    """Every step a ``requires:`` names exists in the sequence."""
+def check_requires(sequence: SequenceConfig, file: Path) -> None:
+    """Every step a ``requires:`` names exists, comes earlier, and forms no cycle.
+
+    Names resolve among the sequence's own steps (the step's own level).
+    """
     names = [step.name for step in sequence.steps]
+    position = {name: i for i, name in enumerate(names)}
     for step in sequence.steps:
         for required in step.requires:
-            if required not in names:
+            if required not in position:
                 raise ConfigError(
                     file=file,
                     field=f"steps.{step.name}.requires",
                     problem=f"step {step.name!r} requires {required!r}, which is not a step",
                     fix=f"name one of the sequence's steps: {', '.join(names)}",
                 )
+    graph = {step.name: step.requires for step in sequence.steps}
+    for name in names:
+        cycle = _cycle_through(name, graph)
+        if cycle:
+            raise ConfigError(
+                file=file,
+                field=f"steps.{name}.requires",
+                problem=f"`requires:` forms a cycle: {' -> '.join(cycle)}",
+                fix="remove one of the requirements so the steps can run in order",
+            )
+    for step in sequence.steps:
+        for required in step.requires:
+            if position[required] > position[step.name]:
+                raise ConfigError(
+                    file=file,
+                    field=f"steps.{step.name}.requires",
+                    problem=(
+                        f"step {step.name!r} requires {required!r}, which comes later in the "
+                        "sequence"
+                    ),
+                    fix=f"move {required!r} above {step.name!r}, or remove the requirement",
+                )
+
+
+def _cycle_through(start: str, graph: Mapping[str, list[str]]) -> list[str] | None:
+    """The first cycle that leads back to *start* by following ``requires:``, or None."""
+    trail = [start]
+
+    def walk(name: str) -> bool:
+        for required in graph[name]:
+            if required == start:
+                trail.append(start)
+                return True
+            if required not in trail:
+                trail.append(required)
+                if walk(required):
+                    return True
+                trail.pop()
+        return False
+
+    return trail if walk(start) else None
+
+
+def required_steps(graph: Mapping[str, Sequence[str]], names: Collection[str]) -> set[str]:
+    """Every step *names* require, transitively (not *names* themselves unless required).
+
+    *graph* maps a step's name to the names it ``requires:``.
+    """
+    needed: set[str] = set()
+    pending = [required for name in names for required in graph.get(name, [])]
+    while pending:
+        name = pending.pop()
+        if name not in needed:
+            needed.add(name)
+            pending.extend(graph.get(name, []))
+    return needed
+
+
+def unmet_requirement(
+    requires: Sequence[str], outcome_of: Callable[[str], Outcome | None]
+) -> str | None:
+    """Why a step cannot run: the first requirement that did not pass, or None.
+
+    *outcome_of* gives a step's rolled-up outcome in this run (None = it recorded none). A
+    requirement is met when it passed or ran without a verdict (DONE); anything else, a
+    skipped requirement included, means the step is skipped.
+    """
+    for name in requires:
+        outcome = outcome_of(name)
+        if outcome in (Outcome.PASSED, Outcome.DONE):
+            continue
+        if outcome is None:
+            what = "did not run"
+        elif outcome in (Outcome.FAILED, Outcome.ERRORED):
+            what = outcome.value
+        else:
+            what = f"was {outcome.value}"
+        return f"requires {name!r}, which {what}"
+    return None
 
 
 def _check_roles(

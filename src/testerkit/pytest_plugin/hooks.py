@@ -82,10 +82,13 @@ from testerkit.execution.profiles import (
 )
 from testerkit.execution.sequence import (
     check_declared_params,
+    check_requires,
     plan_step,
+    required_steps,
     resolve_step_params,
     sequence_passes,
     stated_fields,
+    unmet_requirement,
     unused_params,
 )
 from testerkit.execution.site_runner import is_worker_mode
@@ -2193,6 +2196,13 @@ _STEP_ROLE_ARGS: pytest.StashKey[list[str]] = pytest.StashKey()
 _STEP_LOOPED: pytest.StashKey[pytest.File] = pytest.StashKey()
 # Which pass of its sequence's loop the step runs in (equal loop values are still separate passes).
 _STEP_PASS: pytest.StashKey[int] = pytest.StashKey()
+# The step names the step ``requires:``.
+_STEP_REQUIRES: pytest.StashKey[list[str]] = pytest.StashKey()
+# Why the step is skipped without running: set at collection (narrowed away) or at setup
+# (a requirement did not pass).
+_SKIP_REASON: pytest.StashKey[str] = pytest.StashKey()
+# The fixtures a step skipped without running still sets up: the ones that record its row.
+_RECORDING_FIXTURES = frozenset({"_run_scope", "_reseat_current_run_scope"})
 
 
 class SequenceStepItem(pytest.Function):
@@ -2212,6 +2222,13 @@ class SequenceStepItem(pytest.Function):
         if self.sequence_file is None:
             return super().nodeid
         return f"{self.sequence_file.nodeid}::{self.name}"
+
+    def runtest(self) -> None:
+        """Skip, with the reason, a step that was decided not to run; otherwise run the test."""
+        reason = self.stash.get(_SKIP_REASON, None)
+        if reason is not None:
+            pytest.skip(reason)
+        super().runtest()
 
 
 def _item_name(step_name: str, ident: dict[str, Any]) -> str:
@@ -2548,6 +2565,7 @@ class SequenceFile(pytest.File):
         try:
             sequence = load_strict(load_sequence, self.path)
             check_declared_params(sequence, self.path)
+            check_requires(sequence, self.path)
             tests: list[tuple[Any, Callable[..., Any], Path, pytest.Collector]] = []
             nodes: dict[Path, pytest.Collector] = {}
             for step in sequence.steps:
@@ -2608,11 +2626,17 @@ class SequenceFile(pytest.File):
             for row in ([{}] if p.walks_vectors else p.rows)
         )
         seen: Counter[str] = Counter()
+        # The steps the paths name, and everything those require, run; the rest are skipped.
+        named = {
+            p.step.name
+            for p in plan
+            if not given
+            or _step_selected_by_paths(config, given, p.module_file, p.step.test.partition("::")[2])
+        }
+        runs = named | required_steps({s.name: s.requires for s in sequence.steps}, named)
         for planned in plan:
             step, func = planned.step, planned.func
-            selected = not given or _step_selected_by_paths(
-                config, given, planned.module_file, step.test.partition("::")[2]
-            )
+            selected = step.name in runs
             # A step that takes `vectors` walks its rows itself: one item for all of them.
             if planned.walks_vectors:
                 planned.home.stash.setdefault(VECTORS_MATRIX_KEY, {})[step.name] = [
@@ -2665,6 +2689,8 @@ class SequenceFile(pytest.File):
                     pass_index=planned.pass_index,
                     vector=row,
                     looped=self if planned.looped else None,
+                    requires=list(step.requires),
+                    skip_reason=None if selected else reason,
                 )
                 position += 1
                 yield item
@@ -2804,8 +2830,13 @@ def _stamp_step_item(
     pass_index: int,
     vector: dict[str, Any],
     looped: pytest.File | None,
+    requires: list[str],
+    skip_reason: str | None = None,
 ) -> None:
     """Record on the item where it sits in the sequence and which vector it runs."""
+    item.stash[_STEP_REQUIRES] = requires
+    if skip_reason is not None:
+        item.stash[_SKIP_REASON] = skip_reason
     item.stash[_STEP_POSITION] = position
     item.stash[_STEP_TEST] = test
     item.stash[STEP_OUTER] = outer
@@ -2849,10 +2880,11 @@ def pytest_collect_file(file_path: Path, parent: pytest.Collector) -> SequenceFi
 
 
 class _SequenceNarrowing:
-    """Keeps steps that ``-k`` / ``-m`` narrowed away in the run, as SKIPPED (Y137, Y138).
+    """Keeps steps that ``-k`` / ``-m`` narrowed away in the run (Y137, Y138).
 
-    pytest drops deselected items; the sequence still decides which steps exist, so
-    each dropped step comes back as a step whose body skips with the reason.
+    pytest drops deselected items; the sequence still decides which steps exist. A dropped
+    step that a kept step requires (transitively) comes back as itself and runs; every
+    other one comes back as a step that is skipped with the reason, before any fixture.
     """
 
     def __init__(self) -> None:
@@ -2868,8 +2900,19 @@ class _SequenceNarrowing:
         if not self._deselected:
             return
         reason = f"not selected (narrowed by {sequence_narrowing(config) or 'deselection'})"
+        everything = [i for i in (*items, *self._deselected) if isinstance(i, SequenceStepItem)]
+        graph = {i.originalname: i.stash[_STEP_REQUIRES] for i in everything}
+        running = {
+            i.originalname
+            for i in items
+            if isinstance(i, SequenceStepItem) and _SKIP_REASON not in i.stash
+        }
+        needed = required_steps(graph, running)
         restored: list[pytest.Item] = []
         for old in self._deselected:
+            if old.originalname in needed and _SKIP_REASON not in old.stash:
+                restored.append(old)
+                continue
             sequence_file = old.sequence_file
             assert sequence_file is not None
             new = SequenceStepItem.from_parent(
@@ -2887,12 +2930,56 @@ class _SequenceNarrowing:
                 pass_index=old.stash[_STEP_PASS],
                 vector=old.stash[STEP_VECTOR],
                 looped=old.stash.get(_STEP_LOOPED, None),
+                requires=[],
+                skip_reason=reason,
             )
             restored.append(new)
         self._deselected.clear()
         items[:] = sorted([*items, *restored], key=lambda i: i.stash[_STEP_POSITION])
         # The manifest must list the restored steps; rebuild it after the early snapshot.
         set_collected_items(_build_collected_items(items))
+
+
+class _SequenceStepGate:
+    """Decides, before any fixture runs, that a step is skipped, and keeps what each step did.
+
+    A step is skipped without running when the run narrowed it away or a step it
+    ``requires:`` did not pass. It sets up only the fixtures that record its row (the run
+    scope), so an autouse fixture (a DUT power-on, say) never runs for it, and it is still
+    recorded as a SKIPPED step.
+    """
+
+    def __init__(self) -> None:
+        # The recorded steps of each (step name, pass) so far, for later steps' requirements.
+        self._ran: dict[tuple[str, int], list[Any]] = {}
+
+    @pytest.hookimpl(tryfirst=True)
+    def pytest_runtest_setup(self, item: pytest.Item) -> None:
+        if not isinstance(item, SequenceStepItem):
+            return
+        if _SKIP_REASON not in item.stash:
+            pass_index = item.stash[_STEP_PASS]
+            why = unmet_requirement(
+                item.stash[_STEP_REQUIRES],
+                lambda name: retry_aware_rollup(self._ran.get((name, pass_index), [])),
+            )
+            if why is None:
+                return
+            item.stash[_SKIP_REASON] = f"step {item.originalname!r} {why}"
+        item.fixturenames[:] = [n for n in item.fixturenames if n in _RECORDING_FIXTURES]
+        item.stash[_STEP_ROLE_ARGS] = []
+
+    @pytest.hookimpl(hookwrapper=True)
+    def pytest_runtest_protocol(self, item: pytest.Item) -> Iterator[None]:
+        yield
+        if not isinstance(item, SequenceStepItem):
+            return
+        run_scope = get_current_run_scope()
+        step = _find_step_for_item(run_scope, item) if run_scope is not None else None
+        if step is not None:
+            ran = self._ran.setdefault((item.originalname, item.stash[_STEP_PASS]), [])
+            if not any(step is seen for seen in ran):
+                ran.append(step)
 
 
 class _SequenceStepTeardown:
@@ -2923,4 +3010,5 @@ def _install_sequence(config: pytest.Config, path: Path, why: str) -> None:
             raise pytest.UsageError(f"file or directory not found: {given}")
     config.args = [str(path)]
     config.pluginmanager.register(_SequenceNarrowing(), "testerkit-sequence-narrowing")
+    config.pluginmanager.register(_SequenceStepGate(), "testerkit-sequence-gate")
     config.pluginmanager.register(_SequenceStepTeardown(), "testerkit-sequence-setup-errors")
