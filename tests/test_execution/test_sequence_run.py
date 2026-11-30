@@ -381,20 +381,3 @@ steps:
     assert {r.step_name: r.outcome for r in rows} == {"rail_a": "failed", "rail_b": "passed"}
     assert {r.step_target for r in rows} == {"tests/test_rail.py::test_rail"}
     assert run.outcome == "failed"
-
-
-def test_a_call_step_is_refused_at_collection_until_runs_can_execute_it(
-    pytester: pytest.Pytester,
-) -> None:
-    write_project(
-        pytester,
-        f"""
-{DEFAULTS}
-steps:
-  - {{name: lid, sequence: other}}
-  - {{name: rail, test: tests/test_rail.py::test_rail}}
-""",
-    )
-    result = pytester.runpytest_subprocess("--sequence", "buck")
-    assert result.ret != 0
-    result.stdout.fnmatch_lines(["*step 'lid' is a call step; a run cannot execute it yet*"])

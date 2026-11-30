@@ -12,6 +12,8 @@ import os
 import socket
 import sys
 import warnings
+from collections.abc import Mapping
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -38,6 +40,38 @@ STEP_VECTOR: pytest.StashKey[dict[str, Any]] = pytest.StashKey()
 # The values a sequence step's ``params:`` give its test: constants of the step, which a
 # limit's ``when:`` bands read like a vector's conditions.
 STEP_PARAMS: pytest.StashKey[dict[str, Any]] = pytest.StashKey()
+
+
+@dataclass(frozen=True)
+class AnswerRef:
+    """An ``{output: name}`` param: the answer of an earlier prompt step, known at run time."""
+
+    key: str
+    pass_index: int
+
+
+_ANSWERS: dict[tuple[str, int], Any] = {}
+
+
+def store_answer(key: str, pass_index: int, value: Any) -> None:
+    """Keep a prompt step's answer for the steps that take ``{output: <step>}``."""
+    _ANSWERS[(key, pass_index)] = value
+
+
+def clear_answers() -> None:
+    _ANSWERS.clear()
+
+
+def resolve_answers(params: Mapping[str, Any]) -> dict[str, Any]:
+    """*params* with every :class:`AnswerRef` replaced by the answer it names."""
+    resolved: dict[str, Any] = {}
+    for name, value in params.items():
+        if isinstance(value, AnswerRef):
+            if (value.key, value.pass_index) not in _ANSWERS:
+                raise RuntimeError(f"no answer from prompt step {value.key!r} to hand on")
+            value = _ANSWERS[(value.key, value.pass_index)]
+        resolved[name] = value
+    return resolved
 
 
 def item_vector_params(item: pytest.Item) -> dict[str, Any]:

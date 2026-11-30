@@ -24,6 +24,7 @@ from collections.abc import Callable, Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import Token
 from dataclasses import dataclass
+from dataclasses import field as dataclass_field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -81,14 +82,19 @@ from testerkit.execution.profiles import (
     validate_phase_wiring,
 )
 from testerkit.execution.sequence import (
+    called_sequence,
+    check_calls,
     check_declared_params,
     check_requires,
+    is_output_ref,
+    load_called,
     plan_prompt_step,
     plan_step,
     required_steps,
     resolve_step_params,
     sequence_passes,
     stated_fields,
+    step_requires,
     unmet_requirement,
     unused_params,
 )
@@ -99,7 +105,7 @@ from testerkit.models.names_and_units import (
     reset_project_root,
     set_project_root,
 )
-from testerkit.models.sequence import PromptStep, SequenceStep
+from testerkit.models.sequence import CallStep, PromptStep, SequenceStep
 from testerkit.models.test_config import (
     MockEntry,
     RetryConfig,
@@ -113,6 +119,8 @@ from testerkit.pytest_plugin.helpers import (
     STEP_OUTER,
     STEP_PARAMS,
     STEP_VECTOR,
+    AnswerRef,
+    clear_answers,
     command_line_test_paths,
     find_fixture_file,
     find_station_file,
@@ -122,10 +130,12 @@ from testerkit.pytest_plugin.helpers import (
     no_sequence_tip,
     node_cls_func,
     prompt_for_serial,
+    resolve_answers,
     select_part,
     select_sequence,
     select_station,
     sequence_narrowing,
+    store_answer,
 )
 from testerkit.pytest_plugin.markers import (
     TESTERKIT_MARKER_NAMES,
@@ -546,6 +556,7 @@ def _open_session_for_pytest(session) -> None:
 def pytest_sessionstart(session):
     """Open the producer session + wire prompt routing + validate UUT serial."""
     _install_termination_handler()
+    clear_answers()
 
     # If we're a test subprocess launched by ``testerkit serve``, bridge
     # ``testerkit.prompts.ask`` to the dialog UI over HTTP. Otherwise the
@@ -905,12 +916,16 @@ def _step_function_name(item: pytest.Item, func: Any, fallback: str) -> str:
 def _container_of(item: pytest.Item) -> tuple[Any, str] | None:
     """The group an item runs inside: ``(identity, name)``, or ``None`` outside any group.
 
-    A test class is one; so is a sequence whose own ``sweeps`` loop its steps.
+    A test class is one; so is a sequence whose own ``sweeps`` loop its steps, and so is a
+    call step (the steps of the sequence it calls, one group per row of the call's sweeps).
     """
     # A sequence step is one unit whatever class its test sits in: its path is its own name.
     cls = None if isinstance(item, SequenceStepItem) else getattr(item, "cls", None)
     if cls is not None:
         return cls, cls.__name__
+    call = item.stash.get(_STEP_CALL, None)
+    if call is not None:
+        return call, call.name
     looped = item.stash.get(_STEP_LOOPED, None)
     if looped is not None:
         return looped, looped.path.stem
@@ -935,7 +950,7 @@ def _item_step_path(item: pytest.Item, func: Any, fallback: str) -> str:
     """
     name = _step_function_name(item, func, fallback)
     container = _container_of(item)
-    if container is None or isinstance(item, SequenceStepItem):
+    if container is None or (isinstance(item, SequenceStepItem) and _STEP_CALL not in item.stash):
         return name
     return f"{container[1]}/{name}"
 
@@ -1631,11 +1646,15 @@ def _ensure_class_container(logger_inst: Any, item: pytest.Item) -> None:
         # appended afterwards are this iteration's children for rollup.
         first_step_index = len(logger_inst.test_run.steps)
         container_node = item.getparent(pytest.Class) if cls is not None else identity
+        if isinstance(identity, _CallGroup):
+            container_target: str | None = identity.sequence_id
+        else:
+            container_target = container_node.nodeid if container_node is not None else None
         logger_inst.start_step(
             container_name,
             class_name=container_name,
             step_type="sequence",
-            step_target=container_node.nodeid if container_node is not None else None,
+            step_target=container_target,
             step_retry=container_retry,
         )
         # A class-outer vector is a real condition point ONLY when the class
@@ -1657,7 +1676,7 @@ def _ensure_class_container(logger_inst: Any, item: pytest.Item) -> None:
                 "container": identity,
                 "outer_values": outer_values,
                 "pass_index": pass_index,
-                "looped": isinstance(item, SequenceStepItem),
+                "looped": isinstance(item, SequenceStepItem) and _STEP_CALL not in item.stash,
                 "vector_index": vi,
                 "first_step_index": first_step_index,
                 "vector": c_vec,
@@ -1764,7 +1783,7 @@ def pytest_runtest_call(item: pytest.Item) -> Iterator[None]:
         # step share one step_index, distinguished by vector_index.
         step_idx, vec_idx, inputs = _step_vector_for_item(item)
         # A sequence step's params are recorded as the step's inputs.
-        inputs = {**item.stash.get(STEP_PARAMS, {}), **inputs}
+        inputs = {**resolve_answers(item.stash.get(STEP_PARAMS, {})), **inputs}
         # Open the class container if we just transitioned to a new class.
         _ensure_class_container(logger_inst, item)
         fixture_names: list[str] = list(getattr(item, "fixturenames", []))
@@ -1799,7 +1818,11 @@ def pytest_runtest_call(item: pytest.Item) -> Iterator[None]:
             step_target=_item_step_target(item),
             step_index=step_idx,
             step_retry=step_retry,
-            step_path=func_name if isinstance(item, SequenceStepItem) else None,
+            step_path=(
+                func_name
+                if isinstance(item, SequenceStepItem) and _STEP_CALL not in item.stash
+                else None
+            ),
         )
         outer_keys = frozenset(k for k, _ in _outer_values_for(item))
         inner_inputs = {k: v for k, v in inputs.items() if k not in outer_keys}
@@ -2240,6 +2263,25 @@ _SKIP_REASON: pytest.StashKey[str] = pytest.StashKey()
 _RECORDING_FIXTURES = frozenset({"_run_scope", "_reseat_current_run_scope"})
 
 
+# The call step a step item runs under (a ``sequence:`` step), so it records inside its group.
+_STEP_CALL: pytest.StashKey[_CallGroup] = pytest.StashKey()
+# The step's name for ``requires:`` and answers: ``<call>/<step>`` inside a call, else its name.
+_STEP_KEY: pytest.StashKey[str] = pytest.StashKey()
+
+
+class _CallGroup:
+    """One call step: the group the steps of the called sequence record inside."""
+
+    def __init__(self, name: str, sequence_id: str) -> None:
+        self.name = name
+        self.sequence_id = sequence_id
+
+
+def _step_key(item: pytest.Item) -> str:
+    """The name other steps' ``requires:`` use for this step."""
+    return item.stash.get(_STEP_KEY, getattr(item, "originalname", item.name))
+
+
 # The prompt step a step item asks (a ``prompt:`` step), so it records as a prompt.
 _STEP_PROMPT: pytest.StashKey[PromptStep] = pytest.StashKey()
 
@@ -2248,7 +2290,20 @@ def _prompt_step_body(context: Any) -> None:
     """The signature every prompt step's body has: the ``context`` fixture records its answer."""
 
 
-def _prompt_step_callable(step: PromptStep, values: Mapping[str, Any]) -> Callable[..., None]:
+def _bound_answers(planned: _PlannedItem) -> dict[str, Any]:
+    """A step's params, with each ``{output: name}`` bound to the answer it will take."""
+    prefix = f"{planned.call.name}/" if planned.call is not None else ""
+    return {
+        name: AnswerRef(prefix + value["output"], planned.pass_index)
+        if is_output_ref(value)
+        else value
+        for name, value in planned.params.items()
+    }
+
+
+def _prompt_step_callable(
+    step: PromptStep, values: Mapping[str, Any], key: str, pass_index: int
+) -> Callable[..., None]:
     """The body of a prompt step at one vector: ask, then record and judge the answer.
 
     The message's ``{name}`` placeholders fill from the step's params and sweep values; the
@@ -2262,7 +2317,10 @@ def _prompt_step_callable(step: PromptStep, values: Mapping[str, Any]) -> Callab
         stand_in = resolve_stand_in(step.auto_answer, values)
 
     def prompt_step(context: Any) -> None:
-        record_answer(step.name, config, ask_prompt(config, stand_in), output=True)
+        answer = ask_prompt(config, stand_in)
+        # Kept for a later step's ``{output: <this step>}`` before it is judged.
+        store_answer(key, pass_index, answer)
+        record_answer(step.name, config, answer, output=True)
 
     return prompt_step
 
@@ -2515,7 +2573,8 @@ def _with_params_applied(func: Callable[..., Any], params: dict[str, Any]) -> Ca
 
     @functools.wraps(func)
     def wrapper(*args: Any, **kwargs: Any) -> Any:
-        return func(*args, **kwargs, **params)
+        # An ``{output:}`` param is the answer of a prompt step that has run by now.
+        return func(*args, **kwargs, **resolve_answers(params))
 
     return _with_signature(
         wrapper, signature.replace(parameters=remaining), testerkit_params_applied=True
@@ -2639,48 +2698,67 @@ class SequenceFile(pytest.File):
             sequence = load_strict(load_sequence, self.path)
             check_declared_params(sequence, self.path)
             check_requires(sequence, self.path)
+            check_calls(sequence, self.path)
             tests: list[tuple[Any, Callable[..., Any], Path, pytest.Collector]] = []
             nodes: dict[Path, pytest.Collector] = {}
+            # Each call step's callee and its resolved steps.
+            callees: dict[str, tuple[Any, list[tuple[Any, Callable[..., Any], Path, Any]]]] = {}
             for step in sequence.steps:
+                if isinstance(step, CallStep):
+                    if sequence.sweeps:
+                        raise ConfigError(
+                            file=self.path,
+                            field="sweeps",
+                            problem=(
+                                f"this sequence loops its own `sweeps:` and calls "
+                                f"`{step.sequence}`, which a run cannot do yet"
+                            ),
+                            fix="loop from the call with the call's `sweeps:`",
+                        )
+                    callee, callee_path = load_called(step, self.path)
+                    check_requires(callee, callee_path)
+                    check_declared_params(callee, callee_path)
+                    inner: list[tuple[Any, Callable[..., Any], Path, Any]] = []
+                    for child in callee.steps:
+                        if isinstance(child, PromptStep):
+                            inner.append((child, _prompt_step_body, callee_path, self))
+                        else:
+                            assert isinstance(child, SequenceStep)
+                            inner.append(
+                                (child, *self._resolve_test(child, f"{step.name}/", nodes))
+                            )
+                    callees[step.name] = (callee, inner)
+                    tests.append((step, _prompt_step_body, self.path, self))
+                    continue
                 if isinstance(step, PromptStep):
                     tests.append((step, _prompt_step_body, self.path, self))
                     continue
-                if not isinstance(step, SequenceStep):
-                    raise ConfigError(
-                        file=self.path,
-                        field=f"steps.{step.name}",
-                        problem=f"step {step.name!r} is a call step; a run cannot execute it yet",
-                        fix="remove it, or run a sequence of test steps only",
-                    )
-                try:
-                    func, module_file, home = _resolve_step_test(self, config, step.test, nodes)
-                except (LookupError, ImportError) as exc:
-                    raise ConfigError(
-                        file=self.path,
-                        field=f"steps.{step.name}.test",
-                        problem=(
-                            f"step {step.name!r} runs {step.test!r}, which does not resolve ({exc})"
-                        ),
-                        fix="use `path/to/file.py::function` or `package.module::function`",
-                    ) from exc
-                tests.append((step, func, module_file, home))
+                tests.append((step, *self._resolve_test(step, "", nodes)))
             # The sequence's own sweeps loop the whole sequence, outermost: one pass per row.
             passes = sequence_passes(sequence, self.path)
             for pass_index, pass_row in enumerate(passes):
                 for step, func, module_file, home in tests:
-                    plan_one = self._plan_prompt if isinstance(step, PromptStep) else self._plan
-                    plan.append(
-                        plan_one(
-                            sequence,
-                            step,
-                            func,
-                            module_file,
-                            home,
-                            pass_row,
-                            pass_index,
-                            bool(sequence.sweeps),
+                    if isinstance(step, CallStep):
+                        callee, inner = callees[step.name]
+                        plan.extend(
+                            self._plan_call(sequence, step, callee, inner, pass_row, pass_index)
                         )
+                        continue
+                    plan_one = self._plan_prompt if isinstance(step, PromptStep) else self._plan
+                    planned = plan_one(
+                        sequence,
+                        step,
+                        func,
+                        module_file,
+                        home,
+                        pass_row,
+                        pass_index,
+                        bool(sequence.sweeps),
                     )
+                    planned.key = step.name
+                    planned.requires = step_requires(step)
+                    planned.on_fail = step.on_fail or sequence.on_fail or "continue"
+                    plan.append(planned)
             for planned in plan:
                 if not isinstance(planned.step, PromptStep):
                     self._check_arguments(planned)
@@ -2698,27 +2776,33 @@ class SequenceFile(pytest.File):
         position = 0
         # Vectors with equal values (``repeat``, ``[5, 5]``) get a counter, as pytest does.
         copies = Counter(
-            _item_name(p.step.name, {**p.pass_row, **row})
+            _item_name(p.key, {**p.pass_row, **row})
             for p in plan
             for row in ([{}] if p.walks_vectors else p.rows)
         )
         seen: Counter[str] = Counter()
         # The steps the paths name, and everything those require, run; the rest are skipped.
         named = {
-            p.step.name
+            p.key
             for p in plan
             if not given
             or (
-                not isinstance(p.step, PromptStep)
+                p.call is None
+                and not isinstance(p.step, PromptStep)
                 and _step_selected_by_paths(
                     config, given, p.module_file, p.step.test.partition("::")[2]
                 )
             )
         }
-        runs = named | required_steps({s.name: s.requires for s in sequence.steps}, named)
+        graph = {s.name: step_requires(s) for s in sequence.steps}
+        runs = named | required_steps(graph, named)
+        # A call's steps run when the call does, and a call that a step requires runs whole.
+        call_names = {p.call.name for p in plan if p.call is not None}
+        runs |= {p.key for p in plan if p.call is not None and p.call.name in runs}
+        runs |= {name for name in call_names if any(k.startswith(f"{name}/") for k in named)}
         for planned in plan:
             step, func = planned.step, planned.func
-            selected = step.name in runs
+            selected = planned.key in runs
             # A step that takes `vectors` walks its rows itself: one item for all of them.
             if planned.walks_vectors:
                 planned.home.stash.setdefault(VECTORS_MATRIX_KEY, {})[step.name] = [
@@ -2729,7 +2813,7 @@ class SequenceFile(pytest.File):
                 item_rows = planned.rows
             for row in item_rows:
                 ident = {**planned.pass_row, **row}
-                base = _item_name(step.name, ident)
+                base = _item_name(planned.key, ident)
                 name = base
                 if copies[base] > 1:
                     name = f"{base[:-1]}-{seen[base]}]"
@@ -2739,7 +2823,9 @@ class SequenceFile(pytest.File):
                         self,
                         name=name,
                         originalname=step.name,
-                        callobj=_prompt_step_callable(step, {**planned.params, **row}),
+                        callobj=_prompt_step_callable(
+                            step, {**planned.params, **row}, planned.key, planned.pass_index
+                        ),
                     )
                     item.sequence_file = self
                     item.stash[STEP_PARAMS] = planned.params
@@ -2752,11 +2838,14 @@ class SequenceFile(pytest.File):
                         name=name,
                         originalname=step.name,
                         callobj=_step_callable(
-                            planned.home, func, {**planned.params, **row}, planned.roles
+                            planned.home,
+                            func,
+                            {**_bound_answers(planned), **row},
+                            planned.roles,
                         ),
                     )
                     item.sequence_file = self
-                    item.stash[STEP_PARAMS] = planned.params
+                    item.stash[STEP_PARAMS] = _bound_answers(planned)
                     item.stash[_STEP_ROLES] = planned.roles
                     item.stash[_STEP_ROLE_ARGS] = [
                         station
@@ -2783,12 +2872,58 @@ class SequenceFile(pytest.File):
                     pass_index=planned.pass_index,
                     vector=row,
                     looped=self if planned.looped else None,
-                    requires=list(step.requires),
-                    on_fail=step.on_fail or sequence.on_fail or "continue",
+                    requires=planned.requires,
+                    on_fail=planned.on_fail,
                     skip_reason=None if selected else reason,
+                    call=planned.call,
+                    key=planned.key,
                 )
                 position += 1
                 yield item
+
+    def _resolve_test(
+        self, step: SequenceStep, where: str, nodes: dict[Path, pytest.Collector]
+    ) -> tuple[Callable[..., Any], Path, pytest.Collector]:
+        """A test step's function, file and the node its items hang under."""
+        try:
+            return _resolve_step_test(self, self.config, step.test, nodes)
+        except (LookupError, ImportError) as exc:
+            raise ConfigError(
+                file=self.path,
+                field=f"steps.{where}{step.name}.test",
+                problem=f"step {step.name!r} runs {step.test!r}, which does not resolve ({exc})",
+                fix="use `path/to/file.py::function` or `package.module::function`",
+            ) from exc
+
+    def _plan_call(
+        self,
+        sequence: Any,
+        call: CallStep,
+        callee: Any,
+        inner: list[tuple[Any, Callable[..., Any], Path, Any]],
+        pass_row: dict[str, Any],
+        pass_index: int,
+    ) -> list[_PlannedItem]:
+        """The steps of a called sequence: one set per row of the call's own sweeps."""
+        effective, rows = called_sequence(sequence, call, callee, pass_row, self.path)
+        group = _CallGroup(call.name, callee.id)
+        planned_items: list[_PlannedItem] = []
+        for row_index, call_row in enumerate(rows):
+            for child, func, module_file, home in inner:
+                plan_one = self._plan_prompt if isinstance(child, PromptStep) else self._plan
+                planned = plan_one(
+                    effective, child, func, module_file, home, call_row, row_index, False
+                )
+                planned.call = group
+                planned.key = f"{call.name}/{child.name}"
+                # The callee's own requirements are among its steps; the call's are the caller's.
+                planned.requires = [
+                    *(f"{call.name}/{name}" for name in step_requires(child)),
+                    *step_requires(call),
+                ]
+                planned.on_fail = child.on_fail or callee.on_fail or call.on_fail or "continue"
+                planned_items.append(planned)
+        return planned_items
 
     def _plan_prompt(
         self,
@@ -2944,6 +3079,12 @@ class _PlannedItem:
     roles: dict[str, str]
     # The node the step's items hang under: the test file's module node.
     home: pytest.Collector
+    # The name other steps use for it (``<call>/<step>`` inside a call), what it requires,
+    # what the sequence does when it fails, and the call it runs under.
+    key: str = ""
+    requires: list[str] = dataclass_field(default_factory=list)
+    on_fail: str = "continue"
+    call: _CallGroup | None = None
 
 
 def _stamp_step_item(
@@ -2958,8 +3099,14 @@ def _stamp_step_item(
     requires: list[str],
     on_fail: str = "continue",
     skip_reason: str | None = None,
+    call: _CallGroup | None = None,
+    key: str | None = None,
 ) -> None:
     """Record on the item where it sits in the sequence and which vector it runs."""
+    if call is not None:
+        item.stash[_STEP_CALL] = call
+    if key is not None:
+        item.stash[_STEP_KEY] = key
     item.stash[_STEP_REQUIRES] = requires
     item.stash[_STEP_ON_FAIL] = on_fail
     if skip_reason is not None:
@@ -3031,16 +3178,16 @@ class _SequenceNarrowing:
             return
         reason = f"not selected (narrowed by {sequence_narrowing(config) or 'deselection'})"
         everything = [i for i in (*items, *self._deselected) if isinstance(i, SequenceStepItem)]
-        graph = {i.originalname: i.stash[_STEP_REQUIRES] for i in everything}
+        graph = {_step_key(i): i.stash[_STEP_REQUIRES] for i in everything}
         running = {
-            i.originalname
+            _step_key(i)
             for i in items
             if isinstance(i, SequenceStepItem) and _SKIP_REASON not in i.stash
         }
         needed = required_steps(graph, running)
         restored: list[pytest.Item] = []
         for old in self._deselected:
-            if old.originalname in needed and _SKIP_REASON not in old.stash:
+            if _step_key(old) in needed and _SKIP_REASON not in old.stash:
                 restored.append(old)
                 continue
             sequence_file = old.sequence_file
@@ -3060,6 +3207,8 @@ class _SequenceNarrowing:
                 pass_index=old.stash[_STEP_PASS],
                 vector=old.stash[STEP_VECTOR],
                 looped=old.stash.get(_STEP_LOOPED, None),
+                call=old.stash.get(_STEP_CALL, None),
+                key=old.stash.get(_STEP_KEY, None),
                 requires=[],
                 on_fail=old.stash[_STEP_ON_FAIL],
                 skip_reason=reason,
@@ -3088,6 +3237,23 @@ class _SequenceStepGate:
         # What the item in the protocol now failed with once its retries ran out.
         self._current_failure: str | None = None
 
+    def _steps_of(self, name: str, pass_index: int) -> list[Any]:
+        """The recorded steps a requirement *name* stands for.
+
+        A step in this pass; else, for a step of the calling sequence, its pass 0; and for a
+        call, every step the call ran, in every row of its sweeps.
+        """
+        exact = self._ran.get((name, pass_index))
+        if exact is None:
+            exact = self._ran.get((name, 0), [])
+        under = [
+            step
+            for (key, _), steps in self._ran.items()
+            if key.startswith(f"{name}/")
+            for step in steps
+        ]
+        return [*exact, *under]
+
     @pytest.hookimpl(tryfirst=True)
     def pytest_runtest_setup(self, item: pytest.Item) -> None:
         if not isinstance(item, SequenceStepItem):
@@ -3096,11 +3262,11 @@ class _SequenceStepGate:
             pass_index = item.stash[_STEP_PASS]
             why = unmet_requirement(
                 item.stash[_STEP_REQUIRES],
-                lambda name: retry_aware_rollup(self._ran.get((name, pass_index), [])),
+                lambda name: retry_aware_rollup(self._steps_of(name, pass_index)),
             )
             if why is None:
                 return
-            item.stash[_SKIP_REASON] = f"step {item.originalname!r} {why}"
+            item.stash[_SKIP_REASON] = f"step {_step_key(item)!r} {why}"
         item.fixturenames[:] = [n for n in item.fixturenames if n in _RECORDING_FIXTURES]
         item.stash[_STEP_ROLE_ARGS] = []
 
@@ -3124,11 +3290,11 @@ class _SequenceStepGate:
             and _SKIP_REASON not in item.stash
             and item.stash[_STEP_ON_FAIL] == "stop"
         ):
-            self._stopped = (item.originalname, item.stash[_STEP_PASS], failure)
+            self._stopped = (_step_key(item), item.stash[_STEP_PASS], failure)
         if self._stopped is not None:
             name, pass_index, what = self._stopped
             following = nextitem if isinstance(nextitem, SequenceStepItem) else None
-            if following is None or (following.originalname, following.stash[_STEP_PASS]) != (
+            if following is None or (_step_key(following), following.stash[_STEP_PASS]) != (
                 name,
                 pass_index,
             ):
@@ -3138,7 +3304,7 @@ class _SequenceStepGate:
         run_scope = get_current_run_scope()
         step = _find_step_for_item(run_scope, item) if run_scope is not None else None
         if step is not None:
-            ran = self._ran.setdefault((item.originalname, item.stash[_STEP_PASS]), [])
+            ran = self._ran.setdefault((_step_key(item), item.stash[_STEP_PASS]), [])
             if not any(step is seen for seen in ran):
                 ran.append(step)
 

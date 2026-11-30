@@ -34,6 +34,7 @@ from testerkit.data.models import Outcome
 from testerkit.models.capability import describe_values, describe_when, select_band
 from testerkit.models.names_and_units import project_names_and_units, resolve_dimension
 from testerkit.models.sequence import (
+    CallStep,
     PromptStep,
     SequenceConfig,
     SequenceStep,
@@ -50,11 +51,16 @@ from testerkit.models.test_config import (
     TestEntry,
     is_param_ref,
 )
-from testerkit.store import merge_definition
+from testerkit.store import load_sequence, load_strict, merge_definition
 from testerkit.utils.generators import generate
 
 __all__ = [
     "CodeLayers",
+    "called_sequence",
+    "check_calls",
+    "is_output_ref",
+    "output_refs",
+    "step_requires",
     "EffectiveStep",
     "check_declared_params",
     "check_requires",
@@ -452,6 +458,7 @@ def check_sequence(
     """
     check_declared_params(sequence, file)
     check_requires(sequence, file)
+    check_calls(sequence, file)
     loop = _sequence_loop(sequence, file)
     previews: list[str] = []
     for step in sequence.steps:
@@ -493,15 +500,79 @@ def check_sequence(
     return previews
 
 
+def is_output_ref(value: Any) -> bool:
+    """``{output: step_name}``: a one-key mapping naming an earlier prompt step."""
+    return isinstance(value, dict) and set(value) == {"output"}
+
+
+def _walk_outputs(value: Any) -> Iterator[str]:
+    if is_output_ref(value):
+        yield value["output"]
+    elif isinstance(value, dict):
+        for item in value.values():
+            yield from _walk_outputs(item)
+    elif isinstance(value, list):
+        for item in value:
+            yield from _walk_outputs(item)
+
+
+def output_refs(step: Step) -> list[str]:
+    """The prompt steps a test step's ``params:`` take an answer from (``{output: name}``)."""
+    if not isinstance(step, SequenceStep):
+        return []
+    return list(dict.fromkeys(_walk_outputs(step.params)))
+
+
+def step_requires(step: Step) -> list[str]:
+    """What a step requires: its ``requires:`` plus every ``{output:}`` it uses (implied)."""
+    return [*step.requires, *(n for n in output_refs(step) if n not in step.requires)]
+
+
+def _check_outputs(sequence: SequenceConfig, file: Path) -> None:
+    """Every ``{output: name}`` names an earlier prompt step that has no sweeps of its own."""
+    by_name = {step.name: step for step in sequence.steps}
+    for step in sequence.steps:
+        for name in output_refs(step):
+            source = by_name.get(name)
+            field = f"steps.{step.name}.params"
+            if source is None:
+                raise ConfigError(
+                    file=file,
+                    field=field,
+                    problem=f"step {step.name!r} takes `{{output: {name}}}`, which is not a step",
+                    fix=f"name one of the sequence's prompt steps: "
+                    f"{', '.join(n for n, s in by_name.items() if isinstance(s, PromptStep))}",
+                )
+            if not isinstance(source, PromptStep):
+                raise ConfigError(
+                    file=file,
+                    field=field,
+                    problem=f"`{{output: {name}}}` names {name!r}, which is not a prompt step",
+                    fix="only a prompt step has an answer to take",
+                )
+            if source.sweeps:
+                raise ConfigError(
+                    file=file,
+                    field=field,
+                    problem=(
+                        f"`{{output: {name}}}` names a prompt step that has its own `sweeps:`, "
+                        "so it has no single answer"
+                    ),
+                    fix="ask it once, or put the loop in a called sequence",
+                )
+
+
 def check_requires(sequence: SequenceConfig, file: Path) -> None:
     """Every step a ``requires:`` names exists, comes earlier, and forms no cycle.
 
-    Names resolve among the sequence's own steps (the step's own level).
+    Names resolve among the sequence's own steps (the step's own level). A step that takes
+    ``{output: name}`` requires ``name`` as well.
     """
     names = [step.name for step in sequence.steps]
     position = {name: i for i, name in enumerate(names)}
+    _check_outputs(sequence, file)
     for step in sequence.steps:
-        for required in step.requires:
+        for required in step_requires(step):
             if required not in position:
                 raise ConfigError(
                     file=file,
@@ -509,7 +580,7 @@ def check_requires(sequence: SequenceConfig, file: Path) -> None:
                     problem=f"step {step.name!r} requires {required!r}, which is not a step",
                     fix=f"name one of the sequence's steps: {', '.join(names)}",
                 )
-    graph = {step.name: step.requires for step in sequence.steps}
+    graph = {step.name: step_requires(step) for step in sequence.steps}
     for name in names:
         cycle = _cycle_through(name, graph)
         if cycle:
@@ -520,7 +591,7 @@ def check_requires(sequence: SequenceConfig, file: Path) -> None:
                 fix="remove one of the requirements so the steps can run in order",
             )
     for step in sequence.steps:
-        for required in step.requires:
+        for required in step_requires(step):
             if position[required] > position[step.name]:
                 raise ConfigError(
                     file=file,
@@ -531,6 +602,120 @@ def check_requires(sequence: SequenceConfig, file: Path) -> None:
                     ),
                     fix=f"move {required!r} above {step.name!r}, or remove the requirement",
                 )
+
+
+# --- calls: a step that runs another sequence ---
+
+
+def load_called(call: CallStep, file: Path) -> tuple[SequenceConfig, Path]:
+    """The sequence a call step runs: ``<id>.yaml`` in the calling sequence's folder."""
+    path = file.parent / f"{call.sequence}.yaml"
+    if not path.is_file():
+        ids = sorted(p.stem for p in file.parent.glob("*.yaml"))
+        raise ConfigError(
+            file=file,
+            field=f"steps.{call.name}.sequence",
+            problem=(
+                f"step {call.name!r} calls sequence {call.sequence!r}, which is not a file here"
+            ),
+            fix=f"name a sequence beside this one: {', '.join(ids)}",
+        )
+    return load_strict(load_sequence, path), path
+
+
+def _swept_names(entries: Sequence[SequenceSweepEntry]) -> list[str]:
+    return [name for entry in entries for name in entry.root]
+
+
+def check_calls(sequence: SequenceConfig, file: Path, chain: Sequence[str] = ()) -> None:
+    """Every call names a sequence, its params and sweep keys are the callee's declared names,
+    and no sequence calls itself, directly or through others.
+    """
+    chain = (*chain, sequence.id)
+    for step in sequence.steps:
+        if not isinstance(step, CallStep):
+            continue
+        if step.sequence in chain:
+            cycle = " -> ".join([*chain[chain.index(step.sequence) :], step.sequence])
+            raise ConfigError(
+                file=file,
+                field=f"steps.{step.name}.sequence",
+                problem=f"sequences call each other in a cycle: {cycle}",
+                fix="remove one of the calls",
+            )
+        callee, path = load_called(step, file)
+        declared = ", ".join(sorted(callee.params)) or "none declared"
+        for where, names in (("params", list(step.params)), ("sweeps", _swept_names(step.sweeps))):
+            for name in names:
+                if name not in callee.params:
+                    raise ConfigError(
+                        file=file,
+                        field=f"steps.{step.name}.{where}.{name}",
+                        problem=(
+                            f"step {step.name!r} passes `{name}`, which `{step.sequence}` "
+                            "does not declare"
+                        ),
+                        fix=f"use one of its params: {declared}",
+                    )
+        check_calls(callee, path, chain)
+
+
+def called_sequence(
+    caller: SequenceConfig,
+    call: CallStep,
+    callee: SequenceConfig,
+    values: Mapping[str, Any],
+    file: Path,
+) -> tuple[SequenceConfig, list[dict[str, Any]]]:
+    """The callee as this call runs it, and the rows of the call's own sweeps.
+
+    Tier order for a step in the callee: code default < the callee's sequence default <
+    the calling step < the step. So the callee's defaults take the call step's ``limits`` /
+    ``prompts`` / ``auto_answers`` / ``mocks`` / ``retry`` / ``marks`` over them, and its
+    params take the call's ``params``. The caller's own sequence-level defaults do not
+    flow in. *values* are the caller's pass row, which ``{param: name}`` in the call
+    resolves against.
+    """
+    field = f"steps.{call.name}"
+    unsupported = [n for n in ("characteristics", "connections", "roles") if getattr(call, n)]
+    if unsupported:
+        raise ConfigError(
+            file=file,
+            field=field,
+            problem=f"step {call.name!r}: `{unsupported[0]}` is not a field of a call yet",
+            fix="put it on a step of the called sequence",
+        )
+    if callee.sweeps:
+        raise ConfigError(
+            file=file,
+            field=field,
+            problem=f"`{callee.id}` loops its own `sweeps:`, which a call cannot run yet",
+            fix="loop it from the call with the call's `sweeps:`",
+        )
+    for inner in callee.steps:
+        if isinstance(inner, CallStep):
+            raise ConfigError(
+                file=file,
+                field=field,
+                problem=(
+                    f"`{callee.id}` itself calls `{inner.sequence}`, which a call cannot run yet"
+                ),
+                fix="call the inner sequence from this one instead",
+            )
+    try:
+        defaults = {**caller.params, **values}
+        passed = {name: _resolve(raw, defaults) for name, raw in call.params.items()}
+        rows = sweep_rows(_resolve_sweeps(call.sweeps, defaults))
+    except ConfigError as exc:
+        raise _with_file(exc, file) from exc
+    on_call = {
+        name: value
+        for name, value in _layer(call).items()
+        if name in ("limits", "mocks", "retry", "prompts", "auto_answers", "marks")
+    }
+    merged = merge_definition(_layer(callee), on_call, _KEYED_MAPS)
+    effective = callee.model_copy(update={**merged, "params": {**callee.params, **passed}})
+    return effective, rows
 
 
 def _cycle_through(start: str, graph: Mapping[str, list[str]]) -> list[str] | None:
@@ -690,7 +875,12 @@ def resolve_step_params(
             )
         value = _resolve(raw, {**sequence.params, **(values or {})})
         default = arguments[name].default
-        if default is not inspect.Parameter.empty and default is not None:
+        # An ``{output:}`` is an earlier prompt's answer, known only when the run gets there.
+        if (
+            default is not inspect.Parameter.empty
+            and default is not None
+            and not is_output_ref(value)
+        ):
             if not _type_ok(value, default):
                 raise ConfigError(
                     file=file,
