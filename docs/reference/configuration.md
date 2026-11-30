@@ -493,6 +493,7 @@ dimensions:
 | `%` | ratio | no |
 | `ppm` | ratio | no |
 | `%RH` | relative_humidity | no |
+| `lx` | illuminance | yes |
 | `dB` | level | no |
 | `dBm` | power_level | no |
 | `one` | dimensionless | no |

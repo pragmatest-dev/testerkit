@@ -9,6 +9,7 @@ from click.testing import CliRunner
 
 from testerkit.cli.validate import validate
 from testerkit.config_errors import ConfigError
+from testerkit.models.sequence import PromptStep
 from testerkit.models.test_config import GeneratorCall, ParamRef
 from testerkit.schema_export import GLOB_MAP, SCHEMA_MAP
 from testerkit.store import (
@@ -204,3 +205,21 @@ def test_validate_previews_the_sweeps_a_test_carries_in_code(project: Path, monk
     out = _validate(project, monkeypatch, "sequences/code.yaml")
     assert "sequences/code.yaml OK" in out
     assert "rail: vin(3) = 3 vectors, outer: vin" in out
+
+
+def test_the_design_prompt_example_with_a_lux_unit_loads(tmp_path: Path):
+    (tmp_path / "sequences").mkdir()
+    (tmp_path / "sequences" / "lit.yaml").write_text(
+        "steps:\n"
+        '  - {name: lid, prompt: "Close the lid"}\n'
+        "  - name: lux\n"
+        '    prompt: {message: "Read lux", prompt_type: number, unit: lx, '
+        "limit: {low: 90, high: 110}}\n"
+        "    auto_answer: 100\n"
+    )
+    seq = load_sequence(tmp_path / "sequences" / "lit.yaml")
+    lux = seq.steps[1]
+    assert isinstance(lux, PromptStep)
+    assert lux.prompt.unit == "lx"
+    assert lux.prompt.limit is not None
+    assert lux.prompt.limit.unit == "lx"

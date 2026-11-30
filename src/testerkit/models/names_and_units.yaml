@@ -29,6 +29,7 @@ quantities:
   - slew_rate
   - angle
   - relative_humidity
+  - illuminance
 
 # Typographic variants of a standard symbol; nothing else is accepted as an alias.
 typographic:
@@ -60,6 +61,7 @@ units:
   "%": {quantity: ratio}
   ppm: {quantity: ratio}
   "%RH": {quantity: relative_humidity}
+  lx: {quantity: illuminance, si_prefix: true}
   dB: {quantity: level}
   dBm: {quantity: power_level}
   one: {quantity: dimensionless}
