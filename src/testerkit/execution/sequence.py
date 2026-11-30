@@ -49,6 +49,7 @@ from testerkit.models.test_config import (
     SequenceSweepEntry,
     SweepEntry,
     TestEntry,
+    check_prompt_limits,
     is_param_ref,
 )
 from testerkit.store import load_sequence, load_strict, merge_definition
@@ -190,6 +191,14 @@ def effective_step(
             fix=exc.fix,
         ) from exc
     _check_auto_answers(step, merged.get("prompts", {}))
+    try:
+        check_prompt_limits(merged.get("prompts", {}), merged.get("limits", {}))
+    except ConfigError as exc:
+        raise ConfigError(
+            field=f"steps.{step.name}.{exc.field}" if exc.field else f"steps.{step.name}",
+            problem=exc.problem,
+            fix=exc.fix,
+        ) from exc
     defaults = {**sequence.params, **(values or {})}
     sweeps = _resolve_sweeps(merged.get("sweeps", []), defaults)
     # ``@pytest.mark.parametrize`` layers stand unless the step states one of their names.

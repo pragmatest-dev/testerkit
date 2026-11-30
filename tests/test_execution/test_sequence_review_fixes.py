@@ -432,6 +432,28 @@ class TestJudgedOnce:
         assert result.ret != 0
         result.stderr.fnmatch_lines(["*judge `lux` in one place*"])
 
+    def test_a_marker_prompt_limit_and_a_sequence_limit_are_a_config_error(
+        self, pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        write_project(
+            pytester,
+            "limits: {lux: {low: 5, high: 6}}\n"
+            "steps:\n  - {name: asks, test: tests/test_rail.py::test_asks}\n",
+            test_src=(
+                "import pytest\n\n"
+                "@pytest.mark.testerkit_prompts(lux={'message': 'Read lux',"
+                " 'prompt_type': 'number', 'limit': {'low': 1, 'high': 2}})\n"
+                "def test_asks(context, prompt):\n"
+                "    prompt('lux')\n"
+            ),
+        )
+        text = error_text(pytester, "--sequence", "buck", "--collect-only", "-q")
+        assert "judge `lux` in one place" in text and "steps.asks" in text
+        assert "ValidationError" not in text
+        monkeypatch.chdir(pytester.path)
+        out = CliRunner().invoke(validate, ["sequences/buck.yaml"]).output
+        assert "judge `lux` in one place" in out and "OK" not in out
+
 
 @pytest.mark.usefixtures("operator_answers")
 class TestTestAskedAnswersAreRecorded:
