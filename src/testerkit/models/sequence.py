@@ -29,6 +29,7 @@ from testerkit.models.test_config import (
     PromptConfig,
     RetryConfig,
     SequenceSweepEntry,
+    check_prompt_limits,
     is_param_ref,
 )
 
@@ -184,7 +185,7 @@ class _StepFields(BaseModel):
 
     @model_validator(mode="after")
     def _check_judged_once(self) -> Self:
-        _check_prompt_limits(self.prompts, self.limits)
+        check_prompt_limits(self.prompts, self.limits)
         return self
 
 
@@ -257,8 +258,21 @@ def _placeholders(message: str) -> list[str]:
 
 
 def check_stand_in(owner: str, prompt: PromptConfig, answer: Any) -> None:
-    """A CI stand-in for a choice prompt is one of its ``choices`` (a ``{param:}`` is not)."""
-    if prompt.prompt_type != "choice" or not prompt.choices or is_param_ref(answer):
+    """A CI stand-in is a number for a number prompt and one of the ``choices`` for a choice
+    prompt (a ``{param:}`` is read at run time, so it is not checked here)."""
+    if is_param_ref(answer):
+        return
+    if prompt.prompt_type == "number":
+        try:
+            float(str(answer))
+        except ValueError:
+            raise ConfigError(
+                field=f"steps.{owner}",
+                problem=f"{owner!r}: the stand-in answer {answer!r} is not a number",
+                fix="give the number prompt a number, or a `{param: name}`",
+            ) from None
+        return
+    if prompt.prompt_type != "choice" or not prompt.choices:
         return
     if answer not in prompt.choices:
         raise ConfigError(
@@ -266,19 +280,6 @@ def check_stand_in(owner: str, prompt: PromptConfig, answer: Any) -> None:
             problem=f"{owner!r}: the stand-in answer {answer!r} is not one of the prompt's choices",
             fix=f"use one of: {', '.join(prompt.choices)}",
         )
-
-
-def _check_prompt_limits(
-    prompts: dict[str, PromptConfig | None], limits: dict[str, MeasurementLimitConfig | None]
-) -> None:
-    """A prompt that judges its answer (``limit:``) cannot also be limited under ``limits:``."""
-    for name, prompt in prompts.items():
-        if prompt is not None and prompt.limit is not None and name in limits:
-            raise ConfigError(
-                field=f"prompts.{name}",
-                problem=f"`{name}` has a `limit:` in `prompts:` and an entry in `limits:`",
-                fix=f"judge `{name}` in one place: remove the `limit:` or the `limits:` entry",
-            )
 
 
 def _step_kind(value: Any) -> str:
@@ -342,7 +343,7 @@ class SequenceConfig(BaseModel):
 
     @model_validator(mode="after")
     def _check_judged_once(self) -> Self:
-        _check_prompt_limits(self.prompts, self.limits)
+        check_prompt_limits(self.prompts, self.limits)
         return self
 
     @model_validator(mode="after")

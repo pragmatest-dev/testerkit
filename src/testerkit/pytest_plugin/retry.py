@@ -17,6 +17,7 @@ from __future__ import annotations
 from typing import Any
 
 from testerkit.models.test_config import RetryConfig
+from testerkit.prompts import PromptCancelledError
 
 
 def retry_config_to_flaky_kwargs(config: RetryConfig) -> dict[str, Any]:
@@ -28,8 +29,12 @@ def retry_config_to_flaky_kwargs(config: RetryConfig) -> dict[str, Any]:
       executions beyond the original; the bases line up directly.
     * ``delay=S`` → ``reruns_delay=S``.
     * ``on=[...]`` → ``only_rerun=[...]``.
+    * An operator Stop at a prompt (``PromptCancelledError``) is never rerun.
     """
-    flaky_kwargs: dict[str, Any] = {"reruns": config.max_retries}
+    flaky_kwargs: dict[str, Any] = {
+        "reruns": config.max_retries,
+        "rerun_except": [PromptCancelledError],
+    }
     if config.delay:
         flaky_kwargs["reruns_delay"] = config.delay
     if config.on is not None:

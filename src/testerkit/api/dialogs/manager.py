@@ -20,7 +20,13 @@ from testerkit.api.dialogs.models import (
 )
 from testerkit.data.events import DialogOpened, DialogResponded
 from testerkit.execution._state import get_current_run_scope, get_current_site_name
-from testerkit.prompts.core import TESTERKIT_AUTO_CONFIRM
+from testerkit.prompts.core import (
+    PromptCancelledError,
+    auto_answer,
+    auto_confirm_mode,
+    current_stand_in,
+    select_value,
+)
 
 _logger = logging.getLogger(__name__)
 
@@ -60,7 +66,7 @@ class DialogManager:
             server_url: If provided, use HTTP mode to communicate with server.
                        If None, uses in-process mode with asyncio events.
             auto_respond: Auto-respond mode. Values:
-                - "confirm": Auto-confirm all dialogs
+                - "confirm": Auto-confirm confirm dialogs (others are shown)
                 - "cancel": Auto-cancel all dialogs
                 - None: Check TESTERKIT_AUTO_CONFIRM env var, then use normal behavior
         """
@@ -160,12 +166,11 @@ class DialogManager:
             )
 
         # Check instance setting, then environment variable
-        auto_mode = self._auto_respond or os.environ.get(TESTERKIT_AUTO_CONFIRM)
+        auto_mode = (self._auto_respond or "").lower() or auto_confirm_mode()
         if not auto_mode:
             return None
 
         # Generate appropriate auto-response based on mode
-        auto_mode = auto_mode.lower()
 
         if auto_mode == "cancel":
             return DialogResponse(dialog_id=dialog.id, cancelled=True)
@@ -505,8 +510,8 @@ def get_dialog_manager(
 
     Environment variables:
         TESTERKIT_API_URL: Server URL for HTTP mode
-        TESTERKIT_AUTO_CONFIRM: Truthy → auto-confirm dialogs ("confirm" by
-            default; "cancel" / "skip" supported for explicit control)
+        TESTERKIT_AUTO_CONFIRM: Truthy → auto-confirm confirm dialogs ("confirm" by
+            default; "cancel" cancels every dialog)
     """
     global _manager
     if _manager is None:
@@ -527,8 +532,8 @@ def get_dialog_manager(
 # under a private event loop and translates ``DialogResponse`` back into the
 # value :func:`prompts.ask` is expected to return.
 #
-# Cancellation / timeout surface as :class:`PromptUnavailableError` so the
-# caller sees the same failure shape it would from any other prompt path.
+# Cancellation / timeout surface as :class:`PromptCancelledError` (a
+# :class:`PromptUnavailableError`), which terminates the run.
 
 
 def register_as_prompt_handler(server_url: str | None = None) -> None:
@@ -561,46 +566,55 @@ def register_as_prompt_handler(server_url: str | None = None) -> None:
 
 def _dispatch_prompt(config: Any, server_url: str | None) -> Any:
     """Sync bridge that runs an async dialog show and unwraps the response."""
-    from testerkit.prompts import PromptCancelledError
-    from testerkit.prompts.core import (
-        auto_answer,
-        auto_confirm_active,
-        current_stand_in,
-        select_value,
-    )
-
-    if auto_confirm_active() and os.environ.get(TESTERKIT_AUTO_CONFIRM, "").lower() != "cancel":
-        # CI: no dialog is shown; a confirm is pressed Continue, anything else gets its stand-in.
-        return auto_answer(config, current_stand_in())
     manager = get_dialog_manager(server_url)
+    if auto_confirm_mode() == "confirm":
+        # CI: nobody is asked. A confirm is pressed Continue, anything else gets its stand-in;
+        # the answer goes through the manager as a preset response, so the dialog's events
+        # are still recorded.
+        answer = auto_answer(config, current_stand_in())
+        if config.prompt_type == "choice":
+            manager.preset_response(choice=(config.choices or []).index(answer))
+        elif config.prompt_type == "confirm":
+            manager.preset_response(confirmed=True)
+        else:
+            manager.preset_response(value=str(answer))
     # A multi-site run asks once per site; the dialog says which site it is for.
     site = get_current_site_name()
     title = f"Site {site}" if site else None
-    if config.prompt_type == "confirm":
-        coro = manager.confirm(config.message, title or "Confirm", timeout=config.timeout_seconds)
-    elif config.prompt_type == "choice":
-        choices = config.choices or []
-        if not choices:
-            raise ValueError("choice prompt requires non-empty choices")
-        coro = manager.choose(
-            config.message, choices, title or "Select", timeout=config.timeout_seconds
-        )
-    elif config.prompt_type in ("text", "number"):
-        coro = manager.input(config.message, title or "Input", timeout=config.timeout_seconds)
-    else:
-        raise ValueError(f"unknown prompt_type: {config.prompt_type!r}")
+    while True:
+        if config.prompt_type == "confirm":
+            coro = manager.confirm(
+                config.message, title or "Confirm", timeout=config.timeout_seconds
+            )
+        elif config.prompt_type == "choice":
+            choices = config.choices or []
+            if not choices:
+                raise ValueError("choice prompt requires non-empty choices")
+            coro = manager.choose(
+                config.message, choices, title or "Select", timeout=config.timeout_seconds
+            )
+        elif config.prompt_type in ("text", "number"):
+            coro = manager.input(config.message, title or "Input", timeout=config.timeout_seconds)
+        else:
+            raise ValueError(f"unknown prompt_type: {config.prompt_type!r}")
 
-    response = _run_sync(coro)
-    if response.cancelled or response.timed_out:
-        raise PromptCancelledError(
-            f"Dialog for {config.message!r} {'timed out' if response.timed_out else 'cancelled'}."
-        )
-    return select_value(
-        config,
-        confirmed=response.confirmed,
-        choice=response.choice,
-        value=response.value,
-    )
+        response = _run_sync(coro)
+        if response.cancelled or response.timed_out:
+            raise PromptCancelledError(
+                f"Dialog for {config.message!r} "
+                f"{'timed out' if response.timed_out else 'cancelled'}."
+            )
+        try:
+            return select_value(
+                config,
+                confirmed=response.confirmed,
+                choice=response.choice,
+                value=response.value,
+            )
+        except ValueError:
+            # A mistyped number is asked again, as at the terminal.
+            if config.prompt_type != "number":
+                raise
 
 
 def _run_sync(coro: Any) -> Any:

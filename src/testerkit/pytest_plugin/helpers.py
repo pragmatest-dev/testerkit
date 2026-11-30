@@ -13,6 +13,7 @@ import socket
 import sys
 import warnings
 from collections.abc import Mapping
+from contextvars import ContextVar
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -40,6 +41,22 @@ STEP_VECTOR: pytest.StashKey[dict[str, Any]] = pytest.StashKey()
 # The values a sequence step's ``params:`` give its test: constants of the step, which a
 # limit's ``when:`` bands read like a vector's conditions.
 STEP_PARAMS: pytest.StashKey[dict[str, Any]] = pytest.StashKey()
+# The markers a sequence step's test inherits from its module and class (outermost first).
+# They sit after the function's own on the item.
+STEP_INHERITED_MARKS: pytest.StashKey[list[pytest.Mark]] = pytest.StashKey()
+
+
+def markers_by_precedence(node: pytest.Item, name: str) -> list[pytest.Mark]:
+    """The *name* markers of *node* in the order a later-wins reader wants.
+
+    Farthest first, closest last: the module's and class's, then the function's, then what a
+    sequence step's config attached.
+    """
+    inherited = node.stash.get(STEP_INHERITED_MARKS, [])
+    chain = [m for n in node.listchain() for m in n.own_markers if m.name == name]
+    far = [m for m in chain if any(m is i for i in inherited)]
+    near = [m for m in chain if not any(m is i for i in inherited)]
+    return [*sorted(far, key=lambda m: inherited.index(m)), *near]
 
 
 @dataclass(frozen=True)
@@ -50,26 +67,45 @@ class AnswerRef:
     instance: tuple[int, ...]
 
 
-_ANSWERS: dict[tuple[str, tuple[int, ...]], Any] = {}
+_answers_var: ContextVar[dict[tuple[str, tuple[int, ...]], Any] | None] = ContextVar(
+    "_answers_var", default=None
+)
+
+
+def get_answers() -> dict[tuple[str, tuple[int, ...]], Any]:
+    """The answers prompt steps gave so far in this run."""
+    answers = _answers_var.get()
+    if answers is None:
+        answers = {}
+        _answers_var.set(answers)
+    return answers
 
 
 def store_answer(key: str, instance: tuple[int, ...], value: Any) -> None:
     """Keep a prompt step's answer for the steps that take ``{output: <step>}``."""
-    _ANSWERS[(key, instance)] = value
+    get_answers()[(key, instance)] = value
 
 
 def clear_answers() -> None:
-    _ANSWERS.clear()
+    _answers_var.set({})
 
 
-def resolve_answers(params: Mapping[str, Any]) -> dict[str, Any]:
-    """*params* with every :class:`AnswerRef` replaced by the answer it names."""
+def resolve_answers(params: Mapping[str, Any], *, missing_ok: bool = False) -> dict[str, Any]:
+    """*params* with every :class:`AnswerRef` replaced by the answer it names.
+
+    A prompt that gave no answer is an error, unless *missing_ok*: the caller only records
+    the step's inputs (the step is skipped, so its test never receives them) and the
+    unanswered names are left out.
+    """
     resolved: dict[str, Any] = {}
+    answers = get_answers()
     for name, value in params.items():
         if isinstance(value, AnswerRef):
-            if (value.key, value.instance) not in _ANSWERS:
+            if (value.key, value.instance) not in answers:
+                if missing_ok:
+                    continue
                 raise RuntimeError(f"no answer from prompt step {value.key!r} to hand on")
-            value = _ANSWERS[(value.key, value.instance)]
+            value = answers[(value.key, value.instance)]
         resolved[name] = value
     return resolved
 

@@ -83,6 +83,7 @@ from testerkit.execution.profiles import (
 )
 from testerkit.execution.sequence import (
     called_sequence,
+    check_auto_answer_names,
     check_calls,
     check_declared_params,
     check_requires,
@@ -111,11 +112,13 @@ from testerkit.models.test_config import (
     RetryConfig,
     SweepEntry,
     TestEntry,
+    check_prompt_limits,
 )
 from testerkit.prompts import NO_STAND_IN, PromptCancelledError, auto_confirm_active, record_answer
 from testerkit.prompts import ask as ask_prompt
-from testerkit.prompts.core import TESTERKIT_AUTO_CONFIRM, resolve_stand_in
+from testerkit.prompts.core import TESTERKIT_AUTO_CONFIRM, auto_confirm_mode, resolve_stand_in
 from testerkit.pytest_plugin.helpers import (
+    STEP_INHERITED_MARKS,
     STEP_OUTER,
     STEP_PARAMS,
     STEP_VECTOR,
@@ -299,6 +302,14 @@ def pytest_unconfigure(config):
         del config.stash[_PROJECT_ROOT_TOKEN]
 
 
+def _restore_env(name: str, value: str | None) -> None:
+    """Put the environment variable *name* back to *value* (``None``: unset)."""
+    if value is None:
+        os.environ.pop(name, None)
+    else:
+        os.environ[name] = value
+
+
 def pytest_configure(config):
     """Register TesterKit markers and auto-register instrument role fixtures."""
     clear_selection_lines()
@@ -311,7 +322,11 @@ def pytest_configure(config):
         )
     if config.getoption("auto_confirm", default=False):
         # The flag is the same switch as the env var and wins over it; site workers inherit it.
+        # The run puts the variable back as it found it, so a later in-process run is not
+        # switched on by this one.
+        before = os.environ.get(TESTERKIT_AUTO_CONFIRM)
         os.environ[TESTERKIT_AUTO_CONFIRM] = "confirm"
+        config.add_cleanup(lambda: _restore_env(TESTERKIT_AUTO_CONFIRM, before))
     for marker in (
         "testerkit_params(**kwargs): Give values to the test's own arguments "
         "(a constant per argument); same meaning as a sequence step's `params:`.",
@@ -1139,6 +1154,18 @@ def _enforce_no_inline_stacking(item: pytest.Item) -> None:
         raise pytest.UsageError(f"{item.nodeid}: {exc}") from exc
 
 
+def _enforce_judged_once(item: pytest.Item) -> None:
+    """A prompt's ``limit:`` and a ``testerkit_limits`` entry of one name: a usage error."""
+    judging = [
+        m for m in item.iter_markers() if m.name in ("testerkit_limits", "testerkit_prompts")
+    ]
+    layers = code_layers(judging, item.name)
+    try:
+        check_prompt_limits(layers.prompts, layers.limits)
+    except ConfigError as exc:
+        raise pytest.UsageError(f"{item.nodeid}: {exc}") from exc
+
+
 def _cascade_for_item(item: pytest.Item) -> TestEntry:
     """Pytest adapter — look up the profile, delegate to runner-neutral cascade."""
     if not isinstance(item, pytest.Function):
@@ -1196,6 +1223,7 @@ def _apply_cascade_to_items(items: list[pytest.Item]) -> None:
         if not isinstance(item, pytest.Function) or isinstance(item, SequenceStepItem):
             continue
         _enforce_no_inline_stacking(item)
+        _enforce_judged_once(item)
         apply_entry_markers(item, _cascade_for_item(item))
 
 
@@ -1832,7 +1860,10 @@ def pytest_runtest_call(item: pytest.Item) -> Iterator[None]:
         # step share one step_index, distinguished by vector_index.
         step_idx, vec_idx, inputs = _step_vector_for_item(item)
         # A sequence step's params are recorded as the step's inputs.
-        inputs = {**resolve_answers(item.stash.get(STEP_PARAMS, {})), **inputs}
+        inputs = {
+            **resolve_answers(item.stash.get(STEP_PARAMS, {}), missing_ok=True),
+            **inputs,
+        }
         # Open the class container if we just transitioned to a new class.
         _ensure_class_container(logger_inst, item)
         fixture_names: list[str] = list(getattr(item, "fixturenames", []))
@@ -1863,7 +1894,7 @@ def pytest_runtest_call(item: pytest.Item) -> Iterator[None]:
         logger_inst.start_step(
             func_name,
             class_name=_enclosing_name(item),
-            step_type="prompt" if _STEP_PROMPT in item.stash else "test",
+            step_type=item.stash.get(_STEP_KIND, "test"),
             step_target=_item_step_target(item),
             step_index=step_idx,
             step_retry=step_retry,
@@ -2352,6 +2383,9 @@ def _step_key(item: pytest.Item) -> str:
 
 # The prompt step a step item asks (a ``prompt:`` step), so it records as a prompt.
 _STEP_PROMPT: pytest.StashKey[PromptStep] = pytest.StashKey()
+# What kind of step an item is, as its row records it: ``test`` or ``prompt`` (also for an
+# item that does not run).
+_STEP_KIND: pytest.StashKey[str] = pytest.StashKey()
 
 
 def _prompt_step_body(context: Any) -> None:
@@ -2370,22 +2404,22 @@ def _bound_answers(planned: _PlannedItem) -> dict[str, Any]:
     }
 
 
-def _prompt_step_callable(
-    step: PromptStep, values: Mapping[str, Any], key: str, instance: tuple[int, ...]
-) -> Callable[..., None]:
+def _prompt_step_callable(planned: _PlannedItem, values: Mapping[str, Any]) -> Callable[..., None]:
     """The body of a prompt step at one vector: ask, then record and judge the answer.
 
     The message's ``{name}`` placeholders fill from the step's params and sweep values; the
     filled message is what the operator sees and what the dialog event records. An operator
-    Stop / cancel / timeout raises ``PromptCancelledError``, which terminates the run.
+    Stop / cancel / timeout raises ``PromptCancelledError``, which terminates the run. A
+    ``{param: name}`` stand-in reads the sequence's params, the step's and its vector's, and
+    is resolved only when the auto-confirm switch is on.
     """
+    step, key, instance = planned.step, planned.key, planned.instance
     config = step.prompt.model_copy(update={"message": step.prompt.message.format(**values)})
 
-    stand_in = NO_STAND_IN
-    if "auto_answer" in step.model_fields_set:
-        stand_in = resolve_stand_in(step.auto_answer, values)
-
     def prompt_step(context: Any) -> None:
+        stand_in = NO_STAND_IN
+        if planned.stand_in is not NO_STAND_IN and auto_confirm_active():
+            stand_in = resolve_stand_in(planned.stand_in, {**planned.defaults, **values})
         answer = ask_prompt(config, stand_in)
         # Kept for a later step's ``{output: <this step>}`` before it is judged.
         store_answer(key, instance, answer)
@@ -2809,6 +2843,16 @@ class SequenceFile(pytest.File):
             for planned in plan:
                 if not isinstance(planned.step, PromptStep):
                     self._check_arguments(planned)
+            check_auto_answer_names(
+                sequence,
+                self.path,
+                {
+                    name
+                    for p in plan
+                    if p.effective is not None
+                    for name in p.effective.entry.prompts
+                },
+            )
         except ConfigError as exc:
             raise pytest.UsageError(str(exc)) from exc
         for name in unused_params(sequence):
@@ -2868,9 +2912,7 @@ class SequenceFile(pytest.File):
                         self,
                         name=name,
                         originalname=step.name,
-                        callobj=_prompt_step_callable(
-                            step, {**planned.params, **row}, planned.key, planned.instance
-                        ),
+                        callobj=_prompt_step_callable(planned, {**planned.params, **row}),
                     )
                     item.sequence_file = self
                     item.stash[STEP_PARAMS] = planned.params
@@ -2899,7 +2941,9 @@ class SequenceFile(pytest.File):
                     ]
                     _enforce_no_inline_stacking(item)
                     # The module's and class's own TesterKit markers sit under the function's.
-                    item.own_markers.extend(reversed(_inherited_marks(planned.home)))
+                    inherited = _inherited_marks(planned.home)
+                    item.own_markers.extend(reversed(inherited))
+                    item.stash[STEP_INHERITED_MARKS] = inherited
                     _apply_step_config(item, planned.effective, planned.stated)
                 else:
                     item = SequenceStepItem.from_parent(
@@ -2921,6 +2965,7 @@ class SequenceFile(pytest.File):
                     on_fail=planned.on_fail,
                     skip_reason=None if selected else reason,
                     key=planned.key,
+                    kind="prompt" if isinstance(step, PromptStep) else "test",
                 )
                 position += 1
                 yield item
@@ -3020,7 +3065,11 @@ class SequenceFile(pytest.File):
                             *call_requires,
                             *((f"{path}/{name}", len(groups)) for name in step_requires(child)),
                         ],
-                        child.on_fail or callee.on_fail or call.on_fail or "continue",
+                        child.on_fail
+                        or call.on_fail
+                        or sequence.on_fail
+                        or callee.on_fail
+                        or "continue",
                     )
                     out.append(planned)
         return out
@@ -3036,6 +3085,26 @@ class SequenceFile(pytest.File):
     ) -> _PlannedItem:
         """One prompt step in one pass: its params and the rows of its sweeps."""
         params, rows = plan_prompt_step(sequence, step, pass_row, self.path)
+        stand_in = NO_STAND_IN
+        if "auto_answer" in step.model_fields_set:
+            stand_in = step.auto_answer
+        elif step.name in sequence.auto_answers:
+            stand_in = sequence.auto_answers[step.name]
+        if (
+            auto_confirm_mode() == "confirm"
+            and stand_in is NO_STAND_IN
+            and step.prompt.prompt_type != "confirm"
+        ):
+            raise ConfigError(
+                file=self.path,
+                field=f"steps.{step.name}",
+                problem=(
+                    f"step {step.name!r}: prompt {step.prompt.message!r} has no stand-in answer, "
+                    "and the auto-confirm switch is on"
+                ),
+                fix="add `auto_answer:` to the step (or the sequence's `auto_answers:`), "
+                "or run without --auto-confirm so the operator is asked",
+            )
         return _PlannedItem(
             step=step,
             func=func,
@@ -3049,6 +3118,8 @@ class SequenceFile(pytest.File):
             pass_row=pass_row,
             walks_vectors=False,
             roles={},
+            stand_in=stand_in,
+            defaults={**sequence.params, **pass_row},
         )
 
     def _check_arguments(self, planned: _PlannedItem) -> None:
@@ -3184,6 +3255,10 @@ class _PlannedItem:
     groups: list[_GroupRef] = dataclass_field(default_factory=list)
     instance: tuple[int, ...] = ()
     outer: dict[str, Any] = dataclass_field(default_factory=dict)
+    # A prompt step's stand-in answer as configured (``NO_STAND_IN`` when it states none), and
+    # the sequence's params and loop values it may take as ``{param: name}``.
+    stand_in: Any = NO_STAND_IN
+    defaults: dict[str, Any] = dataclass_field(default_factory=dict)
 
 
 @dataclass
@@ -3230,8 +3305,10 @@ def _stamp_step_item(
     on_fail: str = "continue",
     skip_reason: str | None = None,
     key: str | None = None,
+    kind: str = "test",
 ) -> None:
     """Record on the item where it sits in the sequence and which vector it runs."""
+    item.stash[_STEP_KIND] = kind
     if key is not None:
         item.stash[_STEP_KEY] = key
     item.stash[_STEP_GROUPS] = groups
@@ -3311,7 +3388,19 @@ class _SequenceNarrowing:
             for i in items
             if isinstance(i, SequenceStepItem) and _SKIP_REASON not in i.stash
         }
+        # A required call runs whole: its steps count as required, and so do theirs.
+        calls = {
+            _step_key(i): [r.group.path for r in i.stash[_STEP_GROUPS] if r.group.kind == "call"]
+            for i in everything
+        }
         needed = required_steps(graph, running)
+        while True:
+            inside = {key for key, paths in calls.items() if needed.intersection(paths)}
+            more = required_steps(graph, running | inside) | needed
+            if more == needed:
+                break
+            needed = more
+        needed |= {key for key, paths in calls.items() if needed.intersection(paths)}
         restored: list[pytest.Item] = []
         for old in self._deselected:
             if _step_key(old) in needed and _SKIP_REASON not in old.stash:
@@ -3337,6 +3426,7 @@ class _SequenceNarrowing:
                 requires=[],
                 on_fail=old.stash[_STEP_ON_FAIL],
                 skip_reason=reason,
+                kind=old.stash[_STEP_KIND],
             )
             restored.append(new)
         self._deselected.clear()

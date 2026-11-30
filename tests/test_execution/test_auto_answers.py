@@ -64,10 +64,12 @@ class TestPromptStep:
         result.assert_outcomes(failed=1)
         assert rows[0].outcome == "failed"
 
-    def test_no_stand_in_is_an_error_naming_the_step(self, pytester: pytest.Pytester) -> None:
+    def test_no_stand_in_is_a_load_error_naming_the_step(self, pytester: pytest.Pytester) -> None:
         write(pytester, f"  - {{name: lux, prompt: {LUX_PROMPT}}}")
-        result, _, _ = run_sequence(pytester, "--sequence", "buck", want=1)
-        result.stdout.fnmatch_lines(["*step 'lux'*has no stand-in answer*"])
+        result = pytester.runpytest_subprocess("--sequence", "buck")
+        assert result.ret != 0
+        output = "\n".join([*result.stdout.lines, *result.stderr.lines])
+        assert "step 'lux'" in output and "has no stand-in answer" in output
 
     def test_a_confirm_is_pressed_continue_without_a_stand_in(
         self, pytester: pytest.Pytester

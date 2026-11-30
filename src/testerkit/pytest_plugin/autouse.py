@@ -160,7 +160,7 @@ def _testerkit_push_params(request: pytest.FixtureRequest) -> Iterator[None]:
     ctx: Context = request.getfixturevalue("context")
 
     conditions = {
-        **resolve_answers(request.node.stash.get(STEP_PARAMS, {})),
+        **resolve_answers(request.node.stash.get(STEP_PARAMS, {}), missing_ok=True),
         **item_vector_params(request.node),
     }
     extras = {k: v for k, v in conditions.items() if not k.startswith("_")}

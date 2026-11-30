@@ -28,7 +28,7 @@ from typing import Any
 from testerkit.config_errors import ConfigError
 from testerkit.execution._state import get_current_context, get_current_step
 from testerkit.execution.sidecar import resolve_limit
-from testerkit.models.enums import Comparator
+from testerkit.models.bounds import COMPARATOR_CHECKS
 from testerkit.models.test_config import ParamRef, PromptConfig, is_param_ref
 from testerkit.verbs import measure, observe, verify
 
@@ -83,9 +83,18 @@ def current_stand_in() -> Any:
     return _stand_in_var.get()
 
 
+def auto_confirm_mode() -> str | None:
+    """The auto-confirm switch's value, lower-cased (``confirm`` or ``cancel``); ``None`` when off.
+
+    ``--auto-confirm`` sets the env var to ``confirm``; any non-empty value turns the switch on.
+    """
+    value = os.environ.get(TESTERKIT_AUTO_CONFIRM, "")
+    return value.lower() if value else None
+
+
 def auto_confirm_active() -> bool:
     """Whether the auto-confirm switch is on (``--auto-confirm`` sets the env var)."""
-    return bool(os.environ.get(TESTERKIT_AUTO_CONFIRM))
+    return auto_confirm_mode() is not None
 
 
 def ask(config: PromptConfig, stand_in: Any = NO_STAND_IN) -> Any:
@@ -111,8 +120,9 @@ def ask(config: PromptConfig, stand_in: Any = NO_STAND_IN) -> Any:
         finally:
             _stand_in_var.reset(token)
 
-    if auto_confirm_active():
-        if os.environ[TESTERKIT_AUTO_CONFIRM].lower() == "cancel":
+    mode = auto_confirm_mode()
+    if mode is not None:
+        if mode == "cancel":
             raise PromptCancelledError(f"Prompt {config.message!r} cancelled (auto-confirm).")
         return auto_answer(config, stand_in)
 
@@ -141,8 +151,9 @@ def select_value(
     if config.prompt_type == "confirm":
         return confirmed
     if config.prompt_type == "choice":
-        idx = choice or 0
-        return (config.choices or [])[idx]
+        if choice is None:
+            raise ValueError(f"no choice was selected for {config.message!r}")
+        return (config.choices or [])[choice]
     if config.prompt_type == "text":
         return value
     if config.prompt_type == "number":
@@ -159,12 +170,20 @@ def parse_number(value: str | None) -> float:
 
 
 def resolve_stand_in(value: Any, values: Mapping[str, Any]) -> Any:
-    """A stand-in as configured: a plain value, or ``{param: name}`` from the step's *values*."""
+    """A stand-in as configured: a plain value, or ``{param: name}`` read from *values*."""
     if isinstance(value, ParamRef):
-        return values[value.param]
-    if is_param_ref(value):
-        return values[value["param"]]
-    return value
+        name = value.param
+    elif is_param_ref(value):
+        name = value["param"]
+    else:
+        return value
+    if name not in values:
+        raise ConfigError(
+            field=name,
+            problem=f"a stand-in answer takes `{{param: {name}}}`, which is not a param here",
+            fix=f"use one of: {', '.join(sorted(values)) or 'none declared'}",
+        )
+    return values[name]
 
 
 def auto_answer(config: PromptConfig, stand_in: Any = NO_STAND_IN) -> Any:
@@ -234,23 +253,25 @@ def record_answer(name: str, config: PromptConfig, answer: Any, *, output: bool)
     """
     if get_current_context() is None:
         return
+    is_number = config.prompt_type == "number"
+    if is_number and isinstance(answer, int) and not isinstance(answer, bool):
+        answer = float(answer)
     if output:
         observe(name, answer, unit=config.unit)
     if config.limit is None:
         return
     limit = resolve_limit(config.limit, name=name)
     if limit is None:
-        if isinstance(answer, float):
+        if is_number:
             measure(name, answer, unit=config.unit)
         return
-    if isinstance(answer, float):
+    if is_number:
         verify(name, answer, limit)
         return
     step = get_current_step()
     if step is not None:
         _mark_judged(str(step.id))
-    same = answer == limit.nominal
-    if same != (limit.comparator == Comparator.EQ):
+    if not COMPARATOR_CHECKS[limit.comparator.value](limit, answer):
         raise AssertionError(
             f"{name}: answer {answer!r} is not as required ({limit.comparator.value} "
             f"{limit.nominal!r})"

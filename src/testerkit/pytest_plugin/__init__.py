@@ -76,6 +76,7 @@ from testerkit.pytest_plugin.autouse import (
 from testerkit.pytest_plugin.helpers import (
     STEP_PARAMS,
     item_vector_params,
+    markers_by_precedence,
     select_part,
 )
 from testerkit.pytest_plugin.helpers import (
@@ -1161,28 +1162,21 @@ def prompt(request: pytest.FixtureRequest) -> Callable[..., Any]:
     # instances; inline decorators carry raw dicts which Pydantic
     # validates here.
     merged: dict[str, PromptConfig] = {}
-    for node in request.node.listchain():
-        for marker in node.own_markers:
-            if marker.name != "testerkit_prompts":
-                continue
-            for key, entry in marker.kwargs.items():
-                if entry is None:
-                    # A sequence layer removed this prompt (``name: null``).
-                    merged.pop(key, None)
-                else:
-                    merged[key] = (
-                        entry
-                        if isinstance(entry, PromptConfig)
-                        else PromptConfig.model_validate(entry)
-                    )
+    for marker in markers_by_precedence(request.node, "testerkit_prompts"):
+        for key, entry in marker.kwargs.items():
+            if entry is None:
+                # A sequence layer removed this prompt (``name: null``).
+                merged.pop(key, None)
+            else:
+                merged[key] = (
+                    entry if isinstance(entry, PromptConfig) else PromptConfig.model_validate(entry)
+                )
 
-    # CI stand-in answers (``testerkit_auto_answers``); a later marker wins, and a sequence
-    # step's own ``auto_answers:`` is added after the test's, so the config wins.
+    # CI stand-in answers (``testerkit_auto_answers``); a later marker wins: the module's,
+    # the class's, the test's, then a sequence step's own ``auto_answers:``.
     stand_ins: dict[str, Any] = {}
-    for node in request.node.listchain():
-        for marker in node.own_markers:
-            if marker.name == "testerkit_auto_answers":
-                stand_ins.update(marker.kwargs)
+    for marker in markers_by_precedence(request.node, "testerkit_auto_answers"):
+        stand_ins.update(marker.kwargs)
 
     def _ask(key: str | None = None) -> Any:
         if key is None:
@@ -1212,9 +1206,9 @@ def prompt(request: pytest.FixtureRequest) -> Callable[..., Any]:
             values = {**request.node.stash.get(STEP_PARAMS, {}), **item_vector_params(request.node)}
             stand_in = resolve_stand_in(stand_ins[name], values)
         answer = ask_prompt(entry, stand_in)
-        if entry.limit is not None:
-            # A judged prompt is judged by the same resolver as ``verify``; a miss fails the test.
-            record_answer(name, entry, answer, output=False)
+        # The answer is a typed output of the step; a prompt with a ``limit:`` is judged by the
+        # same resolver as ``verify``, and a miss fails the test.
+        record_answer(name, entry, answer, output=True)
         return answer
 
     return _ask

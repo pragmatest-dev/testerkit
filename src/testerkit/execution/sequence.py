@@ -57,6 +57,7 @@ from testerkit.utils.generators import generate
 __all__ = [
     "CodeLayers",
     "called_sequence",
+    "check_auto_answer_names",
     "check_calls",
     "is_output_ref",
     "output_refs",
@@ -259,15 +260,31 @@ def _step_refs(step: Step) -> Iterator[str]:
     yield from _walk_refs(step.sweeps)
 
 
+def _stand_in_refs(step: Step) -> Iterator[str]:
+    """The names a step's stand-in answers (``auto_answer`` / ``auto_answers``) take as params."""
+    if isinstance(step, PromptStep):
+        yield from _walk_refs(step.auto_answer)
+    else:
+        yield from _walk_refs(step.auto_answers)
+
+
 def check_declared_params(sequence: SequenceConfig, file: Path) -> None:
-    """A sequence's own sweeps and its steps may reference only names it declares."""
+    """A sequence's own sweeps and its steps may reference only names it declares.
+
+    A step's stand-in answers may also take the step's own params and sweep keys.
+    """
     declared = sorted(sequence.params)
-    layers = [("sweeps", _walk_refs(sequence.sweeps))]
+    layers: list[tuple[str, Iterator[str], set[str]]] = [
+        ("sweeps", _walk_refs(sequence.sweeps), set()),
+        ("auto_answers", _walk_refs(sequence.auto_answers), set()),
+    ]
     for step in sequence.steps:
-        layers.append((f"steps.{step.name}", _step_refs(step)))
-    for where, refs in layers:
+        layers.append((f"steps.{step.name}", _step_refs(step), set()))
+        own = {*step.params, *(key for layer in step.sweeps for key in layer.root)}
+        layers.append((f"steps.{step.name}.auto_answer", _stand_in_refs(step), own))
+    for where, refs, own in layers:
         for name in refs:
-            if name not in sequence.params:
+            if name not in sequence.params and name not in own:
                 listed = ", ".join(declared) if declared else "none declared"
                 raise ConfigError(
                     file=file,
@@ -277,11 +294,28 @@ def check_declared_params(sequence: SequenceConfig, file: Path) -> None:
                 )
 
 
+def check_auto_answer_names(
+    sequence: SequenceConfig, file: Path, prompt_names: Collection[str]
+) -> None:
+    """Each sequence-level ``auto_answers:`` key names a prompt step or one of *prompt_names*."""
+    known = {step.name for step in sequence.steps if isinstance(step, PromptStep)}
+    known.update(prompt_names)
+    for key in sequence.auto_answers:
+        if key not in known:
+            raise ConfigError(
+                file=file,
+                field=f"auto_answers.{key}",
+                problem=f"`auto_answers` names `{key}`, which is no prompt in this sequence",
+                fix=f"name one of: {', '.join(sorted(known)) or 'none'}",
+            )
+
+
 def unused_params(sequence: SequenceConfig) -> list[str]:
     """Declared sequence params that no step (or the sequence's own sweeps) references."""
-    used = set(_walk_refs(sequence.sweeps))
+    used = set(_walk_refs(sequence.sweeps)) | set(_walk_refs(sequence.auto_answers))
     for step in sequence.steps:
         used.update(_step_refs(step))
+        used.update(_stand_in_refs(step))
     return sorted(set(sequence.params) - used)
 
 
@@ -474,8 +508,22 @@ def check_sequence(
     check_calls(sequence, file)
     loop = _sequence_loop(sequence, file)
     previews: list[str] = []
+    prompt_names: set[str] = set()
     for step in sequence.steps:
-        if not isinstance(step, SequenceStep):
+        if isinstance(step, PromptStep):
+            plan_prompt_step(sequence, step, {}, file)
+            previews.extend(
+                _preview(step.name, [*loop, *_resolve_sweeps(step.sweeps, sequence.params)])
+            )
+            continue
+        if isinstance(step, CallStep):
+            callee, callee_file = load_called(step, file)
+            called_sequence(sequence, step, callee, {}, file)
+            check_declared_params(callee, callee_file)
+            check_requires(callee, callee_file)
+            previews.extend(
+                _preview(step.name, [*loop, *_resolve_sweeps(step.sweeps, sequence.params)])
+            )
             continue
         func: Callable[..., Any] | None = None
         code = CodeLayers()
@@ -498,19 +546,26 @@ def check_sequence(
         except ConfigError as exc:
             raise _with_file(exc, file) from exc
         _check_roles(step, effective.roles, func, station_roles, file)
+        prompt_names.update(effective.entry.prompts)
         layers = [*loop, *effective.entry.sweeps]
         params = _resolved_params(effective.params, sequence, {})
         check_when_names(step.name, effective.entry.limits, sweep_rows(layers), file, params)
-        if not layers:
-            continue
-        sizes = [len(sweep_rows([layer])) for layer in layers]
-        dims = " × ".join(
-            f"{'+'.join(layer.root)}({size})" for layer, size in zip(layers, sizes, strict=True)
-        )
-        count = math.prod(sizes)
-        noun = "vector" if count == 1 else "vectors"
-        previews.append(f"{step.name}: {dims} = {count} {noun}, outer: {'+'.join(layers[0].root)}")
+        previews.extend(_preview(step.name, layers))
+    check_auto_answer_names(sequence, file, prompt_names)
     return previews
+
+
+def _preview(name: str, layers: Sequence[SweepEntry]) -> list[str]:
+    """The preview line of a step whose vectors come from *layers* (none: no line)."""
+    if not layers:
+        return []
+    sizes = [len(sweep_rows([layer])) for layer in layers]
+    dims = " × ".join(
+        f"{'+'.join(layer.root)}({size})" for layer, size in zip(layers, sizes, strict=True)
+    )
+    count = math.prod(sizes)
+    noun = "vector" if count == 1 else "vectors"
+    return [f"{name}: {dims} = {count} {noun}, outer: {'+'.join(layers[0].root)}"]
 
 
 def is_output_ref(value: Any) -> bool:
@@ -521,6 +576,8 @@ def is_output_ref(value: Any) -> bool:
 def _walk_outputs(value: Any) -> Iterator[str]:
     if is_output_ref(value):
         yield value["output"]
+    elif isinstance(value, (SweepEntry, SequenceSweepEntry)):
+        yield from _walk_outputs(value.root)
     elif isinstance(value, dict):
         for item in value.values():
             yield from _walk_outputs(item)
@@ -541,9 +598,33 @@ def step_requires(step: Step) -> list[str]:
     return [*step.requires, *(n for n in output_refs(step) if n not in step.requires)]
 
 
+def _check_output_places(step: Step, file: Path) -> None:
+    """``{output: name}`` is a whole value of a test step's ``params:``, and nowhere else."""
+    misplaced = [*_walk_outputs(step.sweeps)]
+    if isinstance(step, SequenceStep):
+        for value in step.params.values():
+            if not is_output_ref(value):
+                misplaced.extend(_walk_outputs(value))
+    else:
+        misplaced.extend(_walk_outputs(step.params))
+    if misplaced:
+        raise ConfigError(
+            file=file,
+            field=f"steps.{step.name}",
+            problem=(
+                f"step {step.name!r}: `{{output: {misplaced[0]}}}` is a whole value of a test "
+                "step's `params:`, not part of a sweep, a nested value, or a prompt or call step"
+            ),
+            fix="take the answer in a test step: `params: {<arg>: {output: <step>}}`; "
+            "to hand it into a called sequence, take it in a test step there",
+        )
+
+
 def _check_outputs(sequence: SequenceConfig, file: Path) -> None:
     """Every ``{output: name}`` names an earlier prompt step that has no sweeps of its own."""
     by_name = {step.name: step for step in sequence.steps}
+    for step in sequence.steps:
+        _check_output_places(step, file)
     for step in sequence.steps:
         for name in output_refs(step):
             source = by_name.get(name)

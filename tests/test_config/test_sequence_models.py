@@ -352,8 +352,14 @@ class TestPromptShape:
 
     @pytest.mark.parametrize("kind", ["confirm", "choice", "text", "number"])
     def test_prompt_types(self, kind):
-        assert (
-            PromptConfig.model_validate({"message": "m", "prompt_type": kind}).prompt_type == kind
+        prompt = PromptConfig.model_validate(
+            {"message": "m", "prompt_type": kind, "choices": ["a", "b"]}
+        )
+        assert prompt.prompt_type == kind
+
+    def test_a_choice_prompt_needs_choices(self):
+        assert "nothing to choose from" in _fail(
+            PromptConfig, {"message": "m", "prompt_type": "choice"}
         )
 
     def test_one_line_string_is_a_confirm_prompt(self):
@@ -367,7 +373,12 @@ class TestPromptShape:
         assert prompt.limit is not None
         assert prompt.limit.unit == "V"
         own = PromptConfig.model_validate(
-            {"message": "m", "unit": "V", "limit": {"low": 1, "high": 2, "unit": "mV"}}
+            {
+                "message": "m",
+                "prompt_type": "number",
+                "unit": "V",
+                "limit": {"low": 1, "high": 2, "unit": "mV"},
+            }
         )
         assert own.limit is not None
         assert own.limit.unit == "mV"

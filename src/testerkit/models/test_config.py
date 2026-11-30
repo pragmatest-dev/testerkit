@@ -7,6 +7,7 @@ sequences, and all test-runner configuration.
 from __future__ import annotations
 
 from collections import Counter
+from collections.abc import Mapping
 from typing import Any, Literal, Self
 
 from pydantic import (
@@ -321,6 +322,11 @@ class TestEntry(BaseModel):
     prompts: dict[str, PromptConfig] = Field(default_factory=dict)
     runner: dict[str, Any] = Field(default_factory=dict)
     tests: dict[str, TestEntry] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def _check_judged_once(self) -> Self:
+        check_prompt_limits(self.prompts, self.limits)
+        return self
 
 
 # =============================================================================
@@ -734,11 +740,18 @@ class PromptConfig(BaseModel):
 
     model_config = {"extra": "forbid"}
 
+    @classmethod
+    def __get_pydantic_json_schema__(
+        cls, core_schema: Any, handler: GetJsonSchemaHandler
+    ) -> dict[str, Any]:
+        """The one-line form (a bare message string) is valid wherever a prompt is."""
+        return {"anyOf": [{"type": "string"}, handler(core_schema)]}
+
     message: str
     prompt_type: Literal["confirm", "choice", "text", "number"] = "confirm"
     choices: list[str] | None = None
     timeout_seconds: int | None = None
-    unit: str | None = None
+    unit: UnitSymbol | None = None
     limit: MeasurementLimitConfig | None = None
 
     @model_validator(mode="before")
@@ -760,8 +773,29 @@ class PromptConfig(BaseModel):
 
     @model_validator(mode="after")
     def _check_limit(self) -> Self:
+        if self.prompt_type == "choice" and not self.choices:
+            raise ConfigError(
+                field="choices",
+                problem="a choice prompt has nothing to choose from",
+                fix="list the options under `choices:`",
+            )
         limit = self.limit
-        if limit is None or not isinstance(limit.nominal, str):
+        if limit is None:
+            return self
+        if self.prompt_type == "confirm":
+            raise ConfigError(
+                field="limit",
+                problem="a confirm prompt has no answer to judge",
+                fix="drop `limit:`, or make the prompt a `number`, `choice` or `text` prompt",
+            )
+        if self.prompt_type in ("choice", "text") and not isinstance(limit.nominal, str):
+            raise ConfigError(
+                field="limit",
+                problem=f"a {self.prompt_type} prompt is judged by a text `nominal` "
+                "(with comparator EQ or NE), not by `low` / `high` / tolerance",
+                fix="give `limit: {nominal: <answer>}`, or make the prompt a `number` prompt",
+            )
+        if not isinstance(limit.nominal, str):
             return self
         if self.prompt_type not in ("choice", "text"):
             raise ConfigError(
@@ -969,6 +1003,19 @@ class MeasurementLimitConfig(BaseModel):
                 "callable, or a non-empty bands list."
             )
         return self
+
+
+def check_prompt_limits(
+    prompts: Mapping[str, PromptConfig | None], limits: Mapping[str, MeasurementLimitConfig | None]
+) -> None:
+    """A prompt that judges its answer (``limit:``) cannot also be limited under ``limits:``."""
+    for name, prompt in prompts.items():
+        if prompt is not None and prompt.limit is not None and name in limits:
+            raise ConfigError(
+                field=f"prompts.{name}",
+                problem=f"`{name}` has a `limit:` in `prompts:` and an entry in `limits:`",
+                fix=f"judge `{name}` in one place: remove the `limit:` or the `limits:` entry",
+            )
 
 
 # Resolve forward references — TestEntry's ``limits`` / ``prompts`` /
