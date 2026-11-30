@@ -128,7 +128,7 @@ note for migrating projects from `@pytest.mark.parametrize`.
 
 ### Skip expensive reconfiguration with `context.changed()`
 
-Hardware reconfig dominates multi-parameter sweeps (PSU settle 500 ms, DMM range switch 1 s, chamber soak 5–30 min). `context.changed(key)` returns `True` only when the parameter differs from the previous test case. Pair this with the top-to-bottom outer-to-inner ordering so the slow setup only runs when it actually rolls over:
+Hardware reconfig dominates multi-parameter sweeps (PSU settle 500 ms, DMM range switch 1 s, chamber soak 5–30 min). `context.changed(key)` returns `True` on the first test case and afterwards only when the parameter differs from the previous one. Pair this with the top-to-bottom outer-to-inner ordering so the slow setup only runs when it actually rolls over:
 
 ```python
 @pytest.mark.testerkit_sweeps([
@@ -196,7 +196,8 @@ def test_rails(context, verify, measure, dmm):
 | `testerkit_characteristics([<id>, ...])` | Attach the test to one or more part characteristics (limits + UUT pin auto-resolve) |
 | `testerkit_connections([name, ...])` or `testerkit_connections(**by_instrument)` | Select fixture-connection names (positional list, like `testerkit_characteristics`) or raw instrument channels (kwargs by instrument, like `testerkit_limits`) |
 | `testerkit_mocks([{target: ..., ...}, ...])` | Patch one or more methods for the test (uses `unittest.mock.patch.object`) |
-| `testerkit_prompts(message=...)`      | Pause for manual operator setup before, during, or after a test |
+| `testerkit_params(**values)`          | Constants for the test's own non-fixture arguments |
+| `testerkit_prompts(name={"message": ...})` | Pause for manual operator setup before, during, or after a test |
 | `testerkit_retry(max_retries=N)`     | Retry on transient failure (N retries beyond original; translates to `flaky` for pytest) |
 
 Marker fields can be authored three ways:
@@ -267,7 +268,7 @@ steps:
           - {when: {vin: 3.3}, low: 3.1,   high: 3.5}
 ```
 
-The first band whose `when:` matches the current row wins; no match raises `pytest.UsageError`. See [Test Limits → Condition-indexed bands](limits.md#condition-indexed-bands) for details.
+The first band whose `when:` matches the current row wins; no match is a `ConfigError` that names the measurement and the conditions the bands apply to. See [Test Limits → Condition-indexed bands](limits.md#condition-indexed-bands) for details.
 
 ## Structuring drivers across multiple test folders
 
@@ -284,15 +285,14 @@ if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 ```
 
-Tests can now `from drivers import DMM`. No packaging ceremony. This is what `examples/03-profiles/conftest.py` does.
-
+Tests can now `from drivers import DMM`. No packaging ceremony.
 **2. `pyproject.toml` package (stable).** Put drivers under `src/<project>/drivers/`, declare the project in `pyproject.toml`, and `pip install -e .`. Tests `from <project>.drivers import DMM`. More up-front work, but no `sys.path` surprises.
 
 The conftest shim is the fastest route from "I have a folder of tests" to "green runs." Graduate to the pyproject layout when you need the drivers reusable across projects.
 
 ## Retries & test dependencies — use the pytest ecosystem
 
-TesterKit **does not** ship its own retry or skip-on-failure markers. Use the mature ecosystem plugins instead:
+TesterKit ships `testerkit_retry` for retries (see [markers](../../reference/pytest/markers.md#testerkit_retry)) but no skip-on-failure marker. For test dependencies and other retry styles use the mature ecosystem plugins:
 
 | Concern                  | Use                                                                 |
 |--------------------------|---------------------------------------------------------------------|
@@ -303,7 +303,7 @@ Tests are independent by default — there is no implicit prereq chain. Reach fo
 
 ## Duplicate-name guard
 
-Each step rejects a duplicate measurement name: `verify("v")` followed by a stray `measure("v", ...)` raises `DuplicateMeasurementError`. For intentional repeats, opt in with `allow_repeat=True`.
+Each step rejects a duplicate measurement name: `verify("v")` followed by a stray `measure("v", ...)` raises `DuplicateMeasurementError`. Give each intentional repeat its own measurement name, or sweep the value so each vector records once.
 
 ## Graceful degradation
 
@@ -354,7 +354,7 @@ Everything else is standard pytest — see <https://docs.pytest.org/en/stable/re
 1. Prefer `verify(name, v)` when a part spec exists — limits, UUT pin, and spec ref resolve automatically
 2. Use `measure` with inline kwargs or a step's `limits:` for procedure-only measurements
 3. Use `context.changed()` to skip expensive reconfig across sweep iterations
-4. Prefer inline `@pytest.mark.testerkit_limits` for code-owned sweeps; a sequence step's `sweeps:` for operator-edited sweeps
+4. Prefer inline `@pytest.mark.testerkit_sweeps` for code-owned sweeps; a sequence step's `sweeps:` for operator-edited sweeps
 5. Keep one measurement focus per test — let `sweeps` expand sweeps, not in-function loops
 6. Never hardcode limits in `assert` — put them in a step's `limits:`, a `testerkit_limits` marker, or the part spec
 
@@ -370,7 +370,7 @@ flags (e.g. `--test-phase=production`) select exactly one. See
 
 - [Sequences](sequences.md) — put limits, params and sweeps in a YAML file and run it with `--sequence`
 - [TesterKit fixtures](../../reference/pytest/fixtures.md) — all the fixtures with signatures and examples
-- [TesterKit markers](../../reference/pytest/markers.md) — the seven `testerkit_*` markers
+- [TesterKit markers](../../reference/pytest/markers.md) — the eight `testerkit_*` markers
 - [pytest-native reference](../../reference/overview/pytest-native.md) — how TesterKit tests use pytest's own collection / fixtures / markers
 - [Profiles](profiles.md) — named config sets for the same test tree
 - [Limits guide](limits.md) — all limit forms and resolution order

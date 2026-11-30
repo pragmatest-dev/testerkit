@@ -11,7 +11,7 @@ For motivation see [why AI integration](../../concepts/overview/ai-integration.m
 - Claude Code installed and authenticated, with access to a high-capability model on your plan (Opus, GPT-5 / o-series, Gemini 2.5 Pro, or equivalent — the workflow does heavy PDF extraction)
 - A working catalog of instruments — either real catalog YAMLs in your project, or you can use TesterKit's bundled generics
 
-If you don't have Claude Code, swap to any client that supports MCP — the steps work the same, only the invocation differs (slash command vs conversational). See the [skills reference](../../reference/overview/skills.md#slash-commands) for the matrix.
+If you don't have Claude Code, swap to any client that supports MCP — the steps work the same, only the invocation differs. See the [skills reference](../../reference/overview/skills.md#install--cross-tool) for the matrix.
 
 ## One-time setup
 
@@ -21,10 +21,10 @@ Register TesterKit's MCP server with Claude Code:
 testerkit setup claude-code
 ```
 
-This does three things ([full reference](../../reference/overview/skills.md#what-the-setup-commands-install)):
+This does three things ([full reference](../../reference/overview/skills.md#install--cross-tool)):
 
 1. Registers TesterKit as an MCP server (`claude mcp add testerkit -- <testerkit-bin> mcp serve`)
-2. Copies `/catalog-from-datasheet` and `/process-catalog` slash command stubs into `./.claude/commands/`
+2. Copies the 12 `testerkit-*` Agent Skills, including `testerkit-datasheets`, into `./.claude/skills/`
 3. Writes or merges `./CLAUDE.md` with the TesterKit project instructions
 
 Restart Claude Code after `testerkit setup` so it picks up the new server.
@@ -87,7 +87,7 @@ If you have a specific model the catalog doesn't know yet, Claude offers three p
 
 1. **Fast, approximate:** ask Claude to scaffold a catalog entry from just the model number using its prior knowledge — good for a quick start, not production-accurate.
 2. `generic_dmm` / `generic_psu` / `generic_eload` / `generic_oscilloscope` — bundled with TesterKit, approximate capabilities, fine for mocked development.
-3. **Accurate, for production:** `/catalog-from-datasheet <pdf>` — correct to the datasheet, for catalog entries where spec correctness matters.
+3. **Accurate, for production:** ask Claude to run the `testerkit-datasheets` catalog pipeline on the instrument's datasheet PDF — correct to the datasheet, for catalog entries where spec correctness matters.
 
 Pick whichever fits where you are: generics if you're sketching, Claude's prior knowledge for well-known instruments, full datasheet for the production catalog entry.
 
@@ -114,7 +114,7 @@ Approval gate: review both files. Edit directly — pytest and the YAML are the 
 
 ### Phase 5 — Execute and analyze
 
-Claude calls `testerkit_run(test="tests/test_<id>.py", station="<station_id>", serial="<UUT-SERIAL>", project=<root>)`. `testerkit_run` always passes `--mock-instruments` and runs the test file as a bare `pytest` run, without `--sequence`: the sequence's limits, sweeps and mocks apply when you run `pytest --sequence <part>` yourself.
+Claude calls `testerkit_run(test="tests/test_<id>.py", station="<station_id>", serial="<UUT-SERIAL>", project=<root>)`. `testerkit_run` always passes `--mock-instruments`. To run the sequence from phase 4 instead of the bare test file, Claude calls `testerkit_run(sequence="<part>", station=..., serial=..., project=...)`; the `test` input is optional, and with neither `test` nor `sequence` the project's `default_sequence` runs.
 
 Claude shows you the results table — rows are measurements, columns are sweep axes, cells colored pass/fail/skip. From here you can ask follow-ups:
 
@@ -149,8 +149,8 @@ Every file is plain YAML or Python. Git diffs work. Code review works. If you wa
 |---|---|---|
 | Claude can't find the workflow | MCP server not registered or Claude not restarted after `testerkit setup` | `claude mcp list` to verify; restart Claude Code |
 | Agent loops trying to save an invalid YAML | The save was rejected because the YAML didn't match the catalog schema | Let it iterate — validation is the feedback signal; or stop it and edit the YAML by hand |
-| Test runs but every row is `SKIP` / `MISSING_LIMIT` | Phase 4 generated `verify()` calls without limits, and no sequence / part spec covers them | Either add limits to the sequence's `limits:` block or switch the calls to `measure()` for characterization-only |
-| Instrument match returns nothing | Catalog is empty or capability requirements aren't covered | Use generics for development, or run `/catalog-from-datasheet` for the missing instruments |
+| Tests error with `MissingLimitError` | Phase 4 generated `verify()` calls without limits, and no sequence / part spec covers them | Either add limits to the sequence's `limits:` block or switch the calls to `measure()` for characterization-only |
+| Instrument match returns nothing | Catalog is empty or capability requirements aren't covered | Use generics for development, or run the catalog pipeline on the datasheets of the missing instruments |
 | Agent picks the wrong instrument | The capability match is correct but the agent's preference doesn't match yours | Tell it directly: "I want the Keithley 2400 for the load instead of the eload" — it'll update the station and re-validate |
 
 ## Variations

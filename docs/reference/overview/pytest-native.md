@@ -16,7 +16,7 @@ The bundled pytest plugin uses pytest's default collection — no custom file co
 What TesterKit adds at collection time:
 
 - With `--sequence <id>` (or `default_sequence` in `testerkit.yaml`), `sequences/<id>.yaml` is collected as one item per step, in file order. Each step's `limits`, `sweeps`, `mocks` and the other step keys become the item's TesterKit markers. `testerkit_sweeps` expands into one pytest case per row exactly as if you had written `@pytest.mark.parametrize` — pytest still owns the case multiplication. See [Sequence configuration](../configuration.md#sequence-yaml) and [How-to → Sequences](../../how-to/execution/sequences.md).
-- Profiles (`--test-profile=<name>`) add `pytest.mark.skip` to items they exclude. The selection is visible in `pytest --collect-only -q`.
+- Profiles (`--test-profile=<name>`) can add marks, such as `skip`, to items through a `runner.markers` entry.
 
 With no sequence selected, pytest collects tests as usual and the inline `testerkit_*` markers drive limits and sweeps.
 
@@ -46,7 +46,7 @@ pytest's marker mechanism is unchanged. All of these work on TesterKit tests as 
 | `@pytest.mark.filterwarnings` | Per-test warning filters. |
 | Custom markers via `pytest.ini` / `pyproject.toml` | Register and filter with `-m`. |
 
-The seven `@pytest.mark.testerkit_*` markers TesterKit adds are registered the same way as native markers and stack with them (with one constraint — see the [no-stacking rule](../pytest/markers.md#no-stacking-rule) for TesterKit markers). See [TesterKit markers](../pytest/markers.md) for full details.
+The eight `@pytest.mark.testerkit_*` markers TesterKit adds are registered the same way as native markers and stack with them (with one constraint — see the [no-stacking rule](../pytest/markers.md#no-stacking-rule) for TesterKit markers). See [TesterKit markers](../pytest/markers.md) for full details.
 
 `@pytest.mark.parametrize` and `@pytest.mark.testerkit_sweeps` interoperate: both feed the same `inputs` lane on the vector row (query with `FieldRef.input(name)`).
 
@@ -111,7 +111,7 @@ Plus dynamic flags generated from `testerkit.yaml`: every `profiles[*].facets:` 
 
 | Plugin | Notes |
 |---|---|
-| **pytest-rerunfailures** | Powers `@pytest.mark.testerkit_retry`. Install it if you use the marker; the translation happens in the plugin. |
+| **pytest-rerunfailures** | Powers `@pytest.mark.testerkit_retry`. It ships as a TesterKit dependency; the translation happens in the plugin. |
 | **pytest-xdist** | Parallel execution. Generally **not** appropriate for hardware tests on a single bench (instruments aren't reentrant). Fine for mock-only suites and CI lint passes. |
 | **pytest-cov** | Code coverage. Works unchanged on test files; collects coverage on the test code, not on instrument drivers behind hardware. |
 | **pytest-html** / **pytest-json-report** | Independent of TesterKit's own event log + parquet output. Run them alongside if you want pytest-flavored reports too. |

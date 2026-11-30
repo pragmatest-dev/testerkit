@@ -52,7 +52,7 @@ Add a server entry to your AI client's MCP config pointing at the above. See `te
 | `testerkit_project` | Unified CRUD: init, list, get, save, read | [details below](#testerkit_project) |
 | `testerkit_discover` | Scan for connected instruments across all registered protocols (VISA, NI, serial, …) | Returns the list of resources reachable on this host |
 | `testerkit_match` | Find compatible instruments and stations | Two modes: requirements (catalog recommendation) and station (compatibility check) |
-| `testerkit_run` | Execute a test file via pytest, return exit summary | [details below](#testerkit_run) |
+| `testerkit_run` | Run a sequence or test file via pytest, return exit summary | [details below](#testerkit_run) |
 | `testerkit_open` | Get a browser URL for the operator UI | Allowed `type`: `part`, `station`, `run`, `fixture` |
 | `testerkit_schema` | Get the JSON Schema for a YAML type | For AI clients that want to validate before saving |
 | `testerkit_events` | Query the event store | Filter by session / event type |
@@ -213,7 +213,7 @@ When `type="test"`, the tool writes a **Python file** under `<project_root>/test
 
 ### `testerkit_run`
 
-Runs the test file with pytest in mock mode and returns the pass/fail summary. **It does not return structured measurement results** — those land in the parquet store and are queried separately via `testerkit_runs` / `testerkit_metrics` / `testerkit_steps`.
+Runs pytest in mock mode and returns the pass/fail summary. Inputs: `station`, `serial` and `project` are required; `test` (a test file or directory) and `sequence` (a sequence id, `pytest --sequence`) are optional. With neither, the project's `default_sequence` runs; with `test` alone, that file runs as a bare pytest run. **It does not return structured measurement results** — those land in the parquet store and are queried separately via `testerkit_runs` / `testerkit_metrics` / `testerkit_steps`.
 
 `testerkit_run` always runs with `--mock-instruments` — `station=` selects which station's `mock_config` to use, but no real hardware is touched. To run against a real bench, drive pytest directly: `pytest --station=<bench> --uut-serial=<sn>` (see [writing tests](../execution/writing-tests.md)).
 
@@ -224,13 +224,16 @@ result = testerkit_run(
     serial="SN001",
     project=project,
 )
+
+# or run a sequence
+result = testerkit_run(sequence="tps54302", station="bench_1", serial="SN001", project=project)
 ```
 
 Return shape:
 
 ```python
 {
-    "run_id": "abc12345...",                # UUID of the run (or "unknown")
+    "run_id": "abc12345...",                # the newest run in the data directory after pytest exits (or "unknown")
     "status": "passed",                     # one of: "passed" | "failed" | "error"
     "summary": "1 passed in 0.42s",         # pytest's bottom-line summary
     "test": "tests/test_tps54302.py",

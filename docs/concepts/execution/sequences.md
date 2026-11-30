@@ -43,16 +43,16 @@ Separating the two means an operator can tighten a limit in a reviewable one-fil
 
 Three layers, lowest first. A later layer wins.
 
-1. **The test's own code.** Inline markers such as `@pytest.mark.testerkit_limits(...)` on the function.
-2. **The sequence's defaults.** `limits`, `mocks`, `retry`, `prompts` and `auto_answers` at the top of the file apply to every step. (`characteristics`, `connections`, `params` and `roles` are step keys.)
+1. **The test's own code.** Inline markers such as `@pytest.mark.testerkit_limits(...)` on the function, its class or its module, and `@pytest.mark.parametrize` values. A step that names a class method (`tests/test_rail.py::TestRails::test_rail`) gets the class's fixtures and markers too.
+2. **The sequence's defaults.** `limits`, `mocks`, `retry`, `prompts` and `marks` at the top of the file apply to every step. (`characteristics`, `connections`, `params` and `roles` are step keys.)
 3. **The step.** The keys written on the step itself.
 
 How a layer combines with the one below depends on the field:
 
 | Field | A later layer... |
 |---|---|
-| `limits`, `prompts`, `params`, `auto_answers` | **merges by name.** A name it repeats replaces the entry whole; a new name adds; `name: null` removes. |
-| `sweeps`, `mocks`, `retry`, `characteristics`, `connections`, `roles` | **replaces the whole value.** Stating the field anywhere above the test's own marker discards that marker's value. |
+| `limits`, `prompts`, `params` | **merges by name.** A name it repeats replaces the entry whole; a new name adds; `name: null` removes. |
+| `sweeps`, `mocks`, `retry`, `characteristics`, `connections`, `roles` | **replaces the whole value.** Stating the field anywhere above the test's own marker discards that marker's value. (`@pytest.mark.parametrize` values are the exception: they stand unless the step states the same names under `sweeps:` or `params:`.) |
 
 A field neither the sequence nor the step states is left to the test's own marker. So a bare test with inline markers keeps working inside a sequence until a step takes the field over.
 

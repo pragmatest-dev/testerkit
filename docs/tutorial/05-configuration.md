@@ -9,7 +9,7 @@ Test configuration (vectors, limits, mocks) can come from two places:
 1. **A sequence file** — `sequences/<id>.yaml` lists the tests a run executes and the limits, sweeps, mocks and retries each one uses. It is the form an operator edits.
 2. **Inline pytest markers** — `@pytest.mark.parametrize(...)`, `@pytest.mark.testerkit_limits` on the test function. Bare `pytest` runs use them.
 
-A step of a sequence that states a field replaces the test's own marker for it. (Profiles add a layer for bare `pytest` runs; see [profiles](../how-to/execution/profiles.md).)
+A step of a sequence that states `sweeps`, `mocks` or `retry` replaces the test's own marker for it; `limits` and `prompts` merge by name. (Profiles add a layer for bare `pytest` runs; see [profiles](../how-to/execution/profiles.md).)
 
 ## A one-step sequence
 
@@ -132,8 +132,8 @@ Instead of listing every value, use a range-expander to generate the list:
 
 ```yaml
 sweeps:
-  - {voltage: {linear: {start: 3.0, stop: 5.0, count: 5}}}     # 5 evenly-spaced points
-  - {frequency: {logarithmic: {start: 10, stop: 1000000, count: 6}}}     # 6 points 10^1 to 10^6
+  - {voltage: {linear: {start: 3.0, stop: 5.0, count: 5}}}     # 5 evenly-spaced values
+  - {frequency: {logarithmic: {start: 10, stop: 1000000, count: 6}}}     # 6 values 10^1 to 10^6
   - {soak_count: {repeat: {value: 5.0, count: 100}}}      # 100 copies of 5.0
   - {pin: {linear: {start: 1, stop: 16, step: 1}}}      # 1..16
 ```
@@ -190,7 +190,7 @@ Retries are for transient hardware conditions — not for masking a test that fa
 ## What You Learned
 
 - Config lives in inline markers or a sequence file (`sequences/<id>.yaml`, selected with `default_sequence` or `--sequence`)
-- A sequence step that states a field replaces the test's own marker for it
+- A sequence step that states `sweeps`, `mocks` or `retry` replaces the test's own marker for it (`limits` and `prompts` merge by name)
 - Vector expansion: cross-product across keys, keys in one sweep layer zip
 - Range expanders (`linear`, `logarithmic`, `repeat`) for compact sweeps
 - Accessing vector parameters via `context.get_param()` and `context.params`

@@ -1,6 +1,6 @@
 # pytest as the primary runner
 
-TesterKit is a hardware test platform; the bundled pytest plugin is its primary runner integration. OpenHTF and the LabVIEW / TestStand results API are the alternatives — see [Integrations](../../integration/). Tests under the pytest path are **plain pytest** — no decorator, no base class. The plugin contributes a set of [fixtures](../../reference/pytest/fixtures.md) (`context`, `verify`, `measure` are the three a test hits every time), [seven markers](../../reference/pytest/markers.md), and the [sequence YAML](../execution/sequences.md); everything else is stock pytest.
+TesterKit is a hardware test platform; the bundled pytest plugin is its primary runner integration. OpenHTF and the LabVIEW / TestStand results API are the alternatives — see [Integrations](../../integration/). Tests under the pytest path are **plain pytest** — no decorator, no base class. The plugin contributes a set of [fixtures](../../reference/pytest/fixtures.md) (`context`, `verify`, `measure` are the three a test hits every time), [eight markers](../../reference/pytest/markers.md), and the [sequence YAML](../execution/sequences.md); everything else is stock pytest.
 
 The choice carries the rest of the pytest ecosystem with it. The sections below cover what pytest already gives you, what TesterKit adds on top, and why that split helps when an AI assistant writes the tests.
 
@@ -42,12 +42,12 @@ Retries and explicit test dependencies are **ecosystem plugins**, not TesterKit 
 
 ## Implication for AI-assisted authoring
 
-AI assistants already know pytest well, so an assistant only has to learn TesterKit's added vocabulary on top — the [fixtures](../../reference/pytest/fixtures.md) (most often `context`, `verify`, `measure`, `pins`, `instruments`, plus the per-instrument-role fixtures from the active station) and the [seven markers](../../reference/pytest/markers.md) (`testerkit_limits`, `testerkit_sweeps`, `testerkit_mocks`, `testerkit_characteristics`, `testerkit_connections`, `testerkit_retry`, `testerkit_prompts`). A custom test runner would have to be taught from scratch.
+AI assistants already know pytest well, so an assistant only has to learn TesterKit's added vocabulary on top — the [fixtures](../../reference/pytest/fixtures.md) (most often `context`, `verify`, `measure`, `pins`, `instruments`, plus the per-instrument-role fixtures from the active station) and the [eight markers](../../reference/pytest/markers.md) (`testerkit_params`, `testerkit_limits`, `testerkit_sweeps`, `testerkit_mocks`, `testerkit_characteristics`, `testerkit_connections`, `testerkit_retry`, `testerkit_prompts`). A custom test runner would have to be taught from scratch.
 
 ## See also
 
 - [Writing Tests](../../how-to/execution/writing-tests.md) — end-to-end patterns
 - [TesterKit fixtures](../../reference/pytest/fixtures.md) — all the plugin fixtures
-- [TesterKit markers](../../reference/pytest/markers.md) — the seven `testerkit_*` markers
+- [TesterKit markers](../../reference/pytest/markers.md) — the eight `testerkit_*` markers
 - [pytest-native reference](../../reference/overview/pytest-native.md) — how TesterKit tests use pytest's own collection / fixtures / markers
 - [pytest docs](https://docs.pytest.org/en/stable/) — official reference for everything that isn't TesterKit-specific

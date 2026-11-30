@@ -2,7 +2,7 @@
 
 The bundled pytest plugin registers a set of public fixtures. Take any of them in a test's signature; pytest resolves and injects them by name. Names beginning with `_` are internal and may change without notice.
 
-This page is the comprehensive reference. For a guided introduction see the [tutorial](../../tutorial/); for the seven `@pytest.mark.testerkit_*` markers see [TesterKit markers](markers.md).
+This page is the comprehensive reference. For a guided introduction see the [tutorial](../../tutorial/); for the eight `@pytest.mark.testerkit_*` markers see [TesterKit markers](markers.md).
 
 ## At a glance
 

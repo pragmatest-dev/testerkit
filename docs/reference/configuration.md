@@ -267,6 +267,7 @@ An ordered list of test steps with their own limits, params and sweeps, plus def
 # sequences/buck.yaml
 params:                               # the sequence's interface: names and defaults
   vin_max: 5.5
+  temp: 25                            # a loop key must be declared here
 
 sweeps:                               # loops the WHOLE sequence, one pass per row
   - {temp: [25, 85]}                  # keys must be declared under params:
@@ -277,11 +278,10 @@ limits:                               # dict[measurement_name, MeasurementLimitC
 retry: {max_retries: 1, delay: 0.5}   # RetryConfig
 prompts: {}                           # dict[name, PromptConfig | null]
 mocks: []                             # list[MockEntry]
-auto_answers: {}                      # dict
 
 steps:
   - name: rail_high_line              # required; letters, digits, underscores; unique
-    test: tests/test_rail.py::test_rail   # required; path.py::function or package.module::function
+    test: tests/test_rail.py::test_rail   # required; path.py::function, path.py::Class::method or package.module::function
     description: Rail at high line    # shown by `testerkit sequence show`
     params: {vin: {param: vin_max}}   # constants for the test's own arguments
     sweeps:                           # list[SweepEntry]; first layer is the outermost loop
@@ -301,7 +301,6 @@ steps:
     characteristics: [rail_3v3_output]    # bind the test to part characteristics
     connections: [vout_measure]           # constrain to a subset of fixture connections
     roles: {psu: psu_aux}                 # this step's `psu` is the station's `psu_aux`
-    auto_answers: {confirm_uut_seated: true}
 ```
 
 Top-level keys of `SequenceConfig`:
@@ -312,7 +311,6 @@ Top-level keys of `SequenceConfig`:
 | `sweeps` | Loops the whole sequence, one pass per row. Every key must be declared under `params:`. |
 | `limits`, `prompts` | Defaults for every step; merge by name with the step's own. |
 | `retry`, `mocks` | Defaults for every step; a step that states the field replaces the default whole. |
-| `auto_answers` | Default prompt answers for every step; merge by name. |
 | `marks` | Plugin marks for every step; see [Escape hatches](#escape-hatches). |
 | `steps` | The ordered list of steps. |
 
@@ -321,7 +319,7 @@ Keys of `SequenceStep`:
 | Key | Meaning |
 |---|---|
 | `name` | Required. Letters, digits and underscores, starting with a letter or underscore; unique in the sequence. |
-| `test` | Required. `path/to/file.py::function` or `package.module::function`. |
+| `test` | Required. `path/to/file.py::function`, `path/to/file.py::TestClass::method` or `package.module::function`. |
 | `description` | Free text, shown by `testerkit sequence show`. |
 | `params` | Constants for the test's own non-fixture arguments. A value may be `{param: name}`. A name here cannot also be a key in the step's `sweeps:`. |
 | `sweeps` | List of layers. Keys in one layer step together; layers multiply; a key in two layers is a load error. A value is a list, `{param: name}`, or a generator: `linear` (`start`, `stop`, and `step` or `count`), `logarithmic` (`start`, `stop`, `count`; real values, both above 0), `repeat` (`value`, `count`). |
@@ -332,9 +330,9 @@ Keys of `SequenceStep`:
 | `characteristics` | List of part characteristic ids the test binds to. |
 | `connections` | A list of fixture-connection names, or a mapping of instrument to channels. |
 | `roles` | `{role_the_test_uses: station_role}`. The target must be a role of the active station. |
-| `auto_answers` | Answers to the step's prompts, by prompt name. |
+| `marks` | Plugin marks for the step; see [Escape hatches](#escape-hatches). |
 
-A key that was removed or renamed (`id`, `gate`, `expect`, `confirm`, `aliases`, `runner`) is a load error that names its replacement.
+A key that was removed or renamed (`id`, `gate`, `expect`, `confirm`, `aliases`, `runner`) is a load error that names the key. `id`, `aliases` and `runner` point to `name:`, `roles:` and `marks:`.
 
 ### Selecting a sequence
 
@@ -351,8 +349,8 @@ Lowest first: the test's own markers, the sequence's top-level values, the step.
 
 | Field | Combination |
 |---|---|
-| `limits`, `prompts`, `params`, `auto_answers` | Merge by name. A repeated name replaces the entry whole; `name: null` removes it. |
-| `sweeps`, `mocks`, `retry`, `characteristics`, `connections`, `roles` | A step that states the field uses its own value and replaces the test's own marker for it whole. A step that does not state it leaves the test's own marker in force. |
+| `limits`, `prompts`, `params` | Merge by name. A repeated name replaces the entry whole; `name: null` removes it. |
+| `sweeps`, `mocks`, `retry`, `characteristics`, `connections`, `roles` | A step that states the field uses its own value and replaces the test's own marker for it whole. The sequence's top-level `mocks` and `retry` act the same way for every step. When neither states the field, the test's own marker stays in force. |
 
 The sequence's `sweeps:` and `params:` are not defaults for steps; see the table above.
 

@@ -7,8 +7,10 @@ fields of a step.
 
 ## Diff from stage 3
 
-- Deleted every `@pytest.mark.*` decorator from `test_rail.py`
-- Deleted `import pytest` (not needed anymore)
+- Deleted every `@pytest.mark.*` decorator from `test_rail.py`, the
+  `linspace` import, `import pytest` and stage 3's `tests/test_sequence.py`
+- Added `test_intermittent_glitch` and the `TestIdle` class; the `vin`
+  sweep is now the list `[3.3, 5.0, 5.5]` in the sequence
 - Added `sequences/rail.yaml`
 - Added `default_sequence: rail` to `testerkit.yaml`, so a bare `pytest`
   runs the sequence
@@ -22,7 +24,10 @@ uv run pytest -v
 
 The session header names the sequence and why it was chosen:
 `sequence:  rail   (default_sequence)`. `uv run pytest --sequence rail`
-selects it explicitly; `--no-sequence` runs the test files bare.
+selects it explicitly. `--no-sequence` runs the test files bare, and the run
+fails: the limits, the `vin` sweep and the retry live only in the sequence,
+so `verify` finds no limit, `test_rail_holds_across_input` has no `vin`
+(a collection error) and `test_intermittent_glitch` is not retried.
 
 ## The sequence file
 
@@ -51,7 +56,8 @@ steps:
 - `sweeps:` on a step is the same list of layers as
   `@pytest.mark.testerkit_sweeps`. The test takes `vin` as an argument.
 - `retry:` on a step is the YAML form of `testerkit_retry`.
-- `test:` is `path/file.py::function`. The same test can be a step twice
+- `test:` is `path/file.py::function` or `path/file.py::TestClass::method`
+  (the `idle_current` step runs a method of `TestIdle`). The same test can be a step twice
   under different `name:` values.
 
 Limits and vectors are **configuration**. Keeping them in YAML separates

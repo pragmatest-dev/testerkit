@@ -31,7 +31,7 @@ This is a COLLABORATIVE workflow — the user approves at every gate.
 | testerkit_project(action="save", type="...", id="...", content={...}, project=...) | Save part/station/test |
 | testerkit_project(action="read", path="...", project=...) | Read files or templates |
 | testerkit_match(part_id, station_id, project) | Check compatibility |
-| testerkit_run(test="...", station="...", serial="...", project=...) | Execute tests |
+| testerkit_run(test="..." or sequence="...", station="...", serial="...", project=...) | Execute tests (`test` and `sequence` optional) |
 | testerkit_open(type="...", id="...") | Get browser URL for viewing/editing |
 | testerkit_project(action="lookup_enum", id="FRES") | Resolve datasheet abbreviation to enum value |
 | testerkit_project(action="enum_reference") | Full enum abbreviation table (markdown) |
@@ -225,12 +225,15 @@ import pytest
 class TestRails:
     @pytest.mark.parametrize("load", [0.1, 0.4])
     @pytest.mark.parametrize("vin", [4.5, 5.0, 5.5])
-    def test_output_voltage(self, vin, load, context, verify, psu, dmm, uut_load):
+    def test_output_voltage(self, vin, load, context, verify, psu, dmm):
         if context.changed("vin"):
             psu.set_voltage(vin)
-        uut_load.set(load)
-        verify("output_voltage", dmm.measure_dc_voltage())
+        # set the load for this vector through the station's load instrument role
+        for _ in context.connections:
+            verify("output_voltage", dmm.measure_dc_voltage())
 ```
+
+Take only fixtures the station provides (instrument roles such as `psu` and `dmm`, plus the TesterKit fixtures). A test argument that is neither a fixture nor a sweep or param value is a load error when the sequence runs. When a limit is `{characteristic: ...}`, the part's fixture declares connections and the test must iterate `context.connections`, as above.
 
 Notes for good generation:
 - Use `verify(name, v)` for judgment-bearing measurements — limits resolve from active part/sequence/profile; raises `LimitFailure` on out-of-band, `MissingLimitError` if no limit configured
@@ -242,9 +245,11 @@ Notes for good generation:
 </step>
 
 <step id="4.2">
-When operators need to edit limits or sweeps without touching code, create a **sequence** (`sequences/<part>.yaml`; see `testerkit docs show how-to/execution/sequences`). Each step names a module-level test function and carries any combination of `sweeps:`, `limits:`, `mocks:`, `characteristics:`. A sequence is for operator-editable values; inline markers are for values that belong with the code. Limit shapes: `{low, high, unit, nominal?, comparator?}` for an explicit band, or `{characteristic: <id>, tolerance_pct: <n>}` to bind to a part characteristic.
+When operators need to edit limits or sweeps without touching code, create a **sequence** (`sequences/<part>.yaml`; see `testerkit docs show how-to/execution/sequences`). Each step names a test (`path.py::function` or `path.py::TestClass::method`) and carries any combination of `sweeps:`, `limits:`, `mocks:`, `characteristics:`. A sequence is for operator-editable values; inline markers are for values that belong with the code. Limit shapes: `{low, high, unit, nominal?, comparator?}` for an explicit band, or `{characteristic: <id>, tolerance_pct: <n>}` to bind to a part characteristic.
 
-Example (the step's test is a module-level function that takes `vin` and `load` as arguments):
+A `@pytest.mark.parametrize` on the step's test is honoured: its values become the step's sweeps. A step that states `sweeps:` for the same argument names replaces them.
+
+Example (the step runs the class method from step 4.1; its `sweeps:` replace the method's `parametrize` values):
 
 ```yaml
 # sequences/<part>.yaml
@@ -254,7 +259,7 @@ limits:
 
 steps:
   - name: output_voltage_sweep
-    test: tests/test_<part>.py::test_output_voltage
+    test: tests/test_<part>.py::TestRails::test_output_voltage
     sweeps:
       - {vin: [4.5, 5.0, 5.5]}
       - {load: [0.1, 0.4, 0.8]}
@@ -263,7 +268,7 @@ steps:
         return_value: 3.3
 ```
 
-Run it with `pytest --sequence <part>`.
+Check the YAML with `testerkit validate sequences/<part>.yaml` (it does not check the test's fixtures or arguments; `pytest --sequence` does that when it collects), then run it with `pytest --sequence <part>`.
 </step>
 
 <step id="4.3">
@@ -295,7 +300,7 @@ Emit: <gate-result phase="5-pre" action="confirmed" />
 </gate>
 
 <step id="5.2">
-Run with testerkit_run(test="tests/test_x.py", station="station_id", serial="SERIAL", project=project_root).
+Run the bare test file with testerkit_run(test="tests/test_x.py", station="station_id", serial="SERIAL", project=project_root), or run the sequence from step 4.2 with testerkit_run(sequence="<part>", station="station_id", serial="SERIAL", project=project_root). `test` is optional; with neither `test` nor `sequence` the project's `default_sequence` runs.
 </step>
 
 <step id="5.3">

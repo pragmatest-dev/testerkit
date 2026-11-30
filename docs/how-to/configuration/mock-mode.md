@@ -25,10 +25,11 @@ A project made with `testerkit init <name> --tier bench` already has `mock_instr
 $ pytest
 testerkit: results → data (local — remove data_dir from testerkit.yaml for global storage)
 station:  starter   (the only station definition)
+sequence:  example   (default_sequence)
 ...
-tests/test_example.py::test_output_voltage[3.3] PASSED                   [ 33%]
-tests/test_example.py::test_output_voltage[5.0] PASSED                   [ 66%]
-tests/test_example.py::test_output_voltage[5.5] PASSED                   [100%]
+sequences/example.yaml::output_voltage[vin=3.3] PASSED                   [ 33%]
+sequences/example.yaml::output_voltage[vin=5.0] PASSED                   [ 66%]
+sequences/example.yaml::output_voltage[vin=5.5] PASSED                   [100%]
 ```
 
 With more than one station file and no `--station`, no `default_station` and no `hostname:` match, the run stops before any test with `station: 2 station definitions found (...) and nothing selects one`. [Stations → How one station is chosen](../../concepts/configuration/stations.md#how-one-station-is-chosen) lists the rules.
@@ -140,7 +141,7 @@ steps:
         return_value: 0.5
 ```
 
-A step that states `mocks:` also replaces the `testerkit_mocks` marker on its test; a step that does not state it leaves the marker in force. A step's `mocks:` list is not merged by `target`: list every target the step needs. Profile `mocks:` apply to bare `pytest` runs, not to sequence steps.
+A `mocks:` stated by the step, or by the sequence's top level, replaces the `testerkit_mocks` marker on the step's test; when neither states it, the marker stays in force. A step's `mocks:` list is not merged by `target`: list every target the step needs. Profile `mocks:` apply to bare `pytest` runs, not to sequence steps.
 
 #### `side_effect`: sequence of values
 
@@ -320,13 +321,17 @@ instruments:
 ```
 
 ```yaml
-# tests/test_power.yaml
+# sequences/power.yaml
 limits:
   output_voltage:
     low: 3.135
     high: 3.465
     nominal: 3.3
     unit: V
+
+steps:
+  - name: output_voltage
+    test: tests/test_power.py::test_output_voltage
 ```
 
 ### Use realistic values

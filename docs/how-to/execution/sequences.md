@@ -53,18 +53,24 @@ A step has two required keys:
 | Key | Meaning |
 |---|---|
 | `name` | The step's name: letters, digits and underscores, starting with a letter or underscore. Unique within the sequence. It is the step's name in the run data and in `-k`. |
-| `test` | The test it runs. `path/to/file.py::function` for a test file in your project, or `package.module::function` for a test in an installed package. The test is a module-level function. |
+| `test` | The test it runs: `path/to/file.py::function` or `path/to/file.py::TestClass::method` for a test file in your project, or `package.module::function` for a test in an installed package. |
 
 Two steps can name the same `test:` under different `name:` values, for example one per rail of a board. Each records as its own step.
 
-The rest of a step's keys are optional and use the same vocabulary as the [pytest markers](../../reference/pytest/markers.md): `limits`, `sweeps`, `mocks`, `retry`, `prompts`, `characteristics`, `connections`. The step adds `params`, `roles`, `description` and `auto_answers`. A mistyped key is a load error that names it.
+The rest of a step's keys are optional and use the same vocabulary as the [pytest markers](../../reference/pytest/markers.md): `limits`, `sweeps`, `mocks`, `retry`, `prompts`, `characteristics`, `connections`. The step adds `params`, `roles` and `description`; `marks` is the [escape hatch](../../reference/configuration.md#escape-hatches) for plugin marks. A mistyped key is a load error that names it.
 
-`testerkit validate sequences/buck.yaml` checks the file and prints a preview line for every step that loops:
+`requires`, `on_fail` and `auto_answers` are also accepted in the file but do nothing yet; flow control and prompt steps arrive in a later release.
+
+`testerkit validate sequences/buck.yaml` checks the file, imports each step's test to confirm it resolves and has an argument for each of the step's `params:`, and prints a preview line for every step that loops:
 
 ```
 sequences/buck.yaml OK
   rail_holds_across_input: vin(3) = 3 vectors, outer: vin
+
+1 passed, 0 failed
 ```
+
+It also reports a `requires:` that names no step and, when the project has a default station, a `roles:` target that is not one of its roles. It does not check a `sweeps:` key or a fixture against the test's arguments, or whether the test uses a re-pointed role; `pytest` reports those as load errors before any step runs. `testerkit validate` with no path also reports a `default_sequence` in `testerkit.yaml` that names no sequence file.
 
 ## Run it
 
@@ -89,14 +95,22 @@ sequence:  buck   (default_sequence)
 
 `default_sequence` applies only when you give no test paths on the command line. With no `--sequence` and no default, the run is a bare pytest run and the header prints one line listing the available sequences. A single sequence file alone is never picked for you.
 
-`--sequence` takes an id, not a path. An id that matches no file is a startup error that lists the available ids.
+`--sequence` takes an id, not a path. An id that matches no file is a startup error that lists the available ids. `--sequence` with `--no-sequence` is a usage error.
+
+A sequence runs its steps in order in one process, so a run with pytest-xdist workers (`-n 2`) is a usage error. Run with `-n 0`, or run without a sequence.
+
+The [operator UI](../../reference/operator-ui/launch.md), the HTTP API and MCP start a sequence the same way:
+
+- The launch form has an optional Sequence picker and an optional Test Path. With neither, the project's `default_sequence` runs.
+- `POST /api/runs` takes an optional `sequence` field and an optional `test_path`.
+- `testerkit_run(station=..., serial=..., project=..., sequence="buck")` runs `sequences/buck.yaml`. Its `test` input is optional: omit it to run `default_sequence` (or the named sequence), or pass a test path to narrow the run.
 
 ### Run part of a sequence
 
 Test paths, `-k` and `-m` narrow a sequence to the steps they match. They filter the sequence; they never add tests it does not list.
 
 ```bash
-pytest --sequence buck -k idle            # only steps whose name matches "idle"
+pytest --sequence buck -k idle            # only steps whose name or test class name matches "idle"
 pytest --sequence buck tests/test_rail.py # only steps whose test is in that file
 ```
 
@@ -116,14 +130,19 @@ steps:
     limits:
       v_rail: {low: 3.28, high: 3.32, unit: V}   # replaces the sequence's v_rail for this step
   - name: recorded_only
-    test: tests/test_rail.py::test_no_load_voltage
+    test: tests/test_rail.py::test_record_rail
     limits:
       v_rail: null                               # removes the inherited limit for this step
 ```
 
-`name: null` removes an inherited limit. A `verify` on a measurement with no limit raises `MissingLimitError`, unless the active profile sets `verify_requires_limit: false`; with that setting the value is recorded and not judged. A test that only records the value uses `measure`. Every limit form in [Test limits](limits.md) works here, including `characteristic:` limits read from the part. A `{param: ...}` reference is not allowed under `limits:`.
+```python
+def test_record_rail(measure, dmm):
+    measure("v_rail", dmm.measure_dc_voltage())  # recorded, not judged
+```
 
-`prompts:` and `auto_answers:` merge the same way.
+`name: null` removes an inherited limit. A `verify` on a measurement with no limit raises `MissingLimitError`, unless the active profile sets `verify_requires_limit: false`; with that setting the value is recorded and not judged. A test that only records the value uses `measure`, as `test_record_rail` does. Every limit form in [Test limits](limits.md) works here, including `characteristic:` limits read from the part. A `{param: ...}` reference is not allowed under `limits:`.
+
+`prompts:` merges the same way.
 
 ## Params
 
@@ -145,7 +164,9 @@ def test_rail(verify, psu, dmm, vin: float = 5.0, load: float = 0.0, temp: float
 - The values are recorded as the step's vector inputs.
 - A name in `params:` cannot also be a key in the same step's `sweeps:`: it is a constant or a loop.
 
-`@pytest.mark.testerkit_params(vin=3.3)` on the test gives the same constants from code; a step's `params:` win over it.
+`@pytest.mark.testerkit_params(vin=3.3)` on the test gives the same constants from code, including an argument that has no default; a step's `params:` win over it.
+
+Before any step runs, every argument of every step's test must have a value, a default or a fixture. One that has none is a load error naming the file, the step and the argument.
 
 ### Sequence params
 
@@ -179,6 +200,27 @@ A step's `sweeps:` is a list of layers, the same shape as `@pytest.mark.testerki
 - Every sweep key must be an argument of the test, unless the test takes the [`vectors` fixture](vector-expansion.md); then one test run walks all the vectors. A key the test does not take is a load error.
 
 See [Test vectors and sweeps](vector-expansion.md) for the full semantics.
+
+### Parametrized tests
+
+A `@pytest.mark.parametrize` on the step's test is honoured: its values become the step's sweep layers, so the step runs once per value.
+
+```python
+class TestRails:
+    @pytest.mark.parametrize("vin", [3.3, 5.0])
+    def test_rail(self, verify, dmm, vin): ...
+```
+
+```yaml
+  - name: rail                          # runs at vin 3.3 and 5.0, from the test's parametrize
+    test: tests/test_rail.py::TestRails::test_rail
+  - name: rail_wide                     # the step states vin, so its list replaces the test's
+    test: tests/test_rail.py::TestRails::test_rail
+    sweeps:
+      - {vin: [3.0, 3.3, 5.0, 5.5]}
+```
+
+A step that states the name under `sweeps:` or `params:` replaces the test's values for it. A `pytest.param` with an id or marks, `ids=` and `indirect=` cannot be honoured in a step: each is a load error that says to put the values under the step's `sweeps:` instead.
 
 ### Generators
 
@@ -251,26 +293,28 @@ A step that states `sweeps`, `mocks`, `retry`, `characteristics` or `connections
 
 ## Fixtures
 
-A step whose `test:` is a file path sees the fixtures defined in that test file and in the `conftest.py` files from the project root down to the file's folder. A step whose `test:` is `package.module::function` sees the fixtures from the project's root `conftest.py` and from plugins, not the module's own.
+A step whose `test:` is a file path sees the fixtures defined in that test file, in its test class when the step names a class method, and in the `conftest.py` files from the project root down to the file's folder. A step whose `test:` is `package.module::function` sees the module's own fixtures, the project's root `conftest.py` and plugins.
 
 ## Inspect sequences
 
 ```bash
-testerkit sequence list                   # every sequence with its interface
+testerkit sequence list                   # every sequence with its interface, e.g. buck(vin_max=5.5)
 testerkit sequence show buck              # params and steps, with each step's description
 testerkit validate sequences/buck.yaml    # check the file; prints the vector preview
 ```
 
-`description:` on a step is shown by `sequence show`. The MCP tools list, get and save sequences like any other definition (`sequence` type).
+A sequence with no params lists as `name()`. `description:` on a step is shown by `sequence show`. The MCP tools list, get and save sequences like any other definition (`sequence` type).
 
 ## Errors you can expect
 
-Every sequence mistake is a load error that names the file, the field and the fix; nothing runs. The common ones:
+A mistake in the sequence file, or in how it meets the tests, is a load error that names the file, the field and the fix; no step runs. The common ones:
 
 | Mistake | Message points to |
 |---|---|
 | `id:` on a step | use `name:` |
-| `gate:`, `expect:`, `confirm:`, `aliases:` | what replaced the key |
+| `aliases:`, `runner:` | use `roles:`, `marks:` |
+| `gate:`, `expect:`, `confirm:` | the key is no longer accepted; write a limit under `limits:` |
+| A test argument with no value, default or fixture | the file, step and argument |
 | A `test:` that does not resolve | the accepted `path.py::function` and `package.module::function` forms |
 | `{param: x}` with no declared `x` | the declared names |
 | A `params:` or sweep name the test has no argument for | the test's arguments |
