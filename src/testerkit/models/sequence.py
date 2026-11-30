@@ -8,9 +8,18 @@ limits, params and sweeps, plus sequence-wide defaults. Loaded through
 from __future__ import annotations
 
 import re
-from typing import Any, Literal, Self
+import string
+from typing import Annotated, Any, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Discriminator,
+    Field,
+    Tag,
+    field_validator,
+    model_validator,
+)
 from pydantic.json_schema import SkipJsonSchema
 
 from testerkit.config_errors import USEFIXTURES_FIX, USEFIXTURES_PROBLEM, ConfigError
@@ -125,13 +134,27 @@ def _check_fields(data: Any, *, old_keys: dict[str, str], step_level: bool) -> N
             )
 
 
-class SequenceStep(BaseModel):
-    """One test step of a sequence."""
+class _Name(BaseModel):
+    """The ``name:`` every step has."""
+
+    name: str
+
+    @field_validator("name")
+    @classmethod
+    def _check_name(cls, name: str) -> str:
+        if not _NAME_PATTERN.fullmatch(name):
+            raise ValueError(
+                f"step name {name!r} must start with a letter or underscore and use only "
+                "letters, digits and underscores (no '/')"
+            )
+        return name
+
+
+class _StepFields(BaseModel):
+    """The fields a test step and a call step share."""
 
     model_config = ConfigDict(extra="forbid")
 
-    name: str
-    test: str
     # ``name: null`` removes an entry inherited from the sequence or the test's code (Y79).
     limits: dict[str, MeasurementLimitConfig | None] = Field(default_factory=dict)
     params: dict[str, Any] = Field(default_factory=dict)
@@ -154,20 +177,139 @@ class SequenceStep(BaseModel):
         _check_fields(data, old_keys=_STEP_ONLY_OLD_KEYS | _OLD_KEYS, step_level=True)
         return data
 
-    @field_validator("name")
-    @classmethod
-    def _check_name(cls, name: str) -> str:
-        if not _NAME_PATTERN.fullmatch(name):
-            raise ValueError(
-                f"step name {name!r} must start with a letter or underscore and use only "
-                "letters, digits and underscores (no '/')"
-            )
-        return name
-
     @field_validator("marks", mode="before")
     @classmethod
     def _check_marks(cls, marks: Any) -> Any:
         return _check_marks(marks)
+
+    @model_validator(mode="after")
+    def _check_judged_once(self) -> Self:
+        _check_prompt_limits(self.prompts, self.limits)
+        return self
+
+
+class _TestKey(BaseModel):
+    test: str
+
+
+class _SequenceKey(BaseModel):
+    sequence: str
+
+
+class SequenceStep(_StepFields, _TestKey, _Name):
+    """One test step of a sequence."""
+
+
+class CallStep(_StepFields, _SequenceKey, _Name):
+    """A step that runs another sequence; the same fields as a test step."""
+
+
+class PromptStep(_Name):
+    """A step that asks the operator: one dialog, optionally judged."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    prompt: PromptConfig
+    params: dict[str, Any] = Field(default_factory=dict)
+    sweeps: list[SequenceSweepEntry] = Field(default_factory=list)
+    requires: list[str] = Field(default_factory=list)
+    on_fail: Literal["continue", "stop"] | None = None
+    description: str | None = None
+    # A CI stand-in answer (Y112); a test step's is ``auto_answers:``.
+    auto_answer: Any = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _check_raw(cls, data: Any) -> Any:
+        _check_fields(data, old_keys=_STEP_ONLY_OLD_KEYS | _OLD_KEYS, step_level=True)
+        return data
+
+    @model_validator(mode="after")
+    def _check_prompt(self) -> Self:
+        known = {*self.params, *(key for layer in self.sweeps for key in layer.root)}
+        for field_name in _placeholders(self.prompt.message):
+            if field_name not in known:
+                listed = ", ".join(sorted(known)) or "none"
+                raise ConfigError(
+                    field=f"steps.{self.name}.prompt.message",
+                    problem=(
+                        f"step {self.name!r}: `{{{field_name}}}` in the message is not a "
+                        "param of this step"
+                    ),
+                    fix=f"use one of the step's params or sweep keys ({listed}), or remove it",
+                )
+        if "auto_answer" in self.model_fields_set:
+            check_stand_in(self.name, self.prompt, self.auto_answer)
+        return self
+
+
+def _placeholders(message: str) -> list[str]:
+    """The ``{name}`` fields of *message* (``{{`` is a literal brace)."""
+    try:
+        parsed = list(string.Formatter().parse(message))
+    except ValueError as exc:
+        raise ConfigError(
+            field="prompt.message",
+            problem=f"the message has unbalanced braces ({exc})",
+            fix="write `{{` and `}}` for literal braces",
+        ) from exc
+    return [name.split(".")[0].split("[")[0] for _, name, _, _ in parsed if name is not None]
+
+
+def check_stand_in(owner: str, prompt: PromptConfig, answer: Any) -> None:
+    """A CI stand-in for a choice prompt is one of its ``choices`` (a ``{param:}`` is not)."""
+    if prompt.prompt_type != "choice" or not prompt.choices or is_param_ref(answer):
+        return
+    if answer not in prompt.choices:
+        raise ConfigError(
+            field=f"steps.{owner}",
+            problem=f"{owner!r}: the stand-in answer {answer!r} is not one of the prompt's choices",
+            fix=f"use one of: {', '.join(prompt.choices)}",
+        )
+
+
+def _check_prompt_limits(
+    prompts: dict[str, PromptConfig | None], limits: dict[str, MeasurementLimitConfig | None]
+) -> None:
+    """A prompt that judges its answer (``limit:``) cannot also be limited under ``limits:``."""
+    for name, prompt in prompts.items():
+        if prompt is not None and prompt.limit is not None and name in limits:
+            raise ConfigError(
+                field=f"prompts.{name}",
+                problem=f"`{name}` has a `limit:` in `prompts:` and an entry in `limits:`",
+                fix=f"judge `{name}` in one place: remove the `limit:` or the `limits:` entry",
+            )
+
+
+def _step_kind(value: Any) -> str:
+    """Which step type a step is: exactly one of ``test:``, ``sequence:`` or ``prompt:``."""
+    if isinstance(value, BaseModel):
+        return {"SequenceStep": "test", "CallStep": "sequence", "PromptStep": "prompt"}[
+            type(value).__name__
+        ]
+    present = [
+        key for key in ("test", "sequence", "prompt") if isinstance(value, dict) and key in value
+    ]
+    if len(present) != 1:
+        name = value.get("name", "<unnamed>") if isinstance(value, dict) else "<unnamed>"
+        raise ConfigError(
+            field=f"steps.{name}",
+            problem=(
+                f"step {name!r} has "
+                + ("none of" if not present else f"more than one of ({', '.join(present)}) among")
+                + " `test:`, `sequence:` and `prompt:`"
+            ),
+            fix="a step is exactly one of `test:` (a test), `sequence:` (a call) or `prompt:`",
+        )
+    return present[0]
+
+
+Step = Annotated[
+    Annotated[SequenceStep, Tag("test")]
+    | Annotated[CallStep, Tag("sequence")]
+    | Annotated[PromptStep, Tag("prompt")],
+    Discriminator(_step_kind),
+]
 
 
 class SequenceConfig(BaseModel):
@@ -185,7 +327,7 @@ class SequenceConfig(BaseModel):
     marks: list[dict[str, Any]] = Field(default_factory=list)
     auto_answers: dict[str, Any] = Field(default_factory=dict)
     on_fail: Literal["continue", "stop"] | None = None
-    steps: list[SequenceStep] = Field(default_factory=list)
+    steps: list[Step] = Field(default_factory=list)
 
     @model_validator(mode="before")
     @classmethod
@@ -197,6 +339,11 @@ class SequenceConfig(BaseModel):
     @classmethod
     def _check_marks(cls, marks: Any) -> Any:
         return _check_marks(marks)
+
+    @model_validator(mode="after")
+    def _check_judged_once(self) -> Self:
+        _check_prompt_limits(self.prompts, self.limits)
+        return self
 
     @model_validator(mode="after")
     def _check_unique_step_names(self) -> Self:

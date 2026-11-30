@@ -53,7 +53,7 @@ from testerkit.execution._state import (
     reset_current_vector,
 )
 from testerkit.execution.sidecar import resolve_characteristic_limit, resolve_limit
-from testerkit.models.test_config import Limit, coerce_limit
+from testerkit.models.test_config import Limit, coerce_limit, numeric_nominal
 
 if TYPE_CHECKING:
     from testerkit.data.event_log import EventLog
@@ -1244,7 +1244,7 @@ class RunScope:
         if resolved_limit is not None:
             limit_low = resolved_limit.low
             limit_high = resolved_limit.high
-            nom = resolved_limit.nominal
+            nom = numeric_nominal(resolved_limit)
             meas_unit = resolved_limit.unit
             meas_char_id = resolved_limit.characteristic
             meas_spec_ref = resolved_limit.spec_ref

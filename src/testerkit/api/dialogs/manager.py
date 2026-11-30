@@ -576,7 +576,7 @@ def _dispatch_prompt(config: Any, server_url: str | None) -> Any:
         if not choices:
             raise ValueError("choice prompt requires non-empty choices")
         coro = manager.choose(config.message, choices, timeout=config.timeout_seconds)
-    elif config.prompt_type == "input":
+    elif config.prompt_type == "text":
         coro = manager.input(config.message, timeout=config.timeout_seconds)
     else:
         raise ValueError(f"unknown prompt_type: {config.prompt_type!r}")

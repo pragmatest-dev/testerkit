@@ -64,7 +64,7 @@ def test_ask_auto_confirm_via_env(monkeypatch: pytest.MonkeyPatch) -> None:
 
     assert ask(PromptConfig(message="m", prompt_type="confirm")) is True
     assert ask(PromptConfig(message="m", prompt_type="choice", choices=["a", "b"])) == "a"
-    assert ask(PromptConfig(message="m", prompt_type="input")) == ""
+    assert ask(PromptConfig(message="m", prompt_type="text")) == ""
 
 
 def test_ask_raises_when_unavailable(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -122,7 +122,7 @@ def test_prompt_fixture_named_lookup(pytester: pytest.Pytester) -> None:
                     seen.append(config)
                     if config.prompt_type == "choice":
                         return config.choices[0]
-                    if config.prompt_type == "input":
+                    if config.prompt_type == "text":
                         return "UUT-0042"
                     return True
                 set_prompt_handler(handler)
@@ -135,7 +135,7 @@ def test_prompt_fixture_named_lookup(pytester: pytest.Pytester) -> None:
                 op_setup={"message": "Insert UUT", "prompt_type": "confirm"},
                 pick={"message": "Pick fixture", "prompt_type": "choice",
                       "choices": ["bench_01", "bench_02"]},
-                serial={"message": "Enter serial", "prompt_type": "input"},
+                serial={"message": "Enter serial", "prompt_type": "text"},
             )
             def test_kinds(prompt, captured):
                 assert prompt("op_setup") is True

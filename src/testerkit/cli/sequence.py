@@ -9,6 +9,7 @@ import click
 from testerkit.api.config_lists import list_sequences_response, sequence_interface
 from testerkit.cli.root import main
 from testerkit.config_errors import ConfigError
+from testerkit.models.sequence import CallStep, SequenceStep
 from testerkit.store import get_sequence
 
 
@@ -65,6 +66,13 @@ def sequence_show(name: str):
             click.echo(f"  {param}: {value}")
     click.echo("steps:")
     for step in found.steps:
-        click.echo(f"  {step.name}  ({step.test})")
+        target = (
+            step.test
+            if isinstance(step, SequenceStep)
+            else f"sequence {step.sequence}"
+            if isinstance(step, CallStep)
+            else "prompt"
+        )
+        click.echo(f"  {step.name}  ({target})")
         if step.description:
             click.echo(f"    {step.description}")

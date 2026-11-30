@@ -1383,6 +1383,18 @@ ontology_ignored:
     reason: "Value shape {param: name} inside sweep values; no identity of its own."
   - model: testerkit.models.test_config.SequenceSweepEntry
     reason: "A sweep level as written in a sequence file; resolves to a SweepEntry."
+  - model: testerkit.models.sequence.CallStep
+    reason: "A sequence step that runs another sequence; a SequenceStep by another key."
+  - model: testerkit.models.sequence.PromptStep
+    reason: "A sequence step that asks the operator; one dialog (PromptConfig)."
+  - model: testerkit.models.sequence._Name
+    reason: "Private base: the name every step has."
+  - model: testerkit.models.sequence._StepFields
+    reason: "Private base: the fields a test step and a call step share."
+  - model: testerkit.models.sequence._TestKey
+    reason: "Private base: the test key of a test step."
+  - model: testerkit.models.sequence._SequenceKey
+    reason: "Private base: the sequence key of a call step."
   - model: testerkit.models.test_config.GeneratorCall
     reason: "Value shape {generator: {args}} inside sweep values; no identity of its own."
   - model: testerkit.models.names_and_units.NamesAndUnits

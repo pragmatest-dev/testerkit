@@ -11,7 +11,7 @@ import pytest
 
 from testerkit.analysis.steps_query import StepsQuery
 from testerkit.execution.sequence import effective_step
-from testerkit.models.sequence import SequenceConfig
+from testerkit.models.sequence import SequenceConfig, SequenceStep
 from tests.test_execution.test_sequence_run import (
     DEFAULTS,
     INI,
@@ -216,7 +216,9 @@ def test_param_references_resolve_in_a_list_element_a_whole_list_and_a_generator
             ],
         }
     )
-    effective = effective_step(sequence, sequence.steps[0])
+    step = sequence.steps[0]
+    assert isinstance(step, SequenceStep)
+    effective = effective_step(sequence, step)
     assert [s.root for s in effective.entry.sweeps] == [
         {"vin": [3.3, 5.0]},
         {"temp": [25, 85]},

@@ -50,7 +50,13 @@ from testerkit.execution.run_scope import _auto_traceability, _resolve_measureme
 from testerkit.execution.sidecar import resolve_characteristic_limit, resolve_limit_config
 from testerkit.execution.vectors import Vector, expand_vectors
 from testerkit.execution.verify import _perform_measure, _perform_verify
-from testerkit.models.test_config import Limit, MeasurementLimitConfig, PromptConfig, RetryConfig
+from testerkit.models.test_config import (
+    Limit,
+    MeasurementLimitConfig,
+    PromptConfig,
+    RetryConfig,
+    numeric_nominal,
+)
 from testerkit.prompts import ask
 
 _log = logging.getLogger(__name__)
@@ -1342,7 +1348,7 @@ class TestHarness:
 
         Args:
             message: Prompt message (supports {param} formatting from current vector).
-            prompt_type: Type of prompt ("confirm", "choice", "input").
+            prompt_type: Type of prompt ("confirm", "choice", "text").
             **kwargs: Additional prompt config (choices, timeout_seconds, etc.)
 
         Returns:
@@ -1474,7 +1480,7 @@ class TestHarness:
             unit=unit or (resolved_limit.unit if resolved_limit else None),
             limit_low=resolved_limit.low if resolved_limit else None,
             limit_high=resolved_limit.high if resolved_limit else None,
-            limit_nominal=resolved_limit.nominal if resolved_limit else None,
+            limit_nominal=numeric_nominal(resolved_limit),
             limit_comparator=resolved_limit.comparator if resolved_limit else None,
             characteristic=resolved_limit.characteristic if resolved_limit else None,
             spec_ref=resolved_limit.spec_ref if resolved_limit else None,

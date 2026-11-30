@@ -32,7 +32,7 @@ from pydantic import BaseModel, Field, ValidationError
 from testerkit.config_errors import ConfigError
 from testerkit.models.capability import describe_values, describe_when, select_band
 from testerkit.models.names_and_units import project_names_and_units, resolve_dimension
-from testerkit.models.sequence import SequenceConfig, SequenceStep
+from testerkit.models.sequence import SequenceConfig, SequenceStep, Step, check_stand_in
 from testerkit.models.test_config import (
     GeneratorCall,
     MeasurementLimitConfig,
@@ -159,6 +159,7 @@ def effective_step(
             problem=exc.problem,
             fix=exc.fix,
         ) from exc
+    _check_auto_answers(step, merged.get("prompts", {}))
     defaults = {**sequence.params, **(values or {})}
     sweeps = _resolve_sweeps(merged.get("sweeps", []), defaults)
     # ``@pytest.mark.parametrize`` layers stand unless the step states one of their names.
@@ -188,6 +189,21 @@ def effective_step(
     )
 
 
+def _check_auto_answers(step: SequenceStep, prompts: Mapping[str, PromptConfig]) -> None:
+    """Each stand-in the step states names a prompt the step has, and a choice among its choices."""
+    for key, answer in step.auto_answers.items():
+        prompt = prompts.get(key)
+        if prompt is None:
+            raise ConfigError(
+                field=f"steps.{step.name}.auto_answers.{key}",
+                problem=(
+                    f"step {step.name!r}: `auto_answers` names `{key}`, which is no prompt of it"
+                ),
+                fix=f"name one of the step's prompts: {', '.join(sorted(prompts)) or 'none'}",
+            )
+        check_stand_in(step.name, prompt, answer)
+
+
 # --- params: the sequence's interface, `{param: name}` references, delivery to a test ---
 
 
@@ -209,7 +225,7 @@ def _walk_refs(value: Any) -> Iterator[str]:
             yield from _walk_refs(item)
 
 
-def _step_refs(step: SequenceStep) -> Iterator[str]:
+def _step_refs(step: Step) -> Iterator[str]:
     yield from _walk_refs(step.params)
     yield from _walk_refs(step.sweeps)
 
@@ -401,6 +417,8 @@ def check_sequence(
     loop = _sequence_loop(sequence, file)
     previews: list[str] = []
     for step in sequence.steps:
+        if not isinstance(step, SequenceStep):
+            continue
         func: Callable[..., Any] | None = None
         code = CodeLayers()
         if load_test is not None:

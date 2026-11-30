@@ -348,6 +348,16 @@ def _reject_wrong_limit_keys(data: Any) -> Any:
     return data
 
 
+def _check_text_nominal(nominal: float | str | None, comparator: Comparator | None) -> None:
+    """A text ``nominal`` is compared by ``EQ`` / ``NE`` only (unset = ``EQ``, as for a number)."""
+    if isinstance(nominal, str) and comparator not in (None, Comparator.EQ, Comparator.NE):
+        raise ConfigError(
+            field="nominal",
+            problem=f"a text nominal ({nominal!r}) cannot be compared with {comparator.value}",
+            fix="use `comparator: EQ` or `comparator: NE` for a text answer",
+        )
+
+
 class Limit(BaseModel):
     """A test limit with unit and optional spec reference.
 
@@ -366,7 +376,8 @@ class Limit(BaseModel):
 
     low: float | None = None
     high: float | None = None
-    nominal: float | None = None
+    # A text nominal is the stated answer of a text prompt: only EQ / NE compare it.
+    nominal: float | str | None = None
     unit: str
     characteristic: str | None = None  # Characteristic ID for structured traceability
     spec_ref: str | None = None  # Human-readable spec reference with conditions
@@ -395,6 +406,7 @@ class Limit(BaseModel):
     @model_validator(mode="after")
     def _check_bound_sides(self) -> Self:
         check_bound_sides(self.low, self.high, self.comparator)
+        _check_text_nominal(self.nominal, self.comparator)
         return self
 
     def __contains__(self, value: object) -> bool:
@@ -463,6 +475,13 @@ class Limit(BaseModel):
             parts.append(f"unit={self.unit!r}")
         parts.append(f"comparator={self.comparator.value!r}")
         return f"Limit({', '.join(parts)})"
+
+
+def numeric_nominal(limit: Limit | None) -> float | None:
+    """The limit's ``nominal`` as stored on a measurement row; a text nominal has no column."""
+    if limit is None or isinstance(limit.nominal, str):
+        return None
+    return limit.nominal
 
 
 def coerce_limit(value: Limit | dict | None) -> Limit | None:
@@ -700,18 +719,63 @@ class FixtureDefinition(BaseModel):
 class PromptConfig(BaseModel):
     """Configuration for operator prompts.
 
+    One dialog shape for a ``prompt:`` step and a test's ``prompts:`` entry. A one-line
+    string is a confirm prompt. ``limit`` judges the answer: a number against
+    ``low`` / ``high``, a text answer with ``EQ`` / ``NE`` and a text ``nominal`` that is
+    one of ``choices``. The limit's ``unit`` defaults to the prompt's.
+
     Example YAML:
         prompt:
-          message: "Set chamber to {temperature}C"
-          type: confirm
+          message: "Read lux"
+          prompt_type: number
+          unit: lx
+          limit: {low: 90, high: 110}
     """
 
     model_config = {"extra": "forbid"}
 
     message: str
-    prompt_type: Literal["confirm", "choice", "input"] = "confirm"
+    prompt_type: Literal["confirm", "choice", "text", "number"] = "confirm"
     choices: list[str] | None = None
     timeout_seconds: int | None = None
+    unit: str | None = None
+    limit: Limit | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _shape(cls, data: Any) -> Any:
+        if isinstance(data, str):
+            return {"message": data}
+        if isinstance(data, dict):
+            if data.get("prompt_type") == "input":
+                raise ConfigError(
+                    field="prompt_type",
+                    problem="`input` is no longer a prompt type",
+                    fix="use `text`",
+                )
+            limit = data.get("limit")
+            if isinstance(limit, dict) and "unit" not in limit:
+                return {**data, "limit": {**limit, "unit": data.get("unit") or ""}}
+        return data
+
+    @model_validator(mode="after")
+    def _check_limit(self) -> Self:
+        limit = self.limit
+        if limit is None or not isinstance(limit.nominal, str):
+            return self
+        if self.prompt_type not in ("choice", "text"):
+            raise ConfigError(
+                field="limit.nominal",
+                problem=f"a text nominal ({limit.nominal!r}) only judges a choice or text prompt",
+                fix="give a number prompt numeric `low` / `high`",
+            )
+        if self.choices and limit.nominal not in self.choices:
+            raise ConfigError(
+                field="limit.nominal",
+                problem=f"`{limit.nominal}` is not one of the prompt's choices",
+                fix=f"use one of: {', '.join(self.choices)}",
+            )
+        return self
 
 
 class MeasurementLimitConfig(BaseModel):

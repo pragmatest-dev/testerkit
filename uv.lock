@@ -3928,7 +3928,7 @@ requires-dist = [
     { name = "platformdirs", specifier = ">=4.0" },
     { name = "psutil", marker = "extra == 'benchmark'", specifier = ">=5.9" },
     { name = "pyarrow", specifier = ">=14.0" },
-    { name = "pydantic", specifier = ">=2.0" },
+    { name = "pydantic", specifier = ">=2.5" },
     { name = "pymeasure", marker = "extra == 'pymeasure'", specifier = ">=0.14" },
     { name = "pytest", specifier = ">=8.0" },
     { name = "pytest-rerunfailures", specifier = ">=16.7" },

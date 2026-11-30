@@ -6,10 +6,14 @@ from typing import Any
 
 import pytest
 
-from testerkit.models.sequence import SequenceConfig, SequenceStep
+from testerkit.execution.sequence import effective_step
+from testerkit.models.enums import Comparator
+from testerkit.models.sequence import CallStep, PromptStep, SequenceConfig, SequenceStep
 from testerkit.models.test_config import (
     GeneratorCall,
+    Limit,
     ParamRef,
+    PromptConfig,
     SequenceSweepEntry,
     SweepEntry,
 )
@@ -251,3 +255,230 @@ class TestFields:
 
     def test_on_fail_values(self):
         assert "on_fail" in _fail(SequenceStep, STEP | {"on_fail": "abort"})
+
+
+def _seq(*steps: dict[str, Any]) -> SequenceConfig:
+    return SequenceConfig.model_validate({"id": "s", "steps": list(steps)})
+
+
+class TestStepKinds:
+    def test_design_example_validates(self):
+        seq = _seq(
+            {"name": "lid", "prompt": "Close the lid"},
+            {
+                "name": "lux",
+                "prompt": {
+                    "message": "Read lux",
+                    "prompt_type": "number",
+                    "unit": "lx",
+                    "limit": {"low": 90, "high": 110},
+                },
+                "auto_answer": 100,
+            },
+        )
+        lid, lux = seq.steps
+        assert isinstance(lid, PromptStep)
+        assert lid.prompt.prompt_type == "confirm"
+        assert lid.prompt.message == "Close the lid"
+        assert isinstance(lux, PromptStep)
+        assert lux.prompt.limit is not None
+        assert lux.prompt.limit.unit == "lx"
+        assert lux.auto_answer == 100
+
+    def test_each_key_picks_its_type(self):
+        seq = _seq(
+            STEP,
+            {"name": "sub", "sequence": "other", "params": {"vin": 5}},
+            {"name": "ask", "prompt": "go"},
+        )
+        assert [type(s) for s in seq.steps] == [SequenceStep, CallStep, PromptStep]
+
+    def test_call_step_takes_a_test_steps_fields(self):
+        seq = _seq(
+            {
+                "name": "sub",
+                "sequence": "other",
+                "limits": {"v": {"low": 1, "high": 2}},
+                "sweeps": [{"vin": [1, 2]}],
+                "requires": ["a"],
+                "on_fail": "stop",
+            }
+        )
+        assert isinstance(seq.steps[0], CallStep)
+
+    @pytest.mark.parametrize(
+        "step",
+        [{"name": "x"}, {"name": "x", "test": "t.py::t", "prompt": "go"}],
+    )
+    def test_none_or_two_keys_error_naming_the_step(self, step):
+        msg = _fail(SequenceConfig, {"id": "s", "steps": [step]})
+        assert "step 'x'" in msg
+        assert "`test:`, `sequence:` and `prompt:`" in msg
+
+    def test_prompt_step_accepts_exactly_its_keys(self):
+        _seq(
+            {
+                "name": "p",
+                "prompt": "go",
+                "params": {"a": 1},
+                "sweeps": [{"b": [1, 2]}],
+                "requires": ["q"],
+                "on_fail": "stop",
+                "description": "d",
+                "auto_answer": True,
+            }
+        )
+        assert (
+            "extra"
+            in _fail(
+                SequenceConfig, {"id": "s", "steps": [{"name": "p", "prompt": "go", "limits": {}}]}
+            ).lower()
+        )
+
+    def test_a_dumped_sequence_loads_back(self):
+        seq = _seq(STEP, {"name": "sub", "sequence": "o"}, {"name": "ask", "prompt": "go"})
+        again = SequenceConfig.model_validate({"id": "s"} | seq.model_dump(exclude_defaults=True))
+        assert [type(s) for s in again.steps] == [SequenceStep, CallStep, PromptStep]
+        assert list(seq.steps[0].model_dump(exclude_defaults=True)) == ["name", "test"]
+
+
+class TestPromptShape:
+    def test_input_errors_with_text(self):
+        msg = _fail(PromptConfig, {"message": "m", "prompt_type": "input"})
+        assert "`input` is no longer a prompt type" in msg
+        assert "use `text`" in msg
+
+    @pytest.mark.parametrize("kind", ["confirm", "choice", "text", "number"])
+    def test_prompt_types(self, kind):
+        assert (
+            PromptConfig.model_validate({"message": "m", "prompt_type": kind}).prompt_type == kind
+        )
+
+    def test_one_line_string_is_a_confirm_prompt(self):
+        prompt = PromptConfig.model_validate("Close the lid")
+        assert (prompt.message, prompt.prompt_type) == ("Close the lid", "confirm")
+
+    def test_limit_unit_defaults_to_the_prompts(self):
+        prompt = PromptConfig.model_validate(
+            {"message": "m", "prompt_type": "number", "unit": "lx", "limit": {"low": 1, "high": 2}}
+        )
+        assert prompt.limit is not None
+        assert prompt.limit.unit == "lx"
+        own = PromptConfig.model_validate(
+            {"message": "m", "unit": "lx", "limit": {"low": 1, "high": 2, "unit": "mlx"}}
+        )
+        assert own.limit is not None
+        assert own.limit.unit == "mlx"
+
+    def test_text_limit_uses_eq_with_a_choice(self):
+        prompt = PromptConfig.model_validate(
+            {
+                "message": "m",
+                "prompt_type": "choice",
+                "choices": ["red", "green"],
+                "limit": {"nominal": "green", "comparator": "EQ"},
+            }
+        )
+        assert prompt.limit is not None
+        assert prompt.limit.nominal == "green"
+
+    def test_text_nominal_needs_eq_or_ne(self):
+        msg = _fail(Limit, {"nominal": "green", "unit": "", "comparator": "GELE"})
+        assert "cannot be compared with GELE" in msg
+        assert Limit(nominal="green", unit="", comparator=Comparator.NE).nominal == "green"
+
+    def test_numeric_nominal_still_a_float(self):
+        assert Limit(nominal=5, unit="V").nominal == 5.0
+
+    def test_text_nominal_must_be_a_choice(self):
+        msg = _fail(
+            PromptConfig,
+            {
+                "message": "m",
+                "prompt_type": "choice",
+                "choices": ["red", "green"],
+                "limit": {"nominal": "blue", "comparator": "EQ"},
+            },
+        )
+        assert "`blue` is not one of the prompt's choices" in msg
+
+    def test_text_nominal_on_a_number_prompt_errors(self):
+        msg = _fail(
+            PromptConfig,
+            {
+                "message": "m",
+                "prompt_type": "number",
+                "limit": {"nominal": "x", "comparator": "EQ"},
+            },
+        )
+        assert "only judges a choice or text prompt" in msg
+
+
+class TestPromptLoadErrors:
+    def test_limit_in_prompts_and_limits_errors(self):
+        data = {
+            "prompts": {"lux": {"message": "m", "prompt_type": "number", "limit": {"low": 1}}},
+            "limits": {"lux": {"low": 1, "high": 2}},
+        }
+        msg = _fail(SequenceStep, STEP | data)
+        assert "`lux` has a `limit:` in `prompts:` and an entry in `limits:`" in msg
+        assert "`lux` has a `limit:`" in _fail(SequenceConfig, {"id": "s"} | data)
+
+    def test_prompt_limit_without_a_limits_entry_passes(self):
+        _step(prompts={"lux": {"message": "m", "prompt_type": "number", "limit": {"low": 1}}})
+
+    def test_unknown_placeholder_errors(self):
+        msg = _fail(
+            SequenceConfig,
+            {
+                "id": "s",
+                "steps": [{"name": "p", "prompt": "Set {temp}C", "params": {"vin": 1}}],
+            },
+        )
+        assert "`{temp}` in the message is not a param of this step" in msg
+
+    def test_placeholders_from_params_and_sweeps_pass(self):
+        _seq(
+            {
+                "name": "p",
+                "prompt": "Set {temp}C at {vin}V {{literal}}",
+                "params": {"vin": 1},
+                "sweeps": [{"temp": [25, 85]}],
+            }
+        )
+
+    def test_stand_in_must_be_a_choice(self):
+        step = {
+            "name": "p",
+            "prompt": {"message": "m", "prompt_type": "choice", "choices": ["a", "b"]},
+        }
+        msg = _fail(SequenceConfig, {"id": "s", "steps": [step | {"auto_answer": "c"}]})
+        assert "stand-in answer 'c' is not one of the prompt's choices" in msg
+        _seq(step | {"auto_answer": "b"})
+        _seq(step | {"auto_answer": {"param": "pick"}})
+
+
+class TestAutoAnswerLoadErrors:
+    def _effective(self, step_extra: dict[str, Any], sequence_extra: dict[str, Any] | None = None):
+        seq = SequenceConfig.model_validate(
+            {"id": "s", **(sequence_extra or {}), "steps": [STEP | step_extra]}
+        )
+        step = seq.steps[0]
+        assert isinstance(step, SequenceStep)
+        return effective_step(seq, step)
+
+    def test_key_naming_no_prompt_errors(self):
+        with pytest.raises(ValueError) as exc:
+            self._effective({"prompts": {"a": "go"}, "auto_answers": {"b": True}})
+        assert "names `b`, which is no prompt of it" in str(exc.value)
+        assert "name one of the step's prompts: a" in str(exc.value)
+
+    def test_key_naming_a_sequence_prompt_passes(self):
+        self._effective({"auto_answers": {"a": True}}, {"prompts": {"a": "go"}})
+
+    def test_choice_stand_in_must_be_a_choice(self):
+        prompt = {"message": "m", "prompt_type": "choice", "choices": ["a", "b"]}
+        with pytest.raises(ValueError) as exc:
+            self._effective({"prompts": {"p": prompt}, "auto_answers": {"p": "z"}})
+        assert "'z' is not one of the prompt's choices" in str(exc.value)
+        self._effective({"prompts": {"p": prompt}, "auto_answers": {"p": "a"}})

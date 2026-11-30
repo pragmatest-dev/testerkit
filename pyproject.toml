@@ -39,7 +39,7 @@ classifiers = [
     "Framework :: Pytest",
 ]
 dependencies = [
-    "pydantic>=2.0",
+    "pydantic>=2.5",
     "pyyaml>=6.0",
     "pyvisa>=1.14",
     "pyvisa-sim>=0.6",

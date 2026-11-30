@@ -547,7 +547,7 @@ A test limit with unit and optional spec reference.
 |---|---|---|
 | `low` | `float \| None` | `None` |
 | `high` | `float \| None` | `None` |
-| `nominal` | `float \| None` | `None` |
+| `nominal` | `float \| str \| None` | `None` |
 | `unit` | `str` | *required* |
 | `characteristic` | `str \| None` | `None` |
 | `spec_ref` | `str \| None` | `None` |
@@ -614,9 +614,11 @@ Configuration for operator prompts.
 | Field | Type | Default |
 |---|---|---|
 | `message` | `str` | *required* |
-| `prompt_type` | `Literal['confirm', 'choice', 'input']` | `'confirm'` |
+| `prompt_type` | `Literal['confirm', 'choice', 'text', 'number']` | `'confirm'` |
 | `choices` | `list[str] \| None` | `None` |
 | `timeout_seconds` | `int \| None` | `None` |
+| `unit` | `str \| None` | `None` |
+| `limit` | `Limit \| None` | `None` |
 
 #### `MeasurementLimitConfig` {#model-measurementlimitconfig}
 

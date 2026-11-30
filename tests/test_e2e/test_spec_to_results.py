@@ -139,7 +139,9 @@ class TestHarnessSpecIntegration:
             for vector in harness.vectors:
                 with harness.run_vector(vector):
                     # Signal with a value inside limits
-                    test_value = expected_limit.nominal or expected_limit.low or expected_limit.high
+                    test_value = float(
+                        expected_limit.nominal or expected_limit.low or expected_limit.high or 0
+                    )
                     m = harness.measure(char_id, test_value)
 
                     # Verify limit was resolved from spec
@@ -198,7 +200,7 @@ class TestHarnessSpecIntegration:
                 with harness.run_vector(vector):
                     # Use nominal or midpoint of range
                     if limit.nominal:
-                        test_value = limit.nominal
+                        test_value = float(limit.nominal)
                     elif limit.low and limit.high:
                         test_value = (limit.low + limit.high) / 2
                     else:
@@ -289,7 +291,7 @@ class TestEndToEndWorkflow:
             for vector in harness.vectors:
                 with harness.run_vector(vector):
                     # Signal with passing value
-                    test_value = limit.nominal or limit.low or limit.high
+                    test_value = float(limit.nominal or limit.low or limit.high or 0)
                     harness.measure(char_id, test_value)
 
         # Verify result structure
@@ -324,7 +326,7 @@ class TestEndToEndWorkflow:
         with harness.step() as step:
             for vector in harness.vectors:
                 with harness.run_vector(vector):
-                    test_value = limit.nominal or limit.low or limit.high
+                    test_value = float(limit.nominal or limit.low or limit.high or 0)
                     harness.measure(char_id, test_value)
 
         # Verify characteristic is populated
@@ -356,7 +358,7 @@ class TestEndToEndWorkflow:
                     harness.context.observe("temp_probe.humidity", 45.2)
 
                     # Signal
-                    test_value = limit.nominal or limit.low or limit.high
+                    test_value = float(limit.nominal or limit.low or limit.high or 0)
                     harness.measure(char_id, test_value)
 
         # Verify observations are captured
@@ -434,7 +436,7 @@ class TestMinimalSpec:
             for vector in harness.vectors:
                 with harness.run_vector(vector):
                     # Signal with in-spec value
-                    test_value = limit.nominal or limit.low or limit.high
+                    test_value = float(limit.nominal or limit.low or limit.high or 0)
                     m = harness.measure(char_id, test_value)
                     assert m.outcome == Outcome.PASSED
 

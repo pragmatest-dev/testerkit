@@ -96,7 +96,7 @@ def select_value(
     if config.prompt_type == "choice":
         idx = choice or 0
         return (config.choices or [])[idx]
-    if config.prompt_type == "input":
+    if config.prompt_type == "text":
         return value
     raise ValueError(f"unknown prompt_type: {config.prompt_type!r}")
 
@@ -128,6 +128,6 @@ def _tty_handler(config: PromptConfig) -> Any:
             if 1 <= selection <= len(config.choices):
                 return select_value(config, choice=selection - 1)
             print("Invalid selection, try again.")
-    if config.prompt_type == "input":
+    if config.prompt_type == "text":
         return select_value(config, value=input("Enter value: "))
     return None

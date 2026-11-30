@@ -95,6 +95,7 @@ from testerkit.models.names_and_units import (
     reset_project_root,
     set_project_root,
 )
+from testerkit.models.sequence import PromptStep, SequenceStep
 from testerkit.models.test_config import (
     MockEntry,
     RetryConfig,
@@ -2550,6 +2551,14 @@ class SequenceFile(pytest.File):
             tests: list[tuple[Any, Callable[..., Any], Path, pytest.Collector]] = []
             nodes: dict[Path, pytest.Collector] = {}
             for step in sequence.steps:
+                if not isinstance(step, SequenceStep):
+                    kind = "prompt" if isinstance(step, PromptStep) else "call"
+                    raise ConfigError(
+                        file=self.path,
+                        field=f"steps.{step.name}",
+                        problem=f"step {step.name!r} is a {kind} step; a run cannot execute it yet",
+                        fix="remove it, or run a sequence of test steps only",
+                    )
                 try:
                     func, module_file, home = _resolve_step_test(self, config, step.test, nodes)
                 except (LookupError, ImportError) as exc:

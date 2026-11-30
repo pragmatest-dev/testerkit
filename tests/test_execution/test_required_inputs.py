@@ -62,7 +62,7 @@ def test_cli_flag_wins_over_env(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("TESTERKIT_LOT_NUMBER", "from_env")
     project = ProjectConfig(
         name="p",
-        required_inputs={"lot_number": PromptConfig(message="lot?", prompt_type="input")},
+        required_inputs={"lot_number": PromptConfig(message="lot?", prompt_type="text")},
     )
     config = _StubConfig({"--lot-number": "from_flag"})
     assert resolve_required_inputs(project, config) == {"lot_number": "from_flag"}
@@ -72,7 +72,7 @@ def test_env_var_wins_when_no_flag(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("TESTERKIT_LOT_NUMBER", "L42")
     project = ProjectConfig(
         name="p",
-        required_inputs={"lot_number": PromptConfig(message="lot?", prompt_type="input")},
+        required_inputs={"lot_number": PromptConfig(message="lot?", prompt_type="text")},
     )
     config = _StubConfig({})
     assert resolve_required_inputs(project, config) == {"lot_number": "L42"}
@@ -86,7 +86,7 @@ def test_prompt_handler_fallthrough_when_no_flag_or_env(
     try:
         project = ProjectConfig(
             name="p",
-            required_inputs={"wafer_id": PromptConfig(message="wafer?", prompt_type="input")},
+            required_inputs={"wafer_id": PromptConfig(message="wafer?", prompt_type="text")},
         )
         config = _StubConfig({})
         assert resolve_required_inputs(project, config) == {"wafer_id": "W17"}
@@ -101,7 +101,7 @@ def test_missing_required_input_raises_usage_error(
     set_prompt_handler(None)  # No handler; auto-confirm not set; non-tty -> error
     project = ProjectConfig(
         name="p",
-        required_inputs={"lot_number": PromptConfig(message="lot?", prompt_type="input")},
+        required_inputs={"lot_number": PromptConfig(message="lot?", prompt_type="text")},
     )
     config = _StubConfig({})
     with pytest.raises(ProfileError, match="lot_number"):
@@ -114,7 +114,7 @@ def test_empty_prompt_value_raises(monkeypatch: pytest.MonkeyPatch) -> None:
     try:
         project = ProjectConfig(
             name="p",
-            required_inputs={"lot_number": PromptConfig(message="lot?", prompt_type="input")},
+            required_inputs={"lot_number": PromptConfig(message="lot?", prompt_type="text")},
         )
         config = _StubConfig({})
         with pytest.raises(ProfileError, match="lot_number"):
