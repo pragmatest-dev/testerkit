@@ -496,9 +496,8 @@ def _resolve_sweeps(
         for arg, values in entry.root.items():
             try:
                 value = _resolve(values, defaults)
-            except ValueError as exc:
-                problem, _, fix = str(exc).partition(". Fix: ")
-                raise ConfigError(field=f"sweeps.{arg}", problem=problem, fix=fix or None) from exc
+            except ConfigError as exc:
+                raise ConfigError(field=f"sweeps.{arg}", problem=exc.problem, fix=exc.fix) from exc
             if not isinstance(value, list):
                 raise ConfigError(
                     field=f"sweeps.{arg}",

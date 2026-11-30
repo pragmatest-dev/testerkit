@@ -96,11 +96,7 @@ class GeneratorCall(BaseModel):
         ((name, args),) = data.items()
         if not isinstance(args, dict):
             raise ValueError(f"generator {name!r} takes named arguments: {{{name}: {{...}}}}")
-        try:
-            check_call(name, args)
-        except ValueError as exc:
-            problem, _, fix = str(exc).partition(". Fix: ")
-            raise ConfigError(problem=problem, fix=fix or None) from exc
+        check_call(name, args)
         return {"name": name, "args": args}
 
     @model_serializer

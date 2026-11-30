@@ -13,6 +13,8 @@ from fractions import Fraction
 from math import ceil, floor
 from typing import Any
 
+from testerkit.config_errors import ConfigError
+
 __all__ = [
     "GENERATORS",
     "GENERATOR_ARGUMENTS",
@@ -56,15 +58,15 @@ def is_range_string(value: Any) -> bool:
 
 def _number(name: str, key: str, value: Any) -> Decimal:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
-        raise ValueError(f"{name} {key} must be a number; got {value!r}")
+        raise ConfigError(problem=f"{name} {key} must be a number; got {value!r}")
     return Decimal(str(value))
 
 
 def _count(name: str, value: Any, minimum: int) -> int:
     if isinstance(value, bool) or not isinstance(value, int):
-        raise ValueError(f"{name} count must be a whole number; got {value!r}")
+        raise ConfigError(problem=f"{name} count must be a whole number; got {value!r}")
     if value < minimum:
-        raise ValueError(f"{name} count must be at least {minimum}; got {value}")
+        raise ConfigError(problem=f"{name} count must be at least {minimum}; got {value}")
     return value
 
 
@@ -75,15 +77,17 @@ def _show(value: Decimal) -> str:
 def _check_keys(name: str, args: Mapping[str, Any], allowed: tuple[str, ...]) -> None:
     unknown = sorted(set(args) - set(allowed))
     if unknown:
-        raise ValueError(
-            f"{name} has no argument {unknown[0]!r}; its arguments are {', '.join(allowed)}"
+        raise ConfigError(
+            problem=(
+                f"{name} has no argument {unknown[0]!r}; its arguments are {', '.join(allowed)}"
+            )
         )
 
 
 def _require(name: str, args: Mapping[str, Any], *keys: str) -> None:
     for key in keys:
         if key not in args:
-            raise ValueError(f"{name} needs {key}")
+            raise ConfigError(problem=f"{name} needs {key}")
 
 
 def _as_numbers(values: list[Decimal], all_int: bool) -> list[float] | list[int]:
@@ -123,7 +127,7 @@ def linear(args: Mapping[str, Any]) -> list[float] | list[int]:
     _check_keys("linear", args, GENERATOR_ARGUMENTS["linear"])
     _require("linear", args, "start", "stop")
     if ("step" in args) == ("count" in args):
-        raise ValueError("linear needs exactly one of step or count")
+        raise ConfigError(problem="linear needs exactly one of step or count")
     start = _number("linear", "start", args["start"])
     stop = _number("linear", "stop", args["stop"])
     all_int = isinstance(args["start"], int) and isinstance(args["stop"], int)
@@ -136,7 +140,7 @@ def linear(args: Mapping[str, Any]) -> list[float] | list[int]:
     step = _number("linear", "step", args["step"])
     all_int = all_int and isinstance(args["step"], int)
     if step <= 0:
-        raise ValueError(f"linear step must be a positive size; got {_show(step)}")
+        raise ConfigError(problem=f"linear step must be a positive size; got {_show(step)}")
     span = abs(stop - start)
     whole = floor(span / step)
     if whole * step != span:
@@ -146,9 +150,12 @@ def linear(args: Mapping[str, Any]) -> list[float] | list[int]:
         if suggested is not None:
             fixes.append(f"step {suggested}")
         fixes.extend(["count", f"stop {_show(last)}"])
-        raise ValueError(
-            f"linear step {_show(step)} does not land on stop {_show(stop)} "
-            f"(last value {_show(last)}). Fix: use {', or '.join(fixes)}"
+        raise ConfigError(
+            problem=(
+                f"linear step {_show(step)} does not land on stop {_show(stop)} "
+                f"(last value {_show(last)})"
+            ),
+            fix=f"use {', or '.join(fixes)}",
         )
     sign = 1 if stop >= start else -1
     values = [start + sign * step * i for i in range(whole + 1)]
@@ -163,7 +170,7 @@ def logarithmic(args: Mapping[str, Any]) -> list[float]:
     stop = _number("logarithmic", "stop", args["stop"])
     count = _count("logarithmic", args["count"], 2)
     if start <= 0 or stop <= 0:
-        raise ValueError("logarithmic start and stop must both be greater than 0")
+        raise ConfigError(problem="logarithmic start and stop must both be greater than 0")
     low, high = start.ln(), stop.ln()
     values = [(low + (high - low) * i / (count - 1)).exp() for i in range(count)]
     values[0], values[-1] = start, stop
@@ -184,17 +191,22 @@ GENERATORS: dict[str, Callable[[Mapping[str, Any]], list[Any]]] = {
 }
 
 
+def _unknown_generator(name: str) -> None:
+    if name not in GENERATORS:
+        raise ConfigError(
+            problem=f"unknown generator {name!r}; the generators are {', '.join(GENERATORS)}"
+        )
+
+
 def check_call(name: str, args: Mapping[str, Any]) -> None:
     """Check a generator's name and argument names (values may still be ``{param: name}``)."""
     if name in OLD_GENERATOR_FIXES:
-        raise ValueError(f"'{name}' was removed. Fix: use {OLD_GENERATOR_FIXES[name]}")
-    if name not in GENERATORS:
-        raise ValueError(f"unknown generator {name!r}; the generators are {', '.join(GENERATORS)}")
+        raise ConfigError(problem=f"'{name}' was removed", fix=f"use {OLD_GENERATOR_FIXES[name]}")
+    _unknown_generator(name)
     _check_keys(name, args, GENERATOR_ARGUMENTS[name])
 
 
 def generate(name: str, args: Mapping[str, Any]) -> list[Any]:
-    """Expand generator *name* with named *args*; raises ``ValueError`` on a bad call."""
-    if name not in GENERATORS:
-        raise ValueError(f"unknown generator {name!r}; the generators are {', '.join(GENERATORS)}")
+    """Expand generator *name* with named *args*; raises ``ConfigError`` on a bad call."""
+    _unknown_generator(name)
     return GENERATORS[name](args)

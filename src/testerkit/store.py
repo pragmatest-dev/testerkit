@@ -2173,10 +2173,9 @@ def expand_ranges(data: Any, file: Path | None = None, _field: str = "") -> Any:
             if key in GENERATORS and isinstance(value, dict) and not _has_param_ref(value):
                 try:
                     return generate(key, value)
-                except ValueError as exc:
-                    problem, _, fix = str(exc).partition(". Fix: ")
+                except ConfigError as exc:
                     raise ConfigError(
-                        file=file, field=_field or None, problem=problem, fix=fix or None
+                        file=file, field=_field or None, problem=exc.problem, fix=exc.fix
                     ) from exc
             if key in GENERATORS and isinstance(value, list):
                 raise ConfigError(

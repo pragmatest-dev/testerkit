@@ -20,7 +20,7 @@ import os
 import textwrap
 import warnings
 from collections import Counter
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import Token
 from dataclasses import dataclass
@@ -2490,13 +2490,15 @@ def _step_callable(
     )
 
 
-def _test_uses_role(func: Callable[..., Any], name: str) -> bool:
+def _test_uses_role(
+    func: Callable[..., Any], arguments: Mapping[str, inspect.Parameter], name: str
+) -> bool:
     """True when the test takes *name* as an argument or names it as a string in its body.
 
     A heuristic: any string constant equal to the name counts (a docstring too), and a test
     whose source cannot be read is given the benefit of the doubt.
     """
-    if name in inspect.signature(func).parameters:
+    if name in arguments:
         return True
     try:
         tree = ast.parse(textwrap.dedent(inspect.getsource(func)))
@@ -2631,7 +2633,7 @@ class SequenceFile(pytest.File):
                     item.stash[_STEP_ROLE_ARGS] = [
                         station
                         for test, station in planned.roles.items()
-                        if test in inspect.signature(func).parameters
+                        if test in planned.arguments
                     ]
                     _enforce_no_inline_stacking(item)
                     # The module's and class's own TesterKit markers sit under the function's.
@@ -2659,7 +2661,7 @@ class SequenceFile(pytest.File):
 
     def _check_arguments(self, planned: _PlannedItem) -> None:
         """Every argument of a step's test has a value or a fixture, before any step runs (Y21)."""
-        arguments = inspect.signature(planned.func).parameters
+        arguments = planned.arguments
         supplied = {*planned.params, *planned.roles, *(k for row in planned.rows for k in row)}
         for name, parameter in arguments.items():
             if (
@@ -2696,6 +2698,7 @@ class SequenceFile(pytest.File):
         looped: bool,
     ) -> _PlannedItem:
         """One step in one pass: its params, effective config and the rows of its sweeps."""
+        arguments = inspect.signature(func).parameters
         try:
             code = code_layers(_code_marks(func, home), step.test)
         except ConfigError as exc:
@@ -2721,16 +2724,15 @@ class SequenceFile(pytest.File):
                         f"{', '.join(sorted(station_roles)) or 'none'}"
                     ),
                 )
-            if not _test_uses_role(func, test_role):
+            if not _test_uses_role(func, arguments, test_role):
                 raise ConfigError(
                     file=self.path,
                     field=field,
                     problem=f"`{step.test}` does not use the role name `{test_role}`",
                     fix="name a role the test takes as an argument or passes to `instrument(...)`",
                 )
-        walks_vectors = "vectors" in inspect.signature(func).parameters
+        walks_vectors = "vectors" in arguments
         if not walks_vectors:
-            arguments = inspect.signature(func).parameters
             for row in rows:
                 for name in row:
                     if name not in arguments:
@@ -2746,6 +2748,7 @@ class SequenceFile(pytest.File):
         return _PlannedItem(
             step=step,
             func=func,
+            arguments=arguments,
             module_file=module_file,
             home=home,
             params=params,
@@ -2766,6 +2769,7 @@ class _PlannedItem:
 
     step: Any
     func: Callable[..., Any]
+    arguments: Mapping[str, inspect.Parameter]
     module_file: Path
     params: dict[str, Any]
     effective: Any
@@ -2893,6 +2897,11 @@ class _SequenceStepTeardown:
 
 def _install_sequence(config: pytest.Config, path: Path, why: str) -> None:
     """Run the chosen sequence: show the choice, collect only its file, keep narrowed steps."""
+    if getattr(config.option, "numprocesses", None):
+        raise pytest.UsageError(
+            "a sequence runs its steps in order in one process, and pytest-xdist workers "
+            "would split them. Fix: run with `-n 0`, or run without a sequence (--no-sequence)"
+        )
     narrowing = sequence_narrowing(config)
     add_selection_line(
         "sequence", path.stem, f"{why}, narrowed by {narrowing}" if narrowing else why

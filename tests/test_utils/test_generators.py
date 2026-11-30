@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import pytest
 
+from testerkit.config_errors import ConfigError
 from testerkit.utils.generators import generate
 
 
@@ -38,8 +39,8 @@ def test_linear_step_that_misses_stop_names_the_fixes() -> None:
     with pytest.raises(ValueError) as caught:
         generate("linear", {"start": 0, "stop": 1, "step": 0.3})
     assert str(caught.value) == (
-        "linear step 0.3 does not land on stop 1 (last value 0.9). "
-        "Fix: use step 0.25, or count, or stop 0.9"
+        "linear step 0.3 does not land on stop 1 (last value 0.9)\n"
+        "  Fix: use step 0.25, or count, or stop 0.9"
     )
 
 
@@ -94,3 +95,13 @@ def test_unknown_and_missing_arguments_are_named() -> None:
 def test_a_non_number_argument_is_rejected() -> None:
     with pytest.raises(ValueError, match="start must be a number"):
         generate("linear", {"start": "0", "stop": 1, "count": 3})
+
+
+def test_a_bad_generator_call_raises_a_config_error_with_problem_and_fix() -> None:
+    with pytest.raises(ConfigError) as caught:
+        generate("linear", {"start": 0, "stop": 1, "step": 0.3})
+    assert caught.value.problem == "linear step 0.3 does not land on stop 1 (last value 0.9)"
+    assert caught.value.fix == "use step 0.25, or count, or stop 0.9"
+    with pytest.raises(ConfigError) as caught:
+        generate("linear", {"start": 0, "stop": 1})
+    assert caught.value.fix is None

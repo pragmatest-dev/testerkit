@@ -320,3 +320,35 @@ def test_a_deselected_step_says_it_was_deselected_not_narrowed_by_none(
     out = "\n".join(result.outlines)
     assert "not selected (narrowed by deselection)" in out
     assert "narrowed by None" not in out
+
+
+XDIST_STAND_IN = textwrap.dedent(
+    """
+    def pytest_addoption(parser):
+        parser.addoption("--numprocesses", dest="numprocesses", type=int, default=None)
+    """
+)
+
+
+def test_a_sequence_run_with_xdist_workers_is_a_usage_error(pytester: pytest.Pytester) -> None:
+    write_project(pytester, TWO_STEPS)
+    (pytester.path / "fake_xdist.py").write_text(XDIST_STAND_IN)
+    flags = ("-p", "fake_xdist")
+    result = pytester.runpytest_subprocess(*flags, "--sequence", "buck", "--numprocesses", "2")
+    assert result.ret != 0
+    out = "\n".join(result.outlines + result.errlines)
+    assert "a sequence runs its steps in order in one process" in out
+    assert "-n 0" in out
+    # -n 0 (no workers) and a run without a sequence are both fine.
+    assert (
+        pytester.runpytest_subprocess(
+            *flags, "--sequence", "buck", "--numprocesses", "0", "--collect-only"
+        ).ret
+        == 0
+    )
+    assert (
+        pytester.runpytest_subprocess(
+            *flags, "--no-sequence", "--numprocesses", "2", "--collect-only"
+        ).ret
+        == 0
+    )
