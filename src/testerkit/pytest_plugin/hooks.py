@@ -3054,19 +3054,13 @@ class _SequenceStepGate:
             return
         if _SKIP_REASON not in item.stash:
             pass_index = item.stash[_STEP_PASS]
-            stopped = self._stopped
-            if stopped is not None and stopped[:2] != (item.originalname, pass_index):
-                # The stopping step finishes all its vectors; every other step is skipped.
-                why = f"step {stopped[0]!r} {stopped[2]} and its `on_fail` is `stop`"
-                item.stash[_SKIP_REASON] = why
-            else:
-                why = unmet_requirement(
-                    item.stash[_STEP_REQUIRES],
-                    lambda name: retry_aware_rollup(self._ran.get((name, pass_index), [])),
-                )
-                if why is None:
-                    return
-                item.stash[_SKIP_REASON] = f"step {item.originalname!r} {why}"
+            why = unmet_requirement(
+                item.stash[_STEP_REQUIRES],
+                lambda name: retry_aware_rollup(self._ran.get((name, pass_index), [])),
+            )
+            if why is None:
+                return
+            item.stash[_SKIP_REASON] = f"step {item.originalname!r} {why}"
         item.fixturenames[:] = [n for n in item.fixturenames if n in _RECORDING_FIXTURES]
         item.stash[_STEP_ROLE_ARGS] = []
 
@@ -3076,7 +3070,9 @@ class _SequenceStepGate:
             self._current_failure = "failed" if report.when == "call" else "errored"
 
     @pytest.hookimpl(hookwrapper=True)
-    def pytest_runtest_protocol(self, item: pytest.Item) -> Iterator[None]:
+    def pytest_runtest_protocol(
+        self, item: pytest.Item, nextitem: pytest.Item | None
+    ) -> Iterator[None]:
         self._current_failure = None
         yield
         if not isinstance(item, SequenceStepItem):
@@ -3089,6 +3085,16 @@ class _SequenceStepGate:
             and item.stash[_STEP_ON_FAIL] == "stop"
         ):
             self._stopped = (item.originalname, item.stash[_STEP_PASS], failure)
+        if self._stopped is not None:
+            name, pass_index, what = self._stopped
+            following = nextitem if isinstance(nextitem, SequenceStepItem) else None
+            if following is None or (following.originalname, following.stash[_STEP_PASS]) != (
+                name,
+                pass_index,
+            ):
+                # Like ``-x``, once the stopping step has finished all its vectors: teardown
+                # runs, nothing else starts, and the manifest records the rest not-started.
+                item.session.shouldfail = f"step {name!r} {what} and its `on_fail` is `stop`"
         run_scope = get_current_run_scope()
         step = _find_step_for_item(run_scope, item) if run_scope is not None else None
         if step is not None:

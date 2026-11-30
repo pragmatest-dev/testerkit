@@ -1,21 +1,46 @@
 """``on_fail`` — ``continue`` (default) or ``stop``, at sequence or step level.
 
 ``stop`` acts after the step's retries are exhausted: the step finishes, its teardown runs,
-and every step that has not started is skipped before any fixture (an autouse fixture in the
-project's ``conftest.py`` logs to ``power.log``; a skipped step never appears there) and
-still records a SKIPPED step row.
+and every step that has not started is recorded not-started (no outcome), as an aborted run
+records them. No fixture runs for them (an autouse fixture in the project's ``conftest.py``
+logs to ``power.log``; an unstarted step never appears there).
 """
 
 from __future__ import annotations
 
 import textwrap
+import time
+import uuid
 
 import pytest
 
+from testerkit.analysis.runs_query import RunRow, RunsQuery
+from testerkit.analysis.steps_query import StepRow, StepsQuery
 from testerkit.models.sequence import SequenceConfig
 from tests.test_execution.test_sequence_run import DEFAULTS, run_sequence, write_project
 
 pytest_plugins = ["pytester"]
+
+
+def run_all_steps(
+    pytester: pytest.Pytester, *args: str, want: int
+) -> tuple[pytest.RunResult, RunRow, list[StepRow]]:
+    """Run, then read every step row, including the not-started ones (no end time)."""
+    serial = uuid.uuid4().hex
+    result = pytester.runpytest_subprocess(*args, "-v", f"--uut-serial={serial}")
+    deadline = time.monotonic() + 30.0
+    rows: list[StepRow] = []
+    while time.monotonic() < deadline:
+        with RunsQuery() as rq:
+            runs = [r for r in rq.list_recent(limit=100) if r.uut_serial_number == serial]
+        if runs and runs[0].run_id:
+            with StepsQuery() as sq:
+                rows = sq.list_for_run(runs[0].run_id, include_incomplete=True)
+            if len(rows) >= want:
+                return result, runs[0], rows
+        time.sleep(0.3)
+    raise AssertionError(f"run for {serial} has {len(rows)} step rows, wanted {want}")
+
 
 CONFTEST = textwrap.dedent(
     """
@@ -98,10 +123,11 @@ def test_a_failed_step_with_stop_skips_the_steps_that_have_not_started(
   - {name: d, test: "tests/test_rail.py::test_ok"}
 """,
     )
-    result, _, rows = run_sequence(pytester, "--sequence", "buck", "-rs", want=4)
-    result.assert_outcomes(passed=1, failed=1, skipped=2)
-    assert outcomes(rows) == {"a": "passed", "b": "failed", "c": "skipped", "d": "skipped"}
-    # The failed step's teardown ran; the skipped steps ran no fixture at all.
+    result, _, rows = run_all_steps(pytester, "--sequence", "buck", want=4)
+    result.assert_outcomes(passed=1, failed=1)
+    # The steps after the stop are recorded not-started (no outcome), as an aborted run does.
+    assert outcomes(rows) == {"a": "passed", "b": "failed", "c": None, "d": None}
+    # The failed step's teardown ran; the unstarted steps ran no fixture at all.
     assert power_log(pytester) == ["a", "off:a", "b", "off:b"]
     result.stdout.fnmatch_lines(["*step 'b' failed and its `on_fail` is `stop`*"])
 
@@ -115,9 +141,9 @@ def test_stop_at_the_sequence_level_applies_to_every_step(pytester: pytest.Pytes
 """,
         top="\non_fail: stop",
     )
-    result, _, rows = run_sequence(pytester, "--sequence", "buck", want=2)
-    result.assert_outcomes(failed=1, skipped=1)
-    assert outcomes(rows) == {"a": "failed", "b": "skipped"}
+    result, _, rows = run_all_steps(pytester, "--sequence", "buck", want=2)
+    result.assert_outcomes(failed=1)
+    assert outcomes(rows) == {"a": "failed", "b": None}
 
 
 def test_a_step_can_override_the_sequence_stop_with_continue(pytester: pytest.Pytester) -> None:
@@ -130,9 +156,9 @@ def test_a_step_can_override_the_sequence_stop_with_continue(pytester: pytest.Py
 """,
         top="\non_fail: stop",
     )
-    result, _, rows = run_sequence(pytester, "--sequence", "buck", want=3)
-    result.assert_outcomes(failed=2, skipped=1)
-    assert outcomes(rows) == {"a": "failed", "b": "failed", "c": "skipped"}
+    result, _, rows = run_all_steps(pytester, "--sequence", "buck", want=3)
+    result.assert_outcomes(failed=2)
+    assert outcomes(rows) == {"a": "failed", "b": "failed", "c": None}
 
 
 def test_a_passing_step_with_stop_does_not_stop(pytester: pytest.Pytester) -> None:
@@ -177,10 +203,10 @@ def test_stop_acts_after_the_last_retry(pytester: pytest.Pytester) -> None:
   - {name: b, test: "tests/test_rail.py::test_ok"}
 """,
     )
-    result, _, rows = run_sequence(pytester, "--sequence", "buck", want=4)
-    result.assert_outcomes(failed=1, skipped=1)
+    result, _, rows = run_all_steps(pytester, "--sequence", "buck", want=2)
+    result.assert_outcomes(failed=1)
     assert "2 rerun" in "\n".join(result.outlines)
-    assert [(r.step_name, r.outcome) for r in rows if r.step_name == "b"] == [("b", "skipped")]
+    assert [(r.step_name, r.outcome) for r in rows if r.step_name == "b"] == [("b", None)]
     assert power_log(pytester).count("a") == 3
     assert "b" not in power_log(pytester)
 
@@ -197,12 +223,12 @@ def test_a_swept_step_finishes_all_its_vectors_before_stopping(pytester: pytest.
   - {name: b, test: "tests/test_rail.py::test_ok"}
 """,
     )
-    result, _, rows = run_sequence(pytester, "--sequence", "buck", want=2)
-    result.assert_outcomes(passed=1, failed=1, skipped=1)
-    assert outcomes(rows) == {"a": "failed", "b": "skipped"}
+    result, _, rows = run_all_steps(pytester, "--sequence", "buck", want=2)
+    result.assert_outcomes(passed=1, failed=1)
+    assert outcomes(rows) == {"a": "failed", "b": None}
 
 
-def test_skipped_steps_are_rows_in_the_step_query(pytester: pytest.Pytester) -> None:
+def test_not_started_steps_are_rows_in_the_step_query(pytester: pytest.Pytester) -> None:
     write(
         pytester,
         """
@@ -210,7 +236,7 @@ def test_skipped_steps_are_rows_in_the_step_query(pytester: pytest.Pytester) -> 
   - {name: b, test: "tests/test_rail.py::test_ok"}
 """,
     )
-    _, run, rows = run_sequence(pytester, "--sequence", "buck", want=2)
+    _, run, rows = run_all_steps(pytester, "--sequence", "buck", want=2)
     assert [r.step_name for r in rows] == ["a", "b"]
     assert run.outcome == "failed"
     assert "b" not in power_log(pytester)
