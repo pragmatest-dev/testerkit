@@ -2198,6 +2198,8 @@ _STEP_LOOPED: pytest.StashKey[pytest.File] = pytest.StashKey()
 _STEP_PASS: pytest.StashKey[int] = pytest.StashKey()
 # The step names the step ``requires:``.
 _STEP_REQUIRES: pytest.StashKey[list[str]] = pytest.StashKey()
+# What the sequence does when the step fails after its retries: ``continue`` or ``stop``.
+_STEP_ON_FAIL: pytest.StashKey[str] = pytest.StashKey()
 # Why the step is skipped without running: set at collection (narrowed away) or at setup
 # (a requirement did not pass).
 _SKIP_REASON: pytest.StashKey[str] = pytest.StashKey()
@@ -2690,6 +2692,7 @@ class SequenceFile(pytest.File):
                     vector=row,
                     looped=self if planned.looped else None,
                     requires=list(step.requires),
+                    on_fail=step.on_fail or sequence.on_fail or "continue",
                     skip_reason=None if selected else reason,
                 )
                 position += 1
@@ -2831,10 +2834,12 @@ def _stamp_step_item(
     vector: dict[str, Any],
     looped: pytest.File | None,
     requires: list[str],
+    on_fail: str = "continue",
     skip_reason: str | None = None,
 ) -> None:
     """Record on the item where it sits in the sequence and which vector it runs."""
     item.stash[_STEP_REQUIRES] = requires
+    item.stash[_STEP_ON_FAIL] = on_fail
     if skip_reason is not None:
         item.stash[_SKIP_REASON] = skip_reason
     item.stash[_STEP_POSITION] = position
@@ -2931,6 +2936,7 @@ class _SequenceNarrowing:
                 vector=old.stash[STEP_VECTOR],
                 looped=old.stash.get(_STEP_LOOPED, None),
                 requires=[],
+                on_fail=old.stash[_STEP_ON_FAIL],
                 skip_reason=reason,
             )
             restored.append(new)
@@ -2952,6 +2958,10 @@ class _SequenceStepGate:
     def __init__(self) -> None:
         # The recorded steps of each (step name, pass) so far, for later steps' requirements.
         self._ran: dict[tuple[str, int], list[Any]] = {}
+        # The step (name, pass, what happened) whose ``on_fail: stop`` ended the run.
+        self._stopped: tuple[str, int, str] | None = None
+        # What the item in the protocol now failed with once its retries ran out.
+        self._current_failure: str | None = None
 
     @pytest.hookimpl(tryfirst=True)
     def pytest_runtest_setup(self, item: pytest.Item) -> None:
@@ -2959,21 +2969,41 @@ class _SequenceStepGate:
             return
         if _SKIP_REASON not in item.stash:
             pass_index = item.stash[_STEP_PASS]
-            why = unmet_requirement(
-                item.stash[_STEP_REQUIRES],
-                lambda name: retry_aware_rollup(self._ran.get((name, pass_index), [])),
-            )
-            if why is None:
-                return
-            item.stash[_SKIP_REASON] = f"step {item.originalname!r} {why}"
+            stopped = self._stopped
+            if stopped is not None and stopped[:2] != (item.originalname, pass_index):
+                # The stopping step finishes all its vectors; every other step is skipped.
+                why = f"step {stopped[0]!r} {stopped[2]} and its `on_fail` is `stop`"
+                item.stash[_SKIP_REASON] = why
+            else:
+                why = unmet_requirement(
+                    item.stash[_STEP_REQUIRES],
+                    lambda name: retry_aware_rollup(self._ran.get((name, pass_index), [])),
+                )
+                if why is None:
+                    return
+                item.stash[_SKIP_REASON] = f"step {item.originalname!r} {why}"
         item.fixturenames[:] = [n for n in item.fixturenames if n in _RECORDING_FIXTURES]
         item.stash[_STEP_ROLE_ARGS] = []
 
+    def pytest_runtest_logreport(self, report: pytest.TestReport) -> None:
+        # A retried attempt reports ``rerun``; only the final attempt can report ``failed``.
+        if report.failed and self._current_failure is None:
+            self._current_failure = "failed" if report.when == "call" else "errored"
+
     @pytest.hookimpl(hookwrapper=True)
     def pytest_runtest_protocol(self, item: pytest.Item) -> Iterator[None]:
+        self._current_failure = None
         yield
         if not isinstance(item, SequenceStepItem):
             return
+        failure, self._current_failure = self._current_failure, None
+        if (
+            failure is not None
+            and self._stopped is None
+            and _SKIP_REASON not in item.stash
+            and item.stash[_STEP_ON_FAIL] == "stop"
+        ):
+            self._stopped = (item.originalname, item.stash[_STEP_PASS], failure)
         run_scope = get_current_run_scope()
         step = _find_step_for_item(run_scope, item) if run_scope is not None else None
         if step is not None:
