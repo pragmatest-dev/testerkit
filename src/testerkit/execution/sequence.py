@@ -137,9 +137,14 @@ def _layer(model: BaseModel) -> dict[str, Any]:
     }
 
 
-def stated_fields(sequence: SequenceConfig, step: SequenceStep) -> set[str]:
-    """The marker fields the sequence's defaults or *step* state (each replaces the code's)."""
-    return {*_layer(sequence), *_layer(step)} & set(_ENTRY_FIELDS)
+def stated_fields(
+    sequence: SequenceConfig, step: SequenceStep, calling: Mapping[str, Any] | None = None
+) -> set[str]:
+    """The marker fields the sequence's defaults, the calling step or *step* state.
+
+    Each one replaces the test's own marker for that field.
+    """
+    return {*_layer(sequence), *(calling or {}), *_layer(step)} & set(_ENTRY_FIELDS)
 
 
 def effective_step(
@@ -147,8 +152,13 @@ def effective_step(
     step: SequenceStep,
     code: CodeLayers | None = None,
     values: Mapping[str, Any] | None = None,
+    calling: Mapping[str, Any] | None = None,
 ) -> EffectiveStep:
-    """Merge code, sequence defaults and *step* into the step's effective configuration.
+    """Merge code, sequence defaults, the calling step's and *step*'s fields into one.
+
+    *calling* is what the call step of a called sequence states for its steps
+    (``characteristics`` / ``connections`` / ``roles``): above the sequence's defaults,
+    below the step.
 
     *values* are this pass's sequence-loop values; they win over the declared defaults
     when a ``{param: name}`` in the step's sweeps resolves. *code* is what the test's own
@@ -167,6 +177,8 @@ def effective_step(
         code_layer["params"] = dict(code.params)
     try:
         merged = merge_definition(code_layer, _layer(sequence), _KEYED_MAPS)
+        if calling:
+            merged = merge_definition(merged, dict(calling), _KEYED_MAPS)
         merged = merge_definition(merged, _layer(step), _KEYED_MAPS)
     except ConfigError as exc:
         raise ConfigError(
@@ -382,6 +394,7 @@ def plan_step(
     code: CodeLayers,
     values: Mapping[str, Any],
     file: Path,
+    calling: Mapping[str, Any] | None = None,
 ) -> tuple[EffectiveStep, list[dict[str, Any]]]:
     """One step in one pass: its effective configuration and the rows of its own sweeps.
 
@@ -389,7 +402,7 @@ def plan_step(
     each sweep row) are checked against the step's limit bands.
     """
     try:
-        effective = effective_step(sequence, step, code, values)
+        effective = effective_step(sequence, step, code, values, calling)
         rows = sweep_rows(effective.entry.sweeps)
         params = _resolved_params(effective.params, sequence, values)
         check_when_names(
@@ -666,42 +679,17 @@ def called_sequence(
     callee: SequenceConfig,
     values: Mapping[str, Any],
     file: Path,
-) -> tuple[SequenceConfig, list[dict[str, Any]]]:
-    """The callee as this call runs it, and the rows of the call's own sweeps.
+) -> tuple[SequenceConfig, dict[str, Any], list[dict[str, Any]]]:
+    """The callee as this call runs it, what the call states for its steps, and its sweep rows.
 
     Tier order for a step in the callee: code default < the callee's sequence default <
     the calling step < the step. So the callee's defaults take the call step's ``limits`` /
-    ``prompts`` / ``auto_answers`` / ``mocks`` / ``retry`` / ``marks`` over them, and its
-    params take the call's ``params``. The caller's own sequence-level defaults do not
-    flow in. *values* are the caller's pass row, which ``{param: name}`` in the call
-    resolves against.
+    ``prompts`` / ``auto_answers`` / ``mocks`` / ``retry`` / ``marks`` over them, its params
+    take the call's ``params``, and the call's ``characteristics`` / ``connections`` /
+    ``roles`` are returned as the calling layer for the callee's test steps. The caller's
+    own sequence-level defaults do not flow in. *values* are the caller's pass row, which
+    ``{param: name}`` in the call resolves against.
     """
-    field = f"steps.{call.name}"
-    unsupported = [n for n in ("characteristics", "connections", "roles") if getattr(call, n)]
-    if unsupported:
-        raise ConfigError(
-            file=file,
-            field=field,
-            problem=f"step {call.name!r}: `{unsupported[0]}` is not a field of a call yet",
-            fix="put it on a step of the called sequence",
-        )
-    if callee.sweeps:
-        raise ConfigError(
-            file=file,
-            field=field,
-            problem=f"`{callee.id}` loops its own `sweeps:`, which a call cannot run yet",
-            fix="loop it from the call with the call's `sweeps:`",
-        )
-    for inner in callee.steps:
-        if isinstance(inner, CallStep):
-            raise ConfigError(
-                file=file,
-                field=field,
-                problem=(
-                    f"`{callee.id}` itself calls `{inner.sequence}`, which a call cannot run yet"
-                ),
-                fix="call the inner sequence from this one instead",
-            )
     try:
         defaults = {**caller.params, **values}
         passed = {name: _resolve(raw, defaults) for name, raw in call.params.items()}
@@ -713,9 +701,14 @@ def called_sequence(
         for name, value in _layer(call).items()
         if name in ("limits", "mocks", "retry", "prompts", "auto_answers", "marks")
     }
+    calling = {
+        name: value
+        for name, value in _layer(call).items()
+        if name in ("characteristics", "connections", "roles")
+    }
     merged = merge_definition(_layer(callee), on_call, _KEYED_MAPS)
     effective = callee.model_copy(update={**merged, "params": {**callee.params, **passed}})
-    return effective, rows
+    return effective, calling, rows
 
 
 def _cycle_through(start: str, graph: Mapping[str, list[str]]) -> list[str] | None:

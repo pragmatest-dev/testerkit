@@ -114,6 +114,16 @@ class TestTheCallRuns:
         assert (inner.step_name, inner.step_type) == ("rail", "test")
         assert inner.step_target == "tests/test_rail.py::test_at_temp"
         assert run.outcome == "passed"
+        # Field by field as before/after 4.2: a prompt step's row, the call's group row, and
+        # the inner steps, one per outer vector under the unique key
+        # (step_path, step_retry, vector_outer_index).
+        lid = by_path["lid"]
+        assert (lid.step_name, lid.step_type, lid.step_target) == ("lid", "prompt", "Close the lid")
+        assert (group.step_name, group.step_path) == ("temp_points", "temp_points")
+        assert group.vector_outer_index is None
+        inner_rows = [r for r in rows if r.step_path == "temp_points/rail"]
+        assert sorted(r.vector_outer_index or 0 for r in inner_rows) == [0, 1, 2]
+        assert len({(r.step_path, r.step_retry, r.vector_outer_index) for r in inner_rows}) == 3
         # One vector row of the group per value of the call's sweep, each recording the param.
         temps = [v.inputs.get("temp") for v in vectors if v.step_path == "temp_points"]
         assert temps == [-10, 25, 70]
@@ -294,3 +304,174 @@ def test_validate_checks_a_call(pytester: pytest.Pytester, monkeypatch: pytest.M
     )
     bad = CliRunner().invoke(validate, ["sequences/buck.yaml"]).output
     assert "buck -> buck" in bad
+
+
+STOPPING = (
+    "params: {temp: 25}\n" + LIMIT + "steps:\n"
+    "  - {name: a, test: tests/test_rail.py::test_bad, on_fail: stop}\n"
+    "  - {name: b, test: tests/test_rail.py::test_ok}\n"
+)
+
+
+def outcomes(rows: list[StepRow]) -> dict[str, str | None]:
+    return {str(r.step_path): r.outcome for r in rows}
+
+
+class TestStopInsideACall:
+    """``stop`` inside a call ends the run unless the calling step says ``on_fail: continue``."""
+
+    def test_it_ends_the_run_by_default(self, pytester: pytest.Pytester) -> None:
+        write(
+            pytester,
+            "steps:\n  - {name: temp_points, sequence: temp_points}\n"
+            "  - {name: after, test: tests/test_rail.py::test_ok}\n"
+            "limits: {v_rail: {low: 3.2, high: 3.4, unit: V}}\n",
+            STOPPING,
+        )
+        result, run, rows, _ = run_all(pytester, "--sequence", "buck", want=4)
+        assert outcomes(rows) == {
+            "temp_points": "failed",
+            "temp_points/a": "failed",
+            "temp_points/b": None,
+            "after": None,
+        }
+        assert run.outcome == "failed"
+
+    def test_continue_ends_only_the_call(self, pytester: pytest.Pytester) -> None:
+        write(
+            pytester,
+            "limits: {v_rail: {low: 3.2, high: 3.4, unit: V}}\n"
+            "steps:\n  - {name: temp_points, sequence: temp_points, on_fail: continue}\n"
+            "  - {name: after, test: tests/test_rail.py::test_ok}\n",
+            STOPPING,
+        )
+        result, run, rows, _ = run_all(pytester, "--sequence", "buck", want=4)
+        assert outcomes(rows) == {
+            "temp_points": "failed",
+            "temp_points/a": "failed",
+            "temp_points/b": None,
+            "after": "passed",
+        }
+        result.assert_outcomes(passed=1, failed=1)
+
+    def test_continue_ends_every_remaining_row_of_the_call(self, pytester: pytest.Pytester) -> None:
+        write(
+            pytester,
+            "limits: {v_rail: {low: 3.2, high: 3.4, unit: V}}\n"
+            "steps:\n  - name: temp_points\n    sequence: temp_points\n    on_fail: continue\n"
+            "    sweeps:\n      - temp: [1, 2]\n"
+            "  - {name: after, test: tests/test_rail.py::test_ok}\n",
+            STOPPING,
+        )
+        result, _, rows, _ = run_all(pytester, "--sequence", "buck", want=3)
+        result.assert_outcomes(passed=1, failed=1)
+        assert outcomes(rows)["after"] == "passed"
+        # The second row of the call never started: its step is recorded not-started.
+        assert [r.outcome for r in rows if r.step_path == "temp_points/a"] == ["failed", None]
+
+
+class TestNesting:
+    def test_a_call_inside_a_sequence_that_loops(self, pytester: pytest.Pytester) -> None:
+        write(
+            pytester,
+            "params: {vin: 5}\nsweeps:\n  - vin: [3, 5]\nsteps:\n"
+            "  - name: temp_points\n    sequence: temp_points\n    params: {temp: {param: vin}}\n",
+        )
+        result, run, rows, vectors = run_all(pytester, "--sequence", "buck", want=3)
+        result.assert_outcomes(passed=2)
+        paths = [r.step_path for r in rows]
+        assert paths.count("temp_points/rail") == 2
+        assert paths.count("temp_points") == 2
+        assert run.outcome == "passed"
+        temps = [v.inputs.get("temp") for v in vectors if v.step_path == "temp_points/rail"]
+        assert sorted(t for t in temps if t is not None) == [3, 5]
+
+    def test_a_called_sequence_that_loops_its_own_sweeps(self, pytester: pytest.Pytester) -> None:
+        callee = (
+            "params: {temp: 25}\nsweeps:\n  - temp: [1, 2]\n" + LIMIT + "steps:\n"
+            "  - name: rail\n    test: tests/test_rail.py::test_at_temp\n"
+            "    params: {temp: {param: temp}}\n"
+        )
+        write(pytester, "steps:\n  - {name: temp_points, sequence: temp_points}\n", callee)
+        result, run, rows, _ = run_all(pytester, "--sequence", "buck", want=2)
+        result.assert_outcomes(passed=2)
+        assert [r.step_path for r in rows].count("temp_points/rail") == 2
+        assert run.outcome == "passed"
+
+    def test_a_called_sequence_that_calls_another(self, pytester: pytest.Pytester) -> None:
+        write(
+            pytester,
+            "steps:\n  - {name: outer, sequence: middle}\n",
+            TEMP_POINTS,
+        )
+        (pytester.path / "sequences" / "middle.yaml").write_text(
+            "steps:\n  - name: inner\n    sequence: temp_points\n    params: {temp: 7}\n"
+        )
+        result, run, rows, vectors = run_all(pytester, "--sequence", "buck", want=3)
+        result.assert_outcomes(passed=1)
+        by_path = {r.step_path: r for r in rows}
+        assert set(by_path) == {"outer", "outer/inner", "outer/inner/rail"}
+        assert (by_path["outer"].step_type, by_path["outer"].step_target) == ("sequence", "middle")
+        assert (by_path["outer/inner"].step_type, by_path["outer/inner"].step_target) == (
+            "sequence",
+            "temp_points",
+        )
+        assert run.outcome == "passed"
+
+    def test_a_requirement_can_name_a_call_inside_a_callee(self, pytester: pytest.Pytester) -> None:
+        write(
+            pytester,
+            "steps:\n  - {name: outer, sequence: middle}\n",
+            "params: {temp: 25}\nlimits: {v_rail: {low: 3.2, high: 3.4, unit: V}}\nsteps:\n"
+            "  - {name: bad, test: tests/test_rail.py::test_bad}\n",
+        )
+        (pytester.path / "sequences" / "middle.yaml").write_text(
+            "steps:\n  - {name: inner, sequence: temp_points}\n"
+            "  - {name: later, test: tests/test_rail.py::test_ok, requires: [inner]}\n"
+        )
+        result, _, rows, _ = run_all(pytester, "--sequence", "buck", want=4)
+        assert outcomes(rows)["outer/later"] == "skipped"
+
+
+class TestCallingStepFields:
+    def test_roles_connections_and_characteristics_apply_to_the_callees_steps(self) -> None:
+        from testerkit.execution.sequence import effective_step
+        from testerkit.models.sequence import SequenceConfig
+
+        callee = SequenceConfig.model_validate(
+            {"id": "c", "steps": [{"name": "rail", "test": "t.py::t"}]}
+        )
+        calling = {
+            "roles": {"dmm": "dmm_b"},
+            "connections": ["pin_a"],
+            "characteristics": ["rail_3v3"],
+        }
+        effective = effective_step(callee, callee.steps[0], calling=calling)  # type: ignore[arg-type]
+        assert effective.roles == {"dmm": "dmm_b"}
+        assert effective.entry.connections == ["pin_a"]
+        assert effective.entry.characteristics == ["rail_3v3"]
+        # The step's own field beats the calling step's.
+        callee = SequenceConfig.model_validate(
+            {"id": "c", "steps": [{"name": "rail", "test": "t.py::t", "roles": {"dmm": "dmm"}}]}
+        )
+        assert effective_step(callee, callee.steps[0], calling=calling).roles == {"dmm": "dmm"}  # type: ignore[arg-type]
+
+    def test_a_calls_roles_re_point_the_callees_steps(self, pytester: pytest.Pytester) -> None:
+        from tests.test_execution.test_sequence_roles import CONFTEST, ROLE_TEST, STATION
+
+        write_project(
+            pytester,
+            "steps:\n  - name: temp_points\n    sequence: temp_points\n    roles: {dmm: dmm_b}\n",
+            test_src=ROLE_TEST,
+        )
+        (pytester.path / "sequences" / "temp_points.yaml").write_text(
+            f"{DEFAULTS}\nsteps:\n  - name: rail\n    test: tests/test_rail.py::test_rail\n"
+            "    params: {expected: dmm_b}\n"
+        )
+        (pytester.path / "stations").mkdir()
+        (pytester.path / "stations" / "bench.yaml").write_text(STATION)
+        pytester.makeconftest(CONFTEST)
+        result = pytester.runpytest_subprocess(
+            "--sequence", "buck", "--station=bench", "--mock-instruments"
+        )
+        result.assert_outcomes(passed=1)

@@ -47,15 +47,15 @@ class AnswerRef:
     """An ``{output: name}`` param: the answer of an earlier prompt step, known at run time."""
 
     key: str
-    pass_index: int
+    instance: tuple[int, ...]
 
 
-_ANSWERS: dict[tuple[str, int], Any] = {}
+_ANSWERS: dict[tuple[str, tuple[int, ...]], Any] = {}
 
 
-def store_answer(key: str, pass_index: int, value: Any) -> None:
+def store_answer(key: str, instance: tuple[int, ...], value: Any) -> None:
     """Keep a prompt step's answer for the steps that take ``{output: <step>}``."""
-    _ANSWERS[(key, pass_index)] = value
+    _ANSWERS[(key, instance)] = value
 
 
 def clear_answers() -> None:
@@ -67,9 +67,9 @@ def resolve_answers(params: Mapping[str, Any]) -> dict[str, Any]:
     resolved: dict[str, Any] = {}
     for name, value in params.items():
         if isinstance(value, AnswerRef):
-            if (value.key, value.pass_index) not in _ANSWERS:
+            if (value.key, value.instance) not in _ANSWERS:
                 raise RuntimeError(f"no answer from prompt step {value.key!r} to hand on")
-            value = _ANSWERS[(value.key, value.pass_index)]
+            value = _ANSWERS[(value.key, value.instance)]
         resolved[name] = value
     return resolved
 
