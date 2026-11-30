@@ -282,7 +282,7 @@ def _resolve_single(
 
     if states_edge or (cfg.nominal is not None and not states_tolerance):
         limit = cfg.to_limit()
-    elif cfg.nominal is not None:
+    elif isinstance(cfg.nominal, (int, float)):
         return _window_limit(
             cfg,
             cfg.nominal,

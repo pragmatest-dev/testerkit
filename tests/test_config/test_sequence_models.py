@@ -7,11 +7,13 @@ from typing import Any
 import pytest
 
 from testerkit.execution.sequence import effective_step
+from testerkit.execution.sidecar import resolve_limit_config
 from testerkit.models.enums import Comparator
 from testerkit.models.sequence import CallStep, PromptStep, SequenceConfig, SequenceStep
 from testerkit.models.test_config import (
     GeneratorCall,
     Limit,
+    MeasurementLimitConfig,
     ParamRef,
     PromptConfig,
     SequenceSweepEntry,
@@ -270,7 +272,7 @@ class TestStepKinds:
                 "prompt": {
                     "message": "Read lux",
                     "prompt_type": "number",
-                    "unit": "lx",
+                    "unit": "V",
                     "limit": {"low": 90, "high": 110},
                 },
                 "auto_answer": 100,
@@ -282,7 +284,7 @@ class TestStepKinds:
         assert lid.prompt.message == "Close the lid"
         assert isinstance(lux, PromptStep)
         assert lux.prompt.limit is not None
-        assert lux.prompt.limit.unit == "lx"
+        assert lux.prompt.limit.unit == "V"
         assert lux.auto_answer == 100
 
     def test_each_key_picks_its_type(self):
@@ -360,15 +362,72 @@ class TestPromptShape:
 
     def test_limit_unit_defaults_to_the_prompts(self):
         prompt = PromptConfig.model_validate(
-            {"message": "m", "prompt_type": "number", "unit": "lx", "limit": {"low": 1, "high": 2}}
+            {"message": "m", "prompt_type": "number", "unit": "V", "limit": {"low": 1, "high": 2}}
         )
         assert prompt.limit is not None
-        assert prompt.limit.unit == "lx"
+        assert prompt.limit.unit == "V"
         own = PromptConfig.model_validate(
-            {"message": "m", "unit": "lx", "limit": {"low": 1, "high": 2, "unit": "mlx"}}
+            {"message": "m", "unit": "V", "limit": {"low": 1, "high": 2, "unit": "mV"}}
         )
         assert own.limit is not None
-        assert own.limit.unit == "mlx"
+        assert own.limit.unit == "mV"
+
+    def test_limit_is_one_limits_entry(self):
+        prompt = PromptConfig.model_validate(
+            {
+                "message": "m",
+                "prompt_type": "number",
+                "unit": "V",
+                "limit": {
+                    "nominal": 100,
+                    "tolerance_pct": 10,
+                    "bands": [
+                        {"when": {"temperature": {"high": 30}}, "nominal": 100, "tolerance_pct": 5}
+                    ],
+                },
+            }
+        )
+        assert isinstance(prompt.limit, MeasurementLimitConfig)
+        assert prompt.limit.tolerance_pct == 10
+        assert prompt.limit.unit == "V"
+        assert len(prompt.limit.bands) == 1
+
+    def test_limit_resolves_through_the_one_resolver(self):
+        prompt = PromptConfig.model_validate(
+            {
+                "message": "m",
+                "prompt_type": "number",
+                "unit": "V",
+                "limit": {"nominal": 100, "tolerance_pct": 10},
+            }
+        )
+        assert prompt.limit is not None
+        resolved = resolve_limit_config(prompt.limit, spec_ctx=None, params={})
+        assert resolved is not None
+        assert (resolved.low, resolved.high, resolved.unit) == (90.0, 110.0, "V")
+        text = PromptConfig.model_validate(
+            {
+                "message": "m",
+                "prompt_type": "choice",
+                "choices": ["red", "green"],
+                "limit": {"nominal": "green"},
+            }
+        )
+        assert text.limit is not None
+        judged = resolve_limit_config(text.limit, spec_ctx=None, params={})
+        assert judged is not None
+        assert (judged.nominal, judged.comparator) == ("green", Comparator.EQ)
+
+    def test_text_nominal_with_a_window_errors(self):
+        msg = _fail(
+            PromptConfig,
+            {
+                "message": "m",
+                "prompt_type": "text",
+                "limit": {"nominal": "ok", "tolerance_pct": 5},
+            },
+        )
+        assert "text nominal" in msg
 
     def test_text_limit_uses_eq_with_a_choice(self):
         prompt = PromptConfig.model_validate(

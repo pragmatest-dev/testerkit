@@ -618,7 +618,7 @@ Configuration for operator prompts.
 | `choices` | `list[str] \| None` | `None` |
 | `timeout_seconds` | `int \| None` | `None` |
 | `unit` | `str \| None` | `None` |
-| `limit` | `Limit \| None` | `None` |
+| `limit` | `MeasurementLimitConfig \| None` | `None` |
 
 #### `MeasurementLimitConfig` {#model-measurementlimitconfig}
 
@@ -630,7 +630,7 @@ Per-measurement limit policy — direct, characteristic-derived, banded, or call
 | `bands` | `list[MeasurementLimitConfig]` | `[]` |
 | `low` | `float \| None` | `None` |
 | `high` | `float \| None` | `None` |
-| `nominal` | `float \| None` | `None` |
+| `nominal` | `float \| str \| None` | `None` |
 | `unit` | `str \| None` | `None` |
 | `spec_ref` | `str \| None` | `None` |
 | `characteristic` | `str \| None` | `None` |

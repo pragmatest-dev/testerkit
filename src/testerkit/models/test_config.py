@@ -739,7 +739,7 @@ class PromptConfig(BaseModel):
     choices: list[str] | None = None
     timeout_seconds: int | None = None
     unit: str | None = None
-    limit: Limit | None = None
+    limit: MeasurementLimitConfig | None = None
 
     @model_validator(mode="before")
     @classmethod
@@ -754,8 +754,8 @@ class PromptConfig(BaseModel):
                     fix="use `text`",
                 )
             limit = data.get("limit")
-            if isinstance(limit, dict) and "unit" not in limit:
-                return {**data, "limit": {**limit, "unit": data.get("unit") or ""}}
+            if isinstance(limit, dict) and "unit" not in limit and data.get("unit"):
+                return {**data, "limit": {**limit, "unit": data["unit"]}}
         return data
 
     @model_validator(mode="after")
@@ -825,7 +825,8 @@ class MeasurementLimitConfig(BaseModel):
     # Direct limit values
     low: float | None = None
     high: float | None = None
-    nominal: float | None = None
+    # A text nominal is the stated answer of a text prompt: only EQ / NE compare it.
+    nominal: float | str | None = None
     unit: UnitSymbol | None = None
     # spec_ref = human-readable note about limit origin (documentation)
     spec_ref: str | None = None
@@ -884,6 +885,15 @@ class MeasurementLimitConfig(BaseModel):
         """``low`` / ``high`` are not mixed with ``tolerance_*``; ``nominal`` alone is EQ / NE."""
         has_edge = self.low is not None or self.high is not None
         has_tolerance = self.tolerance_pct is not None or self.tolerance_abs is not None
+        if isinstance(self.nominal, str):
+            _check_text_nominal(self.nominal, self.comparator)
+            if has_edge or has_tolerance or self.guardband_pct is not None or self.callable:
+                raise ConfigError(
+                    field="nominal",
+                    problem=f"a text nominal ({self.nominal!r}) is compared as stated; "
+                    "it has no window",
+                    fix="drop `low` / `high`, `tolerance_*`, `guardband_pct` and `callable`",
+                )
         if has_edge and has_tolerance:
             raise ConfigError(
                 problem="`low` / `high` and `tolerance_pct` / `tolerance_abs` are two ways to "
@@ -967,3 +977,4 @@ class MeasurementLimitConfig(BaseModel):
 # below this point in the module. ``model_rebuild`` finalizes the
 # schema once every referenced class is in scope.
 TestEntry.model_rebuild()
+PromptConfig.model_rebuild()
