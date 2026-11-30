@@ -83,6 +83,7 @@ from testerkit.execution.sequence import (
     plan_step,
     resolve_step_params,
     sequence_passes,
+    stated_fields,
     unused_params,
 )
 from testerkit.execution.site_runner import is_worker_mode
@@ -2460,7 +2461,7 @@ class SequenceFile(pytest.File):
                     ]
                     item.stash[_STEP_ARGUMENTS] = list(inspect.signature(func).parameters)
                     _enforce_no_inline_stacking(item)
-                    _apply_step_config(item, planned.effective)
+                    _apply_step_config(item, planned.effective, planned.stated)
                 else:
                     item = SequenceStepItem.from_parent(
                         self,
@@ -2494,7 +2495,18 @@ class SequenceFile(pytest.File):
         code_params = _code_params(func)
         code_limits, code_prompts = _code_layers(func)
         params = resolve_step_params(step, sequence, func, code_params, self.path, pass_row)
-        effective, rows = plan_step(sequence, step, code_limits, code_prompts, pass_row, self.path)
+        code_sweeps = _entries_from_marks(
+            [m for m in getattr(func, "pytestmark", []) if m.name == "testerkit_sweeps"]
+        )
+        effective, rows = plan_step(
+            sequence,
+            step,
+            code_limits,
+            code_prompts,
+            pass_row,
+            self.path,
+            code_sweeps=code_sweeps,
+        )
         roles = effective.roles
         station_roles = get_registered_instrument_roles()
         for test_role, station_role in roles.items():
@@ -2538,6 +2550,7 @@ class SequenceFile(pytest.File):
             home=home,
             params=params,
             effective=effective,
+            stated=stated_fields(sequence, step),
             rows=rows,
             pass_row=pass_row,
             looped=looped,
@@ -2555,6 +2568,8 @@ class _PlannedItem:
     module_file: Path
     params: dict[str, Any]
     effective: Any
+    # The marker fields the sequence's defaults or the step state: they replace the test's own.
+    stated: set[str]
     rows: list[dict[str, Any]]
     pass_row: dict[str, Any]
     looped: bool
@@ -2604,9 +2619,23 @@ def _code_layers(
     return code_limits, code_prompts
 
 
-def _apply_step_config(item: SequenceStepItem, effective: Any) -> None:
-    """Attach the step's merged layers (code, sequence defaults, step) as markers."""
-    apply_entry_markers(item, effective.entry)
+# Marker fields a layer replaces whole (Y79); ``limits`` / ``prompts`` merge by name.
+_REPLACED_WHOLE = ("sweeps", "mocks", "retry", "characteristics", "connections")
+
+
+def _apply_step_config(item: SequenceStepItem, effective: Any, stated: set[str]) -> None:
+    """Attach the step's merged layers (code, sequence defaults, step) as markers.
+
+    A field the sequence or step states replaces the test's own marker for it: that marker
+    comes off the item. A field neither states keeps the test's marker, untouched.
+    """
+    entry = effective.entry
+    for field in _REPLACED_WHOLE:
+        if field in stated:
+            item.own_markers[:] = [m for m in item.own_markers if m.name != f"testerkit_{field}"]
+        else:
+            entry = entry.model_copy(update={field: getattr(TestEntry(), field)})
+    apply_entry_markers(item, entry)
     if effective.removed_limits:
         removed = dict.fromkeys(effective.removed_limits)
         item.add_marker(pytest.mark.testerkit_limits(**removed))

@@ -52,6 +52,7 @@ __all__ = [
     "plan_step",
     "resolve_step_params",
     "sequence_passes",
+    "stated_fields",
     "sweep_rows",
     "unused_params",
 ]
@@ -100,23 +101,32 @@ def _layer(model: BaseModel) -> dict[str, Any]:
     }
 
 
+def stated_fields(sequence: SequenceConfig, step: SequenceStep) -> set[str]:
+    """The marker fields the sequence's defaults or *step* state (each replaces the code's)."""
+    return {*_layer(sequence), *_layer(step)} & set(_ENTRY_FIELDS)
+
+
 def effective_step(
     sequence: SequenceConfig,
     step: SequenceStep,
     code_limits: dict[str, MeasurementLimitConfig],
     code_prompts: dict[str, PromptConfig],
     values: Mapping[str, Any] | None = None,
+    code_sweeps: Sequence[SweepEntry] = (),
 ) -> EffectiveStep:
     """Merge code, sequence defaults and *step* into the step's effective configuration.
 
     *values* are this pass's sequence-loop values; they win over the declared defaults
-    when a ``{param: name}`` in the step's sweeps resolves.
+    when a ``{param: name}`` in the step's sweeps resolves. *code_sweeps* are the test's
+    own ``testerkit_sweeps`` entries: used when the step states no ``sweeps:``.
     """
     code_layer: dict[str, Any] = {}
     if code_limits:
         code_layer["limits"] = dict(code_limits)
     if code_prompts:
         code_layer["prompts"] = dict(code_prompts)
+    if code_sweeps:
+        code_layer["sweeps"] = list(code_sweeps)
     merged = merge_definition(code_layer, _layer(sequence), _KEYED_MAPS)
     merged = merge_definition(merged, _layer(step), _KEYED_MAPS)
 
@@ -296,6 +306,7 @@ def plan_step(
     code_prompts: dict[str, PromptConfig],
     values: Mapping[str, Any],
     file: Path,
+    code_sweeps: Sequence[SweepEntry] = (),
 ) -> tuple[EffectiveStep, list[dict[str, Any]]]:
     """One step in one pass: its effective configuration and the rows of its own sweeps.
 
@@ -303,7 +314,9 @@ def plan_step(
     each sweep row) are checked against the step's limit bands.
     """
     try:
-        effective = effective_step(sequence, step, code_limits, code_prompts, values)
+        effective = effective_step(
+            sequence, step, code_limits, code_prompts, values, code_sweeps=code_sweeps
+        )
     except ConfigError as exc:
         raise _with_file(exc, file) from exc
     rows = sweep_rows(effective.entry.sweeps)
