@@ -2405,6 +2405,45 @@ limits, params and sweeps; `pytest --sequence <id>` runs it; sidecars are gone.
 - **If** a page needs flow control or prompts to make sense, **then** leave
   that section to L3b-7.
 
+#### L3a-13 · Phase-L3a review fixes, code — sonnet
+From `.tmp/config-build/review-L3a-{conformance,quality}.md` and `.tmp/page-audits/L3a-pages.md`.
+Failing test first for each; one commit per item or tight group.
+- **D1 (critical):** vectors with identical condition values (`repeat`, `[25, 25]`) must not collapse as
+  retries: retry collapse keys on the vector's identity (index), never its values; distinct node ids per vector.
+  A failing repeat → run FAILED.
+- **D3:** a step's `test:` may be a class method (`path.py::TestC::test_m`, design §3.2, before/after §3.7)
+  with the class's fixtures and markers; restore examples 04/05/06/12's test classes (before/after §3.7:
+  "the test file is untouched"; old text at 486a0c1b) where they were flattened only to fit.
+- **D4 / G8 (coordinator ruling reversed):** pytest internals are allowed where no public API exists, each use
+  in ONE small helper module with a test pinning it. Use pytest's fixture lookup at collection so "a test
+  argument with no value" is a load error before any step runs (Y21), naming file, step and argument.
+- **D5:** `@pytest.mark.parametrize` on a step's test is the code layer (Y79): honour it when the step states
+  no `params:`/`sweeps:` for those names; if it cannot be honoured, a load error with the fix — never silent.
+- **D6:** `step_path` stays the step name at top level (Y76) whether or not the sequence has `sweeps:`.
+- **D7:** module `pytestmark` TesterKit markers join the code layer of the merge (stating a field replaces it;
+  `null` removal works); `EffectiveStep.params` is the single source (drop the second merge); merge errors name the step.
+- **D8:** `testerkit_params` on a bare test supplies an argument with no default.
+- **D9:** inline markers and profiles keep the old sweep value type; a generator/`{param:}` mapping there is a
+  load error (Y117 defers Python generators). JSON Schema shows generators as `{linear: {…}}`.
+- **D10:** conftest.py at every folder level from root to the test's folder reaches the step; dotted refs too or a load error.
+- **D11:** range strings in `sweeps:` give the ‡ text; the text fires only for range-shaped strings.
+- **D12:** a `when:` name supplied by the step's `params:` is a valid source, and band selection reads it.
+- **D13:** the vector preview includes the code-layer sweeps; `testerkit validate` reports unresolvable
+  `test:`, `requires:` naming no step, a param with no test argument, a bad `roles:` target, unknown `default_sequence`.
+- **D2:** operator UI / HTTP launch and MCP `testerkit_run` run `default_sequence` when no test path is given,
+  and take an optional `sequence` input (= CLI `--sequence`; MCP ⇔ HTTP ⇔ CLI parity).
+- **G3 (stopgap until L7-2):** `--test-profile` with a sequence prints one warning line that profile limits
+  and markers don't reach sequence steps yet; `testerkit_limits` help text worded for today.
+- **G6:** `--sequence X <missing path>` errors like pytest; `--sequence X --no-sequence` is a usage error.
+- **Quality minors/nits** in `review-L3a-quality.md` that are not DESIGN; N7 stale comment; `expand.py`
+  docstrings stop naming `{linspace: …}`.
+
+#### L3a-14 · Phase-L3a review fixes, docs and skills — sonnet (docs-writer)
+After L3a-13. Page-audit criticals/warnings (`.tmp/page-audits/L3a-pages.md`) and D14 a–h, D15: the
+reference sequence example validates; no sidecar in mock-mode.md; `auto_answers`/`requires`/`on_fail` not
+documented as working until L3b; "eight markers"; class-method steps and parametrize per L3a-13; test-pipeline
+skill runnable end to end. **Per-page loop (CLAUDE.md): fix one page → re-audit → 0 critical → next.**
+
 ### 13.2 Phase L3b — flow control, prompt steps, sub-sequences
 
 #### L3b-1 · Call and prompt step models; one dialog shape — sonnet
