@@ -68,6 +68,23 @@ reviewers read a one-file diff for a tolerance change.
 `testerkit validate sequences/rail.yaml` checks the file and prints a
 vector preview for each step that loops.
 
+## Flow control
+
+`sequences/flow.yaml` adds the steps that are not tests: a prompt step
+that asks the operator, a number prompt judged against a limit,
+`requires:`, `on_fail: stop` and a call step that runs `rail.yaml` as a
+group.
+
+```bash
+uv run pytest --sequence flow --auto-confirm
+```
+
+`--auto-confirm` presses Continue on the confirm and answers the number
+prompt with its `auto_answer`, so the run needs no operator. Without
+the flag the operator is asked. A run that uses stand-in answers is
+stamped `development`. See
+[How-to → Sequences](../../docs/how-to/execution/sequences.md#flow-control).
+
 ## Classes and sequences
 
 A pytest test class is a group of checks that run together, written in

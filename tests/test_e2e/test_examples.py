@@ -32,7 +32,7 @@ CHAPTERS: tuple[str, ...] = (
 )
 
 
-def _run_pytest(cwd: Path) -> subprocess.CompletedProcess:
+def _run_pytest(cwd: Path, *extra_args: str) -> subprocess.CompletedProcess:
     """Run the chapter's tests under ``--mock-instruments`` with auto-confirm prompts."""
     env = {**os.environ, "TESTERKIT_AUTO_CONFIRM": "auto-confirm"}
     cmd = [
@@ -44,6 +44,7 @@ def _run_pytest(cwd: Path) -> subprocess.CompletedProcess:
         "--no-cov",
         "-q",
         "--tb=short",
+        *extra_args,
     ]
     return subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, timeout=180, env=env)
 
@@ -65,3 +66,12 @@ class TestExampleChapters:
             print("STDOUT:", result.stdout)
             print("STDERR:", result.stderr)
         assert result.returncode == 0, f"{chapter} failed:\n{result.stdout}\n{result.stderr}"
+
+    def test_sequence_flow(self) -> None:
+        """Chapter 04's flow sequence (prompt steps, requires, on_fail, a call) passes."""
+        result = _run_pytest(EXAMPLES_DIR / "04-sequence", "--sequence", "flow", "--auto-confirm")
+        if result.returncode != 0:
+            print("STDOUT:", result.stdout)
+            print("STDERR:", result.stderr)
+        assert result.returncode == 0, f"flow failed:\n{result.stdout}\n{result.stderr}"
+        assert "10 passed" in result.stdout

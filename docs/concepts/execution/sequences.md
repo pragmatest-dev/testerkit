@@ -9,10 +9,10 @@ For the recipe, see [How-to → Sequences](../../how-to/execution/sequences.md).
 | Step kind | What it does | Where it is written |
 |---|---|---|
 | **test** | Runs one pytest test function and records its measurements | A `steps:` entry with `test:` in a sequence file |
-| **sequence** | Groups steps; a looped sequence records one vector per pass | The sequence file itself when it has `sweeps:`, or a test class |
-| **prompt** | Asks the operator something | Not available in a sequence file yet |
+| **sequence** | Groups steps; a looped sequence records one vector per pass | A `steps:` entry with `sequence:` that calls another sequence file, the sequence file itself when it has `sweeps:`, or a test class |
+| **prompt** | Asks the operator something and records the answer | A `steps:` entry with `prompt:` in a sequence file |
 
-A sequence file lists test steps. The run data records a step's kind as `step_type` (`test` or `sequence`), so a step recorded from a YAML sequence and one recorded from a bare pytest class read the same way. See [Step hierarchy](step-hierarchy.md).
+A step has exactly one of `test:`, `prompt:` and `sequence:`. The run data records a step's kind as `step_type` (`test`, `prompt` or `sequence`), so a step recorded from a YAML sequence and one recorded from a bare pytest class read the same way. See [Step hierarchy](step-hierarchy.md).
 
 A step is an **instance**: the same test can appear twice in a sequence, once per rail, each with its own limits and params. Each instance records as its own step.
 
@@ -63,6 +63,17 @@ Two things are not defaults for the steps:
 
 A profile's per-test `tests:` entries do not apply to sequence steps; they apply to bare pytest runs. See [Profiles](../../how-to/execution/profiles.md).
 
+## How steps depend on each other
+
+A sequence runs its steps in file order, and by default each runs whatever happened before. Two keys on a step change that:
+
+- `requires:` names the steps that must have passed (or ran with no verdict) in this run. A step whose requirement failed, errored, was skipped or never ran is skipped, before its fixtures set up. Selecting one step with `-k` or a path also runs what it requires.
+- `on_fail: stop`, on a step or at the top of the file, ends the run after that step fails, once its retries are used up and the step has finished all its vectors. The steps that had not started are recorded with no outcome ("Never Ran"). The default is `continue`. A `stop` inside a called sequence ends the whole run unless the call step says `on_fail: continue`; then it ends only the call.
+
+A **call step** (`sequence: <id>`) runs another sequence file as a group, so one sub-sequence serves every sequence that calls it. The call step can pass `params:` and `sweeps:` to the callee's declared params, and its other fields apply to the callee's own steps. The callee's own top-level values sit between the test's code and the calling step, and the caller's top-level values do not flow in. A call is recorded as a group row with the inner steps nested under it as `<call>/<step>`.
+
+A **prompt step** asks the operator; a later test step takes the answer as a param with `{output: <prompt step>}`, which also makes it require that step. With `--auto-confirm` the operator is not asked: each prompt uses a stand-in answer you wrote down in the file. How-to: [Flow control](../../how-to/execution/sequences.md#flow-control), [Operator prompts](../../how-to/execution/operator-prompts.md).
+
 ## What a run records
 
 A step runs under the same outcome rules as any pytest test. See [Outcomes](outcomes.md).
@@ -70,7 +81,9 @@ A step runs under the same outcome rules as any pytest test. See [Outcomes](outc
 - A step's resolved `params:` and its sweep values are its vector inputs.
 - A looped sequence records one step for the sequence, with one vector per pass and the loop values as the vector's inputs.
 - Every run records the id of the sequence it ran (`sequence_id`); a bare run has none.
-- A step that `-k`, `-m` or a test path left out is recorded as **skipped**, so a narrowed run still shows the whole sequence. The reason appears in pytest's skip output, not in the run data.
+- A step that `-k`, `-m` or a test path left out, or whose `requires:` was not met, is recorded as **skipped**, so a narrowed run still shows the whole sequence. The reason appears in pytest's skip output, not in the run data.
+- A prompt step records `step_type` `prompt`, its message, as written in the file, as `step_target`, and the operator's answer as an output; with a `limit:` it passes or fails, without one it is DONE. A call records `step_type` `sequence` with the called sequence's id as `step_target`.
+- Steps that `on_fail: stop` kept from starting have no outcome and show as "Never Ran".
 
 ## Classes are sequences written in code
 

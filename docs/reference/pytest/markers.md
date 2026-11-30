@@ -1,6 +1,6 @@
 # TesterKit markers
 
-The TesterKit pytest plugin registers **eight markers**: `testerkit_params`, `testerkit_sweeps`, `testerkit_retry`, `testerkit_limits`, `testerkit_characteristics`, `testerkit_connections`, `testerkit_prompts` and `testerkit_mocks`. Seven carry the fields a [sequence](../../how-to/execution/sequences.md) step and a profile `tests:` entry also take (`limits`, `sweeps`, `mocks`, `characteristics`, `connections`, `retry`, `prompts`), so a value you write inline as a marker you can write in a step. `testerkit_params` has the step's `params:` as its counterpart. The sequence form of each marker is shown under it as **Sequence step equivalent**.
+The TesterKit pytest plugin registers **nine markers**: `testerkit_params`, `testerkit_sweeps`, `testerkit_retry`, `testerkit_limits`, `testerkit_characteristics`, `testerkit_connections`, `testerkit_prompts`, `testerkit_auto_answers` and `testerkit_mocks`. Eight carry the fields a [sequence](../../how-to/execution/sequences.md) step takes (`limits`, `sweeps`, `mocks`, `characteristics`, `connections`, `retry`, `prompts`, and `auto_answers` for `testerkit_auto_answers`), so a value you write inline as a marker you can write in a step. `testerkit_params` has the step's `params:` as its counterpart. The sequence form of each marker is shown under it as **Sequence step equivalent**.
 
 Pytest's own markers (`@pytest.mark.parametrize`, `@pytest.mark.skip`, `@pytest.mark.flaky` from `pytest-rerunfailures`, etc.) work unchanged. TesterKit's markers slot in alongside them.
 
@@ -19,7 +19,7 @@ def test_x(...): ...
 def test_x(...): ...
 ```
 
-The stacking rule covers the seven markers that carry config fields; `testerkit_params` merges across stacked markers (the upper decorator wins).
+The stacking rule covers the eight markers that carry config fields; `testerkit_params` merges across stacked markers (the upper decorator wins).
 
 ---
 
@@ -242,9 +242,11 @@ def test_visual(prompt, verify):
 | Field | Type | Default | Meaning |
 |---|---|---|---|
 | `message` | `str` | (required) | Prompt text shown to the operator |
-| `prompt_type` | `"confirm" \| "choice" \| "input"` | `"confirm"` | What the operator UI shows |
+| `prompt_type` | `"confirm" \| "choice" \| "text" \| "number"` | `"confirm"` | What the operator UI shows. `"input"` is a load error that says to use `"text"`. `prompt(...)` returns `True`, the chosen string, the typed string, or the typed number as a float |
 | `choices` | `list[str] \| None` | `None` | For `"choice"` type |
-| `timeout_seconds` | `int \| None` | `None` | Stop waiting after N seconds. Honoured by the operator UI; on expiry (or if the operator cancels) `prompt(...)` raises `PromptUnavailableError`. The terminal fallback (stdin is a tty) has no timeout |
+| `timeout_seconds` | `int \| None` | `None` | Stop waiting after N seconds. Honoured by the operator UI; on expiry (or if the operator cancels) the run is terminated (`TERMINATED`) after the current step's teardown. The terminal fallback (stdin is a tty) has no timeout |
+| `unit` | `str \| None` | `None` | The answer's unit; also the default `unit` of `limit` |
+| `limit` | one limit entry `\| None` | `None` | Judges the answer, with the keys of a `limits:` entry. A number is also recorded as a measurement named by the prompt key, and a miss fails the test. A choice or text answer uses `comparator: EQ` or `NE` with a text `nominal` (one of `choices`) and is not a measurement. In a sequence file, a prompt's `limit` and a `limits:` entry of the same name is a load error |
 
 **Sequence step equivalent:**
 
@@ -252,6 +254,35 @@ def test_visual(prompt, verify):
 prompts:
   inspect: {message: "Verify LED is GREEN", prompt_type: confirm}
 ```
+
+A prompt step (`prompt:` on a step of its own) takes the same prompt shape; see [Operator prompts](../../how-to/execution/operator-prompts.md#ask-in-a-sequence-prompt-steps).
+
+---
+
+## `testerkit_auto_answers`
+
+Stand-in answers for the test's prompts when the run uses `--auto-confirm` (or `TESTERKIT_AUTO_CONFIRM`). Keyword per prompt name; the value is the answer.
+
+**Signature:** `@pytest.mark.testerkit_auto_answers(**by_prompt_name)`
+
+```python
+@pytest.mark.testerkit_prompts(
+    pick_bench={"message": "Which bench?", "prompt_type": "choice",
+                "choices": ["bench_01", "bench_02"]},
+)
+@pytest.mark.testerkit_auto_answers(pick_bench="bench_01")
+def test_bench(prompt): ...
+```
+
+A value may be `{"param": "name"}` to take one of the test's own params. A confirm prompt needs no stand-in. Any other prompt with none is a `ConfigError` that names the step; the first choice and the limit's nominal are never used. A `choice` stand-in must be one of the prompt's `choices`. Stand-ins are ignored when the switch is off: the operator is asked.
+
+**Sequence step equivalent** (the same keys at the top of the file apply to every test step and call step; the step's own value wins):
+
+```yaml
+auto_answers: {pick_bench: bench_01}
+```
+
+A prompt step takes a single `auto_answer:` for its one prompt; the top-level `auto_answers:` do not reach it. A profile `tests:` entry cannot set stand-ins.
 
 ---
 
@@ -303,6 +334,7 @@ Lowest first: the test's own inline markers, the sequence's top-level values, th
 | Marker | Rule |
 |---|---|
 | `testerkit_limits`, `testerkit_prompts` | Merged by name (measurement name, prompt name). A later layer replaces the whole entry of the same name; a new name adds; `name: null` removes. |
+| `testerkit_auto_answers` | Merged by prompt name; the sequence's top-level `auto_answers:` and the step's win over the marker, the step's over the sequence's. |
 | `testerkit_params` | The step's `params:` merge by name over the marker's; a step's value wins. |
 | `testerkit_sweeps`, `testerkit_mocks`, `testerkit_retry`, `testerkit_characteristics`, `testerkit_connections` | A step that states the field uses its own value and replaces the test's own marker for it whole. A step that does not state it leaves the marker in force. |
 

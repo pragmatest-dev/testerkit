@@ -39,13 +39,23 @@ The default tab is **Events**.
 
 ## Operator dialogs
 
-When a test hits a [`testerkit_prompts`](../pytest/markers.md#testerkit_prompts)
-marker, the prompt renders as a modal on this page. The same
+When a run reaches an operator prompt, whether a [`prompt:` step](../../how-to/execution/operator-prompts.md#ask-in-a-sequence-prompt-steps)
+of the sequence or a prompt a test asks for through a
+[`testerkit_prompts`](../pytest/markers.md#testerkit_prompts) marker, the
+prompt renders as a modal on this page: the message with a Cancel button
+and a confirm button (Confirm on a confirm prompt, OK otherwise), plus a radio list for a choice or an input field for text or a
+number. In a
+multi-site run the modal is titled with the site it asks for. The same
 session is also pushed to the
 [ACTIVE TESTS sidebar block](../../how-to/overview/operator-ui-tour.md#active-tests-dynamic)
 so an operator on any other page sees an amber row reading
 "N dialog(s) waiting" and can click straight back here. The
 modal is the dialog UI; the sidebar is the notifier.
+
+A run started with `--auto-confirm` shows no modal: confirms are pressed
+Continue and every other prompt answers with its stand-in. If the operator
+cancels a modal, or its `timeout_seconds` runs out, the run's outcome is
+`TERMINATED`.
 
 For prompt-design guidance, see
 [Design operator prompts](../../how-to/execution/operator-prompts.md).

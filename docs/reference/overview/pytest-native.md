@@ -46,7 +46,7 @@ pytest's marker mechanism is unchanged. All of these work on TesterKit tests as 
 | `@pytest.mark.filterwarnings` | Per-test warning filters. |
 | Custom markers via `pytest.ini` / `pyproject.toml` | Register and filter with `-m`. |
 
-The eight `@pytest.mark.testerkit_*` markers TesterKit adds are registered the same way as native markers and stack with them (with one constraint — see the [no-stacking rule](../pytest/markers.md#no-stacking-rule) for TesterKit markers). See [TesterKit markers](../pytest/markers.md) for full details.
+The nine `@pytest.mark.testerkit_*` markers TesterKit adds are registered the same way as native markers and stack with them (with one constraint — see the [no-stacking rule](../pytest/markers.md#no-stacking-rule) for TesterKit markers). See [TesterKit markers](../pytest/markers.md) for full details.
 
 `@pytest.mark.parametrize` and `@pytest.mark.testerkit_sweeps` interoperate: both feed the same `inputs` lane on the vector row (query with `FieldRef.input(name)`).
 
@@ -129,7 +129,7 @@ A test that runs on a bringup tier with no station YAML and a test that runs on 
 ## See also
 
 - [TesterKit fixtures](../pytest/fixtures.md) — all the fixtures the plugin contributes
-- [TesterKit markers](../pytest/markers.md) — the eight `testerkit_*` markers and their sequence-step equivalents
+- [TesterKit markers](../pytest/markers.md) — the nine `testerkit_*` markers and their sequence-step equivalents
 - [Sequence configuration](../configuration.md#sequence-yaml) — sequence file keys and how a step's fields combine
 - [CLI reference](../cli.md) — full flag list, including the non-pytest commands (`testerkit serve`, `testerkit runs`, etc.)
 - [pytest documentation](https://docs.pytest.org/en/stable/) — canonical reference for everything in the "pytest-native" half of this page

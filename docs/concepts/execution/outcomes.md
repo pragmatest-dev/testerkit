@@ -36,6 +36,8 @@ A step has **verdict intent** if either fires during the test:
 
 At step end, the plugin picks PASSED if the step had any verdict intent, DONE if not.
 
+A prompt step in a sequence follows the same rule: its `limit:` is the verdict. With a `limit:` the step is PASSED when the operator's answer meets it and FAILED when it misses; without one the step is DONE, because the answer was recorded and nothing judged it. An operator Stop, cancel or timeout at a prompt lands TERMINATED.
+
 So:
 
 - Test body exits cleanly **with** verdict intent → **PASSED**.
@@ -68,7 +70,7 @@ The "I logged data" outcome. Not a "good" outcome and not a "bad" one — judgme
 
 ### `SKIPPED` — explicit skip
 
-- **Step-level**: `pytest.skip(...)`, `@pytest.mark.skip`, `@pytest.mark.skipif`, or a setup-phase skip exception. The test body either didn't run or stopped early.
+- **Step-level**: `pytest.skip(...)`, `@pytest.mark.skip`, `@pytest.mark.skipif`, or a setup-phase skip exception. The test body either didn't run or stopped early. In a [sequence](sequences.md), a step is also SKIPPED when a step it `requires:` did not pass, or when `-k`, `-m` or a test path narrowed it away; it is skipped before its own fixtures set up (only the run-recording fixtures do), so an autouse fixture does not run for it.
 - **Run-level**: cascade rollup where the only contained outcomes were SKIPPED.
 - **Vector-level**: `VectorBuilder.skip(...)` on the `TesterKitClient` builder path explicitly stamps SKIPPED. Not produced by the runtime cascade.
 
@@ -86,7 +88,7 @@ Exceptions do not produce ERRORED measurements — they produce a step-level ERR
 
 ### `TERMINATED` — operator stopped cleanly
 
-The operator stopped the run (Ctrl-C or SIGTERM). Cleanup ran to completion — fixture teardowns finished, instruments went to a safe state, and results were saved.
+The operator stopped the run (Ctrl-C or SIGTERM), or pressed Stop or Cancel on an operator prompt, or let a prompt's `timeout_seconds` run out. At a prompt, the step that asked is TERMINATED, its teardown runs, and nothing else starts. Cleanup ran to completion — fixture teardowns finished, instruments went to a safe state, and results were saved.
 
 The rig **is** in a known state. The run was stopped on purpose, with cleanup. Downstream tooling and operator runbooks can read TERMINATED as "intentional stop; rig safe."
 
@@ -106,6 +108,7 @@ ABORTED on a parquet row means the run never closed cleanly — downstream tooli
 The row exists (it was collected, or a step was opened) but no outcome was ever set.
 
 - A pytest test that pytest collected but never ran — earlier failure aborted the session, or `--exitfirst` cut things short.
+- A sequence step that never started because an earlier step with `on_fail: stop` failed.
 - A vector that ran but recorded nothing and didn't raise.
 
 A finalized run whose row has no outcome simply never reached a verdict. The operator UI shows these as "Never Ran" — see [step manifest](step-manifest.md#never-ran).
@@ -153,13 +156,13 @@ A step's outcome rolls up from its measurements and from how the test body ended
 | Outcome | Triggering conditions |
 |---|---|
 | `ABORTED` | *(never produced at this level — see Run level)* |
-| `TERMINATED` | Operator stopped the run (Ctrl-C or SIGTERM) |
+| `TERMINATED` | Operator stopped the run (Ctrl-C or SIGTERM); operator Stop, cancel or timeout at a prompt |
 | `ERRORED` | Test body raised any non-`AssertionError`, non-skip exception; setup or teardown raised any non-skip exception; or rolls up from an ERRORED measurement or vector |
 | `FAILED` | Test body raised `AssertionError`; or rolls up from a FAILED measurement or vector; or `StepBuilder.fail(...)` was called (results-API path) |
 | `PASSED` | Test body exited cleanly AND verdict intent was recorded for this step; or rolls up from a PASSED measurement with nothing worse |
 | `DONE` | Test body exited cleanly with **no** verdict intent (no asserts ran, no measurements with limits) |
 | `SKIPPED` | Test body raised `pytest.skip.Exception` (`pytest.skip(...)`, `@pytest.mark.skip`, `skipif`); setup-phase skip exception (e.g. `skipif` from a fixture); `StepBuilder.skip(...)` explicit call |
-| `None` | Default; the step opened but never ran (e.g. an upstream failure stopped the session) |
+| `None` | Default; the step opened but never ran (e.g. an upstream failure stopped the session, or an earlier sequence step with `on_fail: stop` failed) |
 
 ### Run level
 

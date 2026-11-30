@@ -99,10 +99,11 @@ yet label which printed row is a retry attempt — filter `StepsQuery` by
 The test is blocked on an operator `prompt` with no way to resolve it: no
 `testerkit serve` UI dialog handler installed, and `TESTERKIT_AUTO_CONFIRM` unset —
 so it either blocks on stdin (tty fallback) or hangs waiting for a human to
-answer the dialog. Fix: set `TESTERKIT_AUTO_CONFIRM=1` in CI to auto-resolve
-prompts, or run under the operator UI so the dialog actually surfaces to a
-human. A `timeout_seconds` on the prompt raises `PromptUnavailableError`
-instead of hanging forever — see `testerkit-interactive`.
+answer the dialog. Fix: pass `--auto-confirm` in CI (every non-confirm prompt
+needs a stand-in answer, else a `ConfigError` names the step), or run under the
+operator UI so the dialog actually surfaces to a human. A `timeout_seconds` on
+the prompt ends the run `TERMINATED` instead of hanging forever — see
+`testerkit-interactive`.
 
 ## Best-practice defaults
 

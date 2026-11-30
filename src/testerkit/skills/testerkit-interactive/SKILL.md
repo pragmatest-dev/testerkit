@@ -1,6 +1,6 @@
 ---
 name: testerkit-interactive
-description: Use when a user wants to pause a test for operator input (confirm/choice/input dialogs), build a custom live operator screen or bench-monitor page, or live-monitor a channel outside a test. Distinct from testerkit-tests (which verb to call) and testerkit-capture (channel/file store mechanics) — this skill owns the human-in-the-loop and live-UI surface.
+description: Use when a user wants to pause a test for operator input (confirm/choice/text/number dialogs, prompt steps, CI stand-in answers), build a custom live operator screen or bench-monitor page, or live-monitor a channel outside a test. Distinct from testerkit-tests (which verb to call) and testerkit-capture (channel/file store mechanics) — this skill owns the human-in-the-loop and live-UI surface.
 ---
 
 # Interactive tests & live operator UIs
@@ -20,26 +20,40 @@ import pytest
     insert_uut={"message": "Insert UUT, then click Confirm.", "prompt_type": "confirm"},
     pick_bench={"message": "Which bench?", "prompt_type": "choice",
                 "choices": ["bench_01", "bench_02"]},
-    chamber_temp={"message": "Set chamber temperature (C):", "prompt_type": "input",
+    operator={"message": "Enter operator initials:", "prompt_type": "text"},
+    chamber_temp={"message": "Set chamber temperature (C):", "prompt_type": "number",
                   "timeout_seconds": 120},
 )
 def test_setup(prompt):
     prompt("insert_uut")           # confirm -> True
     bench = prompt("pick_bench")   # choice  -> selected str
-    temp = prompt("chamber_temp")  # input   -> typed str
+    who = prompt("operator")       # text    -> typed str
+    temp = prompt("chamber_temp")  # number  -> typed float
 ```
 
-`prompt_type` is `confirm` (default), `choice` (needs `choices`), or `input`;
-`timeout_seconds` caps the wait and raises `PromptUnavailableError` on
-expiry — it does not auto-answer. `prompt()` with no key works only when
+`prompt_type` is `confirm` (default), `choice` (needs `choices`), `text` or
+`number` (`input` is gone: a load error that says to use `text`).
+`timeout_seconds` caps the wait; on expiry, like an operator Stop or Cancel,
+the run is terminated (outcome `TERMINATED`) — it does not auto-answer.
+`prompt()` with no key works only when
 exactly one `testerkit_prompts` entry is in scope for that test; pass the key
 whenever more than one prompt is declared at file, class, or test level.
+Add `unit:` and `limit:` (the same keys as a `limits:` entry) to a prompt to
+have the answer judged: a number is also a measurement, a miss fails the test.
+
+In a sequence, a prompt can be a step of its own (`- name: x` +
+`prompt: "message"`, or a mapping with `message`/`prompt_type`/`limit`); a test
+step takes `requires: [x]` and `{output: x}` to use the answer.
 
 Routing is automatic and never your test's concern: an installed UI dialog
-handler wins, then `TESTERKIT_AUTO_CONFIRM=1`, then a tty fallback, else
-`PromptUnavailableError`. **Set `TESTERKIT_AUTO_CONFIRM=1` for CI** so prompts
-auto-resolve instead of hanging the run — check that a `choice` prompt's
-first option is a sane default, since auto-confirm picks index 0.
+handler wins, then a tty fallback, else `PromptUnavailableError`.
+**Pass `--auto-confirm` (or set `TESTERKIT_AUTO_CONFIRM=1`) for CI**: nobody is
+asked, a confirm is pressed Continue, and every other prompt answers with its
+**stand-in** — `auto_answer:` on a prompt step, `auto_answers: {<prompt>: v}`
+on a test step (or the top of the sequence), or
+`@pytest.mark.testerkit_auto_answers(<prompt>=v)` on a test. A prompt with no
+stand-in is a `ConfigError`; the first choice or the limit's nominal is never
+supplied. A run that used it is stamped `test_phase: development`.
 
 **Session-level prompts are a different thing.** `required_inputs:` in
 `testerkit.yaml` asks once, at session start, before any test runs — for a
@@ -47,7 +61,7 @@ serial number or operator badge every test in the session needs:
 
 ```yaml
 required_inputs:
-  serial_number: {message: "Scan or type the UUT serial:", prompt_type: input}
+  serial_number: {message: "Scan or type the UUT serial:", prompt_type: text}
 ```
 
 Resolution order per key: CLI flag (`--serial-number`) → env var
@@ -171,7 +185,8 @@ appear live.
 
 - **Per-test pause → `testerkit_prompts`/`prompt`; session-start ask →
   `required_inputs`.** Don't use one for the other's job.
-- **`TESTERKIT_AUTO_CONFIRM=1` in every CI path** that touches a prompted test.
+- **`--auto-confirm` in every CI path** that touches a prompted test, with a
+  stand-in answer for every prompt that is not a confirm.
 - **Only the event loop touches a NiceGUI element** — subscribe-and-mutate
   for one element, holder-and-`ui.timer` for many.
 - **`channel_data(...).subscribe(cb)` is pre-marshaled; `testerkit.channels.live/

@@ -48,18 +48,22 @@ def test_idle_current(verify, psu):
     verify("i_idle", psu.measure_current())
 ```
 
-A step has two required keys:
+A step has a `name` and exactly one of three keys that say what it does:
 
 | Key | Meaning |
 |---|---|
 | `name` | The step's name: letters, digits and underscores, starting with a letter or underscore. Unique within the sequence. It is the step's name in the run data and in `-k`. |
-| `test` | The test it runs: `path/to/file.py::function` or `path/to/file.py::TestClass::method` for a test file in your project, or `package.module::function` for a test in an installed package. |
+| `test` | A test step. The test it runs: `path/to/file.py::function` or `path/to/file.py::TestClass::method` for a test file in your project, or `package.module::function` for a test in an installed package. |
+| `prompt` | A prompt step: it asks the operator. See [Operator prompts](operator-prompts.md#ask-in-a-sequence-prompt-steps). |
+| `sequence` | A call step: it runs another sequence file as a group. See [Call another sequence](#call-another-sequence). |
+
+A step with none of `test`, `prompt` and `sequence`, or with more than one, is a load error that names the step.
 
 Two steps can name the same `test:` under different `name:` values, for example one per rail of a board. Each records as its own step.
 
-The rest of a step's keys are optional and use the same vocabulary as the [pytest markers](../../reference/pytest/markers.md): `limits`, `sweeps`, `mocks`, `retry`, `prompts`, `characteristics`, `connections`. The step adds `params`, `roles` and `description`; `marks` is the [escape hatch](../../reference/configuration.md#escape-hatches) for plugin marks. A mistyped key is a load error that names it.
+The rest of a test step's keys are optional and use the same vocabulary as the [pytest markers](../../reference/pytest/markers.md): `limits`, `sweeps`, `mocks`, `retry`, `prompts`, `characteristics`, `connections`. The step adds `params`, `roles`, `description`, `requires`, `on_fail` and `auto_answers`; `marks` is the [escape hatch](../../reference/configuration.md#escape-hatches) for plugin marks. A call step takes the same keys with `sequence` in place of `test`. A mistyped key is a load error that names it.
 
-`requires`, `on_fail` and `auto_answers` are also accepted in the file but do nothing yet; flow control and prompt steps arrive in a later release.
+`requires` and `on_fail` are described under [Flow control](#flow-control), and `auto_answers` under [Answer prompts in CI](operator-prompts.md#answer-prompts-in-ci).
 
 `testerkit validate sequences/buck.yaml` checks the file, imports each step's test to confirm it resolves and has an argument for each of the step's `params:`, and prints a preview line for every step that loops:
 
@@ -291,6 +295,93 @@ The target must be a role of the active station; one that is not is a load error
 
 A step that states `sweeps`, `mocks`, `retry`, `characteristics` or `connections` uses its own value and ignores the test's own marker for that field. A step that does not state the field leaves the test's marker in force. At the top of the file only `mocks` and `retry` act as defaults for the steps (`sweeps` there loop the whole sequence; `characteristics` and `connections` are step keys only). For `limits` and `prompts` the layers merge by name as described above.
 
+## Flow control
+
+By default every step runs, in file order, whatever the steps before it did. `requires:` and `on_fail:` change that.
+
+### `requires:` skips a step whose prerequisite did not pass
+
+```yaml
+steps:
+  - name: connect_uut
+    prompt: "Connect the UUT to the bench, then press Continue."
+  - name: rail_within_spec
+    test: tests/test_rail.py::test_rail_within_spec
+    requires: [connect_uut]
+  - name: idle_current
+    test: tests/test_rail.py::TestIdle::test_idle_current
+    requires: [rail_within_spec]
+```
+
+`requires:` lists step names from the same sequence. A step runs only when each step it requires passed in this run (its outcome is PASSED or DONE after retries). When one did not pass, the step is **skipped**, with a reason that names the requirement (`step 'idle_current' requires 'rail_within_spec', which failed`). A requirement that errored, was skipped or did not run also skips the step, so a chain of steps stops at its first failure. The skipped step is recorded as SKIPPED, and no fixture of its own sets up, so an autouse fixture that powers the UUT does not run for it. `pytest -rs` shows the reason; it is not stored with the run.
+
+- A name that is not a step, a step further down the file, and a cycle are each a load error that names the step.
+- Selecting a step with `-k`, a node id or a test path also runs everything it requires, transitively, in file order. `pytest --sequence buck -k idle_current` runs `connect_uut` and `rail_within_spec` first.
+- `requires:` counts the passes of this run only; it never reads an earlier run.
+- A step inside a [called sequence](#call-another-sequence) can require only the steps of that sequence. To wait for a whole call, require the call step's name: the call must pass in every one of its steps.
+
+### `on_fail:` stops the run at the first failure that matters
+
+`on_fail: continue` is the default. `on_fail: stop` ends the sequence when the step fails or errors. Set it on a step, or at the top of the file for every step; a step's own value wins.
+
+```yaml
+on_fail: continue                       # the default; shown for clarity
+
+steps:
+  - name: rail_within_spec
+    test: tests/test_rail.py::test_rail_within_spec
+    on_fail: stop                       # nothing after this step starts if it fails
+```
+
+`stop` acts after the step's retries are used up. It behaves like `pytest -x`: the failing step finishes (a swept step runs all its vectors), its teardown runs, and the steps that had not started are recorded as not started, so the run still shows the whole sequence. They show as "Never Ran" in the operator UI. pytest exits with a failure and the run's outcome is FAILED or ERRORED. A skipped or expected-failure step does not stop the run.
+
+It applies to every kind of step, including prompt steps and call steps.
+
+### Answer prompts without an operator
+
+`--auto-confirm` runs prompt steps and prompts a test asks for without a person. A confirm is pressed Continue and every other prompt uses a stand-in answer that you write in the file: `auto_answer:` on a prompt step, `auto_answers:` on a test step or at the top of the file. See [Answer prompts in CI](operator-prompts.md#answer-prompts-in-ci).
+
+```bash
+pytest --sequence flow --auto-confirm
+```
+
+## Call another sequence
+
+A step with `sequence: <id>` runs another sequence file from the same `sequences/` folder as one group. Use it when the same list of steps belongs in several places, or an operator should edit one sub-sequence for every product that calls it.
+
+```yaml
+# sequences/flow.yaml
+steps:
+  - name: connect_uut
+    prompt: "Connect the UUT to the bench, then press Continue."
+  - name: rail_checks
+    sequence: rail
+    requires: [connect_uut]
+```
+
+`rail_checks` runs every step of `sequences/rail.yaml`, in the callee's order. In the run data the call is a group: its row has `step_type` `sequence` and the callee's id as `step_target`, and each inner step's `step_path` is `rail_checks/<step name>`.
+
+The call step can pass values in and loop the callee:
+
+```yaml
+  - name: rail_checks
+    sequence: rail
+    params: {vin_max: 5.0}              # a param the callee declares
+    sweeps:
+      - {temp: [25, 85]}                # the callee runs once per row
+```
+
+- `params:` and `sweeps:` keys must be params the callee declares under its own `params:`; any other name is a load error that lists the callee's.
+- The call step takes the same fields as a test step: `limits`, `mocks`, `retry`, `prompts`, `auto_answers`, `roles`, `connections`, `characteristics`, `requires` and `on_fail`. They apply to the callee's own steps, and none of them reaches the steps of a sequence the callee calls in turn.
+- Order, lowest first: the test's own code, the callee's top-level defaults, the call step, the step inside the callee. The caller's own top-level `limits`, `mocks` and so on do not flow into the callee, and a caller cannot address a step inside the callee.
+- Step names need to be unique only within one sequence file. `requires:` inside the callee names the callee's own steps.
+- A callee can have its own `sweeps:` and can call a further sequence. A sequence that calls itself, directly or through others, is a load error that names the chain (`a -> b -> a`).
+- `on_fail: stop` inside a callee ends the whole run, unless the call step says `on_fail: continue`. Then the stop ends only the call (every remaining row of its `sweeps:` too) and the calling sequence carries on.
+
+### Hand a prompt's answer to a step
+
+A test step takes an earlier prompt step's answer as a param with `{output: step_name}`; it implies `requires:` on that step. See [Hand an answer to a test](operator-prompts.md#hand-an-answer-to-a-test).
+
 ## Fixtures
 
 A step whose `test:` is a file path sees the fixtures defined in that test file, in its test class when the step names a class method, and in the `conftest.py` files from the project root down to the file's folder. A step whose `test:` is `package.module::function` sees the module's own fixtures, the project's root `conftest.py` and plugins.
@@ -313,7 +404,11 @@ A mistake in the sequence file, or in how it meets the tests, is a load error th
 |---|---|
 | `id:` on a step | use `name:` |
 | `aliases:`, `runner:` | use `roles:`, `marks:` |
-| `gate:`, `expect:`, `confirm:` | the key is no longer accepted; write a limit under `limits:` |
+| `gate:`, `confirm:` | the key is no longer accepted; use a `prompt:` step |
+| `expect:` | the key is no longer accepted; use a prompt's `limit:` |
+| A step with none or more than one of `test:`, `prompt:`, `sequence:` | the step's name |
+| `requires:` naming no step, a later step, or forming a cycle | the step and the steps you can name |
+| A `sequence:` that names no file, or sequences that call each other | the sequences beside it; the call chain |
 | A test argument with no value, default or fixture | the file, step and argument |
 | A `test:` that does not resolve | the accepted `path.py::function` and `package.module::function` forms |
 | `{param: x}` with no declared `x` | the declared names |
@@ -323,6 +418,7 @@ A mistake in the sequence file, or in how it meets the tests, is a load error th
 ## Where next
 
 - [Concepts → Sequences](../../concepts/execution/sequences.md) — how a step's configuration is layered
+- [Operator prompts](operator-prompts.md) — prompt steps, stand-in answers for CI
 - [Test limits](limits.md) — every limit form a step's `limits:` accepts
 - [Test vectors and sweeps](vector-expansion.md) — layers, pairing and the `vectors` fixture
 - [Reference → Configuration](../../reference/configuration.md) — the sequence file's keys

@@ -85,6 +85,15 @@ A sequence lists the tests a run executes as steps; each step carries its own
 `limits`, `sweeps`, `params`, `mocks`, `retry`, `prompts`. The tests stay plain
 pytest functions. Depth: `testerkit docs show how-to/execution/sequences`.
 
+**Flow in a sequence** (all YAML, no test code): a step is `test:`, `prompt:` (asks
+the operator) or `sequence: <id>` (runs another sequence file as a group).
+`requires: [step, ...]` skips a step whose prerequisite did not pass;
+`on_fail: stop` (step or top of file) ends the run after that step fails;
+`{output: prompt_step}` in `params:` hands an operator's answer to a test.
+`pytest --sequence <id> --auto-confirm` runs prompt steps without an operator,
+using each prompt's `auto_answer:` stand-in. Pages: `how-to/execution/sequences`
+(Flow control, Call another sequence), `how-to/execution/operator-prompts`.
+
 ## 4. Limits & guardbands (accuracy matters)
 
 A **part-spec characteristic** is the documented datasheet spec. A **test limit** is

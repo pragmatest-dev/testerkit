@@ -1,6 +1,6 @@
 # Pause a test for operator input
 
-To pause a test and ask the operator to confirm a step, pick an option, or type a value, declare the prompts with the `testerkit_prompts` marker and read each response by calling the `prompt` fixture. The mechanism is small — one marker, three prompt types, one fixture call. The example below shows the patterns; the design rules later help you write prompts an operator can act on with confidence.
+To pause a run and ask the operator to confirm a step, pick an option, or type a value, ask them in one of two places: a **prompt step** in a [sequence](sequences.md), or a prompt a test asks for itself with the `testerkit_prompts` marker and the `prompt` fixture. Both use the same prompt shape, the same dialog in the operator UI, and the same stand-in answers for CI. The design rules later help you write prompts an operator can act on with confidence.
 
 ## The mechanism in 30 seconds
 
@@ -11,37 +11,168 @@ import pytest
     insert_uut={"message": "Insert UUT, then click Confirm.", "prompt_type": "confirm"},
     pick_bench={"message": "Which bench?", "prompt_type": "choice",
                 "choices": ["bench_01", "bench_02"]},
-    chamber_temp={"message": "Set chamber temperature (°C):", "prompt_type": "input"},
+    operator={"message": "Enter operator initials:", "prompt_type": "text"},
+    chamber_temp={"message": "Set chamber temperature (°C):", "prompt_type": "number"},
 )
 def test_setup(prompt):
     prompt("insert_uut")                # waits for the operator to click Confirm
     bench = prompt("pick_bench")        # returns the selected choice (str)
-    temp = prompt("chamber_temp")       # returns the typed input (str)
+    who = prompt("operator")            # returns the typed text (str)
+    temp = prompt("chamber_temp")       # returns the typed number (float)
 ```
 
 Markers can land file-level, class-scoped, or per-test (more
 specific wins). Routing of the prompt itself is automatic:
 
-1. If the operator UI is running, the prompt becomes a dialog in
+1. If the run was launched from the operator UI (or the HTTP API), the prompt becomes a dialog in
    the browser (and lights up the amber **ACTIVE TESTS** sidebar
    block on every UI page).
-2. If `TESTERKIT_AUTO_CONFIRM=1` is set, it auto-resolves for CI /
-   smoke runs.
-3. If stdin is a tty, it falls back to a terminal prompt.
-4. Otherwise the test raises `PromptUnavailableError`.
+2. If stdin is a tty, it falls back to a terminal prompt.
+3. Otherwise the test raises `PromptUnavailableError`.
 
-## The three prompt types
+With `--auto-confirm` (or `TESTERKIT_AUTO_CONFIRM=1`) nobody is asked on any of these routes; see [Answer prompts in CI](#answer-prompts-in-ci).
+
+## The four prompt types
 
 | `prompt_type` | What it asks | Return value |
 |---|---|---|
 | `confirm` | Single OK / acknowledge action — "did you do this?" | `True` once acknowledged |
 | `choice` | Pick one option from a fixed list | The selected string |
-| `input` | Free-text field — "what value did you set?" | The typed string |
+| `text` | Free-text field — "what did you scan?" | The typed string |
+| `number` | A number — "what temperature did you set?" | The typed number, as a float |
 
-`timeout_seconds` is an optional cap on how long the prompt waits.
-When exceeded the prompt raises `PromptUnavailableError`
-and the test fails — it does not auto-respond. Use this as a
-"don't hang forever" safety net.
+A one-line string is a `confirm` prompt: `prompt: "Insert UUT, then click Confirm."`. The old type name `input` is a load error that says to use `text`.
+
+A `number` prompt that gets something that is not a number raises a `ValueError` in the dialog path and asks again at the terminal.
+
+`timeout_seconds` caps how long the prompt waits in the operator UI (300 s when unset, for a run launched from the operator UI). On expiry, like an operator pressing Stop or Cancel, the run is **terminated**: the current step finishes, teardown runs, nothing else starts, and the run's outcome is `TERMINATED`. The terminal fallback has no timeout. Use the timeout as a "don't hang forever" safety net.
+
+## Ask in a sequence: prompt steps
+
+A step with a `prompt:` key asks the operator and nothing else. It sits in the list with the tests, so the operator's answers are part of the run's record, and an operator can reword it without a code change.
+
+```yaml
+# sequences/bringup.yaml
+steps:
+  - name: connect_uut
+    prompt: "Connect the UUT to the bench, then press Continue."
+
+  - name: bench_temp
+    prompt:
+      message: "Read the bench thermometer (degC)."
+      prompt_type: number
+      unit: degC
+      limit: {low: 15, high: 30}
+    auto_answer: 24
+
+  - name: rail_within_spec
+    test: tests/test_rail.py::test_rail_within_spec
+    requires: [connect_uut]
+```
+
+A prompt step takes `name`, `prompt`, `params`, `sweeps`, `requires`, `on_fail`, `description` and `auto_answer`. See [Sequences](sequences.md#flow-control) for `requires:` and `on_fail:`.
+
+The prompt takes `message`, `prompt_type`, `choices`, `timeout_seconds`, `unit` and `limit`.
+
+**Fill the message from params.** A `{name}` in the message fills from the step's own `params:` or sweep values. The filled text is what the operator sees and what the run records. A `{name}` that is not a param or sweep key of the step is a load error. Write `{{` and `}}` for literal braces.
+
+```yaml
+  - name: set_input
+    prompt: "Set the supply to {vin} V, then press Continue."
+    sweeps:
+      - {vin: [3.3, 5.0]}
+```
+
+A prompt step with `sweeps:` asks once per vector and records one vector row each. In a multi-site run each site asks on its own, and the dialog is titled with the site.
+
+### What a prompt step records
+
+- The step's `step_type` is `prompt` and its `step_target` is the message as written, with any `{name}` placeholders.
+- The answer is recorded as an output of the step, typed as the prompt's type.
+- With no `limit:`, the step ends **DONE**: the operator answered and nothing judged the answer.
+- With a `limit:`, the answer is judged. It ends **PASSED** when it meets the limit and **FAILED** when it misses.
+- An operator Stop, cancel or timeout ends the run **TERMINATED**.
+
+### Judge an answer with `limit:`
+
+A `limit:` on the prompt takes the same keys as a [`limits:` entry](limits.md): `low` and `high`, `nominal` with a tolerance, a `characteristic:` from the part. Its `unit` defaults to the prompt's `unit`.
+
+- A **number** answer is also recorded as a measurement, named by the step's name (or the `prompts:` key when a test asks), and a miss raises a limit failure like `verify` does.
+- A **choice** or **text** answer is compared with `comparator: EQ` or `NE` against a text `nominal`. When the prompt has `choices`, the `nominal` must be one of them. A text answer is not a measurement.
+
+```yaml
+  - name: led_colour
+    prompt:
+      message: "What colour is the status LED?"
+      prompt_type: choice
+      choices: ["green", "amber", "red"]
+      limit: {nominal: "green", comparator: EQ}
+    auto_answer: "green"
+```
+
+Quote a choice that YAML would read as another type: a bare `yes`, `no`, `on` or `off` is a boolean, not text. Write `"yes"`.
+
+A prompt a test asks for itself can carry a `limit:` too; the answer is judged the same way and a miss fails the test. A limit goes in a prompt's `limit:` or in `limits:` under the same name, never both.
+
+```python
+@pytest.mark.testerkit_prompts(
+    lux={"message": "Read the lux meter.", "prompt_type": "number",
+         "unit": "lx", "limit": {"low": 90, "high": 110}},
+)
+def test_backlight(prompt):
+    prompt("lux")        # a miss fails this test
+```
+
+### Hand an answer to a test
+
+A later test step can take a prompt step's answer as a param with `{output: step_name}`:
+
+```yaml
+  - name: chamber_temp
+    prompt: {message: "Enter the chamber temperature (degC).", prompt_type: number}
+    auto_answer: 25
+
+  - name: rail_at_temp
+    test: tests/test_rail.py::test_rail
+    params: {temp: {output: chamber_temp}}
+```
+
+`{output: chamber_temp}` implies `requires: [chamber_temp]`. It must name an earlier prompt step, and that step cannot have its own `sweeps:`; either mistake is a load error.
+
+## Answer prompts in CI
+
+A prompt needs a person. For a run with nobody there, `--auto-confirm` (or `TESTERKIT_AUTO_CONFIRM=1` in the environment) answers every prompt without asking:
+
+- A `confirm` is pressed Continue.
+- Any other prompt uses its **stand-in answer**: the value you wrote down for CI.
+- A prompt with no stand-in is a `ConfigError` that names the step. TesterKit never picks the first choice, an empty string or the limit's nominal for you.
+
+The stand-ins are judged like real answers: a stand-in outside the limit fails the step.
+
+| Where the prompt is asked | Where its stand-in goes |
+|---|---|
+| A prompt step | `auto_answer:` on the step |
+| A test step | `auto_answers: {<prompt name>: <value>}` on the step, or at the top of the sequence file as a default for every step |
+| A test with no sequence | `@pytest.mark.testerkit_auto_answers(<prompt name>=<value>)` on the test |
+
+A stand-in may be `{param: name}` to take the step's own param. A choice stand-in must be one of the prompt's `choices`; one that is not is a load error.
+
+```yaml
+  - name: pick_fixture
+    test: tests/test_rail.py::test_operator_choice
+    auto_answers: {pick_bench: bench_01}
+```
+
+```python
+@pytest.mark.testerkit_prompts(pick_bench={"message": "Which bench?", "prompt_type": "choice",
+                                           "choices": ["bench_01", "bench_02"]})
+@pytest.mark.testerkit_auto_answers(pick_bench="bench_01")
+def test_bench(prompt): ...
+```
+
+A run with `--auto-confirm` that contains a prompt is recorded with `test_phase` `development`, because no operator gave the answers. Stand-ins are ignored when the switch is off: the operator is asked.
+
+With `TESTERKIT_AUTO_CONFIRM=cancel`, every prompt is cancelled and the run ends `TERMINATED`.
 
 ## Design rules
 
@@ -50,7 +181,7 @@ and the test fails — it does not auto-respond. Use this as a
 The operator is in the middle of something. A statement-shaped
 prompt ("Insert UUT, then click Confirm.") is faster to act on
 than a question ("Have you inserted the UUT?"). Use the imperative
-when you can — questions for `choice` and `input`, statements for
+when you can — questions for `choice`, `text` and `number`, statements for
 `confirm`.
 
 ### 2. Name the concrete action
@@ -83,26 +214,24 @@ two seconds. If you're tempted to pass `choices=["bench_01",
 "bench_02", ..., "bench_47"]`, that should be a station-config
 field, not a prompt.
 
-### 5. Type-tag `input` in the message
+### 5. Say the unit and format in the message
 
-`input` returns a plain string — the prompt itself is the only
-place to tell the operator what shape you expect:
+Use `number` when the answer is a quantity, and give it a `unit`; the prompt then returns a float the run can judge. Use `text` for anything else the operator types, and tell the operator what shape you expect:
 
-> ✅ `message="Enter chamber temperature (°C, integer):"`
+> ✅ `message="Enter chamber temperature (°C):"` with `prompt_type: number`
 >
-> ✅ `message="Enter operator initials (3 letters):"`
+> ✅ `message="Enter operator initials (3 letters):"` with `prompt_type: text`
 
-The test should then validate the response with the right Python
-casts and a useful error message on mismatch.
+A `text` answer is a plain string; the test should validate it and fail with a useful message on a mismatch.
 
 ### 6. Set timeout for the maximum sane wait
 
-`timeout_seconds` fails the run with `PromptUnavailableError` when
-exceeded — it's a "don't hang the line forever" guard, not a
-silent-default. Set it long enough that an operator returning from
+`timeout_seconds` ends the run `TERMINATED` when exceeded — it's a "don't hang the line forever" guard, not a
+silent default. Set it long enough that an operator returning from
 a coffee break can still answer (30-300 s is typical for
-operator-facing prompts); leave it unset when the test truly needs
-to wait indefinitely.
+operator-facing prompts). A run launched from the operator UI waits 300 s when
+`timeout_seconds` is unset, then ends `TERMINATED` like any timeout; set
+it explicitly for a longer wait.
 
 ### 7. Match the marker level to the prompt's scope
 
@@ -117,7 +246,7 @@ scope wins.
 
 ## Operator UX in the running UI
 
-When the operator UI is up, each prompt becomes a modal at the live monitor. That gives you:
+When a run is launched from the operator UI, each prompt becomes a modal at the live monitor. That gives you:
 
 - An amber row in the **ACTIVE TESTS** sidebar block (visible from
   every page) showing "N dialog(s) waiting".
@@ -125,17 +254,17 @@ When the operator UI is up, each prompt becomes a modal at the live monitor. Tha
   the choices / input field, and an Acknowledge / Submit button.
 - Per-run dialog state preserved across page reloads.
 
-Test from the bench: run `testerkit serve`, run a pytest that uses
-`prompt`, then walk through what an operator would see. If
+Test from the bench: run `testerkit serve`, launch a run that asks a
+prompt from the [Launch Test](../../reference/operator-ui/launch.md) form, then walk through what an operator would see. If
 something reads ambiguously in a modal, fix the wording before
 the production rollout.
 
 ## Tips
 
-- **For headless CI, set `TESTERKIT_AUTO_CONFIRM=1`.** This lets
-  prompts auto-resolve so your CI doesn't hang. Make sure the
-  defaults in your prompt definitions still produce a useful pass
-  (e.g., `choice` auto-picks the first option — order matters).
+- **For headless CI, pass `--auto-confirm`.** Give every non-confirm
+  prompt a stand-in, so CI exercises a known answer instead of hanging.
+  Pick a stand-in that passes the prompt's limit; the run is stamped
+  `development` either way.
 - **Don't use prompts as sleeps.** A 5-second `timeout_seconds=5`
   on a `confirm` to "wait for the supply to settle" is wrong;
   use `time.sleep()` or an actual condition-poll.
@@ -145,7 +274,9 @@ the production rollout.
 
 ## See also
 
+- [Sequences](sequences.md) — prompt steps, `requires:` and `on_fail:` in the step list
 - [Reference → testerkit_prompts marker](../../reference/pytest/markers.md#testerkit_prompts)
+- [Reference → testerkit_auto_answers marker](../../reference/pytest/markers.md#testerkit_auto_answers)
 - [Concepts → Step hierarchy](../../concepts/execution/step-hierarchy.md) — where prompts sit in the run timeline
 - [Tour of the Operator UI](../overview/operator-ui-tour.md) — the ACTIVE TESTS sidebar block, which is your prompt-waiting signal
 - [Multi-UUT testing](multi-uut-testing.md) — prompts in subprocess-per-site setups
