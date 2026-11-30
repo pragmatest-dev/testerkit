@@ -14,6 +14,7 @@ import textwrap
 
 import pytest
 
+from testerkit.config_errors import ConfigError
 from testerkit.models.test_config import PromptConfig
 from testerkit.prompts import (
     PromptUnavailableError,
@@ -63,8 +64,24 @@ def test_ask_auto_confirm_via_env(monkeypatch: pytest.MonkeyPatch) -> None:
     set_prompt_handler(None)
 
     assert ask(PromptConfig(message="m", prompt_type="confirm")) is True
-    assert ask(PromptConfig(message="m", prompt_type="choice", choices=["a", "b"])) == "a"
-    assert ask(PromptConfig(message="m", prompt_type="text")) == ""
+    choice = PromptConfig(message="m", prompt_type="choice", choices=["a", "b"])
+    assert ask(choice, stand_in="b") == "b"
+    assert ask(PromptConfig(message="m", prompt_type="text"), stand_in="x") == "x"
+    assert ask(PromptConfig(message="m", prompt_type="number"), stand_in=3) == 3.0
+
+
+def test_ask_auto_confirm_without_a_stand_in_is_a_config_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The first choice and the empty string are never supplied."""
+    monkeypatch.setenv("TESTERKIT_AUTO_CONFIRM", "1")
+    set_prompt_handler(None)
+    with pytest.raises(ConfigError, match="no stand-in answer"):
+        ask(PromptConfig(message="m", prompt_type="choice", choices=["a", "b"]))
+    with pytest.raises(ConfigError, match="no stand-in answer"):
+        ask(PromptConfig(message="m", prompt_type="text"))
+    with pytest.raises(ConfigError, match="not one of the prompt's choices"):
+        ask(PromptConfig(message="m", prompt_type="choice", choices=["a"]), stand_in="z")
 
 
 def test_ask_raises_when_unavailable(monkeypatch: pytest.MonkeyPatch) -> None:

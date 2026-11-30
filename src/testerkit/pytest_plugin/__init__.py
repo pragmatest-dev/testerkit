@@ -57,8 +57,9 @@ from testerkit.models.part import PartDefinition
 from testerkit.models.station import StationDefinition
 from testerkit.models.test_config import FixtureDefinition, PromptConfig
 from testerkit.parts.context import PartContext
+from testerkit.prompts import NO_STAND_IN, record_answer
 from testerkit.prompts import ask as ask_prompt
-from testerkit.prompts import record_answer
+from testerkit.prompts.core import resolve_stand_in
 
 # Pytest discovers fixtures by attribute lookup on the plugin module —
 # importing them here makes them attributes of ``testerkit.pytest_plugin``
@@ -71,6 +72,11 @@ from testerkit.pytest_plugin.autouse import (
     _testerkit_push_limits,  # noqa: F401
     _testerkit_push_params,  # noqa: F401
     _testerkit_resolve_connections,  # noqa: F401
+)
+from testerkit.pytest_plugin.helpers import (
+    STEP_PARAMS,
+    item_vector_params,
+    select_part,
 )
 from testerkit.pytest_plugin.helpers import (
     find_fixture_file as _find_fixture_file,
@@ -90,12 +96,10 @@ from testerkit.pytest_plugin.helpers import (
 from testerkit.pytest_plugin.helpers import (
     safe_get_session_fixture as _safe_get_session_fixture,
 )
-from testerkit.pytest_plugin.helpers import (
-    select_part,
-)
 from testerkit.pytest_plugin.hooks import (
     VECTORS_MATRIX_KEY,
     _close_open_class_container,
+    auto_answers_used,
     pytest_addoption,
     pytest_assertion_pass,
     pytest_collect_file,
@@ -179,7 +183,11 @@ def _build_run_metadata(request: pytest.FixtureRequest) -> dict[str, Any]:
         operator_id=request.config.getoption("--operator"),
         project_dir=request.config.rootpath,
         data_dir=request.config.getoption("--data-dir"),
-        test_phase=resolve_test_phase(requested_phase, mocks_active=_mocks_active(request.config)),
+        test_phase=resolve_test_phase(
+            requested_phase,
+            mocks_active=_mocks_active(request.config),
+            auto_answered=auto_answers_used(request.session.items),
+        ),
         sequence_id=_resolve_sequence_id(request.config),
         profile_name=request.config.getoption("--test-profile", default=None),
         profile_facets=dict(get_active_facets()),
@@ -1168,6 +1176,14 @@ def prompt(request: pytest.FixtureRequest) -> Callable[..., Any]:
                         else PromptConfig.model_validate(entry)
                     )
 
+    # CI stand-in answers (``testerkit_auto_answers``); a later marker wins, and a sequence
+    # step's own ``auto_answers:`` is added after the test's, so the config wins.
+    stand_ins: dict[str, Any] = {}
+    for node in request.node.listchain():
+        for marker in node.own_markers:
+            if marker.name == "testerkit_auto_answers":
+                stand_ins.update(marker.kwargs)
+
     def _ask(key: str | None = None) -> Any:
         if key is None:
             if not merged:
@@ -1190,10 +1206,15 @@ def prompt(request: pytest.FixtureRequest) -> Callable[..., Any]:
                     f"for {request.node.nodeid}; known keys: {known}"
                 )
             entry = merged[key]
-        answer = ask_prompt(entry)
+        name = key or next(iter(merged))
+        stand_in = NO_STAND_IN
+        if name in stand_ins:
+            values = {**request.node.stash.get(STEP_PARAMS, {}), **item_vector_params(request.node)}
+            stand_in = resolve_stand_in(stand_ins[name], values)
+        answer = ask_prompt(entry, stand_in)
         if entry.limit is not None:
             # A judged prompt is judged by the same resolver as ``verify``; a miss fails the test.
-            record_answer(key or next(iter(merged)), entry, answer, output=False)
+            record_answer(name, entry, answer, output=False)
         return answer
 
     return _ask

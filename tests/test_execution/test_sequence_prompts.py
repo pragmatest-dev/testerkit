@@ -258,6 +258,8 @@ class TestDialogBridge:
     @staticmethod
     def _fake_manager(monkeypatch: pytest.MonkeyPatch, response: DialogResponse) -> list[Any]:
         seen: list[Any] = []
+        # With auto-confirm on no dialog is shown; these tests are about the dialog.
+        monkeypatch.delenv("TESTERKIT_AUTO_CONFIRM", raising=False)
 
         class Fake:
             async def input(self, message: str, title: str, **kwargs: Any) -> DialogResponse:

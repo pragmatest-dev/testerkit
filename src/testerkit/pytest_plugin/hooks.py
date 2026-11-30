@@ -20,7 +20,7 @@ import os
 import textwrap
 import warnings
 from collections import Counter
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import Token
 from dataclasses import dataclass
@@ -106,8 +106,9 @@ from testerkit.models.test_config import (
     SweepEntry,
     TestEntry,
 )
-from testerkit.prompts import PromptCancelledError, record_answer
+from testerkit.prompts import NO_STAND_IN, PromptCancelledError, auto_confirm_active, record_answer
 from testerkit.prompts import ask as ask_prompt
+from testerkit.prompts.core import TESTERKIT_AUTO_CONFIRM, resolve_stand_in
 from testerkit.pytest_plugin.helpers import (
     STEP_OUTER,
     STEP_PARAMS,
@@ -298,6 +299,9 @@ def pytest_configure(config):
         raise pytest.UsageError(
             "--part was removed; use --uut-part-number <number> (and --uut-revision <rev>)"
         )
+    if config.getoption("auto_confirm", default=False):
+        # The flag is the same switch as the env var and wins over it; site workers inherit it.
+        os.environ[TESTERKIT_AUTO_CONFIRM] = "confirm"
     for marker in (
         "testerkit_params(**kwargs): Give values to the test's own arguments "
         "(a constant per argument); same meaning as a sequence step's `params:`.",
@@ -332,6 +336,10 @@ def pytest_configure(config):
         "each kwarg is `name=PromptConfig-shaped dict`. The `prompt` "
         "fixture resolves them by name (or implicitly when only one is "
         "in scope).",
+        "testerkit_auto_answers(**kwargs): CI stand-in answers for the test's "
+        "prompts, `<prompt name>=<value>` (the code form of a test step's "
+        "`auto_answers:`; the sequence's wins). Used only under --auto-confirm; a "
+        'value may be `{"param": <name>}` from the test\'s own params.',
         "testerkit_mocks([{target: <fixture.attr>, **patch_kwargs}, ...]): "
         "Install mocks for the duration of a test. The payload is a list "
         "of mock dicts; each dict's kwargs (excluding `target`) follow "
@@ -1023,7 +1031,11 @@ def _warn_method_mocks_in_non_dev_phase(items: list[pytest.Item], config: pytest
     declarative path.
     """
     requested_phase = config.getoption("--test-phase") or os.environ.get("TESTERKIT_TEST_PHASE")
-    test_phase = resolve_test_phase(requested_phase, mocks_active=mocks_active(config))
+    test_phase = resolve_test_phase(
+        requested_phase,
+        mocks_active=mocks_active(config),
+        auto_answered=auto_answers_used(items),
+    )
     if test_phase == "development":
         return
 
@@ -1336,6 +1348,16 @@ def pytest_addoption(parser):
         help="Use mock instruments instead of real hardware. "
         "Resolution: this flag > TESTERKIT_MOCK_INSTRUMENTS env var > "
         "testerkit.yaml `mock_instruments:` > false.",
+    )
+    group.addoption(
+        "--auto-confirm",
+        action="store_true",
+        default=False,
+        dest="auto_confirm",
+        help="Do not ask the operator: press Continue on confirms and answer every other "
+        "prompt with its stand-in (`auto_answer:` / `auto_answers:`). Same switch as the "
+        "TESTERKIT_AUTO_CONFIRM env var; the flag wins. A run that uses it is stamped "
+        "test_phase=development.",
     )
     group.addoption(
         "--no-mock-instruments",
@@ -2235,10 +2257,25 @@ def _prompt_step_callable(step: PromptStep, values: Mapping[str, Any]) -> Callab
     """
     config = step.prompt.model_copy(update={"message": step.prompt.message.format(**values)})
 
+    stand_in = NO_STAND_IN
+    if "auto_answer" in step.model_fields_set:
+        stand_in = resolve_stand_in(step.auto_answer, values)
+
     def prompt_step(context: Any) -> None:
-        record_answer(step.name, config, ask_prompt(config), output=True)
+        record_answer(step.name, config, ask_prompt(config, stand_in), output=True)
 
     return prompt_step
+
+
+def auto_answers_used(items: Iterable[pytest.Item]) -> bool:
+    """Whether the run answers a prompt automatically: the switch is on and a prompt is in it.
+
+    The test phase is stamped when the run starts, so this reads the collected items: a
+    prompt step, or a test that declares prompts.
+    """
+    return auto_confirm_active() and any(
+        _STEP_PROMPT in item.stash or any(item.iter_markers("testerkit_prompts")) for item in items
+    )
 
 
 class SequenceStepItem(pytest.Function):
@@ -2959,6 +2996,9 @@ def _apply_step_config(item: SequenceStepItem, effective: Any, stated: set[str])
     if effective.removed_prompts:
         removed = dict.fromkeys(effective.removed_prompts)
         item.add_marker(pytest.mark.testerkit_prompts(**removed))
+    if effective.auto_answers:
+        # Appended after the test's own marker, so the config's stand-ins win.
+        item.add_marker(pytest.mark.testerkit_auto_answers(**effective.auto_answers))
 
 
 def pytest_collect_file(file_path: Path, parent: pytest.Collector) -> SequenceFile | None:

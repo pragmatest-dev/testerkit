@@ -32,8 +32,9 @@ TESTERKIT_AUTO_CONFIRM=1 uv run pytest -v
 ```
 
 The ``TESTERKIT_AUTO_CONFIRM=1`` env var lets the
-operator-prompt demo run without a tty (auto-confirms / picks the
-first choice). Drop it for an interactive bench run.
+operator-prompt demo run without a tty (confirms are pressed
+Continue; the choice prompt is answered by the step's
+``auto_answers`` stand-in). Drop it for an interactive bench run.
 
 ## Why station + catalog + fixture together
 
@@ -103,7 +104,7 @@ fields (sequence step) or ``@pytest.mark.testerkit_prompts`` decorators
 )
 def test_operator_choice_inline(measure, prompt, psu, dmm):
     chosen = prompt("pick_fixture")
-    assert chosen == "bench_01"          # auto-confirm returns first choice
+    assert chosen == "bench_01"          # CI answers with the stand-in below
     psu.set_voltage(5.0)
     measure("v_rail", dmm.measure_dc_voltage())  # no limit → DONE
 ```
@@ -118,7 +119,12 @@ Sequence form (same effect; the ``operator_choice`` step):
         message: "Pick a fixture variant"
         prompt_type: choice
         choices: [bench_01, bench_02]
+    auto_answers: {pick_fixture: bench_01}
 ```
+
+``auto_answers`` is the stand-in CI answers with under
+``--auto-confirm`` (or ``TESTERKIT_AUTO_CONFIRM=1``); an operator is
+asked instead when the switch is off.
 
 Each entry is a ``PromptConfig``: ``message``, optional
 ``prompt_type`` (``confirm`` / ``choice`` / ``input``), ``choices``,

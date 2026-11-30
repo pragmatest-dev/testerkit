@@ -97,6 +97,7 @@ TesterKit adds the flags below.
 | `--operator` | `text` |  | Operator id (badge or login) |
 | `--data-dir` | `text` | *resolved at runtime* | Directory for Parquet results (default: platform data dir) |
 | `--mock-instruments` | `flag` | `False` | Use mock instruments instead of real hardware. Resolution: this flag > TESTERKIT_MOCK_INSTRUMENTS env var > testerkit.yaml `mock_instruments:` > false. |
+| `--auto-confirm` | `flag` | `False` | Do not ask the operator: press Continue on confirms and answer every other prompt with its stand-in (`auto_answer:` / `auto_answers:`). Same switch as the TESTERKIT_AUTO_CONFIRM env var; the flag wins. A run that uses it is stamped test_phase=development. |
 | `--no-mock-instruments` | `flag` (inverse) | `True` | Use real hardware (overrides TESTERKIT_MOCK_INSTRUMENTS env and testerkit.yaml `mock_instruments: true`). |
 | `--fixture` | `text` |  | Fixture ID or YAML path. Bare id looks up ``fixtures/<id>.yaml``; a value with ``/`` or ``.yaml``/``.yml`` is used as an explicit path. When unset, the resolver tries the active profile's ``fixture:`` field, then ``ProjectConfig.default_fixture``, then the single-file fallback in ``fixtures/``. |
 | `--test-phase` | `text` |  | Test phase (development, validation, characterization, production). Defaults to development; a non-development phase is demoted to development on a dirty git tree or under --mock-instruments. |

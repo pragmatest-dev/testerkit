@@ -35,6 +35,7 @@ TESTERKIT_MARKER_NAMES: tuple[str, ...] = (
     "testerkit_connections",
     "testerkit_retry",
     "testerkit_prompts",
+    "testerkit_auto_answers",
 )
 """Names of the TesterKit markers that map 1:1 to ``TestEntry`` fields.
 

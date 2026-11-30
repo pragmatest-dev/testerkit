@@ -47,6 +47,8 @@ async def test_with_input_dialog():
 
     manager = get_dialog_manager()
     run_id = _get_run_id()
+    # Auto-confirm presses Continue only; an input dialog is answered by a preset here.
+    manager.preset_response(value="UUT-001-2024")
 
     response = await manager.input(
         message="Enter the UUT serial number from the label:",
@@ -60,9 +62,7 @@ async def test_with_input_dialog():
         pytest.fail("Operator did not provide input")
 
     serial = response.value
-    # Under TESTERKIT_AUTO_CONFIRM the value is "" (matches _auto_confirm); a
-    # real operator session would return a typed serial.
-    assert serial is not None, "Serial number response missing"
+    assert serial == "UUT-001-2024", "Serial number response missing"
     print(f"Operator entered serial: {serial!r}")
 
 
@@ -73,6 +73,7 @@ async def test_with_choice_dialog():
 
     manager = get_dialog_manager()
     run_id = _get_run_id()
+    manager.preset_response(choice=0)
 
     response = await manager.choose(
         message="Select the test fixture being used:",

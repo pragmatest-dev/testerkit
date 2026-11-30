@@ -6,10 +6,12 @@ is presented:
 1. An explicit handler installed via :func:`set_prompt_handler` (e.g.
    ``testerkit.api.dialogs.register_as_prompt_handler()`` when the UI is
    active — routes prompts through the dialog queue + UI).
-2. ``TESTERKIT_AUTO_CONFIRM`` truthy — non-interactive auto-resolution for
-   CI / smoke runs (shared with the dialog manager's auto-respond).
-3. The default TTY handler — prints to ``stdout`` and reads ``stdin``.
-4. ``PromptUnavailableError`` — no UI, no tty, no auto-confirm.
+2. The default TTY handler — prints to ``stdout`` and reads ``stdin``.
+3. ``PromptUnavailableError`` — no UI, no tty.
+
+``TESTERKIT_AUTO_CONFIRM`` truthy (the ``--auto-confirm`` switch) comes before all of
+these: the operator is not asked; a confirm is pressed Continue and any other prompt
+answers with its stand-in.
 
 Everything in this module is runner-agnostic. Pytest, OpenHTF, and plain
 scripts all bind into the same handler ContextVar.
@@ -19,14 +21,15 @@ from __future__ import annotations
 
 import os
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from contextvars import ContextVar
 from typing import Any
 
+from testerkit.config_errors import ConfigError
 from testerkit.execution._state import get_current_context, get_current_step
 from testerkit.execution.sidecar import resolve_limit
 from testerkit.models.enums import Comparator
-from testerkit.models.test_config import PromptConfig
+from testerkit.models.test_config import ParamRef, PromptConfig, is_param_ref
 from testerkit.verbs import measure, observe, verify
 
 PromptHandler = Callable[[PromptConfig], Any]
@@ -62,8 +65,37 @@ def get_prompt_handler() -> PromptHandler | None:
     return _prompt_handler_var.get()
 
 
-def ask(config: PromptConfig) -> Any:
+class _NoStandIn:
+    """Marks "the step states no stand-in answer" (``None`` is a value a stand-in may hold)."""
+
+    def __repr__(self) -> str:
+        return "NO_STAND_IN"
+
+
+NO_STAND_IN = _NoStandIn()
+
+
+_stand_in_var: ContextVar[Any] = ContextVar("_stand_in_var", default=NO_STAND_IN)
+
+
+def current_stand_in() -> Any:
+    """The stand-in answer of the prompt now being asked (``NO_STAND_IN`` when none)."""
+    return _stand_in_var.get()
+
+
+def auto_confirm_active() -> bool:
+    """Whether the auto-confirm switch is on (``--auto-confirm`` sets the env var)."""
+    return bool(os.environ.get(TESTERKIT_AUTO_CONFIRM))
+
+
+def ask(config: PromptConfig, stand_in: Any = NO_STAND_IN) -> Any:
     """Present a prompt to the operator and return their response.
+
+    With the auto-confirm switch on, the operator is not asked: a confirm is pressed
+    Continue and any other prompt answers with its *stand_in* (no stand-in is a
+    ``ConfigError``). The caller records and judges the answer as it would a real one.
+    An installed handler (the dialog bridge) reads the stand-in with :func:`current_stand_in`
+    and applies the same rule.
 
     Returns:
         - ``confirm``: ``True`` once acknowledged.
@@ -73,10 +105,16 @@ def ask(config: PromptConfig) -> Any:
     """
     handler = _prompt_handler_var.get()
     if handler is not None:
-        return handler(config)
+        token = _stand_in_var.set(stand_in)
+        try:
+            return handler(config)
+        finally:
+            _stand_in_var.reset(token)
 
-    if os.environ.get(TESTERKIT_AUTO_CONFIRM):
-        return _auto_confirm(config)
+    if auto_confirm_active():
+        if os.environ[TESTERKIT_AUTO_CONFIRM].lower() == "cancel":
+            raise PromptCancelledError(f"Prompt {config.message!r} cancelled (auto-confirm).")
+        return auto_answer(config, stand_in)
 
     if sys.stdin.isatty():
         return _tty_handler(config)
@@ -120,13 +158,41 @@ def parse_number(value: str | None) -> float:
         raise ValueError(f"a number prompt needs a number; got {value!r}") from None
 
 
-def _auto_confirm(config: PromptConfig) -> Any:
-    return select_value(
-        config,
-        confirmed=True,
-        choice=0,
-        value="",
-    )
+def resolve_stand_in(value: Any, values: Mapping[str, Any]) -> Any:
+    """A stand-in as configured: a plain value, or ``{param: name}`` from the step's *values*."""
+    if isinstance(value, ParamRef):
+        return values[value.param]
+    if is_param_ref(value):
+        return values[value["param"]]
+    return value
+
+
+def auto_answer(config: PromptConfig, stand_in: Any = NO_STAND_IN) -> Any:
+    """The answer the auto-confirm switch gives: Continue for a confirm, else the stand-in.
+
+    A prompt with no stand-in is a ``ConfigError`` naming the step; a choice stand-in must be
+    one of the ``choices``. The first choice and the empty string are never supplied.
+    """
+    if config.prompt_type == "confirm":
+        return True
+    step = get_current_step()
+    owner = f"step {step.name!r}" if step is not None else "a prompt"
+    if isinstance(stand_in, _NoStandIn):
+        raise ConfigError(
+            field=step.name if step is not None else None,
+            problem=f"{owner}: prompt {config.message!r} has no stand-in answer for auto-confirm",
+            fix="add `auto_answer:` (a prompt step) or `auto_answers: {<prompt name>: <value>}` "
+            "(a test step), or run without --auto-confirm so the operator is asked",
+        )
+    if config.prompt_type == "choice" and stand_in not in (config.choices or []):
+        raise ConfigError(
+            field=step.name if step is not None else None,
+            problem=f"{owner}: the stand-in answer {stand_in!r} is not one of the prompt's choices",
+            fix=f"use one of: {', '.join(config.choices or [])}",
+        )
+    if config.prompt_type == "number":
+        return parse_number(str(stand_in))
+    return str(stand_in) if config.prompt_type == "text" else stand_in
 
 
 def _tty_handler(config: PromptConfig) -> Any:

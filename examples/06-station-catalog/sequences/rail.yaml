@@ -43,6 +43,8 @@ steps:
         message: "Pick a fixture variant"
         prompt_type: choice
         choices: [bench_01, bench_02]
+    # What CI answers under --auto-confirm; an operator is asked instead.
+    auto_answers: {pick_fixture: bench_01}
 
   - name: idle_current
     test: tests/test_rail.py::TestIdle::test_idle_current

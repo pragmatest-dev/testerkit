@@ -14,6 +14,7 @@ from testerkit.api.dialogs.models import (
     ConfirmDialog,
     Dialog,
     DialogResponse,
+    DialogType,
     ImageDialog,
     InputDialog,
 )
@@ -169,17 +170,12 @@ class DialogManager:
         if auto_mode == "cancel":
             return DialogResponse(dialog_id=dialog.id, cancelled=True)
 
-        # Default to confirm mode. ``value=""`` matches
-        # :func:`testerkit.prompts.core._auto_confirm` so input prompts
-        # see the same auto-confirm value whether they go through the
-        # dialog UI bridge or fall through to the bare auto-confirm
-        # chain in ``prompts.ask``.
-        return DialogResponse(
-            dialog_id=dialog.id,
-            confirmed=True,
-            choice=0,  # First choice for choice dialogs
-            value="",  # Empty input — matches prompts._auto_confirm
-        )
+        # Auto-confirm presses Continue on a confirm and nothing else: a choice or input
+        # dialog has no answer to give here (its stand-in is resolved by
+        # :func:`testerkit.prompts.auto_answer` before a dialog is built), so it is shown.
+        if dialog.type != DialogType.CONFIRM:
+            return None
+        return DialogResponse(dialog_id=dialog.id, confirmed=True)
 
     def _emit_dialog_opened(self, dialog: Dialog) -> None:
         """Emit a DialogOpened event if inside a test run.
@@ -566,8 +562,16 @@ def register_as_prompt_handler(server_url: str | None = None) -> None:
 def _dispatch_prompt(config: Any, server_url: str | None) -> Any:
     """Sync bridge that runs an async dialog show and unwraps the response."""
     from testerkit.prompts import PromptCancelledError
-    from testerkit.prompts.core import select_value
+    from testerkit.prompts.core import (
+        auto_answer,
+        auto_confirm_active,
+        current_stand_in,
+        select_value,
+    )
 
+    if auto_confirm_active() and os.environ.get(TESTERKIT_AUTO_CONFIRM, "").lower() != "cancel":
+        # CI: no dialog is shown; a confirm is pressed Continue, anything else gets its stand-in.
+        return auto_answer(config, current_stand_in())
     manager = get_dialog_manager(server_url)
     # A multi-site run asks once per site; the dialog says which site it is for.
     site = get_current_site_name()

@@ -68,7 +68,7 @@ def test_ovp_path(verify, psu, dmm) -> None:
 
 
 def test_operator_choice(measure, prompt, psu, dmm) -> None:
-    """Auto-confirm returns the first choice; the assert proves the prompt fired.
+    """Under auto-confirm the step's stand-in answers; the assert proves the prompt fired.
 
     No limit is configured for this gate — the rail value is recorded as
     DONE via ``measure``. ``verify`` is for judgment-bearing
