@@ -20,6 +20,7 @@ from testerkit.models.test_config import (
     PromptConfig,
     RetryConfig,
     SequenceSweepEntry,
+    is_param_ref,
 )
 
 _NAME_PATTERN = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
@@ -47,8 +48,10 @@ def _reject_old_keys(data: Any, replacements: dict[str, str]) -> None:
 
 
 def _contains_param_ref(value: Any) -> bool:
+    if is_param_ref(value):
+        return True
     if isinstance(value, dict):
-        return "param" in value or any(_contains_param_ref(v) for v in value.values())
+        return any(_contains_param_ref(v) for v in value.values())
     if isinstance(value, list):
         return any(_contains_param_ref(v) for v in value)
     return False

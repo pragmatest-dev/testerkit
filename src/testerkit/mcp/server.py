@@ -446,22 +446,30 @@ def create_mcp_server() -> FastMCP:
     # -------------------------------------------------------------------------
 
     @mcp.tool(name="testerkit_run")
-    def run(test: str, station: str, serial: str, project: str) -> dict[str, Any]:
+    def run(
+        station: str,
+        serial: str,
+        project: str,
+        test: str | None = None,
+        sequence: str | None = None,
+    ) -> dict[str, Any]:
         """Execute tests and return results.
 
-        Runs pytest with the specified test path and waits for completion.
+        Runs pytest and waits for completion. With no test path it runs the project's
+        ``default_sequence``; ``sequence`` names another one (``pytest --sequence``).
         Returns full results including pass/fail status and measurements.
 
         Args:
-            test: Test file or directory (e.g., "tests/test_x.py")
             station: Station ID to run on
             serial: UUT serial number
             project: Project root path (from testerkit action='init' response)
+            test: Test file or directory (e.g., "tests/test_x.py"); optional
+            sequence: Sequence id from ``sequences/<id>.yaml``; optional
 
         Returns:
             Run results with outcome, measurements, and any errors.
         """
-        return run_tool(test, station, serial, project)
+        return run_tool(test, station, serial, project, sequence)
 
     # -------------------------------------------------------------------------
     # Tool 5: testerkit_open

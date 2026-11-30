@@ -138,7 +138,13 @@ from testerkit.pytest_plugin.sweeps import (
     parametrize_calls_for_entry,
     sweep_to_parametrize_args,
 )
-from testerkit.store import load_fixture, load_sequence, load_strict, station_base_chain
+from testerkit.store import (
+    load_fixture,
+    load_sequence,
+    load_strict,
+    read_yaml,
+    station_base_chain,
+)
 
 if TYPE_CHECKING:
     from testerkit.execution.sites import ResolvedSite
@@ -303,7 +309,8 @@ def pytest_configure(config):
         "is seconds between retries; on is an optional list of exception "
         "class names to retry on (default: any exception).",
         "testerkit_limits(**kwargs): Inject limits by measurement name. "
-        "Precedence per measurement name: code < sequence < profile.",
+        "Precedence per measurement name: code < sequence step. A profile's limits do "
+        "not reach a sequence's steps yet.",
         "testerkit_characteristics([<characteristic>, ...]): Bind the test to one "
         "or more part characteristics; provides spec-relative limit "
         "context and auto-derives fixture connections from the "
@@ -363,9 +370,7 @@ def pytest_configure(config):
     instruments_map = station_model.instruments or {}
     set_registered_instrument_roles(frozenset(instruments_map.keys()))
 
-    # Sequences (deleted) used to inject per-test fixture aliases. The
-    # alias machinery and per-test config map are gone with them; setters
-    # remain to clear any stale state from an earlier session.
+    # Clear any per-test alias / config state an earlier session left behind.
     set_test_node_aliases({})
     set_test_node_configs({})
 
@@ -417,6 +422,10 @@ def pytest_report_header(config):
         lines.extend(get_selection_lines())
         if select_sequence(config) is None:
             lines.append(no_sequence_tip(config))
+        elif profile_name:
+            lines.append(
+                "testerkit: the profile's limits and markers do not reach a sequence's steps yet"
+            )
 
     return lines
 
@@ -1090,6 +1099,18 @@ def _cascade_for_item(item: pytest.Item) -> TestEntry:
     return cascade_for(get_active_profile(), cls_name, func_name)
 
 
+def _looks_like_a_sidecar(yaml_path: Path) -> bool:
+    """True when the file is a mapping that uses marker keys (``limits:``, ``tests:``, ...).
+
+    Test data that happens to sit beside a test (``test_parser.yaml``) is not a sidecar.
+    """
+    try:
+        data = read_yaml(yaml_path)
+    except (OSError, ValueError, yaml.YAMLError):
+        return False
+    return isinstance(data, dict) and bool(set(data) & set(TestEntry.model_fields))
+
+
 def _reject_leftover_sidecar(item: pytest.Item, seen: set[Path]) -> None:
     """A ``<test module>.yaml`` beside a collected test module is a usage error.
 
@@ -1103,7 +1124,7 @@ def _reject_leftover_sidecar(item: pytest.Item, seen: set[Path]) -> None:
     if yaml_path in seen:
         return
     seen.add(yaml_path)
-    if yaml_path.exists():
+    if yaml_path.exists() and _looks_like_a_sidecar(yaml_path):
         raise pytest.UsageError(
             str(
                 ConfigError(
@@ -2383,6 +2404,16 @@ def _code_marks(func: Callable[..., Any], home: pytest.Collector) -> list[pytest
     return [*_inherited_marks(home), *getattr(func, "pytestmark", [])]
 
 
+def _with_signature(
+    wrapper: Callable[..., Any], signature: inspect.Signature, **attributes: Any
+) -> Callable[..., Any]:
+    """*wrapper* presenting *signature* to pytest (which reads it to find fixtures)."""
+    attributes["__signature__"] = signature
+    for name, value in attributes.items():
+        setattr(wrapper, name, value)
+    return wrapper
+
+
 def _with_params_applied(func: Callable[..., Any], params: dict[str, Any]) -> Callable[..., Any]:
     """Wrap *func* so *params* are supplied and no longer appear in its signature."""
     if not params:
@@ -2394,9 +2425,9 @@ def _with_params_applied(func: Callable[..., Any], params: dict[str, Any]) -> Ca
     def wrapper(*args: Any, **kwargs: Any) -> Any:
         return func(*args, **kwargs, **params)
 
-    wrapper.__signature__ = signature.replace(parameters=remaining)  # type: ignore[attr-defined]
-    wrapper.testerkit_params_applied = True  # type: ignore[attr-defined]
-    return wrapper
+    return _with_signature(
+        wrapper, signature.replace(parameters=remaining), testerkit_params_applied=True
+    )
 
 
 def _with_roles_applied(func: Callable[..., Any], roles: dict[str, str]) -> Callable[..., Any]:
@@ -2412,7 +2443,12 @@ def _with_roles_applied(func: Callable[..., Any], roles: dict[str, str]) -> Call
     remaining = [p for name, p in signature.parameters.items() if name not in taken]
     added = "instruments" not in signature.parameters
     if added:
-        remaining.append(inspect.Parameter("instruments", inspect.Parameter.KEYWORD_ONLY))
+        # Keyword-only parameters go before ``**kwargs``, if the test has one.
+        at = next(
+            (i for i, p in enumerate(remaining) if p.kind is inspect.Parameter.VAR_KEYWORD),
+            len(remaining),
+        )
+        remaining.insert(at, inspect.Parameter("instruments", inspect.Parameter.KEYWORD_ONLY))
 
     @functools.wraps(func)
     def wrapper(*args: Any, **kwargs: Any) -> Any:
@@ -2421,8 +2457,7 @@ def _with_roles_applied(func: Callable[..., Any], roles: dict[str, str]) -> Call
             kwargs[name] = pool.get(roles[name])
         return func(*args, **kwargs)
 
-    wrapper.__signature__ = signature.replace(parameters=remaining)  # type: ignore[attr-defined]
-    return wrapper
+    return _with_signature(wrapper, signature.replace(parameters=remaining))
 
 
 def _step_callable(
@@ -2448,15 +2483,19 @@ def _step_callable(
     def step(*args: Any, **kwargs: Any) -> Any:
         return applied(*args, **kwargs)
 
-    step.__signature__ = signature.replace(  # type: ignore[attr-defined]
-        parameters=[self_parameter, *signature.parameters.values()]
+    return _with_signature(
+        step,
+        signature.replace(parameters=[self_parameter, *signature.parameters.values()]),
+        __self__=instance,
     )
-    step.__self__ = instance  # type: ignore[attr-defined]
-    return step
 
 
 def _test_uses_role(func: Callable[..., Any], name: str) -> bool:
-    """True when the test takes *name* as an argument or names it as a string in its body."""
+    """True when the test takes *name* as an argument or names it as a string in its body.
+
+    A heuristic: any string constant equal to the name counts (a docstring too), and a test
+    whose source cannot be read is given the benefit of the doubt.
+    """
     if name in inspect.signature(func).parameters:
         return True
     try:
@@ -2548,7 +2587,7 @@ class SequenceFile(pytest.File):
             )
 
         given = command_line_test_paths(config)
-        reason = f"not selected (narrowed by {sequence_narrowing(config)})"
+        reason = f"not selected (narrowed by {sequence_narrowing(config) or 'deselection'})"
         position = 0
         # Vectors with equal values (``repeat``, ``[5, 5]``) get a counter, as pytest does.
         copies = Counter(
@@ -2814,7 +2853,7 @@ class _SequenceNarrowing:
     ) -> None:
         if not self._deselected:
             return
-        reason = f"not selected (narrowed by {sequence_narrowing(config)})"
+        reason = f"not selected (narrowed by {sequence_narrowing(config) or 'deselection'})"
         restored: list[pytest.Item] = []
         for old in self._deselected:
             sequence_file = old.sequence_file
@@ -2858,7 +2897,11 @@ def _install_sequence(config: pytest.Config, path: Path, why: str) -> None:
     add_selection_line(
         "sequence", path.stem, f"{why}, narrowed by {narrowing}" if narrowing else why
     )
-    # Test paths narrow the sequence; they never decide what is collected.
+    # Test paths narrow the sequence; they never decide what is collected, but a path that
+    # does not exist is an error, as in a plain pytest run.
+    for given in command_line_test_paths(config):
+        if not (Path(config.invocation_params.dir) / given.partition("::")[0]).exists():
+            raise pytest.UsageError(f"file or directory not found: {given}")
     config.args = [str(path)]
     config.pluginmanager.register(_SequenceNarrowing(), "testerkit-sequence-narrowing")
     config.pluginmanager.register(_SequenceStepTeardown(), "testerkit-sequence-setup-errors")

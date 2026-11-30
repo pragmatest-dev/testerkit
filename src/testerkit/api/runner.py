@@ -55,8 +55,9 @@ class TestRunner:
         run_info.status = "running"
         req = run_info.request
 
-        # pytest discovers tests in the requested path / node-id list.
-        test_targets = [req.test_path]
+        # pytest discovers tests in the requested path / node-id list. With no path, a run
+        # follows the project's ``default_sequence`` (or ``--sequence``) like the CLI does.
+        test_targets = [req.test_path] if req.test_path else []
 
         # Use uv run to ensure pytest (dev dependency) is available
         cmd = [
@@ -81,6 +82,8 @@ class TestRunner:
             cmd.append(f"--uut-revision={req.uut_revision}")
         if req.test_profile:
             cmd.append(f"--test-profile={req.test_profile}")
+        if req.sequence:
+            cmd.append(f"--sequence={req.sequence}")
 
         # Set up environment for subprocess
         env = os.environ.copy()

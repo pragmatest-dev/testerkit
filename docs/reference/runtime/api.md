@@ -78,7 +78,7 @@ All tools are prefixed `testerkit_`. Each tool's parameter shape and full docstr
 | `testerkit_metrics` | `action`, `part`, `station`, `phase`, `since`, `until`, `period`, `top_n`, `min_samples`, `project`, `lot` | Query manufacturing-test analytics (DuckDB SQL aggregated from parquet rows). |
 | `testerkit_open` | `type`, `id`, `base_url` | Get URL to view/edit an entity in the browser UI. |
 | `testerkit_project` | `action`, `type`, `id`, `path`, `content`, `create`, `scaffold`, `project` | Unified TesterKit operations: init, list, get, save, read. |
-| `testerkit_run` | `test`, `station`, `serial`, `project` | Execute tests and return results. |
+| `testerkit_run` | `station`, `serial`, `project`, `test`, `sequence` | Execute tests and return results. |
 | `testerkit_runs` | `action`, `run_id`, `limit`, `project` | Query the runs table — denormalized run-level summaries. |
 | `testerkit_schema` | `yaml_type` | Get JSON Schema for a TesterKit YAML file type. |
 | `testerkit_sessions` | `project` | List known sessions with metadata. |

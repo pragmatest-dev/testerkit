@@ -120,17 +120,22 @@ def _hostname_match_station(config) -> Path | None:
     return None
 
 
-def _station_files(config) -> list[Path]:
-    """Every station definition file under the project's search roots, each file once."""
+def _kind_files(config, folder: str) -> list[Path]:
+    """Every definition file under the project's search roots' *folder*, each file once."""
     files: list[Path] = []
     seen: set[Path] = set()
     for root in config_search_roots(config):
-        for yaml_path in kind_yaml_files(root / "stations"):
+        for yaml_path in kind_yaml_files(root / folder):
             resolved = yaml_path.resolve()
             if resolved not in seen:
                 seen.add(resolved)
                 files.append(yaml_path)
     return files
+
+
+def _station_files(config) -> list[Path]:
+    """Every station definition file under the project's search roots, each file once."""
+    return _kind_files(config, "stations")
 
 
 _STATION_CHOICE_KEY: pytest.StashKey[tuple[Path, str] | None] = pytest.StashKey()
@@ -240,15 +245,7 @@ def select_part(config) -> tuple[Path, str] | None:
 
 def _part_files(config) -> list[Path]:
     """Every part definition file under the project's search roots, each file once."""
-    files: list[Path] = []
-    seen: set[Path] = set()
-    for root in config_search_roots(config):
-        for yaml_path in kind_yaml_files(root / "parts"):
-            resolved = yaml_path.resolve()
-            if resolved not in seen:
-                seen.add(resolved)
-                files.append(yaml_path)
-    return files
+    return _kind_files(config, "parts")
 
 
 def _choose_part(config) -> tuple[Path, str] | None:
@@ -294,15 +291,7 @@ _SEQUENCE_CHOICE_KEY: pytest.StashKey[tuple[Path, str] | None] = pytest.StashKey
 
 def _sequence_files(config) -> list[Path]:
     """Every sequence file under the project's search roots, each file once."""
-    files: list[Path] = []
-    seen: set[Path] = set()
-    for root in config_search_roots(config):
-        for yaml_path in kind_yaml_files(root / "sequences"):
-            resolved = yaml_path.resolve()
-            if resolved not in seen:
-                seen.add(resolved)
-                files.append(yaml_path)
-    return files
+    return _kind_files(config, "sequences")
 
 
 def sequence_ids(config) -> list[str]:
@@ -342,6 +331,12 @@ def select_sequence(config) -> tuple[Path, str] | None:
 
 def _choose_sequence(config) -> tuple[Path, str] | None:
     sequence_id = config.getoption("--sequence")
+    if sequence_id and config.getoption("--no-sequence"):
+        raise ConfigError(
+            field="--no-sequence",
+            problem="--sequence and --no-sequence cannot be used together",
+            fix="give one of them",
+        )
     if sequence_id:
         return _sequence_file(config, "--sequence", sequence_id), "--sequence"
     if config.getoption("--no-sequence"):

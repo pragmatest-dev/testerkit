@@ -77,7 +77,7 @@ from testerkit.models.part_manifest import PartManifest
 from testerkit.models.project import ProfileConfig, ProfileEntry, ProjectConfig
 from testerkit.models.sequence import SequenceConfig
 from testerkit.models.station import StationDefinition
-from testerkit.models.test_config import FixtureDefinition
+from testerkit.models.test_config import FixtureDefinition, is_param_ref
 from testerkit.utils.generators import GENERATORS, OLD_GENERATOR_FIXES, generate
 from testerkit.utils.paths import (
     _resolve_root,
@@ -2143,7 +2143,7 @@ FILE_LOADERS: dict[str, Callable[[Path], object]] = {
 
 
 def _has_param_ref(args: Mapping[str, Any]) -> bool:
-    return any(isinstance(v, dict) and "param" in v for v in args.values())
+    return any(is_param_ref(v) for v in args.values())
 
 
 def expand_ranges(data: Any, file: Path | None = None, _field: str = "") -> Any:

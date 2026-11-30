@@ -51,6 +51,7 @@ from testerkit.store import (
 from testerkit.store import (
     list_catalog_entries,
     list_parts,
+    list_sequences,
     load_instrument_files,
     load_project_config,
     normalize_and_check_instrument_types,
@@ -1014,6 +1015,11 @@ class ProfileRow(BaseModel):
     extends: str = ""
     facets: str = ""
     tests_count: int = 0
+
+
+def discover_sequences() -> list[str]:
+    """The ids of the project's sequence files, for the launch form's picker."""
+    return sorted(sequence.id for sequence in list_sequences())
 
 
 def discover_profiles(scan: DefinitionScan[ProfileEntry] | None = None) -> list[ProfileRow]:

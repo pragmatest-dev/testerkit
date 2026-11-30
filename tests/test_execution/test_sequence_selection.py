@@ -273,3 +273,50 @@ def test_a_bare_run_has_an_empty_sequence_id(pytester: pytest.Pytester) -> None:
     result.assert_outcomes(passed=1)
     run, _ = read_back(serial, want=1)
     assert run.sequence_id is None
+
+
+def test_a_path_that_does_not_exist_is_an_error_like_pytest(pytester: pytest.Pytester) -> None:
+    write_narrowable(pytester)
+    result = pytester.runpytest_subprocess("--sequence", "buck", "tests/nope.py")
+    assert result.ret != 0
+    assert "file or directory not found: tests/nope.py" in "\n".join(
+        result.outlines + result.errlines
+    )
+
+
+def test_sequence_and_no_sequence_together_is_a_usage_error(pytester: pytest.Pytester) -> None:
+    write_project(pytester, TWO_STEPS)
+    result = pytester.runpytest_subprocess("--sequence", "buck", "--no-sequence")
+    assert result.ret != 0
+    out = "\n".join(result.outlines + result.errlines)
+    assert "--sequence and --no-sequence cannot be used together" in out
+
+
+def test_a_profile_with_a_sequence_warns_once_that_it_does_not_reach_the_steps(
+    pytester: pytest.Pytester,
+) -> None:
+    write_project(pytester, TWO_STEPS)
+    (pytester.path / "testerkit.yaml").write_text("name: demo\n")
+    (pytester.path / "profiles").mkdir()
+    (pytester.path / "profiles" / "tight.yaml").write_text("description: tighter\n")
+    result = pytester.runpytest_subprocess(
+        "--sequence", "buck", "--test-profile=tight", "--collect-only"
+    )
+    lines = [line for line in result.outlines if "do not reach" in line]
+    assert lines == [
+        "testerkit: the profile's limits and markers do not reach a sequence's steps yet"
+    ]
+    bare = pytester.runpytest_subprocess("--test-profile=tight", "--collect-only")
+    assert not [line for line in bare.outlines if "do not reach" in line]
+
+
+def test_a_deselected_step_says_it_was_deselected_not_narrowed_by_none(
+    pytester: pytest.Pytester,
+) -> None:
+    write_project(pytester, TWO_STEPS)
+    result = pytester.runpytest_subprocess(
+        "--sequence", "buck", "--deselect", "sequences/buck.yaml::rail_a", "-rs"
+    )
+    out = "\n".join(result.outlines)
+    assert "not selected (narrowed by deselection)" in out
+    assert "narrowed by None" not in out

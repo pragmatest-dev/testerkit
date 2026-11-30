@@ -70,6 +70,11 @@ class ParamRef(BaseModel):
     param: str
 
 
+def is_param_ref(value: Any) -> bool:
+    """True for exactly ``{param: <name>}``, the reference to a sequence param."""
+    return isinstance(value, dict) and set(value) == {"param"} and isinstance(value["param"], str)
+
+
 class GeneratorCall(BaseModel):
     """A single-key generator mapping ``{<generator name>: {named args}}``, held unexpanded.
 

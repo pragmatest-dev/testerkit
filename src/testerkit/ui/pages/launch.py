@@ -12,6 +12,7 @@ from testerkit.ui.shared.layout import create_layout
 from testerkit.ui.shared.services import (
     discover_parts,
     discover_profiles,
+    discover_sequences,
     discover_stations,
     discover_tests,
     get_compatible_stations_for_part,
@@ -39,6 +40,7 @@ def launch_page(part: str = "", station: str = "", test_profile: str = "", mock:
         all_stations = discover_stations()
         tests = discover_tests()
         profiles = discover_profiles()
+        sequences = discover_sequences()
     except ConfigError as exc:
         # A definition the launch needs did not load: refuse to launch and say why.
         render_definition_error(exc)
@@ -50,6 +52,7 @@ def launch_page(part: str = "", station: str = "", test_profile: str = "", mock:
         "part_id": part,
         "uut_serial": "",
         "test_path": "",
+        "sequence": "",
         "station_id": station,
         "test_profile": test_profile,
         "operator": "",
@@ -133,9 +136,6 @@ def launch_page(part: str = "", station: str = "", test_profile: str = "", mock:
         if not form["uut_serial"] or not form["station_id"]:
             ui.notify("Please fill in required fields", type="warning")
             return
-        if not form["test_path"]:
-            ui.notify("Select a test directory", type="warning")
-            return
 
         chosen = next((p for p in parts if p["id"] == form["part_id"]), None)
         request = LaunchRequest(
@@ -143,7 +143,8 @@ def launch_page(part: str = "", station: str = "", test_profile: str = "", mock:
             uut_revision=(chosen["revision"] or None) if chosen else None,
             uut_serial_number=form["uut_serial"],
             station_id=form["station_id"],
-            test_path=form["test_path"] or "tests",
+            test_path=form["test_path"] or None,
+            sequence=form["sequence"] or None,
             test_profile=form["test_profile"] or None,
             operator=form["operator"] or None,
             mock_instruments=form["mock"],
@@ -179,10 +180,16 @@ def launch_page(part: str = "", station: str = "", test_profile: str = "", mock:
                 # 2. UUT Serial
                 _labeled_input(form, "uut_serial", "UUT Serial Number", "e.g., DPB001-0001")
 
-                # 3. Test path
+                # 3. Sequence and test path (both optional: with neither, the project's
+                # default_sequence runs, as `pytest` does)
                 ui.separator().classes("my-2")
                 with ui.column().classes("gap-1"):
-                    ui.label("Test Path").classes("text-sm font-medium text-slate-700")
+                    ui.label("Sequence (optional)").classes("text-sm font-medium text-slate-700")
+                    ui.select(options={s: s for s in sequences}).bind_value(
+                        form, "sequence"
+                    ).classes("w-full").props("outlined dense clearable")
+                with ui.column().classes("gap-1"):
+                    ui.label("Test Path (optional)").classes("text-sm font-medium text-slate-700")
                     ui.select(
                         options={t["path"]: f"{t['name']} ({t['path']})" for t in tests},
                     ).bind_value(form, "test_path").classes("w-full").props(

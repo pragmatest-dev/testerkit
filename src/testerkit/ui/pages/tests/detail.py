@@ -44,7 +44,7 @@ def test_detail_page(path: str):
             ).props("color=primary")
 
         with ui.row().classes("items-center gap-1 text-sm text-slate-600"):
-            ui.label("What actually runs depends on the active profile. See")
+            ui.label("What actually runs depends on the sequence and the active profile. See")
             ui.link("Profiles", "/profiles").classes("text-blue-600")
             ui.label(".")
 

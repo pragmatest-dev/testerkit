@@ -1102,14 +1102,22 @@ def _match(
 # =============================================================================
 
 
-def run_tool(test: str, station: str, serial: str, project: str | None = None) -> dict[str, Any]:
+def run_tool(
+    test: str | None,
+    station: str,
+    serial: str,
+    project: str | None = None,
+    sequence: str | None = None,
+) -> dict[str, Any]:
     """Execute tests and return results.
 
     Args:
-        test: Test file path relative to project root
+        test: Test file path relative to project root; none runs the project's
+            ``default_sequence`` (or the *sequence*)
         station: Station ID
         serial: UUT serial number
         project: Project root path (required)
+        sequence: Sequence id to run (``--sequence``)
     """
     if not project:
         return {
@@ -1120,7 +1128,10 @@ def run_tool(test: str, station: str, serial: str, project: str | None = None) -
     # Determine test target
     root = get_project_root(project)
     data_dir = _resolve_data_dir(project)
-    if test.endswith(".py") or "/" in test:
+    test_targets: list[str]
+    if test is None:
+        test_targets = []  # the run follows default_sequence or the given sequence
+    elif test.endswith(".py") or "/" in test:
         test_path = root / test
         if not test_path.exists():
             return {"error": f"Test file not found: {test}"}
@@ -1155,6 +1166,8 @@ def run_tool(test: str, station: str, serial: str, project: str | None = None) -
         "--tb=short",
         "--mock-instruments",
     ]
+    if sequence:
+        cmd.append(f"--sequence={sequence}")
 
     started_at = datetime.now(UTC)
 

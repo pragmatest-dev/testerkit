@@ -86,11 +86,10 @@ def init_project(
             "parts",
             "stations",
             "fixtures",
+            *(["sequences"] if starter else []),
             "tests",
             "reports",
         ]
-        if starter:
-            subdirs.insert(3, "sequences")
     for subdir in subdirs:
         dir_path = path / subdir
         if not dir_path.exists():
@@ -506,7 +505,8 @@ def _create_starter_files(path: Path) -> list[str]:
     Returns:
         List of created file paths (relative to project root).
     """
-    from testerkit.store import dump_yaml
+    from testerkit.models.sequence import SequenceConfig, SequenceStep
+    from testerkit.store import dump_yaml, save_sequence
 
     created_files: list[str] = []
 
@@ -618,12 +618,17 @@ def _create_starter_files(path: Path) -> list[str]:
     # Create sequences/example.yaml
     sequence_file = path / "sequences" / "example.yaml"
     if not sequence_file.exists():
-        sequence_content = {
-            "steps": [
-                {"name": "output_voltage", "test": "tests/test_example.py::test_output_voltage"}
-            ]
-        }
-        sequence_file.write_text(dump_yaml(sequence_content))
+        save_sequence(
+            SequenceConfig(
+                id="example",
+                steps=[
+                    SequenceStep(
+                        name="output_voltage", test="tests/test_example.py::test_output_voltage"
+                    )
+                ],
+            ),
+            project_root=path,
+        )
         created_files.append("sequences/example.yaml")
 
     # Create tests/test_example.py

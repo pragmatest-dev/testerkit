@@ -1219,7 +1219,8 @@ Request to launch a test run.
 | `uut_revision` | `str \| None` | `None` |
 | `uut_serial_number` | `str` | *required* |
 | `station_id` | `str` | *required* |
-| `test_path` | `str` | `'tests'` |
+| `test_path` | `str \| None` | `None` |
+| `sequence` | `str \| None` | `None` |
 | `test_profile` | `str \| None` | `None` |
 | `operator` | `str \| None` | `None` |
 | `mock_instruments` | `bool` | `False` |

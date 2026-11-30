@@ -14,7 +14,8 @@ class LaunchRequest(BaseModel):
     uut_revision: str | None = None  # Revision of the UUT; passed as --uut-revision
     uut_serial_number: str
     station_id: str
-    test_path: str = "tests"  # pytest target — directory or node-id list
+    test_path: str | None = None  # pytest target — directory or node-id list; none = no path
+    sequence: str | None = None  # Sequence id; passed as --sequence (none = default_sequence)
     test_profile: str | None = None  # Profile name from testerkit.yaml; passed as --test-profile
     operator: str | None = None
     mock_instruments: bool = False  # Use mock instruments instead of real hardware

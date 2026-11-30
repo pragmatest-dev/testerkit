@@ -41,6 +41,7 @@ from testerkit.models.test_config import (
     SequenceSweepEntry,
     SweepEntry,
     TestEntry,
+    is_param_ref,
 )
 from testerkit.store import merge_definition
 from testerkit.utils.generators import generate
@@ -198,12 +199,11 @@ def _walk_refs(value: Any) -> Iterator[str]:
         yield from _walk_refs(value.args)
     elif isinstance(value, (SweepEntry, SequenceSweepEntry)):
         yield from _walk_refs(value.root)
+    elif is_param_ref(value):
+        yield value["param"]
     elif isinstance(value, dict):
-        if set(value) == {"param"} and isinstance(value["param"], str):
-            yield value["param"]
-        else:
-            for item in value.values():
-                yield from _walk_refs(item)
+        for item in value.values():
+            yield from _walk_refs(item)
     elif isinstance(value, list):
         for item in value:
             yield from _walk_refs(item)
@@ -477,9 +477,9 @@ def _resolve(value: Any, defaults: Mapping[str, Any]) -> Any:
         return defaults[value.param]
     if isinstance(value, GeneratorCall):
         return generate(value.name, _resolve(value.args, defaults))
+    if is_param_ref(value):
+        return defaults[value["param"]]
     if isinstance(value, dict):
-        if set(value) == {"param"} and isinstance(value["param"], str):
-            return defaults[value["param"]]
         return {k: _resolve(v, defaults) for k, v in value.items()}
     if isinstance(value, list):
         return [_resolve(v, defaults) for v in value]

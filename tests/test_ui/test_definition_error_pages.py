@@ -163,3 +163,19 @@ def test_match_route_is_422_problem_json(broken_project: Path) -> None:
     assert response.status_code == 422
     assert response.headers["content-type"].startswith("application/problem+json")
     assert response.json()["type"] == "definition-not-loaded"
+
+
+async def test_launch_page_offers_the_sequences_and_needs_no_test_path(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "sequences").mkdir()
+    (tmp_path / "sequences" / "buck.yaml").write_text(
+        "steps:\n  - {name: rail, test: tests/test_rail.py::test_rail}\n"
+    )
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(dashboard, "get_recent_runs", lambda _limit: [])
+    main = Path(__file__).parent / "definition_error_pages_main.py"
+    async with user_simulation(main_file=main) as user:
+        await user.open("/launch")
+        await user.should_see("Sequence (optional)", retries=50)
+        await user.should_see("Test Path (optional)")
