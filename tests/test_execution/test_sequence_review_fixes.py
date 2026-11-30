@@ -9,6 +9,7 @@ from uuid import uuid4
 import pytest
 from click.testing import CliRunner
 
+from testerkit.analysis.steps_query import StepsQuery
 from testerkit.api.dialogs import manager as dialog_manager
 from testerkit.api.dialogs.manager import DialogManager
 from testerkit.api.dialogs.models import DialogResponse
@@ -16,7 +17,7 @@ from testerkit.cli.validate import validate
 from testerkit.models.sequence import SequenceConfig
 from testerkit.models.test_config import PromptConfig
 from testerkit.prompts import ask, set_prompt_handler
-from tests.test_execution.test_sequence_calls import LIMIT, STOPPING, outcomes, run_all
+from tests.test_execution.test_sequence_calls import BUCK, LIMIT, STOPPING, outcomes, run_all
 from tests.test_execution.test_sequence_calls import write as write_calls
 from tests.test_execution.test_sequence_prompts import LUX, asked, powered, write
 from tests.test_execution.test_sequence_run import run_sequence, write_project
@@ -210,6 +211,31 @@ class TestValidateCoversPromptAndCallSteps:
         monkeypatch.chdir(pytester.path)
         out = CliRunner().invoke(validate, ["sequences/buck.yaml"]).output
         assert "nope" in out and "OK" not in out
+
+
+class TestTheCallsGroupRowSitsAtItsLevel:
+    """D4: a call's group row has its own position at its level; the tree nests its steps."""
+
+    def test_the_tree_shows_the_called_steps_under_the_group(
+        self, pytester: pytest.Pytester
+    ) -> None:
+        write_calls(pytester, BUCK)
+        _, run, rows, _ = run_all(pytester, "--sequence", "buck", want=5)
+        assert run.run_id is not None
+        by_path = {r.step_path: r for r in rows if r.step_path in {"lid", "rail", "temp_points"}}
+        # Each step at the top level has its own index, in file order.
+        top = [by_path[name].step_index or 0 for name in ("lid", "rail", "temp_points")]
+        assert top == sorted(set(top))
+        with StepsQuery() as steps:
+            roots = steps.tree_for_run(run.run_id)
+        assert [node.step.step_path for node in roots] == [
+            "lid",
+            "chamber_actual",
+            "rail",
+            "temp_points",
+        ]
+        group = roots[-1]
+        assert [child.step.step_path for child in group.children] == ["temp_points/rail"] * 3
 
 
 class TestSchemaAcceptsTheOneLinePrompt:

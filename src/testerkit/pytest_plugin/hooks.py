@@ -961,6 +961,8 @@ def _enclosing_name(item: pytest.Item) -> str | None:
 # The item's position in the collected-items manifest. Vectors and passes of one sequence
 # step share ``step_path`` and ``step_target``, so the position is what tells them apart.
 _MANIFEST_INDEX: pytest.StashKey[int] = pytest.StashKey()
+# The position of each call's group row at the level it sits at, by the call's path.
+_GROUP_STEP_INDEX: pytest.StashKey[dict[str, int]] = pytest.StashKey()
 
 
 def _item_step_target(item: pytest.Item) -> str:
@@ -994,10 +996,24 @@ def _build_collected_items(items: list[pytest.Item]) -> list[CollectedItem]:
     """
     keys: list[StepKey] = []
     func_names: list[str] = []
+    # ``None``: a call's placeholder. A call's group row takes a position at the level it
+    # sits at, in the order the call is reached: a placeholder key at that level stands for
+    # it, and its index is taken out again.
+    owners: list[pytest.Item | None] = []
+    reserved: set[str] = set()
     for item in items:
+        groups = item.stash.get(_STEP_GROUPS, [])
+        for position, ref in enumerate(groups):
+            if ref.group.kind == "call" and ref.group.path not in reserved:
+                reserved.add(ref.group.path)
+                parent = groups[position - 1].group.path if position else ""
+                keys.append(("", parent, f"call:{ref.group.path}"))
+                func_names.append("")
+                owners.append(None)
         parts = item.nodeid.rsplit("::", 1)
         func_name = parts[-1] if len(parts) > 1 else item.name
         func_names.append(func_name)
+        owners.append(item)
         func = getattr(item, "function", None)
         container = _container_of(item)
         mod = getattr(item, "module", None)
@@ -1010,12 +1026,19 @@ def _build_collected_items(items: list[pytest.Item]) -> list[CollectedItem]:
             )
         )
 
-    indices = assign_indices(keys)
+    group_rows: dict[str, int] = {}
+    placed: list[tuple[pytest.Item, str, tuple[int, int, int]]] = []
+    for owner, key, func_name, triple in zip(
+        owners, keys, func_names, assign_indices(keys), strict=True
+    ):
+        if owner is None:
+            group_rows[key[2].removeprefix("call:")] = triple[0]
+        else:
+            placed.append((owner, func_name, triple))
 
     collected: list[CollectedItem] = []
-    for item, func_name, (step_idx, vec_idx, planned) in zip(
-        items, func_names, indices, strict=True
-    ):
+    for item, func_name, (step_idx, vec_idx, planned) in placed:
+        item.stash[_GROUP_STEP_INDEX] = group_rows
         # step_path mirrors what ``logger.start_step`` records for the
         # executed StepStarted — ``ClassName/function_name`` for class-
         # nested methods, plain ``function_name`` for module-level.
@@ -1731,6 +1754,9 @@ def _ensure_class_container(logger_inst: Any, item: pytest.Item) -> None:
             class_name=stack[-1]["name"] if stack else container_name,
             step_type="sequence",
             step_target=container_target,
+            step_index=(
+                item.stash.get(_GROUP_STEP_INDEX, {}).get(group.path) if group is not None else None
+            ),
             step_retry=container_retry,
             step_path=group.path if group is not None else None,
         )

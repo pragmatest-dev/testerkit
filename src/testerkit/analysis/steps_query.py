@@ -248,7 +248,7 @@ class StepsQuery:
             -- Logical-step grain: no vector dimension to order on (a step's own
             -- vector_index is NULL). Its condition points are ordered in
             -- list_vectors_for_run, which adds vector_outer_index, vector_index.
-            ORDER BY s.step_index, s.step_retry
+            ORDER BY s.step_index, s.step_retry, s.vector_outer_index
         """)
 
     def list_vectors_for_run(
@@ -401,6 +401,7 @@ class StepsQuery:
         parent_anchor: dict[str, StepNode] = {}
         node_by_key: dict[tuple[str, int, int | None], StepNode] = {}
         roots: list[StepNode] = []
+        nodes: list[tuple[str, StepNode]] = []
         for row in self.list_for_run(run_id):
             path = row.step_path or row.step_name or ""
             key = (path, row.step_retry or 0, row.vector_outer_index)
@@ -410,16 +411,16 @@ class StepsQuery:
             # execution (rerun / sweep variant) keeps its own node, so reruns
             # are never overwritten and lost.
             parent_anchor.setdefault(path, node)
-            if "/" not in path:
-                roots.append(node)
-                continue
-            parent_path = path.rsplit("/", 1)[0]
-            parent = parent_anchor.get(parent_path)
+            nodes.append((path, node))
+        # A step's ``step_index`` counts at its own level, so a group's steps can sort
+        # ahead of the group's own row: attach once every row has its node.
+        for path, node in nodes:
+            parent = parent_anchor.get(path.rsplit("/", 1)[0]) if "/" in path else None
             if parent is not None:
                 parent.children.append(node)
             else:
-                # Orphan — parent path didn't appear before child.
-                # Treat as a root so it isn't lost.
+                # A top-level step, or an orphan whose parent path never appeared: a root,
+                # so it isn't lost.
                 roots.append(node)
         # Nest condition points under their step node, matched on the full
         # step-execution key (a vector's ``vector_outer_index`` routes it to
