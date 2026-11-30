@@ -2170,7 +2170,19 @@ class SequenceStepItem(pytest.Function):
     """One step of a sequence file, collected as its own item named after the step.
 
     Two steps that run the same test are two items, so they record as two steps.
+
+    A step whose test sits in a file is a child of that file's module node (so the module's
+    and its conftests' fixtures reach it), but its node id stays ``sequences/x.yaml::step``:
+    ``sequence_file`` is the sequence's own node.
     """
+
+    sequence_file: pytest.File | None = None
+
+    @property
+    def nodeid(self) -> str:
+        if self.sequence_file is None:
+            return super().nodeid
+        return f"{self.sequence_file.nodeid}::{self.name}"
 
 
 def _not_selected_step(reason: str) -> Callable[[], None]:
@@ -2182,24 +2194,89 @@ def _not_selected_step(reason: str) -> Callable[[], None]:
     return step
 
 
+class _FixtureModule(pytest.Module):
+    """A test file's module node that collects no tests: it only registers the file's fixtures.
+
+    The sequence's steps are its children, so pytest matches the module's own fixtures to them.
+    Its name is empty so ``-k`` matches a step by its own name only, as for a sequence step
+    without a module.
+    """
+
+    def istestfunction(self, obj: object, name: str) -> bool:
+        return False
+
+    def istestclass(self, obj: object, name: str) -> bool:
+        return False
+
+
+def _step_module(
+    sequence_file: pytest.File, file: Path, nodes: dict[Path, pytest.Collector]
+) -> pytest.Module:
+    """The module node of *file*, under its real directory chain from the project root.
+
+    pytest matches a fixture to a test when the fixture's defining node (the module, or the
+    directory of its ``conftest.py``) is among the test's parents, so the chain makes
+    ``tests/conftest.py`` reach a step the same as it reaches a test in that folder.
+    """
+    existing = nodes.get(file)
+    if existing is not None:
+        assert isinstance(existing, pytest.Module)
+        return existing
+    session = sequence_file.session
+    parent: pytest.Collector = session
+    directory = sequence_file.config.rootpath
+    try:
+        parts = file.parent.relative_to(directory).parts
+    except ValueError:
+        # Outside the project root there is no chain to build: only the module's own fixtures.
+        parts = ()
+        parent = sequence_file
+    for part in parts:
+        directory = directory / part
+        # Loads the directory's conftest.py (registering its fixtures) if not loaded yet.
+        session.gethookproxy(directory)
+        node = nodes.get(directory)
+        if node is None:
+            node = pytest.Dir.from_parent(parent, path=directory)
+            node.name = ""  # the node id (from the path) is unchanged; ``-k`` sees no name
+            nodes[directory] = node
+        parent = node
+    module = _FixtureModule.from_parent(parent, path=file)
+    module.name = ""
+    # Registers the module's fixtures (and its setup_module / setup_function hooks); it
+    # collects no tests, so nothing else happens.
+    list(module.collect())
+    nodes[file] = module
+    return module
+
+
 def _resolve_step_test(
-    parent: pytest.Collector, config: pytest.Config, ref: str
-) -> tuple[Callable[..., Any], Path]:
-    """Resolve ``path/to/file.py::name`` or ``package.module::name`` to the function and file."""
+    sequence_file: pytest.File,
+    config: pytest.Config,
+    ref: str,
+    nodes: dict[Path, pytest.Collector],
+) -> tuple[Callable[..., Any], Path, pytest.Collector]:
+    """Resolve ``path/to/file.py::name`` or ``package.module::name``.
+
+    Returns the function, its file and the node its step items hang under: the file's module
+    node for a path reference, the sequence file for a dotted one (no module fixtures).
+    """
     target, _, name = ref.partition("::")
+    home: pytest.Collector = sequence_file
     if "/" in target or target.endswith(".py"):
         file = (config.rootpath / target).resolve()
         if not file.is_file():
             raise LookupError(f"no file {target}")
         # Importing through a pytest Module keeps assertion rewriting and conftest handling.
-        module = pytest.Module.from_parent(parent, path=file).obj
+        home = _step_module(sequence_file, file, nodes)
+        module = home.obj
     else:
         module = importlib.import_module(target)
     func = getattr(module, name, None)
     module_file = getattr(module, "__file__", None)
     if not name or not callable(func) or module_file is None:
         raise LookupError(f"{target} has no function {name!r}")
-    return func, Path(module_file).resolve()
+    return func, Path(module_file).resolve(), home
 
 
 def _step_selected_by_paths(
@@ -2310,10 +2387,11 @@ class SequenceFile(pytest.File):
         try:
             sequence = load_strict(load_sequence, self.path)
             check_declared_params(sequence, self.path)
-            tests: list[tuple[Any, Callable[..., Any], Path]] = []
+            tests: list[tuple[Any, Callable[..., Any], Path, pytest.Collector]] = []
+            nodes: dict[Path, pytest.Collector] = {}
             for step in sequence.steps:
                 try:
-                    func, module_file = _resolve_step_test(self, config, step.test)
+                    func, module_file, home = _resolve_step_test(self, config, step.test, nodes)
                 except (LookupError, ImportError) as exc:
                     raise ConfigError(
                         file=self.path,
@@ -2323,14 +2401,14 @@ class SequenceFile(pytest.File):
                         ),
                         fix="use `path/to/file.py::function` or `package.module::function`",
                     ) from exc
-                tests.append((step, func, module_file))
+                tests.append((step, func, module_file, home))
             # The sequence's own sweeps loop the whole sequence, outermost: one pass per row.
             passes = sequence_passes(sequence, self.path)
             for pass_row in passes:
-                for step, func, module_file in tests:
+                for step, func, module_file, home in tests:
                     plan.append(
                         self._plan(
-                            sequence, step, func, module_file, pass_row, bool(sequence.sweeps)
+                            sequence, step, func, module_file, home, pass_row, bool(sequence.sweeps)
                         )
                     )
         except ConfigError as exc:
@@ -2352,7 +2430,7 @@ class SequenceFile(pytest.File):
             )
             # A step that takes `vectors` walks its rows itself: one item for all of them.
             if planned.walks_vectors:
-                self.stash.setdefault(VECTORS_MATRIX_KEY, {})[step.name] = [
+                planned.home.stash.setdefault(VECTORS_MATRIX_KEY, {})[step.name] = [
                     Vector(**row, _index=i) for i, row in enumerate(planned.rows)
                 ]
                 item_rows: list[dict[str, Any]] = [{}]
@@ -2365,13 +2443,14 @@ class SequenceFile(pytest.File):
                     name = step.name
                 if selected:
                     item = SequenceStepItem.from_parent(
-                        self,
+                        planned.home,
                         name=name,
                         originalname=step.name,
                         callobj=_with_roles_applied(
                             _with_params_applied(func, {**planned.params, **row}), planned.roles
                         ),
                     )
+                    item.sequence_file = self
                     item.stash[_STEP_PARAMS] = planned.params
                     item.stash[_STEP_ROLES] = planned.roles
                     item.stash[_STEP_ROLE_ARGS] = [
@@ -2389,6 +2468,7 @@ class SequenceFile(pytest.File):
                         originalname=step.name,
                         callobj=_not_selected_step(reason),
                     )
+                    item.sequence_file = self
                 _stamp_step_item(
                     item,
                     position=position,
@@ -2406,6 +2486,7 @@ class SequenceFile(pytest.File):
         step: Any,
         func: Callable[..., Any],
         module_file: Path,
+        home: pytest.Collector,
         pass_row: dict[str, Any],
         looped: bool,
     ) -> _PlannedItem:
@@ -2454,6 +2535,7 @@ class SequenceFile(pytest.File):
             step=step,
             func=func,
             module_file=module_file,
+            home=home,
             params=params,
             effective=effective,
             rows=rows,
@@ -2478,6 +2560,8 @@ class _PlannedItem:
     looped: bool
     walks_vectors: bool
     roles: dict[str, str]
+    # The node the step's items hang under: the test file's module node.
+    home: pytest.Collector
 
 
 def _stamp_step_item(
@@ -2561,7 +2645,7 @@ class _SequenceNarrowing:
         reason = f"not selected (narrowed by {sequence_narrowing(config)})"
         restored: list[pytest.Item] = []
         for old in self._deselected:
-            sequence_file = old.getparent(SequenceFile)
+            sequence_file = old.sequence_file
             assert sequence_file is not None
             new = SequenceStepItem.from_parent(
                 sequence_file,
@@ -2569,6 +2653,7 @@ class _SequenceNarrowing:
                 originalname=old.originalname,
                 callobj=_not_selected_step(reason),
             )
+            new.sequence_file = sequence_file
             _stamp_step_item(
                 new,
                 position=old.stash[_STEP_POSITION],
