@@ -74,6 +74,18 @@ from testerkit.data.backends._row_helpers import (
 _UNSET: Any = object()
 
 
+def mark_judged(step_id: str) -> None:
+    """Flag the step as judged, so a clean exit lands as PASSED rather than DONE.
+
+    A no-op outside pytest, where the flag is unused.
+    """
+    try:
+        from testerkit.pytest_plugin.hooks import mark_step_judgment_intent
+    except ImportError:
+        return
+    mark_step_judgment_intent(step_id)
+
+
 def instrument_info_fields(rec: InstrumentRecord) -> dict[str, Any]:
     """Return ``{manufacturer, model, serial_number, firmware}`` from a record.
 
@@ -933,12 +945,7 @@ class RunScope:
         # rather than DONE. (See pytest_plugin.hooks.pytest_assertion_pass
         # for the assert-side counterpart.)
         if measurement.limit_low is not None or measurement.limit_high is not None:
-            try:
-                from testerkit.pytest_plugin.hooks import mark_step_judgment_intent
-
-                mark_step_judgment_intent(str(step.id))
-            except ImportError:
-                pass  # non-pytest path; flag is unused
+            mark_judged(str(step.id))
 
         # Emit event if event log is wired. Inputs are resolved from the LIVE
         # context the test code holds at this point — the flattened param chain

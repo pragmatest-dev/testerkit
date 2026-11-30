@@ -190,6 +190,48 @@ class TestTheBridge:
             ask(PromptConfig(message="m", prompt_type="text"))
 
 
+CLEAN_GIT = textwrap.dedent(
+    """
+    from testerkit.execution import _git
+
+    _git.is_git_clean = lambda cwd=None: True
+    """
+)
+
+
+class TestDevelopmentStampOfARun:
+    """A real run: the stamp on the run row follows the switch (git is patched clean)."""
+
+    PROMPT = '  - {name: lid, prompt: "Close the lid"}'
+
+    def phase(self, pytester: pytest.Pytester, *flags: str) -> str | None:
+        write(pytester, self.PROMPT)
+        (pytester.path / "conftest.py").write_text(CLEAN_GIT)
+        _, run, _ = run_sequence(
+            pytester, "--sequence", "buck", "--test-phase=production", *flags, want=1
+        )
+        return run.test_phase
+
+    def test_the_switch_stamps_development(
+        self, pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.delenv("TESTERKIT_AUTO_CONFIRM", raising=False)
+        assert self.phase(pytester, "--auto-confirm") == "development"
+
+    def test_without_it_the_requested_phase_stands(
+        self, pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.delenv("TESTERKIT_AUTO_CONFIRM", raising=False)
+        write(pytester, self.PROMPT)
+        (pytester.path / "conftest.py").write_text(
+            CLEAN_GIT
+            + "from testerkit.prompts import set_prompt_handler\n"
+            + "set_prompt_handler(lambda config: True)\n"
+        )
+        _, run, _ = run_sequence(pytester, "--sequence", "buck", "--test-phase=production", want=1)
+        assert run.test_phase == "production"
+
+
 class TestDevelopmentStamp:
     def test_a_run_with_automatic_answers_is_development(
         self, monkeypatch: pytest.MonkeyPatch

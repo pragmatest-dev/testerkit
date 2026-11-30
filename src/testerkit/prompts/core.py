@@ -27,6 +27,8 @@ from typing import Any
 
 from testerkit.config_errors import ConfigError
 from testerkit.execution._state import get_current_context, get_current_step
+from testerkit.execution.run_scope import mark_judged
+from testerkit.execution.sequence import _resolve as resolve_refs
 from testerkit.execution.sidecar import resolve_limit
 from testerkit.models.bounds import COMPARATOR_CHECKS
 from testerkit.models.test_config import ParamRef, PromptConfig, is_param_ref
@@ -183,7 +185,7 @@ def resolve_stand_in(value: Any, values: Mapping[str, Any]) -> Any:
             problem=f"a stand-in answer takes `{{param: {name}}}`, which is not a param here",
             fix=f"use one of: {', '.join(sorted(values)) or 'none declared'}",
         )
-    return values[name]
+    return resolve_refs(value, values)
 
 
 def auto_answer(config: PromptConfig, stand_in: Any = NO_STAND_IN) -> Any:
@@ -270,18 +272,9 @@ def record_answer(name: str, config: PromptConfig, answer: Any, *, output: bool)
         return
     step = get_current_step()
     if step is not None:
-        _mark_judged(str(step.id))
+        mark_judged(str(step.id))
     if not COMPARATOR_CHECKS[limit.comparator.value](limit, answer):
         raise AssertionError(
             f"{name}: answer {answer!r} is not as required ({limit.comparator.value} "
             f"{limit.nominal!r})"
         )
-
-
-def _mark_judged(step_id: str) -> None:
-    """Flag the step as judged, so a clean exit lands as PASSED rather than DONE."""
-    try:
-        from testerkit.pytest_plugin.hooks import mark_step_judgment_intent
-    except ImportError:
-        return  # non-pytest path; no flag to set
-    mark_step_judgment_intent(step_id)
