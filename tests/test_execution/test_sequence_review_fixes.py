@@ -133,6 +133,23 @@ class TestStandInsCheckedAtLoad:
         result = pytester.runpytest_subprocess("--sequence", "buck", "--collect-only", "-q")
         assert result.ret == 0
 
+    def test_a_test_steps_stand_in_takes_only_its_own_params(
+        self, pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        write_project(
+            pytester,
+            "params: {expected: 'from-seq'}\n"
+            + TestStandInPrecedence.STEP.replace(
+                "    prompts:", "    auto_answers: {q: {param: expected}}\n    prompts:"
+            ),
+            test_src=TestStandInPrecedence.TEST_SRC.replace("q='from-function'", "q='x'"),
+        )
+        monkeypatch.chdir(pytester.path)
+        out = CliRunner().invoke(validate, ["sequences/buck.yaml"]).output
+        assert "expected" in out and "OK" not in out
+        text = error_text(pytester, "--sequence", "buck", "--collect-only", "-q")
+        assert "expected" in text and "steps.asks" in text
+
     def test_an_unknown_param_is_a_load_error(self, pytester: pytest.Pytester) -> None:
         write_calls(
             pytester,

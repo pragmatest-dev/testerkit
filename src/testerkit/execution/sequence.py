@@ -271,7 +271,8 @@ def _stand_in_refs(step: Step) -> Iterator[str]:
 def check_declared_params(sequence: SequenceConfig, file: Path) -> None:
     """A sequence's own sweeps and its steps may reference only names it declares.
 
-    A step's stand-in answers may also take the step's own params and sweep keys.
+    A prompt step's stand-in answers may also take the step's own params and sweep keys; a test
+    step's take only those.
     """
     declared = sorted(sequence.params)
     layers: list[tuple[str, Iterator[str], set[str]]] = [
@@ -281,7 +282,22 @@ def check_declared_params(sequence: SequenceConfig, file: Path) -> None:
     for step in sequence.steps:
         layers.append((f"steps.{step.name}", _step_refs(step), set()))
         own = {*step.params, *(key for layer in step.sweeps for key in layer.root)}
-        layers.append((f"steps.{step.name}.auto_answer", _stand_in_refs(step), own))
+        if isinstance(step, PromptStep):
+            layers.append((f"steps.{step.name}.auto_answer", _stand_in_refs(step), own))
+            continue
+        # A test step's stand-in reads only the step's own params and sweep keys.
+        for name in _stand_in_refs(step):
+            if name not in own:
+                listed = ", ".join(sorted(own)) if own else "none"
+                raise ConfigError(
+                    file=file,
+                    field=f"steps.{step.name}.auto_answers",
+                    problem=f"`{{param: {name}}}` is not a param of step {step.name!r}",
+                    fix=(
+                        f"a test step's stand-in reads the step's own `params:` and sweeps "
+                        f"({listed}); pass it on with `params: {{{name}: {{param: {name}}}}}`"
+                    ),
+                )
     for where, refs, own in layers:
         for name in refs:
             if name not in sequence.params and name not in own:
