@@ -183,21 +183,20 @@ def escalate_outcome(
     return current if cur_sev >= inc_sev else incoming
 
 
-def _vector_identity(step: TestStep) -> tuple[tuple[str, str], ...]:
-    """The condition values a step ran at: what tells the vectors of one sequence step apart.
+def _vector_identity(step: TestStep) -> int | None:
+    """The index of the vector a step ran: what tells the vectors of one sequence step apart.
 
-    Vectors and passes of one sequence step share ``step_path`` and ``step_target``, so
-    their conditions are what separates them; a retry runs at the same conditions.
+    Vectors of one sequence step share ``step_path`` and ``step_target``, so the vector's
+    index (never its condition values, which can repeat) separates them; a retry runs the
+    same vector, so it has the same index.
     """
-    if not step.vectors:
-        return ()
-    return tuple(sorted((name, repr(value)) for name, value in step.vectors[0].params.items()))
+    return step.vectors[0].index if step.vectors else None
 
 
 def retry_aware_rollup(steps: Iterable[TestStep]) -> Outcome | None:
     """Roll up step outcomes for a parent container (class step / run).
 
-    Groups steps by ``(step_path, step_target)`` and the conditions they ran at, so
+    Groups steps by ``(step_path, step_target)`` and the vector they ran, so
     multiple attempts of the same step (``testerkit_retry`` / ``pytest-rerunfailures``)
     collapse to a single contribution. The LAST attempt's outcome wins per group — matching
     pytest-rerunfailures' final-attempt-is-the-outcome semantics and

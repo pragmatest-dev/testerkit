@@ -18,6 +18,7 @@ import inspect
 import os
 import textwrap
 import warnings
+from collections import Counter
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from contextvars import Token
@@ -1508,12 +1509,14 @@ def _ensure_class_container(logger_inst: Any, item: pytest.Item) -> None:
     container = _container_of(item)
     identity = container[0] if container is not None else None
     outer_values = _outer_values_for(item) if container is not None else ()
+    pass_index = item.stash.get(_STEP_PASS, None) if isinstance(item, SequenceStepItem) else None
     open_state: dict[str, Any] | None = getattr(logger_inst, _OPEN_CLASS_ATTR, None)
 
     if (
         open_state is not None
         and open_state["container"] is identity
         and open_state["outer_values"] == outer_values
+        and open_state.get("pass_index") == pass_index
     ):
         return  # same class iteration — still inside; nothing to do
 
@@ -1589,6 +1592,7 @@ def _ensure_class_container(logger_inst: Any, item: pytest.Item) -> None:
             {
                 "container": identity,
                 "outer_values": outer_values,
+                "pass_index": pass_index,
                 "vector_index": vi,
                 "first_step_index": first_step_index,
                 "vector": c_vec,
@@ -2165,6 +2169,8 @@ _STEP_ROLES: pytest.StashKey[dict[str, str]] = pytest.StashKey()
 _STEP_ROLE_ARGS: pytest.StashKey[list[str]] = pytest.StashKey()
 # The sequence file node, set on every step of a sequence whose own ``sweeps`` loop it.
 _STEP_LOOPED: pytest.StashKey[pytest.File] = pytest.StashKey()
+# Which pass of its sequence's loop the step runs in (equal loop values are still separate passes).
+_STEP_PASS: pytest.StashKey[int] = pytest.StashKey()
 
 
 class SequenceStepItem(pytest.Function):
@@ -2184,6 +2190,13 @@ class SequenceStepItem(pytest.Function):
         if self.sequence_file is None:
             return super().nodeid
         return f"{self.sequence_file.nodeid}::{self.name}"
+
+
+def _item_name(step_name: str, ident: dict[str, Any]) -> str:
+    """``step[k=v-k=v]`` for a step at some vector, the bare step name for one with none."""
+    if not ident:
+        return step_name
+    return f"{step_name}[{'-'.join(f'{k}={v}' for k, v in ident.items())}]"
 
 
 def _not_selected_step(reason: str) -> Callable[[], None]:
@@ -2405,11 +2418,18 @@ class SequenceFile(pytest.File):
                 tests.append((step, func, module_file, home))
             # The sequence's own sweeps loop the whole sequence, outermost: one pass per row.
             passes = sequence_passes(sequence, self.path)
-            for pass_row in passes:
+            for pass_index, pass_row in enumerate(passes):
                 for step, func, module_file, home in tests:
                     plan.append(
                         self._plan(
-                            sequence, step, func, module_file, home, pass_row, bool(sequence.sweeps)
+                            sequence,
+                            step,
+                            func,
+                            module_file,
+                            home,
+                            pass_row,
+                            pass_index,
+                            bool(sequence.sweeps),
                         )
                     )
         except ConfigError as exc:
@@ -2424,6 +2444,13 @@ class SequenceFile(pytest.File):
         given = command_line_test_paths(config)
         reason = f"not selected (narrowed by {sequence_narrowing(config)})"
         position = 0
+        # Vectors with equal values (``repeat``, ``[5, 5]``) get a counter, as pytest does.
+        copies = Counter(
+            _item_name(p.step.name, {**p.pass_row, **row})
+            for p in plan
+            for row in ([{}] if p.walks_vectors else p.rows)
+        )
+        seen: Counter[str] = Counter()
         for planned in plan:
             step, func = planned.step, planned.func
             selected = not given or _step_selected_by_paths(
@@ -2439,9 +2466,11 @@ class SequenceFile(pytest.File):
                 item_rows = planned.rows
             for row in item_rows:
                 ident = {**planned.pass_row, **row}
-                name = f"{step.name}[{'-'.join(f'{k}={v}' for k, v in ident.items())}]"
-                if not ident:
-                    name = step.name
+                base = _item_name(step.name, ident)
+                name = base
+                if copies[base] > 1:
+                    name = f"{base[:-1]}-{seen[base]}]"
+                    seen[base] += 1
                 if selected:
                     item = SequenceStepItem.from_parent(
                         planned.home,
@@ -2475,6 +2504,7 @@ class SequenceFile(pytest.File):
                     position=position,
                     test=step.test,
                     outer=planned.pass_row,
+                    pass_index=planned.pass_index,
                     vector=row,
                     looped=self if planned.looped else None,
                 )
@@ -2489,6 +2519,7 @@ class SequenceFile(pytest.File):
         module_file: Path,
         home: pytest.Collector,
         pass_row: dict[str, Any],
+        pass_index: int,
         looped: bool,
     ) -> _PlannedItem:
         """One step in one pass: its params, effective config and the rows of its sweeps."""
@@ -2553,6 +2584,7 @@ class SequenceFile(pytest.File):
             stated=stated_fields(sequence, step),
             rows=rows,
             pass_row=pass_row,
+            pass_index=pass_index,
             looped=looped,
             walks_vectors=walks_vectors,
             roles=roles,
@@ -2572,6 +2604,7 @@ class _PlannedItem:
     stated: set[str]
     rows: list[dict[str, Any]]
     pass_row: dict[str, Any]
+    pass_index: int
     looped: bool
     walks_vectors: bool
     roles: dict[str, str]
@@ -2585,6 +2618,7 @@ def _stamp_step_item(
     position: int,
     test: str,
     outer: dict[str, Any],
+    pass_index: int,
     vector: dict[str, Any],
     looped: pytest.File | None,
 ) -> None:
@@ -2592,6 +2626,7 @@ def _stamp_step_item(
     item.stash[_STEP_POSITION] = position
     item.stash[_STEP_TEST] = test
     item.stash[STEP_OUTER] = outer
+    item.stash[_STEP_PASS] = pass_index
     item.stash[STEP_VECTOR] = vector
     if looped is not None:
         item.stash[_STEP_LOOPED] = looped
@@ -2688,6 +2723,7 @@ class _SequenceNarrowing:
                 position=old.stash[_STEP_POSITION],
                 test=old.stash[_STEP_TEST],
                 outer=old.stash[STEP_OUTER],
+                pass_index=old.stash[_STEP_PASS],
                 vector=old.stash[STEP_VECTOR],
                 looped=old.stash.get(_STEP_LOOPED, None),
             )

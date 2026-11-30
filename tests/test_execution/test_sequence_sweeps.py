@@ -244,6 +244,77 @@ steps:
     assert run.outcome == "failed"
 
 
+def test_a_failing_repeat_vector_fails_the_run_and_ids_are_unique(
+    pytester: pytest.Pytester,
+) -> None:
+    write_project(
+        pytester,
+        f"""
+{DEFAULTS}
+steps:
+  - name: rep
+    test: tests/test_rail.py::test_rail
+    sweeps:
+      - vin: {{repeat: {{value: 5, count: 3}}}}
+""",
+        test_src=textwrap.dedent(
+            """
+            import pathlib
+
+            def test_rail(context, verify, vin=5.0):
+                seen = pathlib.Path("calls")
+                first = not seen.exists()
+                seen.write_text("x")
+                verify("v_rail", 9.9 if first else 3.3)
+            """
+        ),
+    )
+    result, run, _ = run_sequence(pytester, "--sequence", "buck", want=1)
+    result.assert_outcomes(passed=2, failed=1)
+    ids = re.findall(r"(sequences/buck\.yaml::\S+) (?:PASSED|FAILED)", "\n".join(result.outlines))
+    assert len(ids) == 3
+    assert len(set(ids)) == 3
+    assert run.outcome == "failed"
+
+
+def test_identical_loop_passes_stay_separate_iterations(pytester: pytest.Pytester) -> None:
+    write_project(
+        pytester,
+        f"""
+{DEFAULTS}
+params:
+  temp: 25
+sweeps:
+  - temp: [25, 25]
+steps:
+  - name: rail
+    test: tests/test_rail.py::test_rail
+    params:
+      vin: {{param: temp}}
+""",
+        test_src=textwrap.dedent(
+            """
+            import pathlib
+
+            def test_rail(context, verify, vin=5.0):
+                seen = pathlib.Path("calls")
+                first = not seen.exists()
+                seen.write_text("x")
+                verify("v_rail", 9.9 if first else 3.3)
+            """
+        ),
+    )
+    result, run, _ = run_sequence(pytester, "--sequence", "buck", want=1)
+    result.assert_outcomes(passed=1, failed=1)
+    assert run.outcome == "failed"
+    assert run.run_id is not None
+    vectors = _vectors(run.run_id)
+    assert sorted(v.vector_outer_index for v in vectors if v.vector_outer_index is not None) == [
+        0,
+        1,
+    ]
+
+
 def test_retry_applies_per_pass(pytester: pytest.Pytester) -> None:
     write_project(
         pytester,
