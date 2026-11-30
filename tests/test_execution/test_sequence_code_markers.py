@@ -105,9 +105,13 @@ def test_a_sequence_level_loop_and_a_code_sweep_cross(pytester: pytest.Pytester)
         """
         import pytest
 
+        SEEN = []
+
         @pytest.mark.testerkit_sweeps([{"vin": [3.3, 5.0]}])
         def test_rail(vin, temp, context):
-            pass
+            SEEN.append((temp, vin))
+            if len(SEEN) == 4:
+                assert sorted(SEEN) == [(25, 3.3), (25, 5.0), (85, 3.3), (85, 5.0)]
         """,
         """
         params: {temp: 25}
@@ -184,3 +188,164 @@ def test_code_retry_applies_unless_the_step_states_retry(pytester: pytest.Pytest
     result = _run(pytester)
     result.assert_outcomes(passed=2)
     result.stdout.fnmatch_lines(["*3 rerun*"])
+
+
+def test_parametrize_on_a_step_test_is_honoured(pytester: pytest.Pytester) -> None:
+    _project(
+        pytester,
+        """
+        import pytest
+
+        @pytest.mark.parametrize("vin", [3.3, 5.0])
+        def test_rail(vin, context):
+            assert vin in (3.3, 5.0)
+        """,
+        """
+        steps:
+          - {name: rail, test: "test_seq.py::test_rail"}
+        """,
+    )
+    result = _run(pytester)
+    result.assert_outcomes(passed=2)
+    result.stdout.fnmatch_lines(["*rail[[]vin=3.3[]]*", "*rail[[]vin=5.0[]]*"])
+
+
+def test_a_step_that_states_the_parametrized_name_in_params_wins(
+    pytester: pytest.Pytester,
+) -> None:
+    _project(
+        pytester,
+        """
+        import pytest
+
+        @pytest.mark.parametrize("vin", [3.3, 5.0])
+        def test_rail(vin, context):
+            assert vin == 4.0
+        """,
+        """
+        steps:
+          - name: rail
+            test: test_seq.py::test_rail
+            params: {vin: 4.0}
+        """,
+    )
+    result = _run(pytester)
+    result.assert_outcomes(passed=1)
+
+
+def test_parametrize_with_a_param_id_is_a_load_error_with_the_fix(
+    pytester: pytest.Pytester,
+) -> None:
+    _project(
+        pytester,
+        """
+        import pytest
+
+        @pytest.mark.parametrize("vin", [pytest.param(3.3, id="low"), 5.0])
+        def test_rail(vin, context):
+            pass
+        """,
+        """
+        steps:
+          - {name: rail, test: "test_seq.py::test_rail"}
+        """,
+    )
+    result = _run(pytester)
+    out = "\n".join(result.outlines + result.errlines)
+    assert result.ret != 0
+    assert "cannot honour a `pytest.param` id or marks" in out
+    assert "put these values under the step's `sweeps:` instead" in out
+
+
+def test_module_level_markers_join_the_code_layer(pytester: pytest.Pytester) -> None:
+    """A module's ``pytestmark`` mocks are replaced whole by a step that states mocks."""
+    _project(
+        pytester,
+        """
+        import pytest
+
+        pytestmark = pytest.mark.testerkit_mocks([{"target": "dmm.read", "return_value": 1.1}])
+
+        def test_module_mock(dmm):
+            assert dmm.read() == 1.1
+
+        def test_replaced(dmm):
+            assert dmm.read() == 0.0
+            assert dmm.other() == 2.2
+        """,
+        """
+        steps:
+          - {name: module_mock, test: "test_seq.py::test_module_mock"}
+          - name: replaced
+            test: test_seq.py::test_replaced
+            mocks:
+              - {target: "dmm.other", return_value: 2.2}
+        """,
+        conftest=_CONFTEST,
+    )
+    result = _run(pytester)
+    result.assert_outcomes(passed=2)
+
+
+def test_module_level_limits_can_be_removed_by_a_step(pytester: pytest.Pytester) -> None:
+    _project(
+        pytester,
+        """
+        import pytest
+
+        pytestmark = pytest.mark.testerkit_limits(v={"low": 1, "high": 2, "unit": "V"})
+
+        def test_rail(context):
+            pass
+        """,
+        """
+        steps:
+          - name: rail
+            test: test_seq.py::test_rail
+            limits: {v: null}
+        """,
+    )
+    result = _run(pytester)
+    result.assert_outcomes(passed=1)
+
+
+def test_a_step_can_remove_a_marker_param(pytester: pytest.Pytester) -> None:
+    _project(
+        pytester,
+        """
+        import pytest
+
+        @pytest.mark.testerkit_params(x=2.0)
+        def test_rail(context, x=5.0):
+            assert x == 5.0
+        """,
+        """
+        steps:
+          - name: rail
+            test: test_seq.py::test_rail
+            params: {x: null}
+        """,
+    )
+    result = _run(pytester)
+    result.assert_outcomes(passed=1)
+
+
+def test_a_merge_error_names_the_step(pytester: pytest.Pytester) -> None:
+    _project(
+        pytester,
+        """
+        def test_rail(context):
+            pass
+        """,
+        """
+        steps:
+          - name: rail
+            test: test_seq.py::test_rail
+            limits: {nope: null}
+        """,
+    )
+    result = _run(pytester)
+    out = "\n".join(result.outlines + result.errlines)
+    assert result.ret != 0
+    assert "steps.rail.limits" in out
+    assert "removes an entry but the base has no 'nope'" in out

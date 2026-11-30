@@ -7,7 +7,12 @@ from typing import Any
 import pytest
 
 from testerkit.models.sequence import SequenceConfig, SequenceStep
-from testerkit.models.test_config import GeneratorCall, ParamRef, SweepEntry
+from testerkit.models.test_config import (
+    GeneratorCall,
+    ParamRef,
+    SequenceSweepEntry,
+    SweepEntry,
+)
 
 STEP = {"name": "rail", "test": "tests/test_rail.py::test_rail"}
 
@@ -46,37 +51,68 @@ class TestDesignExample:
 
 class TestSweepValues:
     def test_list_with_param_items(self):
-        entry = SweepEntry.model_validate({"vin": [3.3, {"param": "x"}]})
+        entry = SequenceSweepEntry.model_validate({"vin": [3.3, {"param": "x"}]})
         assert entry.root["vin"] == [3.3, {"param": "x"}]
 
     def test_whole_list_from_param(self):
-        entry = SweepEntry.model_validate({"vin": {"param": "volts"}})
+        entry = SequenceSweepEntry.model_validate({"vin": {"param": "volts"}})
         assert entry.root["vin"] == ParamRef(param="volts")
 
     def test_generator_name_is_checked(self):
-        assert "unknown generator 'anything'" in _fail(SweepEntry, {"vin": {"anything": {"x": 1}}})
+        assert "unknown generator 'anything'" in _fail(
+            SequenceSweepEntry, {"vin": {"anything": {"x": 1}}}
+        )
 
     def test_old_generator_name_errors_with_the_replacement(self):
-        message = _fail(SweepEntry, {"vin": {"linspace": {"start": 0, "stop": 1, "count": 3}}})
+        message = _fail(
+            SequenceSweepEntry, {"vin": {"linspace": {"start": 0, "stop": 1, "count": 3}}}
+        )
         assert "'linspace' was removed" in message
         assert "{linear: {start, stop, count}}" in message
 
     def test_generator_argument_names_are_checked(self):
         assert "linear has no argument 'num'" in _fail(
-            SweepEntry, {"vin": {"linear": {"start": {"param": "a"}, "num": 3}}}
+            SequenceSweepEntry, {"vin": {"linear": {"start": {"param": "a"}, "num": 3}}}
         )
 
     def test_generator_needs_named_arguments(self):
-        assert "named arguments" in _fail(SweepEntry, {"vin": {"linear": [0, 1, 3]}})
+        assert "named arguments" in _fail(SequenceSweepEntry, {"vin": {"linear": [0, 1, 3]}})
 
     def test_two_key_mapping_is_not_a_generator(self):
-        assert "single-key" in _fail(SweepEntry, {"vin": {"linear": {}, "count": {}}})
+        assert "single-key" in _fail(SequenceSweepEntry, {"vin": {"linear": {}, "count": {}}})
 
     def test_equal_length_check_still_applies_to_lists(self):
-        assert "equal lengths" in _fail(SweepEntry, {"vin": [1, 2], "vout": [1]})
+        assert "equal lengths" in _fail(SequenceSweepEntry, {"vin": [1, 2], "vout": [1]})
 
     def test_unresolved_values_skip_the_length_check(self):
-        SweepEntry.model_validate({"vin": [1, 2], "vout": {"param": "p"}})
+        SequenceSweepEntry.model_validate({"vin": [1, 2], "vout": {"param": "p"}})
+
+
+class TestSweepEntryTypes:
+    """Markers and profiles keep list-only sweeps; a sequence's ``sweeps:`` takes more (D9)."""
+
+    def test_a_marker_or_profile_sweep_takes_lists_only(self):
+        message = _fail(SweepEntry, {"vin": {"linear": {"start": 0, "stop": 1, "count": 3}}})
+        assert "must be a list here" in message
+        assert "belong in a sequence's `sweeps:`" in message
+
+    def test_a_param_reference_is_not_a_marker_or_profile_sweep(self):
+        assert "must be a list here" in _fail(SweepEntry, {"vin": {"param": "x"}})
+
+    @pytest.mark.parametrize("entry", [SweepEntry, SequenceSweepEntry])
+    def test_range_strings_give_the_removal_text(self, entry):
+        message = _fail(entry, {"vin": "0:1:0.5"})
+        assert "range strings were removed" in message
+        assert "{linear: {start, stop, step}}" in message
+
+    @pytest.mark.parametrize("entry", [SweepEntry, SequenceSweepEntry])
+    def test_other_strings_do_not_claim_a_range(self, entry):
+        assert "range strings" not in _fail(entry, {"mode": "fast"})
+
+    def test_json_schema_shows_generators_as_the_file_form(self):
+        schema = SequenceConfig.model_json_schema()["$defs"]["GeneratorCall"]
+        forms = {name for option in schema["oneOf"] for name in option["properties"]}
+        assert forms == {"linear", "logarithmic", "repeat"}
 
 
 class TestStepName:

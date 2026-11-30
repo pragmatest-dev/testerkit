@@ -216,7 +216,7 @@ def test_param_references_resolve_in_a_list_element_a_whole_list_and_a_generator
             ],
         }
     )
-    effective = effective_step(sequence, sequence.steps[0], {}, {})
+    effective = effective_step(sequence, sequence.steps[0])
     assert [s.root for s in effective.entry.sweeps] == [
         {"vin": [3.3, 5.0]},
         {"temp": [25, 85]},
@@ -281,3 +281,21 @@ def test_a_marker_naming_an_unknown_argument_is_an_error(pytester: pytest.Pytest
     result = pytester.runpytest_subprocess()
     assert result.ret != 0
     assert "has no argument `vinn`" in "\n".join(result.outlines + result.errlines)
+
+
+def test_the_marker_gives_a_bare_test_an_argument_with_no_default(
+    pytester: pytest.Pytester,
+) -> None:
+    pytester.makeini(INI)
+    pytester.makepyfile(
+        test_bare=textwrap.dedent(
+            """
+            import pytest
+
+            @pytest.mark.testerkit_params(gain=2)
+            def test_rail(gain):
+                assert gain == 2
+            """
+        )
+    )
+    pytester.runpytest_subprocess().assert_outcomes(passed=1)

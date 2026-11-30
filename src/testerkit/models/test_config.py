@@ -13,6 +13,7 @@ from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
+    GetJsonSchemaHandler,
     RootModel,
     field_validator,
     model_serializer,
@@ -25,7 +26,13 @@ from testerkit.models.bounds import COMPARATOR_CHECKS, check_bound_sides
 from testerkit.models.capability import check_band_list, parse_when_value
 from testerkit.models.enums import Comparator, MeasurementFunction
 from testerkit.models.names_and_units import UnitSymbol, standard_when_keys
-from testerkit.utils.generators import check_call
+from testerkit.utils.generators import (
+    GENERATOR_ARGUMENTS,
+    RANGE_STRING_FIX,
+    RANGE_STRING_PROBLEM,
+    check_call,
+    is_range_string,
+)
 
 # =============================================================================
 # Marker-scope schema — runner-neutral TesterKit-marker fields, flat
@@ -95,39 +102,112 @@ class GeneratorCall(BaseModel):
     def _to_mapping(self) -> dict[str, Any]:
         return {self.name: self.args}
 
+    @classmethod
+    def __get_pydantic_json_schema__(
+        cls, core_schema: Any, handler: GetJsonSchemaHandler
+    ) -> dict[str, Any]:
+        """Schema of the file form: one of ``{linear: {...}}``, ``{logarithmic: {...}}``, ..."""
+        return {
+            "oneOf": [
+                {
+                    "type": "object",
+                    "properties": {
+                        name: {
+                            "type": "object",
+                            "properties": {argument: {} for argument in arguments},
+                            "additionalProperties": False,
+                        }
+                    },
+                    "required": [name],
+                    "additionalProperties": False,
+                }
+                for name, arguments in GENERATOR_ARGUMENTS.items()
+            ]
+        }
 
-class SweepEntry(RootModel[dict[str, list[Any] | ParamRef | GeneratorCall]]):
-    """One sweep level: ``{argname: argvalues, ...}``.
+
+def _check_sweep_values(data: Any) -> Any:
+    """Every value of a sweep layer is a list; a range string gets the removal error."""
+    if isinstance(data, dict):
+        for name, values in data.items():
+            if is_range_string(values):
+                raise ConfigError(
+                    field=str(name),
+                    problem=RANGE_STRING_PROBLEM,
+                    fix=RANGE_STRING_FIX,
+                )
+    return data
+
+
+def _check_zipped_lengths(groups: dict[str, Any]) -> None:
+    """Keys of one layer step together: the lists among them must have equal lengths."""
+    if not groups:
+        raise ValueError("sweep entry must declare at least one argname")
+    lists = [(name, values) for name, values in groups.items() if isinstance(values, list)]
+    if len(lists) > 1:
+        (first, first_values), *rest = lists
+        for name, values in rest:
+            if len(values) != len(first_values):
+                raise ValueError(
+                    "keys in one sweep layer step together and must have equal lengths: "
+                    f"{first} has {len(first_values)}, {name} has {len(values)}. "
+                    "Put them in separate layers to multiply them."
+                )
+
+
+class SweepEntry(RootModel[dict[str, list[Any]]]):
+    """One sweep level: ``{argname: [values], ...}``.
 
     Single key = one parametrize axis. Multiple keys = a zipped axis;
-    every argvalues list must have the same length (enforced here at
+    every list must have the same length (enforced here at
     YAML-load time, before the test runs).
 
-    Each ``argvalues`` is a list (items may be plain values or ``{param: name}``),
-    a ``{param: name}`` that supplies the whole list, or a generator mapping.
-    Lengths of the last two are known only after they resolve, so only lists
-    take part in the equal-length check here.
-
     The root is a dict of arbitrary user-named arg keys to their
-    argvalues, so this is a :class:`RootModel` rather than a
+    values, so this is a :class:`RootModel` rather than a
     :class:`BaseModel`.
     """
 
+    @model_validator(mode="before")
+    @classmethod
+    def _check_raw(cls, data: Any) -> Any:
+        _check_sweep_values(data)
+        if isinstance(data, dict):
+            for name, values in data.items():
+                if isinstance(values, dict):
+                    raise ConfigError(
+                        field=str(name),
+                        problem=f"the values of `{name}` must be a list here, not a mapping",
+                        fix=(
+                            "write the values as a list; generators like {linear: {...}} "
+                            "and {param: name} belong in a sequence's `sweeps:`"
+                        ),
+                    )
+        return data
+
     @model_validator(mode="after")
     def _validate_zip_dim_coherent(self) -> Self:
-        groups = self.root
-        if not groups:
-            raise ValueError("sweep entry must declare at least one argname")
-        lists = [(name, values) for name, values in groups.items() if isinstance(values, list)]
-        if len(lists) > 1:
-            (first, first_values), *rest = lists
-            for name, values in rest:
-                if len(values) != len(first_values):
-                    raise ValueError(
-                        "keys in one sweep layer step together and must have equal lengths: "
-                        f"{first} has {len(first_values)}, {name} has {len(values)}. "
-                        "Put them in separate layers to multiply them."
-                    )
+        _check_zipped_lengths(self.root)
+        return self
+
+
+class SequenceSweepEntry(RootModel[dict[str, list[Any] | ParamRef | GeneratorCall]]):
+    """One sweep level of a sequence or step: ``{argname: argvalues, ...}``.
+
+    Each ``argvalues`` is a list (items may be plain values or ``{param: name}``),
+    a ``{param: name}`` that supplies the whole list, or a generator mapping
+    (``{linear: {...}}``). Lengths of the last two are known only after they resolve,
+    so only lists take part in the equal-length check here. After collection resolves
+    them, a layer is a :class:`SweepEntry`.
+    """
+
+    @model_validator(mode="before")
+    @classmethod
+    def _check_raw(cls, data: Any) -> Any:
+        return _check_sweep_values(data)
+
+    @model_validator(mode="after")
+    def _validate_zip_dim_coherent(self) -> Self:
+        _check_zipped_lengths(self.root)
         return self
 
 

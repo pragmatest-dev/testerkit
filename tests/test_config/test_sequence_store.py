@@ -36,6 +36,10 @@ steps:
 def project(tmp_path: Path) -> Path:
     (tmp_path / "sequences").mkdir()
     (tmp_path / "sequences" / "buck.yaml").write_text(GOOD)
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests" / "test_rail.py").write_text(
+        "def test_rail(vin=5.0, load=0.0, temp=25):\n    pass\n"
+    )
     return tmp_path
 
 
@@ -110,3 +114,93 @@ def test_validate_without_paths_scans_sequences(project: Path, monkeypatch):
     monkeypatch.chdir(project)
     result = CliRunner().invoke(validate, [])
     assert "sequences/buck.yaml OK" in result.output
+
+
+def test_a_range_string_sweep_gives_the_removal_text(tmp_path: Path):
+    (tmp_path / "sequences").mkdir()
+    path = tmp_path / "sequences" / "buck.yaml"
+    path.write_text(
+        'steps:\n  - name: rail\n    test: t.py::t\n    sweeps:\n      - vin: "0:1:0.5"\n'
+    )
+    with pytest.raises(ConfigError, match="range strings were removed") as caught:
+        load_sequence(path)
+    assert "{linear: {start, stop, step}}" in str(caught.value)
+
+
+def test_a_plain_string_in_a_sweep_does_not_claim_a_range(tmp_path: Path):
+    (tmp_path / "sequences").mkdir()
+    path = tmp_path / "sequences" / "buck.yaml"
+    path.write_text("steps:\n  - name: rail\n    test: t.py::t\n    sweeps:\n      - mode: fast\n")
+    with pytest.raises(ConfigError) as caught:
+        load_sequence(path)
+    assert "range strings" not in str(caught.value)
+
+
+def _validate(project: Path, monkeypatch, *args: str) -> str:
+    monkeypatch.chdir(project)
+    return CliRunner().invoke(validate, list(args)).output
+
+
+def test_validate_reports_a_test_that_does_not_resolve(project: Path, monkeypatch):
+    (project / "sequences" / "bad.yaml").write_text(
+        "steps:\n  - name: a\n    test: tests/test_rail.py::test_missing\n"
+    )
+    out = _validate(project, monkeypatch, "sequences/bad.yaml")
+    assert "FAIL" in out
+    assert "which does not resolve" in out
+    assert "steps.a.test" in out
+
+
+def test_validate_reports_requires_naming_no_step(project: Path, monkeypatch):
+    (project / "sequences" / "bad.yaml").write_text(
+        "steps:\n  - name: a\n    test: tests/test_rail.py::test_rail\n    requires: [ghost]\n"
+    )
+    out = _validate(project, monkeypatch, "sequences/bad.yaml")
+    assert "FAIL" in out
+    assert "requires 'ghost', which is not a step" in out
+
+
+def test_validate_reports_a_param_the_test_has_no_argument_for(project: Path, monkeypatch):
+    (project / "sequences" / "bad.yaml").write_text(
+        "steps:\n  - name: a\n    test: tests/test_rail.py::test_rail\n    params: {gain: 2}\n"
+    )
+    out = _validate(project, monkeypatch, "sequences/bad.yaml")
+    assert "FAIL" in out
+    assert "has no argument `gain`" in out
+
+
+def test_validate_reports_a_roles_target_the_station_lacks(project: Path, monkeypatch):
+    (project / "testerkit.yaml").write_text("name: demo\ndefault_station: bench\n")
+    (project / "stations").mkdir()
+    (project / "stations" / "bench.yaml").write_text(
+        "name: Bench\ninstruments:\n  dmm:\n    type: dmm\n    mock: true\n"
+    )
+    (project / "sequences" / "bad.yaml").write_text(
+        "steps:\n  - name: a\n    test: tests/test_rail.py::test_rail\n"
+        "    roles: {dmm: dmm_other}\n"
+    )
+    out = _validate(project, monkeypatch, "sequences/bad.yaml")
+    assert "FAIL" in out
+    assert "`dmm_other` is not a role of the station" in out
+
+
+def test_validate_reports_an_unknown_default_sequence(project: Path, monkeypatch):
+    (project / "testerkit.yaml").write_text("name: demo\ndefault_sequence: nope\n")
+    out = _validate(project, monkeypatch)
+    assert "testerkit.yaml FAIL" in out
+    assert "default_sequence" in out
+    assert "buck" in out
+
+
+def test_validate_previews_the_sweeps_a_test_carries_in_code(project: Path, monkeypatch):
+    (project / "tests" / "test_rail.py").write_text(
+        "import pytest\n\n"
+        '@pytest.mark.testerkit_sweeps([{"vin": [3.3, 5.0, 5.5]}])\n'
+        "def test_rail(vin, load=0.0, temp=25):\n    pass\n"
+    )
+    (project / "sequences" / "code.yaml").write_text(
+        "steps:\n  - name: rail\n    test: tests/test_rail.py::test_rail\n"
+    )
+    out = _validate(project, monkeypatch, "sequences/code.yaml")
+    assert "sequences/code.yaml OK" in out
+    assert "rail: vin(3) = 3 vectors, outer: vin" in out

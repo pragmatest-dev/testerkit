@@ -96,15 +96,14 @@ from testerkit.models.names_and_units import (
     set_project_root,
 )
 from testerkit.models.test_config import (
-    MeasurementLimitConfig,
     MockEntry,
-    PromptConfig,
     RetryConfig,
     SweepEntry,
     TestEntry,
 )
 from testerkit.pytest_plugin.helpers import (
     STEP_OUTER,
+    STEP_PARAMS,
     STEP_VECTOR,
     command_line_test_paths,
     find_fixture_file,
@@ -121,6 +120,7 @@ from testerkit.pytest_plugin.helpers import (
     sequence_narrowing,
 )
 from testerkit.pytest_plugin.markers import (
+    TESTERKIT_MARKER_NAMES,
     StackedMarkersError,
     apply_entry_markers,
     enforce_no_inline_stacking,
@@ -132,6 +132,7 @@ from testerkit.pytest_plugin.pytest_internals import (
     load_conftests,
 )
 from testerkit.pytest_plugin.retry import retry_config_to_flaky_kwargs
+from testerkit.pytest_plugin.step_code import code_layers, entries_from_marks
 from testerkit.pytest_plugin.sweeps import (
     parametrize_call_rows,
     parametrize_calls_for_entry,
@@ -1713,7 +1714,7 @@ def pytest_runtest_call(item: pytest.Item) -> Iterator[None]:
         # step share one step_index, distinguished by vector_index.
         step_idx, vec_idx, inputs = _step_vector_for_item(item)
         # A sequence step's params are recorded as the step's inputs.
-        inputs = {**item.stash.get(_STEP_PARAMS, {}), **inputs}
+        inputs = {**item.stash.get(STEP_PARAMS, {}), **inputs}
         # Open the class container if we just transitioned to a new class.
         _ensure_class_container(logger_inst, item)
         fixture_names: list[str] = list(getattr(item, "fixturenames", []))
@@ -1987,25 +1988,6 @@ def _cascade_parametrize_for_metafunc(
     return parametrize_calls_for_entry(merged)
 
 
-def _entries_from_marks(marks: list[pytest.Mark]) -> list[SweepEntry]:
-    """Translate a list of ``testerkit_sweeps`` marks into ``SweepEntry`` objects.
-
-    Caller controls ordering — pass marks in the order they should
-    cross-part (top decorator = outer = slowest-changing).
-    """
-    out: list[SweepEntry] = []
-    for mark in marks:
-        try:
-            normalized = normalize_inline_list_payload(
-                "testerkit_sweeps", mark.args, dict(mark.kwargs)
-            )
-        except ValueError as exc:
-            raise pytest.UsageError(str(exc)) from exc
-        for raw in normalized:
-            out.append(raw if isinstance(raw, SweepEntry) else SweepEntry.model_validate(raw))
-    return out
-
-
 @pytest.hookimpl(tryfirst=True)
 def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:
     """Expand parametrize entries from inline + profile scopes.
@@ -2051,8 +2033,8 @@ def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:
     # sweeps come first when present.
     parent_marks.reverse()
 
-    outer_sweeps = _entries_from_marks(parent_marks)
-    inner_sweeps = _entries_from_marks(own_marks)
+    outer_sweeps = entries_from_marks(parent_marks)
+    inner_sweeps = entries_from_marks(own_marks)
 
     outer_calls: list[tuple[Any, list[Any], dict[str, Any]]] = []
     for entry in outer_sweeps:
@@ -2181,7 +2163,6 @@ def _parametrize_mark_rows(mark: pytest.Mark) -> list[dict[str, Any]]:
 
 _STEP_POSITION: pytest.StashKey[int] = pytest.StashKey()
 _STEP_TEST: pytest.StashKey[str] = pytest.StashKey()
-_STEP_PARAMS: pytest.StashKey[dict[str, Any]] = pytest.StashKey()
 # Names pytest itself supplies to a test; they are not looked up as fixtures.
 _BUILTIN_ARGUMENTS = frozenset({"request"})
 # The step's ``roles:`` (test role name -> station role) and the station roles it hands
@@ -2292,6 +2273,7 @@ def _step_module(
     # Registers the module's fixtures (and its setup_module / setup_function hooks); it
     # collects no tests, so nothing else happens.
     list(module.collect())
+    _hoist_testerkit_marks(module)
     nodes[file] = module
     return module
 
@@ -2307,6 +2289,7 @@ def _step_class(
         return existing
     node = _FixtureClass.from_parent(module, name=name)
     list(node.collect())
+    _hoist_testerkit_marks(node)
     nodes[key] = node
     return node
 
@@ -2369,13 +2352,35 @@ def _step_selected_by_paths(
     return False
 
 
-def _code_params(func: Callable[..., Any]) -> dict[str, Any]:
-    """The values a test's own ``testerkit_params`` marker gives its arguments."""
+def _marker_params(func: Callable[..., Any]) -> dict[str, Any]:
+    """The values a bare test's own ``testerkit_params`` marker gives its arguments."""
     params: dict[str, Any] = {}
     for mark in getattr(func, "pytestmark", []):
         if mark.name == "testerkit_params":
             params.update(mark.kwargs)
     return params
+
+
+# The TesterKit markers a module or class carries: hoisted off its node and onto each step
+# item, so a step that states a field replaces them whole like the function's own.
+_NODE_MARKS: pytest.StashKey[list[pytest.Mark]] = pytest.StashKey()
+_HOISTED_MARKS = (*TESTERKIT_MARKER_NAMES, "testerkit_params")
+
+
+def _hoist_testerkit_marks(node: pytest.Collector) -> None:
+    """Take *node*'s TesterKit markers off it (its other markers keep driving ``-m``)."""
+    node.stash[_NODE_MARKS] = [m for m in node.own_markers if m.name in _HOISTED_MARKS]
+    node.own_markers[:] = [m for m in node.own_markers if m.name not in _HOISTED_MARKS]
+
+
+def _inherited_marks(home: pytest.Collector) -> list[pytest.Mark]:
+    """The TesterKit markers of the module and class a step's test sits in, outermost first."""
+    return [m for node in home.listchain() for m in node.stash.get(_NODE_MARKS, [])]
+
+
+def _code_marks(func: Callable[..., Any], home: pytest.Collector) -> list[pytest.Mark]:
+    """Every marker a step's test carries in code: module, class, then the function's own."""
+    return [*_inherited_marks(home), *getattr(func, "pytestmark", [])]
 
 
 def _with_params_applied(func: Callable[..., Any], params: dict[str, Any]) -> Callable[..., Any]:
@@ -2464,11 +2469,11 @@ def _test_uses_role(func: Callable[..., Any], name: str) -> bool:
 @pytest.hookimpl(tryfirst=True)
 def pytest_pycollect_makeitem(
     collector: pytest.Module | pytest.Class, name: str, obj: object
-) -> None:
+) -> Any:
     """Apply ``@pytest.mark.testerkit_params(...)`` to a collected test function."""
     if not callable(obj) or getattr(obj, "testerkit_params_applied", False):
         return None
-    params = _code_params(obj)
+    params = _marker_params(obj)
     if params and collector.istestfunction(obj, name):
         arguments = inspect.signature(obj).parameters
         unknown = [n for n in params if n not in arguments]
@@ -2482,7 +2487,12 @@ def pytest_pycollect_makeitem(
                     )
                 )
             )
-        setattr(collector.obj, name, _with_params_applied(obj, params))
+        applied = _with_params_applied(obj, params)
+        setattr(collector.obj, name, applied)
+        # pytest reads the arguments to look up as fixtures from the callable it is handed.
+        return collector.ihook.pytest_pycollect_makeitem(
+            collector=collector, name=name, obj=applied
+        )
     return None
 
 
@@ -2577,7 +2587,7 @@ class SequenceFile(pytest.File):
                         ),
                     )
                     item.sequence_file = self
-                    item.stash[_STEP_PARAMS] = planned.params
+                    item.stash[STEP_PARAMS] = planned.params
                     item.stash[_STEP_ROLES] = planned.roles
                     item.stash[_STEP_ROLE_ARGS] = [
                         station
@@ -2585,6 +2595,8 @@ class SequenceFile(pytest.File):
                         if test in inspect.signature(func).parameters
                     ]
                     _enforce_no_inline_stacking(item)
+                    # The module's and class's own TesterKit markers sit under the function's.
+                    item.own_markers.extend(reversed(_inherited_marks(planned.home)))
                     _apply_step_config(item, planned.effective, planned.stated)
                 else:
                     item = SequenceStepItem.from_parent(
@@ -2645,21 +2657,17 @@ class SequenceFile(pytest.File):
         looped: bool,
     ) -> _PlannedItem:
         """One step in one pass: its params, effective config and the rows of its sweeps."""
-        code_params = _code_params(func)
-        code_limits, code_prompts = _code_layers(func)
-        params = resolve_step_params(step, sequence, func, code_params, self.path, pass_row)
-        code_sweeps = _entries_from_marks(
-            [m for m in getattr(func, "pytestmark", []) if m.name == "testerkit_sweeps"]
-        )
-        effective, rows = plan_step(
-            sequence,
-            step,
-            code_limits,
-            code_prompts,
-            pass_row,
-            self.path,
-            code_sweeps=code_sweeps,
-        )
+        try:
+            code = code_layers(_code_marks(func, home), step.test)
+        except ConfigError as exc:
+            raise ConfigError(
+                file=self.path,
+                field=f"steps.{step.name}.test",
+                problem=exc.problem,
+                fix=exc.fix,
+            ) from exc
+        effective, rows = plan_step(sequence, step, code, pass_row, self.path)
+        params = resolve_step_params(step, sequence, func, effective.params, self.path, pass_row)
         roles = effective.roles
         station_roles = get_registered_instrument_roles()
         for test_role, station_role in roles.items():
@@ -2752,28 +2760,6 @@ def _stamp_step_item(
     item.stash[STEP_VECTOR] = vector
     if looped is not None:
         item.stash[_STEP_LOOPED] = looped
-
-
-def _code_layers(
-    func: Callable[..., Any],
-) -> tuple[dict[str, MeasurementLimitConfig], dict[str, PromptConfig]]:
-    """The limits and prompts a test's own markers declare (the code layer of a step)."""
-    code_limits: dict[str, MeasurementLimitConfig] = {}
-    code_prompts: dict[str, PromptConfig] = {}
-    for marker in getattr(func, "pytestmark", []):
-        if marker.name == "testerkit_limits":
-            for name, spec in marker.kwargs.items():
-                code_limits[name] = (
-                    spec
-                    if isinstance(spec, MeasurementLimitConfig)
-                    else MeasurementLimitConfig.model_validate(spec)
-                )
-        elif marker.name == "testerkit_prompts":
-            for name, spec in marker.kwargs.items():
-                code_prompts[name] = (
-                    spec if isinstance(spec, PromptConfig) else PromptConfig.model_validate(spec)
-                )
-    return code_limits, code_prompts
 
 
 # Marker fields a layer replaces whole (Y79); ``limits`` / ``prompts`` merge by name.

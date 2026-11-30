@@ -13,7 +13,19 @@ from fractions import Fraction
 from math import ceil, floor
 from typing import Any
 
-__all__ = ["GENERATORS", "OLD_GENERATOR_FIXES", "check_call", "generate"]
+__all__ = [
+    "GENERATORS",
+    "GENERATOR_ARGUMENTS",
+    "OLD_GENERATOR_FIXES",
+    "RANGE_STRING_FIX",
+    "RANGE_STRING_PROBLEM",
+    "check_call",
+    "generate",
+    "is_range_string",
+]
+
+RANGE_STRING_PROBLEM = "range strings were removed"
+RANGE_STRING_FIX = "use {linear: {start, stop, step}} or a list"
 
 # An old expander name and the replacement its error points to.
 OLD_GENERATOR_FIXES: dict[str, str] = {
@@ -25,6 +37,21 @@ OLD_GENERATOR_FIXES: dict[str, str] = {
 }
 
 _MAX_STEP_SUGGESTION_COUNT = 1000
+
+
+def is_range_string(value: Any) -> bool:
+    """True for the removed ``"start:stop"`` / ``"start:stop:step"`` text form of a range."""
+    if not isinstance(value, str):
+        return False
+    parts = value.split(":")
+    if len(parts) not in (2, 3):
+        return False
+    try:
+        for part in parts:
+            float(part)
+    except ValueError:
+        return False
+    return True
 
 
 def _number(name: str, key: str, value: Any) -> Decimal:
@@ -84,7 +111,7 @@ def _suggest_step(span: Decimal, step: Decimal) -> str | None:
     return None
 
 
-_ARGUMENTS: dict[str, tuple[str, ...]] = {
+GENERATOR_ARGUMENTS: dict[str, tuple[str, ...]] = {
     "linear": ("start", "stop", "step", "count"),
     "logarithmic": ("start", "stop", "count"),
     "repeat": ("value", "count"),
@@ -93,7 +120,7 @@ _ARGUMENTS: dict[str, tuple[str, ...]] = {
 
 def linear(args: Mapping[str, Any]) -> list[float] | list[int]:
     """``{start, stop, step | count}``: both ends included, direction from start to stop."""
-    _check_keys("linear", args, _ARGUMENTS["linear"])
+    _check_keys("linear", args, GENERATOR_ARGUMENTS["linear"])
     _require("linear", args, "start", "stop")
     if ("step" in args) == ("count" in args):
         raise ValueError("linear needs exactly one of step or count")
@@ -130,7 +157,7 @@ def linear(args: Mapping[str, Any]) -> list[float] | list[int]:
 
 def logarithmic(args: Mapping[str, Any]) -> list[float]:
     """``{start, stop, count}``: real values (never exponents), both > 0, both ends included."""
-    _check_keys("logarithmic", args, _ARGUMENTS["logarithmic"])
+    _check_keys("logarithmic", args, GENERATOR_ARGUMENTS["logarithmic"])
     _require("logarithmic", args, "start", "stop", "count")
     start = _number("logarithmic", "start", args["start"])
     stop = _number("logarithmic", "stop", args["stop"])
@@ -145,7 +172,7 @@ def logarithmic(args: Mapping[str, Any]) -> list[float]:
 
 def repeat(args: Mapping[str, Any]) -> list[Any]:
     """``{value, count}``: *value* *count* times."""
-    _check_keys("repeat", args, _ARGUMENTS["repeat"])
+    _check_keys("repeat", args, GENERATOR_ARGUMENTS["repeat"])
     _require("repeat", args, "value", "count")
     return [args["value"]] * _count("repeat", args["count"], 1)
 
@@ -163,7 +190,7 @@ def check_call(name: str, args: Mapping[str, Any]) -> None:
         raise ValueError(f"'{name}' was removed. Fix: use {OLD_GENERATOR_FIXES[name]}")
     if name not in GENERATORS:
         raise ValueError(f"unknown generator {name!r}; the generators are {', '.join(GENERATORS)}")
-    _check_keys(name, args, _ARGUMENTS[name])
+    _check_keys(name, args, GENERATOR_ARGUMENTS[name])
 
 
 def generate(name: str, args: Mapping[str, Any]) -> list[Any]:

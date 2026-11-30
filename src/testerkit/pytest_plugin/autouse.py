@@ -39,7 +39,11 @@ from testerkit.execution.harness import Context
 from testerkit.execution.mocks import install_mocks
 from testerkit.execution.run_scope import RunScope
 from testerkit.models.test_config import MeasurementLimitConfig, MockEntry
-from testerkit.pytest_plugin.helpers import item_vector_params, safe_get_session_fixture
+from testerkit.pytest_plugin.helpers import (
+    STEP_PARAMS,
+    item_vector_params,
+    safe_get_session_fixture,
+)
 from testerkit.pytest_plugin.markers import (
     extract_characteristic_marker_ids,
     normalize_inline_list_payload,
@@ -154,7 +158,8 @@ def _testerkit_push_params(request: pytest.FixtureRequest) -> Iterator[None]:
     """
     ctx: Context = request.getfixturevalue("context")
 
-    extras = {k: v for k, v in item_vector_params(request.node).items() if not k.startswith("_")}
+    conditions = {**request.node.stash.get(STEP_PARAMS, {}), **item_vector_params(request.node)}
+    extras = {k: v for k, v in conditions.items() if not k.startswith("_")}
     if extras:
         ctx.set_params(extras)
 

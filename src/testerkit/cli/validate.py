@@ -50,9 +50,12 @@ def validate(paths, file_type, as_json):
     """
     from testerkit.config_errors import ConfigError
     from testerkit.execution.sequence import check_sequence
+    from testerkit.pytest_plugin.step_code import code_layers, import_step_test
     from testerkit.store import (
         definition_files,
         detect_file_type,
+        get_station,
+        load_project_config,
         load_sequence,
         scan_catalog_entries,
         scan_fixtures,
@@ -102,6 +105,9 @@ def validate(paths, file_type, as_json):
                     )
                     project_errors.setdefault(file, []).append(str(error))
 
+    if not paths or any(Path(p).is_dir() for p in paths):
+        _check_default_sequence(root, project_errors)
+
     if not files:
         if as_json:
             click.echo(json.dumps({"files": [], "passed": 0, "failed": 0}))
@@ -119,7 +125,12 @@ def validate(paths, file_type, as_json):
         previews: list[str] = []
         if not errors and (file_type or detect_file_type(f)) == "sequence":
             try:
-                previews = check_sequence(load_sequence(f), f)
+                previews = check_sequence(
+                    load_sequence(f),
+                    f,
+                    _test_loader(root, import_step_test, code_layers),
+                    _station_roles(root, get_station, load_project_config),
+                )
             except ValueError as exc:
                 errors = [str(exc)]
         if not errors:
@@ -148,3 +159,47 @@ def validate(paths, file_type, as_json):
         click.echo(f"\n{passed} passed, {failed} failed")
     if failed:
         raise SystemExit(1)
+
+
+def _test_loader(root, import_step_test, code_layers):
+    """A step's test and the configuration its markers carry, for ``check_sequence``."""
+
+    def load(step):
+        func, marks = import_step_test(step.test, root)
+        return func, code_layers(marks, step.test)
+
+    return load
+
+
+def _station_roles(root, get_station, load_project_config):
+    """The instrument roles of the project's default station; ``None`` when it has none."""
+    try:
+        station_id = load_project_config(root).default_station
+    except ValueError:
+        return None
+    station = get_station(station_id, project_root=root) if station_id else None
+    return set(station.instruments) if station is not None else None
+
+
+def _check_default_sequence(root, project_errors):
+    """``default_sequence`` in ``testerkit.yaml`` names a sequence file that exists."""
+    from testerkit.config_errors import ConfigError
+    from testerkit.store import load_project_config
+
+    try:
+        default = load_project_config(root).default_sequence
+    except ValueError:
+        return  # the project file itself does not load; validating testerkit.yaml reports that
+    if not default:
+        return
+    found = [path.stem for path in (root / "sequences").glob("**/*.yaml")]
+    if default in found:
+        return
+    error = ConfigError(
+        file=root / "testerkit.yaml",
+        field="default_sequence",
+        problem=f"default_sequence {default!r} matches no sequence",
+        fix=f"name an existing sequence ({', '.join(sorted(found)) or 'none found'}) "
+        f"or add sequences/{default}.yaml",
+    )
+    project_errors.setdefault((root / "testerkit.yaml").resolve(), []).append(str(error))

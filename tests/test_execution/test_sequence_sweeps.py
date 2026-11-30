@@ -5,6 +5,7 @@ Pytester subprocess runs write to the project data dir; runs are found by a uniq
 
 from __future__ import annotations
 
+import contextlib
 import re
 import textwrap
 from pathlib import Path
@@ -350,9 +351,14 @@ steps:
 def _validate(tmp_path: Path, sequence: str) -> Result:
     """Run ``testerkit validate`` on a sequence file written under *tmp_path*."""
     (tmp_path / "sequences").mkdir()
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests" / "test_rail.py").write_text(
+        "def test_rail(vin=5.0, load=0.0, temp=25, temperature=25.0):\n    pass\n"
+    )
     path = tmp_path / "sequences" / "buck.yaml"
     path.write_text(sequence)
-    return CliRunner().invoke(main, ["validate", "-t", "sequence", str(path)])
+    with contextlib.chdir(tmp_path):
+        return CliRunner().invoke(main, ["validate", "-t", "sequence", str(path)])
 
 
 def test_the_preview_reads_layers_lengths_and_outer(tmp_path: Path) -> None:
@@ -449,3 +455,48 @@ steps:
     )
     assert result.exit_code == 1, result.output
     assert "no band of limit `v_rail` holds the planned vector vin=9" in result.output
+
+
+def test_a_when_name_a_step_param_supplies_is_a_valid_source(tmp_path: Path) -> None:
+    result = _validate(
+        tmp_path,
+        """
+steps:
+  - name: rail
+    test: tests/test_rail.py::test_rail
+    params: {temperature: 25}
+    limits:
+      v_rail:
+        unit: V
+        bands:
+          - {when: {temperature: {low: 0, high: 50}}, low: 3.2, high: 3.4}
+""",
+    )
+    assert result.exit_code == 0, result.output
+
+
+def test_band_selection_reads_the_step_params(pytester: pytest.Pytester) -> None:
+    write_project(
+        pytester,
+        """
+steps:
+  - name: rail
+    test: tests/test_rail.py::test_rail
+    params: {temperature: 25}
+    limits:
+      v_rail:
+        unit: V
+        bands:
+          - {when: {temperature: {low: 0, high: 50}}, low: 3.2, high: 3.4}
+          - {when: {temperature: {low: 50.5, high: 100}}, low: 5.0, high: 6.0}
+""",
+        test_src=textwrap.dedent(
+            """
+            def test_rail(context, verify, temperature=0.0):
+                verify("v_rail", 3.3)
+            """
+        ),
+    )
+    result, run, _ = run_sequence(pytester, "--sequence", "buck", want=1)
+    result.assert_outcomes(passed=1)
+    assert run.outcome == "passed"

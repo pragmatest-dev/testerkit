@@ -491,7 +491,15 @@ A single-key generator mapping ``{<generator name>: {named args}}``, held unexpa
 
 #### `SweepEntry` {#model-sweepentry}
 
-One sweep level: ``{argname: argvalues, ...}``.
+One sweep level: ``{argname: [values], ...}``.
+
+| Field | Type | Default |
+|---|---|---|
+| `root` | `dict[str, list[Any]]` | *required* |
+
+#### `SequenceSweepEntry` {#model-sequencesweepentry}
+
+One sweep level of a sequence or step: ``{argname: argvalues, ...}``.
 
 | Field | Type | Default |
 |---|---|---|

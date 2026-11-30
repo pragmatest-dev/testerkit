@@ -1381,6 +1381,8 @@ slices:
 ontology_ignored:
   - model: testerkit.models.test_config.ParamRef
     reason: "Value shape {param: name} inside sweep values; no identity of its own."
+  - model: testerkit.models.test_config.SequenceSweepEntry
+    reason: "A sweep level as written in a sequence file; resolves to a SweepEntry."
   - model: testerkit.models.test_config.GeneratorCall
     reason: "Value shape {generator: {args}} inside sweep values; no identity of its own."
   - model: testerkit.models.names_and_units.NamesAndUnits

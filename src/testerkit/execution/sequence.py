@@ -22,7 +22,8 @@ from __future__ import annotations
 import inspect
 import itertools
 import math
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -37,6 +38,7 @@ from testerkit.models.test_config import (
     MeasurementLimitConfig,
     ParamRef,
     PromptConfig,
+    SequenceSweepEntry,
     SweepEntry,
     TestEntry,
 )
@@ -44,6 +46,7 @@ from testerkit.store import merge_definition
 from testerkit.utils.generators import generate
 
 __all__ = [
+    "CodeLayers",
     "EffectiveStep",
     "check_declared_params",
     "check_sequence",
@@ -69,6 +72,21 @@ _ENTRY_FIELDS = (
     "connections",
 )
 _LAYER_FIELDS = (*_ENTRY_FIELDS, "params", "auto_answers", "marks", "roles")
+
+
+@dataclass
+class CodeLayers:
+    """The configuration a step's test carries in code (its markers); the lowest layer.
+
+    ``parametrize`` holds the test's ``@pytest.mark.parametrize`` layers: they apply unless
+    the step states the same names under its ``params:`` or ``sweeps:``.
+    """
+
+    limits: dict[str, MeasurementLimitConfig] = field(default_factory=dict)
+    prompts: dict[str, PromptConfig] = field(default_factory=dict)
+    sweeps: list[SweepEntry] = field(default_factory=list)
+    params: dict[str, Any] = field(default_factory=dict)
+    parametrize: list[SweepEntry] = field(default_factory=list)
 
 
 class EffectiveStep(BaseModel):
@@ -109,43 +127,63 @@ def stated_fields(sequence: SequenceConfig, step: SequenceStep) -> set[str]:
 def effective_step(
     sequence: SequenceConfig,
     step: SequenceStep,
-    code_limits: dict[str, MeasurementLimitConfig],
-    code_prompts: dict[str, PromptConfig],
+    code: CodeLayers | None = None,
     values: Mapping[str, Any] | None = None,
-    code_sweeps: Sequence[SweepEntry] = (),
 ) -> EffectiveStep:
     """Merge code, sequence defaults and *step* into the step's effective configuration.
 
     *values* are this pass's sequence-loop values; they win over the declared defaults
-    when a ``{param: name}`` in the step's sweeps resolves. *code_sweeps* are the test's
-    own ``testerkit_sweeps`` entries: used when the step states no ``sweeps:``.
+    when a ``{param: name}`` in the step's sweeps resolves. *code* is what the test's own
+    markers carry: used for every field the sequence and the step do not state. A merge
+    error names the step.
     """
+    code = code or CodeLayers()
     code_layer: dict[str, Any] = {}
-    if code_limits:
-        code_layer["limits"] = dict(code_limits)
-    if code_prompts:
-        code_layer["prompts"] = dict(code_prompts)
-    if code_sweeps:
-        code_layer["sweeps"] = list(code_sweeps)
-    merged = merge_definition(code_layer, _layer(sequence), _KEYED_MAPS)
-    merged = merge_definition(merged, _layer(step), _KEYED_MAPS)
-
+    if code.limits:
+        code_layer["limits"] = dict(code.limits)
+    if code.prompts:
+        code_layer["prompts"] = dict(code.prompts)
+    if code.sweeps:
+        code_layer["sweeps"] = list(code.sweeps)
+    if code.params:
+        code_layer["params"] = dict(code.params)
+    try:
+        merged = merge_definition(code_layer, _layer(sequence), _KEYED_MAPS)
+        merged = merge_definition(merged, _layer(step), _KEYED_MAPS)
+    except ConfigError as exc:
+        raise ConfigError(
+            file=exc.file,
+            line=exc.line,
+            field=f"steps.{step.name}.{exc.field}" if exc.field else f"steps.{step.name}",
+            problem=exc.problem,
+            fix=exc.fix,
+        ) from exc
+    defaults = {**sequence.params, **(values or {})}
+    sweeps = _resolve_sweeps(merged.get("sweeps", []), defaults)
+    # ``@pytest.mark.parametrize`` layers stand unless the step states one of their names.
+    stated = {*merged.get("params", {}), *(name for layer in sweeps for name in layer.root)}
+    sweeps = [
+        *(layer for layer in code.parametrize if not stated & set(layer.root)),
+        *sweeps,
+    ]
     entry = TestEntry.model_validate(
         {
-            **{name: merged[name] for name in _ENTRY_FIELDS if merged.get(name) is not None},
+            **{
+                name: merged[name]
+                for name in _ENTRY_FIELDS
+                if name != "sweeps" and merged.get(name) is not None
+            },
             "runner": {"markers": merged["marks"]} if merged.get("marks") else {},
         }
     )
-    entry = entry.model_copy(
-        update={"sweeps": _resolve_sweeps(entry.sweeps, {**sequence.params, **(values or {})})}
-    )
+    entry = entry.model_copy(update={"sweeps": sweeps})
     return EffectiveStep(
         entry=entry,
         params=merged.get("params", {}),
         auto_answers=merged.get("auto_answers", {}),
         roles=merged.get("roles", {}),
-        removed_limits=sorted(set(code_limits) - set(entry.limits)),
-        removed_prompts=sorted(set(code_prompts) - set(entry.prompts)),
+        removed_limits=sorted(set(code.limits) - set(entry.limits)),
+        removed_prompts=sorted(set(code.prompts) - set(entry.prompts)),
     )
 
 
@@ -158,7 +196,7 @@ def _walk_refs(value: Any) -> Iterator[str]:
         yield value.param
     elif isinstance(value, GeneratorCall):
         yield from _walk_refs(value.args)
-    elif isinstance(value, SweepEntry):
+    elif isinstance(value, (SweepEntry, SequenceSweepEntry)):
         yield from _walk_refs(value.root)
     elif isinstance(value, dict):
         if set(value) == {"param"} and isinstance(value["param"], str):
@@ -182,13 +220,13 @@ def check_declared_params(sequence: SequenceConfig, file: Path) -> None:
     layers = [("sweeps", _walk_refs(sequence.sweeps))]
     for step in sequence.steps:
         layers.append((f"steps.{step.name}", _step_refs(step)))
-    for field, refs in layers:
+    for where, refs in layers:
         for name in refs:
             if name not in sequence.params:
                 listed = ", ".join(declared) if declared else "none declared"
                 raise ConfigError(
                     file=file,
-                    field=field,
+                    field=where,
                     problem=f"`{{param: {name}}}` is not a declared param of this sequence",
                     fix=f"declare `{name}` under the sequence's `params:`; declared: {listed}",
                 )
@@ -258,15 +296,18 @@ def check_when_names(
     limits: Mapping[str, MeasurementLimitConfig | None],
     vectors: Sequence[Mapping[str, Any]],
     file: Path,
+    params: Mapping[str, Any] | None = None,
 ) -> None:
     """Every ``when:`` name of a limit's bands has a value source; no planned vector is in a gap.
 
-    The planned *vectors* (the sequence loop's keys and the step's sweeps) supply the names
-    (Y22). A planned vector that no band holds, with no fallback on the limit, is a load
-    error (Y23).
+    The planned *vectors* (the sequence loop's keys and the step's sweeps) and the step's
+    *params* supply the names (Y22). A planned vector that no band holds, with no fallback
+    on the limit, is a load error (Y23).
     """
     names = project_names_and_units()
-    supplied = {resolve_dimension(key, names) for row in vectors for key in row}
+    params = params or {}
+    supplied = {resolve_dimension(key, names) for key in params}
+    supplied |= {resolve_dimension(key, names) for row in vectors for key in row}
     for limit_name, cfg in limits.items():
         if cfg is None or not cfg.bands:
             continue
@@ -278,22 +319,25 @@ def check_when_names(
                         file=file,
                         field=field,
                         problem=(
-                            f"`when:` name `{key}` has no value source: no sweep of step "
-                            f"`{step}` and no loop of the sequence supplies it"
+                            f"`when:` name `{key}` has no value source: no param or sweep of "
+                            f"step `{step}` and no loop of the sequence supplies it"
                         ),
-                        fix=f"sweep `{key}` on the step or the sequence, or remove it from `when:`",
+                        fix=(
+                            f"give `{key}` as a param or sweep of the step, loop it in the "
+                            "sequence, or remove it from `when:`"
+                        ),
                     )
         if cfg.has_direct_policy():
             continue
         for row in vectors:
-            if select_band(cfg.bands, row) is None:
+            if select_band(cfg.bands, {**params, **row}) is None:
                 applies = ", ".join(describe_when(band.when) for band in cfg.bands)
                 raise ConfigError(
                     file=file,
                     field=field,
                     problem=(
                         f"no band of limit `{limit_name}` holds the planned vector "
-                        f"{describe_values(row)}; the bands apply when: {applies}"
+                        f"{describe_values({**params, **row})}; the bands apply when: {applies}"
                     ),
                     fix="add a band whose `when:` covers it, or give the limit its own low/high",
                 )
@@ -302,11 +346,9 @@ def check_when_names(
 def plan_step(
     sequence: SequenceConfig,
     step: SequenceStep,
-    code_limits: dict[str, MeasurementLimitConfig],
-    code_prompts: dict[str, PromptConfig],
+    code: CodeLayers,
     values: Mapping[str, Any],
     file: Path,
-    code_sweeps: Sequence[SweepEntry] = (),
 ) -> tuple[EffectiveStep, list[dict[str, Any]]]:
     """One step in one pass: its effective configuration and the rows of its own sweeps.
 
@@ -314,32 +356,75 @@ def plan_step(
     each sweep row) are checked against the step's limit bands.
     """
     try:
-        effective = effective_step(
-            sequence, step, code_limits, code_prompts, values, code_sweeps=code_sweeps
+        effective = effective_step(sequence, step, code, values)
+        rows = sweep_rows(effective.entry.sweeps)
+        params = _resolved_params(effective.params, sequence, values)
+        check_when_names(
+            step.name,
+            effective.entry.limits,
+            [{**values, **row} for row in rows],
+            file,
+            params,
         )
     except ConfigError as exc:
         raise _with_file(exc, file) from exc
-    rows = sweep_rows(effective.entry.sweeps)
-    check_when_names(step.name, effective.entry.limits, [{**values, **row} for row in rows], file)
     return effective, rows
 
 
-def check_sequence(sequence: SequenceConfig, file: Path) -> list[str]:
-    """Resolve and check the sequence's planned vectors; one preview line per swept step.
+def _resolved_params(
+    params: Mapping[str, Any], sequence: SequenceConfig, values: Mapping[str, Any]
+) -> dict[str, Any]:
+    """A step's params with every ``{param: name}`` replaced by its value."""
+    defaults = {**sequence.params, **values}
+    return {name: _resolve(raw, defaults) for name, raw in params.items()}
+
+
+def check_sequence(
+    sequence: SequenceConfig,
+    file: Path,
+    load_test: Callable[[SequenceStep], tuple[Callable[..., Any], CodeLayers]] | None = None,
+    station_roles: Collection[str] | None = None,
+) -> list[str]:
+    """Resolve and check a sequence; one preview line per swept step.
 
     A line reads ``vin(3) × load(2) = 6 vectors, outer: vin``: the layers outermost first
-    (the sequence's own loop, then the step's sweeps), each with its length.
+    (the sequence's own loop, then the step's sweeps, code layer included), each with its
+    length.
+
+    *load_test* finds a step's test and the configuration its markers carry (a
+    ``LookupError`` means it does not resolve); without it only the file itself is checked.
+    *station_roles* are the roles a step's ``roles:`` may name; without them those are not
+    checked.
     """
     check_declared_params(sequence, file)
+    _check_requires(sequence, file)
     loop = _sequence_loop(sequence, file)
     previews: list[str] = []
     for step in sequence.steps:
+        func: Callable[..., Any] | None = None
+        code = CodeLayers()
+        if load_test is not None:
+            try:
+                func, code = load_test(step)
+            except LookupError as exc:
+                raise ConfigError(
+                    file=file,
+                    field=f"steps.{step.name}.test",
+                    problem=(
+                        f"step {step.name!r} runs {step.test!r}, which does not resolve ({exc})"
+                    ),
+                    fix="use `path/to/file.py::function` or `package.module::function`",
+                ) from exc
         try:
-            effective = effective_step(sequence, step, {}, {})
+            effective = effective_step(sequence, step, code)
+            if func is not None:
+                resolve_step_params(step, sequence, func, effective.params, file)
         except ConfigError as exc:
             raise _with_file(exc, file) from exc
+        _check_roles(step, effective.roles, func, station_roles, file)
         layers = [*loop, *effective.entry.sweeps]
-        check_when_names(step.name, effective.entry.limits, sweep_rows(layers), file)
+        params = _resolved_params(effective.params, sequence, {})
+        check_when_names(step.name, effective.entry.limits, sweep_rows(layers), file, params)
         if not layers:
             continue
         sizes = [len(sweep_rows([layer])) for layer in layers]
@@ -352,7 +437,41 @@ def check_sequence(sequence: SequenceConfig, file: Path) -> list[str]:
     return previews
 
 
-def _resolve(value: Any, defaults: dict[str, Any]) -> Any:
+def _check_requires(sequence: SequenceConfig, file: Path) -> None:
+    """Every step a ``requires:`` names exists in the sequence."""
+    names = [step.name for step in sequence.steps]
+    for step in sequence.steps:
+        for required in step.requires:
+            if required not in names:
+                raise ConfigError(
+                    file=file,
+                    field=f"steps.{step.name}.requires",
+                    problem=f"step {step.name!r} requires {required!r}, which is not a step",
+                    fix=f"name one of the sequence's steps: {', '.join(names)}",
+                )
+
+
+def _check_roles(
+    step: SequenceStep,
+    roles: Mapping[str, str],
+    func: Callable[..., Any] | None,
+    station_roles: Collection[str] | None,
+    file: Path,
+) -> None:
+    """Every ``roles:`` target is a role of the station."""
+    if station_roles is None:
+        return
+    for test_role, station_role in roles.items():
+        if station_role not in station_roles:
+            raise ConfigError(
+                file=file,
+                field=f"steps.{step.name}.roles.{test_role}",
+                problem=f"`{station_role}` is not a role of the station",
+                fix=f"use one of the station's roles: {', '.join(sorted(station_roles)) or 'none'}",
+            )
+
+
+def _resolve(value: Any, defaults: Mapping[str, Any]) -> Any:
     """Replace ``{param: name}`` references by the param's value, then expand generators."""
     if isinstance(value, ParamRef):
         return defaults[value.param]
@@ -367,7 +486,9 @@ def _resolve(value: Any, defaults: dict[str, Any]) -> Any:
     return value
 
 
-def _resolve_sweeps(sweeps: list[SweepEntry], defaults: dict[str, Any]) -> list[SweepEntry]:
+def _resolve_sweeps(
+    sweeps: Sequence[SweepEntry | SequenceSweepEntry], defaults: Mapping[str, Any]
+) -> list[SweepEntry]:
     """Resolve every reference in the sweeps before anything expands."""
     resolved: list[SweepEntry] = []
     for entry in sweeps:
@@ -406,23 +527,21 @@ def resolve_step_params(
     step: SequenceStep,
     sequence: SequenceConfig,
     func: Callable[..., Any],
-    code_params: dict[str, Any],
+    params: Mapping[str, Any],
     file: Path,
     values: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """The values a step hands to its test: constants or resolved ``{param: name}``.
 
-    *values* are this pass's sequence-loop values, which win over the declared defaults.
-
-    *code_params* (the test's ``testerkit_params`` marker) sit under the step's own. A name
-    the test has no argument for, or a value whose type differs from the argument's code
-    default, is a :class:`ConfigError`.
+    *params* are the step's effective params (:attr:`EffectiveStep.params`: the test's own
+    ``testerkit_params`` marker under the step's). *values* are this pass's sequence-loop
+    values, which win over the declared defaults. A name the test has no argument for, or a
+    value whose type differs from the argument's code default, is a :class:`ConfigError`.
     """
     arguments = inspect.signature(func).parameters
     accepted = ", ".join(arguments) or "none"
-    merged = {**code_params, **step.params}
     resolved: dict[str, Any] = {}
-    for name, raw in merged.items():
+    for name, raw in params.items():
         field = f"steps.{step.name}.params.{name}"
         if name not in arguments:
             raise ConfigError(

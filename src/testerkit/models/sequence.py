@@ -19,7 +19,7 @@ from testerkit.models.test_config import (
     MockEntry,
     PromptConfig,
     RetryConfig,
-    SweepEntry,
+    SequenceSweepEntry,
 )
 
 _NAME_PATTERN = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
@@ -132,7 +132,7 @@ class SequenceStep(BaseModel):
     # ``name: null`` removes an entry inherited from the sequence or the test's code (Y79).
     limits: dict[str, MeasurementLimitConfig | None] = Field(default_factory=dict)
     params: dict[str, Any] = Field(default_factory=dict)
-    sweeps: list[SweepEntry] = Field(default_factory=list)
+    sweeps: list[SequenceSweepEntry] = Field(default_factory=list)
     mocks: list[MockEntry] = Field(default_factory=list)
     retry: RetryConfig | None = None
     prompts: dict[str, PromptConfig | None] = Field(default_factory=dict)
@@ -174,7 +174,7 @@ class SequenceConfig(BaseModel):
 
     id: SkipJsonSchema[str] = Field(exclude=True)
     params: dict[str, Any] = Field(default_factory=dict)
-    sweeps: list[SweepEntry] = Field(default_factory=list)
+    sweeps: list[SequenceSweepEntry] = Field(default_factory=list)
     limits: dict[str, MeasurementLimitConfig | None] = Field(default_factory=dict)
     retry: RetryConfig | None = None
     prompts: dict[str, PromptConfig | None] = Field(default_factory=dict)

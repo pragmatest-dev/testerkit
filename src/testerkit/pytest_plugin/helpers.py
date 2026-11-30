@@ -35,6 +35,9 @@ from testerkit.store import (
 # own sweep row. Pytest parametrization stores neither; they live on the item.
 STEP_OUTER: pytest.StashKey[dict[str, Any]] = pytest.StashKey()
 STEP_VECTOR: pytest.StashKey[dict[str, Any]] = pytest.StashKey()
+# The values a sequence step's ``params:`` give its test: constants of the step, which a
+# limit's ``when:`` bands read like a vector's conditions.
+STEP_PARAMS: pytest.StashKey[dict[str, Any]] = pytest.StashKey()
 
 
 def item_vector_params(item: pytest.Item) -> dict[str, Any]:

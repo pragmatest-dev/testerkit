@@ -26,6 +26,7 @@ from itertools import product as itertools_product
 from typing import Any
 
 from testerkit.config_errors import ConfigError
+from testerkit.utils.generators import RANGE_STRING_FIX, RANGE_STRING_PROBLEM, is_range_string
 
 _RESERVED_KEYS = frozenset({"expand", "vectors"})
 
@@ -65,11 +66,8 @@ class Vector(dict):
 
 def _expand_values(values: Any) -> list[Any]:
     """Expand a parameter's values: a list stays, a single value becomes a one-item list."""
-    if isinstance(values, str):
-        raise ConfigError(
-            problem="range strings were removed",
-            fix="use {linear: {start, stop, step}} or a list",
-        )
+    if is_range_string(values):
+        raise ConfigError(problem=RANGE_STRING_PROBLEM, fix=RANGE_STRING_FIX)
     if isinstance(values, list):
         return values
     return [values]

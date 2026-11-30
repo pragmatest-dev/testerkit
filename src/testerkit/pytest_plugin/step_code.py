@@ -1,0 +1,190 @@
+"""What a step's test brings in code: its markers, read as the code layer of a sequence step.
+
+A sequence step's effective configuration starts from the test's own markers (limits,
+prompts, sweeps, params and ``@pytest.mark.parametrize``); the sequence and the step state
+fields on top (Y79). This module reads those markers without running anything, so the
+collector and ``testerkit validate`` plan a step the same way.
+"""
+
+from __future__ import annotations
+
+import importlib
+import importlib.util
+import inspect
+import sys
+from collections.abc import Callable, Iterable
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from testerkit.config_errors import ConfigError
+from testerkit.execution.sequence import CodeLayers
+from testerkit.models.test_config import (
+    MeasurementLimitConfig,
+    PromptConfig,
+    SweepEntry,
+)
+from testerkit.pytest_plugin.markers import normalize_inline_list_payload
+
+__all__ = [
+    "CodeLayers",
+    "code_layers",
+    "entries_from_marks",
+    "import_step_test",
+    "parametrize_sweep",
+]
+
+
+def entries_from_marks(marks: Iterable[pytest.Mark]) -> list[SweepEntry]:
+    """Translate ``testerkit_sweeps`` marks into :class:`SweepEntry` objects.
+
+    The caller controls the order: top decorator = outer = slowest-changing.
+    """
+    out: list[SweepEntry] = []
+    for mark in marks:
+        try:
+            normalized = normalize_inline_list_payload(
+                "testerkit_sweeps", mark.args, dict(mark.kwargs)
+            )
+        except ValueError as exc:
+            raise pytest.UsageError(str(exc)) from exc
+        for raw in normalized:
+            if isinstance(raw, SweepEntry):
+                out.append(raw)
+                continue
+            try:
+                out.append(SweepEntry.model_validate(raw))
+            except ConfigError as exc:
+                raise pytest.UsageError(str(exc)) from exc
+    return out
+
+
+def parametrize_sweep(mark: pytest.Mark, test: str) -> SweepEntry:
+    """One ``@pytest.mark.parametrize`` as a sweep layer, or a :class:`ConfigError`.
+
+    A layer carries plain values only: ``pytest.param`` ids and marks, ``ids=`` and
+    ``indirect=`` cannot be honoured in a sequence step, so each is an error that says so.
+    """
+    fix = "put these values under the step's `sweeps:` instead"
+    argnames = mark.args[0] if mark.args else mark.kwargs.get("argnames")
+    argvalues = mark.args[1] if len(mark.args) > 1 else mark.kwargs.get("argvalues")
+    if argnames is None or argvalues is None:
+        raise ConfigError(
+            field=f"{test}.parametrize",
+            problem=f"`{test}` has a parametrize marker without argnames and argvalues",
+            fix=fix,
+        )
+    for option in ("ids", "indirect"):
+        if mark.kwargs.get(option):
+            raise ConfigError(
+                field=f"{test}.parametrize",
+                problem=f"a sequence step cannot honour `{option}=` on the parametrize of `{test}`",
+                fix=fix,
+            )
+    names = (
+        [n.strip() for n in argnames.split(",")] if isinstance(argnames, str) else list(argnames)
+    )
+    columns: dict[str, list[Any]] = {name: [] for name in names}
+    for raw in argvalues:
+        values: Any = raw
+        if hasattr(raw, "values") and hasattr(raw, "marks"):  # pytest.param(...)
+            if raw.id is not None or raw.marks:
+                raise ConfigError(
+                    field=f"{test}.parametrize",
+                    problem=f"a sequence step cannot honour a `pytest.param` id or marks ({test})",
+                    fix=fix,
+                )
+            values = raw.values if len(names) > 1 else raw.values[0]
+        if len(names) == 1:
+            columns[names[0]].append(values)
+            continue
+        if not isinstance(values, (tuple, list)) or len(values) != len(names):
+            raise ConfigError(
+                field=f"{test}.parametrize",
+                problem=(
+                    f"parametrize {argnames!r} expects {len(names)} values per row; got {values!r}"
+                ),
+                fix=fix,
+            )
+        for name, value in zip(names, values, strict=True):
+            columns[name].append(value)
+    return SweepEntry.model_validate(columns)
+
+
+def code_layers(marks: Iterable[pytest.Mark], test: str) -> CodeLayers:
+    """Read *marks* (module, class, then function; later wins) into one :class:`CodeLayers`."""
+    layers = CodeLayers()
+    sweep_marks: list[pytest.Mark] = []
+    for mark in marks:
+        if mark.name == "testerkit_limits":
+            for name, spec in mark.kwargs.items():
+                layers.limits[name] = (
+                    spec
+                    if isinstance(spec, MeasurementLimitConfig)
+                    else MeasurementLimitConfig.model_validate(spec)
+                )
+        elif mark.name == "testerkit_prompts":
+            for name, spec in mark.kwargs.items():
+                layers.prompts[name] = (
+                    spec if isinstance(spec, PromptConfig) else PromptConfig.model_validate(spec)
+                )
+        elif mark.name == "testerkit_params":
+            layers.params.update(mark.kwargs)
+        elif mark.name == "testerkit_sweeps":
+            sweep_marks.append(mark)
+        elif mark.name == "parametrize":
+            layers.parametrize.append(parametrize_sweep(mark, test))
+    layers.sweeps = entries_from_marks(sweep_marks)
+    return layers
+
+
+def _as_marks(value: Any) -> list[pytest.Mark]:
+    if value is None:
+        return []
+    return [m for m in (value if isinstance(value, list) else [value]) if hasattr(m, "name")]
+
+
+def import_step_test(ref: str, root: Path) -> tuple[Callable[..., Any], list[pytest.Mark]]:
+    """Import the test a ``test:`` reference names, with its module, class and own markers.
+
+    For tools that read a sequence without running it. A class method comes back bound to a
+    throwaway instance. Raises :class:`LookupError` when the reference does not resolve.
+    """
+    target, _, rest = ref.partition("::")
+    names = rest.split("::") if rest else []
+    if "/" in target or target.endswith(".py"):
+        file = (root / target).resolve()
+        if not file.is_file():
+            raise LookupError(f"no file {target}")
+        module_name = f"_testerkit_step_{abs(hash(file))}"
+        spec = importlib.util.spec_from_file_location(module_name, file)
+        if spec is None or spec.loader is None:
+            raise LookupError(f"no file {target}")
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[module_name] = module
+        try:
+            spec.loader.exec_module(module)
+        except Exception as exc:
+            raise LookupError(f"{target} does not import: {exc}") from exc
+    else:
+        try:
+            module = importlib.import_module(target)
+        except Exception as exc:
+            raise LookupError(f"no module {target}: {exc}") from exc
+    marks = _as_marks(getattr(module, "pytestmark", None))
+    owner: Any = module
+    if len(names) == 2:
+        cls = getattr(module, names[0], None)
+        if not inspect.isclass(cls):
+            raise LookupError(f"{target} has no class {names[0]!r}")
+        marks += _as_marks(getattr(cls, "pytestmark", None))
+        owner = cls()
+        names = names[1:]
+    if len(names) != 1:
+        raise LookupError(f"{target} has no test named {rest!r}")
+    func = getattr(owner, names[0], None)
+    if not callable(func):
+        raise LookupError(f"{target} has no function {rest!r}")
+    own = _as_marks(getattr(func, "pytestmark", None))
+    return func, [*marks, *own]
