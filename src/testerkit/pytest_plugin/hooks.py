@@ -83,6 +83,7 @@ from testerkit.execution.profiles import (
 from testerkit.execution.sequence import (
     check_declared_params,
     check_requires,
+    plan_prompt_step,
     plan_step,
     required_steps,
     resolve_step_params,
@@ -105,6 +106,8 @@ from testerkit.models.test_config import (
     SweepEntry,
     TestEntry,
 )
+from testerkit.prompts import PromptCancelledError, record_answer
+from testerkit.prompts import ask as ask_prompt
 from testerkit.pytest_plugin.helpers import (
     STEP_OUTER,
     STEP_PARAMS,
@@ -1770,7 +1773,7 @@ def pytest_runtest_call(item: pytest.Item) -> Iterator[None]:
         logger_inst.start_step(
             func_name,
             class_name=container[1] if container is not None else None,
-            step_type="test",
+            step_type="prompt" if _STEP_PROMPT in item.stash else "test",
             step_target=_item_step_target(item),
             step_index=step_idx,
             step_retry=step_retry,
@@ -1785,6 +1788,12 @@ def pytest_runtest_call(item: pytest.Item) -> Iterator[None]:
         try:
             outcome_obj = yield
             _stamp_step_from_call_outcome(logger_inst, outcome_obj)
+            if outcome_obj.excinfo is not None and issubclass(
+                outcome_obj.excinfo[0], PromptCancelledError
+            ):
+                # The operator stopped the run at a prompt: finish this step, run teardown,
+                # start nothing else.
+                item.session.shouldstop = "the operator stopped the run at a prompt"
             if outcome_obj.excinfo is None:
                 _audit_traceability(logger_inst, strict=strict)
         finally:
@@ -1876,6 +1885,8 @@ def _stamp_step_from_call_outcome(logger_inst: Any, outcome_obj: Any) -> None:
             new_outcome = Outcome.SKIPPED
         elif issubclass(exc_type, AssertionError):
             new_outcome = Outcome.FAILED
+        elif issubclass(exc_type, PromptCancelledError):
+            new_outcome = Outcome.TERMINATED
         else:
             new_outcome = Outcome.ERRORED
     _escalate_step_and_run(logger_inst, step, new_outcome)
@@ -2205,6 +2216,29 @@ _STEP_ON_FAIL: pytest.StashKey[str] = pytest.StashKey()
 _SKIP_REASON: pytest.StashKey[str] = pytest.StashKey()
 # The fixtures a step skipped without running still sets up: the ones that record its row.
 _RECORDING_FIXTURES = frozenset({"_run_scope", "_reseat_current_run_scope"})
+
+
+# The prompt step a step item asks (a ``prompt:`` step), so it records as a prompt.
+_STEP_PROMPT: pytest.StashKey[PromptStep] = pytest.StashKey()
+
+
+def _prompt_step_body(context: Any) -> None:
+    """The signature every prompt step's body has: the ``context`` fixture records its answer."""
+
+
+def _prompt_step_callable(step: PromptStep, values: Mapping[str, Any]) -> Callable[..., None]:
+    """The body of a prompt step at one vector: ask, then record and judge the answer.
+
+    The message's ``{name}`` placeholders fill from the step's params and sweep values; the
+    filled message is what the operator sees and what the dialog event records. An operator
+    Stop / cancel / timeout raises ``PromptCancelledError``, which terminates the run.
+    """
+    config = step.prompt.model_copy(update={"message": step.prompt.message.format(**values)})
+
+    def prompt_step(context: Any) -> None:
+        record_answer(step.name, config, ask_prompt(config), output=True)
+
+    return prompt_step
 
 
 class SequenceStepItem(pytest.Function):
@@ -2571,12 +2605,14 @@ class SequenceFile(pytest.File):
             tests: list[tuple[Any, Callable[..., Any], Path, pytest.Collector]] = []
             nodes: dict[Path, pytest.Collector] = {}
             for step in sequence.steps:
+                if isinstance(step, PromptStep):
+                    tests.append((step, _prompt_step_body, self.path, self))
+                    continue
                 if not isinstance(step, SequenceStep):
-                    kind = "prompt" if isinstance(step, PromptStep) else "call"
                     raise ConfigError(
                         file=self.path,
                         field=f"steps.{step.name}",
-                        problem=f"step {step.name!r} is a {kind} step; a run cannot execute it yet",
+                        problem=f"step {step.name!r} is a call step; a run cannot execute it yet",
                         fix="remove it, or run a sequence of test steps only",
                     )
                 try:
@@ -2595,8 +2631,9 @@ class SequenceFile(pytest.File):
             passes = sequence_passes(sequence, self.path)
             for pass_index, pass_row in enumerate(passes):
                 for step, func, module_file, home in tests:
+                    plan_one = self._plan_prompt if isinstance(step, PromptStep) else self._plan
                     plan.append(
-                        self._plan(
+                        plan_one(
                             sequence,
                             step,
                             func,
@@ -2608,7 +2645,8 @@ class SequenceFile(pytest.File):
                         )
                     )
             for planned in plan:
-                self._check_arguments(planned)
+                if not isinstance(planned.step, PromptStep):
+                    self._check_arguments(planned)
         except ConfigError as exc:
             raise pytest.UsageError(str(exc)) from exc
         for name in unused_params(sequence):
@@ -2633,7 +2671,12 @@ class SequenceFile(pytest.File):
             p.step.name
             for p in plan
             if not given
-            or _step_selected_by_paths(config, given, p.module_file, p.step.test.partition("::")[2])
+            or (
+                not isinstance(p.step, PromptStep)
+                and _step_selected_by_paths(
+                    config, given, p.module_file, p.step.test.partition("::")[2]
+                )
+            )
         }
         runs = named | required_steps({s.name: s.requires for s in sequence.steps}, named)
         for planned in plan:
@@ -2654,7 +2697,19 @@ class SequenceFile(pytest.File):
                 if copies[base] > 1:
                     name = f"{base[:-1]}-{seen[base]}]"
                     seen[base] += 1
-                if selected:
+                if selected and isinstance(step, PromptStep):
+                    item = SequenceStepItem.from_parent(
+                        self,
+                        name=name,
+                        originalname=step.name,
+                        callobj=_prompt_step_callable(step, {**planned.params, **row}),
+                    )
+                    item.sequence_file = self
+                    item.stash[STEP_PARAMS] = planned.params
+                    item.stash[_STEP_ROLES] = {}
+                    item.stash[_STEP_ROLE_ARGS] = []
+                    item.stash[_STEP_PROMPT] = step
+                elif selected:
                     item = SequenceStepItem.from_parent(
                         planned.home,
                         name=name,
@@ -2686,7 +2741,7 @@ class SequenceFile(pytest.File):
                 _stamp_step_item(
                     item,
                     position=position,
-                    test=step.test,
+                    test=step.prompt.message if isinstance(step, PromptStep) else step.test,
                     outer=planned.pass_row,
                     pass_index=planned.pass_index,
                     vector=row,
@@ -2697,6 +2752,36 @@ class SequenceFile(pytest.File):
                 )
                 position += 1
                 yield item
+
+    def _plan_prompt(
+        self,
+        sequence: Any,
+        step: PromptStep,
+        func: Callable[..., Any],
+        module_file: Path,
+        home: pytest.Collector,
+        pass_row: dict[str, Any],
+        pass_index: int,
+        looped: bool,
+    ) -> _PlannedItem:
+        """One prompt step in one pass: its params and the rows of its sweeps."""
+        params, rows = plan_prompt_step(sequence, step, pass_row, self.path)
+        return _PlannedItem(
+            step=step,
+            func=func,
+            arguments=inspect.signature(func).parameters,
+            module_file=module_file,
+            home=home,
+            params=params,
+            effective=None,
+            stated=set(),
+            rows=rows,
+            pass_row=pass_row,
+            pass_index=pass_index,
+            looped=looped,
+            walks_vectors=False,
+            roles={},
+        )
 
     def _check_arguments(self, planned: _PlannedItem) -> None:
         """Every argument of a step's test has a value or a fixture, before any step runs (Y21)."""

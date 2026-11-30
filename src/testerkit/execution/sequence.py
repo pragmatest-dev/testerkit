@@ -33,7 +33,13 @@ from testerkit.config_errors import ConfigError
 from testerkit.data.models import Outcome
 from testerkit.models.capability import describe_values, describe_when, select_band
 from testerkit.models.names_and_units import project_names_and_units, resolve_dimension
-from testerkit.models.sequence import SequenceConfig, SequenceStep, Step, check_stand_in
+from testerkit.models.sequence import (
+    PromptStep,
+    SequenceConfig,
+    SequenceStep,
+    Step,
+    check_stand_in,
+)
 from testerkit.models.test_config import (
     GeneratorCall,
     MeasurementLimitConfig,
@@ -55,6 +61,7 @@ __all__ = [
     "check_sequence",
     "check_when_names",
     "effective_step",
+    "plan_prompt_step",
     "plan_step",
     "required_steps",
     "resolve_step_params",
@@ -389,6 +396,33 @@ def plan_step(
     except ConfigError as exc:
         raise _with_file(exc, file) from exc
     return effective, rows
+
+
+def plan_prompt_step(
+    sequence: SequenceConfig,
+    step: PromptStep,
+    values: Mapping[str, Any],
+    file: Path,
+) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """One prompt step in one pass: its resolved params and the rows of its own sweeps.
+
+    The prompt's ``limit:`` is checked against the planned vectors like a ``limits:``
+    entry.
+    """
+    try:
+        rows = sweep_rows(_resolve_sweeps(step.sweeps, {**sequence.params, **values}))
+        params = _resolved_params(step.params, sequence, values)
+        if step.prompt.limit is not None:
+            check_when_names(
+                step.name,
+                {step.name: step.prompt.limit},
+                [{**values, **row} for row in rows],
+                file,
+                params,
+            )
+    except ConfigError as exc:
+        raise _with_file(exc, file) from exc
+    return params, rows
 
 
 def _resolved_params(

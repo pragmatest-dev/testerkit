@@ -18,7 +18,7 @@ from testerkit.api.dialogs.models import (
     InputDialog,
 )
 from testerkit.data.events import DialogOpened, DialogResponded
-from testerkit.execution._state import get_current_run_scope
+from testerkit.execution._state import get_current_run_scope, get_current_site_name
 from testerkit.prompts.core import TESTERKIT_AUTO_CONFIRM
 
 _logger = logging.getLogger(__name__)
@@ -565,25 +565,30 @@ def register_as_prompt_handler(server_url: str | None = None) -> None:
 
 def _dispatch_prompt(config: Any, server_url: str | None) -> Any:
     """Sync bridge that runs an async dialog show and unwraps the response."""
-    from testerkit.prompts import PromptUnavailableError
+    from testerkit.prompts import PromptCancelledError
     from testerkit.prompts.core import select_value
 
     manager = get_dialog_manager(server_url)
+    # A multi-site run asks once per site; the dialog says which site it is for.
+    site = get_current_site_name()
+    title = f"Site {site}" if site else None
     if config.prompt_type == "confirm":
-        coro = manager.confirm(config.message, timeout=config.timeout_seconds)
+        coro = manager.confirm(config.message, title or "Confirm", timeout=config.timeout_seconds)
     elif config.prompt_type == "choice":
         choices = config.choices or []
         if not choices:
             raise ValueError("choice prompt requires non-empty choices")
-        coro = manager.choose(config.message, choices, timeout=config.timeout_seconds)
-    elif config.prompt_type == "text":
-        coro = manager.input(config.message, timeout=config.timeout_seconds)
+        coro = manager.choose(
+            config.message, choices, title or "Select", timeout=config.timeout_seconds
+        )
+    elif config.prompt_type in ("text", "number"):
+        coro = manager.input(config.message, title or "Input", timeout=config.timeout_seconds)
     else:
         raise ValueError(f"unknown prompt_type: {config.prompt_type!r}")
 
     response = _run_sync(coro)
     if response.cancelled or response.timed_out:
-        raise PromptUnavailableError(
+        raise PromptCancelledError(
             f"Dialog for {config.message!r} {'timed out' if response.timed_out else 'cancelled'}."
         )
     return select_value(

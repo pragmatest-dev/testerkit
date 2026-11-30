@@ -58,6 +58,7 @@ from testerkit.models.station import StationDefinition
 from testerkit.models.test_config import FixtureDefinition, PromptConfig
 from testerkit.parts.context import PartContext
 from testerkit.prompts import ask as ask_prompt
+from testerkit.prompts import record_answer
 
 # Pytest discovers fixtures by attribute lookup on the plugin module —
 # importing them here makes them attributes of ``testerkit.pytest_plugin``
@@ -1189,6 +1190,10 @@ def prompt(request: pytest.FixtureRequest) -> Callable[..., Any]:
                     f"for {request.node.nodeid}; known keys: {known}"
                 )
             entry = merged[key]
-        return ask_prompt(entry)
+        answer = ask_prompt(entry)
+        if entry.limit is not None:
+            # A judged prompt is judged by the same resolver as ``verify``; a miss fails the test.
+            record_answer(key or next(iter(merged)), entry, answer, output=False)
+        return answer
 
     return _ask
