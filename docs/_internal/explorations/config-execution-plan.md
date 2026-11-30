@@ -2582,6 +2582,28 @@ skill runnable end to end. **Per-page loop (CLAUDE.md): fix one page → re-audi
   step rows match before/after §4.2.
 - **STOP if:** the unique key `(step_path, step_retry, vector_outer_index)` collides for a looped call.
 
+#### L3b-8 · Phase-L3b review fixes, code — sonnet
+From `.tmp/config-build/review-L3b-{conformance,quality}.md`. Failing test first (reuse each repro); one
+commit per item or tight group. Every DEFECT in the conformance review and every CRITICAL/MAJOR/MINOR in the
+quality review that is not DESIGN, first the false passes and operator-safety ones: a judged prompt compares
+its answer (numeric `limit:` on text/choice/confirm = load error; int answer to number prompt judged);
+operator Stop/cancel is never retried (`rerun_except`); sequence-level `on_fail: stop` honoured for a failing
+call; group row `step_index` = its position at its level (tree correct); `-k`/`-m` pull in a required call;
+`{output:}` from an unanswered prompt → SKIPPED, and rejected at load where it can't work; stand-in precedence
+function > class > module on every route; `auto_answer: {param:}` checked at load; JSON Schema accepts the
+one-line `prompt:`; prompt `limit:` + `limits:` rejected across layers and markers; `--auto-confirm` restores
+`os.environ`; `validate` covers prompt and call steps; narrowed-away prompt step keeps `step_type: prompt`;
+auto path emits dialog events. Plus coordinator rulings: **G1(3)** a callee sequence's own `on_fail` default
+loses to the calling step (Y111 tier order; a callee *step's* own `on_fail` still wins); **G4** sequence-level
+`auto_answers:` are defaults for prompt steps too (before/after §3.8); **G8** with the switch on, a prompt step
+with no stand-in is a load error at collection (test-asked prompts stay a run-time error); **G9** a mistyped
+number in the operator UI re-asks, as the terminal does.
+
+#### L3b-9 · Phase-L3b review fixes, docs — sonnet (docs-writer)
+After L3b-8: D15 (`prompt_type: input` example in reference/configuration.md) and every docs finding in both
+reviews; pages describe L3b-8's behaviour. Per-page loop with the re-audit report SAVED to
+`.tmp/page-audits/L3b9-<page>.md`.
+
 #### L3b-7 · Flow docs, example and skill — sonnet (docs-writer)
 - **Pages:** `docs/how-to/execution/operator-prompts.md`,
   `docs/how-to/execution/sequences.md` (add requires, on_fail, prompt steps,
