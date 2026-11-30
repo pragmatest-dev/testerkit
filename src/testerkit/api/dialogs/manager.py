@@ -581,20 +581,29 @@ def _dispatch_prompt(config: Any, server_url: str | None) -> Any:
     # A multi-site run asks once per site; the dialog says which site it is for.
     site = get_current_site_name()
     title = f"Site {site}" if site else None
+    # The dialog belongs to the run asking, so /live/<run_id> and the sidebar count find it.
+    run_scope = get_current_run_scope()
+    run_id = str(run_scope.test_run.id) if run_scope is not None else None
     while True:
         if config.prompt_type == "confirm":
             coro = manager.confirm(
-                config.message, title or "Confirm", timeout=config.timeout_seconds
+                config.message, title or "Confirm", run_id=run_id, timeout=config.timeout_seconds
             )
         elif config.prompt_type == "choice":
             choices = config.choices or []
             if not choices:
                 raise ValueError("choice prompt requires non-empty choices")
             coro = manager.choose(
-                config.message, choices, title or "Select", timeout=config.timeout_seconds
+                config.message,
+                choices,
+                title or "Select",
+                run_id=run_id,
+                timeout=config.timeout_seconds,
             )
         elif config.prompt_type in ("text", "number"):
-            coro = manager.input(config.message, title or "Input", timeout=config.timeout_seconds)
+            coro = manager.input(
+                config.message, title or "Input", run_id=run_id, timeout=config.timeout_seconds
+            )
         else:
             raise ValueError(f"unknown prompt_type: {config.prompt_type!r}")
 

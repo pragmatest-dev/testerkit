@@ -475,3 +475,43 @@ class TestPromptJudging:
         result, _, rows = run_sequence(pytester, "--sequence", "buck", want=1)
         assert rows[0].outcome == "failed"
         result.assert_outcomes(failed=1)
+
+
+class TestBridgeDialogCarriesTheRunId:
+    """A prompt raised through the bridge is findable by its run: /live and the sidebar count."""
+
+    def test_pending_dialog_and_sidebar_count_see_the_run(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        import threading
+        import time
+        from types import SimpleNamespace
+
+        from testerkit.ui.shared import layout
+
+        monkeypatch.delenv("TESTERKIT_AUTO_CONFIRM", raising=False)
+        run_id = str(uuid4())
+        scope = SimpleNamespace(test_run=SimpleNamespace(id=run_id), event_log=None)
+        manager = DialogManager()
+        monkeypatch.setattr(dialog_manager, "get_dialog_manager", lambda _url=None: manager)
+        monkeypatch.setattr(layout, "get_dialog_manager", lambda: manager)
+        monkeypatch.setattr(dialog_manager, "get_current_run_scope", lambda: scope)
+        result: list[Any] = []
+        config = PromptConfig(message="Ready?", prompt_type="confirm")
+        worker = threading.Thread(
+            target=lambda: result.append(dialog_manager._dispatch_prompt(config, None)),
+            daemon=True,
+        )
+        worker.start()
+        try:
+            deadline = time.monotonic() + 5
+            dialog = None
+            while dialog is None and time.monotonic() < deadline:
+                dialog = manager.get_pending_dialog(run_id)
+                time.sleep(0.01)
+            assert dialog is not None
+            assert layout.get_dialog_counts_by_run() == {run_id: 1}
+        finally:
+            for pending in manager.get_pending_dialogs():
+                manager.respond(pending.id, DialogResponse(dialog_id=pending.id, confirmed=True))
+            worker.join(5)
