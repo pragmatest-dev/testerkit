@@ -104,7 +104,7 @@ fields (sequence step) or ``@pytest.mark.testerkit_prompts`` decorators
 )
 def test_operator_choice_inline(measure, prompt, psu, dmm):
     chosen = prompt("pick_fixture")
-    assert chosen == "bench_01"          # CI answers with the stand-in below
+    assert chosen == "bench_01"          # CI answers with the sequence form's stand-in below
     psu.set_voltage(5.0)
     measure("v_rail", dmm.measure_dc_voltage())  # no limit → DONE
 ```
@@ -127,8 +127,8 @@ Sequence form (same effect; the ``operator_choice`` step):
 asked instead when the switch is off.
 
 Each entry is a ``PromptConfig``: ``message``, optional
-``prompt_type`` (``confirm`` / ``choice`` / ``input``), ``choices``,
-``timeout_seconds``. CI runs use ``TESTERKIT_AUTO_CONFIRM=1``;
+``prompt_type`` (``confirm`` / ``choice`` / ``text`` / ``number``), ``choices``,
+``timeout_seconds``, ``unit`` and ``limit``. CI runs use ``TESTERKIT_AUTO_CONFIRM=1``;
 bench operators see a tty prompt; UI runners install their own
 handler.
 

@@ -40,6 +40,8 @@ exactly one `testerkit_prompts` entry is in scope for that test; pass the key
 whenever more than one prompt is declared at file, class, or test level.
 Add `unit:` and `limit:` (the same keys as a `limits:` entry) to a prompt to
 have the answer judged: a number is also a measurement, a miss fails the test.
+A text or choice prompt's `limit:` is a text `nominal` (EQ or NE); a confirm
+takes none. An operator Stop is never retried, even in a step with `retry:`.
 
 In a sequence, a prompt can be a step of its own (`- name: x` +
 `prompt: "message"`, or a mapping with `message`/`prompt_type`/`limit`); a test
@@ -50,7 +52,7 @@ handler wins, then a tty fallback, else `PromptUnavailableError`.
 **Pass `--auto-confirm` (or set `TESTERKIT_AUTO_CONFIRM=1`) for CI**: nobody is
 asked, a confirm is pressed Continue, and every other prompt answers with its
 **stand-in** — `auto_answer:` on a prompt step, `auto_answers: {<prompt>: v}`
-on a test step (or the top of the sequence), or
+on a test step (or the top of the sequence, for every step including prompt steps), or
 `@pytest.mark.testerkit_auto_answers(<prompt>=v)` on a test. A prompt with no
 stand-in is a `ConfigError`; the first choice or the limit's nominal is never
 supplied. A run that used it is stamped `test_phase: development`.

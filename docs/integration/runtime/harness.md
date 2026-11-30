@@ -204,7 +204,7 @@ harness.prompt(
 )
 ```
 
-`prompt_type` is one of `"confirm"`, `"choice"`, or `"input"` (default `"confirm"`). No `"text"`; for free-form text input use `"input"`.
+`prompt_type` is one of `"confirm"` (the default), `"choice"`, `"text"` or `"number"`. Pass `choices=[...]` for a choice prompt. `"input"` is not a prompt type; use `"text"`. The call returns `True`, the chosen string, the typed string or the typed number. See [Operator prompts](../../how-to/execution/operator-prompts.md).
 
 ## Hierarchical context
 

@@ -36,7 +36,7 @@ A step has **verdict intent** if either fires during the test:
 
 At step end, the plugin picks PASSED if the step had any verdict intent, DONE if not.
 
-A prompt step in a sequence follows the same rule: its `limit:` is the verdict. With a `limit:` the step is PASSED when the operator's answer meets it and FAILED when it misses; without one the step is DONE, because the answer was recorded and nothing judged it. An operator Stop, cancel or timeout at a prompt lands TERMINATED.
+A prompt step in a sequence follows the same rule: its `limit:` is the verdict. With a `limit:` the step is PASSED when the operator's answer meets it and FAILED when it misses; a number is judged against `low` and `high`, a text or choice answer against a text `nominal`. Without a `limit:` the step is DONE, because the answer was recorded and nothing judged it. An operator Stop, cancel or timeout at a prompt lands TERMINATED. A test step with `retry:` whose test asks a prompt is not retried after a Stop, cancel or timeout.
 
 So:
 

@@ -243,10 +243,10 @@ def test_visual(prompt, verify):
 |---|---|---|---|
 | `message` | `str` | (required) | Prompt text shown to the operator |
 | `prompt_type` | `"confirm" \| "choice" \| "text" \| "number"` | `"confirm"` | What the operator UI shows. `"input"` is a load error that says to use `"text"`. `prompt(...)` returns `True`, the chosen string, the typed string, or the typed number as a float |
-| `choices` | `list[str] \| None` | `None` | For `"choice"` type |
-| `timeout_seconds` | `int \| None` | `None` | Stop waiting after N seconds. Honoured by the operator UI; on expiry (or if the operator cancels) the run is terminated (`TERMINATED`) after the current step's teardown. The terminal fallback (stdin is a tty) has no timeout |
-| `unit` | `str \| None` | `None` | The answer's unit; also the default `unit` of `limit` |
-| `limit` | one limit entry `\| None` | `None` | Judges the answer, with the keys of a `limits:` entry. A number is also recorded as a measurement named by the prompt key, and a miss fails the test. A choice or text answer uses `comparator: EQ` or `NE` with a text `nominal` (one of `choices`) and is not a measurement. In a sequence file, a prompt's `limit` and a `limits:` entry of the same name is a load error |
+| `choices` | `list[str] \| None` | `None` | The options of a `"choice"` prompt; required for that type |
+| `timeout_seconds` | `int \| None` | `None` | Stop waiting after N seconds. Honoured by the operator UI; on expiry (or if the operator cancels) the run is terminated (`TERMINATED`) after the current step's teardown, and a `testerkit_retry` on the test does not rerun it. The terminal fallback (stdin is a tty) has no timeout |
+| `unit` | `str \| None` | `None` | The answer's unit, a known unit symbol; also the default `unit` of `limit` |
+| `limit` | one limit entry `\| None` | `None` | Judges the answer, with the keys of a `limits:` entry. A number is also recorded as a measurement named by the prompt key, and a miss fails the test. A choice or text answer uses a text `nominal` (one of `choices`) with `comparator: EQ` (the default) or `NE` and is not a measurement; a `low`, `high` or tolerance there is an error, and a confirm prompt takes no `limit`. A prompt's `limit` and a `limits:` entry of the same name is an error, whether they come from markers, a sequence file or both |
 
 **Sequence step equivalent:**
 
@@ -274,7 +274,7 @@ Stand-in answers for the test's prompts when the run uses `--auto-confirm` (or `
 def test_bench(prompt): ...
 ```
 
-A value may be `{"param": "name"}` to take one of the test's own params. A confirm prompt needs no stand-in. Any other prompt with none is a `ConfigError` that names the step; the first choice and the limit's nominal are never used. A `choice` stand-in must be one of the prompt's `choices`. Stand-ins are ignored when the switch is off: the operator is asked.
+A value may be `{"param": "name"}` to take one of the sequence step's own params or sweep values; on a bare test it reads only the vector's own values (sweep or parametrize). When the marker is on the test and the same name is set on both the marker and the step, the step's value wins; when the marker sits on the module or class and the function, the function's wins. A confirm prompt needs no stand-in. Any other prompt with none is a `ConfigError` that names the step; the first choice and the limit's nominal are never used. A `choice` stand-in must be one of the prompt's `choices`. Stand-ins are ignored when the switch is off: the operator is asked.
 
 **Sequence step equivalent** (the same keys at the top of the file apply to every test step and call step; the step's own value wins):
 
@@ -282,7 +282,7 @@ A value may be `{"param": "name"}` to take one of the test's own params. A confi
 auto_answers: {pick_bench: bench_01}
 ```
 
-A prompt step takes a single `auto_answer:` for its one prompt; the top-level `auto_answers:` do not reach it. A profile `tests:` entry cannot set stand-ins.
+A prompt step takes a single `auto_answer:` for its one prompt; the top-level `auto_answers:` reach it as a default, keyed by the prompt step's name. A key that names no prompt is a load error. A profile `tests:` entry cannot set stand-ins.
 
 ---
 

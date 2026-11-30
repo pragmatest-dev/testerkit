@@ -42,7 +42,7 @@ runner: {}                        # optional — dict[str, Any] consumed by the 
 required_inputs:                  # optional — dict[name, PromptConfig] (operator-input prompts)
   operator_id:
     message: "Scan operator badge"
-    prompt_type: input
+    prompt_type: text
 
 multi_site:                       # optional — multi-UUT orchestrator knobs
   child_grace_seconds: 5.0        # seconds from SIGTERM to SIGKILL per child pytest
@@ -261,7 +261,7 @@ See [tutorial/06-specifications.md](../tutorial/06-specifications.md) for the wo
 
 ## Sequence — `sequences/<id>.yaml` {#sequence-yaml}
 
-An ordered list of test steps with their own limits, params and sweeps, plus defaults for every step. The file name is the id; an `id:` key is a load error. Validated by `SequenceConfig` (top level) and `SequenceStep` (each entry of `steps:`). Both reject unknown keys. For writing and running one, see [How-to → Sequences](../how-to/execution/sequences.md); for how the layers combine, see [Concepts → Sequences](../concepts/execution/sequences.md).
+An ordered list of steps, plus defaults for every step. A step is a test with its own limits, params and sweeps, a prompt that asks the operator, or a call of another sequence. The file name is the id; an `id:` key is a load error. Validated by `SequenceConfig` (top level) and, for each entry of `steps:`, `SequenceStep` (a `test:` step), `PromptStep` (a `prompt:` step) or `CallStep` (a `sequence:` step). All reject unknown keys. For writing and running one, see [How-to → Sequences](../how-to/execution/sequences.md); for how the layers combine, see [Concepts → Sequences](../concepts/execution/sequences.md).
 
 ```yaml
 # sequences/buck.yaml
@@ -280,6 +280,8 @@ prompts: {}                           # dict[name, PromptConfig | null]
 mocks: []                             # list[MockEntry]
 
 steps:
+  - name: connect_uut
+    prompt: "Connect the UUT, then press Continue."
   - name: rail_high_line              # required; letters, digits, underscores; unique
     test: tests/test_rail.py::test_rail   # required; path.py::function, path.py::Class::method or package.module::function
     description: Rail at high line    # shown by `testerkit sequence show`
@@ -298,9 +300,31 @@ steps:
       confirm_uut_seated:
         message: "Confirm UUT is seated correctly"
         prompt_type: confirm
+    auto_answers: {confirm_uut_seated: true}   # CI stand-in for the test's prompt
     characteristics: [rail_3v3_output]    # bind the test to part characteristics
     connections: [vout_measure]           # constrain to a subset of fixture connections
     roles: {psu: psu_aux}                 # this step's `psu` is the station's `psu_aux`
+    requires: [connect_uut]               # skipped unless connect_uut passed
+    on_fail: stop                         # nothing after this step starts if it fails
+```
+
+The other two kinds of step, in one file:
+
+```yaml
+steps:
+  - name: connect_uut                     # a prompt step: asks the operator, runs no test
+    prompt: "Connect the UUT, then press Continue."
+  - name: chamber_temp
+    prompt:
+      message: "Enter the chamber temperature."
+      prompt_type: number
+      unit: degC
+      limit: {low: 20, high: 30}          # judges the answer
+    auto_answer: 25                       # CI stand-in
+  - name: rail_checks                     # a call step: runs sequences/rail.yaml as one group
+    sequence: rail
+    params: {vin_max: 5.0}                # a param the callee declares
+    on_fail: continue
 ```
 
 Top-level keys of `SequenceConfig`:
@@ -311,15 +335,20 @@ Top-level keys of `SequenceConfig`:
 | `sweeps` | Loops the whole sequence, one pass per row. Every key must be declared under `params:`. |
 | `limits`, `prompts` | Defaults for every step; merge by name with the step's own. |
 | `retry`, `mocks` | Defaults for every step; a step that states the field replaces the default whole. |
+| `auto_answers` | Stand-in answers for CI, a default for every test step, call step and prompt step; a step's own value wins. A key is a prompt step's name or the name of a prompt a test step asks; a key that names neither is a load error. |
+| `on_fail` | `continue` (default) or `stop`; the default for every step, including calls. A step's own value wins. |
 | `marks` | Plugin marks for every step; see [Escape hatches](#escape-hatches). |
 | `steps` | The ordered list of steps. |
 
-Keys of `SequenceStep`:
+Keys of `SequenceStep` (a step with `test:`):
 
 | Key | Meaning |
 |---|---|
 | `name` | Required. Letters, digits and underscores, starting with a letter or underscore; unique in the sequence. |
 | `test` | Required. `path/to/file.py::function`, `path/to/file.py::TestClass::method` or `package.module::function`. |
+| `requires` | Names of earlier steps of this sequence that must have passed, or the step is skipped. A name that is no step, a later step or a cycle is a load error. |
+| `on_fail` | `continue` or `stop`. `stop` ends the run when the step fails after its retries. Unset: the sequence's `on_fail`, else `continue`. |
+| `auto_answers` | `{prompt name: answer}`: the stand-in answers `--auto-confirm` gives the test's prompts. A value may be `{param: name}`. A name that is no prompt of the step is a load error. |
 | `description` | Free text, shown by `testerkit sequence show`. |
 | `params` | Constants for the test's own non-fixture arguments. A value may be `{param: name}`. A name here cannot also be a key in the step's `sweeps:`. |
 | `sweeps` | List of layers. Keys in one layer step together; layers multiply; a key in two layers is a load error. A value is a list, `{param: name}`, or a generator: `linear` (`start`, `stop`, and `step` or `count`), `logarithmic` (`start`, `stop`, `count`; real values, both above 0), `repeat` (`value`, `count`). |
@@ -331,6 +360,18 @@ Keys of `SequenceStep`:
 | `connections` | A list of fixture-connection names, or a mapping of instrument to channels. |
 | `roles` | `{role_the_test_uses: station_role}`. The target must be a role of the active station. |
 | `marks` | Plugin marks for the step; see [Escape hatches](#escape-hatches). |
+
+Keys of `PromptStep` (a step with `prompt:`):
+
+| Key | Meaning |
+|---|---|
+| `name` | Required; as for a test step. |
+| `prompt` | Required. A message string (a confirm prompt) or a [`PromptConfig`](data/models.md#model-promptconfig): `message`, `prompt_type` (`confirm`, `choice`, `text` or `number`), `choices`, `timeout_seconds`, `unit` and `limit`. A `limit:` judges the answer: a number against `low` / `high`; a text or choice answer with a text `nominal` and `comparator: EQ` (the default) or `NE` (one of `choices`). A confirm prompt takes no `limit:`. |
+| `params`, `sweeps` | Values that fill `{name}` placeholders in the message. A prompt with `sweeps:` asks once per vector. |
+| `requires`, `on_fail`, `description` | As for a test step. |
+| `auto_answer` | The one stand-in answer `--auto-confirm` gives. A number prompt needs a number, a choice prompt one of its `choices`; a value may be `{param: name}`. With the switch on, a prompt step with no stand-in is a load error (a confirm needs none). |
+
+Keys of `CallStep` (a step with `sequence:`): `name`, `sequence` (the id of a sequence file in the same `sequences/` folder, required) and the keys a test step takes, other than `test`. `params:` and `sweeps:` must name params the callee declares. How a call combines its fields with the callee's is in [How-to → Sequences](../how-to/execution/sequences.md#call-another-sequence).
 
 A key that was removed or renamed (`id`, `gate`, `expect`, `confirm`, `aliases`, `runner`) is a load error that names the key. `id`, `aliases` and `runner` point to `name:`, `roles:` and `marks:`.
 

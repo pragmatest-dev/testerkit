@@ -31,7 +31,7 @@ label. Both update as the test progresses.
 | Tab | What it shows |
 |---|---|
 | Events | Streaming timeline of every event the run has emitted so far, in chronological order, with per-category filter chips (Session, Run, Test, Channel, File, Dialog, …) and expandable JSON rows. New rows append in real time as the run emits events. |
-| Channels | Current channel readouts (per-channel last values + sparkline-style recent history). Channels are discovered from the run's events; their live values come from the channel data stream. |
+| Channels | Current channel readouts: a table of each channel's last value, its units and the time of its last update. Channels are discovered from the run's events; their live values come from the channel data stream. |
 | Streams | Live file streams the run is writing — name, format, `OPEN` → `DONE` status, size, and a link to the captured artifact. |
 | Output | Tail of the test's captured output (stdout and stderr combined), last 100 lines, monospace on a dark background. |
 
@@ -44,7 +44,7 @@ of the sequence or a prompt a test asks for through a
 [`testerkit_prompts`](../pytest/markers.md#testerkit_prompts) marker, the
 prompt renders as a modal on this page: the message with a Cancel button
 and a confirm button (Confirm on a confirm prompt, OK otherwise), plus a radio list for a choice or an input field for text or a
-number. In a
+number; a number prompt asks again when the operator types something that is not a number. In a
 multi-site run the modal is titled with the site it asks for. The same
 session is also pushed to the
 [ACTIVE TESTS sidebar block](../../how-to/overview/operator-ui-tour.md#active-tests-dynamic)
@@ -53,9 +53,11 @@ so an operator on any other page sees an amber row reading
 modal is the dialog UI; the sidebar is the notifier.
 
 A run started with `--auto-confirm` shows no modal: confirms are pressed
-Continue and every other prompt answers with its stand-in. If the operator
-cancels a modal, or its `timeout_seconds` runs out, the run's outcome is
-`TERMINATED`.
+Continue and every other prompt answers with its stand-in. The events tab
+still shows each automatic answer as an opened and a responded dialog event.
+If the operator cancels a modal, or its `timeout_seconds` runs out (300 s
+when unset), the run's outcome is `TERMINATED`, and a step with `retry:` is
+not asked again.
 
 For prompt-design guidance, see
 [Design operator prompts](../../how-to/execution/operator-prompts.md).

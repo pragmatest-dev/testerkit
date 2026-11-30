@@ -74,7 +74,7 @@ sequences/buck.yaml OK
 1 passed, 0 failed
 ```
 
-It also reports a `requires:` that names no step and, when the project has a default station, a `roles:` target that is not one of its roles. It does not check a `sweeps:` key or a fixture against the test's arguments, or whether the test uses a re-pointed role; `pytest` reports those as load errors before any step runs. `testerkit validate` with no path also reports a `default_sequence` in `testerkit.yaml` that names no sequence file.
+It checks prompt steps and call steps too: a prompt step's message placeholders and stand-in, and a call's `params:` and `sweeps:` against the called sequence. A swept prompt step or call step gets a preview line like any other. It also reports a `requires:` that names no step and, when the project has a default station, a `roles:` target that is not one of its roles. It does not check a `sweeps:` key or a fixture against the test's arguments, or whether the test uses a re-pointed role; `pytest` reports those as load errors before any step runs. `testerkit validate` with no path also reports a `default_sequence` in `testerkit.yaml` that names no sequence file.
 
 ## Run it
 
@@ -316,7 +316,7 @@ steps:
 `requires:` lists step names from the same sequence. A step runs only when each step it requires passed in this run (its outcome is PASSED or DONE after retries). When one did not pass, the step is **skipped**, with a reason that names the requirement (`step 'idle_current' requires 'rail_within_spec', which failed`). A requirement that errored, was skipped or did not run also skips the step, so a chain of steps stops at its first failure. The skipped step is recorded as SKIPPED, and no fixture of its own sets up, so an autouse fixture that powers the UUT does not run for it. `pytest -rs` shows the reason; it is not stored with the run.
 
 - A name that is not a step, a step further down the file, and a cycle are each a load error that names the step.
-- Selecting a step with `-k`, a node id or a test path also runs everything it requires, transitively, in file order. `pytest --sequence buck -k idle_current` runs `connect_uut` and `rail_within_spec` first.
+- Selecting a step with `-k`, `-m`, a node id or a test path also runs everything it requires, transitively, in file order. `pytest --sequence buck -k idle_current` runs `connect_uut` and `rail_within_spec` first. A required call step runs whole, with every step inside it.
 - `requires:` counts the passes of this run only; it never reads an earlier run.
 - A step inside a [called sequence](#call-another-sequence) can require only the steps of that sequence. To wait for a whole call, require the call step's name: the call must pass in every one of its steps.
 
@@ -335,11 +335,11 @@ steps:
 
 `stop` acts after the step's retries are used up. It behaves like `pytest -x`: the failing step finishes (a swept step runs all its vectors), its teardown runs, and the steps that had not started are recorded as not started, so the run still shows the whole sequence. They show as "Never Ran" in the operator UI. pytest exits with a failure and the run's outcome is FAILED or ERRORED. A skipped or expected-failure step does not stop the run.
 
-It applies to every kind of step, including prompt steps and call steps.
+It applies to every kind of step, including prompt steps and call steps. When a step inside a call fails, the stop ends the run unless the call step says `on_fail: continue`; see [Call another sequence](#call-another-sequence). An operator Stop, cancel or timeout at a prompt ends the run whatever `on_fail` says, and a step with `retry:` is not retried after it.
 
 ### Answer prompts without an operator
 
-`--auto-confirm` runs prompt steps and prompts a test asks for without a person. A confirm is pressed Continue and every other prompt uses a stand-in answer that you write in the file: `auto_answer:` on a prompt step, `auto_answers:` on a test step or at the top of the file. See [Answer prompts in CI](operator-prompts.md#answer-prompts-in-ci).
+`--auto-confirm` runs prompt steps and prompts a test asks for without a person. A confirm is pressed Continue and every other prompt uses a stand-in answer that you write in the file: `auto_answer:` on a prompt step, `auto_answers:` on a test step. `auto_answers:` at the top of the file is a default for every step, prompt steps included (the key is the prompt step's name). With the switch on, a prompt step other than a confirm that has no stand-in is a load error before any step runs. See [Answer prompts in CI](operator-prompts.md#answer-prompts-in-ci).
 
 ```bash
 pytest --sequence flow --auto-confirm
@@ -377,10 +377,11 @@ The call step can pass values in and loop the callee:
 - Step names need to be unique only within one sequence file. `requires:` inside the callee names the callee's own steps.
 - A callee can have its own `sweeps:` and can call a further sequence. A sequence that calls itself, directly or through others, is a load error that names the chain (`a -> b -> a`).
 - `on_fail: stop` inside a callee ends the whole run, unless the call step says `on_fail: continue`. Then the stop ends only the call (every remaining row of its `sweeps:` too) and the calling sequence carries on.
+- A step inside the callee takes its `on_fail` from, in order: its own `on_fail:`, the call step's, the calling sequence's top-level `on_fail:`, the callee's top-level `on_fail:`. So a calling sequence with `on_fail: stop` at the top stops when any step of a call fails, and a call step's `on_fail: continue` beats a callee that says `stop` at its top. `on_fail: stop` on the call step itself stops the run at the first failing step inside it, not after the call finishes.
 
 ### Hand a prompt's answer to a step
 
-A test step takes an earlier prompt step's answer as a param with `{output: step_name}`; it implies `requires:` on that step. See [Hand an answer to a test](operator-prompts.md#hand-an-answer-to-a-test).
+A test step takes an earlier prompt step's answer as a param with `{output: step_name}`, as a whole value of its `params:`; it implies `requires:` on that step, so the step is skipped when the prompt did not answer. See [Hand an answer to a test](operator-prompts.md#hand-an-answer-to-a-test).
 
 ## Fixtures
 
@@ -412,6 +413,9 @@ A mistake in the sequence file, or in how it meets the tests, is a load error th
 | A test argument with no value, default or fixture | the file, step and argument |
 | A `test:` that does not resolve | the accepted `path.py::function` and `package.module::function` forms |
 | `{param: x}` with no declared `x` | the declared names |
+| A prompt `limit:` that cannot judge the answer (a `low` or `high` on a text, choice or confirm prompt) | the prompt's type and the limit it takes |
+| `{output: x}` anywhere but a whole value of a test step's `params:` | where `{output:}` works |
+| A stand-in (`auto_answer`, `auto_answers`) that names no prompt, is not a number for a number prompt, or is not one of the `choices` | the step and the accepted values |
 | A `params:` or sweep name the test has no argument for | the test's arguments |
 | Two steps with one `name:` | give each a different `name:` |
 

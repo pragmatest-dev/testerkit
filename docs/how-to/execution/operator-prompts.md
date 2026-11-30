@@ -43,9 +43,9 @@ With `--auto-confirm` (or `TESTERKIT_AUTO_CONFIRM=1`) nobody is asked on any of 
 
 A one-line string is a `confirm` prompt: `prompt: "Insert UUT, then click Confirm."`. The old type name `input` is a load error that says to use `text`.
 
-A `number` prompt that gets something that is not a number raises a `ValueError` in the dialog path and asks again at the terminal.
+A `number` prompt that gets something that is not a number asks again, in the operator UI dialog and at the terminal.
 
-`timeout_seconds` caps how long the prompt waits in the operator UI (300 s when unset, for a run launched from the operator UI). On expiry, like an operator pressing Stop or Cancel, the run is **terminated**: the current step finishes, teardown runs, nothing else starts, and the run's outcome is `TERMINATED`. The terminal fallback has no timeout. Use the timeout as a "don't hang forever" safety net.
+`timeout_seconds` caps how long the prompt waits in the operator UI (300 s when unset, for a run launched from the operator UI). On expiry, like an operator pressing Stop or Cancel, the run is **terminated**: the current step finishes, teardown runs, nothing else starts, and the run's outcome is `TERMINATED`. A step with `retry:` is not retried after a Stop, cancel or timeout, so the operator is never asked again. The terminal fallback has no timeout. Use the timeout as a "don't hang forever" safety net.
 
 ## Ask in a sequence: prompt steps
 
@@ -72,9 +72,9 @@ steps:
 
 A prompt step takes `name`, `prompt`, `params`, `sweeps`, `requires`, `on_fail`, `description` and `auto_answer`. See [Sequences](sequences.md#flow-control) for `requires:` and `on_fail:`.
 
-The prompt takes `message`, `prompt_type`, `choices`, `timeout_seconds`, `unit` and `limit`.
+The prompt takes `message`, `prompt_type`, `choices`, `timeout_seconds`, `unit` and `limit`. A `choice` prompt must list its `choices`, and `unit` must be a known unit symbol.
 
-**Fill the message from params.** A `{name}` in the message fills from the step's own `params:` or sweep values. The filled text is what the operator sees and what the run records. A `{name}` that is not a param or sweep key of the step is a load error. Write `{{` and `}}` for literal braces.
+**Fill the message from params.** A `{name}` in the message fills from the step's own `params:` or sweep values. The filled text is what the operator sees; the run's step row keeps the message as written, and the values are the vector's inputs. A `{name}` that is not a param or sweep key of the step is a load error. Write `{{` and `}}` for literal braces.
 
 ```yaml
   - name: set_input
@@ -97,8 +97,9 @@ A prompt step with `sweeps:` asks once per vector and records one vector row eac
 
 A `limit:` on the prompt takes the same keys as a [`limits:` entry](limits.md): `low` and `high`, `nominal` with a tolerance, a `characteristic:` from the part. Its `unit` defaults to the prompt's `unit`.
 
-- A **number** answer is also recorded as a measurement, named by the step's name (or the `prompts:` key when a test asks), and a miss raises a limit failure like `verify` does.
-- A **choice** or **text** answer is compared with `comparator: EQ` or `NE` against a text `nominal`. When the prompt has `choices`, the `nominal` must be one of them. A text answer is not a measurement.
+- A **number** answer is also recorded as a measurement, named by the step's name (or the `prompts:` key when a test asks), and a miss raises a limit failure like `verify` does. A whole-number answer from a custom prompt handler is judged the same way.
+- A **choice** or **text** answer is compared with `comparator: EQ` (the default) or `NE` against a text `nominal`. When the prompt has `choices`, the `nominal` must be one of them. A text answer is not a measurement. A `low`, `high` or tolerance on a choice or text prompt is a load error, because it could not judge the answer.
+- A **confirm** prompt takes no `limit:`.
 
 ```yaml
   - name: led_colour
@@ -112,7 +113,7 @@ A `limit:` on the prompt takes the same keys as a [`limits:` entry](limits.md): 
 
 Quote a choice that YAML would read as another type: a bare `yes`, `no`, `on` or `off` is a boolean, not text. Write `"yes"`.
 
-A prompt a test asks for itself can carry a `limit:` too; the answer is judged the same way and a miss fails the test. A limit goes in a prompt's `limit:` or in `limits:` under the same name, never both.
+A prompt a test asks for itself can carry a `limit:` too; the answer is judged the same way and a miss fails the test. A limit goes in a prompt's `limit:` or in `limits:` under the same name, never both. That holds across the test's markers, the sequence's defaults and the step: the same name in a prompt's `limit:` and in `limits:` anywhere is a load error. Every answer a test's prompt returns is also recorded as an output of the step, judged or not.
 
 ```python
 @pytest.mark.testerkit_prompts(
@@ -137,7 +138,7 @@ A later test step can take a prompt step's answer as a param with `{output: step
     params: {temp: {output: chamber_temp}}
 ```
 
-`{output: chamber_temp}` implies `requires: [chamber_temp]`. It must name an earlier prompt step, and that step cannot have its own `sweeps:`; either mistake is a load error.
+`{output: chamber_temp}` implies `requires: [chamber_temp]`. It must name an earlier prompt step, and that step cannot have its own `sweeps:`; either mistake is a load error. It works only as a whole value in a test step's `params:`: in a call step's, a prompt step's, a `sweeps:` list or nested inside another value it is a load error. If the prompt step did not answer (it errored, missed its limit, was cancelled or was skipped), the step that takes its answer is skipped, not failed.
 
 ## Answer prompts in CI
 
@@ -145,17 +146,17 @@ A prompt needs a person. For a run with nobody there, `--auto-confirm` (or `TEST
 
 - A `confirm` is pressed Continue.
 - Any other prompt uses its **stand-in answer**: the value you wrote down for CI.
-- A prompt with no stand-in is a `ConfigError` that names the step. TesterKit never picks the first choice, an empty string or the limit's nominal for you.
+- A prompt with no stand-in is a `ConfigError` that names the step. For a prompt step the error comes when pytest collects the sequence, before any step runs. For a prompt a test asks, it comes when the test asks. TesterKit never picks the first choice, an empty string or the limit's nominal for you.
 
 The stand-ins are judged like real answers: a stand-in outside the limit fails the step.
 
 | Where the prompt is asked | Where its stand-in goes |
 |---|---|
-| A prompt step | `auto_answer:` on the step |
+| A prompt step | `auto_answer:` on the step, or `auto_answers: {<step name>: <value>}` at the top of the sequence file as a default |
 | A test step | `auto_answers: {<prompt name>: <value>}` on the step, or at the top of the sequence file as a default for every step |
 | A test with no sequence | `@pytest.mark.testerkit_auto_answers(<prompt name>=<value>)` on the test |
 
-A stand-in may be `{param: name}` to take the step's own param. A choice stand-in must be one of the prompt's `choices`; one that is not is a load error.
+A key under `auto_answers:` that names no prompt is a load error. A stand-in may be `{param: name}`. On a prompt step it takes the step's own param or sweep value, or a param the sequence declares. On a test step it takes the step's own `params:` or sweep value that the test receives; a sequence param reaches it only when the step passes it on with `params: {name: {param: name}}`. A name the stand-in cannot read is an error. A number prompt's stand-in must be a number, and a choice stand-in must be one of the prompt's `choices`; one that is not is a load error. Under `testerkit serve`, an automatic answer still appears in the run's dialog events, as an opened and responded pair.
 
 ```yaml
   - name: pick_fixture

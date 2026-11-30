@@ -51,7 +51,7 @@ How a layer combines with the one below depends on the field:
 
 | Field | A later layer... |
 |---|---|
-| `limits`, `prompts`, `params` | **merges by name.** A name it repeats replaces the entry whole; a new name adds; `name: null` removes. |
+| `limits`, `prompts`, `params`, `auto_answers` | **merges by name.** A name it repeats replaces the entry whole; a new name adds; `name: null` removes. |
 | `sweeps`, `mocks`, `retry`, `characteristics`, `connections`, `roles` | **replaces the whole value.** Stating the field anywhere above the test's own marker discards that marker's value. (`@pytest.mark.parametrize` values are the exception: they stand unless the step states the same names under `sweeps:` or `params:`.) |
 
 A field neither the sequence nor the step states is left to the test's own marker. So a bare test with inline markers keeps working inside a sequence until a step takes the field over.
@@ -67,12 +67,12 @@ A profile's per-test `tests:` entries do not apply to sequence steps; they apply
 
 A sequence runs its steps in file order, and by default each runs whatever happened before. Two keys on a step change that:
 
-- `requires:` names the steps that must have passed (or ran with no verdict) in this run. A step whose requirement failed, errored, was skipped or never ran is skipped, before its fixtures set up. Selecting one step with `-k` or a path also runs what it requires.
-- `on_fail: stop`, on a step or at the top of the file, ends the run after that step fails, once its retries are used up and the step has finished all its vectors. The steps that had not started are recorded with no outcome ("Never Ran"). The default is `continue`. A `stop` inside a called sequence ends the whole run unless the call step says `on_fail: continue`; then it ends only the call.
+- `requires:` names the steps that must have passed (or ran with no verdict) in this run. A step whose requirement failed, errored, was skipped or never ran is skipped, before its fixtures set up. Selecting one step with `-k`, `-m` or a path also runs what it requires; a required call runs whole.
+- `on_fail: stop`, on a step or at the top of the file, ends the run after that step fails, once its retries are used up and the step has finished all its vectors. The steps that had not started are recorded with no outcome ("Never Ran"). The default is `continue`. A `stop` on a step inside a called sequence ends the whole run unless the call step says `on_fail: continue`; then it ends only the call. A call step's `continue` also overrides a `stop` at the callee's top level. A step inside a call takes its `on_fail` from its own value, then the call step, then the calling sequence's top level, then the callee's top level. An operator Stop at a prompt ends the run whatever `on_fail` says.
 
 A **call step** (`sequence: <id>`) runs another sequence file as a group, so one sub-sequence serves every sequence that calls it. The call step can pass `params:` and `sweeps:` to the callee's declared params, and its other fields apply to the callee's own steps. The callee's own top-level values sit between the test's code and the calling step, and the caller's top-level values do not flow in. A call is recorded as a group row with the inner steps nested under it as `<call>/<step>`.
 
-A **prompt step** asks the operator; a later test step takes the answer as a param with `{output: <prompt step>}`, which also makes it require that step. With `--auto-confirm` the operator is not asked: each prompt uses a stand-in answer you wrote down in the file. How-to: [Flow control](../../how-to/execution/sequences.md#flow-control), [Operator prompts](../../how-to/execution/operator-prompts.md).
+A **prompt step** asks the operator; a later test step takes the answer as a param with `{output: <prompt step>}`, which also makes it require that step. With `--auto-confirm` the operator is not asked: each prompt uses a stand-in answer you wrote down in the file (`auto_answer:` on a prompt step; `auto_answers:` on a test step, or at the top of the file as a default for every step). A judged prompt is compared with its `limit:` like a real answer. How-to: [Flow control](../../how-to/execution/sequences.md#flow-control), [Operator prompts](../../how-to/execution/operator-prompts.md).
 
 ## What a run records
 
