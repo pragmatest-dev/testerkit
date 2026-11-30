@@ -132,7 +132,7 @@ from testerkit.pytest_plugin.pytest_internals import (
     load_conftests,
 )
 from testerkit.pytest_plugin.retry import retry_config_to_flaky_kwargs
-from testerkit.pytest_plugin.step_code import code_layers, entries_from_marks
+from testerkit.pytest_plugin.step_code import code_layers, entries_from_marks, marks_of
 from testerkit.pytest_plugin.sweeps import (
     parametrize_call_rows,
     parametrize_calls_for_entry,
@@ -1491,7 +1491,7 @@ def _class_scoped_instrument_roles(cls: type | None) -> list[str]:
         return []
     registered = get_registered_instrument_roles()
     roles: set[str] = set()
-    for mark in getattr(cls, "pytestmark", []):
+    for mark in marks_of(cls):
         if getattr(mark, "name", None) == "usefixtures":
             for arg in getattr(mark, "args", ()):
                 if arg in registered:
@@ -2132,9 +2132,7 @@ def _consume_parametrize_markers(metafunc: pytest.Metafunc) -> list[dict[str, An
     """
     cls = metafunc.cls
     if cls is not None:
-        cls_parametrize = [
-            m for m in getattr(cls, "pytestmark", []) if getattr(m, "name", None) == "parametrize"
-        ]
+        cls_parametrize = [m for m in marks_of(cls) if m.name == "parametrize"]
         if cls_parametrize:
             raise pytest.UsageError(
                 f"{metafunc.definition.nodeid}: ``vectors`` fixture is "
@@ -2364,11 +2362,14 @@ def _resolve_step_test(
 def _step_selected_by_paths(
     config: pytest.Config, given: list[str], module_file: Path, func_name: str
 ) -> bool:
-    """True when a test path (``file``, directory or ``file::name``) names the step's test."""
+    """True when a test path (``file``, directory, ``file::Class`` or ``file::name``) names the
+    step's test. *func_name* is the step's ``Class::method`` or function name."""
     for arg in given:
         file_part, _, name = arg.partition("::")
         base = (Path(config.invocation_params.dir) / file_part).resolve()
-        if (module_file == base or base in module_file.parents) and name in ("", func_name):
+        if (module_file == base or base in module_file.parents) and (
+            name in ("", func_name) or func_name.startswith(f"{name}::")
+        ):
             return True
     return False
 
@@ -2376,7 +2377,7 @@ def _step_selected_by_paths(
 def _marker_params(func: Callable[..., Any]) -> dict[str, Any]:
     """The values a bare test's own ``testerkit_params`` marker gives its arguments."""
     params: dict[str, Any] = {}
-    for mark in getattr(func, "pytestmark", []):
+    for mark in marks_of(func):
         if mark.name == "testerkit_params":
             params.update(mark.kwargs)
     return params
@@ -2401,7 +2402,7 @@ def _inherited_marks(home: pytest.Collector) -> list[pytest.Mark]:
 
 def _code_marks(func: Callable[..., Any], home: pytest.Collector) -> list[pytest.Mark]:
     """Every marker a step's test carries in code: module, class, then the function's own."""
-    return [*_inherited_marks(home), *getattr(func, "pytestmark", [])]
+    return [*_inherited_marks(home), *marks_of(func)]
 
 
 def _with_signature(

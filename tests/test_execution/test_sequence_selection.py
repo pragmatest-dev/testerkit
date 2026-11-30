@@ -352,3 +352,39 @@ def test_a_sequence_run_with_xdist_workers_is_a_usage_error(pytester: pytest.Pyt
         ).ret
         == 0
     )
+
+
+def test_a_path_naming_a_class_selects_that_class_steps(pytester: pytest.Pytester) -> None:
+    write_project(
+        pytester,
+        f"""
+{DEFAULTS}
+steps:
+  - {{name: idle, test: "tests/test_rail.py::TestIdle::test_idle"}}
+  - {{name: load, test: "tests/test_rail.py::TestLoad::test_load"}}
+  - {{name: plain, test: "tests/test_rail.py::test_plain"}}
+""",
+        test_src=textwrap.dedent(
+            """
+            class TestIdle:
+                def test_idle(self, context, verify):
+                    verify("v_rail", 3.3)
+
+            class TestLoad:
+                def test_load(self, context, verify):
+                    verify("v_rail", 3.3)
+
+            def test_plain(context, verify):
+                verify("v_rail", 3.3)
+            """
+        ),
+    )
+    result, _, rows = run_sequence(
+        pytester, "--sequence", "buck", "tests/test_rail.py::TestIdle", want=3
+    )
+    result.assert_outcomes(passed=1, skipped=2)
+    assert {r.step_name: r.outcome for r in rows} == {
+        "idle": "passed",
+        "load": "skipped",
+        "plain": "skipped",
+    }

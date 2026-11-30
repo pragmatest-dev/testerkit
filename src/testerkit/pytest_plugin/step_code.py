@@ -32,6 +32,7 @@ __all__ = [
     "code_layers",
     "entries_from_marks",
     "import_step_test",
+    "marks_of",
     "parametrize_sweep",
 ]
 
@@ -139,10 +140,14 @@ def code_layers(marks: Iterable[pytest.Mark], test: str) -> CodeLayers:
     return layers
 
 
-def _as_marks(value: Any) -> list[pytest.Mark]:
+def marks_of(obj: Any) -> list[pytest.Mark]:
+    """The markers on *obj*, read the way pytest does: ``pytestmark`` is a list, one mark or
+    one decorator (``pytestmark = pytest.mark.slow``)."""
+    value = getattr(obj, "pytestmark", None)
     if value is None:
         return []
-    return [m for m in (value if isinstance(value, list) else [value]) if hasattr(m, "name")]
+    items = value if isinstance(value, (list, tuple)) else [value]
+    return [getattr(m, "mark", m) for m in items if hasattr(m, "name")]
 
 
 def import_step_test(ref: str, root: Path) -> tuple[Callable[..., Any], list[pytest.Mark]]:
@@ -172,13 +177,13 @@ def import_step_test(ref: str, root: Path) -> tuple[Callable[..., Any], list[pyt
             module = importlib.import_module(target)
         except Exception as exc:
             raise LookupError(f"no module {target}: {exc}") from exc
-    marks = _as_marks(getattr(module, "pytestmark", None))
+    marks = marks_of(module)
     owner: Any = module
     if len(names) == 2:
         cls = getattr(module, names[0], None)
         if not inspect.isclass(cls):
             raise LookupError(f"{target} has no class {names[0]!r}")
-        marks += _as_marks(getattr(cls, "pytestmark", None))
+        marks += marks_of(cls)
         owner = cls()
         names = names[1:]
     if len(names) != 1:
@@ -186,5 +191,5 @@ def import_step_test(ref: str, root: Path) -> tuple[Callable[..., Any], list[pyt
     func = getattr(owner, names[0], None)
     if not callable(func):
         raise LookupError(f"{target} has no function {rest!r}")
-    own = _as_marks(getattr(func, "pytestmark", None))
+    own = marks_of(func)
     return func, [*marks, *own]

@@ -259,3 +259,31 @@ steps:
     result, _, rows = run_sequence(pytester, "--sequence", "buck", "-m", "slow", want=1)
     result.assert_outcomes(passed=1)
     assert [(r.step_name, r.step_path, r.outcome) for r in rows] == [("idle", "idle", "passed")]
+
+
+def test_a_class_pytestmark_that_is_one_marker_is_read_like_pytest_does(
+    pytester: pytest.Pytester,
+) -> None:
+    write_project(
+        pytester,
+        """
+limits:
+  v_rail: {low: 3.2, high: 3.4, unit: V}
+steps:
+  - {name: idle, test: "tests/test_rail.py::TestIdle::test_idle"}
+""",
+        test_src=textwrap.dedent(
+            """
+            import pytest
+
+            class TestIdle:
+                pytestmark = pytest.mark.slow
+
+                def test_idle(self, context, verify):
+                    verify("v_rail", 3.3)
+            """
+        ),
+    )
+    result, _, rows = run_sequence(pytester, "--sequence", "buck", "-m", "slow", want=1)
+    result.assert_outcomes(passed=1)
+    assert [(r.step_name, r.outcome) for r in rows] == [("idle", "passed")]
