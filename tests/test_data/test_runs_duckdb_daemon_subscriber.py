@@ -25,6 +25,7 @@ timeout rather than sleeping a fixed duration.
 from __future__ import annotations
 
 import os
+import threading
 import time
 from datetime import UTC, datetime
 from uuid import UUID, uuid4
@@ -340,6 +341,46 @@ def test_run_ended_outcomes(outcome: str):
     assert row.ended_at is not None
 
 
+def test_real_completion_right_behind_synthetic_abort_wins():
+    """The other ordering: the real run.ended is emitted back-to-back with the
+    synthetic abort, so it can land while the accumulator is still in the pool
+    (or after ``run.materialized`` evicted it). Either way the run ends
+    ``passed``, never stuck at ``aborted``."""
+    store = EventStore()
+    with RunsQuery():
+        pass
+
+    session_id, run_id = uuid4(), uuid4()
+    _emit_session(store, session_id)
+    _emit_run_started(store, session_id=session_id, run_id=run_id, started_at=datetime.now(UTC))
+    store.emit(
+        RunEnded(
+            session_id=session_id,
+            run_id=run_id,
+            occurred_at=datetime.now(UTC),
+            outcome="aborted",
+            derived=True,
+        )
+    )
+    _emit_run_ended(
+        store,
+        session_id=session_id,
+        run_id=run_id,
+        ended_at=datetime.now(UTC),
+        outcome="passed",
+    )
+    store.flush()
+    store.close()
+
+    row = _wait_for_run(str(run_id), predicate=lambda r: r.outcome == "passed")
+    if row is None:
+        with RunsQuery() as q:
+            final = q.get(str(run_id))
+        raise AssertionError(
+            f"real completion lost behind the synthetic abort; row={final and final.outcome}"
+        )
+
+
 def test_real_completion_supersedes_synthetic_abort():
     """GH-64 RE-HYDRATE: the orphan sweep force-closed a run as a synthetic abort
     (derived=True), then the producer came back and finished for real. The real
@@ -350,6 +391,10 @@ def test_real_completion_supersedes_synthetic_abort():
         pass
 
     session_id, run_id = uuid4(), uuid4()
+    materialized = threading.Event()
+    unsubscribe = store.on_event(
+        lambda _evt: materialized.set(), event_type="run.materialized", run_id=run_id
+    )
     _emit_session(store, session_id)
     _emit_run_started(store, session_id=session_id, run_id=run_id, started_at=datetime.now(UTC))
     # Synthetic abort — exactly what the sweep emits (derived rides the fence).
@@ -363,8 +408,14 @@ def test_real_completion_supersedes_synthetic_abort():
         )
     )
     store.flush()
-    aborted = _wait_for_run(str(run_id), predicate=lambda r: r.outcome == "aborted")
-    assert aborted is not None, "run should first materialize as a synthetic abort"
+    # Force the order: wait until THIS run's run.materialized is announced, so
+    # the real end arrives after the synthetic abort was materialized. (The
+    # runs daemon may or may not have evicted the accumulator yet — both are
+    # handled and both must end in ``passed``.)
+    assert materialized.wait(_LANDING_TIMEOUT_S), "synthetic abort never materialized"
+    unsubscribe()
+    aborted = _wait_for_run(str(run_id), predicate=lambda r: r.outcome in ("aborted", "passed"))
+    assert aborted is not None
 
     # The producer returns and completes the run for real.
     _emit_run_ended(

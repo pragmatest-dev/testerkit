@@ -2400,7 +2400,11 @@ def daemon_run(runs_dir: Path) -> None:
     # in close succession.
     # (run_id, outcome, supersede). supersede=True → re-hydrate a synthetic-abort
     # run from the durable log and overwrite it with its real completion (#64).
-    materialize_queue: queue.Queue[tuple[str, str | None, bool]] = queue.Queue()
+    # (run_id, outcome, supersede, real_end). ``real_end`` marks an item queued
+    # by a real (non-derived) run.ended: if ``run.materialized`` evicted the
+    # accumulator before the worker got here, the run is already materialized
+    # (as a synthetic abort) and the real terminal must supersede it.
+    materialize_queue: queue.Queue[tuple[str, str | None, bool, bool]] = queue.Queue()
 
     # Real shared inflight overlay tables (NOT per-connection temp views),
     # so the UNION views in ``_create_views`` resolve on every cursor and
@@ -2714,14 +2718,15 @@ def daemon_run(runs_dir: Path) -> None:
             run_id_str = str(rid)
             acc = pool.get(run_id_str)
             if acc is not None and acc._run_started is not None and acc._run_ended is not None:
-                materialize_queue.put((run_id_str, acc._run_ended.outcome, False))
+                real_end = et == "run.ended" and not evt.get("derived")
+                materialize_queue.put((run_id_str, acc._run_ended.outcome, False, real_end))
             elif et == "run.ended" and not evt.get("derived"):
                 # A REAL run.ended with no complete accumulator means the
                 # RunStarted was already evicted — the run is materialized. A real
                 # terminal for a materialized run is only ever the supersede of a
                 # synthetic abort (replay excludes materialized runs, so it is
                 # never a re-delivery). Re-hydrate and overwrite (#64).
-                materialize_queue.put((run_id_str, None, True))
+                materialize_queue.put((run_id_str, None, True, False))
 
     # ── Materialize worker thread ────────────────────────────────────
     def _materialize_worker() -> None:
@@ -2739,8 +2744,8 @@ def daemon_run(runs_dir: Path) -> None:
             except queue.Empty:
                 continue
             try:
-                run_id, outcome, supersede = item
-                if supersede:
+                run_id, outcome, supersede, real_end = item
+                if supersede or (real_end and pool.get(run_id) is None):
                     _rehydrate_and_supersede(run_id)
                 else:
                     _materialize_and_emit(run_id, outcome)

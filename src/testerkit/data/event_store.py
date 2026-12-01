@@ -406,17 +406,17 @@ class EventStore:
                     SELECT {projection}
                     FROM events
                     {where}
-                    ORDER BY received_at DESC
+                    ORDER BY received_at DESC, event_number DESC
                     LIMIT {int(limit)}
                 )
-                ORDER BY received_at ASC
+                ORDER BY received_at ASC, event_number ASC
             """
         else:
             sql = f"""
                 SELECT {projection}
                 FROM events
                 {where}
-                ORDER BY received_at ASC
+                ORDER BY received_at ASC, event_number ASC
             """
         rows = self._flight_query(sql)
 
