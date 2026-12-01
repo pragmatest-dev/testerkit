@@ -20,7 +20,6 @@ result as markers.
 from __future__ import annotations
 
 import inspect
-import itertools
 import math
 from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -51,6 +50,7 @@ from testerkit.models.test_config import (
     TestEntry,
     check_prompt_limits,
     is_param_ref,
+    sweep_rows,
 )
 from testerkit.store import load_sequence, load_strict, merge_definition
 from testerkit.utils.generators import generate
@@ -73,6 +73,7 @@ __all__ = [
     "plan_step",
     "required_steps",
     "resolve_step_params",
+    "sequence_loop",
     "sequence_passes",
     "stated_fields",
     "sweep_rows",
@@ -347,21 +348,6 @@ def unused_params(sequence: SequenceConfig) -> list[str]:
 # --- sweeps: rows, the sequence loop, the vector preview ---
 
 
-def sweep_rows(entries: Sequence[SweepEntry]) -> list[dict[str, Any]]:
-    """The rows of resolved sweep layers.
-
-    Keys in one layer step together; layers multiply, the first layer outermost. No layers
-    give one empty row.
-    """
-    layers: list[list[dict[str, Any]]] = []
-    for entry in entries:
-        lists = {name: v for name, v in entry.root.items() if isinstance(v, list)}
-        if len(lists) != len(entry.root):
-            raise ValueError("sweep_rows takes sweeps whose references and generators are resolved")
-        layers.append([dict(zip(lists, row, strict=True)) for row in zip(*lists.values())])
-    return [{k: v for row in combo for k, v in row.items()} for combo in itertools.product(*layers)]
-
-
 def _with_file(error: ConfigError, file: Path) -> ConfigError:
     """*error* carrying *file*, when it does not name one."""
     if error.file is not None:
@@ -371,7 +357,7 @@ def _with_file(error: ConfigError, file: Path) -> ConfigError:
     )
 
 
-def _sequence_loop(sequence: SequenceConfig, file: Path) -> list[SweepEntry]:
+def sequence_loop(sequence: SequenceConfig, file: Path) -> list[SweepEntry]:
     """The sequence's own sweeps, resolved; every key must be a declared param."""
     try:
         entries = _resolve_sweeps(sequence.sweeps, sequence.params)
@@ -392,7 +378,7 @@ def _sequence_loop(sequence: SequenceConfig, file: Path) -> list[SweepEntry]:
 
 def sequence_passes(sequence: SequenceConfig, file: Path) -> list[dict[str, Any]]:
     """One row per pass of the sequence: its own ``sweeps`` (one empty row when it has none)."""
-    return sweep_rows(_sequence_loop(sequence, file))
+    return sweep_rows(sequence_loop(sequence, file))
 
 
 def check_when_names(
@@ -481,14 +467,15 @@ def plan_prompt_step(
     step: PromptStep,
     values: Mapping[str, Any],
     file: Path,
-) -> tuple[dict[str, Any], list[dict[str, Any]]]:
-    """One prompt step in one pass: its resolved params and the rows of its own sweeps.
+) -> tuple[dict[str, Any], list[SweepEntry]]:
+    """One prompt step in one pass: its resolved params and its own sweep layers.
 
-    The prompt's ``limit:`` is checked against the planned vectors like a ``limits:``
-    entry.
+    The prompt's ``limit:`` is checked against the planned vectors (the rows of the
+    layers) like a ``limits:`` entry.
     """
     try:
-        rows = sweep_rows(_resolve_sweeps(step.sweeps, {**sequence.params, **values}))
+        layers = _resolve_sweeps(step.sweeps, {**sequence.params, **values})
+        rows = sweep_rows(layers)
         params = _resolved_params(step.params, sequence, values)
         if step.prompt.limit is not None:
             check_when_names(
@@ -500,7 +487,7 @@ def plan_prompt_step(
             )
     except ConfigError as exc:
         raise _with_file(exc, file) from exc
-    return params, rows
+    return params, layers
 
 
 def _resolved_params(
@@ -531,7 +518,7 @@ def check_sequence(
     check_declared_params(sequence, file)
     check_requires(sequence, file)
     check_calls(sequence, file)
-    loop = _sequence_loop(sequence, file)
+    loop = sequence_loop(sequence, file)
     previews: list[str] = []
     prompt_names: set[str] = set()
     for step in sequence.steps:
@@ -785,8 +772,8 @@ def called_sequence(
     callee: SequenceConfig,
     values: Mapping[str, Any],
     file: Path,
-) -> tuple[SequenceConfig, dict[str, Any], list[dict[str, Any]]]:
-    """The callee as this call runs it, what the call states for its steps, and its sweep rows.
+) -> tuple[SequenceConfig, dict[str, Any], list[SweepEntry]]:
+    """The callee as this call runs it, what the call states for its steps, and its sweeps.
 
     Tier order for a step in the callee: code default < the callee's sequence default <
     the calling step < the step. So the callee's defaults take the call step's ``limits`` /
@@ -799,7 +786,7 @@ def called_sequence(
     try:
         defaults = {**caller.params, **values}
         passed = {name: _resolve(raw, defaults) for name, raw in call.params.items()}
-        rows = sweep_rows(_resolve_sweeps(call.sweeps, defaults))
+        layers = _resolve_sweeps(call.sweeps, defaults)
     except ConfigError as exc:
         raise _with_file(exc, file) from exc
     on_call = {
@@ -814,7 +801,7 @@ def called_sequence(
     }
     merged = merge_definition(_layer(callee), on_call, _KEYED_MAPS)
     effective = callee.model_copy(update={**merged, "params": {**callee.params, **passed}})
-    return effective, calling, rows
+    return effective, calling, layers
 
 
 def _cycle_through(start: str, graph: Mapping[str, list[str]]) -> list[str] | None:

@@ -118,14 +118,6 @@ def _with_ghosts(events: list[Any]) -> list[Any]:
             "markers": None,
             "vector_count_planned": 1,
         },
-        {
-            "step_target": "tests/test_hw.py::sweep[5]",
-            "step_index": 0,
-            "step_path": "sweep",
-            "vector_index": 5,
-            "markers": None,
-            "vector_count_planned": 1,
-        },
     ]
     out[idx] = discovered.model_copy(update={"items": [*discovered.items, *extra]})
     return out
@@ -333,6 +325,15 @@ def test_retries_of_a_step_with_a_never_ran_row_match_the_whole_run_build() -> N
 # --------------------------------------------------------------------------- #
 # Never-ran rows at scale: warm == cold, byte for byte                        #
 # --------------------------------------------------------------------------- #
+
+
+def _passes(path: str, idx: int, n: int) -> dict[str, Any]:
+    """One plan entry whose step loops over ``n`` outer passes (``n`` never-ran rows)."""
+    return {
+        **_item(path, f"t.py::{path}", idx),
+        "step_type": "test",
+        "outer_sweeps": [{"x": list(range(n))}],
+    }
 
 
 def _variants(path: str, n: int, idx: int = 0) -> list[dict[str, Any]]:
@@ -590,18 +591,31 @@ def test_a_shift_of_every_never_ran_row_builds_one_doc_per_path_and_no_sql(
     con = duckdb.connect(":memory:")
     events = [
         run_started(),
-        _discovered(*_variants("sweep", n), *_variants("other", 3, 1)),
-        _run_start_step(0),
+        _discovered(_passes("sweep", 0, n), _passes("other", 1, 3)),
     ]
     pool, acc, proj = _warm_projection(events, con)
     assert proj.header is not None and proj.header.run.num_steps == n + 3
     spies = _Spies(monkeypatch)
-    for evt in as_dicts(sweep_point_events("sweep", 0, 17, t=50)):  # every later row shifts by one
+    kw = _step_kwargs("sweep", 0, RUN_ID)
+    for evt in as_dicts(
+        [
+            StepStarted(**kw, vector_index=None, vector_outer_index=17, occurred_at=ts(50)),
+            StepEnded(
+                **kw,
+                vector_index=None,
+                vector_outer_index=17,
+                outcome="passed",
+                occurred_at=ts(51),
+            ),
+        ]
+    ):  # the rows after the executed pass shift by one
         pool.dispatch(evt)
     assert proj.refresh(acc, con=con) is True
     assert spies.row_builds == 0
-    assert spies.ghost_docs <= 2  # one per step path with never-ran rows ("sweep", "other")
-    assert proj.header.run.num_steps == n + 2  # variant 17 left the never-ran rows
+    assert spies.sql_calls <= 1  # the executed step's one call, none for the never-ran rows
+    # each planned pass is its own row and doc: one rebuilt per never-ran row, no more
+    assert spies.ghost_docs <= n + 3
+    assert proj.header.run.num_steps == n + 3  # pass 17 left the never-ran rows
     _assert_equivalent(acc, proj, "after the shift", rejoined=False)
     con.close()
 

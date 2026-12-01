@@ -16,6 +16,8 @@ from collections.abc import Iterable
 from datetime import datetime
 from typing import Any
 
+from pydantic import JsonValue
+
 from testerkit.data.backends._row_helpers import (
     INSTRUMENT_STRUCT_FIELDS,
     RunParquetRow,
@@ -239,16 +241,12 @@ class EventAccumulator:
         self._vector_starts: dict[tuple[str, int | None, int, int], Any] = {}
         self._vector_ends: dict[tuple[str, int | None, int, int], Any] = {}
         self._run_ended: Any = None  # RunEnded event (None for in-flight)
-        self._collected_items: list[dict[str, str | int | None]] = []
+        self._collected_items: list[dict[str, JsonValue]] = []
         # (step_path, step_target) → markers, populated when StepsDiscovered
         # arrives so ``_build_row`` can stamp step_markers on every measurement
         # row without rebuilding the lookup per measurement. step_path is part of
         # the key because two steps can run the same test (one step_target).
         self._markers_by_step: dict[tuple[str, str], str | None] = {}
-        # Sweep positions known to have executed from outside this accumulator's own
-        # events. Empty here; the live projector's partition accumulators set it so
-        # never-ran detection over one partition matches the whole run.
-        self._vector_position_hint: set[tuple[str, int]] = set()
 
     @property
     def run_ended_at(self) -> datetime | None:
@@ -844,20 +842,16 @@ class EventAccumulator:
     def _build_step_results_from_events(self) -> list[dict[str, Any]]:
         """Build step manifest from cached StepStarted/StepEnded events.
 
-        Each entry corresponds to one ``(step_path, step_retry, vector_index)``
-        execution. A swept step running 4 vectors produces 4 manifest entries
-        with the same ``step_path`` but ``vector_index`` 0..3; a rerun adds a
-        fresh entry at ``step_retry`` N+1 (the de-fuse — reruns are distinct
-        rows, never fused).
+        Each entry corresponds to one ``(step_path, step_retry, vector_outer_index)``
+        execution; a rerun adds a fresh entry at ``step_retry`` N+1 (the de-fuse —
+        reruns are distinct rows, never fused).
 
-        Partially-run sweeps (some but not all planned vectors ran)
-        also produce manifest entries for the unrun vectors with
-        ``outcome=None`` — surfaced via ``_append_not_started`` from the
-        collected items that never appeared in the executed events.
+        A planned step (and each of its planned passes) that never started also
+        produces a manifest entry with ``outcome=None`` — surfaced via
+        ``_append_not_started`` from the plan.
         """
         manifest: list[dict[str, Any]] = []
-        executed_step_targets: set[str] = set()
-        executed_vectors: set[tuple[str, int | None]] = set()
+        executed_passes: set[tuple[str, int | None]] = set()
 
         looped = self._looped_keys()
         # Step-scope measurements only; swept steps' vector measurements count on vector rows.
@@ -900,18 +894,7 @@ class EventAccumulator:
             path, step_retry, vec = key
             start = self._step_starts.get(key)
             end = self._step_ends.get(key)
-            step_target = start.step_target if start else None
-            if step_target:
-                executed_step_targets.add(step_target)
-            # ``executed_vectors`` is keyed by (step_path, vector_outer_index)
-            # so _append_not_started can correctly identify which CIs already
-            # ran — pytest parametrize variants share one logical step_path but
-            # have distinct step_targets, so keying by step_target misses cross-CI
-            # matches. The ``else 0`` is a DEDUP-ONLY placeholder for a NULL
-            # outer index (top-level step) — it is not a real vector index and
-            # never lands on a row; it only has to agree with
-            # _append_not_started's matching ``ci.get("vector_index") or 0``.
-            executed_vectors.add((path, vec if vec is not None else 0))
+            executed_passes.add((path, vec))
             emitted_step_keys.add(key)
             step_meas = step_scope_meas.get((path, step_retry, vec), [])
             entry = self._build_step_entry(
@@ -952,7 +935,7 @@ class EventAccumulator:
                 ),
                 None,
             )
-            executed_vectors.add((path, vec if vec is not None else 0))
+            executed_passes.add((path, vec))
             manifest.append(
                 step_entry_dict(
                     index=m_event.step_index if m_event else 0,
@@ -973,27 +956,12 @@ class EventAccumulator:
                 )
             )
 
-        # A @parametrize variant emits its own VectorStarted at (step_path,
-        # vector_index), but the step-fusion key collapses all top-level
-        # variants onto vector_outer_index (None→0), so the loop above only
-        # recorded (step_path, 0) in ``executed_vectors``. Record every vector
-        # that actually emitted, keyed by its OWN vector_index — the same axis
-        # ``_append_not_started`` matches collected items on — so a ran-but-
-        # fused variant (vi=1,2,…) is not mistaken for never-run and ghosted.
-        # A genuinely unrun vector emits no event, so a partially-run sweep
-        # still leaves its unrun positions absent (their "never ran" rows are
-        # preserved). Keyed by (step_path, vector_index), matching the check.
+        # A vector that ran inside a pass means the step ran in that pass.
         for vkey in set(self._vector_starts) | set(self._vector_ends):
             # vkey = (step_path, vector_outer_index, vector_index, retry)
-            executed_vectors.add((vkey[0], vkey[2]))
-        executed_vectors |= self._vector_position_hint
+            executed_passes.add((vkey[0], vkey[1]))
 
-        _append_not_started(
-            manifest,
-            self._collected_items,
-            executed_step_targets,
-            executed_vectors=executed_vectors,
-        )
+        _append_not_started(manifest, self._collected_items, executed_passes)
         return manifest
 
     def _build_step_entry(

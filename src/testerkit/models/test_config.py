@@ -6,8 +6,9 @@ sequences, and all test-runner configuration.
 
 from __future__ import annotations
 
+import itertools
 from collections import Counter
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import Any, Literal, Self
 
 from pydantic import (
@@ -190,6 +191,21 @@ class SweepEntry(RootModel[dict[str, list[Any]]]):
     def _validate_zip_dim_coherent(self) -> Self:
         _check_zipped_lengths(self.root)
         return self
+
+
+def sweep_rows(entries: Sequence[SweepEntry]) -> list[dict[str, Any]]:
+    """The rows of resolved sweep layers.
+
+    Keys in one layer step together; layers multiply, the first layer outermost. No layers
+    give one empty row.
+    """
+    layers: list[list[dict[str, Any]]] = []
+    for entry in entries:
+        lists = {name: v for name, v in entry.root.items() if isinstance(v, list)}
+        if len(lists) != len(entry.root):
+            raise ValueError("sweep_rows takes sweeps whose references and generators are resolved")
+        layers.append([dict(zip(lists, row, strict=True)) for row in zip(*lists.values())])
+    return [{k: v for row in combo for k, v in row.items()} for combo in itertools.product(*layers)]
 
 
 class SequenceSweepEntry(RootModel[dict[str, list[Any] | ParamRef | GeneratorCall]]):

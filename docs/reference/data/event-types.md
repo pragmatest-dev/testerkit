@@ -358,7 +358,7 @@ Emitted after instruments connect, before steps execute.
 
 | Field | Type | Default |
 |---|---|---|
-| `items` | `list[dict[str, str \| int \| None]]` | `[]` |
+| `items` | `list[dict[str, JsonValue]]` | `[]` |
 
 ## Route (switching) events
 

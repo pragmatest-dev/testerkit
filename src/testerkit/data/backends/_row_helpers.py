@@ -13,11 +13,12 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, JsonValue, model_validator
 
 from testerkit.data.models import Measurement, TestRun, TestVector
 from testerkit.data.ref import classify_value, is_ref
 from testerkit.environment import EnvironmentSnapshot
+from testerkit.models.test_config import SweepEntry, sweep_rows
 
 try:
     import importlib.util as _ilu
@@ -1144,65 +1145,68 @@ def _not_started_name(step_target: str, step_path: str | int) -> str:
     return tail if not leaf or tail.split("[", 1)[0] == leaf else leaf
 
 
+def planned_passes(item: dict[str, JsonValue]) -> list[int | None]:
+    """The ``vector_outer_index`` of each planned pass of a plan entry.
+
+    A step outside every swept group runs one pass (``None``). Otherwise the passes are the
+    rows of its ``outer_sweeps`` layers, expanded here, never stored one per pass.
+    """
+    layers = item.get("outer_sweeps")
+    if not isinstance(layers, list) or not layers:
+        return [None]
+    return list(range(len(sweep_rows([SweepEntry.model_validate(layer) for layer in layers]))))
+
+
 def _append_not_started(
     manifest: list[dict[str, Any]],
-    collected_items: list[dict[str, str | int | None]],
-    executed_step_targets: set[str],
-    *,
-    executed_vectors: set[tuple[str, int | None]] | None = None,
+    collected_items: list[dict[str, JsonValue]],
+    executed_passes: set[tuple[str, int | None]],
 ) -> None:
-    """Append ``planned`` entries for collected items that never executed.
+    """Append ``planned`` entries for each planned pass of a step that never started.
 
     Used by the streaming path
     (``EventAccumulator._build_step_results_from_events``); the offline
     batch path (``ParquetBackend._append_step_rows``) writes exactly the
     steps present on the ``TestRun`` and has no separate not-started notion.
 
-    Each collected item maps to ONE execution at its own
-    ``(step_path, vector_index)``.  We add a "not-started" entry iff
-    that specific pair did not appear in the executed events.
-
-    ``executed_vectors`` is keyed by ``(step_path, vector_index)`` —
-    matching the accumulator's keying — so the check is unambiguous
-    even when multiple pytest items (parametrize variants) share one
-    logical step.
+    The plan holds one entry per step; its passes are expanded from the entry
+    (:func:`planned_passes`). A pass gets a "not-started" entry iff its
+    ``(step_path, vector_outer_index)`` did not appear in the executed events.
     """
     next_index = len(manifest)
     for ci in collected_items:
         raw_target = ci.get("step_target")
         step_target = raw_target if isinstance(raw_target, str) else ""
-        step_path = ci.get("step_path") or ""
-        raw_vi = ci.get("vector_index") or 0
-        vi = raw_vi if isinstance(raw_vi, int) else 0
-        if executed_vectors is not None and (step_path, vi) in executed_vectors:
-            # This exact (step_path, vector_index) ran; nothing to fill in.
-            continue
-        if step_target in executed_step_targets and executed_vectors is None:
-            # Legacy path (no per-vector info): step_target ran, so nothing to do.
-            continue
-        manifest.append(
-            {
-                "index": next_index,
-                "name": _not_started_name(step_target, step_path),
-                "step_target": step_target,
-                "step_type": "test",
-                "step_path": step_path,
-                "description": None,
-                # No outcome stamped — the absence IS the receipt
-                # that this step never ran (the row was collected
-                # but its turn never came). Display layer renders
-                # "Never Ran" for outcome=None at finalize time.
-                "outcome": None,
-                "started_at": None,
-                "ended_at": None,
-                # A never-ran marker is the logical step grain (vector_index
-                # NULL), same as a ran step row — ``vi`` above is only the
-                # dedup key against executed_vectors, not this row's grain.
-                "vector_index": None,
-                "inputs": {},
-                "outputs": {},
-                "measurement_count": 0,
-                "step_retry": 0,
-            }
-        )
-        next_index += 1
+        raw_path = ci.get("step_path")
+        step_path = raw_path if isinstance(raw_path, str) else ""
+        raw_type = ci.get("step_type")
+        step_type = raw_type if isinstance(raw_type, str) else "test"
+        for outer in planned_passes(ci):
+            if (step_path, outer) in executed_passes:
+                continue
+            manifest.append(
+                {
+                    "index": next_index,
+                    "name": _not_started_name(step_target, step_path),
+                    "step_target": step_target,
+                    "step_type": step_type,
+                    "step_path": step_path,
+                    "description": None,
+                    # No outcome stamped — the absence IS the receipt
+                    # that this step never ran (the row was collected
+                    # but its turn never came). Display layer renders
+                    # "Never Ran" for outcome=None at finalize time.
+                    "outcome": None,
+                    "started_at": None,
+                    "ended_at": None,
+                    # A never-ran marker is the logical step grain (vector_index NULL),
+                    # in the pass it was planned for.
+                    "vector_index": None,
+                    "vector_outer_index": outer,
+                    "inputs": {},
+                    "outputs": {},
+                    "measurement_count": 0,
+                    "step_retry": 0,
+                }
+            )
+            next_index += 1

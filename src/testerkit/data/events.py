@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Annotated, Any, Literal
 from uuid import UUID, uuid4
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, JsonValue, model_validator
 
 from testerkit.data._process import process_uuid
 from testerkit.data.data_dir import get_or_create_machine_id
@@ -721,20 +721,20 @@ class VectorEnded(EventBase):
 class StepsDiscovered(EventBase):
     """Emitted after instruments connect, before steps execute.
 
-    Carries the full list of pytest-collected items so subscribers can
-    build a complete step manifest (including ``not_started`` entries
-    for steps that never ran due to abort / ``--maxfail``).
+    Carries the run's plan so subscribers can build a complete step manifest
+    (including ``not_started`` entries for steps that never ran due to abort /
+    ``--maxfail``).
 
-    One event per run, bounded by test count (not vectors).
-    The DuckDB index caps the json column at 4K; the arrow file keeps
-    the full list for replay.
+    One event per run, one entry per planned step. An entry holds the step's sweep
+    definitions (``sweeps``, and ``outer_sweeps`` for the groups it runs inside), never one
+    entry per vector or pass; vectors and passes are expanded from the definitions when a
+    record is built.
     """
 
     event_type: Literal["test.steps_discovered"] = "test.steps_discovered"
-    # Mixed string/int payload — strings for step_target, step_path and
-    # markers, ints for the
-    # collection-time-assigned step_index, vector_index, vector_count_planned.
-    items: list[dict[str, str | int | None]] = Field(default_factory=list)
+    # Strings for step_target, step_path, step_type and markers; ints for step_index and
+    # vector_count_planned; nested lists for the sweep definitions.
+    items: list[dict[str, JsonValue]] = Field(default_factory=list)
 
 
 # ---------------------------------------------------------------------------

@@ -1037,7 +1037,7 @@ A test step containing test vectors.
 
 #### `CollectedItem` {#model-collecteditem}
 
-A pytest item collected for execution (before any run).
+One planned step: the run's plan holds one entry per step, stored before its sweeps expand.
 
 | Field | Type | Default |
 |---|---|---|
@@ -1045,8 +1045,10 @@ A pytest item collected for execution (before any run).
 | `markers` | `str \| None` | `None` |
 | `step_path` | `str` | `''` |
 | `step_index` | `int` | `0` |
-| `vector_index` | `int` | `0` |
+| `step_type` | `str` | `'test'` |
 | `vector_count_planned` | `int` | `1` |
+| `sweeps` | `list[dict[str, list[Any]]]` | `[]` |
+| `outer_sweeps` | `list[dict[str, list[Any]]]` | `[]` |
 
 #### `UUT` {#model-uut}
 

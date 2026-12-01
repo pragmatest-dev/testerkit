@@ -111,7 +111,6 @@ class PartitionedAccumulator(EventAccumulator):
         self._looped_pos: dict[str, set[tuple[int | None, int]]] = {}
         self._unlooped_pos: dict[str, set[tuple[int | None, int | None]]] = {}
         self._obs_by_pos: dict[tuple[str, int | None], list[Any]] = {}
-        self._vector_positions: set[tuple[str, int]] = set()
         self._event_seq = 0
         self._dirty_parts: set[tuple[str, int | None]] = set()
         self._dirty_ghosts = False
@@ -152,7 +151,6 @@ class PartitionedAccumulator(EventAccumulator):
         self._known_paths.add(path)
         self._vec_events_by_part.setdefault((path, bucket), []).append(event)
         self._looped_pos.setdefault(path, set()).add((voi, vi))
-        self._vector_positions.add((path, vi))
         self._dirty_parts.add((path, bucket))
         unlooped = self._unlooped_pos.get(path, set())
         if (voi, vi) in unlooped:
@@ -241,7 +239,6 @@ class PartitionedAccumulator(EventAccumulator):
         ]
         for _, event in sorted(unlooped, key=lambda pair: pair[0]):
             sub.on_event(event)
-        sub._vector_position_hint = set(self._vector_positions)
         executed = len(sub._build_step_results_from_events())
         sub._collected_items = self._collected_items
         return sub._build_step_results_from_events()[executed:]

@@ -386,17 +386,19 @@ class TestStep(BaseModel):
 
 
 class CollectedItem(BaseModel):
-    """A pytest item collected for execution (before any run).
+    """One planned step: the run's plan holds one entry per step, stored before its sweeps expand.
 
-    ``step_index`` and ``vector_index`` are computed at collection time,
-    pre-reorder for class-level sweeps:
+    ``step_index`` is computed at collection time, pre-reorder for class-level sweeps: the
+    position within the parent sequence (root for classless methods, or within the test
+    class). Every sweep variant of the same function belongs to this one entry.
 
-    * ``step_index`` = position within the parent sequence (root for classless
-      methods, or within the test class). All sweep variants of the same
-      function share one ``step_index``.
-    * ``vector_index`` = 0-based position within the sweep expansion.
-    * ``vector_count_planned`` = number of items collected for this logical
-      step. Lets the manifest detect unrun vectors after the run.
+    * ``sweeps`` = the step's own sweep layers (``{name: [values]}``, outermost first) with
+      ``{param:}`` resolved: the effective ``sweeps:``, the ``testerkit_sweeps`` and
+      ``parametrize`` argument lists, and the sources of the ``vectors`` matrix.
+    * ``outer_sweeps`` = the sweep layers of the groups the step runs inside (the sequence's
+      own loop, a call's sweeps, a class-level sweep), outermost first. Each planned pass is
+      one row of their product; its position is the pass's ``vector_outer_index``.
+    * ``vector_count_planned`` = number of vectors the step plans per pass.
     """
 
     step_target: str
@@ -405,8 +407,10 @@ class CollectedItem(BaseModel):
     # carry the same hierarchical identifier as executed step events.
     step_path: str = ""
     step_index: int = 0
-    vector_index: int = 0
+    step_type: str = "test"
     vector_count_planned: int = 1
+    sweeps: list[dict[str, list[Any]]] = Field(default_factory=list)
+    outer_sweeps: list[dict[str, list[Any]]] = Field(default_factory=list)
 
 
 class UUT(BaseModel):

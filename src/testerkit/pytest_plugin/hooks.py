@@ -35,6 +35,7 @@ from pydantic import ValidationError
 from testerkit.config_errors import ConfigError, ConfigWarning
 from testerkit.data import runs_duckdb_manager
 from testerkit.data._collection_indices import StepKey, assign_indices
+from testerkit.data._json_safe import json_safe
 from testerkit.data.models import (
     CollectedItem,
     Outcome,
@@ -93,6 +94,7 @@ from testerkit.execution.sequence import (
     plan_step,
     required_steps,
     resolve_step_params,
+    sequence_loop,
     sequence_passes,
     stated_fields,
     step_requires,
@@ -114,6 +116,7 @@ from testerkit.models.test_config import (
     SweepEntry,
     TestEntry,
     check_prompt_limits,
+    sweep_rows,
 )
 from testerkit.prompts import NO_STAND_IN, PromptCancelledError, auto_confirm_active, record_answer
 from testerkit.prompts import ask as ask_prompt
@@ -959,9 +962,18 @@ def _enclosing_name(item: pytest.Item) -> str | None:
     return container[1] if container is not None else None
 
 
-# The item's position in the collected-items manifest. Vectors and passes of one sequence
-# step share ``step_path`` and ``step_target``, so the position is what tells them apart.
+# The position of the item's step in the plan: one entry per step, so every vector and pass
+# of a step shares it.
 _MANIFEST_INDEX: pytest.StashKey[int] = pytest.StashKey()
+# The item's own 0-based position among the items of its step.
+_ITEM_VECTOR_INDEX: pytest.StashKey[int] = pytest.StashKey()
+# A sweep layer is ``{name: [values]}``; layers multiply, the first outermost.
+SweepLayers = list[dict[str, list[Any]]]
+# A native test's sweep layers by function name, on the node it hangs under: the layers of
+# the class- and module-level sweeps its passes loop over, and the layers of its own vectors.
+SWEEP_LAYERS_KEY: pytest.StashKey[dict[str, tuple[SweepLayers, SweepLayers]]] = pytest.StashKey()
+# A sequence step's own sweep layers (the effective ``sweeps:``).
+_STEP_SWEEP_LAYERS: pytest.StashKey[SweepLayers] = pytest.StashKey()
 # The position of each call's group row at the level it sits at, by the call's path.
 _GROUP_STEP_INDEX: pytest.StashKey[dict[str, int]] = pytest.StashKey()
 
@@ -1039,18 +1051,24 @@ def _build_collected_items(items: list[pytest.Item]) -> list[CollectedItem]:
         )
 
     group_rows: dict[str, int] = {}
-    placed: list[tuple[pytest.Item, str, tuple[int, int, int]]] = []
+    placed: list[tuple[pytest.Item, StepKey, str, tuple[int, int, int]]] = []
     for owner, key, func_name, triple in zip(
         owners, keys, func_names, assign_indices(keys), strict=True
     ):
         if owner is None:
             group_rows[key[2].removeprefix("call:")] = triple[0]
         else:
-            placed.append((owner, func_name, triple))
+            placed.append((owner, key, func_name, triple))
 
+    # One plan entry per step: the items of a step (its vectors, its passes) share it.
     collected: list[CollectedItem] = []
-    for item, func_name, (step_idx, vec_idx, planned) in placed:
+    entry_of: dict[StepKey, int] = {}
+    for item, key, func_name, (step_idx, vec_idx, _planned) in placed:
         item.stash[_GROUP_STEP_INDEX] = group_rows
+        item.stash[_ITEM_VECTOR_INDEX] = vec_idx
+        if key in entry_of:
+            item.stash[_MANIFEST_INDEX] = entry_of[key]
+            continue
         # step_path mirrors what ``logger.start_step`` records for the
         # executed StepStarted — ``ClassName/function_name`` for class-
         # nested methods, plain ``function_name`` for module-level.
@@ -1063,18 +1081,40 @@ def _build_collected_items(items: list[pytest.Item]) -> list[CollectedItem]:
         func = getattr(item, "function", None)
         step_path = _item_step_path(item, func, func_name)
 
-        item.stash[_MANIFEST_INDEX] = len(collected)
+        outer_layers, own_layers = _item_sweep_layers(item)
+        entry_of[key] = item.stash[_MANIFEST_INDEX] = len(collected)
         collected.append(
             CollectedItem(
-                step_target=_item_step_target(item),
+                step_target=_item_row_target(item),
                 markers=join_marker_names(item.iter_markers(), sort=True),
                 step_path=step_path,
                 step_index=step_idx,
-                vector_index=vec_idx,
-                vector_count_planned=planned,
+                step_type=item.stash.get(_STEP_KIND, "test"),
+                vector_count_planned=len(
+                    sweep_rows([SweepEntry.model_validate(layer) for layer in own_layers])
+                ),
+                sweeps=own_layers,
+                outer_sweeps=outer_layers,
             )
         )
     return collected
+
+
+def _item_sweep_layers(item: pytest.Item) -> tuple[SweepLayers, SweepLayers]:
+    """``(outer, own)`` sweep layers of an item's step, as the plan stores them.
+
+    *outer* is the sweeps of the groups the step runs inside (a sequence's own loop, a
+    call's sweeps, a class-level sweep); *own* is the step's own vectors.
+    """
+    if isinstance(item, SequenceStepItem):
+        outer = [
+            dict(layer) for ref in item.stash.get(_STEP_GROUPS, []) for layer in ref.group.sweeps
+        ]
+        return json_safe(outer), json_safe(item.stash.get(_STEP_SWEEP_LAYERS, []))
+    parent = item.parent
+    layers = parent.stash.get(SWEEP_LAYERS_KEY, {}) if parent is not None else {}
+    outer, own = layers.get(getattr(item, "originalname", item.name), ([], []))
+    return json_safe(outer), json_safe(own)
 
 
 def _translate_retry_markers(items: list[pytest.Item]) -> None:
@@ -1558,17 +1598,10 @@ def _step_vector_for_item(
         items = get_collected_items()
     except LookupError:
         return None, None, {}
-    target = _item_step_target(item)
-    path = _item_step_path(item, getattr(item, "function", None), item.name)
     position = item.stash.get(_MANIFEST_INDEX, None)
-    if isinstance(item, SequenceStepItem) and position is not None and position < len(items):
-        candidates = [items[position]]
-    else:
-        candidates = items
-    for ci in candidates:
-        if ci.step_target == target and ci.step_path == path:
-            return ci.step_index, ci.vector_index, item_vector_params(item)
-    return None, None, {}
+    if position is None or position >= len(items):
+        return None, None, {}
+    return items[position].step_index, item.stash[_ITEM_VECTOR_INDEX], item_vector_params(item)
 
 
 # Attribute name used on the logger instance to track the currently-open
@@ -2269,6 +2302,7 @@ def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:
     # Profile parametrize is keyed by class.method, so all entries
     # are method-level → inner.
     inner_calls.extend(_cascade_parametrize_for_metafunc(metafunc))
+    _stash_sweep_layers(metafunc, outer_calls, inner_calls + _parametrize_marker_calls(metafunc))
 
     if "vectors" in metafunc.fixturenames:
         # Inner sweeps + function-level @parametrize feed the matrix.
@@ -2298,6 +2332,58 @@ def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:
     for argnames, argvalues, extra in outer_calls + inner_calls:
         normalized_values = _normalize_parametrize_argvalues(argvalues)
         metafunc.parametrize(argnames, normalized_values, **extra)
+
+
+def _parametrize_marker_calls(
+    metafunc: pytest.Metafunc,
+) -> list[tuple[Any, list[Any], dict[str, Any]]]:
+    """The ``(argnames, argvalues, {})`` of every ``@pytest.mark.parametrize`` on the test."""
+    calls: list[tuple[Any, list[Any], dict[str, Any]]] = []
+    for mark in metafunc.definition.iter_markers("parametrize"):
+        argnames = mark.args[0] if mark.args else mark.kwargs.get("argnames")
+        argvalues = mark.args[1] if len(mark.args) > 1 else mark.kwargs.get("argvalues")
+        if argnames is not None and argvalues is not None:
+            calls.append((argnames, list(argvalues), {}))
+    return calls
+
+
+def _call_layers(calls: list[tuple[Any, list[Any], dict[str, Any]]]) -> SweepLayers:
+    """Sweep layers (``{name: [values]}``) of parametrize calls; values made JSON-safe."""
+    layers: SweepLayers = []
+    for argnames, argvalues, _extra in calls:
+        names = (
+            [n.strip() for n in argnames.split(",")]
+            if isinstance(argnames, str)
+            else list(argnames)
+        )
+        try:
+            rows = parametrize_call_rows(argnames, argvalues)
+        except ValueError:
+            # pytest reports the malformed call itself when it parametrizes.
+            continue
+        layers.append({name: [json_safe(row[name]) for row in rows] for name in names})
+    return layers
+
+
+def _stash_sweep_layers(
+    metafunc: pytest.Metafunc,
+    outer_calls: list[tuple[Any, list[Any], dict[str, Any]]],
+    own_calls: list[tuple[Any, list[Any], dict[str, Any]]],
+) -> None:
+    """Keep a test's sweep layers on its node for the plan.
+
+    Class-level sweeps loop the class's passes; a test outside a class has no pass to loop,
+    so its outer sweeps are vectors of its own.
+    """
+    outer, own = _call_layers(outer_calls), _call_layers(own_calls)
+    if metafunc.cls is None:
+        outer, own = [], outer + own
+    node = metafunc.definition.parent
+    if node is not None:
+        node.stash.setdefault(SWEEP_LAYERS_KEY, {})[metafunc.definition.originalname] = (
+            outer,
+            own,
+        )
 
 
 def _normalize_parametrize_argvalues(argvalues: list[Any]) -> list[Any]:
@@ -2416,15 +2502,25 @@ class _Group:
     A ``loop`` is a sequence whose own ``sweeps`` loop its steps (its steps record at the
     top level of the path, Y76); a ``call`` is a call step (its steps record as
     ``<call path>/<step>``). ``continues`` is a call step that says ``on_fail: continue``:
-    a ``stop`` inside it ends only the call.
+    a ``stop`` inside it ends only the call. ``sweeps`` is the group's own sweep layers
+    (resolved): each of its iterations is one row of their product.
     """
 
-    def __init__(self, kind: str, name: str, path: str, target: str, continues: bool = False):
+    def __init__(
+        self,
+        kind: str,
+        name: str,
+        path: str,
+        target: str,
+        continues: bool = False,
+        sweeps: SweepLayers | None = None,
+    ):
         self.kind = kind
         self.name = name
         self.path = path
         self.target = target
         self.continues = continues
+        self.sweeps = sweeps or []
 
 
 @dataclass
@@ -2876,7 +2972,13 @@ class SequenceFile(pytest.File):
             # The sequence's own sweeps loop the whole sequence, outermost: one pass per row.
             passes = sequence_passes(sequence, self.path)
             loop = (
-                _Group("loop", self.path.stem, self.path.stem, self.nodeid)
+                _Group(
+                    "loop",
+                    self.path.stem,
+                    self.path.stem,
+                    self.nodeid,
+                    sweeps=[dict(entry.root) for entry in sequence_loop(sequence, self.path)],
+                )
                 if sequence.sweeps
                 else None
             )
@@ -3026,6 +3128,7 @@ class SequenceFile(pytest.File):
                     skip_reason=None if selected else reason,
                     key=planned.key,
                     kind="prompt" if isinstance(step, PromptStep) else "test",
+                    sweeps=planned.layers,
                 )
                 position += 1
                 yield item
@@ -3079,9 +3182,17 @@ class SequenceFile(pytest.File):
         callee is planned the same way, nested.
         """
         callee = info.callee
-        effective, calling, rows = called_sequence(sequence, call, callee, values, self.path)
+        effective, calling, call_layers = called_sequence(sequence, call, callee, values, self.path)
+        rows = sweep_rows(call_layers)
         path = f"{parent_path}/{call.name}" if parent_path else call.name
-        group = _Group("call", call.name, path, callee.id, continues=call.on_fail == "continue")
+        group = _Group(
+            "call",
+            call.name,
+            path,
+            callee.id,
+            continues=call.on_fail == "continue",
+            sweeps=[dict(entry.root) for entry in call_layers],
+        )
         # The call's own ``requires:`` are among the caller's steps and gate everything inside.
         above = f"{parent_path}/" if parent_path else ""
         call_requires = [
@@ -3093,7 +3204,13 @@ class SequenceFile(pytest.File):
             call_ref = _GroupRef(group, row_index, call_row)
             row_sequence = effective.model_copy(update={"params": {**effective.params, **call_row}})
             loop = (
-                _Group("loop", callee.id, f"{path}/{callee.id}", callee.id)
+                _Group(
+                    "loop",
+                    callee.id,
+                    f"{path}/{callee.id}",
+                    callee.id,
+                    sweeps=[dict(entry.root) for entry in sequence_loop(row_sequence, info.path)],
+                )
                 if callee.sweeps
                 else None
             )
@@ -3144,7 +3261,8 @@ class SequenceFile(pytest.File):
         pass_row: dict[str, Any],
     ) -> _PlannedItem:
         """One prompt step in one pass: its params and the rows of its sweeps."""
-        params, rows = plan_prompt_step(sequence, step, pass_row, self.path)
+        params, entries = plan_prompt_step(sequence, step, pass_row, self.path)
+        rows = sweep_rows(entries)
         stand_in = NO_STAND_IN
         if "auto_answer" in step.model_fields_set:
             stand_in = step.auto_answer
@@ -3175,6 +3293,7 @@ class SequenceFile(pytest.File):
             effective=None,
             stated=set(),
             rows=rows,
+            layers=[dict(entry.root) for entry in entries],
             pass_row=pass_row,
             walks_vectors=False,
             roles={},
@@ -3280,6 +3399,7 @@ class SequenceFile(pytest.File):
             effective=effective,
             stated=stated_fields(sequence, step, calling),
             rows=rows,
+            layers=[dict(entry.root) for entry in effective.entry.sweeps],
             pass_row=pass_row,
             walks_vectors=walks_vectors,
             roles=roles,
@@ -3299,6 +3419,8 @@ class _PlannedItem:
     # The marker fields the sequence's defaults or the step state: they replace the test's own.
     stated: set[str]
     rows: list[dict[str, Any]]
+    # The sweep layers the rows expand from.
+    layers: SweepLayers
     pass_row: dict[str, Any]
     walks_vectors: bool
     roles: dict[str, str]
@@ -3366,9 +3488,11 @@ def _stamp_step_item(
     skip_reason: str | None = None,
     key: str | None = None,
     kind: str = "test",
+    sweeps: SweepLayers | None = None,
 ) -> None:
     """Record on the item where it sits in the sequence and which vector it runs."""
     item.stash[_STEP_KIND] = kind
+    item.stash[_STEP_SWEEP_LAYERS] = sweeps or []
     if key is not None:
         item.stash[_STEP_KEY] = key
     item.stash[_STEP_GROUPS] = groups
@@ -3487,6 +3611,7 @@ class _SequenceNarrowing:
                 on_fail=old.stash[_STEP_ON_FAIL],
                 skip_reason=reason,
                 kind=old.stash[_STEP_KIND],
+                sweeps=old.stash[_STEP_SWEEP_LAYERS],
             )
             restored.append(new)
         self._deselected.clear()
