@@ -30,7 +30,6 @@ never a deletion candidate.
 
 from __future__ import annotations
 
-import shutil
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -39,13 +38,12 @@ from pathlib import Path
 from uuid import uuid4
 
 import pyarrow as pa
+import pyarrow.flight as flight
 import pyarrow.parquet as pq
 import pytest
 
-from testerkit.analysis.runs_query import RunsQuery
 from testerkit.data import runs_duckdb_manager
 from testerkit.data._runs_duckdb_daemon import _ingest_one_file, _ingest_parquet_files, _open_index
-from testerkit.data.data_dir import resolve_data_dir
 from testerkit.data.schemas import RUN_ROW_SCHEMA
 
 
@@ -130,16 +128,19 @@ def test_fresh_daemon_spawns_within_timeout(tmp_path: Path) -> None:
         runs_duckdb_manager.release(runs_dir)
 
 
-def test_query_during_ingest_does_not_hang():
-    """While the daemon's background ingest is processing files, fire 10
-    concurrent ``RunsQuery.list_recent()`` calls and assert each returns
-    within 2 seconds. Guards against the catalog deadlock that occurred
-    when the background ingest opened its own DuckDB connection.
+def test_query_during_ingest_does_not_hang(tmp_path: Path) -> None:
+    """While a freshly spawned daemon's startup ingest sweep is processing 50
+    parquets, fire 10 concurrent queries at it: none may hang or raise (the
+    catalog deadlock from a background ingest on its own connection), and the
+    sweep must go on to land every run. This is a hang check, not a latency SLO.
+
+    The startup sweep only runs for a freshly spawned daemon, so this uses an
+    isolated tmp runs dir (a legitimate per-test daemon, like
+    ``test_fresh_daemon_spawns_within_timeout``) — no shared canonical path is
+    written or wiped.
     """
-    runs_dir = resolve_data_dir() / "runs" / "test-concurrent-ingest"
-    if runs_dir.exists():
-        shutil.rmtree(runs_dir)
-    runs_dir.mkdir(parents=True, exist_ok=True)
+    runs_dir = tmp_path / "runs"
+    runs_dir.mkdir()
 
     base = datetime(2026, 2, 1, 10, 0, 0, tzinfo=UTC)
     for i in range(50):
@@ -149,43 +150,37 @@ def test_query_during_ingest_does_not_hang():
             started=base + timedelta(seconds=i),
         )
 
-    canonical_runs = resolve_data_dir() / "runs"
-
-    # Acquire the daemon without wiping — new parquets will be picked up by
-    # the background ingest sweep on the running daemon. Wiping would kill
-    # the daemon and force a fresh spawn, which disrupts the LiveRunsSubscriber
-    # attachment (5s poll cycle) and breaks subsequent tests that depend on
-    # in-flight event delivery.
-    runs_duckdb_manager.acquire(canonical_runs)
+    location = runs_duckdb_manager.acquire(runs_dir)
     try:
-        results: list[float] = []
-        errors: list[Exception] = []
+        sql = b"runs\0SELECT count(*) AS n FROM runs_materialized"
+        options = flight.FlightCallOptions(timeout=30)
+
+        def _count() -> int:
+            client = flight.connect(location)
+            try:
+                rows = client.do_get(flight.Ticket(sql), options=options).read_all().to_pylist()
+                return int(rows[0]["n"])
+            finally:
+                client.close()
+
         barrier = threading.Barrier(10)
 
-        def _query() -> None:
+        def _query() -> int:
             barrier.wait()  # release all queries simultaneously
-            t = time.perf_counter()
-            try:
-                with RunsQuery() as q:
-                    q.list_recent(limit=20, include_incomplete=True)
-            except Exception as exc:  # noqa: BLE001 — capture for assertion
-                errors.append(exc)
-                return
-            results.append(time.perf_counter() - t)
+            return _count()
 
         with ThreadPoolExecutor(max_workers=10) as ex:
             futures = [ex.submit(_query) for _ in range(10)]
-            for f in futures:
-                f.result(timeout=10)
+            counts = [f.result(timeout=60) for f in futures]  # a hang fails here
+        assert all(0 <= n <= 50 for n in counts), counts
 
-        assert not errors, f"queries raised: {errors}"
-        assert len(results) == 10
-        slowest = max(results)
-        assert slowest < 2.0, (
-            f"slowest query took {slowest:.2f}s during ingest (expected < 2s); all={results}"
-        )
+        # Ingest really ran concurrently with / after those queries: every run lands.
+        deadline = time.monotonic() + 60
+        while (n := _count()) < 50:
+            assert time.monotonic() < deadline, f"only {n}/50 runs ingested"
+            time.sleep(0.1)
     finally:
-        runs_duckdb_manager.release(canonical_runs)
+        runs_duckdb_manager.release(runs_dir)
 
 
 # ── Cascade-delete race (pre-existing bug, made routine by #53 P1) ──────

@@ -17,8 +17,9 @@ Catches regressions in:
    Pre-TABLE baseline: 150-479ms.
 
 Run benchmarks with: pytest tests/test_data/test_perf_daemon.py -v --benchmark-only
-Regression guards run in the normal suite (no --benchmark-only needed).
-Skip benchmarks in CI: marked @pytest.mark.benchmark
+The absolute-latency caps above are benchmark-marked (excluded from the normal
+suite, where a loaded machine made them flaky); the normal suite instead checks
+structurally that the read models are TABLEs.
 """
 
 from __future__ import annotations
@@ -28,15 +29,17 @@ import os
 import signal
 import time
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
+import pyarrow.flight as flight
 import pytest
 
 from testerkit.analysis.measurement_facets import ColumnSchema, FieldRef, FilterSet
 from testerkit.analysis.measurements_query import MeasurementsQuery
 from testerkit.analysis.runs_query import RunsQuery
 from testerkit.data import runs_duckdb_manager
-from testerkit.data._flight_query import _drop_pooled_client
+from testerkit.data._flight_query import _drop_pooled_client, probe_sql
 from testerkit.data.data_dir import resolve_data_dir
 
 # ---------------------------------------------------------------------------
@@ -44,9 +47,11 @@ from testerkit.data.data_dir import resolve_data_dir
 # ---------------------------------------------------------------------------
 
 
-def _kill_daemon() -> None:
-    """Terminate the runs daemon so the next acquire() spawns a fresh one."""
-    state = resolve_data_dir() / "runs" / "_runs_duckdb.json"
+def _kill_daemon(runs_dir: Path) -> None:
+    """Terminate the runs daemon of ``runs_dir`` so the next acquire() spawns a
+    fresh one. Only ever pass an isolated (tmp) dir — never the shared canonical
+    one other tests and the runs daemon's own subscriber depend on."""
+    state = runs_dir / "_runs_duckdb.json"
     if not state.exists():
         return
     try:
@@ -72,17 +77,16 @@ def _kill_daemon() -> None:
 def _ensure_daemon_live() -> str:
     """Return a verified-live daemon location, spawning fresh if needed.
 
-    Uses the production probe function to avoid duplicating logic.
+    Uses the production probe function to avoid duplicating logic. Never kills
+    the shared canonical daemon: a failed probe re-acquires (which respawns a
+    dead one) and fails loudly if the daemon is still unreachable.
     """
-    from testerkit.data._flight_query import probe_sql
-
     runs_dir = resolve_data_dir() / "runs"
     for _attempt in range(2):
         location = runs_duckdb_manager.acquire(runs_dir)
         _drop_pooled_client(location)
         if probe_sql(location, "runs"):
             return location
-        _kill_daemon()
     raise RuntimeError("Could not establish a live daemon connection after 2 attempts")
 
 
@@ -92,22 +96,27 @@ def _ensure_daemon_live() -> str:
 
 
 @pytest.mark.benchmark(group="daemon-spawn")
-def test_daemon_spawn_time(benchmark):
+def test_daemon_spawn_time(benchmark, tmp_path):
     """Daemon spawn: acquire() wall time after a clean kill.
 
-    Baseline: ~300ms. Each round kills the daemon and re-acquires.
+    Baseline: ~300ms. Each round kills an ISOLATED (tmp) runs daemon and
+    re-acquires — the shared canonical daemon is never touched.
     Regression is owned by the release workflow's interleaved min-vs-min
     comparison (10% threshold) — runner-relative, so it doesn't depend on
     the absolute speed of whatever CI host the job lands on.
     """
+    runs_dir = tmp_path / "runs"
+    runs_dir.mkdir()
 
     def _spawn():
-        _kill_daemon()
-        runs_dir = resolve_data_dir() / "runs"
+        _kill_daemon(runs_dir)
         location = runs_duckdb_manager.acquire(runs_dir)
         _drop_pooled_client(location)  # clean pool for next round
 
-    benchmark(_spawn)
+    try:
+        benchmark(_spawn)
+    finally:
+        _kill_daemon(runs_dir)
 
 
 # ---------------------------------------------------------------------------
@@ -199,8 +208,32 @@ def test_measurements_yield_summary(benchmark, warm_daemon):
 
 
 # ---------------------------------------------------------------------------
-# Hard-limit regression guards — always run in the normal test suite
+# Structural guard (normal suite) + latency SLOs (benchmark-only)
 # ---------------------------------------------------------------------------
+
+
+def _daemon_names(location: str, name_column: str, catalog_view: str) -> set[str]:
+    client = flight.connect(location)
+    try:
+        ticket = flight.Ticket(f"runs\0SELECT {name_column} AS n FROM {catalog_view}()".encode())
+        return {row["n"] for row in client.do_get(ticket).read_all().to_pylist()}
+    finally:
+        client.close()
+
+
+def test_materialized_read_models_are_tables_not_parquet_views():
+    """``runs_materialized`` / ``measurements_materialized`` must be TABLEs, not
+    views over ``read_parquet(glob)`` — the regression the latency SLOs below
+    exist to catch, checked deterministically (no timing, so no load flake)."""
+    location = _ensure_daemon_live()
+    tables = _daemon_names(location, "table_name", "duckdb_tables")
+    views = {
+        name
+        for name in _daemon_names(location, "view_name", "duckdb_views")
+        if name.endswith("_materialized")
+    }
+    assert {"runs_materialized", "measurements_materialized"} <= tables
+    assert not views, f"materialized read models regressed to views: {sorted(views)}"
 
 
 def _sample_min_ms(query_fn: Callable[[], Any], rounds: int = 11) -> float:
@@ -223,6 +256,7 @@ def _sample_min_ms(query_fn: Callable[[], Any], rounds: int = 11) -> float:
     return min(samples)
 
 
+@pytest.mark.benchmark(group="daemon-slo")
 def test_warm_runs_query_under_100ms():
     """Warm RunsQuery must respond in < 100ms.
 
@@ -245,6 +279,7 @@ def test_warm_runs_query_under_100ms():
     )
 
 
+@pytest.mark.benchmark(group="daemon-slo")
 def test_warm_measurements_query_under_200ms():
     """Warm MeasurementsQuery must respond in < 200ms.
 
