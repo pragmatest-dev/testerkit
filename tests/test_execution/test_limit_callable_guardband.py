@@ -192,9 +192,9 @@ def test_tolerance_guardband_is_the_limits_own(part_context: PartContext) -> Non
 @pytest.mark.parametrize(
     ("entry", "low", "high"),
     [
-        # characteristic alone: the spec value is the one bound (derive_limit's rule)
-        ({"characteristic": "v_rail", "comparator": "LE"}, None, 3.0),
-        ({"characteristic": "v_rail", "comparator": "GE"}, 3.0, None),
+        # characteristic alone: the matching edge of the spec window (L3c-16, Y164)
+        ({"characteristic": "v_rail", "comparator": "LE"}, None, 3.3),
+        ({"characteristic": "v_rail", "comparator": "GE"}, 2.7, None),
         # tolerance: the matching edge of nominal +/- tolerance
         ({"characteristic": "v_rail", "tolerance_pct": 10, "comparator": "LE"}, None, 3.3),
         ({"characteristic": "v_rail", "tolerance_pct": 10, "comparator": "GE"}, 2.7, None),

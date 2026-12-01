@@ -113,7 +113,8 @@ def _calculate_bounds(
     2. SpecBand.value ± SpecBand.accuracy (via total_uncertainty)
     3. SpecBand.value alone (exact match)
 
-    For single-sided comparators (LE, GE), only the relevant bound is set.
+    A single-sided comparator keeps its own edge of that window: the top edge for LE / LT,
+    the bottom edge for GE / GT. A band with no accuracy has a window of one point, the value.
     """
     # Explicit limits take precedence
     if limit_low is not None or limit_high is not None:
@@ -124,19 +125,16 @@ def _calculate_bounds(
 
     val: float = band.value
 
-    # Single-sided comparators
-    if comparator in (Comparator.LE, Comparator.LT):
-        return None, val
-    if comparator in (Comparator.GE, Comparator.GT):
-        return val, None
-
-    # Range comparator: derive from accuracy
+    low, high = val, val
     if band.accuracy is not None:
         uncertainty = band.accuracy.total_uncertainty(val, val)
-        return val - uncertainty, val + uncertainty
+        low, high = val - uncertainty, val + uncertainty
 
-    # No accuracy — exact value
-    return val, val
+    if comparator in (Comparator.LE, Comparator.LT):
+        return None, high
+    if comparator in (Comparator.GE, Comparator.GT):
+        return low, None
+    return low, high
 
 
 def _apply_guardband(
