@@ -331,7 +331,12 @@ class FlightPutStream:
         if self._reader is None:
             return out
         for _ in range(count):
-            disp = _parse_ack_disposition(self._reader.read())
+            buf = self._reader.read()
+            if buf is None:
+                # The server ended the stream while acks were still owed (dead
+                # daemon). Not a confirmation: raise so drain() resends.
+                raise flight.FlightUnavailableError("do_put stream ended before ack")
+            disp = _parse_ack_disposition(buf)
             if disp is not None:
                 out.append(disp)
         return out

@@ -27,6 +27,7 @@ from __future__ import annotations
 import json
 import os
 import signal
+import time
 from datetime import UTC, datetime
 from pathlib import Path
 from uuid import uuid4
@@ -76,12 +77,72 @@ def _kill_daemon(events_dir: Path) -> None:
     so there's no zombie). ``os.waitpid`` reaps it; then ``acquire`` sees
     the pid gone and spawns fresh.
     """
-    pid = json.loads((events_dir / "_duckdb.json").read_text())["pid"]
+    state = events_dir / "_duckdb.json"
+    # write_text truncates then writes, so an unlocked read can see an
+    # empty/partial file while the manager rewrites it — retry.
+    for _ in range(49):
+        try:
+            pid = json.loads(state.read_text())["pid"]
+            break
+        except ValueError:
+            time.sleep(0.02)
+    else:
+        pid = json.loads(state.read_text())["pid"]
     os.kill(pid, signal.SIGKILL)
     try:
         os.waitpid(pid, 0)
     except (ChildProcessError, OSError):
         pass  # not our child / already reaped
+
+
+class _StubWriter:
+    def __init__(self) -> None:
+        self.batches: list[pa.RecordBatch] = []
+
+    def write_batch(self, batch: pa.RecordBatch) -> None:
+        self.batches.append(batch)
+
+    def close(self) -> None:
+        pass
+
+
+class _StubReader:
+    def __init__(self, acks: list[bytes | None]) -> None:
+        self._acks = list(acks)
+
+    def read(self) -> bytes | None:
+        return self._acks.pop(0) if self._acks else None
+
+
+def test_dead_stream_none_ack_resends_instead_of_dropping(monkeypatch) -> None:
+    """Deterministic: a dead stream accepts the write into its buffer and then
+    ends (``read()`` -> None). That is NOT a confirmation — drain must resend
+    the un-acked batch on the reacquired stream rather than silently drop it."""
+    from testerkit.data import _duckdb_flight_server as server
+
+    dead_writer = _StubWriter()
+    fresh_writer = _StubWriter()
+    streams = iter(
+        [
+            (dead_writer, _StubReader([None])),
+            (fresh_writer, _StubReader([server._ACK])),
+        ]
+    )
+
+    put = FlightPutStream("grpc://dead", "events", "events", reacquire=lambda: "grpc://fresh")
+
+    def fake_open() -> None:
+        if put._writer is None:
+            put._writer, put._reader = next(streams)
+
+    monkeypatch.setattr(put, "_ensure_open_locked", fake_open)
+
+    put.write(_events_batch("evt-lost?", "s"))
+    assert len(dead_writer.batches) == 1
+    put.drain()
+
+    assert [b.column("id")[0].as_py() for b in fresh_writer.batches] == ["evt-lost?"]
+    assert put._unacked == []
 
 
 def test_write_path_resends_after_daemon_kill(tmp_path: Path) -> None:
@@ -141,7 +202,8 @@ def _subscribe_collect(location: str, cursor: int, want: int) -> list[dict]:
     client = flight.connect(location)
     try:
         ticket = flight.Ticket(f"events\0__SUBSCRIBE__\0cursor={cursor}".encode())
-        reader = client.do_get(ticket)
+        # Deadline: a lost write must fail the test, not hang the stream.
+        reader = client.do_get(ticket, options=flight.FlightCallOptions(timeout=30))
         out: list[dict] = []
         for chunk in reader:
             out.extend(chunk.data.to_pylist())
