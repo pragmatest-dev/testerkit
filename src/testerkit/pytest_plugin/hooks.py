@@ -970,6 +970,17 @@ def _item_step_target(item: pytest.Item) -> str:
     return item.stash.get(_STEP_TEST, item.nodeid)
 
 
+def _item_row_target(item: pytest.Item) -> str:
+    """The ``step_target`` a step row carries: :func:`_item_step_target` without the
+    ``[variant]`` id (each variant is its own vector row)."""
+    test = item.stash.get(_STEP_TEST, None)
+    if test is not None:
+        return test
+    if isinstance(item, pytest.Function) and item.parent is not None:
+        return f"{item.parent.nodeid}::{item.originalname}"
+    return item.nodeid
+
+
 def _item_step_path(item: pytest.Item, func: Any, fallback: str) -> str:
     """The step's unique path: ``Class/function`` inside a class, else the step's own name.
 
@@ -1512,7 +1523,7 @@ def _extract_code_identity(item: pytest.Item) -> dict[str, str | None]:
     ``nodeid`` and ``own_markers`` are guaranteed by the pytest.Item API.
     """
     return {
-        "step_target": _item_step_target(item),
+        "step_target": _item_row_target(item),
         "markers": join_marker_names(item.own_markers),
     }
 
@@ -1921,7 +1932,7 @@ def pytest_runtest_call(item: pytest.Item) -> Iterator[None]:
             func_name,
             class_name=_enclosing_name(item),
             step_type=item.stash.get(_STEP_KIND, "test"),
-            step_target=_item_step_target(item),
+            step_target=_item_row_target(item),
             step_index=step_idx,
             step_retry=step_retry,
             step_path=(
@@ -2087,7 +2098,7 @@ def pytest_runtest_makereport(item: pytest.Item, call: Any) -> Iterator[None]:
 
 def _find_step_for_item(logger_inst: Any, item: pytest.Item) -> Any | None:
     """Return the most recent step recorded for *item* on the active run."""
-    target = _item_step_target(item)
+    target = _item_row_target(item)
     path = _item_step_path(item, getattr(item, "function", None), item.name)
     for step in reversed(logger_inst.test_run.steps):
         if step.step_target == target and step.step_path == path:
