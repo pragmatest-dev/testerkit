@@ -629,6 +629,19 @@ def _check_station_wiring(config) -> None:
     """Stop the session when the station is not in the profile's or fixture's ``stations:``."""
     choice = select_station(config)
     if choice is None:
+        profile = get_active_profile()
+        if profile is not None and profile.stations is not None:
+            raise ConfigError(
+                field="stations",
+                problem=(
+                    f"no station can be detected, and the profile's `stations:` lists "
+                    f"{profile.stations}"
+                ),
+                fix=(
+                    "add a station definition, pass --station <id>, or give a listed "
+                    "station a `hostname:` that matches this machine"
+                ),
+            )
         return
     fixture_path = find_fixture_file(config)
     fixture = load_fixture(fixture_path) if fixture_path else None

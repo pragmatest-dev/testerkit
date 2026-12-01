@@ -32,6 +32,7 @@ from testerkit.store import (
     load_strict,
     select_part_file,
     station_base_chain,
+    station_templates,
 )
 
 # A sequence step's vector values: the sequence loop's row for this pass, and the step's
@@ -259,14 +260,25 @@ def _choose_station(config) -> tuple[Path, str] | None:
         if path is None:
             raise _no_such_station("default_station", project.default_station, config)
         return path, "default_station"
-    files = _station_files(config)
+    all_files = _station_files(config)
+    templates = station_templates(all_files)
+    files = [path for path in all_files if path not in templates]
     if len(files) == 1:
         return files[0], "the only station definition"
     if files:
         listed = ", ".join(path.stem for path in files)
+        profile = get_active_profile()
+        listing = (
+            f"; the profile's `stations:` lists {profile.stations}"
+            if profile is not None and profile.stations is not None
+            else ""
+        )
         raise ConfigError(
             field="station",
-            problem=f"{len(files)} station definitions found ({listed}) and nothing selects one",
+            problem=(
+                f"{len(files)} station definitions found ({listed}) and nothing selects one"
+                f"{listing}"
+            ),
             fix="pass --station <id>, or set default_station in testerkit.yaml",
         )
     return None

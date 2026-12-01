@@ -207,6 +207,7 @@ __all__ = [
     "list_stations",
     "load_station",
     "station_base_chain",
+    "station_templates",
     "merge_definition",
     "save_station",
     # YAML formatting
@@ -857,6 +858,24 @@ def station_base_chain(path: Path) -> list[str]:
     chain: list[str] = []
     _read_station_data(path, chain=chain)
     return chain
+
+
+def station_templates(paths: Sequence[Path]) -> set[Path]:
+    """The files among *paths* that are station templates (Y167).
+
+    A template has no instance facts (no ``hostname`` and no ``resource_name`` on any role)
+    and another file among *paths* builds on it with ``base:``. A definition with instance
+    facts stays selectable even when it is also a base.
+    """
+    stations = {path: load_station(path) for path in paths}
+    built_on = {station.base for station in stations.values() if station.base}
+    return {
+        path
+        for path, station in stations.items()
+        if path.stem in built_on
+        and station.hostname is None
+        and all(role.resource_name is None for role in station.instruments.values())
+    }
 
 
 def get_station(

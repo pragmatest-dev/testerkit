@@ -275,7 +275,8 @@ class PartDefinition(BaseModel):
     model_config = {"extra": "forbid"}
 
     id: SkipJsonSchema[str] = Field(exclude=True)
-    name: str
+    # A readable label; defaults to the id (the file name).
+    name: str | None = None
     part_number: str | None = None
     base: str | None = None
     description: str | None = None
@@ -295,6 +296,8 @@ class PartDefinition(BaseModel):
     def _default_part_number(self) -> Self:
         if self.part_number is None:
             self.part_number = self.id
+        if self.name is None:
+            self.name = self.id
         return self
 
     def get_pins_by_net(self, net: str) -> list[str]:

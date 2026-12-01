@@ -649,7 +649,7 @@ def find_compatible_stations(part: PartDefinition) -> list[StationMatch]:
         results.append(
             StationMatch(
                 station_id=station.id,
-                station_name=station.name,
+                station_name=station.name or station.id,
                 compatible=match_result.compatible,
                 match_result=match_result,
             )

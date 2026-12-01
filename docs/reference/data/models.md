@@ -338,7 +338,7 @@ Schema for stations/*.yaml files — all fields at root.
 | Field | Type | Default |
 |---|---|---|
 | `id` | `str` | *required* |
-| `name` | `str` | *required* |
+| `name` | `str \| None` | `None` |
 | `base` | `str \| None` | `None` |
 | `hostname` | `str \| None` | `None` |
 | `location` | `str \| None` | `None` |
@@ -407,7 +407,7 @@ Part definition (ATML: UUT Description).
 | Field | Type | Default |
 |---|---|---|
 | `id` | `str` | *required* |
-| `name` | `str` | *required* |
+| `name` | `str \| None` | `None` |
 | `part_number` | `str \| None` | `None` |
 | `base` | `str \| None` | `None` |
 | `description` | `str \| None` | `None` |

@@ -78,7 +78,8 @@ class StationDefinition(BaseModel):
     model_config = {"extra": "forbid"}
 
     id: SkipJsonSchema[str] = Field(exclude=True)
-    name: str
+    # A readable label; defaults to the id (the file name).
+    name: str | None = None
     # The station definition this one builds on (``base:``): its roles and plain values are
     # inherited, the variant adds, replaces or removes roles.
     base: str | None = None
@@ -100,6 +101,12 @@ class StationDefinition(BaseModel):
     def _reject_old_keys(cls, data: Any) -> Any:
         _reject_keys(data, _STATION_KEY_REPLACEMENTS)
         return data
+
+    @model_validator(mode="after")
+    def _name_defaults_to_the_id(self) -> Self:
+        if self.name is None:
+            self.name = self.id
+        return self
 
     @field_validator("timezone")
     @classmethod
