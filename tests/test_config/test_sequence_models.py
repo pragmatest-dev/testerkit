@@ -196,13 +196,41 @@ class TestParamsAndSweeps:
 
 
 class TestParamInLimits:
-    def test_param_in_step_limits_fails(self):
-        msg = _fail(SequenceStep, STEP | {"limits": {"v": {"high": {"param": "vmax"}}}})
-        assert "not allowed in limits" in msg
+    @pytest.mark.parametrize("field", ["low", "high", "nominal"])
+    def test_param_in_a_step_limit_bound_passes(self, field):
+        step = _step(limits={"v": {field: {"param": "p"}}})
+        assert getattr(step.limits["v"], field) == ParamRef(param="p")
 
-    def test_param_in_sequence_limits_fails(self):
-        msg = _fail(SequenceConfig, {"id": "s", "limits": {"v": {"low": {"param": "p"}}}})
-        assert "not allowed in limits" in msg
+    def test_param_in_a_sequence_limit_bound_passes(self):
+        seq = SequenceConfig.model_validate(
+            {"id": "s", "limits": {"v": {"low": {"param": "p"}, "high": 2}}}
+        )
+        assert seq.limits["v"].low == ParamRef(param="p")  # type: ignore[union-attr]
+
+    def test_param_in_a_band_bound_passes(self):
+        step = _step(limits={"v": {"bands": [{"when": {"t": 1}, "high": {"param": "p"}}]}})
+        assert step.limits["v"].bands[0].high == ParamRef(param="p")  # type: ignore[union-attr]
+
+    def test_param_as_the_characteristic_passes(self):
+        step = _step(limits={"v": {"characteristic": {"param": "ch"}, "tolerance_pct": 2}})
+        assert step.limits["v"].characteristic == ParamRef(param="ch")  # type: ignore[union-attr]
+
+    @pytest.mark.parametrize(
+        "limit",
+        [
+            {"low": 1, "unit": {"param": "u"}},
+            {"low": 1, "tolerance_pct": {"param": "t"}},
+            {"low": 1, "when": {"t": {"param": "p"}}},
+            {"bands": [{"when": {"t": 1}, "guardband_pct": {"param": "g"}}]},
+        ],
+    )
+    def test_param_elsewhere_in_a_limit_fails(self, limit):
+        msg = _fail(SequenceStep, STEP | {"limits": {"v": limit}})
+        assert "allowed only in a limit's `low`, `high`, `nominal` and `characteristic`" in msg
+
+    def test_param_elsewhere_in_sequence_limits_fails(self):
+        msg = _fail(SequenceConfig, {"id": "s", "limits": {"v": {"unit": {"param": "p"}}}})
+        assert "allowed only in a limit's" in msg
 
     def test_plain_limits_pass(self):
         _step(limits={"v": {"low": 1, "high": 2}})
@@ -295,18 +323,38 @@ class TestStepKinds:
         )
         assert [type(s) for s in seq.steps] == [SequenceStep, CallStep, PromptStep]
 
-    def test_call_step_takes_a_test_steps_fields(self):
+    def test_call_step_keeps_only_what_the_callee_declares(self):
         seq = _seq(
             {
                 "name": "sub",
                 "sequence": "other",
-                "limits": {"v": {"low": 1, "high": 2}},
-                "sweeps": [{"vin": [1, 2]}],
+                "params": {"vin": 5},
+                "sweeps": [{"load": [1, 2]}],
                 "requires": ["a"],
-                "on_fail": "stop",
+                "roles": {"dmm": "dmm_b"},
+                "description": "d",
+                "on_fail": "propagate",
             }
         )
         assert isinstance(seq.steps[0], CallStep)
+
+    @pytest.mark.parametrize(
+        ("field", "value"),
+        [
+            ("limits", {"v": {"low": 1, "high": 2}}),
+            ("retry", {"count": 2}),
+            ("prompts", {}),
+            ("mocks", []),
+            ("characteristics", ["rail"]),
+            ("connections", ["pin"]),
+            ("marks", [{"slow": True}]),
+            ("auto_answers", {"p": 1}),
+        ],
+    )
+    def test_call_step_fields_that_reach_inside_the_callee_are_errors(self, field, value):
+        msg = _fail(CallStep, {"name": "sub", "sequence": "other", field: value})
+        assert f"a call step cannot set `{field}:`" in msg
+        assert "called sequence" in msg
 
     @pytest.mark.parametrize(
         "step",

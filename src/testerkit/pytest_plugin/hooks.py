@@ -2906,6 +2906,8 @@ def _repoint_roles(item: pytest.Item, planned: _PlannedItem, file: Path) -> list
         field = f"steps.{planned.step.name}.roles.{test_role}"
         wanted = fixture_wanted(item, test_role)
         if not wanted and not _test_uses_role(planned.func, planned.arguments, test_role):
+            if test_role not in planned.step.roles:
+                continue  # a call's mapping that this step has no use for
             raise ConfigError(
                 file=file,
                 field=field,
@@ -3243,14 +3245,19 @@ class SequenceFile(pytest.File):
         parent_groups: list[_GroupRef],
         parent_path: str,
         inherited: list[tuple[str, int]],
+        outer_roles: list[dict[str, str]] | None = None,
     ) -> list[_PlannedItem]:
         """The steps of a called sequence: one set per row of the call's own sweeps.
 
         Inside a row, one set per pass of the callee's own ``sweeps``; a call inside the
-        callee is planned the same way, nested.
+        callee is planned the same way, nested. *outer_roles* are the ``roles:`` of the
+        calls around this one, innermost first.
         """
         callee = info.callee
-        effective, calling, call_layers = called_sequence(sequence, call, callee, values, self.path)
+        effective, call_roles, call_layers = called_sequence(
+            sequence, call, callee, values, self.path
+        )
+        role_maps = [call_roles, *(outer_roles or [])]
         rows = sweep_rows(call_layers)
         path = f"{parent_path}/{call.name}" if parent_path else call.name
         group = _Group(
@@ -3291,7 +3298,14 @@ class SequenceFile(pytest.File):
                     if nested is not None:
                         out.extend(
                             self._plan_call(
-                                row_sequence, child, nested, pass_row, groups, path, call_requires
+                                row_sequence,
+                                child,
+                                nested,
+                                pass_row,
+                                groups,
+                                path,
+                                call_requires,
+                                role_maps,
                             )
                         )
                         continue
@@ -3301,7 +3315,7 @@ class SequenceFile(pytest.File):
                         )
                     else:
                         planned = self._plan(
-                            row_sequence, child, func, module_file, home, pass_row, calling
+                            row_sequence, child, func, module_file, home, pass_row, role_maps
                         )
                     _place(
                         planned,
@@ -3405,11 +3419,11 @@ class SequenceFile(pytest.File):
         module_file: Path,
         home: pytest.Collector,
         pass_row: dict[str, Any],
-        calling: dict[str, Any] | None = None,
+        role_maps: list[dict[str, str]] | None = None,
     ) -> _PlannedItem:
         """One step in one pass: its params, effective config and the rows of its sweeps.
 
-        *calling* is what the call step of a called sequence states for the step's test.
+        *role_maps* are the ``roles:`` of the calls around the step, innermost first.
         """
         arguments = inspect.signature(func).parameters
         try:
@@ -3421,7 +3435,7 @@ class SequenceFile(pytest.File):
                 problem=exc.problem,
                 fix=exc.fix,
             ) from exc
-        effective, rows = plan_step(sequence, step, code, pass_row, self.path, calling)
+        effective, rows = plan_step(sequence, step, code, pass_row, self.path, role_maps or [])
         params = resolve_step_params(step, sequence, func, effective.params, self.path, pass_row)
         roles = effective.roles
         check_roles(sequence, step, roles, get_registered_instrument_roles(), self.path)
@@ -3447,7 +3461,7 @@ class SequenceFile(pytest.File):
             home=home,
             params=params,
             effective=effective,
-            stated=stated_fields(sequence, step, calling),
+            stated=stated_fields(sequence, step),
             rows=rows,
             layers=effective.sweep_layers,
             pass_row=pass_row,

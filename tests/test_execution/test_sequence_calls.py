@@ -1,10 +1,11 @@
 """Sub-sequences (``sequence:`` steps) and ``{output: step}`` params.
 
 A call step runs another sequence's steps inside a group row (``step_type = "sequence"``,
-``step_target`` = the called sequence id); the called steps record as ``<call>/<step>``. Tier
-order for a step of the callee: the callee's sequence default < the calling step < the step;
-the caller's own sequence-level defaults do not flow in. ``{output: name}`` takes an earlier
-prompt step's answer and implies ``requires:``.
+``step_target`` = the called sequence id); the called steps record as ``<call>/<step>``. A call
+sets only what the callee declares (``params``, ``sweeps``, ``roles``); for a step of the callee
+the order is the callee's sequence default < the step, and the caller's own sequence-level
+defaults do not flow in. ``{output: name}`` takes an earlier prompt step's answer and implies
+``requires:``.
 """
 
 from __future__ import annotations
@@ -145,32 +146,34 @@ class TestTheCallRuns:
 
 
 class TestTierOrder:
-    def test_the_calling_step_beats_the_callees_default(self, pytester: pytest.Pytester) -> None:
-        callee = (
-            "params: {temp: 25}\nlimits:\n  v_rail: {low: 0, high: 1, unit: V}\n"
-            "steps:\n  - {name: rail, test: tests/test_rail.py::test_ok}\n"
-        )
+    def test_a_call_step_cannot_reach_into_the_callee(self, pytester: pytest.Pytester) -> None:
         write(
             pytester,
             "steps:\n  - name: temp_points\n    sequence: temp_points\n"
             "    limits: {v_rail: {low: 3.2, high: 3.4, unit: V}}\n",
-            callee,
+            "params: {temp: 25}\nsteps:\n  - {name: rail, test: tests/test_rail.py::test_ok}\n",
         )
+        result = pytester.runpytest_subprocess("--sequence", "buck")
+        assert result.ret != 0
+        out = "\n".join(result.outlines + result.errlines)
+        assert "a call step cannot set `limits:`" in out
+
+    def test_the_callees_own_limits_judge_its_steps(self, pytester: pytest.Pytester) -> None:
+        callee = (
+            "params: {temp: 25}\nlimits:\n  v_rail: {low: 3.2, high: 3.4, unit: V}\n"
+            "steps:\n  - {name: rail, test: tests/test_rail.py::test_ok}\n"
+        )
+        write(pytester, "steps:\n  - {name: temp_points, sequence: temp_points}\n", callee)
         result, _, _, _ = run_all(pytester, "--sequence", "buck", want=2)
         result.assert_outcomes(passed=1)
 
-    def test_the_step_beats_the_calling_step(self, pytester: pytest.Pytester) -> None:
+    def test_the_step_beats_the_callees_default(self, pytester: pytest.Pytester) -> None:
         callee = (
-            "params: {temp: 25}\nsteps:\n"
+            "params: {temp: 25}\nlimits:\n  v_rail: {low: 3.2, high: 3.4, unit: V}\nsteps:\n"
             "  - name: rail\n    test: tests/test_rail.py::test_ok\n"
             "    limits: {v_rail: {low: 0, high: 1, unit: V}}\n"
         )
-        write(
-            pytester,
-            "steps:\n  - name: temp_points\n    sequence: temp_points\n"
-            "    limits: {v_rail: {low: 3.2, high: 3.4, unit: V}}\n",
-            callee,
-        )
+        write(pytester, "steps:\n  - {name: temp_points, sequence: temp_points}\n", callee)
         result, _, _, _ = run_all(pytester, "--sequence", "buck", want=2)
         result.assert_outcomes(failed=1)
 
@@ -515,28 +518,174 @@ class TestNesting:
         assert outcomes(rows)["outer/later"] == "skipped"
 
 
-class TestCallingStepFields:
-    def test_roles_connections_and_characteristics_apply_to_the_callees_steps(self) -> None:
+class TestCallRoles:
+    def test_roles_are_taken_through_the_calls_around_a_step(self) -> None:
+        from testerkit.execution.sequence import translate_roles
+
+        assert translate_roles({}, []) == {}
+        assert translate_roles({}, [{"dmm": "dmm_b"}]) == {"dmm": "dmm_b"}
+        # The step's own target is taken through the call too.
+        assert translate_roles({"dmm": "meter"}, [{"meter": "dmm_b"}]) == {
+            "dmm": "dmm_b",
+            "meter": "dmm_b",
+        }
+        # A step that re-points a role the call maps keeps its own target.
+        assert translate_roles({"dmm": "dmm_c"}, [{"dmm": "dmm_b"}]) == {"dmm": "dmm_c"}
+        # Calls resolve outward: the innermost first.
+        assert translate_roles({}, [{"dmm": "meter"}, {"meter": "dmm_b"}]) == {
+            "dmm": "dmm_b",
+            "meter": "dmm_b",
+        }
+
+    def test_the_effective_step_carries_the_translated_roles(self) -> None:
         from testerkit.execution.sequence import effective_step
         from testerkit.models.sequence import SequenceConfig
 
         callee = SequenceConfig.model_validate(
             {"id": "c", "steps": [{"name": "rail", "test": "t.py::t"}]}
         )
-        calling = {
-            "roles": {"dmm": "dmm_b"},
-            "connections": ["pin_a"],
-            "characteristics": ["rail_3v3"],
+        step = callee.steps[0]
+        assert effective_step(callee, step, role_maps=[{"dmm": "dmm_b"}]).roles == {  # type: ignore[arg-type]
+            "dmm": "dmm_b"
         }
-        effective = effective_step(callee, callee.steps[0], calling=calling)  # type: ignore[arg-type]
-        assert effective.roles == {"dmm": "dmm_b"}
-        assert effective.entry.connections == ["pin_a"]
-        assert effective.entry.characteristics == ["rail_3v3"]
-        # The step's own field beats the calling step's.
-        callee = SequenceConfig.model_validate(
-            {"id": "c", "steps": [{"name": "rail", "test": "t.py::t", "roles": {"dmm": "dmm"}}]}
+        assert effective_step(callee, step).roles == {}  # type: ignore[arg-type]
+
+    def test_a_declared_callee_role_is_mapped_to_a_caller_role(
+        self, pytester: pytest.Pytester
+    ) -> None:
+        from tests.test_execution.test_sequence_roles import CONFTEST, ROLE_TEST, STATION
+
+        write_project(
+            pytester,
+            "steps:\n  - name: temp_points\n    sequence: temp_points\n    roles: {meter: dmm_b}\n",
+            test_src=ROLE_TEST,
         )
-        assert effective_step(callee, callee.steps[0], calling=calling).roles == {"dmm": "dmm"}  # type: ignore[arg-type]
+        (pytester.path / "sequences" / "temp_points.yaml").write_text(
+            f"roles: [meter]\n{DEFAULTS}\nsteps:\n  - name: rail\n"
+            "    test: tests/test_rail.py::test_rail\n    roles: {dmm: meter}\n"
+            "    params: {expected: dmm_b}\n"
+        )
+        (pytester.path / "stations").mkdir()
+        (pytester.path / "stations" / "bench.yaml").write_text(STATION)
+        pytester.makeconftest(CONFTEST)
+        result = pytester.runpytest_subprocess(
+            "--sequence", "buck", "--station=bench", "--mock-instruments"
+        )
+        result.assert_outcomes(passed=1)
+
+    def test_a_call_cannot_map_a_role_the_callee_does_not_declare(
+        self, pytester: pytest.Pytester
+    ) -> None:
+        write(
+            pytester,
+            "steps:\n  - name: temp_points\n    sequence: temp_points\n    roles: {nope: dmm}\n",
+            "roles: [meter]\nparams: {temp: 25}\nsteps:\n"
+            "  - {name: rail, test: tests/test_rail.py::test_ok}\n",
+        )
+        result = pytester.runpytest_subprocess("--sequence", "buck")
+        assert result.ret != 0
+        out = "\n".join(result.outlines + result.errlines)
+        assert "does not declare as a role" in out
+        assert "meter" in out
+
+
+class TestParamsInLimits:
+    """``{param: name}`` in a limit's bounds and ``characteristic:`` (Y161)."""
+
+    def test_a_callee_without_a_spec_takes_its_bounds_from_the_calls_params(
+        self, pytester: pytest.Pytester
+    ) -> None:
+        callee = (
+            "params: {vmin: 3.0, vmax: 3.4}\n"
+            "limits:\n  v_rail: {low: {param: vmin}, high: {param: vmax}, unit: V}\n"
+            "steps:\n  - {name: rail, test: tests/test_rail.py::test_ok}\n"
+        )
+        write(
+            pytester,
+            "steps:\n  - {name: lenient, sequence: temp_points}\n"
+            "  - {name: strict, sequence: temp_points, params: {vmin: 3.4, vmax: 3.5}}\n",
+            callee,
+        )
+        _, _, rows, _ = run_all(pytester, "--sequence", "buck", want=4)
+        assert outcomes(rows)["lenient/rail"] == "passed"
+        assert outcomes(rows)["strict/rail"] == "failed"
+
+    def test_a_param_that_is_not_a_number_is_a_load_error(self, pytester: pytest.Pytester) -> None:
+        callee = (
+            "params: {vmin: 3.0}\nlimits:\n  v_rail: {low: {param: vmin}, high: 3.4, unit: V}\n"
+            "steps:\n  - {name: rail, test: tests/test_rail.py::test_ok}\n"
+        )
+        write(
+            pytester,
+            "steps:\n  - {name: sub, sequence: temp_points, params: {vmin: abc}}\n",
+            callee,
+        )
+        result = pytester.runpytest_subprocess("--sequence", "buck")
+        assert result.ret != 0
+        out = "\n".join(result.outlines + result.errlines)
+        assert "steps.rail.limits.v_rail" in out
+
+    def test_an_undeclared_param_in_a_limit_is_a_load_error(
+        self, pytester: pytest.Pytester
+    ) -> None:
+        callee = (
+            "params: {vmin: 3.0}\nlimits:\n  v_rail: {low: {param: nope}, high: 3.4, unit: V}\n"
+            "steps:\n  - {name: rail, test: tests/test_rail.py::test_ok}\n"
+        )
+        write(pytester, "steps:\n  - {name: sub, sequence: temp_points}\n", callee)
+        result = pytester.runpytest_subprocess("--sequence", "buck")
+        assert result.ret != 0
+        assert "is not a declared param of this sequence" in "\n".join(
+            result.outlines + result.errlines
+        )
+
+    def test_a_spec_band_keyed_on_the_calls_param_judges_the_callee(
+        self, pytester: pytest.Pytester
+    ) -> None:
+        import textwrap as tw
+
+        (pytester.path / "parts").mkdir()
+        (pytester.path / "parts" / "mini.yaml").write_text(
+            tw.dedent(
+                """
+                name: Mini
+                characteristics:
+                  rail_3v3:
+                    function: dc_voltage
+                    direction: output
+                    unit: V
+                    pin: TP_VOUT
+                    bands:
+                      - when: {temperature: {low: 0, high: 50}}
+                        value: 3.3
+                      - when: {temperature: {low: 51, high: 100}}
+                        value: 5.0
+                pins:
+                  TP_VOUT:
+                    designator: TP1
+                """
+            )
+        )
+        tests = (
+            "def test_rail_at(verify, temperature=25):\n"
+            "    verify('v_rail', 3.3 if temperature <= 50 else 5.0)\n"
+        )
+        callee = (
+            "params: {temperature: 25, ch: rail_3v3}\n"
+            "limits:\n  v_rail: {characteristic: {param: ch}, tolerance_pct: 2}\n"
+            "steps:\n  - name: rail\n    test: tests/test_rail.py::test_rail_at\n"
+            "    params: {temperature: {param: temperature}}\n"
+        )
+        write_project(
+            pytester,
+            "steps:\n  - {name: cold, sequence: temp_points}\n"
+            "  - {name: hot, sequence: temp_points, params: {temperature: 85}}\n",
+            test_src=tests,
+        )
+        (pytester.path / "sequences" / "temp_points.yaml").write_text(callee)
+        result, _, rows, _ = run_all(pytester, "--sequence", "buck", want=4)
+        assert outcomes(rows)["cold/rail"] == "passed", result.outlines
+        assert outcomes(rows)["hot/rail"] == "passed", result.outlines
 
     def test_a_calls_roles_re_point_the_callees_steps(self, pytester: pytest.Pytester) -> None:
         from tests.test_execution.test_sequence_roles import CONFTEST, ROLE_TEST, STATION

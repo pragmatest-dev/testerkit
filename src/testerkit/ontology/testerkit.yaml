@@ -1386,13 +1386,15 @@ ontology_ignored:
   - model: testerkit.models.test_config.SequenceSweepEntry
     reason: "A sweep level as written in a sequence file; resolves to a SweepEntry."
   - model: testerkit.models.sequence.CallStep
-    reason: "A sequence step that runs another sequence; a SequenceStep by another key."
+    reason: "A sequence step that runs another sequence; it sets only the callee's params, sweeps and roles."
+  - model: testerkit.models.sequence.SequenceLimit
+    reason: "A limit entry as written in a sequence file; its bounds may be {param: name}. Resolves to a MeasurementLimitConfig."
   - model: testerkit.models.sequence.PromptStep
     reason: "A sequence step that asks the operator; one dialog (PromptConfig)."
   - model: testerkit.models.sequence._Name
     reason: "Private base: the name every step has."
   - model: testerkit.models.sequence._StepFields
-    reason: "Private base: the fields a test step and a call step share."
+    reason: "Private base: the fields a test step has."
   - model: testerkit.models.sequence._TestKey
     reason: "Private base: the test key of a test step."
   - model: testerkit.models.sequence._SequenceKey

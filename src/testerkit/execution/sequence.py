@@ -36,6 +36,7 @@ from testerkit.models.sequence import (
     CallStep,
     PromptStep,
     SequenceConfig,
+    SequenceLimit,
     SequenceStep,
     Step,
     check_stand_in,
@@ -65,7 +66,9 @@ __all__ = [
     "step_requires",
     "EffectiveStep",
     "check_declared_params",
+    "check_declared_roles",
     "check_requires",
+    "check_roles",
     "check_sequence",
     "check_when_names",
     "effective_step",
@@ -78,6 +81,7 @@ __all__ = [
     "stated_fields",
     "sweep_definitions",
     "sweep_rows",
+    "translate_roles",
     "unmet_requirement",
     "unused_params",
 ]
@@ -144,14 +148,32 @@ def _layer(model: BaseModel) -> dict[str, Any]:
     }
 
 
-def stated_fields(
-    sequence: SequenceConfig, step: SequenceStep, calling: Mapping[str, Any] | None = None
-) -> set[str]:
-    """The marker fields the sequence's defaults, the calling step or *step* state.
+def stated_fields(sequence: SequenceConfig, step: SequenceStep) -> set[str]:
+    """The marker fields the sequence's defaults or *step* state.
 
     Each one replaces the test's own marker for that field.
     """
-    return {*_layer(sequence), *(calling or {}), *_layer(step)} & set(_ENTRY_FIELDS)
+    return {*_layer(sequence), *_layer(step)} & set(_ENTRY_FIELDS)
+
+
+def translate_roles(
+    own: Mapping[str, str], role_maps: Sequence[Mapping[str, str]]
+) -> dict[str, str]:
+    """The roles a step's test names, taken through each enclosing call's ``roles:``.
+
+    *own* is the step's ``roles:`` (test role name to a role of its sequence); *role_maps* are
+    the ``roles:`` of the calls around it, innermost first, each mapping a callee role name to
+    a role of the caller. A role no call mentions keeps its name.
+    """
+    names = {*own, *(key for role_map in role_maps for key in role_map)}
+    translated: dict[str, str] = {}
+    for name in names:
+        target = own.get(name, name)
+        for role_map in role_maps:
+            target = role_map.get(target, target)
+        if name in own or target != name:
+            translated[name] = target
+    return translated
 
 
 def effective_step(
@@ -159,18 +181,15 @@ def effective_step(
     step: SequenceStep,
     code: CodeLayers | None = None,
     values: Mapping[str, Any] | None = None,
-    calling: Mapping[str, Any] | None = None,
+    role_maps: Sequence[Mapping[str, str]] = (),
 ) -> EffectiveStep:
-    """Merge code, sequence defaults, the calling step's and *step*'s fields into one.
-
-    *calling* is what the call step of a called sequence states for its steps
-    (``characteristics`` / ``connections`` / ``roles``): above the sequence's defaults,
-    below the step.
+    """Merge code, sequence defaults and *step*'s fields into one.
 
     *values* are this pass's sequence-loop values; they win over the declared defaults
-    when a ``{param: name}`` in the step's sweeps resolves. *code* is what the test's own
-    markers carry: used for every field the sequence and the step do not state. A merge
-    error names the step.
+    when a ``{param: name}`` in the step's sweeps or limits resolves. *code* is what the test's
+    own markers carry: used for every field the sequence and the step do not state.
+    *role_maps* are the ``roles:`` of the calls around a called sequence's step, innermost
+    first. A merge error names the step.
     """
     code = code or CodeLayers()
     code_layer: dict[str, Any] = {}
@@ -184,8 +203,6 @@ def effective_step(
         code_layer["params"] = dict(code.params)
     try:
         merged = merge_definition(code_layer, _layer(sequence), _KEYED_MAPS)
-        if calling:
-            merged = merge_definition(merged, dict(calling), _KEYED_MAPS)
         merged = merge_definition(merged, _layer(step), _KEYED_MAPS)
     except ConfigError as exc:
         raise ConfigError(
@@ -195,6 +212,8 @@ def effective_step(
             problem=exc.problem,
             fix=exc.fix,
         ) from exc
+    defaults = {**sequence.params, **(values or {})}
+    merged["limits"] = _resolve_limits(step.name, merged.get("limits", {}), defaults)
     _check_auto_answers(step, merged.get("prompts", {}))
     try:
         check_prompt_limits(merged.get("prompts", {}), merged.get("limits", {}))
@@ -204,7 +223,6 @@ def effective_step(
             problem=exc.problem,
             fix=exc.fix,
         ) from exc
-    defaults = {**sequence.params, **(values or {})}
     sweeps = _resolve_sweeps(merged.get("sweeps", []), defaults)
     stated_sweeps = sweep_definitions(merged.get("sweeps", []), defaults)
     # ``@pytest.mark.parametrize`` layers stand unless the step states one of their names.
@@ -227,11 +245,48 @@ def effective_step(
         entry=entry,
         params=merged.get("params", {}),
         auto_answers=merged.get("auto_answers", {}),
-        roles=merged.get("roles", {}),
+        roles=translate_roles(merged.get("roles", {}), role_maps),
         sweep_layers=sweep_layers,
         removed_limits=sorted(set(code.limits) - set(entry.limits)),
         removed_prompts=sorted(set(code.prompts) - set(entry.prompts)),
     )
+
+
+def _resolve_limits(
+    step: str, limits: Mapping[str, Any], defaults: Mapping[str, Any]
+) -> dict[str, MeasurementLimitConfig]:
+    """Each limit with its ``{param: name}`` bounds and characteristic read from *defaults*.
+
+    The result is plain limit entries, checked as such: a param that is not a number where
+    a bound is, or a bound shape the entry does not allow, is an error naming the step.
+    """
+    resolved: dict[str, MeasurementLimitConfig] = {}
+    for name, limit in limits.items():
+        if not isinstance(limit, SequenceLimit):
+            resolved[name] = limit
+            continue
+        try:
+            data = _substitute(limit.model_dump(exclude_unset=True), defaults)
+            resolved[name] = MeasurementLimitConfig.model_validate(data)
+        except ValidationError as exc:
+            raise ConfigError(
+                field=f"steps.{step}.limits.{name}",
+                problem=f"limit {name!r} of step {step!r} is not valid once its params are "
+                f"read: {exc.errors()[0]['msg']}",
+                fix="give the param a value the limit can use (a number for a bound)",
+            ) from exc
+    return resolved
+
+
+def _substitute(value: Any, defaults: Mapping[str, Any]) -> Any:
+    """*value* with every ``{param: name}`` replaced by the param's value."""
+    if is_param_ref(value):
+        return defaults[value["param"]]
+    if isinstance(value, dict):
+        return {key: _substitute(item, defaults) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_substitute(item, defaults) for item in value]
+    return value
 
 
 def _check_auto_answers(step: SequenceStep, prompts: Mapping[str, PromptConfig]) -> None:
@@ -262,6 +317,8 @@ def _walk_refs(value: Any) -> Iterator[str]:
         yield from _walk_refs(value.root)
     elif is_param_ref(value):
         yield value["param"]
+    elif isinstance(value, SequenceLimit):
+        yield from _walk_refs(value.model_dump(exclude_unset=True))
     elif isinstance(value, dict):
         for item in value.values():
             yield from _walk_refs(item)
@@ -273,13 +330,15 @@ def _walk_refs(value: Any) -> Iterator[str]:
 def _step_refs(step: Step) -> Iterator[str]:
     yield from _walk_refs(step.params)
     yield from _walk_refs(step.sweeps)
+    if not isinstance(step, (CallStep, PromptStep)):
+        yield from _walk_refs(step.limits)
 
 
 def _stand_in_refs(step: Step) -> Iterator[str]:
     """The names a step's stand-in answers (``auto_answer`` / ``auto_answers``) take as params."""
     if isinstance(step, PromptStep):
         yield from _walk_refs(step.auto_answer)
-    else:
+    elif isinstance(step, SequenceStep):
         yield from _walk_refs(step.auto_answers)
 
 
@@ -292,6 +351,7 @@ def check_declared_params(sequence: SequenceConfig, file: Path) -> None:
     declared = sorted(sequence.params)
     layers: list[tuple[str, Iterator[str], set[str]]] = [
         ("sweeps", _walk_refs(sequence.sweeps), set()),
+        ("limits", _walk_refs(sequence.limits), set()),
         ("auto_answers", _walk_refs(sequence.auto_answers), set()),
     ]
     for step in sequence.steps:
@@ -444,15 +504,16 @@ def plan_step(
     code: CodeLayers,
     values: Mapping[str, Any],
     file: Path,
-    calling: Mapping[str, Any] | None = None,
+    role_maps: Sequence[Mapping[str, str]] = (),
 ) -> tuple[EffectiveStep, list[dict[str, Any]]]:
     """One step in one pass: its effective configuration and the rows of its own sweeps.
 
     *values* is the pass's row of the sequence's loop. The planned vectors (that row plus
-    each sweep row) are checked against the step's limit bands.
+    each sweep row) are checked against the step's limit bands. *role_maps* are the
+    ``roles:`` of the calls around the step, innermost first.
     """
     try:
-        effective = effective_step(sequence, step, code, values, calling)
+        effective = effective_step(sequence, step, code, values, role_maps)
         rows = sweep_rows(effective.entry.sweeps)
         params = _resolved_params(effective.params, sequence, values)
         check_when_names(
@@ -770,6 +831,27 @@ def check_calls(sequence: SequenceConfig, file: Path, chain: Sequence[str] = ())
                         ),
                         fix=f"use one of its params: {declared}",
                     )
+        if sequence.roles:
+            for name, target in step.roles.items():
+                if target not in sequence.roles:
+                    raise ConfigError(
+                        file=file,
+                        field=f"steps.{step.name}.roles.{name}",
+                        problem=f"`{target}` is not a role of the sequence",
+                        fix=f"use one of the sequence's roles: {', '.join(sorted(sequence.roles))}",
+                    )
+        if callee.roles:
+            for name in step.roles:
+                if name not in callee.roles:
+                    raise ConfigError(
+                        file=file,
+                        field=f"steps.{step.name}.roles.{name}",
+                        problem=(
+                            f"step {step.name!r} maps `{name}`, which `{step.sequence}` "
+                            "does not declare as a role"
+                        ),
+                        fix=f"use one of its roles: {', '.join(sorted(callee.roles))}",
+                    )
         check_calls(callee, path, chain)
 
 
@@ -779,16 +861,12 @@ def called_sequence(
     callee: SequenceConfig,
     values: Mapping[str, Any],
     file: Path,
-) -> tuple[SequenceConfig, dict[str, Any], list[SweepEntry]]:
-    """The callee as this call runs it, what the call states for its steps, and its sweeps.
+) -> tuple[SequenceConfig, dict[str, str], list[SweepEntry]]:
+    """The callee as this call runs it, the call's ``roles:``, and its sweeps.
 
-    Tier order for a step in the callee: code default < the callee's sequence default <
-    the calling step < the step. So the callee's defaults take the call step's ``limits`` /
-    ``prompts`` / ``auto_answers`` / ``mocks`` / ``retry`` / ``marks`` over them, its params
-    take the call's ``params``, and the call's ``characteristics`` / ``connections`` /
-    ``roles`` are returned as the calling layer for the callee's test steps. The caller's
-    own sequence-level defaults do not flow in. *values* are the caller's pass row, which
-    ``{param: name}`` in the call resolves against.
+    The callee's params take the call's ``params``; nothing else of the call reaches inside
+    it, and the caller's own sequence-level defaults do not flow in. *values* are the
+    caller's pass row, which ``{param: name}`` in the call resolves against.
     """
     try:
         defaults = {**caller.params, **values}
@@ -796,19 +874,8 @@ def called_sequence(
         layers = _resolve_sweeps(call.sweeps, defaults)
     except ConfigError as exc:
         raise _with_file(exc, file) from exc
-    on_call = {
-        name: value
-        for name, value in _layer(call).items()
-        if name in ("limits", "mocks", "retry", "prompts", "auto_answers", "marks")
-    }
-    calling = {
-        name: value
-        for name, value in _layer(call).items()
-        if name in ("characteristics", "connections", "roles")
-    }
-    merged = merge_definition(_layer(callee), on_call, _KEYED_MAPS)
-    effective = callee.model_copy(update={**merged, "params": {**callee.params, **passed}})
-    return effective, calling, layers
+    effective = callee.model_copy(update={"params": {**callee.params, **passed}})
+    return effective, dict(call.roles), layers
 
 
 def _cycle_through(start: str, graph: Mapping[str, list[str]]) -> list[str] | None:
@@ -875,20 +942,26 @@ def check_roles(
     station_roles: Collection[str] | None,
     file: Path,
 ) -> None:
-    """Every ``roles:`` target is a role of the sequence, or of the station when the sequence
-    declares none (names match)."""
-    if station_roles is None:
-        return
+    """A step's ``roles:`` target is a role of its sequence when the sequence declares roles;
+    the *roles* it ends up with (taken through the calls around it) are roles of the station."""
     declared = sequence.roles
-    allowed = declared or station_roles
-    owner = "the sequence" if declared else "the station"
-    for test_role, target in roles.items():
-        if target not in allowed:
+    for test_role, target in step.roles.items():
+        if declared and target not in declared:
             raise ConfigError(
                 file=file,
                 field=f"steps.{step.name}.roles.{test_role}",
-                problem=f"`{target}` is not a role of {owner}",
-                fix=f"use one of {owner}'s roles: {', '.join(sorted(allowed)) or 'none'}",
+                problem=f"`{target}` is not a role of the sequence",
+                fix=f"use one of the sequence's roles: {', '.join(sorted(declared))}",
+            )
+    if station_roles is None:
+        return
+    for test_role, target in roles.items():
+        if target not in station_roles:
+            raise ConfigError(
+                file=file,
+                field=f"steps.{step.name}.roles.{test_role}",
+                problem=f"`{target}` is not a role of the station",
+                fix=f"use one of the station's roles: {', '.join(sorted(station_roles)) or 'none'}",
             )
 
 

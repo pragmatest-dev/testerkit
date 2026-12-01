@@ -26,6 +26,7 @@ from testerkit.config_errors import USEFIXTURES_FIX, USEFIXTURES_PROBLEM, Config
 from testerkit.models.test_config import (
     MeasurementLimitConfig,
     MockEntry,
+    ParamRef,
     PromptConfig,
     RetryConfig,
     SequenceSweepEntry,
@@ -43,6 +44,17 @@ _OLD_KEYS: dict[str, str] = {
     "runner": "`marks:`",
 }
 _STEP_ONLY_OLD_KEYS: dict[str, str] = {"id": "`name:`"}
+# A call step addresses the callee only through its declared params and roles (Y161).
+_CALL_REMOVED_KEYS = (
+    "limits",
+    "retry",
+    "prompts",
+    "mocks",
+    "characteristics",
+    "connections",
+    "marks",
+    "auto_answers",
+)
 
 
 def _reject_old_keys(data: Any, replacements: dict[str, str]) -> None:
@@ -65,6 +77,28 @@ def _contains_param_ref(value: Any) -> bool:
     if isinstance(value, list):
         return any(_contains_param_ref(v) for v in value)
     return False
+
+
+_LIMIT_REF_FIELDS = ("low", "high", "nominal", "characteristic")
+
+
+def _check_limit_refs(limits: Any, path: str = "limits") -> None:
+    """``{param: name}`` goes only in a limit's bounds and ``characteristic:`` (Y161)."""
+    entries = limits.items() if isinstance(limits, dict) else enumerate(limits or [])
+    for key, entry in entries:
+        if not isinstance(entry, dict):
+            continue
+        where = f"{path}.{key}"
+        for field_name, value in entry.items():
+            if field_name == "bands" and isinstance(value, list):
+                _check_limit_refs(value, f"{where}.bands")
+            elif field_name not in _LIMIT_REF_FIELDS and _contains_param_ref(value):
+                raise ConfigError(
+                    field=f"{where}.{field_name}",
+                    problem="`{param: ...}` is allowed only in a limit's `low`, `high`, "
+                    "`nominal` and `characteristic`",
+                    fix="write the value, or take the limit from the part with `characteristic:`",
+                )
 
 
 def _check_marks(marks: Any) -> Any:
@@ -99,12 +133,7 @@ def _check_fields(data: Any, *, old_keys: dict[str, str], step_level: bool) -> N
     if not isinstance(data, dict):
         return
     _reject_old_keys(data, old_keys)
-    if _contains_param_ref(data.get("limits")):
-        raise ConfigError(
-            field="limits",
-            problem="`{param: ...}` is not allowed in limits",
-            fix="write the limit numbers, or use `characteristic:` to take them from the part",
-        )
+    _check_limit_refs(data.get("limits"))
     params = data.get("params")
     sweeps = data.get("sweeps")
     if isinstance(sweeps, list):
@@ -151,13 +180,24 @@ class _Name(BaseModel):
         return name
 
 
+class SequenceLimit(MeasurementLimitConfig):
+    """A limit entry in a sequence file: its bounds and ``characteristic:`` may be
+    ``{param: name}``, read from the sequence's params before the step runs (Y161)."""
+
+    low: float | ParamRef | None = None  # type: ignore[assignment]
+    high: float | ParamRef | None = None  # type: ignore[assignment]
+    nominal: float | str | ParamRef | None = None  # type: ignore[assignment]
+    characteristic: str | ParamRef | None = None  # type: ignore[assignment]
+    bands: list[SequenceLimit] = Field(default_factory=list)  # type: ignore[assignment]
+
+
 class _StepFields(BaseModel):
-    """The fields a test step and a call step share."""
+    """The fields a test step has."""
 
     model_config = ConfigDict(extra="forbid")
 
     # ``name: null`` removes an entry inherited from the sequence or the test's code (Y79).
-    limits: dict[str, MeasurementLimitConfig | None] = Field(default_factory=dict)
+    limits: dict[str, SequenceLimit | None] = Field(default_factory=dict)
     params: dict[str, Any] = Field(default_factory=dict)
     sweeps: list[SequenceSweepEntry] = Field(default_factory=list)
     mocks: list[MockEntry] = Field(default_factory=list)
@@ -202,14 +242,42 @@ class SequenceStep(_StepFields, _TestKey, _Name):
     on_fail: Literal["continue", "stop"] | None = None
 
 
-class CallStep(_StepFields, _SequenceKey, _Name):
-    """A step that runs another sequence; the same fields as a test step.
+class CallStep(_SequenceKey, _Name):
+    """A step that runs another sequence; it sets only what the callee declares (Y161).
 
-    ``on_fail`` says how far a stop inside the call reaches: ``propagate`` (unset) passes it up
-    to the caller, ``continue`` ends only the call, ``stop`` stops the run if the call fails.
+    ``params`` and ``sweeps`` are keyed by the callee's params; ``roles`` maps the callee's
+    role names to the caller's. ``on_fail`` says how far a stop inside the call reaches:
+    ``propagate`` (unset) passes it up to the caller, ``continue`` ends only the call, ``stop``
+    stops the run if the call fails.
     """
 
+    model_config = ConfigDict(extra="forbid")
+
+    params: dict[str, Any] = Field(default_factory=dict)
+    sweeps: list[SequenceSweepEntry] = Field(default_factory=list)
+    requires: list[str] = Field(default_factory=list)
+    roles: dict[str, str] = Field(default_factory=dict)
+    description: str | None = None
     on_fail: Literal["continue", "stop", "propagate"] | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _check_raw(cls, data: Any) -> Any:
+        if isinstance(data, dict):
+            for key in _CALL_REMOVED_KEYS:
+                if key in data:
+                    raise ConfigError(
+                        field=key,
+                        problem=(
+                            f"a call step cannot set `{key}:`; the called sequence sets its own"
+                        ),
+                        fix=(
+                            f"set `{key}:` in the called sequence, or pass a value through its "
+                            "`params:`"
+                        ),
+                    )
+        _check_fields(data, old_keys=_STEP_ONLY_OLD_KEYS | _OLD_KEYS, step_level=True)
+        return data
 
 
 class PromptStep(_Name):
@@ -331,7 +399,7 @@ class SequenceConfig(BaseModel):
     roles: list[str] = Field(default_factory=list)
     params: dict[str, Any] = Field(default_factory=dict)
     sweeps: list[SequenceSweepEntry] = Field(default_factory=list)
-    limits: dict[str, MeasurementLimitConfig | None] = Field(default_factory=dict)
+    limits: dict[str, SequenceLimit | None] = Field(default_factory=dict)
     retry: RetryConfig | None = None
     prompts: dict[str, PromptConfig | None] = Field(default_factory=dict)
     mocks: list[MockEntry] = Field(default_factory=list)
