@@ -10,18 +10,18 @@ asked and stand-ins are ignored.
 from __future__ import annotations
 
 import textwrap
-from types import SimpleNamespace
 from typing import Any
 
+import pyarrow.parquet as pq
 import pytest
 
-from testerkit.api.dialogs.manager import _dispatch_prompt
+from testerkit.api.dialogs import manager as manager_module
+from testerkit.api.dialogs.manager import DialogManager, _dispatch_prompt
 from testerkit.config_errors import ConfigError
 from testerkit.execution import _git
 from testerkit.execution.profiles import resolve_test_phase
 from testerkit.models.test_config import PromptConfig
 from testerkit.prompts import ask, set_prompt_handler
-from testerkit.pytest_plugin.hooks import auto_answers_used
 from tests.test_execution.test_sequence_run import DEFAULTS, run_sequence, write_project
 
 pytest_plugins = ["pytester"]
@@ -32,6 +32,9 @@ TESTS = textwrap.dedent(
 
     def test_asks(context, prompt):
         prompt("lux")
+
+    def test_plain():
+        pass
 
     @pytest.mark.testerkit_prompts(
         lux={"message": "Read lux", "prompt_type": "number", "limit": {"low": 90, "high": 110}}
@@ -189,6 +192,19 @@ class TestTheBridge:
         with pytest.raises(ConfigError, match="no stand-in answer"):
             ask(PromptConfig(message="m", prompt_type="text"))
 
+    def test_the_dialog_is_recorded_as_auto_answered(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        manager = DialogManager()
+        responded: list[dict[str, Any]] = []
+        monkeypatch.setattr(manager_module, "get_dialog_manager", lambda _url=None: manager)
+        monkeypatch.setattr(manager, "_emit_dialog_opened", lambda dialog: None)
+        monkeypatch.setattr(
+            manager,
+            "_emit_dialog_responded",
+            lambda dialog, response, duration, **marks: responded.append(marks),
+        )
+        assert ask(PromptConfig(message="m", prompt_type="confirm")) is True
+        assert responded == [{"auto_answered": True}]
+
 
 CLEAN_GIT = textwrap.dedent(
     """
@@ -231,26 +247,69 @@ class TestDevelopmentStampOfARun:
         _, run, _ = run_sequence(pytester, "--sequence", "buck", "--test-phase=production", want=1)
         assert run.test_phase == "production"
 
+    def test_the_switch_alone_stamps_development_with_no_prompt_in_the_run(
+        self, pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.delenv("TESTERKIT_AUTO_CONFIRM", raising=False)
+        write(pytester, "  - {name: plain, test: tests/test_rail.py::test_plain}")
+        (pytester.path / "conftest.py").write_text(CLEAN_GIT)
+        _, run, _ = run_sequence(
+            pytester, "--sequence", "buck", "--test-phase=production", "--auto-confirm", want=1
+        )
+        assert run.test_phase == "development"
+
+    def test_the_serial_gate_sees_the_same_phase(
+        self, pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """No ``--uut-serial``: a production run would prompt for it; the switch demotes first."""
+        monkeypatch.delenv("TESTERKIT_AUTO_CONFIRM", raising=False)
+        write(pytester, "  - {name: plain, test: tests/test_rail.py::test_plain}")
+        (pytester.path / "conftest.py").write_text(CLEAN_GIT)
+        result = pytester.runpytest_subprocess(
+            "--sequence", "buck", "--test-phase=production", "--auto-confirm"
+        )
+        result.assert_outcomes(passed=1)
+
 
 class TestDevelopmentStamp:
-    def test_a_run_with_automatic_answers_is_development(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
+    def test_a_run_with_the_switch_on_is_development(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr(_git, "is_git_clean", lambda: True)
         assert resolve_test_phase("production") == "production"
-        assert resolve_test_phase("production", auto_answered=True) == "development"
+        assert resolve_test_phase("production", auto_confirm=True) == "development"
+        assert resolve_test_phase(None, auto_confirm=True) == "development"
+
+
+class TestSourceMethodAtRest:
+    """The mark on the answer's entry: ``stand_in`` for an automatic answer, else ``operator``."""
 
     @staticmethod
-    def _item(prompts: bool) -> Any:
-        return SimpleNamespace(
-            stash={}, iter_markers=lambda name: iter([object()] if prompts else [])
-        )
+    def _outputs(rows: list[Any]) -> dict[str, str | None]:
+        (path,) = {r.file_path for r in rows}
+        assert path is not None
+        entries = [
+            e
+            for r in pq.read_table(path).to_pylist()
+            if r["record_type"] == "step"
+            for e in r["outputs"] or []
+        ]
+        return {e["name"]: e["source_method"] for e in entries}
 
-    def test_it_needs_the_switch_and_a_prompt_in_the_run(
-        self, monkeypatch: pytest.MonkeyPatch
+    def test_an_automatic_answer_is_a_stand_in(
+        self, pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        monkeypatch.setenv("TESTERKIT_AUTO_CONFIRM", "confirm")
-        assert auto_answers_used([self._item(True)])
-        assert not auto_answers_used([self._item(False)])
-        monkeypatch.delenv("TESTERKIT_AUTO_CONFIRM")
-        assert not auto_answers_used([self._item(True)])
+        monkeypatch.delenv("TESTERKIT_AUTO_CONFIRM", raising=False)
+        write(pytester, f"  - {{name: lux, prompt: {LUX_PROMPT}, auto_answer: 100}}")
+        _, _, rows = run_sequence(pytester, "--sequence", "buck", "--auto-confirm", want=1)
+        assert self._outputs(rows) == {"lux": "stand_in"}
+
+    def test_an_operators_answer_is_operator(
+        self, pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.delenv("TESTERKIT_AUTO_CONFIRM", raising=False)
+        write(pytester, f"  - {{name: lux, prompt: {LUX_PROMPT}, auto_answer: 100}}")
+        (pytester.path / "conftest.py").write_text(
+            "from testerkit.prompts import set_prompt_handler\n"
+            "set_prompt_handler(lambda config: 100.0)\n"
+        )
+        _, _, rows = run_sequence(pytester, "--sequence", "buck", want=1)
+        assert self._outputs(rows) == {"lux": "operator"}

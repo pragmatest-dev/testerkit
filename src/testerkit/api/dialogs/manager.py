@@ -76,7 +76,7 @@ class DialogManager:
         self._responses: dict[UUID, DialogResponse] = {}
         self._events: dict[UUID, asyncio.Event] = {}
         self._listeners: list[Callable[[Dialog], None]] = []
-        self._preset_responses: deque[DialogResponse] = deque()
+        self._preset_responses: deque[tuple[DialogResponse, bool]] = deque()
         self._open_times: dict[UUID, float] = {}
 
     def add_listener(self, callback: Callable[[Dialog], None]) -> None:
@@ -106,6 +106,7 @@ class DialogManager:
         choices: list[int] | None = None,
         value: str = "",
         cancelled: bool = False,
+        automatic: bool = False,
     ) -> None:
         """Queue a preset response for the next dialog.
 
@@ -118,6 +119,8 @@ class DialogManager:
             choices: Selected choice indices (for multi-select)
             value: Input value (for input dialogs)
             cancelled: Whether the dialog was cancelled
+            automatic: Whether the auto-confirm switch gave this answer (its ``DialogResponded``
+                is then ``auto_answered``)
 
         Example:
             manager.preset_response(confirmed=True)
@@ -134,13 +137,13 @@ class DialogManager:
             cancelled=cancelled,
             timed_out=False,
         )
-        self._preset_responses.append(response)
+        self._preset_responses.append((response, automatic))
 
     def clear_preset_responses(self) -> None:
         """Clear all queued preset responses."""
         self._preset_responses.clear()
 
-    def _get_auto_response(self, dialog: Dialog) -> DialogResponse | None:
+    def _get_auto_response(self, dialog: Dialog) -> tuple[DialogResponse, bool] | None:
         """Check for auto-respond mode and return immediate response if enabled.
 
         Checks in order:
@@ -149,20 +152,24 @@ class DialogManager:
         3. TESTERKIT_AUTO_CONFIRM environment variable
 
         Returns:
-            DialogResponse if auto-respond is enabled, None otherwise.
+            ``(response, automatic)`` if a response is ready, None otherwise; *automatic* is
+            True when the auto-confirm switch (or the instance setting) gave the answer.
         """
         # Check preset responses first
         if self._preset_responses:
-            response = self._preset_responses.popleft()
+            response, automatic = self._preset_responses.popleft()
             # Update dialog_id to match actual dialog
-            return DialogResponse(
-                dialog_id=dialog.id,
-                confirmed=response.confirmed,
-                choice=response.choice,
-                choices=response.choices,
-                value=response.value,
-                cancelled=response.cancelled,
-                timed_out=False,
+            return (
+                DialogResponse(
+                    dialog_id=dialog.id,
+                    confirmed=response.confirmed,
+                    choice=response.choice,
+                    choices=response.choices,
+                    value=response.value,
+                    cancelled=response.cancelled,
+                    timed_out=False,
+                ),
+                automatic,
             )
 
         # Check instance setting, then environment variable
@@ -173,14 +180,14 @@ class DialogManager:
         # Generate appropriate auto-response based on mode
 
         if auto_mode == "cancel":
-            return DialogResponse(dialog_id=dialog.id, cancelled=True)
+            return DialogResponse(dialog_id=dialog.id, cancelled=True), True
 
         # Auto-confirm presses Continue on a confirm and nothing else: a choice or input
         # dialog has no answer to give here (its stand-in is resolved by
         # :func:`testerkit.prompts.auto_answer` before a dialog is built), so it is shown.
         if dialog.type != DialogType.CONFIRM:
             return None
-        return DialogResponse(dialog_id=dialog.id, confirmed=True)
+        return DialogResponse(dialog_id=dialog.id, confirmed=True), True
 
     def _emit_dialog_opened(self, dialog: Dialog) -> None:
         """Emit a DialogOpened event if inside a test run.
@@ -206,7 +213,12 @@ class DialogManager:
         )
 
     def _emit_dialog_responded(
-        self, dialog: Dialog, response: DialogResponse, duration: float
+        self,
+        dialog: Dialog,
+        response: DialogResponse,
+        duration: float,
+        *,
+        auto_answered: bool = False,
     ) -> None:
         """Emit a DialogResponded event if inside a test run."""
         run_scope = get_current_run_scope()
@@ -217,6 +229,9 @@ class DialogManager:
             response_type = "timed_out"
         elif response.cancelled:
             response_type = "cancelled"
+        elif auto_answered:
+            # The auto-confirm switch gave the answer: no operator did.
+            response_type = "auto_answered"
         else:
             # "answered" covers all non-cancelled, non-timeout responses:
             # confirm-clicked, choice-selected, input-entered. The dialog
@@ -249,9 +264,12 @@ class DialogManager:
         self._emit_dialog_opened(dialog)
 
         # Check for auto-respond mode first
-        auto_response = self._get_auto_response(dialog)
-        if auto_response is not None:
-            self._emit_dialog_responded(dialog, auto_response, time.monotonic() - t0)
+        auto = self._get_auto_response(dialog)
+        if auto is not None:
+            auto_response, automatic = auto
+            self._emit_dialog_responded(
+                dialog, auto_response, time.monotonic() - t0, auto_answered=automatic
+            )
             return auto_response
 
         if self.server_url:
@@ -576,11 +594,11 @@ def _dispatch_prompt(config: Any, server_url: str | None) -> Any:
         # are still recorded.
         answer = auto_answer(config, current_stand_in())
         if config.prompt_type == "choice":
-            manager.preset_response(choice=(config.choices or []).index(answer))
+            manager.preset_response(choice=(config.choices or []).index(answer), automatic=True)
         elif config.prompt_type == "confirm":
-            manager.preset_response(confirmed=True)
+            manager.preset_response(confirmed=True, automatic=True)
         else:
-            manager.preset_response(value=str(answer))
+            manager.preset_response(value=str(answer), automatic=True)
     # A multi-site run asks once per site; the dialog says which site it is for.
     site = get_current_site_name()
     title = f"Site {site}" if site else None

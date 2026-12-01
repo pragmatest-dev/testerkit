@@ -51,6 +51,7 @@ _IO_STRUCT = pa.struct(
         ("value_json", pa.string()),
         ("unit", pa.string()),
         ("uut_pin", pa.string()),
+        ("source_method", pa.string()),
     ]
 )
 assert [f.name for f in _IO_STRUCT] == list(IO_FIELDS), (

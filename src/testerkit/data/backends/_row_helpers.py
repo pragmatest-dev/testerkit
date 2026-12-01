@@ -72,7 +72,12 @@ IO_FIELDS: tuple[str, ...] = (
     "value_json",
     "unit",
     "uut_pin",
+    "source_method",
 )
+
+# How a value written by code was captured; the other marks (``operator``, ``stand_in``)
+# come from a prompt answer.
+DEFAULT_SOURCE_METHOD = "code"
 
 # Fields of the at-rest nested measurement struct carried on the vector row.
 MEASUREMENT_STRUCT_FIELDS: tuple[str, ...] = (
@@ -172,13 +177,18 @@ def _as_utc(value: datetime) -> datetime:
 
 
 def _io_entry(
-    name: str, value: Any, unit: str | None = None, uut_pin: str | None = None
+    name: str,
+    value: Any,
+    unit: str | None = None,
+    uut_pin: str | None = None,
+    source_method: str | None = None,
 ) -> dict[str, Any]:
     """Encode one ``(name, value)`` into an EAV IO struct dict.
 
     ``observation_kind`` routes the value to exactly one ``value_*`` field;
     the others stay ``None``. ``unit`` carries the optional engineering unit;
-    ``uut_pin`` carries the pin this observation belongs to (or None = all pins).
+    ``uut_pin`` carries the pin this observation belongs to (or None = all pins);
+    ``source_method`` is how the value was captured (``code`` unless stated).
     """
     value_type = observation_kind(value)
     entry: dict[str, Any] = dict.fromkeys(IO_FIELDS)
@@ -186,6 +196,7 @@ def _io_entry(
     entry["value_type"] = value_type
     entry["unit"] = unit
     entry["uut_pin"] = uut_pin
+    entry["source_method"] = source_method or DEFAULT_SOURCE_METHOD
     if value_type == "scalar:bool":
         entry["value_bool"] = bool(value)
     elif value_type == "scalar:int":
@@ -207,16 +218,20 @@ def encode_io_structs(
     values: dict[str, Any],
     units: dict[str, str] | None = None,
     pins: dict[str, str] | None = None,
+    source_methods: dict[str, str] | None = None,
 ) -> list[dict[str, Any]]:
     """Encode an inputs or outputs dict into a list of IO structs.
 
     ``units`` maps a slot name to its engineering unit; ``pins`` maps a slot
-    name to its ``uut_pin``. Both ride into the IO entry's named fields.
+    name to its ``uut_pin``; ``source_methods`` maps a slot name to how it was
+    captured (a name not listed is ``code``). All ride into the IO entry's named fields.
     """
     units = units or {}
     pins = pins or {}
+    source_methods = source_methods or {}
     return [
-        _io_entry(name, value, units.get(name), pins.get(name)) for name, value in values.items()
+        _io_entry(name, value, units.get(name), pins.get(name), source_methods.get(name))
+        for name, value in values.items()
     ]
 
 
@@ -418,6 +433,9 @@ class RunParquetRow(BaseModel):
     input_units: dict[str, str] = Field(default_factory=dict)
     output_units: dict[str, str] = Field(default_factory=dict)
     output_pins: dict[str, str] = Field(default_factory=dict)
+    # How each input / output was captured (name → ``operator`` / ``stand_in`` / ``code``).
+    input_source_methods: dict[str, str] = Field(default_factory=dict)
+    output_source_methods: dict[str, str] = Field(default_factory=dict)
     # Nested measurements carried on the vector row (LIST<STRUCT>).
     measurements: list[dict[str, Any]] = Field(default_factory=list)
 
@@ -466,12 +484,18 @@ class RunParquetRow(BaseModel):
             "input_units",
             "output_units",
             "output_pins",
+            "input_source_methods",
+            "output_source_methods",
         }
         if at_rest:
             exclude |= _MEASUREMENT_SCALAR_FIELDS
         row = self.model_dump(exclude=exclude)
-        row["inputs"] = encode_io_structs(self.inputs, self.input_units)
-        row["outputs"] = encode_io_structs(self.outputs, self.output_units, self.output_pins)
+        row["inputs"] = encode_io_structs(
+            self.inputs, self.input_units, source_methods=self.input_source_methods
+        )
+        row["outputs"] = encode_io_structs(
+            self.outputs, self.output_units, self.output_pins, self.output_source_methods
+        )
         return row
 
 
@@ -849,6 +873,8 @@ def build_run_row(
     input_units: dict[str, str] | None = None,
     output_units: dict[str, str] | None = None,
     output_pins: dict[str, str] | None = None,
+    input_source_methods: dict[str, str] | None = None,
+    output_source_methods: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     """Build the single ``record_type = 'run'`` row for a parquet.
 
@@ -890,6 +916,8 @@ def build_run_row(
         input_units=dict(input_units or {}),
         output_units=dict(output_units or {}),
         output_pins=dict(output_pins or {}),
+        input_source_methods=dict(input_source_methods or {}),
+        output_source_methods=dict(output_source_methods or {}),
         instruments=instruments,
     )
     return row.to_flat_dict(at_rest=True)
@@ -951,6 +979,8 @@ def build_step_row(
         input_units=dict(entry.get("input_units") or {}),
         output_units=dict(entry.get("output_units") or {}),
         output_pins=dict(entry.get("output_pins") or {}),
+        input_source_methods=dict(entry.get("input_source_methods") or {}),
+        output_source_methods=dict(entry.get("output_source_methods") or {}),
         measurements=entry.get("measurements") or [],
         instruments=instruments,
     )
@@ -1014,6 +1044,8 @@ def build_vector_row(
         input_units=dict(entry.get("input_units") or {}),
         output_units=dict(entry.get("output_units") or {}),
         output_pins=dict(entry.get("output_pins") or {}),
+        input_source_methods=dict(entry.get("input_source_methods") or {}),
+        output_source_methods=dict(entry.get("output_source_methods") or {}),
         measurements=entry.get("measurements") or [],
         instruments=instruments,
     )
@@ -1043,6 +1075,8 @@ def vector_entry_dict(
     input_units: dict[str, str] | None = None,
     output_units: dict[str, str] | None = None,
     output_pins: dict[str, str] | None = None,
+    input_source_methods: dict[str, str] | None = None,
+    output_source_methods: dict[str, str] | None = None,
     measurements: list[dict[str, Any]] | None = None,
     instrument_records: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
@@ -1075,6 +1109,8 @@ def vector_entry_dict(
         "input_units": input_units or {},
         "output_units": output_units or {},
         "output_pins": output_pins or {},
+        "input_source_methods": input_source_methods or {},
+        "output_source_methods": output_source_methods or {},
         "measurements": measurements or [],
         "instrument_records": instrument_records or [],
     }
@@ -1100,6 +1136,8 @@ def step_entry_dict(
     input_units: dict[str, str] | None = None,
     output_units: dict[str, str] | None = None,
     output_pins: dict[str, str] | None = None,
+    input_source_methods: dict[str, str] | None = None,
+    output_source_methods: dict[str, str] | None = None,
     measurements: list[dict[str, Any]] | None = None,
     measurement_count: int,
     step_retry: int = 0,
@@ -1139,6 +1177,8 @@ def step_entry_dict(
         "input_units": input_units or {},
         "output_units": output_units or {},
         "output_pins": output_pins or {},
+        "input_source_methods": input_source_methods or {},
+        "output_source_methods": output_source_methods or {},
         "measurements": measurements or [],
         "measurement_count": measurement_count,
         "step_retry": step_retry,

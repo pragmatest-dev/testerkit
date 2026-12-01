@@ -136,9 +136,14 @@ class TestMethodMocksWarning:
     ``mocks: []``.
     """
 
-    def test_warns_on_method_mocks_in_production(self, pytester: pytest.Pytester) -> None:
+    def test_warns_on_method_mocks_in_production(
+        self, pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         import textwrap
         from unittest.mock import patch
+
+        # The suite runs with the auto-confirm switch on, which demotes every run to development.
+        monkeypatch.delenv("TESTERKIT_AUTO_CONFIRM", raising=False)
 
         pytester.makeini(
             textwrap.dedent(

@@ -227,6 +227,9 @@ class Context:
         self._param_units: dict[str, str] = {}
         self._observation_units: dict[str, str] = {}
         self._observation_pins: dict[str, str] = {}
+        # How each configured / observed name was captured, when not written by code.
+        self._param_source_methods: dict[str, str] = {}
+        self._observation_source_methods: dict[str, str] = {}
         # ``connections`` iterates :class:`FixtureConnection` objects the
         # test declares via ``testerkit_characteristics`` / ``testerkit_connections``
         # markers. Populated by the pytest-native plugin's
@@ -281,7 +284,13 @@ class Context:
         return False, scope is not None and get_current_step() is None
 
     def configure(
-        self, key: str, value: Any, *, unit: str | None = None, level: str | None = None
+        self,
+        key: str,
+        value: Any,
+        *,
+        unit: str | None = None,
+        level: str | None = None,
+        source_method: str | None = None,
     ) -> None:
         """Record a configuration/stimulus value (an input — role ``input``).
 
@@ -295,18 +304,22 @@ class Context:
             unit: Optional engineering unit for this input (``"V"``, ``"Hz"``).
                 Rides onto the vector's IO entry ``unit`` field → the EAV unit column.
             level: ``"run"`` to record on the run itself; the only non-default value.
+            source_method: How the value was captured (``operator``, ``stand_in``); a value
+                a test writes is ``code``, which needs no argument.
         """
         run_only, also_run = self._writes_run_record(level)
         if run_only or also_run:
             run_scope = get_current_run_scope()
             assert run_scope is not None
-            run_scope.record_run_input(key, value, unit=unit)
+            run_scope.record_run_input(key, value, unit=unit, source_method=source_method)
         if run_only:
             return
         self._params[key] = value
         self._configured.add(key)
         if unit is not None:
             self._param_units[key] = unit
+        if source_method is not None:
+            self._param_source_methods[key] = source_method
 
     def observe(
         self,
@@ -316,6 +329,7 @@ class Context:
         namespace: str | None = None,
         unit: str | None = None,
         level: str | None = None,
+        source_method: str | None = None,
     ) -> None:
         """Record an observation/measurement context (an output — role ``output``).
 
@@ -369,6 +383,8 @@ class Context:
                 writes), and (3) the event payload's ``name``. It
                 does NOT affect vector parameters, limit lookup keys,
                 run-context fields, or any other namespace.
+            source_method: How the value was captured (``operator``, ``stand_in``); a value
+                a test writes is ``code``, which needs no argument.
         """
         # Item 16: namespace= prefix sugar. Applies uniformly to the
         # observations dict key, the channel_id (when written to
@@ -378,6 +394,8 @@ class Context:
         full_key = f"{namespace}.{key}" if namespace else key
         if unit is not None:
             self._observation_units[full_key] = unit
+        if source_method is not None:
+            self._observation_source_methods[full_key] = source_method
         trace = _auto_traceability(full_key)
         if trace.get("uut_pin") is not None:
             self._observation_pins[full_key] = trace["uut_pin"]
@@ -539,6 +557,7 @@ class Context:
                 value,
                 unit=self._observation_units.get(key),
                 pin=self._observation_pins.get(key),
+                source_method=self._observation_source_methods.get(key),
             )
             if run_only:
                 self._emit_observation(
@@ -546,6 +565,7 @@ class Context:
                     value,
                     self._observation_units.get(key),
                     self._observation_pins.get(key),
+                    self._observation_source_methods.get(key),
                     run_level=True,
                 )
                 return
@@ -566,7 +586,11 @@ class Context:
         vec_obs_pins = getattr(vec, "observation_pins", None)
         if pin is not None and isinstance(vec_obs_pins, dict):
             vec_obs_pins[key] = pin
-        self._emit_observation(key, value, unit, pin)
+        source_method = self._observation_source_methods.get(key)
+        vec_obs_sources = getattr(vec, "observation_source_methods", None)
+        if source_method is not None and isinstance(vec_obs_sources, dict):
+            vec_obs_sources[key] = source_method
+        self._emit_observation(key, value, unit, pin, source_method)
 
     def _current_run_id(self) -> UUID | None:
         """Pull the active run_id from the active RunScope ContextVar.
@@ -586,6 +610,7 @@ class Context:
         value: Any,
         unit: str | None = None,
         uut_pin: str | None = None,
+        source_method: str | None = None,
         *,
         run_level: bool = False,
     ) -> None:
@@ -648,6 +673,7 @@ class Context:
                 value=value,
                 unit=unit,
                 uut_pin=uut_pin,
+                source_method=source_method,
             )
         )
 
@@ -748,9 +774,13 @@ class Context:
         # ``observe(..., unit=)`` during this iteration.
         input_units = {**(dict(vector.param_units) if vector is not None else {})}
         output_units = {**(dict(vector.observation_units) if vector is not None else {})}
+        input_sources = {**(dict(vector.param_source_methods) if vector is not None else {})}
+        output_sources = {**(dict(vector.observation_source_methods) if vector is not None else {})}
         if ctx is not None:
             input_units.update(ctx.configured_units)
             output_units.update(ctx.observed_units)
+            input_sources.update(ctx.configured_source_methods)
+            output_sources.update(ctx.observed_source_methods)
         event_log.emit(
             VectorEnded(
                 session_id=self._session_id,
@@ -769,6 +799,8 @@ class Context:
                 input_units=input_units,
                 output_units=output_units,
                 output_pins=dict(vector.observation_pins) if vector is not None else {},
+                input_source_methods=input_sources,
+                output_source_methods=output_sources,
                 step_target=getattr(step, "step_target", None) if step else None,
             )
         )
@@ -1059,6 +1091,30 @@ class Context:
         if self._parent is not None:
             result.update(self._parent.observed_units)
         result.update(self._observation_units)
+        return result
+
+    @property
+    def configured_source_methods(self) -> dict[str, str]:
+        """How each ``configure()``-set key was captured, when not by code; parent-merged."""
+        result: dict[str, str] = {}
+        if self._parent is not None:
+            result.update(self._parent.configured_source_methods)
+        result.update(
+            {
+                k: self._param_source_methods[k]
+                for k in self._configured
+                if k in self._param_source_methods
+            }
+        )
+        return result
+
+    @property
+    def observed_source_methods(self) -> dict[str, str]:
+        """How each observed key was captured, when not by code; parent-merged."""
+        result: dict[str, str] = {}
+        if self._parent is not None:
+            result.update(self._parent.observed_source_methods)
+        result.update(self._observation_source_methods)
         return result
 
     @property
@@ -1810,6 +1866,7 @@ class TestHarness:
             # event path did before this fix.
             test_vector.params = self._vector_context.params
             test_vector.param_units = self._vector_context.configured_units
+            test_vector.param_source_methods = self._vector_context.configured_source_methods
             test_vector.observations = self._vector_context.observations
             test_vector.ended_at = _utcnow()
             self._vector_context._emit_vector_ended()

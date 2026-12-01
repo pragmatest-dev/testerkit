@@ -529,6 +529,8 @@ class RunScope:
         self._run_input_units: dict[str, str] = {}
         self._run_output_units: dict[str, str] = {}
         self._run_output_pins: dict[str, str] = {}
+        self._run_input_source_methods: dict[str, str] = {}
+        self._run_output_source_methods: dict[str, str] = {}
         # finalize() is idempotent — set once it has emitted RunEnded so a
         # second call (e.g. pytest_sessionfinish finalizing on KeyboardInterrupt
         # before the run fixture's teardown) does not double-emit.
@@ -573,14 +575,29 @@ class RunScope:
         if message and self._run_message is None:
             self._run_message = message
 
-    def record_run_input(self, name: str, value: Any, *, unit: str | None = None) -> None:
+    def record_run_input(
+        self,
+        name: str,
+        value: Any,
+        *,
+        unit: str | None = None,
+        source_method: str | None = None,
+    ) -> None:
         """Record an input of the run itself; it rides ``RunEnded`` into the run row."""
         self._run_inputs[name] = value
         if unit:
             self._run_input_units[name] = unit
+        if source_method:
+            self._run_input_source_methods[name] = source_method
 
     def record_run_output(
-        self, name: str, value: Any, *, unit: str | None = None, pin: str | None = None
+        self,
+        name: str,
+        value: Any,
+        *,
+        unit: str | None = None,
+        pin: str | None = None,
+        source_method: str | None = None,
     ) -> None:
         """Record an output of the run itself; it rides ``RunEnded`` into the run row."""
         self._run_outputs[name] = value
@@ -588,6 +605,8 @@ class RunScope:
             self._run_output_units[name] = unit
         if pin:
             self._run_output_pins[name] = pin
+        if source_method:
+            self._run_output_source_methods[name] = source_method
 
     @property
     def event_log(self) -> EventLog | None:
@@ -810,6 +829,7 @@ class RunScope:
         enc_voi: int | None = enclosing.index if enclosing is not None else None
         enc_inputs = coerce_dict(enclosing.params) if enclosing is not None else {}
         enc_units = dict(enclosing.param_units) if enclosing is not None else {}
+        enc_sources = dict(enclosing.param_source_methods) if enclosing is not None else {}
         if is_start:
             event: StepStarted | StepEnded = StepStarted(
                 session_id=self._session_id,
@@ -857,6 +877,13 @@ class RunScope:
                 input_units={**enc_units, **own_units},
                 output_units=coerce_dict(ctx.observed_units) if ctx is not None else {},
                 output_pins={},
+                input_source_methods={
+                    **enc_sources,
+                    **(coerce_dict(ctx.configured_source_methods) if ctx is not None else {}),
+                },
+                output_source_methods=(
+                    coerce_dict(ctx.observed_source_methods) if ctx is not None else {}
+                ),
                 step_type=step.step_type,
                 step_target=step.step_target,
             )
@@ -1129,6 +1156,12 @@ class RunScope:
                 coerce_dict(end_ctx.configured_units) if end_ctx is not None else {}
             )
             end_observed_units = coerce_dict(end_ctx.observed_units) if end_ctx is not None else {}
+            end_configured_sources = (
+                coerce_dict(end_ctx.configured_source_methods) if end_ctx is not None else {}
+            )
+            end_observed_sources = (
+                coerce_dict(end_ctx.observed_source_methods) if end_ctx is not None else {}
+            )
             self._event_log.emit(
                 VectorEnded(
                     session_id=self._session_id,
@@ -1147,6 +1180,14 @@ class RunScope:
                     input_units={**dict(vector.param_units), **end_configured_units},
                     output_units={**dict(vector.observation_units), **end_observed_units},
                     output_pins=dict(vector.observation_pins),
+                    input_source_methods={
+                        **dict(vector.param_source_methods),
+                        **end_configured_sources,
+                    },
+                    output_source_methods={
+                        **dict(vector.observation_source_methods),
+                        **end_observed_sources,
+                    },
                     step_target=getattr(step, "step_target", None) if step else None,
                 )
             )
@@ -1379,6 +1420,8 @@ class RunScope:
                     input_units=dict(self._run_input_units),
                     output_units=dict(self._run_output_units),
                     output_pins=dict(self._run_output_pins),
+                    input_source_methods=dict(self._run_input_source_methods),
+                    output_source_methods=dict(self._run_output_source_methods),
                 )
             )
 

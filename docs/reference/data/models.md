@@ -1002,6 +1002,8 @@ A test vector execution with its input parameters and observations.
 | `param_units` | `dict[str, str]` | `{}` |
 | `observation_units` | `dict[str, str]` | `{}` |
 | `observation_pins` | `dict[str, str]` | `{}` |
+| `param_source_methods` | `dict[str, str]` | `{}` |
+| `observation_source_methods` | `dict[str, str]` | `{}` |
 | `stimulus` | `list[StimulusRecord]` | `[]` |
 | `retry` | `int` | `0` |
 | `max_retries` | `int` | `0` |

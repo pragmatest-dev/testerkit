@@ -763,6 +763,8 @@ class EventAccumulator:
                 dict(end.output_units) if end and getattr(end, "output_units", None) else {}
             )
             output_pins = dict(end.output_pins) if end and getattr(end, "output_pins", None) else {}
+            input_source_methods = dict(end.input_source_methods) if end else {}
+            output_source_methods = dict(end.output_source_methods) if end else {}
             step_idx_v = ref.step_index if ref else 0
             v_roles = reserved_by_step.get((path, step_retry_v, vec_outer), set())
             v_instruments = [structs_by_role[r] for r in v_roles if r in structs_by_role]
@@ -789,6 +791,8 @@ class EventAccumulator:
                     input_units=input_units,
                     output_units=output_units,
                     output_pins=output_pins,
+                    input_source_methods=input_source_methods,
+                    output_source_methods=output_source_methods,
                     measurements=by_iteration.get(key, []),
                     instrument_records=v_instruments,
                 )
@@ -899,6 +903,7 @@ class EventAccumulator:
         obs_by_key: dict[tuple[str, int | None], dict[str, Any]] = {}
         obs_units_by_key: dict[tuple[str, int | None], dict[str, str]] = {}
         obs_pins_by_key: dict[tuple[str, int | None], dict[str, str]] = {}
+        obs_sources_by_key: dict[tuple[str, int | None], dict[str, str]] = {}
         for ev in self._observation_events:
             if ev.name.startswith("_"):
                 continue
@@ -908,6 +913,8 @@ class EventAccumulator:
                 obs_units_by_key.setdefault(okey, {}).setdefault(ev.name, ev.unit)
             if getattr(ev, "uut_pin", None) is not None:
                 obs_pins_by_key.setdefault(okey, {}).setdefault(ev.name, ev.uut_pin)
+            if getattr(ev, "source_method", None) is not None:
+                obs_sources_by_key.setdefault(okey, {}).setdefault(ev.name, ev.source_method)
 
         # Sort keys by the producer-assigned (step_index, vector_outer_index, retry)
         # so the resulting manifest preserves execution order regardless of the
@@ -942,6 +949,7 @@ class EventAccumulator:
                 obs_by_key.get((path, vec), {}),
                 obs_units_by_key.get((path, vec), {}),
                 obs_pins_by_key.get((path, vec), {}),
+                obs_sources_by_key.get((path, vec), {}),
                 step_measurements=step_meas,
             )
             s_roles = reserved_by_step.get(key, set())
@@ -1011,6 +1019,7 @@ class EventAccumulator:
         observations: dict[str, Any],
         observation_units: dict[str, str] | None = None,
         observation_pins: dict[str, str] | None = None,
+        observation_source_methods: dict[str, str] | None = None,
         step_measurements: list[dict[str, Any]] | None = None,
     ) -> dict[str, Any]:
         """Build one step manifest entry from cached StepStarted/StepEnded."""
@@ -1027,6 +1036,8 @@ class EventAccumulator:
         input_units = _end_overrides_start(start, end, "input_units")
         output_units = dict(end.output_units) if end and getattr(end, "output_units", None) else {}
         output_pins = dict(end.output_pins) if end and getattr(end, "output_pins", None) else {}
+        input_source_methods = dict(end.input_source_methods) if end else {}
+        output_source_methods = dict(end.output_source_methods) if end else {}
         # Merge accumulated observations for this vector so the in-flight
         # step row carries the same out_* the materialized step aggregates
         # (StepEnded.outputs already holds them once it arrives merged; this
@@ -1037,6 +1048,8 @@ class EventAccumulator:
             output_units.setdefault(obs_name, obs_unit)
         for obs_name, obs_pin in (observation_pins or {}).items():
             output_pins.setdefault(obs_name, obs_pin)
+        for obs_name, obs_source in (observation_source_methods or {}).items():
+            output_source_methods.setdefault(obs_name, obs_source)
         return step_entry_dict(
             index=idx,
             name=start.step_name if start else (end.step_name if end else ""),
@@ -1059,6 +1072,8 @@ class EventAccumulator:
             input_units=input_units,
             output_units=output_units,
             output_pins=output_pins,
+            input_source_methods=input_source_methods,
+            output_source_methods=output_source_methods,
             measurements=step_measurements or [],
             measurement_count=meas_count,
             step_retry=step_retry,

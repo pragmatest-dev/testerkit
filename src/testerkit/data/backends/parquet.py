@@ -332,6 +332,8 @@ class ParquetBackend:
                     input_units=dict(vector.param_units),
                     output_units=dict(vector.observation_units),
                     output_pins=dict(vector.observation_pins),
+                    input_source_methods=dict(vector.param_source_methods),
+                    output_source_methods=dict(vector.observation_source_methods),
                     measurements=[build_measurement_struct(m) for m in vector.measurements],
                     instrument_records=instruments,
                 )
@@ -625,6 +627,8 @@ def _build_run_row_from_acc(
         input_units=ended.input_units if ended else None,
         output_units=ended.output_units if ended else None,
         output_pins=ended.output_pins if ended else None,
+        input_source_methods=ended.input_source_methods if ended else None,
+        output_source_methods=ended.output_source_methods if ended else None,
     )
 
 

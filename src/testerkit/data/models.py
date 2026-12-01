@@ -319,6 +319,10 @@ class TestVector(BaseModel):
     param_units: dict[str, str] = Field(default_factory=dict)
     observation_units: dict[str, str] = Field(default_factory=dict)
     observation_pins: dict[str, str] = Field(default_factory=dict)
+    # How each param / observation was captured (``operator`` / ``stand_in``); a name not
+    # listed was written by code.
+    param_source_methods: dict[str, str] = Field(default_factory=dict)
+    observation_source_methods: dict[str, str] = Field(default_factory=dict)
     stimulus: list[StimulusRecord] = Field(default_factory=list)  # Stimulus signal paths
     retry: int = 0  # Retry counter — 0 for the first execution, N for the Nth retry
     max_retries: int = 0  # Maximum retries allowed (0 = no retries, single execution)

@@ -57,7 +57,7 @@ from testerkit.models.part import PartDefinition
 from testerkit.models.station import StationDefinition
 from testerkit.models.test_config import FixtureDefinition, PromptConfig
 from testerkit.parts.context import PartContext
-from testerkit.prompts import NO_STAND_IN, record_answer
+from testerkit.prompts import NO_STAND_IN, auto_confirm_active, record_answer
 from testerkit.prompts import ask as ask_prompt
 from testerkit.prompts.core import resolve_stand_in
 
@@ -101,7 +101,6 @@ from testerkit.pytest_plugin.hooks import (
     SEQUENCE_PARAMS_KEY,
     VECTORS_MATRIX_KEY,
     _close_open_class_container,
-    auto_answers_used,
     pytest_addoption,
     pytest_assertion_pass,
     pytest_collect_file,
@@ -188,7 +187,7 @@ def _build_run_metadata(request: pytest.FixtureRequest) -> dict[str, Any]:
         test_phase=resolve_test_phase(
             requested_phase,
             mocks_active=_mocks_active(request.config),
-            auto_answered=auto_answers_used(request.session.items),
+            auto_confirm=auto_confirm_active(),
         ),
         sequence_id=_resolve_sequence_id(request.config),
         profile_name=request.config.getoption("--test-profile", default=None),

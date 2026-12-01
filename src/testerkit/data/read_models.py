@@ -1864,6 +1864,7 @@ class InputRow(BaseModel):
     value_json: str | None = None
     unit: str | None = None
     uut_pin: str | None = None
+    source_method: str | None = None
 
 
 class OutputRow(BaseModel):
@@ -1892,6 +1893,7 @@ class OutputRow(BaseModel):
     value_json: str | None = None
     unit: str | None = None
     uut_pin: str | None = None
+    source_method: str | None = None
 
 
 class MeasurementInputEntry(BaseModel):

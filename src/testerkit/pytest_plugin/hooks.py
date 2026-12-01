@@ -611,7 +611,11 @@ def pytest_sessionstart(session):
         return
 
     requested_phase = config.getoption("--test-phase") or os.environ.get("TESTERKIT_TEST_PHASE")
-    test_phase = resolve_test_phase(requested_phase, mocks_active=mocks_active(config))
+    test_phase = resolve_test_phase(
+        requested_phase,
+        mocks_active=mocks_active(config),
+        auto_confirm=auto_confirm_active(),
+    )
 
     if test_phase == "development":
         return
@@ -1191,7 +1195,7 @@ def _warn_method_mocks_in_non_dev_phase(items: list[pytest.Item], config: pytest
     test_phase = resolve_test_phase(
         requested_phase,
         mocks_active=mocks_active(config),
-        auto_answered=auto_answers_used(items),
+        auto_confirm=auto_confirm_active(),
     )
     if test_phase == "development":
         return
@@ -2626,17 +2630,6 @@ def _prompt_step_callable(planned: _PlannedItem, values: Mapping[str, Any]) -> C
         record_answer(step.name, config, answer, output=True, level=step.level)
 
     return prompt_step
-
-
-def auto_answers_used(items: Iterable[pytest.Item]) -> bool:
-    """Whether the run answers a prompt automatically: the switch is on and a prompt is in it.
-
-    The test phase is stamped when the run starts, so this reads the collected items: a
-    prompt step, or a test that declares prompts.
-    """
-    return auto_confirm_active() and any(
-        _STEP_PROMPT in item.stash or any(item.iter_markers("testerkit_prompts")) for item in items
-    )
 
 
 class SequenceStepItem(pytest.Function):

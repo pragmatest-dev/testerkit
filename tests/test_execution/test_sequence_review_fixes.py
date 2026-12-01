@@ -305,7 +305,9 @@ class TestAutoAnswerEmitsDialogEvents:
         responded: list[Any] = []
         monkeypatch.setattr(dialog_manager, "get_dialog_manager", lambda _url=None: manager)
         monkeypatch.setattr(manager, "_emit_dialog_opened", opened.append)
-        monkeypatch.setattr(manager, "_emit_dialog_responded", lambda d, r, t: responded.append(r))
+        monkeypatch.setattr(
+            manager, "_emit_dialog_responded", lambda d, r, t, **_: responded.append(r)
+        )
         set_prompt_handler(lambda config: dialog_manager._dispatch_prompt(config, None))
         try:
             answer = ask(PromptConfig(message="Read", prompt_type="number"), 5)

@@ -263,7 +263,9 @@ def record_answer(
     if is_number and isinstance(answer, int) and not isinstance(answer, bool):
         answer = float(answer)
     if output:
-        context.observe(name, answer, unit=config.unit, level=level)
+        # An answer given with the auto-confirm switch on came from a stand-in, not an operator.
+        source_method = "stand_in" if auto_confirm_active() else "operator"
+        context.observe(name, answer, unit=config.unit, level=level, source_method=source_method)
     if config.limit is None:
         return
     limit = resolve_limit(config.limit, name=name)

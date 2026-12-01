@@ -119,6 +119,8 @@ Emitted at the end of a test run.
 | `input_units` | `dict[str, str]` | `{}` |
 | `output_units` | `dict[str, str]` | `{}` |
 | `output_pins` | `dict[str, str]` | `{}` |
+| `input_source_methods` | `dict[str, str]` | `{}` |
+| `output_source_methods` | `dict[str, str]` | `{}` |
 
 ### `run.materialized` — `RunMaterialized`
 
@@ -267,6 +269,8 @@ Emitted when an instrument is disconnected during teardown.
 | `input_units` | `dict[str, str]` | `{}` |
 | `output_units` | `dict[str, str]` | `{}` |
 | `output_pins` | `dict[str, str]` | `{}` |
+| `input_source_methods` | `dict[str, str]` | `{}` |
+| `output_source_methods` | `dict[str, str]` | `{}` |
 | `step_type` | `str \| None` | `None` |
 | `step_target` | `str \| None` | `None` |
 
@@ -307,6 +311,8 @@ Completion of an in-body loop vector (Mode 2). Carries the vector's verdict and 
 | `input_units` | `dict[str, str]` | `{}` |
 | `output_units` | `dict[str, str]` | `{}` |
 | `output_pins` | `dict[str, str]` | `{}` |
+| `input_source_methods` | `dict[str, str]` | `{}` |
+| `output_source_methods` | `dict[str, str]` | `{}` |
 | `step_target` | `str \| None` | `None` |
 
 ### `test.measurement` — `MeasurementRecorded`
@@ -355,6 +361,7 @@ Emitted by ``Context.observe(key, value)``.
 | `value` | `Any` | `None` |
 | `unit` | `str \| None` | `None` |
 | `uut_pin` | `str \| None` | `None` |
+| `source_method` | `str \| None` | `None` |
 
 ### `test.steps_discovered` — `StepsDiscovered`
 

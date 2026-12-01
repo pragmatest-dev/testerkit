@@ -385,6 +385,10 @@ class RunEnded(EventBase):
     input_units: dict[str, str] = Field(default_factory=dict)
     output_units: dict[str, str] = Field(default_factory=dict)
     output_pins: dict[str, str] = Field(default_factory=dict)
+    # How each value was captured (``operator``, ``stand_in``, ``code``); a name not listed
+    # here was written by code.
+    input_source_methods: dict[str, str] = Field(default_factory=dict)
+    output_source_methods: dict[str, str] = Field(default_factory=dict)
 
 
 class RunMaterialized(EventBase):
@@ -634,6 +638,8 @@ class Observation(EventBase):
     value: Any = None
     unit: str | None = None
     uut_pin: str | None = None
+    # How the value was captured (``operator``, ``stand_in``); NULL = written by code.
+    source_method: str | None = None
 
 
 class StepEnded(EventBase):
@@ -665,6 +671,9 @@ class StepEnded(EventBase):
     input_units: dict[str, str] = Field(default_factory=dict)
     output_units: dict[str, str] = Field(default_factory=dict)
     output_pins: dict[str, str] = Field(default_factory=dict)
+    # How each value was captured; a name not listed was written by code.
+    input_source_methods: dict[str, str] = Field(default_factory=dict)
+    output_source_methods: dict[str, str] = Field(default_factory=dict)
 
     step_type: str | None = None
     step_target: str | None = None
@@ -719,6 +728,9 @@ class VectorEnded(EventBase):
     input_units: dict[str, str] = Field(default_factory=dict)
     output_units: dict[str, str] = Field(default_factory=dict)
     output_pins: dict[str, str] = Field(default_factory=dict)
+    # How each value was captured; a name not listed was written by code.
+    input_source_methods: dict[str, str] = Field(default_factory=dict)
+    output_source_methods: dict[str, str] = Field(default_factory=dict)
     step_target: str | None = None
 
 
@@ -984,7 +996,7 @@ class DialogResponded(EventBase):
     event_type: Literal["dialog.responded"] = "dialog.responded"
     dialog_id: UUID
     dialog_type: str
-    response_type: str  # "answered", "cancelled", "timed_out"
+    response_type: str  # "answered", "auto_answered", "cancelled", "timed_out"
     duration_seconds: float
     value: str | None = None
     choice: int | None = None

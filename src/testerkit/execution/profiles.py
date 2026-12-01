@@ -490,7 +490,7 @@ def resolve_default_profile(
 
 
 def resolve_test_phase(
-    requested_phase: str | None, mocks_active: bool = False, auto_answered: bool = False
+    requested_phase: str | None, mocks_active: bool = False, auto_confirm: bool = False
 ) -> str:
     """Resolve the ``test_phase`` data stamp.
 
@@ -499,10 +499,11 @@ def resolve_test_phase(
 
     * Dirty git (or git unavailable) — code under test isn't recorded.
     * ``--mock-instruments`` active — measurements aren't real.
-    * The run answers prompts automatically (``--auto-confirm`` with a prompt in the run) —
-      no operator gave those answers.
+    * The auto-confirm switch is on (``--auto-confirm``) — decided at run start from the
+      switch alone, whether or not a prompt is planned, reached or asked: no operator gives
+      the answers.
 
-    Both demotions apply to the **data stamp only**. Profile selection
+    The demotions apply to the **data stamp only**. Profile selection
     reads the raw CLI facet value via :func:`collect_facet_flags_from_config`
     (unmodified), so ``--test-phase=production --mock-instruments`` on
     a dev checkout still applies the production profile for test
@@ -514,7 +515,7 @@ def resolve_test_phase(
     # would freeze the reference at import time and break the patch.
     from testerkit.execution._git import is_git_clean
 
-    if mocks_active or auto_answered:
+    if mocks_active or auto_confirm:
         return "development"
     if not is_git_clean():
         return "development"

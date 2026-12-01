@@ -48,8 +48,22 @@ async def test_auto_respond_emits_both_events() -> None:
     responded = calls[1].args[0]
     assert isinstance(responded, DialogResponded)
     assert responded.dialog_id == dialog.id
-    assert responded.response_type == "answered"
+    assert responded.response_type == "auto_answered"
     assert responded.duration_seconds >= 0.0
+
+
+@pytest.mark.asyncio()
+async def test_a_preset_response_stands_for_an_operator_answer() -> None:
+    """A preset made by hand (not by the switch) is an ordinary answer."""
+    manager = DialogManager()
+    manager.preset_response(confirmed=True)
+    mock_logger = _make_mock_logger()
+
+    with patch("testerkit.api.dialogs.manager.get_current_run_scope", return_value=mock_logger):
+        await manager.show(ConfirmDialog(title="Test", message="Ready?"))
+
+    responded = mock_logger.event_log.emit.call_args_list[1].args[0]
+    assert responded.response_type == "answered"
 
 
 @pytest.mark.asyncio()

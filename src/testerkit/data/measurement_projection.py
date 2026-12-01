@@ -670,13 +670,14 @@ IO_TABLE_COLUMNS: tuple[tuple[str, str], ...] = (
     ("value_json", "VARCHAR"),
     ("unit", "VARCHAR"),
     ("uut_pin", "VARCHAR"),
+    ("source_method", "VARCHAR"),
 )
 
 # The IO entry's own typed fields, unaliased, read off the UNNESTed struct
 # alias ``u`` — the tail of `io_table_select`'s SELECT list.
 _IO_TABLE_SELECT = (
     "u.name, u.value_type, u.value_int, u.value_double, u.value_bool, "
-    "u.value_text, u.value_timestamp, u.value_json, u.unit, u.uut_pin"
+    "u.value_text, u.value_timestamp, u.value_json, u.unit, u.uut_pin, u.source_method"
 )
 
 
