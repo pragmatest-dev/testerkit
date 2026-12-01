@@ -3108,20 +3108,21 @@ class SequenceFile(pytest.File):
             for row in ([{}] if p.walks_vectors else p.rows)
         )
         seen: Counter[str] = Counter()
-        # The steps the paths name, and everything those require, run; the rest are skipped.
+        # The steps the paths name (a step inside a call too), and everything those require
+        # (the call's own requirements included), run; the rest are skipped.
         named = {
             p.key
             for p in plan
             if not given
             or (
-                not _call_paths(p)
-                and not isinstance(p.step, PromptStep)
+                not isinstance(p.step, PromptStep)
                 and _step_selected_by_paths(
                     config, given, p.module_file, p.step.test.partition("::")[2]
                 )
             )
         }
         graph = {s.name: step_requires(s) for s in sequence.steps}
+        graph.update({p.key: p.requires for p in plan})
         runs = named | required_steps(graph, named)
         # A call's steps run when the call does, and a call that a step requires runs whole.
         runs |= {p.key for p in plan if any(path in runs for path in _call_paths(p))}
