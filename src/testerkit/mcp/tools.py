@@ -20,14 +20,26 @@ from uuid import UUID
 from pydantic import TypeAdapter, ValidationError
 
 from testerkit.api.config_lists import (
+    get_profile_entry,
+    list_fixtures_response,
     list_instrument_assets_response,
+    list_instruments_response,
     list_parts_response,
+    list_profiles_response,
     list_sequences_response,
     list_stations_response,
 )
+from testerkit.api.responses import (
+    FixtureResponse,
+    InstrumentResponse,
+    PartResponse,
+    SequenceResponse,
+    StationResponse,
+    with_id,
+)
 from testerkit.config_errors import ConfigError
 from testerkit.data.models import ensure_utc
-from testerkit.models.config_problem import ConfigProblem, DefinitionProblemResponse
+from testerkit.models.config_problem import DefinitionProblemResponse
 from testerkit.store import (
     get_fixture,
     get_part,
@@ -35,8 +47,6 @@ from testerkit.store import (
     get_station,
     id_key_error,
     list_stations,
-    scan_catalog_entries,
-    scan_fixtures,
 )
 from testerkit.utils.enum_meta import lookup_enum as _lookup_enum_fn
 from testerkit.utils.enum_meta import render_enum_reference as _render_enum_reference_fn
@@ -277,6 +287,7 @@ ENTITY_TYPES = [
     "fixture",
     "instrument",
     "asset",
+    "profile",
     "run",
 ]
 # Everything except "run" (read-only test results) can be saved.
@@ -300,8 +311,8 @@ def _list_entities(entity_type: str, project: str) -> dict[str, Any]:
     """List entities of a given type.
 
     Config kinds list every definition file found; ``problems`` (always present)
-    names each file that did not load. Stations, parts and instrument assets return
-    the HTTP list route's object (``{"<kind>": [...], "problems": [...]}``); so do sequences.
+    names each file that did not load. Each returns the HTTP list route's object
+    (``{"<kind>": [...], "problems": [...]}``).
     """
     if entity_type not in ENTITY_TYPES:
         return {"error": f"Unknown type '{entity_type}'. Valid: {ENTITY_TYPES}"}
@@ -320,40 +331,11 @@ def _list_entities(entity_type: str, project: str) -> dict[str, Any]:
         return list_sequences_response(root).model_dump(mode="json")
     if entity_type == "asset":
         return list_instrument_assets_response(root).model_dump(mode="json")
-
-    handlers = {
-        "fixture": _list_fixtures,
-        "instrument": _list_catalog_entries,
-    }
-    items, problems = handlers[entity_type](project)
-    return {
-        "type": entity_type,
-        "count": len(items),
-        "items": items,
-        "problems": [p.model_dump(mode="json") for p in problems],
-    }
-
-
-def _list_fixtures(project: str) -> tuple[list[dict[str, Any]], list[ConfigProblem]]:
-    """List all fixture configurations."""
-    scan = scan_fixtures(project_root=get_project_root(project))
-    items = [
-        {
-            "id": f.id,
-            "name": f.name or f.id,
-            "part_id": f.part_id,
-            "point_count": len(f.connections),
-        }
-        for f in scan.items
-    ]
-    return items, scan.problems
-
-
-def _list_catalog_entries(project: str) -> tuple[list[dict[str, Any]], list[ConfigProblem]]:
-    """List available catalog entries (instrument models and capabilities)."""
-    scan = scan_catalog_entries(project_root=get_project_root(project))
-    items = [{"id": e.id, "type": e.type, "name": e.name} for e in scan.items]
-    return items, scan.problems
+    if entity_type == "fixture":
+        return list_fixtures_response(root).model_dump(mode="json")
+    if entity_type == "instrument":
+        return list_instruments_response(root).model_dump(mode="json")
+    return list_profiles_response(root).model_dump(mode="json")
 
 
 def _list_runs(project: str) -> list[dict[str, Any]]:
@@ -387,6 +369,7 @@ def _get_entity(entity_type: str, id: str, project: str) -> dict[str, Any]:
         "fixture": _get_fixture,
         "instrument": _get_catalog_entry,
         "asset": _get_instrument_asset,
+        "profile": _get_profile,
         "run": _get_run,
     }
     try:
@@ -394,8 +377,8 @@ def _get_entity(entity_type: str, id: str, project: str) -> dict[str, Any]:
     except ConfigError as exc:
         return _definition_problem(exc)
 
-    # Pass through errors unwrapped
-    if "error" in result:
+    # Definitions return exactly the HTTP get body (Y173); errors pass through unwrapped.
+    if "error" in result or entity_type != "run":
         return result
 
     return {
@@ -410,7 +393,7 @@ def _get_station(station_id: str, project: str) -> dict[str, Any]:
     station = get_station(station_id, project_root=get_project_root(project))
     if station is None:
         return {"error": f"Station '{station_id}' not found"}
-    return station.model_dump()
+    return with_id(StationResponse, station).model_dump(mode="json")
 
 
 def _get_part(part_id: str, project: str) -> dict[str, Any]:
@@ -420,7 +403,15 @@ def _get_part(part_id: str, project: str) -> dict[str, Any]:
 
     if part is None:
         return {"error": f"Part '{part_id}' not found in parts/"}
-    return part.model_dump()
+    return with_id(PartResponse, part).model_dump(mode="json")
+
+
+def _get_profile(profile_id: str, project: str) -> dict[str, Any]:
+    """Get a profile (the model the HTTP route returns)."""
+    entry = get_profile_entry(profile_id, get_project_root(project))
+    if entry is None:
+        return {"error": f"Profile '{profile_id}' not found"}
+    return entry.model_dump(mode="json")
 
 
 def _get_sequence(sequence_id: str, project: str) -> dict[str, Any]:
@@ -428,7 +419,7 @@ def _get_sequence(sequence_id: str, project: str) -> dict[str, Any]:
     sequence = get_sequence(sequence_id, project_root=get_project_root(project))
     if sequence is None:
         return {"error": f"Sequence '{sequence_id}' not found"}
-    return sequence.model_dump(mode="json")
+    return with_id(SequenceResponse, sequence).model_dump(mode="json")
 
 
 def _get_fixture(fixture_id: str, project: str) -> dict[str, Any]:
@@ -436,7 +427,7 @@ def _get_fixture(fixture_id: str, project: str) -> dict[str, Any]:
     fixture = get_fixture(fixture_id, project_root=get_project_root(project))
     if fixture is None:
         return {"error": f"Fixture '{fixture_id}' not found"}
-    return fixture.model_dump()
+    return with_id(FixtureResponse, fixture).model_dump(mode="json")
 
 
 def _get_catalog_entry(entry_id: str, project: str) -> dict[str, Any]:
@@ -446,7 +437,7 @@ def _get_catalog_entry(entry_id: str, project: str) -> dict[str, Any]:
     result = load_catalog_entry_by_type(entry_id)
     if not result:
         return {"error": f"Instrument definition '{entry_id}' not found"}
-    return result.model_dump()
+    return with_id(InstrumentResponse, result).model_dump(mode="json")
 
 
 def _get_instrument_asset(instrument_id: str, project: str) -> dict[str, Any]:
@@ -456,7 +447,7 @@ def _get_instrument_asset(instrument_id: str, project: str) -> dict[str, Any]:
     result = load_instrument_asset_by_id(instrument_id)
     if not result:
         return {"error": f"Instrument asset '{instrument_id}' not found"}
-    return result.model_dump()
+    return result.model_dump(mode="json")
 
 
 def _get_run(run_id: str, project: str) -> dict[str, Any]:
@@ -531,7 +522,7 @@ def _save_generic_yaml(
     obj = model_class.model_validate({"id": entity_id} | content)
     root = get_project_root(project)
     save_fn(obj, project_root=root)
-    return {"success": True, "path": str(root / dir_name / f"{entity_id}.yaml")}
+    return {"success": True, "id": entity_id, "path": str(root / dir_name / f"{entity_id}.yaml")}
 
 
 def _save_entity(
@@ -569,7 +560,11 @@ def _save_entity(
         )
         root = get_project_root(project)
         save_station(station, project_root=root)
-        res: dict[str, Any] = {"success": True, "path": str(root / "stations" / f"{id}.yaml")}
+        res: dict[str, Any] = {
+            "success": True,
+            "id": id,
+            "path": str(root / "stations" / f"{id}.yaml"),
+        }
         if type_warnings:
             res["warnings"] = type_warnings
         return res

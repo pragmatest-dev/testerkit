@@ -18,7 +18,7 @@ schema crystallises at 1.0.
 
 from __future__ import annotations
 
-from typing import Any, Literal
+from typing import Any, Literal, TypeVar
 
 from pydantic import BaseModel, Field
 
@@ -33,7 +33,13 @@ from testerkit.data.read_models import (
     MeasurementDaySummaryRow,
     StationDayLabel,
 )
+from testerkit.models.catalog import InstrumentDefinition
 from testerkit.models.config_problem import ConfigProblem
+from testerkit.models.part import PartDefinition
+from testerkit.models.project import ProfileEntry
+from testerkit.models.sequence import SequenceConfig
+from testerkit.models.station import StationDefinition
+from testerkit.models.test_config import FixtureDefinition
 
 # ---------------------------------------------------------------------------
 # Runs
@@ -115,6 +121,47 @@ class DialogRespondAck(BaseModel):
 # Parts & Stations
 # ---------------------------------------------------------------------------
 
+# A definition's id is its file name, so the models leave it out of what they
+# write to a file. These API bodies add it back (Y173).
+
+
+class StationResponse(StationDefinition):
+    """``GET /stations/{id}`` — the station with its id."""
+
+    id: str
+
+
+class PartResponse(PartDefinition):
+    """``GET /parts/{id}`` — the part with its id."""
+
+    id: str
+
+
+class SequenceResponse(SequenceConfig):
+    """``GET /sequences/{id}`` — the sequence with its id."""
+
+    id: str
+
+
+class FixtureResponse(FixtureDefinition):
+    """``GET /fixtures/{id}`` — the fixture with its id."""
+
+    id: str
+
+
+class InstrumentResponse(InstrumentDefinition):
+    """``GET /instruments/{id}`` — the instrument definition with its id."""
+
+    id: str
+
+
+_D = TypeVar("_D", bound=BaseModel)
+
+
+def with_id(response_cls: type[_D], definition: BaseModel) -> _D:
+    """The definition as its response model, which carries the id."""
+    return response_cls.model_construct(**dict(definition))
+
 
 class PartsListResponse(BaseModel):
     """``GET /parts`` — part summaries (id + label-only fields)."""
@@ -151,6 +198,29 @@ class SequencesListResponse(BaseModel):
     problems: list[ConfigProblem]
 
 
+class FixtureSummary(BaseModel):
+    """One fixture in ``GET /fixtures``."""
+
+    id: str
+    name: str
+    part_id: str | None = None
+    point_count: int
+
+
+class FixturesListResponse(BaseModel):
+    """``GET /fixtures`` — fixture summaries."""
+
+    fixtures: list[FixtureSummary]
+    problems: list[ConfigProblem]
+
+
+class ProfilesListResponse(BaseModel):
+    """``GET /profiles`` — every profile, inline or in its own file."""
+
+    profiles: list[ProfileEntry]
+    problems: list[ConfigProblem]
+
+
 class StationCapabilitiesResponse(BaseModel):
     """``GET /stations/{station_id}/capabilities`` — what the station provides."""
 
@@ -182,6 +252,21 @@ class InstrumentTypesResponse(BaseModel):
     """``GET /instruments/types`` — distinct catalog instrument types."""
 
     instrument_types: list[str]
+    problems: list[ConfigProblem]
+
+
+class InstrumentSummary(BaseModel):
+    """One instrument definition in ``GET /instruments``."""
+
+    id: str
+    type: str
+    name: str | None = None
+
+
+class InstrumentsListResponse(BaseModel):
+    """``GET /instruments`` — instrument definitions (project and shipped catalog)."""
+
+    instruments: list[InstrumentSummary]
     problems: list[ConfigProblem]
 
 

@@ -9,15 +9,30 @@ from __future__ import annotations
 from pathlib import Path
 
 from testerkit.api.responses import (
+    FixturesListResponse,
+    FixtureSummary,
     InstrumentAssetsResponse,
+    InstrumentsListResponse,
+    InstrumentSummary,
     PartsListResponse,
+    ProfilesListResponse,
     SequencesListResponse,
     SequenceSummary,
     StationsListResponse,
 )
+from testerkit.config_errors import ConfigError
 from testerkit.matching.service import summarize_part
+from testerkit.models.project import ProfileEntry
 from testerkit.models.sequence import SequenceConfig
-from testerkit.store import scan_instrument_assets, scan_parts, scan_sequences, scan_stations
+from testerkit.store import (
+    scan_catalog_entries,
+    scan_fixtures,
+    scan_instrument_assets,
+    scan_parts,
+    scan_profiles,
+    scan_sequences,
+    scan_stations,
+)
 
 
 def sequence_interface(sequence: SequenceConfig) -> str:
@@ -50,6 +65,53 @@ def list_stations_response(project_root: Path | None = None) -> StationsListResp
     return StationsListResponse(
         stations=[{"id": s.id, **s.model_dump()} for s in scan.items], problems=scan.problems
     )
+
+
+def list_fixtures_response(project_root: Path | None = None) -> FixturesListResponse:
+    """Every fixture file: the fixtures that loaded and the files that did not."""
+    scan = scan_fixtures(project_root=project_root)
+    return FixturesListResponse(
+        fixtures=[
+            FixtureSummary(
+                id=f.id, name=f.name or f.id, part_id=f.part_id, point_count=len(f.connections)
+            )
+            for f in scan.items
+        ],
+        problems=scan.problems,
+    )
+
+
+def list_instruments_response(project_root: Path | None = None) -> InstrumentsListResponse:
+    """Every instrument definition, project and shipped, plus the files that did not load."""
+    scan = scan_catalog_entries(project_root=project_root)
+    return InstrumentsListResponse(
+        instruments=[InstrumentSummary(id=e.id, type=e.type, name=e.name) for e in scan.items],
+        problems=scan.problems,
+    )
+
+
+def list_profiles_response(project_root: Path | None = None) -> ProfilesListResponse:
+    """Every profile: the profiles that loaded and the ones that did not."""
+    scan = scan_profiles(project_root=project_root)
+    return ProfilesListResponse(profiles=scan.items, problems=scan.problems)
+
+
+def get_profile_entry(profile_id: str, project_root: Path | None = None) -> ProfileEntry | None:
+    """One profile by id, ``None`` when there is none; a profile that did not load raises."""
+    scan = scan_profiles(project_root=project_root)
+    for entry in scan.items:
+        if entry.id == profile_id:
+            return entry
+    for problem in scan.problems:
+        if problem.id == profile_id:
+            raise ConfigError(
+                problem=problem.problem,
+                file=Path(problem.file),
+                line=problem.line,
+                field=problem.field,
+                fix=problem.fix,
+            )
+    return None
 
 
 def list_instrument_assets_response(project_root: Path | None = None) -> InstrumentAssetsResponse:

@@ -164,7 +164,7 @@ Every route is mounted under the `/api/` prefix. Field shapes for request / resp
 | Method | Path | Response model | Summary |
 |---|---|---|---|
 | `GET` | `/api/parts` | `PartsListResponse` | List every part file: the parts that loaded and the files that did not. |
-| `GET` | `/api/parts/{part_id}` | `PartDefinition` | Get a part specification by ID. |
+| `GET` | `/api/parts/{part_id}` | `PartResponse` | Get a part specification by ID. |
 | `GET` | `/api/parts/{part_id}/requirements` | `PartRequirementsResponse` | Get required capabilities for a part. |
 
 ### Stations
@@ -172,7 +172,7 @@ Every route is mounted under the `/api/` prefix. Field shapes for request / resp
 | Method | Path | Response model | Summary |
 |---|---|---|---|
 | `GET` | `/api/stations` | `StationsListResponse` | List every station file: the stations that loaded and the files that did not. |
-| `GET` | `/api/stations/{station_id}` | `StationDefinition` | Get a station configuration by ID. |
+| `GET` | `/api/stations/{station_id}` | `StationResponse` | Get a station configuration by ID. |
 | `GET` | `/api/stations/{station_id}/capabilities` | `StationCapabilitiesResponse` | Get capabilities provided by a station. |
 
 ### Capability matching
@@ -185,8 +185,9 @@ Every route is mounted under the `/api/` prefix. Field shapes for request / resp
 
 | Method | Path | Response model | Summary |
 |---|---|---|---|
+| `GET` | `/api/instruments` | `InstrumentsListResponse` | List every instrument definition: those that loaded and the files that did not. |
 | `GET` | `/api/instruments/types` | `InstrumentTypesResponse` | List distinct instrument ``type`` values present in the catalog. |
-| `GET` | `/api/instruments/{id}` | `InstrumentDefinition` | Get an instrument definition by type or ID. |
+| `GET` | `/api/instruments/{id}` | `InstrumentResponse` | Get an instrument definition by type or ID. |
 
 ### Metrics
 
@@ -232,7 +233,11 @@ Every route is mounted under the `/api/` prefix. Field shapes for request / resp
 | `GET` | `/api/files/catalog` | `GenericObjectResponse` | List FileStore artifacts from the catalog (MCP-parity with ``testerkit_files``). |
 | `GET` | `/api/files` | — | Serve a FileStore artifact directly by ``file://`` URI. |
 | `GET` | `/api/sequences` | `SequencesListResponse` | List every sequence file: the sequences that loaded and the files that did not. |
-| `GET` | `/api/sequences/{name}` | `SequenceConfig` | Get a sequence by id. |
+| `GET` | `/api/sequences/{name}` | `SequenceResponse` | Get a sequence by id. |
+| `GET` | `/api/fixtures` | `FixturesListResponse` | List every fixture file: the fixtures that loaded and the files that did not. |
+| `GET` | `/api/fixtures/{fixture_id}` | `FixtureResponse` | Get a fixture by id. |
+| `GET` | `/api/profiles` | `ProfilesListResponse` | List every profile: the profiles that loaded and the ones that did not. |
+| `GET` | `/api/profiles/{profile_id}` | `ProfileEntry` | Get a profile by id. |
 | `GET` | `/api/assets` | `InstrumentAssetsResponse` | List instrument asset files (physical devices you own) and those that did not load. |
 | `GET` | `/api/assets/{asset_id}` | `InstrumentAssetFile` | Get an instrument asset by ID. |
 <!-- GENERATED:api-http-routes:end -->

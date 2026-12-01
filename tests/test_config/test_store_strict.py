@@ -566,16 +566,22 @@ def api_client(monkeypatch):
 
 
 class TestHttpAndMcp:
-    def test_get_one_definition_is_200_without_an_id_key(self, api_client, tmp_path, monkeypatch):
+    def test_get_one_definition_is_200_with_its_id_from_the_file_name(
+        self, api_client, tmp_path, monkeypatch
+    ):
         _write(tmp_path, "stations/good.yaml", _STATION.format(id="good"))
         _write(tmp_path, "parts/p1.yaml", _PART.format(id="p1"))
         _write(tmp_path, "instruments/c1.yaml", _CATALOG.format(id="c1"))
         monkeypatch.chdir(tmp_path)
 
-        for url in ("/api/stations/good", "/api/parts/p1", "/api/instruments/c1"):
+        for url, expected in (
+            ("/api/stations/good", "good"),
+            ("/api/parts/p1", "p1"),
+            ("/api/instruments/c1", "c1"),
+        ):
             response = api_client.get(url)
             assert response.status_code == 200, url
-            assert "id" not in response.json()
+            assert response.json()["id"] == expected
 
     def test_list_has_problems_key_always(self, api_client, tmp_path, monkeypatch):
         _write(tmp_path, "stations/good.yaml", _STATION.format(id="good"))

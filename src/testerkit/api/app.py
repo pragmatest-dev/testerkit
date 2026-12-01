@@ -25,8 +25,12 @@ from testerkit import __version__ as _testerkit_version_str
 from testerkit.analysis.measurements_query import IncludeFieldTypeError
 from testerkit.api._mime import sniff_mime
 from testerkit.api.config_lists import (
+    get_profile_entry,
+    list_fixtures_response,
     list_instrument_assets_response,
+    list_instruments_response,
     list_parts_response,
+    list_profiles_response,
     list_sequences_response,
     list_stations_response,
 )
@@ -43,12 +47,16 @@ from testerkit.api.responses import (
     DialogCreateResponse,
     DialogRespondAck,
     DialogsListResponse,
+    FixtureResponse,
+    FixturesListResponse,
     GenericObjectResponse,
     InputSetCellsResponse,
     InputSetDaysResponse,
     InputSetsResponse,
     InputSetValuesResponse,
     InstrumentAssetsResponse,
+    InstrumentResponse,
+    InstrumentsListResponse,
     InstrumentTypesResponse,
     MatchAllResponse,
     MatchSingleResponse,
@@ -56,15 +64,20 @@ from testerkit.api.responses import (
     MeasurementsListResponse,
     MetricsResponse,
     PartRequirementsResponse,
+    PartResponse,
     PartsListResponse,
+    ProfilesListResponse,
     RunLaunchResponse,
     RunsListResponse,
+    SequenceResponse,
     SequencesListResponse,
     StationCapabilitiesResponse,
     StationDayLabelResponse,
+    StationResponse,
     StationsListResponse,
     StepsListResponse,
     StepsTreeResponse,
+    with_id,
 )
 from testerkit.api.schemas import CapabilitySummary, RequirementSummary, RunView, load_run_view
 from testerkit.config_errors import ConfigError
@@ -76,12 +89,9 @@ from testerkit.data.read_models import (
     InputSetValuesRequest,
     MeasurementIdentity,
 )
-from testerkit.models.catalog import InstrumentDefinition
 from testerkit.models.config_problem import DefinitionProblemResponse
 from testerkit.models.instrument_asset import InstrumentAssetFile
-from testerkit.models.part import PartDefinition
-from testerkit.models.sequence import SequenceConfig
-from testerkit.models.station import StationDefinition
+from testerkit.models.project import ProfileEntry
 
 # Chunk size for streaming a file artifact body out of the blob backend —
 # big enough to amortize per-read overhead, small enough to bound memory.
@@ -779,7 +789,7 @@ def create_api_router() -> APIRouter:
         """List every part file: the parts that loaded and the files that did not."""
         return list_parts_response()
 
-    @router.get("/parts/{part_id}", response_model=PartDefinition)
+    @router.get("/parts/{part_id}", response_model=PartResponse)
     def get_part(part_id: str):
         """Get a part specification by ID."""
         from testerkit.store import get_part as store_get_part
@@ -787,7 +797,7 @@ def create_api_router() -> APIRouter:
         part = store_get_part(part_id)
         if not part:
             raise HTTPException(status_code=404, detail=f"Part '{part_id}' not found")
-        return part
+        return with_id(PartResponse, part)
 
     @router.get(
         "/parts/{part_id}/requirements",
@@ -819,7 +829,7 @@ def create_api_router() -> APIRouter:
         """List every sequence file: the sequences that loaded and the files that did not."""
         return list_sequences_response()
 
-    @router.get("/sequences/{name}", response_model=SequenceConfig)
+    @router.get("/sequences/{name}", response_model=SequenceResponse)
     def get_sequence(name: str):
         """Get a sequence by id."""
         from testerkit.store import get_sequence as store_get_sequence
@@ -827,14 +837,42 @@ def create_api_router() -> APIRouter:
         sequence = store_get_sequence(name)
         if not sequence:
             raise HTTPException(status_code=404, detail=f"Sequence '{name}' not found")
-        return sequence
+        return with_id(SequenceResponse, sequence)
+
+    @router.get("/fixtures", response_model=FixturesListResponse)
+    def list_all_fixtures():
+        """List every fixture file: the fixtures that loaded and the files that did not."""
+        return list_fixtures_response()
+
+    @router.get("/fixtures/{fixture_id}", response_model=FixtureResponse)
+    def get_fixture(fixture_id: str):
+        """Get a fixture by id."""
+        from testerkit.store import get_fixture as store_get_fixture
+
+        fixture = store_get_fixture(fixture_id)
+        if not fixture:
+            raise HTTPException(status_code=404, detail=f"Fixture '{fixture_id}' not found")
+        return with_id(FixtureResponse, fixture)
+
+    @router.get("/profiles", response_model=ProfilesListResponse)
+    def list_all_profiles():
+        """List every profile: the profiles that loaded and the ones that did not."""
+        return list_profiles_response()
+
+    @router.get("/profiles/{profile_id}", response_model=ProfileEntry)
+    def get_profile(profile_id: str):
+        """Get a profile by id."""
+        entry = get_profile_entry(profile_id)
+        if not entry:
+            raise HTTPException(status_code=404, detail=f"Profile '{profile_id}' not found")
+        return entry
 
     @router.get("/stations", response_model=StationsListResponse)
     def list_all_stations():
         """List every station file: the stations that loaded and the files that did not."""
         return list_stations_response()
 
-    @router.get("/stations/{station_id}", response_model=StationDefinition)
+    @router.get("/stations/{station_id}", response_model=StationResponse)
     def get_station(station_id: str):
         """Get a station configuration by ID."""
         from testerkit.store import get_station as store_get_station
@@ -842,7 +880,7 @@ def create_api_router() -> APIRouter:
         config = store_get_station(station_id)
         if not config:
             raise HTTPException(status_code=404, detail=f"Station '{station_id}' not found")
-        return config
+        return with_id(StationResponse, config)
 
     @router.get(
         "/stations/{station_id}/capabilities",
@@ -912,6 +950,11 @@ def create_api_router() -> APIRouter:
     # Instruments & Catalog
     # -------------------------------------------------------------------------
 
+    @router.get("/instruments", response_model=InstrumentsListResponse)
+    def list_instruments():
+        """List every instrument definition: those that loaded and the files that did not."""
+        return list_instruments_response()
+
     @router.get("/instruments/types", response_model=InstrumentTypesResponse)
     def list_instrument_types():
         """List distinct instrument ``type`` values present in the catalog."""
@@ -921,7 +964,7 @@ def create_api_router() -> APIRouter:
         types = {entry.type for entry in scan.items if entry.type}
         return {"instrument_types": sorted(types), "problems": scan.problems}
 
-    @router.get("/instruments/{id}", response_model=InstrumentDefinition)
+    @router.get("/instruments/{id}", response_model=InstrumentResponse)
     def get_catalog_entry(id: str):
         """Get an instrument definition by type or ID."""
         from testerkit.store import get_catalog_entry as store_get_catalog_entry
@@ -929,7 +972,7 @@ def create_api_router() -> APIRouter:
         result = store_get_catalog_entry(id)
         if not result:
             raise HTTPException(status_code=404, detail=f"Instrument definition '{id}' not found")
-        return result
+        return with_id(InstrumentResponse, result)
 
     @router.get("/assets", response_model=InstrumentAssetsResponse)
     def list_instrument_assets():

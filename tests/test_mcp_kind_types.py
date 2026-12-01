@@ -55,7 +55,7 @@ def test_list_and_get_use_the_kind_names(tmp_path, monkeypatch):
     assets = mcp_tools.testerkit_tool(action="list", type="asset", project=str(tmp_path))
     got = mcp_tools.testerkit_tool(action="get", type="asset", id="a1", project=str(tmp_path))
 
-    assert "d1" in [i["id"] for i in instruments["items"]]
+    assert "d1" in [i["id"] for i in instruments["instruments"]]
     assert [a["id"] for a in assets["assets"]] == ["a1"]
     assert got["id"] == "a1"
 

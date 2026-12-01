@@ -1289,6 +1289,98 @@ Request body for saving an entity via the unified save endpoint.
 |---|---|---|
 | `status` | `Literal['ok']` | *required* |
 
+#### `StationResponse` {#model-stationresponse}
+
+``GET /stations/{id}`` — the station with its id.
+
+| Field | Type | Default |
+|---|---|---|
+| `id` | `str` | *required* |
+| `name` | `str \| None` | `None` |
+| `base` | `str \| None` | `None` |
+| `hostname` | `str \| None` | `None` |
+| `location` | `str \| None` | `None` |
+| `timezone` | `str \| None` | `None` |
+| `description` | `str \| None` | `None` |
+| `instruments` | `dict[str, StationInstrumentConfig]` | `{}` |
+
+#### `PartResponse` {#model-partresponse}
+
+``GET /parts/{id}`` — the part with its id.
+
+| Field | Type | Default |
+|---|---|---|
+| `id` | `str` | *required* |
+| `name` | `str \| None` | `None` |
+| `part_number` | `str \| None` | `None` |
+| `base` | `str \| None` | `None` |
+| `description` | `str \| None` | `None` |
+| `revision` | `str \| None` | `None` |
+| `datasheet` | `str \| None` | `None` |
+| `schematic` | `str \| None` | `None` |
+| `driver` | `str \| None` | `None` |
+| `pins` | `dict[str, Pin]` | `{}` |
+| `signal_groups` | `dict[str, SignalGroup]` | `{}` |
+| `characteristics` | `dict[str, PartCharacteristic]` | `{}` |
+
+#### `SequenceResponse` {#model-sequenceresponse}
+
+``GET /sequences/{id}`` — the sequence with its id.
+
+| Field | Type | Default |
+|---|---|---|
+| `id` | `str` | *required* |
+| `description` | `str \| None` | `None` |
+| `roles` | `list[str]` | `[]` |
+| `params` | `dict[str, Any]` | `{}` |
+| `sweeps` | `list[SequenceSweepEntry]` | `[]` |
+| `limits` | `dict[str, SequenceLimit \| None]` | `{}` |
+| `retry` | `RetryConfig \| None` | `None` |
+| `prompts` | `dict[str, PromptConfig \| None]` | `{}` |
+| `mocks` | `list[MockEntry]` | `[]` |
+| `marks` | `list[dict[str, Any]]` | `[]` |
+| `auto_answers` | `dict[str, Any]` | `{}` |
+| `on_fail` | `Literal['continue', 'stop'] \| None` | `None` |
+| `steps` | `list[SequenceStep \| CallStep \| PromptStep]` | `[]` |
+
+#### `FixtureResponse` {#model-fixtureresponse}
+
+``GET /fixtures/{id}`` — the fixture with its id.
+
+| Field | Type | Default |
+|---|---|---|
+| `id` | `str` | *required* |
+| `name` | `str \| None` | `None` |
+| `part_id` | `str \| None` | `None` |
+| `part_family` | `str \| None` | `None` |
+| `part_revision` | `str \| None` | `None` |
+| `stations` | `list[str] \| None` | `None` |
+| `uut_resource` | `str \| None` | `None` |
+| `connections` | `dict[str, FixtureConnection]` | `{}` |
+| `sites` | `list[FixtureSite]` | `[]` |
+| `description` | `str \| None` | `None` |
+
+#### `InstrumentResponse` {#model-instrumentresponse}
+
+``GET /instruments/{id}`` — the instrument definition with its id.
+
+| Field | Type | Default |
+|---|---|---|
+| `id` | `str` | *required* |
+| `manufacturer` | `str` | *required* |
+| `model` | `str` | *required* |
+| `name` | `str \| None` | `None` |
+| `description` | `str \| None` | `None` |
+| `type` | `str` | *required* |
+| `base` | `str \| None` | `None` |
+| `scaffold` | `bool` | `False` |
+| `driver` | `str \| None` | `None` |
+| `interfaces` | `list[str]` | `[]` |
+| `form_factor` | `str \| None` | `None` |
+| `channels` | `dict[str, ChannelTopology]` | `{}` |
+| `attributes` | `dict[str, Attribute]` | `{}` |
+| `capabilities` | `list[InstrumentCapability]` | `[]` |
+
 #### `PartsListResponse` {#model-partslistresponse}
 
 ``GET /parts`` — part summaries (id + label-only fields).
@@ -1334,6 +1426,35 @@ One sequence in ``GET /sequences``: its id and interface, e.g. ``buck(temp=25, v
 | `sequences` | `list[SequenceSummary]` | *required* |
 | `problems` | `list[ConfigProblem]` | *required* |
 
+#### `FixtureSummary` {#model-fixturesummary}
+
+One fixture in ``GET /fixtures``.
+
+| Field | Type | Default |
+|---|---|---|
+| `id` | `str` | *required* |
+| `name` | `str` | *required* |
+| `part_id` | `str \| None` | `None` |
+| `point_count` | `int` | *required* |
+
+#### `FixturesListResponse` {#model-fixtureslistresponse}
+
+``GET /fixtures`` — fixture summaries.
+
+| Field | Type | Default |
+|---|---|---|
+| `fixtures` | `list[FixtureSummary]` | *required* |
+| `problems` | `list[ConfigProblem]` | *required* |
+
+#### `ProfilesListResponse` {#model-profileslistresponse}
+
+``GET /profiles`` — every profile, inline or in its own file.
+
+| Field | Type | Default |
+|---|---|---|
+| `profiles` | `list[ProfileEntry]` | *required* |
+| `problems` | `list[ConfigProblem]` | *required* |
+
 #### `StationCapabilitiesResponse` {#model-stationcapabilitiesresponse}
 
 ``GET /stations/{station_id}/capabilities`` — what the station provides.
@@ -1369,6 +1490,25 @@ One sequence in ``GET /sequences``: its id and interface, e.g. ``buck(temp=25, v
 | Field | Type | Default |
 |---|---|---|
 | `instrument_types` | `list[str]` | *required* |
+| `problems` | `list[ConfigProblem]` | *required* |
+
+#### `InstrumentSummary` {#model-instrumentsummary}
+
+One instrument definition in ``GET /instruments``.
+
+| Field | Type | Default |
+|---|---|---|
+| `id` | `str` | *required* |
+| `type` | `str` | *required* |
+| `name` | `str \| None` | `None` |
+
+#### `InstrumentsListResponse` {#model-instrumentslistresponse}
+
+``GET /instruments`` — instrument definitions (project and shipped catalog).
+
+| Field | Type | Default |
+|---|---|---|
+| `instruments` | `list[InstrumentSummary]` | *required* |
 | `problems` | `list[ConfigProblem]` | *required* |
 
 #### `InstrumentAssetsResponse` {#model-instrumentassetsresponse}

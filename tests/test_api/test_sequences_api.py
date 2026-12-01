@@ -108,7 +108,7 @@ def test_cli_mcp_and_http_agree_including_a_step_description(
     mcp_one = mcp_tools.testerkit_tool(
         action="get", type="sequence", id="buck", project=str(project)
     )
-    assert mcp_one["data"] == http_one
+    assert mcp_one == http_one
     assert http_one["steps"][0]["description"] == "Output rail at nominal input"
 
     shown = CliRunner().invoke(main, ["sequence", "show", "buck"]).output
