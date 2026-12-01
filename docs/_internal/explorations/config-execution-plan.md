@@ -2671,9 +2671,10 @@ select nothing.
 - **L3c-8:** the reservation is attributed through the event fields that exist (`step_index`, `step_retry`); no new field.
 - **L3c-9:** a step's `roles:` target is checked against the sequence's declared roles only when the sequence declares `roles:`; otherwise it is checked against the station's role names (names match, the simple path).
 
-#### L3c-1 · `step_message` — one nullable field on step and vector rows — sonnet
+#### L3c-1 · A message on run, step and vector rows — sonnet
 - **Goal:** Y147 (amends Y138's "no new column"), Y175 (the field on all three
-  end events); design §8.2.
+  end events), Y176 (any stated reason on any outcome; the run row too;
+  names); design §8.2.
 - **Files:** every place that enumerates the step columns (find them with
   `timeout 300 grep -rln "step_target" src`): `src/testerkit/data/schemas.py`
   (`RUN_ROW_SCHEMA`), `src/testerkit/data/backends/_row_helpers.py`
@@ -2685,45 +2686,53 @@ select nothing.
   `src/testerkit/data/measurement_projection.py`,
   `src/testerkit/data/read_models.py`, `src/testerkit/analysis/steps_query.py`
   (`StepsQuery`), `src/testerkit/ontology/testerkit.yaml`;
-  `src/testerkit/data/events.py` (`StepEnded`, `VectorEnded`);
+  `src/testerkit/data/events.py` (`StepEnded`, `VectorEnded`, `RunEnded`);
   `src/testerkit/data/models.py` (`error_message` on the step and vector
   models), `src/testerkit/execution/run_scope.py`, `src/testerkit/execution/harness.py`,
   `src/testerkit/client.py` (today's `error_message` writers),
   `src/testerkit/pytest_plugin/hooks.py` (skip reasons), `tests/test_data/`,
   `tests/test_execution/test_step_message.py` (create).
 - **Steps:**
-  1. Add one nullable string field `step_message` to step rows and vector
-     rows: why the record ended as it did. Empty for PASSED and FAILED.
+  1. Add one nullable string column per level, named like the outcome
+     columns: `step_message` on step rows, `vector_message` on vector rows,
+     `run_message` on the run row (Y176). A record's message is why it ended
+     as it did, and any explicitly stated reason is kept on ANY outcome. None
+     is synthesized for a failure judged by limits; a record with no stated
+     reason has none.
   2. Fill it with: the skip reason (narrowed away — Y138's text "not selected
-     (narrowed by <what>)" — unmet `requires:`, profile `skip: true`,
-     `pytest.skip` text); the error text (exception type + message, never the
-     traceback); the termination cause (operator Stop / cancel).
+     (narrowed by <what>)" — unmet `requires:`, `pytest.skip` text); the
+     explicit text of `fail("…")` on a step or vector and an AssertionError's
+     text; the error text, `ExcType: message` (never the traceback); the
+     termination cause (a prompt cancel carries its own text); on the run row,
+     only when the run ends abnormally (operator Stop, Ctrl-C, a crash outside
+     any step). Setup-phase skips (profile `skip: true`, `skipif`) have no
+     step row until L3c-3 and are not built here.
   3. The in-memory `error_message` on the step and vector models carries the
-     value; rename it to `step_message` on those two models and in the
-     harness and the client (settled here; `SiteCompleted.error_message` and
-     the site runner's own `error_message` are site fields and stay).
+     value; rename it to `message` on those two models (like `outcome`) and in
+     the harness and the client (settled here; `SiteCompleted.error_message`
+     and the site runner's own `error_message` are site fields and stay).
   4. Carry it from the producer to the row on every path that writes error
      text today (pytest plugin, `TestHarness`, results client). `StepEnded`,
      `VectorEnded` and `RunEnded` have no text field today, so the carrier is
-     one nullable `step_message` field added to each of those three end
-     events (owner-approved, Y175), additive inside the 0.2 stamp (no other
-     event field); the accumulator folds it, one route, no second store.
-     `RunEnded` carries the run's own message; the run row's column for it is
-     not named by Y147 or Y175, so build the event field only and report
-     (see the STOP).
+     one nullable `message` field added to each of those three end events
+     (owner-approved, Y175, Y176; named like `outcome`), additive inside the
+     0.2 stamp (no other event field); the accumulator folds it into
+     `step_message` / `vector_message` / `run_message`, one route, no second
+     store.
   5. Regenerate the reference docs (rule 14).
 - **Do not:** add a separate skip-reason or error column; store a traceback;
   add a description column (Y110, Y142); fill the message of not-started rows
-  here (L3c-3).
+  here (L3c-3); synthesize a message for a limit failure.
 - **Run:** `timeout 300 uv run pytest tests/test_execution/test_step_message.py tests/test_data tests/test_steps_query -q`
-- **Done when:** a skipped step, an errored step and an operator-stopped step
-  each show their text at rest and in `StepsQuery`; PASSED and FAILED rows have
-  none; the grep for the old `error_message` writers shows one route.
-- **Server pair:** S-2 (new column and the three event fields) — §17.
+- **Done when:** a skipped step, an errored step, an operator-stopped step, a
+  step ended by `fail("why")` and an assertion failure each show their text at
+  rest and in `StepsQuery`; a limit failure and a PASSED row have none; an
+  abnormally ended run has `run_message`, a normal run has none; the grep for
+  the old `error_message` writers shows one route.
+- **Server pair:** S-2 (three new columns and the three event fields) — §17.
 - **STOP if:** carrying the text needs any event change other than the one
-  additive nullable `step_message` on `StepEnded`, `VectorEnded` and `RunEnded`
-  inside the 0.2 stamp (D-6; Y174 (28c); Y175); or the run row needs a message
-  column (not named by Y147 / Y175: report, do not add).
+  additive nullable `message` on `StepEnded`, `VectorEnded` and `RunEnded`
+  inside the 0.2 stamp (D-6; Y174 (28c); Y175, Y176).
 
 #### L3c-2 · Plan entries stored pre-expansion; `step_type` and `vector_outer_index` in the plan — sonnet
 - **Goal:** Y148 (first part), Y149 (6c).
@@ -4435,7 +4444,7 @@ are owner-approved cloud operations outside this plan.
 |---|---|---|---|
 | S-0 | every card whose pair says S-0 (L3c: L3c-10, -11, -12 (new `DialogResponded.response_type` value), -17, -18 (`StationDefinition.name` optional), -19, -20, -22) | — | Run the server's targeted suite against the staged testerkit tree (what the hook runs). No change expected; a failure is a STOP on the testerkit card. First use: record the server suite's chunk list and timings. |
 | S-1 | N-1 … N-4 | `testerkit_server/config_scan.py`, `tests/` for it | The scan reads project `instruments/` through `find_catalog_dirs` and still skips the bundled root; definitions carry no `id` key in their dump (use the returned id); kind names `instrument` / `asset`. |
-| S-2 | D-1 … D-4, D-6, D-7, L3c-1 … L3c-4 | `testerkit_server/runs_backend.py`, `firestore_serving.py`, `firestore_store.py`, `firestore_indexes.py`, `metric_views.py`, `metrics_views_parity.py`, `query_service.py`, `menus_serving.py`, `bq_loader.py`, `bq_schema.py`, `saas_app.py`, `app.py`, `run_ingest.py`, `steps_backend.py`, `measurements_backend.py`, `facts_derive.py`, `test_scan.py`; `web/lib/server-data.ts`, `web/lib/run-detail-map.ts`, `web/lib/demo-data.ts`, `web/lib/live/live-rows.ts`, `web/lib/live/live-list.ts`, `web/app/runs/`, `web/app/page.tsx`, `web/app/measurements/`, `web/app/tests/`, `web/components/`; `tests/` | Apply the phase-D rename table wherever the server names a column or field itself (most shapes are imported and follow). First/latest key = `(uut_part_number, uut_serial_number, test_phase, sequence_id)`. Old-epoch objects are refused the same way the local store refuses them. `test_scan.py` keeps `step_path` as the join. L3c additions (the server restates none of these; it imports them): nullable `step_message` on step and vector rows and on `StepEnded` / `VectorEnded` / `RunEnded` (L3c-1); `source_method` on the at-rest input / output entry struct (L3c-12, Y175); the widened `StepsDiscovered` item shape with `step_type`, `vector_outer_index`, vector definitions and `vector_count_planned` (L3c-2); derived not-started and skipped step and vector rows (L3c-3); run row `inputs` / `outputs` now filled, carried on `RunEnded` (which gains `inputs` / `outputs`), and the parquet file-level `custom_metadata` copy gone (L3c-4). |
+| S-2 | D-1 … D-4, D-6, D-7, L3c-1 … L3c-4 | `testerkit_server/runs_backend.py`, `firestore_serving.py`, `firestore_store.py`, `firestore_indexes.py`, `metric_views.py`, `metrics_views_parity.py`, `query_service.py`, `menus_serving.py`, `bq_loader.py`, `bq_schema.py`, `saas_app.py`, `app.py`, `run_ingest.py`, `steps_backend.py`, `measurements_backend.py`, `facts_derive.py`, `test_scan.py`; `web/lib/server-data.ts`, `web/lib/run-detail-map.ts`, `web/lib/demo-data.ts`, `web/lib/live/live-rows.ts`, `web/lib/live/live-list.ts`, `web/app/runs/`, `web/app/page.tsx`, `web/app/measurements/`, `web/app/tests/`, `web/components/`; `tests/` | Apply the phase-D rename table wherever the server names a column or field itself (most shapes are imported and follow). First/latest key = `(uut_part_number, uut_serial_number, test_phase, sequence_id)`. Old-epoch objects are refused the same way the local store refuses them. `test_scan.py` keeps `step_path` as the join. L3c additions (the server restates none of these; it imports them): nullable `step_message` / `vector_message` / `run_message` on step, vector and run rows and a nullable `message` on `StepEnded` / `VectorEnded` / `RunEnded` (L3c-1, Y176); `source_method` on the at-rest input / output entry struct (L3c-12, Y175); the widened `StepsDiscovered` item shape with `step_type`, `vector_outer_index`, vector definitions and `vector_count_planned` (L3c-2); derived not-started and skipped step and vector rows (L3c-3); run row `inputs` / `outputs` now filled, carried on `RunEnded` (which gains `inputs` / `outputs`), and the parquet file-level `custom_metadata` copy gone (L3c-4). |
 | S-3 | D-5 | `testerkit_server/channels_backend.py`, `channels_firestore.py`, `live_channels.py`, `channels_display.py`; the files-table modules `testerkit_server/files_backend.py` (lines 63, 104), `files_firestore.py` (lines 30, 323, 364), `live_files.py` (lines 20, 131), `object_ingest.py` (lines 160–235); `web/lib/live/live-channels.ts`, `web/lib/live/live-files.ts`, `web/app/channels/` | Channel column `resource` → `instrument_resource_name`; the files table's `resource` column → `instrument_resource_name` too (Y134 (2)), and the files store follows `FILES` `"0.2"` (D-6). |
 | S-4 | L7-1, L9-1 | `testerkit_server/config_scan.py`, `config_cache_firestore.py`, `saas_app.py` (`/config/*`); `web/app/profiles/`, `web/app/instruments/`, `web/app/fixtures/`, `web/components/ConfigDetailTabs.tsx` | Config pages read the new shapes: profiles (flat keys, `sequence`, `steps` by path), instrument definitions, fixtures; add sequences to the scan only if the existing config model has a kind for them — otherwise STOP and report. |
 | S-5 | L9-2 | `web/app/runs/`, `web/app/runs/[runId]/page.tsx`, `web/lib/server-data.ts` | Show `sequence_id`, `profile_id`, `*_definition` + `*_serial_number`, `uut_identity_source`, `step_type`; group first/latest by sequence. |
@@ -4510,7 +4519,7 @@ the owner before anything else.
 | L2 | `expand.py` untouched; no pint; band checks error rather than warn; G-6 differences approved. |
 | L3a | The proven route only; no generated modules; no by-name value flow; `marks:` absent from examples, `init`, tutorial and skills. |
 | L3b | One default `on_fail` for every step type; stand-ins are judged; no nominal fallback. |
-| L3c | Every card builds only its Y147–Y175 rows; no new event type, column or key beyond `step_message` (row columns, plus the one nullable field of the same name on `StepEnded` / `VectorEnded` / `RunEnded`), `RunEnded.inputs` / `outputs` (Y175), `source_method` on the at-rest input / output entry, the plan-entry fields of Y148 / Y149 and the new `auto_answered` value of `DialogResponded.response_type`; run-level values travel on `RunEnded`; call steps carry only `params`, `sweeps`, `name`, `description`, `on_fail`, `requires`, `roles`; no `run_context` / `RunContext` / parquet file-level `custom_metadata` copy left; Y90's wrong-station error still fires; an automatic answer is visible at rest as `source_method: stand_in` (Y175). |
+| L3c | Every card builds only its Y147–Y175 rows; no new event type, column or key beyond `step_message` / `vector_message` / `run_message` (row columns, plus the one nullable `message` field on `StepEnded` / `VectorEnded` / `RunEnded`), `RunEnded.inputs` / `outputs` (Y175), `source_method` on the at-rest input / output entry, the plan-entry fields of Y148 / Y149 and the new `auto_answered` value of `DialogResponded.response_type`; run-level values travel on `RunEnded`; call steps carry only `params`, `sweeps`, `name`, `description`, `on_fail`, `requires`, `roles`; no `run_context` / `RunContext` / parquet file-level `custom_metadata` copy left; Y90's wrong-station error still fires; an automatic answer is visible at rest as `source_method: stand_in` (Y175). |
 | L4 | No `requires_fixture` key; no auto-pick among several fitting fixtures; a fixture is needed only when a test uses `pins`, `fixture_manager` or `testerkit_connections` (Y139) and example 05 still runs with no fixture; switch keys use the resource name, never the role. |
 | L5 | Identity mismatch stops in `development` too; manufacturer never compared; no uncertainty logic. |
 | L6 | No role-name join anywhere; assets optional; `init` writes none; `station setup` writes no wrapper keys. |
