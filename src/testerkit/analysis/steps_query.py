@@ -84,6 +84,8 @@ _STEP_IO_JOINS = _step_io_join("inputs_agg", "inputs") + _step_io_join("outputs_
 # absent → live run) and a non-empty MAP when it hits (a GROUP BY over ≥1 input
 # row always yields ≥1 entry), so COALESCE picks finalized-when-present, else
 # the view's inflight map.
+# A finalized record has ended, or was recorded as skipped from the plan (a verdict, no times).
+_FINALIZED_CLAUSE = "AND (s.ended_at IS NOT NULL OR s.outcome = 'skipped')"
 _STEP_IO_SELECT = (
     "s.* EXCLUDE (inputs_map, outputs_map), "
     "COALESCE(inputs_agg.io_map, s.inputs_map) AS inputs_map, "
@@ -241,7 +243,7 @@ class StepsQuery:
                 ``True`` to surface in-flight steps.
         """
         prefix = run_id[:8] if len(run_id) >= 8 else run_id
-        ended_clause = "" if include_incomplete else "AND s.ended_at IS NOT NULL"
+        ended_clause = "" if include_incomplete else _FINALIZED_CLAUSE
         return self._rows_from(f"""
             SELECT {_STEP_IO_SELECT}
             FROM steps AS s
@@ -268,7 +270,7 @@ class StepsQuery:
         Ordered so each step's vectors read in execution order.
         """
         prefix = run_id[:8] if len(run_id) >= 8 else run_id
-        ended_clause = "" if include_incomplete else "AND s.ended_at IS NOT NULL"
+        ended_clause = "" if include_incomplete else _FINALIZED_CLAUSE
         return self._rows_from(f"""
             SELECT {_STEP_IO_SELECT}
             FROM vectors AS s
@@ -376,7 +378,7 @@ class StepsQuery:
         Default excludes in-flight rows; pass ``include_incomplete=True``
         for the live timeline view.
         """
-        ended_clause = "" if include_incomplete else "AND s.ended_at IS NOT NULL"
+        ended_clause = "" if include_incomplete else _FINALIZED_CLAUSE
         return self._rows_from(f"""
             SELECT {_STEP_IO_SELECT}
             FROM steps AS s

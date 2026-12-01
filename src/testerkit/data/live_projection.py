@@ -121,6 +121,9 @@ class PartitionedAccumulator(EventAccumulator):
         super().on_event(event)
         if isinstance(event, (RunStarted, RunEnded)):
             self._dirty_run = True
+            if isinstance(event, RunEnded):
+                # A never-ran record says why once the run has ended.
+                self._dirty_ghosts = True
         elif isinstance(event, StepsDiscovered):
             self._dirty_ghosts = True
             self._dirty_parts.update((p, None) for p in self._known_paths)
@@ -241,6 +244,7 @@ class PartitionedAccumulator(EventAccumulator):
             sub.on_event(event)
         executed = len(sub._build_step_results_from_events())
         sub._collected_items = self._collected_items
+        sub._run_ended = self._run_ended
         return sub._build_step_results_from_events()[executed:]
 
 

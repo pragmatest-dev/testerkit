@@ -23,6 +23,7 @@ from testerkit.data.backends._row_helpers import (
     RunParquetRow,
     _append_not_started,
     _to_datetime,
+    planned_vector_placeholders,
     run_context_from_run_started,
     step_entry_dict,
     vector_entry_dict,
@@ -775,6 +776,20 @@ class EventAccumulator:
                     instrument_records=v_instruments,
                 )
             )
+        if self._collected_items:
+            step_index_of: dict[tuple[str, int | None], int] = {}
+            for step in self._build_step_results_from_events():
+                step_index_of.setdefault(
+                    (step["step_path"], step.get("vector_outer_index")), step["index"]
+                )
+            entries.extend(
+                planned_vector_placeholders(
+                    self._collected_items,
+                    {(k[0], k[1], k[2]) for k in keys},
+                    step_index_of,
+                    self._not_started_message(),
+                )
+            )
         return entries
 
     def _build_row(self, event: Any) -> dict[str, Any]:
@@ -961,8 +976,16 @@ class EventAccumulator:
             # vkey = (step_path, vector_outer_index, vector_index, retry)
             executed_passes.add((vkey[0], vkey[1]))
 
-        _append_not_started(manifest, self._collected_items, executed_passes)
+        _append_not_started(
+            manifest, self._collected_items, executed_passes, self._not_started_message()
+        )
         return manifest
+
+    def _not_started_message(self) -> str | None:
+        """Why a planned record never started: the run's own end message; ``None`` while open."""
+        if self._run_ended is None:
+            return None
+        return f"not started: {self.run_message or 'the run ended before it started'}"
 
     def _build_step_entry(
         self,

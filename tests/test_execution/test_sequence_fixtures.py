@@ -75,9 +75,8 @@ def test_k_matches_the_step_name_not_the_test_file_or_its_folder(
 ) -> None:
     """The module and folder nodes add no ``-k`` names: narrowing reads as before."""
     write_project(pytester, SEQUENCE)
-    result = pytester.runpytest_subprocess("--sequence", "buck", "-k", "tests or test_rail", "-rs")
-    result.assert_outcomes(skipped=1)
-    result.stdout.fnmatch_lines(["*not selected (narrowed by -k tests or test_rail)*"])
+    result = pytester.runpytest_subprocess("--sequence", "buck", "-k", "tests or test_rail")
+    result.assert_outcomes(deselected=1)
 
 
 def test_module_scope_fixture_is_shared_by_steps_of_one_module(

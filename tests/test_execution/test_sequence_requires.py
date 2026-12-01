@@ -143,7 +143,7 @@ class TestPullingRequirementsIn:
     def test_k_runs_what_the_step_requires_transitively(self, pytester: pytest.Pytester) -> None:
         write_chain(pytester)
         result, _, rows = run_sequence(pytester, "--sequence", "buck", "-k", "report", want=4)
-        result.assert_outcomes(passed=3, skipped=1)
+        result.assert_outcomes(passed=3)
         assert [(r.step_name, r.outcome) for r in rows] == [
             ("setup_dut", "passed"),
             ("measure", "passed"),
@@ -167,7 +167,7 @@ steps:
         result, _, rows = run_sequence(
             pytester, "--sequence", "buck", "tests/test_rail.py::test_slow", want=3
         )
-        result.assert_outcomes(passed=2, skipped=1)
+        result.assert_outcomes(passed=2)
         assert {r.step_name: r.outcome for r in rows} == {
             "rail_a": "passed",
             "rail_b": "skipped",
@@ -187,7 +187,7 @@ steps:
 """,
         )
         result, _, rows = run_sequence(pytester, "--sequence", "buck", "-m", "slow", want=3)
-        result.assert_outcomes(passed=2, skipped=1)
+        result.assert_outcomes(passed=2)
         assert {r.step_name: r.outcome for r in rows} == {
             "rail_a": "passed",
             "rail_b": "skipped",
@@ -202,7 +202,7 @@ steps:
         result, _, rows = run_sequence(
             pytester, "--sequence", "buck", "tests/test_rail.py", "-k", "measure", want=4
         )
-        result.assert_outcomes(passed=2, skipped=2)
+        result.assert_outcomes(passed=2)
         assert {r.step_name: r.outcome for r in rows} == {
             "setup_dut": "passed",
             "measure": "passed",
@@ -217,7 +217,7 @@ class TestSkippedBeforeAnyFixture:
     ) -> None:
         write_chain(pytester)
         result, _, rows = run_sequence(pytester, "--sequence", "buck", "-k", "unrelated", want=4)
-        result.assert_outcomes(passed=1, skipped=3)
+        result.assert_outcomes(passed=1)
         assert powered(pytester) == ["unrelated"]
         assert {r.step_name: r.outcome for r in rows} == {
             "setup_dut": "skipped",
@@ -241,7 +241,7 @@ steps:
         result, _, rows = run_sequence(
             pytester, "--sequence", "buck", "tests/test_rail.py::test_slow", want=2
         )
-        result.assert_outcomes(passed=1, skipped=1)
+        result.assert_outcomes(passed=1)
         assert powered(pytester) == ["slow"]
         assert {r.step_name: r.outcome for r in rows} == {"rail_a": "skipped", "slow": "passed"}
 

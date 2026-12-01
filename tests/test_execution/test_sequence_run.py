@@ -329,7 +329,7 @@ steps:
 """,
     )
     result, _, rows = run_sequence(pytester, "--sequence", "buck", "-m", "slow", want=2)
-    result.assert_outcomes(passed=1, skipped=1)
+    result.assert_outcomes(passed=1, deselected=1)
     assert {r.step_name: r.outcome for r in rows} == {"quick": "skipped", "long_one": "passed"}
 
 

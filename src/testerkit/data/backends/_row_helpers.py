@@ -1163,8 +1163,12 @@ def _append_not_started(
     manifest: list[dict[str, Any]],
     collected_items: list[dict[str, JsonValue]],
     executed_passes: set[tuple[str, int | None]],
+    not_started_message: str | None = None,
 ) -> None:
     """Append ``planned`` entries for each planned pass of a step that never started.
+
+    A step the plan marks skipped (narrowed away at collection) is a SKIPPED record with its
+    reason; any other is not-started, with ``not_started_message`` saying why.
 
     Used by the streaming path
     (``EventAccumulator._build_step_results_from_events``); the offline
@@ -1183,6 +1187,8 @@ def _append_not_started(
         step_path = raw_path if isinstance(raw_path, str) else ""
         raw_type = ci.get("step_type")
         step_type = raw_type if isinstance(raw_type, str) else "test"
+        raw_skip = ci.get("skip_reason")
+        skip_reason = raw_skip if isinstance(raw_skip, str) else None
         for outer in planned_passes(ci):
             if (step_path, outer) in executed_passes:
                 continue
@@ -1198,7 +1204,8 @@ def _append_not_started(
                     # that this step never ran (the row was collected
                     # but its turn never came). Display layer renders
                     # "Never Ran" for outcome=None at finalize time.
-                    "outcome": None,
+                    "outcome": "skipped" if skip_reason else None,
+                    "message": skip_reason or not_started_message,
                     "started_at": None,
                     "ended_at": None,
                     # A never-ran marker is the logical step grain (vector_index NULL),
@@ -1212,3 +1219,73 @@ def _append_not_started(
                 }
             )
             next_index += 1
+
+
+def planned_vector_placeholders(
+    collected_items: list[dict[str, JsonValue]],
+    executed_vectors: set[tuple[str, int | None, int]],
+    step_index_of: dict[tuple[str, int | None], int],
+    not_started_message: str | None,
+) -> list[dict[str, Any]]:
+    """Vector entries for every planned sweep point that never ran.
+
+    Each is expanded from the plan entry's sweep definitions (never stored per point): no
+    outcome, the point's values (with its pass's outer values) as ``inputs``, and the
+    not-started message. A vector's index runs on across the passes of its step, as a
+    running vector's does. ``executed_vectors`` holds ``(step_path, outer, vector_index)``
+    of every vector that started or ended; ``step_index_of`` maps ``(step_path, outer)`` to
+    the index of the step record the placeholder sits under. A skipped step has none.
+    """
+    out: list[dict[str, Any]] = []
+    for ci in collected_items:
+        layers = ci.get("sweeps")
+        if not isinstance(layers, list) or not layers or ci.get("skip_reason"):
+            continue
+        raw_path = ci.get("step_path")
+        step_path = raw_path if isinstance(raw_path, str) else ""
+        raw_target = ci.get("step_target")
+        step_target = raw_target if isinstance(raw_target, str) else ""
+        raw_type = ci.get("step_type")
+        step_type = raw_type if isinstance(raw_type, str) else "test"
+        points = sweep_layer_rows([layer for layer in layers if isinstance(layer, dict)])
+        raw_outer = ci.get("outer_sweeps")
+        outer_layers = (
+            [layer for layer in raw_outer if isinstance(layer, dict)]
+            if isinstance(raw_outer, list)
+            else []
+        )
+        outer_rows = sweep_layer_rows(outer_layers) if outer_layers else [{}]
+        for position, outer_row in enumerate(outer_rows):
+            outer = position if outer_layers else None
+            index = step_index_of.get((step_path, outer))
+            if index is None:
+                continue
+            ran = {vi for (path, o, vi) in executed_vectors if path == step_path and o == outer}
+            # A step that walks its own vectors numbers them from 0 in every pass; a step
+            # whose vectors are items numbers them on across the passes.
+            walked = position > 0 and any(vi < len(points) for vi in ran)
+            for j, point in enumerate(points):
+                vector_index = j if walked else position * len(points) + j
+                if vector_index in ran:
+                    continue
+                out.append(
+                    vector_entry_dict(
+                        index=index,
+                        name=_not_started_name(step_target, step_path),
+                        step_target=step_target,
+                        step_type=step_type,
+                        step_path=step_path,
+                        markers=None,
+                        step_started_at=None,
+                        step_ended_at=None,
+                        vector_index=vector_index,
+                        vector_outer_index=outer,
+                        retry=0,
+                        outcome=None,
+                        message=not_started_message,
+                        started_at=None,
+                        ended_at=None,
+                        inputs={**outer_row, **point},
+                    )
+                )
+    return out

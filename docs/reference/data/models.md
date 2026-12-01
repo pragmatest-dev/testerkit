@@ -1049,6 +1049,7 @@ One planned step: the run's plan holds one entry per step, stored before its swe
 | `vector_count_planned` | `int` | `1` |
 | `sweeps` | `list[dict[str, Any]]` | `[]` |
 | `outer_sweeps` | `list[dict[str, Any]]` | `[]` |
+| `skip_reason` | `str \| None` | `None` |
 
 #### `UUT` {#model-uut}
 

@@ -399,6 +399,11 @@ class CollectedItem(BaseModel):
       own loop, a call's sweeps, a class-level sweep), outermost first. Each planned pass is
       one row of their product; its position is the pass's ``vector_outer_index``.
     * ``vector_count_planned`` = number of vectors the step plans per pass.
+    * ``skip_reason`` = why the step is skipped without running (narrowed away at
+      collection); the step's SKIPPED record is derived from this entry.
+
+    A call step has its own entry (``step_type`` ``sequence``, ``step_target`` the called
+    sequence's id); its ``sweeps`` are the call's own, and its group record is derived from it.
     """
 
     step_target: str
@@ -411,6 +416,7 @@ class CollectedItem(BaseModel):
     vector_count_planned: int = 1
     sweeps: list[dict[str, Any]] = Field(default_factory=list)
     outer_sweeps: list[dict[str, Any]] = Field(default_factory=list)
+    skip_reason: str | None = None
 
 
 class UUT(BaseModel):

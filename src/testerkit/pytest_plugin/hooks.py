@@ -1012,20 +1012,29 @@ def _item_step_path(item: pytest.Item, func: Any, fallback: str) -> str:
     return f"{container[1]}/{name}"
 
 
-def _build_collected_items(items: list[pytest.Item]) -> list[CollectedItem]:
+def _build_collected_items(
+    items: list[pytest.Item], skipped: Iterable[pytest.Item] = ()
+) -> list[CollectedItem]:
     """Build the manifest with sequence-relative indices and planned counts.
 
     Identity-tuple extraction is pytest-specific (lives here); the
     sequence-relative ``step_index`` / ``vector_index`` / planned-count
     algorithm is runner-neutral (in :mod:`testerkit.data._collection_indices`)
     so the OpenHTF / unittest adapters can reuse it.
+
+    *skipped* are the steps narrowed away at collection: they are not run through pytest,
+    but they are planned (with their ``skip_reason``) so their SKIPPED records derive from
+    the plan.
     """
+    if skipped:
+        items = sorted([*items, *skipped], key=lambda i: i.stash[_STEP_POSITION])
     keys: list[StepKey] = []
     func_names: list[str] = []
     # ``None``: a call's placeholder. A call's group row takes a position at the level it
     # sits at, in the order the call is reached: a placeholder key at that level stands for
-    # it, and its index is taken out again.
+    # it, and its index is taken out again. ``calls`` holds the groups of its first step.
     owners: list[pytest.Item | None] = []
+    calls: dict[int, tuple[list[_GroupRef], int, str | None]] = {}
     reserved: set[str] = set()
     for item in items:
         groups = item.stash.get(_STEP_GROUPS, [])
@@ -1035,6 +1044,7 @@ def _build_collected_items(items: list[pytest.Item]) -> list[CollectedItem]:
                 parent = groups[position - 1].group.path if position else ""
                 keys.append(("", parent, f"call:{ref.group.path}"))
                 func_names.append("")
+                calls[len(owners)] = (groups, position, item.stash.get(_SKIP_REASON, None))
                 owners.append(None)
         parts = item.nodeid.rsplit("::", 1)
         func_name = parts[-1] if len(parts) > 1 else item.name
@@ -1053,19 +1063,37 @@ def _build_collected_items(items: list[pytest.Item]) -> list[CollectedItem]:
         )
 
     group_rows: dict[str, int] = {}
-    placed: list[tuple[pytest.Item, StepKey, str, tuple[int, int, int]]] = []
-    for owner, key, func_name, triple in zip(
-        owners, keys, func_names, assign_indices(keys), strict=True
+    placed: list[tuple[pytest.Item | None, StepKey, str, tuple[int, int, int], int]] = []
+    for at, (owner, key, func_name, triple) in enumerate(
+        zip(owners, keys, func_names, assign_indices(keys), strict=True)
     ):
         if owner is None:
             group_rows[key[2].removeprefix("call:")] = triple[0]
-        else:
-            placed.append((owner, key, func_name, triple))
+        placed.append((owner, key, func_name, triple, at))
 
     # One plan entry per step: the items of a step (its vectors, its passes) share it.
     collected: list[CollectedItem] = []
     entry_of: dict[StepKey, int] = {}
-    for item, key, func_name, (step_idx, vec_idx, _planned) in placed:
+    for item, key, func_name, (step_idx, vec_idx, _planned), at in placed:
+        if item is None:
+            # A call has its own entry: its group record derives from it.
+            groups, position, call_skip = calls[at]
+            group = groups[position].group
+            collected.append(
+                CollectedItem(
+                    step_target=group.target,
+                    step_path=group.path,
+                    step_index=step_idx,
+                    step_type="sequence",
+                    vector_count_planned=len(sweep_layer_rows(group.sweeps)),
+                    sweeps=json_safe(group.sweeps),
+                    outer_sweeps=json_safe(
+                        [dict(layer) for ref in groups[:position] for layer in ref.group.sweeps]
+                    ),
+                    skip_reason=call_skip,
+                )
+            )
+            continue
         item.stash[_GROUP_STEP_INDEX] = group_rows
         item.stash[_ITEM_VECTOR_INDEX] = vec_idx
         if key in entry_of:
@@ -1095,6 +1123,7 @@ def _build_collected_items(items: list[pytest.Item]) -> list[CollectedItem]:
                 vector_count_planned=len(sweep_layer_rows(own_layers)),
                 sweeps=own_layers,
                 outer_sweeps=outer_layers,
+                skip_reason=item.stash.get(_SKIP_REASON, None),
             )
         )
     return collected
@@ -3545,11 +3574,13 @@ def pytest_collect_file(file_path: Path, parent: pytest.Collector) -> SequenceFi
 
 
 class _SequenceNarrowing:
-    """Keeps steps that ``-k`` / ``-m`` narrowed away in the run (Y137, Y138).
+    """Keeps steps that were narrowed away in the plan (Y137, Y138, Y149).
 
-    pytest drops deselected items; the sequence still decides which steps exist. A dropped
-    step that a kept step requires (transitively) comes back as itself and runs; every
-    other one comes back as a step that is skipped with the reason, before any fixture.
+    The sequence decides which steps exist. A step that ``-k`` / ``-m`` dropped and a kept
+    step requires (transitively) comes back as itself and runs. Every other narrowed-away
+    step (by ``-k`` / ``-m`` or by a test path) is deselected at collection: it does not run
+    through pytest, its reason goes in its plan entry, and its SKIPPED record is derived
+    from the plan.
     """
 
     def __init__(self) -> None:
@@ -3562,7 +3593,9 @@ class _SequenceNarrowing:
     def pytest_collection_modifyitems(
         self, config: pytest.Config, items: list[pytest.Item]
     ) -> None:
-        if not self._deselected:
+        # Steps a test path narrowed away are collected as skipped steps; they leave the run.
+        by_path = [i for i in items if isinstance(i, SequenceStepItem) and _SKIP_REASON in i.stash]
+        if not self._deselected and not by_path:
             return
         reason = f"not selected (narrowed by {sequence_narrowing(config) or 'deselection'})"
         everything = [i for i in (*items, *self._deselected) if isinstance(i, SequenceStepItem)]
@@ -3586,38 +3619,25 @@ class _SequenceNarrowing:
             needed = more
         needed |= {key for key, paths in calls.items() if needed.intersection(paths)}
         restored: list[pytest.Item] = []
+        skipped: list[pytest.Item] = list(by_path)
         for old in self._deselected:
             if _step_key(old) in needed and _SKIP_REASON not in old.stash:
                 restored.append(old)
                 continue
-            sequence_file = old.sequence_file
-            assert sequence_file is not None
-            new = SequenceStepItem.from_parent(
-                sequence_file,
-                name=old.name,
-                originalname=old.originalname,
-                callobj=_not_selected_step(reason),
-            )
-            new.sequence_file = sequence_file
-            _stamp_step_item(
-                new,
-                position=old.stash[_STEP_POSITION],
-                test=old.stash[_STEP_TEST],
-                outer=old.stash[STEP_OUTER],
-                vector=old.stash[STEP_VECTOR],
-                groups=old.stash[_STEP_GROUPS],
-                key=old.stash.get(_STEP_KEY, None),
-                requires=[],
-                on_fail=old.stash[_STEP_ON_FAIL],
-                skip_reason=reason,
-                kind=old.stash[_STEP_KIND],
-                sweeps=old.stash[_STEP_SWEEP_LAYERS],
-            )
-            restored.append(new)
+            old.stash.setdefault(_SKIP_REASON, reason)
+            skipped.append(old)
         self._deselected.clear()
-        items[:] = sorted([*items, *restored], key=lambda i: i.stash[_STEP_POSITION])
-        # The manifest must list the restored steps; rebuild it after the early snapshot.
-        set_collected_items(_build_collected_items(items))
+        if by_path:
+            # A skipped step does not run through pytest: it is reported as deselected.
+            config.hook.pytest_deselected(items=by_path)
+            self._deselected.clear()
+        items[:] = sorted(
+            [*(i for i in items if i not in by_path), *restored],
+            key=lambda i: i.stash[_STEP_POSITION],
+        )
+        # The plan lists the restored and the skipped steps; rebuild it after the early
+        # snapshot.
+        set_collected_items(_build_collected_items(items, skipped))
 
 
 class _SequenceStepGate:
@@ -3730,6 +3750,11 @@ class _SequenceStepGate:
                 # Like ``-x``, once the stopping step has finished all its vectors: teardown
                 # runs, nothing else starts, and the manifest records the rest not-started.
                 item.session.shouldfail = f"step {name!r} {what} and its `on_fail` is `stop`"
+                stopping_scope = get_current_run_scope()
+                if stopping_scope is not None:
+                    stopping_scope.record_run_message(
+                        f"run stopped after `{name}` {what} (on_fail: stop)"
+                    )
         run_scope = get_current_run_scope()
         step = _find_step_for_item(run_scope, item) if run_scope is not None else None
         if step is not None:

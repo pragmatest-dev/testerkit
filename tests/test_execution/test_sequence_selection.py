@@ -164,18 +164,16 @@ def test_paths_narrow_the_sequence_the_rest_are_recorded_not_selected(
     pytester: pytest.Pytester,
 ) -> None:
     write_narrowable(pytester)
-    result, _, rows = run_sequence(
-        pytester, "--sequence", "buck", "tests/test_rail.py", "-rs", want=3
-    )
-    result.assert_outcomes(passed=2, skipped=1)
+    result, _, rows = run_sequence(pytester, "--sequence", "buck", "tests/test_rail.py", want=3)
+    result.assert_outcomes(passed=2, deselected=1)
     result.stdout.fnmatch_lines(["sequence:  buck   (--sequence, narrowed by tests/test_rail.py)"])
-    result.stdout.fnmatch_lines(["*not selected (narrowed by tests/test_rail.py)*"])
     # The sequence still decides which steps exist and their order.
     assert [(r.step_name, r.outcome) for r in rows] == [
         ("rail_a", "passed"),
         ("rail_b", "passed"),
         ("other", "skipped"),
     ]
+    assert rows[2].message == "not selected (narrowed by tests/test_rail.py)"
 
 
 def test_a_path_names_one_test(pytester: pytest.Pytester) -> None:
@@ -183,7 +181,7 @@ def test_a_path_names_one_test(pytester: pytest.Pytester) -> None:
     result, _, rows = run_sequence(
         pytester, "--sequence", "buck", "tests/test_other.py::test_other", want=3
     )
-    result.assert_outcomes(passed=1, skipped=2)
+    result.assert_outcomes(passed=1, deselected=2)
     assert {r.step_name: r.outcome for r in rows} == {
         "rail_a": "skipped",
         "rail_b": "skipped",
@@ -194,22 +192,23 @@ def test_a_path_names_one_test(pytester: pytest.Pytester) -> None:
 def test_a_path_the_sequence_does_not_use_adds_no_step(pytester: pytest.Pytester) -> None:
     write_narrowable(pytester)
     (pytester.path / "tests" / "test_extra.py").write_text(TEST_OTHER)
-    result, _, rows = run_sequence(pytester, "--sequence", "buck", "tests/test_extra.py", want=3)
-    result.assert_outcomes(passed=0, skipped=3)
-    assert [r.step_name for r in rows] == ["rail_a", "rail_b", "other"]
+    result = pytester.runpytest_subprocess("--sequence", "buck", "tests/test_extra.py")
+    # Every step is narrowed away: none runs, so there is no run to record them in.
+    result.assert_outcomes(deselected=3)
 
 
 def test_k_narrows_the_sequence(pytester: pytest.Pytester) -> None:
     write_narrowable(pytester)
-    result, _, rows = run_sequence(pytester, "--sequence", "buck", "-k", "rail_b", "-rs", want=3)
-    result.assert_outcomes(passed=1, skipped=2)
+    result, _, rows = run_sequence(pytester, "--sequence", "buck", "-k", "rail_b", want=3)
+    result.assert_outcomes(passed=1, deselected=2)
     result.stdout.fnmatch_lines(["sequence:  buck   (--sequence, narrowed by -k rail_b)"])
-    result.stdout.fnmatch_lines(["*not selected (narrowed by -k rail_b)*"])
-    assert [(r.step_name, r.outcome) for r in rows] == [
-        ("rail_a", "skipped"),
-        ("rail_b", "passed"),
-        ("other", "skipped"),
-    ]
+    by_name = {r.step_name: r for r in rows}
+    assert {n: r.outcome for n, r in by_name.items()} == {
+        "rail_a": "skipped",
+        "rail_b": "passed",
+        "other": "skipped",
+    }
+    assert by_name["rail_a"].message == "not selected (narrowed by -k rail_b)"
 
 
 def test_m_narrows_the_sequence(pytester: pytest.Pytester) -> None:
@@ -226,14 +225,12 @@ steps:
       - slow: null
 """,
     )
-    result, _, rows = run_sequence(pytester, "--sequence", "buck", "-m", "slow", "-rs", want=2)
-    result.assert_outcomes(passed=1, skipped=1)
+    result, _, rows = run_sequence(pytester, "--sequence", "buck", "-m", "slow", want=2)
+    result.assert_outcomes(passed=1, deselected=1)
     result.stdout.fnmatch_lines(["sequence:  buck   (--sequence, narrowed by -m slow)"])
-    result.stdout.fnmatch_lines(["*not selected (narrowed by -m slow)*"])
-    assert [(r.step_name, r.outcome) for r in rows] == [
-        ("quick", "skipped"),
-        ("long_one", "passed"),
-    ]
+    by_name = {r.step_name: r for r in rows}
+    assert by_name["quick"].message == "not selected (narrowed by -m slow)"
+    assert {n: r.outcome for n, r in by_name.items()} == {"quick": "skipped", "long_one": "passed"}
 
 
 def test_paths_and_k_narrow_together(pytester: pytest.Pytester) -> None:
@@ -241,7 +238,7 @@ def test_paths_and_k_narrow_together(pytester: pytest.Pytester) -> None:
     result, _, rows = run_sequence(
         pytester, "--sequence", "buck", "tests/test_rail.py", "-k", "rail_a", want=3
     )
-    result.assert_outcomes(passed=1, skipped=2)
+    result.assert_outcomes(passed=1, deselected=2)
     result.stdout.fnmatch_lines(
         ["sequence:  buck   (--sequence, narrowed by tests/test_rail.py, -k rail_a)"]
     )
@@ -314,12 +311,13 @@ def test_a_deselected_step_says_it_was_deselected_not_narrowed_by_none(
     pytester: pytest.Pytester,
 ) -> None:
     write_project(pytester, TWO_STEPS)
-    result = pytester.runpytest_subprocess(
-        "--sequence", "buck", "--deselect", "sequences/buck.yaml::rail_a", "-rs"
+    result, _, rows = run_sequence(
+        pytester, "--sequence", "buck", "--deselect", "sequences/buck.yaml::rail_a", want=2
     )
-    out = "\n".join(result.outlines)
-    assert "not selected (narrowed by deselection)" in out
-    assert "narrowed by None" not in out
+    assert "narrowed by None" not in "\n".join(result.outlines)
+    assert {r.step_name: r.message for r in rows}["rail_a"] == (
+        "not selected (narrowed by deselection)"
+    )
 
 
 XDIST_STAND_IN = textwrap.dedent(
@@ -382,7 +380,7 @@ steps:
     result, _, rows = run_sequence(
         pytester, "--sequence", "buck", "tests/test_rail.py::TestIdle", want=3
     )
-    result.assert_outcomes(passed=1, skipped=2)
+    result.assert_outcomes(passed=1, deselected=2)
     assert {r.step_name: r.outcome for r in rows} == {
         "idle": "passed",
         "load": "skipped",
