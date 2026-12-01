@@ -70,7 +70,7 @@ def _wait_for_run(session_id: str, *, timeout: float = 15.0) -> str:
             if runs:
                 assert runs[0].run_id is not None
                 return runs[0].run_id
-            time.sleep(0.2)
+            time.sleep(0.05)
         raise AssertionError(f"timed out waiting for session {session_id} run to materialize")
     finally:
         runs_q.close()

@@ -87,7 +87,7 @@ def _run(tmp_path: Path, tail: str) -> tuple[list[dict[str, Any]], dict[str, str
             if runs and runs[0].ended_at is not None:
                 run_id = runs[0].run_id
             else:
-                time.sleep(0.2)
+                time.sleep(0.05)
         assert run_id is not None, f"run for session {session_id} never materialized"
     finally:
         runs_q.close()

@@ -38,7 +38,7 @@ def run_all_steps(
                 rows = sq.list_for_run(runs[0].run_id, include_incomplete=True)
             if len(rows) >= want:
                 return result, runs[0], rows
-        time.sleep(0.3)
+        time.sleep(0.05)
     raise AssertionError(f"run for {serial} has {len(rows)} step rows, wanted {want}")
 
 

@@ -46,7 +46,7 @@ def run_all(
                 vectors = sq.list_vectors_for_run(runs[0].run_id, include_incomplete=True)
             if len(rows) >= want:
                 return result, rows, vectors
-        time.sleep(0.3)
+        time.sleep(0.05)
     raise AssertionError(f"run for {serial} has {len(rows)} step rows, wanted {want}")
 
 

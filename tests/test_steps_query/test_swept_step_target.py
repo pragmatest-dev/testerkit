@@ -56,7 +56,7 @@ def test_step_rows_carry_the_variant_less_step_target(tmp_path: Path) -> None:
             if runs and runs[0].ended_at is not None:
                 run_id = runs[0].run_id
             else:
-                time.sleep(0.2)
+                time.sleep(0.05)
         assert run_id is not None
     finally:
         runs_q.close()

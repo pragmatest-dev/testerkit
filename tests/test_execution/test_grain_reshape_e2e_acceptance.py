@@ -71,7 +71,7 @@ def _wait_for_run(session_id: str, *, timeout: float = 15.0) -> str:
             if runs:
                 assert runs[0].run_id is not None
                 return runs[0].run_id
-            time.sleep(0.2)
+            time.sleep(0.05)
         raise AssertionError(f"timed out waiting for session {session_id} run to materialize")
     finally:
         runs_q.close()
@@ -125,7 +125,7 @@ def _read_raw_rows(session_id: str) -> list[dict[str, Any]]:
             con.close()
         if rows or time.monotonic() > deadline:
             return rows
-        time.sleep(0.2)
+        time.sleep(0.05)
 
 
 def _print_rows(label: str, rows: list[dict[str, Any]]) -> None:
