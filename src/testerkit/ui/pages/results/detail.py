@@ -45,7 +45,7 @@ _LIVE_EVENT_TYPES = [
 
 
 @ui.page("/results/{run_id}")
-async def result_detail_page(run_id: str, tab: str = ""):
+async def result_detail_page(run_id: str, tab: str = "", show: str = ""):
     """Single result detail page.
 
     Skeleton-first: chrome appears immediately while data loads off the
@@ -88,7 +88,49 @@ async def result_detail_page(run_id: str, tab: str = ""):
             "measurements": measurements,
             # Plain string for bind_text_from on the "Ended" label.
             "ended_text": format_datetime(run_obj.ended_at) if run_obj.ended_at else "—",
+            # Steps tab "Show" filter (mirrored in the URL) and the expanded summary rows.
+            "show": _normalize_show(show),
+            "expanded": frozenset(),
         }
+
+        def steps_rows() -> list[dict]:
+            return _build_step_rows(
+                state["steps"],
+                parent_ended_at=state["run"].ended_at,
+                show=state["show"],
+                expanded=state["expanded"],
+            )
+
+        def push_page_state(active_tab: str) -> None:
+            push_url_state(
+                f"/results/{run_id}",
+                {
+                    "tab": active_tab if active_tab != "Overview" else "",
+                    "show": "" if state["show"] == "all" else state["show"],
+                },
+            )
+
+        def refresh_steps_table() -> None:
+            steps_table.rows = steps_rows()
+            _set_no_data(steps_table, state["show"])
+            steps_table.update()
+
+        def on_steps_row_click(row: dict) -> None:
+            group = row.get("group_key")
+            if group is None:
+                return
+            expanded = set(state["expanded"])
+            expanded ^= {group}
+            state["expanded"] = frozenset(expanded)
+            refresh_steps_table()
+
+        def on_show_change(event: Any) -> None:
+            state["show"] = _normalize_show(
+                next((k for k, label in _SHOW_LABELS.items() if label == event.value), "all")
+            )
+            state["expanded"] = frozenset()
+            refresh_steps_table()
+            push_page_state(str(tabs.value or ""))
 
         # ── @ui.refreshable (structural changes or CSS class swaps) ──────
 
@@ -237,7 +279,17 @@ async def result_detail_page(run_id: str, tab: str = ""):
                 # store the ref, update rows on live refresh.  The Quasar
                 # no-data slot shows the empty-state message without a
                 # separate visibility binding.
-                steps_table = _create_steps_table(state["steps"], parent_ended_at=run_obj.ended_at)
+                # Filters render above the data they filter.
+                with ui.row().classes("items-center gap-2 pb-2"):
+                    ui.select(
+                        list(_SHOW_LABELS.values()),
+                        value=_SHOW_LABELS[state["show"]],
+                        label="Show",
+                        on_change=on_show_change,
+                    ).props("dense outlined").classes("w-40").props('data-testid="steps-show"')
+                steps_table = _create_steps_table(
+                    steps_rows(), show=state["show"], on_row_click=on_steps_row_click
+                )
 
             with ui.tab_panel(measurements_tab).props('data-testid="result-measurements"'):
                 meas_table = _create_meas_table(run_id, state["measurements"])
@@ -274,10 +326,7 @@ async def result_detail_page(run_id: str, tab: str = ""):
         async def _on_tab_change(_: Any) -> None:
             active = str(tabs.value or "")
             # Mirror tab into URL so bookmarks / back-nav land on the same view.
-            push_url_state(
-                f"/results/{run_id}",
-                {"tab": active if active != "Overview" else ""},
-            )
+            push_page_state(active)
             if active == "Execution Timeline":
                 await _load_timeline()
             elif active == "UUT History":
@@ -306,8 +355,7 @@ async def result_detail_page(run_id: str, tab: str = ""):
                 render_overview.refresh()
 
                 # table.rows + update(): Vue diffs rows — no widget teardown.
-                steps_table.rows = _build_step_rows(new_steps, parent_ended_at=new_run.ended_at)
-                steps_table.update()
+                refresh_steps_table()
 
                 meas_table.rows = _build_meas_rows(new_meas)
                 meas_table.update()
@@ -343,52 +391,163 @@ async def result_detail_page(run_id: str, tab: str = ""):
 # ── Table row builders (pure — no NiceGUI calls) ──────────────────────────────
 
 
-def _build_step_rows(steps: list, *, parent_ended_at: Any = None) -> list[dict]:
-    rows: list[dict] = []
-    for ordinal, s in enumerate(steps):
-        # Display step identity: prefer step_path (sequence-qualified, e.g.
-        # ``TestPowerSequence/test_efficiency``); fall back to step_name for
-        # rows where the path isn't populated.
-        display = s.step_path or s.step_name or ""
-        if s.step_index is None:
-            # Surfaced as a warning so broken data is visible — historically
-            # this fallback masked an indexing bug silently.
-            logger.warning(
-                "Step row missing step_index (step_path=%r); using ordinal %d",
-                display,
-                ordinal,
-            )
-            step_idx = ordinal
+_SHOW_LABELS = {"all": "All", "ran": "Ran", "not_run": "Didn't run"}
+
+
+def _normalize_show(value: str) -> str:
+    """The ``?show=`` URL value, or ``all`` for a missing or unknown one."""
+    return value if value in _SHOW_LABELS else "all"
+
+
+def _no_steps_message(show: str) -> str:
+    """The empty state of the steps table: the cause and the next step."""
+    if show == "all":
+        return "No steps recorded yet."
+    return (
+        f"No steps match Show: {_SHOW_LABELS[show]}. Set Show to All to see every step and vector."
+    )
+
+
+def _did_not_run(step: Any) -> bool:
+    """A record that never started (a not-started or skipped placeholder)."""
+    return step.started_at is None
+
+
+def _unrun_summary(points: list) -> str:
+    """``997 points not started: vin 3.3…12.0`` for a run of unrun vector rows."""
+    names = sorted({name for p in points for name in (p.inputs or {})})
+    parts = []
+    for name in names:
+        values = [p.inputs[name] for p in points if name in (p.inputs or {})]
+        numeric = [v for v in values if isinstance(v, (int, float)) and not isinstance(v, bool)]
+        if numeric and len(numeric) == len(values):
+            parts.append(f"{name} {format_number(min(numeric))}…{format_number(max(numeric))}")
         else:
-            step_idx = s.step_index
-        rows.append(
-            {
-                # Stable per-row key (fix for class-level sweeps where multiple
-                # rows share the same step_index): combine step_path with
-                # vector_index so duplicates don't collapse.
-                "row_key": f"{display}#{s.vector_index or 0}#{ordinal}",
-                # # column = sequence-relative position (same for all sweep
-                # variants of a function); Vector column distinguishes them.
-                "step_index": step_idx,
-                "step_name": display,
-                "vector_index": s.vector_index if s.vector_index is not None else 0,
-                **status_row_fields(
-                    started_at=s.started_at,
-                    ended_at=s.ended_at,
-                    outcome=s.outcome,
-                    parent_ended_at=parent_ended_at,
-                    column="outcome",
-                ),
-                "duration_s": f"{s.duration_s:.3f}" if s.duration_s is not None else "—",
-                "measurement_count": s.measurement_count if s.measurement_count is not None else 0,
-                # Per-vector inputs / outputs — surfaced as compact "k=v"
-                # strings so the table cell stays one line. Empty dict
-                # renders as empty string.
-                "inputs": _format_kv(getattr(s, "inputs", None)),
-                "outputs": _format_kv(getattr(s, "outputs", None)),
-            }
-        )
+            parts.append(f"{name} {', '.join(sorted({str(v) for v in values}))}")
+    suffix = f": {'; '.join(parts)}" if parts else ""
+    return f"{len(points)} points not started{suffix}"
+
+
+def _collapse_unrun(steps: list, expanded: frozenset[str]) -> list[Any]:
+    """Steps with each run of consecutive unrun vector rows of one step as a group entry.
+
+    A group is ``(group_key, points)``; a lone unrun vector row stays a plain row. An
+    expanded group is followed by its points.
+    """
+    out: list[Any] = []
+    i = 0
+    while i < len(steps):
+        s = steps[i]
+        if s.vector_index is None or not _did_not_run(s):
+            out.append(s)
+            i += 1
+            continue
+        j = i
+        while (
+            j < len(steps)
+            and steps[j].vector_index is not None
+            and _did_not_run(steps[j])
+            and steps[j].step_path == s.step_path
+        ):
+            j += 1
+        points = steps[i:j]
+        if len(points) == 1:
+            out.append(s)
+        else:
+            key = f"{s.step_path}#{s.vector_index}"
+            out.append((key, points))
+            if key in expanded:
+                out.extend(points)
+        i = j
+    return out
+
+
+def _build_step_rows(
+    steps: list,
+    *,
+    parent_ended_at: Any = None,
+    show: str = "all",
+    expanded: frozenset[str] = frozenset(),
+) -> list[dict]:
+    if show == "ran":
+        steps = [s for s in steps if not _did_not_run(s)]
+    elif show == "not_run":
+        steps = [s for s in steps if _did_not_run(s)]
+    rows: list[dict] = []
+    for ordinal, s in enumerate(_collapse_unrun(steps, expanded)):
+        if isinstance(s, tuple):
+            key, points = s
+            first = points[0]
+            display = first.step_path or first.step_name or ""
+            rows.append(
+                {
+                    "row_key": f"group:{key}",
+                    "group_key": key,
+                    "step_index": first.step_index if first.step_index is not None else ordinal,
+                    "step_name": display,
+                    "vector_index": f"{points[0].vector_index}–{points[-1].vector_index}",
+                    **status_row_fields(
+                        started_at=None,
+                        ended_at=None,
+                        outcome=first.outcome,
+                        parent_ended_at=parent_ended_at,
+                        column="outcome",
+                    ),
+                    "duration_s": "—",
+                    "measurement_count": 0,
+                    "message": _unrun_summary(points),
+                    "inputs": "",
+                    "outputs": "",
+                }
+            )
+            continue
+        rows.append(_step_row(s, ordinal, parent_ended_at))
     return rows
+
+
+def _step_row(s: Any, ordinal: int, parent_ended_at: Any) -> dict:
+    """One steps-table row for a step or vector record."""
+    # Display step identity: prefer step_path (sequence-qualified, e.g.
+    # ``TestPowerSequence/test_efficiency``); fall back to step_name for
+    # rows where the path isn't populated.
+    display = s.step_path or s.step_name or ""
+    if s.step_index is None:
+        # Surfaced as a warning so broken data is visible — historically
+        # this fallback masked an indexing bug silently.
+        logger.warning(
+            "Step row missing step_index (step_path=%r); using ordinal %d",
+            display,
+            ordinal,
+        )
+        step_idx = ordinal
+    else:
+        step_idx = s.step_index
+    return {
+        # Stable per-row key (fix for class-level sweeps where multiple
+        # rows share the same step_index): combine step_path with
+        # vector_index so duplicates don't collapse.
+        "row_key": f"{display}#{s.vector_index or 0}#{ordinal}",
+        # # column = sequence-relative position (same for all sweep
+        # variants of a function); Vector column distinguishes them.
+        "step_index": step_idx,
+        "step_name": display,
+        "vector_index": s.vector_index if s.vector_index is not None else 0,
+        **status_row_fields(
+            started_at=s.started_at,
+            ended_at=s.ended_at,
+            outcome=s.outcome,
+            parent_ended_at=parent_ended_at,
+            column="outcome",
+        ),
+        "duration_s": f"{s.duration_s:.3f}" if s.duration_s is not None else "—",
+        "measurement_count": s.measurement_count if s.measurement_count is not None else 0,
+        "message": getattr(s, "message", None) or "",
+        # Per-vector inputs / outputs — surfaced as compact "k=v"
+        # strings so the table cell stays one line. Empty dict
+        # renders as empty string.
+        "inputs": _format_kv(getattr(s, "inputs", None)),
+        "outputs": _format_kv(getattr(s, "outputs", None)),
+    }
 
 
 def _format_kv(d: dict | None) -> str:
@@ -449,6 +608,9 @@ _STEP_COLUMNS = [
         "align": "right",
     },
     {"name": "outcome", "label": "Outcome", "field": "outcome", "align": "center"},
+    # Message = the stated reason the record ended as it did (skip reason, error
+    # text, why a record never started).
+    {"name": "message", "label": "Message", "field": "message", "align": "left"},
     {"name": "duration_s", "label": "Duration (s)", "field": "duration_s", "align": "right"},
     {
         "name": "measurement_count",
@@ -472,10 +634,22 @@ _MEAS_COLUMNS = [
 ]
 
 
-def _create_steps_table(steps: list, *, parent_ended_at: Any = None) -> ui.table:
-    """Create the steps table widget.  Returns the table so callers can
+def _set_no_data(table: ui.table, show: str) -> None:
+    """Put the empty-state text for the current Show value in the table's no-data slot."""
+    table.add_slot(
+        "no-data",
+        f'<div class="text-slate-500 italic p-4 text-sm">{_no_steps_message(show)}</div>',
+    )
+
+
+def _create_steps_table(
+    rows: list[dict],
+    *,
+    show: str = "all",
+    on_row_click: Any = None,
+) -> ui.table:
+    """Create the steps table widget from built rows.  Returns the table so callers can
     update ``table.rows`` directly without rebuilding the widget tree."""
-    rows = _build_step_rows(steps, parent_ended_at=parent_ended_at)
     with ui.card().classes("w-full h-full flex flex-col"):
         with ui.card_section().classes("py-2"):
             ui.label(
@@ -483,11 +657,10 @@ def _create_steps_table(steps: list, *, parent_ended_at: Any = None) -> ui.table
             ).classes("text-sm text-slate-500")
         # row_key = step_path + vector_index + ordinal so sweep variants
         # sharing the same step_index don't collapse to one row.
-        table = data_table(columns=_STEP_COLUMNS, rows=rows, row_key="row_key")
-    table.add_slot(
-        "no-data",
-        '<div class="text-slate-500 italic p-4 text-sm">No steps recorded yet.</div>',
-    )
+        table = data_table(
+            columns=_STEP_COLUMNS, rows=rows, row_key="row_key", on_row_click=on_row_click
+        )
+    _set_no_data(table, show)
     attach_status_chip(table, column="outcome")
     return table
 
