@@ -95,10 +95,12 @@ For whoever executes a card (Sonnet or Haiku) and for the coordinator.
    defer a heavy optional dependency.
 9. **Errors.** Every new config failure is a `ConfigError` (card F-1) naming
    file, field and fix. Only the warnings the design names may warn (P1;
-   six): unbound param, synonym, near-synonym, uncovered range in matching
-   outside production, a measurement with no limit set when the phase does not
-   require `verify_limit_configured` (L8-2, Y124), and a calibration problem
-   when the phase does not require `instruments_in_calibration` (L8-6, Y124).
+   five, after Y168 dropped the condition-name synonym and near-name
+   warnings): unbound param, instrument-type synonym (L5-1, Y60), uncovered
+   range in matching outside production, a measurement with no limit set when
+   the phase does not require `verify_limit_configured` (L8-2, Y124), and a
+   calibration problem when the phase does not require
+   `instruments_in_calibration` (L8-6, Y124).
 10. **Tests.** Write to the project data dir (`resolve_data_dir()`); isolate by
     identifier (`uuid4` `run_id` / `session_id`, unique `--uut-serial`). Never
     `RunStore(_data_dir=tmp_path)`, `EventStore(_data_dir=tmp_path)`,
@@ -907,7 +909,7 @@ No key or folder is renamed in this phase. Each card ships alone.
 - **L4-2 (end-of-L3 decision 21, Y169):** a stream from a wired port carries `instrument_role` + `instrument_channel` + `uut_pin`, like a measurement — fixture connections supply them; the station role `channels:` key stays removed.
 - **L5-1 / L5-2 (end-of-L3 decision 23, Y171):** the six generic definitions ship as templates, not runtime dependencies. L5 owns instrument definitions and the `instrument` command group (L5-1 adds `instrument list` / `show`), so L5-1 adds `testerkit instrument new --from <generic>` and edits `init.py` (L1-6) so `testerkit init` copies the generics the starter station uses into `instruments/`; L5-2 makes `base:` resolve only inside the project and removes the shipped-root lookup (N-3 step 2) and its duplicate-id-across-roots case. Update examples 06 / 07, the four docs pages and three skills that `base:` on generics (find with `grep -rn "generic_" docs examples src/testerkit/skills`).
 - **L9 (end-of-L3 decision 17 + 17b, Y165):** one small card with the L9 cleanup (before L9-5): rename the Python generator helpers to `linear(start=, stop=, step= | count=)`, `logarithmic(start=, stop=, count=)`, `repeat(value=, count=)`; `linspace` / `arange` / `logspace` / `geomspace` / positional `repeat` error with the replacement; the `testerkit_sweeps` marker stays one decorator holding a list of layers.
-- **L9-6 (end-of-L3 decision 26, Y174):** add a separate, required CI job running `pytest tests/test_e2e/test_examples.py -o addopts=""`; the main suite is unchanged.
+- **L9-5b (end-of-L3 decision 26, Y174):** its own card, placed before the final gate (it needs nothing from L4–L9 and may run earlier); the final gate L9-6 only checks that it exists.
 - **Pre-L9 pause (end-of-L3 decision 29, Y174):** the coordinator writes one review page of every new or changed user-visible text (text, trigger, producing file, grouped by area) for a single owner pass; not a card.
 - **L3c-23 (end-of-L3 decision 9, Y157):** the old-data notice goes in L3c, the phase that already edits the results pages; no other open phase touches `testerkit runs` or the results list.
 - **Not a card (Y153):** an identity set after the run starts (e.g. a serial read from the DUT EEPROM) is a separate owner discussion; L3c-6 does not handle it.
@@ -2652,23 +2654,37 @@ find by name if lines moved. Data-model cards come first, UI and API next,
 docs last. Cards run one at a time in the order shown (rule 18); L3c-1 → L3c-5
 are a chain. A "Server pair" line below is a §17 item: the coordinator confirms
 the pair before the commit (rule 19); a card never invents a column, event field
-or key that its Y row does not name.
+or key that its Y row does not name. Every card writes its failing tests first
+(rule 10), and a Run line names test files, never a `-k` filter that could
+select nothing.
 
-**Coordinator rulings on the recording agent's ambiguities (2026-12-01; consistency calls, not new design):**
-- **L3c-10 call-own fields:** a call step keeps `name`, `description`, `on_fail`, `requires`, `params`, `sweeps` (keyed by the callee's params) and `roles` (targeting the callee's declared role names, Y-row for 8a). It loses every field that addresses the callee's insides by name: `limits`, `retry`, `prompts`, `mocks`, `characteristics`, `connections`, `marks`, `auto_answers` (a stand-in for a callee prompt goes through a callee param, `auto_answer: {param: …}`).
-- **L3c-3 unrun call:** gets a group record (every planned record exists), with its not-started message.
-- **L3c-6 harness:** the harness exposes the same single context; `harness.run_context` is removed like the fixture (no root/child API). A removed name (`run_context` fixture, `RunContext`, `set/get/update/as_dict`) errors with the replacement: a registered stub fixture / attribute that raises `UsageError` naming `context` and `level="run"`.
-- **L3c-19 names file:** the generated `ConditionKey` enum goes (condition names are free strings); the optional project names file keeps today's entry shape (`name: {unit: … | values: […], description: …}`), no removal dates, opt-in, read for typo warnings and declared units only.
+**Coordinator rulings on the recording agent's ambiguities (2026-12-01; consistency calls, not new design).** Each is folded into its card body below; the list is the record, and the card text is what a builder follows:
+- **L3c-10 call-own fields:** a call step keeps `name`, `description`, `on_fail`, `requires`, `params`, `sweeps` (keyed by the callee's params) and `roles` (the callee's declared role names, Y156); it loses every field that addresses the callee's insides by name (Y161), `marks` and `auto_answers` included.
+- **L3c-3 unrun call:** gets a group record with its not-started message.
+- **L3c-6 harness:** one context object for every level, no root / child API (decision 5, Y153); `harness.run_context` is removed like the fixture; a removed name errors with the replacement.
+- **L3c-19 names file:** the generated `ConditionKey` enum goes; the optional project names file is a map of names with optional `description:`, opt-in, used for typo warnings and shared analytics names only; it declares no units (Y168: a unit comes from where the value is declared).
 - **L3c-24 Show filter:** URL values `all` (default), `ran`, `not_run`.
 - **L3c-11 `propagate`:** calling steps only, as decided.
-- **L3c-12 `auto_answered` at rest:** OWNER QUESTION pending — card stops at that step until answered.
+- **L3c-12 `auto_answered` at rest:** owner question pending (asked 2026-12-01); the card stops at that step until it is answered.
+- **L3c-4 run-level values:** no new event fields; they travel on existing events (the route and its STOP are in L3c-4).
+- **L3c-18 / Y90:** a station that is detected but is not in the profile's `stations:` list is still an error (Y90); only "no station detectable" changes (Y167).
+- **L3c-8:** the reservation is attributed through the event fields that exist (`step_index`, `step_retry`); no new field.
+- **L3c-9:** a step's `roles:` target is checked against the sequence's declared roles only when the sequence declares `roles:`; otherwise it is checked against the station's role names (names match, the simple path).
 
 #### L3c-1 · `step_message` — one nullable field on step and vector rows — sonnet
 - **Goal:** Y147 (amends Y138's "no new column"); design §8.2.
-- **Files:** `src/testerkit/data/schemas.py` (`RUN_ROW_SCHEMA`),
-  `src/testerkit/data/backends/_row_helpers.py` (`RunParquetRow`,
-  `build_step_row`, `build_vector_row`), `src/testerkit/data/events.py`
-  (`StepEnded`, `VectorEnded`), `src/testerkit/data/backends/_event_accumulator.py`,
+- **Files:** every place that enumerates the step columns (find them with
+  `timeout 300 grep -rln "step_target" src`): `src/testerkit/data/schemas.py`
+  (`RUN_ROW_SCHEMA`), `src/testerkit/data/backends/_row_helpers.py`
+  (`RunParquetRow`, `build_step_row`, `build_vector_row`),
+  `src/testerkit/data/backends/_event_accumulator.py`,
+  `src/testerkit/data/backends/parquet.py`, `src/testerkit/data/_accumulator_pool.py`,
+  `src/testerkit/data/_runs_duckdb_daemon.py`, `src/testerkit/data/run_store.py`,
+  `src/testerkit/data/live_projection.py`,
+  `src/testerkit/data/measurement_projection.py`,
+  `src/testerkit/data/read_models.py`, `src/testerkit/analysis/steps_query.py`
+  (`StepsQuery`), `src/testerkit/ontology/testerkit.yaml`;
+  `src/testerkit/data/events.py` (`StepEnded`, `VectorEnded`);
   `src/testerkit/data/models.py` (`error_message` on the step and vector
   models), `src/testerkit/execution/run_scope.py`, `src/testerkit/execution/harness.py`,
   `src/testerkit/client.py` (today's `error_message` writers),
@@ -2682,13 +2698,15 @@ or key that its Y row does not name.
      `pytest.skip` text); the error text (exception type + message, never the
      traceback); the termination cause (operator Stop / cancel).
   3. The in-memory `error_message` on the step and vector models carries the
-     value. Rename it to `step_message` if the rename touches only the models,
-     the harness, the client and the row builders; otherwise keep the name in
-     memory and map it in the row builders. Say which in the report.
+     value; rename it to `step_message` on those two models and in the
+     harness and the client (settled here; `SiteCompleted.error_message` and
+     the site runner's own `error_message` are site fields and stay).
   4. Carry it from the producer to the row on every path that writes error
-     text today (pytest plugin, `TestHarness`, results client) — through the
-     existing `StepEnded` / `VectorEnded` events and the accumulator, one
-     route, no second store.
+     text today (pytest plugin, `TestHarness`, results client). `StepEnded`
+     and `VectorEnded` have no text field today, so the carrier is the one
+     field of Y147 added to those two events, additive and nullable inside the
+     0.2 stamp (no other event field); the accumulator folds it, one route,
+     no second store.
   5. Regenerate the reference docs (rule 14).
 - **Do not:** add a separate skip-reason or error column; store a traceback;
   add a description column (Y110, Y142); fill the message of not-started rows
@@ -2697,9 +2715,10 @@ or key that its Y row does not name.
 - **Done when:** a skipped step, an errored step and an operator-stopped step
   each show their text at rest and in `StepsQuery`; PASSED and FAILED rows have
   none; the grep for the old `error_message` writers shows one route.
-- **Server pair:** S-0 / S-2 (new column) — §17.
-- **STOP if:** carrying the text needs a change to the event envelope that is
-  not an additive nullable field inside the 0.2 stamp (D-6; Y174 (28c)).
+- **Server pair:** S-2 (new column and the two event fields) — §17.
+- **STOP if:** carrying the text needs any event change other than the one
+  additive nullable `step_message` on `StepEnded` and `VectorEnded` inside the
+  0.2 stamp (D-6; Y174 (28c)).
 
 #### L3c-2 · Plan entries stored pre-expansion; `step_type` and `vector_outer_index` in the plan — sonnet
 - **Goal:** Y148 (first part), Y149 (6c).
@@ -2713,12 +2732,20 @@ or key that its Y row does not name.
 - **Steps:**
   1. Each plan (manifest) entry carries `step_type` and `vector_outer_index`,
      so a not-started row has the right type and there is one row per planned
-     pass. `_append_not_started` stops hard-coding `"test"`.
+     pass. `_append_not_started` stops hard-coding `"test"`. With step 2 the
+     two fit together as follows: a step inside an outer pass loop (a
+     sequence-level or call sweep, or a class-level sweep) still has ONE plan
+     entry; the entry carries the outer sweep definition, and the planned
+     passes (each with its `vector_outer_index`) are expanded from it at
+     materialization, never stored one per pass.
   2. The plan is stored pre-expansion: one entry per step carrying its vector
      definitions — the effective `sweeps:` / `testerkit_sweeps` with
      `{param:}` resolved, the `parametrize` argument lists, and the sources of
      the in-body `vectors` matrix — plus `vector_count_planned`. The plan
      event is bounded by the number of steps, not the number of vectors.
+     `StepsDiscovered.items` is typed `list[dict[str, str | int | None]]`
+     today; the item value type widens to hold the vector definitions (nested
+     lists), and the docstring's 4K indexed-JSON cap is re-checked for it.
   3. Placeholder vectors for unrun points are expanded from those definitions
      at materialization with the existing generators (L3a-6), never a second
      expander.
@@ -2726,9 +2753,9 @@ or key that its Y row does not name.
   fill `step_message` (L3c-3).
 - **Run:** `timeout 300 uv run pytest tests/test_execution/test_plan_entries.py tests/test_execution/test_sequence_sweeps.py tests/test_steps_query -q`
 - **Done when:** a 1000-point sweep adds one plan entry, and its plan event
-  size does not grow with the vector count; an unrun prompt step has
-  `step_type: prompt`.
-- **Server pair:** S-0 (`StepsDiscovered`) — §17.
+  size does not grow with the vector count; the same holds for a step inside a
+  1000-pass sequence-level sweep; an unrun prompt step has `step_type: prompt`.
+- **Server pair:** S-2 (`StepsDiscovered` item shape) — §17.
 - **STOP if:** the in-body `vectors` matrix's sources cannot be recorded
   without evaluating the test body.
 
@@ -2739,8 +2766,9 @@ or key that its Y row does not name.
   `src/testerkit/execution/sequence.py`,
   `src/testerkit/data/backends/_row_helpers.py` (`_append_not_started`),
   `src/testerkit/data/backends/_event_accumulator.py`,
-  `src/testerkit/read_models` / `StepsQuery` (the `steps` view that folds
-  placeholders), `tests/test_execution/test_not_started_records.py` (create).
+  `src/testerkit/data/read_models.py` and `src/testerkit/analysis/steps_query.py`
+  (`StepsQuery`; the `steps` view that folds placeholders),
+  `tests/test_execution/test_not_started_records.py` (create).
 - **Steps:**
   1. A sweep point that never ran is a VECTOR placeholder under its step: no
      outcome, its sweep values as `inputs`, a not-started `step_message`. Not
@@ -2755,6 +2783,9 @@ or key that its Y row does not name.
      stopped after `wiring` failed (on_fail: stop)", "not started: operator
      pressed Stop at `confirm_load`" ‡ (the owner's examples; the coordinator
      shows the final texts at the phase review).
+  4. An unrun call (a call step that never started) gets a group record with
+     its own not-started message, like every other planned record; its
+     children follow under it.
 - **Reuse:** L3c-1's field; L3c-2's plan entries; L3b-3's not-started manifest.
 - **Do not:** run a deselected item to record it; add per-point events; change
   the `requires:` run-time path.
@@ -2763,35 +2794,52 @@ or key that its Y row does not name.
   vector placeholders under one step row; a narrowed-away step has a SKIPPED row
   and zero events; both carry text.
 - **Server pair:** S-2 (derived rows) — §17.
-- **STOP if:** an unrun call needs a group row to hold its children (the
-  decisions are silent on that); a deselected item breaks `-k` pulling in a
-  requirement (L3b-2).
+- **STOP if:** a deselected item breaks `-k` pulling in a requirement (L3b-2).
 
-#### L3c-4 · Run row `inputs` / `outputs` from `RunEnded`; the file-level `custom_metadata` copy removed — sonnet
+#### L3c-4 · Run row `inputs` / `outputs` filled; the parquet file-level `custom_metadata` copy removed — sonnet
 - **Goal:** Y153 (data half).
-- **Files:** `src/testerkit/data/events.py` (`RunEnded`, `RunStarted`),
-  `src/testerkit/execution/run_scope.py` (the `RunEnded` emission),
-  `src/testerkit/data/backends/_event_accumulator.py`,
-  `src/testerkit/data/backends/_row_helpers.py` (`build_run_row`),
-  `src/testerkit/data/backends/parquet.py` (file-level `custom_metadata`,
-  batch and streaming), `src/testerkit/data/models.py` (`TestRun`),
-  `tests/test_data/`.
+- **Files:** `src/testerkit/data/events.py` (`Observation`: read only, no new
+  field), `src/testerkit/data/backends/_event_accumulator.py` (the
+  `Observation` fold), `src/testerkit/data/backends/_row_helpers.py`
+  (`build_run_row`), `src/testerkit/data/backends/parquet.py` (the file-level
+  `custom_metadata` write, batch and streaming, and its read near
+  `file_meta["custom_metadata"]`), `src/testerkit/data/exporters/json_exporter.py`,
+  `csv_exporter.py`, `hdf5.py` (their reads of that copy),
+  `src/testerkit/pytest_plugin/__init__.py` (the `custom_metadata=` argument at
+  run start), `tests/test_data/`.
 - **Steps:**
-  1. `RunEnded` carries the run's inputs and outputs (the same typed shape as
-     step inputs and outputs); the accumulator folds them; `build_run_row`
-     fills the run row's `inputs` and `outputs` instead of `{}`.
+  1. Run row `inputs` / `outputs` are filled instead of the hard-coded `{}` in
+     `build_run_row`. No new event field and no new event type: a run-level
+     value travels on an EXISTING event. Route: a run-level `Observation`
+     (it already carries `name`, `value`, `unit`, `step_path`) whose
+     `step_path` is empty is folded into the run row's `outputs`, not onto a
+     step row. `Context.configure` emits no event today (its inputs ride on
+     the `inputs` of the step and vector events), so the run-level inputs
+     (L3c-5's top-sequence params and `configure(..., level="run")`) need an
+     existing event to ride on; see the STOP.
   2. Remove the parquet file-level `custom_metadata` copy (batch and
-     streaming) and the `custom_metadata` field it reads from `TestRun` and
-     `RunStarted`. `environment_json` stays.
+     streaming) and the exporter / reader lines that read it. Decision 5
+     removes the copy and the `RunContext` API (L3c-6); it does not name the
+     `custom_metadata` field on `RunStarted` or `TestRun`, so those fields stay
+     unless L3c-6 shows nothing writes them (then report; do not delete on your
+     own). `environment_json` stays.
   3. Regenerate the reference docs (rule 14).
-- **Do not:** add an event type; keep a `custom_metadata` alias.
-- **Run:** `timeout 300 uv run pytest tests/test_data tests/test_golden_corpus.py tests/test_server_contract.py -q`
-- **Done when:** a run whose `RunEnded` carries `x = 1` has `x` in the run row's
-  `inputs` at rest; no code path writes `custom_metadata`.
-- **Server pair:** S-0 / S-2 (`RunStarted` / `RunEnded` fields) — §17.
-- **STOP if:** the golden corpus or the server contract needs a stamp bump
-  beyond 0.2 (Y174 (28c)); a `custom_metadata` reader exists outside the files
-  above.
+- **Do not:** add an event type or an event field; keep a file-level
+  `custom_metadata` alias.
+- **Run:** `timeout 300 uv run pytest tests/test_data tests/test_data/test_golden_corpus.py tests/test_server_contract.py -q`
+- **Done when:** a run-level `observe(..., level="run")` value is in the run
+  row's `outputs` at rest (the route above); no code path writes the parquet
+  file-level `custom_metadata`.
+- **Server pair:** S-2 (run row `inputs` / `outputs` now filled; the parquet
+  file-level copy gone) — §17.
+- **STOP if:** run-level `configure` (inputs) or a `prompt: level: run` answer
+  (whose `Observation` carries the emitting step's `step_path`, so the
+  accumulator cannot tell it from a step observation) has no existing event or
+  field to ride on: report the events and fields you checked and the options
+  (for example the existing `RunStarted.custom_metadata`); do not add a field.
+  Also STOP if the golden corpus or the server contract needs a stamp bump
+  beyond 0.2 (Y174 (28c)), or a reader of the removed copy exists outside the
+  files above.
 
 #### L3c-5 · Parameters recorded at the level they are declared — sonnet
 - **Goal:** Y151 (not a new design; fixes the L3b-8 D12 gap and the hard-coded
@@ -2806,14 +2854,15 @@ or key that its Y row does not name.
   1. A call's `params:` are recorded as `inputs` on the call's group row, like
      every other level.
   2. The run row's `inputs` are the top sequence's params, with the final
-     values after defaults, profile and command line, written through L3c-4's
-     route.
+     values after defaults, profile and command line, written through an
+     existing event as L3c-4 settles it (no new event field).
 - **Do not:** change step or vector inputs; record undeclared names.
 - **Run:** `timeout 300 uv run pytest tests/test_execution/test_sequence_calls.py tests/test_execution/test_sequence_params.py tests/test_steps_query -q`
 - **Done when:** the `sub` group row of the before/after §3.8 pair has the
   call's params in `inputs`, and the run row has the top sequence's params.
 - **Server pair:** none beyond L3c-4.
-- **STOP if:** two levels disagree about one name (record both; report).
+- **STOP if:** two levels disagree about one name (report the case; do not
+  choose); L3c-4's STOP applies to step 2 as written there.
 
 #### L3c-6 · One `context` for every level; `run_context` and `RunContext` removed — sonnet
 - **Goal:** Y153 (API half).
@@ -2823,6 +2872,7 @@ or key that its Y row does not name.
   `src/testerkit/models/sequence.py` (`PromptStep`: `level`),
   `src/testerkit/execution/sequence.py`, `src/testerkit/prompts/core.py`
   (`record_answer`), `src/testerkit/pytest_plugin/hooks.py`,
+  `src/testerkit/execution/harness.py` (`TestHarness.run_context`),
   `tests/test_execution/test_context_levels.py` (create),
   `docs/reference/pytest/fixtures.md` (docs card).
 - **Steps:**
@@ -2831,26 +2881,29 @@ or key that its Y row does not name.
      or conftest before the first step; the step or vector record in a test.
   2. `level="run"` keyword on `configure` and `observe`: the only non-default
      value; it names the root, never an arbitrary ancestor; any other value is
-     a `ConfigError`-style error naming the allowed value.
+     a `pytest.UsageError` naming the allowed value.
   3. YAML parity: `level: run` on a prompt step; the answer lands on the run
      record; the observation event still carries the emitting step's path.
-  4. Remove the `run_context` fixture, the `RunContext` class
-     (`set` / `get` / `update` / `as_dict`) and its uses. A test that asks for
-     `run_context` fails with a message naming `context` and `level="run"`
-     (use the way earlier cards error on a removed fixture; if there is none,
-     STOP).
+  4. One context object for every level (decision 5, Y153): the harness
+     exposes the same single context, and `harness.run_context` is removed
+     like the fixture; no root / child API is left for users. Remove the
+     `run_context` fixture, the `RunContext` class (`set` / `get` / `update` /
+     `as_dict`) and its uses. A removed name errors with the replacement: a
+     registered stub fixture for `run_context` and an attribute for
+     `harness.run_context` that raise `pytest.UsageError` naming `context`
+     and `level="run"`.
   5. Regenerate the reference docs (rule 14).
 - **Do not:** add levels other than `run`; handle an identity set after the run
-  starts (separate owner discussion, Y153); touch `harness.run_context` beyond
-  what this decision names.
+  starts (separate owner discussion, Y153); add a second context type.
 - **Run:** `timeout 300 uv run pytest tests/test_execution/test_context_levels.py tests/test_execution/test_prompt_fixture.py tests/test_execution/test_sequence_prompts.py -q`
 - **Done when:** a session autouse fixture calling
   `context.configure("x", 1, level="run")` puts `x` in the run row's `inputs` at
   rest; a prompt step with `level: run` puts its answer in the run row's
   `outputs`; `run_context` is gone.
 - **Server pair:** none beyond L3c-4.
-- **STOP if:** `harness.run_context` (a `Context`, not a `RunContext`) must
-  change for the harness path to work and the decision does not say how.
+- **STOP if:** L3c-4's STOP applies (no existing event for a run-level value);
+  the harness path cannot work with the single context without a new public
+  name.
 
 #### L3c-7 · A swept step's row carries the variant-less `step_target` — sonnet
 - **Goal:** Y154 (extends Y76, Y113, Y134).
@@ -2865,6 +2918,7 @@ or key that its Y row does not name.
 - **Run:** `timeout 300 uv run pytest tests/test_steps_query tests/test_execution/test_sequence_sweeps.py -q`
 - **Done when:** a step swept over `vin` has `step_target` without `[…]`, its
   vector rows keep their ids.
+- **Server pair:** none (value of an existing column) — §17.
 - **STOP if:** the variant-less value cannot be taken from the collected item
   without parsing the id string.
 
@@ -2879,14 +2933,19 @@ or key that its Y row does not name.
   definition + resource that filled each role the step used, filled by the
   per-step reservation at every tier, with or without fixture connections. A
   measurement carries its own `instrument_role` / `uut_pin` only when taken
-  through a fixture connection.
+  through a fixture connection. `InstrumentReserved` carries only `step_index`
+  and `step_retry` (the map's G7: `step_index` repeats), so attribute each
+  reservation to the OPEN step — the latest `StepStarted` with that
+  `step_index` / `step_retry` that has no `StepEnded` yet, in event order — not
+  to every step row with that index.
 - **Do not:** stamp `instrument_role` on a measurement for a re-pointed role;
-  add a field.
+  add a field to any event.
 - **Run:** `timeout 300 uv run pytest tests/test_execution/test_step_instruments.py tests/test_execution/test_sequence_roles.py -q`
 - **Done when:** two steps running one test on two meters each list their own
   meter; two steps that share a `step_index` do not share lists.
-- **STOP if:** reservations keyed `(step_index, step_retry)` attribute one
-  step's instruments to another (the map's G7) — report with the repro.
+- **Server pair:** none (existing field, derived rows) — §17.
+- **STOP if:** the open-step attribution still cannot tell two steps apart
+  without a new event field — report with the repro (the map's G7).
 
 #### L3c-9 · Roles: the sequence's own vocabulary; the re-point reaches every request — sonnet
 - **Goal:** Y156 (step side; the profile `roles:` adapter is L7-1), Y163.
@@ -2903,7 +2962,11 @@ or key that its Y row does not name.
      names only its own roles.
   3. A step's `roles: {dmm: meter_b}`: the key is the reused test's argument
      name, the value is a role of the sequence — never a station's role name.
-     The target is checked against the sequence's roles.
+     The target is checked against the sequence's declared `roles:` when the
+     sequence declares them; a sequence that declares none is not required to
+     (the simple path: names match), and the target is then checked against
+     the role names the station binds. Declaring `roles:` is never needed for
+     the two-meter case.
   4. The re-point applies to every request for `dmm` within that step: the
      test's arguments, `instrument("dmm")` and any function-scoped
      fixture or helper the test uses (e.g. `settled_dmm(dmm)`); the YAML never
@@ -2914,12 +2977,17 @@ or key that its Y row does not name.
      station.
 - **Do not:** add a profile `roles:` (L7-1), a `--role` flag or capability
   matching (not adopted, Y156); let the station file name a sequence role.
-- **Run:** `timeout 300 uv run pytest tests/test_execution/test_sequence_roles.py tests/test_execution/test_markers_sidecar.py -q`
-- **Done when:** one test runs against two roles as two steps; a helper
-  fixture that takes `dmm` follows the re-point; the session-scoped case and the
-  unbound case each error as written.
+- **Run:** `timeout 300 uv run pytest tests/test_execution/test_sequence_roles.py tests/test_execution/test_sequence_markers.py -q`
+- **Done when:** one test runs against two roles as two steps with no
+  `roles:` declared on the sequence; a helper fixture that takes `dmm` follows
+  the re-point; the session-scoped case and the unbound case each error as
+  written.
+- **Server pair:** none (load checks only) — §17.
 - **STOP if:** the requests a step makes cannot be listed at load without
-  running fixtures.
+  running fixtures; role fixtures are session-scoped today (`hooks.py`: "cannot
+  change per step"), so a function-scoped re-point that a helper requesting
+  `dmm` follows needs a mechanism the decision does not name: report the
+  options.
 
 #### L3c-10 · Call steps carry only params; `{param:}` in limit bounds and `characteristic:` — sonnet
 - **Goal:** Y161 (13b, 13c; amends Y111, Y21, Y55).
@@ -2931,10 +2999,13 @@ or key that its Y row does not name.
   `tests/test_execution/test_sequence_calls.py`.
 - **Steps:**
   1. A call step sets only what the callee declares in its `params:` (and
-     the role names it declares, Y156). Remove `limits`, `retry`, `prompts`,
-     `mocks`, `characteristics` and `connections` from `CallStep` (an old key
-     errors with "set this in the called sequence"); remove the calling-step
-     tier from the cascade.
+     the role names it declares, Y156). A call step keeps `name`,
+     `description`, `on_fail`, `requires`, `params`, `sweeps` (keyed by the
+     callee's params) and `roles` (the callee's declared role names). Remove
+     every other field from `CallStep`: `limits`, `retry`, `prompts`, `mocks`,
+     `characteristics`, `connections`, `marks` and `auto_answers` (an old key
+     errors naming the field and the fix ‡); remove the calling-step tier
+     from the cascade.
   2. `{param: name}` is allowed in a limit's bound values (extends Y55); it is
      resolved and type-checked before anything expands. Elsewhere under
      `limits:` it stays an error (L3a-1).
@@ -2950,13 +3021,12 @@ or key that its Y row does not name.
 - **Done when:** the before/after §3.8 pair runs with limits coming from spec
   bands keyed on the call's param, and a no-spec callee with `{param: vmin}`
   bounds also runs.
-- **STOP if:** `auto_answers`, `marks`, `roles` or `description` on a call step
-  must be kept or removed — Y161 names the six above and "other step fields
-  that reach inside the callee by name"; do not choose, report which of those
-  keys the model has today.
+- **Server pair:** S-0 (sequence model: call-step fields removed) — §17.
+- **STOP if:** `CallStep` has a field today that is neither in the kept list
+  nor in the removed list in step 1 — report it; do not choose.
 
 #### L3c-11 · A calling step's `on_fail` default is `propagate` — sonnet
-- **Goal:** Y158 (amends Y20, Y111).
+- **Goal:** Y158 (amends Y20, Y75, Y111; a calling step's default only — every other step type keeps Y75 (5)'s `continue`).
 - **Files:** `src/testerkit/models/sequence.py` (`CallStep.on_fail`),
   `src/testerkit/execution/sequence.py`, `src/testerkit/pytest_plugin/hooks.py`
   (`pytest_runtest_makereport`), `tests/test_execution/test_sequence_on_fail.py`.
@@ -2972,17 +3042,19 @@ or key that its Y row does not name.
 - **Run:** `timeout 300 uv run pytest tests/test_execution/test_sequence_on_fail.py tests/test_execution/test_sequence_calls.py -q`
 - **Done when:** each of the three values is tested with a callee step set to
   `stop`, including a swept call.
+- **Server pair:** S-0 (sequence model: the `propagate` value) — §17.
 - **STOP if:** the existing "inside a call `stop` ends the run unless the
   calling step says `continue`" behaviour differs from `propagate` for a callee
   failure that is not a `stop` step.
 
 #### L3c-12 · The auto-answer switch demotes `test_phase` at run start — sonnet
-- **Goal:** Y152 (amends Y112, Y124).
+- **Goal:** Y152 (amends Y75, Y112, Y124).
 - **Files:** `src/testerkit/execution/profiles.py` (`resolve_test_phase`),
   `src/testerkit/pytest_plugin/__init__.py`, `src/testerkit/pytest_plugin/hooks.py`
   (both call sites: the serial-prompt gate and the stamp),
   `src/testerkit/api/dialogs/manager.py`, `src/testerkit/prompts/core.py`
-  (`_auto_confirm`), `tests/test_execution/test_phase_and_mocks.py`,
+  (`auto_confirm_mode`, `auto_confirm_active`),
+  `tests/test_execution/test_phase_and_mocks.py`,
   `tests/test_execution/test_auto_answers.py`.
 - **Steps:**
   1. `resolve_test_phase` demotes to `development` when the auto-answer switch
@@ -2993,14 +3065,16 @@ or key that its Y row does not name.
   3. Profile selection still uses the raw requested phase.
   4. Every automatic answer is marked `response_type: auto_answered` on its
      `DialogResponded` event (both auto paths); no new field.
-  5. STOP here and report: Y152 says the mark must be visible at rest, but the
-     accumulator ignores `DialogResponded` today (event log only) and the
-     decision does not say where the mark is stored at rest. Bring the options
-     to the coordinator; build nothing for it.
+  5. Owner question pending (asked 2026-12-01; not a Y152 requirement): "is
+     the `auto_answered` mark visible at rest?" Y152 puts the mark on the
+     `DialogResponded` event only, and the accumulator ignores
+     `DialogResponded` today (event log only). STOP here and report; build
+     nothing for it until the coordinator brings the answer.
 - **Do not:** predict whether a prompt will be asked; add a field.
 - **Run:** `timeout 300 uv run pytest tests/test_execution/test_phase_and_mocks.py tests/test_execution/test_auto_answers.py tests/test_dialogs -q`
 - **Done when:** steps 1–4 are tested, including a run with the switch on and no
-  prompt; the report lists the storage options for step 5.
+  prompt; the report states that step 5 is waiting on the owner.
+- **Server pair:** S-0 (a new `response_type` value on `DialogResponded`) — §17.
 - **STOP if:** the serial-prompt gate and the stamp cannot share one phase
   input.
 
@@ -3015,6 +3089,7 @@ or key that its Y row does not name.
 - **Run:** `timeout 300 uv run pytest tests/test_dialogs tests/test_execution/test_sequence_prompts.py -q`
 - **Done when:** a prompt with no `timeout_seconds` is still open after the old
   300 s (the test fakes the clock); one with `timeout_seconds` terminates the run.
+- **Server pair:** none — §17.
 - **STOP if:** an example relies on the 300 s default — list it.
 
 #### L3c-14 · A test path selects into calls — sonnet
@@ -3031,6 +3106,7 @@ or key that its Y row does not name.
 - **Run:** `timeout 300 uv run pytest tests/test_execution/test_sequence_narrowing.py tests/test_execution/test_sequence_calls.py -q`
 - **Done when:** `pytest --sequence buck tests/test_rail.py` runs the call
   step that contains the matching step, with the call's params.
+- **Server pair:** none — §17.
 - **STOP if:** a path matches steps in two calls of one sequence and the
   behaviour differs from `-k`.
 
@@ -3043,6 +3119,7 @@ or key that its Y row does not name.
 - **Do not:** change source.
 - **Run:** `timeout 300 uv run pytest tests/test_execution/test_sequence_requires.py -q`
 - **Done when:** the five tests pass on today's code.
+- **Server pair:** none (tests only) — §17.
 - **STOP if:** any of them fails — report; do not fix inside this card.
 
 #### L3c-16 · One-sided comparator on a spec limit uses the matching window edge — sonnet
@@ -3056,8 +3133,9 @@ or key that its Y row does not name.
   vout 3.3 V ±2 % → `vout ≤ 3.366`); a spec that already has the one bound uses
   it. The bound-shape check does not reject this form for a missing bound.
 - **Do not:** change two-sided comparators; add a key.
-- **Run:** `timeout 300 uv run pytest tests/test_config tests/test_execution -q -k "comparator or tolerance or characteristic"`
+- **Run:** `timeout 300 uv run pytest tests/test_execution/test_limit_comparator_edge.py tests/test_config -q` (the first file is created by this card)
 - **Done when:** the example resolves to 3.366, and GE gives 3.234.
+- **Server pair:** none — §17.
 - **STOP if:** `GE` / `GT` vs `LE` / `LT` edge choice disagrees with a test the
   suite already has.
 
@@ -3076,14 +3154,15 @@ or key that its Y row does not name.
      shown where config is viewed (`sequence show`, MCP get, HTTP get), never in
      run data — the same as a step's.
 - **Do not:** add a run column; show the description on a results page.
-- **Run:** `timeout 300 uv run pytest tests/test_config/test_sequence_models.py tests/test_execution/test_sequence_sweeps.py tests/test_cli -q -k "sequence"`
+- **Server pair:** S-0 (sequence model: top-level `description`) — §17.
+- **Run:** `timeout 300 uv run pytest tests/test_config/test_sequence_models.py tests/test_execution/test_sequence_sweeps.py tests/test_cli/test_sequence_cmd.py -q`
 - **Done when:** the old error is gone and a test shows the loop value in a
   step's inputs; `sequence show` prints the description.
 - **STOP if:** the sweep value does not reach a step when the same name is also
   a param.
 
 #### L3c-18 · Station templates; profile `stations:` detection; optional `name:` — sonnet
-- **Goal:** Y167 (amends Y96, Y104).
+- **Goal:** Y167 (amends Y96, Y104; keeps Y90's check).
 - **Files:** `src/testerkit/pytest_plugin/helpers.py` (`find_station_file`),
   `src/testerkit/store.py` (station list / selection), `src/testerkit/models/station.py`
   (`StationDefinition.name`), `src/testerkit/execution/profiles.py` (the
@@ -3092,24 +3171,30 @@ or key that its Y row does not name.
   readable `name`, `tests/test_pytest_plugin_helpers.py`,
   `tests/test_cli/test_station_list_show.py`.
 - **Steps:**
-  1. A station file with no instance facts (no `hostname`, no `resource_name`s,
-     no asset records naming it) that another station file uses as `base:` is a
-     template: not selectable, not counted by the "only one" pick (Y96). A
+  1. A station file with no instance facts (no `hostname`, no `resource_name`s;
+     until L6 adds assets the check is these two, and when L6 adds assets,
+     also no asset records naming it) that another station file uses as `base:`
+     is a template: not selectable, not counted by the "only one" pick (Y96). A
      design with instance facts stays selectable even if it is also a base.
   2. When a profile lists `stations:`, the run first tries normal detection
      (`--station` / `--station-serial` → hostname → `default_station` → only
      one selectable); only if none can be detected is it an error naming the
-     profile's list. Profiles without `stations:` and projects without profiles
+     profile's list. Y90's check stays: a station that IS detected but is not
+     in the profile's `stations:` is still an error naming the station and
+     the list. Profiles without `stations:` and projects without profiles
      are unchanged.
   3. A station's `name:` is optional and defaults to its id (the file name).
      Apply the same "label optional, defaults to id" rule to every other kind
      that has a required readable name: list each in the report.
 - **Do not:** change how `station list` prints bases; add a flag.
-- **Run:** `timeout 300 uv run pytest tests/test_pytest_plugin_helpers.py tests/test_cli/test_station_list_show.py tests/test_config tests/test_ui -q -k "station or profile or name"`
+- **Run:** `timeout 300 uv run pytest tests/test_pytest_plugin_helpers.py tests/test_cli/test_station_list_show.py tests/test_config/test_station_templates.py tests/test_config/test_optional_names.py tests/test_ui/test_station_pages.py -q` (the two `tests/test_config` files are created by this card)
 - **Done when:** a project with a base-only template and one real station
   selects the real one with no flag; a profile with a `stations:` list runs when
-  hostname detection finds a listed station and errors naming the list when none
-  is found.
+  hostname detection finds a listed station, errors naming the list when no
+  station is found, and errors naming station and list when the detected
+  station is not in the list (a test for each).
+- **Server pair:** S-0 (`StationDefinition.name` optional; the config pages
+  read stations, S-4) — §17.
 - **STOP if:** a kind's required `name:` is read by code as a key (not a label).
 
 #### L3c-19 · Names file keeps units and measurement functions only — sonnet
@@ -3135,22 +3220,29 @@ or key that its Y row does not name.
      Condition names are free and matched exactly: a part's `when:` and a
      test's sweep or param use the same name. A condition's unit and allowed
      values come from where the value is declared (band bound `unit:`,
-     param / sweep declaration), not a name table. Remove the warnings that
-     only existed for the name list (synonym, near-synonym).
-  4. The optional project names file (opt-in; typo checks, shared analytics
-     names): Y168 fixes only that it exists and is optional. Report what
-     `testerkit.yaml` `dimensions:` / `units:` hold today; do not design the
-     file.
-- **Do not:** add pint; add a name table elsewhere; design the project names
-  file.
+     param / sweep declaration), not a name table. The generated
+     `ConditionKey` enum and its JSON Schema enum go (condition names are free
+     strings). Remove the warnings that only existed for the name list (the
+     condition-name synonym and near-name warnings); the instrument-type
+     synonym warning (L5-1, Y60) is a different mechanism and stays.
+  4. The optional project names file is opt-in, for typo warnings and shared
+     analytics names ONLY, and it declares no units (Y168: a unit comes from
+     where the value is declared). Its shape: a map of names, each with an
+     optional `description:`; no `unit:`, `values:`, `synonyms:` or removal
+     dates. It replaces what `testerkit.yaml` `dimensions:` holds today (Y99);
+     report what `dimensions:` / `units:` hold today before the edit, and keep
+     `units:` as it is.
+- **Do not:** add pint; add a name table elsewhere; give the names file a
+  unit, a value list, synonyms or a removal date.
 - **Run:** `timeout 300 uv run pytest tests/test_config/test_names_and_units.py tests/test_parts tests/test_catalog tests/test_matching -q`; `timeout 300 uv run python scripts/generate_reference_docs.py --all --check`
 - **Done when:** `vin` and `input_voltage` are two unrelated names; no synonym
-  or near-name warning remains for condition names (rule 9's list drops two);
-  units still convert (`mV` → `V`); the drift check passes.
-- **Server pair:** S-0 if `ConditionKey` is exported — §17.
+  or near-name warning remains for condition names; the instrument-type
+  synonym warning still fires (L5-1's test); units still convert (`mV` → `V`);
+  the drift check passes.
+- **Server pair:** S-0 (the `ConditionKey` enum is exported in the generated
+  schema; the names-file shape) — §17.
 - **STOP if:** code outside the files above reads `ConditionKey` members, or the
-  names file cannot be split into units / functions / names without a shape
-  decision — report the map.
+  names file cannot be split into units / functions / names — report the map.
 
 #### L3c-20 · Delete the part-folder workflow — sonnet
 - **Goal:** Y170.
@@ -3166,6 +3258,7 @@ or key that its Y row does not name.
 - **Do not:** add a replacement; keep a stub.
 - **Run:** `timeout 300 uv run pytest tests/test_parts tests/test_config tests/test_schemas.py -q`; `timeout 300 uv run python scripts/generate_reference_docs.py --all --check`
 - **Done when:** `timeout 300 grep -rn "PartFolder\|PartManifest\|load_manifest\|save_manifest" src tests docs examples scripts` finds nothing outside `docs/_internal`.
+- **Server pair:** S-0 (the generated models entry for `PartManifest` goes) — §17.
 - **STOP if:** something other than the removed tests uses these names.
 
 #### L3c-21 · The duplicate-id check at every entry point — sonnet
@@ -3179,9 +3272,11 @@ or key that its Y row does not name.
   list APIs and the strict loaders already do; add a test per entry point that
   fails if one drifts.
 - **Do not:** write a second check or a second text.
-- **Run:** `timeout 300 uv run pytest tests/test_execution/test_duplicate_ids_pytest.py tests/test_config -q -k "duplicate"`
+- **Run:** `timeout 300 uv run pytest tests/test_execution/test_duplicate_ids_pytest.py -q`
 - **Done when:** two files with one id fail a pytest session start with the F-4
   text for each of the six kinds.
+- **Server pair:** none (pytest start only; silent and cheap when a project has
+  no definition folders) — §17.
 - **STOP if:** the check is per-kind code that cannot be called from the plugin
   without a copy.
 
@@ -3212,15 +3307,19 @@ or key that its Y row does not name.
   empty state, and a banner above the table when newer runs exist — one
   notice: "N runs in <dir> were written by an older TesterKit (data format 0.1)
   and are not shown. They are still on disk. See the upgrade notes." N counts
-  the files the index refused. No conversion tool. `<dir>` is the resolved data
-  dir shown as a relative project path, never an admin path (CLAUDE.md UI
-  rules); the "upgrade notes" are the data-epoch CHANGELOG entry (D-10 step 10).
+  the files the index refused. No conversion tool. Card details for the phase
+  review ‡ (not in the decision): `<dir>` is the resolved data dir shown as a
+  relative project path, never an admin path (CLAUDE.md UI rules); the
+  "upgrade notes" point at the data-epoch CHANGELOG entry (D-10 step 10).
 - **Do not:** convert or delete old files; show the notice when N is 0.
-- **Run:** `timeout 300 uv run pytest tests/test_cli tests/test_ui tests/test_runs_query -q -k "older or refused or notice"`
+- **Run:** `timeout 300 uv run pytest tests/test_cli/test_runs_old_data_notice.py tests/test_ui/test_results_old_data_notice.py tests/test_runs_query -q` (the first two files are created by this card)
 - **Done when:** a data dir with one 0.1 file and one 0.2 run shows the banner on
   the results page and the notice from `testerkit runs`; a dir with only 0.1
   files shows it as the empty state.
-- **STOP if:** the index does not expose how many files it refused.
+- **Server pair:** none (local notice only) — §17.
+- **STOP if:** the index does not expose how many files it refused, or the
+  count cannot reach the results page through the public Query API
+  (`RunsQuery`, CLAUDE.md data path) without reading files directly.
 
 #### L3c-24 · Run detail "Show" filter — sonnet
 - **Goal:** Y150.
@@ -3233,9 +3332,10 @@ or key that its Y row does not name.
   ("997 points not started: vin 3.3…12.0"). The record message (`step_message`)
   is a column.
 - **Do not:** add other filters; read parquet directly (CLAUDE.md); use `No data`.
-- **Run:** `timeout 300 uv run pytest tests/test_ui -q -k "run_detail or results"`
+- **Run:** `timeout 300 uv run pytest tests/test_ui/test_run_detail_show_filter.py tests/test_ui/test_run_detail_service.py -q` (the first file is created by this card)
 - **Done when:** a stopped run shows its unrun points collapsed under "Didn't
   run", and `?show=ran` reloads with only run records.
+- **Server pair:** none (local page) — §17.
 - **STOP if:** the summary row cannot be built from `StepsQuery` rows without a
   new query.
 
@@ -3255,7 +3355,9 @@ or key that its Y row does not name.
   (one-sided comparators, `characteristic: {param:}`, free condition names),
   `docs/reference/configuration.md` (hand-written text only),
   `docs/concepts/configuration/parts.md`, `docs/concepts/configuration/capabilities.md`,
-  `docs/concepts/configuration/stations.md`, the results reference pages under
+  `docs/concepts/configuration/stations.md`, `docs/reference/operator-ui/stations.md`
+  and `docs/reference/operator-ui/profiles.md` (station templates, a profile's
+  `stations:` detection, optional `name:`), the results reference pages under
   `docs/reference/operator-ui/results/` (Show filter, old-data notice).
 - **Skills:** `testerkit-tests`, `testerkit-stations`, `testerkit-parts`
   (find others with `timeout 300 grep -rln "run_context\|synonym\|dimensions:\|catalog_ref\|PartFolder" src/testerkit/skills`).
@@ -3272,7 +3374,7 @@ or key that its Y row does not name.
 - **Steps:** G-1 chunks for `tests/test_execution`, `test_data`,
   `test_steps_query`, `test_runs_query`, `test_config`, `test_parts`,
   `test_catalog`, `test_matching`, `test_cli`, `test_api`, `test_dialogs`,
-  `test_ui`, `test_server_contract.py`, `test_golden_corpus.py`,
+  `test_ui`, `test_server_contract.py`, `test_data/test_golden_corpus.py`,
   `test_conventions.py`, `test_ai_surfaces_accuracy.py`, the examples chapters;
   in the server worktree `timeout 300 uv run pytest -q` in S-0's chunks (when the
   server repository allows, §4.3).
@@ -3558,8 +3660,15 @@ checked against it and a mismatch stops the run.
   `tests/test_api/test_instruments_api.py` (create).
 - **Do not:** rename the `generic_` files; make `type` enforced (it is advisory).
 - **Run:** `timeout 300 uv run pytest tests/test_catalog tests/test_matching tests/test_config tests/test_cli/test_instrument_definitions_cmd.py tests/test_api/test_instruments_api.py -q`
-- **Done when:** shipped and example definitions load with no warning;
-  `instrument list` / `show` and `GET /instruments` answer in a test.
+- **Superseded by Y171 (note above):** the six generic definitions are
+  templates, not runtime dependencies. Add `testerkit instrument new --from
+  <generic>` (copies on demand) and edit `init.py` so `testerkit init` copies
+  the generics the starter station uses into `instruments/`; one command, no
+  other new surface.
+- **Done when:** the generic templates and example definitions load with no
+  warning (the templates as copies in a project); `instrument list` / `show`
+  and `GET /instruments` answer in a test; `instrument new --from generic_dmm`
+  writes a loadable project file.
 - **Server pair:** S-0.
 - **STOP if:** something in Python reads `scaffold` (Y106 says nothing does).
 
@@ -3571,6 +3680,12 @@ checked against it and a mismatch stops the run.
   `tests/test_catalog/test_base_merge_today.py` (replace with Y78 cases).
 - **Steps:** `merge_definition` with keyed maps `channels`, `attributes`;
   `capabilities` is a list and replaces whole.
+- **Superseded by Y171 (note above):** `base:` resolves only within the
+  project; remove the shipped-root lookup (N-3 step 2) and its
+  duplicate-id-across-roots case; a `base:`-only variant file under
+  `instruments/` counts as a definition (Y171 mechanism 2). Examples 06 / 07,
+  the four docs pages and three skills that `base:` on a generic are updated
+  (find with `grep -rn "generic_" docs examples src/testerkit/skills`).
 - **Run:** `timeout 300 uv run pytest tests/test_catalog tests/test_matching -q`
 - **Done when:** the Run line passes; `test_base_merge_today.py` (committed by
   G-6) is replaced by Y78 cases; none of the deleted merge helpers remains.
@@ -3757,6 +3872,7 @@ the files.
   `station_serial_number`, `station_hostname`, `station_location`,
   `station_manufacturer`, `station_model`. Session line names the asset
   (`station:  bench   (hostname FT-PC-02, asset bench_02)` ‡).
+- **Superseded by Y167 (L3c-18):** "the only station definition" means the only selectable one (a base-only template is not counted; when L6 adds assets, "instance facts" also includes the asset records naming the station); a detected station that is not in a profile's `stations:` stays an error (Y90).
 - **Do not:** read any machine-wide station file (Y62); let an asset add or remove a role (Y63).
 - **Run:** `timeout 300 uv run pytest tests/test_pytest_plugin_helpers.py tests/test_execution/test_pytest_native_plugin.py tests/test_runs_query -q`
 - **Done when:** before/after §3.11 case 3's station line is a test.
@@ -3813,7 +3929,8 @@ the files.
   calibration dates — each skippable). It writes through the store:
   `stations/<id>.yaml` (roles with `type`, `definition`, `resource_name`);
   `instruments/<id>.yaml` with `manufacturer`, `model`, `type` only when an
-  answering model has no definition in the project or shipped; an
+  answering model has no definition in the project (Y171: shipped generics are
+  copy templates, not a lookup root); an
   `assets/<any>.yaml` only for per-copy facts. A re-run shows the differences
   and writes only those after confirmation; it never rewrites a whole file.
 - **Do not:** write `station:` / `resources:` wrapper keys; write a `scaffold` flag; name the command `testerkit setup`; add a `kind`, `type`, `discovers` or `types` attribute to a plugin.
@@ -4165,7 +4282,7 @@ production run cannot start without what it lists.
   instrument-reported date that conflicts with the record, or
   `identity_source: none`; the error lists each role with the reason, the
   requirement and its line. Not required = a warning only (`ConfigWarning`;
-  one of the six allowed warnings, rule 9).
+  one of the five allowed warnings, rule 9).
 - **Do not:** add a CLI override; let a profile loosen it.
 - **Run:** `timeout 300 uv run pytest tests/test_instruments/test_lifecycle.py tests/test_execution/test_phase_policy.py -q`
 - **STOP if:** connecting all instruments before step 1 conflicts with lazy connection in multi-site workers.
@@ -4220,6 +4337,22 @@ production run cannot start without what it lists.
 - **Run:** `timeout 300 uv run pyright`; `timeout 300 uv run ruff check .`
 - **Done when:** the report lists every §11.1 row with "gone" or the file that still legitimately uses the word.
 - **STOP if:** removing something changes a test's outcome.
+
+#### L9-5b · Required CI job for the example chapters — sonnet
+- **Goal:** Y174 (26).
+- **Files:** `.github/workflows/ci.yml`, `tests/test_e2e/test_examples.py`
+  (read only).
+- **Steps:** add a separate job that runs
+  `pytest tests/test_e2e/test_examples.py -o addopts=""`; it is a required
+  check (Y174 (26)); the main suite job is unchanged.
+- **Do not:** change the main suite job; add a second runner or a matrix.
+- **Run:** `timeout 300 uv run pytest tests/test_e2e/test_examples.py -q -o addopts=""` and the workflow's own syntax check.
+- **Done when:** the job exists beside the main job in `ci.yml` and runs that
+  command.
+- **Server pair:** none.
+- **STOP if:** required checks are set outside the repository (branch
+  protection) so the workflow cannot mark the job required — report; the
+  owner sets it.
 
 #### L9-6 · Final gate — haiku
 - **Steps:** (1) the full suite in the G-1 chunks; (2) every examples chapter;
@@ -4295,9 +4428,9 @@ are owner-approved cloud operations outside this plan.
 
 | Card | Paired with | Files (in `testerkit-server/`) | Work |
 |---|---|---|---|
-| S-0 | every card whose pair says S-0 | — | Run the server's targeted suite against the staged testerkit tree (what the hook runs). No change expected; a failure is a STOP on the testerkit card. First use: record the server suite's chunk list and timings. |
+| S-0 | every card whose pair says S-0 (L3c: L3c-10, -11, -12 (new `DialogResponded.response_type` value), -17, -18 (`StationDefinition.name` optional), -19, -20, -22) | — | Run the server's targeted suite against the staged testerkit tree (what the hook runs). No change expected; a failure is a STOP on the testerkit card. First use: record the server suite's chunk list and timings. |
 | S-1 | N-1 … N-4 | `testerkit_server/config_scan.py`, `tests/` for it | The scan reads project `instruments/` through `find_catalog_dirs` and still skips the bundled root; definitions carry no `id` key in their dump (use the returned id); kind names `instrument` / `asset`. |
-| S-2 | D-1 … D-4, D-6, D-7 | `testerkit_server/runs_backend.py`, `firestore_serving.py`, `firestore_store.py`, `firestore_indexes.py`, `metric_views.py`, `metrics_views_parity.py`, `query_service.py`, `menus_serving.py`, `bq_loader.py`, `bq_schema.py`, `saas_app.py`, `app.py`, `run_ingest.py`, `steps_backend.py`, `measurements_backend.py`, `facts_derive.py`, `test_scan.py`; `web/lib/server-data.ts`, `web/lib/run-detail-map.ts`, `web/lib/demo-data.ts`, `web/lib/live/live-rows.ts`, `web/lib/live/live-list.ts`, `web/app/runs/`, `web/app/page.tsx`, `web/app/measurements/`, `web/app/tests/`, `web/components/`; `tests/` | Apply the phase-D rename table wherever the server names a column or field itself (most shapes are imported and follow). First/latest key = `(uut_part_number, uut_serial_number, test_phase, sequence_id)`. Old-epoch objects are refused the same way the local store refuses them. `test_scan.py` keeps `step_path` as the join. |
+| S-2 | D-1 … D-4, D-6, D-7, L3c-1 … L3c-4 | `testerkit_server/runs_backend.py`, `firestore_serving.py`, `firestore_store.py`, `firestore_indexes.py`, `metric_views.py`, `metrics_views_parity.py`, `query_service.py`, `menus_serving.py`, `bq_loader.py`, `bq_schema.py`, `saas_app.py`, `app.py`, `run_ingest.py`, `steps_backend.py`, `measurements_backend.py`, `facts_derive.py`, `test_scan.py`; `web/lib/server-data.ts`, `web/lib/run-detail-map.ts`, `web/lib/demo-data.ts`, `web/lib/live/live-rows.ts`, `web/lib/live/live-list.ts`, `web/app/runs/`, `web/app/page.tsx`, `web/app/measurements/`, `web/app/tests/`, `web/components/`; `tests/` | Apply the phase-D rename table wherever the server names a column or field itself (most shapes are imported and follow). First/latest key = `(uut_part_number, uut_serial_number, test_phase, sequence_id)`. Old-epoch objects are refused the same way the local store refuses them. `test_scan.py` keeps `step_path` as the join. L3c additions (the server restates none of these; it imports them): nullable `step_message` on step and vector rows and on `StepEnded` / `VectorEnded` (L3c-1); the widened `StepsDiscovered` item shape with `step_type`, `vector_outer_index`, vector definitions and `vector_count_planned` (L3c-2); derived not-started and skipped step and vector rows (L3c-3); run row `inputs` / `outputs` now filled and the parquet file-level `custom_metadata` copy gone (L3c-4). |
 | S-3 | D-5 | `testerkit_server/channels_backend.py`, `channels_firestore.py`, `live_channels.py`, `channels_display.py`; the files-table modules `testerkit_server/files_backend.py` (lines 63, 104), `files_firestore.py` (lines 30, 323, 364), `live_files.py` (lines 20, 131), `object_ingest.py` (lines 160–235); `web/lib/live/live-channels.ts`, `web/lib/live/live-files.ts`, `web/app/channels/` | Channel column `resource` → `instrument_resource_name`; the files table's `resource` column → `instrument_resource_name` too (Y134 (2)), and the files store follows `FILES` `"0.2"` (D-6). |
 | S-4 | L7-1, L9-1 | `testerkit_server/config_scan.py`, `config_cache_firestore.py`, `saas_app.py` (`/config/*`); `web/app/profiles/`, `web/app/instruments/`, `web/app/fixtures/`, `web/components/ConfigDetailTabs.tsx` | Config pages read the new shapes: profiles (flat keys, `sequence`, `steps` by path), instrument definitions, fixtures; add sequences to the scan only if the existing config model has a kind for them — otherwise STOP and report. |
 | S-5 | L9-2 | `web/app/runs/`, `web/app/runs/[runId]/page.tsx`, `web/lib/server-data.ts` | Show `sequence_id`, `profile_id`, `*_definition` + `*_serial_number`, `uut_identity_source`, `step_type`; group first/latest by sequence. |
@@ -4345,8 +4478,8 @@ the owner before anything else.
    per-test daemon; no hard-coded `platformdirs`; UI primitives and rules;
    generated blocks not hand-edited.
 5. **Errors.** Each new failure names file, field and fix; nothing the design
-   calls an error only warns; only the six named warnings warn (rule 9: unbound
-   param, synonym, near-synonym, unspecified range in matching outside
+   calls an error only warns; only the five named warnings warn (rule 9: unbound
+   param, instrument-type synonym, unspecified range in matching outside
    production, no-limit-set when not required, calibration when not required).
 6. **Tests.** Each behaviour has a test that fails without the change; unique
    identifiers; no `tmp_path` daemon; no skip / flaky; conventions green.
@@ -4372,7 +4505,7 @@ the owner before anything else.
 | L2 | `expand.py` untouched; no pint; band checks error rather than warn; G-6 differences approved. |
 | L3a | The proven route only; no generated modules; no by-name value flow; `marks:` absent from examples, `init`, tutorial and skills. |
 | L3b | One default `on_fail` for every step type; stand-ins are judged; no nominal fallback. |
-| L3c | Every card builds only its Y147–Y174 rows; no new event, column or key beyond `step_message`, the plan fields and the `RunEnded` run inputs / outputs; call steps carry no callee marker fields; no `run_context` / `RunContext` / `custom_metadata` left; the L3c-12 storage question went to the owner. |
+| L3c | Every card builds only its Y147–Y174 rows; no new event type, column or key beyond `step_message` (row columns, plus the one nullable field of the same name on `StepEnded` / `VectorEnded`), the plan-entry fields of Y148 / Y149 and the new `auto_answered` value of `DialogResponded.response_type`; run-level values travel on existing events; call steps carry only `params`, `sweeps`, `name`, `description`, `on_fail`, `requires`, `roles`; no `run_context` / `RunContext` / parquet file-level `custom_metadata` copy left; Y90's wrong-station error still fires; the L3c-12 question "is the `auto_answered` mark visible at rest?" (asked 2026-12-01) is answered by the owner. |
 | L4 | No `requires_fixture` key; no auto-pick among several fitting fixtures; a fixture is needed only when a test uses `pins`, `fixture_manager` or `testerkit_connections` (Y139) and example 05 still runs with no fixture; switch keys use the resource name, never the role. |
 | L5 | Identity mismatch stops in `development` too; manufacturer never compared; no uncertainty logic. |
 | L6 | No role-name join anywhere; assets optional; `init` writes none; `station setup` writes no wrapper keys. |
@@ -4384,7 +4517,11 @@ the owner before anything else.
 
 ## 19. Owner gates and gaps
 
-**Owner gates: none.** Every design decision is made (design §10).
+**Owner gates:** none for design (every design decision is made, design §10);
+two review pauses remain from the end-of-L3 decisions: the L3c phase review of
+the ‡ texts and the open L3c-12 question (is the `auto_answered` mark visible
+at rest?), and the pre-L9 pause with one review page of every new or changed
+user-visible text (Y174 (29)).
 
 **Open gaps: none.** GAP-1 … GAP-5 were found while writing this plan and
 resolved by the owner on 2026-11-23 (decision-log rows Y133–Y137); each card
