@@ -20,8 +20,8 @@ from uuid import UUID, uuid4
 import pyarrow.parquet as pq
 
 from testerkit.analysis.runs_query import RunsQuery
-from testerkit.analysis.steps_query import StepsQuery
 from testerkit.data.event_store import EventStore
+from tests.test_execution.test_sequence_run import wait_for_file_path
 
 _REMOVED_KEYS = ("node_id", "file", "module", "class_name", "function")
 
@@ -76,10 +76,7 @@ def _run_once(tmp_path: Path) -> tuple[str, str, list[dict[str, Any]], list[dict
     finally:
         runs_q.close()
 
-    with StepsQuery() as q:
-        steps = q.list_for_run(run_id)
-        file_path = steps[0].file_path
-    assert file_path is not None
+    file_path = wait_for_file_path(run_id)
     rows = pq.read_table(file_path).to_pylist()
     step_rows = [r for r in rows if r["record_type"] == "step"]
 

@@ -85,7 +85,7 @@ def run_all(
             with StepsQuery() as sq:
                 rows = sq.list_for_run(runs[0].run_id, include_incomplete=True)
                 vectors = sq.list_vectors_for_run(runs[0].run_id, include_incomplete=True)
-            if len(rows) >= want:
+            if len(rows) >= want and all(r.file_path for r in rows):
                 return result, runs[0], rows, vectors
         time.sleep(0.3)
     raise AssertionError(f"run for {serial} has {len(rows)} step rows, wanted {want}")

@@ -16,7 +16,7 @@ from uuid import uuid4
 import pyarrow.parquet as pq
 
 from testerkit.analysis.runs_query import RunsQuery
-from testerkit.analysis.steps_query import StepsQuery
+from tests.test_execution.test_sequence_run import wait_for_file_path
 
 _BODY = """\
 import pytest
@@ -61,10 +61,7 @@ def test_step_rows_carry_the_variant_less_step_target(tmp_path: Path) -> None:
     finally:
         runs_q.close()
 
-    with StepsQuery() as q:
-        steps = q.list_for_run(run_id)
-        file_path = steps[0].file_path
-    assert file_path is not None
+    file_path = wait_for_file_path(run_id)
     rows = pq.read_table(file_path).to_pylist()
     step_rows = {r["step_path"]: r for r in rows if r["record_type"] == "step"}
     vector_rows = [r for r in rows if r["record_type"] == "vector"]

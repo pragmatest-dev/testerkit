@@ -24,6 +24,7 @@ from testerkit.analysis.steps_query import StepsQuery
 from testerkit.client import TesterKitClient
 from testerkit.data.backends.parquet import ParquetBackend
 from testerkit.data.data_dir import resolve_data_dir
+from tests.test_execution.test_sequence_run import wait_for_file_path
 
 _BODY = """\
 import pytest
@@ -90,10 +91,9 @@ def _run(tmp_path: Path, tail: str) -> tuple[list[dict[str, Any]], dict[str, str
         assert run_id is not None, f"run for session {session_id} never materialized"
     finally:
         runs_q.close()
+    file_path = wait_for_file_path(run_id)
     with StepsQuery() as q:
-        file_path = q.list_for_run(run_id)[0].file_path
         steps = {s.step_path or "": s.message for s in q.list_for_run(run_id)}
-    assert file_path is not None
     return pq.read_table(file_path).to_pylist(), steps
 
 

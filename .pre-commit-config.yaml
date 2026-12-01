@@ -43,7 +43,7 @@ repos:
 
       - id: pytest
         name: pytest
-        entry: uv run pytest -q --benchmark-disable
+        entry: uv run pytest -q --benchmark-disable -n 4 --dist loadgroup
         language: system
         types: [python]
         pass_filenames: false

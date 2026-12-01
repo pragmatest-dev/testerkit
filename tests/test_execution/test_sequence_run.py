@@ -66,6 +66,18 @@ def add_record_only_profile(pytester: pytest.Pytester) -> str:
     return "--test-profile=char"
 
 
+def wait_for_file_path(run_id: str, *, timeout: float = 30.0) -> str:
+    """Poll until the run's step rows name their parquet file (the run is at rest)."""
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        with StepsQuery() as sq:
+            rows = sq.list_for_run(run_id)
+        if rows and rows[0].file_path:
+            return rows[0].file_path
+        time.sleep(0.2)
+    raise AssertionError(f"run {run_id} never reached its parquet file")
+
+
 def read_back(serial: str, *, want: int, timeout: float = 30.0) -> tuple[RunRow, list[StepRow]]:
     """Poll the public Query API until the run for *serial* has *want* step rows."""
     deadline = time.monotonic() + timeout
@@ -77,7 +89,9 @@ def read_back(serial: str, *, want: int, timeout: float = 30.0) -> tuple[RunRow,
         if run_id:
             with StepsQuery() as sq:
                 rows = sq.list_for_run(run_id)
-            if len(rows) >= want:
+            # Rows are at rest once each names its parquet file; until then they are the
+            # live (in-flight) twin, which the daemon replaces when it writes the file.
+            if len(rows) >= want and all(r.file_path for r in rows):
                 return runs[0], rows
         time.sleep(0.3)
     raise AssertionError(f"run for {serial} has {len(rows)} step rows, wanted {want}")

@@ -20,7 +20,6 @@ pytest = no per-test daemon spawning.
 """
 
 import os
-import shutil
 import signal
 from collections.abc import Callable, Iterator
 from contextvars import Token
@@ -107,27 +106,6 @@ def stop_scratch_project_daemons(tmp_path: Path) -> Iterator[None]:
     """
     yield
     _stop_scratch_daemons(tmp_path)
-
-
-@pytest.fixture(scope="session", autouse=True)
-def _clean_scratch_data_dir():
-    """Start each test session from an empty scratch data dir — like CI.
-
-    ``<repo>/data`` is gitignored scratch shared by every test and never
-    otherwise reset, so it accumulates run / measurement / file rows
-    across local runs indefinitely. Any test that reads GLOBAL state
-    (e.g. ``distinct_values`` capped at ``LIMIT 500``) then flakes once
-    enough has piled up — passing in isolation, failing only in the full
-    suite. Stop stray daemons bound to the old dir, wipe the scratch, and
-    recreate the events dir the runs daemon subscribes to; tests then
-    spawn fresh daemons against empty data. CI runs from a clean checkout
-    so it never saw this — only persistent local dev did.
-    """
-    _stop_scratch_daemons(_PROJECT_DATA)
-    for sub in ("runs", "events", "channels", "files"):
-        shutil.rmtree(_PROJECT_DATA / sub, ignore_errors=True)
-    (_PROJECT_DATA / "events").mkdir(parents=True, exist_ok=True)
-    yield
 
 
 @pytest.fixture

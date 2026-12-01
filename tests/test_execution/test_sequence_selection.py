@@ -320,18 +320,14 @@ def test_a_deselected_step_says_it_was_deselected_not_narrowed_by_none(
     )
 
 
-XDIST_STAND_IN = textwrap.dedent(
-    """
-    def pytest_addoption(parser):
-        parser.addoption("--numprocesses", dest="numprocesses", type=int, default=None)
-    """
-)
-
-
-def test_a_sequence_run_with_xdist_workers_is_a_usage_error(pytester: pytest.Pytester) -> None:
+def test_a_sequence_run_with_xdist_workers_is_a_usage_error(
+    pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The inner runs use the real pytest-xdist; the suite itself may be an xdist worker.
+    monkeypatch.delenv("PYTEST_XDIST_WORKER", raising=False)
+    monkeypatch.delenv("PYTEST_XDIST_WORKER_COUNT", raising=False)
     write_project(pytester, TWO_STEPS)
-    (pytester.path / "fake_xdist.py").write_text(XDIST_STAND_IN)
-    flags = ("-p", "fake_xdist")
+    flags: tuple[str, ...] = ()
     result = pytester.runpytest_subprocess(*flags, "--sequence", "buck", "--numprocesses", "2")
     assert result.ret != 0
     out = "\n".join(result.outlines + result.errlines)

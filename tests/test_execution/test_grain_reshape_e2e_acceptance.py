@@ -105,7 +105,6 @@ def _read_raw_rows(session_id: str) -> list[dict[str, Any]]:
     _wait_for_run(session_id)
     data_dir = resolve_data_dir()
     glob = str(data_dir / "runs" / "**" / "*.parquet")
-    con = duckdb.connect()
     cols = ", ".join(_COLUMNS)
     query = f"""
         SELECT {cols}
@@ -113,9 +112,20 @@ def _read_raw_rows(session_id: str) -> list[dict[str, Any]]:
         WHERE session_id = '{session_id}'
         ORDER BY record_type, step_path, step_retry, vector_outer_index, vector_index
     """
-    rows = [dict(zip(_COLUMNS, r, strict=True)) for r in con.execute(query).fetchall()]
-    con.close()
-    return rows
+    # The run is visible from the live overlay before the daemon writes its parquet file
+    # (and before the first file exists the glob matches nothing), so wait for the file.
+    deadline = time.monotonic() + 30.0
+    while True:
+        con = duckdb.connect()
+        try:
+            rows = [dict(zip(_COLUMNS, r, strict=True)) for r in con.execute(query).fetchall()]
+        except duckdb.IOException:
+            rows = []
+        finally:
+            con.close()
+        if rows or time.monotonic() > deadline:
+            return rows
+        time.sleep(0.2)
 
 
 def _print_rows(label: str, rows: list[dict[str, Any]]) -> None:

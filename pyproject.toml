@@ -123,6 +123,7 @@ dev = [
     "cyclonedx-python-lib>=11.0",
     "zeroconf>=0.80",
     "psutil>=5.9",
+    "pytest-xdist>=3.8.0",
 ]
 
 # PyPI renders README.md without the rest of the repo, so relative
@@ -245,5 +246,8 @@ filterwarnings = [
     # gate). Scope-ignore just this Popen.__del__ noise; real ResourceWarnings
     # and other unraisable exceptions still error.
     'ignore:subprocess \d+ is still running:ResourceWarning',
+    # Under xdist, every in-process pytester session (it sees PYTEST_XDIST_WORKER) has
+    # pytest-benchmark announce that it disabled itself; informational, not a defect.
+    'ignore:Benchmarks are automatically disabled because xdist plugin is active:pytest_benchmark.logger.PytestBenchmarkWarning',
     'ignore:Exception ignored in.*Popen\.__del__:pytest.PytestUnraisableExceptionWarning',
 ]
