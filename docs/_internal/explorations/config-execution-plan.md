@@ -2645,7 +2645,7 @@ reviews; pages describe L3b-8's behaviour. Per-page loop with the re-audit repor
 
 ### 13.3 Phase L3c — end-of-L3 owner decisions
 
-From the owner's end-of-L3 pause (2026-11-30), recorded as Y147–Y174
+From the owner's end-of-L3 pause (2026-11-30), recorded as Y147–Y175
 (`sequences-and-yaml.md`; decision text in `.tmp/config-build/L3-pause-decisions.md`).
 Every card here changes code built in phases D–L3b, so the rows are the
 contract: a card builds exactly its Y rows. As-built facts (file:line) are in
@@ -2665,14 +2665,15 @@ select nothing.
 - **L3c-19 names file:** the generated `ConditionKey` enum goes; the optional project names file is a map of names with optional `description:`, opt-in, used for typo warnings and shared analytics names only; it declares no units (Y168: a unit comes from where the value is declared).
 - **L3c-24 Show filter:** URL values `all` (default), `ran`, `not_run`.
 - **L3c-11 `propagate`:** calling steps only, as decided.
-- **L3c-12 `auto_answered` at rest:** owner question pending (asked 2026-12-01); the card stops at that step until it is answered.
-- **L3c-4 run-level values:** no new event fields; they travel on existing events (the route and its STOP are in L3c-4).
+- **L3c-12 `auto_answered` at rest:** answered by Y175 (decision 30): the at-rest mark is `source_method: stand_in` on the answer's input / output entry.
+- **L3c-4 run-level values:** answered by Y175: `RunEnded` carries the run's `inputs` / `outputs` (like `StepEnded`), so run-level values ride on the run's own end event; every recorded value carries `source_method`.
 - **L3c-18 / Y90:** a station that is detected but is not in the profile's `stations:` list is still an error (Y90); only "no station detectable" changes (Y167).
 - **L3c-8:** the reservation is attributed through the event fields that exist (`step_index`, `step_retry`); no new field.
 - **L3c-9:** a step's `roles:` target is checked against the sequence's declared roles only when the sequence declares `roles:`; otherwise it is checked against the station's role names (names match, the simple path).
 
 #### L3c-1 · `step_message` — one nullable field on step and vector rows — sonnet
-- **Goal:** Y147 (amends Y138's "no new column"); design §8.2.
+- **Goal:** Y147 (amends Y138's "no new column"), Y175 (the field on all three
+  end events); design §8.2.
 - **Files:** every place that enumerates the step columns (find them with
   `timeout 300 grep -rln "step_target" src`): `src/testerkit/data/schemas.py`
   (`RUN_ROW_SCHEMA`), `src/testerkit/data/backends/_row_helpers.py`
@@ -2702,11 +2703,14 @@ select nothing.
      harness and the client (settled here; `SiteCompleted.error_message` and
      the site runner's own `error_message` are site fields and stay).
   4. Carry it from the producer to the row on every path that writes error
-     text today (pytest plugin, `TestHarness`, results client). `StepEnded`
-     and `VectorEnded` have no text field today, so the carrier is the one
-     field of Y147 added to those two events, additive and nullable inside the
-     0.2 stamp (no other event field); the accumulator folds it, one route,
-     no second store.
+     text today (pytest plugin, `TestHarness`, results client). `StepEnded`,
+     `VectorEnded` and `RunEnded` have no text field today, so the carrier is
+     one nullable `step_message` field added to each of those three end
+     events (owner-approved, Y175), additive inside the 0.2 stamp (no other
+     event field); the accumulator folds it, one route, no second store.
+     `RunEnded` carries the run's own message; the run row's column for it is
+     not named by Y147 or Y175, so build the event field only and report
+     (see the STOP).
   5. Regenerate the reference docs (rule 14).
 - **Do not:** add a separate skip-reason or error column; store a traceback;
   add a description column (Y110, Y142); fill the message of not-started rows
@@ -2715,10 +2719,11 @@ select nothing.
 - **Done when:** a skipped step, an errored step and an operator-stopped step
   each show their text at rest and in `StepsQuery`; PASSED and FAILED rows have
   none; the grep for the old `error_message` writers shows one route.
-- **Server pair:** S-2 (new column and the two event fields) — §17.
+- **Server pair:** S-2 (new column and the three event fields) — §17.
 - **STOP if:** carrying the text needs any event change other than the one
-  additive nullable `step_message` on `StepEnded` and `VectorEnded` inside the
-  0.2 stamp (D-6; Y174 (28c)).
+  additive nullable `step_message` on `StepEnded`, `VectorEnded` and `RunEnded`
+  inside the 0.2 stamp (D-6; Y174 (28c); Y175); or the run row needs a message
+  column (not named by Y147 / Y175: report, do not add).
 
 #### L3c-2 · Plan entries stored pre-expansion; `step_type` and `vector_outer_index` in the plan — sonnet
 - **Goal:** Y148 (first part), Y149 (6c).
@@ -2797,10 +2802,12 @@ select nothing.
 - **STOP if:** a deselected item breaks `-k` pulling in a requirement (L3b-2).
 
 #### L3c-4 · Run row `inputs` / `outputs` filled; the parquet file-level `custom_metadata` copy removed — sonnet
-- **Goal:** Y153 (data half).
-- **Files:** `src/testerkit/data/events.py` (`Observation`: read only, no new
-  field), `src/testerkit/data/backends/_event_accumulator.py` (the
-  `Observation` fold), `src/testerkit/data/backends/_row_helpers.py`
+- **Goal:** Y153 (data half), Y175 (run-level values ride on `RunEnded`).
+- **Files:** `src/testerkit/data/events.py` (`RunEnded`: gains `inputs`,
+  `outputs` and the unit / pin maps, shaped like `StepEnded`'s),
+  `src/testerkit/execution/run_scope.py` (the `RunEnded` emission in
+  `finalize`), `src/testerkit/data/backends/_event_accumulator.py` (the
+  `RunEnded` fold), `src/testerkit/data/backends/_row_helpers.py`
   (`build_run_row`), `src/testerkit/data/backends/parquet.py` (the file-level
   `custom_metadata` write, batch and streaming, and its read near
   `file_meta["custom_metadata"]`), `src/testerkit/data/exporters/json_exporter.py`,
@@ -2809,14 +2816,14 @@ select nothing.
   run start), `tests/test_data/`.
 - **Steps:**
   1. Run row `inputs` / `outputs` are filled instead of the hard-coded `{}` in
-     `build_run_row`. No new event field and no new event type: a run-level
-     value travels on an EXISTING event. Route: a run-level `Observation`
-     (it already carries `name`, `value`, `unit`, `step_path`) whose
-     `step_path` is empty is folded into the run row's `outputs`, not onto a
-     step row. `Context.configure` emits no event today (its inputs ride on
-     the `inputs` of the step and vector events), so the run-level inputs
-     (L3c-5's top-sequence params and `configure(..., level="run")`) need an
-     existing event to ride on; see the STOP.
+     `build_run_row`. `RunEnded` gains the run's `inputs` / `outputs` (and
+     the unit / pin maps) exactly as `StepEnded` carries a step's (owner
+     approved, Y175); no new event type. The run's inputs (L3c-5's
+     top-sequence params, `configure(..., level="run")`) and outputs
+     (`observe(..., level="run")`, a `prompt: level: run` answer) are held
+     on the run's context while the run is open and emitted on `RunEnded`;
+     the accumulator folds them into the run row. No other event carries a
+     run-level value.
   2. Remove the parquet file-level `custom_metadata` copy (batch and
      streaming) and the exporter / reader lines that read it. Decision 5
      removes the copy and the `RunContext` API (L3c-6); it does not name the
@@ -2824,20 +2831,15 @@ select nothing.
      unless L3c-6 shows nothing writes them (then report; do not delete on your
      own). `environment_json` stays.
   3. Regenerate the reference docs (rule 14).
-- **Do not:** add an event type or an event field; keep a file-level
-  `custom_metadata` alias.
+- **Do not:** add an event type or any event field beyond the `RunEnded`
+  fields above; keep a file-level `custom_metadata` alias.
 - **Run:** `timeout 300 uv run pytest tests/test_data tests/test_data/test_golden_corpus.py tests/test_server_contract.py -q`
 - **Done when:** a run-level `observe(..., level="run")` value is in the run
-  row's `outputs` at rest (the route above); no code path writes the parquet
-  file-level `custom_metadata`.
-- **Server pair:** S-2 (run row `inputs` / `outputs` now filled; the parquet
-  file-level copy gone) — §17.
-- **STOP if:** run-level `configure` (inputs) or a `prompt: level: run` answer
-  (whose `Observation` carries the emitting step's `step_path`, so the
-  accumulator cannot tell it from a step observation) has no existing event or
-  field to ride on: report the events and fields you checked and the options
-  (for example the existing `RunStarted.custom_metadata`); do not add a field.
-  Also STOP if the golden corpus or the server contract needs a stamp bump
+  row's `outputs` at rest (carried on `RunEnded`); no code path writes the
+  parquet file-level `custom_metadata`.
+- **Server pair:** S-2 (run row `inputs` / `outputs` now filled; `RunEnded`
+  gains `inputs` / `outputs`; the parquet file-level copy gone) — §17.
+- **STOP if:** the golden corpus or the server contract needs a stamp bump
   beyond 0.2 (Y174 (28c)), or a reader of the removed copy exists outside the
   files above.
 
@@ -2854,15 +2856,15 @@ select nothing.
   1. A call's `params:` are recorded as `inputs` on the call's group row, like
      every other level.
   2. The run row's `inputs` are the top sequence's params, with the final
-     values after defaults, profile and command line, written through an
-     existing event as L3c-4 settles it (no new event field).
+     values after defaults, profile and command line, carried on `RunEnded`
+     (L3c-4, Y175).
 - **Do not:** change step or vector inputs; record undeclared names.
 - **Run:** `timeout 300 uv run pytest tests/test_execution/test_sequence_calls.py tests/test_execution/test_sequence_params.py tests/test_steps_query -q`
 - **Done when:** the `sub` group row of the before/after §3.8 pair has the
   call's params in `inputs`, and the run row has the top sequence's params.
 - **Server pair:** none beyond L3c-4.
 - **STOP if:** two levels disagree about one name (report the case; do not
-  choose); L3c-4's STOP applies to step 2 as written there.
+  choose).
 
 #### L3c-6 · One `context` for every level; `run_context` and `RunContext` removed — sonnet
 - **Goal:** Y153 (API half).
@@ -2901,8 +2903,7 @@ select nothing.
   rest; a prompt step with `level: run` puts its answer in the run row's
   `outputs`; `run_context` is gone.
 - **Server pair:** none beyond L3c-4.
-- **STOP if:** L3c-4's STOP applies (no existing event for a run-level value);
-  the harness path cannot work with the single context without a new public
+- **STOP if:** the harness path cannot work with the single context without a new public
   name.
 
 #### L3c-7 · A swept step's row carries the variant-less `step_target` — sonnet
@@ -3065,16 +3066,20 @@ select nothing.
   3. Profile selection still uses the raw requested phase.
   4. Every automatic answer is marked `response_type: auto_answered` on its
      `DialogResponded` event (both auto paths); no new field.
-  5. Owner question pending (asked 2026-12-01; not a Y152 requirement): "is
-     the `auto_answered` mark visible at rest?" Y152 puts the mark on the
-     `DialogResponded` event only, and the accumulator ignores
-     `DialogResponded` today (event log only). STOP here and report; build
-     nothing for it until the coordinator brings the answer.
+  5. The mark at rest (Y175, decision 30): every recorded input / output
+     value carries `source_method` (`operator`, `stand_in`, `code`, …; the
+     "how captured" concept of the channel store), so an automatic answer's
+     input / output entry carries `source_method: stand_in`. The at-rest IO
+     entry struct gains `source_method`; the accumulator still ignores
+     `DialogResponded`, the mark rides on the answer's entry on the existing
+     end event. Name the set of values by reading the channel store's
+     existing `source_method` values; do not invent others.
 - **Do not:** predict whether a prompt will be asked; add a field.
 - **Run:** `timeout 300 uv run pytest tests/test_execution/test_phase_and_mocks.py tests/test_execution/test_auto_answers.py tests/test_dialogs -q`
-- **Done when:** steps 1–4 are tested, including a run with the switch on and no
-  prompt; the report states that step 5 is waiting on the owner.
-- **Server pair:** S-0 (a new `response_type` value on `DialogResponded`) — §17.
+- **Done when:** steps 1–5 are tested, including a run with the switch on and no
+  prompt, and an automatic answer shows `source_method: stand_in` at rest.
+- **Server pair:** S-0 (a new `response_type` value on `DialogResponded`) and
+  S-2 (the at-rest input / output entry struct gains `source_method`) — §17.
 - **STOP if:** the serial-prompt gate and the stamp cannot share one phase
   input.
 
@@ -4430,7 +4435,7 @@ are owner-approved cloud operations outside this plan.
 |---|---|---|---|
 | S-0 | every card whose pair says S-0 (L3c: L3c-10, -11, -12 (new `DialogResponded.response_type` value), -17, -18 (`StationDefinition.name` optional), -19, -20, -22) | — | Run the server's targeted suite against the staged testerkit tree (what the hook runs). No change expected; a failure is a STOP on the testerkit card. First use: record the server suite's chunk list and timings. |
 | S-1 | N-1 … N-4 | `testerkit_server/config_scan.py`, `tests/` for it | The scan reads project `instruments/` through `find_catalog_dirs` and still skips the bundled root; definitions carry no `id` key in their dump (use the returned id); kind names `instrument` / `asset`. |
-| S-2 | D-1 … D-4, D-6, D-7, L3c-1 … L3c-4 | `testerkit_server/runs_backend.py`, `firestore_serving.py`, `firestore_store.py`, `firestore_indexes.py`, `metric_views.py`, `metrics_views_parity.py`, `query_service.py`, `menus_serving.py`, `bq_loader.py`, `bq_schema.py`, `saas_app.py`, `app.py`, `run_ingest.py`, `steps_backend.py`, `measurements_backend.py`, `facts_derive.py`, `test_scan.py`; `web/lib/server-data.ts`, `web/lib/run-detail-map.ts`, `web/lib/demo-data.ts`, `web/lib/live/live-rows.ts`, `web/lib/live/live-list.ts`, `web/app/runs/`, `web/app/page.tsx`, `web/app/measurements/`, `web/app/tests/`, `web/components/`; `tests/` | Apply the phase-D rename table wherever the server names a column or field itself (most shapes are imported and follow). First/latest key = `(uut_part_number, uut_serial_number, test_phase, sequence_id)`. Old-epoch objects are refused the same way the local store refuses them. `test_scan.py` keeps `step_path` as the join. L3c additions (the server restates none of these; it imports them): nullable `step_message` on step and vector rows and on `StepEnded` / `VectorEnded` (L3c-1); the widened `StepsDiscovered` item shape with `step_type`, `vector_outer_index`, vector definitions and `vector_count_planned` (L3c-2); derived not-started and skipped step and vector rows (L3c-3); run row `inputs` / `outputs` now filled and the parquet file-level `custom_metadata` copy gone (L3c-4). |
+| S-2 | D-1 … D-4, D-6, D-7, L3c-1 … L3c-4 | `testerkit_server/runs_backend.py`, `firestore_serving.py`, `firestore_store.py`, `firestore_indexes.py`, `metric_views.py`, `metrics_views_parity.py`, `query_service.py`, `menus_serving.py`, `bq_loader.py`, `bq_schema.py`, `saas_app.py`, `app.py`, `run_ingest.py`, `steps_backend.py`, `measurements_backend.py`, `facts_derive.py`, `test_scan.py`; `web/lib/server-data.ts`, `web/lib/run-detail-map.ts`, `web/lib/demo-data.ts`, `web/lib/live/live-rows.ts`, `web/lib/live/live-list.ts`, `web/app/runs/`, `web/app/page.tsx`, `web/app/measurements/`, `web/app/tests/`, `web/components/`; `tests/` | Apply the phase-D rename table wherever the server names a column or field itself (most shapes are imported and follow). First/latest key = `(uut_part_number, uut_serial_number, test_phase, sequence_id)`. Old-epoch objects are refused the same way the local store refuses them. `test_scan.py` keeps `step_path` as the join. L3c additions (the server restates none of these; it imports them): nullable `step_message` on step and vector rows and on `StepEnded` / `VectorEnded` / `RunEnded` (L3c-1); `source_method` on the at-rest input / output entry struct (L3c-12, Y175); the widened `StepsDiscovered` item shape with `step_type`, `vector_outer_index`, vector definitions and `vector_count_planned` (L3c-2); derived not-started and skipped step and vector rows (L3c-3); run row `inputs` / `outputs` now filled, carried on `RunEnded` (which gains `inputs` / `outputs`), and the parquet file-level `custom_metadata` copy gone (L3c-4). |
 | S-3 | D-5 | `testerkit_server/channels_backend.py`, `channels_firestore.py`, `live_channels.py`, `channels_display.py`; the files-table modules `testerkit_server/files_backend.py` (lines 63, 104), `files_firestore.py` (lines 30, 323, 364), `live_files.py` (lines 20, 131), `object_ingest.py` (lines 160–235); `web/lib/live/live-channels.ts`, `web/lib/live/live-files.ts`, `web/app/channels/` | Channel column `resource` → `instrument_resource_name`; the files table's `resource` column → `instrument_resource_name` too (Y134 (2)), and the files store follows `FILES` `"0.2"` (D-6). |
 | S-4 | L7-1, L9-1 | `testerkit_server/config_scan.py`, `config_cache_firestore.py`, `saas_app.py` (`/config/*`); `web/app/profiles/`, `web/app/instruments/`, `web/app/fixtures/`, `web/components/ConfigDetailTabs.tsx` | Config pages read the new shapes: profiles (flat keys, `sequence`, `steps` by path), instrument definitions, fixtures; add sequences to the scan only if the existing config model has a kind for them — otherwise STOP and report. |
 | S-5 | L9-2 | `web/app/runs/`, `web/app/runs/[runId]/page.tsx`, `web/lib/server-data.ts` | Show `sequence_id`, `profile_id`, `*_definition` + `*_serial_number`, `uut_identity_source`, `step_type`; group first/latest by sequence. |
@@ -4505,7 +4510,7 @@ the owner before anything else.
 | L2 | `expand.py` untouched; no pint; band checks error rather than warn; G-6 differences approved. |
 | L3a | The proven route only; no generated modules; no by-name value flow; `marks:` absent from examples, `init`, tutorial and skills. |
 | L3b | One default `on_fail` for every step type; stand-ins are judged; no nominal fallback. |
-| L3c | Every card builds only its Y147–Y174 rows; no new event type, column or key beyond `step_message` (row columns, plus the one nullable field of the same name on `StepEnded` / `VectorEnded`), the plan-entry fields of Y148 / Y149 and the new `auto_answered` value of `DialogResponded.response_type`; run-level values travel on existing events; call steps carry only `params`, `sweeps`, `name`, `description`, `on_fail`, `requires`, `roles`; no `run_context` / `RunContext` / parquet file-level `custom_metadata` copy left; Y90's wrong-station error still fires; the L3c-12 question "is the `auto_answered` mark visible at rest?" (asked 2026-12-01) is answered by the owner. |
+| L3c | Every card builds only its Y147–Y175 rows; no new event type, column or key beyond `step_message` (row columns, plus the one nullable field of the same name on `StepEnded` / `VectorEnded` / `RunEnded`), `RunEnded.inputs` / `outputs` (Y175), `source_method` on the at-rest input / output entry, the plan-entry fields of Y148 / Y149 and the new `auto_answered` value of `DialogResponded.response_type`; run-level values travel on `RunEnded`; call steps carry only `params`, `sweeps`, `name`, `description`, `on_fail`, `requires`, `roles`; no `run_context` / `RunContext` / parquet file-level `custom_metadata` copy left; Y90's wrong-station error still fires; an automatic answer is visible at rest as `source_method: stand_in` (Y175). |
 | L4 | No `requires_fixture` key; no auto-pick among several fitting fixtures; a fixture is needed only when a test uses `pins`, `fixture_manager` or `testerkit_connections` (Y139) and example 05 still runs with no fixture; switch keys use the resource name, never the role. |
 | L5 | Identity mismatch stops in `development` too; manufacturer never compared; no uncertainty logic. |
 | L6 | No role-name join anywhere; assets optional; `init` writes none; `station setup` writes no wrapper keys. |
@@ -4519,8 +4524,7 @@ the owner before anything else.
 
 **Owner gates:** none for design (every design decision is made, design §10);
 two review pauses remain from the end-of-L3 decisions: the L3c phase review of
-the ‡ texts and the open L3c-12 question (is the `auto_answered` mark visible
-at rest?), and the pre-L9 pause with one review page of every new or changed
+the ‡ texts, and the pre-L9 pause with one review page of every new or changed
 user-visible text (Y174 (29)).
 
 **Open gaps: none.** GAP-1 … GAP-5 were found while writing this plan and
