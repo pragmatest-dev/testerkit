@@ -46,9 +46,24 @@ def subscribe(
     def _stopped() -> bool:
         return stop.is_set() or bool(client_stop and client_stop.is_set())
 
+    # Open the stream HERE, not in the thread: reading ``schema`` blocks until the
+    # server's first message, which it sends only after registering this
+    # subscriber. So ``subscribe`` returns once the subscription is live —
+    # live-from-now streams (no replay) can't miss a write made right after.
+    reader: flight.FlightStreamReader | None = None
+    try:
+        opened = client.do_get(ticket)
+        _ = opened.schema
+        reader = opened
+    except (OSError, pa.ArrowException):
+        if not swallow_errors:
+            raise
+
     def _run() -> None:
+        if reader is None:
+            return
         try:
-            for chunk in client.do_get(ticket):
+            for chunk in reader:
                 if _stopped():
                     break
                 on_batch(chunk.data)
