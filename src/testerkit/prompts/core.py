@@ -32,7 +32,7 @@ from testerkit.execution.sequence import _resolve as resolve_refs
 from testerkit.execution.sidecar import resolve_limit
 from testerkit.models.bounds import COMPARATOR_CHECKS
 from testerkit.models.test_config import ParamRef, PromptConfig, is_param_ref
-from testerkit.verbs import measure, observe, verify
+from testerkit.verbs import measure, verify
 
 PromptHandler = Callable[[PromptConfig], Any]
 
@@ -245,21 +245,25 @@ def _tty_handler(config: PromptConfig) -> Any:
     return None
 
 
-def record_answer(name: str, config: PromptConfig, answer: Any, *, output: bool) -> None:
+def record_answer(
+    name: str, config: PromptConfig, answer: Any, *, output: bool, level: str | None = None
+) -> None:
     """Record and judge the operator's *answer* to a prompt in the active step.
 
-    *output* records the answer as a typed output of the step. A prompt with a ``limit:``
+    *output* records the answer as a typed output of the step (of the run, with
+    ``level="run"``). A prompt with a ``limit:``
     is judged by the limit resolver, as ``verify`` is: a number is also a measurement
     named *name*, and a miss fails the step; a text answer is compared with ``EQ`` / ``NE``
     against the limit's text ``nominal`` and is not a measurement.
     """
-    if get_current_context() is None:
+    context = get_current_context()
+    if context is None:
         return
     is_number = config.prompt_type == "number"
     if is_number and isinstance(answer, int) and not isinstance(answer, bool):
         answer = float(answer)
     if output:
-        observe(name, answer, unit=config.unit)
+        context.observe(name, answer, unit=config.unit, level=level)
     if config.limit is None:
         return
     limit = resolve_limit(config.limit, name=name)

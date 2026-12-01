@@ -223,6 +223,8 @@ class PromptStep(_Name):
     requires: list[str] = Field(default_factory=list)
     on_fail: Literal["continue", "stop"] | None = None
     description: str | None = None
+    # ``run``: the answer lands on the run record (Y153).
+    level: Literal["run"] | None = None
     # A CI stand-in answer (Y112); a test step's is ``auto_answers:``.
     auto_answer: Any = None
 

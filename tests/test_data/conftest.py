@@ -21,7 +21,7 @@ def realistic_test_run() -> TestRun:
       - All 10 comparator types spread across measurements
       - value=None measurement (error case)
       - Nested step_path ("power/output/voltage")
-      - UUT with all fields, custom_metadata, instrument_records
+      - UUT with all fields, instrument_records
     """
     return TestRun(
         id=uuid4(),
@@ -46,7 +46,6 @@ def realistic_test_run() -> TestRun:
         operator_name="Jane Doe",
         git_commit="abc1234",
         outcome=Outcome.FAILED,
-        custom_metadata={"batch": "2026-Q1", "temperature": 25.0},
         steps=[
             # Step 0: PASS with 2 vectors, nested path, instrument arrays
             TestStep(
@@ -260,8 +259,12 @@ def realistic_test_run() -> TestRun:
 def _replay_events(
     test_run: TestRun,
     subscriber: Any,
+    run_inputs: dict[str, Any] | None = None,
+    run_outputs: dict[str, Any] | None = None,
 ) -> None:
     """Replay a TestRun as the event sequence a real run produces.
+
+    *run_inputs* / *run_outputs* are the run's own recorded values, carried on ``RunEnded``.
 
     Generates: RunStarted → StepStarted → MeasurementRecorded* →
     StepEnded → ... → RunEnded, feeding each to subscriber.on_event().
@@ -299,7 +302,6 @@ def _replay_events(
             project_name=test_run.project_name,
             test_phase=test_run.test_phase,
             git_commit=test_run.git_commit,
-            custom_metadata=test_run.custom_metadata,
         )
     )
 
@@ -367,6 +369,8 @@ def _replay_events(
             session_id=session_id,
             run_id=run_id,
             outcome=str(test_run.outcome),
+            inputs=run_inputs or {},
+            outputs=run_outputs or {},
         )
     )
 

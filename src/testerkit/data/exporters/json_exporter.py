@@ -30,9 +30,9 @@ def _jsonable(obj: Any) -> Any:
 
     Non-finite floats (``NaN``/``Inf`` are not valid JSON) become ``null``;
     ``datetime`` / ``UUID`` / ``bytes`` / ``set`` — which can appear in the
-    free-form ``custom_metadata`` / ``inputs`` / ``outputs`` dicts — become
+    free-form ``inputs`` / ``outputs`` dicts — become
     strings/lists. Without this a NaN measurement emits invalid JSON and a
-    datetime in custom metadata raises ``TypeError`` mid-export.
+    datetime in an input raises ``TypeError`` mid-export.
     """
     if isinstance(obj, float):
         return obj if math.isfinite(obj) else None
@@ -220,8 +220,11 @@ class JsonSubscriber(EventSubscriber):
             data["station_name"] = s.station_name
         if s.part_definition:
             data["part_definition"] = s.part_definition
-        if s.custom_metadata:
-            data["custom_metadata"] = dict(s.custom_metadata)
+        if self._run_ended is not None:
+            if self._run_ended.inputs:
+                data["run_inputs"] = dict(self._run_ended.inputs)
+            if self._run_ended.outputs:
+                data["run_outputs"] = dict(self._run_ended.outputs)
 
         out_file.write_text(json.dumps(_jsonable(data), indent=2) + "\n")
 

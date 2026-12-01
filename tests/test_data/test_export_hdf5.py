@@ -16,6 +16,7 @@ import h5py  # pyright: ignore[reportMissingImports]
 from testerkit.data.events import InstrumentConnected, RunStarted
 from testerkit.data.exporters.hdf5 import Hdf5Subscriber
 from testerkit.data.models import TestRun
+from tests.test_data.conftest import _replay_events
 
 
 def _dataset(obj: object) -> h5py.Dataset:
@@ -78,20 +79,21 @@ class TestHdf5Subscriber:
             assert f.attrs["operator_id"] == "OP-42"
             assert f.attrs["part_definition"] == "PROD-100"
 
-    def test_custom_metadata(
+    def test_run_inputs_and_outputs(
         self,
         realistic_test_run: TestRun,
         tmp_path: Path,
-        replay_events: Callable[[TestRun, Any], None],
     ):
         result = self._write_via_subscriber(
             realistic_test_run,
             tmp_path,
-            replay_events,
+            lambda run, sub: _replay_events(
+                run, sub, run_inputs={"batch": "2026-Q1"}, run_outputs={"lab_temp": 25.0}
+            ),
         )
         with h5py.File(result, "r") as f:
-            assert f.attrs["custom_batch"] == "2026-Q1"
-            assert f.attrs["custom_temperature"] == 25.0
+            assert f.attrs["run_input_batch"] == "2026-Q1"
+            assert f.attrs["run_output_lab_temp"] == 25.0
 
     def test_step_hierarchy(
         self,

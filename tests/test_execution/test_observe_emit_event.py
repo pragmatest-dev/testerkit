@@ -55,6 +55,10 @@ class FakeLogger:
         self.event_log = event_log
         self.test_run = FakeTestRun(id=run_id) if run_id is not None else None
         self._current_step_index: int = 0
+        self.run_outputs: dict[str, object] = {}
+
+    def record_run_output(self, name: str, value: object, **_: object) -> None:
+        self.run_outputs[name] = value
 
 
 @pytest.fixture(autouse=True)

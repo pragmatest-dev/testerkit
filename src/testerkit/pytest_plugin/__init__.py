@@ -41,7 +41,7 @@ from testerkit.execution.harness import Context, _ScopedContext
 from testerkit.execution.instrument_events import emit_instrument_events
 from testerkit.execution.metadata import build_run_metadata
 from testerkit.execution.profiles import resolve_test_phase
-from testerkit.execution.run_scope import RunContext, RunScope
+from testerkit.execution.run_scope import RunScope
 from testerkit.execution.verify import (
     LimitsFn,
     MeasureFn,
@@ -243,7 +243,6 @@ def _emit_run_start_events(run_scope: RunScope) -> None:
             git_branch=run_scope.test_run.git_branch,
             git_remote=run_scope.test_run.git_remote,
             environment_json=run_scope.test_run.environment_json,
-            custom_metadata=dict(run_scope.test_run.custom_metadata),
             pid=os.getpid(),
         )
     )
@@ -354,19 +353,13 @@ def _emit_instrument_events(run_scope: RunScope, event_log: Any) -> None:
     emit_instrument_events(run_scope, event_log, get_instrument_records())
 
 
-@pytest.fixture(scope="session")
-def run_context(_run_scope) -> RunContext:
-    """Provide run context for adding custom metadata.
-
-    This is the run-level context that persists across all tests in the session.
-    For step or vector-scoped context, use the `context` fixture instead.
-
-    Usage:
-        def test_example(run_context):
-            run_context.set("operator_badge", "EMP-12345")
-            run_context.set("fixture_serial", "FIX-001")
-    """
-    return _run_scope.run_context
+@pytest.fixture
+def run_context() -> None:
+    """Removed: use ``context`` with ``level="run"``."""
+    raise pytest.UsageError(
+        '`run_context` was removed; use `context.configure(..., level="run")` and '
+        '`context.observe(..., level="run")`'
+    )
 
 
 @pytest.fixture(scope="session")
@@ -819,9 +812,25 @@ def sync(_run_scope):
 from testerkit.execution.vectors import Vector  # noqa: E402
 
 
-@pytest.fixture
-def context(_run_scope: RunScope | None) -> Generator[Context, None, None]:
-    """Context exposed to tests for ``context.get_param("...")`` / ``.changed()``.
+@pytest.fixture(scope="session")
+def context(_run_scope: RunScope | None) -> Context:
+    """The one context, usable at every level: a session fixture, a conftest or a test.
+
+    ``context.configure`` / ``context.observe`` write the record you are in: the run record
+    before the first step, the step or vector record in a test. ``level="run"`` writes the run
+    record from anywhere. This is a view onto whichever context is current when it is used
+    (see ``_test_context`` for the per-test one).
+    """
+    if _run_scope is None:
+        return _ScopedContext(Context())
+    return _ScopedContext(
+        Context(channel_store=get_channel_store(), session_id=_run_scope._session_id)
+    )
+
+
+@pytest.fixture(autouse=True)
+def _test_context(_run_scope: RunScope | None) -> Generator[Context, None, None]:
+    """Push a fresh context for each test; ``context`` follows it.
 
     Wires the active ChannelStore + session_id from the pytest plugin's
     session setup so the ``observe`` fixture (which routes through this
@@ -854,9 +863,9 @@ def context(_run_scope: RunScope | None) -> Generator[Context, None, None]:
         )
     token = push_current_context(ctx)
     try:
-        # The ContextVar holds the plain base; the test holds a scope-aware view
+        # The ContextVar holds the plain base; the ``context`` fixture is a scope-aware view
         # so context.* follows into a vectors-loop iteration (like measure()).
-        yield _ScopedContext(ctx)
+        yield ctx
     finally:
         reset_current_context(token)
 
@@ -1117,10 +1126,10 @@ def vectors(request: pytest.FixtureRequest) -> Iterator[_VectorIterator]:
     parent = request.node.parent
     matrix_map = parent.stash.get(VECTORS_MATRIX_KEY, {}) if parent is not None else {}
     matrix = matrix_map.get(request.node.originalname, [])
-    # Depend on the ``context`` fixture (pushes the base) but hand the iterator
+    # Depend on the per-test context (pushes the base) but hand the iterator
     # the PLAIN base — its per-iteration children parent off the base, never the
     # scope-aware view the test holds (which would make the parent chain recurse).
-    request.getfixturevalue("context")
+    request.getfixturevalue("_test_context")
     base = get_current_context()
     assert base is not None, "the context fixture must have pushed a base context"
     it = _VectorIterator(matrix=matrix, ctx=base)

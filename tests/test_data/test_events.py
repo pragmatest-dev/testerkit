@@ -89,12 +89,11 @@ class TestEventModels:
         e = RunStarted(
             station_definition="st1",
             uut_serial_number="SN001",
-            custom_metadata={"badge": "EMP-123"},
         )
         json_str = e.model_dump_json()
         restored = RunStarted.model_validate_json(json_str)
         assert restored.station_definition == "st1"
-        assert restored.custom_metadata == {"badge": "EMP-123"}
+        assert restored.uut_serial_number == "SN001"
         assert restored.id == e.id
 
     def test_session_started_session_type(self):

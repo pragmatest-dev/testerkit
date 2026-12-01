@@ -26,7 +26,6 @@ def _accumulator(ended: RunEnded) -> EventAccumulator:
             run_id=run_id,
             uut_serial_number="SN-RUN-LEVEL",
             occurred_at=T0,
-            custom_metadata={"badge": "EMP-1"},
         )
     )
     acc.on_event(

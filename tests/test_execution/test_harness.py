@@ -737,7 +737,7 @@ class TestHarnessContext:
     def test_run_context_persists_across_steps(self):
         """Test that run context is available across steps."""
         harness = TestHarness()
-        harness.run_context.configure("operator", "jane")
+        harness.context.configure("operator", "jane")
 
         with harness.step():
             with harness.run_vector(Vector(_index=0)):
@@ -752,7 +752,7 @@ class TestHarnessContext:
     def test_step_context_inherits_from_run(self):
         """Test that step context inherits from run context."""
         harness = TestHarness()
-        harness.run_context.configure("operator", "jane")
+        harness.context.configure("operator", "jane")
 
         with harness.step():
             # In step but outside vector, context is step context
@@ -765,7 +765,7 @@ class TestHarnessContext:
     def test_vector_context_inherits_from_step_and_run(self):
         """Test that vector context inherits from step and run."""
         harness = TestHarness()
-        harness.run_context.configure("operator", "jane")
+        harness.context.configure("operator", "jane")
 
         with harness.step():
             harness.context.configure("fixture.id", "FIX-01")
@@ -816,7 +816,7 @@ class TestHarnessContext:
     def test_inherited_inputs_stored_in_test_vector(self):
         """Test that inherited inputs are stored in TestVector.params."""
         harness = TestHarness()
-        harness.run_context.configure("operator", "jane")
+        harness.context.configure("operator", "jane")
 
         with harness.step():
             harness.context.configure("fixture.id", "FIX-01")
@@ -844,12 +844,12 @@ class TestHarnessContext:
     def test_context_outside_step_is_run_context(self):
         """Test that context outside step returns run context."""
         harness = TestHarness()
-        harness.run_context.configure("operator", "jane")
+        harness.context.configure("operator", "jane")
 
         # Outside step, context should be run context
         assert harness.context.get_param("operator") == "jane"
         harness.context.configure("global.value", 42)
-        assert harness.run_context.get_param("global.value") == 42
+        assert harness.context.get_param("global.value") == 42
 
 
 class TestHarnessSpecId:

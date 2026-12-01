@@ -369,9 +369,6 @@ class RunStarted(EventBase):
     # Environment snapshot (small — python/testerkit versions + fingerprint)
     environment_json: str | None = None
 
-    # Custom metadata
-    custom_metadata: dict[str, Any] = Field(default_factory=dict)
-
 
 class RunEnded(EventBase):
     """Emitted at the end of a test run."""

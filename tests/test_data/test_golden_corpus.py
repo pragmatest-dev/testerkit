@@ -24,7 +24,9 @@ Provenance:
   measurements, both instrument emissions, channel and reservation events) and the
   channel segment ``dmm.dc_voltage_bd3f7188.arrow`` come from
   ``examples/06-station-catalog`` (``pytest`` with ``--uut-serial=GOLDEN-SN-0002``,
-  mock instruments); ``files.meta.json`` is the sidecar of ``burn_log.jsonl`` from
+  mock instruments, ``TESTERKIT_AUTO_CONFIRM=1``). Re-frozen once, before the 0.2
+  release, when L3c-6 removed ``custom_metadata`` from the ``run.started`` event;
+``files.meta.json`` is the sidecar of ``burn_log.jsonl`` from
   ``examples/10-artifacts-and-byte-streams``.
 - ``schema_v0_1`` — all four files are GENERATED, none frozen from a real run:
   ``runs.parquet``, ``events.arrow`` and ``files.meta.json`` were generated from the

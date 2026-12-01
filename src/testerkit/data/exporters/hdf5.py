@@ -47,7 +47,7 @@ def _h5_attr(val: Any) -> Any:
     """Coerce a free-form value to an h5py-storable attribute.
 
     h5py attributes accept scalars (int/float/str/bool/bytes); the
-    ``custom_metadata`` / ``inputs`` / ``outputs`` dicts are ``dict[str, Any]``,
+    ``inputs`` / ``outputs`` dicts are ``dict[str, Any]``,
     so a list/dict/datetime/UUID value would raise mid-export. Scalars pass
     through; everything else is JSON-encoded to a string.
     """
@@ -102,13 +102,18 @@ class Hdf5Subscriber(EventSubscriber):
         elif isinstance(event, StepEnded):
             self._step_ends[event.step_index] = event
         elif isinstance(event, RunEnded):
-            self._write(outcome=event.outcome)
+            self._write(outcome=event.outcome, run_inputs=event.inputs, run_outputs=event.outputs)
 
     def close(self) -> None:
         if not self._written:
             self._write()
 
-    def _write(self, outcome: str | None = None) -> None:
+    def _write(
+        self,
+        outcome: str | None = None,
+        run_inputs: dict[str, Any] | None = None,
+        run_outputs: dict[str, Any] | None = None,
+    ) -> None:
         if self._written:
             return
         self._written = True
@@ -141,8 +146,12 @@ class Hdf5Subscriber(EventSubscriber):
                 f.attrs["operator_id"] = s.operator_id
             if s.part_definition:
                 f.attrs["part_definition"] = s.part_definition
-            for key, val in s.custom_metadata.items():
-                f.attrs[f"custom_{key}"] = _h5_attr(val)
+            for prefix, values in (
+                ("run_input_", run_inputs or {}),
+                ("run_output_", run_outputs or {}),
+            ):
+                for key, val in values.items():
+                    f.attrs[f"{prefix}{key}"] = _h5_attr(val)
 
             # Instruments
             if self._instruments:

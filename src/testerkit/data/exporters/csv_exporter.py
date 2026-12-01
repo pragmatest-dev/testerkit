@@ -14,6 +14,7 @@ from typing import Any
 from testerkit.data.event_log import EventSubscriber
 from testerkit.data.events import (
     MeasurementRecorded,
+    RunEnded,
     RunStarted,
 )
 from testerkit.data.subscribers._output_file import OutputFile
@@ -53,7 +54,7 @@ class CsvSubscriber(EventSubscriber):
     """
 
     format_name = "csv"
-    event_types: set[type] = {RunStarted, MeasurementRecorded}
+    event_types: set[type] = {RunStarted, MeasurementRecorded, RunEnded}
 
     def __init__(
         self,
@@ -64,6 +65,7 @@ class CsvSubscriber(EventSubscriber):
         self._output_dir = output_dir
         self._on_output = on_output
         self._run_started: RunStarted | None = None
+        self._run_ended: RunEnded | None = None
         self._measurements: list[MeasurementRecorded] = []
         self._written = False
 
@@ -75,6 +77,8 @@ class CsvSubscriber(EventSubscriber):
             self._run_started = event
         elif isinstance(event, MeasurementRecorded):
             self._measurements.append(event)
+        elif isinstance(event, RunEnded):
+            self._run_ended = event
 
     def close(self) -> None:
         if not self._written:
@@ -134,12 +138,19 @@ class CsvSubscriber(EventSubscriber):
                 if key not in seen:
                     seen.add(key)
                     extra_keys.append(key)
-            for k, v in s.custom_metadata.items():
-                key = f"custom_{k}"
-                row[key] = v
-                if key not in seen:
-                    seen.add(key)
-                    extra_keys.append(key)
+            # The run's own recorded values, repeated on every row like the run metadata.
+            run_values = self._run_ended
+            if run_values is not None:
+                for prefix, values in (
+                    ("run_input_", run_values.inputs),
+                    ("run_output_", run_values.outputs),
+                ):
+                    for k, v in values.items():
+                        key = f"{prefix}{k}"
+                        row[key] = v
+                        if key not in seen:
+                            seen.add(key)
+                            extra_keys.append(key)
 
             flat_rows.append(row)
 

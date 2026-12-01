@@ -1128,7 +1128,6 @@ A complete test run with steps and measurements.
 | `outcome` | `Outcome \| None` | `None` |
 | `steps` | `list[TestStep]` | `[]` |
 | `collected_items` | `list[CollectedItem]` | `[]` |
-| `custom_metadata` | `dict[str, Any]` | `{}` |
 | `environment_json` | `str \| None` | `None` |
 
 #### `Waveform` {#model-waveform}

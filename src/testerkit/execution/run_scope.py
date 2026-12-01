@@ -301,73 +301,6 @@ def _get_run_id() -> UUID:
     return uuid4()
 
 
-class RunContext:
-    """Run-level context for adding custom metadata during test execution.
-
-    Unlike ``Context`` (which is per-vector and scoped to a single test step),
-    ``RunContext`` persists for the entire session and stores metadata that
-    applies to the whole run (operator badge, fixture serial, etc.).
-
-    Custom fields are stored in the run's ``custom_metadata`` dict, which is
-    written as Parquet file-level metadata under the key ``b"custom_metadata"``.
-    They are not row columns. Operators commonly use a ``custom_`` prefix as a
-    naming convention — the framework does not enforce any prefix.
-
-    Example::
-
-        def test_output_voltage(context, psu, dmm, verify, run_context):
-            run_context.set("operator_badge", badge_id)
-            run_context.set("operator_shift", "day")
-            run_context.set("custom_chamber_humidity", 45.2)
-            run_context.set("fixture_serial", "FIX-001")
-
-            psu.set_voltage(context.get_param("vin"))
-            verify("output_voltage", float(dmm.measure_dc_voltage()))
-    """
-
-    def __init__(self, test_run: TestRun):
-        """Initialize context with reference to test run.
-
-        Args:
-            test_run: The TestRun to store custom metadata on.
-        """
-        self._test_run = test_run
-
-    def set(self, key: str, value: Any) -> None:
-        """Set a custom metadata field.
-
-        Args:
-            key: Field name, stored as-is in the run's custom_metadata.
-            value: Field value (must be JSON-serializable for Parquet).
-        """
-        self._test_run.custom_metadata[key] = value
-
-    def get(self, key: str, default: Any = None) -> Any:
-        """Get a custom metadata field.
-
-        Args:
-            key: Field name.
-            default: Value to return if key not found.
-
-        Returns:
-            The stored value or default.
-        """
-        return self._test_run.custom_metadata.get(key, default)
-
-    def update(self, **kwargs: Any) -> None:
-        """Set multiple custom metadata fields at once.
-
-        Args:
-            **kwargs: Key-value pairs to set.
-        """
-        self._test_run.custom_metadata.update(kwargs)
-
-    @property
-    def metadata(self) -> dict[str, Any]:
-        """Access the underlying metadata dict (read-only view)."""
-        return dict(self._test_run.custom_metadata)
-
-
 def _offset_minutes(moment: datetime, zone: tzinfo | None) -> int | None:
     offset = moment.astimezone(zone).utcoffset()
     return None if offset is None else round(offset.total_seconds() / 60)
@@ -574,7 +507,6 @@ class RunScope:
         # Clear contextvars — each logger owns its execution context
         push_current_step(None)
         push_current_vector(None)
-        self._run_context = RunContext(self.test_run)
         self._instruments: dict[str, InstrumentRecord] = instruments or {}
 
         # Event log for typed event streaming
@@ -665,11 +597,6 @@ class RunScope:
     @event_log.setter
     def event_log(self, log: EventLog | None) -> None:
         self._event_log = log
-
-    @property
-    def run_context(self) -> RunContext:
-        """Get the run context for adding custom metadata."""
-        return self._run_context
 
     @property
     def event_log_path(self) -> Path | None:

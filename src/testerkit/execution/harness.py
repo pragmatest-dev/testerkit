@@ -15,6 +15,8 @@ from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
+import pytest
+
 from testerkit.data.events import Observation, VectorEnded, VectorStarted
 from testerkit.data.models import (
     Measurement,
@@ -262,26 +264,64 @@ class Context:
     # Semantic API (preferred)
     # -------------------------------------------------------------------------
 
-    def configure(self, key: str, value: Any, *, unit: str | None = None) -> None:
+    @staticmethod
+    def _writes_run_record(level: str | None) -> tuple[bool, bool]:
+        """``(run_only, also_run)`` for a ``level=`` argument.
+
+        ``level="run"`` writes the run record only. With no level, a call made before the first
+        step (a session fixture, a conftest) writes the run record as well as this context.
+        """
+        if level not in (None, "run"):
+            raise pytest.UsageError(f'level={level!r} is not allowed; use level="run"')
+        scope = get_current_run_scope()
+        if level == "run":
+            if scope is None:
+                raise RuntimeError('level="run" needs an active run')
+            return True, False
+        return False, scope is not None and get_current_step() is None
+
+    def configure(
+        self, key: str, value: Any, *, unit: str | None = None, level: str | None = None
+    ) -> None:
         """Record a configuration/stimulus value (an input — role ``input``).
 
-        Use for commanded values, setpoints, and settings.
+        Use for commanded values, setpoints, and settings. The value lands on the record you
+        are in: the step or vector record in a test, the run record in a session fixture or
+        conftest before the first step. ``level="run"`` writes the run record from anywhere.
 
         Args:
             key: Parameter name (e.g., "psu.voltage", "temperature").
             value: The commanded value.
             unit: Optional engineering unit for this input (``"V"``, ``"Hz"``).
                 Rides onto the vector's IO entry ``unit`` field → the EAV unit column.
+            level: ``"run"`` to record on the run itself; the only non-default value.
         """
+        run_only, also_run = self._writes_run_record(level)
+        if run_only or also_run:
+            run_scope = get_current_run_scope()
+            assert run_scope is not None
+            run_scope.record_run_input(key, value, unit=unit)
+        if run_only:
+            return
         self._params[key] = value
         self._configured.add(key)
         if unit is not None:
             self._param_units[key] = unit
 
     def observe(
-        self, key: str, value: Any, *, namespace: str | None = None, unit: str | None = None
+        self,
+        key: str,
+        value: Any,
+        *,
+        namespace: str | None = None,
+        unit: str | None = None,
+        level: str | None = None,
     ) -> None:
         """Record an observation/measurement context (an output — role ``output``).
+
+        The value lands on the record you are in (the step or vector record in a test, the run
+        record before the first step); ``level="run"`` writes the run record from anywhere, and
+        its observation event carries the run scope (no step path).
 
         Per §3 + §4 of the design doc, ``observe`` is a polymorphic
         intent verb — the author writes one call and the framework
@@ -334,6 +374,7 @@ class Context:
         # observations dict key, the channel_id (when written to
         # ChannelStore), the file artifact name (when written to
         # FileStore), and the Observation event's ``name``.
+        run_only, _ = self._writes_run_record(level)
         full_key = f"{namespace}.{key}" if namespace else key
         if unit is not None:
             self._observation_units[full_key] = unit
@@ -349,7 +390,7 @@ class Context:
             # URI doesn't fall through to the scalar-stash path and a
             # sink handle doesn't get pickled as a blob.
             if is_ref(value):
-                self._stamp_observation(full_key, value)
+                self._stamp_observation(full_key, value, run_only=run_only)
                 return
             if isinstance(value, Latchable):
                 # Closed-sink check: a Latchable's ``.uri`` is stable
@@ -372,7 +413,7 @@ class Context:
                         RuntimeWarning,
                         stacklevel=2,
                     )
-                self._stamp_observation(full_key, value.uri)
+                self._stamp_observation(full_key, value.uri, run_only=run_only)
                 return
 
             # Item 6: Waveform routes to ChannelStore via verb-layer
@@ -400,7 +441,7 @@ class Context:
                         unit=resolved_unit,
                     )
                     self._default_io_unit_from_channel(full_key)
-                    self._stamp_observation(full_key, uri)
+                    self._stamp_observation(full_key, uri, run_only=run_only)
                     return
                 # No channel store wired (bare Context test): fall through
                 # to the FileStore path; Waveform becomes a .npz blob.
@@ -424,7 +465,7 @@ class Context:
                     full_key, value, source="observe", run_id=self._current_run_id(), unit=unit
                 )
                 self._default_io_unit_from_channel(full_key)
-                self._stamp_observation(full_key, uri)
+                self._stamp_observation(full_key, uri, run_only=run_only)
                 return
             if vtype == "blob":
                 # Item 3a — fixes half of the image-drop. Route blobs through
@@ -447,10 +488,10 @@ class Context:
                     value=value,
                     session_id=str(self._session_id),
                 )
-                self._stamp_observation(full_key, uri)
+                self._stamp_observation(full_key, uri, run_only=run_only)
                 return
 
-        self._stamp_observation(full_key, value)
+        self._stamp_observation(full_key, value, run_only=run_only)
 
     def _default_io_unit_from_channel(self, key: str) -> None:
         """Default an observation's IO entry unit from the channel it routed to.
@@ -466,7 +507,7 @@ class Context:
         if ch_unit is not None:
             self._observation_units[key] = ch_unit
 
-    def _stamp_observation(self, key: str, value: Any) -> None:
+    def _stamp_observation(self, key: str, value: Any, *, run_only: bool = False) -> None:
         """Persist an observation to ``_observations`` AND mirror to the active vector.
 
         The mirror is what makes output IO entries land on the parquet
@@ -491,6 +532,23 @@ class Context:
         observations silently. Document this in any test helper that
         wraps observations.
         """
+        run_scope = get_current_run_scope()
+        if run_scope is not None and (run_only or get_current_step() is None):
+            run_scope.record_run_output(
+                key,
+                value,
+                unit=self._observation_units.get(key),
+                pin=self._observation_pins.get(key),
+            )
+            if run_only:
+                self._emit_observation(
+                    key,
+                    value,
+                    self._observation_units.get(key),
+                    self._observation_pins.get(key),
+                    run_level=True,
+                )
+                return
         self._observations[key] = value
         vec = get_current_vector()
         # Defensive ``getattr``: production paths always push TestVector
@@ -523,7 +581,13 @@ class Context:
         return getattr(getattr(run_scope, "test_run", None), "id", None)
 
     def _emit_observation(
-        self, key: str, value: Any, unit: str | None = None, uut_pin: str | None = None
+        self,
+        key: str,
+        value: Any,
+        unit: str | None = None,
+        uut_pin: str | None = None,
+        *,
+        run_level: bool = False,
     ) -> None:
         """Emit an ``Observation`` event for the value that landed in ``_observations``.
 
@@ -562,8 +626,9 @@ class Context:
 
         # Pull step/vector context from active ContextVars; defaults
         # are fine when called outside a step/vector (defensive).
-        step = get_current_step()
-        vector = get_current_vector()
+        # A run-level value carries the run scope: no step, no vector.
+        step = None if run_level else get_current_step()
+        vector = None if run_level else get_current_vector()
         run_id = getattr(getattr(run_scope, "test_run", None), "id", None)
 
         event_log.emit(
@@ -571,7 +636,7 @@ class Context:
                 session_id=self._session_id,
                 run_id=run_id,
                 step_name=getattr(step, "name", "") if step else "",
-                step_index=run_scope._current_step_index,
+                step_index=0 if run_level else run_scope._current_step_index,
                 step_path=getattr(step, "step_path", "") if step else "",
                 # Ambient (no active vector) → vector_index NULL, mirroring
                 # measure(): an observation with no owning condition point is
@@ -1346,8 +1411,11 @@ class TestHarness:
 
     @property
     def run_context(self) -> Context:
-        """Run-level context, persists across all steps and vectors."""
-        return self._run_context
+        """Removed: use ``context`` with ``level="run"``."""
+        raise pytest.UsageError(
+            '`run_context` was removed; use `context.configure(..., level="run")` and '
+            '`context.observe(..., level="run")`'
+        )
 
     def prompt(self, message: str, prompt_type: str = "confirm", **kwargs: Any) -> Any:
         """Show an operator prompt.

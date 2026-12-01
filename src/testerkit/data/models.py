@@ -539,9 +539,6 @@ class TestRun(BaseModel):
     # Collected items (full list from pytest collection, before execution)
     collected_items: list[CollectedItem] = Field(default_factory=list)
 
-    # Custom metadata (user-defined fields)
-    custom_metadata: dict[str, Any] = Field(default_factory=dict)
-
     # Environment snapshot (stored in Parquet file-level metadata)
     environment_json: str | None = None
 

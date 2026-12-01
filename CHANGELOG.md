@@ -24,7 +24,9 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
   payloads follow. Data written at 0.1 is refused, not migrated: runs, events, channels and files
   stamped 0.1 are skipped and do not appear in any view, `testerkit data promote` and the Grafana
   server read only 0.2 files, and the runs and events daemons log
-  `Skipping unsupported (unstamped/unknown) schema in <path>` once per refused file.
+  `Skipping unsupported (unstamped/unknown) schema in <path>` once per refused file. The 0.2
+  stamp is unreleased, so the `run.started` event no longer carries `custom_metadata` under the
+  same stamp, and the 0.2 golden corpus was re-frozen to match.
 
 - Every mistake in a definition file fails with the file, the field and the fix. Phase F
   behaviour changes:

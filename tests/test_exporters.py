@@ -29,7 +29,6 @@ def sample_test_run() -> TestRun:
         station_definition="station_001",
         test_phase="development",
         outcome=Outcome.PASSED,
-        custom_metadata={"operator_badge": "EMP-123"},
         steps=[
             TestStep(
                 name="test_voltage",
@@ -173,11 +172,16 @@ class TestCsvSubscriber:
         assert "input_vin" in rows[0]
         assert rows[0]["input_vin"] == "5.0"
 
-    def test_includes_custom_metadata(self, sample_test_run: TestRun, tmp_path: Path):
-        """CSV includes custom_* columns from RunStarted."""
+    def test_includes_run_inputs_and_outputs(self, sample_test_run: TestRun, tmp_path: Path):
+        """CSV includes run_input_* / run_output_* columns from RunEnded."""
         sub = CsvSubscriber(tmp_path)
         sub.open()
-        _replay_events(sample_test_run, sub)
+        _replay_events(
+            sample_test_run,
+            sub,
+            run_inputs={"operator_badge": "EMP-123"},
+            run_outputs={"lab_temp": 21.5},
+        )
         sub.close()
         csv_dir = tmp_path
         csv_file = next(csv_dir.glob("*.csv"))
@@ -186,8 +190,8 @@ class TestCsvSubscriber:
             reader = csv.DictReader(f)
             rows = list(reader)
 
-        assert "custom_operator_badge" in rows[0]
-        assert rows[0]["custom_operator_badge"] == "EMP-123"
+        assert rows[0]["run_input_operator_badge"] == "EMP-123"
+        assert rows[0]["run_output_lab_temp"] == "21.5"
 
 
 class TestJsonSubscriber:
@@ -226,9 +230,14 @@ class TestExporterRobustness:
     """Regression: exporters survive NaN values and non-primitive metadata.
 
     Previously a NaN measurement emitted the bare ``NaN`` token (invalid JSON)
-    and a ``datetime``/``UUID`` in ``custom_metadata`` raised ``TypeError``
+    and a ``datetime``/``UUID`` in a run input raised ``TypeError``
     mid-export (JSON) or on attribute write (HDF5).
     """
+
+    _EDGE_INPUTS = {
+        "captured_at": datetime(2026, 3, 4, 10, 0, 0, tzinfo=UTC),
+        "trace_id": uuid4(),
+    }
 
     def _edge_run(self) -> TestRun:
         ts = datetime(2026, 3, 4, 10, 0, 0, tzinfo=UTC)
@@ -240,7 +249,6 @@ class TestExporterRobustness:
             station_definition="s1",
             test_phase="development",
             outcome=Outcome.ERRORED,
-            custom_metadata={"captured_at": ts, "trace_id": uuid4()},
             steps=[
                 TestStep(
                     name="t",
@@ -270,13 +278,13 @@ class TestExporterRobustness:
     def test_json_nan_and_nonprimitive_metadata(self, tmp_path: Path):
         sub = JsonSubscriber(tmp_path)
         sub.open()
-        _replay_events(self._edge_run(), sub)
+        _replay_events(self._edge_run(), sub, run_inputs=self._EDGE_INPUTS)
         sub.close()
         text = next(tmp_path.glob("*.json")).read_text()
         data = json.loads(text, parse_constant=_reject_constant)  # raises on NaN/Inf
         meas = data["steps"][0]["vectors"][0]["measurements"][0]
         assert meas["value"] is None  # NaN -> null
-        assert "custom_metadata" in data  # datetime/UUID didn't crash the dump
+        assert "run_inputs" in data  # datetime/UUID didn't crash the dump
 
     def test_hdf5_nonprimitive_metadata_does_not_crash(self, tmp_path: Path):
         pytest.importorskip("h5py")
@@ -284,7 +292,7 @@ class TestExporterRobustness:
 
         sub = Hdf5Subscriber(tmp_path)
         sub.open()
-        _replay_events(self._edge_run(), sub)
+        _replay_events(self._edge_run(), sub, run_inputs=self._EDGE_INPUTS)
         sub.close()
         assert list(tmp_path.iterdir())  # a file was written => no crash
 
@@ -552,11 +560,11 @@ class TestReconstructTestRun:
         assert rec["resource_name"] == "TCPIP::192.168.1.10"
         assert rec["driver"] == "Keysight34465A"
 
-    def test_csv_subscriber_includes_custom_columns(self, sample_test_run: TestRun, tmp_path: Path):
-        """CSV subscriber includes custom_* columns from RunStarted."""
+    def test_csv_subscriber_includes_run_columns(self, sample_test_run: TestRun, tmp_path: Path):
+        """CSV subscriber includes run_input_* columns from RunEnded."""
         sub = CsvSubscriber(tmp_path)
         sub.open()
-        _replay_events(sample_test_run, sub)
+        _replay_events(sample_test_run, sub, run_inputs={"operator_badge": "EMP-123"})
         sub.close()
         csv_dir = tmp_path
         csv_file = next(csv_dir.glob("*.csv"))
@@ -565,8 +573,7 @@ class TestReconstructTestRun:
             reader = csv.DictReader(f)
             rows = list(reader)
 
-        assert "custom_operator_badge" in rows[0]
-        assert rows[0]["custom_operator_badge"] == "EMP-123"
+        assert rows[0]["run_input_operator_badge"] == "EMP-123"
 
 
 class TestHarnessLoggerIntegration:

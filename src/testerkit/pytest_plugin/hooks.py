@@ -2617,7 +2617,7 @@ def _prompt_step_callable(planned: _PlannedItem, values: Mapping[str, Any]) -> C
         answer = ask_prompt(config, stand_in)
         # Kept for a later step's ``{output: <this step>}`` before it is judged.
         store_answer(key, instance, answer)
-        record_answer(step.name, config, answer, output=True)
+        record_answer(step.name, config, answer, output=True, level=step.level)
 
     return prompt_step
 
