@@ -8,6 +8,9 @@ only file to fix.
 
 * :func:`fixture_is_defined` — is there a fixture of this name for a node? pytest decides
   that at setup; a sequence step needs to know at collection (Y21).
+* :func:`fixture_wanted`, :func:`fixture_requesters`, :func:`override_fixture` — which
+  fixtures a step item sets up, and a per-item replacement for one of them (a step's
+  re-pointed role, Y156).
 * :func:`load_conftests` — import every ``conftest.py`` from the project down to a folder,
   so a step's test file sees the same fixtures it sees when pytest runs it directly.
 * :func:`blank_name` — give a directory, module or class node an empty name, so ``-k``
@@ -16,15 +19,56 @@ only file to fix.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 import pytest
+from _pytest.fixtures import FixtureDef
 
 
 def fixture_is_defined(node: pytest.Collector | pytest.Item, name: str) -> bool:
     """True when a fixture called *name* is visible to *node* (conftest, module, plugin)."""
     manager = node.session._fixturemanager  # type: ignore[attr-defined]
     return bool(manager.getfixturedefs(name, node))
+
+
+def fixture_wanted(item: pytest.Item, name: str) -> bool:
+    """True when *item* sets up fixture *name*, itself or through another fixture."""
+    return name in item._fixtureinfo.names_closure  # type: ignore[attr-defined]
+
+
+def fixture_requesters(item: pytest.Item, name: str) -> list[str]:
+    """The fixtures *item* sets up that request *name* and live longer than one test."""
+    info = item._fixtureinfo  # type: ignore[attr-defined]
+    return [
+        other
+        for other in info.names_closure
+        if other != name
+        and any(
+            name in definition.argnames and definition.scope != "function"
+            for definition in info.name2fixturedefs.get(other, ())
+        )
+    ]
+
+
+def override_fixture(item: pytest.Item, name: str, func: Callable[..., Any]) -> None:
+    """Replace fixture *name* for *item* alone with a function-scoped fixture made by *func*.
+
+    Every fixture and test argument that requests *name* while this item runs gets the value.
+    """
+    definition = FixtureDef(
+        config=item.config,
+        baseid=None,
+        argname=name,
+        func=func,
+        scope="function",
+        params=None,
+        _ispytest=True,
+    )
+    # The item's request copied the table when the item was built, so both are updated.
+    item._fixtureinfo.name2fixturedefs[name] = (definition,)  # type: ignore[attr-defined]
+    item._request._arg2fixturedefs[name] = (definition,)  # type: ignore[attr-defined]
 
 
 def load_conftests(config: pytest.Config, directory: Path) -> None:

@@ -328,6 +328,7 @@ class SequenceConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     id: SkipJsonSchema[str] = Field(exclude=True)
+    roles: list[str] = Field(default_factory=list)
     params: dict[str, Any] = Field(default_factory=dict)
     sweeps: list[SequenceSweepEntry] = Field(default_factory=list)
     limits: dict[str, MeasurementLimitConfig | None] = Field(default_factory=dict)

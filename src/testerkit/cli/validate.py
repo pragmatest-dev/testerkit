@@ -125,11 +125,13 @@ def validate(paths, file_type, as_json):
         previews: list[str] = []
         if not errors and (file_type or detect_file_type(f)) == "sequence":
             try:
+                station_id, station_roles = _station_roles(root, get_station, load_project_config)
                 previews = check_sequence(
                     load_sequence(f),
                     f,
                     _test_loader(root, import_step_test, code_layers),
-                    _station_roles(root, get_station, load_project_config),
+                    station_roles,
+                    station_id,
                 )
             except ValueError as exc:
                 errors = [str(exc)]
@@ -172,13 +174,13 @@ def _test_loader(root, import_step_test, code_layers):
 
 
 def _station_roles(root, get_station, load_project_config):
-    """The instrument roles of the project's default station; ``None`` when it has none."""
+    """The id and instrument roles of the project's default station; no roles when it has none."""
     try:
         station_id = load_project_config(root).default_station
     except ValueError:
-        return None
+        return "", None
     station = get_station(station_id, project_root=root) if station_id else None
-    return set(station.instruments) if station is not None else None
+    return (station_id or ""), (set(station.instruments) if station is not None else None)
 
 
 def _check_default_sequence(root, project_errors):

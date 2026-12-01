@@ -38,6 +38,16 @@ ROLE_TEST = textwrap.dedent(
         assert instrument("dmm") is instruments[expected]
         verify("v_rail", 3.3)
         verify("v_aux", 1.5)
+
+    def test_by_helper(context, verify, instruments, settled_dmm, expected="dmm"):
+        assert settled_dmm is instruments[expected]
+        verify("v_rail", 3.3)
+        verify("v_aux", 1.5)
+
+    def test_by_rig(context, verify, instruments, rig, expected="dmm"):
+        assert rig is instruments[expected]
+        verify("v_rail", 3.3)
+        verify("v_aux", 1.5)
     """
 )
 
@@ -45,9 +55,13 @@ CONFTEST = textwrap.dedent(
     """
     import pytest
 
-    @pytest.fixture(scope="session", autouse=True)
-    def session_user_of_dmm(dmm, instruments):
-        assert dmm is instruments["dmm"]
+    @pytest.fixture
+    def settled_dmm(dmm):
+        return dmm
+
+    @pytest.fixture(scope="session")
+    def rig(dmm):
+        return dmm
     """
 )
 
@@ -84,6 +98,119 @@ steps:
     result.assert_outcomes(passed=3)
 
 
+def test_a_helper_fixture_that_takes_the_role_follows_the_re_point(
+    pytester: pytest.Pytester,
+) -> None:
+    _project(
+        pytester,
+        f"""
+{DEFAULTS}
+steps:
+  - name: meter_a
+    test: tests/test_rail.py::test_by_helper
+  - name: meter_b
+    test: tests/test_rail.py::test_by_helper
+    roles: {{dmm: dmm_b}}
+    params: {{expected: dmm_b}}
+""",
+    )
+    result, _, _ = run_sequence(pytester, *ARGS, want=2)
+    result.assert_outcomes(passed=2)
+
+
+def test_a_session_fixture_that_takes_a_re_pointed_role_is_a_load_error(
+    pytester: pytest.Pytester,
+) -> None:
+    _project(
+        pytester,
+        f"""
+{DEFAULTS}
+steps:
+  - name: meter_a
+    test: tests/test_rail.py::test_by_rig
+  - name: meter_b
+    test: tests/test_rail.py::test_by_rig
+    roles: {{dmm: dmm_b}}
+""",
+    )
+    result = pytester.runpytest_subprocess(*ARGS)
+    assert result.ret != 0
+    out = "\n".join(result.outlines + result.errlines)
+    assert "steps.meter_b.roles.dmm" in out
+    assert "`rig`" in out
+    assert "session" in out
+
+
+def test_a_session_fixture_is_fine_when_the_role_is_not_re_pointed(
+    pytester: pytest.Pytester,
+) -> None:
+    _project(
+        pytester,
+        f"""
+{DEFAULTS}
+steps:
+  - name: meter_a
+    test: tests/test_rail.py::test_by_rig
+""",
+    )
+    result, _, _ = run_sequence(pytester, *ARGS, want=1)
+    result.assert_outcomes(passed=1)
+
+
+def test_declared_roles_are_the_only_targets(pytester: pytest.Pytester) -> None:
+    _project(
+        pytester,
+        f"""
+roles: [dmm]
+{DEFAULTS}
+steps:
+  - name: meter_b
+    test: tests/test_rail.py::test_rail
+    roles: {{dmm: dmm_b}}
+""",
+    )
+    result = pytester.runpytest_subprocess(*ARGS)
+    assert result.ret != 0
+    out = "\n".join(result.outlines + result.errlines)
+    assert "`dmm_b` is not a role of the sequence" in out
+    assert "dmm" in out
+
+
+def test_declared_roles_are_re_pointed_by_name(pytester: pytest.Pytester) -> None:
+    _project(
+        pytester,
+        f"""
+roles: [dmm, dmm_b]
+{DEFAULTS}
+steps:
+  - name: meter_b
+    test: tests/test_rail.py::test_rail
+    roles: {{dmm: dmm_b}}
+    params: {{expected: dmm_b}}
+""",
+    )
+    result, _, _ = run_sequence(pytester, *ARGS, want=1)
+    result.assert_outcomes(passed=1)
+
+
+def test_a_declared_role_the_station_lacks_is_a_load_error(pytester: pytest.Pytester) -> None:
+    _project(
+        pytester,
+        f"""
+roles: [dmm, scope]
+{DEFAULTS}
+steps:
+  - name: meter_a
+    test: tests/test_rail.py::test_rail
+""",
+    )
+    result = pytester.runpytest_subprocess(*ARGS)
+    assert result.ret != 0
+    out = "\n".join(result.outlines + result.errlines)
+    assert "`scope` is not a role of station" in out
+    assert "'bench'" in out
+
+
 def test_the_target_must_be_a_station_role(pytester: pytest.Pytester) -> None:
     _project(
         pytester,
@@ -115,7 +242,7 @@ steps:
     )
     result = pytester.runpytest_subprocess(*ARGS)
     assert result.ret != 0
-    assert "does not use the role name `psu`" in "\n".join(result.outlines + result.errlines)
+    assert "does not request the role `psu`" in "\n".join(result.outlines + result.errlines)
 
 
 def test_usefixtures_in_marks_is_a_load_error(pytester: pytest.Pytester) -> None:

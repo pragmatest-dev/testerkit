@@ -133,13 +133,14 @@ def _layer(model: BaseModel) -> dict[str, Any]:
     """The fields a sequence or step states, as the dict :func:`merge_definition` takes.
 
     A sequence's ``params`` are its interface (names with defaults), not values handed to
-    a test, and its ``sweeps`` loop the whole sequence, so only a step's are a layer.
+    a test, its ``sweeps`` loop the whole sequence and its ``roles`` are the vocabulary a step's
+    ``roles:`` names, so only a step's are a layer.
     """
     names = (n for n in model.model_fields_set if n in _LAYER_FIELDS)
     return {
         name: getattr(model, name)
         for name in names
-        if not (name in ("params", "sweeps") and isinstance(model, SequenceConfig))
+        if not (name in ("params", "sweeps", "roles") and isinstance(model, SequenceConfig))
     }
 
 
@@ -507,6 +508,7 @@ def check_sequence(
     file: Path,
     load_test: Callable[[SequenceStep], tuple[Callable[..., Any], CodeLayers]] | None = None,
     station_roles: Collection[str] | None = None,
+    station: str = "",
 ) -> list[str]:
     """Resolve and check a sequence; one preview line per swept step.
 
@@ -516,9 +518,10 @@ def check_sequence(
 
     *load_test* finds a step's test and the configuration its markers carry (a
     ``LookupError`` means it does not resolve); without it only the file itself is checked.
-    *station_roles* are the roles a step's ``roles:`` may name; without them those are not
-    checked.
+    *station_roles* are the roles of the station *station*; a step's ``roles:`` and the
+    sequence's own ``roles:`` are checked against them, and without them those are not checked.
     """
+    check_declared_roles(sequence, station_roles, station, file)
     check_declared_params(sequence, file)
     check_requires(sequence, file)
     check_calls(sequence, file)
@@ -561,7 +564,7 @@ def check_sequence(
                 resolve_step_params(step, sequence, func, effective.params, file)
         except ConfigError as exc:
             raise _with_file(exc, file) from exc
-        _check_roles(step, effective.roles, func, station_roles, file)
+        check_roles(sequence, step, effective.roles, station_roles, file)
         prompt_names.update(effective.entry.prompts)
         layers = [*loop, *effective.entry.sweeps]
         params = _resolved_params(effective.params, sequence, {})
@@ -865,23 +868,49 @@ def unmet_requirement(
     return None
 
 
-def _check_roles(
+def check_roles(
+    sequence: SequenceConfig,
     step: SequenceStep,
     roles: Mapping[str, str],
-    func: Callable[..., Any] | None,
     station_roles: Collection[str] | None,
     file: Path,
 ) -> None:
-    """Every ``roles:`` target is a role of the station."""
+    """Every ``roles:`` target is a role of the sequence, or of the station when the sequence
+    declares none (names match)."""
     if station_roles is None:
         return
-    for test_role, station_role in roles.items():
-        if station_role not in station_roles:
+    declared = sequence.roles
+    allowed = declared or station_roles
+    owner = "the sequence" if declared else "the station"
+    for test_role, target in roles.items():
+        if target not in allowed:
             raise ConfigError(
                 file=file,
                 field=f"steps.{step.name}.roles.{test_role}",
-                problem=f"`{station_role}` is not a role of the station",
-                fix=f"use one of the station's roles: {', '.join(sorted(station_roles)) or 'none'}",
+                problem=f"`{target}` is not a role of {owner}",
+                fix=f"use one of {owner}'s roles: {', '.join(sorted(allowed)) or 'none'}",
+            )
+
+
+def check_declared_roles(
+    sequence: SequenceConfig,
+    station_roles: Collection[str] | None,
+    station: str,
+    file: Path,
+) -> None:
+    """Every role the sequence declares is a role of the station (roles bind by name)."""
+    if station_roles is None:
+        return
+    for role in sequence.roles:
+        if role not in station_roles:
+            raise ConfigError(
+                file=file,
+                field="roles",
+                problem=f"`{role}` is not a role of station {station!r}",
+                fix=(
+                    f"add `{role}` to the station's instruments, or remove it from the "
+                    f"sequence's `roles:` (the station has: {', '.join(sorted(station_roles))})"
+                ),
             )
 
 

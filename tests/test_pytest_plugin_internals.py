@@ -12,6 +12,8 @@ import pytest
 from testerkit.pytest_plugin.pytest_internals import (
     blank_name,
     fixture_is_defined,
+    fixture_requesters,
+    fixture_wanted,
 )
 
 pytest_plugins = ["pytester"]
@@ -75,3 +77,65 @@ def test_blank_name_keeps_the_node_id(pytester: pytest.Pytester) -> None:
     assert module.name == ""
     assert module.nodeid == before
     assert "test_x" in item.keywords
+
+
+FIXTURES = """
+import pytest
+
+@pytest.fixture(scope="session")
+def who():
+    return "session"
+
+@pytest.fixture
+def helper(who):
+    return who
+
+@pytest.fixture(scope="session")
+def rig(who):
+    return who
+"""
+
+
+def test_fixture_wanted_follows_the_closure(pytester: pytest.Pytester) -> None:
+    pytester.makeini(INI)
+    pytester.makeconftest(FIXTURES)
+    item = pytester.getitem("def test_x(helper): pass", "test_x")
+    assert fixture_wanted(item, "who")
+    assert fixture_wanted(item, "helper")
+    assert not fixture_wanted(item, "rig")
+
+
+def test_fixture_requesters_lists_the_wider_scoped_fixtures(pytester: pytest.Pytester) -> None:
+    pytester.makeini(INI)
+    pytester.makeconftest(FIXTURES)
+    item = pytester.getitem("def test_x(helper, rig): pass", "test_x")
+    assert fixture_requesters(item, "who") == ["rig"]
+
+
+def test_override_fixture_changes_one_item_only(pytester: pytest.Pytester) -> None:
+    pytester.makeini(INI)
+    pytester.makeconftest(
+        FIXTURES
+        + textwrap.dedent(
+            """
+            from testerkit.pytest_plugin.pytest_internals import override_fixture
+
+            def pytest_collection_modifyitems(items):
+                for item in items:
+                    if item.name == "test_over":
+                        override_fixture(item, "who", lambda: "item")
+            """
+        )
+    )
+    pytester.makepyfile(
+        """
+        def test_over(who, helper):
+            assert who == "item"
+            assert helper == "item"
+
+        def test_other(who, helper):
+            assert who == "session"
+            assert helper == "session"
+        """
+    )
+    pytester.runpytest("-p", "no:testerkit").assert_outcomes(passed=2)

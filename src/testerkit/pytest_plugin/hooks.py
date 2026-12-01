@@ -87,7 +87,9 @@ from testerkit.execution.sequence import (
     check_auto_answer_names,
     check_calls,
     check_declared_params,
+    check_declared_roles,
     check_requires,
+    check_roles,
     is_output_ref,
     load_called,
     plan_prompt_step,
@@ -140,6 +142,7 @@ from testerkit.pytest_plugin.helpers import (
     node_cls_func,
     prompt_for_serial,
     resolve_answers,
+    resolve_station_id,
     select_part,
     select_sequence,
     select_station,
@@ -156,7 +159,10 @@ from testerkit.pytest_plugin.markers import (
 from testerkit.pytest_plugin.pytest_internals import (
     blank_name,
     fixture_is_defined,
+    fixture_requesters,
+    fixture_wanted,
     load_conftests,
+    override_fixture,
 )
 from testerkit.pytest_plugin.retry import retry_config_to_flaky_kwargs
 from testerkit.pytest_plugin.step_code import code_layers, entries_from_marks, marks_of
@@ -2878,52 +2884,69 @@ def _with_params_applied(func: Callable[..., Any], params: dict[str, Any]) -> Ca
     )
 
 
-def _with_roles_applied(func: Callable[..., Any], roles: dict[str, str]) -> Callable[..., Any]:
-    """Wrap *func* so a re-pointed role it takes as an argument gets the station role's instrument.
+def _role_filler(target: str) -> Callable[..., Any]:
+    """A fixture function that hands back the instrument filling station role *target*."""
 
-    The role fixtures are session-scoped and cannot change per step, so the argument is
-    dropped from the signature and filled from the ``instruments`` fixture instead.
+    def fill(instruments: Any) -> Any:
+        return instruments.get(target)
+
+    return fill
+
+
+def _repoint_roles(item: pytest.Item, planned: _PlannedItem, file: Path) -> list[str]:
+    """Re-point the step's roles for *item* alone; the station roles it hands to the step.
+
+    The role fixtures are session-scoped; the item gets a function-scoped replacement for each
+    re-pointed role, so the test and every fixture of the step that requests the role see the
+    target's instrument. A session-scoped fixture of the step that requests the role cannot
+    follow, so it is a load error.
     """
-    signature = inspect.signature(func)
-    taken = [name for name in roles if name in signature.parameters]
-    if not taken:
-        return func
-    remaining = [p for name, p in signature.parameters.items() if name not in taken]
-    added = "instruments" not in signature.parameters
-    if added:
-        # Keyword-only parameters go before ``**kwargs``, if the test has one.
-        at = next(
-            (i for i, p in enumerate(remaining) if p.kind is inspect.Parameter.VAR_KEYWORD),
-            len(remaining),
-        )
-        remaining.insert(at, inspect.Parameter("instruments", inspect.Parameter.KEYWORD_ONLY))
-
-    @functools.wraps(func)
-    def wrapper(*args: Any, **kwargs: Any) -> Any:
-        pool = kwargs.pop("instruments") if added else kwargs["instruments"]
-        for name in taken:
-            kwargs[name] = pool.get(roles[name])
-        return func(*args, **kwargs)
-
-    return _with_signature(wrapper, signature.replace(parameters=remaining))
+    filled: list[str] = []
+    for test_role, target in planned.roles.items():
+        field = f"steps.{planned.step.name}.roles.{test_role}"
+        wanted = fixture_wanted(item, test_role)
+        if not wanted and not _test_uses_role(planned.func, planned.arguments, test_role):
+            raise ConfigError(
+                file=file,
+                field=field,
+                problem=f"`{planned.step.test}` does not request the role `{test_role}`",
+                fix=(
+                    "name a role the test, or a fixture it uses, takes as an argument, "
+                    "or that it passes to `instrument(...)`"
+                ),
+            )
+        if wanted:
+            requesters = fixture_requesters(item, test_role)
+            if requesters:
+                raise ConfigError(
+                    file=file,
+                    field=field,
+                    problem=(
+                        f"the session-scoped fixture `{requesters[0]}` requests "
+                        f"`{test_role}`, which this step re-points"
+                    ),
+                    fix=(
+                        f"make `{requesters[0]}` function-scoped, or do not re-point `{test_role}`"
+                    ),
+                )
+            override_fixture(item, test_role, _role_filler(target))
+            filled.append(target)
+    return filled
 
 
 def _step_callable(
-    home: pytest.Collector,
-    func: Callable[..., Any],
-    params: dict[str, Any],
-    roles: dict[str, str],
+    home: pytest.Collector, func: Callable[..., Any], params: dict[str, Any]
 ) -> Callable[..., Any]:
-    """The callable of one step item: *func* with its params and roles applied.
+    """The callable of one step item: *func* with its params applied.
 
     A class method gets an instance of its own per item (as pytest gives each test one) and
     keeps a leading ``self`` in its signature, which pytest strips for a method.
     """
     if not isinstance(home, pytest.Class):
-        return _with_roles_applied(_with_params_applied(func, params), roles)
+        return _with_params_applied(func, params)
     instance = home.obj()
     method = getattr(instance, func.__name__)
-    applied = _with_roles_applied(_with_params_applied(method, params), roles)
+    applied = _with_params_applied(method, params)
     signature = inspect.signature(applied)
     self_parameter = inspect.Parameter("self", inspect.Parameter.POSITIONAL_OR_KEYWORD)
 
@@ -2993,6 +3016,12 @@ class SequenceFile(pytest.File):
         plan: list[_PlannedItem] = []
         try:
             sequence = load_strict(load_sequence, self.path)
+            check_declared_roles(
+                sequence,
+                get_registered_instrument_roles(),
+                resolve_station_id(config) or "",
+                self.path,
+            )
             check_declared_params(sequence, self.path)
             check_requires(sequence, self.path)
             check_calls(sequence, self.path)
@@ -3130,20 +3159,16 @@ class SequenceFile(pytest.File):
                         name=name,
                         originalname=step.name,
                         callobj=_step_callable(
-                            planned.home,
-                            func,
-                            {**_bound_answers(planned), **row},
-                            planned.roles,
+                            planned.home, func, {**_bound_answers(planned), **row}
                         ),
                     )
                     item.sequence_file = self
                     item.stash[STEP_PARAMS] = _bound_answers(planned)
                     item.stash[_STEP_ROLES] = planned.roles
-                    item.stash[_STEP_ROLE_ARGS] = [
-                        station
-                        for test, station in planned.roles.items()
-                        if test in planned.arguments
-                    ]
+                    try:
+                        item.stash[_STEP_ROLE_ARGS] = _repoint_roles(item, planned, self.path)
+                    except ConfigError as exc:
+                        raise pytest.UsageError(str(exc)) from exc
                     _enforce_no_inline_stacking(item)
                     # The module's and class's own TesterKit markers sit under the function's.
                     inherited = _inherited_marks(planned.home)
@@ -3399,26 +3424,7 @@ class SequenceFile(pytest.File):
         effective, rows = plan_step(sequence, step, code, pass_row, self.path, calling)
         params = resolve_step_params(step, sequence, func, effective.params, self.path, pass_row)
         roles = effective.roles
-        station_roles = get_registered_instrument_roles()
-        for test_role, station_role in roles.items():
-            field = f"steps.{step.name}.roles.{test_role}"
-            if station_role not in station_roles:
-                raise ConfigError(
-                    file=self.path,
-                    field=field,
-                    problem=f"`{station_role}` is not a role of the station",
-                    fix=(
-                        "use one of the station's roles: "
-                        f"{', '.join(sorted(station_roles)) or 'none'}"
-                    ),
-                )
-            if not _test_uses_role(func, arguments, test_role):
-                raise ConfigError(
-                    file=self.path,
-                    field=field,
-                    problem=f"`{step.test}` does not use the role name `{test_role}`",
-                    fix="name a role the test takes as an argument or passes to `instrument(...)`",
-                )
+        check_roles(sequence, step, roles, get_registered_instrument_roles(), self.path)
         walks_vectors = "vectors" in arguments
         if not walks_vectors:
             for row in rows:
