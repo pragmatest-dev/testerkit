@@ -93,7 +93,7 @@ suppresses its daemon-notify hop.
 ## Documentation Updates
 
 - `docs/` has codebase descriptions and must be updated when implementing new features
-- `examples/` has three-tier working examples (01-bringup / 02-station / 03-profiles)
+- `examples/` has numbered working examples, simple to advanced; `tests/test_e2e/test_examples.py` runs them
 - MCP tools and skills for AI workflows
 - **Verify every claim against source before writing.** Open the file, read the function, then write the page. Pattern-matching from "things that look like this usually do that" produces plausible-sounding docs that don't survive an audit. Confirmed-against-source claims are the baseline, not the goal.
 - **No framework internals in user-facing pages** (anything under `docs/` not `docs/_internal/`). No file:line citations in published prose, no private attribute names (`_foo`, `_active_*_var`), no internal class names users don't construct (`MockClass`, `ConnectionIterator`, `MeasurementLimitConfig` when "the raw limit entry" reads cleaner), no implementation-chain narration. Verification artifacts belong in commit messages and audit reports, not the page. Pydantic class names users actually reference in YAML (e.g. `InstrumentCatalogEntry`, `SpecBand`, `MeasurementFunction`) stay — those are API surface.
