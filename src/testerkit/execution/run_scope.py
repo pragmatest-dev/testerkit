@@ -569,6 +569,8 @@ class RunScope:
         # dict) so a step that opened no vector still resolves ``None`` for
         # both and falls back to the live context uniformly.
         self._step_ambient_config_units: list[dict[str, str] | None] = []
+        # The inputs a step declares for itself when it opens (a call's ``params:``).
+        self._step_declared_inputs: list[dict[str, Any]] = []
         # Clear contextvars — each logger owns its execution context
         push_current_step(None)
         push_current_vector(None)
@@ -589,6 +591,12 @@ class RunScope:
         self._external_run_outcome: Outcome | None = None
         # Why the run ended abnormally (the first stated reason), carried on RunEnded.
         self._run_message: str | None = None
+        # The run's own recorded values, held while the run is open and emitted on RunEnded.
+        self._run_inputs: dict[str, Any] = {}
+        self._run_outputs: dict[str, Any] = {}
+        self._run_input_units: dict[str, str] = {}
+        self._run_output_units: dict[str, str] = {}
+        self._run_output_pins: dict[str, str] = {}
         # finalize() is idempotent — set once it has emitted RunEnded so a
         # second call (e.g. pytest_sessionfinish finalizing on KeyboardInterrupt
         # before the run fixture's teardown) does not double-emit.
@@ -632,6 +640,22 @@ class RunScope:
         step). The first stated reason wins; ``finalize()`` carries it on ``RunEnded``."""
         if message and self._run_message is None:
             self._run_message = message
+
+    def record_run_input(self, name: str, value: Any, *, unit: str | None = None) -> None:
+        """Record an input of the run itself; it rides ``RunEnded`` into the run row."""
+        self._run_inputs[name] = value
+        if unit:
+            self._run_input_units[name] = unit
+
+    def record_run_output(
+        self, name: str, value: Any, *, unit: str | None = None, pin: str | None = None
+    ) -> None:
+        """Record an output of the run itself; it rides ``RunEnded`` into the run row."""
+        self._run_outputs[name] = value
+        if unit:
+            self._run_output_units[name] = unit
+        if pin:
+            self._run_output_pins[name] = pin
 
     @property
     def event_log(self) -> EventLog | None:
@@ -694,8 +718,12 @@ class RunScope:
         class_name: str | None = None,
         markers: str | None = None,
         step_path: str | None = None,
+        inputs: dict[str, Any] | None = None,
     ):
         """Begin a new test step. Supports nesting via step_path.
+
+        ``inputs`` are the values the step declares for itself (a call's ``params:``): they
+        are recorded as the step's ``inputs``.
 
         ``step_path`` overrides the recorded path (the step stack's names joined by ``/``)
         for a step that nests under a container but is recorded at the top level.
@@ -754,8 +782,11 @@ class RunScope:
         # fills it with the ambient (pre-vector) configured-param snapshot.
         self._step_ambient_config.append(None)
         self._step_ambient_config_units.append(None)
+        self._step_declared_inputs.append(coerce_dict(inputs))
 
-        self._emit_step_event(step, is_start=True, enclosing=enclosing)
+        self._emit_step_event(
+            step, is_start=True, enclosing=enclosing, declared=self._step_declared_inputs[-1]
+        )
 
     def register_step(self, step: TestStep, step_index: int | None = None) -> int:
         """Register an externally-created step. Returns step index.
@@ -817,8 +848,12 @@ class RunScope:
         enclosing: TestVector | None = None,
         own_configured: dict[str, Any] | None = None,
         own_configured_units: dict[str, str] | None = None,
+        declared: dict[str, Any] | None = None,
     ) -> None:
         """Emit a StepStarted or StepEnded event for ``step``.
+
+        ``declared`` are the inputs the step declares for itself (a call's ``params:``);
+        they ride the step's inputs.
 
         Single helper used by :meth:`start_step` and :meth:`end_step` so the
         payload shape stays in sync.
@@ -859,7 +894,7 @@ class RunScope:
                 vector_index=None,
                 vector_outer_index=enc_voi,
                 retry=step.retry,
-                inputs=enc_inputs,
+                inputs={**enc_inputs, **(declared or {})},
                 input_units=enc_units,
                 step_type=step.step_type,
                 step_target=step.step_target,
@@ -890,7 +925,7 @@ class RunScope:
                 vector_index=None,
                 vector_outer_index=enc_voi,
                 retry=step.retry,
-                inputs={**enc_inputs, **own_inputs},
+                inputs={**enc_inputs, **(declared or {}), **own_inputs},
                 outputs=coerce_dict(ctx.observations) if ctx is not None else {},
                 input_units={**enc_units, **own_units},
                 output_units=coerce_dict(ctx.observed_units) if ctx is not None else {},
@@ -1054,6 +1089,7 @@ class RunScope:
                 enclosing=enc,
                 own_configured=ambient,
                 own_configured_units=ambient_units,
+                declared=self._step_declared_inputs[-1] if self._step_declared_inputs else None,
             )
 
         # Pop step from hierarchy stack
@@ -1076,6 +1112,8 @@ class RunScope:
             self._step_ambient_config.pop()
         if self._step_ambient_config_units:
             self._step_ambient_config_units.pop()
+        if self._step_declared_inputs:
+            self._step_declared_inputs.pop()
 
     def begin_outer_vector(self, vector: TestVector) -> None:
         """Push a sweep-source vector (Mode-1 parametrize or class-outer) and emit VectorStarted.
@@ -1409,6 +1447,11 @@ class RunScope:
                     run_id=self.test_run.id,
                     outcome=self.test_run.outcome.value if self.test_run.outcome else None,
                     message=self._run_message,
+                    inputs=coerce_dict(self._run_inputs),
+                    outputs=coerce_dict(self._run_outputs),
+                    input_units=dict(self._run_input_units),
+                    output_units=dict(self._run_output_units),
+                    output_pins=dict(self._run_output_pins),
                 )
             )
 

@@ -119,7 +119,6 @@ def _params_from_inputs(inputs: dict[str, Any]) -> dict[str, Any]:
 def _build_parquet_metadata(
     *,
     environment_json: str | None = None,
-    custom_metadata: dict[str, Any] | None = None,
 ) -> dict[bytes, bytes]:
     """Build Parquet file-level metadata.
 
@@ -130,8 +129,6 @@ def _build_parquet_metadata(
 
     if environment_json:
         metadata[b"environment_json"] = environment_json.encode("utf-8")
-    if custom_metadata:
-        metadata[b"custom_metadata"] = json.dumps(custom_metadata, default=str).encode("utf-8")
 
     metadata[b"schema_version"] = SCHEMA_VERSION.encode()
     return metadata
@@ -414,10 +411,7 @@ class ParquetBackend:
 
     def _build_file_metadata(self, test_run: TestRun) -> dict[bytes, bytes]:
         """Build Parquet file-level metadata."""
-        return _build_parquet_metadata(
-            environment_json=test_run.environment_json,
-            custom_metadata=dict(test_run.custom_metadata) or None,
-        )
+        return _build_parquet_metadata(environment_json=test_run.environment_json)
 
     def list_runs(self, limit: int = 50) -> list[RunSummary]:
         """List recent test runs. Delegates to RunStore."""
@@ -619,12 +613,18 @@ def _build_run_row_from_acc(
     s = acc._run_started
     if not s:
         return None
+    ended = acc._run_ended
     return build_run_row(
         run_context=run_context_from_run_started(s, s, include_env=True),
         run_outcome=run_outcome,
         run_ended_at=run_ended_at,
         instruments=acc._build_instrument_records(),
         run_message=acc.run_message,
+        inputs=ended.inputs if ended else None,
+        outputs=ended.outputs if ended else None,
+        input_units=ended.input_units if ended else None,
+        output_units=ended.output_units if ended else None,
+        output_pins=ended.output_pins if ended else None,
     )
 
 
@@ -670,10 +670,7 @@ def _build_file_metadata_from_acc(acc: EventAccumulator) -> dict[bytes, bytes]:
     s = acc._run_started
     if not s:
         return _build_parquet_metadata()
-    return _build_parquet_metadata(
-        environment_json=s.environment_json,
-        custom_metadata=dict(s.custom_metadata) or None,
-    )
+    return _build_parquet_metadata(environment_json=s.environment_json)
 
 
 def materialize_run_to_parquet(
@@ -1144,7 +1141,4 @@ def reconstruct_test_run_from_file(pq_file: Path) -> TestRun:
         outcome=run_outcome,
         steps=steps,
         environment_json=file_meta.get("environment_json"),
-        custom_metadata=(
-            json.loads(file_meta["custom_metadata"]) if file_meta.get("custom_metadata") else {}
-        ),
     )

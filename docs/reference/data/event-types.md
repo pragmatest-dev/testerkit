@@ -115,6 +115,11 @@ Emitted at the end of a test run.
 |---|---|---|
 | `outcome` | `str \| None` | `None` |
 | `message` | `str \| None` | `None` |
+| `inputs` | `dict[str, Any]` | `{}` |
+| `outputs` | `dict[str, Any]` | `{}` |
+| `input_units` | `dict[str, str]` | `{}` |
+| `output_units` | `dict[str, str]` | `{}` |
+| `output_pins` | `dict[str, str]` | `{}` |
 
 ### `run.materialized` — `RunMaterialized`
 

@@ -974,6 +974,8 @@ SweepLayers = list[dict[str, Any]]
 # A native test's sweep layers by function name, on the node it hangs under: the layers of
 # the class- and module-level sweeps its passes loop over, and the layers of its own vectors.
 SWEEP_LAYERS_KEY: pytest.StashKey[dict[str, tuple[SweepLayers, SweepLayers]]] = pytest.StashKey()
+# The selected sequence's declared params with their final values: the run's own inputs.
+SEQUENCE_PARAMS_KEY: pytest.StashKey[dict[str, Any]] = pytest.StashKey()
 # A sequence step's own sweep layers (the effective ``sweeps:``).
 _STEP_SWEEP_LAYERS: pytest.StashKey[SweepLayers] = pytest.StashKey()
 # The position of each call's group row at the level it sits at, by the call's path.
@@ -1833,6 +1835,7 @@ def _ensure_class_container(logger_inst: Any, item: pytest.Item) -> None:
             ),
             step_retry=container_retry,
             step_path=group.path if group is not None else None,
+            inputs=group.params if group is not None else None,
         )
         # A class-outer vector is a real condition point ONLY when the class
         # carries a ``testerkit_sweeps`` marker (``outer_values`` non-empty). For
@@ -2543,6 +2546,7 @@ class _Group:
         target: str,
         continues: bool = False,
         sweeps: SweepLayers | None = None,
+        params: dict[str, Any] | None = None,
     ):
         self.kind = kind
         self.name = name
@@ -2550,6 +2554,8 @@ class _Group:
         self.target = target
         self.continues = continues
         self.sweeps = sweeps or []
+        # The values a call step's ``params:`` pass: the group row's own inputs.
+        self.params = params or {}
 
 
 @dataclass
@@ -2984,6 +2990,7 @@ class SequenceFile(pytest.File):
         plan: list[_PlannedItem] = []
         try:
             sequence = load_strict(load_sequence, self.path)
+            config.stash[SEQUENCE_PARAMS_KEY] = dict(sequence.params)
             check_declared_params(sequence, self.path)
             check_requires(sequence, self.path)
             check_calls(sequence, self.path)
@@ -3221,6 +3228,7 @@ class SequenceFile(pytest.File):
             callee.id,
             continues=call.on_fail == "continue",
             sweeps=sweep_definitions(call.sweeps, {**sequence.params, **values}),
+            params={name: effective.params[name] for name in call.params},
         )
         # The call's own ``requires:`` are among the caller's steps and gate everything inside.
         above = f"{parent_path}/" if parent_path else ""

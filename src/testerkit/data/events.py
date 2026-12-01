@@ -381,6 +381,13 @@ class RunEnded(EventBase):
     # Why the run ended abnormally (operator Stop, Ctrl-C, a crash outside any step); NULL
     # for a run that ended normally.
     message: str | None = None
+    # The run's own recorded values, shaped like ``StepEnded``'s: inputs and outputs by name,
+    # with optional unit / pin per name. They fill the run row's ``inputs`` / ``outputs``.
+    inputs: dict[str, Any] = Field(default_factory=dict)
+    outputs: dict[str, Any] = Field(default_factory=dict)
+    input_units: dict[str, str] = Field(default_factory=dict)
+    output_units: dict[str, str] = Field(default_factory=dict)
+    output_pins: dict[str, str] = Field(default_factory=dict)
 
 
 class RunMaterialized(EventBase):

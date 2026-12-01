@@ -475,3 +475,45 @@ class TestCallingStepFields:
             "--sequence", "buck", "--station=bench", "--mock-instruments"
         )
         result.assert_outcomes(passed=1)
+
+
+class TestParamsAtTheirLevel:
+    """Params are recorded at the level they are declared (L3c-5)."""
+
+    @staticmethod
+    def _run_row_io(rows: list[StepRow]) -> dict[str, dict[str, object]]:
+        import pyarrow.parquet as pq
+
+        from testerkit.data.backends._row_helpers import decode_io_structs
+
+        (path,) = {r.file_path for r in rows}
+        assert path is not None
+        (run_row,) = [r for r in pq.read_table(path).to_pylist() if r["record_type"] == "run"]
+        return {
+            "inputs": decode_io_structs(run_row["inputs"]),
+            "outputs": decode_io_structs(run_row["outputs"]),
+        }
+
+    def test_a_calls_params_are_inputs_on_its_group_row(self, pytester: pytest.Pytester) -> None:
+        write(
+            pytester,
+            "steps:\n  - name: temp_points\n    sequence: temp_points\n    params: {temp: 70}\n",
+        )
+        _, _, rows, _ = run_all(pytester, "--sequence", "buck", want=2)
+        by_path = {r.step_path: r for r in rows}
+        assert by_path["temp_points"].inputs == {"temp": 70}
+
+    def test_the_run_row_holds_the_top_sequences_params(self, pytester: pytest.Pytester) -> None:
+        write_project(
+            pytester,
+            f"""
+{DEFAULTS}
+params: {{vin: 5.0, mode: fast}}
+steps:
+  - name: rail
+    test: tests/test_rail.py::test_ok
+""",
+            test_src=TESTS,
+        )
+        _, _, rows, _ = run_all(pytester, "--sequence", "buck", want=1)
+        assert self._run_row_io(rows)["inputs"] == {"vin": 5.0, "mode": "fast"}

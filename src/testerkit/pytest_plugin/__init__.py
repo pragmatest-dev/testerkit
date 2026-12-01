@@ -98,6 +98,7 @@ from testerkit.pytest_plugin.helpers import (
     safe_get_session_fixture as _safe_get_session_fixture,
 )
 from testerkit.pytest_plugin.hooks import (
+    SEQUENCE_PARAMS_KEY,
     VECTORS_MATRIX_KEY,
     _close_open_class_container,
     auto_answers_used,
@@ -326,6 +327,9 @@ def _run_scope(request) -> Generator[RunScope, None, None]:
         meta["machine_id"] = scope.machine_id
 
     run_scope = RunScope(**meta)
+    # The selected sequence's params are the run's own inputs.
+    for name, value in request.config.stash.get(SEQUENCE_PARAMS_KEY, {}).items():
+        run_scope.record_run_input(name, value)
     # Store this session's run so pytest_sessionfinish finalizes THIS run on a
     # KeyboardInterrupt — not get_current_run_scope() (a nested pytester run
     # restores that to the outer run, which we must not seal mid-suite).

@@ -536,16 +536,6 @@ class TestReconstructTestRun:
             assert rebuilt_m.limit_low == orig_m.limit_low
             assert rebuilt_m.limit_high == orig_m.limit_high
 
-    def test_roundtrip_custom_metadata(self, sample_test_run: TestRun, tmp_path: Path):
-        """custom_metadata survives Parquet save → reconstruct."""
-        from testerkit.data.backends.parquet import ParquetBackend, reconstruct_test_run_from_file
-
-        backend = ParquetBackend(data_dir=tmp_path)
-        pq_file = backend.save_test_run(sample_test_run)
-        rebuilt = reconstruct_test_run_from_file(pq_file)
-
-        assert rebuilt.custom_metadata == {"operator_badge": "EMP-123"}
-
     def test_roundtrip_instrument_records(self, sample_test_run: TestRun, tmp_path: Path):
         """instrument_records survives Parquet save → reconstruct."""
         from testerkit.data.backends.parquet import ParquetBackend, reconstruct_test_run_from_file

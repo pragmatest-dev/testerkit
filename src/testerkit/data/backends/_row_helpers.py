@@ -844,6 +844,11 @@ def build_run_row(
     run_ended_at: datetime | None,
     instruments: list[dict[str, Any]],
     run_message: str | None = None,
+    inputs: dict[str, Any] | None = None,
+    outputs: dict[str, Any] | None = None,
+    input_units: dict[str, str] | None = None,
+    output_units: dict[str, str] | None = None,
+    output_pins: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     """Build the single ``record_type = 'run'`` row for a parquet.
 
@@ -880,8 +885,11 @@ def build_run_row(
         measurement_name=None,
         run_outcome=run_outcome,
         run_message=run_message,
-        inputs={},
-        outputs={},
+        inputs=dict(inputs or {}),
+        outputs=dict(outputs or {}),
+        input_units=dict(input_units or {}),
+        output_units=dict(output_units or {}),
+        output_pins=dict(output_pins or {}),
         instruments=instruments,
     )
     return row.to_flat_dict(at_rest=True)
