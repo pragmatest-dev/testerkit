@@ -60,6 +60,8 @@ def sequence_show(name: str):
         click.echo(f"Sequence not found: {name}", err=True)
         raise SystemExit(1)
     click.echo(f"sequence: {sequence_interface(found)}")
+    if found.description:
+        click.echo(f"  {found.description}")
     if found.params:
         click.echo("params:")
         for param, value in found.params.items():

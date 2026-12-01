@@ -66,6 +66,20 @@ def test_get_returns_the_model(client: TestClient) -> None:
     assert body["params"] == {"temp": 25, "vin": 5.0}
 
 
+def test_get_returns_the_sequences_description_over_http_and_mcp(
+    client: TestClient, project: Path
+) -> None:
+    (project / "sequences" / "described.yaml").write_text(
+        "description: Buck converter bring-up\nsteps:\n  - {name: a, test: t.py::t}\n"
+    )
+
+    http = client.get("/api/sequences/described").json()
+    mcp = mcp_tools._get_sequence("described", str(project))
+
+    assert http["description"] == "Buck converter bring-up"
+    assert mcp["description"] == "Buck converter bring-up"
+
+
 def test_get_unknown_is_404(client: TestClient) -> None:
     assert client.get("/api/sequences/nope").status_code == 404
 

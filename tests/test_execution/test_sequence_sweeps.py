@@ -204,6 +204,27 @@ def test_a_sequence_sweep_runs_every_step_once_per_outer_value_in_order(
     assert [v.inputs["vin"] for v in by_path["rail_b"]] == [25, 85, 125]
 
 
+def test_a_name_in_params_and_sweeps_takes_the_loop_value(pytester: pytest.Pytester) -> None:
+    """The sweep overrides the default (Y166): the loop value is in the step's inputs."""
+    write_project(
+        pytester,
+        f"""
+{DEFAULTS}
+steps:
+  - name: rail
+    test: tests/test_rail.py::test_rail
+    params: {{vin: 5}}
+    sweeps:
+      - vin: [3, 7]
+""",
+        test_src=PLAIN_TEST,
+    )
+    result, run, _ = run_sequence(pytester, "--sequence", "buck", want=1)
+    result.assert_outcomes(passed=2)
+    assert run.run_id is not None
+    assert [v.inputs["vin"] for v in _vectors(run.run_id)] == [3, 7]
+
+
 def test_a_sequence_sweep_key_must_be_a_declared_param(pytester: pytest.Pytester) -> None:
     write_project(
         pytester,

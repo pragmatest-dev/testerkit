@@ -84,6 +84,20 @@ def test_show_prints_params_and_steps_with_descriptions(project: Path) -> None:
     ]
 
 
+def test_show_prints_the_sequences_own_description(project: Path) -> None:
+    (project / "sequences" / "described.yaml").write_text(
+        "description: Buck converter bring-up\nsteps:\n  - {name: a, test: t.py::t}\n"
+    )
+
+    result = _invoke("sequence", "show", "described")
+
+    assert result.exit_code == 0
+    assert result.output.splitlines()[:2] == [
+        "sequence: described()",
+        "  Buck converter bring-up",
+    ]
+
+
 def test_show_unknown_sequence_exits_1(project: Path) -> None:
     result = _invoke("sequence", "show", "nope")
 

@@ -134,7 +134,6 @@ def _check_fields(data: Any, *, old_keys: dict[str, str], step_level: bool) -> N
         return
     _reject_old_keys(data, old_keys)
     _check_limit_refs(data.get("limits"))
-    params = data.get("params")
     sweeps = data.get("sweeps")
     if isinstance(sweeps, list):
         seen: set[str] = set()
@@ -150,17 +149,6 @@ def _check_fields(data: Any, *, old_keys: dict[str, str], step_level: bool) -> N
                 field="sweeps",
                 problem=f"{where}: {names} is in more than one sweep layer",
                 fix="name each key in one layer only; keys that step together share a layer",
-            )
-    if step_level and isinstance(params, dict) and isinstance(sweeps, list):
-        swept = {
-            name for layer in sweeps if isinstance(layer, dict) for name in layer if name in params
-        }
-        if swept:
-            names = ", ".join(sorted(swept))
-            raise ConfigError(
-                field="sweeps",
-                problem=f"{names} is in both `params:` and `sweeps:` of this step",
-                fix="a name is either a constant (`params:`) or a loop (`sweeps:`), not both",
             )
 
 
@@ -396,6 +384,8 @@ class SequenceConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     id: SkipJsonSchema[str] = Field(exclude=True)
+    # Optional text shown where config is viewed; never in run data (like a step's).
+    description: str | None = None
     roles: list[str] = Field(default_factory=list)
     params: dict[str, Any] = Field(default_factory=dict)
     sweeps: list[SequenceSweepEntry] = Field(default_factory=list)

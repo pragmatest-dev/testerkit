@@ -164,9 +164,15 @@ class TestMarks:
 
 
 class TestParamsAndSweeps:
-    def test_same_name_in_both_on_a_step_fails(self):
-        msg = _fail(SequenceStep, STEP | {"params": {"vin": 5}, "sweeps": [{"vin": [1, 2]}]})
-        assert "vin is in both `params:` and `sweeps:`" in msg
+    def test_same_name_in_both_on_a_step_loads(self):
+        step = _step(params={"vin": 5}, sweeps=[{"vin": [1, 2]}])
+        assert step.params == {"vin": 5}
+
+    def test_same_name_in_both_on_the_sequence_loads(self):
+        sequence = SequenceConfig.model_validate(
+            {"id": "s", "params": {"vin": 5.0}, "sweeps": [{"vin": [1, 2]}]}
+        )
+        assert sequence.params == {"vin": 5.0}
 
     def test_different_names_pass(self):
         _step(params={"vin": 5}, sweeps=[{"load": [1, 2]}])
@@ -259,8 +265,8 @@ class TestOldKeys:
     def test_unknown_key_is_forbidden(self):
         assert "extra" in _fail(SequenceStep, STEP | {"loop": 3}).lower()
 
-    def test_no_sequence_level_description(self):
-        assert "extra" in _fail(SequenceConfig, {"id": "s", "description": "x"}).lower()
+    def test_a_sequence_level_description_loads(self):
+        assert SequenceConfig.model_validate({"id": "s", "description": "x"}).description == "x"
 
 
 class TestFields:
