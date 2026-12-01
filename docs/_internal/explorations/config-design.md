@@ -180,7 +180,8 @@ pytest module, never generated at run time. Gated on the prototype (§10).
 | call | `sequence:` another sequence | `sequence` |
 | prompt | `prompt:` operator dialog | `prompt` |
 
-A test or call step carries today's marker fields — `limits`, `params`,
+A test step (a call step carries only `params`, `sweeps` and call-own fields,
+not the marker fields below — Y161) carries today's marker fields — `limits`, `params`,
 `sweeps`, `mocks`, `retry`, `prompts`, `characteristics`, `connections` — plus
 `requires`, `on_fail`, `roles`, `description`, `auto_answers`, `marks` (Y12,
 Y13, Y46, Y49, Y110, Y112, Y128–Y131). `marks:` is a list of single-key plugin
@@ -249,8 +250,8 @@ children (Y88). Paths exist only in data (`step_path`) and as profile keys
 **3.6 Sequence-wide defaults.** A sequence's top level accepts the marker
 fields a step does — `limits`, `retry`, `prompts`, `mocks`, `marks`, plus
 `params`, `sweeps` — as defaults for its test steps. Keyed maps merge by key;
-a step's `v_rail` replaces the sequence's whole. A call step carries the same
-fields; they apply to the callee's test steps at the "calling step" tier. The
+a step's `v_rail` replaces the sequence's whole. A call step does not carry
+these fields (Y161 replaces the "calling step" tier). The
 caller's own sequence-level defaults do not flow into the callee. Prompt steps
 keep their own singular `limit:`. (Y111, Y129, Y130, Y78, Y79)
 
@@ -261,7 +262,8 @@ keep their own singular `limit:`. (Y111, Y129, Y130, Y78, Y79)
   cycle, or a profile-skipped step = load error.
 - `on_fail: continue` (default for every step type) | `stop`, at sequence, step
   or profile by step path (Y118). `stop` = pytest `-x` semantics, after retries; inside a
-  loop or call it ends the run unless the calling step says `continue`.
+  loop or call it ends the run unless the calling step says `continue`
+  (a calling step's default is `propagate`, Y158).
 - `gate:` is retired: an operator prompt is a `prompt:` step (Y75).
 
 **3.8 Prompt steps and dialogs.** (Y75, Y112, Y113)
@@ -317,7 +319,9 @@ pytest shows a class as a group row (Y76). (Y13, Y21)
 
 **3.11 Sub-sequences.** A call step passes `params:` and optional `sweeps:`;
 data shows a group row with steps under it. Callers never reach inside a called
-sequence; only profiles can (§4). Built after the prototype. (Y21, Y88, Y89)
+sequence; only profiles can (§4). A caller sets only what the callee declares
+in its `params:` (and role names, Y156); call-site limits come from part
+characteristics or `{param:}` in the callee's limit bounds (Y161). Built after the prototype. (Y21, Y88, Y89)
 
 **3.12 Bare pytest / IDE runs.** (Y21, Y29, Y30)
 - A sequence applies with `--sequence`, a profile's `sequence:` (Y119), or with
@@ -481,7 +485,10 @@ accuracy:
   ERRORED, never "no limit"; in matching = "unspecified" (warning outside
   production, error in production). (Y23, Y34)
 
-**5.4 Names and units.** (Y24, Y25, Y72, Y99)
+**5.4 Names and units.** (Y24, Y25, Y72, Y99) **Superseded in part by Y168:**
+condition names are free and matched exactly; the shipped condition-name list
+and its synonyms are dropped; only units and measurement functions stay shipped.
+The bullets below describe the earlier design.
 - A shipped names-and-units file (seeded from `ConditionKey` + catalog names)
   generates the Python enum, schema enum and docs table. Each dimension has one
   standard unit or a value list. Names near a shipped name get a did-you-mean
@@ -720,13 +727,23 @@ both must match or the run stops (Y61).
   hostname = load error (Y62, Y64, Y96).
 - `supported_phases` is retired (unenforced); compatibility is stated by
   profile `stations:` and fixture `stations:` (Y104).
+- A station file with no instance facts that another station uses as `base:` is
+  a template: not selectable, not counted by the "only one" pick. `name:` is
+  optional and defaults to the id. A profile's `stations:` list is an error
+  only if no station can be detected (Y167).
 - Committing assets is the team's choice (git-ignore `assets/` to avoid
   setup-induced demotion) (Y62).
 
-### 7.7 Roles are the aliases (Y46)
+### 7.7 Roles are the aliases (Y46, amended by Y156, Y163)
 
 A test's role-named argument binds to the same-named station role (role
-fixtures) — the intended simple path. A step re-points it with
+fixtures) — the intended simple path. **Amended by Y156:** sequence roles bind
+to station roles by name; when names differ the profile maps them
+(`roles: {<sequence role>: <station role>}`), and a step's
+`roles: {<test role name>: <sequence role>}` only translates a reused test's
+argument into the sequence's own role names, never a station's. Per Y163 it
+applies to every request for the role within that step. The text below is the
+earlier form: a step re-points with
 `roles: {<test role name>: <station role>}`, checked at load; role fixtures and
 `instrument("…")` both honour it. One library test can run against two identical
 meters as two steps.

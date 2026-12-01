@@ -63,7 +63,7 @@ Columns: old → new, kind, decision row, note. "removed" = retired.
 | ← new `phases.<phase>.require: [...]`, a list of requirements from `unit_serial_recorded`, `fixture_serial_recorded`, `instruments_in_calibration`, `measurements_linked_to_spec`, `verify_limit_configured` | key | Y124 (amends Y44, Y91, Y98; Y93) | repo-wide, once in `testerkit.yaml`; unknown entry = load error; `guardband_pct` and `tur_min` added by Y26 then dropped by Y82 |
 | phase keys `calibration`, `limits`, `traceability` and values `warn`/`required`/`optional` → retired | key | Y124 | replaced by the `require:` list above |
 | shipped defaults: `development: [verify_limit_configured]`, `characterization: [unit_serial_recorded]`, any other phase name: `[unit_serial_recorded, verify_limit_configured]` | default | Y124 | writing a list replaces the built-in one for that phase; the banner names any built-in requirement the written list leaves out |
-| ← new `dimensions:` (dict by name; exactly one of `unit:` / `values:`; optional `synonyms:`) | key | Y99, Y24, Y25 | project-added condition names |
+| ← new `dimensions:` (dict by name; exactly one of `unit:` / `values:`; optional `synonyms:`) | key | Y99, Y24, Y25 | project-added condition names (condition-name list and synonyms dropped, Y168) |
 | ← new `units:` (dict by name; `quantity:` from a closed shipped list) | key | Y99, Y72 | no conversion factors, no prefixes |
 | `mock_instruments` stays; profiles may also set it | key | Y73 | whole-run order in Y73 |
 | `default_profile`, `default_fixture`, `required_inputs` stay | key | Y17, Y67, Y32 | |
@@ -83,7 +83,7 @@ Columns: old → new, kind, decision row, note. "removed" = retired.
 | ← new `params:` (step/call/sequence) | key | Y13, Y21, Y54 | top-level `params:` = the sequence interface |
 | ← new `{param: name}` | reference | Y21, Y55 | five uses, incl. generator arguments |
 | ← new `{output: step_name}` | reference | Y75 | implies `requires:` |
-| ← new `roles: {<test role>: <station role>}` on a step | key | Y46, Y60 | old dormant key was `aliases:` |
+| ← new `roles: {<test role>: <station role>}` on a step | key | Y46, Y60 | old dormant key was `aliases:`; target is the sequence's own role name, profile `roles:` maps to station roles (Y156) |
 | `sweeps:` keeps its name; allowed on test step, call, whole sequence | key | Y3, Y6, Y12 | |
 | `{linspace: [a, b, n]}` → `{linear: {start, stop, count}}` | generator | Y11 | |
 | `{arange: [a, b, s]}` → `{linear: {start, stop, step}}` | generator | Y11 | both ends included; non-landing step = load error |
@@ -95,7 +95,7 @@ Columns: old → new, kind, decision row, note. "removed" = retired.
 | ← new marker `@pytest.mark.testerkit_auto_answers(...)` | marker | Y112 (after Y49) | code form of test-step `auto_answers:` |
 | Python generators `from testerkit import linspace, arange, logspace, geomspace` → `linear`/`logarithmic`/`repeat` in test code | generator | Y11, Y117 | deferred to the test-code pass (Y49); only the YAML generators change in this pass |
 | ← new `description:` on a step (free text) | key | Y110 | never referenced; shown in UI/reports; no run column |
-| ← new sequence top-level `limits`, `retry`, `prompts`, `mocks`, `marks` (defaults for its test steps) | key | Y111, Y129 | keyed maps merge by key (Y78/Y79); a call step carries the same fields |
+| ← new sequence top-level `limits`, `retry`, `prompts`, `mocks`, `marks` (defaults for its test steps) | key | Y111, Y129 | keyed maps merge by key (Y78/Y79); a call step does not carry these fields (Y161) |
 | ← new prompt step `auto_answer: <value>` | key | Y112 | CI stand-in |
 | ← new test step `auto_answers: {<prompt name>: <value>}` | key | Y112 | plural dict; may be a sequence default (Y111) |
 | per-step (and sequence-default) `runner.markers` → top-level `marks:` (list of single-key plugin marks) | key | Y92, Y128, Y129 | pytest's word for applying marks; plugin marks only (e.g. `[{timeout: 600}]`); a TesterKit mark (`testerkit_*`) = load error pointing to the real key, `parametrize` = load error pointing to `sweeps:`; documented only under reference "escape hatches", never in examples (Y128) |
@@ -367,7 +367,7 @@ units:                             # dict by name (Y99)
 - Untrustworthy runs (mocks, uncommitted changes, no git) are relabelled `development`; requirements follow the stamped phase (Y50, Y124).
 - Three limit states (Y124): configured → judged; explicit `null` → recorded DONE, never an error, in any phase; nothing set → the phase decides (`verify_limit_configured` required → ERRORED; else DONE plus one warning per name). `measure()` always records; prompts without `limit:` are DONE; a run where nothing was judged rolls up DONE.
 - Messages (Y124): every requirement in force is listed in the start banner with the file line that turned it on; every stop or failure names the requirement, that line, what was found, and the fix.
-- `dimensions:` / `units:` shape (Y99): a dimension has one `unit:` (band maths in that unit) or `values: [...]`, plus optional `synonyms:`; a unit declares `quantity:` from a closed shipped list. No conversion factors, no SI prefixes on project units. A name colliding with a shipped one, or a unit like `mV`, = load error. `when:` keys match the standard name after synonyms (with a warning).
+- **Superseded in part by Y168:** condition names are free and matched exactly; the shipped condition-name list and its synonyms are dropped (units and measurement functions stay). Earlier text: `dimensions:` / `units:` shape (Y99): a dimension has one `unit:` (band maths in that unit) or `values: [...]`, plus optional `synonyms:`; a unit declares `quantity:` from a closed shipped list. No conversion factors, no SI prefixes on project units. A name colliding with a shipped one, or a unit like `mV`, = load error. `when:` keys match the standard name after synonyms (with a warning).
 - `default_station` is the station fallback after `--station`/`--station-serial` and the hostname match; with exactly one station definition it is not needed (Y96).
 - `default_sequence` is third in the sequence order: `--sequence` → the profile's `sequence:` → `default_sequence` → none (Y119).
 - Inline `profiles:` and top-level `runner:` are removed from this file (Y127): every profile is a file in `profiles/`; project-wide pytest options live in `pytest.ini` / `pyproject.toml`. Loading either key = error naming the new home. Nothing pytest-related lives in `testerkit.yaml` (Y130).
@@ -1093,7 +1093,7 @@ steps:
 - File `sequences/<id>.yaml`; run with `pytest --sequence rail`, or bare `pytest` with `default_sequence: rail` (Y14, Y21).
 - A step is one of `test:` / `sequence:` / `prompt:`; `test:` is a pytest node id (Y12, Y75). Step `name:` is unique in the sequence (Y76, amends Y51's `id`).
 - A step carries today's marker fields unchanged — `limits`, `sweeps`, `mocks`, `retry`, `prompts`, `characteristics`, `connections` — plus `params`, `requires`, `on_fail`, `roles`, `description`, `auto_answers`, `marks` (plugin marks only; Y13, Y46, Y49, Y110, Y112, Y129, Y131).
-- Sequence top level accepts the same marker fields as defaults for its test steps: `limits`, `retry`, `prompts`, `mocks`, `marks` (plus `params`, `sweeps`). Keyed maps merge by key: a step's `v_rail` replaces the sequence's `v_rail` whole, other names inherited. A call step carries the same fields; they apply to the callee's test steps at the "calling step" tier. The caller's own defaults do not flow into the callee (Y111).
+- Sequence top level accepts the same marker fields as defaults for its test steps: `limits`, `retry`, `prompts`, `mocks`, `marks` (plus `params`, `sweeps`). Keyed maps merge by key: a step's `v_rail` replaces the sequence's `v_rail` whole, other names inherited. A call step does not carry these fields (Y161 replaces Y111's "calling step" tier). The caller's own defaults do not flow into the callee (Y111).
 - Step names are identifiers: unique per level, no `/`; readable text goes in `description:` (Y88, Y89, Y110). Sequence `steps:` is a list (order = run order). Duplicate keys anywhere in YAML = load error naming file, line, key (Y88).
 - `requires:` and `{output:}` are local names, resolved at the step's own level then outward; never into another group's children (Y88).
 - `sequence_id` = the config file's file name (Y80).
@@ -1168,7 +1168,7 @@ steps:
     on_fail: continue              # the calling step decides whether `stop` inside ends the run (Y20)
 ```
 
-- Data shows a group row for the call with the inner steps under it (section 4). Only a profile may reach inside a called sequence, by path key `temp_points/rail`; callers never do, and call-site differences go through the call's `params:` (Y88, Y89, Y95). A call step carries the same marker fields as a test step (Y111).
+- Data shows a group row for the call with the inner steps under it (section 4). Only a profile may reach inside a called sequence, by path key `temp_points/rail`; callers never do, and call-site differences go through the call's `params:` (Y88, Y89, Y95). A call step carries only `params`, `sweeps` and its own fields, not the callee's marker fields (Y161, replaces Y111).
 - Cascade for a sub-sequence param: sequence default → profile → calling sequence's arguments (Y74).
 - Every measurement in a call or loop records the params and loop values as `inputs` (Y53).
 - `requires:` may name a sub-sequence call; it must pass whole (Y19).
@@ -1237,7 +1237,7 @@ steps:
 ```yaml
 - name: rail_b
   test: tests/test_rail.py::test_rail_within_spec
-  roles: {dmm: dmm2}               # the test's `dmm` is the station's `dmm2` (Y46)
+  roles: {dmm: dmm2}               # the test's `dmm` is the sequence's `dmm2` (Y46, amended by Y156)
 ```
 
 Checked at load: the target role exists on the station and the test uses that
