@@ -517,3 +517,23 @@ steps:
         )
         _, _, rows, _ = run_all(pytester, "--sequence", "buck", want=1)
         assert self._run_row_io(rows)["inputs"] == {"vin": 5.0, "mode": "fast"}
+
+    def test_a_param_the_sequence_loops_is_recorded_per_pass_not_on_the_run_row(
+        self, pytester: pytest.Pytester
+    ) -> None:
+        write_project(
+            pytester,
+            f"""
+{DEFAULTS}
+params: {{vin: 5.0, mode: fast}}
+sweeps:
+  - vin: [3.3, 5.0]
+steps:
+  - name: rail
+    test: tests/test_rail.py::test_ok
+""",
+            test_src=TESTS,
+        )
+        _, _, rows, vectors = run_all(pytester, "--sequence", "buck", want=2)
+        assert self._run_row_io(rows)["inputs"] == {"mode": "fast"}
+        assert sorted(v.inputs["vin"] for v in vectors if "vin" in v.inputs) == [3.3, 5.0]

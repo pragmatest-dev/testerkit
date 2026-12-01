@@ -94,6 +94,7 @@ from testerkit.execution.sequence import (
     plan_step,
     required_steps,
     resolve_step_params,
+    sequence_loop,
     sequence_passes,
     stated_fields,
     step_requires,
@@ -2990,10 +2991,14 @@ class SequenceFile(pytest.File):
         plan: list[_PlannedItem] = []
         try:
             sequence = load_strict(load_sequence, self.path)
-            config.stash[SEQUENCE_PARAMS_KEY] = dict(sequence.params)
             check_declared_params(sequence, self.path)
             check_requires(sequence, self.path)
             check_calls(sequence, self.path)
+            # A param the sequence itself loops never held for the whole run: each pass records it.
+            looped = {name for entry in sequence_loop(sequence, self.path) for name in entry.root}
+            config.stash[SEQUENCE_PARAMS_KEY] = {
+                name: value for name, value in sequence.params.items() if name not in looped
+            }
             tests: list[tuple[Any, Callable[..., Any], Path, pytest.Collector]] = []
             nodes: dict[Path, pytest.Collector] = {}
             callees: dict[str, _Callee] = {}
