@@ -311,3 +311,69 @@ steps:
         result, _, rows = run_sequence(pytester, "--sequence", "buck", want=4)
         result.assert_outcomes(passed=4)
         assert [r.outcome for r in rows] == ["passed"] * 4
+
+
+class TestOnlyPassedOrDoneMeetsARequirement:
+    """Y162: PASSED and DONE meet a requirement; SKIPPED, FAILED and ERRORED do not."""
+
+    EXTRA_TESTS = textwrap.dedent(
+        """
+
+        def test_skips(context):
+            pytest.skip("not today")
+
+        def test_boom(context):
+            raise RuntimeError("no instrument")
+        """
+    )
+
+    def run_pair(self, pytester: pytest.Pytester, first: str) -> list[Any]:
+        """Run a first step (*first* is its YAML) and a second that requires it."""
+        write_chain(
+            pytester,
+            f"""
+{DEFAULTS}
+steps:
+  - {first}
+  - {{name: after, test: "tests/test_rail.py::test_ok", requires: [first]}}
+""",
+        )
+        tests = pytester.path / "tests" / "test_rail.py"
+        tests.write_text(TESTS + self.EXTRA_TESTS)
+        _, _, rows = run_sequence(pytester, "--sequence", "buck", want=2)
+        return rows
+
+    def test_a_passed_requirement_meets_it(self, pytester: pytest.Pytester) -> None:
+        rows = self.run_pair(pytester, '{name: first, test: "tests/test_rail.py::test_ok"}')
+        assert [(r.step_name, r.outcome) for r in rows] == [
+            ("first", "passed"),
+            ("after", "passed"),
+        ]
+
+    def test_a_done_requirement_meets_it(self, pytester: pytest.Pytester) -> None:
+        rows = self.run_pair(pytester, '{name: first, prompt: "Close the lid"}')
+        assert [(r.step_name, r.outcome) for r in rows] == [("first", "done"), ("after", "passed")]
+
+    def test_a_skipped_requirement_skips_the_dependent(self, pytester: pytest.Pytester) -> None:
+        rows = self.run_pair(pytester, '{name: first, test: "tests/test_rail.py::test_skips"}')
+        assert [(r.step_name, r.outcome) for r in rows] == [
+            ("first", "skipped"),
+            ("after", "skipped"),
+        ]
+        assert rows[1].message == "step 'after' requires 'first', which was skipped"
+
+    def test_a_failed_requirement_skips_the_dependent(self, pytester: pytest.Pytester) -> None:
+        rows = self.run_pair(pytester, '{name: first, test: "tests/test_rail.py::test_bad"}')
+        assert [(r.step_name, r.outcome) for r in rows] == [
+            ("first", "failed"),
+            ("after", "skipped"),
+        ]
+        assert rows[1].message == "step 'after' requires 'first', which failed"
+
+    def test_an_errored_requirement_skips_the_dependent(self, pytester: pytest.Pytester) -> None:
+        rows = self.run_pair(pytester, '{name: first, test: "tests/test_rail.py::test_boom"}')
+        assert [(r.step_name, r.outcome) for r in rows] == [
+            ("first", "errored"),
+            ("after", "skipped"),
+        ]
+        assert rows[1].message == "step 'after' requires 'first', which errored"
