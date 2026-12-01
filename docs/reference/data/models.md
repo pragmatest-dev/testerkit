@@ -311,7 +311,7 @@ Schema for testerkit.yaml project config files — all fields at root.
 | `runner` | `dict[str, Any]` | `{}` |
 | `required_inputs` | `dict[str, PromptConfig]` | `{}` |
 | `multi_site` | `MultiSiteConfig` | *via* `MultiSiteConfig()` |
-| `dimensions` | `dict[str, Dimension]` | `{}` |
+| `dimensions` | `dict[str, ConditionName]` | `{}` |
 | `units` | `dict[str, Unit]` | `{}` |
 
 ### Station — `testerkit.models.station`
@@ -774,49 +774,6 @@ Qualification level for a specification value.
 | `'typical'` |  |
 | `'nominal'` |  |
 | `'supplemental'` |  |
-
-#### `ConditionKey` {#enum-conditionkey}
-
-Canonical keys for the ``conditions`` dict on a Capability.
-
-| Value | Description |
-|---|---|
-| `'frequency'` |  |
-| `'temperature'` |  |
-| `'humidity'` |  |
-| `'calibration_interval'` |  |
-| `'nplc'` |  |
-| `'auto_zero'` |  |
-| `'coupling'` |  |
-| `'impedance'` |  |
-| `'sense_mode'` |  |
-| `'sample_rate'` |  |
-| `'bandwidth'` |  |
-| `'filter'` |  |
-| `'gate_time'` |  |
-| `'acquisition_mode'` |  |
-| `'time_constant'` |  |
-| `'signal_level'` |  |
-| `'crest_factor'` |  |
-| `'load'` |  |
-| `'input_voltage'` |  |
-| `'voltage'` |  |
-| `'current'` |  |
-| `'duty_cycle'` |  |
-| `'slew_rate'` |  |
-| `'settling_time'` |  |
-| `'sensor'` |  |
-| `'wavelength'` |  |
-| `'offset'` |  |
-| `'carrier_frequency'` |  |
-| `'offset_frequency'` |  |
-| `'resistance'` |  |
-| `'resistance_range'` |  |
-| `'current_range'` |  |
-| `'voltage_range'` |  |
-| `'input_range'` |  |
-| `'output_range'` |  |
-| `'capacitance_range'` |  |
 
 ### Catalog entry — `testerkit.models.catalog`
 

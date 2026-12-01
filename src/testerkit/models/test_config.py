@@ -27,7 +27,7 @@ from testerkit.config_errors import ConfigError
 from testerkit.models.bounds import COMPARATOR_CHECKS, check_bound_sides
 from testerkit.models.capability import check_band_list, parse_when_value
 from testerkit.models.enums import Comparator, MeasurementFunction
-from testerkit.models.names_and_units import UnitSymbol, standard_when_keys
+from testerkit.models.names_and_units import UnitSymbol, check_when_keys
 from testerkit.utils.generators import (
     GENERATOR_ARGUMENTS,
     RANGE_STRING_FIX,
@@ -942,8 +942,8 @@ class MeasurementLimitConfig(BaseModel):
 
     @model_validator(mode="after")
     def _check_when_and_bands(self) -> Self:
-        """``when:`` names are stored standard; the band list is checked as covered subsets."""
-        self.when = standard_when_keys(self.when)
+        """``when:`` names are checked against the project's; the band list as covered subsets."""
+        check_when_keys(self.when)
         check_band_list(self.bands, label="bands")
         return self
 

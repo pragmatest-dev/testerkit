@@ -1,8 +1,7 @@
-"""The shipped names-and-units file: shape, conversion, and the generated ConditionKey."""
+"""The shipped names-and-units file: units and quantities, conversion, and free condition names."""
 
 from __future__ import annotations
 
-import re
 import warnings
 from collections.abc import Callable
 from decimal import Decimal
@@ -12,20 +11,18 @@ import pytest
 from pydantic import ValidationError
 
 from testerkit.config_errors import ConfigError, ConfigWarning
-from testerkit.models.capability import Capability, ConditionKey, SpecBand, band_matches
+from testerkit.models import capability
+from testerkit.models.capability import Capability, SpecBand, band_matches
 from testerkit.models.names_and_units import (
-    Dimension,
     NamesAndUnits,
-    Synonym,
     Unit,
-    check_shipped_synonyms,
+    check_when_name,
     convert,
     get_names_and_units,
     merge_names_and_units,
+    project_condition_names,
     project_names_and_units,
-    resolve_dimension,
     resolve_unit,
-    standard_when_name,
 )
 from testerkit.store import load_catalog_entry, load_names_and_units, load_part
 from testerkit.ui.pages.designer.matching import _unit_scale_factor
@@ -36,61 +33,14 @@ def names() -> NamesAndUnits:
     return load_names_and_units()
 
 
-def test_every_dimension_has_exactly_one_of_unit_or_values(names: NamesAndUnits) -> None:
-    for name, dimension in names.dimensions.items():
-        assert (dimension.unit is None) != (dimension.values is None), name
-
-
-def test_a_dimension_with_both_or_neither_is_an_error() -> None:
-    with pytest.raises(ValidationError, match="exactly one of"):
-        Dimension(unit="V", values=["a"])
-    with pytest.raises(ValidationError, match="exactly one of"):
-        Dimension()
-
-
-def test_every_synonym_is_unique_and_dated(names: NamesAndUnits) -> None:
-    seen = set(names.dimensions)
-    for dimension in names.dimensions.values():
-        for synonym in dimension.synonyms:
-            assert isinstance(synonym, Synonym)
-            assert synonym.name not in seen
-            seen.add(synonym.name)
-
-
-def test_a_duplicate_synonym_is_an_error(names: NamesAndUnits) -> None:
-    data = names.model_dump()
-    data["dimensions"]["voltage"]["synonyms"] = [{"name": "freq", "removed_after": "2027-12-31"}]
-    with pytest.raises(ValidationError, match="already used"):
-        NamesAndUnits.model_validate(data)
-
-
-def test_an_undated_shipped_synonym_is_an_error(names: NamesAndUnits) -> None:
-    data = names.model_dump()
-    data["dimensions"]["voltage"]["synonyms"] = ["volts"]
-    with pytest.raises(ConfigError, match="removed_after"):
-        check_shipped_synonyms(NamesAndUnits.model_validate(data))
-
-
-def test_every_dimension_unit_and_quantity_exists(names: NamesAndUnits) -> None:
-    for dimension in names.dimensions.values():
-        if dimension.unit is not None:
-            assert dimension.unit in names.units
+def test_the_shipped_file_holds_units_only(names: NamesAndUnits) -> None:
+    assert set(NamesAndUnits.model_fields) == {"quantities", "typographic", "units"}
     for unit in names.units.values():
         assert unit.quantity in names.quantities
 
 
-def test_every_condition_key_is_a_dimension_and_back(names: NamesAndUnits) -> None:
-    assert {key.value for key in ConditionKey} == set(names.dimensions)
-
-
-def test_condition_key_block_matches_the_file(names: NamesAndUnits) -> None:
-    source = Path(ConditionKey.__module__.replace(".", "/") + ".py")
-    text = (Path(__file__).parents[2] / "src" / source).read_text()
-    block = re.search(
-        r"# GENERATED:condition-key:start\n(.*?)\s*# GENERATED:condition-key:end", text, re.DOTALL
-    )
-    assert block is not None
-    assert block.group(1).count(" = ") == len(names.dimensions)
+def test_there_is_no_condition_key_enum() -> None:
+    assert not hasattr(capability, "ConditionKey")
 
 
 def test_milli_volts_convert_to_volts(names: NamesAndUnits) -> None:
@@ -148,99 +98,44 @@ def test_the_designer_reads_the_shipped_units() -> None:
     assert _unit_scale_factor("K", "mK") == 1.0
 
 
-# --- L2-5: project dimensions / units, unknown names and units ---------------------
+# --- project units ------------------------------------------------------------------
 
 
-def _merge(names: NamesAndUnits, dimensions: dict | None = None, units: dict | None = None):
-    return merge_names_and_units(
-        names,
-        {k: Dimension.model_validate(v) for k, v in (dimensions or {}).items()},
-        {k: Unit.model_validate(v) for k, v in (units or {}).items()},
-    )
+def _merge(names: NamesAndUnits, units: dict | None = None) -> NamesAndUnits:
+    project = {k: Unit.model_validate(v) for k, v in (units or {}).items()}
+    return merge_names_and_units(names, project)
 
 
-def test_a_project_adds_a_dimension_and_a_unit(names: NamesAndUnits) -> None:
-    merged = _merge(
-        names,
-        {"load_current": {"unit": "A", "synonyms": ["iload"]}, "attenuator": {"values": ["a"]}},
-        {"LSB": {"quantity": "dimensionless"}},
-    )
-    assert resolve_dimension("iload", merged) == "load_current"
+def test_a_project_adds_a_unit(names: NamesAndUnits) -> None:
+    merged = _merge(names, {"LSB": {"quantity": "dimensionless"}})
     assert resolve_unit("LSB", merged).quantity == "dimensionless"
-
-
-def test_a_project_name_colliding_with_a_shipped_name(names: NamesAndUnits) -> None:
-    with pytest.raises(ConfigError, match="already a shipped name 'frequency'"):
-        _merge(names, {"frequency": {"unit": "Hz"}})
-
-
-def test_a_project_name_colliding_with_a_shipped_synonym(names: NamesAndUnits) -> None:
-    with pytest.raises(ConfigError, match="shipped synonym of 'frequency'"):
-        _merge(names, {"freq": {"unit": "Hz"}})
-
-
-def test_a_project_synonym_colliding_with_a_name(names: NamesAndUnits) -> None:
-    with pytest.raises(ConfigError, match="already a shipped name 'voltage'"):
-        _merge(names, {"vsup": {"unit": "V", "synonyms": ["voltage"]}})
-    with pytest.raises(ConfigError, match="already a project name 'a'"):
-        _merge(names, {"a": {"unit": "V"}, "b": {"unit": "V", "synonyms": ["a"]}})
-
-
-def test_one_synonym_for_two_names(names: NamesAndUnits) -> None:
-    with pytest.raises(ConfigError, match="project synonym of 'a'"):
-        _merge(
-            names, {"a": {"unit": "V", "synonyms": ["x"]}, "b": {"unit": "V", "synonyms": ["x"]}}
-        )
 
 
 def test_a_project_unit_equal_to_a_shipped_unit(names: NamesAndUnits) -> None:
     with pytest.raises(ConfigError, match="already a shipped unit"):
-        _merge(names, units={"V": {"quantity": "voltage"}})
+        _merge(names, {"V": {"quantity": "voltage"}})
 
 
 def test_a_project_unit_reading_as_prefix_and_shipped_unit(names: NamesAndUnits) -> None:
     with pytest.raises(ConfigError, match="SI prefix on a shipped unit"):
-        _merge(names, units={"mV": {"quantity": "voltage"}})
+        _merge(names, {"mV": {"quantity": "voltage"}})
 
 
 def test_a_project_unit_takes_no_prefix_and_needs_a_known_quantity(names: NamesAndUnits) -> None:
     with pytest.raises(ConfigError, match="no SI prefixes"):
-        _merge(names, units={"LSB": {"quantity": "dimensionless", "si_prefix": True}})
+        _merge(names, {"LSB": {"quantity": "dimensionless", "si_prefix": True}})
     with pytest.raises(ConfigError, match="unknown quantity"):
-        _merge(names, units={"LSB": {"quantity": "nonsense"}})
-
-
-def test_a_dimension_unit_must_exist(names: NamesAndUnits) -> None:
-    with pytest.raises(ConfigError, match="does not exist"):
-        _merge(names, {"x": {"unit": "furlong"}})
+        _merge(names, {"LSB": {"quantity": "nonsense"}})
 
 
 def test_comparing_two_different_project_units_errors(names: NamesAndUnits) -> None:
     merged = _merge(
         names,
-        units={"LSB": {"quantity": "dimensionless"}, "count": {"quantity": "dimensionless"}},
+        {"LSB": {"quantity": "dimensionless"}, "count": {"quantity": "dimensionless"}},
     )
     with pytest.raises(ConfigError, match="does not convert"):
         convert(Decimal("1"), "LSB", "count", merged)
     assert convert(Decimal("1"), "LSB", "LSB", merged) == Decimal("1")
-
-
-def test_a_project_synonym_has_no_removal_date(names: NamesAndUnits) -> None:
-    with pytest.raises(ConfigError, match="plain name"):
-        _merge(
-            names, {"x": {"unit": "V", "synonyms": [{"name": "y", "removed_after": "2030-01-01"}]}}
-        )
-
-
-def test_project_config_reports_the_clash_with_file_and_field(tmp_path: Path) -> None:
-    (tmp_path / "testerkit.yaml").write_text("name: p\ndimensions:\n  frequency: {unit: Hz}\n")
-    from testerkit.store import load_project
-
-    with pytest.raises(ConfigError) as caught:
-        load_project(tmp_path / "testerkit.yaml")
-    assert caught.value.file == tmp_path / "testerkit.yaml"
-    assert caught.value.field == "dimensions.frequency"
-    assert caught.value.fix
 
 
 def test_a_project_unit_is_accepted_in_a_unit_field(
@@ -268,32 +163,115 @@ def test_a_typographic_unit_is_stored_standard() -> None:
     assert cap.unit == "kohm"
 
 
-def test_a_synonym_in_when_warns_and_is_stored_standard() -> None:
-    with pytest.warns(ConfigWarning, match="synonym"):
-        band = SpecBand.model_validate({"when": {"freq": 5}})
-    assert list(band.when) == ["frequency"]
+# --- condition names are free ------------------------------------------------------
 
 
-def test_a_name_near_a_shipped_name_warns() -> None:
-    with pytest.warns(ConfigWarning, match="close to the shipped name 'frequency'"):
-        assert standard_when_name("frequncy") == "frequncy"
+def test_vin_and_input_voltage_are_two_unrelated_names() -> None:
+    band = SpecBand.model_validate({"when": {"input_voltage": 5}})
+    assert band_matches(band, {"input_voltage": 5})
+    assert not band_matches(band, {"vin": 5})
 
 
-def test_a_shipped_or_unrelated_name_does_not_warn() -> None:
-    assert standard_when_name("frequency") == "frequency"
-    assert standard_when_name("rail_state") == "rail_state"
+def test_a_former_synonym_is_just_another_name() -> None:
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", ConfigWarning)
+        band = SpecBand.model_validate({"when": {"freq": 5, "frequency": 6}})
+    assert list(band.when) == ["freq", "frequency"]
+    assert not band_matches(band, {"frequency": 5})
 
 
-def test_when_matches_on_the_standard_name_after_synonyms(
+def test_a_name_near_another_name_does_not_warn_without_project_names() -> None:
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", ConfigWarning)
+        check_when_name("frequncy")
+        check_when_name("rail_state")
+
+
+def test_bands_in_different_units_compare_in_the_unit_of_their_quantity() -> None:
+    band = SpecBand.model_validate({"when": {"vin": {"low": 100, "high": 500, "unit": "mV"}}})
+    assert band_matches(band, {"vin": 0.2})
+    assert not band_matches(band, {"vin": 200})
+
+
+def test_two_bands_that_differ_only_in_prefix_describe_the_same_region() -> None:
+    with pytest.raises(ValidationError, match="same region"):
+        Capability.model_validate(
+            {
+                "function": "dc_voltage",
+                "direction": "input",
+                "bands": [
+                    {"when": {"vin": {"low": 1, "high": 2, "unit": "V"}}},
+                    {"when": {"vin": {"low": 1000, "high": 2000, "unit": "mV"}}},
+                ],
+            }
+        )
+
+
+def test_one_name_in_units_of_two_quantities_is_an_error_naming_both() -> None:
+    with pytest.raises(ValidationError, match=r"'vin'.*'V'.*'A'|'vin'.*'A'.*'V'"):
+        Capability.model_validate(
+            {
+                "function": "dc_voltage",
+                "direction": "input",
+                "bands": [
+                    {"when": {"vin": {"low": 1, "high": 2, "unit": "V"}}},
+                    {"when": {"vin": {"low": 1, "high": 2, "unit": "A"}}},
+                ],
+            }
+        )
+
+
+def test_one_name_in_units_that_do_not_convert_is_an_error() -> None:
+    with pytest.raises(ValidationError, match="does not convert"):
+        Capability.model_validate(
+            {
+                "function": "temperature",
+                "direction": "input",
+                "bands": [
+                    {"when": {"ambient": {"low": 0, "high": 25, "unit": "degC"}}},
+                    {"when": {"ambient": {"low": 300, "high": 350, "unit": "K"}}},
+                ],
+            }
+        )
+
+
+# --- the project's optional list of names ------------------------------------------
+
+
+def test_a_name_close_to_a_project_name_warns(
     tmp_path: Path, use_project_root: Callable[[Path | None], None]
 ) -> None:
-    use_project_root(tmp_path)
     (tmp_path / "testerkit.yaml").write_text(
-        "name: p\ndimensions:\n  load_current: {unit: A, synonyms: [iload]}\n"
+        "name: p\ndimensions:\n  input_voltage: {description: Supply at the connector}\n"
     )
-    band = SpecBand.model_validate({"when": {"load_current": 0.5}})
-    assert band_matches(band, {"iload": 0.5})
-    assert not band_matches(band, {"iload": 0.6})
+    use_project_root(tmp_path)
+    assert project_condition_names()["input_voltage"].description == "Supply at the connector"
+    with pytest.warns(ConfigWarning, match="close to the project name 'input_voltage'"):
+        band = SpecBand.model_validate({"when": {"input_voltge": 5}})
+    assert list(band.when) == ["input_voltge"]
+
+
+def test_a_declared_or_unrelated_name_does_not_warn(
+    tmp_path: Path, use_project_root: Callable[[Path | None], None]
+) -> None:
+    (tmp_path / "testerkit.yaml").write_text("name: p\ndimensions:\n  input_voltage: {}\n")
+    use_project_root(tmp_path)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", ConfigWarning)
+        check_when_name("input_voltage")
+        check_when_name("rail_state")
+
+
+def test_a_project_name_takes_no_unit_values_or_synonyms(tmp_path: Path) -> None:
+    from testerkit.store import load_project
+
+    for extra in ("unit: V", "values: [a]", "synonyms: [x]"):
+        (tmp_path / "testerkit.yaml").write_text(f"name: p\ndimensions:\n  load: {{{extra}}}\n")
+        with pytest.raises(ConfigError) as caught:
+            load_project(tmp_path / "testerkit.yaml")
+        assert caught.value.file == tmp_path / "testerkit.yaml"
+        assert caught.value.field is not None
+        assert caught.value.field.startswith("dimensions.load")
 
 
 def test_shipped_definitions_and_examples_load_without_a_warning() -> None:

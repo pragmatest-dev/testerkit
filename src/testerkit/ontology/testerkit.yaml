@@ -1392,13 +1392,13 @@ ontology_ignored:
   - model: testerkit.models.test_config.GeneratorCall
     reason: "Value shape {generator: {args}} inside sweep values; no identity of its own."
   - model: testerkit.models.names_and_units.NamesAndUnits
-    reason: Shipped data file of condition names and units; a vocabulary, not a domain concept.
-  - model: testerkit.models.names_and_units.Dimension
-    reason: One entry of the names table (a standard unit or named settings).
+    reason: Shipped data file of units; a vocabulary, not a domain concept.
+  - model: testerkit.models.names_and_units.ConditionName
+    reason: One condition name a project lists under `dimensions:` (an optional description).
   - model: testerkit.models.names_and_units.Unit
     reason: One entry of the shipped units table.
-  - model: testerkit.models.names_and_units.Synonym
-    reason: One dated synonym inside the shipped names table.
+  - model: testerkit.models.names_and_units._ProjectNames
+    reason: Private reader of the `dimensions:` and `units:` keys of testerkit.yaml.
   - model: testerkit.models.names_and_units.ResolvedUnit
     reason: Internal result of splitting a unit symbol into prefix and base.
   - model: testerkit.models.capability.RangeSpec
@@ -1413,8 +1413,6 @@ ontology_ignored:
     reason: Scalar shape primitive — bits/digits/value/unit.
   - model: testerkit.models.capability.SpecQualifier
     reason: Enum used only inside SpecBand; not authored on its own.
-  - model: testerkit.models.capability.ConditionKey
-    reason: String vocabulary for Capability.conditions keys. Documented as part of capability schema.
   - model: testerkit.models.part.PinRole
     reason: Enum on Pin.role. Documented as part of pin.
   - model: testerkit.models.instrument.ChannelKind

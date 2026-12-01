@@ -288,20 +288,7 @@ conditions:
     range: {low: 3, high: 300000, unit: Hz}
 ```
 
-The `when:` keys reference the flat union of `signals`, `conditions`, and `controls` on the parent capability — any sibling dimension name is valid — or any other condition name. Multiple keys are ANDed (all must match). A bound is `{low, high, comparator, unit}` and includes both ends unless `comparator` says otherwise; bands that overlap must be nested, so rows that meet at an edge (5 Hz above) end the first with `comparator: GELT`. Matching reads a requirement's values in each dimension's standard unit, so a requirement written in `kHz` matches a band written in `Hz`. When no band matches, the top-level accuracy/resolution applies as a default.
-
-### Canonical condition keys
-
-`ConditionKey` is a shared vocabulary for the `conditions` dict (27 canonical keys derived from auditing 150+ instrument datasheets). It's not enforced at the model level — you can use any string — but matching across catalog entries is more reliable when authors converge on these names:
-
-| Category | Keys |
-|---|---|
-| Universal | `frequency`, `temperature`, `humidity`, `calibration_interval` |
-| Measurement config | `nplc`, `auto_zero`, `coupling`, `impedance`, `sense_mode`, `sample_rate`, `bandwidth`, `filter`, `gate_time`, `acquisition_mode`, `time_constant` |
-| Signal | `signal_level`, `crest_factor` |
-| Source / load | `load`, `input_voltage`, `voltage`, `current`, `duty_cycle`, `slew_rate`, `settling_time` |
-| Sensor | `sensor`, `wavelength` |
-| RF | `offset` |
+The `when:` keys reference the flat union of `signals`, `conditions`, and `controls` on the parent capability — any sibling dimension name is valid — or any other condition name. Multiple keys are ANDed (all must match). A bound is `{low, high, comparator, unit}` and includes both ends unless `comparator` says otherwise; bands that overlap must be nested, so rows that meet at an edge (5 Hz above) end the first with `comparator: GELT`. Condition names are free and matched exactly. Matching reads bounds and requirement values in the base unit of their quantity, so a requirement written in `kHz` matches a band written in `Hz`. When no band matches, the top-level accuracy/resolution applies as a default.
 
 ## Channel Specification
 

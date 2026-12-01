@@ -1,12 +1,14 @@
-"""``when:`` names: any name loads; a known dimension is read in its standard unit (L2-10a).
+"""``when:`` names: any name loads, matched exactly; a bound's unit converts (L2-10a, L3c-19).
 
-Design 5.4: test arguments and sequence params may use any names; standard names matter
-only where two files must agree. A bound with ``min`` / ``max`` gets one did-you-mean error.
+Design 5.4: test arguments and sequence params may use any names; a name matters only
+where two files must agree. A bound with ``min`` / ``max`` gets one did-you-mean error.
 """
 
 from __future__ import annotations
 
 import warnings
+from collections.abc import Callable
+from pathlib import Path
 
 import pytest
 from pydantic import ValidationError
@@ -64,13 +66,13 @@ def test_a_bad_key_in_a_when_bound_is_one_error_not_a_union_dump() -> None:
     assert str(info.value).startswith("1 validation error")
 
 
-def test_an_unknown_when_name_loads_and_compares_raw_values() -> None:
+def test_any_when_name_loads_and_a_bound_unit_converts() -> None:
     char = _char(
         {"when": {"rail_state": {"low": 1, "high": 5, "unit": "mV"}}, "value": 1},
         {"when": {"rail_state": {"low": 10, "high": 20}}, "value": 2},
     )
-    assert select_band(char.bands, {"rail_state": 3}) is char.bands[0]
-    assert select_band(char.bands, {"rail_state": 0.003}) is None
+    assert select_band(char.bands, {"rail_state": 0.003}) is char.bands[0]
+    assert select_band(char.bands, {"rail_state": 3}) is None
     assert select_band(char.bands, {"rail_state": 15}) is char.bands[1]
 
 
@@ -79,19 +81,19 @@ def test_an_unknown_when_name_loads_in_a_limit_band() -> None:
     assert select_band(cfg.bands, {"supply_mode": "eco"}) is cfg.bands[0]
 
 
-def test_a_known_dimension_is_compared_in_its_standard_unit() -> None:
+def test_a_bound_with_a_unit_is_compared_in_the_base_unit_of_its_quantity() -> None:
     band = SpecBand.model_validate({"when": {"frequency": {"low": 1, "high": 10, "unit": "kHz"}}})
     assert band_matches(band, {"frequency": 5000})
     assert not band_matches(band, {"frequency": 5})
 
 
-def test_a_synonym_and_its_standard_name_in_a_limit_band_is_an_error() -> None:
+def test_two_names_that_were_synonyms_are_two_names_in_a_limit_band() -> None:
     with warnings.catch_warnings():
-        warnings.simplefilter("error")  # the collision must win over the synonym warning
-        with pytest.raises(ValidationError, match="two `when:` keys name the same dimension"):
-            _limit({"when": {"temp": 1, "temperature": 2}, "low": 1, "high": 2})
-        with pytest.raises(ValidationError, match="two `when:` keys name the same dimension"):
-            SpecBand.model_validate({"when": {"temp": 1, "temperature": 2}})
+        warnings.simplefilter("error")
+        cfg = _limit({"when": {"temp": 1, "temperature": 2}, "low": 1, "high": 2})
+        band = SpecBand.model_validate({"when": {"temp": 1, "temperature": 2}})
+    assert list(cfg.bands[0].when) == ["temp", "temperature"]
+    assert list(band.when) == ["temp", "temperature"]
 
 
 def test_a_shared_edge_names_the_point_and_suggests_gelt() -> None:
@@ -129,8 +131,12 @@ def test_rows_on_different_names_say_so() -> None:
     assert "every condition" not in text
 
 
-def test_a_near_miss_name_gives_one_warning_and_loads() -> None:
-    with pytest.warns(ConfigWarning, match="close to the shipped name") as record:
+def test_a_near_miss_of_a_project_name_gives_one_warning_and_loads(
+    tmp_path: Path, use_project_root: Callable[[Path | None], None]
+) -> None:
+    (tmp_path / "testerkit.yaml").write_text("name: p\ndimensions:\n  temperature: {}\n")
+    use_project_root(tmp_path)
+    with pytest.warns(ConfigWarning, match="close to the project name") as record:
         char = _char({"when": {"tempurature": 25}, "value": 1})
     assert len(record) == 1
     assert list(char.bands[0].when) == ["tempurature"]

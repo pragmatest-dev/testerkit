@@ -57,7 +57,7 @@ def test_a_signal_value_in_millivolts_is_read_in_volts() -> None:
     assert point["voltage"] == 0.5
 
 
-def test_a_condition_with_no_unit_or_no_dimension_keeps_its_number() -> None:
+def test_a_condition_with_no_unit_keeps_its_number_and_a_unit_converts() -> None:
     point = _build_operating_point(
         {},
         {
@@ -66,4 +66,4 @@ def test_a_condition_with_no_unit_or_no_dimension_keeps_its_number() -> None:
         },
     )
     assert point["frequency"] == 5
-    assert point["rail_state"] == 3
+    assert point["rail_state"] == 0.003

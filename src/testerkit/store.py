@@ -66,7 +66,6 @@ from testerkit.models.global_config import GlobalConfig
 from testerkit.models.instrument_asset import InstrumentAssetFile
 from testerkit.models.names_and_units import (
     NamesAndUnits,
-    check_shipped_synonyms,
     project_root_for,
 )
 from testerkit.models.part import PartDefinition
@@ -720,12 +719,10 @@ def load_project_config(project_root: Path | None = None) -> ProjectConfig:
 
 
 def load_names_and_units() -> NamesAndUnits:
-    """Load the shipped names-and-units file."""
-    names = _validate_yaml_file(
+    """Load the shipped units file."""
+    return _validate_yaml_file(
         NamesAndUnits, Path(__file__).parent / "models" / "names_and_units.yaml"
     )
-    check_shipped_synonyms(names)
-    return names
 
 
 # =============================================================================

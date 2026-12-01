@@ -47,8 +47,7 @@ _TEST = textwrap.dedent(
     def test_part_and_bands(part):
         assert part.characteristics["speed"].unit == "rpm"
         band = SpecBand.model_validate({"when": {"ripple": {"low": 1, "high": 5, "unit": "V"}}})
-        # `ripple` has the standard unit mV, so 1 V .. 5 V reads as 1000 .. 5000 mV.
-        assert band_matches(band, {"ripple": 2000})
+        assert band_matches(band, {"ripple": 2})
     """
 )
 
@@ -56,7 +55,7 @@ _TEST = textwrap.dedent(
 def _project(pytester: pytest.Pytester) -> Path:
     pytester.makeini(_INI)
     (pytester.path / "testerkit.yaml").write_text(
-        "name: p\ndimensions:\n  ripple: {unit: mV}\nunits:\n  rpm: {quantity: frequency}\n"
+        "name: p\ndimensions:\n  ripple: {}\nunits:\n  rpm: {quantity: frequency}\n"
     )
     (pytester.path / "parts").mkdir()
     (pytester.path / "parts" / "fan.yaml").write_text(_PART)

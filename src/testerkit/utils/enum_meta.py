@@ -1,4 +1,4 @@
-"""Metadata registry for MeasurementFunction and ConditionKey enums.
+"""Metadata registry for the MeasurementFunction enum.
 
 Provides abbreviation-based reverse lookup so AI tools can resolve
 datasheet shorthand (e.g. "FRES" → resistance_4w, "DCV" → dc_voltage).
@@ -9,8 +9,6 @@ The enums themselves stay lean (StrEnum only); all metadata lives here.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-
-from testerkit.models.names_and_units import get_names_and_units
 
 # =============================================================================
 # Forward registries: enum_value → metadata
@@ -496,248 +494,6 @@ MEASUREMENT_FUNCTION_META: dict[str, dict] = {
 }
 
 
-_CONDITION_KEY_DETAILS: dict[str, dict] = {
-    "frequency": {
-        "abbreviations": ["freq", "f", "Hz"],
-        "name": "Signal frequency",
-        "ivi_equivalent": "ac_min_freq/ac_max_freq",
-        "instrument_classes": ["dmm", "scope", "counter", "fgen", "lcr", "rf"],
-    },
-    "temperature": {
-        "abbreviations": ["temp", "T", "degC", "°C"],
-        "name": "Operating temperature",
-        "ivi_equivalent": "",
-        "instrument_classes": ["all"],
-    },
-    "humidity": {
-        "abbreviations": ["RH", "humid"],
-        "name": "Relative humidity",
-        "ivi_equivalent": "",
-        "instrument_classes": ["all"],
-    },
-    "calibration_interval": {
-        "abbreviations": ["cal", "cal interval", "tcal"],
-        "name": "Calibration interval",
-        "ivi_equivalent": "",
-        "instrument_classes": ["all"],
-    },
-    "nplc": {
-        "abbreviations": ["NPLC", "PLC", "integration time"],
-        "name": "Power line cycles",
-        "ivi_equivalent": "aperture_time",
-        "instrument_classes": ["dmm", "smu", "daq"],
-    },
-    "auto_zero": {
-        "abbreviations": ["AZ", "autozero", "auto-zero"],
-        "name": "Auto-zero mode",
-        "ivi_equivalent": "auto_zero",
-        "instrument_classes": ["dmm"],
-    },
-    "coupling": {
-        "abbreviations": ["AC/DC", "coupling mode"],
-        "name": "Input coupling",
-        "ivi_equivalent": "",
-        "instrument_classes": ["scope", "dmm", "lcr"],
-    },
-    "impedance": {
-        "abbreviations": ["Zin", "input impedance", "50ohm", "1Mohm"],
-        "name": "Input impedance",
-        "ivi_equivalent": "input_impedance",
-        "instrument_classes": ["scope", "dmm", "counter"],
-    },
-    "sense_mode": {
-        "abbreviations": ["2W", "4W", "local", "remote", "Kelvin sense"],
-        "name": "Sense mode",
-        "ivi_equivalent": "",
-        "instrument_classes": ["psu", "smu", "dmm"],
-    },
-    "sample_rate": {
-        "abbreviations": ["SR", "Sa/s", "sample rate", "sampling"],
-        "name": "Sample rate",
-        "ivi_equivalent": "",
-        "instrument_classes": ["scope", "digitizer", "daq"],
-    },
-    "bandwidth": {
-        "abbreviations": ["BW", "bandwidth", "3dB"],
-        "name": "Measurement bandwidth",
-        "ivi_equivalent": "",
-        "instrument_classes": ["scope", "lockin", "spectrum_analyzer"],
-    },
-    "filter": {
-        "abbreviations": ["FIL", "filter", "digital filter"],
-        "name": "Filter setting",
-        "ivi_equivalent": "",
-        "instrument_classes": ["dmm", "scope", "lockin", "lcr"],
-    },
-    "gate_time": {
-        "abbreviations": ["gate", "gate time", "tgate"],
-        "name": "Gate time",
-        "ivi_equivalent": "",
-        "instrument_classes": ["counter", "lockin"],
-    },
-    "acquisition_mode": {
-        "abbreviations": ["acq", "acquisition", "normal", "average", "peak detect", "hi-res"],
-        "name": "Acquisition mode",
-        "ivi_equivalent": "",
-        "instrument_classes": ["scope", "digitizer"],
-    },
-    "time_constant": {
-        "abbreviations": ["tau", "τ", "time constant", "TC"],
-        "name": "Time constant",
-        "ivi_equivalent": "",
-        "instrument_classes": ["lockin", "temp_controller"],
-    },
-    "signal_level": {
-        "abbreviations": ["level", "signal level", "test level"],
-        "name": "Signal level",
-        "ivi_equivalent": "",
-        "instrument_classes": ["lcr", "rf"],
-    },
-    "crest_factor": {
-        "abbreviations": ["CF", "crest factor", "peak/RMS"],
-        "name": "Crest factor",
-        "ivi_equivalent": "",
-        "instrument_classes": ["dmm", "power_analyzer"],
-    },
-    "load": {
-        "abbreviations": ["load", "Iload", "output load"],
-        "name": "Output load",
-        "ivi_equivalent": "",
-        "instrument_classes": ["psu", "eload"],
-    },
-    "input_voltage": {
-        "abbreviations": ["Vin", "input voltage", "line voltage", "mains"],
-        "name": "Input voltage",
-        "ivi_equivalent": "",
-        "instrument_classes": ["psu", "ac_source"],
-    },
-    "voltage": {
-        "abbreviations": ["V", "voltage", "operating voltage"],
-        "name": "Operating voltage",
-        "ivi_equivalent": "",
-        "instrument_classes": ["psu", "smu", "eload"],
-    },
-    "current": {
-        "abbreviations": ["I", "A", "current", "operating current"],
-        "name": "Operating current",
-        "ivi_equivalent": "",
-        "instrument_classes": ["psu", "smu", "eload"],
-    },
-    "duty_cycle": {
-        "abbreviations": ["DC", "duty", "duty cycle"],
-        "name": "Duty cycle",
-        "ivi_equivalent": "",
-        "instrument_classes": ["fgen", "psu"],
-    },
-    "slew_rate": {
-        "abbreviations": ["SR", "slew", "slew rate", "dV/dt"],
-        "name": "Slew rate",
-        "ivi_equivalent": "",
-        "instrument_classes": ["psu", "fgen"],
-    },
-    "settling_time": {
-        "abbreviations": ["ts", "settling", "settling time"],
-        "name": "Settling time",
-        "ivi_equivalent": "",
-        "instrument_classes": ["psu", "smu", "temp_controller"],
-    },
-    "sensor": {
-        "abbreviations": ["sensor", "probe type", "detector"],
-        "name": "Sensor type",
-        "ivi_equivalent": "",
-        "instrument_classes": ["temp_controller", "optical_power_meter", "gaussmeter"],
-    },
-    "wavelength": {
-        "abbreviations": ["WL", "lambda", "λ", "nm"],
-        "name": "Optical wavelength",
-        "ivi_equivalent": "",
-        "instrument_classes": ["optical_power_meter", "optical_wavelength_meter"],
-    },
-    "offset": {
-        "abbreviations": ["offset", "DC offset", "freq offset"],
-        "name": "Offset",
-        "ivi_equivalent": "",
-        "instrument_classes": ["fgen", "spectrum_analyzer"],
-    },
-    "carrier_frequency": {
-        "abbreviations": ["carrier", "fc"],
-        "name": "Carrier frequency",
-        "ivi_equivalent": "",
-        "instrument_classes": ["rf", "fgen", "spectrum_analyzer"],
-    },
-    "offset_frequency": {
-        "abbreviations": ["offset_freq", "foffset"],
-        "name": "Offset frequency",
-        "ivi_equivalent": "",
-        "instrument_classes": ["rf", "spectrum_analyzer"],
-    },
-    "resistance": {
-        "abbreviations": ["R", "ohms"],
-        "name": "Resistance",
-        "ivi_equivalent": "",
-        "instrument_classes": ["dmm", "lcr"],
-    },
-    "resistance_range": {
-        "abbreviations": ["R range"],
-        "name": "Resistance range",
-        "ivi_equivalent": "range",
-        "instrument_classes": ["dmm"],
-    },
-    "current_range": {
-        "abbreviations": ["I range"],
-        "name": "Current range",
-        "ivi_equivalent": "range",
-        "instrument_classes": ["dmm", "smu"],
-    },
-    "voltage_range": {
-        "abbreviations": ["V range"],
-        "name": "Voltage range",
-        "ivi_equivalent": "range",
-        "instrument_classes": ["dmm", "smu"],
-    },
-    "input_range": {
-        "abbreviations": ["in range"],
-        "name": "Input range",
-        "ivi_equivalent": "range",
-        "instrument_classes": ["scope", "dmm"],
-    },
-    "output_range": {
-        "abbreviations": ["out range"],
-        "name": "Output range",
-        "ivi_equivalent": "range",
-        "instrument_classes": ["psu", "fgen", "smu"],
-    },
-    "capacitance_range": {
-        "abbreviations": ["C range"],
-        "name": "Capacitance range",
-        "ivi_equivalent": "range",
-        "instrument_classes": ["dmm", "lcr"],
-    },
-}
-
-
-def _condition_key_meta() -> dict[str, dict]:
-    """The metadata per condition key: the names-and-units file's unit and synonyms.
-
-    Each shipped dimension's standard unit (``""`` for a named-settings dimension) and its
-    shipped synonyms are read from the file; the name, abbreviations, IVI equivalent and
-    instrument classes come from the table above.
-    """
-    names = get_names_and_units()
-    meta: dict[str, dict] = {}
-    for value, dimension in names.dimensions.items():
-        details = _CONDITION_KEY_DETAILS[value]
-        abbreviations = list(details["abbreviations"])
-        for synonym, owner in names.synonym_index.items():
-            if owner == value and synonym not in abbreviations:
-                abbreviations.append(synonym)
-        meta[value] = {**details, "abbreviations": abbreviations, "unit": dimension.unit or ""}
-    return meta
-
-
-CONDITION_KEY_META: dict[str, dict] = _condition_key_meta()
-
-
 # =============================================================================
 # Lookup result and reverse index
 # =============================================================================
@@ -748,7 +504,7 @@ class LookupResult:
     """A candidate match from abbreviation lookup."""
 
     enum_value: str
-    enum_type: str  # "function" or "condition"
+    enum_type: str  # "function"
     name: str
     instrument_classes: list[str] = field(default_factory=list)
     matched_on: str = ""  # which abbreviation or name matched
@@ -781,27 +537,6 @@ def _build_reverse_index() -> dict[str, list[LookupResult]]:
                 )
             )
 
-    for value, meta in CONDITION_KEY_META.items():
-        result = LookupResult(
-            enum_value=value,
-            enum_type="condition",
-            name=meta["name"],
-            instrument_classes=meta.get("instrument_classes", []),
-        )
-        key = value.lower()
-        index.setdefault(key, []).append(
-            LookupResult(
-                **{**result.__dict__, "matched_on": value},
-            )
-        )
-        for abbr in meta.get("abbreviations", []):
-            key = abbr.lower()
-            index.setdefault(key, []).append(
-                LookupResult(
-                    **{**result.__dict__, "matched_on": abbr},
-                )
-            )
-
     return index
 
 
@@ -814,7 +549,7 @@ _REVERSE_INDEX = _build_reverse_index()
 
 
 def lookup_enum(term: str) -> list[LookupResult]:
-    """Look up MeasurementFunction or ConditionKey by abbreviation/name.
+    """Look up a MeasurementFunction by abbreviation/name.
 
     Returns all candidates — caller uses context (instrument class, domain)
     to disambiguate. Case-insensitive.
@@ -838,14 +573,5 @@ def render_enum_reference() -> str:
         abbrs = ", ".join(meta.get("abbreviations", []))
         classes = ", ".join(meta.get("instrument_classes", []))
         lines.append(f"| `{value}` | {meta['name']} | {abbrs} | {classes} |")
-
-    lines.append("\n## ConditionKey Values\n")
-    lines.append("| Enum Value | Name | Abbreviations | Units | Instrument Classes |")
-    lines.append("|---|---|---|---|---|")
-    for value, meta in CONDITION_KEY_META.items():
-        abbrs = ", ".join(meta.get("abbreviations", []))
-        classes = ", ".join(meta.get("instrument_classes", []))
-        unit = meta.get("unit", "")
-        lines.append(f"| `{value}` | {meta['name']} | {abbrs} | {unit} | {classes} |")
 
     return "\n".join(lines)

@@ -47,8 +47,8 @@ required_inputs:                  # optional — dict[name, PromptConfig] (opera
 multi_site:                       # optional — multi-UUT orchestrator knobs
   child_grace_seconds: 5.0        # seconds from SIGTERM to SIGKILL per child pytest
 
-dimensions:                       # optional — extra condition names for `when:` (see Names and units)
-  supply_ripple: {unit: V}
+dimensions:                       # optional — the condition names the project uses, for typo warnings (see Names and units)
+  supply_ripple: {description: Ripple at the supply pin}
 units:                            # optional — extra unit symbols
   krpm: {quantity: frequency}
 ```
@@ -450,66 +450,23 @@ Variant SKUs use a separate file with `base:` pointing at the parent — the loa
 
 ## Names and units
 
-The shipped list of condition names (the `when:` keys with a standard unit) and units (what a `unit:` may be). Each name has either a standard unit or a list of named settings. Values a test sweeps for a known name are read in its standard unit, and a `when:` bound's `unit:` says what its own numbers are written in.
+The shipped list of units (what a `unit:` may be). Condition names (the `when:` keys) are free: a part's `when:` and a test's param or sweep must use the same name, which is matched exactly. A `when:` bound's `unit:` says what its own numbers are written in; bounds of one name written in `mV` and `V` compare in the base unit of their quantity.
 
-A project adds its own under `dimensions:` and `units:` in `testerkit.yaml`:
+A project adds units under `units:` in `testerkit.yaml`, and may list the condition names it uses under `dimensions:`:
 
 ```yaml
 units:
   krpm: {quantity: frequency}                # symbol: its quantity (a quantity in the units table below)
 dimensions:
-  supply_ripple: {unit: V}                   # a name with a standard unit
-  fan_speed: {unit: krpm}
-  load_mode: {values: [cc, cv], synonyms: [mode]}   # a name with named settings, and a synonym
+  supply_ripple: {description: Ripple at the supply pin}
+  fan_speed:                                 # a name needs no description
 ```
 
-- A dimension has exactly one of `unit:` (the standard unit: a unit symbol, with or without an SI prefix, such as `V` or `mV`) or `values:` (named settings).
+- `dimensions:` is optional and declares no units, values or synonyms. It is only for typo warnings and shared analytics names: a `when:` name close to a declared name, and not one itself, warns. A project that lists no names is never warned.
 - A project unit takes no SI prefixes (`si_prefix` is an error), and a symbol that already reads as a prefix on a shipped unit (`kV`) is an error.
-- A project name or synonym cannot reuse a shipped name, a shipped synonym or another project name. A project synonym is a plain string.
-- A `when:` key that is not a shipped or project name loads as written. A key that is a shipped synonym is rewritten to the standard name with a warning, and a key close to a shipped name warns and is kept. Two keys of one band that name the same dimension fail at load.
+- One `when:` name written in units of two quantities (`V` and `A`), or of units that do not convert (`degC` and `K`), fails at load.
 - `dimensions:` and `units:` are read from the `testerkit.yaml` of the project that holds the file being loaded, or of the pytest root during a run, so they apply when `pytest` starts in a subfolder.
 - Units written with SI prefixes (`mV`, `kohm`) convert between each other; nothing else converts.
-
-<!-- GENERATED:dimensions-table:start -->
-| Name | Standard unit or values | Synonyms (removed after) |
-|---|---|---|
-| `frequency` | `Hz` | `freq` (2027-12-31) |
-| `temperature` | `degC` | `temp` (2027-12-31) |
-| `humidity` | `%RH` | `rh` (2027-12-31) |
-| `calibration_interval` | `d` | `cal_interval` (2027-12-31) |
-| `nplc` | `one` |  |
-| `auto_zero` | `on`, `off` |  |
-| `coupling` | `ac`, `dc` |  |
-| `impedance` | `ohm` |  |
-| `sense_mode` | `local`, `remote` |  |
-| `sample_rate` | `Sa/s` |  |
-| `bandwidth` | `Hz` |  |
-| `filter` | `off`, `on` |  |
-| `gate_time` | `s` |  |
-| `acquisition_mode` | `normal`, `average`, `peak_detect`, `high_res` |  |
-| `time_constant` | `s` |  |
-| `signal_level` | `%` |  |
-| `crest_factor` | `one` |  |
-| `load` | `A` |  |
-| `input_voltage` | `V` |  |
-| `voltage` | `V` |  |
-| `current` | `A` |  |
-| `duty_cycle` | `%` |  |
-| `slew_rate` | `V/s` |  |
-| `settling_time` | `s` | `settle_time` (2027-12-31) |
-| `sensor` | `rtd`, `thermocouple`, `diode`, `silicon`, `ingaas` |  |
-| `wavelength` | `m` |  |
-| `offset` | `Hz` |  |
-| `carrier_frequency` | `Hz` |  |
-| `offset_frequency` | `Hz` | `offset_freq` (2027-12-31) |
-| `resistance` | `ohm` |  |
-| `resistance_range` | `ohm` |  |
-| `current_range` | `A` |  |
-| `voltage_range` | `V` |  |
-| `input_range` | `V` |  |
-| `output_range` | `V` |  |
-| `capacitance_range` | `F` |  |
-<!-- GENERATED:dimensions-table:end -->
 
 <!-- GENERATED:units-table:start -->
 | Unit | Quantity | SI prefixes |

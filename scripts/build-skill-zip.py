@@ -51,11 +51,6 @@ def generate_enums_md() -> str:
             "WaveformShape",
             "Waveform shapes (parameter of function=waveform, not separate functions).",
         ),
-        (
-            "ConditionKey",
-            "Canonical keys for the `conditions` dict. "
-            "Shared vocabulary for parts and instruments.",
-        ),
         ("ConnectorType", "Physical connector type on instrument."),
         ("TerminalRole", "Physical terminal on an instrument channel."),
         ("GroundTopology", "How channel grounds relate to each other and earth."),

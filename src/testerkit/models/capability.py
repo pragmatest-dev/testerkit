@@ -43,10 +43,9 @@ from testerkit.models.enums import (
 from testerkit.models.names_and_units import (
     NamesAndUnits,
     UnitSymbol,
-    convert,
+    check_when_keys,
     project_names_and_units,
-    resolve_dimension,
-    standard_when_keys,
+    resolve_unit,
 )
 from testerkit.utils.ranges import expand_range
 
@@ -283,9 +282,9 @@ class SpecBand(BaseModel):
         return when
 
     @model_validator(mode="after")
-    def _standard_when_names(self) -> Self:
-        """``when:`` keys are stored under the standard name; a synonym warns."""
-        self.when = standard_when_keys(self.when)
+    def _check_when_names(self) -> Self:
+        """A ``when:`` name close to a name the project declares warns."""
+        check_when_keys(self.when)
         return self
 
 
@@ -449,61 +448,6 @@ class Attribute(BaseModel):
                 "Attribute cannot have more than one of 'value', 'range', and 'options'"
             )
         return self
-
-
-# =============================================================================
-# Condition keys vocabulary
-# =============================================================================
-
-
-class ConditionKey(StrEnum):
-    """Canonical keys for the ``conditions`` dict on a Capability.
-
-    Generated from ``names_and_units.yaml``; do not edit between the markers.
-    Used as a shared vocabulary so parts and instruments use the same names.
-
-    Derived from audit of 150+ instrument datasheets across 19 vendors and IVI
-    Foundation class specifications (IVI-DMM, IVI-Scope, IVI-FGen, IVI-DCPwr).
-    """
-
-    # GENERATED:condition-key:start
-    FREQUENCY = "frequency"
-    TEMPERATURE = "temperature"
-    HUMIDITY = "humidity"
-    CALIBRATION_INTERVAL = "calibration_interval"
-    NPLC = "nplc"
-    AUTO_ZERO = "auto_zero"
-    COUPLING = "coupling"
-    IMPEDANCE = "impedance"
-    SENSE_MODE = "sense_mode"
-    SAMPLE_RATE = "sample_rate"
-    BANDWIDTH = "bandwidth"
-    FILTER = "filter"
-    GATE_TIME = "gate_time"
-    ACQUISITION_MODE = "acquisition_mode"
-    TIME_CONSTANT = "time_constant"
-    SIGNAL_LEVEL = "signal_level"
-    CREST_FACTOR = "crest_factor"
-    LOAD = "load"
-    INPUT_VOLTAGE = "input_voltage"
-    VOLTAGE = "voltage"
-    CURRENT = "current"
-    DUTY_CYCLE = "duty_cycle"
-    SLEW_RATE = "slew_rate"
-    SETTLING_TIME = "settling_time"
-    SENSOR = "sensor"
-    WAVELENGTH = "wavelength"
-    OFFSET = "offset"
-    CARRIER_FREQUENCY = "carrier_frequency"
-    OFFSET_FREQUENCY = "offset_frequency"
-    RESISTANCE = "resistance"
-    RESISTANCE_RANGE = "resistance_range"
-    CURRENT_RANGE = "current_range"
-    VOLTAGE_RANGE = "voltage_range"
-    INPUT_RANGE = "input_range"
-    OUTPUT_RANGE = "output_range"
-    CAPACITANCE_RANGE = "capacitance_range"
-    # GENERATED:condition-key:end
 
 
 # =============================================================================
@@ -706,50 +650,89 @@ def describe_values(values: Mapping[str, Any]) -> str:
     return ", ".join(f"{name}={_flow(value)}" for name, value in values.items())
 
 
-def _decimal(value: float | int, unit: str, name: str, names: NamesAndUnits) -> Decimal:
-    """*value* as an exact Decimal in the standard unit of dimension *name*."""
-    number = Decimal(str(value))
-    dimension = names.dimensions.get(name)
-    if unit and dimension is not None and dimension.unit is not None and unit != dimension.unit:
-        return convert(number, unit, dimension.unit, names)
-    return number
+def _decimal(value: float | int, unit: str, names: NamesAndUnits) -> Decimal:
+    """*value* as an exact Decimal in the base unit of *unit*'s quantity.
 
-
-def to_standard_unit(value: float, unit: str | None, name: str) -> float:
-    """*value* in *unit* as a number in the standard unit of dimension *name*.
-
-    A value with no unit, or under a name that is not a known dimension, keeps its number.
+    A bound written in ``mV`` reads in ``V``. A value with no unit keeps its number.
     """
-    return float(_decimal(value, unit or "", name, project_names_and_units()))
+    number = Decimal(str(value))
+    if not unit:
+        return number
+    return number.scaleb(resolve_unit(unit, names).exponent)
 
 
-def _member(value: Any, unit: str, name: str, names: NamesAndUnits) -> _Member:
+def to_standard_unit(value: float, unit: str | None) -> float:
+    """*value* in *unit* as a number in the base unit of its quantity (``mV`` -> ``V``).
+
+    A value with no unit keeps its number.
+    """
+    return float(_decimal(value, unit or "", project_names_and_units()))
+
+
+def _when_unit(spec: Any) -> str:
+    """The unit a ``when:`` entry is written in; ``""`` for a bare value."""
+    return spec.unit if isinstance(spec, (RangeSpec, PointSpec, ListSpec)) else ""
+
+
+def check_when_units(bands: Sequence[HasWhen], *, label: str) -> None:
+    """One ``when:`` name is written in units of one quantity, and of one base unit.
+
+    Bounds in ``mV`` and ``V`` of one name compare; ``V`` and ``A``, or ``degC`` and
+    ``K``, do not, and are a :class:`ConfigError` naming both.
+    """
+    names = project_names_and_units()
+    seen: dict[str, tuple[str, str, str]] = {}
+    for index, band in enumerate(bands):
+        for name, raw in band.when.items():
+            symbol = _when_unit(parse_when_value(raw))
+            if not symbol:
+                continue
+            unit = resolve_unit(symbol, names)
+            first = seen.setdefault(name, (symbol, unit.quantity, unit.base))
+            if first[1] != unit.quantity:
+                raise ConfigError(
+                    field=f"{label}[{index}].when.{name}",
+                    problem=(
+                        f"`when:` name {name!r} is written in {first[0]!r} ({first[1]}) and "
+                        f"{symbol!r} ({unit.quantity}), which are different quantities"
+                    ),
+                    fix="write every bound of one name in units of one quantity",
+                )
+            if first[2] != unit.base:
+                raise ConfigError(
+                    field=f"{label}[{index}].when.{name}",
+                    problem=f"`when:` name {name!r}: {first[0]!r} does not convert to {symbol!r}",
+                    fix=f"write every bound of {name!r} in {first[0]!r}",
+                )
+
+
+def _member(value: Any, unit: str, names: NamesAndUnits) -> _Member:
     if isinstance(value, bool) or isinstance(value, str):
         return value
-    return _decimal(value, unit, name, names)
+    return _decimal(value, unit, names)
 
 
-def _axis(name: str, spec: WhenValue, names: NamesAndUnits) -> _Axis:
+def _axis(spec: WhenValue, names: NamesAndUnits) -> _Axis:
     if isinstance(spec, RangeSpec):
         low_closed, high_closed = _EDGES[spec.comparator]
         return _Interval(
-            None if spec.low is None else _decimal(spec.low, spec.unit, name, names),
+            None if spec.low is None else _decimal(spec.low, spec.unit, names),
             low_closed,
-            None if spec.high is None else _decimal(spec.high, spec.unit, name, names),
+            None if spec.high is None else _decimal(spec.high, spec.unit, names),
             high_closed,
         )
     if isinstance(spec, PointSpec):
-        return frozenset({_decimal(spec.value, spec.unit, name, names)})
+        return frozenset({_decimal(spec.value, spec.unit, names)})
     if isinstance(spec, ListSpec):
-        return frozenset(_member(v, spec.unit, name, names) for v in spec.values)
+        return frozenset(_member(v, spec.unit, names) for v in spec.values)
     if isinstance(spec, list):
-        return frozenset(_member(v, "", name, names) for v in spec)
-    return frozenset({_member(spec, "", name, names)})
+        return frozenset(_member(v, "", names) for v in spec)
+    return frozenset({_member(spec, "", names)})
 
 
 def _box(when: Mapping[str, Any], names: NamesAndUnits) -> dict[str, _Axis]:
     """A band's ``when:`` as one axis per name; a name it does not mention is the whole axis."""
-    return {name: _axis(name, parse_when_value(spec), names) for name, spec in when.items()}
+    return {name: _axis(parse_when_value(spec), names) for name, spec in when.items()}
 
 
 def _in_interval(value: Decimal, interval: _Interval) -> bool:
@@ -840,13 +823,13 @@ def band_matches(band: HasWhen, params: Mapping[str, Any]) -> bool:
     """True when every ``when`` entry of *band* holds for *params*.
 
     Shared by part spec lookup and instrument capability matching. An empty ``when``
-    matches any query (unconditional). A name the params lack does not match. Param names
-    may be synonyms and are read in the dimension's standard unit.
+    matches any query (unconditional). A name the params lack does not match; names match
+    exactly. A bound with a unit is read in the base unit of its quantity, the unit the
+    params are in.
     """
     names = project_names_and_units()
-    standard = {resolve_dimension(key, names): value for key, value in params.items()}
     for name, axis in _box(band.when, names).items():
-        value = standard.get(name)
+        value = params.get(name)
         if value is None or not _contains(axis, value):
             return False
     return True
@@ -929,8 +912,10 @@ def check_band_list(bands: Sequence[HasWhen], *, label: str) -> None:
     """Load check for one band list: overlapping rows must be nested (Y34).
 
     A partial overlap, or two identical rows, is a :class:`ConfigError` naming the two
-    rows. Compared exactly (Decimal) in each dimension's standard unit.
+    rows. Compared exactly (Decimal) in the base unit of each name's quantity; one name in
+    units of two quantities is an error (:func:`check_when_units`).
     """
+    check_when_units(bands, label=label)
     names = project_names_and_units()
     boxes = [_box(band.when, names) for band in bands]
     for i in range(len(boxes)):

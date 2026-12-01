@@ -95,12 +95,14 @@ For whoever executes a card (Sonnet or Haiku) and for the coordinator.
    defer a heavy optional dependency.
 9. **Errors.** Every new config failure is a `ConfigError` (card F-1) naming
    file, field and fix. Only the warnings the design names may warn (P1;
-   five, after Y168 dropped the condition-name synonym and near-name
+   six, after Y168 dropped the shipped condition-name synonym and near-name
    warnings): unbound param, instrument-type synonym (L5-1, Y60), uncovered
    range in matching outside production, a measurement with no limit set when
-   the phase does not require `verify_limit_configured` (L8-2, Y124), and a
+   the phase does not require `verify_limit_configured` (L8-2, Y124), a
    calibration problem when the phase does not require
-   `instruments_in_calibration` (L8-6, Y124).
+   `instruments_in_calibration` (L8-6, Y124), and a `when:` name close to a
+   name the project lists under `dimensions:` (L3c-19, decision 20; opt-in,
+   owner ruling after the Round 5 STOP).
 10. **Tests.** Write to the project data dir (`resolve_data_dir()`); isolate by
     identifier (`uuid4` `run_id` / `session_id`, unique `--uut-serial`). Never
     `RunStore(_data_dir=tmp_path)`, `EventStore(_data_dir=tmp_path)`,

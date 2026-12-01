@@ -414,30 +414,30 @@ def _build_operating_point(
 ) -> dict[str, float | str | bool]:
     """Extract operating point values from requirement signals, conditions, and controls.
 
-    Numbers are in each dimension's standard unit, the unit the bands are compared in.
+    Numbers are in the base unit of their quantity, the unit the bands are compared in.
     """
     point: dict[str, float | str | bool] = {}
     for name, m in signals.items():
         unit = m.unit or (m.range.unit if m.range is not None else None)
         if m.value is not None:
-            point[name] = to_standard_unit(m.value, unit, name)
+            point[name] = to_standard_unit(m.value, unit)
         elif m.range is not None:
             number = _range_point(m.range)
             if number is not None:
-                point[name] = to_standard_unit(number, unit, name)
+                point[name] = to_standard_unit(number, unit)
     if conditions:
         for name, c in conditions.items():
             if c.range is not None:
                 number = _range_point(c.range)
                 if number is not None:
-                    point[name] = to_standard_unit(number, c.unit or c.range.unit, name)
+                    point[name] = to_standard_unit(number, c.unit or c.range.unit)
     if controls:
         for name, ctrl in controls.items():
             if name not in point and ctrl.default is not None:
                 default = ctrl.default
                 if isinstance(default, (int, float)) and not isinstance(default, bool):
                     unit = ctrl.unit or (ctrl.range.unit if ctrl.range is not None else None)
-                    default = to_standard_unit(default, unit, name)
+                    default = to_standard_unit(default, unit)
                 point[name] = default
     return point
 

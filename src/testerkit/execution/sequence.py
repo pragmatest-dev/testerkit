@@ -31,7 +31,6 @@ from pydantic import BaseModel, Field, ValidationError
 from testerkit.config_errors import ConfigError
 from testerkit.data.models import Outcome
 from testerkit.models.capability import describe_values, describe_when, select_band
-from testerkit.models.names_and_units import project_names_and_units, resolve_dimension
 from testerkit.models.sequence import (
     CallStep,
     PromptStep,
@@ -459,17 +458,16 @@ def check_when_names(
     *params* supply the names (Y22). A planned vector that no band holds, with no fallback
     on the limit, is a load error (Y23).
     """
-    names = project_names_and_units()
     params = params or {}
-    supplied = {resolve_dimension(key, names) for key in params}
-    supplied |= {resolve_dimension(key, names) for row in vectors for key in row}
+    supplied = set(params)
+    supplied |= {key for row in vectors for key in row}
     for limit_name, cfg in limits.items():
         if cfg is None or not cfg.bands:
             continue
         field = f"steps.{step}.limits.{limit_name}.bands"
         for band in cfg.bands:
             for key in band.when:
-                if resolve_dimension(key, names) not in supplied:
+                if key not in supplied:
                     raise ConfigError(
                         file=file,
                         field=field,

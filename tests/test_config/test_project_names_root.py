@@ -84,12 +84,12 @@ def test_a_part_under_a_project_uses_that_projects_units_whatever_the_cwd(
 def test_a_prefixed_unit_needs_no_declaration(
     tmp_path: Path, use_project_root: Callable[[Path | None], None]
 ) -> None:
-    (tmp_path / "testerkit.yaml").write_text("name: p\ndimensions:\n  ripple: {unit: mV}\n")
+    (tmp_path / "testerkit.yaml").write_text("name: p\ndimensions:\n  ripple: {}\n")
     use_project_root(tmp_path)
     band = SpecBand.model_validate({"when": {"ripple": {"low": 1, "high": 5, "unit": "V"}}})
-    # The standard unit of `ripple` is mV, so 1 V .. 5 V reads as 1000 .. 5000 mV.
-    assert band_matches(band, {"ripple": 2000})
-    assert not band_matches(band, {"ripple": 2})
+    # A bound in mV and one in V read in the one unit of their quantity.
+    assert band_matches(band, {"ripple": 2})
+    assert not band_matches(band, {"ripple": 2000})
 
 
 def test_a_bad_project_dimension_is_reported_on_the_project_file(
