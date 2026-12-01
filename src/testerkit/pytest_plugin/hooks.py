@@ -1971,8 +1971,10 @@ def pytest_runtest_call(item: pytest.Item) -> Iterator[None]:
         # Open the class container if we just transitioned to a new class.
         _ensure_class_container(logger_inst, item)
         fixture_names: list[str] = list(getattr(item, "fixturenames", []))
+        # A re-pointed role (``roles: {dmm: dmm_b}``) is filled by its target, not by itself.
+        repointed = set(item.stash.get(_STEP_ROLES, {}))
         roles = sorted(
-            (set(fixture_names) & get_registered_instrument_roles())
+            ((set(fixture_names) & get_registered_instrument_roles()) - repointed)
             | set(item.stash.get(_STEP_ROLE_ARGS, []))
         )
         pool = get_instrument_pool()

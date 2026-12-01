@@ -213,6 +213,11 @@ class EventAccumulator:
         self._run_started: Any = None  # RunStarted event (run context)
         self._instruments: list[Any] = []  # InstrumentConnected events
         self._reservations: list[Any] = []  # InstrumentReserved events
+        # Roles reserved per step key; the open step per (step_index, step_retry); roles
+        # reserved before their step opened (a run reserves, then starts the step).
+        self._reserved_by_step: dict[tuple[str, int, int | None], set[str]] = {}
+        self._open_steps: dict[tuple[int, int], tuple[str, int, int | None]] = {}
+        self._pending_reservations: dict[tuple[int, int], set[str]] = {}
         self._measurement_events: list[Any] = []  # MeasurementRecorded events
         # ``observe()`` events accumulate here so a vector's observations
         # can ride on its step/vector record's outputs IO list.
@@ -272,6 +277,15 @@ class EventAccumulator:
             self._instruments.append(event)
         elif isinstance(event, InstrumentReserved):
             self._reservations.append(event)
+            if event.step_index is not None:
+                # A reservation belongs to the step open under that (step_index, step_retry),
+                # else to the one that opens next: two steps can share both numbers.
+                slot = (event.step_index, event.step_retry or 0)
+                open_key = self._open_steps.get(slot)
+                if open_key is not None:
+                    self._reserved_by_step.setdefault(open_key, set()).add(event.role)
+                else:
+                    self._pending_reservations.setdefault(slot, set()).add(event.role)
         elif isinstance(event, StepsDiscovered):
             self._collected_items = event.items
             markers: dict[tuple[str, str], str | None] = {}
@@ -285,6 +299,11 @@ class EventAccumulator:
         elif isinstance(event, StepStarted):
             key = _step_key(event)
             self._step_starts[key] = event
+            slot = (event.step_index, key[1])
+            self._open_steps[slot] = key
+            pending = self._pending_reservations.pop(slot, None)
+            if pending:
+                self._reserved_by_step.setdefault(key, set()).update(pending)
             prev = self._step_span_start.get(key)
             if prev is None or event.occurred_at < prev:
                 self._step_span_start[key] = event.occurred_at
@@ -299,6 +318,9 @@ class EventAccumulator:
         elif isinstance(event, StepEnded):
             key = _step_key(event)
             self._step_ends[key] = event
+            slot = (event.step_index, key[1])
+            if self._open_steps.get(slot) == key:
+                del self._open_steps[slot]
             if event.outcome is not None:
                 self._step_call_outcomes.setdefault(key, []).append(event.outcome)
             prev = self._step_span_end.get(key)
@@ -559,22 +581,17 @@ class EventAccumulator:
 
     def _reserved_instrument_lookups(
         self,
-    ) -> tuple[dict[tuple[int, int], set[str]], dict[str, dict[str, Any]]]:
-        reserved_by_step: dict[tuple[int, int], set[str]] = {}
+    ) -> tuple[dict[tuple[str, int, int | None], set[str]], dict[str, dict[str, Any]]]:
+        """Roles reserved per step key, and one ``instruments`` entry per role."""
         structs_by_role: dict[str, dict[str, Any]] = {}
         for ev in self._reservations:
-            if ev.step_index is not None:
-                reserved_by_step.setdefault(
-                    (ev.step_index, ev.step_retry if ev.step_retry is not None else 0),
-                    set(),
-                ).add(ev.role)
             structs_by_role.setdefault(
                 ev.role,
                 {**_empty_instrument_entry(ev.role), "resource_name": ev.resource_name},
             )
         for rec in self._build_instrument_records():
             structs_by_role[rec["role"]] = rec
-        return reserved_by_step, structs_by_role
+        return self._reserved_by_step, structs_by_role
 
     @staticmethod
     def _min_retry_match(
@@ -747,7 +764,7 @@ class EventAccumulator:
             )
             output_pins = dict(end.output_pins) if end and getattr(end, "output_pins", None) else {}
             step_idx_v = ref.step_index if ref else 0
-            v_roles = reserved_by_step.get((step_idx_v, step_retry_v), set())
+            v_roles = reserved_by_step.get((path, step_retry_v, vec_outer), set())
             v_instruments = [structs_by_role[r] for r in v_roles if r in structs_by_role]
             entries.append(
                 vector_entry_dict(
@@ -927,9 +944,7 @@ class EventAccumulator:
                 obs_pins_by_key.get((path, vec), {}),
                 step_measurements=step_meas,
             )
-            s_idx = entry.get("index", 0)
-            s_retry = entry.get("step_retry", 0) or 0
-            s_roles = reserved_by_step.get((s_idx, s_retry), set())
+            s_roles = reserved_by_step.get(key, set())
             entry["instrument_records"] = [
                 structs_by_role[r] for r in s_roles if r in structs_by_role
             ]
