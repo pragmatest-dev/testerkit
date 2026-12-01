@@ -133,6 +133,7 @@ from testerkit.pytest_plugin.helpers import (
     AnswerRef,
     clear_answers,
     command_line_test_paths,
+    config_search_roots,
     find_fixture_file,
     find_station_file,
     item_vector_params,
@@ -172,6 +173,7 @@ from testerkit.pytest_plugin.sweeps import (
     sweep_to_parametrize_args,
 )
 from testerkit.store import (
+    check_definition_ids,
     load_fixture,
     load_sequence,
     load_strict,
@@ -386,6 +388,8 @@ def pytest_configure(config):
     ):
         config.addinivalue_line("markers", marker)
     with _config_errors_as_usage(), _profile_errors_as_usage():
+        for root in dict.fromkeys(config_search_roots(config)):
+            check_definition_ids(root)
         install_active_profile(config)
         install_session_inputs(load_project_defaults(), config)
 

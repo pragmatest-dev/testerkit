@@ -212,6 +212,7 @@ __all__ = [
     "read_yaml_line",
     "remove_project_key",
     # Generic helpers
+    "check_definition_ids",
     "definition_files",
     "detect_file_type",
     "expand_ranges",
@@ -466,6 +467,23 @@ def _unique_or_raise(pairs: list[tuple[_T, Path]], kind: str) -> list[_T]:
             raise _duplicate_error(kind, entity.id, first_seen[entity.id], path)
         first_seen[entity.id] = path
     return [entity for entity, _ in pairs]
+
+
+def check_definition_ids(project_root: Path) -> None:
+    """Raise ``ConfigError`` when two definition files of one kind share an id.
+
+    The file name is the id, so the check reads file names only: nothing is loaded.
+    The kinds are the folders of ``_KIND_FOLDERS`` that hold one definition per file
+    (assets are instrument asset files, checked by their own loaders).
+    """
+    for folder, kind in _KIND_FOLDERS.items():
+        if folder == "assets":
+            continue
+        first_seen: dict[str, Path] = {}
+        for path in kind_yaml_files(project_root / folder):
+            if path.stem in first_seen:
+                raise _duplicate_error(kind, path.stem, first_seen[path.stem], path)
+            first_seen[path.stem] = path
 
 
 def _unique_hit(search_paths: list[Path], entity_id: str, kind: str) -> Path | None:
