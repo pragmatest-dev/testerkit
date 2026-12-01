@@ -74,6 +74,12 @@ Total number of runs matching the same filters as :meth:`list_recent`.
 
 Return distinct values for each filterable run column.
 
+### `RunsQuery.refused_files` {#runsquery-refused_files}
+
+`refused_files() → RefusedRunFiles`
+
+Count the run files the index refused, by reason.
+
 ### `RunsQuery.count_by_outcome` {#runsquery-count_by_outcome}
 
 `count_by_outcome() → dict[str, int]`

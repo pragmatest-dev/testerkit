@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from typing import Any
 
 import click
 
 from testerkit.cli._common import _get_data_dir
 from testerkit.cli._time import format_ts, resolve_since_until
 from testerkit.cli.root import main
+from testerkit.data.data_dir import display_data_dir
 
 
 def _find_parquet_for_run(run_id: str, data_dir: str) -> Path | None:
@@ -84,6 +86,7 @@ def runs(
             test_runs = q.list_recent(
                 limit=limit, since=since_utc, until=until_utc, include_incomplete=True
             )
+            notice = q.refused_files().notice_lines(display_data_dir(data_dir))
     except FlightPermanentError as exc:
         raise click.ClickException(str(exc)) from None
 
@@ -92,12 +95,19 @@ def runs(
             click.echo("[]")
         else:
             click.echo("No test runs found.")
-        return
-
-    if as_json:
+    elif as_json:
         runs_data = [r.model_dump(exclude={"file_path"}) for r in test_runs]
         click.echo(json.dumps(runs_data, indent=2, default=str))
-        return
+    else:
+        _echo_runs_table(test_runs, utc_mode)
+
+    # The notice goes to stderr under --json so stdout stays valid JSON.
+    for line in notice:
+        click.echo(line, err=as_json)
+
+
+def _echo_runs_table(test_runs: list[Any], utc_mode: bool) -> None:
+    """Print the runs as a fixed-width table."""
 
     click.echo(
         f"{'Run ID':<10} {'Started':<26} {'UUT Serial':<15} "

@@ -258,3 +258,12 @@ def resolve_data_dir(path: Path | str | None = None) -> Path:
     d = home / "data"
     d.mkdir(parents=True, exist_ok=True)
     return d
+
+
+def display_data_dir(path: Path | str) -> str:
+    """The data folder as a user names it: relative to the project, never an admin path."""
+    resolved = Path(path).resolve()
+    try:
+        return str(resolved.relative_to(Path.cwd().resolve()))
+    except ValueError:
+        return resolved.name

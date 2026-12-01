@@ -11,6 +11,7 @@ same Flight client, different storage shape.
 
 from __future__ import annotations
 
+import re
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -138,6 +139,41 @@ class RunRow(BaseModel):
     python_version: str | None = None
     testerkit_version: str | None = None
     env_fingerprint: str | None = None
+
+
+_VERSION_REFUSAL = re.compile(r"^\[runs\] schema version (?:'([^']*)'|None)")
+
+
+class RefusedRunFiles(BaseModel):
+    """Run files the index refused: written by an older TesterKit, or unreadable."""
+
+    older_format: int = 0
+    older_versions: list[str] = []
+    unreadable: int = 0
+
+    def notice_lines(self, where: str) -> list[str]:
+        """The notice for the runs listings: one line per reason, none when nothing was refused.
+
+        ``where`` is the data folder as the user knows it (a project-relative path).
+        """
+        lines: list[str] = []
+        if self.older_format:
+            n = self.older_format
+            subject = f"{n} run in {where} was" if n == 1 else f"{n} runs in {where} were"
+            fmt = f" (data format {', '.join(self.older_versions)})" if self.older_versions else ""
+            lines.append(
+                f"{subject} written by an older TesterKit{fmt} and "
+                f"{'is' if n == 1 else 'are'} not shown. They are still on disk. "
+                "See the upgrade notes."
+            )
+        if self.unreadable:
+            n = self.unreadable
+            files = "1 run file" if n == 1 else f"{n} run files"
+            lines.append(
+                f"{files} in {where} could not be read and "
+                f"{'is' if n == 1 else 'are'} not shown. They are still on disk."
+            )
+        return lines
 
 
 class RunsQuery:
@@ -442,6 +478,28 @@ class RunsQuery:
             except FlightPermanentError:
                 out[column] = []
         return out
+
+    def refused_files(self) -> RefusedRunFiles:
+        """Count the run files the index refused, by reason.
+
+        A file refused for its data-format stamp (older, or unstamped) counts as
+        ``older_format``; any other refusal (a damaged file) as ``unreadable``.
+        """
+        rows = self._query_dicts("SELECT error FROM _ingested WHERE status = 'quarantined'")
+        versions: set[str] = set()
+        older = 0
+        unreadable = 0
+        for row in rows:
+            match = _VERSION_REFUSAL.match(row["error"] or "")
+            if match is None:
+                unreadable += 1
+                continue
+            older += 1
+            if match.group(1):
+                versions.add(match.group(1))
+        return RefusedRunFiles(
+            older_format=older, older_versions=sorted(versions), unreadable=unreadable
+        )
 
     def count_by_outcome(self) -> dict[str, int]:
         """Return ``{outcome: count}`` over all runs."""

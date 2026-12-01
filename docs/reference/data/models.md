@@ -1636,6 +1636,16 @@ One row from the ``runs`` table — denormalized run-level summary.
 | `testerkit_version` | `str \| None` | `None` |
 | `env_fingerprint` | `str \| None` | `None` |
 
+#### `RefusedRunFiles` {#model-refusedrunfiles}
+
+Run files the index refused: written by an older TesterKit, or unreadable.
+
+| Field | Type | Default |
+|---|---|---|
+| `older_format` | `int` | `0` |
+| `older_versions` | `list[str]` | `[]` |
+| `unreadable` | `int` | `0` |
+
 ### Query API row records (steps) — `testerkit.analysis.steps_query`
 
 #### `StepRow` {#model-steprow}

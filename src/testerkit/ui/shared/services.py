@@ -9,6 +9,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
+from testerkit.analysis.runs_query import RefusedRunFiles
 from testerkit.data.backends.parquet import ParquetBackend
 from testerkit.data.models import RunSummary
 from testerkit.instruments.loader import resolve_station_instruments
@@ -1274,6 +1275,14 @@ def count_recent_runs(
             since=since,
             until=until,
         )
+
+
+def get_refused_run_files() -> RefusedRunFiles:
+    """Run files the index refused, by reason (for the /results old-data notice)."""
+    from testerkit.analysis.runs_query import RunsQuery
+
+    with RunsQuery() as q:
+        return q.refused_files()
 
 
 def get_runs_filter_options() -> dict[str, list[str]]:

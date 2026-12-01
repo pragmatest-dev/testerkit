@@ -5,6 +5,8 @@ from typing import Any
 
 from nicegui import run, ui
 
+from testerkit.analysis.runs_query import RefusedRunFiles
+from testerkit.data.data_dir import display_data_dir
 from testerkit.ui.shared.components import (
     attach_status_chip,
     data_table,
@@ -18,7 +20,7 @@ from testerkit.ui.shared.components import (
     subscribe_with_refresh,
 )
 from testerkit.ui.shared.layout import create_layout, get_dialog_counts_by_run
-from testerkit.ui.shared.services import count_recent_runs, get_recent_runs
+from testerkit.ui.shared.services import count_recent_runs, get_recent_runs, get_refused_run_files
 
 logger = logging.getLogger(__name__)
 
@@ -37,6 +39,7 @@ async def results_page() -> None:
         # screenshot-regeneration script (scripts/regenerate-ui-
         # screenshots.py). Don't drop them without updating that
         # script's MANIFEST.
+        notice_holder = ui.column().classes("w-full").props('data-testid="results-old-data"')
         stats_holder = ui.column().classes("w-full").props('data-testid="results-stats"')
         empty_holder = ui.column().classes("w-full").props('data-testid="results-empty"')
         table_holder = (
@@ -44,6 +47,11 @@ async def results_page() -> None:
         )
 
         state: dict[str, Any] = {"table": None}
+
+        def _fetch_notice() -> list[str]:
+            return _old_data_banner_lines(
+                get_refused_run_files(), display_data_dir(resolve_data_dir())
+            )
 
         def _fetch_page(page: int, rpp: int) -> tuple[list[dict[str, Any]], int]:
             per_page = rpp if rpp > 0 else _DEFAULT_RPP
@@ -65,6 +73,7 @@ async def results_page() -> None:
                 # the page handler stays responsive (otherwise NiceGUI's
                 # WebSocket heartbeat times out at 3s).
                 new_rows, total = await run.io_bound(_fetch_page, page, rpp)
+                notice = await run.io_bound(_fetch_notice)
             except (OSError, ValueError) as exc:
                 logger.warning("Failed to load results (keeping current view): %s", exc)
                 return
@@ -72,11 +81,13 @@ async def results_page() -> None:
             if not new_rows:
                 if table is None:
                     _render_stats(stats_holder, [], 0)
+                    notice_holder.clear()
                     empty_holder.clear()
+                    title, reason = _empty_state_copy(notice)
                     render_no_data_card(
                         empty_holder,
-                        title="No test results found.",
-                        reason="Launch a test to populate this list.",
+                        title=title,
+                        reason=reason,
                         icon="history",
                     )
                     # Convenience action — operators on the empty page
@@ -90,6 +101,7 @@ async def results_page() -> None:
                         ).classes("mt-2")
                 return
 
+            _render_notice(notice_holder, notice)
             _render_stats(stats_holder, new_rows, total)
             empty_holder.clear()
 
@@ -136,6 +148,31 @@ async def results_page() -> None:
                 table.update()
 
         ui.timer(1.0, _patch_dialog_counts)
+
+
+def _old_data_banner_lines(refused: RefusedRunFiles, where: str) -> list[str]:
+    """The old-data notice lines; empty when the index refused nothing."""
+    return refused.notice_lines(where)
+
+
+def _empty_state_copy(notice: list[str]) -> tuple[str, str]:
+    """Title and reason for the empty list; names the old-data cause when there is one."""
+    if not notice:
+        return "No test results found.", "Launch a test to populate this list."
+    return (
+        "No runs in the current data format.",
+        " ".join(notice) + " Launch a test to write a run in the current format.",
+    )
+
+
+def _render_notice(slot: ui.column, notice: list[str]) -> None:
+    """Banner above the table; nothing when there is no notice."""
+    slot.clear()
+    if not notice:
+        return
+    with slot, ui.card().classes("w-full bg-amber-50 border border-amber-200"):
+        for line in notice:
+            ui.label(line).classes("text-sm text-amber-800")
 
 
 def _render_stats(slot: ui.column, runs: list, total: int) -> None:
