@@ -577,7 +577,8 @@ concepts:
     summary: >
       One pytest test function invocation. Contains TestVectors expanded
       from sweep/parametrize. Carries step_type, step_target
-      and markers, and a stamped outcome.
+      and markers, a stamped outcome and an optional message (why it ended
+      as it did).
     model: testerkit.data.models.TestStep
     relationships:
       - { kind: stored_in,  target: run_store }
@@ -591,7 +592,8 @@ concepts:
     summary: >
       One parameter-set execution of a step. Carries params (in_*),
       observations (out_*), stimulus signal paths, measurements, retry
-      counter, and a per-vector outcome.
+      counter, a per-vector outcome and an optional message (why it ended
+      as it did).
     model: testerkit.data.models.TestVector
     relationships:
       - { kind: stored_in,  target: run_store }

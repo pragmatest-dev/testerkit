@@ -120,6 +120,9 @@ class StepRow(BaseModel):
     # The vector's own 0-based in-body retry; NULL on a logical-step row.
     vector_retry: int | None = None
     outcome: str | None = None
+    # Any explicitly stated reason the record ended as it did (skip reason, error text,
+    # termination cause, ``fail("…")`` text); None when none was stated.
+    message: str | None = None
     started_at: datetime | None = None
     ended_at: datetime | None = None
     duration_s: float | None = None

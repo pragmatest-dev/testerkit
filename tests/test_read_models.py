@@ -744,16 +744,16 @@ def test_fingerprint_changes_when_columns_change(monkeypatch: pytest.MonkeyPatch
 # BigQuery tables by the slim models', so none of these may move when at-rest
 # models are added (a change forks the collection / orphans the tables).
 _PINNED_FINGERPRINTS: dict[str, str] = {
-    "runs": "4f92a5f4abeeab5e8403c5ab0ffae0253f80cc9cff4fbc942d002afeeb160a14",
-    "steps": "19b6f63fd34124753939b7a1d36673595735b0b4124a34cfa7e30f7a2e9cf677",
-    "vectors": "b726e9b76f8e1208b669444dc7e71764c5110f143307546ce43303747519edba",
+    "runs": "053cf0a446ea042a07237cc37c933ec062b886508d7213909f3d94d0a7cd75a3",
+    "steps": "1d2f3938cd7093e46dfdc7d667a64af0bc504c232e139bdd22a75a2920fe2bbc",
+    "vectors": "00cf91160fd8b65591abb6807892f5ab5cfdfb8e3dc8e4e42039bf8f086898a0",
     "measurements": "761d732fcb9cd03fd0084b45ad39d72cc78d1909bc90ecca7798b0936ff19aaf",
     "inputs": "7bb61e6e343283f6443bc60c6b0e96c5c910393361e2645dc3a7d185e3c1d223",
     "outputs": "2825c677b83c7bb96a9240103b8375ce7f73f0290b9a6cab20b02d9f1afc0d72",
     "measurements_slim": "f2919152ff928049c160fed8d67916f61cff4bfd5bd94f263dff53565e714e0d",
-    "runs_slim": "5093c60e8dea32f3f33260d441fc12d3f7c1586c5b2d3a9ab00a862d02e41c67",
-    "steps_slim": "f6934efde712f3a3adc6f9e27de176a426abfc55ff87bb1411605ba0318d7964",
-    "steps_catalog": "5538917af7b2008a54a56dec183506a59c137a3df05293d8740943b3fd4651ef",
+    "runs_slim": "247c472e94b9ec6aba78e947bf9618463b0fffc30cfac97deef3fb11c0b5daa9",
+    "steps_slim": "997b659602e37a482fcd9fbbf879579170a7a9e6510487ad7157af16ffb2d289",
+    "steps_catalog": "c0ff06e85f96a54b8d97f3a98e677a5833e343d02a18c234b7e8cf9e43835877",
     "inputs_catalog": "7376b7d74903ada3b1ef50b4f0b8d6f73eff0d045a5496496c4ec6a8077ad564",
     "outputs_catalog": "bc79cbeb881710c9d84de45cf7432ce21c2c69d9f1607baee51dff40125718c7",
     "runs_catalog": "90c51e8cf642126320027bb82ab7146ecf6c4d5410b68622ee62ef0e1406ae59",
@@ -767,6 +767,13 @@ _PINNED_FINGERPRINTS: dict[str, str] = {
 # models below that read run context, and the three at-rest models (not pinned). Each forks its
 # server store (`X__{fp8}`), so the cloud re-derives at the P3a rollout; the local index
 # rebuilds once.
+
+# L3c-1 (Y176): a record's `message` joined the runs, steps and vectors projections, so
+# `runs`, `runs_slim`, `steps`, `steps_slim`, `steps_catalog`, `vectors` and
+# `measurements_run_summary` moved on purpose; the pins above were updated with them (before:
+# runs 4f92a5f4..., runs_slim 5093c60e..., steps 19b6f63f..., steps_slim f6934efd...,
+# steps_catalog 5538917a..., vectors b726e9b7..., measurements_run_summary f880bb3d...).
+# Each forks its server store (`X__{fp8}`).
 
 # Phase D (data epoch): the run columns were renamed and nine added (`*_definition`,
 # `*_serial_number`, ...), so every model that reads run context moved on purpose; the pins
@@ -788,7 +795,7 @@ _MOVED_FINGERPRINTS: dict[str, str] = {
 
 # D28 P1's new models, pinned in full.
 _D28_MODELS: dict[str, str] = {
-    "measurements_run_summary": "f880bb3da2f82d10596b5517b1bf3f6697bbeb2704720b5cb06aba7c77b0a573",
+    "measurements_run_summary": "7fbe4cd4efda9772106ed2d7f7e6c192683b4b3738d73f3557b2e543720c254e",
     "measurements_day_summary": "bf4f9c7333815b8ebc240621f66223787b35e8ce85506416831c590e16e66fc1",
     "input_sets_catalog": "23819abbf8befdd20a366ce301962dbafe51f115f7fb9f2581d9f26ea6ca4eb0",
     "measurement_combinations_catalog": (

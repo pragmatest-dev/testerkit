@@ -114,6 +114,7 @@ Emitted at the end of a test run.
 | Field | Type | Default |
 |---|---|---|
 | `outcome` | `str \| None` | `None` |
+| `message` | `str \| None` | `None` |
 
 ### `run.materialized` — `RunMaterialized`
 
@@ -253,6 +254,7 @@ Emitted when an instrument is disconnected during teardown.
 | `step_index` | `int` | *required* |
 | `step_path` | `str` | `''` |
 | `outcome` | `str \| None` | `None` |
+| `message` | `str \| None` | `None` |
 | `vector_index` | `int \| None` | `None` |
 | `vector_outer_index` | `int \| None` | `None` |
 | `retry` | `int` | `0` |
@@ -295,6 +297,7 @@ Completion of an in-body loop vector (Mode 2). Carries the vector's verdict and 
 | `retry` | `int` | `0` |
 | `step_retry` | `int` | `0` |
 | `outcome` | `str \| None` | `None` |
+| `message` | `str \| None` | `None` |
 | `inputs` | `dict[str, Any]` | `{}` |
 | `outputs` | `dict[str, Any]` | `{}` |
 | `input_units` | `dict[str, str]` | `{}` |

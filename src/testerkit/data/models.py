@@ -326,7 +326,7 @@ class TestVector(BaseModel):
     measurements: list[Measurement] = Field(default_factory=list)
     started_at: datetime = Field(default_factory=_utcnow)
     ended_at: datetime | None = None
-    error_message: str | None = None
+    message: str | None = None
 
 
 class TestStep(BaseModel):
@@ -366,7 +366,7 @@ class TestStep(BaseModel):
     measurements: list[Measurement] = Field(default_factory=list)
     inputs: dict[str, Any] = Field(default_factory=dict)
     outputs: dict[str, Any] = Field(default_factory=dict)
-    error_message: str | None = None
+    message: str | None = None
     instrument_records: list[dict[str, Any]] | None = None
 
     @property

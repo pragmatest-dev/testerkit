@@ -260,6 +260,11 @@ class EventAccumulator:
         """The ``RunEnded`` outcome, or ``None`` while open (or if it carried none)."""
         return self._run_ended.outcome if self._run_ended else None
 
+    @property
+    def run_message(self) -> str | None:
+        """The ``RunEnded`` message (why the run ended abnormally), or ``None``."""
+        return self._run_ended.message if self._run_ended else None
+
     def on_event(self, event: Any) -> None:
         """Accumulate one event into in-memory state. No I/O."""
         if isinstance(event, RunStarted):
@@ -344,6 +349,7 @@ class EventAccumulator:
             "fixture_manufacturer": s.fixture_manufacturer,
             "fixture_model": s.fixture_model,
             "outcome": outcome,
+            "message": self.run_message,
             "started_at": s.occurred_at,
             "ended_at": ended_at,
             "num_measurements": sum(
@@ -410,6 +416,7 @@ class EventAccumulator:
                     # steps_materialized, which has no vector_retry column.
                     "vector_retry": None,
                     "outcome": entry.get("outcome"),
+                    "message": entry.get("message"),
                     "started_at": started_at,
                     "ended_at": entry_ended_at,
                     "duration_s": duration_s,
@@ -455,6 +462,7 @@ class EventAccumulator:
                     # consistency check can't match it 1:1.
                     "vector_retry": entry.get("retry", 0),
                     "outcome": entry.get("outcome"),
+                    "message": entry.get("message"),
                     "started_at": v_started,
                     "ended_at": v_ended,
                     "duration_s": v_duration,
@@ -757,6 +765,7 @@ class EventAccumulator:
                     retry=retry,
                     step_retry=step_retry_v,
                     outcome=end.outcome if end else None,
+                    message=end.message if end else None,
                     started_at=start.occurred_at if start else None,
                     ended_at=end.occurred_at if end else None,
                     inputs=inputs,
@@ -1034,6 +1043,7 @@ class EventAccumulator:
             description=start.description if start else None,
             markers=self._markers_for(path, step_target),
             outcome=self._step_outcome_of(end),
+            message=end.message if end else None,
             started_at=self._span_started_at(start),
             ended_at=self._span_ended_at(end),
             vector_index=None,

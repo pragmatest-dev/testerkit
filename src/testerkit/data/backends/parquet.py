@@ -291,6 +291,7 @@ class ParquetBackend:
                 description=step.description,
                 markers=step.markers,
                 outcome=step.outcome.value if step.outcome else None,
+                message=step.message,
                 started_at=step_started,
                 ended_at=step_ended,
                 vector_index=at_rest_vi,
@@ -326,6 +327,7 @@ class ParquetBackend:
                     retry=vector.retry,
                     step_retry=step.retry,
                     outcome=vector.outcome.value if vector.outcome else None,
+                    message=vector.message,
                     started_at=vector.started_at or step_started,
                     ended_at=vector.ended_at or step_ended,
                     inputs=dict(vector.params),
@@ -622,6 +624,7 @@ def _build_run_row_from_acc(
         run_outcome=run_outcome,
         run_ended_at=run_ended_at,
         instruments=acc._build_instrument_records(),
+        run_message=acc.run_message,
     )
 
 

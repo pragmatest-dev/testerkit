@@ -378,6 +378,9 @@ class RunEnded(EventBase):
 
     event_type: Literal["run.ended"] = "run.ended"
     outcome: str | None = None
+    # Why the run ended abnormally (operator Stop, Ctrl-C, a crash outside any step); NULL
+    # for a run that ended normally.
+    message: str | None = None
 
 
 class RunMaterialized(EventBase):
@@ -640,6 +643,9 @@ class StepEnded(EventBase):
     # measurement rows, by construction, only exist for steps that recorded
     # measurements; step-summary rows fill the gap.
     outcome: str | None = None
+    # Any explicitly stated reason the step ended as it did (skip reason, error text,
+    # termination cause, ``fail("…")`` text); NULL when none was stated.
+    message: str | None = None
 
     # A step has NO own vector_index — canonically NULL (see StepStarted). The
     # enclosing sweep condition lives in ``vector_outer_index``. ``outputs``
@@ -702,6 +708,8 @@ class VectorEnded(EventBase):
     retry: int = 0
     step_retry: int = 0
     outcome: str | None = None
+    # Any explicitly stated reason the vector ended as it did; NULL when none was stated.
+    message: str | None = None
     inputs: dict[str, Any] = Field(default_factory=dict)
     outputs: dict[str, Any] = Field(default_factory=dict)
     input_units: dict[str, str] = Field(default_factory=dict)

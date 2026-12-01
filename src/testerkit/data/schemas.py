@@ -216,6 +216,13 @@ RUN_ROW_SCHEMA = pa.schema(
         ("step_outcome", pa.string()),
         ("vector_outcome", pa.string()),
         ("run_outcome", pa.string()),
+        # Why the record ended as it did — any explicitly stated reason, on any outcome
+        # (skip reason, error text, termination cause, ``fail("…")`` text). One column per
+        # level, named like the outcome columns; NULL when none was stated. The run's is
+        # filled only when the run ended abnormally.
+        ("step_message", pa.string()),
+        ("vector_message", pa.string()),
+        ("run_message", pa.string()),
         # Environment traceability
         ("python_version", pa.string()),
         ("testerkit_version", pa.string()),
@@ -249,6 +256,9 @@ ADDITIVE_RUN_COLUMNS: tuple[str, ...] = (
     "machine_id",
     "station_utc_offset_minutes",
     "station_timezone",
+    "step_message",
+    "vector_message",
+    "run_message",
 )
 
 

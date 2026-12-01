@@ -98,6 +98,7 @@ STEPS_COLUMNS: tuple[tuple[str, str], ...] = (
     ("step_index", "INTEGER"),
     ("step_name", "STRING"),
     ("outcome", "STRING"),
+    ("message", "STRING"),
     ("started_at", "TIMESTAMP"),
     ("ended_at", "TIMESTAMP"),
     ("duration_s", "FLOAT64"),
@@ -316,6 +317,7 @@ def steps_projection_select(source_sql: str) -> str:
                 MIN(step_started_at) AS step_started_at,
                 MAX(step_ended_at) AS step_ended_at,
                 CAST(COALESCE(SUM(len(measurements)), 0) AS INTEGER) AS own_measurement_count,
+                ANY_VALUE(step_message) AS message,
                 ANY_VALUE(step_markers) AS markers,
                 ANY_VALUE(step_type) AS step_type,
                 ANY_VALUE(step_target) AS step_target
@@ -332,6 +334,7 @@ def steps_projection_select(source_sql: str) -> str:
             g.step_path, g.step_retry_norm AS step_retry, g.vector_outer_index,
             g.step_index, g.step_name,
             g.outcome,
+            g.message,
             g.step_started_at AS started_at, g.step_ended_at AS ended_at,
             {_duration_s_expr(started_at="g.step_started_at", ended_at="g.step_ended_at")},
             g.own_measurement_count + COALESCE(vc.vector_measurement_count, 0)
@@ -393,6 +396,7 @@ VECTORS_COLUMNS: tuple[tuple[str, str], ...] = (
     ("step_index", "INTEGER"),
     ("step_name", "STRING"),
     ("outcome", "STRING"),
+    ("message", "STRING"),
     ("started_at", "TIMESTAMP"),
     ("ended_at", "TIMESTAMP"),
     ("duration_s", "FLOAT64"),
@@ -435,6 +439,7 @@ def vectors_projection_select(source_sql: str) -> str:
                 ANY_VALUE(step_index) AS step_index,
                 ANY_VALUE(step_name) AS step_name,
                 ANY_VALUE(vector_outcome) AS outcome,
+                ANY_VALUE(vector_message) AS message,
                 ANY_VALUE(vector_started_at) AS vector_started_at,
                 ANY_VALUE(vector_ended_at) AS vector_ended_at,
                 CAST(COALESCE(SUM(len(measurements)), 0) AS INTEGER) AS measurement_count
@@ -452,6 +457,7 @@ def vectors_projection_select(source_sql: str) -> str:
             vector_index, vector_retry_norm AS vector_retry,
             step_index, step_name,
             outcome,
+            message,
             vector_started_at AS started_at, vector_ended_at AS ended_at,
             {_duration_s_expr(started_at="vector_started_at", ended_at="vector_ended_at")},
             measurement_count

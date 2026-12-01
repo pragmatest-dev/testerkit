@@ -587,6 +587,8 @@ class RunScope:
         # public surface for hook code; the underscore guards against
         # ad-hoc reads.
         self._external_run_outcome: Outcome | None = None
+        # Why the run ended abnormally (the first stated reason), carried on RunEnded.
+        self._run_message: str | None = None
         # finalize() is idempotent — set once it has emitted RunEnded so a
         # second call (e.g. pytest_sessionfinish finalizing on KeyboardInterrupt
         # before the run fixture's teardown) does not double-emit.
@@ -624,6 +626,12 @@ class RunScope:
         if outcome is None:
             return
         self._external_run_outcome = escalate_outcome(self._external_run_outcome, outcome)
+
+    def record_run_message(self, message: str | None) -> None:
+        """Keep why the run ended abnormally (operator Stop, Ctrl-C, a crash outside any
+        step). The first stated reason wins; ``finalize()`` carries it on ``RunEnded``."""
+        if message and self._run_message is None:
+            self._run_message = message
 
     @property
     def event_log(self) -> EventLog | None:
@@ -878,6 +886,7 @@ class RunScope:
                 step_index=self._current_step_index,
                 step_path=step.step_path,
                 outcome=step.outcome.value if step.outcome else None,
+                message=step.message,
                 vector_index=None,
                 vector_outer_index=enc_voi,
                 retry=step.retry,
@@ -1131,6 +1140,8 @@ class RunScope:
         # Sync only when None: Mode-1 vectors already have outcome from log_measurement.
         if step is not None and vector in step.vectors and vector.outcome is None:
             vector.outcome = step.outcome
+        if step is not None and vector in step.vectors and vector.message is None:
+            vector.message = step.message
         if self._event_log is not None:
             # Mirror begin_outer_vector's enclosing-outer source so Started and
             # Ended carry the same (step_path, outer, index) key.
@@ -1165,6 +1176,7 @@ class RunScope:
                     retry=vector.retry,
                     step_retry=getattr(step, "retry", 0) if step else 0,
                     outcome=vector.outcome.value if vector.outcome is not None else None,
+                    message=vector.message,
                     inputs={**coerce_dict(vector.params), **end_configured},
                     outputs=coerce_dict(vector.observations),
                     input_units={**dict(vector.param_units), **end_configured_units},
@@ -1396,6 +1408,7 @@ class RunScope:
                     session_id=self._session_id,
                     run_id=self.test_run.id,
                     outcome=self.test_run.outcome.value if self.test_run.outcome else None,
+                    message=self._run_message,
                 )
             )
 

@@ -407,6 +407,7 @@ INFLIGHT_RUNS_SCHEMA = pa.schema(
         ("fixture_manufacturer", pa.string()),
         ("fixture_model", pa.string()),
         ("outcome", pa.string()),
+        ("message", pa.string()),
         ("started_at", pa.timestamp("us", tz="UTC")),
         ("ended_at", pa.timestamp("us", tz="UTC")),
         ("num_measurements", pa.int32()),
@@ -444,6 +445,7 @@ INFLIGHT_STEPS_SCHEMA = pa.schema(
         # can't be matched 1:1 against its finalized row.
         ("vector_retry", pa.int64()),
         ("outcome", pa.string()),
+        ("message", pa.string()),
         ("started_at", pa.timestamp("us", tz="UTC")),
         ("ended_at", pa.timestamp("us", tz="UTC")),
         ("duration_s", pa.float64()),

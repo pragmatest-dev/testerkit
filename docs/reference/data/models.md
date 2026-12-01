@@ -1009,7 +1009,7 @@ A test vector execution with its input parameters and observations.
 | `measurements` | `list[Measurement]` | `[]` |
 | `started_at` | `datetime` | *via* `_utcnow()` |
 | `ended_at` | `datetime \| None` | `None` |
-| `error_message` | `str \| None` | `None` |
+| `message` | `str \| None` | `None` |
 
 #### `TestStep` {#model-teststep}
 
@@ -1032,7 +1032,7 @@ A test step containing test vectors.
 | `measurements` | `list[Measurement]` | `[]` |
 | `inputs` | `dict[str, Any]` | `{}` |
 | `outputs` | `dict[str, Any]` | `{}` |
-| `error_message` | `str \| None` | `None` |
+| `message` | `str \| None` | `None` |
 | `instrument_records` | `list[dict[str, Any]] \| None` | `None` |
 
 #### `CollectedItem` {#model-collecteditem}
@@ -1553,6 +1553,7 @@ One row from the ``runs`` table — denormalized run-level summary.
 | `fixture_manufacturer` | `str \| None` | `None` |
 | `fixture_model` | `str \| None` | `None` |
 | `outcome` | `str \| None` | `None` |
+| `message` | `str \| None` | `None` |
 | `started_at` | `datetime \| None` | `None` |
 | `ended_at` | `datetime \| None` | `None` |
 | `num_measurements` | `int \| None` | `None` |
@@ -1595,6 +1596,7 @@ One row from the ``steps`` table — full denormalized run + step context.
 | `vector_outer_index` | `int \| None` | `None` |
 | `vector_retry` | `int \| None` | `None` |
 | `outcome` | `str \| None` | `None` |
+| `message` | `str \| None` | `None` |
 | `started_at` | `datetime \| None` | `None` |
 | `ended_at` | `datetime \| None` | `None` |
 | `duration_s` | `float \| None` | `None` |

@@ -101,6 +101,7 @@ from testerkit.execution.sequence import (
 )
 from testerkit.execution.site_runner import is_worker_mode
 from testerkit.execution.vectors import Vector
+from testerkit.execution.verify import exception_message
 from testerkit.models.names_and_units import (
     find_project_root,
     reset_project_root,
@@ -2006,6 +2007,20 @@ def _escalate_step_and_run(logger_inst: Any, step: Any, new_outcome: Outcome) ->
         logger_inst.record_external_outcome(new_outcome)
 
 
+def _stated_reason(exc: BaseException) -> str | None:
+    """The message a step keeps for the exception that ended it: a skip's reason as
+    written, otherwise :func:`exception_message`."""
+    if isinstance(exc, pytest.skip.Exception):
+        return str(exc) or None
+    return exception_message(exc)
+
+
+def _keep_message(step: Any, message: str | None) -> None:
+    """Keep *message* on *step* unless an earlier stated reason is already there."""
+    if message and step is not None and step.message is None:
+        step.message = message
+
+
 def _stamp_step_from_call_outcome(logger_inst: Any, outcome_obj: Any) -> None:
     """Translate the pluggy outcome of pytest's call phase into ``step.outcome``.
 
@@ -2049,8 +2064,10 @@ def _stamp_step_from_call_outcome(logger_inst: Any, outcome_obj: Any) -> None:
             new_outcome = Outcome.FAILED
         elif issubclass(exc_type, PromptCancelledError):
             new_outcome = Outcome.TERMINATED
+            logger_inst.record_run_message(exception_message(excinfo[1]))
         else:
             new_outcome = Outcome.ERRORED
+        _keep_message(step, _stated_reason(excinfo[1]))
     _escalate_step_and_run(logger_inst, step, new_outcome)
 
 
@@ -2080,6 +2097,13 @@ def pytest_runtest_makereport(item: pytest.Item, call: Any) -> Iterator[None]:
     if logger_inst is None:
         return
     exc_type = call.excinfo.type
+    step = _find_step_for_item(logger_inst, item)
+    message = _stated_reason(call.excinfo.value)
+    if step is not None:
+        _keep_message(step, message)
+    elif not issubclass(exc_type, pytest.skip.Exception):
+        # A crash before any step opened: the run ends abnormally with this reason.
+        logger_inst.record_run_message(message)
     if issubclass(exc_type, pytest.skip.Exception):
         # Setup-phase skip is a normal control-flow case (``skipif``,
         # session-scoped fixture skipping). Find the step opened for
@@ -2088,11 +2112,7 @@ def pytest_runtest_makereport(item: pytest.Item, call: Any) -> Iterator[None]:
         new_outcome = Outcome.SKIPPED
     else:
         new_outcome = Outcome.ERRORED
-    _escalate_step_and_run(
-        logger_inst,
-        _find_step_for_item(logger_inst, item),
-        new_outcome,
-    )
+    _escalate_step_and_run(logger_inst, step, new_outcome)
     _ = outcome_obj  # the wrapper returns the original outcome unmodified
 
 
@@ -2125,12 +2145,15 @@ def pytest_keyboard_interrupt(excinfo: Any) -> None:
     cleanup chain, landing every per-site run as ``Terminated``
     instead of orphan ``Aborted`` fallbacks.
     """
-    _ = excinfo
     logger_inst = get_current_run_scope()
     if logger_inst is not None:
         from testerkit.execution._state import get_current_step
 
-        _escalate_step_and_run(logger_inst, get_current_step(), Outcome.TERMINATED)
+        step = get_current_step()
+        message = exception_message(excinfo.value)
+        _keep_message(step, message)
+        logger_inst.record_run_message(message)
+        _escalate_step_and_run(logger_inst, step, Outcome.TERMINATED)
 
     runner = get_active_site_runner()
     if runner is not None:

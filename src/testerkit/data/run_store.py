@@ -249,7 +249,7 @@ class RunStore:
         """Get steps for a run from the daemon's ``steps`` view."""
         prefix = self._id_prefix(run_id)
         return self._flight_query(f"""
-            SELECT step_index, step_name, step_path, outcome,
+            SELECT step_index, step_name, step_path, outcome, message,
                    CAST(started_at AT TIME ZONE 'UTC' AS VARCHAR) AS started_at,
                    CAST(ended_at AT TIME ZONE 'UTC' AS VARCHAR) AS ended_at,
                    duration_s, measurement_count, step_retry, markers,

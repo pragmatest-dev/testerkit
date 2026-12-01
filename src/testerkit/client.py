@@ -164,13 +164,13 @@ class VectorBuilder:
         """Mark this vector as failed."""
         self._vector.outcome = Outcome.FAILED
         if message:
-            self._vector.error_message = message
+            self._vector.message = message
 
     def skip(self, message: str | None = None) -> None:
         """Mark this vector as skipped."""
         self._vector.outcome = Outcome.SKIPPED
         if message:
-            self._vector.error_message = message
+            self._vector.message = message
 
     def _finish(self) -> TestVector:
         """Finalize the vector (called by context manager)."""
@@ -260,13 +260,13 @@ class StepBuilder:
         """Mark this step as failed."""
         self._test_step.outcome = Outcome.FAILED
         if message:
-            self._test_step.error_message = message
+            self._test_step.message = message
 
     def skip(self, message: str | None = None) -> None:
         """Mark this step as skipped."""
         self._test_step.outcome = Outcome.SKIPPED
         if message:
-            self._test_step.error_message = message
+            self._test_step.message = message
 
     def _finish(self) -> TestStep:
         """Finalize the step (called by context manager)."""

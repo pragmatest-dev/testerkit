@@ -40,6 +40,7 @@ _GROUP_COLUMNS = (
     "fixture_manufacturer",
     "fixture_model",
     "run_outcome",
+    "run_message",
     "run_started_at",
     "run_ended_at",
     "test_phase",
@@ -79,6 +80,7 @@ def runs_projection_select(source_sql: str) -> str:
             machine_id,
             fixture_definition, fixture_serial_number, fixture_manufacturer, fixture_model,
             run_outcome AS outcome,
+            run_message AS message,
             run_started_at AS started_at,
             run_ended_at AS ended_at,
             CAST(COALESCE(

@@ -49,7 +49,12 @@ from testerkit.execution._state import (
 from testerkit.execution.run_scope import _auto_traceability, _resolve_measurement_limit
 from testerkit.execution.sidecar import resolve_characteristic_limit, resolve_limit_config
 from testerkit.execution.vectors import Vector, expand_vectors
-from testerkit.execution.verify import _perform_measure, _perform_verify
+from testerkit.execution.verify import (
+    LimitFailure,
+    _perform_measure,
+    _perform_verify,
+    exception_message,
+)
 from testerkit.models.test_config import (
     Limit,
     MeasurementLimitConfig,
@@ -693,6 +698,7 @@ class Context:
                 retry=getattr(vector, "retry", 0) if vector else 0,
                 step_retry=getattr(step, "retry", 0) if step else 0,
                 outcome=outcome.value if outcome is not None else None,
+                message=getattr(vector, "message", None) if vector is not None else None,
                 inputs=ve_inputs,
                 outputs=dict(vector.observations) if vector is not None else {},
                 input_units=input_units,
@@ -1715,12 +1721,13 @@ class TestHarness:
             yield test_vector
         except AssertionError as e:
             test_vector.outcome = Outcome.FAILED
-            msg = str(e) or "assertion failed"
-            test_vector.error_message = msg
+            # A failure judged by limits is explained by its measurements: no message.
+            if not isinstance(e, LimitFailure):
+                test_vector.message = str(e) or None
             raise
         except Exception as e:
             test_vector.outcome = Outcome.ERRORED
-            test_vector.error_message = str(e)
+            test_vector.message = exception_message(e)
             raise
         finally:
             # Snapshot context into TestVector before clearing. Units mirror

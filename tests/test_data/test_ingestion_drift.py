@@ -57,7 +57,12 @@ _NOT_RUN_SCOPED_EXACT = frozenset(
     {"record_type", "inputs", "outputs", "measurements", "instruments", "uut_pin"}
 )
 # The projections surface these three at-rest run columns under an alias.
-_ALIASES = {"run_started_at": "started_at", "run_ended_at": "ended_at", "run_outcome": "outcome"}
+_ALIASES = {
+    "run_started_at": "started_at",
+    "run_ended_at": "ended_at",
+    "run_outcome": "outcome",
+    "run_message": "message",
+}
 # Run columns known ONLY at finalization (absent from the RunStarted event), so
 # the LIVE overlay legitimately cannot carry them — they populate once the run
 # materializes to parquet.
@@ -101,6 +106,7 @@ def test_inflight_runs_surfaces_every_live_knowable_run_column() -> None:
 
 _STEP_ALIASES = {
     "step_outcome": "outcome",
+    "step_message": "message",
     "step_started_at": "started_at",
     "step_ended_at": "ended_at",
 }
@@ -132,6 +138,7 @@ def test_steps_materialized_surfaces_every_collected_step_column() -> None:
 
 _VECTOR_ALIASES = {
     "vector_outcome": "outcome",
+    "vector_message": "message",
     "vector_started_at": "started_at",
     "vector_ended_at": "ended_at",
 }

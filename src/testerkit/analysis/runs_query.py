@@ -116,6 +116,8 @@ class RunRow(BaseModel):
     fixture_manufacturer: str | None = None
     fixture_model: str | None = None
     outcome: str | None = None
+    # Why the run ended abnormally (operator Stop, Ctrl-C, a crash outside any step).
+    message: str | None = None
     started_at: datetime | None = None
     ended_at: datetime | None = None
     num_measurements: int | None = None

@@ -204,7 +204,7 @@ class TestHarnessRunVector:
 
         assert captured_tv is not None
         assert captured_tv.outcome == Outcome.ERRORED
-        assert captured_tv.error_message == "Test error"
+        assert captured_tv.message == "ValueError: Test error"
 
     def test_run_vector_added_to_step(self):
         harness = TestHarness()

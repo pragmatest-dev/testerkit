@@ -403,6 +403,11 @@ class RunParquetRow(BaseModel):
     vector_outcome: str | None = None
     run_outcome: str | None = None
 
+    # Why the record ended as it did (any explicitly stated reason); one per level.
+    step_message: str | None = None
+    vector_message: str | None = None
+    run_message: str | None = None
+
     # Dynamic namespaced columns
     inputs: dict[str, Any] = Field(default_factory=dict)
     outputs: dict[str, Any] = Field(default_factory=dict)
@@ -837,6 +842,7 @@ def build_run_row(
     run_outcome: str | None,
     run_ended_at: datetime | None,
     instruments: list[dict[str, Any]],
+    run_message: str | None = None,
 ) -> dict[str, Any]:
     """Build the single ``record_type = 'run'`` row for a parquet.
 
@@ -872,6 +878,7 @@ def build_run_row(
         # Measurement payload: NULL on run rows.
         measurement_name=None,
         run_outcome=run_outcome,
+        run_message=run_message,
         inputs={},
         outputs={},
         instruments=instruments,
@@ -923,6 +930,7 @@ def build_step_row(
         step_type=entry.get("step_type"),
         step_markers=entry.get("markers"),
         step_outcome=entry.get("outcome"),
+        step_message=entry.get("message"),
         step_retry=entry.get("step_retry") or 0,
         vector_index=raw_vi,
         vector_outer_index=entry.get("vector_outer_index"),
@@ -989,6 +997,7 @@ def build_vector_row(
         vector_started_at=_to_datetime(entry.get("started_at")),
         vector_ended_at=_to_datetime(entry.get("ended_at")),
         vector_outcome=entry.get("outcome"),
+        vector_message=entry.get("message"),
         measurement_name=None,
         run_outcome=run_outcome,
         inputs=dict(entry.get("inputs") or {}),
@@ -1017,6 +1026,7 @@ def vector_entry_dict(
     retry: int,
     step_retry: int = 0,
     outcome: str | None,
+    message: str | None = None,
     started_at: datetime | None,
     ended_at: datetime | None,
     inputs: dict[str, Any] | None = None,
@@ -1048,6 +1058,7 @@ def vector_entry_dict(
         "retry": retry,
         "step_retry": step_retry,
         "outcome": outcome,
+        "message": message,
         "started_at": started_at.isoformat() if started_at else None,
         "ended_at": ended_at.isoformat() if ended_at else None,
         "inputs": inputs or {},
@@ -1070,6 +1081,7 @@ def step_entry_dict(
     description: str | None,
     markers: str | None,
     outcome: str | None,
+    message: str | None = None,
     started_at: datetime | None,
     ended_at: datetime | None,
     vector_index: int | None = None,
@@ -1107,6 +1119,7 @@ def step_entry_dict(
         "description": description,
         "markers": markers,
         "outcome": outcome,
+        "message": message,
         "started_at": started_at.isoformat() if started_at else None,
         "ended_at": ended_at.isoformat() if ended_at else None,
         "duration_s": duration_s,

@@ -25,6 +25,7 @@ from typing import Any, Protocol
 
 from testerkit.data.models import Measurement, Outcome
 from testerkit.models.test_config import Limit, coerce_limit
+from testerkit.prompts.core import PromptCancelledError
 
 
 class VerifyFn(Protocol):
@@ -115,6 +116,22 @@ class LimitFailure(AssertionError):
         if trailer:
             lines.append("  " + "    ".join(trailer))
         return "\n".join(lines)
+
+
+def exception_message(exc: BaseException) -> str | None:
+    """The message a record keeps when *exc* ended it, or ``None`` when it keeps none.
+
+    A failure judged by limits keeps none (its measurements explain it). An assertion's
+    or a cancelled prompt's own text is kept as written; any other exception reads
+    ``ExcType: message`` (never the traceback).
+    """
+    if isinstance(exc, LimitFailure):
+        return None
+    if isinstance(exc, (AssertionError, PromptCancelledError)):
+        return str(exc) or None
+    text = str(exc)
+    name = type(exc).__name__
+    return f"{name}: {text}" if text else name
 
 
 class MissingLimitError(ValueError):

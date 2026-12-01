@@ -87,7 +87,6 @@ from testerkit.data.measurement_projection import (
 )
 from testerkit.data.models import Outcome
 from testerkit.data.read_models import (
-    RUNS_COLUMNS,
     input_set_code_expr,
     input_set_text_expr,
     input_sets_catalog_over,
@@ -110,7 +109,7 @@ from testerkit.data.schema_versions import (
     KNOWN_SCHEMA_VERSIONS,
     SchemaStore,
 )
-from testerkit.data.schemas import ADDITIVE_RUN_COLUMNS
+from testerkit.data.schemas import _SCHEMA_DICT, ADDITIVE_RUN_COLUMNS
 from testerkit.models.data_options import resolve_orphan_timeout
 from testerkit.models.enums import Comparator
 
@@ -783,6 +782,7 @@ _RUNS_PERSISTED_COLUMNS: tuple[tuple[str, str], ...] = (
     ("python_version", "VARCHAR"),
     ("testerkit_version", "VARCHAR"),
     ("env_fingerprint", "VARCHAR"),
+    ("message", "VARCHAR"),
 )
 _STEPS_PERSISTED_COLUMNS: tuple[tuple[str, str], ...] = (
     ("run_id", "VARCHAR"),
@@ -806,6 +806,7 @@ _STEPS_PERSISTED_COLUMNS: tuple[tuple[str, str], ...] = (
     ("markers", "VARCHAR"),
     ("step_type", "VARCHAR"),
     ("step_target", "VARCHAR"),
+    ("message", "VARCHAR"),
 )
 
 _VECTORS_PERSISTED_COLUMNS: tuple[tuple[str, str], ...] = (
@@ -821,6 +822,7 @@ _VECTORS_PERSISTED_COLUMNS: tuple[tuple[str, str], ...] = (
     ("ended_at", "TIMESTAMPTZ"),
     ("duration_s", "DOUBLE"),
     ("measurement_count", "INTEGER"),
+    ("message", "VARCHAR"),
 )
 
 _MEASUREMENTS_PERSISTED_COLUMNS: tuple[tuple[str, str], ...] = (
@@ -894,6 +896,14 @@ def _file_list_sql(paths: list[str]) -> str:
     return "[" + ", ".join(f"'{_sql_escape(p)}'" for p in paths) + "]"
 
 
+# SQL type of each Arrow type an additive run column can have.
+_SQL_OF_ARROW: dict[pa.DataType, str] = {
+    pa.string(): "VARCHAR",
+    pa.int32(): "INTEGER",
+    pa.int64(): "BIGINT",
+}
+
+
 def _runs_parquet_source(paths: list[str], *, filename: bool = False) -> str:
     """The relation every ingest reads the run Parquet files of `paths` through.
 
@@ -909,8 +919,9 @@ def _runs_parquet_source(paths: list[str], *, filename: bool = False) -> str:
     missing = [name for name in ADDITIVE_RUN_COLUMNS if name not in present]
     if not missing:
         return f"read_parquet({flist}, {options})"
-    sql_types = dict(RUNS_COLUMNS)
-    nulls = ", ".join(f"CAST(NULL AS {sql_types[name]}) AS {name}" for name in missing)
+    nulls = ", ".join(
+        f"CAST(NULL AS {_SQL_OF_ARROW[_SCHEMA_DICT[name]]}) AS {name}" for name in missing
+    )
     return f"(SELECT *, {nulls} FROM read_parquet({flist}, {options}))"
 
 
@@ -1386,6 +1397,7 @@ ON CONFLICT (run_id) DO UPDATE SET
             fixture_manufacturer = excluded.fixture_manufacturer,
             fixture_model = excluded.fixture_model,
             outcome = excluded.outcome,
+            message = excluded.message,
             started_at = excluded.started_at,
             ended_at = excluded.ended_at,
             num_measurements = excluded.num_measurements,
@@ -1509,7 +1521,8 @@ def _bulk_insert_steps(conn: duckdb.DuckDBPyConnection, parquet_paths: list[str]
                 CAST(COALESCE(SUM(len(measurements)), 0) AS INTEGER) AS own_measurement_count,
                 ANY_VALUE(step_markers) AS markers,
                 ANY_VALUE(step_type) AS step_type,
-                ANY_VALUE(step_target) AS step_target
+                ANY_VALUE(step_target) AS step_target,
+                ANY_VALUE(step_message) AS message
             FROM {source}
             WHERE run_id IS NOT NULL AND record_type = 'step'
             GROUP BY
@@ -1523,7 +1536,7 @@ def _bulk_insert_steps(conn: duckdb.DuckDBPyConnection, parquet_paths: list[str]
             {_DURATION_S_EXPR},
             g.own_measurement_count + COALESCE(vc.vector_measurement_count, 0)
                 AS measurement_count,
-            g.markers, g.step_type, g.step_target
+            g.markers, g.step_type, g.step_target, g.message
         FROM grain g
         LEFT JOIN vector_counts vc
             ON vc.run_id = g.run_id AND vc.step_path = g.step_path
@@ -1541,7 +1554,8 @@ def _bulk_insert_steps(conn: duckdb.DuckDBPyConnection, parquet_paths: list[str]
             measurement_count = excluded.measurement_count,
             markers = excluded.markers,
             step_type = excluded.step_type,
-            step_target = excluded.step_target
+            step_target = excluded.step_target,
+            message = excluded.message
     """)
     conn.execute(f"""
         INSERT INTO vectors_materialized BY NAME
@@ -1556,6 +1570,7 @@ def _bulk_insert_steps(conn: duckdb.DuckDBPyConnection, parquet_paths: list[str]
                 COALESCE(vector_retry, 0) AS vector_retry,
                 filename AS file_path,
                 ANY_VALUE(vector_outcome) AS outcome,
+                ANY_VALUE(vector_message) AS message,
                 ANY_VALUE(vector_started_at) AS started_at,
                 ANY_VALUE(vector_ended_at) AS ended_at,
                 CAST(COALESCE(SUM(len(measurements)), 0) AS INTEGER) AS measurement_count
@@ -1572,6 +1587,7 @@ def _bulk_insert_steps(conn: duckdb.DuckDBPyConnection, parquet_paths: list[str]
         DO UPDATE SET
             file_path = excluded.file_path,
             outcome = excluded.outcome,
+            message = excluded.message,
             started_at = excluded.started_at,
             ended_at = excluded.ended_at,
             duration_s = excluded.duration_s,
@@ -2106,7 +2122,7 @@ def _create_views(conn: duckdb.DuckDBPyConnection) -> None:
             station_utc_offset_minutes, station_timezone,
             machine_id, station_location,
             fixture_definition, fixture_serial_number, fixture_manufacturer, fixture_model,
-            TRY_CAST(outcome AS outcome_kind) AS outcome,
+            TRY_CAST(outcome AS outcome_kind) AS outcome, message,
             started_at, ended_at,
             num_measurements, num_steps, test_phase, sequence_id, profile_id,
             part_definition, part_name, part_revision,
@@ -2146,7 +2162,7 @@ def _create_views(conn: duckdb.DuckDBPyConnection) -> None:
             CAST(NULL AS BIGINT) AS vector_retry,
             sm.step_index, sm.file_path,
             r.session_id, r.site_index, r.site_name,
-            sm.step_name, sm.outcome, sm.started_at, sm.ended_at,
+            sm.step_name, sm.outcome, sm.message, sm.started_at, sm.ended_at,
             sm.duration_s, sm.measurement_count, sm.markers,
             sm.step_type, sm.step_target,
             r.uut_serial_number, r.station_definition,
@@ -2160,7 +2176,7 @@ def _create_views(conn: duckdb.DuckDBPyConnection) -> None:
             step_retry, vector_index, vector_outer_index,
             step_index, file_path, session_id, site_index, site_name,
             step_name,
-            TRY_CAST(outcome AS outcome_kind) AS outcome,
+            TRY_CAST(outcome AS outcome_kind) AS outcome, message,
             started_at, ended_at, duration_s, measurement_count,
             markers, step_type, step_target,
             uut_serial_number, station_definition, inputs_map, outputs_map
@@ -2174,7 +2190,7 @@ def _create_views(conn: duckdb.DuckDBPyConnection) -> None:
             vm.vector_index, vm.vector_outer_index, vm.vector_retry,
             s.step_index, vm.file_path,
             r.session_id, r.site_index, r.site_name,
-            s.step_name, vm.outcome, vm.started_at, vm.ended_at,
+            s.step_name, vm.outcome, vm.message, vm.started_at, vm.ended_at,
             vm.duration_s, vm.measurement_count, CAST(NULL AS VARCHAR) AS markers,
             CAST(NULL AS VARCHAR) AS step_type, CAST(NULL AS VARCHAR) AS step_target,
             r.uut_serial_number, r.station_definition,
@@ -2192,7 +2208,7 @@ def _create_views(conn: duckdb.DuckDBPyConnection) -> None:
             step_retry, vector_index, vector_outer_index, vector_retry,
             step_index, file_path, session_id, site_index, site_name,
             step_name,
-            TRY_CAST(outcome AS outcome_kind) AS outcome,
+            TRY_CAST(outcome AS outcome_kind) AS outcome, message,
             started_at, ended_at, duration_s, measurement_count,
             markers, step_type, step_target,
             uut_serial_number, station_definition, inputs_map, outputs_map

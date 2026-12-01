@@ -116,6 +116,7 @@ RUNS_COLUMNS: tuple[tuple[str, str], ...] = (
     ("fixture_manufacturer", "STRING"),
     ("fixture_model", "STRING"),
     ("outcome", "STRING"),
+    ("message", "STRING"),
     ("started_at", "TIMESTAMP"),
     ("ended_at", "TIMESTAMP"),
     ("num_measurements", "INTEGER"),
@@ -1576,6 +1577,7 @@ class RunRow(BaseModel):
     fixture_manufacturer: str | None = None
     fixture_model: str | None = None
     outcome: str | None = None
+    message: str | None = None
     started_at: datetime | None = None
     ended_at: datetime | None = None
     num_measurements: int | None = None
@@ -1663,6 +1665,7 @@ class StepRow(BaseModel):
     step_index: int | None = None
     step_name: str | None = None
     outcome: str | None = None
+    message: str | None = None
     started_at: datetime | None = None
     ended_at: datetime | None = None
     duration_s: float | None = None
@@ -1740,6 +1743,7 @@ class VectorRow(BaseModel):
     step_index: int | None = None
     step_name: str | None = None
     outcome: str | None = None
+    message: str | None = None
     started_at: datetime | None = None
     ended_at: datetime | None = None
     duration_s: float | None = None
@@ -1982,6 +1986,7 @@ class RunAtRestRow(BaseModel):
     fixture_manufacturer: str | None = None
     fixture_model: str | None = None
     outcome: str | None = None
+    message: str | None = None
     started_at: datetime | None = None
     ended_at: datetime | None = None
     num_measurements: int | None = None
@@ -2049,6 +2054,7 @@ class StepAtRestRow(BaseModel):
     step_index: int | None = None
     step_name: str | None = None
     outcome: str | None = None
+    message: str | None = None
     started_at: datetime | None = None
     ended_at: datetime | None = None
     duration_s: float | None = None
