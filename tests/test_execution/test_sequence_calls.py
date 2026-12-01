@@ -370,6 +370,88 @@ class TestStopInsideACall:
         assert [r.outcome for r in rows if r.step_path == "temp_points/a"] == ["failed", None]
 
 
+FAILING = (
+    "params: {temp: 25}\n" + LIMIT + "steps:\n"
+    "  - {name: a, test: tests/test_rail.py::test_bad}\n"
+    "  - {name: b, test: tests/test_rail.py::test_ok}\n"
+)
+
+
+class TestOnFailOfACall:
+    """A calling step's ``on_fail``: ``propagate`` (the default), ``continue`` or ``stop``."""
+
+    @staticmethod
+    def _caller(on_fail: str | None, *, sweeps: bool = False) -> str:
+        step = "  - name: temp_points\n    sequence: temp_points\n"
+        if on_fail:
+            step += f"    on_fail: {on_fail}\n"
+        if sweeps:
+            step += "    sweeps:\n      - temp: [1, 2]\n"
+        return (
+            "limits: {v_rail: {low: 3.2, high: 3.4, unit: V}}\nsteps:\n"
+            + step
+            + "  - {name: after, test: tests/test_rail.py::test_ok}\n"
+        )
+
+    def test_only_a_calling_step_takes_propagate(self) -> None:
+        from testerkit.models.sequence import CallStep, PromptStep, SequenceStep
+
+        assert CallStep.model_validate({"name": "c", "sequence": "x"}).on_fail is None
+        assert (
+            CallStep.model_validate({"name": "c", "sequence": "x", "on_fail": "propagate"}).on_fail
+            == "propagate"
+        )
+        with pytest.raises(ValueError):
+            SequenceStep.model_validate({"name": "s", "test": "t.py::t", "on_fail": "propagate"})
+        with pytest.raises(ValueError):
+            PromptStep.model_validate({"name": "p", "prompt": "ok", "on_fail": "propagate"})
+
+    @pytest.mark.parametrize("on_fail", [None, "propagate"])
+    def test_propagate_passes_a_stop_up_to_the_run(
+        self, pytester: pytest.Pytester, on_fail: str | None
+    ) -> None:
+        write(pytester, self._caller(on_fail), STOPPING)
+        _, run, rows, _ = run_all(pytester, "--sequence", "buck", want=4)
+        assert outcomes(rows)["after"] is None
+        assert outcomes(rows)["temp_points/b"] is None
+        assert run.outcome == "failed"
+
+    def test_propagate_passes_a_stop_through_every_row_of_a_swept_call(
+        self, pytester: pytest.Pytester
+    ) -> None:
+        write(pytester, self._caller("propagate", sweeps=True), STOPPING)
+        _, _, rows, _ = run_all(pytester, "--sequence", "buck", want=3)
+        assert outcomes(rows)["after"] is None
+        assert [r.outcome for r in rows if r.step_path == "temp_points/a"] == ["failed", None]
+
+    def test_continue_contains_a_stop(self, pytester: pytest.Pytester) -> None:
+        write(pytester, self._caller("continue"), STOPPING)
+        _, _, rows, _ = run_all(pytester, "--sequence", "buck", want=4)
+        assert outcomes(rows)["after"] == "passed"
+
+    def test_continue_ends_a_swept_call_but_not_the_caller(self, pytester: pytest.Pytester) -> None:
+        write(pytester, self._caller("continue", sweeps=True), STOPPING)
+        _, _, rows, _ = run_all(pytester, "--sequence", "buck", want=3)
+        assert outcomes(rows)["after"] == "passed"
+        assert [r.outcome for r in rows if r.step_path == "temp_points/a"] == ["failed", None]
+
+    def test_stop_stops_the_run_when_any_step_of_the_call_fails(
+        self, pytester: pytest.Pytester
+    ) -> None:
+        # Neither callee step says ``stop``; the calling step does.
+        write(pytester, self._caller("stop"), FAILING)
+        _, run, rows, _ = run_all(pytester, "--sequence", "buck", want=4)
+        assert outcomes(rows)["temp_points/b"] is None
+        assert outcomes(rows)["after"] is None
+        assert run.outcome == "failed"
+
+    def test_stop_on_a_swept_call_stops_the_run(self, pytester: pytest.Pytester) -> None:
+        write(pytester, self._caller("stop", sweeps=True), FAILING)
+        _, _, rows, _ = run_all(pytester, "--sequence", "buck", want=3)
+        assert outcomes(rows)["after"] is None
+        assert [r.outcome for r in rows if r.step_path == "temp_points/a"] == ["failed", None]
+
+
 class TestNesting:
     def test_a_call_inside_a_sequence_that_loops(self, pytester: pytest.Pytester) -> None:
         write(

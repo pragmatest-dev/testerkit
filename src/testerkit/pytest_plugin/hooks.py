@@ -3287,7 +3287,7 @@ class SequenceFile(pytest.File):
                             *((f"{path}/{name}", len(groups)) for name in step_requires(child)),
                         ],
                         child.on_fail
-                        or call.on_fail
+                        or (None if call.on_fail == "propagate" else call.on_fail)
                         or sequence.on_fail
                         or callee.on_fail
                         or "continue",

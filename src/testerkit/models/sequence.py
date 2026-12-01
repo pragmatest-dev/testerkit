@@ -166,7 +166,6 @@ class _StepFields(BaseModel):
     characteristics: list[str] = Field(default_factory=list)
     connections: list[str] | dict[str, Any] | None = None
     requires: list[str] = Field(default_factory=list)
-    on_fail: Literal["continue", "stop"] | None = None
     roles: dict[str, str] = Field(default_factory=dict)
     description: str | None = None
     auto_answers: dict[str, Any] = Field(default_factory=dict)
@@ -200,9 +199,17 @@ class _SequenceKey(BaseModel):
 class SequenceStep(_StepFields, _TestKey, _Name):
     """One test step of a sequence."""
 
+    on_fail: Literal["continue", "stop"] | None = None
+
 
 class CallStep(_StepFields, _SequenceKey, _Name):
-    """A step that runs another sequence; the same fields as a test step."""
+    """A step that runs another sequence; the same fields as a test step.
+
+    ``on_fail`` says how far a stop inside the call reaches: ``propagate`` (unset) passes it up
+    to the caller, ``continue`` ends only the call, ``stop`` stops the run if the call fails.
+    """
+
+    on_fail: Literal["continue", "stop", "propagate"] | None = None
 
 
 class PromptStep(_Name):
