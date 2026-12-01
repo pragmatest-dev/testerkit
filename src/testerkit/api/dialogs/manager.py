@@ -266,10 +266,13 @@ class DialogManager:
         """Show dialog via HTTP (for test subprocesses)."""
         import httpx
 
-        timeout = dialog.timeout_seconds or 300
+        # No timeout unless the prompt sets one: the operator UI waits like the terminal.
+        timeout = dialog.timeout_seconds
 
         try:
-            async with httpx.AsyncClient(timeout=timeout + 10) as client:
+            async with httpx.AsyncClient(
+                timeout=None if timeout is None else timeout + 10
+            ) as client:
                 # POST the dialog to server. The server's create endpoint
                 # accepts the full Dialog shape; subclass-specific fields
                 # (choices, placeholder, etc.) flow through ``model_dump``.
@@ -283,7 +286,7 @@ class DialogManager:
                 # Wait for response
                 wait_resp = await client.get(
                     f"{self.server_url}/api/dialogs/{dialog_id}/wait",
-                    params={"timeout": timeout},
+                    params=None if timeout is None else {"timeout": timeout},
                 )
                 resp_data = wait_resp.json()
         except httpx.TimeoutException:

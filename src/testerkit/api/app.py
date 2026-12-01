@@ -618,10 +618,10 @@ def create_api_router() -> APIRouter:
         raise HTTPException(status_code=404, detail="Dialog not found")
 
     @router.get("/dialogs/{dialog_id}/wait", response_model=DialogResponse)
-    async def wait_for_response(dialog_id: str, timeout: float = 300):
+    async def wait_for_response(dialog_id: str, timeout: float | None = None):
         """Long-poll waiting for dialog response.
 
-        Blocks until the dialog is responded to or timeout.
+        Blocks until the dialog is responded to, or until *timeout* seconds when one is given.
         Used by test subprocesses to wait for operator input.
         """
         from testerkit.api.dialogs import DialogResponse, get_dialog_manager
@@ -642,7 +642,7 @@ def create_api_router() -> APIRouter:
         # Wait for response with polling
         poll_interval = 0.5
         elapsed = 0.0
-        while elapsed < timeout:
+        while timeout is None or elapsed < timeout:
             response = manager.get_response(uuid)
             if response:
                 return response.model_dump(mode="json")
