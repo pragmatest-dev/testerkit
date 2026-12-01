@@ -8,10 +8,12 @@ no daemon is spawned. Constructing a ``DaemonManager`` subclass against a
 
 from __future__ import annotations
 
+import json
+import threading
 from pathlib import Path
 from typing import Any
 
-from testerkit.data._daemon_lifecycle import DaemonManager, _installed_version
+from testerkit.data._daemon_lifecycle import DaemonManager, _installed_version, write_state_atomic
 
 
 class _ToyManager(DaemonManager):
@@ -127,3 +129,29 @@ def test_events_manager_keys_reuse_on_projection_fingerprint(tmp_path: Path) -> 
         mgr._can_reuse({"testerkit_version": "0.3.0"}) is False
     )  # pre-fingerprint daemon → respawn
     assert mgr._can_reuse({}) is False
+
+
+def test_state_file_reader_never_sees_a_truncated_file(tmp_path: Path) -> None:
+    """An unlocked reader must always see complete JSON while the state file
+    is being rewritten (no truncate-then-write window)."""
+    state = tmp_path / "_toy.json"
+    write_state_atomic(state, {"pid": 1, "refs": []})
+    stop = threading.Event()
+    bad: list[Exception] = []
+
+    def reader() -> None:
+        while not stop.is_set():
+            try:
+                json.loads(state.read_text())
+            except ValueError as exc:
+                bad.append(exc)
+
+    t = threading.Thread(target=reader)
+    t.start()
+    try:
+        for i in range(2000):
+            write_state_atomic(state, {"pid": i, "refs": list(range(200))})
+    finally:
+        stop.set()
+        t.join()
+    assert not bad

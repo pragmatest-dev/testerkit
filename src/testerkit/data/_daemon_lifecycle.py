@@ -158,6 +158,18 @@ def _version_tuple(v: str) -> tuple[int, ...]:
     return tuple(parts)
 
 
+def write_state_atomic(state: Path, data: dict[str, Any]) -> None:
+    """Write the daemon state file so a reader never sees it truncated.
+
+    Readers that don't take the lock (tests, status tools) must see either the
+    old or the new content — ``write_text`` truncates first. Write a sibling
+    temp file, then ``os.replace`` it into place.
+    """
+    tmp = state.with_name(f"{state.name}.{os.getpid()}.tmp")
+    tmp.write_text(json.dumps(data))
+    os.replace(tmp, state)
+
+
 def _pid_alive(pid: int) -> bool:
     """Check if a process is alive (cross-platform)."""
     try:
@@ -209,7 +221,7 @@ class DaemonManager:
                             if os.getpid() not in refs:
                                 refs.append(os.getpid())
                             data["refs"] = refs
-                            state.write_text(json.dumps(data))
+                            write_state_atomic(state, data)
                             self._register_cleanup()
                             return
                         else:
@@ -234,7 +246,7 @@ class DaemonManager:
 
             data = {"pid": pid, "refs": [os.getpid()], **self._daemon_identity()}
             data.update(self._post_spawn_state())
-            state.write_text(json.dumps(data))
+            write_state_atomic(state, data)
 
         self._register_cleanup()
 
@@ -355,7 +367,7 @@ class DaemonManager:
                 try:
                     data = json.loads(state.read_text())
                     data["pid"] = os.getpid()
-                    state.write_text(json.dumps(data))
+                    write_state_atomic(state, data)
                 except (json.JSONDecodeError, OSError, TypeError) as exc:
                     warnings.warn(
                         f"Failed to update daemon state: {exc}",
@@ -371,7 +383,7 @@ class DaemonManager:
                 try:
                     data = json.loads(state.read_text())
                     data.update(extra)
-                    state.write_text(json.dumps(data))
+                    write_state_atomic(state, data)
                 except (json.JSONDecodeError, OSError, TypeError) as exc:
                     warnings.warn(
                         f"Failed to update daemon state: {exc}",
@@ -404,7 +416,7 @@ class DaemonManager:
                     live = [p for p in refs if _pid_alive(p)]
                     if live != refs:
                         data["refs"] = live
-                        state.write_text(json.dumps(data))
+                        write_state_atomic(state, data)
                         refs = live
                 except (json.JSONDecodeError, OSError):
                     break

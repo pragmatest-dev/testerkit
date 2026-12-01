@@ -27,7 +27,6 @@ from __future__ import annotations
 import json
 import os
 import signal
-import time
 from datetime import UTC, datetime
 from pathlib import Path
 from uuid import uuid4
@@ -77,17 +76,7 @@ def _kill_daemon(events_dir: Path) -> None:
     so there's no zombie). ``os.waitpid`` reaps it; then ``acquire`` sees
     the pid gone and spawns fresh.
     """
-    state = events_dir / "_duckdb.json"
-    # write_text truncates then writes, so an unlocked read can see an
-    # empty/partial file while the manager rewrites it — retry.
-    for _ in range(49):
-        try:
-            pid = json.loads(state.read_text())["pid"]
-            break
-        except ValueError:
-            time.sleep(0.02)
-    else:
-        pid = json.loads(state.read_text())["pid"]
+    pid = json.loads((events_dir / "_duckdb.json").read_text())["pid"]
     os.kill(pid, signal.SIGKILL)
     try:
         os.waitpid(pid, 0)
