@@ -190,13 +190,11 @@ class TestOneFileWalkPerKind:
 
     def test_validate_of_a_folder_skips_files_the_loaders_skip(self, tmp_path, monkeypatch):
         _write(tmp_path, "stations/bench.yaml", "name: bench\n")
-        _write(tmp_path, "parts/p/manifest.yaml", "anything: 1\n")
         _write(tmp_path, "parts/_draft.yaml", "anything: 1\n")
         monkeypatch.chdir(tmp_path)
 
         result = CliRunner().invoke(validate, ["."])
 
-        assert "manifest" not in result.output
         assert "_draft" not in result.output
 
     def test_validate_checks_a_base_in_another_subfolder(self, tmp_path, monkeypatch):

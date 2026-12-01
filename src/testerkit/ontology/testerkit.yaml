@@ -207,16 +207,6 @@ concepts:
       - { kind: specifies,             target: part_characteristic }
       - { kind: instantiated_as, target: uut }                   # inverse of uut.instance_of
 
-  - id: part_manifest
-    category: definition
-    summary: >
-      Per-part folder manifest tracking workflow position (parse →
-      review → derive → select station → generate tests → execute).
-    model: testerkit.models.part_manifest.PartManifest
-    authored_at: parts/{id}/manifest.yaml
-    relationships:
-      - { kind: references, target: part }
-
   - id: pin
     category: primitive
     summary: >
@@ -1427,10 +1417,6 @@ ontology_ignored:
     reason: String vocabulary for Capability.conditions keys. Documented as part of capability schema.
   - model: testerkit.models.part.PinRole
     reason: Enum on Pin.role. Documented as part of pin.
-  - model: testerkit.models.part_manifest.WorkflowStep
-    reason: Enum sequencing the datasheet-to-test workflow on PartManifest.
-  - model: testerkit.models.part_manifest.FileReferences
-    reason: File-path bag inside PartManifest.
   - model: testerkit.models.instrument.ChannelKind
     reason: Enum driving InstrumentProxy event emission (read/set/control/configure).
   - model: testerkit.models.enums.WaveformShape

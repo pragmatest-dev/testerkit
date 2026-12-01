@@ -359,7 +359,6 @@ _MODELS_MODULES: list[tuple[str, str]] = [
     ("Project & station YAML", "testerkit.models.project"),
     ("Station", "testerkit.models.station"),
     ("Part", "testerkit.models.part"),
-    ("Part manifest", "testerkit.models.part_manifest"),
     ("Test config (markers, limits, fixtures)", "testerkit.models.test_config"),
     ("Capabilities (catalog signal/condition/control/attribute)", "testerkit.models.capability"),
     ("Catalog entry", "testerkit.models.catalog"),

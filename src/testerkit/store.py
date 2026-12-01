@@ -16,9 +16,6 @@ When None (the default), falls back to Path.cwd() for backwards compatibility.
 
 Carve-outs from the four-verb pattern:
 
-* ``PartManifest`` only exposes ``load_manifest`` / ``save_manifest`` —
-  manifests are co-located with their part folder rather than indexed,
-  so callers manage the path explicitly.
 * ``load_project_config`` returns a default ``ProjectConfig(name="testerkit")``
   if ``testerkit.yaml`` is missing instead of raising; use ``load_project``
   for strict file-must-exist semantics.
@@ -73,7 +70,6 @@ from testerkit.models.names_and_units import (
     project_root_for,
 )
 from testerkit.models.part import PartDefinition
-from testerkit.models.part_manifest import PartManifest
 from testerkit.models.project import ProfileConfig, ProfileEntry, ProjectConfig
 from testerkit.models.sequence import SequenceConfig
 from testerkit.models.station import StationDefinition
@@ -186,10 +182,8 @@ __all__ = [
     "find_part",
     "get_part",
     "list_parts",
-    "load_manifest",
     "load_part",
     "load_profile",
-    "save_manifest",
     "save_part",
     "select_part_file",
     # Project
@@ -321,16 +315,12 @@ _KIND_FOLDERS: dict[str, str] = {
 }
 
 
-def _is_skipped(kind_folder: str, inside: tuple[str, ...]) -> bool:
+def _is_skipped(inside: tuple[str, ...]) -> bool:
     """Whether the loaders skip a file at *inside* (its path below the kind folder).
 
-    ``_``-prefixed files are never definitions and ``parts/**/manifest.yaml`` is a
-    manifest.
+    ``_``-prefixed files are never definitions.
     """
-    name = inside[-1]
-    if name.startswith("_"):
-        return True
-    return kind_folder == "parts" and name == "manifest.yaml"
+    return inside[-1].startswith("_")
 
 
 def kind_yaml_files(kind_dir: Path) -> Iterator[Path]:
@@ -351,7 +341,7 @@ def kind_yaml_files(kind_dir: Path) -> Iterator[Path]:
             ),
         )
     for yaml_file in sorted(kind_dir.rglob("*.yaml")):
-        if not _is_skipped(kind_dir.name, yaml_file.relative_to(kind_dir).parts):
+        if not _is_skipped(yaml_file.relative_to(kind_dir).parts):
             yield yaml_file
 
 
@@ -369,7 +359,7 @@ def definition_files(directory: Path, *, project_root: Path | None = None) -> li
         except ValueError:
             files.append(yaml_file)
             continue
-        if parts[0] in _KIND_FOLDERS and _is_skipped(parts[0], parts[1:]):
+        if parts[0] in _KIND_FOLDERS and _is_skipped(parts[1:]):
             continue
         files.append(yaml_file)
     return files
@@ -1469,26 +1459,6 @@ def create_part(
     part = PartDefinition(id=part_id, name=name, description=description or None)
     _write_model(target_file, part.model_dump(exclude_none=True))
     return part
-
-
-# =============================================================================
-# Part Manifest: load / save
-# =============================================================================
-
-
-def load_manifest(path: Path) -> PartManifest:
-    """Load and validate a part manifest YAML file."""
-    return _validate_yaml_file(PartManifest, path)
-
-
-def save_manifest(manifest: PartManifest, path: Path) -> None:
-    """Save a part manifest to YAML at the given path.
-
-    Manifests live next to their part folder (not in a globally-
-    indexed location like the other ``save_*`` entities), so the
-    caller passes the explicit path rather than a project root.
-    """
-    _write_model(path, manifest.model_dump(exclude_none=True))
 
 
 # =============================================================================

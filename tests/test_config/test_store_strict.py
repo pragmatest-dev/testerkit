@@ -96,11 +96,11 @@ class TestStrictLoading:
         with pytest.raises(ConfigError):
             get_part("bad", project_root=tmp_path)
 
-    def test_manifest_file_is_not_a_part(self, tmp_path):
+    def test_a_part_file_named_manifest_is_a_part(self, tmp_path):
         _write(tmp_path, "parts/good.yaml", _PART.format(id="good"))
-        _write(tmp_path, "parts/other/manifest.yaml", "id: other\nname: other\n")
+        _write(tmp_path, "parts/manifest.yaml", _PART.format(id="manifest"))
 
-        assert [p.id for p in list_parts(project_root=tmp_path)] == ["good"]
+        assert [p.id for p in list_parts(project_root=tmp_path)] == ["good", "manifest"]
 
     def test_two_part_files_with_one_id_raise_naming_both(self, tmp_path):
         flat = _write(tmp_path, "parts/dup.yaml", _PART.format(id="dup"))

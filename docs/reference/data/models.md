@@ -430,46 +430,6 @@ Role of a physical UUT pin in the test system.
 | `'power'` | Power input/output (VIN, VOUT) |
 | `'reference'` | Voltage reference, not driven |
 
-### Part manifest — `testerkit.models.part_manifest`
-
-#### `FileReferences` {#model-filereferences}
-
-References to files in the part folder.
-
-| Field | Type | Default |
-|---|---|---|
-| `datasheet` | `str \| None` | `None` |
-| `spec` | `str \| None` | `None` |
-| `requirements` | `str \| None` | `None` |
-| `station_selection` | `str \| None` | `None` |
-| `tests` | `str \| None` | `None` |
-
-#### `PartManifest` {#model-partmanifest}
-
-Manifest for a part folder.
-
-| Field | Type | Default |
-|---|---|---|
-| `part_id` | `str` | *required* |
-| `name` | `str` | *required* |
-| `description` | `str \| None` | `None` |
-| `current_step` | `WorkflowStep \| None` | `None` |
-| `completed_steps` | `list[WorkflowStep]` | `[]` |
-| `files` | `FileReferences` | *via* `FileReferences()` |
-
-#### `WorkflowStep` {#enum-workflowstep}
-
-Steps in the datasheet-to-test workflow.
-
-| Value | Description |
-|---|---|
-| `'parse_datasheet'` |  |
-| `'review_spec'` |  |
-| `'derive_requirements'` |  |
-| `'select_station'` |  |
-| `'generate_tests'` |  |
-| `'execute_analyze'` |  |
-
 ### Test config (markers, limits, fixtures) — `testerkit.models.test_config`
 
 #### `ParamRef` {#model-paramref}
