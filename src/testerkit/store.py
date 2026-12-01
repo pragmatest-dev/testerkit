@@ -268,16 +268,17 @@ def _load_yaml_text(text: str, file: Path) -> Any:
         loader.dispose()
 
 
-def read_yaml(path: Path) -> dict[str, Any]:
+def read_yaml(path: Path, *, hold_sweeps: bool = False) -> dict[str, Any]:
     """Read a YAML file and return parsed dict (or empty dict).
 
     A map key repeated at one level raises :class:`ConfigError` with the
     file, line and key. Generator mappings (``{linear: {...}}`` and
-    friends) are expanded in place before the result is handed to callers.
+    friends) are expanded in place before the result is handed to callers;
+    with ``hold_sweeps`` the ones under a ``sweeps`` key stay as written.
     See :func:`expand_ranges` below for the supported keys.
     """
     loaded = _load_yaml_text(path.read_text(), path) or {}
-    return expand_ranges(loaded, path)
+    return expand_ranges(loaded, path, hold_sweeps=hold_sweeps)
 
 
 def read_yaml_line(path: Path, key_path: list[str | int]) -> int | None:
@@ -998,7 +999,7 @@ def load_sequence(path: Path) -> SequenceConfig:
 
     Generator mappings and ``{param: ...}`` sweep values stay unexpanded.
     """
-    return _validate_with_filename_id(SequenceConfig, read_yaml(path), path)
+    return _validate_with_filename_id(SequenceConfig, read_yaml(path, hold_sweeps=True), path)
 
 
 def get_sequence(sequence_id: str, *, project_root: Path | None = None) -> SequenceConfig | None:
@@ -2146,12 +2147,20 @@ def _has_param_ref(args: Mapping[str, Any]) -> bool:
     return any(is_param_ref(v) for v in args.values())
 
 
-def expand_ranges(data: Any, file: Path | None = None, _field: str = "") -> Any:
+def _under_sweeps(field: str) -> bool:
+    return "sweeps" in field.replace("[", ".").split(".")
+
+
+def expand_ranges(
+    data: Any, file: Path | None = None, _field: str = "", *, hold_sweeps: bool = False
+) -> Any:
     """Recursively replace ``{<generator>: {named args}}`` nodes with expanded lists.
 
     Returns a new object so the caller can reassign. Unknown dict shapes
     pass through unchanged; lists and nested dicts are walked. A bad generator
     call or an unsupported form raises :class:`ConfigError` naming the fix.
+    With ``hold_sweeps`` a generator under a ``sweeps`` key is left as written (the
+    plan keeps definitions, and the model checks the call).
     """
     if isinstance(data, dict):
         if len(data) == 1:
@@ -2170,7 +2179,12 @@ def expand_ranges(data: Any, file: Path | None = None, _field: str = "") -> Any:
                     problem="'repeat' with a list was removed",
                     fix="use {repeat: {value, count}}",
                 )
-            if key in GENERATORS and isinstance(value, dict) and not _has_param_ref(value):
+            if (
+                key in GENERATORS
+                and isinstance(value, dict)
+                and not _has_param_ref(value)
+                and not (hold_sweeps and _under_sweeps(_field))
+            ):
                 try:
                     return generate(key, value)
                 except ConfigError as exc:
@@ -2185,11 +2199,16 @@ def expand_ranges(data: Any, file: Path | None = None, _field: str = "") -> Any:
                     fix=f"use {{{key}: {{...}}}} with named arguments",
                 )
         return {
-            k: expand_ranges(v, file, f"{_field}.{k}" if _field else str(k))
+            k: expand_ranges(
+                v, file, f"{_field}.{k}" if _field else str(k), hold_sweeps=hold_sweeps
+            )
             for k, v in data.items()
         }
     if isinstance(data, list):
-        return [expand_ranges(item, file, f"{_field}[{i}]") for i, item in enumerate(data)]
+        return [
+            expand_ranges(item, file, f"{_field}[{i}]", hold_sweeps=hold_sweeps)
+            for i, item in enumerate(data)
+        ]
     return data
 
 

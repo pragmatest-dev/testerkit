@@ -33,6 +33,7 @@ from testerkit.utils.generators import (
     RANGE_STRING_FIX,
     RANGE_STRING_PROBLEM,
     check_call,
+    generate,
     is_range_string,
 )
 
@@ -206,6 +207,22 @@ def sweep_rows(entries: Sequence[SweepEntry]) -> list[dict[str, Any]]:
             raise ValueError("sweep_rows takes sweeps whose references and generators are resolved")
         layers.append([dict(zip(lists, row, strict=True)) for row in zip(*lists.values())])
     return [{k: v for row in combo for k, v in row.items()} for combo in itertools.product(*layers)]
+
+
+def sweep_layer_rows(layers: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    """The rows of sweep definitions as the plan stores them.
+
+    A layer value is a list of values, or a generator mapping (``{linear: {...}}``) that is
+    expanded here with the same generators the sequence file uses.
+    """
+    entries = []
+    for layer in layers:
+        values = {
+            name: generate(*next(iter(value.items()))) if isinstance(value, dict) else value
+            for name, value in layer.items()
+        }
+        entries.append(SweepEntry.model_validate(values))
+    return sweep_rows(entries)
 
 
 class SequenceSweepEntry(RootModel[dict[str, list[Any] | ParamRef | GeneratorCall]]):

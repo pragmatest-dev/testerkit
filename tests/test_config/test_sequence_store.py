@@ -52,14 +52,16 @@ def test_load_sequence_takes_id_from_file_name_and_keeps_generators(project: Pat
     assert sweeps[1].root["temp"] == ParamRef(param="temps")
 
 
-def test_a_generator_without_param_arguments_expands_when_the_file_is_read(tmp_path: Path):
+def test_a_generator_in_sweeps_is_held_as_written_when_the_file_is_read(tmp_path: Path):
     (tmp_path / "sequences").mkdir()
     (tmp_path / "sequences" / "buck.yaml").write_text(
         "steps:\n  - name: rail\n    test: t.py::t\n"
         "    sweeps:\n      - load: {linear: {start: 0, stop: 1, count: 3}}\n"
     )
     seq = load_sequence(tmp_path / "sequences" / "buck.yaml")
-    assert seq.steps[0].sweeps[0].root["load"] == [0.0, 0.5, 1.0]
+    held = seq.steps[0].sweeps[0].root["load"]
+    assert isinstance(held, GeneratorCall)
+    assert (held.name, held.args) == ("linear", {"start": 0, "stop": 1, "count": 3})
 
 
 def test_a_held_generator_checks_its_name_and_argument_names(tmp_path: Path):

@@ -106,7 +106,8 @@ steps:
     assert [e["step_path"] for e in plan] == ["rail", "other"]
     rail, other = plan
     assert rail["vector_count_planned"] == 1000
-    assert rail["sweeps"] == [{"vin": list(range(1000))}]
+    # The generator is kept as written, not expanded into 1000 values.
+    assert rail["sweeps"] == [{"vin": {"linear": {"start": 0, "stop": 999, "step": 1}}}]
     assert other["vector_count_planned"] == 1
     assert other["sweeps"] == []
     # The entry is the step; it does not hold a vector.
@@ -136,9 +137,9 @@ steps:
     plan = collect_plan(pytester)
     assert [e["step_path"] for e in plan] == ["rail", "other"]
     for entry in plan:
-        assert entry["outer_sweeps"] == [{"vin": list(range(1000))}]
+        assert entry["outer_sweeps"] == [{"vin": {"linear": {"start": 0, "stop": 999, "step": 1}}}]
         assert entry["vector_count_planned"] == 1
-    assert len(json.dumps(plan)) < 40_000
+    assert len(json.dumps(plan)) < 2_000
 
 
 def test_the_plan_event_holds_the_widened_items() -> None:
@@ -186,7 +187,7 @@ def test_each_planned_pass_of_an_unrun_step_has_its_own_row(pytester: pytest.Pyt
 params:
   vin: 5.0
 sweeps:
-  - vin: [3, 4, 5]
+  - vin: {{linear: {{start: 3, stop: 5, step: 1}}}}
 steps:
   - name: first
     test: tests/test_rail.py::test_rail

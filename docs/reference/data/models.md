@@ -1047,8 +1047,8 @@ One planned step: the run's plan holds one entry per step, stored before its swe
 | `step_index` | `int` | `0` |
 | `step_type` | `str` | `'test'` |
 | `vector_count_planned` | `int` | `1` |
-| `sweeps` | `list[dict[str, list[Any]]]` | `[]` |
-| `outer_sweeps` | `list[dict[str, list[Any]]]` | `[]` |
+| `sweeps` | `list[dict[str, Any]]` | `[]` |
+| `outer_sweeps` | `list[dict[str, Any]]` | `[]` |
 
 #### `UUT` {#model-uut}
 

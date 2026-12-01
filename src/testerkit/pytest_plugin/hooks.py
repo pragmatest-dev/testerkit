@@ -94,10 +94,10 @@ from testerkit.execution.sequence import (
     plan_step,
     required_steps,
     resolve_step_params,
-    sequence_loop,
     sequence_passes,
     stated_fields,
     step_requires,
+    sweep_definitions,
     unmet_requirement,
     unused_params,
 )
@@ -116,6 +116,7 @@ from testerkit.models.test_config import (
     SweepEntry,
     TestEntry,
     check_prompt_limits,
+    sweep_layer_rows,
     sweep_rows,
 )
 from testerkit.prompts import NO_STAND_IN, PromptCancelledError, auto_confirm_active, record_answer
@@ -967,8 +968,9 @@ def _enclosing_name(item: pytest.Item) -> str | None:
 _MANIFEST_INDEX: pytest.StashKey[int] = pytest.StashKey()
 # The item's own 0-based position among the items of its step.
 _ITEM_VECTOR_INDEX: pytest.StashKey[int] = pytest.StashKey()
-# A sweep layer is ``{name: [values]}``; layers multiply, the first outermost.
-SweepLayers = list[dict[str, list[Any]]]
+# A sweep layer is ``{name: [values]}`` or ``{name: {generator: {args}}}`` as written;
+# layers multiply, the first outermost.
+SweepLayers = list[dict[str, Any]]
 # A native test's sweep layers by function name, on the node it hangs under: the layers of
 # the class- and module-level sweeps its passes loop over, and the layers of its own vectors.
 SWEEP_LAYERS_KEY: pytest.StashKey[dict[str, tuple[SweepLayers, SweepLayers]]] = pytest.StashKey()
@@ -1090,9 +1092,7 @@ def _build_collected_items(items: list[pytest.Item]) -> list[CollectedItem]:
                 step_path=step_path,
                 step_index=step_idx,
                 step_type=item.stash.get(_STEP_KIND, "test"),
-                vector_count_planned=len(
-                    sweep_rows([SweepEntry.model_validate(layer) for layer in own_layers])
-                ),
+                vector_count_planned=len(sweep_layer_rows(own_layers)),
                 sweeps=own_layers,
                 outer_sweeps=outer_layers,
             )
@@ -2977,7 +2977,7 @@ class SequenceFile(pytest.File):
                     self.path.stem,
                     self.path.stem,
                     self.nodeid,
-                    sweeps=[dict(entry.root) for entry in sequence_loop(sequence, self.path)],
+                    sweeps=sweep_definitions(sequence.sweeps, sequence.params),
                 )
                 if sequence.sweeps
                 else None
@@ -3191,7 +3191,7 @@ class SequenceFile(pytest.File):
             path,
             callee.id,
             continues=call.on_fail == "continue",
-            sweeps=[dict(entry.root) for entry in call_layers],
+            sweeps=sweep_definitions(call.sweeps, {**sequence.params, **values}),
         )
         # The call's own ``requires:`` are among the caller's steps and gate everything inside.
         above = f"{parent_path}/" if parent_path else ""
@@ -3209,7 +3209,7 @@ class SequenceFile(pytest.File):
                     callee.id,
                     f"{path}/{callee.id}",
                     callee.id,
-                    sweeps=[dict(entry.root) for entry in sequence_loop(row_sequence, info.path)],
+                    sweeps=sweep_definitions(callee.sweeps, row_sequence.params),
                 )
                 if callee.sweeps
                 else None
@@ -3293,7 +3293,7 @@ class SequenceFile(pytest.File):
             effective=None,
             stated=set(),
             rows=rows,
-            layers=[dict(entry.root) for entry in entries],
+            layers=sweep_definitions(step.sweeps, {**sequence.params, **pass_row}),
             pass_row=pass_row,
             walks_vectors=False,
             roles={},
@@ -3399,7 +3399,7 @@ class SequenceFile(pytest.File):
             effective=effective,
             stated=stated_fields(sequence, step, calling),
             rows=rows,
-            layers=[dict(entry.root) for entry in effective.entry.sweeps],
+            layers=effective.sweep_layers,
             pass_row=pass_row,
             walks_vectors=walks_vectors,
             roles=roles,

@@ -18,7 +18,7 @@ from pydantic import BaseModel, ConfigDict, Field, JsonValue, model_validator
 from testerkit.data.models import Measurement, TestRun, TestVector
 from testerkit.data.ref import classify_value, is_ref
 from testerkit.environment import EnvironmentSnapshot
-from testerkit.models.test_config import SweepEntry, sweep_rows
+from testerkit.models.test_config import sweep_layer_rows
 
 try:
     import importlib.util as _ilu
@@ -1154,7 +1154,9 @@ def planned_passes(item: dict[str, JsonValue]) -> list[int | None]:
     layers = item.get("outer_sweeps")
     if not isinstance(layers, list) or not layers:
         return [None]
-    return list(range(len(sweep_rows([SweepEntry.model_validate(layer) for layer in layers]))))
+    return list(
+        range(len(sweep_layer_rows([layer for layer in layers if isinstance(layer, dict)])))
+    )
 
 
 def _append_not_started(

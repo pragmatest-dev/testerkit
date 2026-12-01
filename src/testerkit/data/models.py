@@ -409,8 +409,8 @@ class CollectedItem(BaseModel):
     step_index: int = 0
     step_type: str = "test"
     vector_count_planned: int = 1
-    sweeps: list[dict[str, list[Any]]] = Field(default_factory=list)
-    outer_sweeps: list[dict[str, list[Any]]] = Field(default_factory=list)
+    sweeps: list[dict[str, Any]] = Field(default_factory=list)
+    outer_sweeps: list[dict[str, Any]] = Field(default_factory=list)
 
 
 class UUT(BaseModel):

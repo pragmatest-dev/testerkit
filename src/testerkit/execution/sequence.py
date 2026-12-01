@@ -76,6 +76,7 @@ __all__ = [
     "sequence_loop",
     "sequence_passes",
     "stated_fields",
+    "sweep_definitions",
     "sweep_rows",
     "unmet_requirement",
     "unused_params",
@@ -122,6 +123,8 @@ class EffectiveStep(BaseModel):
     params: dict[str, Any] = Field(default_factory=dict)
     auto_answers: dict[str, Any] = Field(default_factory=dict)
     roles: dict[str, str] = Field(default_factory=dict)
+    # The sweep layers the plan stores: the entry's ``sweeps`` with generators as written.
+    sweep_layers: list[dict[str, Any]] = Field(default_factory=list)
     removed_limits: list[str] = Field(default_factory=list)
     removed_prompts: list[str] = Field(default_factory=list)
 
@@ -202,12 +205,12 @@ def effective_step(
         ) from exc
     defaults = {**sequence.params, **(values or {})}
     sweeps = _resolve_sweeps(merged.get("sweeps", []), defaults)
+    stated_sweeps = sweep_definitions(merged.get("sweeps", []), defaults)
     # ``@pytest.mark.parametrize`` layers stand unless the step states one of their names.
     stated = {*merged.get("params", {}), *(name for layer in sweeps for name in layer.root)}
-    sweeps = [
-        *(layer for layer in code.parametrize if not stated & set(layer.root)),
-        *sweeps,
-    ]
+    kept = [layer for layer in code.parametrize if not stated & set(layer.root)]
+    sweeps = [*kept, *sweeps]
+    sweep_layers = [*(dict(layer.root) for layer in kept), *stated_sweeps]
     entry = TestEntry.model_validate(
         {
             **{
@@ -224,6 +227,7 @@ def effective_step(
         params=merged.get("params", {}),
         auto_answers=merged.get("auto_answers", {}),
         roles=merged.get("roles", {}),
+        sweep_layers=sweep_layers,
         removed_limits=sorted(set(code.limits) - set(entry.limits)),
         removed_prompts=sorted(set(code.prompts) - set(entry.prompts)),
     )
@@ -922,6 +926,26 @@ def _resolve_sweeps(
             problem, _, fix = message.rpartition(". ")
             raise ConfigError(field="sweeps", problem=problem, fix=fix) from exc
     return resolved
+
+
+def sweep_definitions(
+    sweeps: Sequence[SweepEntry | SequenceSweepEntry], defaults: Mapping[str, Any]
+) -> list[dict[str, Any]]:
+    """The sweep layers as the plan stores them: ``{param:}`` resolved, generators as written.
+
+    A generator stays its ``{linear: {...}}`` mapping (arguments resolved); it is expanded
+    only when a record is built, with the same generators :func:`_resolve` uses.
+    """
+    layers: list[dict[str, Any]] = []
+    for entry in sweeps:
+        layer: dict[str, Any] = {}
+        for arg, values in entry.root.items():
+            if isinstance(values, GeneratorCall):
+                layer[arg] = {values.name: _resolve(values.args, defaults)}
+            else:
+                layer[arg] = _resolve(values, defaults)
+        layers.append(layer)
+    return layers
 
 
 def _type_ok(value: Any, default: Any) -> bool:
