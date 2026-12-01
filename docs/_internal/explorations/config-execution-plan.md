@@ -2654,6 +2654,15 @@ are a chain. A "Server pair" line below is a §17 item: the coordinator confirms
 the pair before the commit (rule 19); a card never invents a column, event field
 or key that its Y row does not name.
 
+**Coordinator rulings on the recording agent's ambiguities (2026-12-01; consistency calls, not new design):**
+- **L3c-10 call-own fields:** a call step keeps `name`, `description`, `on_fail`, `requires`, `params`, `sweeps` (keyed by the callee's params) and `roles` (targeting the callee's declared role names, Y-row for 8a). It loses every field that addresses the callee's insides by name: `limits`, `retry`, `prompts`, `mocks`, `characteristics`, `connections`, `marks`, `auto_answers` (a stand-in for a callee prompt goes through a callee param, `auto_answer: {param: …}`).
+- **L3c-3 unrun call:** gets a group record (every planned record exists), with its not-started message.
+- **L3c-6 harness:** the harness exposes the same single context; `harness.run_context` is removed like the fixture (no root/child API). A removed name (`run_context` fixture, `RunContext`, `set/get/update/as_dict`) errors with the replacement: a registered stub fixture / attribute that raises `UsageError` naming `context` and `level="run"`.
+- **L3c-19 names file:** the generated `ConditionKey` enum goes (condition names are free strings); the optional project names file keeps today's entry shape (`name: {unit: … | values: […], description: …}`), no removal dates, opt-in, read for typo warnings and declared units only.
+- **L3c-24 Show filter:** URL values `all` (default), `ran`, `not_run`.
+- **L3c-11 `propagate`:** calling steps only, as decided.
+- **L3c-12 `auto_answered` at rest:** OWNER QUESTION pending — card stops at that step until answered.
+
 #### L3c-1 · `step_message` — one nullable field on step and vector rows — sonnet
 - **Goal:** Y147 (amends Y138's "no new column"); design §8.2.
 - **Files:** `src/testerkit/data/schemas.py` (`RUN_ROW_SCHEMA`),
