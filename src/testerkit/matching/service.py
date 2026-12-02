@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import logging
 import os
+import warnings
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -24,6 +25,7 @@ if TYPE_CHECKING:
 
 from pydantic import BaseModel, Field
 
+from testerkit.config_errors import ConfigError, ConfigWarning
 from testerkit.models.capability import (
     AccuracySpec,
     Attribute,
@@ -34,6 +36,7 @@ from testerkit.models.capability import (
     ResolutionSpec,
     Signal,
     SpecBand,
+    describe_values,
     select_band,
     to_standard_unit,
 )
@@ -127,6 +130,8 @@ class CapabilityMatch(BaseModel):
     requirement: CapabilityRequirement
     matched_by: StationCapability | None = None
     satisfied: bool = False
+    # Operating points the matched capability's bands leave unspecified.
+    unspecified: list[str] = Field(default_factory=list)
 
 
 class MatchResult(BaseModel):
@@ -136,6 +141,8 @@ class MatchResult(BaseModel):
     matches: list[CapabilityMatch] = Field(default_factory=list)
     missing: list[CapabilityRequirement] = Field(default_factory=list)
     unused: list[StationCapability] = Field(default_factory=list)
+    # Every unspecified operating point, as text; the run decides warning or error.
+    problems: list[str] = Field(default_factory=list)
 
 
 class StationMatch(BaseModel):
@@ -537,6 +544,51 @@ def _resolution_sufficient(inst: ResolutionSpec, req: ResolutionSpec) -> bool:
     return True
 
 
+def _standard_bounds(range_: RangeSpec) -> tuple[float | None, float | None]:
+    """A range's bounds in the standard unit of its quantity."""
+    low = None if range_.low is None else to_standard_unit(range_.low, range_.unit)
+    high = None if range_.high is None else to_standard_unit(range_.high, range_.unit)
+    return low, high
+
+
+def _unspecified(station_cap: StationCapability, required: CapabilityRequirement) -> list[str]:
+    """Where the requirement's operating point falls in a gap of the instrument's bands.
+
+    A gap is a point no band holds on a signal with no top-level range, accuracy or
+    resolution to fall back on: nothing the instrument states covers it.
+    """
+    operating_point = _build_operating_point(
+        required.signals, required.conditions, station_cap.controls
+    )
+    found: list[str] = []
+    for name in required.signals:
+        measure = station_cap.signals.get(name)
+        if measure is None or not measure.bands:
+            continue
+        if measure.range or measure.accuracy or measure.resolution:
+            continue
+        if get_spec_at(measure, operating_point) is None:
+            found.append(
+                f"{station_cap.instrument_name} {station_cap.name} {name}: "
+                f"unspecified at {describe_values(operating_point)}; "
+                "no band covers this point"
+            )
+    return found
+
+
+def enforce_band_gaps(problems: list[str], test_phase: str) -> None:
+    """Turn match problems into a ``ConfigError`` in production, a warning in any other phase."""
+    if not problems:
+        return
+    text = "; ".join(problems)
+    if test_phase == "production":
+        raise ConfigError(
+            problem=text,
+            fix="add a band for that point, or a top-level value the bands fall back to",
+        )
+    warnings.warn(text, ConfigWarning, stacklevel=2)
+
+
 def _signal_range_contains(
     inst_measure: Signal,
     req_measure: Signal,
@@ -557,27 +609,28 @@ def _signal_range_contains(
         _get_range_at(inst_measure, operating_point) if operating_point else inst_measure.range
     )
 
+    # Both sides are compared in the standard unit of their quantity (mV against V).
+    if inst_range is not None:
+        inst_low, inst_high = _standard_bounds(inst_range)
+    else:
+        inst_low = inst_high = None
+
     # If requirement has a fixed value, check it's within instrument range
     if req_measure.value is not None and inst_range is not None:
-        if inst_range.low is not None and req_measure.value < inst_range.low:
+        unit = req_measure.unit or (req_measure.range.unit if req_measure.range else None)
+        value = to_standard_unit(req_measure.value, unit)
+        if inst_low is not None and value < inst_low:
             return False
-        if inst_range.high is not None and req_measure.value > inst_range.high:
+        if inst_high is not None and value > inst_high:
             return False
         return True
 
     # If requirement has a range, check containment
     if req_measure.range is not None and inst_range is not None:
-        if (
-            req_measure.range.low is not None
-            and inst_range.low is not None
-            and req_measure.range.low < inst_range.low
-        ):
+        req_low, req_high = _standard_bounds(req_measure.range)
+        if req_low is not None and inst_low is not None and req_low < inst_low:
             return False
-        if (
-            req_measure.range.high is not None
-            and inst_range.high is not None
-            and req_measure.range.high > inst_range.high
-        ):
+        if req_high is not None and inst_high is not None and req_high > inst_high:
             return False
         return True
 
@@ -607,6 +660,7 @@ def match_capabilities(
             if capability_satisfies(avail, req):
                 match.matched_by = avail
                 match.satisfied = True
+                match.unspecified = _unspecified(avail, req)
                 used_capabilities.add(i)
                 break
 
@@ -625,6 +679,7 @@ def match_capabilities(
         matches=matches,
         missing=missing,
         unused=unused,
+        problems=[text for m in matches for text in m.unspecified],
     )
 
 
@@ -686,6 +741,7 @@ def check_station_compatibility(
         "requirements_count": len(required),
         "satisfied_count": len([m for m in match_result.matches if m.satisfied]),
         "missing_count": len(match_result.missing),
+        "problems": match_result.problems,
         "missing": [
             {
                 "characteristic": m.characteristic_name,
@@ -710,6 +766,12 @@ def check_station_compatibility(
             for m in match_result.matches
         ],
     }
+
+
+def band_gap_problems(part: PartDefinition, station_config: StationDefinition) -> list[str]:
+    """The operating points the station's matched instruments leave unspecified for *part*."""
+    required = get_required_capabilities(part)
+    return match_capabilities(required, get_station_capabilities(station_config)).problems
 
 
 def _evaluate_stations(
@@ -781,7 +843,7 @@ def recommend_from_catalog(
 
     Args:
         requirements: List of dicts with keys: function, direction,
-            range_max, range_min, unit (all optional except function/direction).
+            low, high, unit (all optional except function/direction).
         project: Project root for locating catalog dirs. Defaults to cwd.
 
     Returns:
@@ -855,7 +917,7 @@ def _infer_depth(req_dict: dict) -> MatchDepth:
         return MatchDepth.RESOLUTION
     if "accuracy" in req_dict:
         return MatchDepth.ACCURACY
-    if "range_min" in req_dict or "range_max" in req_dict:
+    if "low" in req_dict or "high" in req_dict:
         return MatchDepth.RANGE
     return MatchDepth.DIRECTION
 
@@ -877,16 +939,16 @@ def _parse_requirements(
 
         signals: dict[str, Signal] = {}
 
-        # Build a range measure from range_min/range_max if provided
-        range_min = r.get("range_min")
-        range_max = r.get("range_max")
+        # Build a range measure from low/high if provided
+        low = r.get("low")
+        high = r.get("high")
         unit = r.get("unit", "")
 
         measure_name = function.value.replace("dc_", "").replace("ac_", "")
 
-        if range_min is not None or range_max is not None:
+        if low is not None or high is not None:
             signals[measure_name] = Signal(
-                range=RangeSpec(low=range_min, high=range_max, unit=unit),
+                range=RangeSpec(low=low, high=high, unit=unit),
             )
 
         # Apply accuracy to the signal if provided

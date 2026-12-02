@@ -24,6 +24,7 @@ from collections.abc import Mapping
 from typing import Any, Protocol
 
 from testerkit.data.models import Measurement, Outcome
+from testerkit.models.bounds import describe_bound
 from testerkit.models.test_config import Limit, coerce_limit
 from testerkit.prompts.core import PromptCancelledError
 
@@ -107,7 +108,11 @@ class LimitFailure(AssertionError):
 
     def _format(self) -> str:
         unit = f" {self.limit.unit}" if self.limit.unit else ""
-        lines = [f"{self.name} = {self.value}{unit} fails {self.limit!r}"]
+        limit = self.limit
+        words = describe_bound(
+            limit.low, limit.high, limit.comparator, limit.unit, "limit", nominal=limit.nominal
+        )
+        lines = [f"{self.name} = {self.value}{unit} fails {words}"]
         trailer: list[str] = []
         if self.uut_pin:
             trailer.append(f"pin: {self.uut_pin}")

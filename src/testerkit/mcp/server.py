@@ -413,11 +413,11 @@ def create_mcp_server() -> FastMCP:
         Requirements format (for catalog recommendations):
         ```python
         testerkit_match(requirements=[
-            {"function": "dc_voltage", "direction": "input", "range_max": 50, "unit": "V"},
-            {"function": "dc_voltage", "direction": "output", "range_max": 12, "unit": "V"},
-            {"function": "dc_voltage", "direction": "input", "range_max": 50, "unit": "V",
+            {"function": "dc_voltage", "direction": "input", "high": 50, "unit": "V"},
+            {"function": "dc_voltage", "direction": "output", "high": 12, "unit": "V"},
+            {"function": "dc_voltage", "direction": "input", "high": 50, "unit": "V",
              "accuracy": {"pct_reading": 0.01, "pct_range": 0.005}},
-            {"function": "ac_voltage", "direction": "input", "range_max": 10, "unit": "V",
+            {"function": "ac_voltage", "direction": "input", "high": 10, "unit": "V",
              "conditions": {"frequency": {"low": 1000, "high": 100000, "unit": "Hz"}}},
             {"function": "dc_voltage", "direction": "input",
              "resolution": {"digits": 6.5}},
@@ -430,10 +430,10 @@ def create_mcp_server() -> FastMCP:
             fixture_id: Fixture ID to find compatible stations
             requirements: Ad-hoc capability requirements for catalog instrument
                 recommendations. Each dict: function (required), direction (required),
-                range_max, range_min, unit (optional), accuracy (optional dict with
+                low, high, unit (optional), accuracy (optional dict with
                 pct_reading/pct_range/absolute), resolution (optional dict with
                 digits/bits/value/unit), conditions (optional dict of condition
-                dicts with min/max/unit).
+                dicts with low/high/unit).
             project: Project root path (required for fixture/requirements matching)
 
         Returns:

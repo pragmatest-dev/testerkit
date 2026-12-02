@@ -33,6 +33,7 @@ from testerkit.execution._state import (
 from testerkit.execution.harness import Context, TestHarness
 from testerkit.execution.run_scope import RunScope
 from testerkit.execution.verify import _perform_verify
+from testerkit.models.enums import Comparator
 from testerkit.models.test_config import Limit
 
 
@@ -157,6 +158,23 @@ class TestScalarPathStillWorks:
 
         with pytest.raises(LimitFailure):
             _perform_verify("vout", 12.0, limit=Limit(low=3.0, high=3.6, unit="V"))
+
+    def test_limit_failure_words_the_limit(self, session: Any) -> None:
+        from testerkit.execution.verify import LimitFailure
+
+        with pytest.raises(LimitFailure) as err:
+            _perform_verify("vout", 12.0, limit=Limit(low=3.0, high=3.6, unit="V"))
+
+        assert "vout = 12.0 V fails limit 3 ≤ x ≤ 3.6 V" in str(err.value)
+
+    def test_limit_failure_words_an_exclusive_edge(self, session: Any) -> None:
+        from testerkit.execution.verify import LimitFailure
+
+        limit = Limit(low=3.0, high=3.6, unit="V", comparator=Comparator.GELT)
+        with pytest.raises(LimitFailure) as err:
+            _perform_verify("vout", 3.6, limit=limit)
+
+        assert "fails limit 3 ≤ x < 3.6 V" in str(err.value)
 
     def test_scalar_without_limit_raises_missing_limit(self, session: Any) -> None:
         from testerkit.execution.verify import MissingLimitError

@@ -108,7 +108,7 @@ class TestRecommendFromCatalog:
         catalog = {"keysight_34461a": FAKE_DMM, "keysight_e36312a": FAKE_PSU}
         with _patch_dirs(), _patch_catalog(catalog):
             result = recommend_from_catalog(
-                [{"function": "dc_voltage", "direction": "input", "range_max": 50, "unit": "V"}]
+                [{"function": "dc_voltage", "direction": "input", "high": 50, "unit": "V"}]
             )
         ids = [r["catalog_id"] for r in result["recommendations"]]
         assert "keysight_34461a" in ids
@@ -120,7 +120,7 @@ class TestRecommendFromCatalog:
         with _patch_dirs(), _patch_catalog(catalog):
             # DMM max current is 3A, asking for 10A should not match
             result = recommend_from_catalog(
-                [{"function": "dc_current", "direction": "input", "range_max": 10, "unit": "A"}]
+                [{"function": "dc_current", "direction": "input", "high": 10, "unit": "A"}]
             )
         assert result["recommendations"] == []
 
@@ -128,7 +128,7 @@ class TestRecommendFromCatalog:
         catalog = {"keysight_e36312a": FAKE_PSU}
         with _patch_dirs(), _patch_catalog(catalog):
             result = recommend_from_catalog(
-                [{"function": "dc_voltage", "direction": "output", "range_max": 12, "unit": "V"}]
+                [{"function": "dc_voltage", "direction": "output", "high": 12, "unit": "V"}]
             )
         assert len(result["recommendations"]) == 1
         assert result["recommendations"][0]["catalog_id"] == "keysight_e36312a"
@@ -139,8 +139,8 @@ class TestRecommendFromCatalog:
             "keysight_e36312a": FAKE_PSU,
         }
         reqs = [
-            {"function": "dc_voltage", "direction": "input", "range_max": 50, "unit": "V"},
-            {"function": "dc_voltage", "direction": "output", "range_max": 12, "unit": "V"},
+            {"function": "dc_voltage", "direction": "input", "high": 50, "unit": "V"},
+            {"function": "dc_voltage", "direction": "output", "high": 12, "unit": "V"},
         ]
         with _patch_dirs(), _patch_catalog(catalog):
             result = recommend_from_catalog(reqs)
@@ -164,8 +164,8 @@ class TestRecommendFromCatalog:
             "tektronix_mso44": FAKE_SCOPE,
         }
         reqs = [
-            {"function": "dc_voltage", "direction": "input", "range_max": 50, "unit": "V"},
-            {"function": "dc_current", "direction": "input", "range_max": 2, "unit": "A"},
+            {"function": "dc_voltage", "direction": "input", "high": 50, "unit": "V"},
+            {"function": "dc_current", "direction": "input", "high": 2, "unit": "A"},
         ]
         with _patch_dirs(), _patch_catalog(catalog):
             result = recommend_from_catalog(reqs)
@@ -262,7 +262,7 @@ class TestAccuracyFiltering:
             {
                 "function": "dc_voltage",
                 "direction": "input",
-                "range_max": 100,
+                "high": 100,
                 "unit": "V",
                 "accuracy": {"pct_reading": 0.05},
             }
@@ -280,7 +280,7 @@ class TestAccuracyFiltering:
             {
                 "function": "dc_voltage",
                 "direction": "input",
-                "range_max": 100,
+                "high": 100,
                 "unit": "V",
                 "accuracy": {"pct_reading": 0.5},
             }
@@ -300,7 +300,7 @@ class TestResolutionFiltering:
             {
                 "function": "dc_voltage",
                 "direction": "input",
-                "range_max": 100,
+                "high": 100,
                 "unit": "V",
                 "resolution": {"digits": 6.5},
             }
@@ -320,7 +320,7 @@ class TestConditionFiltering:
             {
                 "function": "ac_voltage",
                 "direction": "input",
-                "range_max": 10,
+                "high": 10,
                 "unit": "V",
                 "conditions": {"frequency": {"low": 1000, "high": 50000, "unit": "Hz"}},
             }
@@ -339,7 +339,7 @@ class TestConditionFiltering:
             {
                 "function": "ac_voltage",
                 "direction": "input",
-                "range_max": 10,
+                "high": 10,
                 "unit": "V",
                 "accuracy": {"pct_reading": 0.06},
                 "conditions": {"frequency": {"low": 1000, "high": 50000, "unit": "Hz"}},
@@ -357,7 +357,7 @@ class TestConditionFiltering:
             {
                 "function": "ac_voltage",
                 "direction": "input",
-                "range_max": 10,
+                "high": 10,
                 "unit": "V",
                 "accuracy": {"pct_reading": 0.01},
                 "conditions": {"frequency": {"low": 100000, "high": 200000, "unit": "Hz"}},
@@ -384,11 +384,11 @@ class TestGracefulDegradation:
             {
                 "function": "dc_voltage",
                 "direction": "input",
-                "range_max": 100,
+                "high": 100,
                 "unit": "V",
                 "accuracy": {"pct_reading": 0.05},
             },
-            {"function": "dc_voltage", "direction": "output", "range_max": 12, "unit": "V"},
+            {"function": "dc_voltage", "direction": "output", "high": 12, "unit": "V"},
         ]
         with _patch_dirs(), _patch_catalog(catalog):
             result = recommend_from_catalog(reqs)

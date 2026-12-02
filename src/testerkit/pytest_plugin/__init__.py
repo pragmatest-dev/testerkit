@@ -53,6 +53,7 @@ from testerkit.execution.verify import (
 from testerkit.fixtures.manager import FixtureManager, PinAccessor
 from testerkit.instruments.pool import InstrumentPool
 from testerkit.instruments.route_manager import RouteManager
+from testerkit.matching.service import band_gap_problems, enforce_band_gaps
 from testerkit.models.instrument import InstrumentRecord
 from testerkit.models.part import PartDefinition
 from testerkit.models.station import StationDefinition
@@ -172,6 +173,14 @@ def _build_run_metadata(request: pytest.FixtureRequest) -> dict[str, Any]:
     )
     station_config = _safe_get_session_fixture(request, "station_config")
     fixture_config = _safe_get_session_fixture(request, "fixture_config")
+    part = _safe_get_session_fixture(request, "part")
+    test_phase = resolve_test_phase(
+        requested_phase,
+        mocks_active=_mocks_active(request.config),
+        auto_confirm=auto_confirm_active(),
+    )
+    if part is not None and station_config is not None:
+        enforce_band_gaps(band_gap_problems(part, station_config), test_phase)
 
     return build_run_metadata(
         uut_serial=request.config.getoption("--uut-serial"),
@@ -181,15 +190,11 @@ def _build_run_metadata(request: pytest.FixtureRequest) -> dict[str, Any]:
         station_definition=_resolve_station_id(request.config),
         station_config=station_config,
         fixture_config=fixture_config,
-        part=_safe_get_session_fixture(request, "part"),
+        part=part,
         operator_id=request.config.getoption("--operator"),
         project_dir=request.config.rootpath,
         data_dir=request.config.getoption("--data-dir"),
-        test_phase=resolve_test_phase(
-            requested_phase,
-            mocks_active=_mocks_active(request.config),
-            auto_confirm=auto_confirm_active(),
-        ),
+        test_phase=test_phase,
         sequence_id=_resolve_sequence_id(request.config),
         profile_name=request.config.getoption("--test-profile", default=None),
         profile_facets=dict(get_active_facets()),
