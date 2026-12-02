@@ -594,16 +594,22 @@ def instruments(
         run_id=run_id,
     )
 
-    for role, record in instrument_records.items():
-        inline_config = inst_configs.get(role)
-        use_mock = mock_instruments or (inline_config.mock if inline_config else False)
-        record.mocked = use_mock
-        try:
-            pool.connect(role, record, inline_config)
-        except ConfigError:
-            raise
-        except ValueError:
-            continue
+    try:
+        for role, record in instrument_records.items():
+            inline_config = inst_configs.get(role)
+            use_mock = mock_instruments or (inline_config.mock if inline_config else False)
+            record.mocked = use_mock
+            try:
+                pool.connect(role, record, inline_config)
+            except ConfigError:
+                raise
+            except ValueError:
+                continue
+    except BaseException:
+        # A stop at one role (identity mismatch, bad config) must not leave the roles
+        # connected before it open: the fixture never reaches its teardown.
+        pool.disconnect_all()
+        raise
 
     set_active_instruments(pool.active)
     set_instrument_pool(pool)

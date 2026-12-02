@@ -62,3 +62,49 @@ def test_mocked_roles_of_one_definition_are_fine(pytester: pytest.Pytester) -> N
     result = pytester.runpytest("--station=bench", "--mock-instruments")
 
     assert result.ret == pytest.ExitCode.OK
+
+
+def test_a_mismatch_at_one_role_closes_the_roles_connected_before_it(
+    pytester: pytest.Pytester,
+) -> None:
+    """The fixture never reaches its teardown on a stop, so it closes what it opened."""
+    pytester.makepyfile(
+        drivers="""
+        from pathlib import Path
+
+        class Good:
+            manufacturer = "Acme"
+            model = "M1"
+            serial = "SN1"
+
+            def __init__(self, resource_name=""):
+                pass
+
+            def disconnect(self):
+                Path("good_closed").write_text("yes")
+
+        class Wrong(Good):
+            model = "OTHER"
+        """
+    )
+    _project(
+        pytester,
+        textwrap.dedent(
+            """
+            instruments:
+              dmm_a:
+                definition: acme_m1
+                driver: drivers.Good
+                resource_name: A
+              dmm_b:
+                definition: acme_m1
+                driver: drivers.Wrong
+                resource_name: B
+            """
+        ),
+    )
+
+    result = pytester.runpytest("--station=bench")
+
+    assert result.ret != pytest.ExitCode.OK
+    assert (pytester.path / "good_closed").exists()

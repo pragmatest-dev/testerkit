@@ -26,6 +26,7 @@ from testerkit.data.events import (
 )
 from testerkit.instruments.lifecycle import (
     IdentityMismatch,
+    check_identity,
     disconnect,
     load_and_connect,
     load_driver_class,
@@ -38,8 +39,10 @@ from testerkit.instruments.locks import (
 )
 from testerkit.instruments.observer import DriverObserver, InstrumentEventBuilder
 from testerkit.instruments.observers import detect_driver_library, get_observer_class
+from testerkit.models.catalog import InstrumentDefinition
 from testerkit.models.instrument import InstrumentInfo, InstrumentRecord
 from testerkit.models.station import StationInstrumentConfig
+from testerkit.store import resolve_catalog_ref
 
 
 class InstrumentPool:
@@ -100,7 +103,8 @@ class InstrumentPool:
         record.mocked = use_mock
         mock_config = (inst_config.mock_config if inst_config else None) or {}
 
-        driver_class = _resolve_driver_class(record) if not use_mock else None
+        definition = _resolve_definition(record) if not use_mock else None
+        driver_class = _resolve_driver_class(record, definition) if not use_mock else None
         driver = load_and_connect(
             record,
             mock=use_mock,
@@ -108,23 +112,23 @@ class InstrumentPool:
             driver_class=driver_class,
         )
 
-        observer = self._build_observer(role, record, driver, driver_class)
-        expected = _expected_identity(record)
         try:
+            expected = _expected_identity(record, definition)
+            compared = False
+            if not use_mock:
+                try:
+                    compared = check_identity(driver, role, record, expected)
+                except IdentityMismatch as exc:
+                    self._emit_identity(role, expected, record, exc.mismatches)
+                    raise
+                self._emit_identity(role, expected if compared else InstrumentInfo(), record, [])
+            observer = self._build_observer(role, record, driver, driver_class)
             inst = verify_and_wrap(
-                driver,
-                role,
-                record,
-                self._event_log,
-                self._session_id,
-                observer=observer,
-                expected=expected,
+                driver, role, record, self._event_log, self._session_id, observer=observer
             )
-        except IdentityMismatch as exc:
-            self._emit_identity(role, expected, record, exc.mismatches)
+        except BaseException:
+            disconnect(driver, role)
             raise
-        if not use_mock:
-            self._emit_identity(role, expected, record, [])
 
         self._active[role] = inst
         self._records[role] = record
@@ -452,21 +456,26 @@ class InstrumentPool:
         )
 
 
-def _expected_identity(record: InstrumentRecord) -> InstrumentInfo:
+def _resolve_definition(record: InstrumentRecord) -> InstrumentDefinition | None:
+    """The role's instrument definition, resolved once per connect (None when it names none)."""
+    return resolve_catalog_ref(record.definition) if record.definition else None
+
+
+def _expected_identity(
+    record: InstrumentRecord, definition: InstrumentDefinition | None
+) -> InstrumentInfo:
     """What the role declares: its definition's model and its ``serial_number`` pin.
 
     Nothing declared gives an empty identity (the role is not checked).
     """
-    model = None
-    if record.definition:
-        from testerkit.store import resolve_catalog_ref
-
-        definition = resolve_catalog_ref(record.definition)
-        model = definition.model if definition else None
-    return InstrumentInfo(model=model, serial=record.serial_number)
+    return InstrumentInfo(
+        model=definition.model if definition else None, serial=record.serial_number
+    )
 
 
-def _resolve_driver_class(record: InstrumentRecord) -> type | None:
+def _resolve_driver_class(
+    record: InstrumentRecord, definition: InstrumentDefinition | None
+) -> type | None:
     """Resolve driver class from record, trying explicit driver then definition."""
     # 1. Explicit driver path
     if record.driver:
@@ -479,20 +488,9 @@ def _resolve_driver_class(record: InstrumentRecord) -> type | None:
         )
 
     # 2. Definition → catalog entry → driver field
-    if record.definition:
-        return _resolve_from_catalog(record.definition)
-
-    return None
-
-
-def _resolve_from_catalog(definition: str) -> type | None:
-    """Load catalog entry and resolve its driver class, if any."""
-    try:
-        from testerkit.store import resolve_catalog_ref
-
-        entry = resolve_catalog_ref(definition)
-        if entry and entry.driver:
-            return load_driver_class(entry.driver)
-    except (ImportError, OSError, ValueError, KeyError):
-        pass
+    if definition is not None and definition.driver:
+        try:
+            return load_driver_class(definition.driver)
+        except (ImportError, OSError, ValueError, KeyError):
+            pass
     return None

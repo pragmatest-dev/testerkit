@@ -186,6 +186,43 @@ def load_and_connect(
     return inst
 
 
+def check_identity(
+    driver: Any,
+    role: str,
+    record: InstrumentRecord,
+    expected: InstrumentInfo,
+) -> bool:
+    """Read what the instrument reports, record it on *record*, compare with *expected*.
+
+    The reported identity lands on ``record.info`` before the comparison, so a
+    mismatch leaves what the instrument really said on the record.
+
+    Returns:
+        True when something declared was compared; False when nothing is declared
+        or the instrument reports no identity (the latter warns, since a declared
+        identity went unverified).
+
+    Raises:
+        IdentityMismatch: The instrument reports an identity that differs from *expected*.
+    """
+    declared = expected.model is not None or expected.serial is not None
+    actual_info = get_instrument_info(driver)
+    if actual_info is None:
+        if declared:
+            warnings.warn(
+                f"{role}: could not query instrument identity, so the declared model / "
+                "serial number was not verified",
+                UserWarning,
+                stacklevel=3,
+            )
+        return False
+    record.info = actual_info
+    if not declared:
+        return False
+    verify_instrument_identity(role, actual_info, expected, record.resource_name)
+    return True
+
+
 def verify_and_wrap(
     driver: Any,
     role: str,
@@ -193,29 +230,15 @@ def verify_and_wrap(
     event_log: EventLog | None,
     session_id: UUID | None,
     observer: DriverObserver | None = None,
-    expected: InstrumentInfo | None = None,
 ) -> Any:
-    """Verify identity, check calibration, wrap in InstrumentProxy.
+    """Check calibration and wrap in InstrumentProxy.
 
     Args:
         observer: Observer for event interpretation. If provided along with
             event_log and session_id, wraps driver in an InstrumentProxy.
-        expected: What the role declares (model from its definition, serial from its
-            pin). Nothing declared, or nothing reported by the instrument, leaves the
-            identity unchecked. Mocked roles are never checked.
 
     Returns the (possibly proxied) driver.
-
-    Raises:
-        IdentityMismatch: The instrument reports an identity that differs from *expected*.
     """
-    if not record.mocked:
-        actual_info = get_instrument_info(driver)
-        if actual_info:
-            if expected:
-                verify_instrument_identity(role, actual_info, expected, record.resource_name)
-            record.info = actual_info
-
     check_calibration(role, record.calibration)
 
     if event_log is not None and session_id is not None and observer is not None:

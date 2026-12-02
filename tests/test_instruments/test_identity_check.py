@@ -36,6 +36,10 @@ class _Driver:
         self.manufacturer = manufacturer
         self.model = model
         self.serial = serial
+        self.disconnected = False
+
+    def disconnect(self) -> None:
+        self.disconnected = True
 
 
 @pytest.fixture
@@ -154,15 +158,41 @@ def test_nothing_declared_is_recorded_unchecked_without_a_warning(project, monke
     assert event.matches is True
 
 
-def test_a_driver_that_reports_nothing_is_not_an_error(project, monkeypatch):
+def test_a_declared_identity_the_driver_cannot_report_warns_and_is_unchecked(project, monkeypatch):
     _patched(monkeypatch, object())
     pool, record, log = _connect(None)
 
-    with warnings.catch_warnings():
-        warnings.simplefilter("error")
+    with pytest.warns(UserWarning, match="could not query instrument identity"):
         pool.connect("dmm", record)
 
-    assert _identity_events(log)[0].matches is True
+    (event,) = _identity_events(log)
+    assert event.expected == {}
+    assert event.actual == {}
+    assert "dmm" in pool.active
+
+
+def test_a_mismatch_records_what_the_instrument_reported(project, monkeypatch):
+    _patched(monkeypatch, _Driver(model="OTHER", serial="SNX"))
+    pool, record, log = _connect(None)
+
+    with pytest.raises(IdentityMismatch):
+        pool.connect("dmm", record)
+
+    (event,) = _identity_events(log)
+    assert event.actual["model"] == "OTHER"
+    assert event.actual["serial"] == "SNX"
+
+
+def test_a_mismatch_disconnects_the_driver_and_leaves_it_out_of_the_pool(project, monkeypatch):
+    driver = _Driver(model="OTHER")
+    _patched(monkeypatch, driver)
+    pool, record, _ = _connect(None)
+
+    with pytest.raises(IdentityMismatch):
+        pool.connect("dmm", record)
+
+    assert driver.disconnected is True
+    assert "dmm" not in pool.active
 
 
 def test_mocked_roles_are_not_checked_and_record_nothing(project):
