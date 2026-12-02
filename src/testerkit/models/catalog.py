@@ -10,10 +10,14 @@ independent of any particular project, driver, or station configuration.
     stations/bench_01.yaml             <- Project-local: role, driver, resource
 """
 
-from pydantic import BaseModel, Field
+from typing import Any
+
+from pydantic import BaseModel, Field, field_validator, model_validator
 from pydantic.json_schema import SkipJsonSchema
 
+from testerkit.config_errors import ConfigError
 from testerkit.models.capability import Attribute, ChannelTopology, InstrumentCapability
+from testerkit.models.enums import canonical_instrument_type
 
 __all__ = ["InstrumentDefinition"]
 
@@ -61,15 +65,34 @@ class InstrumentDefinition(BaseModel):
     model: str
     name: str | None = None  # Defaults to "{manufacturer} {model}" in loader
     description: str | None = None
-    type: str  # e.g. "dmm", "psu", "scope", "fgen", "smu", "eload"
+    type: str  # an InstrumentType name (advisory); a synonym is stored canonical
     base: str | None = None  # Variant inheritance: resolved at load time by store.py
-    scaffold: bool = False  # True = approximate entry, needs verification
+    # The manufacturer's datasheet (a path or URL), when the definition was checked against one.
+    datasheet: str | None = None
+    # The datasheet / hardware revision this definition describes.
+    revision: str | None = None
     driver: str | None = None  # e.g. "pymeasure.instruments.keithley.Keithley2400"
     interfaces: list[str] = Field(default_factory=list)
     form_factor: str | None = None
     channels: dict[str, ChannelTopology] = Field(default_factory=dict)
     attributes: dict[str, Attribute] = Field(default_factory=dict)
     capabilities: list[InstrumentCapability] = Field(default_factory=list)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _reject_scaffold(cls, data: Any) -> Any:
+        if isinstance(data, dict) and "scaffold" in data:
+            raise ConfigError(
+                field="scaffold",
+                problem="`scaffold` is no longer a key here",
+                fix="delete it; add `datasheet:` when the definition was checked against one",
+            )
+        return data
+
+    @field_validator("type")
+    @classmethod
+    def _canonical_type(cls, value: str) -> str:
+        return canonical_instrument_type(value)
 
     @property
     def channel_names(self) -> list[str]:

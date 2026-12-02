@@ -143,10 +143,9 @@ def station_init(station_id: str, name: str, location: str | None):
             if driver:
                 station_instruments[role]["driver"] = driver
 
-    from testerkit.store import normalize_and_check_instrument_types
+    from testerkit.store import check_instrument_types
 
-    _, type_warnings = normalize_and_check_instrument_types(station_instruments)
-    for w in type_warnings:
+    for w in check_instrument_types(station_instruments):
         click.echo(f"  Warning: {w}", err=True)
 
     definition = StationDefinition.model_validate(

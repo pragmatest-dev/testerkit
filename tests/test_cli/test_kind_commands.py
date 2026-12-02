@@ -31,8 +31,8 @@ def test_catalog_is_an_unknown_command():
     assert "No such command 'catalog'" in result.output
 
 
-def test_instrument_group_no_longer_lists_or_calibrates_assets():
-    for verb in ("list", "show", "cal"):
-        result = _invoke("instrument", verb, "--help")
-        assert result.exit_code == 2, verb
-        assert f"No such command '{verb}'" in result.output
+def test_instrument_group_no_longer_calibrates_assets():
+    result = _invoke("instrument", "cal", "--help")
+
+    assert result.exit_code == 2
+    assert "No such command 'cal'" in result.output

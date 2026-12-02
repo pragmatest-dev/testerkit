@@ -346,6 +346,31 @@ Generate a formatted datasheet from an instrument definition YAML file.
 | `-f`/`--format` | `{html, pdf}` | Output format (default: html)  *(default: `html`)* |
 | `-o`/`--output` | `path` | Output file path |
 
+#### `testerkit instrument list` {#cli-instrument-list}
+
+List instrument definitions.
+
+| Argument / option | Type | Description |
+|---|---|---|
+| `--json` | `flag` | Output as JSON |
+
+#### `testerkit instrument new` {#cli-instrument-new}
+
+Copy a shipped generic definition into instruments/ as a starting point.
+
+| Argument / option | Type | Description |
+|---|---|---|
+| `NAME` | `text` |  |
+| `--from` | `text` | Shipped template to copy (e.g. generic_dmm) |
+
+#### `testerkit instrument show` {#cli-instrument-show}
+
+Show a resolved instrument definition (its `base:` chain applied) as YAML.
+
+| Argument / option | Type | Description |
+|---|---|---|
+| `NAME` | `text` |  |
+
 ### `testerkit mcp` (group) {#cli-mcp}
 
 MCP server commands for AI-assisted workflows.

@@ -70,7 +70,7 @@ class TestLoadCatalogEntry:
         entry = load_catalog_entry(path)
 
         assert entry.id == "generic_oscilloscope"
-        assert entry.type == "scope"
+        assert entry.type == "oscilloscope"
 
         waveform_caps = [
             c for c in entry.capabilities if c.function == MeasurementFunction.WAVEFORM

@@ -322,7 +322,7 @@ Single instrument entry in a station file.
 
 | Field | Type | Default |
 |---|---|---|
-| `type` | `str` | *required* |
+| `type` | `str \| None` | `None` |
 | `driver` | `str \| None` | `None` |
 | `resource_name` | `str \| None` | `None` |
 | `definition` | `str \| None` | `None` |
@@ -790,7 +790,8 @@ Structured capability data for a specific instrument make/model.
 | `description` | `str \| None` | `None` |
 | `type` | `str` | *required* |
 | `base` | `str \| None` | `None` |
-| `scaffold` | `bool` | `False` |
+| `datasheet` | `str \| None` | `None` |
+| `revision` | `str \| None` | `None` |
 | `driver` | `str \| None` | `None` |
 | `interfaces` | `list[str]` | `[]` |
 | `form_factor` | `str \| None` | `None` |
@@ -1373,7 +1374,8 @@ Request body for saving an entity via the unified save endpoint.
 | `description` | `str \| None` | `None` |
 | `type` | `str` | *required* |
 | `base` | `str \| None` | `None` |
-| `scaffold` | `bool` | `False` |
+| `datasheet` | `str \| None` | `None` |
+| `revision` | `str \| None` | `None` |
 | `driver` | `str \| None` | `None` |
 | `interfaces` | `list[str]` | `[]` |
 | `form_factor` | `str \| None` | `None` |

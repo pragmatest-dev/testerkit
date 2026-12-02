@@ -83,7 +83,7 @@ FAKE_SCOPE = _make_entry(
     "tektronix_mso44",
     "Tektronix",
     "MSO44",
-    "scope",
+    "oscilloscope",
     [_make_cap("dc_voltage", "input", range_max=50, channels=["1", "2", "3", "4"])],
 )
 

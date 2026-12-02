@@ -13,6 +13,7 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 from pydantic.json_schema import SkipJsonSchema
 
 from testerkit.config_errors import ConfigError
+from testerkit.models.enums import canonical_instrument_type
 
 _ROLE_KEY_REPLACEMENTS = {
     "resource": "resource_name",
@@ -43,8 +44,9 @@ class StationInstrumentConfig(BaseModel):
 
     model_config = {"extra": "forbid"}
 
-    type: str
-    driver: str | None = None  # Optional for mock-only instruments
+    # Advisory instrument class; left out, it is filled from the role's definition at load.
+    type: str | None = None
+    driver: str | None = None  # Optional: a real role may take it from its definition
     resource_name: str | None = None
     definition: str | None = None
     serial_number: str | None = None
@@ -58,15 +60,23 @@ class StationInstrumentConfig(BaseModel):
         _reject_keys(data, _ROLE_KEY_REPLACEMENTS)
         return data
 
+    @field_validator("type")
+    @classmethod
+    def _canonical_type(cls, value: str | None) -> str | None:
+        return None if value is None else canonical_instrument_type(value)
+
     @model_validator(mode="after")
     def resource_required_for_real_hardware(self) -> Self:
-        """Validate that resource_name or driver is provided when not in mock mode."""
-        if not self.mock and self.resource_name is None and self.driver is None:
+        """Validate that something names the instrument when the role is not in mock mode."""
+        if not self.mock and not (
+            self.resource_name or self.driver or self.definition or self.serial_number
+        ):
             raise ValueError(
-                "Real-hardware instrument requires resource_name and/or driver. "
-                "Set one of:\n"
+                "Real-hardware instrument requires resource_name, driver, definition "
+                "or serial_number. Set one of:\n"
                 "  - resource_name: 'GPIB::1::INSTR' (PyVISA-discovered driver)\n"
                 "  - driver:   'pymeasure.instruments.keithley.Keithley2400'\n"
+                "  - definition: the instruments/ file that gives the driver\n"
                 "  - mock:     true  (simulated instrument; resource/driver optional)"
             )
         return self

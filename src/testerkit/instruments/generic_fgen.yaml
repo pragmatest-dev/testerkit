@@ -2,8 +2,7 @@ manufacturer: Generic
 model: Function Generator
 name: Generic Function Generator
 description: Arbitrary waveform and function generator for signal sourcing
-type: fgen
-scaffold: true
+type: function_generator
 channels:
   CH1:
     terminals:

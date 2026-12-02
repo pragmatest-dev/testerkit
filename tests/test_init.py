@@ -162,6 +162,13 @@ class TestInitProject:
         assert (project / "stations" / "starter.yaml").exists()
         assert (project / "tests" / "test_example.py").exists()
 
+    def test_starter_copies_the_generic_definitions_it_uses(self, tmp_path):
+        project = tmp_path / "proj"
+        project.mkdir()
+        init_project(project, git=False, starter=True, name="proj")
+        copied = sorted(p.name for p in (project / "instruments").iterdir())
+        assert copied == ["generic_dmm.yaml", "generic_psu.yaml"]
+
     def test_skip_if_exists(self, tmp_path):
         """Running init twice doesn't overwrite existing files."""
         project = tmp_path / "proj"

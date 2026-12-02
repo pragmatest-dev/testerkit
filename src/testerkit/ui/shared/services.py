@@ -55,7 +55,6 @@ from testerkit.store import (
     list_sequences,
     load_instrument_files,
     load_project_config,
-    normalize_and_check_instrument_types,
 )
 from testerkit.store import (
     list_fixtures as store_list_fixtures,
@@ -410,7 +409,6 @@ def create_station(
     """Create a new station file; the roles are validated first, so a bad role leaves no file."""
     station = None
     if instruments_data:
-        normalize_and_check_instrument_types(instruments_data)
         station = StationDefinition.model_validate(
             {
                 "id": station_id,
@@ -428,7 +426,6 @@ def create_station(
 
 def save_station(_station_id: str, station_data: dict, instruments_data: dict) -> None:
     """Save station configuration to YAML file."""
-    normalize_and_check_instrument_types(instruments_data)
     station_dict = {key: value for key, value in station_data.items() if value != ""} | {
         "instruments": instruments_data
     }

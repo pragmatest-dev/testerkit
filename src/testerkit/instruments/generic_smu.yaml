@@ -3,7 +3,6 @@ model: SMU
 name: Generic Source Measure Unit
 description: Single-channel SMU for precision voltage/current sourcing and measurement
 type: smu
-scaffold: true
 channels:
   '1':
     terminals:

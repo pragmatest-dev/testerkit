@@ -3,7 +3,6 @@ model: DMM
 name: Generic Digital Multimeter
 description: General-purpose DMM for DC/AC voltage, current, and resistance measurement
 type: dmm
-scaffold: true
 channels:
   '1':
     terminals:
