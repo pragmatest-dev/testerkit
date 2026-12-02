@@ -269,7 +269,7 @@ instruments:
     # assets/dmm.yaml (id: dmm) is joined here automatically
 ```
 
-`definition:` on the station instrument entry points at the catalog entry the capability matcher reads — see [catalog schema](../../reference/catalog/schema.md). The matcher reads only the station file's `definition:`. A `catalog_ref:` in the asset file is used only when the station entry has no `definition:`, to find the instrument's driver class and the run's instrument record; the matcher ignores it.
+`definition:` on the station instrument entry points at the catalog entry the capability matcher reads — see [catalog schema](../../reference/instruments/schema.md). The matcher reads only the station file's `definition:`. A `catalog_ref:` in the asset file is used only when the station entry has no `definition:`, to find the instrument's driver class and the run's instrument record; the matcher ignores it.
 
 ## Next Steps
 

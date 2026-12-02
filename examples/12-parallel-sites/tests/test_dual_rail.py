@@ -10,7 +10,7 @@ the resolved site — see ``pytest_plugin/__init__.py::fixture_config``),
 so the same test body below runs unmodified on both sites even though
 ``left`` and ``right`` wire to different ``dmm`` / ``psu`` channels.
 
-Same measure/verify style as examples/06-station-catalog: iterate
+Same measure/verify style as examples/06-station-instruments: iterate
 ``context.connections`` (this site's wiring) and call the shared
 station instruments (``psu``, ``dmm``) exactly as a single-UUT test
 would — the site-specific channel routing lives in the fixture YAML,

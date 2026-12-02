@@ -69,7 +69,7 @@ Common edits at this gate:
 
 ### Phase 2 — Save part spec
 
-Claude saves the spec to `parts/<id>.yaml`. The spec uses the same [Capability schema](../../reference/catalog/schema.md) as catalog entries. TesterKit validates the YAML against the catalog schema as it saves; you'll see Claude correct shape errors in-flight if it tries to save something invalid.
+Claude saves the spec to `parts/<id>.yaml`. The spec uses the same [Capability schema](../../reference/instruments/schema.md) as catalog entries. TesterKit validates the YAML against the catalog schema as it saves; you'll see Claude correct shape errors in-flight if it tries to save something invalid.
 
 Approval gate: review the saved YAML. Edit directly if you want — the agent re-reads on the next step.
 
@@ -166,5 +166,5 @@ Three ways to use this flow short of the full pipeline:
 - [Concepts: why AI integration](../../concepts/overview/ai-integration.md) — motivation
 - [Reference: skills](../../reference/overview/skills.md) — full inventory of workflows, agents, MCP tools
 - [How-to: MCP integration](../overview/mcp-integration.md) — per-client setup detail
-- [Reference: catalog schema](../../reference/catalog/schema.md) — the shape part spec and catalog entries share
+- [Reference: catalog schema](../../reference/instruments/schema.md) — the shape part spec and catalog entries share
 - [Tutorial step 3: pytest-native tests](../../tutorial/03-fixtures.md) — what the generated test code looks like in context

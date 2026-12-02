@@ -401,6 +401,6 @@ signals:
 **Related quadrants:**
 
 - [Concepts](../../concepts/index.md) — concepts entry point for this category
-- [How-to → Catalog](../../how-to/catalog/index.md) — how-to entry point for this category
+- [How-to → Catalog](../../how-to/instruments/index.md) — how-to entry point for this category
 - [Integration](../../integration/index.md) — integration entry point for this category
 - [Tutorial](../../tutorial/index.md) — tutorial entry point for this category

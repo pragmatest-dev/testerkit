@@ -271,7 +271,7 @@ concepts:
       entries. Tier 1 of (catalog → asset → record).
     model: testerkit.models.catalog.InstrumentDefinition
     authored_at: instruments/**/*.yaml
-    docs: docs/reference/catalog/schema.md
+    docs: docs/reference/instruments/schema.md
     relationships:
       - { kind: offers,  target: channel_topology }
       - { kind: offers,  target: attribute }

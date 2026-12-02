@@ -27,7 +27,7 @@ If your instrument speaks SCPI over VISA, [start with `VisaInstrument`](#scpi-in
 
 `Mock` is top-level (`from testerkit import Mock`). `Mock(MyDMM, ...)` returns a stand-in that passes `isinstance(x, MyDMM)`, no-ops `connect()`/`disconnect()`, and returns only the values you configure.
 
-Capabilities (what the matcher pairs against parts) live in the catalog YAML you point `definition:` at, not in your driver class — see [catalog schema](../../reference/catalog/schema.md).
+Capabilities (what the matcher pairs against parts) live in the catalog YAML you point `definition:` at, not in your driver class — see [catalog schema](../../reference/instruments/schema.md).
 
 ---
 
@@ -376,7 +376,7 @@ instruments:
 
 Now `def test_voltage(dmm, verify): ...` resolves `dmm` to a connected `MyDMM` instance.
 
-For [station configuration](configuring-stations.md) details (other `driver:` examples, multi-channel routing, the `definition:` link) see the how-to. For the `definition:` target schema see [catalog schema](../../reference/catalog/schema.md).
+For [station configuration](configuring-stations.md) details (other `driver:` examples, multi-channel routing, the `definition:` link) see the how-to. For the `definition:` target schema see [catalog schema](../../reference/instruments/schema.md).
 
 ### conftest.py (bringup tier — no station YAML yet)
 
@@ -475,8 +475,8 @@ pytest -m "not hardware"            # only simulation tests (CI default)
 
 ## See also
 
-- [Catalog schema](../../reference/catalog/schema.md) — what an `instruments/<vendor>/<model>.yaml` definition declares (the matcher's contract)
-- [Catalog cookbook](../../reference/catalog/cookbook.md) — worked recipes for common datasheet shapes
+- [Catalog schema](../../reference/instruments/schema.md) — what an `instruments/<vendor>/<model>.yaml` definition declares (the matcher's contract)
+- [Catalog cookbook](../../reference/instruments/cookbook.md) — worked recipes for common datasheet shapes
 - [Capabilities](../../concepts/configuration/capabilities.md) — capability model + matching algorithm
 - [Configuring stations](configuring-stations.md) — the `driver:` field and the rest of the station YAML
 - [Mock mode](mock-mode.md) — `--mock-instruments`, `mock_config:`, the three mock pipelines

@@ -62,7 +62,7 @@ Use these enum values — they are the ONLY valid values for channel fields:
 
 **GroundTopology:** {{ENUM_GROUNDS}}
 
-Read `docs/reference/catalog/schema.md` for attribute format (scalar `value` or low/high `range`).
+Read `docs/reference/instruments/schema.md` for attribute format (scalar `value` or low/high `range`).
 
 ### Step 3: Write the scaffold YAML
 

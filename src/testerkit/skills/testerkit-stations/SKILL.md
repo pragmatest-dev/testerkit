@@ -33,7 +33,7 @@ instruments:
     type: psu
     driver: drivers.PSU                          # dotted path: module.Class
     resource_name: TCPIP::192.168.1.101::INSTR   # PyVISA resource string
-    definition: generic_psu                      # optional — see §5
+    definition: generic_psu                      # optional — see §5; first copy it: testerkit instrument new --from generic_psu
     mock_config:
       set_voltage: 5.0
       measure_current: 0.042
@@ -41,7 +41,7 @@ instruments:
     type: dmm
     driver: drivers.DMM
     resource_name: TCPIP::192.168.1.102::INSTR
-    definition: generic_dmm
+    definition: generic_dmm                      # first copy it: testerkit instrument new --from generic_dmm
     serial_number: MY12345678                    # optional — the unit meant for this role
     mock_config:
       measure_dc_voltage: 3.31

@@ -1,4 +1,4 @@
-"""Example driver classes (DMM, PSU) — see examples/06-station-catalog for
+"""Example driver classes (DMM, PSU) — see examples/06-station-instruments for
 the full docstring on why TesterKit doesn't ship instrument drivers.
 
 Same minimal placeholder classes as stage 6, copied here so this example

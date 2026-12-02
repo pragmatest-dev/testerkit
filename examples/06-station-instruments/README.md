@@ -27,7 +27,7 @@ limits from stage 5 still apply.
 ## Run it
 
 ```bash
-cd examples/06-station-catalog
+cd examples/06-station-instruments
 TESTERKIT_AUTO_CONFIRM=1 uv run pytest -v
 ```
 

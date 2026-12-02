@@ -198,7 +198,7 @@ members = [
     "examples/03-inline-limits",
     "examples/04-sequence",
     "examples/05-part-spec",
-    "examples/06-station-catalog",
+    "examples/06-station-instruments",
     "examples/07-profiles",
     "examples/08-waveform-evidence",
     "examples/09-instrument-streaming",
@@ -213,7 +213,7 @@ testerkit-example-02-verify = { workspace = true }
 testerkit-example-03-inline-limits = { workspace = true }
 testerkit-example-04-sequence = { workspace = true }
 testerkit-example-05-part-spec = { workspace = true }
-testerkit-example-06-station-catalog = { workspace = true }
+testerkit-example-06-station-instruments = { workspace = true }
 testerkit-example-07-profiles = { workspace = true }
 testerkit-example-08-waveform-evidence = { workspace = true }
 testerkit-example-09-instrument-streaming = { workspace = true }

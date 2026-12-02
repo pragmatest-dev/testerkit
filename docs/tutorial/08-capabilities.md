@@ -56,7 +56,7 @@ characteristics:
     unit: V
 ```
 
-**Station provides capabilities** (excerpt — `instruments:` only; the station file also needs `name:`, and each instrument also needs one of `mock: true`, `resource_name:` or `driver:` besides `type:` and `definition:`). `definition` points at an instrument definition — `instruments/*.yaml` — that declares this instrument model's full capability shape. See [reference/catalog-schema](../reference/catalog/schema.md).
+**Station provides capabilities** (excerpt — `instruments:` only; the station file also needs `name:`, and each instrument also needs one of `mock: true`, `resource_name:` or `driver:` besides `type:` and `definition:`). `definition` points at an instrument definition — `instruments/*.yaml` — that declares this instrument model's full capability shape. See [reference/instruments-schema](../reference/instruments/schema.md).
 ```yaml
 # stations/bench_1.yaml (excerpt)
 instruments:

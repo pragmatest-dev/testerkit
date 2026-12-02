@@ -72,7 +72,7 @@ flowchart LR
 
 ## Entity Relationships
 
-The platform's data model covers three concerns: **what you're testing** (parts and their specs), **how you test it** (stations, fixtures, capabilities), and **what gets executed and recorded** (sequences and runs). Each diagram below covers one concern. For the full per-model schema with every field, see [reference/models](../../reference/data/models.md) and [reference/catalog-schema](../../reference/catalog/schema.md). Click any diagram to expand.
+The platform's data model covers three concerns: **what you're testing** (parts and their specs), **how you test it** (stations, fixtures, capabilities), and **what gets executed and recorded** (sequences and runs). Each diagram below covers one concern. For the full per-model schema with every field, see [reference/models](../../reference/data/models.md) and [reference/instruments-schema](../../reference/instruments/schema.md). Click any diagram to expand.
 
 ### 1. Parts & Specs
 
