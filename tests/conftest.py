@@ -24,6 +24,8 @@ import os
 import signal
 import sys
 import tempfile
+import threading
+import time
 from collections.abc import Callable, Iterator
 from contextvars import Token
 from pathlib import Path
@@ -71,10 +73,13 @@ def pytest_configure(config: pytest.Config) -> None:
 
 _SESSION_LOCK_KEY: pytest.StashKey[int] = pytest.StashKey()
 
-# Memory guard. One test once grew a worker past 8 GB and hung WSL. After every test the
-# process checks its own resident memory; past the limit it stops the whole session and names
-# the test, so a leak fails loudly instead of taking the machine down.
+# Memory guard. Some test grows a worker to ~10 GB WHILE it runs (then frees most of it), which
+# hung WSL. A daemon thread in every test process samples its own resident memory twice a
+# second; past the limit it logs the test that is running at that moment and ends the process
+# at once, so a runaway fails loudly with a name instead of taking the machine down.
 _RSS_LIMIT_GB = float(os.environ.get("TESTERKIT_TEST_RSS_LIMIT_GB", "3"))
+_MEMORY_GUARD_LOG = Path(tempfile.gettempdir()) / "testerkit-memory-guard.log"
+_current_test = {"nodeid": "(collection / session setup)"}
 
 
 def _rss_gb() -> float:
@@ -85,19 +90,29 @@ def _rss_gb() -> float:
     return 0.0
 
 
-@pytest.hookimpl(trylast=True)
-def pytest_runtest_teardown(item: pytest.Item, nextitem: pytest.Item | None) -> None:
-    rss = _rss_gb()
-    if rss > _RSS_LIMIT_GB:
-        message = (
-            f"memory guard: this test process reached {rss:.1f} GB after {item.nodeid} "
-            f"(limit {_RSS_LIMIT_GB} GB) — a test or fixture is leaking memory"
-        )
-        # xdist hides a worker's exit message; the log keeps the test's name.
-        with open(Path(tempfile.gettempdir()) / "testerkit-memory-guard.log", "a") as log:
-            log.write(message + "\n")
-        print(message, file=sys.stderr, flush=True)
-        pytest.exit(message, returncode=3)
+def _memory_watch() -> None:
+    while True:
+        rss = _rss_gb()
+        if rss > _RSS_LIMIT_GB:
+            message = (
+                f"memory guard: test process {os.getpid()} reached {rss:.1f} GB while running "
+                f"{_current_test['nodeid']} (limit {_RSS_LIMIT_GB} GB) — a test or fixture "
+                "is using runaway memory"
+            )
+            with open(_MEMORY_GUARD_LOG, "a") as log:
+                log.write(message + "\n")
+            print(message, file=sys.stderr, flush=True)
+            os._exit(3)
+        time.sleep(0.5)
+
+
+def pytest_sessionstart(session: pytest.Session) -> None:
+    threading.Thread(target=_memory_watch, name="testerkit-memory-guard", daemon=True).start()
+
+
+@pytest.hookimpl(tryfirst=True)
+def pytest_runtest_setup(item: pytest.Item) -> None:
+    _current_test["nodeid"] = item.nodeid
 
 
 def _project_data_dir() -> Path:

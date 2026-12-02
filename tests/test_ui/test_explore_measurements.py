@@ -904,6 +904,26 @@ def _chart_options(user: User) -> list[dict]:
     return [e.options for e in user.find(kind=ui.echart).elements]
 
 
+async def _chart_where(user: User, check, timeout: float = 15.0) -> dict:
+    """The first drawn chart that passes ``check``, waiting for the page to redraw.
+
+    A fixed sleep raced the render when the suite was busy; this waits for the chart itself.
+    """
+    deadline = asyncio.get_running_loop().time() + timeout
+    seen: list[dict] = []
+    while True:
+        try:
+            seen = [o for o in _chart_options(user) if o.get("series")]
+        except AssertionError:
+            seen = []
+        for option in seen:
+            if check(option):
+                return option
+        if asyncio.get_running_loop().time() > deadline:
+            raise AssertionError(f"no chart passed the check within {timeout}s; drawn: {seen}")
+        await asyncio.sleep(0.1)
+
+
 async def test_page_draws_cells_and_a_numerically_sortable_table(
     explore_user: User, explore_part: str
 ) -> None:
@@ -925,14 +945,12 @@ async def test_trend_colours_pass_and_fail_and_keeps_to_the_outcome_filter(
 ) -> None:
     trend = {"preset": "trend", "where": "vin=5.0&where=load=1.0"}
     await explore_user.open(_explore_url(explore_part, **trend))
-    await _settled(explore_user)
-    option = next(o for o in _chart_options(explore_user) if o["series"])
-    assert set(option["legend"]["data"]) == {"passed", "failed"}  # pass/fail colouring by default
+    # pass/fail colouring by default
+    await _chart_where(explore_user, lambda o: set(o["legend"]["data"]) == {"passed", "failed"})
     await explore_user.open(_explore_url(explore_part, outcome="failed", **trend))
-    await _settled(explore_user)
-    option = next(o for o in _chart_options(explore_user) if o["series"])
+    option = await _chart_where(explore_user, lambda o: set(o["legend"]["data"]) == {"failed"})
     items = [i for s in option["series"] for i in s["data"]]
-    assert len(items) == 1 and set(option["legend"]["data"]) == {"failed"}
+    assert len(items) == 1
 
 
 async def test_picker_is_narrowed_by_the_part_on_first_load(
