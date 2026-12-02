@@ -19,8 +19,11 @@ storage; one canonical-singleton per project across outer + inner
 pytest = no per-test daemon spawning.
 """
 
+import fcntl
 import os
 import signal
+import sys
+import tempfile
 from collections.abc import Callable, Iterator
 from contextvars import Token
 from pathlib import Path
@@ -34,6 +37,37 @@ os.environ.setdefault("TESTERKIT_AUTO_CONFIRM", "confirm")
 # Off AWS, the S3 client probes the EC2 instance-metadata endpoint for credentials and waits
 # for its timeouts (~14 s per S3 backend construction, measured). Tests never use it.
 os.environ.setdefault("AWS_EC2_METADATA_DISABLED", "true")
+
+# One test session per machine. Several worktrees / agents / commit hooks running the suite at
+# once (each spawning daemons and xdist workers) overloaded WSL until it hung. The controlling
+# pytest process takes an exclusive OS lock for its whole session; a second session waits.
+# xdist workers skip it (their controller holds it); pytester inner sessions never load this
+# conftest. The lock is released when the process exits, however it exits.
+_SESSION_LOCK_PATH = Path(
+    os.environ.get(
+        "TESTERKIT_TEST_SESSION_LOCK",
+        str(Path(tempfile.gettempdir()) / "testerkit-test-session.lock"),
+    )
+)
+
+
+def pytest_configure(config: pytest.Config) -> None:
+    if hasattr(config, "workerinput"):
+        return
+    fd = os.open(_SESSION_LOCK_PATH, os.O_CREAT | os.O_RDWR, 0o666)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        print(
+            f"testerkit tests: another test session holds {_SESSION_LOCK_PATH}; waiting…",
+            file=sys.stderr,
+            flush=True,
+        )
+        fcntl.flock(fd, fcntl.LOCK_EX)
+    config.stash[_SESSION_LOCK_KEY] = fd
+
+
+_SESSION_LOCK_KEY: pytest.StashKey[int] = pytest.StashKey()
 
 
 def _project_data_dir() -> Path:
