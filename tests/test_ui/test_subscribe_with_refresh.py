@@ -25,6 +25,7 @@ class _FakeEventStore:
     def __init__(self) -> None:
         self._subs: list[tuple[str | None, Callable[[dict], None]]] = []
         self.replays: list[str] = []
+        self.run_ids: list[Any] = []
 
     def on_event(
         self,
@@ -37,8 +38,9 @@ class _FakeEventStore:
         since: Any = None,
         replay: str = "matching",
     ) -> Callable[[], None]:
-        _ = role, session_id, run_id, since
+        _ = role, session_id, since
         self.replays.append(replay)
+        self.run_ids.append(run_id)
         entry = (event_type, callback)
         self._subs.append(entry)
 
@@ -106,7 +108,18 @@ class TestSubscribeWithRefresh:
         unsub()
         default = subscribe_with_refresh(store, ["run.ended"], lambda: None)
         default()
-        assert store.replays == ["none", "matching"]
+        assert store.replays == ["none", "none"]  # default never replays history
+
+    async def test_run_scope_reaches_the_store(self):
+        """A page about one run scopes its subscription to that run."""
+        from uuid import uuid4
+
+        from testerkit.ui.shared.components import subscribe_with_refresh
+
+        store = _FakeEventStore()
+        rid = uuid4()
+        subscribe_with_refresh(store, ["run.ended"], lambda: None, run_id=rid)()
+        assert store.run_ids == [rid]
 
     async def test_only_subscribed_event_types_fire_refresh(self):
         """Events the page didn't ask for don't trigger refresh."""

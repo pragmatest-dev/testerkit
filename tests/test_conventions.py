@@ -402,3 +402,36 @@ def test_shared_folder_tests_do_not_glob_run_files():
     if offenders:
         msg = "\n".join(f"  {p}:{n}  {line}" for p, n, line in offenders)
         pytest.fail("Look the run file up in the index, do not glob the folder:\n" + msg)
+
+
+_SUBSCRIPTION_BOUNDS = {"replay", "event_type", "role", "session_id", "run_id", "since"}
+
+
+def test_ui_event_subscriptions_are_bounded():
+    """Every UI event subscription filters or skips replay.
+
+    ``on_event`` / ``ui_subscribe`` default to ``replay="matching"``: with no
+    filter that replays the whole events table into the UI process. A UI call
+    must pass ``replay=`` or at least one filter (event_type, role, session_id,
+    run_id, since).
+    """
+    import ast
+
+    offenders: list[str] = []
+    for path in sorted((_REPO_ROOT / "src" / "testerkit" / "ui").rglob("*.py")):
+        tree = ast.parse(path.read_text())
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.Call):
+                continue
+            fn = node.func
+            name = fn.attr if isinstance(fn, ast.Attribute) else getattr(fn, "id", "")
+            if name not in {"ui_subscribe", "on_event"}:
+                continue
+            kwargs = {k.arg for k in node.keywords if k.arg}
+            has_splat = any(k.arg is None for k in node.keywords)
+            if not (kwargs & _SUBSCRIPTION_BOUNDS) and not has_splat:
+                offenders.append(f"{path.relative_to(_REPO_ROOT)}:{node.lineno}  {name}(...)")
+    if offenders:
+        pytest.fail(
+            "UI event subscriptions must pass replay= or a filter:\n  " + "\n  ".join(offenders)
+        )

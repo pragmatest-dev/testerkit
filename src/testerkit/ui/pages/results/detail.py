@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 from typing import Any
+from uuid import UUID
 
 from nicegui import run, ui
 
@@ -373,6 +374,7 @@ async def result_detail_page(run_id: str, tab: str = "", show: str = ""):
                     _LIVE_EVENT_TYPES,
                     _live_refresh,
                     debounce_seconds=0.5,
+                    run_id=UUID(run_obj.test_run_id),
                 )
                 unsubscribe_ref.append(unsub)
             except (OSError, RuntimeError) as exc:

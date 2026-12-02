@@ -55,17 +55,19 @@ async def live_page(run_id: str):
             streams_tab = ui.tab("Streams")
             output_tab = ui.tab("Output")
 
+        # Parse the URL run_id once; the Events, Channels and Streams tabs all
+        # scope their subscriptions to this run so operators on /live/{run_id}
+        # only see (and load) this run's activity.
+        try:
+            run_uuid: UUID | None = UUID(run_id)
+        except ValueError:
+            run_uuid = None
+
         with ui.tab_panels(tabs, value=events_tab).classes("w-full"):
             with ui.tab_panel(events_tab):
-                _timeline_container, unsub_timeline = create_event_timeline(event_store)
-
-            # Parse the URL run_id once; both Channels and Streams scope
-            # their subscriptions to this run so operators on
-            # /live/{run_id} only see this run's activity.
-            try:
-                run_uuid: UUID | None = UUID(run_id)
-            except ValueError:
-                run_uuid = None
+                _timeline_container, unsub_timeline = create_event_timeline(
+                    event_store, run_id=run_uuid
+                )
 
             with ui.tab_panel(channels_tab):
                 _channels_container, unsub_channels = create_channel_values_panel(

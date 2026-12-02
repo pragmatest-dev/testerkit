@@ -22,6 +22,8 @@ from testerkit.models.config_problem import ConfigProblem
 from testerkit.store import detect_file_type
 
 if TYPE_CHECKING:
+    from uuid import UUID
+
     from testerkit.connect import StationConnection
 
 
@@ -1043,7 +1045,8 @@ def subscribe_with_refresh(
     refresh: Callable[[], Any],
     *,
     debounce_seconds: float = 0.25,
-    replay: str = "matching",
+    replay: str = "none",
+    run_id: UUID | None = None,
 ) -> Callable[[], None]:
     """Subscribe to ``event_types`` and debounce-call ``refresh`` on each.
 
@@ -1066,9 +1069,10 @@ def subscribe_with_refresh(
             calls. Default 0.25s — fast enough to feel live, slow
             enough that a 50-event burst lands as one refresh.
         replay: The store's catch-up strategy on subscribe. The default
-            replays every past matching event, so ``refresh`` runs once
-            per burst of history; a page that has just drawn itself passes
-            ``"none"`` to hear only new events.
+            ``"none"`` hears only new events (a page that has just drawn
+            itself has no use for history); ``"matching"`` replays every
+            past matching event, which is unbounded on a long-lived store.
+        run_id: Scope the subscription to one run's events.
 
     Returns:
         Unsubscribe callable. The page should call it on disconnect
@@ -1133,7 +1137,11 @@ def subscribe_with_refresh(
 
     unsubs: list[Callable[[], None]] = []
     for event_type in event_types:
-        unsubs.append(ui_subscribe(event_store, _on_event, event_type=event_type, replay=replay))
+        unsubs.append(
+            ui_subscribe(
+                event_store, _on_event, event_type=event_type, run_id=run_id, replay=replay
+            )
+        )
 
     def _cleanup() -> None:
         for unsub in unsubs:
@@ -1965,10 +1973,21 @@ class InstrumentToggle:
 
         # Subscribe to cross-process instrument events
         if station.event_store is not None:
-            self._unsub = ui_subscribe(
+            # This role's events (filtered), plus session ends (future only —
+            # a replay of every past session.ended is unbounded).
+            unsub_role = ui_subscribe(station.event_store, self._on_instrument_event, role=role)
+            unsub_ended = ui_subscribe(
                 station.event_store,
                 self._on_instrument_event,
+                event_type="session.ended",
+                replay="none",
             )
+
+            def _unsub_both() -> None:
+                unsub_role()
+                unsub_ended()
+
+            self._unsub = _unsub_both
         else:
             self._unsub = None
 

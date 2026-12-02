@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable
+from uuid import UUID
 
 from nicegui import ui
 
@@ -129,8 +130,12 @@ def _relative_time(evt: dict, t0: str | None) -> str:
 
 def create_event_timeline(
     store: EventStore,
+    run_id: UUID | None = None,
 ) -> tuple[ui.column, Callable[[], None]]:
     """Create a live-updating event timeline via EventStore subscription.
+
+    Scoped to ``run_id``: replays only that run's events. With no run (an
+    unparseable id) it shows new events only, never the whole history.
 
     Returns (container, unsubscribe) so the caller can stop updates.
     """
@@ -218,5 +223,7 @@ def create_event_timeline(
             _render_event_row(evt, cat)
             scroll_area.scroll_to(percent=1.0)
 
-    unsubscribe = ui_subscribe(store, _on_event)
+    unsubscribe = ui_subscribe(
+        store, _on_event, run_id=run_id, replay="matching" if run_id is not None else "none"
+    )
     return container, unsubscribe
