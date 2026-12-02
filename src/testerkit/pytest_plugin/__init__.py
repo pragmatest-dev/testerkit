@@ -387,7 +387,11 @@ def part(request) -> PartDefinition | None:
         :class:`PartDefinition`, or ``None`` if no part YAML is loaded.
     """
     choice = select_part(request.config)
-    ctx = PartContext.from_file(choice[0]) if choice else None
+    ctx = (
+        PartContext.from_file(choice[0], request.getfixturevalue("fixture_config"))
+        if choice
+        else None
+    )
 
     # The PartContext stays the internal derivation engine (limit resolution
     # reaches it via the active-part-context ContextVar); the fixture exposes
@@ -459,18 +463,17 @@ def fixture_config(request) -> FixtureDefinition | None:
 
     fc = load_fixture(Path(config_path))
 
-    if fc.is_multi_site and fc.sites:
+    if fc.sites:
         from testerkit.execution._state import get_current_site_index
 
         site_index = get_current_site_index()
         if site_index < len(fc.sites):
-            site = fc.sites[site_index]
             # Return a flat fixture config with just this site's connections
             fc = fc.model_copy(
                 update={
-                    "connections": site.connections,
+                    "connections": fc.site_connections(site_index),
                     "sites": [],
-                    "uut_resource_name": site.uut_resource_name,
+                    "uut_resource_name": fc.site_uut_resource_name(site_index),
                 }
             )
 

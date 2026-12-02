@@ -174,44 +174,6 @@ def _per_char_pins(characteristics: Sequence[str], spec_ctx: Any) -> dict[str, l
     return out
 
 
-def _pick_connection_for_pin(
-    pin_id: str,
-    target_function: Any,
-    pin_net: str | None,
-    fixture_cfg: FixtureDefinition,
-) -> FixtureConnection | None:
-    """Pick the fixture connection that routes ``(pin, function)``.
-
-    Match priority, highest first:
-
-    1. **Exact**: char's ``function`` and conn's ``function`` are both set
-       and equal — the strongest match.
-    2. **Pin-only**: at least one side has no ``function``. Either the
-       char doesn't declare what function it needs (backward-compatible
-       with pre-function fixtures) or the conn is generic
-       (function-unset). The first such conn for the pin wins.
-
-    Connections where both sides set ``function`` but the values differ
-    are skipped — a wired-up DC connection isn't valid for an AC char.
-    Match by ``uut_pin`` first; falls back to net match when
-    ``uut_pin`` is unset on the connection.
-    """
-    exact_match: FixtureConnection | None = None
-    pin_only_match: FixtureConnection | None = None
-    for conn in fixture_cfg.connections.values():
-        pin_hit = conn.uut_pin == pin_id or (pin_net is not None and conn.net == pin_net)
-        if not pin_hit:
-            continue
-        if target_function is not None and conn.function == target_function:
-            exact_match = exact_match or conn
-        elif target_function is None or conn.function is None:
-            # At least one side is None — pin-only fallback.
-            pin_only_match = pin_only_match or conn
-        # else: both sides set but different — skip (e.g. char wants
-        # ac_voltage but this conn is dc_voltage-only).
-    return exact_match or pin_only_match
-
-
 def _resolve_chars_to_connections(
     characteristics: Sequence[str],
     spec_ctx: Any,
@@ -231,7 +193,7 @@ def _resolve_chars_to_connections(
     will return an empty subset for the loser. To avoid this, declare
     distinct ``function:`` values on the chars and the matching
     connections (the per-function tie-break in
-    :func:`_pick_connection_for_pin`), or put the chars on different
+    :meth:`FixtureDefinition.connection_for_pin`), or put the chars on different
     pins.
     """
     matched: list[FixtureConnection] = []
@@ -244,7 +206,7 @@ def _resolve_chars_to_connections(
         for pin_id in char.resolved_pins:
             pin = spec_ctx.part.pins.get(pin_id)
             net = pin.net if pin else None
-            conn = _pick_connection_for_pin(pin_id, char.function, net, fixture_cfg)
+            conn = fixture_cfg.connection_for_pin(pin_id, char.function, net)
             if conn is None or conn.name in seen_names:
                 continue
             matched.append(conn)

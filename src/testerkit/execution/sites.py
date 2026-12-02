@@ -60,8 +60,8 @@ def resolve_fixture_sites(
             _build_resolved_site(
                 site_index,
                 site.name,
-                site.connections,
-                uut_resource_name=site.uut_resource_name,
+                fixture_config.site_connections(site_index),
+                uut_resource_name=fixture_config.site_uut_resource_name(site_index),
             )
             for site_index, site in enumerate(fixture_config.sites)
         ]

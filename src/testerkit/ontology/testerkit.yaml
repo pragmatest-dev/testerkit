@@ -324,6 +324,15 @@ concepts:
     relationships:
       - { kind: wires,  target: fixture_connection }
 
+  - id: fixture_connection_override
+    category: primitive
+    summary: >
+      The fields one site states for a connection the fixture already wires;
+      every field it leaves out is the shared connection's.
+    model: testerkit.models.test_config.FixtureConnectionOverride
+    relationships:
+      - { kind: routed_through,  target: switch_route }
+
   - id: switch_route
     category: primitive
     summary: >

@@ -150,6 +150,29 @@ def test_connections_marker_iterates_and_stamps_pin(pytester: pytest.Pytester) -
     result.assert_outcomes(passed=1)
 
 
+def test_part_context_carries_the_selected_fixture(pytester: pytest.Pytester) -> None:
+    """The name-match path knows the wiring: ``get_pin_info`` fills the connection and channel."""
+    pytester.makeini(_INI)
+    _write_part(pytester)
+    _write_fixture(pytester)
+    pytester.makepyfile(
+        test_seq=textwrap.dedent(
+            """
+            from testerkit.execution._state import get_active_part_context
+
+            def test_wiring(part):
+                info = get_active_part_context().get_pin_info("rail_3v3")
+                assert info["fixture_connection"] == "vout_measure"
+                assert info["instrument_channel"] == "2"
+            """
+        )
+    )
+
+    result = pytester.runpytest("--fixture=mini")
+
+    result.assert_outcomes(passed=1)
+
+
 def test_characteristic_spec_derives_tolerance_limit(pytester: pytest.Pytester) -> None:
     """Test-level ``characteristic`` + per-label ``tolerance_pct`` → derived limit."""
     pytester.makeini(_INI)

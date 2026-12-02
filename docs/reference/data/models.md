@@ -539,6 +539,21 @@ A named connection on a test fixture.
 | `function` | `MeasurementFunction \| None` | `None` |
 | `route` | `SwitchRoute \| None` | `None` |
 
+#### `FixtureConnectionOverride` {#model-fixtureconnectionoverride}
+
+The fields a site states for a connection the fixture already wires (Y122).
+
+| Field | Type | Default |
+|---|---|---|
+| `instrument_role` | `str \| None` | `None` |
+| `instrument_channel` | `str \| None` | `None` |
+| `instrument_terminal` | `str \| None` | `None` |
+| `description` | `str \| None` | `None` |
+| `uut_pin` | `str \| None` | `None` |
+| `net` | `str \| None` | `None` |
+| `function` | `MeasurementFunction \| None` | `None` |
+| `route` | `SwitchRoute \| None` | `None` |
+
 #### `FixtureSite` {#model-fixturesite}
 
 A UUT site within a multi-UUT fixture.
@@ -546,7 +561,7 @@ A UUT site within a multi-UUT fixture.
 | Field | Type | Default |
 |---|---|---|
 | `name` | `str \| None` | `None` |
-| `connections` | `dict[str, FixtureConnection]` | `{}` |
+| `connections` | `dict[str, FixtureConnection \| FixtureConnectionOverride]` | `{}` |
 | `uut_resource_name` | `str \| None` | `None` |
 | `description` | `str \| None` | `None` |
 
