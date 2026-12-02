@@ -1,5 +1,5 @@
 ---
-name: catalog-scaffold
+name: instrument-quick-entry
 description: Quickly create an instrument definition from Claude's knowledge of common instruments. No datasheet needed for well-known models.
 ---
 

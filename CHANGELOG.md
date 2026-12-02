@@ -12,6 +12,37 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Changed
 
+- Instrument definitions (phase L5). Breaking changes:
+  - Definitions are looked up only in the project's `instruments/` folder. The six shipped
+    `generic_*` definitions are templates, not a lookup root and not a `base:` target: copy one
+    with `testerkit instrument new [NAME] --from generic_dmm` (the copy leaves `model` empty).
+    `testerkit init` copies the two its starter uses. Examples 06 and 07 carry copies; example
+    `06-station-catalog` is now `06-station-instruments`, and `docs/reference/catalog` and
+    `docs/how-to/catalog` are `instruments`.
+  - A definition's `base:` follows the one merge rule stations use: channels and attributes merge
+    by name, capabilities replace whole, and every unstated key (`model`, `driver`, `datasheet`,
+    `revision`, `interfaces`) is inherited.
+  - A `scaffold:` key is a load error; `datasheet:` and `revision:` are optional keys. A type
+    synonym (`scope`) loads as its canonical name with a warning.
+  - A role's `type` may be left out when its `definition` gives one; a role with neither is an
+    error everywhere a station is read or saved.
+  - An identity mismatch stops the run in every test phase (it was a warning). The model of the
+    role's definition and the role's `serial_number` are compared with what the instrument
+    reports; the manufacturer is recorded, never compared. The mismatch closes the driver. An
+    instrument that reports nothing warns. Two real roles of one definition with no
+    `resource_name` or `serial_number` each are a configuration error at session start.
+    `IdentityVerified` records what was expected and what the instrument reported.
+  - Observers key on driver libraries: `detect_protocol` is `detect_driver_library`,
+    `get_observer_class(driver_library)`, and the `observer_protocols` attribute is
+    `driver_libraries`. No alias is kept.
+  - Matching compares ranges in standard units and reports an operating point no band covers as
+    unspecified (a `ConfigError` in production, a warning in any other phase). `GET /api/match` for
+    all stations no longer fails; its response lists `compatible`, `partial` and `incompatible`
+    stations. Ad-hoc requirement keys `range_min` / `range_max` are `low` / `high`. The MCP
+    `discover` key `catalog_ref` is `definition`.
+  - A limit failure names the measurement: `vout = 12.0 V fails limit 3 ≤ vout ≤ 3.6 V`.
+  - New commands: `testerkit instrument list`, `show` and `new`.
+
 - Data epoch 0.2. The runs, event envelope, event catalog, channel and file stores all move from
   schema 0.1 to 0.2. Renamed: run columns `part_id`, `station_id`, `fixture_id` to
   `part_definition`, `station_definition`, `fixture_definition` (`station_type` is gone); step

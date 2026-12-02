@@ -368,7 +368,9 @@ Six generic definitions ship with TesterKit as templates: `generic_dmm`, `generi
 $ testerkit instrument new bench_dmm --from generic_dmm
 ```
 
-`NAME` defaults to the template id; the command refuses to overwrite an existing file. `testerkit init`'s starter copies `generic_psu` and `generic_dmm`.
+`NAME` defaults to the template id and must be a plain id (letters, digits, `_` and `-`); the command refuses to overwrite an existing file. `testerkit init`'s starter copies `generic_psu` and `generic_dmm`.
+
+A template's `model:` is empty, so a role built on an unedited copy accepts whatever instrument answers at its resource. Set `model:` to the real model (for example `"34461A"`) to have the run stop when a different instrument answers; see [the identity check](../../tutorial/07-real-instruments.md#identity-check).
 
 ## Inspecting definitions
 

@@ -150,7 +150,7 @@ If the catalog is empty or has no matches, ask the user what instruments they ha
 "What test equipment do you have available?"
 
 Handle responses:
-- **Specific model** (e.g., "Keysight 34461A") → Use the quick-entry path (`references/scaffold.md`) to create entry
+- **Specific model** (e.g., "Keysight 34461A") → Use the quick-entry path (`references/quick-entry.md`) to create entry
 - **Generic type** (e.g., "some DMM", "a power supply") → Copy a generic template into the project: `testerkit instrument new --from generic_dmm` (or generic_psu, etc.)
 - **Nothing yet** → Copy generic templates for all required types, explain this is for planning/mocking
 
@@ -162,7 +162,7 @@ Real instruments can be added later.
 
 <step id="2b.4">
 For any instruments not in catalog, present options:
-1. Use the quick-entry path (`references/scaffold.md`) (fast, uses Claude's knowledge of common instruments)
+1. Use the quick-entry path (`references/quick-entry.md`) (fast, uses Claude's knowledge of common instruments)
 2. Copy a generic_{type} template with `testerkit instrument new --from generic_{type}` (fastest, approximate capabilities)
 3. Use the catalog pipeline (`references/catalog-pipeline.md`) with PDF (thorough, for exact specs)
 

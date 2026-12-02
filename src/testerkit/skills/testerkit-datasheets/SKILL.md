@@ -17,7 +17,7 @@ hand, you're in the wrong skill (see `testerkit-tests`).
 |---|---|---|
 | An **instrument** datasheet PDF (DMM, PSU, scope, load…) — need exact specs, channels, accuracy | catalog pipeline | `references/catalog-pipeline.md` |
 | A **part/DUT** datasheet PDF — need characteristics, pins, and a test that exercises them | test pipeline | `references/test-pipeline.md` |
-| A **well-known instrument, no PDF** (Keysight, Tektronix, Rigol, Fluke…) — fast approximate entry | quick entry | `references/scaffold.md` |
+| A **well-known instrument, no PDF** (Keysight, Tektronix, Rigol, Fluke…) — fast approximate entry | quick entry | `references/quick-entry.md` |
 | A **batch** of pending PDFs already queued in `instruments/QUEUE.md` | queue processor | `references/process-queue.md` |
 
 If the user's ask doesn't fit any row — e.g. they want a test but have no
@@ -58,7 +58,7 @@ get their first draft from a datasheet instead of from scratch.
 ## 4. No PDF, well-known instrument → quick entry
 
 If the user names a common instrument by model number and doesn't have (or need)
-the datasheet, read `references/scaffold.md` (the quick-entry procedure) and follow it. It writes an
+the datasheet, read `references/quick-entry.md` (the quick-entry procedure) and follow it. It writes an
 instrument definition from model knowledge, leaves out `datasheet:` (that key is set only when the
 definition was checked against a datasheet), and uses conservative
 ranges — never claim accuracy you can't back with a source. This is the fast
@@ -92,7 +92,7 @@ validates clean — do not report success on an artifact you haven't checked.
 ## Deeper
 
 `references/`: `catalog-pipeline.md` (instrument → catalog, full phase spec),
-`test-pipeline.md` (part → spec/station/test, full phase spec), `scaffold.md`
+`test-pipeline.md` (part → spec/station/test, full phase spec), `quick-entry.md`
 (quick entry, the no-PDF fast path), `process-queue.md` (batch driver). `agents/`: the five
 sub-agent prompts the catalog pipeline spawns
 (`section-splitter`, `scaffold-writer`, `section-extractor`, `section-writer`,

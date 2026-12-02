@@ -228,13 +228,41 @@ UserWarning: dmm: CALIBRATION EXPIRED (due 2020-01-01, 2522 days overdue)
 
 The overdue-day count depends on the day you run it.
 
+## Identity Check {#identity-check}
+
+A real role is checked against the instrument that answers at its resource, when the role declares something to check:
+
+- the `model` of the role's `definition:` file (a copy of a `generic_*` template leaves `model` empty, so set it to pin it), and
+- the role's own `serial_number:`.
+
+```yaml
+# stations/bench_1.yaml
+instruments:
+  dmm:
+    definition: keysight_34465a     # instruments/keysight_34465a.yaml gives model: "34465A"
+    serial_number: "MY456"          # optional: the unit this role must find
+    resource_name: "TCPIP0::192.168.1.21::INSTR"
+```
+
+The instrument identifies itself through `manufacturer`, `model` and `serial` attributes on its driver (used when `manufacturer` is set), otherwise by answering `*IDN?`. Model and serial number are compared ignoring case and surrounding spaces; the manufacturer is recorded, never compared.
+
+A mismatch stops the run in every test phase, `development` included, and names the role, what was expected, what was found and the resource:
+
+```
+dmm: the instrument at 'TCPIP0::192.168.1.21::INSTR' is not the one the role declares (model: expected '34465A', found '34461A'). Fix: point the role's resource_name at the right instrument, or correct the definition's model / the role's serial_number.
+```
+
+If the instrument reports no identity at all, the run continues with `UserWarning: dmm: could not query instrument identity, so the declared model / serial number was not verified`. A mocked role is not checked. Each real role writes one `IdentityVerified` event with what was expected (empty when the role declares nothing, or the instrument reports no identity) and what the instrument reported.
+
+Two real roles that share one definition need a `resource_name` or a `serial_number` each, so the check can tell them apart; without one, the session stops at start with a configuration error naming both roles. This duplicate check skips roles with `mock: true`, roles without a `definition:`, and sessions run with `--mock-instruments`.
+
 ## Troubleshooting
 
 | Symptom | Cause | Fix |
 |---------|-------|-----|
 | `UserWarning: dmm: could not load driver class 'pymeasure.instruments.keysight.Keysight34461A'`, then `AttributeError: 'NoneType' object has no attribute 'set_voltage'` in the test (the role fixture is `None`) | The `driver:` path does not import: the package is not installed or the class name is wrong. | `pip install pymeasure` (or `uv add pymeasure`). Verify the full import path in `driver:`. |
 | Instrument not responding / timeout | PyVISA can't reach the instrument | Verify resource string with `testerkit discover`. Check network / GPIB cables. |
-| `instrument identity mismatch` warning | Instrument serial or model doesn't match the asset YAML | Open `assets/<role>.yaml` (the file is named after the station role, e.g. `assets/dmm.yaml`) and update the manufacturer / model / serial fields, or accept the mismatch during development. |
+| `is not the one the role declares` error at connect | The instrument that answered reports a different model or serial number than the role's definition or `serial_number:` | Point the role's `resource_name` at the right instrument, or correct the definition's `model:` / the role's `serial_number:`. See [Identity Check](#identity-check). |
 | `CALIBRATION EXPIRED` warning | Cal due date has passed in the instrument asset YAML | Update the `calibration.due_date` field, or accept the warning for development. |
 | No `CALIBRATION EXPIRED` warning although the asset's date has passed | The asset file is not named after the station role | Name it `assets/<role>.yaml`; an `id:` line, if present, must match the file name. |
 | Mock-mode results stamped as `development` even though you asked for `--test-phase=validation` | When mock instruments are on for the whole session (`--mock-instruments`, `TESTERKIT_MOCK_INSTRUMENTS=1` or `mock_instruments: true` in `testerkit.yaml`), the platform demotes `test_phase` to `development` on the result rows. A single role with `mock: true` does not. The run still passes; the data is just tagged as dev. | Mock data shouldn't pollute validation metrics. Run against real hardware (drop the session-wide mock setting) to keep `validation` in the data. |

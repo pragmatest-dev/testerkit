@@ -68,7 +68,7 @@ Two skills carry a `references/` subdirectory for content that has no
 shipped-doc home:
 
 - **`testerkit-datasheets`** — `references/catalog-pipeline.md`,
-  `test-pipeline.md`, `scaffold.md`, `process-queue.md` are the full
+  `test-pipeline.md`, `quick-entry.md`, `process-queue.md` are the full
   phase-by-phase orchestration contracts for its four import pipelines
   (too long and too procedural for a `docs/` page). It also carries
   `agents/` — five sub-agent prompts (`section-splitter`,
