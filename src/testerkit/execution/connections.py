@@ -92,8 +92,8 @@ class ConnectionIterator:
                     "this test iterates `context.connections` for "
                     f"{', '.join(self._no_fixture_for)} but no fixture is selected"
                 ),
-                fix="pass --fixture <id>, set default_fixture in testerkit.yaml, or mark "
-                "the test with testerkit_characteristics so the fixture that fits is chosen",
+                fix="pass --fixture <id> or set default_fixture in testerkit.yaml, or have "
+                "the test take the `pins` fixture so the fixture that fits is chosen",
             )
         return self
 

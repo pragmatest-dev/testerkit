@@ -64,7 +64,7 @@ def _run(
     if with_part:
         (pytester.path / "parts").mkdir()
         (pytester.path / "parts" / "widget.yaml").write_text(_PART)
-        # The characteristics marker asks for wiring, so a fixture must fit the part.
+        # Iterating a characteristic's connections needs a fixture, named on the command line.
         (pytester.path / "fixtures").mkdir()
         (pytester.path / "fixtures" / "bench.yaml").write_text(
             "parts: [widget]\nconnections:\n  v: {uut_pin: TP_VOUT, instrument_role: dmm}\n"
@@ -85,6 +85,8 @@ def _run(
         )
     )
     args = ["-p", "no:cacheprovider", f"--uut-serial=s-{uuid.uuid4().hex[:8]}"]
+    if with_part:
+        args.append("--fixture=bench")
     return pytester.runpytest(*args)
 
 

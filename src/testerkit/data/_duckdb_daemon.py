@@ -14,6 +14,7 @@ Usage: python -m testerkit.data._duckdb_daemon <events_dir>
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import logging
@@ -28,6 +29,7 @@ from typing import Any
 
 import duckdb
 import pyarrow as pa
+import pyarrow.compute as pc
 
 from testerkit.data import _index_epoch
 from testerkit.data._daemon_lifecycle import _installed_version
@@ -39,7 +41,7 @@ from testerkit.data._duckdb_flight_server import (
     start_flight_server_in_daemon,
 )
 from testerkit.data._ipc_writer import read_ipc_batches
-from testerkit.data._session_reaper import reap_abandoned_sessions
+from testerkit.data._session_reaper import _GRACE_FLOOR, _LEASE_FLOOR, reap_abandoned_sessions
 from testerkit.data.duckdb_manager import DuckDBDaemonManager
 from testerkit.data.events import EVENT_CATALOG_VERSION_KEY, TYPED_PAYLOAD_COLUMNS
 from testerkit.data.schema_dispatch import (
@@ -210,6 +212,148 @@ def _insert_events(cur: duckdb.DuckDBPyConnection, table: pa.Table, *, attempts:
                 raise
             time.sleep(0.002 * (i + 1))
     raise AssertionError("unreachable: _insert_events retry loop exhausted")
+
+
+_LOOKUP_CHUNK = 100
+
+
+def _members(cur: duckdb.DuckDBPyConnection, sql: str, ids: list[str]) -> set[str]:
+    """Run ``sql`` (one ``{ph}`` placeholder list) for ``ids`` in chunks and
+    return the first column of every row. Literal IN-lists keep each lookup a
+    primary-key / index probe, whatever the table's size."""
+    found: set[str] = set()
+    for i in range(0, len(ids), _LOOKUP_CHUNK):
+        chunk = ids[i : i + _LOOKUP_CHUNK]
+        rows = cur.execute(sql.format(ph=",".join("?" * len(chunk))), chunk).fetchall()
+        found.update(str(r[0]) for r in rows)
+    return found
+
+
+def _sealed_among(cur: duckdb.DuckDBPyConnection, table: pa.Table) -> set[str]:
+    """The sessions in ``table`` that already have a ``SessionEnded`` — a
+    primary-key lookup per distinct session in the batch, never a set of every
+    ended session."""
+    ids = [s for s in pc.unique(table.column("session_id")).to_pylist() if s]  # type: ignore[attr-defined]  # pyarrow.compute stubs omit these
+    if not ids:
+        return set()
+    return _members(cur, "SELECT session_id FROM sealed_sessions WHERE session_id IN ({ph})", ids)
+
+
+def _will_of(payload: str | None) -> tuple[float, float, str]:
+    """``(lease, grace, reason)`` from a ``SessionStarted`` json, floors when absent."""
+    lease, grace, reason = _LEASE_FLOOR, _GRACE_FLOOR, "abandoned"
+    if payload:
+        try:
+            obj = json.loads(payload)
+        except (json.JSONDecodeError, TypeError):
+            obj = {}
+        if isinstance(obj, dict):
+            with contextlib.suppress(TypeError, ValueError):
+                lease = float(obj["idle_lease_seconds"]) if "idle_lease_seconds" in obj else lease
+            with contextlib.suppress(TypeError, ValueError):
+                grace = (
+                    float(obj["abandon_grace_seconds"]) if "abandon_grace_seconds" in obj else grace
+                )
+            if obj.get("abandon_reason"):
+                reason = str(obj["abandon_reason"])
+    return lease, grace, reason
+
+
+def _many(cur: duckdb.DuckDBPyConnection, sql: str, rows: list[list[Any]]) -> None:
+    """``executemany`` that tolerates an empty parameter list."""
+    if rows:
+        cur.executemany(sql, rows)
+
+
+def _maintain_derived_state(cur: duckdb.DuckDBPyConnection, table: pa.Table) -> None:
+    """Fold one inserted batch into ``open_sessions`` / ``sealed_sessions`` /
+    ``unmaterialized_runs``. Cost follows the batch, never the history."""
+    if table.num_rows == 0:
+        return
+    ets = table.column("event_type")
+
+    def _ids(event_type: str, col: str) -> list[str]:
+        sel = table.filter(pc.equal(ets, event_type)).column(col)  # type: ignore[attr-defined]  # pyarrow.compute stubs omit these
+        return [s for s in pc.unique(sel).to_pylist() if s]  # type: ignore[attr-defined]  # pyarrow.compute stubs omit these
+
+    ended = _ids("session.ended", "session_id")
+    if ended:
+        _many(
+            cur,
+            "INSERT INTO sealed_sessions VALUES (?) ON CONFLICT DO NOTHING",
+            [[s] for s in ended],
+        )
+    started = table.filter(pc.equal(ets, "session.started")).select(  # type: ignore[attr-defined]  # pyarrow.compute stubs omit these
+        ["session_id", "occurred_at", "json"]
+    )
+    if started.num_rows:
+        sealed = _members(
+            cur,
+            "SELECT session_id FROM sealed_sessions WHERE session_id IN ({ph})",
+            [s for s in pc.unique(started.column("session_id")).to_pylist() if s],  # type: ignore[attr-defined]  # pyarrow.compute stubs omit these
+        )
+        for sid, at, payload in zip(
+            started.column("session_id").to_pylist(),
+            started.column("occurred_at").to_pylist(),
+            started.column("json").to_pylist(),
+            strict=True,
+        ):
+            if not sid or sid in sealed:
+                continue
+            lease, grace, reason = _will_of(payload)
+            cur.execute(
+                "INSERT INTO open_sessions VALUES (?, ?, ?, ?, ?) "
+                "ON CONFLICT (session_id) DO UPDATE SET lease=excluded.lease, "
+                "grace=excluded.grace, reason=excluded.reason",
+                [sid, lease, grace, reason, at],
+            )
+    latest = table.group_by("session_id").aggregate([("occurred_at", "max")])
+    _many(
+        cur,
+        "UPDATE open_sessions SET last_event = greatest(last_event, ?) WHERE session_id = ?",
+        [
+            [at, sid]
+            for sid, at in zip(
+                latest.column("session_id").to_pylist(),
+                latest.column("occurred_at_max").to_pylist(),
+                strict=True,
+            )
+            if sid
+        ],
+    )
+    if ended:
+        _many(cur, "DELETE FROM open_sessions WHERE session_id = ?", [[s] for s in ended])
+
+    materialized = _ids("run.materialized", "run_id")
+    new_runs = _ids("run.started", "run_id")
+    if new_runs:
+        done = _members(
+            cur,
+            "SELECT run_id FROM events WHERE event_type = 'run.materialized' AND run_id IN ({ph})",
+            new_runs,
+        )
+        _many(
+            cur,
+            "INSERT INTO unmaterialized_runs VALUES (?) ON CONFLICT DO NOTHING",
+            [[r] for r in new_runs if r not in done and r not in materialized],
+        )
+    if materialized:
+        _many(cur, "DELETE FROM unmaterialized_runs WHERE run_id = ?", [[r] for r in materialized])
+
+
+def _apply_batch(cur: duckdb.DuckDBPyConnection, table: pa.Table) -> int:
+    """Insert ``table`` into ``events`` and fold it into the derived state.
+    Returns the number of rows actually inserted."""
+    inserted = _insert_events(cur, table)
+    for i in range(25):
+        try:
+            _maintain_derived_state(cur, table)
+            break
+        except duckdb.TransactionException:
+            if i == 24:
+                raise
+            time.sleep(0.002 * (i + 1))
+    return inserted
 
 
 # ── Schema management ────────────────────────────────────────────────
@@ -394,6 +538,24 @@ def _ensure_schema(conn: duckdb.DuckDBPyConnection) -> None:
             last_attempt TIMESTAMPTZ NOT NULL DEFAULT now()
         )
     """)
+    # Derived state maintained at write time (``_maintain_derived_state``) so the
+    # reaper, the terminal fence and the unmaterialised-run replay each read a
+    # set bounded by what is OPEN, not by all history:
+    #   open_sessions       — started, not yet ended (lease/grace/reason = the will,
+    #                         last_event = newest event). The reaper's only input.
+    #   sealed_sessions     — a SessionEnded landed; PK lookup is the fence check.
+    #   unmaterialized_runs — RunStarted seen, no RunMaterialized yet.
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS open_sessions (
+            session_id VARCHAR PRIMARY KEY,
+            lease DOUBLE NOT NULL,
+            grace DOUBLE NOT NULL,
+            reason VARCHAR NOT NULL,
+            last_event TIMESTAMPTZ NOT NULL
+        )
+    """)
+    conn.execute("CREATE TABLE IF NOT EXISTS sealed_sessions (session_id VARCHAR PRIMARY KEY)")
+    conn.execute("CREATE TABLE IF NOT EXISTS unmaterialized_runs (run_id VARCHAR PRIMARY KEY)")
     for index_sql in (
         "CREATE INDEX IF NOT EXISTS idx_events_received_at ON events(received_at)",
         "CREATE INDEX IF NOT EXISTS idx_events_number ON events(event_number)",
@@ -444,8 +606,6 @@ def _ingest_ipc_files(
     conn: duckdb.DuckDBPyConnection,
     events_dir: Path,
     lock: threading.Lock,
-    sealed: set[str],
-    sealed_lock: threading.Lock,
 ) -> None:
     """Background thread: ingest new/changed IPC files into the events index.
 
@@ -455,10 +615,10 @@ def _ingest_ipc_files(
     ingest exposes under GIL contention. Per-file ingest releases the
     lock between files so Flight queries can interleave.
 
-    ``sealed`` / ``sealed_lock`` are the daemon's shared terminal-fence state:
-    file-ingest applies the SAME fence as the live put-hook (#63 parity) so a
-    post-seal producer revival that reached an IPC file is not resurrected on a
-    later re-derive, and feeds the set from each ``session.ended`` it ingests.
+    File-ingest applies the SAME terminal fence as the live put-hook (#63
+    parity), looked up in the index's ``sealed_sessions``, so a post-seal
+    producer revival that reached an IPC file is not resurrected on a later
+    re-derive; each ``session.ended`` it ingests seals its session.
     """
     disk_entries: list[tuple[str, float, int, os.stat_result]] = []
     for fpath in sorted(events_dir.glob("*/*.arrow")):
@@ -484,7 +644,7 @@ def _ingest_ipc_files(
             continue
         try:
             with lock:
-                _ingest_one_file(conn, Path(path_str), stat, sealed, sealed_lock)
+                _ingest_one_file(conn, Path(path_str), stat)
         except Exception as exc:  # noqa: BLE001
             warnings.warn(f"Ingest skipped {path_str}: {exc}", stacklevel=2)
 
@@ -493,13 +653,10 @@ def _ingest_one_file(
     conn: duckdb.DuckDBPyConnection,
     fpath: Path,
     stat: os.stat_result,
-    sealed: set[str] | None = None,
-    sealed_lock: threading.Lock | None = None,
 ) -> None:
-    """Ingest a single IPC file. Records status in _ingested. When the daemon's
-    shared terminal-fence state (``sealed`` + ``sealed_lock``) is supplied, applies
-    the SAME fence as the live put-hook and feeds the set from any ``session.ended``
-    (#63 parity); omit them (e.g. an isolated schema-dispatch test) to skip both."""
+    """Ingest a single IPC file. Records status in _ingested. Applies the SAME
+    terminal fence as the live put-hook (#63 parity) and seals the session of any
+    ``session.ended`` it ingests, via the index's derived state."""
     path_str = str(fpath)
 
     def _mark(status: str, error: str | None = None, row_count: int = 0) -> None:
@@ -547,33 +704,21 @@ def _ingest_one_file(
 
     # Terminal fence — identical to the live put-hook (#63 parity): drop post-seal
     # producer revival that reached this file, so a re-derive can't resurrect it.
-    if sealed is not None and sealed_lock is not None:
-        with sealed_lock:
-            sealed_snapshot = set(sealed) if sealed else None
-        if sealed_snapshot is not None:
-            table, rejected_ids = _fence_post_seal(table, sealed_snapshot)
-            if rejected_ids:
-                logger.info(
-                    "Terminal fence rejected %d post-seal event(s) on ingest of %s",
-                    len(rejected_ids),
-                    fpath.name,
-                )
-            if table.num_rows == 0:
-                _mark("ok", row_count=0)
-                return
+    sealed = _sealed_among(conn, table)
+    if sealed:
+        table, rejected_ids = _fence_post_seal(table, sealed)
+        if rejected_ids:
+            logger.info(
+                "Terminal fence rejected %d post-seal event(s) on ingest of %s",
+                len(rejected_ids),
+                fpath.name,
+            )
+        if table.num_rows == 0:
+            _mark("ok", row_count=0)
+            return
 
     try:
-        _insert_events(conn, table)
-        # Feed the sealed set from any session.ended in this file so later writes
-        # (this run or a subsequent ingest) to that session are fenced.
-        if sealed is not None and sealed_lock is not None:
-            ets = table.column("event_type").to_pylist()
-            if "session.ended" in ets:
-                sids = table.column("session_id").to_pylist()
-                with sealed_lock:
-                    sealed.update(
-                        str(s) for e, s in zip(ets, sids, strict=True) if e == "session.ended" and s
-                    )
+        _apply_batch(conn, table)
         _mark("ok", row_count=table.num_rows)
     except (duckdb.Error, UnicodeDecodeError, pa.ArrowException, ValueError) as exc:
         # ``UnicodeDecodeError`` happens when an IPC file has a torn /
@@ -617,20 +762,6 @@ def daemon_run(events_dir: Path) -> None:
     srv_cell: dict[str, DuckDBFlightServer] = {}
     _put_tls = threading.local()
 
-    # Terminal fence — sealed session_ids (a SessionEnded landed). Loaded from the
-    # durable index at startup; each incoming SessionEnded adds to it. A post-seal
-    # producer write is rejected; daemon completions (derived) ride through.
-    _sealed_sessions: set[str] = set()
-    _sealed_lock = threading.Lock()
-    try:
-        for (sid,) in conn.execute(
-            "SELECT DISTINCT session_id FROM events "
-            "WHERE event_type = 'session.ended' AND session_id IS NOT NULL"
-        ).fetchall():
-            _sealed_sessions.add(str(sid))
-    except duckdb.Error:
-        pass
-
     def _events_cursor() -> duckdb.DuckDBPyConnection:
         # One write cursor per Flight handler thread, reused across calls.
         cur = getattr(_put_tls, "cur", None)
@@ -648,31 +779,21 @@ def daemon_run(events_dir: Path) -> None:
         cur = _events_cursor()
         # Terminal fence: reject post-seal producer writes (revival) before they
         # land. Fast-path returns the table untouched unless a row targets a
-        # sealed session. Snapshot the set under the lock only when there's a hit.
+        # sealed session; the check is a primary-key lookup per session in the batch.
         rejected_ids: list[str] = []
-        with _sealed_lock:
-            sealed = set(_sealed_sessions) if _sealed_sessions else None
-        if sealed is not None:
+        sealed = _sealed_among(cur, table)
+        if sealed:
             table, rejected_ids = _fence_post_seal(table, sealed)
             if rejected_ids:
                 logger.info("Terminal fence rejected %d post-seal event(s)", len(rejected_ids))
             if table.num_rows == 0:
                 return PutResult(None, BatchDisposition(rejected_ids=rejected_ids))
-        inserted = _insert_events(cur, table)
+        inserted = _apply_batch(cur, table)
         disposition = BatchDisposition(
             inserted=inserted,
             deduped=table.num_rows - inserted,
             rejected_ids=rejected_ids,
         )
-        # Absorb any SessionEnded in this batch into the sealed set so later
-        # writes to that session are fenced.
-        ets = table.column("event_type").to_pylist()
-        if "session.ended" in ets:
-            sids = table.column("session_id").to_pylist()
-            with _sealed_lock:
-                _sealed_sessions.update(
-                    str(s) for e, s in zip(ets, sids, strict=True) if e == "session.ended" and s
-                )
         srv = srv_cell.get("s")
         if srv is None or not srv.has_subscribers("events"):
             return PutResult(None, disposition)
@@ -722,7 +843,7 @@ def daemon_run(events_dir: Path) -> None:
     # private, uncontended guard for ingest's own sequential ops.
     threading.Thread(
         target=_ingest_ipc_files,
-        args=(conn.cursor(), events_dir, threading.Lock(), _sealed_sessions, _sealed_lock),
+        args=(conn.cursor(), events_dir, threading.Lock()),
         daemon=True,
         name="duckdb-ingest",
     ).start()

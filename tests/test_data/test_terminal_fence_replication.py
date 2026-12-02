@@ -22,7 +22,6 @@ schema-dispatch suite) — no daemon, no shared data dir.
 from __future__ import annotations
 
 import os
-import threading
 from datetime import UTC, datetime
 from pathlib import Path
 from uuid import uuid4
@@ -191,8 +190,8 @@ def test_file_ingest_fences_presealed_producer_keeps_exempt(tmp_path: Path) -> N
             },
         ],
     )
-    sealed = {sid}
-    _ingest_events_file(conn, fpath, os.stat(fpath), sealed, threading.Lock())
+    conn.execute("INSERT INTO sealed_sessions VALUES (?)", [sid])
+    _ingest_events_file(conn, fpath, os.stat(fpath))
 
     assert _ingested_ids(conn) == {"repl", "deriv"}  # "prod" fenced
     # ledger marks ok with the surviving row count, not quarantined.
@@ -217,13 +216,12 @@ def test_file_ingest_feeds_sealed_set(tmp_path: Path) -> None:
             {"id": "end", "session_id": sid, "event_type": "session.ended", "json": "{}"},
         ],
     )
-    sealed: set[str] = set()
-    _ingest_events_file(conn, fpath, os.stat(fpath), sealed, threading.Lock())
+    _ingest_events_file(conn, fpath, os.stat(fpath))
 
     # Not sealed when the batch was fenced → both rows land.
     assert _ingested_ids(conn) == {"m1", "end"}
     # …and the session is now sealed for subsequent writes.
-    assert sid in sealed
+    assert conn.execute("SELECT session_id FROM sealed_sessions").fetchall() == [(sid,)]
     conn.close()
 
 
@@ -238,6 +236,6 @@ def test_file_ingest_without_sealed_state_skips_fence(tmp_path: Path) -> None:
         fpath,
         [{"id": "only", "session_id": sid, "event_type": "test.measurement", "json": "{}"}],
     )
-    _ingest_events_file(conn, fpath, os.stat(fpath))  # no sealed / sealed_lock
+    _ingest_events_file(conn, fpath, os.stat(fpath))
     assert _ingested_ids(conn) == {"only"}
     conn.close()

@@ -78,6 +78,7 @@ from testerkit.data._schema_keys import (
 from testerkit.data._sql_helpers import sql_escape as _sql_escape
 from testerkit.data.backends._event_accumulator import EventAccumulator
 from testerkit.data.backends.parquet import materialize_run_to_parquet
+from testerkit.data.events import RunMaterialized
 from testerkit.data.measurement_projection import (
     IO_TABLE_COLUMNS as _IO_PERSISTED_COLUMNS,
 )
@@ -2491,6 +2492,32 @@ def daemon_run(runs_dir: Path) -> None:
                 logger.warning("overlay sync failed: %s", exc)
 
     # ── Materialize one run from the pool ───────────────────────────
+    def _mark_unmaterializable(acc: EventAccumulator, run_id: str, why: str) -> None:
+        """Close the run's replay entry when it will never get a parquet (empty
+        run, or materialize/ingest failed). Emits ``RunMaterialized`` with
+        ``materializer=why`` and no destination — the same lifecycle handshake as
+        a real materialize — so the events daemon drops it from its maintained
+        unmaterialised set (otherwise it is replayed on every attach, forever) and
+        this daemon evicts the accumulator."""
+        es = event_store_box[0]
+        started = acc._run_started
+        if es is not None and started is not None:
+            try:
+                es.emit(
+                    RunMaterialized(
+                        session_id=started.session_id,
+                        run_id=started.run_id,
+                        materializer=why,
+                        destination="",
+                        materialized_at=datetime.now(UTC),
+                        derived=True,
+                    )
+                )
+                return
+            except Exception as exc:  # noqa: BLE001 — best-effort emit
+                logger.warning("RunMaterialized(%s) emit failed for %s: %s", why, run_id, exc)
+        pool.evict(run_id)
+
     def _materialize_and_emit(
         run_id: str,
         outcome: str | None,
@@ -2542,12 +2569,12 @@ def daemon_run(runs_dir: Path) -> None:
             )
         except Exception as exc:  # noqa: BLE001
             logger.warning("materialize_run_to_parquet failed for %s: %s", run_id, exc)
+            _mark_unmaterializable(acc, run_id, "failed")
             return
         if parquet_path is None:
-            # Nothing to write (no RunStarted seen, or empty run). Still
-            # evict so the pool doesn't keep the entry around. Eviction
-            # bumps the pool's generation; the next pre-query refresh
-            # will pick it up.
+            # Nothing to write (no RunStarted seen, or empty run). Mark it
+            # closed (and evict) so it is not replayed on every attach.
+            _mark_unmaterializable(acc, run_id, "empty")
             pool.evict(run_id)
             return
 
@@ -2562,6 +2589,7 @@ def daemon_run(runs_dir: Path) -> None:
             stat = parquet_path.stat()
         except OSError as exc:
             logger.warning("Ingest stat failed for %s: %s", parquet_path, exc)
+            _mark_unmaterializable(acc, run_id, "failed")
             return
         with write_lock:
             try:
@@ -2604,6 +2632,7 @@ def daemon_run(runs_dir: Path) -> None:
                 except Exception as rb:  # noqa: BLE001
                     logger.debug("Rollback after failed ingest also failed: %s", rb)
                 logger.warning("Ingest failed for %s: %s", parquet_path, exc)
+                _mark_unmaterializable(acc, run_id, "failed")
                 return
             if debug_211:
                 try:
@@ -2629,8 +2658,6 @@ def daemon_run(runs_dir: Path) -> None:
         es = event_store_box[0]
         if es is not None and acc._run_started is not None:
             try:
-                from testerkit.data.events import RunMaterialized
-
                 es.emit(
                     RunMaterialized(
                         session_id=acc._run_started.session_id,

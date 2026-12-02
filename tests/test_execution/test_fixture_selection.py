@@ -145,20 +145,21 @@ def test_a_step_needing_a_fixture_with_none_fitting_names_the_step(
     assert "needs a fixture" in output
 
 
-def test_characteristics_marker_selects_the_fixture(pytester: pytest.Pytester) -> None:
+def test_characteristics_marker_alone_never_forces_a_fixture(pytester: pytest.Pytester) -> None:
+    """Y139: a part never forces a fixture; a part-only project runs with none."""
     _project(
         pytester,
         "import pytest\n\n"
         "@pytest.mark.testerkit_characteristics('vout')\n"
-        "def test_marked(context):\n"
-        "    for _ in context.connections:\n"
-        "        pass\n",
-        "bench",
+        "def test_marked():\n"
+        "    pass\n",
     )
 
     result = pytester.runpytest("--mock-instruments")
 
-    assert "fixture:  bench   (the only fixture that fits)" in _output(result)
+    assert result.ret == pytest.ExitCode.OK, _output(result)
+    assert "needs a fixture" not in _output(result)
+    assert "fixture:" not in _output(result)
 
 
 def test_connection_names_select_but_explicit_channels_do_not(pytester: pytest.Pytester) -> None:

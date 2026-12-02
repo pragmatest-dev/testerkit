@@ -49,7 +49,7 @@ This is also what makes a measurement traceable: every value flows through a nam
 | Multiple UUTs running in parallel | Required: see [Multi-UUT scaling](#multi-uut-scaling-sites-shared-instruments-switching) |
 | Production traceability: every measurement records its UUT-side pin and signal path | Required: a chosen fixture supplies the `fixture_connection`, `instrument_role` and `instrument_channel` fields on the parquet row (see [How a measurement reaches the row](#how-a-measurement-reaches-the-row)) |
 
-A run asks for a fixture only when a selected step needs one: its test takes the `pins` or `fixture_manager` pytest fixture, carries the `testerkit_characteristics` marker, or carries `testerkit_connections` in the form that names connections or uses `"all"` channels. A run whose steps need none never loads a fixture. See [How one fixture is chosen](#how-one-fixture-is-chosen).
+A run asks for a fixture only when a selected step needs one: its test takes the `pins` or `fixture_manager` pytest fixture, or carries `testerkit_connections` in the form that names connections or uses `"all"` channels. A part never forces a fixture: the `testerkit_characteristics` marker alone does not ask for one, and a test that iterates connections under it with no fixture chosen fails with an error saying so. A run whose steps need none never loads a fixture. See [How one fixture is chosen](#how-one-fixture-is-chosen).
 
 For development without any fixture, see [Mock mode](../../how-to/configuration/mock-mode.md) and the per-role auto-fixtures in [TesterKit fixtures](../../reference/pytest/fixtures.md#per-role-auto-fixtures).
 
@@ -196,11 +196,11 @@ Two paths put fixture fields on the measurement row.
 **Direct `pins[...]` access**, the test above:
 
 1. `pins["VOUT"]` returns the `dmm` instrument. Its `measure_voltage()` runs on the driver you configured.
-2. `verify("output_voltage", ...)` matches the measurement name against the characteristic `output_voltage` in the part spec. That characteristic is on pin `VOUT`, so the row records `characteristic=output_voltage` and `uut_pin=J1.3`, the part pin's physical `name` (see the [worked example](#worked-example)), not the pin key `VOUT`.
+2. `verify("output_voltage", ...)` matches the measurement name against the characteristic `output_voltage` in the part spec. That characteristic is on pin `VOUT`, so the row records `characteristic=output_voltage` and `uut_pin=J1.3`, the part pin's `designator` (see the [worked example](#worked-example)), not the pin key `VOUT`.
 
 When a fixture is chosen and the pin has a connection, the row also gets `fixture_connection`, `instrument_channel` and `instrument_role` from it. Iterating the connections (below) records the connection's `uut_pin` key instead of the part pin's name. A measurement name that matches no characteristic gets none of the fields.
 
-**Iterating connections**: a test bound with the [`testerkit_characteristics` / `testerkit_connections`](../../reference/pytest/markers.md#testerkit_characteristics) markers loops over the fixture connections through the [`connections` pytest fixture](../../reference/pytest/fixtures.md#connections-function) (or `context.connections`). Inside each iteration the row records `fixture_connection`, `instrument_role` and `instrument_channel` from that connection, and `uut_pin` is the connection's `uut_pin` value (the pin key, e.g. `VOUT`), not the part pin's `name`:
+**Iterating connections**: a test bound with the [`testerkit_characteristics` / `testerkit_connections`](../../reference/pytest/markers.md#testerkit_characteristics) markers loops over the fixture connections through the [`connections` pytest fixture](../../reference/pytest/fixtures.md#connections-function) (or `context.connections`). Inside each iteration the row records `fixture_connection`, `instrument_role` and `instrument_channel` from that connection, and `uut_pin` is the connection's `uut_pin` value (the pin key, e.g. `VOUT`), not the part pin's `designator`:
 
 ```python
 @pytest.mark.testerkit_characteristics(["output_voltage"])

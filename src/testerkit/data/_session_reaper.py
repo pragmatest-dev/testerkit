@@ -5,9 +5,9 @@ recent; when none has landed for longer than its will's ``lease + grace``, the
 reaper emits an additive synthetic ``SessionEnded{reason, derived=True}`` —
 operator-visible, never silent.
 
-It holds **no in-memory state**: recency = ``max(occurred_at)`` over the
-session's events, the will = fields on the durable ``SessionStarted`` (read from
-the events table's ``json`` column). So a daemon spin re-derives the exact same
+It holds **no in-memory state**: recency and the will live in the index's
+``open_sessions`` table, folded in at write time from the durable events (the will
+= fields on ``SessionStarted``). So a daemon spin re-derives the exact same
 verdict (daemon-down tolerance), and an index wipe rebuilds it from the IPC
 outbox. The daemon idles (300s) well before any lease (>=900s), so most reaps
 fire on the NEXT daemon spin, not a live sweep — correctness survives the gap,
@@ -36,44 +36,22 @@ logger = logging.getLogger(__name__)
 _LEASE_FLOOR = 900.0
 _GRACE_FLOOR = 300.0
 
-# Open sessions (SessionStarted, no SessionEnded) whose newest event is older
-# than their will's lease + grace. lease/grace/reason read from the will on the
-# SessionStarted ``json``; recency = max(occurred_at) across all the session's
-# events. ``?`` params: lease floor, grace floor, now.
+# Open sessions whose newest event is older than their will's lease + grace.
+# ``open_sessions`` is maintained at write time by the events daemon (one row per
+# started-and-not-ended session: the will off the SessionStarted, recency =
+# newest event), so this reads only what is OPEN — never the events table.
+# ``?`` param: now.
 _SCAN_SQL = """
-WITH started AS (
-    SELECT session_id,
-           COALESCE(
-               TRY_CAST(json_extract_string(json, '$.idle_lease_seconds') AS DOUBLE), ?
-           ) AS lease,
-           COALESCE(
-               TRY_CAST(json_extract_string(json, '$.abandon_grace_seconds') AS DOUBLE), ?
-           ) AS grace,
-           COALESCE(json_extract_string(json, '$.abandon_reason'), 'abandoned') AS reason
-    FROM events
-    WHERE event_type = 'session.started' AND session_id IS NOT NULL
-),
-ended AS (
-    SELECT DISTINCT session_id FROM events WHERE event_type = 'session.ended'
-),
-recency AS (
-    SELECT session_id, max(occurred_at) AS last_event FROM events GROUP BY session_id
-)
-SELECT s.session_id, s.reason
-FROM started s
-JOIN recency r ON r.session_id = s.session_id
-WHERE s.session_id NOT IN (SELECT session_id FROM ended)
-  AND date_diff('second', r.last_event, ?::TIMESTAMPTZ) > s.lease + s.grace
+SELECT session_id, reason
+FROM open_sessions
+WHERE date_diff('second', last_event, ?::TIMESTAMPTZ) > lease + grace
 """
 
 
 def find_abandoned(conn: duckdb.DuckDBPyConnection, now: datetime) -> list[tuple[str, str]]:
     """Return ``(session_id, abandon_reason)`` for every open session past its
     will's lease + grace as of ``now``. Pure read — no emission."""
-    return [
-        (str(sid), str(reason))
-        for sid, reason in conn.execute(_SCAN_SQL, [_LEASE_FLOOR, _GRACE_FLOOR, now]).fetchall()
-    ]
+    return [(str(sid), str(reason)) for sid, reason in conn.execute(_SCAN_SQL, [now]).fetchall()]
 
 
 def reap_abandoned_sessions(

@@ -497,11 +497,7 @@ class EventStore:
                    session_id, run_id, writer_key, event_offset, json
             FROM events
             WHERE run_id IS NOT NULL
-              AND run_id IN (
-                SELECT DISTINCT run_id FROM events WHERE event_type = 'run.started'
-                EXCEPT
-                SELECT DISTINCT run_id FROM events WHERE event_type = 'run.materialized'
-              ){where_extra}
+              AND run_id IN (SELECT run_id FROM unmaterialized_runs){where_extra}
             ORDER BY writer_key, event_offset
         """
         rows = self._flight_query(sql)

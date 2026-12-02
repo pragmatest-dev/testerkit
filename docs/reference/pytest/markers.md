@@ -301,7 +301,7 @@ These two markers are the two halves of selecting which connections a test itera
 |------|---------------|----------------------|-----------------|--------|
 | 1 | — | — | any | No markers and no limit naming a `characteristic:` → `ctx.connections` is `None`; the test runs once with no connection context. |
 | 2 | `[X]` | — | yes | Iterate the fixture connections whose `uut_pin` (or `net`) matches a pin in `X`'s resolved pins; one connection is picked per pin, preferring an exact `function` match when the characteristic declares one. Order: characteristic order, then each characteristic's pin order (deduplicated). |
-| 3 | `[X]` | — | no | Empty iterator — no fixture means no connections to bind. The test iterates `ctx.connections` zero times. |
+| 3 | `[X]` | — | no | The marker does not ask for a fixture, so none is chosen unless the run names one. Iterating `ctx.connections` then raises a `ConfigError` ("no fixture is selected"); a test that only needs the characteristics' limits runs without a fixture. |
 | 4 | — | `[a, b]` (names) | yes | Iterate the named connections in the order listed. Unknown name → `pytest.UsageError`. |
 | 5 | — | `[a, b]` (names) | no | `pytest.UsageError` — connection names are only meaningful against a fixture YAML. |
 | 6 | — | `{inst: [ch]}` (channels) | yes | Match each `(instrument, channel)` against fixture connections, in listed order. No match → `pytest.UsageError`. `'all'` selects every connection on that instrument. |

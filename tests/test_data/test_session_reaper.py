@@ -8,42 +8,58 @@ same verdict, which is what makes daemon-down tolerance work.
 
 from __future__ import annotations
 
+import json
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 import duckdb
+import pyarrow as pa
 
+from testerkit.data._duckdb_daemon import _apply_batch, _ensure_schema
 from testerkit.data._session_reaper import find_abandoned
+from testerkit.data.events import TYPED_PAYLOAD_COLUMNS
 
 _T0 = datetime(2026, 1, 1, 12, 0, 0, tzinfo=UTC)
 
 
 def _conn() -> duckdb.DuckDBPyConnection:
     conn = duckdb.connect(":memory:")
-    conn.execute(
-        "CREATE TABLE events ("
-        "  event_type VARCHAR, occurred_at TIMESTAMPTZ, session_id VARCHAR, json VARCHAR"
-        ")"
-    )
+    _ensure_schema(conn)
     return conn
+
+
+def _put(conn, event_type: str, sid, t, payload: str = "{}", run_id: str | None = None) -> None:
+    """Land one event through the daemon's write path (insert + derived state)."""
+    cols: dict[str, pa.Array] = {
+        "id": pa.array([str(uuid4())], pa.string()),
+        "event_type": pa.array([event_type], pa.string()),
+        "occurred_at": pa.array([t], pa.timestamp("us", tz="UTC")),
+        "session_id": pa.array([str(sid)], pa.string()),
+        "run_id": pa.array([run_id], pa.string()),
+        "writer_key": pa.array(["w0"], pa.string()),
+        "event_offset": pa.array([0], pa.int64()),
+        "json": pa.array([payload], pa.string()),
+    }
+    for col in TYPED_PAYLOAD_COLUMNS:
+        cols[col] = pa.array([None], pa.string())
+    _apply_batch(conn, pa.table(cols))
 
 
 def _started(
     conn, sid, t=_T0, *, lease: float = 900.0, grace: float = 300.0, reason: str = "abandoned"
 ) -> None:
-    will = (
-        f'{{"idle_lease_seconds": {lease}, "abandon_grace_seconds": {grace}, '
-        f'"abandon_reason": "{reason}"}}'
+    will = json.dumps(
+        {"idle_lease_seconds": lease, "abandon_grace_seconds": grace, "abandon_reason": reason}
     )
-    conn.execute("INSERT INTO events VALUES ('session.started', ?, ?, ?)", [t, str(sid), will])
+    _put(conn, "session.started", sid, t, will)
 
 
 def _activity(conn, sid, t) -> None:
-    conn.execute("INSERT INTO events VALUES ('test.measurement', ?, ?, '{}')", [t, str(sid)])
+    _put(conn, "test.measurement", sid, t)
 
 
 def _ended(conn, sid, t) -> None:
-    conn.execute("INSERT INTO events VALUES ('session.ended', ?, ?, '{}')", [t, str(sid)])
+    _put(conn, "session.ended", sid, t)
 
 
 def test_open_session_past_lease_plus_grace_is_abandoned():
@@ -99,8 +115,52 @@ def test_custom_abandon_reason_carried():
 def test_missing_will_falls_back_to_floor():
     conn = _conn()
     sid = uuid4()
-    conn.execute(
-        "INSERT INTO events VALUES ('session.started', ?, ?, '{}')", [_T0, str(sid)]
-    )  # no will fields → 900 + 300 floor
+    _put(conn, "session.started", sid, _T0)  # no will fields → 900 + 300 floor
     assert find_abandoned(conn, _T0 + timedelta(seconds=1000)) == []
     assert find_abandoned(conn, _T0 + timedelta(seconds=1500)) == [(str(sid), "abandoned")]
+
+
+def test_reaper_reads_only_open_sessions_never_the_events_table():
+    """The scan is bounded by what is open: it must answer from ``open_sessions``
+    alone, so dropping the events table (all history) cannot change the verdict."""
+    conn = _conn()
+    sid = uuid4()
+    _started(conn, sid)
+    conn.execute("DROP TABLE events")
+    assert find_abandoned(conn, _T0 + timedelta(seconds=1500)) == [(str(sid), "abandoned")]
+
+
+def test_ended_sessions_leave_the_open_set():
+    conn = _conn()
+    for _ in range(5):
+        sid = uuid4()
+        _started(conn, sid)
+        _ended(conn, sid, _T0 + timedelta(seconds=5))
+    assert conn.execute("SELECT count(*) FROM open_sessions").fetchone() == (0,)
+    assert conn.execute("SELECT count(*) FROM sealed_sessions").fetchone() == (5,)
+
+
+def test_late_started_after_ended_does_not_reopen_the_session():
+    """File ingest can see ``session.ended`` before its ``session.started``."""
+    conn = _conn()
+    sid = uuid4()
+    _ended(conn, sid, _T0 + timedelta(seconds=5))
+    _started(conn, sid)
+    assert find_abandoned(conn, _T0 + timedelta(seconds=5000)) == []
+
+
+def test_unmaterialized_runs_set_is_maintained():
+    conn = _conn()
+    sid, run = uuid4(), str(uuid4())
+    _put(conn, "run.started", sid, _T0, run_id=run)
+    assert conn.execute("SELECT run_id FROM unmaterialized_runs").fetchall() == [(run,)]
+    _put(conn, "run.materialized", sid, _T0, run_id=run)
+    assert conn.execute("SELECT count(*) FROM unmaterialized_runs").fetchone() == (0,)
+
+
+def test_materialized_before_started_is_not_reopened():
+    conn = _conn()
+    sid, run = uuid4(), str(uuid4())
+    _put(conn, "run.materialized", sid, _T0, run_id=run)
+    _put(conn, "run.started", sid, _T0, run_id=run)
+    assert conn.execute("SELECT count(*) FROM unmaterialized_runs").fetchone() == (0,)
