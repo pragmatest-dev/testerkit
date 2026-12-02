@@ -73,9 +73,13 @@ def _report(pytester: pytest.Pytester, *args: str) -> dict:
     pytester.makeini(_INI)
     pytester.makeconftest(_CONFTEST)
     pytester.makepyfile(test_seq=_TEST_FILE)
-    result = pytester.runpytest("--collect-only", "-s", *args)
-    assert result.ret == 0, result.stdout.str() + result.stderr.str()
-    line = next(ln for ln in result.stdout.lines if ln.startswith("REPORT "))
+    # A subprocess: the marker report is read off a real stdout, and the run shares no
+    # plugin or ContextVar state with the suite's own session.
+    result = pytester.runpytest_subprocess("--collect-only", "-s", *args)
+    output = result.stdout.str() + result.stderr.str()
+    assert result.ret == 0, output
+    line = next((ln for ln in result.stdout.lines if ln.startswith("REPORT ")), None)
+    assert line is not None, output
     return json.loads(line.removeprefix("REPORT "))
 
 
@@ -123,7 +127,7 @@ def test_limits_keep_last_wins(pytester: pytest.Pytester) -> None:
         )
     )
     _profile(pytester, "tests:\n  test_x:\n    limits:\n      m: {low: 0, high: 5}\n")
-    pytester.runpytest("--test-profile=p").assert_outcomes(failed=1)
+    pytester.runpytest_subprocess("--test-profile=p").assert_outcomes(failed=1)
 
 
 def test_profile_config_usefixtures_is_a_load_error(pytester: pytest.Pytester) -> None:
@@ -133,7 +137,7 @@ def test_profile_config_usefixtures_is_a_load_error(pytester: pytest.Pytester) -
         pytester,
         "tests:\n  test_x:\n    runner:\n      markers:\n        - usefixtures: [dmm]\n",
     )
-    result = pytester.runpytest("--collect-only", "--test-profile=p")
+    result = pytester.runpytest_subprocess("--collect-only", "--test-profile=p")
     assert result.ret != 0
     assert "usefixtures` can't be added from config" in result.stdout.str() + result.stderr.str()
 
@@ -142,7 +146,9 @@ def test_profile_other_config_marks_still_load(pytester: pytest.Pytester) -> Non
     pytester.makeini(_INI)
     pytester.makepyfile(test_seq=_TEST_FILE)
     _profile(pytester, "tests:\n  test_x:\n    runner:\n      markers:\n        - skip: no bench\n")
-    result = pytester.runpytest("--collect-only", "-p", "no:cacheprovider", "--test-profile=p")
+    result = pytester.runpytest_subprocess(
+        "--collect-only", "-p", "no:cacheprovider", "--test-profile=p"
+    )
     assert result.ret == 0
 
 
@@ -152,7 +158,7 @@ def test_profile_limit_with_bad_one_sided_comparator_is_a_config_error(
     pytester.makeini(_INI)
     pytester.makepyfile(test_seq=_TEST_FILE)
     _profile(pytester, "tests:\n  test_x:\n    limits:\n      m: {low: 1, comparator: LT}\n")
-    result = pytester.runpytest("--collect-only", "--test-profile=p")
+    result = pytester.runpytest_subprocess("--collect-only", "--test-profile=p")
     output = result.stdout.str() + result.stderr.str()
     assert result.ret != 0
     assert "comparator LT uses only 'high'" in output
