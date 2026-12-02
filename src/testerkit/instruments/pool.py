@@ -18,12 +18,14 @@ from filelock._api import BaseFileLock
 
 from testerkit.data.event_log import EventLog
 from testerkit.data.events import (
+    IdentityVerified,
     InstrumentConnected,
     InstrumentDisconnected,
     InstrumentReleased,
     InstrumentReserved,
 )
 from testerkit.instruments.lifecycle import (
+    IdentityMismatch,
     disconnect,
     load_and_connect,
     load_driver_class,
@@ -36,7 +38,7 @@ from testerkit.instruments.locks import (
 )
 from testerkit.instruments.observer import DriverObserver, InstrumentEventBuilder
 from testerkit.instruments.observers import detect_protocol, get_observer_class
-from testerkit.models.instrument import InstrumentRecord
+from testerkit.models.instrument import InstrumentInfo, InstrumentRecord
 from testerkit.models.station import StationInstrumentConfig
 
 
@@ -107,14 +109,22 @@ class InstrumentPool:
         )
 
         observer = self._build_observer(role, record, driver, driver_class)
-        inst = verify_and_wrap(
-            driver,
-            role,
-            record,
-            self._event_log,
-            self._session_id,
-            observer=observer,
-        )
+        expected = _expected_identity(record)
+        try:
+            inst = verify_and_wrap(
+                driver,
+                role,
+                record,
+                self._event_log,
+                self._session_id,
+                observer=observer,
+                expected=expected,
+            )
+        except IdentityMismatch as exc:
+            self._emit_identity(role, expected, record, exc.mismatches)
+            raise
+        if not use_mock:
+            self._emit_identity(role, expected, record, [])
 
         self._active[role] = inst
         self._records[role] = record
@@ -386,6 +396,28 @@ class InstrumentPool:
         for role in reversed(list(self._active)):
             self.disconnect(role)
 
+    def _emit_identity(
+        self,
+        role: str,
+        expected: InstrumentInfo,
+        record: InstrumentRecord,
+        mismatches: list[str],
+    ) -> None:
+        """Record the identity check once per role; empty ``expected`` means unchecked."""
+        if not self._event_log:
+            return
+        self._event_log.emit(
+            IdentityVerified(
+                session_id=self._session_id,
+                run_id=self._run_id,
+                role=role,
+                expected=expected.model_dump(exclude_none=True),
+                actual=record.info.model_dump(exclude_none=True) if record.info else {},
+                matches=not mismatches,
+                mismatches=mismatches,
+            )
+        )
+
     def _emit_connected(self, role: str, record: InstrumentRecord) -> None:
         if not self._event_log:
             return
@@ -418,6 +450,20 @@ class InstrumentPool:
                 connected=True,
             )
         )
+
+
+def _expected_identity(record: InstrumentRecord) -> InstrumentInfo:
+    """What the role declares: its definition's model and its ``serial_number`` pin.
+
+    Nothing declared gives an empty identity (the role is not checked).
+    """
+    model = None
+    if record.definition:
+        from testerkit.store import resolve_catalog_ref
+
+        definition = resolve_catalog_ref(record.definition)
+        model = definition.model if definition else None
+    return InstrumentInfo(model=model, serial=record.serial_number)
 
 
 def _resolve_driver_class(record: InstrumentRecord) -> type | None:

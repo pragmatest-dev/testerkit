@@ -148,5 +148,8 @@ class InstrumentRecord(BaseModel):
     # Instrument definition id (e.g., "keysight_34461a") for capability lookup
     definition: str | None = None
 
+    # The station role's ``serial_number`` pin: the unit the role must find at its resource
+    serial_number: str | None = None
+
     # Whether this instrument is running in mock mode
     mocked: bool = False

@@ -837,6 +837,7 @@ Complete instrument record combining identity and calibration.
 | `calibration` | `CalibrationInfo` | *via* `CalibrationInfo()` |
 | `driver` | `str \| None` | `None` |
 | `definition` | `str \| None` | `None` |
+| `serial_number` | `str \| None` | `None` |
 | `mocked` | `bool` | `False` |
 
 #### `ChannelKind` {#enum-channelkind}

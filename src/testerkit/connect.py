@@ -35,6 +35,7 @@ from testerkit.data.event_store import EventStore
 from testerkit.data.events import InstrumentConfigure
 from testerkit.execution._state import get_current_run_scope, get_current_step
 from testerkit.execution.session_scope import SessionScope, build_session_started, open_session
+from testerkit.instruments.loader import check_identical_definitions_are_pinned
 from testerkit.instruments.pool import InstrumentPool
 from testerkit.models.data_options import SessionOptions, StreamTuning
 from testerkit.models.instrument import InstrumentRecord
@@ -86,6 +87,8 @@ class StationConnection:
         """Open the session (emit SessionStarted, wire ContextVars) + connect capabilities."""
         if self._started:
             return
+
+        check_identical_definitions_are_pinned(self._config, self._mock)
 
         # Open the producer session via the shared primitive: it creates the
         # EventStore + EventLog, wires the EventStore ContextVar, and emits
@@ -300,6 +303,7 @@ class StationConnection:
             resource_name=inst_config.resource_name or "",
             driver=inst_config.driver,
             definition=inst_config.definition,
+            serial_number=inst_config.serial_number,
             mocked=self._mock or inst_config.mock,
         )
 

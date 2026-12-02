@@ -11,6 +11,7 @@ from uuid import UUID, uuid4
 
 import pytest
 
+from testerkit.config_errors import ConfigError
 from testerkit.data.models import TestVector
 from testerkit.execution._state import (
     get_active_facets,
@@ -505,7 +506,11 @@ def instrument_records(request, station_config, mock_instruments) -> dict[str, I
         return records
 
     # Try to find and load instrument files
-    from testerkit.instruments.loader import find_instruments_dir, resolve_station_instruments
+    from testerkit.instruments.loader import (
+        check_identical_definitions_are_pinned,
+        find_instruments_dir,
+        resolve_station_instruments,
+    )
     from testerkit.store import load_instrument_files
 
     # Search from pytest invocation directory
@@ -515,6 +520,8 @@ def instrument_records(request, station_config, mock_instruments) -> dict[str, I
     instrument_files = {}
     if instruments_dir:
         instrument_files = load_instrument_files(instruments_dir)
+
+    check_identical_definitions_are_pinned(station_config, mock_instruments)
 
     # Resolve station instruments to records
     records = resolve_station_instruments(station_config, instrument_files)
@@ -588,6 +595,8 @@ def instruments(
         record.mocked = use_mock
         try:
             pool.connect(role, record, inline_config)
+        except ConfigError:
+            raise
         except ValueError:
             continue
 

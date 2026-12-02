@@ -1,0 +1,224 @@
+"""A role's declared identity is checked at connect and a mismatch stops the run (L5-3)."""
+
+from __future__ import annotations
+
+import warnings
+from pathlib import Path
+from typing import cast
+from uuid import uuid4
+
+import pytest
+
+from testerkit.config_errors import ConfigError
+from testerkit.data.event_log import EventLog
+from testerkit.data.events import IdentityVerified
+from testerkit.instruments.lifecycle import IdentityMismatch
+from testerkit.instruments.loader import check_identical_definitions_are_pinned
+from testerkit.instruments.pool import InstrumentPool
+from testerkit.models.instrument import InstrumentRecord
+from testerkit.models.station import StationDefinition
+
+_DEFINITION = "manufacturer: Acme\nmodel: M1\ntype: dmm\n"
+
+
+class _Log:
+    def __init__(self) -> None:
+        self.events: list = []
+
+    def emit(self, event) -> None:
+        self.events.append(event)
+
+
+class _Driver:
+    """A driver that reports its identity through typed attributes."""
+
+    def __init__(self, manufacturer="Other Maker", model="M1", serial="SN1") -> None:
+        self.manufacturer = manufacturer
+        self.model = model
+        self.serial = serial
+
+
+@pytest.fixture
+def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("TESTERKIT_HOME", str(tmp_path / "home"))
+    (tmp_path / "instruments").mkdir()
+    (tmp_path / "instruments" / "acme_m1.yaml").write_text(_DEFINITION)
+    return tmp_path
+
+
+def _connect(driver, *, definition: str | None = "acme_m1", pin=None, mocked=False, log=None):
+    log = log if log is not None else _Log()
+    pool = InstrumentPool(session_id=uuid4(), event_log=cast(EventLog, log), channel_store=None)
+    record = InstrumentRecord(
+        role="dmm",
+        instrument_id="dmm",
+        resource_name="GPIB::16::INSTR",
+        definition=definition,
+        serial_number=pin,
+        mocked=mocked,
+    )
+    return pool, record, log
+
+
+def _patched(monkeypatch, driver):
+    monkeypatch.setattr("testerkit.instruments.pool.load_and_connect", lambda *a, **kw: driver)
+
+
+def _identity_events(log) -> list[IdentityVerified]:
+    return [e for e in log.events if isinstance(e, IdentityVerified)]
+
+
+def test_matching_model_connects_and_records_one_event(project, monkeypatch):
+    _patched(monkeypatch, _Driver(model="m1 "))
+    pool, record, log = _connect(None)
+
+    pool.connect("dmm", record)
+
+    (event,) = _identity_events(log)
+    assert event.matches is True
+    assert event.expected == {"model": "M1"}
+    assert event.actual["model"] == "m1 "
+
+
+def test_manufacturer_is_recorded_never_compared(project, monkeypatch):
+    _patched(monkeypatch, _Driver(manufacturer="Totally Different Inc"))
+    pool, record, log = _connect(None)
+
+    pool.connect("dmm", record)
+
+    (event,) = _identity_events(log)
+    assert event.matches is True
+    assert event.actual["manufacturer"] == "Totally Different Inc"
+    assert "manufacturer" not in event.expected
+
+
+def test_wrong_model_stops_the_run_and_the_error_names_everything(project, monkeypatch):
+    _patched(monkeypatch, _Driver(model="OTHER"))
+    pool, record, log = _connect(None)
+
+    with pytest.raises(IdentityMismatch) as err:
+        pool.connect("dmm", record)
+
+    text = str(err.value)
+    assert "dmm" in text
+    assert "'M1'" in text
+    assert "'OTHER'" in text
+    assert "GPIB::16::INSTR" in text
+    assert "Fix:" in text
+    (event,) = _identity_events(log)
+    assert event.matches is False
+    assert event.mismatches
+    assert "dmm" not in pool.active
+
+
+def test_mismatch_stops_in_every_phase(project, monkeypatch):
+    monkeypatch.setenv("TESTERKIT_PHASE", "development")
+    _patched(monkeypatch, _Driver(model="OTHER"))
+    pool, record, _ = _connect(None)
+
+    with pytest.raises(IdentityMismatch):
+        pool.connect("dmm", record)
+
+
+def test_serial_pin_is_compared(project, monkeypatch):
+    _patched(monkeypatch, _Driver(serial="SN-OTHER"))
+    pool, record, log = _connect(None, pin="SN-0042")
+
+    with pytest.raises(IdentityMismatch) as err:
+        pool.connect("dmm", record)
+
+    assert "'SN-0042'" in str(err.value)
+    assert "'SN-OTHER'" in str(err.value)
+
+
+def test_serial_pin_that_matches_connects(project, monkeypatch):
+    _patched(monkeypatch, _Driver(serial="SN-0042"))
+    pool, record, log = _connect(None, pin="SN-0042")
+
+    pool.connect("dmm", record)
+
+    assert _identity_events(log)[0].expected == {"model": "M1", "serial": "SN-0042"}
+
+
+def test_nothing_declared_is_recorded_unchecked_without_a_warning(project, monkeypatch):
+    _patched(monkeypatch, _Driver(model="ANYTHING"))
+    pool, record, log = _connect(None, definition=None)
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        pool.connect("dmm", record)
+
+    (event,) = _identity_events(log)
+    assert event.expected == {}
+    assert event.matches is True
+
+
+def test_a_driver_that_reports_nothing_is_not_an_error(project, monkeypatch):
+    _patched(monkeypatch, object())
+    pool, record, log = _connect(None)
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        pool.connect("dmm", record)
+
+    assert _identity_events(log)[0].matches is True
+
+
+def test_mocked_roles_are_not_checked_and_record_nothing(project):
+    pool, record, log = _connect(None, mocked=True)
+
+    pool.connect("dmm", record)
+
+    assert _identity_events(log) == []
+
+
+def test_connecting_twice_records_one_event(project, monkeypatch):
+    _patched(monkeypatch, _Driver())
+    pool, record, log = _connect(None)
+
+    pool.connect("dmm", record)
+    pool.connect("dmm", record)
+
+    assert len(_identity_events(log)) == 1
+
+
+def _station(roles: dict) -> StationDefinition:
+    return StationDefinition(id="bench", instruments=roles)
+
+
+def test_two_roles_of_one_definition_with_no_pin_is_a_config_error():
+    station = _station(
+        {
+            "dmm_a": {"definition": "acme_m1", "driver": "x.Y"},
+            "dmm_b": {"definition": "acme_m1", "driver": "x.Y"},
+        }
+    )
+
+    with pytest.raises(ConfigError) as err:
+        check_identical_definitions_are_pinned(station, mock_all=False)
+
+    assert "dmm_a" in str(err.value) and "dmm_b" in str(err.value)
+    assert "resource_name" in str(err.value)
+
+
+def test_a_resource_name_or_serial_pin_tells_two_roles_apart():
+    station = _station(
+        {
+            "dmm_a": {"definition": "acme_m1", "resource_name": "GPIB::1::INSTR"},
+            "dmm_b": {"definition": "acme_m1", "serial_number": "SN2"},
+        }
+    )
+
+    check_identical_definitions_are_pinned(station, mock_all=False)
+
+
+def test_mocked_roles_are_not_checked_for_duplicates():
+    roles = {
+        "dmm_a": {"definition": "acme_m1", "mock": True},
+        "dmm_b": {"definition": "acme_m1", "mock": True},
+    }
+    check_identical_definitions_are_pinned(_station(roles), mock_all=False)
+
+    real = {name: {"definition": "acme_m1", "driver": "x.Y"} for name in ("a", "b")}
+    check_identical_definitions_are_pinned(_station(real), mock_all=True)
