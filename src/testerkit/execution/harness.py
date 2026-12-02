@@ -335,7 +335,7 @@ class Context:
 
         The value lands on the record you are in (the step or vector record in a test, the run
         record before the first step); ``level="run"`` writes the run record from anywhere, and
-        its observation event carries the run scope (no step path).
+        its observation event keeps the emitting step's path and carries ``level="run"``.
 
         Per §3 + §4 of the design doc, ``observe`` is a polymorphic
         intent verb — the author writes one call and the framework
@@ -651,8 +651,9 @@ class Context:
 
         # Pull step/vector context from active ContextVars; defaults
         # are fine when called outside a step/vector (defensive).
-        # A run-level value carries the run scope: no step, no vector.
-        step = None if run_level else get_current_step()
+        # A run-level value keeps the emitting step's path and is marked ``level="run"``; the
+        # accumulator folds it into the run record only.
+        step = get_current_step()
         vector = None if run_level else get_current_vector()
         run_id = getattr(getattr(run_scope, "test_run", None), "id", None)
 
@@ -661,7 +662,7 @@ class Context:
                 session_id=self._session_id,
                 run_id=run_id,
                 step_name=getattr(step, "name", "") if step else "",
-                step_index=0 if run_level else run_scope._current_step_index,
+                step_index=run_scope._current_step_index,
                 step_path=getattr(step, "step_path", "") if step else "",
                 # Ambient (no active vector) → vector_index NULL, mirroring
                 # measure(): an observation with no owning condition point is
@@ -674,6 +675,7 @@ class Context:
                 unit=unit,
                 uut_pin=uut_pin,
                 source_method=source_method,
+                level="run" if run_level else None,
             )
         )
 

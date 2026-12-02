@@ -616,6 +616,7 @@ def _build_run_row_from_acc(
     if not s:
         return None
     ended = acc._run_ended
+    outputs = acc.run_outputs()
     return build_run_row(
         run_context=run_context_from_run_started(s, s, include_env=True),
         run_outcome=run_outcome,
@@ -623,12 +624,12 @@ def _build_run_row_from_acc(
         instruments=acc._build_instrument_records(),
         run_message=acc.run_message,
         inputs=ended.inputs if ended else None,
-        outputs=ended.outputs if ended else None,
+        outputs=outputs.values,
         input_units=ended.input_units if ended else None,
-        output_units=ended.output_units if ended else None,
-        output_pins=ended.output_pins if ended else None,
+        output_units=outputs.units,
+        output_pins=outputs.pins,
         input_source_methods=ended.input_source_methods if ended else None,
-        output_source_methods=ended.output_source_methods if ended else None,
+        output_source_methods=outputs.source_methods,
     )
 
 

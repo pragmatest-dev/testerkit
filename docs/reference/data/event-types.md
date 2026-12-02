@@ -362,6 +362,7 @@ Emitted by ``Context.observe(key, value)``.
 | `unit` | `str \| None` | `None` |
 | `uut_pin` | `str \| None` | `None` |
 | `source_method` | `str \| None` | `None` |
+| `level` | `Literal['run'] \| None` | `None` |
 
 ### `test.steps_discovered` — `StepsDiscovered`
 

@@ -135,6 +135,9 @@ class PartitionedAccumulator(EventAccumulator):
         elif isinstance(event, MeasurementRecorded):
             self._index_measurement(event)
         elif isinstance(event, Observation):
+            if event.level == "run":  # the run record's, not its emitting step's
+                self._dirty_run = True
+                return
             path = event.step_path or event.step_name or ""
             self._known_paths.add(path)
             self._obs_by_pos.setdefault((path, event.vector_index), []).append(event)

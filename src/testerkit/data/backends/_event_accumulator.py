@@ -16,7 +16,7 @@ from collections.abc import Iterable
 from datetime import datetime
 from typing import Any
 
-from pydantic import JsonValue
+from pydantic import BaseModel, Field, JsonValue
 
 from testerkit.data.backends._row_helpers import (
     INSTRUMENT_STRUCT_FIELDS,
@@ -174,6 +174,15 @@ def fold_instrument_events(events: Iterable[InstrumentConnected]) -> list[dict[s
     return list(by_role.values())
 
 
+class RunOutputs(BaseModel):
+    """The run record's outputs with their per-name unit, pin and capture method."""
+
+    values: dict[str, Any] = Field(default_factory=dict)
+    units: dict[str, str] = Field(default_factory=dict)
+    pins: dict[str, str] = Field(default_factory=dict)
+    source_methods: dict[str, str] = Field(default_factory=dict)
+
+
 class EventAccumulator:
     """Pure projection of run events into row state — no I/O.
 
@@ -222,6 +231,7 @@ class EventAccumulator:
         # ``observe()`` events accumulate here so a vector's observations
         # can ride on its step/vector record's outputs IO list.
         self._observation_events: list[Any] = []
+        self._run_observations: list[Any] = []  # ``level="run"`` observations
         # Step events keyed by (step_path, step_retry, vector_outer_index) so
         # each sweep variant — each class-container iteration — AND each rerun
         # (step_retry) gets its own entry. ``step_index`` is unique per
@@ -267,6 +277,28 @@ class EventAccumulator:
     def run_outcome(self) -> str | None:
         """The ``RunEnded`` outcome, or ``None`` while open (or if it carried none)."""
         return self._run_ended.outcome if self._run_ended else None
+
+    def run_outputs(self) -> RunOutputs:
+        """The run record's outputs: its ``level="run"`` observations, then ``RunEnded``'s own
+        (which win on a name both state)."""
+        out = RunOutputs()
+        for ev in self._run_observations:
+            if ev.name.startswith("_"):
+                continue
+            out.values.setdefault(ev.name, ev.value)
+            if ev.unit:
+                out.units.setdefault(ev.name, ev.unit)
+            if ev.uut_pin is not None:
+                out.pins.setdefault(ev.name, ev.uut_pin)
+            if ev.source_method is not None:
+                out.source_methods.setdefault(ev.name, ev.source_method)
+        ended = self._run_ended
+        if ended is not None:
+            out.values.update(ended.outputs)
+            out.units.update(ended.output_units)
+            out.pins.update(ended.output_pins)
+            out.source_methods.update(ended.output_source_methods)
+        return out
 
     @property
     def run_message(self) -> str | None:
@@ -318,7 +350,11 @@ class EventAccumulator:
         elif isinstance(event, MeasurementRecorded):
             self._measurement_events.append(event)
         elif isinstance(event, Observation):
-            self._observation_events.append(event)
+            # A ``level="run"`` observation belongs to the run record, not the step it was
+            # emitted from.
+            (self._run_observations if event.level == "run" else self._observation_events).append(
+                event
+            )
         elif isinstance(event, StepEnded):
             key = _step_key(event)
             self._step_ends[key] = event

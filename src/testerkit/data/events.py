@@ -640,6 +640,9 @@ class Observation(EventBase):
     uut_pin: str | None = None
     # How the value was captured (``operator``, ``stand_in``); NULL = written by code.
     source_method: str | None = None
+    # ``"run"`` for a value written with ``level="run"``: it belongs to the run record, not to
+    # the step it was emitted from (whose path the event still carries).
+    level: Literal["run"] | None = None
 
 
 class StepEnded(EventBase):
