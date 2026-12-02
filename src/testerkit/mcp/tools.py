@@ -1299,8 +1299,8 @@ def events_query(
         store.close()
 
 
-def sessions_query(*, data_dir: Path | None = None) -> dict[str, Any]:
-    """List known sessions with metadata from SessionStarted events.
+def sessions_query(*, limit: int = 100, data_dir: Path | None = None) -> dict[str, Any]:
+    """List the most recent ``limit`` sessions with metadata from SessionStarted events.
 
     Shared implementation for HTTP API and MCP tool.
     """
@@ -1308,7 +1308,7 @@ def sessions_query(*, data_dir: Path | None = None) -> dict[str, Any]:
 
     store = EventStore(_data_dir=data_dir)
     try:
-        sessions = store.sessions()
+        sessions = store.sessions(limit=limit)
         return {"sessions": sessions, "count": len(sessions)}
     finally:
         store.close()
@@ -1545,12 +1545,18 @@ def channels_liveness_query(
     # unreachable, fall back to recency alone (closed/ended stay empty).
     closed: set[tuple[str, str]] = set()
     ended: set[str] = set()
+    # Only endings since the earliest listed channel first appeared matter.
+    firsts = [r["first_seen"] for r in registry if r.get("first_seen")]
     try:
-        with EventStore(_data_dir=base) as es:
-            for e in es.events(event_type="channel.ended"):
-                closed.add((str(e.get("session_id")), json.loads(e["json"]).get("channel_id", "")))
-            for e in es.events(event_type="session.ended"):
-                ended.add(str(e.get("session_id")))
+        if firsts:
+            floor = min(firsts)
+            with EventStore(_data_dir=base) as es:
+                for e in es.events(event_type="channel.ended", since=floor):
+                    closed.add(
+                        (str(e.get("session_id")), json.loads(e["json"]).get("channel_id", ""))
+                    )
+                for e in es.events(event_type="session.ended", since=floor):
+                    ended.add(str(e.get("session_id")))
     except Exception:  # noqa: BLE001
         pass
 

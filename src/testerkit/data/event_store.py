@@ -333,8 +333,13 @@ class EventStore:
         until: str | None = None,
         until_event_number: int | None = None,
         limit: int | None = None,
+        run_id_prefix: str | None = None,
+        session_id_prefix: str | None = None,
     ) -> list[dict]:
         """Query events from the DuckDB index via Flight.
+
+        ``run_id_prefix`` / ``session_id_prefix`` match ids that start with
+        the given text (the CLI's short ids), filtered in SQL.
 
         ``limit`` pushes the row cap into the SQL so the daemon
         returns at most ``limit`` rows instead of streaming the
@@ -363,6 +368,10 @@ class EventStore:
             conditions.append(f"session_id = '{_sql_escape(str(session_id))}'")
         if run_id:
             conditions.append(f"run_id = '{_sql_escape(str(run_id))}'")
+        if run_id_prefix:
+            conditions.append(f"run_id LIKE '{_sql_escape(run_id_prefix)}%'")
+        if session_id_prefix:
+            conditions.append(f"session_id LIKE '{_sql_escape(session_id_prefix)}%'")
         if event_type:
             conditions.append(f"event_type = '{_sql_escape(event_type)}'")
         if since:
@@ -422,9 +431,22 @@ class EventStore:
 
         return [_parse_event_row(row) for row in rows]
 
-    def sessions(self) -> list[dict]:
-        """List known sessions with metadata from SessionStarted events."""
-        return self.events(event_type="session.started")
+    def sessions(
+        self,
+        *,
+        session_id: UUID | None = None,
+        since: datetime | None = None,
+        limit: int | None = None,
+    ) -> list[dict]:
+        """List known sessions with metadata from SessionStarted events.
+
+        ``limit`` returns the most recent N (pushed into SQL); ``session_id``
+        looks one session up. Clients pass one — a bare call returns every
+        session ever.
+        """
+        return self.events(
+            event_type="session.started", session_id=session_id, since=since, limit=limit
+        )
 
     def events_for_unmaterialized_runs(
         self,

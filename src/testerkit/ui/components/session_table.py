@@ -24,6 +24,7 @@ from testerkit.ui.shared.components import (
     testerkit_table,
 )
 from testerkit.ui.shared.event_binding import ui_subscribe
+from testerkit.ui.shared.timestamps import parse_iso_timestamp
 from testerkit.utils import local_time
 
 
@@ -44,13 +45,20 @@ def create_session_table(
     ui.add_css(STICKY_TABLE_CSS)
     ended_ids: set[str] = set()
 
-    # Seed from existing events
-    for e in store.events(event_type="session.ended"):
-        ended_ids.add(str(e.get("session_id", "")))
+    # Seed from the sessions on screen: the latest ``max_rows`` and only the
+    # endings since the oldest of them began (never every session ever).
+    seed = store.sessions(limit=max_rows)
+    if seed:
+        floor = seed[0].get("received_at") or seed[0].get("occurred_at")
+        if floor:
+            for e in store.events(
+                event_type="session.ended", since=parse_iso_timestamp(str(floor))
+            ):
+                ended_ids.add(str(e.get("session_id", "")))
 
     def _rows() -> list[dict]:
         rows = []
-        for sess in store.sessions()[-max_rows:]:
+        for sess in store.sessions(limit=max_rows):
             sid = str(sess.get("session_id", ""))
             if not sid:
                 continue

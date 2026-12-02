@@ -435,3 +435,46 @@ def test_ui_event_subscriptions_are_bounded():
         pytest.fail(
             "UI event subscriptions must pass replay= or a filter:\n  " + "\n  ".join(offenders)
         )
+
+
+_EVENT_READ_BOUNDS = {
+    "session_id",
+    "run_id",
+    "limit",
+    "since",
+    "run_id_prefix",
+    "session_id_prefix",
+    "until_event_number",
+}
+
+
+def test_clients_never_read_whole_event_tables():
+    """UI, MCP and CLI event reads carry an id, a time floor or a limit.
+
+    ``sessions()`` must pass ``limit`` or ``session_id``; ``events()`` must pass
+    one of ``session_id`` / ``run_id`` / ``since`` / ``limit`` / an id prefix —
+    an ``event_type`` filter alone still returns every event of that type ever.
+    """
+    import ast
+
+    offenders: list[str] = []
+    for sub in ("ui", "mcp", "cli"):
+        for path in sorted((_REPO_ROOT / "src" / "testerkit" / sub).rglob("*.py")):
+            for node in ast.walk(ast.parse(path.read_text())):
+                if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)):
+                    continue
+                name = node.func.attr
+                if name not in {"sessions", "events"}:
+                    continue
+                if not isinstance(node.func.value, ast.Name) or node.func.value.id not in {
+                    "store",
+                    "es",
+                    "event_store",
+                }:
+                    continue
+                kwargs = {k.arg for k in node.keywords if k.arg}
+                allowed = {"limit", "session_id"} if name == "sessions" else _EVENT_READ_BOUNDS
+                if not (kwargs & allowed):
+                    offenders.append(f"{path.relative_to(_REPO_ROOT)}:{node.lineno}  {name}()")
+    if offenders:
+        pytest.fail("Unbounded event reads:\n  " + "\n  ".join(offenders))

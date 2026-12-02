@@ -546,7 +546,7 @@ def create_mcp_server() -> FastMCP:
     def list_sessions(project: str | None = None) -> dict[str, Any]:
         """List known sessions with metadata.
 
-        Returns SessionStarted events for all sessions.
+        Returns SessionStarted events for the 100 most recent sessions.
 
         Args:
             project: Project root path.

@@ -287,7 +287,13 @@ def _read_events_by_id(
         # ``events()`` returns the *parsed* event dicts (JSON payload merged with
         # writer_key/event_offset) — already the shape ``replay_to_subscriber``
         # consumes, so no further JSON decoding is needed.
-        rows = es.events()
+        # Filter by id in SQL (run first, then session): the prefix is the
+        # only thing we need, never the whole store.
+        rows = es.events(run_id_prefix=id_prefix)
+        matched_col = "run_id"
+        if not rows:
+            rows = es.events(session_id_prefix=id_prefix)
+            matched_col = "session_id"
 
     # ``events()`` orders by ``received_at`` (receipt order), which the
     # do_put/ingest insert race can scramble relative to emit order. Replay
@@ -296,11 +302,7 @@ def _read_events_by_id(
     # writer-stamped sequence that survives that race.
     rows.sort(key=lambda r: (r.get("writer_key") or "", r.get("event_offset") or 0))
 
-    for matched_col in ("run_id", "session_id"):
-        matched = [r for r in rows if str(r.get(matched_col) or "").startswith(id_prefix)]
-        if matched:
-            return matched, matched_col
-    return [], ""
+    return (rows, matched_col) if rows else ([], "")
 
 
 @main.command()

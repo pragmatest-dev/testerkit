@@ -13,6 +13,7 @@ Usage::
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from uuid import UUID
 
 from nicegui import ui
 
@@ -60,11 +61,13 @@ def create_instrument_activity(
     def _session_label(sid: str) -> str:
         if sid not in label_cache:
             short = sid[:4]
-            for s in store.sessions():
-                if str(s.get("session_id", "")) == sid:
-                    client = s.get("client") or s.get("session_type") or "session"
-                    label_cache[sid] = f"{client} #{short}"
-                    break
+            try:
+                found = store.sessions(session_id=UUID(sid), limit=1)
+            except ValueError:
+                found = []
+            if found:
+                client = found[0].get("client") or found[0].get("session_type") or "session"
+                label_cache[sid] = f"{client} #{short}"
             else:
                 label_cache[sid] = f"#{short}"
         return label_cache[sid]
