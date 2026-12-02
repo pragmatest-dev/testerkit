@@ -282,18 +282,40 @@ def catalog_row(
     }
 
 
+def _uri_of(sidecar: Path) -> str:
+    """The catalog uri of a sidecar's blob: ``file://{date}/{session_id}/{name}``."""
+    blob = sidecar.with_name(sidecar.name[: -len(_SIDECAR_SUFFIX)])
+    return f"file://{blob.parent.parent.name}/{blob.parent.name}/{blob.name}"
+
+
+def _known_uris(conn: duckdb.DuckDBPyConnection, uris: list[str], chunk: int = 200) -> set[str]:
+    """The ``uris`` already cataloged — a primary-key probe per uri, never the whole table."""
+    found: set[str] = set()
+    for i in range(0, len(uris), chunk):
+        part = uris[i : i + chunk]
+        marks = ",".join("?" * len(part))
+        rows = conn.execute(f"SELECT uri FROM file_catalog WHERE uri IN ({marks})", part).fetchall()
+        found.update(str(r[0]) for r in rows)
+    return found
+
+
 def scan_sidecars(conn: duckdb.DuckDBPyConnection, files_dir: Path) -> int:
     """Fold sidecars not yet cataloged into the (persistent) catalog.
 
     Layout: ``{files_dir}/{date}/{session_id}/{filename}`` with a
     ``{filename}.meta.json`` sidecar alongside. **Incremental**: a sidecar
-    whose uri is already in the catalog is skipped, so a daemon restart
-    reads only new sidecars rather than rebuilding from every one. Returns
+    whose uri is already in the catalog is skipped, and only the date folders
+    from the scan watermark (one day back) forward are read — every folder once
+    for a fresh/rebuilt catalog. A sidecar dropped into an older folder is picked
+    up only by the explicit rebuild. Returns
     the count of newly-ingested rows.
     """
-    known = {row[0] for row in conn.execute("SELECT uri FROM file_catalog").fetchall()}
+    watermark = _index_epoch.get_scan_watermark(conn)
+    folders, _full = _index_epoch.folders_to_scan(files_dir, watermark)
     rows: list[dict[str, Any]] = []
-    for sidecar in files_dir.glob(f"*/*/*{_SIDECAR_SUFFIX}"):
+    sidecars = [s for folder in folders for s in folder.glob(f"*/*{_SIDECAR_SUFFIX}")]
+    known = _known_uris(conn, [_uri_of(s) for s in sidecars])
+    for sidecar in sidecars:
         blob = sidecar.with_name(sidecar.name[: -len(_SIDECAR_SUFFIX)])
         if not blob.exists():
             continue
@@ -333,4 +355,5 @@ def scan_sidecars(conn: duckdb.DuckDBPyConnection, files_dir: Path) -> int:
         )
     if rows:
         upsert_rows(conn, pa.Table.from_pylist(rows, schema=CATALOG_ARROW_SCHEMA))
+    _index_epoch.bump_after_scan(conn, folders)
     return len(rows)

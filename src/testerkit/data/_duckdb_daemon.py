@@ -607,7 +607,14 @@ def _ingest_ipc_files(
     events_dir: Path,
     lock: threading.Lock,
 ) -> None:
-    """Background thread: ingest new/changed IPC files into the events index.
+    """Background thread: catch up the events index from the scan watermark.
+
+    Ingests new/changed IPC files from the watermark's date folder (one day back)
+    and everything newer — or every folder once for an index with no watermark (a
+    fresh/rebuilt epoch). Live writes reach the index through the put hook, so
+    this is the catch-up for events written while no daemon ran; a file dropped
+    into an older folder waits for the explicit rebuild. The ledger is probed per
+    path, never loaded whole.
 
     Uses the daemon's main DuckDB connection — protected by ``lock`` —
     for the same reason the runs daemon does: a single connection +
@@ -620,33 +627,31 @@ def _ingest_ipc_files(
     producer revival that reached an IPC file is not resurrected on a later
     re-derive; each ``session.ended`` it ingests seals its session.
     """
-    disk_entries: list[tuple[str, float, int, os.stat_result]] = []
-    for fpath in sorted(events_dir.glob("*/*.arrow")):
-        try:
-            stat = fpath.stat()
-            disk_entries.append((str(fpath), stat.st_mtime, stat.st_size, stat))
-        except OSError:
-            continue
-
-    if not disk_entries:
-        return
-
     with lock:
-        ingested_keys: set[tuple[str, float, int]] = {
-            (row[0], row[1], row[2])
-            for row in conn.execute("SELECT path, mtime, size FROM _ingested").fetchall()
-        }
-    stat_map = {e[0]: e[3] for e in disk_entries}
-    needs_ingest = [e[0] for e in disk_entries if (e[0], e[1], e[2]) not in ingested_keys]
-    for path_str in needs_ingest:
-        stat = stat_map.get(path_str)
-        if stat is None:
-            continue
-        try:
-            with lock:
-                _ingest_one_file(conn, Path(path_str), stat)
-        except Exception as exc:  # noqa: BLE001
-            warnings.warn(f"Ingest skipped {path_str}: {exc}", stacklevel=2)
+        watermark = _index_epoch.get_scan_watermark(conn)
+    folders, _full = _index_epoch.folders_to_scan(events_dir, watermark)
+    # Replicated segments land in a non-date folder; always include it.
+    replicated = events_dir / "_replicated"
+    scan = [*folders, replicated] if replicated.is_dir() else folders
+    for folder in scan:
+        entries: dict[str, os.stat_result] = {}
+        for fpath in sorted(folder.glob("*.arrow")):
+            try:
+                entries[str(fpath)] = fpath.stat()
+            except OSError:
+                continue
+        with lock:
+            known = _index_epoch.ledger_rows(conn, "_ingested", list(entries), "mtime, size")
+        for path_str, stat in entries.items():
+            if known.get(path_str) == (stat.st_mtime, stat.st_size):
+                continue
+            try:
+                with lock:
+                    _ingest_one_file(conn, Path(path_str), stat)
+            except Exception as exc:  # noqa: BLE001
+                warnings.warn(f"Ingest skipped {path_str}: {exc}", stacklevel=2)
+    with lock:
+        _index_epoch.bump_after_scan(conn, folders)
 
 
 def _ingest_one_file(

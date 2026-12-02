@@ -85,7 +85,11 @@ def _write_run_parquet(runs_dir: Path, *, run_id: str, started: datetime) -> Pat
     runs_dir.mkdir(parents=True, exist_ok=True)
     row = _step_row(run_id=run_id, session_id=str(uuid4()), started=started)
     cols = {f.name: [row[f.name]] for f in RUN_ROW_SCHEMA}
-    path = runs_dir / f"{run_id}.parquet"
+    # Real writers place a run under its UTC date folder; the daemon's catch-up scan
+    # reads date folders.
+    folder = runs_dir / started.astimezone(UTC).date().isoformat()
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / f"{run_id}.parquet"
     pq.write_table(pa.table(cols, schema=RUN_ROW_SCHEMA), path)
     return path
 

@@ -158,6 +158,12 @@ Every store keeps a DuckDB index alongside its data files, to speed up queries l
 
 Every store's index is **content-addressed**. The file name embeds a short fingerprint of the query it serves — the shape of the projection (its table and view definitions, plus the registered schema adapters and accepted schema versions) — as `_index.<fingerprint>.duckdb`. The TesterKit version is not part of the fingerprint; it is recorded as provenance, and an `_epochs.json` beside the index records, per fingerprint, every version that has used it ("seen by") and when it was last used. A projection change never rewrites an existing file in place: it produces a different fingerprint, and the next build writes a *new* file alongside any older ones. A new index file appears only when the projection changes, so two TesterKit versions with the same projection share one file, while a version pinned to an older projection keeps opening its own, untouched by a newer index built next to it.
 
+### How new files reach the index
+
+A store's writer tells its daemon about each new file as it is written (a finished run, a closed channel segment, a new artifact), so the index sees it at once. If the daemon was not running at that moment, the daemon catches up when it starts: each index records the newest date folder it has reconciled, and a start reads that folder, the day before it, and every newer folder. That covers a run that crossed midnight and landed in the previous day's folder. Start-up cost follows the time the daemon was down, not the size of your history.
+
+A file placed by hand into an older date folder is **not** found by that catch-up. To pick it up, force a full rebuild: `testerkit data index build --rebuild` for runs, or `testerkit data reindex` for events and runs. A freshly built or rebuilt index always reads every folder once.
+
 ### Managing runs-index files
 
 `testerkit data index` manages the RunStore's index files only (called *epochs* — one per fingerprint). It does not touch the events, channels or files indexes.

@@ -1645,31 +1645,52 @@ def _ingest_parquet_files(
     idle-shuts-down mid-ingest, the next spawn picks up where we left
     off via the ``_ingested`` ledger.
     """
-    disk_entries: list[tuple[str, float, int, os.stat_result]] = []
-    for pq_file in runs_dir.rglob("*.parquet"):
-        if pq_file.name.endswith(".tmp.parquet"):
-            continue
-        try:
-            stat = pq_file.stat()
-            disk_entries.append((str(pq_file), stat.st_mtime, stat.st_size, stat))
-        except OSError:
-            continue
-
-    if not disk_entries:
-        return
-
-    # Read _ingested under the lock — short read, no contention. This read
-    # also FREEZES the cascade-delete candidate set (used at the bottom of
-    # this function): only rows already in _ingested at sweep start are
-    # deletion candidates, so a run a concurrent notify_new_run/do_put
-    # ingests mid-sweep is never wrongly pruned (it isn't in this frozen set)
-    # and stays live-served. One read; no per-candidate work added.
+    # Catch-up from the scan watermark: the newest reconciled date folder (one day
+    # back) and everything newer; every folder once for an index with no watermark
+    # (fresh/rebuilt epoch). New runs normally arrive by the daemon's own notify /
+    # materialise path; this covers files written while no daemon ran. A file in an
+    # older folder is picked up only by the explicit rebuild. The ledger is probed
+    # per path — never loaded whole.
     with lock:
-        ingested_rows = conn.execute("SELECT path, mtime, size, status FROM _ingested").fetchall()
-    ingested_keys: set[tuple[str, float, int]] = {(r[0], r[1], r[2]) for r in ingested_rows}
-    frozen_ok_paths: set[str] = {r[0] for r in ingested_rows if r[3] == "ok"}
+        watermark = _index_epoch.get_scan_watermark(conn)
+    folders, full = _index_epoch.folders_to_scan(runs_dir, watermark)
+    disk_entries: list[tuple[str, float, int, os.stat_result]] = []
+    for folder in folders:
+        for pq_file in folder.glob("*.parquet"):
+            if pq_file.name.endswith(".tmp.parquet"):
+                continue
+            try:
+                stat = pq_file.stat()
+                disk_entries.append((str(pq_file), stat.st_mtime, stat.st_size, stat))
+            except OSError:
+                continue
+
+    # Ledger rows for exactly the files under the scanned folders, read under the
+    # lock. FREEZES the cascade-delete candidate set (used at the bottom): only
+    # rows already in _ingested at sweep start (and under a scanned folder) are
+    # deletion candidates, so a run a concurrent notify ingests mid-sweep is never
+    # wrongly pruned and stays live-served.
+    with lock:
+        known = _index_epoch.ledger_rows(
+            conn, "_ingested", [e[0] for e in disk_entries], "mtime, size, status"
+        )
+        frozen_ok_paths: set[str] = {p for p, r in known.items() if r[2] == "ok"}
+        if full:
+            frozen_ok_paths.update(
+                str(r[0])
+                for r in conn.execute("SELECT path FROM _ingested WHERE status = 'ok'").fetchall()
+            )
+        else:
+            for folder in folders:
+                frozen_ok_paths.update(
+                    str(r[0])
+                    for r in conn.execute(
+                        "SELECT path FROM _ingested WHERE status = 'ok' AND starts_with(path, ?)",
+                        [f"{folder}/"],
+                    ).fetchall()
+                )
     needs_ingest = sorted(
-        (e for e in disk_entries if (e[0], e[1], e[2]) not in ingested_keys),
+        (e for e in disk_entries if known.get(e[0], (None, None))[:2] != (e[1], e[2])),
         key=lambda e: e[1],  # sort by mtime
         reverse=True,  # newest first so operators see recent runs fast
     )
@@ -1709,6 +1730,7 @@ def _ingest_parquet_files(
                 f"Indexed run file gone from disk: {Path(path_str).name}",
                 stacklevel=2,
             )
+        _index_epoch.bump_after_scan(conn, folders)
 
         # Flush WAL → main file so next daemon start opens instantly
         # without replaying a large WAL.

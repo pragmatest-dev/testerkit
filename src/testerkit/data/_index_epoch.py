@@ -158,6 +158,28 @@ def folders_to_scan(
     return out, False
 
 
+def ledger_rows(
+    conn: duckdb.DuckDBPyConnection,
+    ledger_table: str,
+    paths: list[str],
+    columns: str,
+    *,
+    chunk: int = 200,
+) -> dict[str, tuple[Any, ...]]:
+    """``{path: (columns...)}`` for the ``paths`` present in ``ledger_table`` — a
+    primary-key probe per path, so a scan compares a folder's files against the
+    ledger without ever loading the ledger whole."""
+    out: dict[str, tuple[Any, ...]] = {}
+    for i in range(0, len(paths), chunk):
+        part = paths[i : i + chunk]
+        marks = ",".join("?" * len(part))
+        for row in conn.execute(
+            f"SELECT path, {columns} FROM {ledger_table} WHERE path IN ({marks})", part
+        ).fetchall():
+            out[str(row[0])] = tuple(row[1:])
+    return out
+
+
 def known_paths(
     conn: duckdb.DuckDBPyConnection, ledger_table: str, paths: list[str], *, chunk: int = 200
 ) -> set[str]:
