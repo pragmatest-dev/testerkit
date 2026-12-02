@@ -372,6 +372,23 @@ class TestStopInsideACall:
         # The second row of the call never started: its step is recorded not-started.
         assert [r.outcome for r in rows if r.step_path == "temp_points/a"] == ["failed", None]
 
+    def test_the_unrun_rows_of_an_ended_call_say_what_ended_it(
+        self, pytester: pytest.Pytester
+    ) -> None:
+        write(
+            pytester,
+            "limits: {v_rail: {low: 3.2, high: 3.4, unit: V}}\n"
+            "steps:\n  - name: temp_points\n    sequence: temp_points\n    on_fail: continue\n"
+            "    sweeps:\n      - temp: [1, 2]\n"
+            "  - {name: after, test: tests/test_rail.py::test_ok}\n",
+            STOPPING,
+        )
+        _, _, rows, _ = run_all(pytester, "--sequence", "buck", want=3)
+        reason = "not started: call stopped after `temp_points/a` failed (on_fail: stop)"
+        unrun = [r for r in rows if r.outcome is None]
+        assert unrun
+        assert {r.message for r in unrun} == {reason}
+
 
 FAILING = (
     "params: {temp: 25}\n" + LIMIT + "steps:\n"

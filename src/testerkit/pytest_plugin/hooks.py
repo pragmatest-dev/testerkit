@@ -3778,6 +3778,14 @@ class _SequenceStepGate:
                 return True
         return False
 
+    @staticmethod
+    def _say_why_call_ended(position: int, message: str) -> None:
+        """Keep *message* on the call's open group row: the reason its unrun rows carry."""
+        scope = get_current_run_scope()
+        stack: list[dict[str, Any]] = getattr(scope, _OPEN_CLASS_ATTR, None) or []
+        if scope is not None and position < len(stack):
+            _keep_message(scope.test_run.steps[stack[position]["first_step_index"]], message)
+
     def _stop(self, item: SequenceStepItem, failure: str) -> None:
         """A step failed with ``on_fail: stop``: end the innermost call that says to continue
         past it, else the run.
@@ -3788,6 +3796,9 @@ class _SequenceStepGate:
             group = groups[position].group
             if group.kind == "call" and group.continues:
                 self.ended[(group, instance[:position])] = (key, instance)
+                self._say_why_call_ended(
+                    position, f"call stopped after `{key}` {failure} (on_fail: stop)"
+                )
                 return
         self._stopped = (key, instance, failure)
 

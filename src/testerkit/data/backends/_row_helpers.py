@@ -1226,6 +1226,16 @@ def _plan_sweep_rows(
         return None
 
 
+def _call_reason(call_reasons: dict[str, str], step_path: str) -> str | None:
+    """``not started: <why>`` for a step at or inside a call that a ``stop`` inside ended."""
+    parts = step_path.split("/")
+    for depth in range(len(parts), 0, -1):
+        reason = call_reasons.get("/".join(parts[:depth]))
+        if reason:
+            return f"not started: {reason}"
+    return None
+
+
 def _append_not_started(
     manifest: list[dict[str, Any]],
     collected_items: list[dict[str, JsonValue]],
@@ -1247,6 +1257,13 @@ def _append_not_started(
     ``(step_path, vector_outer_index)`` did not appear in the executed events.
     """
     next_index = len(manifest)
+    # A call a ``stop`` inside ended says why on its own row; the rows of the call that never
+    # started carry that reason, not the run's.
+    call_reasons = {
+        str(m["step_path"]): str(m["message"])
+        for m in manifest
+        if m.get("step_type") == "sequence" and m.get("message")
+    }
     for ci in collected_items:
         raw_target = ci.get("step_target")
         step_target = raw_target if isinstance(raw_target, str) else ""
@@ -1272,7 +1289,9 @@ def _append_not_started(
                     # but its turn never came). Display layer renders
                     # "Never Ran" for outcome=None at finalize time.
                     "outcome": "skipped" if skip_reason else None,
-                    "message": skip_reason or not_started_message,
+                    "message": skip_reason
+                    or _call_reason(call_reasons, step_path)
+                    or not_started_message,
                     "started_at": None,
                     "ended_at": None,
                     # A never-ran marker is the logical step grain (vector_index NULL),
