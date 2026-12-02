@@ -70,7 +70,7 @@ def _render_fixture_detail(fixture_id: str, config, parts: dict):
         with ui.card_section():
             with ui.grid(columns=3).classes("gap-6"):
                 info_field("Fixture ID", config.id or fixture_id)
-                info_field("Part Family", config.part_family or "")
+                info_field("Parts", ", ".join(config.parts or []) or "any")
                 info_field("Connections", str(len(connections)))
 
             if config.description:
@@ -79,19 +79,18 @@ def _render_fixture_detail(fixture_id: str, config, parts: dict):
                     ui.label(config.description).classes("text-slate-700")
 
             # Part link
-            part_family = config.part_family
-            if part_family:
-                part = parts.get(part_family)
+            for part_id in config.parts or []:
+                part = parts.get(part_id)
                 with ui.row().classes("items-center gap-2 mt-4"):
                     ui.icon("memory").classes("text-slate-500")
                     ui.label("Part:").classes("text-slate-500")
                     if part:
                         ui.link(
-                            part.get("name", part_family),
-                            f"/parts/{part_family}",
+                            part.get("name", part_id),
+                            f"/parts/{part_id}",
                         ).classes("text-blue-600 hover:underline font-semibold")
                     else:
-                        ui.label(part_family).classes("font-mono")
+                        ui.label(part_id).classes("font-mono")
 
     # Tabbed content
     with ui.tabs().classes("w-full") as tabs:
@@ -152,7 +151,7 @@ def _render_mappings_tab(connections: dict):
             "connection": name,
             "uut_pin": fc.uut_pin or "",
             "net": fc.net or "",
-            "instrument": fc.instrument or "",
+            "instrument": fc.instrument_role,
             "channel": fc.instrument_channel or "",
             "description": fc.description or "",
         }
@@ -164,7 +163,9 @@ def _render_mappings_tab(connections: dict):
 def _render_stations_tab(fixture_id: str, connections: dict):
     """Render compatible stations."""
     # Get required instruments
-    required_instruments = sorted({c.instrument for c in connections.values() if c.instrument})
+    required_instruments = sorted(
+        {c.instrument_role for c in connections.values() if c.instrument_role}
+    )
 
     if required_instruments:
         with ui.row().classes("items-center gap-2 mb-4"):
@@ -233,12 +234,12 @@ def _render_diagram_tab(fixture, connections: dict):
     # Group connections by instrument
     by_instrument: dict[str, list] = {}
     for name, fc in connections.items():
-        inst = fc.instrument or "unknown"
+        inst = fc.instrument_role or "unknown"
         if inst not in by_instrument:
             by_instrument[inst] = []
         by_instrument[inst].append((name, fc))
 
-    part_family = fixture.part_family or "UUT"
+    part_family = ", ".join(fixture.parts or []) or "UUT"
 
     # Build Mermaid diagram
     lines = [
@@ -261,7 +262,7 @@ def _render_diagram_tab(fixture, connections: dict):
     fixture_ids = []
     for pin_id, name, fc in pin_ids:
         fix_id = f"fix_{name.replace('-', '_')}"
-        inst = fc.instrument or "?"
+        inst = fc.instrument_role or "?"
         channel = fc.instrument_channel or ""
         channel_str = f".{channel}" if channel else ""
         fixture_ids.append((fix_id, pin_id, inst))

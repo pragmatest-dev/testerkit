@@ -593,12 +593,11 @@ def _create_starter_files(path: Path) -> list[str]:
         fixture_content = {
             "name": "Example Fixture",
             "description": "Maps UUT pins to station instrument channels",
-            "part_id": "example_part",
+            "parts": ["example_part"],
             "connections": {
                 "vout_measure": {
-                    "name": "vout_measure",
                     "uut_pin": "TP_VOUT",
-                    "instrument": "dmm",
+                    "instrument_role": "dmm",
                     "instrument_channel": "ch1",
                     "instrument_terminal": "hi",
                     "function": "dc_voltage",
@@ -608,8 +607,8 @@ def _create_starter_files(path: Path) -> list[str]:
         }
         comment_header = (
             "# Example fixture — wires UUT pins through station instrument\n"
-            "# channels. Each connection has a name, a uut_pin (matches a\n"
-            "# pin in the active part YAML), and an instrument role\n"
+            "# channels. Each connection is named by its key, with a uut_pin\n"
+            "# (matches a pin in the active part YAML) and an instrument_role\n"
             "# (matches a key in the active station's instruments: dict).\n"
             "#\n"
             "# Tests iterate connections via ``ctx.connections`` and call\n"

@@ -12,6 +12,7 @@ from collections import Counter
 
 from pydantic import BaseModel, Field
 
+from testerkit.config_errors import ConfigError
 from testerkit.models.test_config import FixtureConnection, FixtureDefinition
 
 
@@ -23,14 +24,14 @@ class ResolvedSite(BaseModel):
         site_name: Optional human label (e.g. "left"), frozen at run time.
         connections: FixtureConnection mappings for this site's UUT.
         instrument_roles: Set of station instrument roles this site needs.
-        uut_resource: Per-site UUT connection string (e.g., COM3, /dev/ttyUSB0).
+        uut_resource_name: Per-site UUT connection string (e.g., COM3, /dev/ttyUSB0).
     """
 
     site_index: int
     site_name: str | None = None
     connections: dict[str, FixtureConnection] = Field(default_factory=dict)
     instrument_roles: set[str] = Field(default_factory=set)
-    uut_resource: str | None = None
+    uut_resource_name: str | None = None
 
 
 def resolve_fixture_sites(
@@ -60,8 +61,8 @@ def resolve_fixture_sites(
             _build_resolved_site(
                 site_index,
                 site.name,
-                site.connections,
-                uut_resource=site.uut_resource,
+                fixture_config.site_connections(site_index),
+                uut_resource_name=fixture_config.site_uut_resource_name(site_index),
             )
             for site_index, site in enumerate(fixture_config.sites)
         ]
@@ -71,7 +72,7 @@ def resolve_fixture_sites(
                 0,
                 None,
                 fixture_config.connections,
-                uut_resource=fixture_config.uut_resource,
+                uut_resource_name=fixture_config.uut_resource_name,
             )
         ]
 
@@ -86,19 +87,19 @@ def _build_resolved_site(
     site_name: str | None,
     connections: dict[str, FixtureConnection],
     *,
-    uut_resource: str | None = None,
+    uut_resource_name: str | None = None,
 ) -> ResolvedSite:
     """Build a ResolvedSite from fixture connections."""
-    roles = {conn.instrument for conn in connections.values()}
+    roles = {conn.instrument_role for conn in connections.values()}
     for conn in connections.values():
         if conn.route is not None:
-            roles.add(conn.route.switch)
+            roles.add(conn.route.switch_role)
     return ResolvedSite(
         site_index=site_index,
         site_name=site_name,
         connections=connections,
         instrument_roles=roles,
-        uut_resource=uut_resource,
+        uut_resource_name=uut_resource_name,
     )
 
 
@@ -173,11 +174,19 @@ def _validate_instrument_refs(
     station_instruments: set[str],
     fixture_id: str,
 ) -> None:
-    """Validate that all fixture connection instrument refs exist in station."""
+    """Validate that every fixture connection's roles exist on the station."""
     for site in sites:
-        missing = site.instrument_roles - station_instruments
-        if missing:
-            raise ValueError(
-                f"Fixture '{fixture_id}' site {site.site_index} references instruments "
-                f"not in station config: {', '.join(sorted(missing))}"
-            )
+        for key, connection in site.connections.items():
+            wanted = [connection.instrument_role]
+            if connection.route is not None:
+                wanted.append(connection.route.switch_role)
+            for role in wanted:
+                if role not in station_instruments:
+                    raise ConfigError(
+                        field=f"fixture {fixture_id!r} site {site.site_index} connection {key!r}",
+                        problem=(
+                            f"instrument role not in station config: {role} "
+                            f"(the station's roles: {', '.join(sorted(station_instruments))})"
+                        ),
+                        fix="use one of the station's roles, or add the role to the station",
+                    )

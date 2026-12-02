@@ -20,17 +20,16 @@ _STATION = (
 
 _FIXTURE = """\
 name: Board fixture
-part_id: board
+parts: [board]
 connections:
   vout:
-    name: vout
     uut_pin: VOUT
-    instrument: dmm
+    instrument_role: dmm
     instrument_channel: "1"
     description: output rail
     function: dc_voltage
     route:
-      switch: matrix
+      switch_role: matrix
       channels: ["r0c0"]
       settling_ms: 10
 """

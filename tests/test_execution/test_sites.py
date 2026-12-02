@@ -9,7 +9,12 @@ from testerkit.execution.sites import (
     resolve_fixture_sites,
     resolve_site_token,
 )
-from testerkit.models.test_config import FixtureConnection, FixtureDefinition, FixtureSite
+from testerkit.models.test_config import (
+    FixtureConnection,
+    FixtureConnectionOverride,
+    FixtureDefinition,
+    FixtureSite,
+)
 
 
 class TestSingleUUTFixture:
@@ -19,7 +24,7 @@ class TestSingleUUTFixture:
         fc = FixtureDefinition(
             id="simple",
             connections={
-                "vout": FixtureConnection(name="vout", instrument="dmm"),
+                "vout": FixtureConnection(name="vout", uut_pin="VOUT", instrument_role="dmm"),
             },
         )
         sites = resolve_fixture_sites(fc)
@@ -31,8 +36,8 @@ class TestSingleUUTFixture:
         fc = FixtureDefinition(
             id="simple",
             connections={
-                "vout": FixtureConnection(name="vout", instrument="dmm"),
-                "vin": FixtureConnection(name="vin", instrument="psu"),
+                "vout": FixtureConnection(name="vout", uut_pin="VOUT", instrument_role="dmm"),
+                "vin": FixtureConnection(name="vin", uut_pin="VIN", instrument_role="psu"),
             },
         )
         sites = resolve_fixture_sites(fc)
@@ -56,7 +61,8 @@ class TestMultiSiteFixture:
                     connections={
                         "vout": FixtureConnection(
                             name="vout",
-                            instrument="dmm",
+                            uut_pin="VOUT",
+                            instrument_role="dmm",
                             instrument_channel="1",
                         )
                     },
@@ -65,7 +71,8 @@ class TestMultiSiteFixture:
                     connections={
                         "vout": FixtureConnection(
                             name="vout",
-                            instrument="dmm",
+                            uut_pin="VOUT",
+                            instrument_role="dmm",
                             instrument_channel="2",
                         )
                     },
@@ -99,14 +106,22 @@ class TestMultiSiteFixture:
             sites=[
                 FixtureSite(
                     connections={
-                        "vout": FixtureConnection(name="vout", instrument="dmm"),
-                        "vin": FixtureConnection(name="vin", instrument="psu_left"),
+                        "vout": FixtureConnection(
+                            name="vout", uut_pin="VOUT", instrument_role="dmm"
+                        ),
+                        "vin": FixtureConnection(
+                            name="vin", uut_pin="VIN", instrument_role="psu_left"
+                        ),
                     },
                 ),
                 FixtureSite(
                     connections={
-                        "vout": FixtureConnection(name="vout", instrument="dmm"),
-                        "vin": FixtureConnection(name="vin", instrument="psu_right"),
+                        "vout": FixtureConnection(
+                            name="vout", uut_pin="VOUT", instrument_role="dmm"
+                        ),
+                        "vin": FixtureConnection(
+                            name="vin", uut_pin="VIN", instrument_role="psu_right"
+                        ),
                     },
                 ),
             ],
@@ -120,10 +135,18 @@ class TestMultiSiteFixture:
             id="dedicated",
             sites=[
                 FixtureSite(
-                    connections={"vout": FixtureConnection(name="vout", instrument="dmm_left")},
+                    connections={
+                        "vout": FixtureConnection(
+                            name="vout", uut_pin="VOUT", instrument_role="dmm_left"
+                        )
+                    },
                 ),
                 FixtureSite(
-                    connections={"vout": FixtureConnection(name="vout", instrument="dmm_right")},
+                    connections={
+                        "vout": FixtureConnection(
+                            name="vout", uut_pin="VOUT", instrument_role="dmm_right"
+                        )
+                    },
                 ),
             ],
         )
@@ -135,22 +158,24 @@ class TestMultiSiteFixture:
 class TestFixtureConfigValidation:
     """FixtureDefinition rejects invalid combinations."""
 
-    def test_connections_and_sites_both_populated_raises(self):
-        with pytest.raises(ValueError, match="cannot have both"):
-            FixtureDefinition(
-                id="bad",
-                connections={"vout": FixtureConnection(name="vout", instrument="dmm")},
-                sites=[
-                    FixtureSite(
-                        connections={"vout": FixtureConnection(name="vout", instrument="dmm")},
-                    )
-                ],
-            )
+    def test_connections_and_sites_load_together(self):
+        fc = FixtureDefinition(
+            id="both",
+            connections={
+                "vout": FixtureConnection(name="vout", uut_pin="VOUT", instrument_role="dmm")
+            },
+            sites=[
+                FixtureSite(connections={"vout": FixtureConnectionOverride(instrument_channel="2")})
+            ],
+        )
+        assert fc.site_connections(0)["vout"].instrument_channel == "2"
 
     def test_site_count_single(self):
         fc = FixtureDefinition(
             id="simple",
-            connections={"vout": FixtureConnection(name="vout", instrument="dmm")},
+            connections={
+                "vout": FixtureConnection(name="vout", uut_pin="VOUT", instrument_role="dmm")
+            },
         )
         assert fc.site_count == 1
         assert not fc.is_multi_site
@@ -203,7 +228,9 @@ class TestInstrumentValidation:
     def test_valid_instruments_pass(self):
         fc = FixtureDefinition(
             id="valid",
-            connections={"vout": FixtureConnection(name="vout", instrument="dmm")},
+            connections={
+                "vout": FixtureConnection(name="vout", uut_pin="VOUT", instrument_role="dmm")
+            },
         )
         # Should not raise
         resolve_fixture_sites(fc, station_instruments={"dmm", "psu"})
@@ -211,7 +238,9 @@ class TestInstrumentValidation:
     def test_missing_instrument_raises(self):
         fc = FixtureDefinition(
             id="bad_ref",
-            connections={"vout": FixtureConnection(name="vout", instrument="scope")},
+            connections={
+                "vout": FixtureConnection(name="vout", uut_pin="VOUT", instrument_role="scope")
+            },
         )
         with pytest.raises(ValueError, match="not in station config.*scope"):
             resolve_fixture_sites(fc, station_instruments={"dmm", "psu"})
@@ -221,10 +250,18 @@ class TestInstrumentValidation:
             id="bad_multi",
             sites=[
                 FixtureSite(
-                    connections={"vout": FixtureConnection(name="vout", instrument="dmm")},
+                    connections={
+                        "vout": FixtureConnection(
+                            name="vout", uut_pin="VOUT", instrument_role="dmm"
+                        )
+                    },
                 ),
                 FixtureSite(
-                    connections={"vout": FixtureConnection(name="vout", instrument="missing_dmm")},
+                    connections={
+                        "vout": FixtureConnection(
+                            name="vout", uut_pin="VOUT", instrument_role="missing_dmm"
+                        )
+                    },
                 ),
             ],
         )
@@ -234,7 +271,9 @@ class TestInstrumentValidation:
     def test_no_station_instruments_skips_validation(self):
         fc = FixtureDefinition(
             id="any",
-            connections={"vout": FixtureConnection(name="vout", instrument="anything")},
+            connections={
+                "vout": FixtureConnection(name="vout", uut_pin="VOUT", instrument_role="anything")
+            },
         )
         # Should not raise when station_instruments is None
         resolve_fixture_sites(fc, station_instruments=None)
@@ -247,7 +286,9 @@ class TestResolvedSiteModel:
         site = ResolvedSite(
             site_index=0,
             site_name="left",
-            connections={"vout": FixtureConnection(name="vout", instrument="dmm")},
+            connections={
+                "vout": FixtureConnection(name="vout", uut_pin="VOUT", instrument_role="dmm")
+            },
             instrument_roles={"dmm"},
         )
         assert site.site_index == 0
@@ -255,9 +296,9 @@ class TestResolvedSiteModel:
         assert "vout" in site.connections
         assert "dmm" in site.instrument_roles
 
-    def test_uut_resource_defaults_none(self):
+    def test_uut_resource_name_defaults_none(self):
         site = ResolvedSite(site_index=0)
-        assert site.uut_resource is None
+        assert site.uut_resource_name is None
 
 
 class TestDetectSharedInstruments:

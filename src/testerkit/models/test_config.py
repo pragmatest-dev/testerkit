@@ -543,6 +543,32 @@ def coerce_limit(value: Limit | dict | None) -> Limit | None:
 # =============================================================================
 
 
+def _reject_old_fixture_keys(data: Any, replacements: dict[str, str]) -> None:
+    """Raise a ``ConfigError`` naming the new key for each retired key in *data*."""
+    if not isinstance(data, dict):
+        return
+    for old, new in replacements.items():
+        if old in data:
+            raise ConfigError(
+                field=old,
+                problem=f"`{old}` is no longer a key here",
+                fix=f"use {new}",
+            )
+
+
+def _reject_connection_names(connections: Any, where: str) -> None:
+    """An authored ``name:`` inside a connection entry is an error: the map key is the name."""
+    if not isinstance(connections, dict):
+        return
+    for key, entry in connections.items():
+        if isinstance(entry, dict) and "name" in entry:
+            raise ConfigError(
+                field=f"{where}.{key}.name",
+                problem="`name:` is no longer a key here",
+                fix="delete it; the key of the connection is its name",
+            )
+
+
 class SwitchRoute(BaseModel):
     """Switch routing for a fixture point.
 
@@ -552,16 +578,22 @@ class SwitchRoute(BaseModel):
 
     Example YAML:
         route:
-          switch: matrix
+          switch_role: matrix
           channels: ["r0c0", "r0c1"]
           settling_ms: 10
     """
 
     model_config = {"extra": "forbid"}
 
-    switch: str  # Station instrument role for the switch
+    switch_role: str  # Station instrument role for the switch
     channels: list[str]  # Crosspoints/channels to close
     settling_ms: float = 0  # ms to wait after closing
+
+    @model_validator(mode="before")
+    @classmethod
+    def _reject_old_keys(cls, data: Any) -> Any:
+        _reject_old_fixture_keys(data, {"switch": "`switch_role:`"})
+        return data
 
 
 class FixtureConnection(BaseModel):
@@ -581,8 +613,7 @@ class FixtureConnection(BaseModel):
 
     Example YAML (direct wiring):
         vout_measure:
-          name: vout_measure
-          instrument: dmm
+          instrument_role: dmm
           instrument_channel: "1"
           instrument_terminal: hi
           uut_pin: VOUT
@@ -590,20 +621,21 @@ class FixtureConnection(BaseModel):
 
     Example YAML (switched routing):
         vout_measure:
-          name: vout_measure
-          instrument: dmm
+          instrument_role: dmm
           instrument_channel: "1"
           uut_pin: VOUT
           route:
-            switch: matrix
+            switch_role: matrix
             channels: ["r0c0"]
             settling_ms: 10
     """
 
     model_config = {"extra": "forbid"}
 
-    name: str
-    instrument: str  # Reference to instrument config
+    # The connection's key in the fixture's ``connections:`` map, filled in when the
+    # definition loads; never authored.
+    name: SkipJsonSchema[str] = Field(default="", exclude=True)
+    instrument_role: str  # Station role of the instrument
     instrument_channel: str | None = None
     instrument_terminal: str | None = None  # "hi", "lo", "signal", etc.
     description: str | None = None
@@ -624,22 +656,69 @@ class FixtureConnection(BaseModel):
     # Switch routing (None = direct-wired, no switching needed)
     route: SwitchRoute | None = None
 
+    @model_validator(mode="before")
+    @classmethod
+    def _reject_old_keys(cls, data: Any) -> Any:
+        _reject_old_fixture_keys(data, {"instrument": "`instrument_role:`"})
+        return data
+
+
+class FixtureConnectionOverride(BaseModel):
+    """The fields a site states for a connection the fixture already wires (Y122).
+
+    A site entry with the same key as a top-level connection changes only the
+    fields it names; every other field is the shared connection's.
+
+    Example YAML:
+        connections:
+          vout:
+            uut_pin: TP_VOUT
+            instrument_role: dmm
+            instrument_channel: "1"
+        sites:
+          - name: left
+          - name: right
+            connections:
+              vout: {instrument_channel: "2"}
+    """
+
+    model_config = {"extra": "forbid"}
+
+    instrument_role: str | None = None
+    instrument_channel: str | None = None
+    instrument_terminal: str | None = None
+    description: str | None = None
+    uut_pin: str | None = None
+    net: str | None = None
+    function: MeasurementFunction | None = None
+    route: SwitchRoute | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _reject_old_keys(cls, data: Any) -> Any:
+        _reject_old_fixture_keys(data, {"instrument": "`instrument_role:`"})
+        return data
+
+
+def _named_fields(entry: FixtureConnection | FixtureConnectionOverride) -> dict[str, Any]:
+    """The fields a connection entry states itself (never the filled-in ``name``)."""
+    return {f: getattr(entry, f) for f in entry.model_fields_set if f != "name"}
+
 
 class FixtureSite(BaseModel):
     """A UUT site within a multi-UUT fixture.
 
-    Each site has its own FixtureConnection mappings that route UUT pins
-    to specific instrument channels. Sites share the same instrument
-    roles but use different channels (or entirely different instruments).
+    A site states only what differs from the fixture's shared ``connections``:
+    an entry with a shared key overrides the fields it names, a new key adds a
+    connection that site alone has (and must be complete).
 
     Example YAML:
         sites:
           - name: left
-            uut_resource: /dev/ttyUSB0
+            uut_resource_name: /dev/ttyUSB0
             connections:
               vout_measure:
-                name: vout_measure
-                instrument: dmm
+                instrument_role: dmm
                 instrument_channel: "1"
                 uut_pin: VOUT
     """
@@ -647,9 +726,17 @@ class FixtureSite(BaseModel):
     model_config = {"extra": "forbid"}
 
     name: str | None = None  # Optional human label; omit → site is just "site N"
-    connections: dict[str, FixtureConnection] = Field(default_factory=dict)
-    uut_resource: str | None = None  # Per-site UUT connection string
+    connections: dict[str, FixtureConnection | FixtureConnectionOverride] = Field(
+        default_factory=dict
+    )
+    uut_resource_name: str | None = None  # Per-site UUT connection string
     description: str | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _reject_old_keys(cls, data: Any) -> Any:
+        _reject_old_fixture_keys(data, {"uut_resource": "`uut_resource_name:`"})
+        return data
 
 
 def check_stations_key(data: Any, *, old_key: str) -> None:
@@ -674,10 +761,8 @@ class FixtureDefinition(BaseModel):
     """Test fixture definition (UUT interface).
 
     Fixtures define how part pins connect to station instruments.
-    They can be scoped to:
-    - A specific part (part_id)
-    - A part family (part_family) - for shared fixtures
-    - A specific revision (part_revision) - optional refinement
+    ``parts:`` lists the part definitions the fixture wires (a family is a
+    definition id in the list); omitted means any part.
 
     Single-UUT fixtures use ``connections`` directly. Multi-UUT fixtures
     use ``sites``, where each site has its own ``connections`` dict mapping
@@ -692,19 +777,27 @@ class FixtureDefinition(BaseModel):
 
     id: SkipJsonSchema[str] = Field(exclude=True)
     name: str | None = None
+    # The fixture definition this one builds on (``base:``): its connections and plain
+    # values are inherited, the variant adds, replaces or removes connections.
+    base: str | None = None
 
-    # Part scope - use one or both
-    part_id: str | None = None  # Specific part (preferred)
-    part_family: str | None = None  # Part family (for shared fixtures)
-    part_revision: str | None = None  # Optional: specific revision
+    # Part definitions this fixture can wire. Omitted = any part; an empty list is a
+    # load error. Every ``uut_pin`` must exist on every listed part.
+    parts: list[str] | None = None
 
     # Station definitions this fixture can wire against. Omitted = any
     # station; an empty list is a load error. Checked at session start
     # against the chosen station (or a definition it builds on with ``base:``).
     stations: list[str] | None = None
 
+    # Each physical copy of the fixture carries a serial label when True.
+    serialized: bool = False
+    manufacturer: str | None = None
+    model: str | None = None
+    revision: str | None = None
+
     # UUT connection string (e.g., COM3, /dev/ttyUSB0)
-    uut_resource: str | None = None
+    uut_resource_name: str | None = None
 
     # UUT-pin ↔ instrument-channel pairings (single-UUT)
     connections: dict[str, FixtureConnection] = Field(default_factory=dict)
@@ -715,17 +808,82 @@ class FixtureDefinition(BaseModel):
 
     @model_validator(mode="before")
     @classmethod
-    def _check_stations_key(cls, data: Any) -> Any:
+    def _check_old_keys(cls, data: Any) -> Any:
+        _reject_old_fixture_keys(
+            data,
+            {
+                "part_id": "`parts: [<part>]` (a list of part definition names)",
+                "part_family": "`parts: [<family>]` (a family is a definition name in the list)",
+                "part_revision": "`parts:`; the part's own `revision:` is checked on the part",
+                "uut_resource": "`uut_resource_name:`",
+            },
+        )
         check_stations_key(data, old_key="station_types")
+        if isinstance(data, dict):
+            if "parts" in data and data["parts"] == []:
+                raise ConfigError(
+                    field="parts",
+                    problem="`parts:` is an empty list, so no part would fit",
+                    fix="list at least one part definition, or remove `parts:` to allow any",
+                )
+            _reject_connection_names(data.get("connections"), "connections")
+            sites = data.get("sites")
+            if isinstance(sites, list):
+                for index, site in enumerate(sites):
+                    if isinstance(site, dict):
+                        _reject_connection_names(
+                            site.get("connections"), f"sites[{index}].connections"
+                        )
         return data
 
     @model_validator(mode="after")
-    def _validate_connections_or_sites(self) -> Self:
-        if self.connections and self.sites:
-            raise ValueError(
-                "FixtureDefinition cannot have both 'connections' and 'sites'. "
-                "Use 'connections' for single-UUT fixtures or 'sites' for multi-UUT."
-            )
+    def _fill_connection_names(self) -> Self:
+        """Each connection's name is its key in the ``connections`` map."""
+        for key, connection in self.connections.items():
+            connection.name = key
+        return self
+
+    def site_connections(self, site_index: int) -> dict[str, FixtureConnection]:
+        """The connections one site wires: the shared ones with the site's changes applied.
+
+        A site entry with a shared key overrides only the fields it names; a new key is
+        a connection that site alone has and must be complete (a pin or net, and an
+        instrument role). A fixture without ``sites:`` is one site with its own connections.
+        """
+        if not self.sites:
+            return self.connections
+        merged = dict(self.connections)
+        for key, entry in self.sites[site_index].connections.items():
+            shared = self.connections.get(key)
+            if shared is not None:
+                merged[key] = shared.model_copy(update=_named_fields(entry))
+                continue
+            fields = _named_fields(entry)
+            if not (fields.get("uut_pin") or fields.get("net")) or not fields.get(
+                "instrument_role"
+            ):
+                raise ConfigError(
+                    field=f"sites[{site_index}].connections.{key}",
+                    problem=(
+                        f"`{key}` is not one of the fixture's shared connections, so it must "
+                        "be complete on its own"
+                    ),
+                    fix="give it `uut_pin` (or `net`) and `instrument_role`, or move it "
+                    "under the top-level `connections:`",
+                )
+            merged[key] = FixtureConnection(**fields, name=key)
+        return merged
+
+    def site_uut_resource_name(self, site_index: int) -> str | None:
+        """The site's UUT connection string, else the fixture's."""
+        if not self.sites:
+            return self.uut_resource_name
+        return self.sites[site_index].uut_resource_name or self.uut_resource_name
+
+    @model_validator(mode="after")
+    def _validate_connections_and_sites(self) -> Self:
+        for index in range(len(self.sites) or 1):
+            self._check_one_connection_per_pin_and_function(index)
         names: list[str] = []
         for site in self.sites:
             if site.name is not None and site.name.strip().lstrip("-").isdigit():
@@ -743,6 +901,72 @@ class FixtureDefinition(BaseModel):
                 "--uut-serials resolve unambiguously."
             )
         return self
+
+    def connection_for_pin(
+        self,
+        pin_id: str,
+        target_function: MeasurementFunction | None,
+        pin_net: str | None = None,
+    ) -> FixtureConnection | None:
+        """The connection that routes ``(pin, function)``, or ``None`` when none wires the pin.
+
+        Match priority, highest first:
+
+        1. **Exact**: the characteristic's ``function`` and the connection's are both set
+           and equal.
+        2. **Pin-only**: at least one side has no ``function``.
+
+        Connections where both sides set a ``function`` and the values differ are
+        skipped (a DC connection is not valid for an AC characteristic). A connection
+        matches by ``uut_pin``, or by ``net`` when the part's pin has one. More than one
+        candidate in the winning tier is a ``ConfigError`` naming them; entry order never
+        decides.
+        """
+        exact: list[FixtureConnection] = []
+        pin_only: list[FixtureConnection] = []
+        for conn in self.connections.values():
+            if not (conn.uut_pin == pin_id or (pin_net is not None and conn.net == pin_net)):
+                continue
+            if target_function is not None and conn.function == target_function:
+                exact.append(conn)
+            elif target_function is None or conn.function is None:
+                pin_only.append(conn)
+        candidates = exact or pin_only
+        if len(candidates) > 1:
+            names = ", ".join(f"`{conn.name}`" for conn in candidates)
+            raise ConfigError(
+                field=f"fixture {self.id!r}",
+                problem=f"pin `{pin_id}` is served by more than one connection ({names})",
+                fix="add `function:` to the connections so each pin and function has one, "
+                "or give the characteristic a `function:`",
+            )
+        return candidates[0] if candidates else None
+
+    def _check_one_connection_per_pin_and_function(self, site_index: int) -> None:
+        """Two connections on one pin with the same ``function`` (or both without) are an error."""
+        seen: dict[tuple[str, MeasurementFunction | None], str] = {}
+        for key, connection in self.site_connections(site_index).items():
+            pin = connection.uut_pin or connection.net
+            if pin is None:
+                continue
+            slot = (pin, connection.function)
+            if slot in seen:
+                where = f" in site {site_index}" if self.sites else ""
+                function = (
+                    f"function `{connection.function.value}`"
+                    if connection.function
+                    else "no `function:`"
+                )
+                raise ConfigError(
+                    field=f"connections.{key}",
+                    problem=(
+                        f"connections `{seen[slot]}` and `{key}` both wire pin `{pin}` with "
+                        f"{function}{where}"
+                    ),
+                    fix="add `function:` to tell them apart (for example dc_voltage and "
+                    "ac_voltage), or delete one",
+                )
+            seen[slot] = key
 
     @property
     def site_count(self) -> int:

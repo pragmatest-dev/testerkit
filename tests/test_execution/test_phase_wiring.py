@@ -24,7 +24,7 @@ def _station() -> list[str]:
 
 
 def _fixture(stations: list[str] | None = None) -> FixtureDefinition:
-    return FixtureDefinition(id="fix", part_id="prod", stations=stations, connections={})
+    return FixtureDefinition(id="fix", parts=["prod"], stations=stations, connections={})
 
 
 def _profile(stations: list[str] | None = None) -> ProfileConfig:
@@ -69,7 +69,7 @@ class TestFixtureStations:
     def test_empty_list_is_a_load_error(self, tmp_path: Path) -> None:
         path = tmp_path / "fixtures" / "fix.yaml"
         path.parent.mkdir()
-        path.write_text("part_id: prod\nstations: []\n")
+        path.write_text("parts: [prod]\nstations: []\n")
         with pytest.raises(ConfigError, match="empty list") as info:
             load_fixture(path)
         assert info.value.file == path

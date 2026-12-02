@@ -176,9 +176,14 @@ from testerkit.pytest_plugin.sweeps import (
 )
 from testerkit.store import (
     check_definition_ids,
+    check_fixture_fit,
+    fixture_parts_to_check,
     load_fixture,
+    load_part,
     load_sequence,
+    load_station,
     load_strict,
+    part_base_chain,
     read_yaml,
     station_base_chain,
 )
@@ -635,6 +640,8 @@ def pytest_sessionstart(session):
 def _check_station_wiring(config) -> None:
     """Stop the session when the station is not in the profile's or fixture's ``stations:``."""
     choice = select_station(config)
+    fixture_path = find_fixture_file(config)
+    fixture = load_fixture(fixture_path) if fixture_path else None
     if choice is None:
         profile = get_active_profile()
         if profile is not None and profile.stations is not None:
@@ -649,13 +656,21 @@ def _check_station_wiring(config) -> None:
                     "station a `hostname:` that matches this machine"
                 ),
             )
+    else:
+        validate_phase_wiring(
+            profile=get_active_profile(),
+            station_chain=station_base_chain(choice[0]),
+            fixture_config=fixture,
+        )
+    if fixture is None:
         return
-    fixture_path = find_fixture_file(config)
-    fixture = load_fixture(fixture_path) if fixture_path else None
-    validate_phase_wiring(
-        profile=get_active_profile(),
-        station_chain=station_base_chain(choice[0]),
-        fixture_config=fixture,
+    part_choice = select_part(config)
+    selected = load_part(part_choice[0]) if part_choice else None
+    check_fixture_fit(
+        fixture,
+        fixture_parts_to_check(fixture, selected),
+        load_station(choice[0]) if choice else None,
+        part_chain=part_base_chain(part_choice[0]) if part_choice else None,
     )
 
 

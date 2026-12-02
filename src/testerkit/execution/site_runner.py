@@ -64,8 +64,8 @@ def _build_site_env(
         env["TESTERKIT_UUT_REVISION"] = uut.revision
     if uut.lot_number:
         env["TESTERKIT_UUT_LOT_NUMBER"] = uut.lot_number
-    if site.uut_resource:
-        env["TESTERKIT_UUT_RESOURCE"] = site.uut_resource
+    if site.uut_resource_name:
+        env["TESTERKIT_UUT_RESOURCE_NAME"] = site.uut_resource_name
     return env
 
 
@@ -88,7 +88,7 @@ class SiteRunner:
     - ``_TESTERKIT_SITE_COUNT`` — total site count (for sync)
     - ``TESTERKIT_UUT_SERIAL`` — UUT serial for this site
     - ``TESTERKIT_UUT_PART_NUMBER`` — optional UUT metadata
-    - ``TESTERKIT_UUT_RESOURCE`` — UUT driver connection string
+    - ``TESTERKIT_UUT_RESOURCE_NAME`` — UUT driver connection string
     - ``_TESTERKIT_INSTRUMENT_SERVER`` — instrument server address (if shared instruments)
     - ``_TESTERKIT_SHARED_ROLES`` — comma-separated roles served remotely
 
@@ -662,7 +662,9 @@ def run_multi_site_session(
         return False
     fixture_config = load_fixture(fixture_path)
 
-    sites = resolve_fixture_sites(fixture_config)
+    sites = resolve_fixture_sites(
+        fixture_config, set(station_config.instruments) if station_config else None
+    )
 
     shared_roles = detect_shared_instruments(sites)
     station_instruments = station_config.instruments if station_config else {}

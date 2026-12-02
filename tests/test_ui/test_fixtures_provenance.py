@@ -22,9 +22,8 @@ def _fake_fixture(
     return SimpleNamespace(
         id=fixture_id,
         name=name,
-        part_id=part_id,
-        part_family=None,
-        part_revision="",
+        parts=[part_id] if part_id else [],
+        revision="",
         connections={f"c{i}": object() for i in range(n_connections)},
     )
 

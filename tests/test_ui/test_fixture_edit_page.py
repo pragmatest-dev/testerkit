@@ -39,7 +39,7 @@ def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 
 async def test_add_connection_keeps_name_and_autosaves(project: Path) -> None:
-    (project / "fixtures" / "f1.yaml").write_text("name: F1\npart_id: board\n")
+    (project / "fixtures" / "f1.yaml").write_text("name: F1\nparts: [board]\n")
     async with user_simulation(main_file=_MAIN) as user:
         await user.open("/fixtures/f1/edit")
         await user.should_see("Add Connection", retries=50)
@@ -60,10 +60,10 @@ async def test_add_connection_keeps_name_and_autosaves(project: Path) -> None:
     "text",
     [
         "name: F\n",
-        "name: F\npart_family: not_a_part\n",
-        "name: F\npart_id: board\nconnections:\n  c:\n    name: c\n    instrument: ghost\n",
+        "name: F\nparts: [not_a_part]\n",
+        "name: F\nparts: [board]\nconnections:\n  c:\n    instrument_role: ghost\n",
     ],
-    ids=["no-part", "family-not-a-part", "instrument-on-no-station"],
+    ids=["no-part", "part-not-a-part", "instrument-on-no-station"],
 )
 async def test_edit_page_renders_values_outside_the_options(project: Path, text: str) -> None:
     (project / "fixtures" / "f2.yaml").write_text(text)

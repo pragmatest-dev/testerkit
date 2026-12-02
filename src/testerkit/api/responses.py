@@ -203,8 +203,8 @@ class FixtureSummary(BaseModel):
 
     id: str
     name: str
-    part_id: str | None = None
-    point_count: int
+    parts: list[str] | None = None
+    connection_count: int
 
 
 class FixturesListResponse(BaseModel):

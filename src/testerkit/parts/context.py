@@ -156,11 +156,12 @@ class PartContext:
                     result["net"] = pin.net
 
                 if self.fixture:
-                    for fc_name, fc in self.fixture.connections.items():
-                        if fc.uut_pin == primary_pin_id or fc.net == pin.net:
-                            result["fixture_connection"] = fc_name
-                            result["instrument_channel"] = fc.instrument_channel
-                            break
+                    connection = self.fixture.connection_for_pin(
+                        primary_pin_id, char.function, pin.net
+                    )
+                    if connection is not None:
+                        result["fixture_connection"] = connection.name
+                        result["instrument_channel"] = connection.instrument_channel
 
         return result
 

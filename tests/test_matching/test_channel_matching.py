@@ -544,7 +544,7 @@ class TestFixtureConnectionTerminal:
         """FixtureConnection without terminal (backward compat)."""
         from testerkit.models.test_config import FixtureConnection
 
-        fc = FixtureConnection(name="vin_psu", instrument="psu")
+        fc = FixtureConnection(name="vin_psu", instrument_role="psu")
         assert fc.instrument_terminal is None
 
     def test_fixture_connection_with_terminal(self):
@@ -554,7 +554,7 @@ class TestFixtureConnectionTerminal:
         fc = FixtureConnection(
             name="gnd_psu_lo",
             uut_pin="J1_GND",
-            instrument="psu",
+            instrument_role="psu",
             instrument_channel="1",
             instrument_terminal="lo",
         )

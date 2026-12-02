@@ -184,7 +184,7 @@ def test_station_flag_naming_no_file_is_a_usage_error(pytester: pytest.Pytester)
 def test_fixture_stations_mismatch_stops_the_run_once(pytester: pytest.Pytester) -> None:
     _station_project(pytester)
     (pytester.path / "fixtures").mkdir()
-    (pytester.path / "fixtures" / "fix.yaml").write_text("part_id: prod\nstations: [nope]\n")
+    (pytester.path / "fixtures" / "fix.yaml").write_text("parts: [prod]\nstations: [nope]\n")
 
     result = pytester.runpytest("--fixture=fix")
 
@@ -200,7 +200,7 @@ def test_multi_site_fixture_stations_mismatch_stops_the_run(pytester: pytest.Pyt
     _station_project(pytester)
     (pytester.path / "fixtures").mkdir()
     (pytester.path / "fixtures" / "fix.yaml").write_text(
-        "part_id: prod\nstations: [nope]\nsites:\n"
+        "parts: [prod]\nstations: [nope]\nsites:\n"
         + _SITE.format(name="l")
         + _SITE.format(name="r")
     )

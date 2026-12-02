@@ -1,5 +1,7 @@
 """New fixture creation page."""
 
+from typing import Any
+
 from nicegui import ui
 
 from testerkit.config_errors import ConfigError
@@ -24,15 +26,13 @@ def new_fixture_page():
     except ConfigError as exc:
         render_definition_error(exc)
         return
-    part_options = {"": "-- Select Part --"}
-    part_options.update({p["id"]: p.get("name", p["id"]) for p in parts})
+    part_options = {p["id"]: p.get("name", p["id"]) for p in parts}
 
     # Form state
-    form = {
+    form: dict[str, Any] = {
         "fixture_id": "",
         "name": "",
-        "part_id": "",
-        "part_revision": "",
+        "parts": [],
         "description": "",
     }
     validation = {
@@ -105,24 +105,16 @@ def new_fixture_page():
 
                     # Part selection
                     with ui.column().classes("gap-1 w-full"):
-                        ui.label("Part").classes("text-sm font-medium text-slate-700")
-                        ui.label("Associate this fixture with a part (optional)").classes(
-                            "text-xs text-slate-400"
-                        )
+                        ui.label("Parts").classes("text-sm font-medium text-slate-700")
+                        ui.label(
+                            "Parts this fixture can wire (optional; empty = any part)"
+                        ).classes("text-xs text-slate-400")
                         ui.select(
                             options=part_options,
-                            value="",
-                            on_change=lambda e: form.update({"part_id": e.value}),
-                        ).props("outlined dense").classes("w-full")
-
-                    # Part revision
-                    with ui.column().classes("gap-1 w-full"):
-                        ui.label("Part Revision").classes("text-sm font-medium text-slate-700")
-                        ui.label("Optional").classes("text-xs text-slate-400")
-                        ui.input(
-                            placeholder="e.g., Rev A, v1.0",
-                            on_change=lambda e: form.update({"part_revision": e.value.strip()}),
-                        ).props("outlined dense").classes("w-full")
+                            value=[],
+                            multiple=True,
+                            on_change=lambda e: form.update({"parts": list(e.value)}),
+                        ).props("outlined dense use-chips").classes("w-full")
 
                     # Description
                     with ui.column().classes("gap-1 w-full"):
@@ -155,8 +147,7 @@ def new_fixture_page():
                     result = create_fixture(
                         fixture_id=form["fixture_id"],
                         name=form["name"],
-                        part_id=form["part_id"],
-                        part_revision=form["part_revision"],
+                        parts=form["parts"],
                         description=form["description"],
                     )
 

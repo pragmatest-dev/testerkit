@@ -180,7 +180,7 @@ def _auto_traceability(name: str) -> dict[str, Any]:
         if conn.net is not None:
             result["net"] = conn.net
         result["fixture_connection"] = conn.name
-        result["instrument_role"] = conn.instrument
+        result["instrument_role"] = conn.instrument_role
         if conn.instrument_channel is not None:
             result["instrument_channel"] = conn.instrument_channel
         if conn.instrument_terminal is not None:
@@ -207,7 +207,7 @@ def _auto_traceability(name: str) -> dict[str, Any]:
     if fc_name and spec.fixture is not None:
         fc = spec.fixture.connections.get(fc_name)
         if fc is not None:
-            result["instrument_role"] = fc.instrument
+            result["instrument_role"] = fc.instrument_role
 
     return result
 

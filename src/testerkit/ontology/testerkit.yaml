@@ -302,7 +302,7 @@ concepts:
     relationships:
       - { kind: wires,  target: fixture_connection }
       - { kind: partitions_into,  target: fixture_site }
-      - { kind: references, target: part }         # part_id / part_family
+      - { kind: references, target: part }         # parts
       - { kind: references, target: station_config }  # stations[]
 
   - id: fixture_connection
@@ -323,6 +323,15 @@ concepts:
     model: testerkit.models.test_config.FixtureSite
     relationships:
       - { kind: wires,  target: fixture_connection }
+
+  - id: fixture_connection_override
+    category: primitive
+    summary: >
+      The fields one site states for a connection the fixture already wires;
+      every field it leaves out is the shared connection's.
+    model: testerkit.models.test_config.FixtureConnectionOverride
+    relationships:
+      - { kind: routed_through,  target: switch_route }
 
   - id: switch_route
     category: primitive

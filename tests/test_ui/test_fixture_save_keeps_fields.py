@@ -11,16 +11,15 @@ from testerkit.ui.shared import services
 
 _FIXTURE = """\
 name: Board fixture
-part_id: board
+parts: [board]
 stations:
   - bench
-uut_resource: COM3
+uut_resource_name: COM3
 description: old
 connections:
   vout:
-    name: vout
     uut_pin: VOUT
-    instrument: dmm
+    instrument_role: dmm
 """
 
 _SITES = """\
@@ -29,9 +28,8 @@ sites:
   - name: left
     connections:
       vout:
-        name: vout
         uut_pin: VOUT
-        instrument: dmm
+        instrument_role: dmm
 """
 
 
@@ -44,15 +42,14 @@ def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return tmp_path
 
 
-def test_edit_page_save_keeps_stations_and_uut_resource(project: Path) -> None:
+def test_edit_page_save_keeps_stations_and_uut_resource_name(project: Path) -> None:
     config = get_fixture("board")
     assert config is not None
     form = {
         "id": "board",
         "name": "Renamed",
         "description": "new",
-        "part_id": "board",
-        "part_revision": "",
+        "parts": ["board", "board_b"],
     }
     connections = {k: v.model_dump() for k, v in config.connections.items()}
 
@@ -63,22 +60,22 @@ def test_edit_page_save_keeps_stations_and_uut_resource(project: Path) -> None:
     assert saved.name == "Renamed"
     assert saved.description == "new"
     assert saved.stations == ["bench"]
-    assert saved.uut_resource == "COM3"
-    assert saved.part_revision is None
+    assert saved.uut_resource_name == "COM3"
+    assert saved.parts == ["board", "board_b"]
 
 
-def test_designer_save_keeps_stations_and_uut_resource(project: Path) -> None:
+def test_designer_save_keeps_stations_and_uut_resource_name(project: Path) -> None:
     services.save_fixture(
         "board",
-        {"name": "Board", "part_id": "board"},
-        {"vout": {"name": "vout", "uut_pin": "VOUT", "instrument": "psu"}},
+        {"name": "Board", "parts": ["board"]},
+        {"vout": {"uut_pin": "VOUT", "instrument_role": "psu"}},
     )
 
     saved = get_fixture("board")
     assert saved is not None
     assert saved.stations == ["bench"]
-    assert saved.uut_resource == "COM3"
-    assert saved.connections["vout"].instrument == "psu"
+    assert saved.uut_resource_name == "COM3"
+    assert saved.connections["vout"].instrument_role == "psu"
 
 
 def test_save_keeps_the_sites_of_a_multi_site_fixture(project: Path) -> None:

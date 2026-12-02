@@ -21,6 +21,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from testerkit.config_errors import ConfigError
 from testerkit.instruments.base import Instrument
 from testerkit.models.test_config import FixtureConnection, FixtureDefinition
 
@@ -68,16 +69,31 @@ class FixtureManager:
         self._route_manager = route_manager
 
         # Build reverse lookup: uut_pin -> connection_name
-        self._pin_to_connection: dict[str, str] = {}
+        self._pin_to_connection: dict[str, list[str]] = {}
         for connection_name, connection in fixture_config.connections.items():
             if connection.uut_pin:
-                self._pin_to_connection[connection.uut_pin] = connection_name
+                self._pin_to_connection.setdefault(connection.uut_pin, []).append(connection_name)
 
         # Build reverse lookup: net -> connection_name
-        self._net_to_connection: dict[str, str] = {}
+        self._net_to_connection: dict[str, list[str]] = {}
         for connection_name, connection in fixture_config.connections.items():
             if connection.net:
-                self._net_to_connection[connection.net] = connection_name
+                self._net_to_connection.setdefault(connection.net, []).append(connection_name)
+
+    def _only_connection_name(self, table: dict[str, list[str]], key: str, noun: str) -> str:
+        """The one connection serving *key*; none is a ``KeyError``, several a ``ConfigError``."""
+        names = table.get(key)
+        if not names:
+            raise KeyError(f"No fixture connection for {noun} '{key}'")
+        if len(names) > 1:
+            listed = ", ".join(f"`{name}`" for name in names)
+            raise ConfigError(
+                field=f"fixture {self.fixture_config.id!r}",
+                problem=f"{noun} `{key}` is served by more than one connection ({listed})",
+                fix="reach it by connection name, or add `function:` so each pin and "
+                "function has one connection",
+            )
+        return names[0]
 
     def get_connection(self, name: str) -> FixtureConnection:
         """Get fixture connection by name.
@@ -107,9 +123,7 @@ class FixtureManager:
         Raises:
             KeyError: If no connection binds to this pin
         """
-        if pin_name not in self._pin_to_connection:
-            raise KeyError(f"No fixture connection for UUT pin '{pin_name}'")
-        connection_name = self._pin_to_connection[pin_name]
+        connection_name = self._only_connection_name(self._pin_to_connection, pin_name, "UUT pin")
         return self.fixture_config.connections[connection_name]
 
     def get_connection_for_net(self, net_name: str) -> FixtureConnection:
@@ -124,9 +138,7 @@ class FixtureManager:
         Raises:
             KeyError: If no connection binds to this net
         """
-        if net_name not in self._net_to_connection:
-            raise KeyError(f"No fixture connection for net '{net_name}'")
-        connection_name = self._net_to_connection[net_name]
+        connection_name = self._only_connection_name(self._net_to_connection, net_name, "net")
         return self.fixture_config.connections[connection_name]
 
     def get_instrument_for_connection(self, connection_name: str) -> Instrument:
@@ -166,9 +178,7 @@ class FixtureManager:
         Raises:
             KeyError: If pin or instrument not found (unless shared)
         """
-        if pin_name not in self._pin_to_connection:
-            raise KeyError(f"No fixture connection for UUT pin '{pin_name}'")
-        connection_name = self._pin_to_connection[pin_name]
+        connection_name = self._only_connection_name(self._pin_to_connection, pin_name, "UUT pin")
         connection = self.fixture_config.connections[connection_name]
         return self._resolve_instrument(connection_name, connection)
 
@@ -241,10 +251,10 @@ class FixtureManager:
         connection = get_active_connection()
         if connection is None:
             return None
-        if connection.instrument != instrument:
+        if connection.instrument_role != instrument:
             raise RuntimeError(
                 f"Active fixture connection {connection.name!r} routes to instrument "
-                f"{connection.instrument!r}, not {instrument!r}. Check the test's "
+                f"{connection.instrument_role!r}, not {instrument!r}. Check the test's "
                 f"testerkit_connections marker declares the correct instrument for this driver."
             )
         if connection.route is not None and self._route_manager is not None:
@@ -255,11 +265,12 @@ class FixtureManager:
         self, connection_name: str, connection: FixtureConnection
     ) -> Instrument:
         """Resolve a fixture connection to its instrument, wrapping if routed."""
-        if connection.instrument not in self.instruments:
+        if connection.instrument_role not in self.instruments:
             raise KeyError(
-                f"Instrument '{connection.instrument}' for connection '{connection_name}' not found"
+                f"Instrument '{connection.instrument_role}' for connection "
+                f"'{connection_name}' not found"
             )
-        inst = self.instruments[connection.instrument]
+        inst = self.instruments[connection.instrument_role]
         return self._maybe_wrap_routed(inst, connection_name, connection)
 
     def _maybe_wrap_routed(

@@ -39,10 +39,10 @@ def _make_connections(**overrides):
     defaults = {
         "vout_measure": FixtureConnection(
             name="vout_measure",
-            instrument="dmm",
+            instrument_role="dmm",
             instrument_channel="1",
             uut_pin="VOUT",
-            route=SwitchRoute(switch="matrix", channels=["r0c0"]),
+            route=SwitchRoute(switch_role="matrix", channels=["r0c0"]),
         ),
     }
     defaults.update(overrides)
@@ -71,7 +71,7 @@ class TestHasRoutes:
 
     def test_has_routes_false(self):
         connections = {
-            "vout": FixtureConnection(name="vout", instrument="dmm", uut_pin="VOUT"),
+            "vout": FixtureConnection(name="vout", instrument_role="dmm", uut_pin="VOUT"),
         }
         rm = _make_manager(connections=connections)
         assert rm.has_routes is False
@@ -114,10 +114,10 @@ class TestActivateDeactivate:
         connections = _make_connections(
             iout_measure=FixtureConnection(
                 name="iout_measure",
-                instrument="dmm",
+                instrument_role="dmm",
                 instrument_channel="2",
                 uut_pin="IOUT",
-                route=SwitchRoute(switch="matrix", channels=["r1c0"]),
+                route=SwitchRoute(switch_role="matrix", channels=["r1c0"]),
             ),
         )
         rm = _make_manager(
@@ -139,7 +139,7 @@ class TestActivateDeactivate:
 
     def test_activate_connection_without_route_raises(self):
         connections = {
-            "direct": FixtureConnection(name="direct", instrument="dmm", uut_pin="VIN"),
+            "direct": FixtureConnection(name="direct", instrument_role="dmm", uut_pin="VIN"),
         }
         rm = _make_manager(connections=connections)
         with pytest.raises(KeyError, match="no switch route"):
@@ -164,17 +164,17 @@ class TestConflictDetection:
         connections = {
             "conn_a": FixtureConnection(
                 name="conn_a",
-                instrument="dmm",
+                instrument_role="dmm",
                 instrument_channel="1",
                 uut_pin="A",
-                route=SwitchRoute(switch="matrix", channels=["r0c0"]),
+                route=SwitchRoute(switch_role="matrix", channels=["r0c0"]),
             ),
             "conn_b": FixtureConnection(
                 name="conn_b",
-                instrument="psu",
+                instrument_role="psu",
                 instrument_channel="1",
                 uut_pin="B",
-                route=SwitchRoute(switch="matrix", channels=["r0c0"]),
+                route=SwitchRoute(switch_role="matrix", channels=["r0c0"]),
             ),
         }
         switch = FakeSwitch()
@@ -194,17 +194,17 @@ class TestConflictDetection:
         connections = {
             "conn_a": FixtureConnection(
                 name="conn_a",
-                instrument="dmm",
+                instrument_role="dmm",
                 instrument_channel="1",
                 uut_pin="A",
-                route=SwitchRoute(switch="matrix", channels=["r0c0"]),
+                route=SwitchRoute(switch_role="matrix", channels=["r0c0"]),
             ),
             "conn_b": FixtureConnection(
                 name="conn_b",
-                instrument="dmm",
+                instrument_role="dmm",
                 instrument_channel="1",
                 uut_pin="B",
-                route=SwitchRoute(switch="matrix", channels=["r1c0"]),
+                route=SwitchRoute(switch_role="matrix", channels=["r1c0"]),
             ),
         }
         switch = FakeSwitch()
@@ -220,17 +220,17 @@ class TestConflictDetection:
         connections = {
             "conn_a": FixtureConnection(
                 name="conn_a",
-                instrument="dmm",
+                instrument_role="dmm",
                 instrument_channel="1",
                 uut_pin="A",
-                route=SwitchRoute(switch="matrix", channels=["r0c0"]),
+                route=SwitchRoute(switch_role="matrix", channels=["r0c0"]),
             ),
             "conn_b": FixtureConnection(
                 name="conn_b",
-                instrument="dmm",
+                instrument_role="dmm",
                 instrument_channel="2",
                 uut_pin="B",
-                route=SwitchRoute(switch="matrix", channels=["r1c0"]),
+                route=SwitchRoute(switch_role="matrix", channels=["r1c0"]),
             ),
         }
         switch = FakeSwitch()
@@ -282,9 +282,9 @@ class TestSettling:
         connections = {
             "vout": FixtureConnection(
                 name="vout",
-                instrument="dmm",
+                instrument_role="dmm",
                 uut_pin="VOUT",
-                route=SwitchRoute(switch="matrix", channels=["r0c0"], settling_ms=50),
+                route=SwitchRoute(switch_role="matrix", channels=["r0c0"], settling_ms=50),
             ),
         }
         switch = FakeSwitch()

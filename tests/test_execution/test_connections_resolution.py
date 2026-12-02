@@ -67,20 +67,18 @@ def _write_fixture(pytester: pytest.Pytester) -> None:
         textwrap.dedent(
             """
             name: Mini Fixture
-            part_id: mini
+            parts: [mini]
             connections:
               vin_measure:
-                name: vin_measure
                 uut_pin: TP_VIN
                 net: VIN_5V
-                instrument: dmm
+                instrument_role: dmm
                 instrument_channel: '1'
                 instrument_terminal: hi
               vout_measure:
-                name: vout_measure
                 uut_pin: TP_VOUT
                 net: VOUT_3V3
-                instrument: dmm
+                instrument_role: dmm
                 instrument_channel: '2'
                 instrument_terminal: hi
             """
@@ -149,6 +147,29 @@ def test_connections_marker_iterates_and_stamps_pin(pytester: pytest.Pytester) -
         ),
     )
     result = pytester.runpytest("-v", "--fixture=fixtures/mini.yaml")
+    result.assert_outcomes(passed=1)
+
+
+def test_part_context_carries_the_selected_fixture(pytester: pytest.Pytester) -> None:
+    """The name-match path knows the wiring: ``get_pin_info`` fills the connection and channel."""
+    pytester.makeini(_INI)
+    _write_part(pytester)
+    _write_fixture(pytester)
+    pytester.makepyfile(
+        test_seq=textwrap.dedent(
+            """
+            from testerkit.execution._state import get_active_part_context
+
+            def test_wiring(part):
+                info = get_active_part_context().get_pin_info("rail_3v3")
+                assert info["fixture_connection"] == "vout_measure"
+                assert info["instrument_channel"] == "2"
+            """
+        )
+    )
+
+    result = pytester.runpytest("--fixture=mini")
+
     result.assert_outcomes(passed=1)
 
 
@@ -604,18 +625,16 @@ def test_per_function_matching_routes_to_correct_connection(
         textwrap.dedent(
             """
             name: Mini Fixture
-            part_id: mini
+            parts: [mini]
             connections:
               vout_dc:
-                name: vout_dc
                 uut_pin: TP_VOUT
-                instrument: dmm
+                instrument_role: dmm
                 instrument_channel: '1'
                 function: dc_voltage
               vout_ac:
-                name: vout_ac
                 uut_pin: TP_VOUT
-                instrument: scope
+                instrument_role: scope
                 instrument_channel: '1'
                 function: ac_voltage
             """
@@ -628,11 +647,11 @@ def test_per_function_matching_routes_to_correct_connection(
                 # rail_3v3 (function=dc_voltage) → vout_dc on dmm
                 dc_conns = list(context.connections.for_characteristic("rail_3v3"))
                 assert [c.name for c in dc_conns] == ["vout_dc"]
-                assert dc_conns[0].instrument == "dmm"
+                assert dc_conns[0].instrument_role == "dmm"
                 # rail_3v3_ripple (function=ac_voltage) → vout_ac on scope
                 ac_conns = list(context.connections.for_characteristic("rail_3v3_ripple"))
                 assert [c.name for c in ac_conns] == ["vout_ac"]
-                assert ac_conns[0].instrument == "scope"
+                assert ac_conns[0].instrument_role == "scope"
             """
         )
     )
@@ -684,12 +703,11 @@ def test_function_unset_connection_is_fallback(
         textwrap.dedent(
             """
             name: Mini Fixture
-            part_id: mini
+            parts: [mini]
             connections:
               vout_legacy:
-                name: vout_legacy
                 uut_pin: TP_VOUT
-                instrument: dmm
+                instrument_role: dmm
                 instrument_channel: '1'
             """
         )

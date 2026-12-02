@@ -45,24 +45,15 @@ def _write_multi_site_fixture_with_connections(path: Path, channels: list[str]) 
     distinct instrument_channel — lets a test observe which site's
     connections actually got flattened into ``fixture_config``."""
     fixture = {
-        "sites": [
-            {
-                "connections": {
-                    "sense": {
-                        "name": "sense",
-                        "instrument": "dmm",
-                        "instrument_channel": ch,
-                    }
-                }
-            }
-            for ch in channels
-        ],
+        "connections": {"sense": {"instrument_role": "dmm", "uut_pin": "SENSE"}},
+        "sites": [{"connections": {"sense": {"instrument_channel": ch}}} for ch in channels],
     }
     path.write_text(yaml.safe_dump(fixture))
 
 
 def _write_station(path: Path) -> None:
-    path.write_text(yaml.safe_dump({"name": "Test Station", "instruments": {}}))
+    dmm = {"type": "dmm", "mock": True}
+    path.write_text(yaml.safe_dump({"name": "Test Station", "instruments": {"dmm": dmm}}))
 
 
 def _write_pass_test(path: Path) -> None:
@@ -213,6 +204,23 @@ class TestSiteFlag:
             station_path,
             session_id=session_id,
             site="2",
+        )
+        assert result.returncode == 0, (
+            f"pytest exit={result.returncode}\nstdout:\n{result.stdout}\nstderr:\n{result.stderr}"
+        )
+
+    def test_one_entry_sites_list_is_flattened(self, tmp_path):
+        """A fixture with a single ``sites:`` entry still flattens that site's connections."""
+        fixture_path = tmp_path / "fixture.yaml"
+        station_path = tmp_path / "station.yaml"
+        test_file = tmp_path / "test_probe.py"
+
+        _write_multi_site_fixture_with_connections(fixture_path, channels=["7"])
+        _write_station(station_path)
+        _write_connections_probe_test(test_file, expected_channel="7")
+
+        result = _run_pytest(
+            test_file, fixture_path, station_path, session_id=str(uuid4()), site="0"
         )
         assert result.returncode == 0, (
             f"pytest exit={result.returncode}\nstdout:\n{result.stdout}\nstderr:\n{result.stderr}"
