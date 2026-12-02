@@ -184,8 +184,19 @@ def _explore_url(part: str | None = None, **params: str) -> str:
     return "/explore?" + "&".join(f"{k}={v}" for k, v in query.items())
 
 
-async def _settled(user: User, seconds: float = 1.5) -> None:
-    await asyncio.sleep(seconds)
+async def _until(check, what: str, timeout: float = 15.0) -> None:
+    """Wait for ``check()`` to hold; a fixed sleep raced the render on a busy box."""
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + timeout
+    while True:
+        try:
+            if check():
+                return
+        except (AssertionError, StopIteration, IndexError):
+            pass
+        if loop.time() > deadline:
+            raise AssertionError(f"{what} did not happen within {timeout}s")
+        await asyncio.sleep(0.05)
 
 
 def _cells(data: page.ViewData, **kw) -> list[Cell]:
@@ -957,7 +968,7 @@ async def test_picker_is_narrowed_by_the_part_on_first_load(
     explore_user: User, explore_part: str
 ) -> None:
     await explore_user.open(_explore_url(explore_part))
-    await _settled(explore_user)
+    await explore_user.should_see("4 cells, worst first", retries=50)
     picker = next(
         e
         for e in explore_user.find(kind=ui.select).elements
@@ -1005,21 +1016,18 @@ async def test_the_phase_choice_is_remembered_in_the_browser_and_the_url_wins(
     explore_user.javascript_rules[re.compile(r".*testerkit\.explore\.phases.*setItem.*", re.S)] = (
         remember
     )
+
+    def phase_select() -> ui.select:
+        return next(
+            e for e in explore_user.find(kind=ui.select).elements if e.props.get("label") == "Phase"
+        )
+
     await explore_user.open(_explore_url(explore_part))
-    await _settled(explore_user)
-    phase = next(
-        e for e in explore_user.find(kind=ui.select).elements if e.props.get("label") == "Phase"
-    )
-    assert phase.value == ["validation"]  # restored from this browser's storage
-    phase.set_value(["production"])
-    await _settled(explore_user)
-    assert any("production" in s for s in sent)  # the new choice is stored
+    await _until(lambda: phase_select().value == ["validation"], "the stored phase is restored")
+    phase_select().set_value(["production"])
+    await _until(lambda: any("production" in s for s in sent), "the new choice is stored")
     await explore_user.open(_explore_url(explore_part, phase="all"))
-    await _settled(explore_user)
-    phase = next(
-        e for e in explore_user.find(kind=ui.select).elements if e.props.get("label") == "Phase"
-    )
-    assert phase.value == ["all"]  # a phase in the URL wins over the stored one
+    await _until(lambda: phase_select().value == ["all"], "the phase in the URL wins")
 
 
 async def test_page_reads_once_on_load_and_a_refresh_keeps_the_open_drill_down(
@@ -1030,14 +1038,14 @@ async def test_page_reads_once_on_load_and_a_refresh_keeps_the_open_drill_down(
     real = live._fetch_view
     monkeypatch.setattr(live, "_fetch_view", lambda *a, **k: reads.append(1) or real(*a, **k))
     await explore_user.open(_explore_url(explore_part))
-    await _settled(explore_user, 3.0)
+    await explore_user.should_see("4 cells, worst first", retries=50)
+    await asyncio.sleep(1.0)  # absence check: give a (wrong) second render time to show up
     assert len(reads) == 1  # no replayed run.ended event renders the page a second time
     table = _table(explore_user)
     await _fire(table, "rowClick", [{}, table.rows[0], 0])
     await explore_user.should_see(marker="explore-detail", retries=50)
     explore_user.find("Refresh").click()
-    await _settled(explore_user)
-    assert len(reads) == 2
+    await _until(lambda: len(reads) == 2, "the refresh reads once more")
     await explore_user.should_see(
         marker="explore-detail", retries=50
     )  # the finished run did not close it
@@ -1135,7 +1143,9 @@ async def test_a_slashed_since_date_is_stored_and_pushed_as_the_parsed_day(
         e for e in explore_user.find(kind=ui.input).elements if e.props.get("label") == "Since"
     )
     await _fire(since, "update:modelValue", "2026/01/05")
-    await _settled(explore_user)
+    await _until(
+        lambda: pushed and pushed[-1]["since"] == "2026-01-05", "the since filter reaches the URL"
+    )
     await explore_user.should_see(
         "4 cells, worst first", retries=50
     )  # the view reloaded without error
