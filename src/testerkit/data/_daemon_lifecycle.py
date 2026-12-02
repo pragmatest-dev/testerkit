@@ -122,12 +122,18 @@ def daemon_duckdb_config() -> dict[str, Any]:
     auto-scopes: a client that opens the same index unpinned reads its full core
     count, so only daemons shrink. No-op on platforms without ``sched_getaffinity``.
     """
+    # The external file cache keeps every parquet/arrow file a daemon ever read in
+    # memory (~0.75 MB per run file, measured while re-ingesting): an ingest of N
+    # files grows the daemon's RSS linearly with N. Indexing reads each file once,
+    # so the cache has nothing to give back.
+    config: dict[str, Any] = {"enable_external_file_cache": False}
     if not hasattr(os, "sched_getaffinity"):
-        return {}
+        return config
     try:
-        return {"threads": max(1, len(os.sched_getaffinity(0)))}
+        config["threads"] = max(1, len(os.sched_getaffinity(0)))
     except OSError:
-        return {}
+        pass
+    return config
 
 
 def rotate_daemon_log(log_path: Path) -> None:
