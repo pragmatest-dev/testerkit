@@ -4,12 +4,12 @@
 
 A fixture is the wiring between a UUT's pins and a station's
 instrument channels — which probe goes on which pin, which DMM
-channel reads which voltage. A fixture is bound to a part (so it
-gets used in the right runs) and is used at run time by stations
-whose instruments cover the fixture's connections. The fixture's
-connection rows themselves carry free-text UUT-pin and channel
-fields — they're not validated against the part's pin map at
-edit time.
+channel reads which voltage. A fixture lists the parts it can wire
+(`parts:`; empty means any part) and the stations it can be used on
+(`stations:`; empty means any station). Its connections are keyed by
+name, and each names an `instrument_role`. The connection rows carry
+free-text UUT-pin and channel fields — they're not validated against
+the part's pin map at edit time.
 
 ## List — `/fixtures`
 
@@ -22,9 +22,9 @@ only referenced by past runs). Columns:
 | Status | **Configured** chip (grey) — a YAML file exists. **Observed** chip (amber) — appears in run history but has no YAML file. |
 | ID | Fixture identifier |
 | Name | Human-readable name |
-| Part | Part name (falls back to the bound part ID when the part name isn't resolvable) |
-| Rev | Revision string (when set) |
-| Connections | Count of pin → channel connections defined; `—` for Observed rows |
+| Part | Names of the fixture's `parts:`, comma-separated (a part's ID is shown when its name isn't resolvable) |
+| Rev | The fixture's `revision` (when set) |
+| Connections | Count of the fixture's top-level `connections:` entries; `—` for Observed rows |
 | Runs | Total runs that have used this fixture |
 | Passed | Run count with outcome `passed` |
 | Failed | Run count with outcome `failed` |
@@ -44,42 +44,53 @@ empty-state card explaining the entity and offering a Create Fixture button.
 ## Detail — `/fixtures/{id}`
 
 A header bar (Back + Edit buttons), one Fixture Information card
-(Fixture ID, Part Family, Connections count, Description, and a link
-to the Part), then a tab strip with three tabs:
+(Fixture ID, Parts, Stations, Connections count, Description, and one
+link per part), then a tab strip with three tabs. Parts and Stations
+show the comma-separated `parts:` and `stations:` lists, or `any` when
+the list is empty. Each part with a part file links to
+`/parts/{part_id}`; a part with no part file shows its ID as plain text.
+The Connections count is the number of top-level `connections:`
+entries.
 
 | Tab | Content |
 |---|---|
-| Pin Mappings | The connections table — one row per (UUT pin → instrument channel) mapping. Columns: Connection (the mapping's name), UUT Pin, Net, Instrument, Channel, Description. |
-| Compatible Stations | Stations whose instruments cover this fixture's required instruments (matched by instrument role). |
-| Diagram | A Mermaid-rendered diagram of the pin-to-instrument wiring. |
+| Pin Mappings | The connections table — one row per entry under `connections:`, listed by its key. Columns: Connection (the key), UUT Pin, Net, Instrument (the `instrument_role`), Channel (the `instrument_channel`), Description. Shows "No pin mappings defined." when there are none. |
+| Compatible Stations | Lists the required instrument roles, then every station whose instruments include all of them (matched by instrument role name). The fixture's own `stations:` list is not consulted. |
+| Diagram | A Mermaid-rendered diagram of the pin-to-instrument wiring, grouped under the fixture's `parts:` (or `UUT` when none are listed). |
 
 ## Edit — `/fixtures/{id}/edit`
 
 The Edit page carries the fixture's info fields (Fixture ID, Name,
-Part, Part Revision, Description) plus a **Pin Mappings** card where
-you manage connections. The Part is a dropdown. A fixture with no part
-shows the dropdown empty, and a fixture whose `part_id` or `part_family` names
-no part file shows that value in the dropdown anyway. The UUT Pin and
+Parts, Description) plus a **Pin Mappings** card where
+you manage connections. Fixture ID is read-only. Parts is a
+multi-select dropdown that writes the `parts:` list. A fixture with no
+parts shows it empty, and a part listed in `parts:` that has no part
+file is shown in the dropdown anyway. The UUT Pin, Net and
 Instrument Channel fields on each connection row are **free-text
 inputs**, not dropdowns sourced from the part pin map. The Instrument
 dropdown on each connection row pulls its options from the union of
 all stations' instruments in the project, so any instrument role
-declared anywhere is selectable; an instrument a connection already uses
-stays in the list even when no station declares it. Connections are managed as rows —
-Add / Edit / Delete one at a time via per-row buttons and an Add
-Connection dialog. The dialog asks for a connection name; the new row is
-saved under that name.
+declared anywhere is selectable (when no station declares one, the list is `dmm`, `psu`, `eload`, `scope`); an instrument a connection already uses
+stays in the list even when no station declares it. Connections are
+managed as rows: each row shows its connection name and edits its UUT Pin,
+Net, Instrument and Channel fields in place, with a delete button. An Add
+Connection dialog creates new rows; it asks for a connection name (required),
+UUT Pin, Net, Instrument and Instrument Channel, and the new row is saved
+under that name. Changes auto-save.
 
 Not every YAML field is editable here — `instrument_terminal`,
-`function`, `route`, `stations`, `uut_resource`, and `sites` are
-YAML-only. Saving a fixture from this page changes only the fields it
-shows; `stations:`, `uut_resource:` and `sites:` stay in the file.
+`function`, `route`, `description` on a connection, `stations`,
+`uut_resource_name`, `sites`, `revision`, `manufacturer`, `model`,
+`serialized` and `base` are YAML-only. Saving a fixture from this page
+keeps the fields it does not show, including `stations:`,
+`uut_resource_name:` and `sites:`.
 
 ## New — `/fixtures/new`
 
-A short form for just the fixture info (ID, Name, Part, Part Revision,
-Description) — no connection rows. On create it redirects to the Edit
-page, where you add the pin mappings.
+A short form for just the fixture info (Fixture ID, Name, Parts,
+Description) — no connection rows. Fixture ID and Name are required;
+Parts is an optional multi-select (empty means any part). Create Fixture
+redirects to the Edit page, where you add the pin mappings.
 
 ## Underlying data
 
@@ -93,7 +104,7 @@ For the concept, see [Concepts → Fixtures](../../concepts/configuration/fixtur
 ## Common tasks
 
 - **Wire a new probe to a pin** — open `/fixtures/{id}/edit`, add a
-  connection row mapping pin → instrument-role + channel.
+  connection with a name, UUT pin, instrument role and channel.
 - **See where a fixture has been used** — the List view's Runs +
   Passed + Failed columns + Last Run; the [Results list](results/list.md)
   doesn't filter by fixture today, so use the Runs column here as

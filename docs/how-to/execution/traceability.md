@@ -14,10 +14,10 @@ These fields attach to each individual measurement. They come from the `verify` 
 | `measurement_value` | Numeric result | `3.312` |
 | `measurement_unit` | Unit string | `"V"` |
 | `measurement_outcome` | Pass / fail verdict | `"passed"` |
-| `uut_pin` | UUT pin the measurement was taken at | `"J1.3"`, `"TP_VOUT"` |
-| `instrument_role` | Station-config role name of the instrument | `"dmm"`, `"dmm_main"` |
-| `instrument_channel` | Channel on the instrument | `"CH1"`, `"ai0"` |
-| `fixture_connection` | Fixture connection name | `"VOUT"`, `"VIN_SENSE"` |
+| `uut_pin` | UUT pin the measurement was taken at. Direct `pins[...]` access records the part pin's physical name; iterating `connections` records the connection's `uut_pin` key. | `"J1.3"`, `"TP_VOUT"` |
+| `instrument_role` | Station role name of the instrument, from the pin's fixture connection | `"dmm"`, `"dmm_main"` |
+| `instrument_channel` | Channel on the instrument, from the pin's fixture connection | `"CH1"`, `"ai0"` |
+| `fixture_connection` | Fixture connection name, from the pin's fixture connection | `"VOUT"`, `"VIN_SENSE"` |
 | `characteristic` | Part-spec characteristic key | `"output_voltage"` |
 | `spec_ref` | Spec reference string | `"output_voltage @ tolerance_pct=5"` |
 | `limit_low` | Lower limit | `3.135` |
@@ -39,7 +39,7 @@ Every row of the `measurements` view carries the run's context fields — `uut_s
 
 ### Automatic (via `verify` with fixture connections)
 
-When your test uses `context.connections` or declares `@pytest.mark.testerkit_characteristics`, `verify` stamps `uut_pin`, `fixture_connection`, `instrument_role` and `instrument_channel` from the active connection. `characteristic` comes from the limit for the measurement name, which takes the loop's active characteristic. `verify` needs a limit for the name — from `limit=`, a `testerkit_limits` marker (as here), a sequence, a profile, or the part spec — or it raises `MissingLimitError`. With `verify_requires_limit: false` on the active profile it records the value without judging instead of raising.
+Whenever a fixture is chosen and the measured pin has a connection, `verify` stamps `fixture_connection`, `instrument_role` and `instrument_channel` from that connection, whether the test reaches the pin through `pins[...]` or iterates `context.connections` (or the `connections` fixture) under `@pytest.mark.testerkit_characteristics`. Inside a `connections` iteration the active connection also supplies `uut_pin` (the connection's `uut_pin` key) and the connection's `net` and `instrument_terminal`; those two are not columns on the measurement row. Streams the connection's own instrument records during an iteration carry that connection's `instrument_channel` and `uut_pin`; any other stream carries neither. See [How a measurement reaches the row](../../concepts/configuration/fixtures.md#how-a-measurement-reaches-the-row). `characteristic` comes from the limit for the measurement name, which takes the loop's active characteristic. `verify` needs a limit for the name — from `limit=`, a `testerkit_limits` marker (as here), a sequence, a profile, or the part spec — or it raises `MissingLimitError`. With `verify_requires_limit: false` on the active profile it records the value without judging instead of raising.
 
 ```python
 @pytest.mark.testerkit_characteristics(["rail_3v3", "rail_5v"])
@@ -52,7 +52,7 @@ def test_all_rails(self, context, dmm, verify):
 
 ### How `uut_pin` and `instrument_role` are stamped
 
-`verify` does not accept `uut_pin`, `instrument_role`, or `instrument_channel` as arguments. These fields are stamped automatically from the active part-spec characteristic and the active fixture connection — the same `@pytest.mark.testerkit_characteristics` / `@pytest.mark.testerkit_connections` binding shown in the section above.
+`verify` does not accept `uut_pin`, `instrument_role`, or `instrument_channel` as arguments. These fields are stamped automatically from the part-spec characteristic and the fixture connection of the pin — through `pins[...]`, or through the `@pytest.mark.testerkit_characteristics` / `@pytest.mark.testerkit_connections` iteration shown in the section above.
 
 To control which pin and instrument appear on the measurement row, use the marker to select the right connection before calling `verify`. There is no hand-stamp path for these fields.
 

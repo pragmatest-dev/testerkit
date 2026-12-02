@@ -141,7 +141,7 @@ class InstrumentEventBuilder:
         """The signal path of the active fixture connection, when it is this instrument's.
 
         A stream read while a connection of this role is active (a ``connections``
-        iteration or a ``pins[...]`` access) carries that connection's instrument
+        iteration) carries that connection's instrument
         channel and UUT pin, like a measurement does (Y169). Otherwise both are None.
         """
         connection = get_active_connection()

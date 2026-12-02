@@ -94,8 +94,8 @@ connections:
 ```
 
 `uut_pin` references a pin key from the part spec — write the part
-(`testerkit-parts`) before the fixture. `part_id` scopes the fixture to one
-part (`part_family` shares it across variants).
+(`testerkit-parts`) before the fixture. `parts: [..]` scopes the fixture to the
+listed parts (every `uut_pin` must exist on each); omit it for any part.
 
 ## 5. Catalog — optional capability matching
 

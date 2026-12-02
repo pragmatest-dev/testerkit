@@ -6,57 +6,58 @@ TesterKit runs multiple UUTs in parallel, one **site** per UUT — the same para
 
 ## Creating a Multi-Site Fixture
 
-Define sites in your [fixture YAML](../../concepts/configuration/fixtures.md). Sites are an ordered list — each entry represents one UUT position, and its 0-based position in the list is its `site_index`:
+Define sites in your [fixture YAML](../../concepts/configuration/fixtures.md). Write the wiring once under top-level `connections:`; each entry in `sites:` is one UUT position and states only what differs. A site's 0-based position in the list is its `site_index`:
 
 ```yaml
 # fixtures/dual_board.yaml
+stations: [my_station]
+uut_resource_name: /dev/ttyUSB0      # fixture-level default
+connections:                         # shared; the left site's channels
+  vout:
+    instrument_role: dmm
+    instrument_channel: "1"
+    uut_pin: VOUT
+  vin:
+    instrument_role: psu
+    instrument_channel: "1"
+    uut_pin: VIN
 sites:
   - name: left
-    uut_resource: /dev/ttyUSB0
-    connections:
-      vout:
-        name: vout
-        instrument: dmm
-        instrument_channel: "1"
-      vin:
-        name: vin
-        instrument: psu
-        instrument_channel: "1"
   - name: right
-    uut_resource: /dev/ttyUSB1
-    connections:
+    uut_resource_name: /dev/ttyUSB1  # overrides the fixture's
+    connections:                     # changes only the fields it names
       vout:
-        name: vout
-        instrument: dmm
         instrument_channel: "2"
       vin:
-        name: vin
-        instrument: psu
         instrument_channel: "2"
 ```
 
-Every connection block needs a `name:` field — TesterKit doesn't auto-fill it from the dict key. Omit it and the file fails to load at session start with a clear error pointing at the missing field.
+A connection's name is its key under `connections:`; an inner `name:` is a load error. `instrument_role` names a role in the station's `instruments:`; the old key `instrument:` is a load error. A site entry under a shared key overrides only the fields it names, so `right.vout` is `dmm`, `VOUT`, channel `"2"`. A site entry under a key the shared `connections:` lacks is a connection that site alone has; it must be complete (`uut_pin` or `net`, and `instrument_role`).
 
-`uut_resource:` is a sibling of `name:` and `connections:` on each site — a per-site UUT control connection string (a COM port, a USB serial number). It's optional; set it when your test code talks to the UUT directly (e.g. to read a serial number over a debug UART) rather than only through instruments.
+`uut_resource_name:` is a UUT control connection string (a COM port, a USB serial number). It is optional; set it when your test code talks to the UUT directly (e.g. to read a serial number over a debug UART) rather than only through instruments. A site that omits it uses the fixture's value. The old key `uut_resource:` is a load error.
 
-The `name:` on each site is optional — omit it and the site is referred to as "site N" by its index. Sites run in parallel, in list order. The `instrument_channel` mappings route each site to its own channel on a shared instrument.
+`parts:` and `stations:` on the fixture list the part and station definitions it fits; see [How one fixture is chosen](../../concepts/configuration/fixtures.md#how-one-fixture-is-chosen).
+
+The `name:` on each site is optional; omit it and the site is referred to as "site N" by its index. Sites run in parallel. The per-site `instrument_channel` values route each site to its own channel on a shared instrument.
 
 ## Running Multi-UUT Tests
 
-Pass `--fixture` with a multi-site fixture (2+ sites) to run sites in parallel:
+A fixture with 2+ sites runs its sites in parallel:
 
 ```bash
 pytest tests/ \
-  --fixture=fixtures/dual_board.yaml \
+  --fixture=dual_board \
   --station=stations/my_station.yaml \
   --uut-serials 0=SN001,1=SN002
 ```
+
+The fixture is chosen once, in the parent process, before any site starts: `--fixture`, then the active profile's `fixture:`, then the project's `default_fixture`, then the only fixture that fits. The parent passes its choice to each site worker as `--fixture`, so no worker chooses or prompts again. See [How one fixture is chosen](../../concepts/configuration/fixtures.md#how-one-fixture-is-chosen).
 
 ### CLI Options
 
 | Option | Description |
 |--------|-------------|
-| `--fixture` | Path to fixture YAML (2+ sites → parallel sites) |
+| `--fixture` | Fixture id or path (a fixture with 2+ sites → parallel sites) |
 | `--uut-serial` | Single serial applied to all sites (with warning) |
 | `--uut-serials` | Per-site assignment — positional (`SN001,SN002`), by index (`0=SN001,1=SN002`), or by name (`left=SN001,right=SN002`); see [Serial Assignment](#serial-assignment) |
 | `--site` | Target one site, by index or name, for a single-process run — useful for debugging one UUT position in isolation. Setting `--site` always runs single-process, even against a multi-site fixture; pair it with `--uut-serial` for that site's identity, not `--uut-serials` (see below). |
@@ -81,7 +82,7 @@ Requires the serial count to match the site count exactly — positional means "
 ```bash
 --uut-serials left=SN001,right=SN002
 ```
-Requires every site referenced by name to actually have a `name:` set — a token that doesn't parse as an integer is matched against `name:` only, never against the index. Against a fixture with unnamed sites this fails with `Unknown site name 'left'. Available: [0], [1]`. Use the indexed form (`0=SN001,1=SN002`) for fixtures whose sites have no `name:`.
+Requires every site referenced by name to actually have a `name:` set — a token that doesn't parse as an integer is matched against `name:` only, never against the index. Against a fixture with unnamed sites this fails with `'left' not in fixture's site list (known: [0], [1]).` Use the indexed form (`0=SN001,1=SN002`) for fixtures whose sites have no `name:`.
 
 A single `--uut-serials` string is positional **or** keyed, never both — any `=` in the string switches every entry to keyed parsing, so `SN001,1=SN002` is a parse error rather than a silent partial match.
 
@@ -140,6 +141,17 @@ When two sites map to the same instrument role, TesterKit connects it once and l
 
 Mock instruments are NOT shared — each site gets its own mock so mock state never leaks between sites.
 
+## Sharing One Switch Across Sites
+
+When connections on more than one site carry a [`route`](../../concepts/configuration/fixtures.md#switched-routing) through the same switch, each closed channel is owned by the site process that closed it, across processes:
+
+- A route whose channel another site owns waits 30 seconds, then fails with an error naming the owner: its pid, station, site, connection and the time it took the channel.
+- `open_all` on the switch is refused while another process owns channels; the error lists each channel and its owner. Your own routes open at the end of the test, so no `open_all` is needed.
+- A step that takes the switch role as a pytest fixture holds the whole switch, and other sites' routes on it wait.
+- If a site process dies with channels closed, the next route that wants one of them opens it first, and the next session opens every orphaned channel on that switch.
+
+The keys are file locks on one PC; two PCs on the same matrix do not see each other. A `close_channels` call you make on the switch yourself is not checked. Details: [What protects a switch](../../concepts/configuration/fixtures.md#what-protects-a-switch).
+
 ## Sync Points
 
 Use the [`sync`](../../reference/pytest/fixtures.md#sync-session) fixture to hold all sites at a named point until every site arrives:
@@ -168,7 +180,7 @@ Inside a site's test process these identify the UUT, so your test or a serial-po
 | `TESTERKIT_UUT_PART_NUMBER` | UUT part number (shared across sites) |
 | `TESTERKIT_UUT_REVISION` | UUT revision (shared across sites) |
 | `TESTERKIT_UUT_LOT_NUMBER` | UUT lot / batch (shared across sites) |
-| `TESTERKIT_UUT_RESOURCE` | Per-site UUT control connection (e.g. `/dev/ttyUSB0`) from the site's `uut_resource:` field |
+| `TESTERKIT_UUT_RESOURCE_NAME` | Per-site UUT control connection (e.g. `/dev/ttyUSB0`) from the site's `uut_resource_name:` (or the fixture's) |
 
 ### Viewing Per-Site Output
 
@@ -199,6 +211,8 @@ Site stdout is prefixed with `[site:N]` in the terminal output:
 - [TesterKit fixtures → `sync`](../../reference/pytest/fixtures.md#sync-session) — the sync-point fixture's full API
 - [CLI reference](../../reference/cli.md) — every flag and environment variable used on this page
 - [Configuration reference → Fixture YAML](../../reference/configuration.md#fixture-yaml) — field-by-field `sites:` / `connections:` schema
+- [Fixtures concept](../../concepts/configuration/fixtures.md) — shared connections, per-site overrides, fixture choice, switch protection
+- `examples/12-parallel-sites/fixtures/dual_site_bench.yaml` — a working two-site fixture
 - [Operator UI → Results detail](../../reference/operator-ui/results/detail.md) — the Execution Timeline tab in the browser
 - [Event types reference](../../reference/data/event-types.md) — full field list for `SiteStarted` / `SiteCompleted` / `SessionStarted` / `RunStarted`
 

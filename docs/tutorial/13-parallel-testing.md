@@ -9,13 +9,13 @@
 
 ## The scenario
 
-One bench, two UUT positions, tested in parallel. Each position is a **site** — the same parallel-position concept STDF calls `SITE_NUM` and NI TestStand calls a "test socket." A fixture that declares two or more sites turns a bare `pytest` invocation into a parallel run: no `--fixture` flag, no test rewrite, no per-UUT script.
+One bench, two UUT positions, tested in parallel. Each position is a **site** — the same parallel-position concept STDF calls `SITE_NUM` and NI TestStand calls a "test socket." A fixture that declares two or more sites turns a bare `pytest` invocation into a parallel run: no test rewrite, no per-UUT script, and no `--fixture` flag once the project's `default_fixture` names it.
 
-A site's identity is its **0-based position in the fixture's `sites:` list** — `site_index`. It's never a field you set; it's just where the site sits in the list. `site_index 0` gets an optional `name:` label — a human-readable tag like `left` that has no bearing on execution order.
+A site's identity is its **0-based position in the fixture's `sites:` list** — `site_index`. It's never a field you set; it's just where the site sits in the list. Each site can also carry an optional `name:` label — a human-readable tag like `left` that has no bearing on execution order.
 
 ## Growing a fixture to two sites
 
-A single-UUT fixture wires `connections:` directly. A multi-UUT fixture replaces that with `sites:` — an ordered list, one entry per UUT position, each with its own `connections:`:
+A single-UUT fixture wires `connections:` directly. A multi-UUT fixture keeps one shared `connections:` block and adds `sites:` — an ordered list, one entry per UUT position. Each site states only what differs from the shared wiring:
 
 ```yaml
 # fixtures/dual_site_bench.yaml
@@ -23,46 +23,35 @@ name: Dual-Site Bench Fixture
 description: >-
   Two-UUT parallel fixture — left/right sites share the bench's psu
   and dmm but land on different instrument channels.
-part_id: dual_rail_uut
 stations: [bench_dual]
+connections:                       # shared; the left site's channels
+  vout:
+    instrument_role: dmm
+    instrument_channel: "1"
+    instrument_terminal: hi
+    uut_pin: TP_VOUT
+    net: VOUT_3V3
+  vin:
+    instrument_role: psu
+    instrument_channel: "1"
+    instrument_terminal: hi
+    uut_pin: TP_VIN
+    net: VIN_5V
 sites:
   - name: left
-    connections:
-      vout:
-        name: vout
-        instrument: dmm
-        instrument_channel: "1"
-        instrument_terminal: hi
-        uut_pin: TP_VOUT
-        net: VOUT_3V3
-      vin:
-        name: vin
-        instrument: psu
-        instrument_channel: "1"
-        instrument_terminal: hi
-        uut_pin: TP_VIN
-        net: VIN_5V
   - name: right
-    connections:
+    connections:                   # changes only the fields it names
       vout:
-        name: vout
-        instrument: dmm
         instrument_channel: "2"
-        instrument_terminal: hi
-        uut_pin: TP_VOUT
-        net: VOUT_3V3
       vin:
-        name: vin
-        instrument: psu
         instrument_channel: "2"
-        instrument_terminal: hi
-        uut_pin: TP_VIN
-        net: VIN_5V
 ```
 
-`stations: [bench_dual]` lists the station definitions this fixture accepts; a run on any other station stops at session start, before the first test, with one error that names the list. A two-site fixture is checked like a one-site fixture. `left` is `site_index 0`, `right` is `site_index 1` — list position, not an authored field. Both sites route to the same instrument roles (`dmm`, `psu`) on the station, but each lands on its own `instrument_channel` — `left` on channel `"1"`, `right` on channel `"2"`. That's the whole trick: one physical DMM, one physical PSU, two UUT positions, no collision.
+A connection's name is its key under `connections:`; an inner `name:` is a load error. `instrument_role` names a role in the station's `instruments:` (the old key `instrument:` is a load error). A site entry under a shared key overrides only the fields it names, so `right.vout` is `dmm`, `TP_VOUT`, channel `"2"`. `left` has no `connections:` of its own, so it uses the shared wiring unchanged.
 
-Two or more sites makes this fixture **multi-site**, which is what fans a bare `pytest` invocation into parallel execution. One site is just the single-UUT case you already know — `connections:` directly on the fixture is shorthand for one unnamed site. For the full field-by-field schema, see [Fixture YAML reference](../reference/configuration.md#fixture-yaml); for the design rationale behind sites and shared instruments, see [Fixtures → Multi-UUT scaling](../concepts/configuration/fixtures.md#multi-uut-scaling-sites-shared-instruments-switching).
+`stations: [bench_dual]` lists the station definitions this fixture accepts; a run on any other station stops at session start, before the first test, with one error that names the list. This fixture has no `parts:` list, so it fits any part; `parts: [<part>]` restricts it to the listed part definitions. `left` is `site_index 0`, `right` is `site_index 1` — list position, not an authored field. Both sites route to the same instrument roles (`dmm`, `psu`) on the station, but each lands on its own `instrument_channel` — `left` on channel `"1"`, `right` on channel `"2"`. That's the whole trick: one physical DMM, one physical PSU, two UUT positions, no collision.
+
+Two or more sites makes this fixture **multi-site**, which is what fans a bare `pytest` invocation into parallel execution. One site is just the single-UUT case you already know — `connections:` directly on the fixture without `sites:`. If your test code talks to each UUT directly (a debug UART, say), set `uut_resource_name:` on the fixture and override it per site. For the full field-by-field schema, see [Fixture YAML reference](../reference/configuration.md#fixture-yaml); for the design rationale behind sites and shared instruments, see [Fixtures → Multi-UUT scaling](../concepts/configuration/fixtures.md#multi-uut-scaling-sites-shared-instruments-switching).
 
 ## The station and the test don't change
 
@@ -113,7 +102,7 @@ steps:
       vout: {low: 3.2, high: 3.4, unit: V}
 ```
 
-`testerkit.yaml` sets `default_sequence: dual_rail`, so a bare `pytest` runs this [sequence](../how-to/execution/sequences.md).
+`testerkit.yaml` sets `default_sequence: dual_rail`, `default_station: bench_dual` and `default_fixture: dual_site_bench`, so a bare `pytest` runs this [sequence](../how-to/execution/sequences.md) on that station and fixture.
 
 `context.connections` iterates the connections the step's `connections: [vout]` list resolved for *this site* — see the [`connections` fixture reference](../reference/pytest/fixtures.md#connections-function). The test never names `left`, `right`, a channel, or an index; it just reads `dmm` and `psu` through its own site's wiring. The site-specific channel routing lives entirely in the fixture YAML from the previous section — that's what let the station and test files stay unmodified while the fixture grew from one site to two.
 
@@ -133,6 +122,8 @@ uv run pytest -q
 ```
 
 ```
+[site:0] fixture:  dual_site_bench   (--fixture)
+[site:1] fixture:  dual_site_bench   (--fixture)
 [site:0] .                                                                        [100%]
 [site:0] 1 passed in 0.43s
 [site:1] .                                                                        [100%]
@@ -146,7 +137,7 @@ Multi-UUT Results
 ============================================================
 ```
 
-A fixture with 2+ sites is what triggers this: the parent process (the **orchestrator**) spawns one **worker** subprocess per site, each running the full test session against its own site's connections. `[site:N]` prefixes each worker's stdout as it streams back — the two lines interleave as the workers run concurrently, so `[site:1]` sometimes reports before `[site:0]`; the order isn't guaranteed. Below the per-site output, the `Multi-UUT Results` block is the orchestrator's own summary once both workers exit.
+A fixture with 2+ sites is what triggers this. The parent process (the **orchestrator**) chooses the fixture once, before any site starts ([how one fixture is chosen](../concepts/configuration/fixtures.md#how-one-fixture-is-chosen)), then spawns one **worker** subprocess per site and passes its choice to each as `--fixture`, so no worker chooses again. Each worker runs the full test session against its own site's connections. `[site:N]` prefixes each worker's stdout as it streams back — the two lines interleave as the workers run concurrently, so `[site:1]` sometimes reports before `[site:0]`; the order isn't guaranteed. The `fixture:` line is each worker confirming the choice the orchestrator passed it. Below the per-site output, the `Multi-UUT Results` block is the orchestrator's own summary once both workers exit.
 
 You'll also see pytest print `no tests ran` from the orchestrator process itself — it collected zero tests directly (both workers did the real collecting), so this line is harmless.
 

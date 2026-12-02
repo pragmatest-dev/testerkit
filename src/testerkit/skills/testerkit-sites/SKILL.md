@@ -12,20 +12,27 @@ single UUT at a time; see `testerkit-tests` instead.
 ## 1. Declare the sites
 
 `fixtures/<id>.yaml` gets a `sites:` list. 2+ entries makes the fixture
-`is_multi_site`. Each site is a named position with its own
-`connections:` (own instrument channels), sharing the station's
-instrument roles:
+`is_multi_site`. Write the shared `connections:` once at the top level;
+each site then states only the fields that differ (its own instrument
+channels), sharing the station's instrument roles. A connection is
+keyed by its name and uses `instrument_role` (no inner `name:`):
 
 ```yaml
 # fixtures/dual_site_bench.yaml
+connections:
+  vout: {instrument_role: dmm, instrument_channel: "1", uut_pin: TP_VOUT}
 sites:
   - name: left
-    connections:
-      vout: {instrument: dmm, instrument_channel: "1", ...}
   - name: right
     connections:
-      vout: {instrument: dmm, instrument_channel: "2", ...}
+      vout: {instrument_channel: "2"}
 ```
+
+A site-only connection (a key not in the shared list) must be complete:
+`uut_pin` or `net`, plus `instrument_role`. `uut_resource_name` per site
+falls back to the fixture's. Switches shared between sites are protected
+per channel across processes: a conflicting route waits, then fails
+naming the owning site and connection.
 
 `site_index` is the 0-based position in that list (`left`=0, `right`=1);
 `site_name` is the optional label. Both are frozen on `TestRun` at run

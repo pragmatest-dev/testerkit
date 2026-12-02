@@ -134,64 +134,59 @@ Single-UUT — top-level `connections:`:
 
 ```yaml
 name: "Power Board Test Fixture"
-part_id: power_board                   # specific part (preferred)
-part_family: power_boards              # OR part family for shared fixtures
-part_revision: rev_a                   # optional — refinement
-stations: [bench_01, bench_hv]            # station definitions this fixture accepts (a variant passes when its base is listed)
-uut_resource: "/dev/ttyUSB0"           # optional — UUT control connection
+parts: [power_board]                   # parts this fixture accepts; every uut_pin must exist on each (omit = any part)
+stations: [bench_01, bench_hv]         # station definitions this fixture accepts (a variant passes when its base is listed; omit = any)
+uut_resource_name: "/dev/ttyUSB0"      # optional — UUT control connection
 description: "Standard 4-rail board fixture"
 
-connections:                           # dict[name, FixtureConnection]
+connections:                           # dict[name, FixtureConnection]; the key is the connection's name
   vout_measure:
-    name: vout_measure                 # REQUIRED — write the same name as the key
-    instrument: dmm                    # role name on the station
+    instrument_role: dmm               # role name on the station
     instrument_channel: "1"
     instrument_terminal: hi            # optional — hi / lo / sense_hi / sense_lo / signal / …
     uut_pin: VOUT                      # reference into PartDefinition.pins
     net: VOUT_3V3                      # optional — schematic net name
-    function: dc_voltage               # optional — per-function disambiguation (DMM for DC, scope for AC)
+    function: dc_voltage               # optional — tells two connections on one pin apart (DMM for DC, scope for AC)
     description: "Direct-wired DMM probe on VOUT"
 
   vout_switched:
-    name: vout_switched
-    instrument: dmm
+    instrument_role: dmm
     instrument_channel: "1"
     uut_pin: VOUT
+    function: ac_voltage
     route:                             # optional — switch routing (SwitchRoute)
-      switch: matrix                   # role name of the switch instrument
+      switch_role: matrix              # role name of the switch instrument
       channels: ["r0c0"]
       settling_ms: 10
 ```
 
-Multi-UUT — top-level `sites:` instead of `connections:`:
+Multi-UUT — shared `connections:` once, `sites:` state only what differs:
 
 ```yaml
 name: "Quad Power Board Fixture"
-part_id: power_board
+parts: [power_board]
 stations: [bench_4ch]
+uut_resource_name: "/dev/ttyUSB0"      # default for every site
+connections:                           # the first site's wiring
+  vout_measure:
+    instrument_role: dmm
+    instrument_channel: "1"
+    uut_pin: VOUT
 sites:                                 # list[FixtureSite] (ordered; index = position)
   - name: left                         # optional human label
-    uut_resource: "/dev/ttyUSB0"       # per-site UUT connection
     description: "Bottom-left site"
-    connections:
-      vout_measure:
-        name: vout_measure
-        instrument: dmm
-        instrument_channel: "1"
-        uut_pin: VOUT
   - name: right
-    uut_resource: "/dev/ttyUSB1"
+    uut_resource_name: "/dev/ttyUSB1"  # overrides the fixture's
     connections:
       vout_measure:
-        name: vout_measure
-        instrument: dmm
-        instrument_channel: "2"
-        uut_pin: VOUT
+        instrument_channel: "2"        # only the fields that differ
 ```
 
-- `FixtureConnection.name` is required — there is no key-as-name auto-fill. Write `name:` on every connection, the same as its dict key.
+- A connection's name is its dict key; an inner `name:` is a load error. The retired keys `part_id`, `part_family`, `part_revision`, `uut_resource`, a connection's `instrument:` and a route's `switch:` are load errors that name their replacement.
+- Two connections on one pin need distinct `function:` values; the same pin and function twice in one site is a load error naming both. A lookup that meets more than one candidate is an error naming them; entry order never decides.
 - `sites:` is an ordered list; each site's 0-based position is its `site_index` (never authored in YAML). The `name:` on a site is optional.
-- `connections:` and `sites:` are mutually exclusive on a single `FixtureDefinition` — validator rejects both being set.
+- A site's connection entry changes only the fields it names. A key that is not in the shared `connections:` adds a site-only connection and must be complete: `uut_pin` or `net`, plus `instrument_role`. A site's `uut_resource_name` falls back to the fixture's.
+- `base:` builds a fixture on another: connections merge by name (`<name>: null` removes one); any other key the variant states replaces the base's.
 
 See [concepts/fixtures.md](../concepts/configuration/fixtures.md) for the design rationale, [how-to/multi-uut-testing.md](../how-to/execution/multi-uut-testing.md) for site workflow.
 

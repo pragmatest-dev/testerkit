@@ -153,7 +153,7 @@ Returns `dict[role_name, InstrumentRecord]` — the resolved instrument metadata
 
 ### `uut` — session
 
-Yields the connected UUT driver (resolved from `PartDefinition.driver` + `FixtureDefinition.uut_resource`), or `None` when the part has no driver. Mocked when `--mock-instruments` is on.
+Yields the connected UUT driver (resolved from `PartDefinition.driver` + `FixtureDefinition.uut_resource_name`), or `None` when the part has no driver. Mocked when `--mock-instruments` is on.
 
 ```python
 def test_firmware(uut):
@@ -282,7 +282,7 @@ Returns the `StationDefinition` of the one station chosen for the run (see [how 
 
 ### `fixture_config` — session
 
-Returns the `FixtureDefinition` resolved from `--fixture` / `fixtures/*.yaml`, or `None`. For a multi-site fixture file, it holds only the running site's `connections` and `uut_resource`.
+Returns the `FixtureDefinition` resolved from `--fixture` / `fixtures/*.yaml`, or `None`. For a multi-site fixture file, it holds only the running site's merged `connections` and `uut_resource_name`.
 
 Run-level values (an operator badge, a fixture serial) are written with [`context`](#context--session) and `level="run"`; there is no separate run-level fixture.
 

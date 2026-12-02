@@ -38,25 +38,27 @@ flowchart LR
 
 The fixture is the only piece that changes when you move a board from one bench to another. The part stays the same (it's the device). The station stays the same (it's the bench). The fixture re-maps which pins are on which channels — and every test runs unchanged.
 
-This is also what makes a measurement traceable: every value flows through a named fixture connection (`VOUT`, not `dmm channel 1`), and the recorded measurement row carries the UUT-side pin and, when the test iterates its connections, the fixture connection name. Six months later you can ask "which board's `VOUT` was reading 3.5 V?" — the pin and connection fields are the join keys.
+This is also what makes a measurement traceable: every value flows through a named fixture connection (`VOUT`, not `dmm channel 1`), and the recorded measurement row carries the UUT-side pin and, whenever a fixture is chosen and the pin has a connection, the fixture connection name. Six months later you can ask "which board's `VOUT` was reading 3.5 V?" — the pin and connection fields are the join keys.
 
 ## When you need a fixture
 
 | Setup | Fixture? |
 |---|---|
-| One UUT, one bench, you remember which instrument is on which pin | Optional — the `dmm` / `psu` per-role pytest fixtures from your station YAML are enough |
-| Multiple parts on the same bench, or one part across multiple benches | Required — the pin-map is what lets the test code stay portable |
-| Multiple UUTs running in parallel | Required — see [Multi-UUT scaling](#multi-uut-scaling-sites-shared-instruments-switching) |
-| Production traceability — every measurement records its UUT-side pin and signal path | Required — the fixture supplies the `fixture_connection`, `instrument_role` and `instrument_channel` fields on the parquet row (see [How a measurement reaches the row](#how-a-measurement-reaches-the-row)) |
+| One UUT, one bench, you remember which instrument is on which pin | Optional: the `dmm` / `psu` per-role pytest fixtures from your station YAML are enough |
+| Multiple parts on the same bench, or one part across multiple benches | Required: the pin-map is what lets the test code stay portable |
+| Multiple UUTs running in parallel | Required: see [Multi-UUT scaling](#multi-uut-scaling-sites-shared-instruments-switching) |
+| Production traceability: every measurement records its UUT-side pin and signal path | Required: a chosen fixture supplies the `fixture_connection`, `instrument_role` and `instrument_channel` fields on the parquet row (see [How a measurement reaches the row](#how-a-measurement-reaches-the-row)) |
+
+A run asks for a fixture only when a selected step needs one: its test takes the `pins` or `fixture_manager` pytest fixture, carries the `testerkit_characteristics` marker, or carries `testerkit_connections` in the form that names connections or uses `"all"` channels. A run whose steps need none never loads a fixture. See [How one fixture is chosen](#how-one-fixture-is-chosen).
 
 For development without any fixture, see [Mock mode](../../how-to/configuration/mock-mode.md) and the per-role auto-fixtures in [TesterKit fixtures](../../reference/pytest/fixtures.md#per-role-auto-fixtures).
 
 ## Data model
 
-A fixture YAML loads into a `FixtureDefinition`. Two top-level shapes:
+A fixture YAML loads into a `FixtureDefinition`. The file name is the fixture's id (`fixtures/power_board_bench.yaml` is `power_board_bench`); an `id:` key is an error. Two top-level shapes:
 
-- **Single-UUT** — fields directly on the fixture
-- **Multi-UUT** — `sites:` with one `FixtureSite` per UUT position
+- **Single-UUT**: `connections:` directly on the fixture
+- **Multi-UUT**: `sites:` with one `FixtureSite` per UUT position, on top of shared `connections:`
 
 Both share the same `FixtureConnection` shape underneath.
 
@@ -65,60 +67,59 @@ Both share the same `FixtureConnection` shape underneath.
 | Field | Description |
 |---|---|
 | `name` | Optional display name |
-| `part_id` | Specific part this fixture is wired for (preferred) |
-| `part_family` | Or part family — for fixtures that work for multiple parts in a line |
-| `part_revision` | Optional — for fixtures that differ by board revision |
-| `stations` | Optional — the station definitions (file names under `stations/`) this fixture can be wired to. Checked once at session start (see [How one station is chosen](stations.md#how-one-station-is-chosen)): a chosen station that is not in the list, and has no listed station among its `base:` chain, stops the run with one error naming the list. Omitted = any station. An empty list is a load error. Checked for single-site and multi-site fixtures alike. |
-| `uut_resource` | Optional UUT-side connection string (a COM port, USB serial number, etc.) for tests that talk to the UUT directly |
-| `connections` | UUT-pin ↔ instrument-channel pairings. Single-UUT shape. |
-| `sites` | Ordered list of per-UUT-position connections for multi-UUT fixtures. Multi-UUT shape. |
+| `base` | Optional. The fixture definition this one builds on; see [A fixture built on another](#a-fixture-built-on-another) |
+| `parts` | Optional list of part definition names this fixture wires (a part family is a definition name in the list). Every `uut_pin` in the fixture must exist on every listed part. Omitted = any part. An empty list is a load error. |
+| `stations` | Optional list of station definition names (file names under `stations/`) this fixture can be wired to. A chosen station that is not in the list, and has no listed station among its `base:` chain, stops the run with one error naming the list (see [How one station is chosen](stations.md#how-one-station-is-chosen)). Omitted = any station. An empty list is a load error. |
+| `uut_resource_name` | Optional UUT-side connection string (a COM port, USB serial number, etc.) for tests that talk to the UUT directly |
+| `connections` | Named UUT-pin to instrument-channel pairings. Single-UUT shape; on a multi-site fixture, the connections every site shares. |
+| `sites` | Ordered list of UUT positions. Each site states only what differs from the shared `connections`. |
+| `serialized`, `manufacturer`, `model`, `revision` | Optional description of the physical fixture. `serialized: true` marks a fixture whose physical copies each carry a serial label. |
 | `description` | Free-form documentation |
 
-`connections` and `sites` are mutually exclusive — a fixture that sets both is rejected.
+The retired keys `part_id`, `part_family`, `part_revision` and `uut_resource` are load errors that name the replacement (`parts:` and `uut_resource_name:`). A part's revision is checked on the part, not the fixture.
 
 ### `FixtureConnection` fields
 
-A connection is the addressable unit — a name that identifies one UUT-side signal path:
+A connection is the addressable unit: one UUT-side signal path. Its name is its key under `connections:`; an inner `name:` is a load error.
 
 | Field | Description |
 |---|---|
-| `name` | The connection's identifier (test code uses this; parquet rows record this) |
-| `instrument` | Station role (must match a key in `station.instruments`) |
+| `instrument_role` | Station role of the instrument (must match a key in `station.instruments`). Required. The old key `instrument:` is a load error. |
 | `instrument_channel` | Channel on the instrument (`"1"`, `"CH2"`, `"ai0"`) |
 | `instrument_terminal` | Physical terminal on the channel (`hi`, `lo`, `sense_hi`, `sense_lo`, `signal`). Optional. |
-| `uut_pin` | Part pin this connection is wired to (must match a `pins.<name>` key in the part spec) |
+| `uut_pin` | Part pin this connection is wired to (must match a `pins.<name>` key on every part the fixture lists) |
 | `net` | Schematic net name. Alternative to `uut_pin` when matching by net rather than physical pin. |
-| `function` | Optional [`MeasurementFunction`](capabilities.md#measurementfunction) the connection is for. When set, the resolver matches by `(uut_pin, function)` — see [Function as a routing dimension](#function-as-a-routing-dimension). |
-| `route` | Optional `SwitchRoute` for switched signal paths — see [Switched routing](#switched-routing). |
+| `function` | Optional [`MeasurementFunction`](capabilities.md#measurementfunction) the connection is for. See [Two connections on one pin](#two-connections-on-one-pin). |
+| `route` | Optional `SwitchRoute` for switched signal paths: `switch_role` (station role of the switch), `channels` (crosspoints to close) and `settling_ms` (wait after closing, default 0). The old key `switch:` is a load error. See [Switched routing](#switched-routing). |
 | `description` | Free-form documentation |
+
+Run `testerkit fixture list` to list the fixtures in a project and `testerkit fixture show <name>` to print one with its `base:` resolved. A file that fails to load is listed as `<name>  (problem: <file>: <field>: <what is wrong>)` and the command exits 0. The same data is served at `GET /fixtures` and `GET /fixtures/{id}`.
 
 ## Single-UUT shape
 
 The simplest fixture: each UUT pin gets one connection, one instrument, one channel.
 
 ```yaml
-# fixtures/power_board_fixture.yaml
+# fixtures/power_board_bench.yaml
 name: "Power Board Test Fixture"
-part_id: power_board
+parts: [power_board]
+stations: [bench_1]
 
 connections:
   VIN:
-    name: VIN
     uut_pin: VIN
     net: VIN_5V
-    instrument: psu
+    instrument_role: psu
     instrument_channel: "1"
     instrument_terminal: hi
   VOUT:
-    name: VOUT
     uut_pin: VOUT
     net: VOUT_3V3
-    instrument: dmm
+    instrument_role: dmm
     instrument_channel: "CH1"
   GND:
-    name: GND
     uut_pin: GND
-    instrument: psu
+    instrument_role: psu
     instrument_channel: "GND"
 ```
 
@@ -131,20 +132,75 @@ def test_output_voltage(pins, verify):
     verify("output_voltage", pins["VOUT"].measure_voltage())
 ```
 
-`pins["VIN"]` returns the `psu` instrument (because the fixture says `VIN → psu`), or a routed proxy when the connection has a [`route`](#switched-routing). The connection's `instrument_channel` is not passed to the driver; the driver call decides what it measures. If two connections name the same `uut_pin`, `pins[...]` uses the last one listed.
+`pins["VIN"]` returns the `psu` instrument (because the fixture says `VIN` is on role `psu`), or a routed proxy when the connection has a [`route`](#switched-routing). TesterKit does not drive the instrument for you: the driver call decides what it measures, and `pins[...]` does not pass the channel to it. `pins.channel("VIN")` returns the connection's `instrument_channel` (`"1"`), or `None` when the connection has none. Pass it to your own driver call when the driver wants one:
+
+```python
+def test_output_voltage(pins, verify):
+    channel = pins.channel("VOUT")
+    verify("output_voltage", pins["VOUT"].measure_voltage(channel))
+```
+
+(`measure_voltage(channel)` is your driver's signature, not a TesterKit method.) To reach a connection by its name instead of its pin, use the [`fixture_manager` pytest fixture](../../reference/pytest/fixtures.md): `get_instrument_for_connection(name)` and `get_channel_for_connection(name)`.
+
+## Two connections on one pin
+
+A fixture holds one connection per `(pin, function)`. Two connections on one pin that both omit `function:`, or that give the same one, are a load error naming both:
+
+```
+connections `vout_a` and `vout_b` both wire pin `VOUT` with no `function:`
+```
+
+To wire one pin to different instruments for different measurements, give each connection its own `function:`:
+
+```yaml
+connections:
+  vout_dc:
+    uut_pin: VOUT
+    function: dc_voltage      # DMM measures the DC level
+    instrument_role: dmm
+  vout_ac:
+    uut_pin: VOUT
+    function: ac_voltage      # Scope captures the ripple
+    instrument_role: scope
+    instrument_channel: "1"
+```
+
+How a lookup picks among them:
+
+- A characteristic with a `function` takes the connection with the same `function`. Connections whose `function` differs are skipped. If none match exactly, a connection with no `function` serves.
+- A characteristic with no `function` considers every connection on the pin, whether or not it carries a `function`. One connection on the pin serves it; two or more are ambiguous.
+- More than one candidate is an error naming the candidates, and the fix line says to add `function:` or give the characteristic one. Entry order in the YAML never decides.
+
+`pins["VOUT"]` has no function to match on. With two connections on `VOUT`, it raises the same error; reach each by connection name through `fixture_manager`, or iterate `connections` under `testerkit_characteristics`, which carries the characteristic's `function`.
+
+## A fixture built on another
+
+`base:` names another fixture definition to build on, the same way [stations](stations.md#a-station-design-built-on-another) and [parts](parts.md) do:
+
+```yaml
+# fixtures/power_board_bench_hv.yaml
+base: power_board_bench
+connections:
+  VIN:
+    uut_pin: VIN
+    instrument_role: hv_psu     # replaces the base's VIN connection whole
+  GND: null                     # removes the base's GND connection
+```
+
+`connections` merge by name: an entry the variant names replaces the inherited one whole, a new name is added, and `name: null` removes an inherited connection (removing a name the base lacks is an error). Any other key the variant states replaces the base's. The id comes from the variant's file name.
 
 ## How a measurement reaches the row
 
 Two paths put fixture fields on the measurement row.
 
-**Direct `pins[...]` access** — the test above:
+**Direct `pins[...]` access**, the test above:
 
 1. `pins["VOUT"]` returns the `dmm` instrument. Its `measure_voltage()` runs on the driver you configured.
-2. `verify("output_voltage", ...)` matches the measurement name against the characteristic `output_voltage` in the part spec. That characteristic is on pin `VOUT`, so the row records `characteristic=output_voltage` and `uut_pin=J1.3` — the part pin's physical `name` (see the [worked example](#worked-example)), not the pin key `VOUT`.
+2. `verify("output_voltage", ...)` matches the measurement name against the characteristic `output_voltage` in the part spec. That characteristic is on pin `VOUT`, so the row records `characteristic=output_voltage` and `uut_pin=J1.3`, the part pin's physical `name` (see the [worked example](#worked-example)), not the pin key `VOUT`.
 
-On this path the row does **not** get `fixture_connection`, `instrument_channel` or `instrument_role`. A measurement name that matches no characteristic gets none of the fields.
+When a fixture is chosen and the pin has a connection, the row also gets `fixture_connection`, `instrument_channel` and `instrument_role` from it. Iterating the connections (below) records the connection's `uut_pin` key instead of the part pin's name. A measurement name that matches no characteristic gets none of the fields.
 
-**Iterating connections** — a test bound with the [`testerkit_characteristics` / `testerkit_connections`](../../reference/pytest/markers.md#testerkit_characteristics) markers loops over the fixture connections through the [`connections` pytest fixture](../../reference/pytest/fixtures.md#connections-function) (or `context.connections`). Inside each iteration the row records `fixture_connection`, `instrument_role` and `instrument_channel` from that connection, and `uut_pin` is the connection's `uut_pin` value (the pin key, e.g. `VOUT`), not the part pin's `name`:
+**Iterating connections**: a test bound with the [`testerkit_characteristics` / `testerkit_connections`](../../reference/pytest/markers.md#testerkit_characteristics) markers loops over the fixture connections through the [`connections` pytest fixture](../../reference/pytest/fixtures.md#connections-function) (or `context.connections`). Inside each iteration the row records `fixture_connection`, `instrument_role` and `instrument_channel` from that connection, and `uut_pin` is the connection's `uut_pin` value (the pin key, e.g. `VOUT`), not the part pin's `name`:
 
 ```python
 @pytest.mark.testerkit_characteristics(["output_voltage"])
@@ -155,103 +211,145 @@ def test_per_pin(connections, dmm, verify):
 
 That is the traceability payoff: parquet rows know which signal path each measurement came through when the test iterates its connections.
 
-## Routing one pin to different instruments by measurement
-
-One UUT pin can route to different instruments depending on what you're measuring. Set `function:` on each connection and TesterKit picks the connection whose `(pin, function)` matches, instead of pin alone:
-
-```yaml
-connections:
-  vout_dc:
-    name: vout_dc
-    uut_pin: VOUT
-    function: dc_voltage      # DMM measures the DC level
-    instrument: dmm
-  vout_ac:
-    name: vout_ac
-    uut_pin: VOUT
-    function: ac_voltage      # Scope captures the ripple
-    instrument: scope
-    instrument_channel: "1"
-```
-
-`pins["VOUT"]` does not look at `function`; it uses the last connection listed for that pin. Function matching happens when a test iterates `connections` under `testerkit_characteristics`: an exact `function` match wins; otherwise the first connection on that pin with no `function` is used (if the characteristic has no `function`, the first connection on the pin).
+**Streams** follow the same rule. A stream an instrument records while a connection of its role is active in a `connections` iteration carries that connection's `instrument_channel` and `uut_pin`, like a measurement. A stream read outside an iteration carries neither. A test that declares its own channel with `channels.declare(...)` can pass `instrument_channel=` and `uut_pin=` itself.
 
 ## Multi-UUT scaling: sites, shared instruments, switching
 
-Three independent features scale the single-UUT shape to multiple boards:
+Three independent features scale the single-UUT shape to multiple boards.
 
-### Sites — parallel UUT positions
+### Sites: parallel UUT positions
 
-A **site** is one parallel UUT position on the bench — the same concept STDF calls `SITE_NUM` and NI TestStand calls a "test socket." When the bench has multiple identical positions and you test them in parallel, use `sites` instead of `connections`. Sites are an ordered list; each site has its own `FixtureConnection` map and an optional `name`:
+A **site** is one parallel UUT position on the bench: the same concept STDF calls `SITE_NUM` and NI TestStand calls a "test socket." When the bench has multiple identical positions and you test them in parallel, write the wiring once under top-level `connections:` and list the sites. A site states only what differs:
 
 ```yaml
-# fixtures/dual_board_fixture.yaml
-part_family: power_board
-
+# fixtures/dual_site_bench.yaml  (from examples/12-parallel-sites)
+stations: [bench_dual]
+connections:                       # shared; the left site's channels
+  vout:
+    instrument_role: dmm
+    instrument_channel: "1"
+    instrument_terminal: hi
+    uut_pin: TP_VOUT
+    net: VOUT_3V3
+  vin:
+    instrument_role: psu
+    instrument_channel: "1"
+    instrument_terminal: hi
+    uut_pin: TP_VIN
+    net: VIN_5V
 sites:
   - name: left
-    description: Left-side board
-    uut_resource: /dev/ttyUSB0
-    connections:
-      vout_measure:
-        name: vout_measure
-        uut_pin: VOUT
-        instrument: dmm
-        instrument_channel: "1"
   - name: right
-    description: Right-side board
-    uut_resource: /dev/ttyUSB1
-    connections:
-      vout_measure:
-        name: vout_measure
-        uut_pin: VOUT
-        instrument: dmm
+    uut_resource_name: /dev/ttyUSB1
+    connections:                   # changes only the fields it names
+      vout:
+        instrument_channel: "2"
+      vin:
         instrument_channel: "2"
 ```
 
-TesterKit runs each site in parallel; each site's test sees only its own connections. A site's 0-based position in the list is its `site_index` — **never authored**, always the list position, so there's no field to typo or get out of sync with the actual order. This is the same shape as a bare single-UUT fixture: `connections:` directly on the fixture is site_index 0 with no list around it. `connections` and `sites` are two views of one model, not two separate features — the list is what makes a fixture multi-site, and its length is the site count. There's no way to declare a gap in the list; a site exists because it has an entry.
+Each site's connections are the shared ones with that site's changes applied:
 
-`name:` is an optional human label ("left", "right") for a site that otherwise has no identity beyond its index — it's frozen onto every row that site produces, so renaming a site in the fixture YAML later doesn't change what a historical run's rows say. Fixture loading rejects a bare-integer name (`name: "1"`) with a clear error: `--site` and `--uut-serials` resolve a token as an index first and a name second, so a numeric name would be unreachable (shadowed by the index it looks like) rather than silently wrong. Use a non-numeric label (`"S1"`, `"pos1"`) if you need a silkscreen-style number.
+- A site entry under a shared key overrides only the fields it names; every other field is the shared connection's. Here `right.vout` is `dmm`, `TP_VOUT`, terminal `hi`, channel `"2"`.
+- A site entry under a key the shared `connections:` lacks is a connection that site alone has. It must be complete: `uut_pin` (or `net`) and `instrument_role`. An incomplete one is a load error naming the site and the connection.
+- `uut_resource_name` on a site is that site's UUT connection string. A site that omits it uses the fixture's `uut_resource_name`.
+- The one-connection-per-`(pin, function)` rule is checked for each site's merged connections.
 
-Each site carries its own `uut_resource`; a site that omits it has none (the fixture-level value is not inherited). A `sites:` list with one entry is not treated as multi-site and `pins[...]` fails on it — use `connections:` for a single site. See [Multi-UUT testing](../../how-to/execution/multi-uut-testing.md) for the operational guide — CLI serial assignment, per-site parquet columns, and the events that carry `site_index` / `site_name`.
+TesterKit runs each site in parallel; each site's test sees only its own connections. A site's 0-based position in the list is its `site_index`: never authored, always the list position, so there is no field to typo or get out of sync with the actual order. A bare `connections:` with no `sites:` is site_index 0 with no list around it. The list is what makes a fixture multi-site, and its length is the site count; a site exists because it has an entry.
+
+`name:` is an optional human label ("left", "right") for a site that otherwise has no identity beyond its index. It is frozen onto every row that site produces, so renaming a site in the fixture YAML later does not change what a historical run's rows say. Fixture loading rejects a bare-integer name (`name: "1"`) and duplicate names: `--site` and `--uut-serials` resolve a token as an index first and a name second, so a numeric name would be unreachable. Use a non-numeric label (`"S1"`, `"pos1"`) for a silkscreen-style number.
+
+A `sites:` list with one entry is not treated as multi-site: the run stays single-process and `pins[...]` resolves that site's merged connections. See [Multi-UUT testing](../../how-to/execution/multi-uut-testing.md) for the operational guide: CLI serial assignment, per-site parquet columns, and the events that carry `site_index` / `site_name`.
 
 ### Shared instruments
 
-When multiple sites reference the same instrument role (e.g. both sites' `dmm` connections point at the bench's single DMM), TesterKit treats it as a **shared** instrument. A real instrument connects once and is shared across the parallel site workers — each one calls it as if it owned it. (Under `--mock-instruments`, each worker gets its own mock.)
+When multiple sites reference the same instrument role (e.g. both sites' `dmm` connections point at the bench's single DMM), TesterKit treats it as a **shared** instrument. A real instrument connects once and is shared across the parallel site workers; each one calls it as if it owned it. (Under `--mock-instruments`, each worker gets its own mock.)
 
 Locking is per **resource** (the VISA address, COM port, or other connection identifier), so roles sharing one physical connection take turns, while roles on separate connections run at the same time.
 
 ### Switched routing
 
-For a single instrument fanned out to multiple UUT positions through a relay matrix, add a `SwitchRoute` to the connection. The platform closes the listed switch channels before activating the instrument, waits the settling time, then runs the measurement:
+For a single instrument fanned out to multiple UUT positions through a relay matrix, add a `route` to the connection:
 
 ```yaml
-- name: left
-  connections:
-    vout_measure:
-      name: vout_measure
-      uut_pin: VOUT
-      instrument: dmm
-      route:
-        switch: matrix          # role of the switch instrument
-        channels: ["r0c0"]      # crosspoints to close
-        settling_ms: 10
+connections:
+  vout:
+    uut_pin: VOUT
+    instrument_role: dmm
+    route:
+      switch_role: matrix       # station role of the switch instrument
+      channels: ["r0c0"]        # crosspoints to close
+      settling_ms: 10
 ```
 
-Switch routes activate on demand — the first time a test touches that instrument, TesterKit closes the listed switch channels, waits the settling time, then takes the measurement. Multiple sites can share one instrument through different routes. Switches (instruments with `type: switch`) are exempt from the take-turns locking — closing channels in parallel is the point of the matrix.
+A route activates on demand. The first time a test touches that connection's instrument (through `pins[...]` or inside a `connections` iteration), TesterKit reserves the routed instrument for the step, closes the listed channels, waits `settling_ms`, then lets the call through. It opens the route's channels at the end of the test. The switch is your driver: it implements `close_channels(channels)`, `open_channels(channels)` and `open_all()`, and TesterKit calls those.
 
-## Selecting a fixture at run time
+#### What protects a switch
 
-Stations do not pin a fixture themselves. The active fixture is chosen per session via the `--fixture` CLI flag (or a [profile](../../how-to/execution/profiles.md) that sets it):
+Closing a relay can connect a supply to a load, so a closed route is owned:
+
+- **Per channel, across processes.** Each closed channel is a lock key named after the switch's resource name (the VISA address or port), not its role, so two stations' roles that name the same physical matrix collide as they should.
+- **A conflicting route waits, then fails.** A route whose channel another process owns waits `lock_timeout` (30 seconds) and then fails with an error naming the owner: its pid, station, site, connection and the time it took the channel.
+- **A command gate.** A short per-switch lock serializes `close_channels`, `open_channels` and `open_all` across processes, held only for the command. A route waiting for a busy channel releases the gate between tries, so it does not block commands to other channels.
+- **Whole-switch use.** A step that takes a (non-mocked) switch role as a pytest fixture holds the whole switch for the step, and other processes' routes on that switch wait. The step fails if another process already owns a channel. `open_all` on the switch is refused while another process owns channels; the error lists each channel and its owner. Your own routes need no `open_all`: they open at the end of the test.
+- **Teardown opens only your own routes**, by channel. It never calls `open_all`.
+- **After a crash**, the dead process's closed channels stay recorded as orphaned. The next route that wants such a channel opens it before closing, and a new session whose fixture routes through that switch opens every orphaned channel on it first.
+- **The routed instrument is reserved** for the step too, so no other step uses it while the route is closed.
+- **A mocked switch, or one with no `resource_name`, takes no keys.**
+
+Three limits:
+
+1. Only routes, `open_all` and whole-switch (role fixture) use are gated. A `close_channels` or `open_channels` call you make on the switch yourself goes straight to your driver unchecked, and a driver reached some other way (its own handle, a vendor panel) is not seen at all.
+2. The keys are file locks on one PC. Two PCs driving the same matrix do not see each other.
+3. Opening an orphaned channel is automatic. If the dead process left that relay closed to hold power on a load, the next session opens it.
+
+## How one fixture is chosen
+
+The fixture is chosen once, before the run starts. The session header prints the result:
+
+```cli
+fixture:  power_board_bench   (the only fixture that fits)
+```
+
+The order, first match wins:
+
+1. `--fixture <id-or-path>`
+2. the active [profile](../../how-to/execution/profiles.md)'s `fixture:`
+3. the project's `default_fixture`
+4. the only fixture that fits. This tier runs only when a selected step needs a fixture (see [When you need a fixture](#when-you-need-a-fixture)).
 
 ```bash
 pytest tests/ \
   --station=bench_1 \
-  --fixture=fixtures/power_board_fixture.yaml \
+  --fixture=power_board_bench \
   --uut-serial=SN001
 ```
 
-The fixture is selected in this order: `--fixture`, the profile's `fixture:` field, the project's `default_fixture`, then the only file in `fixtures/` if there is exactly one. The fixture's `part_id` / `part_family` do not take part in selection and are not cross-checked against the active part spec.
+The parenthesis names the tier: `--fixture`, `profile`, `default_fixture`, `the only fixture that fits`, or `chosen at the prompt`. A name that matches no file is an error; an explicit choice never falls back. When `--fixture` and the profile disagree, `--fixture` wins with a warning.
+
+A fixture **fits** when its `parts:` lists the chosen part (or a definition the part builds on with `base:`), its `stations:` lists the chosen station (or one it builds on), every `uut_pin` exists on every part it wires, and every `instrument_role` and `route.switch_role` exists on the station. A chosen fixture that does not fit stops the run with an error naming the fixture, the connection and the missing pin or role. When no fixture fits and a step needs one, the error names that step. When several fit:
+
+- In the `development` test phase the run stops with an error listing them. Pass `--fixture` or set `default_fixture`.
+- In other phases the operator is asked "Which fixture is on the bench?"; a headless run stops with the same error.
+
+Stations do not pin a fixture themselves.
+
+## Checking the wiring
+
+A wiring or continuity check is an ordinary test step. Nothing is built in beyond the identity checks TesterKit makes when it connects each instrument. Protect it with `on_fail: stop` and make the steps that depend on it require it:
+
+```yaml
+# sequences/power_board.yaml
+steps:
+  - name: wiring
+    test: tests/test_wiring.py::test_vin_vout_continuity
+    on_fail: stop
+  - name: output_voltage
+    test: tests/test_power_board.py::test_output_voltage
+    requires: [wiring]
+```
+
+A failed `wiring` step ends the run before `output_voltage` starts; the steps that did not start are recorded as "Never Ran". See [Sequences](../execution/sequences.md) for `requires:` and `on_fail:`.
 
 ## Worked example
 
@@ -290,22 +388,19 @@ instruments:
 ```
 
 ```yaml
-# fixtures/power_board_fixture.yaml
-part_id: power_board
+# fixtures/power_board_bench.yaml
+parts: [power_board]
 connections:
   VIN:
-    name: VIN
     uut_pin: VIN
-    instrument: psu
+    instrument_role: psu
     instrument_channel: "1"
   VOUT:
-    name: VOUT
     uut_pin: VOUT
-    instrument: dmm
+    instrument_role: dmm
   GND:
-    name: GND
     uut_pin: GND
-    instrument: psu
+    instrument_role: psu
     instrument_channel: "GND"
 ```
 
@@ -322,11 +417,11 @@ Run it:
 ```bash
 pytest tests/ \
   --station=stations/bench_1.yaml \
-  --fixture=fixtures/power_board_fixture.yaml \
+  --fixture=power_board_bench \
   --uut-serial=SN001
 ```
 
-The recorded measurement row carries `characteristic=output_voltage` (from the part spec, by matching the measurement name) and `uut_pin=J1.3` (the `designator` of pin `VOUT` in the part). `fixture_connection`, `instrument_role` and `instrument_channel` are filled when the test iterates `connections`, as shown in [How a measurement reaches the row](#how-a-measurement-reaches-the-row).
+The recorded measurement row carries `characteristic=output_voltage` (from the part spec, by matching the measurement name) and `uut_pin=J1.3` (the `designator` of pin `VOUT` in the part). `fixture_connection`, `instrument_role` and `instrument_channel` come from the pin's connection, as shown in [How a measurement reaches the row](#how-a-measurement-reaches-the-row).
 
 ## See also
 
@@ -338,3 +433,4 @@ The recorded measurement row carries `characteristic=output_voltage` (from the p
 - [How-to — Multi-UUT testing](../../how-to/execution/multi-uut-testing.md) — sites, shared instruments, parallel workers in practice
 - [TesterKit fixtures](../../reference/pytest/fixtures.md) — the `pins`, `instruments`, `instrument`, `fixture_manager`, `connections` pytest fixtures that read this YAML
 - [Configuration reference](../../reference/configuration.md) — fixture YAML schema field-by-field
+- [CLI reference](../../reference/cli.md#cli-fixture) — `testerkit fixture list` and `fixture show`
