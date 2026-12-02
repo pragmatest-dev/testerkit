@@ -23,6 +23,7 @@ import pyarrow.parquet as pq
 
 from testerkit.data import runs_duckdb_manager
 from testerkit.data._flight_query import FlightQueryClient, call_options
+from testerkit.data._sql_helpers import io_map_select
 from testerkit.data._sql_helpers import sql_escape as _sql_escape
 from testerkit.data.backends._row_helpers import _decode_io_maps
 from testerkit.data.data_dir import resolve_data_dir
@@ -197,25 +198,7 @@ class RunStore:
         """
         prefix = self._id_prefix(run_id)
         io_join = """
-            LEFT JOIN (
-                SELECT run_id, step_index, step_path, step_retry, vector_index,
-                       vector_outer_index, vector_retry,
-                       MAP(list(name), list(
-                           CASE value_type
-                               WHEN 'scalar:bool'
-                                   THEN CASE WHEN value_bool THEN 'true' ELSE 'false' END
-                               WHEN 'scalar:int' THEN CAST(value_int AS VARCHAR)
-                               WHEN 'scalar:float' THEN CAST(value_double AS VARCHAR)
-                               WHEN 'scalar:datetime' THEN CAST(value_timestamp AS VARCHAR)
-                               WHEN 'list' THEN value_json
-                               WHEN 'dict' THEN value_json
-                               ELSE value_text
-                           END
-                       )) AS {map_col}
-                FROM {table}
-                GROUP BY run_id, step_index, step_path, step_retry, vector_index,
-                    vector_outer_index, vector_retry
-            ) AS {alias} ON {alias}.run_id = m.run_id
+            LEFT JOIN ({io_select}) AS {alias} ON {alias}.run_id = m.run_id
                 AND {alias}.step_index = m.step_index
                 AND {alias}.step_path IS NOT DISTINCT FROM m.step_path
                 AND {alias}.step_retry IS NOT DISTINCT FROM m.step_retry
@@ -223,12 +206,20 @@ class RunStore:
                 AND {alias}.vector_outer_index IS NOT DISTINCT FROM m.vector_outer_index
                 AND {alias}.vector_retry IS NOT DISTINCT FROM m.vector_retry
         """
+        keys = (
+            "run_id, step_index, step_path, step_retry, vector_index, "
+            "vector_outer_index, vector_retry"
+        )
+
+        def io_select(table: str, map_col: str) -> str:
+            return io_map_select(table, keys, map_col)
+
         try:
             rows = self._flight_query(f"""
                 SELECT m.*, inputs_agg.inputs_map, outputs_agg.outputs_map
                 FROM measurements m
-                {io_join.format(alias="inputs_agg", table="inputs", map_col="inputs_map")}
-                {io_join.format(alias="outputs_agg", table="outputs", map_col="outputs_map")}
+                {io_join.format(alias="inputs_agg", io_select=io_select("inputs", "inputs_map"))}
+                {io_join.format(alias="outputs_agg", io_select=io_select("outputs", "outputs_map"))}
                 WHERE m.run_id LIKE '{_sql_escape(prefix)}%'
                 ORDER BY m.step_index, m.measurement_name
             """)

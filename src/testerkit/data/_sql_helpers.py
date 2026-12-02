@@ -13,6 +13,37 @@ def sql_escape(value: str) -> str:
     return value.replace("'", "''")
 
 
+_IO_VALUE_EXPR = """CASE value_type
+                WHEN 'scalar:bool' THEN CASE WHEN value_bool THEN 'true' ELSE 'false' END
+                WHEN 'scalar:int' THEN CAST(value_int AS VARCHAR)
+                WHEN 'scalar:float' THEN CAST(value_double AS VARCHAR)
+                WHEN 'scalar:datetime' THEN CAST(value_timestamp AS VARCHAR)
+                WHEN 'list' THEN value_json
+                WHEN 'dict' THEN value_json
+                ELSE value_text
+            END"""
+
+
+def io_map_select(table: str, key_cols: str, map_col: str) -> str:
+    """SELECT aggregating ``table`` (``inputs``/``outputs``) into one VARCHAR
+    ``{map_col}`` MAP per ``key_cols`` group.
+
+    A name repeated within one group keeps the LAST entry (highest ``ordinal``),
+    the same last-wins rule the accumulator's IO dicts apply — so a producer
+    whose records share a coarse grain (e.g. NULL ``step_path``) degrades to a
+    deterministic map instead of failing the query with "Map keys must be unique".
+    """
+    return f"""
+        SELECT {key_cols}, MAP(list(name), list(val)) AS {map_col}
+        FROM (
+            SELECT {key_cols}, name, arg_max({_IO_VALUE_EXPR}, ordinal) AS val
+            FROM {table}
+            GROUP BY {key_cols}, name
+        )
+        GROUP BY {key_cols}
+    """
+
+
 def has_wildcard(value: str) -> bool:
     """True if `value` contains a `*` or `?` glob metacharacter."""
     return any(c in _WILDCARD_CHARS for c in value)

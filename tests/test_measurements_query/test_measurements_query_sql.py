@@ -787,7 +787,11 @@ class TestDistinctValues:
         """exclude_self=True means filtering on part_definition doesn't narrow itself."""
         store = MeasurementsQuery()
         filters = FilterSet(string_filters={"uut_part_number": [fixture_data["part"]]})
-        opts = store.distinct_values("uut_part_number", filters=filters, exclude_self=True)
+        # The shared data folder holds many parts; lift the default 500 cap so this test's own
+        # part is never truncated out of the option list.
+        opts = store.distinct_values(
+            "uut_part_number", filters=filters, exclude_self=True, limit=1_000_000
+        )
         # Returns all known parts (since we excluded the part_definition filter on itself).
         assert fixture_data["part"] in {o.value for o in opts}
 

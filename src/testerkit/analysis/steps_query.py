@@ -22,12 +22,18 @@ from testerkit.analysis.measurement_facets import ColumnSchema, FixedColumnDescr
 from testerkit.analysis.measurements_query import other_phase_in_view
 from testerkit.data import runs_duckdb_manager
 from testerkit.data._flight_query import FlightQueryClient
-from testerkit.data._sql_helpers import multi_filter_clauses, phase_clauses, sql_escape
+from testerkit.data._sql_helpers import (
+    io_map_select,
+    multi_filter_clauses,
+    phase_clauses,
+    sql_escape,
+)
 from testerkit.data.backends._row_helpers import _decode_io_maps
 from testerkit.data.data_dir import resolve_data_dir
 from testerkit.data.read_models import station_day_expr
 
 logger = logging.getLogger(__name__)
+
 
 # Read-time inputs/outputs map, LEFT JOINed onto ``steps``/``vectors``
 # (aliased ``s``) from the ``inputs``/``outputs`` views (projection-
@@ -42,33 +48,21 @@ logger = logging.getLogger(__name__)
 # ``vectors`` VIEW carries the inflight ``inputs_map`` / ``outputs_map``
 # inline. ``_STEP_IO_SELECT`` COALESCEs the join (finalized) over the view
 # column (live), so exactly one is non-empty per row.
-_STEP_IO_VALUE_EXPR = """CASE value_type
-                WHEN 'scalar:bool' THEN CASE WHEN value_bool THEN 'true' ELSE 'false' END
-                WHEN 'scalar:int' THEN CAST(value_int AS VARCHAR)
-                WHEN 'scalar:float' THEN CAST(value_double AS VARCHAR)
-                WHEN 'scalar:datetime' THEN CAST(value_timestamp AS VARCHAR)
-                WHEN 'list' THEN value_json
-                WHEN 'dict' THEN value_json
-                ELSE value_text
-            END"""
-
-
 def _step_io_join(alias: str, table: str) -> str:
     """LEFT JOIN clause aggregating ``table`` (``inputs``/``outputs``) into
     ``{alias}.io_map`` per (run_id, step_path, step_retry, vector_index,
     vector_outer_index, vector_retry), joined onto the ``s`` alias. A vector's
     own ``vector_retry`` is part of its grain: an in-body retry re-records the
-    same input names, so omitting it yields duplicate map keys."""
+    same input names, so omitting it yields duplicate map keys. A name still
+    repeated within one group (e.g. records with an empty ``step_path``) keeps
+    its last value instead of failing the query. ``step_index`` is not part of
+    the grain: a call-group vector's IO rows can carry a different ``step_index``
+    than its vector row."""
+    keys = "run_id, step_path, step_retry, vector_index, vector_outer_index, vector_retry"
     return f"""
-        LEFT JOIN (
-            SELECT run_id, step_path, step_retry, vector_index, vector_outer_index,
-                   vector_retry,
-                   MAP(list(name), list({_STEP_IO_VALUE_EXPR})) AS io_map
-            FROM {table}
-            GROUP BY run_id, step_path, step_retry, vector_index, vector_outer_index,
-                     vector_retry
-        ) AS {alias} ON {alias}.run_id = s.run_id
-            AND {alias}.step_path = s.step_path
+        LEFT JOIN ({io_map_select(table, keys, "io_map")}) AS {alias}
+            ON {alias}.run_id = s.run_id
+            AND {alias}.step_path IS NOT DISTINCT FROM s.step_path
             AND {alias}.step_retry = s.step_retry
             AND {alias}.vector_index IS NOT DISTINCT FROM s.vector_index
             AND {alias}.vector_outer_index IS NOT DISTINCT FROM s.vector_outer_index
