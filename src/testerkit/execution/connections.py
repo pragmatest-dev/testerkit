@@ -20,6 +20,7 @@ from collections.abc import KeysView, Sequence, ValuesView
 from contextvars import Token
 from typing import TYPE_CHECKING, Any
 
+from testerkit.config_errors import ConfigError
 from testerkit.execution._state import (
     push_active_characteristic,
     push_active_connection,
@@ -57,8 +58,13 @@ class ConnectionIterator:
         connections: list[FixtureConnection],
         conn_to_char: dict[str, str] | None = None,
         _parent: ConnectionIterator | None = None,
+        *,
+        no_fixture_for: Sequence[str] = (),
     ) -> None:
         self._connections = connections
+        # Characteristics in scope while no fixture is selected: iterating would loop
+        # zero times and look like a pass, so iteration is an error instead.
+        self._no_fixture_for = list(no_fixture_for)
         self._by_name: dict[str, FixtureConnection] = {c.name: c for c in connections}
         # Per-connection char lookup, keyed by connection name. Built
         # by ``resolve_test_connections`` from the spec; empty when no
@@ -79,6 +85,16 @@ class ConnectionIterator:
         self.started = False
 
     def __iter__(self) -> ConnectionIterator:
+        if self._no_fixture_for:
+            raise ConfigError(
+                field="fixture",
+                problem=(
+                    "this test iterates `context.connections` for "
+                    f"{', '.join(self._no_fixture_for)} but no fixture is selected"
+                ),
+                fix="pass --fixture <id>, set default_fixture in testerkit.yaml, or mark "
+                "the test with testerkit_characteristics so the fixture that fits is chosen",
+            )
         return self
 
     def __next__(self) -> FixtureConnection:
@@ -128,7 +144,12 @@ class ConnectionIterator:
         subset = [
             conn for conn in self._connections if self._conn_to_char.get(conn.name) == char_id
         ]
-        child = ConnectionIterator(subset, {c.name: char_id for c in subset}, _parent=self)
+        child = ConnectionIterator(
+            subset,
+            {c.name: char_id for c in subset},
+            _parent=self,
+            no_fixture_for=self._no_fixture_for,
+        )
         self._children.append(child)
         return child
 

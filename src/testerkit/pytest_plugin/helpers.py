@@ -22,14 +22,20 @@ import pytest
 
 from testerkit.config_errors import ConfigError
 from testerkit.execution._state import get_active_profile
-from testerkit.execution.profiles import load_project_defaults
+from testerkit.execution.profiles import load_project_defaults, resolve_test_phase
 from testerkit.execution.site_runner import is_worker_mode
+from testerkit.models.test_config import PromptConfig
+from testerkit.prompts import PromptUnavailableError, ask, auto_confirm_active
 from testerkit.store import (
+    check_fixture_fit,
     find_definition_file,
+    fixture_parts_to_check,
     kind_yaml_files,
+    load_fixture,
     load_part,
     load_station,
     load_strict,
+    part_base_chain,
     select_part_file,
     station_base_chain,
     station_templates,
@@ -500,24 +506,56 @@ def resolve_station_id(config) -> str | None:
     return choice[0].stem if choice is not None else None
 
 
+def _no_such_fixture(selector: str, value: str, config) -> ConfigError:
+    found = ", ".join(path.stem for path in _kind_files(config, "fixtures"))
+    return ConfigError(
+        field=selector,
+        problem=(
+            f"{selector} {value!r} matches no fixture definition "
+            f"({'found: ' + found if found else 'no fixture files found'})"
+        ),
+        fix=f"name an existing fixture definition, or add fixtures/{value}.yaml",
+    )
+
+
+_FIXTURE_CHOICE_KEY: pytest.StashKey[tuple[Path, str] | None] = pytest.StashKey()
+_IMPLICIT_FIXTURE_KEY: pytest.StashKey[tuple[Path, str] | None] = pytest.StashKey()
+
+
+def select_fixture(config) -> tuple[Path, str] | None:
+    """The fixture definition file and why it was chosen, or ``None`` when none is wanted.
+
+    The explicit tiers answer from the first call; the implicit tiers (the only definition
+    that fits, or one picked from several) are decided once collection has shown which steps
+    need a fixture, by :func:`decide_implicit_fixture`, and read back from here.
+    """
+    stash = getattr(config, "stash", None)
+    if stash is None:
+        return _explicit_fixture(config)
+    if _FIXTURE_CHOICE_KEY not in stash:
+        stash[_FIXTURE_CHOICE_KEY] = _explicit_fixture(config)
+    return stash[_FIXTURE_CHOICE_KEY] or stash.get(_IMPLICIT_FIXTURE_KEY, None)
+
+
 def find_fixture_file(config) -> Path | None:
-    """Find fixture config file from pytest config options.
+    """The chosen fixture definition's path, or ``None`` (see :func:`select_fixture`)."""
+    choice = select_fixture(config)
+    return choice[0] if choice else None
 
-    Resolution chain (first match wins):
 
-    1. ``--fixture <id-or-path>`` — ID looks up ``fixtures/<id>.yaml``;
-       a path (containing ``/`` or ending in ``.yaml``/``.yml``) is used
-       as-is.
-    2. Active profile's ``fixture:`` field (read from
-       ``get_active_profile()``; profile is installed in
-       ``pytest_configure`` before fixture resolution fires).
+def _explicit_fixture(config) -> tuple[Path, str] | None:
+    """The fixture named by ``--fixture``, the profile or ``default_fixture`` (Y96).
+
+    1. ``--fixture <id-or-path>`` — an id looks up ``fixtures/<id>.yaml``; a path
+       (containing ``/`` or ending in ``.yaml``/``.yml``) is used as-is.
+    2. The active profile's ``fixture:``.
     3. ``ProjectConfig.default_fixture``.
-    4. Single-file fallback (one ``*.yaml`` in ``fixtures/``).
-    5. ``None``.
 
-    When ``--fixture <X>`` is explicitly passed AND the active
-    profile declares ``fixture: <Y>`` with ``Y != X``, the CLI wins
-    but a warning is emitted — explicit beats declarative.
+    A name that matches no file is a :class:`ConfigError`: an explicit choice that
+    matches nothing never falls back. ``None`` when none of the three is set.
+
+    When ``--fixture <X>`` is passed and the active profile declares ``fixture: <Y>``
+    with ``Y != X``, the CLI wins with a warning.
     """
     cli_fixture = config.getoption("--fixture")
     profile = get_active_profile()
@@ -534,36 +572,138 @@ def find_fixture_file(config) -> Path | None:
     if cli_fixture:
         match = resolve_id_or_path(config, cli_fixture, "fixtures")
         if match is None:
-            warnings.warn(
-                f"Fixture '{cli_fixture}' not found in fixtures/ directory.",
-                stacklevel=2,
-            )
-        return match
+            raise _no_such_fixture("--fixture", cli_fixture, config)
+        return match, "--fixture"
 
     if profile_fixture:
         match = find_yaml_in_subdir(config, "fixtures", f"{profile_fixture}.yaml")
         if match is None:
-            warnings.warn(
-                f"Fixture '{profile_fixture}' not found in fixtures/ directory.",
-                stacklevel=2,
-            )
-        return match
+            raise _no_such_fixture("profile fixture", profile_fixture, config)
+        return match, "profile"
 
-    # ProjectConfig.default_fixture
     project = load_project_defaults()
     if project.default_fixture:
         match = find_yaml_in_subdir(config, "fixtures", f"{project.default_fixture}.yaml")
-        if match is not None:
-            return match
-
-    # Single-file fallback
-    for root in config_search_roots(config):
-        fixtures_dir = root / "fixtures"
-        if fixtures_dir.exists():
-            yaml_files = list(fixtures_dir.glob("*.yaml"))
-            if len(yaml_files) == 1:
-                return yaml_files[0]
+        if match is None:
+            raise _no_such_fixture("default_fixture", project.default_fixture, config)
+        return match, "default_fixture"
     return None
+
+
+def item_needs_fixture(item: pytest.Item) -> bool:
+    """Whether the step's test asks for wiring (Y139).
+
+    True when it takes the ``pins`` or ``fixture_manager`` fixture, carries the
+    ``testerkit_characteristics`` marker, or carries ``testerkit_connections`` in a form
+    that needs a fixture: a list of connection names, or an instrument with ``"all"``
+    channels. Explicit channels and a limit that names a characteristic need none.
+    """
+    if {"pins", "fixture_manager"} & set(getattr(item, "fixturenames", ())):
+        return True
+    if next(item.iter_markers("testerkit_characteristics"), None) is not None:
+        return True
+    for mark in item.iter_markers("testerkit_connections"):
+        if mark.args or any(value == "all" for value in mark.kwargs.values()):
+            return True
+    return False
+
+
+def decide_implicit_fixture(config, items: list[pytest.Item]) -> tuple[Path, str] | None:
+    """Choose the fixture when no flag, profile or ``default_fixture`` names one (Y96, Y139).
+
+    Nothing is chosen when no selected step needs a fixture. Otherwise the only definition
+    that fits the part and the station is used. Several fit: in ``development`` a
+    :class:`ConfigError` lists them; in other phases the operator is asked (headless is the
+    same error). None fits: a :class:`ConfigError` naming the step that needs one.
+    """
+    stash = getattr(config, "stash", None)
+    if stash is not None and _IMPLICIT_FIXTURE_KEY in stash:
+        return stash[_IMPLICIT_FIXTURE_KEY]
+    if select_fixture(config) is not None:
+        return None
+    needing = [item for item in items if item_needs_fixture(item)]
+    if not needing:
+        return None
+    fitting = _fitting_fixtures(config)
+    if len(fitting) == 1:
+        choice: tuple[Path, str] | None = (fitting[0], "the only fixture that fits")
+    elif fitting:
+        choice = _pick_among(config, fitting)
+    elif config.getoption("--collect-only", default=False):
+        choice = None
+    else:
+        raise ConfigError(
+            field="fixture",
+            problem=(
+                f"step {needing[0].nodeid!r} needs a fixture and none fits the part and "
+                f"the station (fixtures found: "
+                f"{', '.join(p.stem for p in _kind_files(config, 'fixtures')) or 'none'})"
+            ),
+            fix="pass --fixture <id>, set default_fixture in testerkit.yaml, or add "
+            "a fixture that wires this part to this station",
+        )
+    if stash is not None:
+        stash[_IMPLICIT_FIXTURE_KEY] = choice
+    return choice
+
+
+def _fitting_fixtures(config) -> list[Path]:
+    """The fixture files that fit the chosen part and station: lists, pins and roles."""
+    station_choice = select_station(config)
+    station = load_station(station_choice[0]) if station_choice else None
+    station_chain = station_base_chain(station_choice[0]) if station_choice else []
+    part_choice = select_part(config)
+    selected = load_part(part_choice[0]) if part_choice else None
+    part_chain = part_base_chain(part_choice[0]) if part_choice else []
+    fitting: list[Path] = []
+    for path in _kind_files(config, "fixtures"):
+        fixture = load_strict(load_fixture, path)
+        if fixture.stations is not None and not any(n in fixture.stations for n in station_chain):
+            continue
+        if fixture.parts is not None and not part_chain:
+            continue
+        try:
+            check_fixture_fit(
+                fixture,
+                fixture_parts_to_check(fixture, selected),
+                station,
+                part_chain=part_chain or None,
+            )
+        except ConfigError:
+            continue
+        fitting.append(path)
+    return fitting
+
+
+def _pick_among(config, fitting: list[Path]) -> tuple[Path, str] | None:
+    """Several fixtures fit: ``development`` and headless runs stop; an operator is asked."""
+    names = ", ".join(path.stem for path in fitting)
+    error = ConfigError(
+        field="fixture",
+        problem=f"more than one fixture fits this part and station: {names}",
+        fix="pass --fixture <id>, or set default_fixture in testerkit.yaml",
+    )
+    if config.getoption("--collect-only", default=False):
+        return None
+    phase = resolve_test_phase(
+        config.getoption("--test-phase") or os.environ.get("TESTERKIT_TEST_PHASE"),
+        mocks_active=mocks_active(config),
+        auto_confirm=auto_confirm_active(),
+    )
+    if phase == "development":
+        raise error
+    try:
+        answer = ask(
+            PromptConfig(
+                message="Which fixture is on the bench?",
+                prompt_type="choice",
+                choices=[path.stem for path in fitting],
+            )
+        )
+    except (PromptUnavailableError, ConfigError) as exc:
+        raise error from exc
+    chosen = next(path for path in fitting if path.stem == answer)
+    return chosen, "chosen at the prompt"
 
 
 def safe_get_session_fixture(request: pytest.FixtureRequest, name: str) -> Any:

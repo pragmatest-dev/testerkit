@@ -136,6 +136,7 @@ from testerkit.pytest_plugin.helpers import (
     clear_answers,
     command_line_test_paths,
     config_search_roots,
+    decide_implicit_fixture,
     find_fixture_file,
     find_station_file,
     item_vector_params,
@@ -146,6 +147,7 @@ from testerkit.pytest_plugin.helpers import (
     prompt_for_serial,
     resolve_answers,
     resolve_station_id,
+    select_fixture,
     select_part,
     select_sequence,
     select_station,
@@ -763,6 +765,25 @@ def _resolved_fixture_sites(config) -> list[ResolvedSite]:
     if not fixture_config.is_multi_site or not fixture_config.sites:
         return []
     return resolve_fixture_sites(fixture_config)
+
+
+@pytest.hookimpl(tryfirst=True)
+def pytest_collection_finish(session) -> None:
+    """Choose the fixture once collection shows which steps need one (Y139, Y96).
+
+    A flag, the profile or ``default_fixture`` named the fixture at startup; otherwise the
+    only definition that fits is chosen here, and only when a selected step needs wiring.
+    """
+    config = session.config
+    with _config_errors_as_usage():
+        if decide_implicit_fixture(config, session.items) is not None:
+            _resolve_and_install_site(config)
+
+
+def pytest_report_collectionfinish(config) -> list[str]:
+    """The ``fixture:  <id>   (<why>)`` session line, once the fixture is chosen."""
+    choice = select_fixture(config)
+    return [f"fixture:  {choice[0].stem}   ({choice[1]})"] if choice else []
 
 
 def pytest_collection_modifyitems(config, items: list[pytest.Item]) -> None:

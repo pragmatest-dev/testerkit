@@ -435,6 +435,14 @@ def _build_child_cmd(config) -> list[str]:
             continue
         filtered.append(arg)
 
+    # A fixture the parent chose (only fit, or picked at a prompt) travels as a flag so
+    # each child does not choose, or ask, again.
+    from testerkit.pytest_plugin.helpers import select_fixture
+
+    choice = select_fixture(config)
+    if choice is not None and not config.getoption("--fixture"):
+        filtered.append(f"--fixture={choice[0]}")
+
     return [sys.executable, "-m", "pytest"] + filtered
 
 

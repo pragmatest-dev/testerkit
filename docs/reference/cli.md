@@ -229,6 +229,26 @@ Export a test run or session to a different format via event replay.
 | `-o`/`--output-dir` | `text` | Output directory |
 | `--data-dir` | `text` | Data directory |
 
+### `testerkit fixture` (group) {#cli-fixture}
+
+Fixture definition commands.
+
+#### `testerkit fixture list` {#cli-fixture-list}
+
+List fixture definitions.
+
+| Argument / option | Type | Description |
+|---|---|---|
+| `--json` | `flag` | Output as JSON |
+
+#### `testerkit fixture show` {#cli-fixture-show}
+
+Show a resolved fixture definition (its `base:` chain applied) as YAML.
+
+| Argument / option | Type | Description |
+|---|---|---|
+| `NAME` | `text` |  |
+
 ### `testerkit forward` {#cli-forward}
 
 Forward this bench's data artifacts to a central server (store-and-forward).

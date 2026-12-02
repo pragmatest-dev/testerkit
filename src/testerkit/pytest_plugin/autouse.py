@@ -299,7 +299,11 @@ def _testerkit_resolve_connections(
         raise pytest.UsageError(str(exc)) from exc
 
     ctx: Context = request.getfixturevalue("context")
-    iterator = ConnectionIterator(connections, conn_to_char)
+    iterator = ConnectionIterator(
+        connections,
+        conn_to_char,
+        no_fixture_for=test_chars if fixture_cfg is None and conn_marker is None else (),
+    )
     ctx.connections = iterator
 
     try:

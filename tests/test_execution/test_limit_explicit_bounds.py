@@ -64,17 +64,24 @@ def _run(
     if with_part:
         (pytester.path / "parts").mkdir()
         (pytester.path / "parts" / "widget.yaml").write_text(_PART)
+        # The characteristics marker asks for wiring, so a fixture must fit the part.
+        (pytester.path / "fixtures").mkdir()
+        (pytester.path / "fixtures" / "bench.yaml").write_text(
+            "parts: [widget]\nconnections:\n  v: {uut_pin: TP_VOUT, instrument_role: dmm}\n"
+        )
     characteristics = '@pytest.mark.testerkit_characteristics("v_rail")' if with_part else ""
+    # A characteristic's connections must be iterated, so the measurement sits in the loop.
+    measure = f'verify("v_rail", {value})'
+    body = (
+        f"    for _ in context.connections:\n        {measure}" if with_part else f"    {measure}"
+    )
     pytester.makepyfile(
-        test_seq=textwrap.dedent(
-            f"""
-            import pytest, yaml
-
-            {characteristics}
-            @pytest.mark.testerkit_limits(v_rail=yaml.safe_load({limit!r}))
-            def test_m(verify):
-                verify("v_rail", {value})
-            """
+        test_seq=(
+            "import pytest, yaml\n\n"
+            f"{characteristics}\n"
+            f"@pytest.mark.testerkit_limits(v_rail=yaml.safe_load({limit!r}))\n"
+            "def test_m(verify, context):\n"
+            f"{body}\n"
         )
     )
     args = ["-p", "no:cacheprovider", f"--uut-serial=s-{uuid.uuid4().hex[:8]}"]

@@ -1,0 +1,213 @@
+"""Fixture selection after collection (L4-4, Y67, Y96, Y139; before/after 3.11 cases 1 and 2)."""
+
+from __future__ import annotations
+
+import textwrap
+
+import pytest
+
+from testerkit.config_errors import ConfigError
+from testerkit.execution.connections import ConnectionIterator
+
+pytest_plugins = ["pytester"]
+
+_INI = textwrap.dedent(
+    """
+    [pytest]
+    addopts = -p no:testerkit -p testerkit.pytest_plugin
+    asyncio_default_fixture_loop_scope = function
+    """
+)
+
+_FIXTURE = "parts: [buck]\nconnections:\n  vout: {uut_pin: TP_VOUT, instrument_role: dmm}\n"
+
+
+def _project(pytester: pytest.Pytester, test_source: str, *fixtures: str, yaml: str = "") -> None:
+    pytester.makeini(_INI)
+    pytester.makepyfile(test_probe=test_source)
+    (pytester.path / "testerkit.yaml").write_text("name: demo\n" + yaml)
+    (pytester.path / "stations").mkdir()
+    (pytester.path / "stations" / "bench_01.yaml").write_text(
+        "instruments:\n  dmm: {type: dmm, mock: true}\n"
+    )
+    (pytester.path / "parts").mkdir()
+    (pytester.path / "parts" / "buck.yaml").write_text(
+        "pins:\n  TP_VOUT: {designator: J1}\ncharacteristics:\n"
+        "  vout: {function: dc_voltage, direction: output, unit: V, pin: TP_VOUT,"
+        " bands: [{value: 3.3}]}\n"
+    )
+    (pytester.path / "fixtures").mkdir()
+    for name in fixtures:
+        (pytester.path / "fixtures" / f"{name}.yaml").write_text(_FIXTURE)
+
+
+_PINS = "def test_wired(pins):\n    assert 'TP_VOUT' in pins\n"
+_NO_WIRING = "def test_plain():\n    pass\n"
+
+
+def _output(result: pytest.RunResult) -> str:
+    return result.stdout.str() + result.stderr.str()
+
+
+def test_one_fitting_fixture_is_chosen_and_announced(pytester: pytest.Pytester) -> None:
+    """Case 1: one fixture, a step that takes ``pins``."""
+    _project(pytester, _PINS, "bench")
+
+    result = pytester.runpytest("--mock-instruments")
+
+    assert result.ret == pytest.ExitCode.OK, _output(result)
+    assert "fixture:  bench   (the only fixture that fits)" in _output(result)
+
+
+def test_two_fitting_fixtures_stop_in_development_and_list_them(
+    pytester: pytest.Pytester,
+) -> None:
+    """Case 2: a second fixture never silently picks one."""
+    _project(pytester, _PINS, "bench", "bench_hv")
+
+    result = pytester.runpytest("--mock-instruments")
+
+    output = _output(result)
+    assert result.ret == pytest.ExitCode.USAGE_ERROR
+    assert "more than one fixture fits" in output
+    assert "bench" in output and "bench_hv" in output
+    assert "--fixture <id>" in output and "default_fixture" in output
+    assert "Traceback" not in output
+
+
+def test_no_step_needs_a_fixture_so_none_is_chosen(pytester: pytest.Pytester) -> None:
+    _project(pytester, _NO_WIRING, "bench", "bench_hv")
+
+    result = pytester.runpytest("--mock-instruments")
+
+    assert result.ret == pytest.ExitCode.OK, _output(result)
+    assert "fixture:" not in _output(result)
+
+
+def test_a_characteristic_limit_runs_with_no_fixture_selected(pytester: pytest.Pytester) -> None:
+    """A pin on a characteristic is a product fact, not a wiring demand."""
+    _project(
+        pytester,
+        "def test_probe(request):\n    assert request.getfixturevalue('fixture_config') is None\n",
+        "bench",
+    )
+
+    result = pytester.runpytest("--mock-instruments")
+
+    assert result.ret == pytest.ExitCode.OK, _output(result)
+
+
+def test_flag_names_the_fixture_and_wins_over_the_fit_rule(pytester: pytest.Pytester) -> None:
+    _project(pytester, _PINS, "bench", "bench_hv")
+
+    result = pytester.runpytest("--mock-instruments", "--fixture=bench_hv")
+
+    assert result.ret == pytest.ExitCode.OK, _output(result)
+    assert "fixture:  bench_hv   (--fixture)" in _output(result)
+
+
+def test_default_fixture_is_announced(pytester: pytest.Pytester) -> None:
+    _project(pytester, _NO_WIRING, "bench", "bench_hv", yaml="default_fixture: bench\n")
+
+    result = pytester.runpytest("--mock-instruments")
+
+    assert result.ret == pytest.ExitCode.OK, _output(result)
+    assert "fixture:  bench   (default_fixture)" in _output(result)
+
+
+@pytest.mark.parametrize(
+    ("args", "yaml"),
+    [(["--fixture=ghost"], ""), ([], "default_fixture: ghost\n")],
+    ids=["flag", "default_fixture"],
+)
+def test_a_name_that_matches_no_file_stops(
+    pytester: pytest.Pytester, args: list[str], yaml: str
+) -> None:
+    _project(pytester, _NO_WIRING, "bench", yaml=yaml)
+
+    result = pytester.runpytest("--mock-instruments", *args)
+
+    output = _output(result)
+    assert result.ret == pytest.ExitCode.USAGE_ERROR
+    assert "ghost" in output and "bench" in output and "Fix:" in output
+
+
+def test_a_step_needing_a_fixture_with_none_fitting_names_the_step(
+    pytester: pytest.Pytester,
+) -> None:
+    _project(pytester, _PINS)
+
+    result = pytester.runpytest("--mock-instruments")
+
+    output = _output(result)
+    assert result.ret == pytest.ExitCode.USAGE_ERROR
+    assert "test_probe.py::test_wired" in output
+    assert "needs a fixture" in output
+
+
+def test_characteristics_marker_selects_the_fixture(pytester: pytest.Pytester) -> None:
+    _project(
+        pytester,
+        "import pytest\n\n"
+        "@pytest.mark.testerkit_characteristics('vout')\n"
+        "def test_marked(context):\n"
+        "    for _ in context.connections:\n"
+        "        pass\n",
+        "bench",
+    )
+
+    result = pytester.runpytest("--mock-instruments")
+
+    assert "fixture:  bench   (the only fixture that fits)" in _output(result)
+
+
+def test_connection_names_select_but_explicit_channels_do_not(pytester: pytest.Pytester) -> None:
+    _project(
+        pytester,
+        "import pytest\n\n"
+        "@pytest.mark.testerkit_connections(dmm=['1'])\n"
+        "def test_channels(context):\n"
+        "    for _ in context.connections:\n"
+        "        pass\n",
+        "bench",
+    )
+
+    result = pytester.runpytest("--mock-instruments")
+
+    assert "fixture:" not in _output(result)
+
+
+def test_all_channels_need_a_fixture(pytester: pytest.Pytester) -> None:
+    _project(
+        pytester,
+        "import pytest\n\n"
+        "@pytest.mark.testerkit_connections(dmm='all')\n"
+        "def test_all(context):\n"
+        "    for _ in context.connections:\n"
+        "        pass\n",
+        "bench",
+    )
+
+    result = pytester.runpytest("--mock-instruments")
+
+    assert "fixture:  bench   (the only fixture that fits)" in _output(result)
+
+
+def test_headless_non_development_phase_with_two_fits_is_the_same_error(
+    pytester: pytest.Pytester,
+) -> None:
+    _project(pytester, _PINS, "bench", "bench_hv")
+    pytester.runpytest_subprocess  # noqa: B018 - asking needs a tty; headless must fail alike
+
+    result = pytester.runpytest_subprocess("--test-phase=production", "--uut-serial=S1")
+
+    output = _output(result)
+    assert result.ret != pytest.ExitCode.OK
+    assert "more than one fixture fits" in output
+
+
+def test_iterating_connections_with_no_fixture_selected_is_an_error() -> None:
+    iterator = ConnectionIterator([], no_fixture_for=["vout"])
+
+    with pytest.raises(ConfigError, match="no fixture is selected"):
+        iter(iterator)
