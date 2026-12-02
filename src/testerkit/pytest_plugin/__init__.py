@@ -22,6 +22,7 @@ from testerkit.execution._state import (
     get_current_context,
     get_current_step,
     get_event_store,
+    get_instrument_pool,
     get_instrument_records,
     get_session_inputs,
     push_current_context,
@@ -718,12 +719,27 @@ def _route_manager(
     event_log = _run_scope.event_log if _run_scope else None
     station_id = _run_scope.test_run.station_definition or "" if _run_scope else ""
 
+    pool = get_instrument_pool()
+    switch_roles = {c.route.switch_role for c in fixture_config.connections.values() if c.route}
+    # A switch is owned by its resource name; a mocked or resource-less one takes no keys.
+    switch_resource_names = (
+        {
+            role: record.resource_name
+            for role, record in pool.records.items()
+            if role in switch_roles and record.resource_name and not record.mocked
+        }
+        if pool is not None
+        else {}
+    )
     rm = RouteManager(
         connections=fixture_config.connections,
         instruments=instruments,
         session_id=session_id,
         station_id=station_id,
         event_log=event_log,
+        switch_resource_names=switch_resource_names,
+        pool=pool,
+        fixture_id=fixture_config.id or "",
     )
 
     if not rm.has_routes:

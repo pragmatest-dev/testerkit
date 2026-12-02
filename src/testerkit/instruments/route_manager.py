@@ -1,9 +1,14 @@
 """Route manager for switched signal routing.
 
-Manages the lifecycle of switch routes: lock acquisition (instrument
-then switch), channel closure, settling time, conflict detection,
-and orderly teardown. Both the ``pins[]`` transparent pattern and
-the ``routes.for_pin()`` explicit pattern share this engine.
+Manages the lifecycle of switch routes: the routed instrument's reservation,
+per-channel ownership across processes, the per-switch command gate,
+channel closure, settling time, conflict detection, and orderly teardown.
+Both the ``pins[]`` transparent pattern and the ``routes.for_pin()`` explicit
+pattern share this engine.
+
+A closed route is owned per channel, keyed by the switch's resource name
+(never the role name). Lock order: instrument reservation, then the switch's
+command gate, then the route's channels in sorted order.
 """
 
 from __future__ import annotations
@@ -14,14 +19,24 @@ import time
 from collections.abc import Generator
 from contextlib import contextmanager
 from datetime import UTC, datetime
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from uuid import UUID, uuid4
 
 from filelock._api import BaseFileLock
 
-from testerkit.instruments.locks import ResourceMeta, acquire_resource
+from testerkit.execution._state import get_current_site_name, get_current_step
+from testerkit.instruments.locks import (
+    ResourceInUse,
+    ResourceMeta,
+    acquire_resource,
+    clear_holder,
+    release_resource,
+)
 from testerkit.instruments.switch import SwitchDriver
 from testerkit.models.test_config import FixtureConnection, SwitchRoute
+
+if TYPE_CHECKING:
+    from testerkit.instruments.pool import InstrumentPool
 
 logger = logging.getLogger(__name__)
 
@@ -32,15 +47,24 @@ class RouteConflictError(Exception):
 
 _SWITCH_METHODS = ("close_channels", "open_channels", "open_all")
 
+_RETRY_SECONDS = 0.05
+
+
+def channel_key(resource_name: str, channel: str) -> str:
+    """The lock key that owns *channel* on the switch at *resource_name*."""
+    return f"{resource_name}#ch#{channel}"
+
+
+def gate_key(resource_name: str) -> str:
+    """The lock key of the per-switch command gate."""
+    return f"{resource_name}#gate"
+
 
 class RouteManager:
     """Manages switch route lifecycle, locking, and conflict detection.
 
     Built at session start from fixture connections that have routes.
-    Holds locks and active channel state for the duration of the session.
-
-    Lock ordering: instrument resource → switch resource (always).
-    This prevents deadlocks when multiple processes share instruments.
+    A route's channels are owned (a lock key each) only while it is closed.
 
     Args:
         connections: All fixture connections (keyed by connection name).
@@ -48,6 +72,11 @@ class RouteManager:
         session_id: Current session UUID (for lock metadata).
         station_id: Station identifier (for lock metadata).
         event_log: Optional event log for emitting route events.
+        lock_timeout: Seconds a conflicting route waits before failing.
+        switch_resource_names: Switch role to its resource name; a switch role
+            absent here (mocked, no resource) takes no keys.
+        pool: The instrument pool whose reservation the routed instrument needs.
+        fixture_id: The fixture's id, named in the conflict error's fix line.
     """
 
     def __init__(
@@ -58,6 +87,9 @@ class RouteManager:
         station_id: str = "",
         event_log: Any = None,
         lock_timeout: float = 30.0,
+        switch_resource_names: dict[str, str] | None = None,
+        pool: InstrumentPool | None = None,
+        fixture_id: str = "",
     ) -> None:
         self._connections = connections
         self._instruments = instruments
@@ -65,10 +97,15 @@ class RouteManager:
         self._station_id = station_id
         self._event_log = event_log
         self._lock_timeout = lock_timeout
+        self._lock_session = session_id or uuid4()
+        self._switch_resources = dict(switch_resource_names or {})
+        self._pool = pool
+        self._fixture_id = fixture_id
 
         # Active state
         self._active_routes: dict[str, SwitchRoute] = {}  # connection_name → active route
-        self._held_locks: dict[str, BaseFileLock] = {}  # resource_key → held lock
+        self._held_keys: dict[str, list[tuple[str, BaseFileLock]]] = {}  # connection → keys
+        self._reserved_roles: dict[str, str] = {}  # connection_name → role it reserved
         self._channel_owners: dict[tuple[str, str], str] = {}  # (switch_role, channel) → connection
         # Build reverse lookup: uut_pin → connection_name (for for_pin)
         self._pin_to_connection: dict[str, str] = {}
@@ -95,12 +132,15 @@ class RouteManager:
     def activate(self, connection_name: str) -> None:
         """Activate a switch route for a fixture connection.
 
-        Acquires locks (instrument → switch), closes channels, waits
-        for settling. No-op if the route is already active.
+        Reserves the routed instrument for the step, takes the route's channel
+        keys under the switch's command gate, closes the channels, and waits for
+        settling. No-op if the route is already active.
 
         Raises:
             KeyError: If connection not found or has no route.
-            RouteConflictError: If activation would conflict with active routes.
+            RouteConflictError: If activation would conflict with active routes,
+                another process owns a channel past ``lock_timeout``, or the
+                step cannot hold the routed instrument.
         """
         if connection_name in self._active_routes:
             return  # Already active, no-op
@@ -118,12 +158,13 @@ class RouteManager:
         # Resolve switch instrument
         switch = self._get_switch(route.switch_role)
 
-        # Acquire locks: instrument → switch (consistent ordering)
-        self._acquire_lock_if_needed(connection.instrument_role, connection_name)
-        self._acquire_lock_if_needed(route.switch_role, connection_name)
-
-        # Close channels
-        switch.close_channels(route.channels)
+        # Lock order: instrument reservation → gate → channels (sorted)
+        self._reserve_instrument(connection_name, connection.instrument_role)
+        try:
+            self._close_route(connection_name, route, switch)
+        except BaseException:
+            self._release_instrument(connection_name)
+            raise
 
         # Settle
         if route.settling_ms > 0:
@@ -147,8 +188,8 @@ class RouteManager:
     def deactivate(self, connection_name: str) -> None:
         """Deactivate a switch route for a fixture connection.
 
-        Opens channels and releases channel ownership.
-        Locks are retained until ``deactivate_all()`` (session teardown).
+        Opens this route's channels (never ``open_all``), then releases their
+        keys and the routed instrument's reservation.
 
         No-op if the route is not active.
         """
@@ -156,13 +197,13 @@ class RouteManager:
         if route is None:
             return
 
-        # Open channels
         switch = self._get_switch(route.switch_role)
-        switch.open_channels(route.channels)
+        self._open_route(connection_name, route, switch)
 
         # Release channel ownership
         for ch in route.channels:
             self._channel_owners.pop((route.switch_role, ch), None)
+        self._release_instrument(connection_name)
 
         # Emit event
         self._emit_route_opened(connection_name, route)
@@ -175,22 +216,13 @@ class RouteManager:
         )
 
     def deactivate_all(self) -> None:
-        """Deactivate all active routes and release all locks.
+        """Deactivate this process's active routes, releasing every key it holds.
 
-        Called at test teardown (per-test) or session teardown.
-        Opens channels in reverse activation order, then releases
-        locks in reverse acquisition order (LIFO prevents deadlocks).
-        Dict preserves insertion order (Python 3.7+).
+        Called at test teardown (per-test) or session teardown. Opens only the
+        routes this manager closed, one ``open_channels`` call each.
         """
-        # Deactivate all routes (open channels)
         for connection_name in list(self._active_routes):
             self.deactivate(connection_name)
-
-        # Release all locks in LIFO order (reverse of acquisition)
-        for resource_key in reversed(list(self._held_locks)):
-            lock = self._held_locks.pop(resource_key)
-            lock.release()
-            logger.debug("Released lock: %s", resource_key)
 
     @contextmanager
     def for_pin(self, pin_name: str) -> Generator[None, None, None]:
@@ -262,34 +294,166 @@ class RouteManager:
             )
         return inst  # type: ignore[return-value]
 
-    def _acquire_lock_if_needed(self, role: str, connection_name: str) -> None:
-        """Acquire a file lock for an instrument role if not already held.
-
-        Non-switch instruments in ``self._instruments`` are already
-        session-locked by InstrumentPool and are skipped here. Switch
-        instruments are not in the normal pool, so we lock them ourselves.
-        """
-        if role in self._held_locks:
-            return  # Already locked
-
-        # Non-switch instruments are session-locked by InstrumentPool — skip
-        # them here (intentionally silent, not an error). Only lock switch
-        # resources that aren't in the normal pool.
-        inst = self._instruments.get(role)
-        if inst is not None and not self._is_switch(inst):
-            return
-
-        meta = ResourceMeta(
+    def _meta(self, role: str, connection: str = "", channel: str = "") -> ResourceMeta:
+        """Holder details written into a key this manager takes."""
+        return ResourceMeta(
             pid=os.getpid(),
-            session_id=self._session_id or uuid4(),
+            session_id=self._lock_session,
             station_id=self._station_id,
             role=role,
             acquired_at=datetime.now(tz=UTC),
+            site=get_current_site_name() or "",
+            connection=connection,
+            channel=channel,
         )
 
-        lock = acquire_resource(role, meta, timeout=self._lock_timeout)
-        self._held_locks[role] = lock
-        logger.debug("Acquired route lock: %s", role)
+    def _reserve_instrument(self, connection_name: str, role: str) -> None:
+        """Reserve the routed instrument for the current step (re-entrant per step)."""
+        if self._pool is None:
+            return
+        problem = RouteConflictError(
+            f"cannot close route '{connection_name}': this step does not hold instrument '{role}'."
+        )
+        try:
+            self._pool.reserve(role, timeout=self._lock_timeout)
+        except ResourceInUse as exc:
+            raise problem from exc
+        if not self._pool.holds_reservation(role):
+            raise problem
+        self._reserved_roles[connection_name] = role
+
+    def _release_instrument(self, connection_name: str) -> None:
+        """Give back the reservation :meth:`_reserve_instrument` took for the route."""
+        role = self._reserved_roles.pop(connection_name, None)
+        if role is not None and self._pool is not None:
+            self._pool.release_reservation(role)
+
+    def _close_route(self, connection_name: str, route: SwitchRoute, switch: SwitchDriver) -> None:
+        """Take the route's channel keys under the gate, all or nothing, and close them.
+
+        A held key releases the gate, waits briefly and tries again, so a waiting
+        route never blocks commands to other channels. A switch with no resource
+        name (mocked) takes no keys.
+        """
+        resource = self._switch_resources.get(route.switch_role)
+        if resource is None:
+            switch.close_channels(route.channels)
+            return
+
+        channels = sorted(route.channels)
+        deadline = time.monotonic() + self._lock_timeout
+        while True:
+            gate = self._take_gate(connection_name, route, resource, deadline)
+            taken: list[tuple[str, BaseFileLock]] = []
+            blocked: tuple[str, ResourceInUse] | None = None
+            try:
+                for channel in channels:
+                    key = channel_key(resource, channel)
+                    try:
+                        lock = acquire_resource(
+                            key, self._meta(route.switch_role, connection_name, channel), timeout=0
+                        )
+                    except ResourceInUse as exc:
+                        blocked = (channel, exc)
+                        break
+                    taken.append((key, lock))
+                if blocked is None:
+                    switch.close_channels(route.channels)
+                    self._held_keys[connection_name] = taken
+                    return
+                self._drop_keys(taken)
+            except BaseException:
+                self._drop_keys(taken)
+                raise
+            finally:
+                self._drop_keys([(gate_key(resource), gate)])
+            if time.monotonic() >= deadline:
+                assert blocked is not None
+                channel, exc = blocked
+                raise RouteConflictError(
+                    self._owned_message(connection_name, resource, channel, exc.holder)
+                ) from exc
+            time.sleep(_RETRY_SECONDS)
+
+    def _take_gate(
+        self, connection_name: str, route: SwitchRoute, resource: str, deadline: float
+    ) -> BaseFileLock:
+        """Take the switch's command gate, waiting no longer than the route's deadline."""
+        wait = max(deadline - time.monotonic(), _RETRY_SECONDS)
+        try:
+            return acquire_resource(
+                gate_key(resource), self._meta(route.switch_role, connection_name), timeout=wait
+            )
+        except ResourceInUse as exc:
+            raise RouteConflictError(
+                f"{self._step_prefix()}cannot close route '{connection_name}' — the command gate "
+                f"of switch {resource} is held by another process. Waited {self._lock_timeout:g} s."
+            ) from exc
+
+    def _open_route(self, connection_name: str, route: SwitchRoute, switch: SwitchDriver) -> None:
+        """Open this route's channels under the gate, then release its keys."""
+        held = self._held_keys.pop(connection_name, [])
+        resource = self._switch_resources.get(route.switch_role)
+        if resource is None:
+            switch.open_channels(route.channels)
+            return
+        gate: BaseFileLock | None = None
+        try:
+            gate = acquire_resource(
+                gate_key(resource),
+                self._meta(route.switch_role, connection_name),
+                timeout=self._lock_timeout,
+            )
+        except ResourceInUse:
+            # Opening a relay is the safe direction: never skip it for a busy gate.
+            logger.warning("Opening %s without the command gate of %s", connection_name, resource)
+        try:
+            switch.open_channels(route.channels)
+        finally:
+            self._drop_keys(held)
+            if gate is not None:
+                self._drop_keys([(gate_key(resource), gate)])
+
+    @staticmethod
+    def _drop_keys(keys: list[tuple[str, BaseFileLock]]) -> None:
+        """Erase the holder details of each key and release it, last taken first."""
+        for key, lock in reversed(keys):
+            clear_holder(key)
+            release_resource(key, lock)
+        keys.clear()
+
+    @staticmethod
+    def _step_prefix() -> str:
+        """``step 'x' (site y): `` for the running step, empty outside a step."""
+        step = get_current_step()
+        if step is None:
+            return ""
+        site = get_current_site_name()
+        return f"step '{step.name}'" + (f" (site {site})" if site else "") + ": "
+
+    def _owned_message(
+        self, connection_name: str, resource: str, channel: str, holder: ResourceMeta | None
+    ) -> str:
+        """The error for a channel another process owns past ``lock_timeout``."""
+        if holder is None:
+            owner = "another process"
+        else:
+            since = holder.acquired_at.astimezone(UTC).strftime("%H:%M:%SZ")
+            facts = [
+                f"station {holder.station_id}" if holder.station_id else "",
+                f"site {holder.site}" if holder.site else "",
+                f"connection '{holder.connection}'" if holder.connection else "",
+                f"since {since}",
+            ]
+            owner = f"pid {holder.pid} ({', '.join(f for f in facts if f)})"
+        fixture_file = f" (fixtures/{self._fixture_id}.yaml)" if self._fixture_id else ""
+        return (
+            f"{self._step_prefix()}cannot close route '{connection_name}' — switch channel "
+            f"{channel} on {resource} is owned by\n"
+            f"{owner}. Waited {self._lock_timeout:g} s.\n"
+            "Fix: wait for that step to finish, or wire the two connections to different "
+            f"channels{fixture_file}."
+        )
 
     @staticmethod
     def _is_switch(inst: Any) -> bool:

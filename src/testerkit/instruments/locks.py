@@ -50,6 +50,10 @@ class ResourceMeta(BaseModel):
     station_id: str
     role: str
     acquired_at: datetime
+    site: str = ""
+    connection: str = ""
+    channel: str = ""
+    resource: str = ""
 
 
 class ResourceInUse(Exception):
@@ -129,7 +133,9 @@ def acquire_resource(resource: str, meta: ResourceMeta, timeout: float = 0) -> B
         raise ResourceInUse(resource, holder) from None
 
     try:
-        lock_path.write_text(meta.model_dump_json())
+        _holder_path(resource).write_text(
+            meta.model_copy(update={"resource": resource}).model_dump_json()
+        )
     except OSError:
         pass
 
@@ -166,13 +172,67 @@ def release_resource(resource: str, lock: BaseFileLock) -> None:
         lock.release()
 
 
+def _holder_path(resource: str) -> Path:
+    """Where the holder details of *resource* live.
+
+    Beside the lock file, not in it: ``filelock`` truncates the lock file each
+    time anyone tries to take it, which would erase the holder's details.
+    """
+    return _lock_dir() / f"{_sanitize_resource(resource)}.holder"
+
+
 def lock_holder(resource: str) -> ResourceMeta | None:
-    """Read metadata from a lock file. Returns None if unreadable."""
-    lock_path = _lock_dir() / f"{_sanitize_resource(resource)}.lock"
+    """Read the holder details of *resource*. Returns None if absent or unreadable."""
     try:
-        text = lock_path.read_text().strip()
+        text = _holder_path(resource).read_text().strip()
         if text:
             return ResourceMeta.model_validate_json(text)
     except (OSError, ValueError):
         pass
     return None
+
+
+def clear_holder(resource: str) -> None:
+    """Erase the holder details of *resource*.
+
+    Call while holding the lock, just before releasing it, so a free key with
+    details left behind can only mean its holder died (an orphan).
+    """
+    _holder_path(resource).unlink(missing_ok=True)
+
+
+def _keys_under(prefix: str) -> list[tuple[Path, ResourceMeta]]:
+    """The lock file and holder details of every key under *prefix* that has details."""
+    found: list[tuple[Path, ResourceMeta]] = []
+    for details in sorted(_lock_dir().glob(f"{_sanitize_resource(prefix)}*.holder")):
+        try:
+            meta = ResourceMeta.model_validate_json(details.read_text())
+        except (OSError, ValueError):
+            continue
+        if meta.resource.startswith(prefix):
+            found.append((details.with_suffix(".lock"), meta))
+    return found
+
+
+def _is_held(path: Path) -> bool:
+    """True when some process holds the lock file (a non-blocking probe)."""
+    probe = FileLock(path)
+    try:
+        probe.acquire(timeout=0)
+    except Timeout:
+        return True
+    probe.release()
+    return False
+
+
+def owned_keys(prefix: str) -> list[ResourceMeta]:
+    """Holder details of every key under *prefix* that is held right now."""
+    return [meta for path, meta in _keys_under(prefix) if _is_held(path)]
+
+
+def orphaned_keys(prefix: str) -> list[ResourceMeta]:
+    """Holder details of every key under *prefix* that is free but still has details.
+
+    Only a holder that died without :func:`clear_holder` leaves one behind.
+    """
+    return [meta for path, meta in _keys_under(prefix) if not _is_held(path)]

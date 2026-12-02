@@ -17,8 +17,10 @@ import time
 from dataclasses import dataclass, field
 from multiprocessing.process import BaseProcess
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
+from testerkit.execution._state import push_current_step, set_current_site_name
 from testerkit.instruments.route_manager import RouteManager
 from testerkit.models.test_config import FixtureConnection, SwitchRoute
 
@@ -70,6 +72,11 @@ class ChildSpec:
     switch_role: str
     log_path: str
     result_path: str
+    resource_name: str = ""  # the switch's address; empty = a mocked switch (takes no keys)
+    station_id: str = "bench_07"
+    site: str = ""
+    step_name: str = ""
+    fixture_id: str = "buck_mux"
     connection: str = "rail"
     channels: list[str] = field(default_factory=lambda: ["101"])
     instrument_role: str = "dmm"
@@ -113,13 +120,21 @@ def _manager(spec: ChildSpec) -> RouteManager:
         spec.switch_role: LoggedSwitch(spec.log_path, spec.delay),
     }
     return RouteManager(
-        connections=connections, instruments=instruments, lock_timeout=spec.lock_timeout
+        connections=connections,
+        instruments=instruments,
+        station_id=spec.station_id,
+        lock_timeout=spec.lock_timeout,
+        switch_resource_names={spec.switch_role: spec.resource_name} if spec.resource_name else {},
+        fixture_id=spec.fixture_id,
     )
 
 
 def route_child(spec: ChildSpec) -> None:
     """Child entry point: close the route, report, hold if asked, tear down."""
     result: dict[str, Any] = {"pid": os.getpid()}
+    set_current_site_name(spec.site or None)
+    if spec.step_name:
+        push_current_step(SimpleNamespace(name=spec.step_name))
     manager = _manager(spec)
     try:
         if spec.go_path:

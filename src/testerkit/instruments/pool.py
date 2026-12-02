@@ -70,6 +70,7 @@ class InstrumentPool:
         self._records: dict[str, InstrumentRecord] = {}
         self._locks: dict[str, BaseFileLock] = {}
         self._remote_proxies: dict[str, Any] = {}
+        self._reservation_counts: dict[str, int] = {}
 
     @property
     def active(self) -> dict[str, Any]:
@@ -135,7 +136,28 @@ class InstrumentPool:
         self._emit_connected(role, record)
         return inst
 
+    def holds_reservation(self, role: str) -> bool:
+        """True while this process holds a reservation of *role* (any number of counts).
+
+        Counts every :meth:`reserve` of an attached role, including mocked,
+        resource-less and remote roles that take no file lock.
+        """
+        return self._reservation_counts.get(role, 0) > 0
+
     def reserve(
+        self,
+        role: str,
+        timeout: float = 0,
+        *,
+        step_index: int | None = None,
+        step_retry: int | None = None,
+    ) -> None:
+        """Reserve an attached role for a step; see :meth:`_lock_role` for the locking rules."""
+        self._lock_role(role, timeout, step_index=step_index, step_retry=step_retry)
+        if role in self._records:
+            self._reservation_counts[role] = self._reservation_counts.get(role, 0) + 1
+
+    def _lock_role(
         self,
         role: str,
         timeout: float = 0,
@@ -225,6 +247,18 @@ class InstrumentPool:
             )
 
     def release_reservation(
+        self,
+        role: str,
+        *,
+        step_index: int | None = None,
+        step_retry: int | None = None,
+    ) -> None:
+        """Release one reservation of *role*, leaving the driver attached."""
+        self._unlock_role(role, step_index=step_index, step_retry=step_retry)
+        if self._reservation_counts.get(role, 0) > 0:
+            self._reservation_counts[role] -= 1
+
+    def _unlock_role(
         self,
         role: str,
         *,
