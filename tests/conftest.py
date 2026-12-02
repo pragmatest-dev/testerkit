@@ -71,6 +71,34 @@ def pytest_configure(config: pytest.Config) -> None:
 
 _SESSION_LOCK_KEY: pytest.StashKey[int] = pytest.StashKey()
 
+# Memory guard. One test once grew a worker past 8 GB and hung WSL. After every test the
+# process checks its own resident memory; past the limit it stops the whole session and names
+# the test, so a leak fails loudly instead of taking the machine down.
+_RSS_LIMIT_GB = float(os.environ.get("TESTERKIT_TEST_RSS_LIMIT_GB", "3"))
+
+
+def _rss_gb() -> float:
+    with open("/proc/self/status") as status:
+        for line in status:
+            if line.startswith("VmRSS:"):
+                return int(line.split()[1]) / 1048576
+    return 0.0
+
+
+@pytest.hookimpl(trylast=True)
+def pytest_runtest_teardown(item: pytest.Item, nextitem: pytest.Item | None) -> None:
+    rss = _rss_gb()
+    if rss > _RSS_LIMIT_GB:
+        message = (
+            f"memory guard: this test process reached {rss:.1f} GB after {item.nodeid} "
+            f"(limit {_RSS_LIMIT_GB} GB) — a test or fixture is leaking memory"
+        )
+        # xdist hides a worker's exit message; the log keeps the test's name.
+        with open(Path(tempfile.gettempdir()) / "testerkit-memory-guard.log", "a") as log:
+            log.write(message + "\n")
+        print(message, file=sys.stderr, flush=True)
+        pytest.exit(message, returncode=3)
+
 
 def _project_data_dir() -> Path:
     """Resolve the project-local data dir from this conftest's location.
