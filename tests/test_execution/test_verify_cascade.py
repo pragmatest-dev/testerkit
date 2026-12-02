@@ -28,9 +28,9 @@ from uuid import uuid4
 import pyarrow.parquet as pq
 import pytest
 
-from testerkit.data.data_dir import resolve_data_dir
 from testerkit.data.run_store import RunStore
 from tests.test_execution.profile_support import write_default_profile
+from tests.test_execution.run_file_support import wait_for_run_file
 
 pytest_plugins = ["pytester"]
 
@@ -42,10 +42,6 @@ _INI = textwrap.dedent(
     asyncio_default_fixture_loop_scope = function
     """
 )
-
-
-# Project-local results via repo ``testerkit.yaml``.
-_CANONICAL_RESULTS = resolve_data_dir()
 
 
 @pytest.fixture(scope="module", autouse=True)
@@ -77,17 +73,7 @@ def _read_measurement_row(serial: str, measurement_name: str, *, timeout: float 
     Polls because the runs daemon materializes parquets asynchronously
     after the subprocess exits.
     """
-    import time
-
-    deadline = time.monotonic() + timeout
-    parquet = None
-    while time.monotonic() < deadline:
-        matches = list(_CANONICAL_RESULTS.glob(f"runs/**/*_{serial}.parquet"))
-        if matches:
-            parquet = max(matches, key=lambda p: p.stat().st_mtime)
-            break
-        time.sleep(0.2)
-    assert parquet is not None, f"no measurement parquet for serial={serial!r}"
+    parquet = wait_for_run_file(serial=serial, timeout=timeout)
     table = pq.read_table(parquet)
     # Measurements are nested on their carrier — the step row (step-scope, e.g.
     # a top-level verify) or the vector row (vector-scope). Return the carrier
@@ -227,19 +213,8 @@ def test_in_test_vector_iteration_allows_repeat_name(pytester: pytest.Pytester) 
     result.assert_outcomes(passed=1)
 
     # Three vector rows, all with the same measurement name and outcome.
-    # Poll because the runs daemon materializes parquets asynchronously
-    # after the subprocess exits.
-    import time
-
-    deadline = time.monotonic() + 15.0
-    parquet = None
-    while time.monotonic() < deadline:
-        matches = list(_CANONICAL_RESULTS.glob(f"runs/**/*_{serial}.parquet"))
-        if matches:
-            parquet = max(matches, key=lambda p: p.stat().st_mtime)
-            break
-        time.sleep(0.2)
-    assert parquet is not None, f"no parquet for {serial}"
+    # The index names the run's file once the daemon materializes it.
+    parquet = wait_for_run_file(serial=serial)
     table = pq.read_table(parquet)
     rows = [
         m

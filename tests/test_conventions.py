@@ -369,3 +369,36 @@ def test_scaffolding_tests_stop_their_daemons():
             "without the ``stop_scratch_project_daemons`` fixture "
             "(tests/conftest.py), so their daemons leak:\n" + "\n".join(f"  {p}" for p in offenders)
         )
+
+
+_STORE_FOLDER_GLOBS = re.compile(r"\brglob\(|\.glob\(|\"\*\*\"")
+
+# Tests that run against the shared data folder (tens of thousands of run
+# files). They must locate their run's file through the index, never by
+# walking the folder.
+_SHARED_FOLDER_RUN_FILE_TESTS = (
+    "test_execution/test_grain_reshape_e2e_acceptance.py",
+    "test_execution/test_measurement_instrument_role.py",
+    "test_execution/test_verify_cascade.py",
+)
+
+
+def test_shared_folder_tests_do_not_glob_run_files():
+    """Tests on the shared data folder find their run file via the index.
+
+    A glob (or ``read_parquet('**')``) over the shared ``runs/`` folder opens
+    or stats every run file — at 40k+ files, polled, that exhausted memory.
+    Ask the runs index for the run's ``file_path``
+    (``tests/test_execution/run_file_support.py``) and read that one file.
+    """
+    offenders: list[tuple[Path, int, str]] = []
+    for rel in _SHARED_FOLDER_RUN_FILE_TESTS:
+        path = _TESTS_DIR / rel
+        for lineno, line in enumerate(path.read_text().splitlines(), start=1):
+            if _is_doc_line(line):
+                continue
+            if _STORE_FOLDER_GLOBS.search(line):
+                offenders.append((path.relative_to(_REPO_ROOT), lineno, line.strip()))
+    if offenders:
+        msg = "\n".join(f"  {p}:{n}  {line}" for p, n, line in offenders)
+        pytest.fail("Look the run file up in the index, do not glob the folder:\n" + msg)

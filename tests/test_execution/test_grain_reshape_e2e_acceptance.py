@@ -38,7 +38,7 @@ import duckdb
 
 from testerkit.analysis.runs_query import RunsQuery
 from testerkit.data.backends._row_helpers import decode_io_structs
-from testerkit.data.data_dir import resolve_data_dir
+from tests.test_execution.run_file_support import wait_for_run_file
 
 
 def _write_test(path: Path, body: str) -> None:
@@ -98,34 +98,26 @@ _COLUMNS = [
 
 
 def _read_raw_rows(session_id: str) -> list[dict[str, Any]]:
-    """Glob the run data dir + DuckDB ``read_parquet`` — the REAL at-rest rows.
+    """Read the run's own at-rest parquet file — the REAL at-rest rows.
 
-    Deliberately bypasses StepsQuery/list_for_run.
+    The index supplies only the file's path; the step/vector rows come straight
+    off that one file via DuckDB. Deliberately bypasses StepsQuery/list_for_run
+    and never walks the shared run folder.
     """
     _wait_for_run(session_id)
-    data_dir = resolve_data_dir()
-    glob = str(data_dir / "runs" / "**" / "*.parquet")
+    run_file = wait_for_run_file(session_id=session_id)
     cols = ", ".join(_COLUMNS)
     query = f"""
         SELECT {cols}
-        FROM read_parquet('{glob}', union_by_name=true)
+        FROM read_parquet('{run_file}', union_by_name=true)
         WHERE session_id = '{session_id}'
         ORDER BY record_type, step_path, step_retry, vector_outer_index, vector_index
     """
-    # The run is visible from the live overlay before the daemon writes its parquet file
-    # (and before the first file exists the glob matches nothing), so wait for the file.
-    deadline = time.monotonic() + 30.0
-    while True:
-        con = duckdb.connect()
-        try:
-            rows = [dict(zip(_COLUMNS, r, strict=True)) for r in con.execute(query).fetchall()]
-        except duckdb.IOException:
-            rows = []
-        finally:
-            con.close()
-        if rows or time.monotonic() > deadline:
-            return rows
-        time.sleep(0.05)
+    con = duckdb.connect()
+    try:
+        return [dict(zip(_COLUMNS, r, strict=True)) for r in con.execute(query).fetchall()]
+    finally:
+        con.close()
 
 
 def _print_rows(label: str, rows: list[dict[str, Any]]) -> None:

@@ -16,12 +16,9 @@ import pyarrow.parquet as pq
 import pytest
 
 from testerkit.analysis.runs_query import RunsQuery
-from testerkit.data.data_dir import resolve_data_dir
 from testerkit.data.run_store import RunStore
 from tests.test_execution.profile_support import write_default_profile
-
-# Resolved once at import, from the repo's own cwd; the pytester run changes cwd.
-_CANONICAL = resolve_data_dir()
+from tests.test_execution.run_file_support import wait_for_run_file
 
 pytest_plugins = ["pytester"]
 
@@ -133,13 +130,12 @@ def test_fixture_connection_measurement_reads_back_instrument_role(
     try:
         deadline = time.monotonic() + 15.0
         rows: list = []
-        run_file = None
         while time.monotonic() < deadline:
             rows = [m for m in store.get_measurements(run_id) if m["measurement_name"] == "v_rail"]
-            run_file = next((_CANONICAL / "runs").rglob(f"*_{run_id[:8]}*.parquet"), None)
-            if rows and run_file is not None:
+            if rows:
                 break
             time.sleep(0.2)
+        run_file = wait_for_run_file(session_id=session_id)
     finally:
         store.close()
     assert len(rows) == 1
