@@ -170,3 +170,51 @@ def test_spawn_command_carries_an_absolute_dir_from_a_relative_one(
     cmd = _Module(Path("data/runs"))._spawn_cmd()
     assert Path(cmd[-1]).is_absolute()
     assert cmd[-1] == str((tmp_path / "data" / "runs").resolve())
+
+
+# -- Daemon log cap (scaling) ---------------------------
+
+
+def test_daemon_log_tail_reads_only_the_end_of_a_huge_log(tmp_path: Path) -> None:
+    """A multi-GB log must not be loaded whole when a spawn fails."""
+    from testerkit.data import _daemon_lifecycle as lc
+
+    log = tmp_path / "_daemon.log"
+    filler = b"old line that must never be read\n" * 20_000  # ~660 KB, > the tail window
+    log.write_bytes(filler + b"Traceback: the real failure\n")
+    window = lc._LOG_TAIL_BYTES
+    assert log.stat().st_size > window
+
+    out = lc._daemon_log_tail(log)
+
+    assert "the real failure" in out
+    # Only the last window was read: far fewer lines than the file holds.
+    assert len(out) <= window + 200
+
+
+def test_daemon_log_rotates_when_over_the_cap(tmp_path: Path, monkeypatch) -> None:
+    from testerkit.data import _daemon_lifecycle as lc
+
+    monkeypatch.setattr(lc, "_LOG_MAX_BYTES", 1000)
+    monkeypatch.setattr(lc, "_LOG_BACKUPS", 2)
+    log = tmp_path / "_daemon.log"
+
+    for generation in range(5):
+        log.write_bytes(f"gen{generation}\n".encode() * 300)  # 1.5+ KB, over the cap
+        lc.rotate_daemon_log(log)
+        assert log.stat().st_size == 0  # current log restarts empty
+
+    backups = sorted(p.name for p in tmp_path.glob("_daemon.log.*"))
+    assert backups == ["_daemon.log.1", "_daemon.log.2"]  # bounded: no more than _LOG_BACKUPS
+    assert b"gen4" in (tmp_path / "_daemon.log.1").read_bytes()
+    assert b"gen3" in (tmp_path / "_daemon.log.2").read_bytes()
+
+
+def test_daemon_log_under_the_cap_is_left_alone(tmp_path: Path) -> None:
+    from testerkit.data import _daemon_lifecycle as lc
+
+    log = tmp_path / "_daemon.log"
+    log.write_bytes(b"small\n")
+    lc.rotate_daemon_log(log)
+    assert log.read_bytes() == b"small\n"
+    assert not list(tmp_path.glob("_daemon.log.*"))

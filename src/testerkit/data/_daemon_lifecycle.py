@@ -58,6 +58,14 @@ _SPAWN_TIMEOUT = float(os.environ.get("TESTERKIT_DAEMON_SPAWN_TIMEOUT", "30"))
 # Override (or disable with <= 0) via ``TESTERKIT_DAEMON_CPU_CAP``.
 _CPU_CAP = int(os.environ.get("TESTERKIT_DAEMON_CPU_CAP", "4"))
 
+# ``_daemon.log`` cap. Daemons append stdout/stderr forever; one log reached
+# 742 MB. The log rotates (copy + truncate, so a live daemon's append handle
+# stays valid) once it passes ``_LOG_MAX_BYTES``, keeping ``_LOG_BACKUPS`` older
+# files. ``_LOG_TAIL_BYTES`` bounds how much a failed spawn reads for context.
+_LOG_MAX_BYTES = 4 * 1024 * 1024
+_LOG_BACKUPS = 3
+_LOG_TAIL_BYTES = 64 * 1024
+
 # Track acquired managers so atexit/signal can release them all
 _acquired: dict[str, DaemonManager] = {}
 
@@ -122,14 +130,38 @@ def daemon_duckdb_config() -> dict[str, Any]:
         return {}
 
 
+def rotate_daemon_log(log_path: Path) -> None:
+    """Rotate ``log_path`` when it exceeds ``_LOG_MAX_BYTES``.
+
+    Shifts ``.1`` -> ``.2`` ... (dropping the oldest beyond ``_LOG_BACKUPS``),
+    copies the log to ``.1`` and truncates it in place. Copy + truncate rather
+    than rename because the daemon holds the file open in append mode.
+    """
+    try:
+        if log_path.stat().st_size <= _LOG_MAX_BYTES:
+            return
+        for i in range(_LOG_BACKUPS, 1, -1):
+            older = log_path.with_name(f"{log_path.name}.{i - 1}")
+            if older.exists():
+                older.replace(log_path.with_name(f"{log_path.name}.{i}"))
+        shutil.copyfile(log_path, log_path.with_name(f"{log_path.name}.1"))
+        os.truncate(log_path, 0)
+    except OSError:
+        return  # best effort — never let log housekeeping break a daemon
+
+
 def _daemon_log_tail(log_path: Path, n: int = 25) -> str:
     """Return the last ``n`` significant lines of a daemon log for error context.
 
-    Drops the high-volume Arrow Acero alignment warnings so a real traceback
-    (e.g. a DuckDB BinderException from a schema-drifted index) isn't buried.
+    Reads only the last ``_LOG_TAIL_BYTES`` of the file. Drops the high-volume
+    Arrow Acero alignment warnings so a real traceback (e.g. a DuckDB
+    BinderException from a schema-drifted index) isn't buried.
     """
     try:
-        lines = log_path.read_text(errors="replace").splitlines()
+        with log_path.open("rb") as fh:
+            fh.seek(0, os.SEEK_END)
+            fh.seek(max(0, fh.tell() - _LOG_TAIL_BYTES))
+            lines = fh.read().decode(errors="replace").splitlines()
     except OSError:
         return "(no daemon log)"
     significant = [ln for ln in lines if "poorly aligned" not in ln]
@@ -406,8 +438,10 @@ class DaemonManager:
         lock = FileLock(self._dir / self._lock_name, timeout=10)
         idle_since: float | None = None
 
+        log_path = self._dir / "_daemon.log"
         while True:
             time.sleep(poll_interval)
+            rotate_daemon_log(log_path)
 
             with lock:
                 if not state.exists():
@@ -459,6 +493,7 @@ class DaemonManager:
         cmd = _taskset_prefix(str(self._dir)) + self._spawn_cmd()
         log_path = self._dir / "_daemon.log"
         log_path.parent.mkdir(parents=True, exist_ok=True)
+        rotate_daemon_log(log_path)
         log_handle = open(log_path, "ab", buffering=0)
         kwargs: dict = {
             "stdout": log_handle,
