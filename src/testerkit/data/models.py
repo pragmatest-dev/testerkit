@@ -538,6 +538,11 @@ class TestRun(BaseModel):
 
     # Results
     outcome: Outcome | None = None
+    # Why the run ended abnormally (operator Stop, Ctrl-C, a crash outside any step).
+    message: str | None = None
+    # Values of the run itself (not of a step): the run record's inputs and outputs.
+    inputs: dict[str, Any] = Field(default_factory=dict)
+    outputs: dict[str, Any] = Field(default_factory=dict)
     steps: list[TestStep] = Field(default_factory=list)
 
     # Collected items (full list from pytest collection, before execution)

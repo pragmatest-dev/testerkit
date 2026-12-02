@@ -61,6 +61,46 @@ steps:
     assert io["outputs"] == {"lab_temp": 21.5, "humidity": 40.0}
 
 
+FIXTURE_TESTS = textwrap.dedent(
+    """
+    import pytest
+
+    @pytest.fixture
+    def psu_setup(context, request):
+        context.configure("psu_v", 5.0 if request.node.name == "first" else 12.0)
+
+    def test_a(psu_setup, context):
+        context.observe("x", 1)
+
+    def test_b(psu_setup, context):
+        context.observe("x", 2)
+    """
+)
+
+
+def test_a_function_fixture_writes_its_own_tests_record_not_the_run_record(
+    pytester: pytest.Pytester,
+) -> None:
+    """A function-scoped fixture runs before its step opens, but it is not "before the first
+    step of the session": its value belongs to its own test (L3c review M2)."""
+    write_project(
+        pytester,
+        f"""
+{DEFAULTS}
+steps:
+  - name: first
+    test: tests/test_rail.py::test_a
+  - name: second
+    test: tests/test_rail.py::test_b
+""",
+        test_src=FIXTURE_TESTS,
+    )
+    result, _, rows, _ = run_all(pytester, "--sequence", "buck", want=2)
+    result.assert_outcomes(passed=2)
+    assert {r.step_path: r.inputs.get("psu_v") for r in rows} == {"first": 5.0, "second": 12.0}
+    assert "psu_v" not in TestParamsAtTheirLevel._run_row_io(rows)["inputs"]
+
+
 def test_a_test_writes_its_own_record_by_default(pytester: pytest.Pytester) -> None:
     write_project(
         pytester,

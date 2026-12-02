@@ -1045,6 +1045,9 @@ A complete test run with steps and measurements.
 | `git_remote` | `str \| None` | `None` |
 | `project_name` | `str \| None` | `None` |
 | `outcome` | `Outcome \| None` | `None` |
+| `message` | `str \| None` | `None` |
+| `inputs` | `dict[str, Any]` | `{}` |
+| `outputs` | `dict[str, Any]` | `{}` |
 | `steps` | `list[TestStep]` | `[]` |
 | `collected_items` | `list[CollectedItem]` | `[]` |
 | `environment_json` | `str \| None` | `None` |

@@ -281,7 +281,12 @@ class Context:
             if scope is None:
                 raise RuntimeError('level="run" needs an active run')
             return True, False
-        return False, scope is not None and get_current_step() is None
+        # "Before the first step" means a session fixture or a conftest: no step is open and no
+        # per-test context is pushed yet. A function fixture's setup also runs with no step
+        # open, but inside its test's context, so its values belong to that test.
+        return False, (
+            scope is not None and get_current_step() is None and get_current_context() is None
+        )
 
     def configure(
         self,

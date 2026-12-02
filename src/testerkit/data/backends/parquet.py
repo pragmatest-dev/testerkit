@@ -306,6 +306,7 @@ class ParquetBackend:
                     run_outcome=run_outcome,
                     run_ended_at=run_ended_at,
                     instruments=instruments,
+                    run_message=test_run.message,
                 )
             )
 
@@ -344,6 +345,7 @@ class ParquetBackend:
                         run_outcome=run_outcome,
                         run_ended_at=run_ended_at,
                         instruments=instruments,
+                        run_message=test_run.message,
                     )
                 )
 
@@ -409,6 +411,9 @@ class ParquetBackend:
             run_outcome=test_run.outcome.value if test_run.outcome else None,
             run_ended_at=test_run.ended_at,
             instruments=instrument_records or [],
+            run_message=test_run.message,
+            inputs=test_run.inputs,
+            outputs=test_run.outputs,
         )
 
     def _build_file_metadata(self, test_run: TestRun) -> dict[bytes, bytes]:

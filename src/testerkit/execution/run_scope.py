@@ -1407,6 +1407,9 @@ class RunScope:
 
         step_outcome = retry_aware_rollup(self.test_run.steps)
         self.test_run.outcome = escalate_outcome(step_outcome, self._external_run_outcome)
+        self.test_run.message = self._run_message
+        self.test_run.inputs = coerce_dict(self._run_inputs)
+        self.test_run.outputs = coerce_dict(self._run_outputs)
 
         if self._event_log is not None:
             self._event_log.emit(
