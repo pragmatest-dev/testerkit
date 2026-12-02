@@ -2168,7 +2168,7 @@ def _stamp_step_from_call_outcome(logger_inst: Any, outcome_obj: Any) -> None:
     Uses ``escalate_outcome`` so a measurement-level FAILED that already
     cascaded into the step is not weakened by a later runner-side stamp.
     """
-    from testerkit.execution._state import get_current_step
+    from testerkit.execution._state import get_current_step, get_current_vector
 
     step = get_current_step()
     if step is None:
@@ -2188,6 +2188,13 @@ def _stamp_step_from_call_outcome(logger_inst: Any, outcome_obj: Any) -> None:
         else:
             new_outcome = Outcome.ERRORED
         _keep_message(step, _stated_reason(excinfo[1]))
+        # The vector the test body was running when it raised fails with it, even one a
+        # passing measurement had already marked passed.
+        vector = get_current_vector()
+        if vector is not None and new_outcome != Outcome.SKIPPED:
+            vector.outcome = escalate_outcome(vector.outcome, new_outcome)
+            if vector.message is None:
+                vector.message = step.message
     _escalate_step_and_run(logger_inst, step, new_outcome)
 
 

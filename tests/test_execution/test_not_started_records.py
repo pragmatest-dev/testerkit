@@ -159,3 +159,28 @@ steps:
     assert group.message == "not started: run stopped after `wiring` failed (on_fail: stop)"
     assert by_path["sub/leaf"].outcome is None
     assert by_path["sub/leaf"].message == group.message
+
+
+def test_a_swept_test_failing_a_bare_assert_fails_its_vectors(pytester: pytest.Pytester) -> None:
+    write_project(
+        pytester,
+        f"""
+{DEFAULTS}
+steps:
+  - name: swept
+    test: tests/test_rail.py::test_bare
+    sweeps:
+      - vin: [3, 4]
+""",
+        test_src=textwrap.dedent(
+            """
+            def test_bare(context, verify, vin=5.0):
+                verify("v_rail", 3.3)
+                assert vin != 4
+            """
+        ),
+    )
+    _, _, vectors = run_all(pytester, "--sequence", "buck", want=1)
+    by_index = {v.vector_index: v for v in vectors}
+    assert by_index[0].outcome == "passed"
+    assert by_index[1].outcome == "failed"
