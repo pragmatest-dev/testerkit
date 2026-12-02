@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 
@@ -26,6 +27,8 @@ class _FakeEventStore:
         self._subs: list[tuple[str | None, Callable[[dict], None]]] = []
         self.replays: list[str] = []
         self.run_ids: list[Any] = []
+        self.sinces: list[Any] = []
+        self.history: list[dict[str, Any]] = []
 
     def on_event(
         self,
@@ -38,8 +41,14 @@ class _FakeEventStore:
         since: Any = None,
         replay: str = "matching",
     ) -> Callable[[], None]:
-        _ = role, session_id, since
+        _ = role, session_id
         self.replays.append(replay)
+        self.sinces.append(since)
+        if replay == "matching" and since is not None:
+            # Catch-up: deliver recorded events received since ``since``.
+            for past in list(self.history):
+                if past["received_at"] >= since and event_type in (None, past["event_type"]):
+                    callback(past)
         self.run_ids.append(run_id)
         entry = (event_type, callback)
         self._subs.append(entry)
@@ -109,6 +118,28 @@ class TestSubscribeWithRefresh:
         default = subscribe_with_refresh(store, ["run.ended"], lambda: None)
         default()
         assert store.replays == ["none", "none"]  # default never replays history
+
+    async def test_event_between_draw_and_subscribe_still_refreshes(self):
+        """An event landing after the page drew but before it subscribed is
+        caught up (bounded by the gap), while history before the draw is not."""
+        from testerkit.ui.shared.components import subscribe_with_refresh
+
+        store = _FakeEventStore()
+        drawn_at = datetime.now(UTC)
+        store.history = [
+            {"event_type": "run.ended", "received_at": drawn_at - timedelta(hours=1)},
+            {"event_type": "run.ended", "received_at": drawn_at + timedelta(milliseconds=5)},
+        ]
+        calls: list[int] = []
+        unsub = subscribe_with_refresh(
+            store, ["run.ended"], lambda: calls.append(1), drawn_at=drawn_at
+        )
+        try:
+            await _drain(0.1)
+            assert len(calls) == 1  # the in-gap event only; the old one is not replayed
+            assert store.sinces == [drawn_at]
+        finally:
+            unsub()
 
     async def test_run_scope_reaches_the_store(self):
         """A page about one run scopes its subscription to that run."""

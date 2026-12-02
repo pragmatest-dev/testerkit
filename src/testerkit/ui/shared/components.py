@@ -1047,6 +1047,7 @@ def subscribe_with_refresh(
     debounce_seconds: float = 0.25,
     replay: str = "none",
     run_id: UUID | None = None,
+    drawn_at: datetime | None = None,
 ) -> Callable[[], None]:
     """Subscribe to ``event_types`` and debounce-call ``refresh`` on each.
 
@@ -1073,6 +1074,11 @@ def subscribe_with_refresh(
             itself has no use for history); ``"matching"`` replays every
             past matching event, which is unbounded on a long-lived store.
         run_id: Scope the subscription to one run's events.
+        drawn_at: When the page took its snapshot (capture ``datetime.now(UTC)``
+            BEFORE the first draw). The subscription then replays only events
+            received since that instant, so an event landing between the draw
+            and this call still triggers a refresh. Bounded by the draw-to-
+            subscribe gap, never by history. Overrides ``replay``.
 
     Returns:
         Unsubscribe callable. The page should call it on disconnect
@@ -1139,7 +1145,12 @@ def subscribe_with_refresh(
     for event_type in event_types:
         unsubs.append(
             ui_subscribe(
-                event_store, _on_event, event_type=event_type, run_id=run_id, replay=replay
+                event_store,
+                _on_event,
+                event_type=event_type,
+                run_id=run_id,
+                since=drawn_at,
+                replay="matching" if drawn_at is not None else replay,
             )
         )
 

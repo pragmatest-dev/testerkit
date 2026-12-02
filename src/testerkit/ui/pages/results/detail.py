@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
 
@@ -71,6 +72,7 @@ async def result_detail_page(run_id: str, tab: str = "", show: str = ""):
             ui.card().classes("w-full h-20 animate-pulse bg-slate-200 rounded")
             ui.card().classes("w-full h-48 animate-pulse bg-slate-200 rounded")
 
+        drawn_at = datetime.now(UTC)  # before the snapshot read, for the live subscribe below
         run_obj, steps, measurements, is_multi_site = await run.io_bound(get_run_detail, run_id)
 
         loading.delete()
@@ -375,6 +377,7 @@ async def result_detail_page(run_id: str, tab: str = "", show: str = ""):
                     _live_refresh,
                     debounce_seconds=0.5,
                     run_id=UUID(run_obj.test_run_id),
+                    drawn_at=drawn_at,
                 )
                 unsubscribe_ref.append(unsub)
             except (OSError, RuntimeError) as exc:

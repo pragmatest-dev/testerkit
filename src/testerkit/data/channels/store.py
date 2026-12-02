@@ -34,6 +34,8 @@ from testerkit.data.channels.models import (
     CHANNEL_SCHEMA_VERSION,
     CHANNELS_PUT_COMMAND,
     SCALAR_SCHEMA,
+    SEGMENT_NOTIFY_KEY,
+    SEGMENT_PATH_COLUMN,
     ChannelDescriptor,
     ChannelSample,
     _infer_schema,
@@ -67,6 +69,7 @@ class _ChannelWriter(BufferedIPCWriter):
         path: Path,
         flush_threshold: int = 100,
         flush_interval: float = 1.0,
+        on_segment_closed: Callable[[Path], None] | None = None,
     ) -> None:
         super().__init__(
             path=path,
@@ -76,6 +79,7 @@ class _ChannelWriter(BufferedIPCWriter):
         )
         self.channel_id = channel_id
         self.value_type = value_type
+        self._on_segment_closed = on_segment_closed
         # Template: /dir/channel_id_session.arrow → segments append _NNN
         self._path_template = path
         self._segment = 0
@@ -158,10 +162,13 @@ class _ChannelWriter(BufferedIPCWriter):
         """Rotate: close this segment so it's readable, open next on demand."""
         del batch  # rotation logic doesn't read the batch — only the parent's signature requires it
         if self._writer is not None:
-            self._closed_paths.append(self.path)
+            closed = self.path
+            self._closed_paths.append(closed)
             self._writer.close()
             self._writer = None
             self._segment += 1
+            if self._on_segment_closed is not None:
+                self._on_segment_closed(closed)
 
 
 def _finalize_channel_store(push_relay: PushRelay) -> None:
@@ -403,9 +410,22 @@ class ChannelStore:
             path,
             self._flush_threshold,
             self._options.writer_flush_interval,
+            on_segment_closed=self._announce_segment,
         )
         self._writers[channel_id] = writer
         return writer
+
+    def _announce_segment(self, path: Path) -> None:
+        """The writer's notify: tell the daemon a segment just closed so it indexes it
+        at once (and drops the live copies of its samples). Best-effort — a lost
+        notify is caught by the daemon's watermark scan."""
+        if self._flight_location is None:
+            return
+        wire = pa.record_batch({SEGMENT_PATH_COLUMN: pa.array([str(path)], pa.utf8())})
+        if self._push_relay is not None:
+            self._push_relay.publish((SEGMENT_NOTIFY_KEY, wire))
+        else:
+            self._flight_push_batch(SEGMENT_NOTIFY_KEY, wire)
 
     def _register(  # noqa: PLR0913
         self,
@@ -1474,8 +1494,19 @@ class ChannelStore:
                 )
         self._closed = True
 
+        # Close the segment writers first: each final segment announces itself to the
+        # daemon (the notify) while the relay and Flight client are still up.
+        for writer in self._writers.values():
+            try:
+                writer.close()
+            except _WRITE_ERRORS as exc:
+                warnings.warn(
+                    f"ChannelStore failed to write '{writer.channel_id}': {exc}",
+                    stacklevel=2,
+                )
+
         # Stop the async pusher (if any) and let it drain before tearing down
-        # the writers it uses.
+        # the Flight writers it uses.
         if self._push_relay is not None:
             self._push_relay.close()
             self._push_relay = None
@@ -1501,15 +1532,6 @@ class ChannelStore:
             self._flight_location = None
 
         try:
-            for writer in self._writers.values():
-                try:
-                    writer.close()
-                except _WRITE_ERRORS as exc:
-                    warnings.warn(
-                        f"ChannelStore failed to write '{writer.channel_id}': {exc}",
-                        stacklevel=2,
-                    )
-
             if self._index is not None:
                 self._index.close()
         finally:

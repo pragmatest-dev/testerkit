@@ -543,12 +543,13 @@ async def metrics_page(
         render_skeleton(container, height)
 
     # First data load fires after the page renders.
+    drawn_at = datetime.now(UTC)  # before the first load, for the subscribe below
     ui.timer(0.0, _first_load, once=True)
 
     # Live updates: only run.ended matters — aggregations are over completed runs.
     try:
         event_store = EventStore.get_shared(resolve_data_dir())
-        subscribe_with_refresh(event_store, ["run.ended"], _do_refresh)
+        subscribe_with_refresh(event_store, ["run.ended"], _do_refresh, drawn_at=drawn_at)
     except (OSError, RuntimeError) as exc:
         logger.warning("Live updates unavailable: %s", exc)
 

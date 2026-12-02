@@ -42,6 +42,11 @@ CHANNEL_SCHEMA_VERSION = CURRENT_SCHEMA_VERSION[SchemaStore.CHANNELS]
 # ``channel_id`` column off the wire batch, so the table slot is a constant.
 CHANNELS_FLIGHT_DB = "channels"
 CHANNELS_PUT_COMMAND = b"channels\0live"
+# The writer's segment-closed notify rides the same do_put: a one-column batch of
+# closed-segment paths under this stream key, told apart from sample batches by
+# the column.
+SEGMENT_NOTIFY_KEY = "__segments__"
+SEGMENT_PATH_COLUMN = "segment_path"
 
 
 class ChannelDescriptor(BaseModel):

@@ -20,7 +20,7 @@ from __future__ import annotations
 import hashlib
 import re
 import threading
-import time
+import warnings
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -208,10 +208,6 @@ class ChannelIndex:
     # ``duckdb.BinderException`` on a positional column-count mismatch.
     _INDEX_COLUMN_NAMES = ", ".join(name for name, _ in _CHANNEL_INDEX_COLUMNS)
 
-    # Bound how often a query re-globs the channels dir for newly-closed
-    # segments — frequent dashboard polls shouldn't each pay a directory walk.
-    _RUNTIME_SCAN_INTERVAL = 1.0
-
     _REGISTRY_COLUMNS = (
         "channel_id, session_id, hostname, value_type, instrument_role, "
         "instrument_resource_name, instrument_channel, uut_pin, unit, first_seen, last_updated"
@@ -228,8 +224,8 @@ class ChannelIndex:
         self._pending: list[dict[str, Any]] = []
         self._pending_lock = threading.Lock()
         self._pending_threshold = 100
-        self._scan_lock = threading.Lock()
-        self._last_scan = 0.0
+        self._scan_stop = threading.Event()
+        self._scan_thread: threading.Thread | None = None
 
     # ---- descriptor cache ----
 
@@ -287,7 +283,8 @@ class ChannelIndex:
         self._scan_disk()
 
     def close(self) -> None:
-        """Close the index connection."""
+        """Stop the background scan and close the index connection."""
+        self._scan_stop.set()
         if self._index_db is not None:
             try:
                 self._index_db.close()
@@ -376,68 +373,123 @@ class ChannelIndex:
 
     # ---- segment scanning ----
 
-    def _scan_disk(self) -> None:
-        """Fold segments closed since last run into the persistent index.
+    _SEGMENT_NAME = re.compile(r"^(.+)_([0-9a-f]{8})(?:_\d+)?$")
 
-        Incremental: a segment already in the ``_ingested`` ledger is
-        skipped, so a daemon restart only reads new files rather than
-        rebuilding the whole index from every segment.
+    def _ingest_segment(self, arrow_file: Path) -> bool:
+        """Read one closed segment into the index (idempotent via the ledger).
+
+        Returns True when the segment is now in the index. A torn / still-open or
+        schema-refused segment is left out of the ledger so a later pass re-reads it.
+        """
+        path_str = str(arrow_file)
+        m = self._SEGMENT_NAME.match(arrow_file.stem)
+        if not m:
+            return False
+        try:
+            reader = ipc.open_stream(pa.OSFile(path_str, "rb"))
+            table = reader.read_all()
+        except (pa.ArrowInvalid, OSError):
+            return False
+        try:
+            adapter = dispatch(
+                SchemaStore.CHANNELS, stamp_from_arrow_metadata(table.schema.metadata)
+            )
+        except SchemaVersionRefused as exc:
+            # Surface it (permanent → warn-once; deferrable → debug), then skip
+            # WITHOUT ledgering so a deferrable (newer) segment is re-read next
+            # scan and a newer daemon ingests it (#43).
+            report_schema_refusal(exc, path_str)
+            return False
+        table = adapter(table)
+        desc = self.absorb_descriptor(m.group(1), table.schema)
+        if desc is not None and "received_at" in table.column_names:
+            recv = [t for t in table.column("received_at").to_pylist() if t is not None]
+            if recv:
+                self.bump_last_updated(desc.channel_id, desc.session_id, max(recv))
+        rows = self._segment_rows_to_index(m.group(1), table)
+        self._insert_index_rows(rows, "channel_index", ledger_path=path_str)
+        return True
+
+    def ingest_segment(self, path: str | Path) -> None:
+        """The writer's notify: a segment just closed. Fold it into the index at once
+        and drop the live-overlay copies of its samples (the combined view never has
+        a gap: a live row is deleted only once the index holds the same sample)."""
+        if self._index_db is None:
+            return
+        arrow_file = Path(path)
+        with self._index_lock:
+            seen = _index_epoch.known_paths(self._index_db, "_ingested", [str(arrow_file)])
+        if not seen and not self._ingest_segment(arrow_file):
+            return
+        self.trim_live()
+
+    def trim_live(self) -> None:
+        """Delete live-overlay rows the durable index already holds.
+
+        Keyed on the sample identity (channel, session, sample_offset) — the same
+        key the query dedups on — and bounded to the index rows no older than the
+        oldest live row, so the cost follows the overlay, not the history.
         """
         if self._index_db is None:
             return
-        pattern = re.compile(r"^(.+)_([0-9a-f]{8})(?:_\d+)?$")
+        self._flush_pending()  # buffered live rows count as overlay rows
         with self._index_lock:
-            ingested = {
-                row[0] for row in self._index_db.execute("SELECT path FROM _ingested").fetchall()
-            }
-        for arrow_file in sorted(self._channels_dir.glob("*/*.arrow")):
-            path_str = str(arrow_file)
-            if path_str in ingested:
-                continue
-            m = pattern.match(arrow_file.stem)
-            if not m:
-                continue
-            try:
-                reader = ipc.open_stream(pa.OSFile(str(arrow_file), "rb"))
-                table = reader.read_all()
-            except (pa.ArrowInvalid, OSError):
-                # Torn / still-open segment — leave it out of the ledger so
-                # the next restart re-reads it once it's a complete file.
-                continue
-            try:
-                adapter = dispatch(
-                    SchemaStore.CHANNELS, stamp_from_arrow_metadata(table.schema.metadata)
-                )
-            except SchemaVersionRefused as exc:
-                # Surface it (permanent → warn-once; deferrable → debug), then skip
-                # WITHOUT ledgering so a deferrable (newer) segment is re-read next
-                # scan and a newer daemon ingests it (#43). Presence-only ledger →
-                # an absent/pre-1.0 segment is re-read too; the warning is deduped.
-                report_schema_refusal(exc, path_str)
-                continue
-            table = adapter(table)
-            desc = self.absorb_descriptor(m.group(1), table.schema)
-            if desc is not None and "received_at" in table.column_names:
-                recv = [t for t in table.column("received_at").to_pylist() if t is not None]
-                if recv:
-                    self.bump_last_updated(desc.channel_id, desc.session_id, max(recv))
-            rows = self._segment_rows_to_index(m.group(1), table)
-            self._insert_index_rows(rows, "channel_index", ledger_path=path_str)
-
-    def _maybe_scan_disk(self) -> None:
-        """Fold newly-closed segments into the index before a query (throttled).
-
-        Closes the restart-recovery gap: a sample the live push dropped under
-        overflow is durable in its closed segment and becomes queryable here,
-        without bouncing the daemon. Incremental (ledger-gated) and rate-limited;
-        the union dedup in ``query`` absorbs any overlap with the overlay.
-        """
-        now = time.monotonic()
-        with self._scan_lock:
-            if now - self._last_scan < self._RUNTIME_SCAN_INTERVAL:
+            low = self._index_db.execute(
+                "SELECT min(received_at) FROM live.channel_live"
+            ).fetchone()
+            if low is None or low[0] is None:
                 return
-            self._last_scan = now
-        self._scan_disk()
+            self._index_db.execute(
+                "DELETE FROM live.channel_live WHERE EXISTS ("
+                "SELECT 1 FROM channel_index i "
+                "WHERE i.channel_id = live.channel_live.channel_id "
+                "AND i.session_id = live.channel_live.session_id "
+                "AND i.sample_offset = live.channel_live.sample_offset "
+                "AND i.received_at >= ?)",
+                [low[0]],
+            )
+
+    def _scan_disk(self) -> None:
+        """Catch-up scan for segments whose notify was lost (daemon down).
+
+        Reads the date folders from the scan watermark (one day back) forward — or
+        every folder once for an index with no watermark — and ingests the segments
+        the ledger does not hold. The ledger is probed per path, never loaded whole.
+        """
+        if self._index_db is None:
+            return
+        with self._index_lock:
+            watermark = _index_epoch.get_scan_watermark(self._index_db)
+        folders, _full = _index_epoch.folders_to_scan(self._channels_dir, watermark)
+        for folder in folders:
+            files = sorted(folder.glob("*.arrow"))
+            with self._index_lock:
+                seen = _index_epoch.known_paths(
+                    self._index_db, "_ingested", [str(f) for f in files]
+                )
+            for arrow_file in files:
+                if str(arrow_file) not in seen:
+                    self._ingest_segment(arrow_file)
+        self.trim_live()
+        with self._index_lock:
+            _index_epoch.bump_after_scan(self._index_db, folders)
+
+    def start_background_scan(self, interval: float = 5.0) -> None:
+        """Run the catch-up scan on a timer, OFF the query path. Backstop for a notify
+        that never arrived; also trims live rows whose segment landed after them."""
+        if self._scan_thread is not None:
+            return
+        self._scan_stop.clear()
+
+        def _loop() -> None:
+            while not self._scan_stop.wait(interval):
+                try:
+                    self._scan_disk()
+                except (duckdb.Error, OSError) as exc:
+                    warnings.warn(f"Channel background scan failed: {exc}", stacklevel=2)
+
+        self._scan_thread = threading.Thread(target=_loop, daemon=True, name="channels-scan")
+        self._scan_thread.start()
 
     # ---- registry ----
 
@@ -516,7 +568,6 @@ class ChannelIndex:
         """
         if self._index_db is None:
             return pa.table({c.strip(): [] for c in self._REGISTRY_COLUMNS.split(",")})
-        self._maybe_scan_disk()
         cur = self._cursor()
         result = cur.execute(f"SELECT {self._REGISTRY_COLUMNS} FROM channel_registry")
         return result.arrow().read_all()
@@ -687,7 +738,6 @@ class ChannelIndex:
         sample_offset: int | None = None,
     ) -> pa.Table:
         """At-rest query served from the warm index (∪ pending buffer)."""
-        self._maybe_scan_disk()
         self._flush_pending()
         cur = self._cursor()
         # Union the durable index with the live overlay (same columns). A sample
@@ -714,7 +764,21 @@ class ChannelIndex:
         if sample_offset is not None:
             sql.append("AND sample_offset = ?")
             params.append(sample_offset)
-        sql.append("ORDER BY received_at")
+        if last_n is not None:
+            # Newest rows first, bounded in SQL. The union can hold the same sample in
+            # the overlay and the index; the dedup below collapses those, so fetch
+            # ``last_n`` plus the overlay's rows for this channel (the most that can
+            # collapse), then keep the last ``last_n``.
+            overlay = cur.execute(
+                "SELECT count(*) FROM live.channel_live WHERE channel_id = ?", [channel_id]
+            ).fetchone()
+            take = last_n + (int(overlay[0]) if overlay else 0)
+            sql.append("ORDER BY received_at DESC LIMIT ?")
+            params.append(take)
+            inner = " ".join(sql)
+            sql = [f"SELECT * FROM ({inner}) ORDER BY received_at"]
+        else:
+            sql.append("ORDER BY received_at")
         # The union above can place the same sample in both the overlay and the
         # segment scan; dedup_on_sample_offset collapses the overlap on the shared
         # CHANNEL_SAMPLE_KEY composite (docs/42 §3.2) — single-sourced with the

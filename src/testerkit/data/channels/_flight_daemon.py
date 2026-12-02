@@ -33,6 +33,8 @@ def daemon_run(channels_dir: Path, host: str, port: int) -> None:
     # rows; it does NOT persist its own segment copy.
     store = ChannelStore(channels_dir.parent, UUID(int=0), index=True)
     store.open()
+    if store._index is not None:
+        store._index.start_background_scan()
 
     location = f"grpc://{host}:{port}"
     # parallel=True: channels registers no DuckDB conn on the server, so the

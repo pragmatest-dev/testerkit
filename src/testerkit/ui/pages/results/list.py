@@ -1,6 +1,7 @@
 """Results list page — wide scannable table with all run-level columns."""
 
 import logging
+from datetime import UTC, datetime
 from typing import Any
 
 from nicegui import run, ui
@@ -117,6 +118,7 @@ async def results_page() -> None:
             table.pagination.update({"rowsNumber": total})
             table.update_rows(new_rows)
 
+        drawn_at = datetime.now(UTC)  # the snapshot instant, for the subscribe below
         await refresh()
 
         from testerkit.data.data_dir import resolve_data_dir
@@ -124,7 +126,9 @@ async def results_page() -> None:
 
         try:
             event_store = EventStore.get_shared(resolve_data_dir())
-            subscribe_with_refresh(event_store, ["run.started", "run.ended"], refresh)
+            subscribe_with_refresh(
+                event_store, ["run.started", "run.ended"], refresh, drawn_at=drawn_at
+            )
         except (OSError, RuntimeError) as exc:
             logger.warning("Live updates unavailable: %s", exc)
 

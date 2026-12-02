@@ -102,9 +102,10 @@ class TestRuntimeReadableLog:
         producer.write_many("ch", [3.0, 4.0])
         producer.close()
 
-        # Without reopening the index, a query folds the new segment in.
+        # Without reopening the index, the catch-up scan folds the new segment in
+        # (the writer's notify normally does it at once; queries never scan).
         assert index._index is not None
-        index._index._last_scan = 0.0  # bypass the scan throttle for the test
+        index._index._scan_disk()
         result = index.query("ch")
         assert result.num_rows == 4
         assert sorted(float(v) for v in result.column("value").to_pylist()) == [
@@ -145,7 +146,6 @@ class TestRuntimeReadableLog:
         )
         index.ingest_batch("ch", sample_to_batch(s))
         assert index._index is not None
-        index._index._last_scan = 0.0
         assert index.query("ch").num_rows == 1  # deduped, not 2
         index.close()
 
@@ -296,8 +296,7 @@ class TestChannelRegistry:
         before = engine._index_db.execute(
             "SELECT last_updated FROM channel_registry WHERE session_id = ?", [str(sid)]
         ).fetchone()
-        engine._last_scan = 0.0
-        engine._maybe_scan_disk()  # ledger gates the segment → no re-read, no dup
+        engine._scan_disk()  # ledger gates the segment → no re-read, no dup
         count = engine._index_db.execute("SELECT COUNT(*) FROM channel_registry").fetchone()
         after = engine._index_db.execute(
             "SELECT last_updated FROM channel_registry WHERE session_id = ?", [str(sid)]

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from typing import Any
 
 from nicegui import ui
@@ -272,6 +273,7 @@ def channels_page(
             filters.instrument_select.options = {"": "(any)", instrument: label}
             filters.instrument_select.value = instrument
             filters.instrument_select.update()
+        drawn_at = datetime.now(UTC)  # the snapshot instant, for the subscribe below
         refresh()
 
         # Subscribe to instrument lifecycle events so the table
@@ -285,6 +287,7 @@ def channels_page(
                 event_store,
                 ["channel.started", "instrument.set"],
                 refresh,
+                drawn_at=drawn_at,
             )
         except (OSError, RuntimeError):
             # Fall back to the polling timer if events are unavailable

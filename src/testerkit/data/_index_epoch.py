@@ -18,8 +18,9 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -83,6 +84,94 @@ def stamp_index_meta(
         "ON CONFLICT (key) DO UPDATE SET value = excluded.value",
         [datetime.now(UTC).isoformat()],
     )
+
+
+# ── Scan watermark ───────────────────────────────────────────────────
+#
+# Producers write into ``<store>/<YYYY-MM-DD>/`` folders and tell the index about
+# each new file directly (the writer's notify). The watermark is the CATCH-UP
+# path for a notify that was lost (the daemon was down): the newest date folder
+# the index has reconciled, kept in ``_index_meta``. A startup or tick scan reads
+# that folder, one day before it (runs that cross midnight land in the older
+# folder) and everything newer — a cost that follows the downtime, never the
+# history. A full folder reconcile happens only for an index with no watermark
+# (a fresh or rebuilt epoch) or on the explicit rebuild command; a file dropped
+# into an older folder is picked up only by that rebuild.
+
+_WATERMARK_KEY = "scan_watermark"
+_DATE_FOLDER = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+
+
+def get_scan_watermark(conn: duckdb.DuckDBPyConnection) -> str | None:
+    """The newest reconciled date folder name (``YYYY-MM-DD``), or ``None``."""
+    return read_index_meta(conn).get(_WATERMARK_KEY)
+
+
+def bump_scan_watermark(conn: duckdb.DuckDBPyConnection, folder: str) -> None:
+    """Advance the watermark to ``folder`` (monotonic; non-date names ignored)."""
+    if not _DATE_FOLDER.match(folder):
+        return
+    current = get_scan_watermark(conn)
+    if current is not None and current >= folder:
+        return
+    conn.execute("CREATE TABLE IF NOT EXISTS _index_meta (key VARCHAR PRIMARY KEY, value VARCHAR)")
+    conn.execute(
+        "INSERT INTO _index_meta (key, value) VALUES (?, ?) "
+        "ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+        [_WATERMARK_KEY, folder],
+    )
+
+
+def bump_after_scan(
+    conn: duckdb.DuckDBPyConnection, folders: list[Path], *, today: date | None = None
+) -> None:
+    """Record a finished scan: the watermark moves to the newest scanned folder, never
+    past today (a future-dated folder must not hide today's)."""
+    ceiling = (today or datetime.now(UTC).date()).isoformat()
+    names = [p.name for p in folders if _DATE_FOLDER.match(p.name)]
+    bump_scan_watermark(conn, min(max(names), ceiling) if names else ceiling)
+
+
+def folders_to_scan(
+    store_dir: Path, watermark: str | None, *, today: date | None = None
+) -> tuple[list[Path], bool]:
+    """The date folders a catch-up scan must read, and whether it is a FULL scan.
+
+    ``watermark`` ``None`` → every date folder (a fresh/rebuilt index reconciles
+    everything once). Otherwise the folders named from one day before the
+    watermark through tomorrow (UTC margin), looked up by name — no directory
+    listing — so the cost is the downtime, not the history.
+    """
+    if watermark is None:
+        return sorted(
+            p for p in store_dir.iterdir() if p.is_dir() and _DATE_FOLDER.match(p.name)
+        ), True
+    start = date.fromisoformat(watermark) - timedelta(days=1)
+    end = (today or datetime.now(UTC).date()) + timedelta(days=1)
+    out: list[Path] = []
+    day = start
+    while day <= end:
+        folder = store_dir / day.isoformat()
+        if folder.is_dir():
+            out.append(folder)
+        day += timedelta(days=1)
+    return out, False
+
+
+def known_paths(
+    conn: duckdb.DuckDBPyConnection, ledger_table: str, paths: list[str], *, chunk: int = 200
+) -> set[str]:
+    """The subset of ``paths`` already in ``ledger_table`` (a primary-key probe per
+    path — the ledger is never loaded whole)."""
+    found: set[str] = set()
+    for i in range(0, len(paths), chunk):
+        part = paths[i : i + chunk]
+        marks = ",".join("?" * len(part))
+        rows = conn.execute(
+            f"SELECT path FROM {ledger_table} WHERE path IN ({marks})", part
+        ).fetchall()
+        found.update(str(r[0]) for r in rows)
+    return found
 
 
 def discard_index(index_path: Path) -> None:

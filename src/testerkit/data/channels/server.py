@@ -28,7 +28,7 @@ from urllib.parse import parse_qs, urlparse
 import pyarrow as pa
 
 from testerkit.data._duckdb_flight_server import DuckDBFlightServer
-from testerkit.data.channels.models import CHANNELS_FLIGHT_DB, sample_schema
+from testerkit.data.channels.models import CHANNELS_FLIGHT_DB, SEGMENT_PATH_COLUMN, sample_schema
 from testerkit.data.models import ensure_utc
 
 if TYPE_CHECKING:
@@ -94,6 +94,12 @@ def _make_put_hook(store: ChannelStore):  # type: ignore[no-untyped-def]
 
     def hook(table: pa.Table) -> pa.Table | None:
         if table.num_rows == 0:
+            return None
+        if SEGMENT_PATH_COLUMN in table.column_names:
+            # The writer's notify: segment(s) just closed — index them now.
+            if store._index is not None:
+                for path in table.column(SEGMENT_PATH_COLUMN).to_pylist():
+                    store._index.ingest_segment(path)
             return None
         channel_id = table.column("channel_id")[0].as_py()
         # Absorb the descriptor ONCE per channel (the bespoke server did it once
