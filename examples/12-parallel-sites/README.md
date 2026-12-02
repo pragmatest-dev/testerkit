@@ -18,10 +18,10 @@ for the full site model reference this example exercises.
 
 - **`stations/bench_dual.yaml`** — one bench, mock `psu` + `dmm` (same
   `mock_config:` pattern as `examples/06-station-instruments`).
-- **`fixtures/dual_site_bench.yaml`** — the 2-site fixture. Each site's
-  `connections:` wires `vout` (dmm) and `vin` (psu) to that site's own
-  `instrument_channel`; the instrument roles are shared, the channels
-  aren't.
+- **`fixtures/dual_site_bench.yaml`** — the 2-site fixture. The shared
+  `connections:` wire `vout` (dmm) and `vin` (psu) on the left site's
+  channels; the `right` site lists only the field that differs, its own
+  `instrument_channel`.
 - **`tests/test_dual_rail.py`** — one test, `test_vout_within_spec`. It
   never mentions a site, a channel, or an index — it just reads `dmm`
   through `context.connections`. The site-specific channel routing lives

@@ -70,3 +70,17 @@ async def test_edit_page_renders_values_outside_the_options(project: Path, text:
     async with user_simulation(main_file=_MAIN) as user:
         await user.open("/fixtures/f2/edit")
         await user.should_see("Fixture Information", retries=50)
+
+
+async def test_detail_page_shows_parts_stations_and_connections_by_key(project: Path) -> None:
+    (project / "fixtures" / "f3.yaml").write_text(
+        "name: F3\nparts: [board]\nstations: [bench]\n"
+        "connections:\n  vout_measure:\n    uut_pin: TP1\n    instrument_role: dmm\n"
+    )
+    main = Path(__file__).parent / "fixture_detail_page_main.py"
+    async with user_simulation(main_file=main) as user:
+        await user.open("/fixtures/f3")
+        await user.should_see("board", retries=50)
+        await user.should_see("Stations", retries=50)
+        await user.should_see("bench", retries=50)
+        await user.should_see("vout_measure", retries=50)

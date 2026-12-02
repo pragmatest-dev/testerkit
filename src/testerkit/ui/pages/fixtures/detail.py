@@ -71,6 +71,7 @@ def _render_fixture_detail(fixture_id: str, config, parts: dict):
             with ui.grid(columns=3).classes("gap-6"):
                 info_field("Fixture ID", config.id or fixture_id)
                 info_field("Parts", ", ".join(config.parts or []) or "any")
+                info_field("Stations", ", ".join(config.stations or []) or "any")
                 info_field("Connections", str(len(connections)))
 
             if config.description:

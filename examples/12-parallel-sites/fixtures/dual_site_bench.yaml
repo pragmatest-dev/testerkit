@@ -5,32 +5,24 @@ description: >-
   this fixture is_multi_site, which is what fans a bare `pytest` into
   the parallel-site orchestrator (see README).
 stations: [bench_dual]
+connections:                       # shared; the left site's channels
+  vout:
+    instrument_role: dmm
+    instrument_channel: "1"
+    instrument_terminal: hi
+    uut_pin: TP_VOUT
+    net: VOUT_3V3
+  vin:
+    instrument_role: psu
+    instrument_channel: "1"
+    instrument_terminal: hi
+    uut_pin: TP_VIN
+    net: VIN_5V
 sites:
   - name: left
-    connections:
-      vout:
-        instrument_role: dmm
-        instrument_channel: "1"
-        instrument_terminal: hi
-        uut_pin: TP_VOUT
-        net: VOUT_3V3
-      vin:
-        instrument_role: psu
-        instrument_channel: "1"
-        instrument_terminal: hi
-        uut_pin: TP_VIN
-        net: VIN_5V
   - name: right
-    connections:
+    connections:                   # changes only the fields it names
       vout:
-        instrument_role: dmm
         instrument_channel: "2"
-        instrument_terminal: hi
-        uut_pin: TP_VOUT
-        net: VOUT_3V3
       vin:
-        instrument_role: psu
         instrument_channel: "2"
-        instrument_terminal: hi
-        uut_pin: TP_VIN
-        net: VIN_5V
