@@ -1957,6 +1957,43 @@ def _stamp_container_outcome(logger_inst: Any, open_state: dict[str, Any]) -> No
     container.outcome = retry_aware_rollup(eligible)
 
 
+def _start_item_step(
+    logger_inst: Any,
+    item: pytest.Item,
+    func: Any,
+    func_name: str,
+    step_idx: int | None,
+    step_retry: int,
+) -> None:
+    """Open the step record for *item* (the call wrapper and a setup failure share it)."""
+    logger_inst.start_step(
+        func_name,
+        class_name=_enclosing_name(item),
+        step_type=item.stash.get(_STEP_KIND, "test"),
+        step_target=_item_row_target(item),
+        step_index=step_idx,
+        step_retry=step_retry,
+        step_path=(
+            _item_step_path(item, func, func_name) if isinstance(item, SequenceStepItem) else None
+        ),
+    )
+
+
+def _record_setup_failure_step(logger_inst: Any, item: pytest.Item, message: str | None) -> None:
+    """Give an item whose setup failed its own errored step record (it never reached the call)."""
+    func = getattr(item, "function", None)
+    func_name = _step_function_name(item, func, item.name)
+    step_idx, _vec_idx, _inputs = _step_vector_for_item(item)
+    _ensure_class_container(logger_inst, item)
+    _start_item_step(
+        logger_inst, item, func, func_name, step_idx, getattr(item, "execution_count", 1) - 1
+    )
+    step = logger_inst.test_run.steps[-1]
+    _keep_message(step, message)
+    step.outcome = escalate_outcome(step.outcome, Outcome.ERRORED)
+    logger_inst.end_step()
+
+
 @pytest.hookimpl(hookwrapper=True, trylast=True)
 def pytest_runtest_call(item: pytest.Item) -> Iterator[None]:
     """Open a step for every pytest-native test; reset dedup sets after.
@@ -2024,19 +2061,7 @@ def pytest_runtest_call(item: pytest.Item) -> Iterator[None]:
                         step_retry=step_retry,
                     )
                 raise
-        logger_inst.start_step(
-            func_name,
-            class_name=_enclosing_name(item),
-            step_type=item.stash.get(_STEP_KIND, "test"),
-            step_target=_item_row_target(item),
-            step_index=step_idx,
-            step_retry=step_retry,
-            step_path=(
-                _item_step_path(item, func, func_name)
-                if isinstance(item, SequenceStepItem)
-                else None
-            ),
-        )
+        _start_item_step(logger_inst, item, func, func_name, step_idx, step_retry)
         outer_keys = frozenset(k for k, _ in _outer_values_for(item))
         inner_inputs = {k: v for k, v in inputs.items() if k not in outer_keys}
         outer_vec: TestVector | None = None
@@ -2197,8 +2222,9 @@ def pytest_runtest_makereport(item: pytest.Item, call: Any) -> Iterator[None]:
     if step is not None:
         _keep_message(step, message)
     elif not issubclass(exc_type, pytest.skip.Exception):
-        # A crash before any step opened: the run ends abnormally with this reason.
-        logger_inst.record_run_message(message)
+        # A setup error before the step opened: the item gets its own record carrying the
+        # reason; the run carries on, so its message stays empty.
+        _record_setup_failure_step(logger_inst, item, message)
     if issubclass(exc_type, pytest.skip.Exception):
         # Setup-phase skip is a normal control-flow case (``skipif``,
         # session-scoped fixture skipping). Find the step opened for

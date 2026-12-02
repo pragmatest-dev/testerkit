@@ -130,6 +130,34 @@ def test_an_operator_stop_is_kept_on_the_step_and_the_run(tmp_path: Path) -> Non
     assert run_row["run_message"] == "operator pressed Stop"
 
 
+_SETUP_ERROR = """\
+import pytest
+
+
+@pytest.fixture
+def broken_rig():
+    raise ValueError("rig missing")
+
+
+def test_setup_error(broken_rig):
+    pass
+
+
+def test_after():
+    assert True
+"""
+
+
+def test_a_setup_error_marks_its_step_not_the_run(tmp_path: Path) -> None:
+    rows, steps = _run(tmp_path, _SETUP_ERROR)
+    step_rows = {r["step_path"]: r for r in rows if r["record_type"] == "step"}
+    assert step_rows["test_setup_error"]["step_message"] == "ValueError: rig missing"
+    assert step_rows["test_setup_error"]["step_outcome"] == "errored"
+    assert step_rows["test_after"]["step_outcome"] in ("passed", "done")
+    (run_row,) = [r for r in rows if r["record_type"] == "run"]
+    assert run_row["run_message"] is None
+
+
 def test_results_client_keeps_an_explicit_fail_text(tmp_path: Path) -> None:
     client = TesterKitClient(data_dir=tmp_path)
     run = client.start_run(uut_serial=f"SN-{uuid4()}", station_definition="bench")
