@@ -524,6 +524,35 @@ def test_per_iteration_outcome_isolation(tmp_path: Path) -> None:
     assert by_vi == {0: "passed", 1: "failed", 2: "passed"}, by_vi
 
 
+def test_in_body_loop_failing_vector_ends_failed(tmp_path: Path) -> None:
+    """A failing vector in an in-body ``for v in vectors`` loop ends ``failed``.
+
+    The bare assert raises inside the loop body; the iterator's ``finally`` emits
+    ``VectorEnded`` before the runner stamps the call outcome, so the vector must
+    already carry the failure when the event is emitted.
+    """
+    session_id = str(uuid4())
+    test_file = tmp_path / "test_loop_fail.py"
+    _write_test(
+        test_file,
+        """\
+        import pytest
+
+        @pytest.mark.testerkit_sweeps([{"current": [4, 5]}])
+        def test_b(vectors):
+            for v in vectors:
+                assert v["current"] != 4, "current=4 fails"
+        """,
+    )
+    result = _run_pytest(test_file, session_id=session_id)
+    assert result.returncode != 0
+
+    store = EventStore.get_shared()
+    ve = store.events(session_id=UUID(session_id), event_type="test.vector_ended")
+    by_vi = {e.get("vector_index"): e.get("outcome") for e in ve if e.get("step_name") == "test_b"}
+    assert by_vi.get(0) == "failed", by_vi
+
+
 # ---------------------------------------------------------------------------
 # 7. inputs dict gets auto-projected to in_* parquet columns.
 # ---------------------------------------------------------------------------

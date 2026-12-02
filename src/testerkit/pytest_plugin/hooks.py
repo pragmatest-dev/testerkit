@@ -52,6 +52,7 @@ from testerkit.execution._state import (
     get_active_profile_name,
     get_active_site_runner,
     get_channel_store,
+    get_current_context,
     get_current_run_scope,
     get_instrument_pool,
     get_registered_instrument_roles,
@@ -2079,7 +2080,8 @@ def pytest_runtest_call(item: pytest.Item) -> Iterator[None]:
             logger_inst.begin_outer_vector(outer_vec)
         try:
             outcome_obj = yield
-            _stamp_step_from_call_outcome(logger_inst, outcome_obj)
+            with _resumed_loop_vector():
+                _stamp_step_from_call_outcome(logger_inst, outcome_obj)
             if outcome_obj.excinfo is not None and issubclass(
                 outcome_obj.excinfo[0], PromptCancelledError
             ):
@@ -2148,6 +2150,21 @@ def _keep_message(step: Any, message: str | None) -> None:
     """Keep *message* on *step* unless an earlier stated reason is already there."""
     if message and step is not None and step.message is None:
         step.message = message
+
+
+@contextmanager
+def _resumed_loop_vector() -> Iterator[None]:
+    """Make the vector an in-body loop left by raising current again while the outcome is stamped.
+
+    The loop's iterator closes before the runner knows the call outcome; its
+    ``VectorEnded`` is held back and goes out when this block exits.
+    """
+    ctx = get_current_context()
+    if ctx is None:
+        yield
+        return
+    with ctx._resume_deferred_vector():
+        yield
 
 
 def _stamp_step_from_call_outcome(logger_inst: Any, outcome_obj: Any) -> None:

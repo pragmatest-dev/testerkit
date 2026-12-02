@@ -1081,10 +1081,19 @@ class _VectorIterator:
                 # don't drift. Emitted after the push so step/vector context
                 # resolves to this iteration.
                 child_ctx._emit_vector_started()
+                body_exited_early = False
                 try:
                     yield vec
+                except GeneratorExit:
+                    # The loop body raised or broke out; the runner stamps the
+                    # failure only after this generator closes.
+                    body_exited_early = True
+                    raise
                 finally:
-                    child_ctx._emit_vector_ended()
+                    if body_exited_early and new_vector.outcome is None:
+                        self._ctx._defer_vector_end(child_ctx, new_vector)
+                    else:
+                        child_ctx._emit_vector_ended()
                     reset_current_vector(token)
                     reset_current_context(ctx_token)
             else:

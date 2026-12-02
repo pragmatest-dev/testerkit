@@ -742,6 +742,38 @@ class Context:
             )
         )
 
+    def _defer_vector_end(self, child: Context, vector: TestVector) -> None:
+        """Hold a ``VectorEnded`` for an iteration the loop body left by raising.
+
+        The iterator closes before the runner stamps the call outcome, so the
+        vector still has no outcome then. :meth:`_emit_deferred_vector_end`
+        emits it once the outcome is stamped.
+        """
+        self._deferred_vector_end = (child, vector)
+
+    @contextmanager
+    def _resume_deferred_vector(self) -> Iterator[None]:
+        """Re-enter the iteration a raising loop body left, then emit its ``VectorEnded``.
+
+        Inside the block the vector is current again, so the runner's outcome
+        stamp lands on it; on exit the held event goes out with that outcome.
+        No-op when nothing is held.
+        """
+        pending = getattr(self, "_deferred_vector_end", None)
+        if pending is None:
+            yield
+            return
+        self._deferred_vector_end = None
+        child, vector = pending
+        ctx_token = push_current_context(child)
+        vec_token = push_current_vector(vector)
+        try:
+            yield
+            child._emit_vector_ended()
+        finally:
+            reset_current_vector(vec_token)
+            reset_current_context(ctx_token)
+
     def _emit_vector_ended(self) -> None:
         """Emit a ``VectorEnded`` for the active in-body loop vector (Mode 2).
 
