@@ -7,7 +7,8 @@ batches follow :func:`testerkit.data.channels.models.sample_schema`. Three lists
 
 * ``channels`` — one descriptor per ``(channel_id, session_id)``: the local registry
   columns (``value_type``, ``unit``, ``hostname``, ``instrument_role``,
-  ``instrument_resource_name``) and the channel's ``attributes``. Sent when a
+  ``instrument_resource_name``, ``instrument_channel``, ``uut_pin``) and the channel's
+  ``attributes``. Sent when a
   (channel, session) is first seen or changes.
 * ``chunks`` — columnar runs of consecutive samples of one (channel, session), under the
   local column names. ``lo`` / ``hi`` are the inclusive ``sample_offset`` range.
@@ -73,6 +74,8 @@ class LiveChannelDescriptor(BaseModel):
     hostname: str
     instrument_role: str
     instrument_resource_name: str | None = None
+    instrument_channel: str | None = None
+    uut_pin: str | None = None
     attributes: dict[str, Any] | None = None
 
     @property
@@ -179,6 +182,8 @@ def descriptor_from_registry(
         hostname=str(row.get("hostname") or ""),
         instrument_role=str(row.get("instrument_role") or ""),
         instrument_resource_name=row.get("instrument_resource_name") or None,
+        instrument_channel=row.get("instrument_channel") or None,
+        uut_pin=row.get("uut_pin") or None,
         attributes=dict(attributes) if attributes else None,
     )
 

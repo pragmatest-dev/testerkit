@@ -41,6 +41,8 @@ CHANNEL_FIELDS = {
     "hostname",
     "instrument_role",
     "instrument_resource_name",
+    "instrument_channel",
+    "uut_pin",
     "attributes",
 }
 CHUNK_FIELDS = {
@@ -206,6 +208,8 @@ def test_the_descriptor_carries_the_registry_columns_and_the_channel_attributes(
         "hostname": "bench-1",
         "instrument_role": "dmm",
         "instrument_resource_name": "GPIB::1",
+        "instrument_channel": None,
+        "uut_pin": None,
         "attributes": {"calibrated": True},
     }
     assert descriptor_from_registry(_registry_row()).attributes is None

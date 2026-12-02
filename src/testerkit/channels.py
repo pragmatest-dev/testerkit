@@ -113,10 +113,13 @@ def declare(
     resource: str = "",
     attributes: dict[str, Any] | None = None,
     namespace: str | None = None,
+    instrument_channel: str | None = None,
+    uut_pin: str | None = None,
 ) -> None:
     """Declare a channel's identity for this session before writing data.
 
-    Sets ``unit``/``instrument_role``/``resource``/``attributes`` once; the
+    Sets ``unit``/``instrument_role``/``resource``/``attributes`` (and, for a
+    stream from a wired port, ``instrument_channel``/``uut_pin``) once; the
     value type is locked by the first write. Optional — a first :func:`write`
     auto-registers with defaults — but it's how you attach unit to a channel.
     Identity is immutable within the session: a conflicting unit raises.
@@ -129,6 +132,8 @@ def declare(
         resource=resource,
         attributes=attributes,
         run_id=_resolve_run_id(),
+        instrument_channel=instrument_channel,
+        uut_pin=uut_pin,
     )
 
 

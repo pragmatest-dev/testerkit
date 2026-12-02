@@ -59,6 +59,10 @@ class ChannelDescriptor(BaseModel):
     value_type: str = "scalar:float"  # "{shape}:{leaf}" — see class docstring
     instrument_role: str = ""
     instrument_resource_name: str | None = None
+    # A stream from a wired port carries the same signal-path fields a measurement
+    # does (Y169): the instrument channel it reads and the UUT pin it is wired to.
+    instrument_channel: str | None = None
+    uut_pin: str | None = None
     unit: str | None = None
     # Producing session's host + id, stamped at registration. The registry keys
     # identity on (hostname, channel) so it survives a producer restart.

@@ -1122,6 +1122,8 @@ Metadata for a single channel, written once when first seen.
 | `value_type` | `str` | `'scalar:float'` |
 | `instrument_role` | `str` | `''` |
 | `instrument_resource_name` | `str \| None` | `None` |
+| `instrument_channel` | `str \| None` | `None` |
+| `uut_pin` | `str \| None` | `None` |
 | `unit` | `str \| None` | `None` |
 | `hostname` | `str` | `''` |
 | `session_id` | `str` | `''` |

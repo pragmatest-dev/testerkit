@@ -267,6 +267,10 @@ def _render_descriptor_card(descriptor: dict[str, Any]) -> None:
                 info_field("Data type", descriptor.get("value_type") or "")
                 info_field("Instrument role", descriptor.get("instrument_role") or "")
                 info_field("Resource", descriptor.get("instrument_resource_name") or "")
+                if descriptor.get("instrument_channel"):
+                    info_field("Instrument channel", descriptor["instrument_channel"])
+                if descriptor.get("uut_pin"):
+                    info_field("UUT pin", descriptor["uut_pin"])
                 info_field("Units", descriptor.get("unit") or "")
                 info_field("First seen", format_datetime(descriptor.get("first_seen")))
                 attrs = descriptor.get("attributes") or {}

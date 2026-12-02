@@ -824,6 +824,9 @@ class ChannelStarted(EventBase):
     instrument_role: str | None = None
     source_method: str | None = None
     instrument_resource_name: str | None = None
+    # Signal path of a wired port (Y169): same fields a measurement carries.
+    instrument_channel: str | None = None
+    uut_pin: str | None = None
 
 
 class ChannelEnded(EventBase):

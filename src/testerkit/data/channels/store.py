@@ -419,6 +419,8 @@ class ChannelStore:
         source: str = "",
         run_id: UUID | None = None,
         now: datetime | None = None,
+        instrument_channel: str | None = None,
+        uut_pin: str | None = None,
     ) -> None:
         """Register a channel's identity once, or validate a re-declare / write
         against the established identity.
@@ -461,6 +463,8 @@ class ChannelStore:
             unit=unit,
             instrument_role=instrument_role,
             instrument_resource_name=resource or None,
+            instrument_channel=instrument_channel,
+            uut_pin=uut_pin,
             attributes=dict(attributes) if attributes else {},
             first_seen=now or datetime.now(UTC),
             hostname=self._station_hostname,
@@ -477,6 +481,8 @@ class ChannelStore:
                     instrument_role=instrument_role or None,
                     source_method=source or None,
                     instrument_resource_name=resource or None,
+                    instrument_channel=instrument_channel,
+                    uut_pin=uut_pin,
                 )
             )
             self._last_spine_emit = now or datetime.now(UTC)
@@ -513,11 +519,14 @@ class ChannelStore:
         resource: str = "",
         attributes: dict[str, Any] | None = None,
         run_id: UUID | None = None,
+        instrument_channel: str | None = None,
+        uut_pin: str | None = None,
     ) -> None:
         """Declare a channel's identity for this session (the producer's
         establishing verb).
 
-        Sets ``unit``/``instrument_role``/``resource``/``attributes`` once; the
+        Sets ``unit``/``instrument_role``/``resource``/``attributes`` (and, for a
+        wired port, ``instrument_channel``/``uut_pin``) once; the
         value type is locked by the first write. Idempotent for matching args;
         a conflicting unit raises. Optional — a first write auto-registers with
         defaults — but it's the only way to attach unit up front.
@@ -533,6 +542,8 @@ class ChannelStore:
             resource=resource,
             attributes=attributes,
             run_id=run_id,
+            instrument_channel=instrument_channel,
+            uut_pin=uut_pin,
         )
 
     def write(  # noqa: PLR0913
@@ -548,6 +559,8 @@ class ChannelStore:
         sampled_at: datetime | None = None,
         attributes: dict[str, Any] | None = None,
         run_id: UUID | None = None,
+        instrument_channel: str | None = None,
+        uut_pin: str | None = None,
     ) -> str:
         """Write a value directly to a channel.
 
@@ -601,6 +614,8 @@ class ChannelStore:
             resource=resource,
             attributes=attributes,
             run_id=run_id,
+            instrument_channel=instrument_channel,
+            uut_pin=uut_pin,
         )
 
     def write_many(  # noqa: PLR0913
@@ -615,6 +630,8 @@ class ChannelStore:
         resource: str = "",
         attributes: dict[str, Any] | None = None,
         run_id: UUID | None = None,
+        instrument_channel: str | None = None,
+        uut_pin: str | None = None,
     ) -> str:
         """Write a batch of samples in one call — ``write``, batched.
 
@@ -659,6 +676,8 @@ class ChannelStore:
             resource=resource,
             attributes=attributes,
             run_id=run_id,
+            instrument_channel=instrument_channel,
+            uut_pin=uut_pin,
         )
 
     def _has_batch_subs(self, channel_id: str) -> bool:
@@ -678,6 +697,8 @@ class ChannelStore:
         resource: str = "",
         attributes: dict[str, Any] | None = None,
         run_id: UUID | None = None,
+        instrument_channel: str | None = None,
+        uut_pin: str | None = None,
     ) -> str:
         """Append a block of 1+ samples to the durable segment, then best-effort
         publish — the ONE body behind ``write`` / ``write_many`` / the stream sink.
@@ -733,6 +754,8 @@ class ChannelStore:
                 source=source,
                 run_id=run_id,
                 now=now,
+                instrument_channel=instrument_channel,
+                uut_pin=uut_pin,
             )
             writer = self._ensure_writer(channel_id, first, None, value_type)
             offsets = self._take_offsets(channel_id, n)
@@ -823,6 +846,8 @@ class ChannelStore:
             source=source,
             run_id=run_id,
             now=now,
+            instrument_channel=instrument_channel,
+            uut_pin=uut_pin,
         )
         writer = self._ensure_writer(channel_id, first, sample_interval, value_type)
         offsets = self._take_offsets(channel_id, n)

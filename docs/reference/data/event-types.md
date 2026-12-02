@@ -458,6 +458,8 @@ A channel received its first sample in this session.
 | `instrument_role` | `str \| None` | `None` |
 | `source_method` | `str \| None` | `None` |
 | `instrument_resource_name` | `str \| None` | `None` |
+| `instrument_channel` | `str \| None` | `None` |
+| `uut_pin` | `str \| None` | `None` |
 
 ### `channel.ended` — `ChannelEnded`
 

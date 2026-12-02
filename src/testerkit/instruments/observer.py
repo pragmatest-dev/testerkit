@@ -11,16 +11,24 @@ and session plumbing so observers just call ``emit.read("voltage", 3.3)``.
 from __future__ import annotations
 
 import logging
-from typing import Any
+from typing import Any, TypedDict
 from uuid import UUID
 
 from testerkit.data.event_log import EventLog
 from testerkit.data.events import ChannelStarted, InstrumentConfigure, InstrumentSet
 from testerkit.data.files import get_filestore
 from testerkit.data.ref import classify_value
-from testerkit.execution._state import get_current_context
+from testerkit.execution._state import get_active_connection, get_current_context
 
 logger = logging.getLogger(__name__)
+
+
+class _Wiring(TypedDict):
+    """The signal-path fields a wired stream carries (Y169)."""
+
+    instrument_channel: str | None
+    uut_pin: str | None
+
 
 LIFECYCLE_METHODS = frozenset(
     {
@@ -97,6 +105,7 @@ class InstrumentEventBuilder:
         if self._channel_store is None or value is None:
             return value
 
+        wiring = self._wiring()
         vtype = classify_value(value)
         if vtype == "blob":
             uri = get_filestore().write(channel_id, value, session_id=str(self._session_id))
@@ -108,6 +117,7 @@ class InstrumentEventBuilder:
                     instrument_role=self._role,
                     resource=self._resource,
                     run_id=self._run_id,
+                    **wiring,
                 )
             except (OSError, ValueError, TypeError) as exc:
                 logger.debug("Channel store URI write failed for %s: %s", channel_id, exc)
@@ -121,10 +131,26 @@ class InstrumentEventBuilder:
                 instrument_role=self._role,
                 resource=self._resource,
                 run_id=self._run_id,
+                **wiring,
             )
         except (OSError, ValueError, TypeError) as exc:
             logger.debug("Channel store write failed for %s: %s", channel_id, exc)
         return value
+
+    def _wiring(self) -> _Wiring:
+        """The signal path of the active fixture connection, when it is this instrument's.
+
+        A stream read while a connection of this role is active (a ``connections``
+        iteration or a ``pins[...]`` access) carries that connection's instrument
+        channel and UUT pin, like a measurement does (Y169). Otherwise both are None.
+        """
+        connection = get_active_connection()
+        if connection is None or connection.instrument_role != self._role:
+            return {"instrument_channel": None, "uut_pin": None}
+        return {
+            "instrument_channel": connection.instrument_channel,
+            "uut_pin": connection.uut_pin,
+        }
 
     def read(self, channel: str, value: Any, method: str = "") -> None:
         """Record an instrument read.
@@ -160,6 +186,7 @@ class InstrumentEventBuilder:
                     instrument_role=self._role,
                     source_method=method,
                     instrument_resource_name=self._resource,
+                    **self._wiring(),
                 )
             )
 
