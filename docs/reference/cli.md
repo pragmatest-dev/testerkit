@@ -751,7 +751,7 @@ See [Profiles](../how-to/execution/profiles.md) for the profile YAML shape.
 | `TESTERKIT_TEST_PHASE` | Default `test_phase` for runs (see *Test phase* above). |
 | `TESTERKIT_TEST_PROFILE` | Default profile name; equivalent to `--test-profile`. |
 | `TESTERKIT_MOCK_INSTRUMENTS` | Set to `1` to enable mock mode without passing `--mock-instruments`. |
-| `TESTERKIT_AUTO_CONFIRM` | Truthy → auto-resolve operator prompts and dialogs in non-tty contexts (CI, subprocess runs). Set to `"confirm"` to auto-confirm, `"cancel"` to auto-cancel; any other truthy value defaults to confirm. |
+| `TESTERKIT_AUTO_CONFIRM` | Auto-resolve operator prompts and dialogs in non-tty contexts (CI, subprocess runs). `confirm` presses Continue on confirms and answers every other prompt with its stand-in; `cancel` cancels every prompt. Unset, empty, `0` and `false` (any case) are off; any other value means `confirm`. `--auto-confirm` sets `confirm`. |
 | `TESTERKIT_API_URL` | Server URL the dialog bridge uses to POST operator prompts from subprocess test runs back to the UI host (default: `http://localhost:8000`). |
 | `TESTERKIT_UUT_SERIAL` | UUT serial. In a multi-UUT run the orchestrator sets this per site-subprocess to that site's resolved serial (see [Multi-UUT testing](../how-to/execution/multi-uut-testing.md#debugging-failures)); assign per-site serials from the CLI with `--uut-serials`. |
 | `TESTERKIT_UUT_PART_NUMBER` | Default UUT part number (`uut_part_number` on every run). |

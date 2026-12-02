@@ -10,10 +10,10 @@ from testerkit.config_errors import ConfigError
 from testerkit.ui.shared.components import push_url_state, render_definition_error
 from testerkit.ui.shared.layout import create_layout
 from testerkit.ui.shared.services import (
+    discover_launchable_stations,
     discover_parts,
     discover_profiles,
     discover_sequences,
-    discover_stations,
     discover_tests,
     get_compatible_stations_for_part,
 )
@@ -37,7 +37,7 @@ def launch_page(part: str = "", station: str = "", test_profile: str = "", mock:
 
     try:
         parts = discover_parts()
-        all_stations = discover_stations()
+        all_stations = discover_launchable_stations()
         tests = discover_tests()
         profiles = discover_profiles()
         sequences = discover_sequences()
@@ -79,7 +79,12 @@ def launch_page(part: str = "", station: str = "", test_profile: str = "", mock:
         # name)`` so the three branches below build station_options the
         # same way regardless of source.
         if form["part_id"]:
-            compatible = get_compatible_stations_for_part(form["part_id"])
+            launchable = {s.id for s in all_stations}
+            compatible = [
+                s
+                for s in get_compatible_stations_for_part(form["part_id"])
+                if _id_name(s)[0] in launchable
+            ]
             if compatible:
                 station_options = dict(_id_name(s) for s in compatible)
             else:

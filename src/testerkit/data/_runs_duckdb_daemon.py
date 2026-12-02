@@ -592,6 +592,10 @@ def _ensure_schema(conn: duckdb.DuckDBPyConnection) -> None:
             last_attempt TIMESTAMPTZ NOT NULL DEFAULT now()
         )
     """)
+    # Why a file was refused, as data (never parsed back out of ``error``'s wording):
+    # ``older_format`` (with the stamp it carried) or ``unreadable``. NULL on ``ok`` rows.
+    conn.execute("ALTER TABLE _ingested ADD COLUMN IF NOT EXISTS reason VARCHAR")
+    conn.execute("ALTER TABLE _ingested ADD COLUMN IF NOT EXISTS refused_version VARCHAR")
     # The daemon's FLAT measurement-fact projection — built at ingest by
     # UNNESTing the nested ``measurements`` list off each at-rest step/vector
     # row. The at-rest parquet has NO ``record_type='measurement'`` rows (only
@@ -931,15 +935,32 @@ def _mark_ingested(
     stat: os.stat_result,
     status: str,
     error: str | None = None,
+    *,
+    refusal: SchemaVersionRefused | None = None,
 ) -> None:
-    """Record a file's ingest status in _ingested."""
+    """Record a file's ingest status in _ingested. A quarantined file records why: a
+    ``refusal`` (the data-format stamp was refused) is ``older_format`` with its stamp; any
+    other quarantine is ``unreadable``."""
+    reason = None
+    if status == "quarantined":
+        reason = "unreadable" if refusal is None else "older_format"
     conn.execute(
-        "INSERT INTO _ingested (path, mtime, size, row_count, status, error, last_attempt) "
-        "VALUES (?, ?, ?, 0, ?, ?, now()) "
+        "INSERT INTO _ingested "
+        "(path, mtime, size, row_count, status, error, reason, refused_version, last_attempt) "
+        "VALUES (?, ?, ?, 0, ?, ?, ?, ?, now()) "
         "ON CONFLICT (path) DO UPDATE SET "
         "mtime=excluded.mtime, size=excluded.size, row_count=excluded.row_count, "
-        "status=excluded.status, error=excluded.error, last_attempt=now()",
-        [path_str, stat.st_mtime, stat.st_size, status, error],
+        "status=excluded.status, error=excluded.error, reason=excluded.reason, "
+        "refused_version=excluded.refused_version, last_attempt=now()",
+        [
+            path_str,
+            stat.st_mtime,
+            stat.st_size,
+            status,
+            error,
+            reason,
+            refusal.version if refusal is not None else None,
+        ],
     )
 
 
@@ -1729,7 +1750,7 @@ def _ingest_one_file(
             # Newer than this daemon — leave UNLEDGERED so the next (newer)
             # daemon re-reads and ingests it, instead of a permanent skip (#43).
             return
-        _mark_ingested(conn, path_str, stat, "quarantined", str(refusal))
+        _mark_ingested(conn, path_str, stat, "quarantined", str(refusal), refusal=refusal)
         return
 
     error = _index_unified_parquet(conn, path_str)
@@ -1832,7 +1853,7 @@ def _ingest_file_batch(
             continue
         report_schema_refusal(refusal, entry[0])
         if not refusal.deferrable:
-            _mark_ingested(conn, entry[0], entry[3], "quarantined", str(refusal))
+            _mark_ingested(conn, entry[0], entry[3], "quarantined", str(refusal), refusal=refusal)
     batch = kept
     if not batch:
         return []

@@ -114,7 +114,7 @@ import pytest
 @pytest.fixture(autouse=True, scope="session")
 def bench_facts(context):
     context.configure("shift", "day")                          # run record (before the first step)
-    context.configure("badge", "EMP-1", source_method="operator")
+    context.configure("badge", "EMP-1")
     context.observe("lab_temp", 21.5, unit="degC", level="run")
 ```
 
@@ -137,9 +137,9 @@ After this run the run record holds inputs `shift`, `badge` and outputs `lab_tem
 - `level="run"` needs an active run; it raises `RuntimeError` otherwise.
 - A prompt step with `level: run` in a sequence records the operator's answer on the run record the same way. See [Operator prompts](operator-prompts.md).
 
-### Say how a value was captured
+### See how a value was captured
 
-Every recorded input and output carries a `source_method`. The default is `code`. The prompt system sets `operator` for an operator's typed answer and `stand_in` when the auto-answer switch (`--auto-confirm` or `TESTERKIT_AUTO_CONFIRM`) supplied the answer. Pass `source_method=` to `configure` or `observe` when your own code relays a value from one of those sources, as `badge` does above. The value is stored per input or output in the parquet `inputs` / `outputs` columns; see the [Parquet schema](../../reference/data/parquet-schema.md).
+Every recorded input and output carries a `source_method`. It is `code` for a value your test writes. TesterKit sets `operator` for an operator's typed answer and `stand_in` when the auto-answer switch (`--auto-confirm` or `TESTERKIT_AUTO_CONFIRM`) supplied the answer; there is no argument to set it yourself. The value is stored per input or output in the parquet `inputs` / `outputs` columns; see the [Parquet schema](../../reference/data/parquet-schema.md).
 
 ## Read back what you set last iteration
 

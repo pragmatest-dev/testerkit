@@ -31,7 +31,7 @@ from testerkit.data.events import (
     VectorStarted,
 )
 from testerkit.data.models import TestVector
-from testerkit.execution._state import push_current_vector, reset_current_vector
+from testerkit.execution._state import captured_as, push_current_vector, reset_current_vector
 from testerkit.execution.harness import Context, TestHarness
 
 T0 = datetime(2026, 6, 20, 12, 0, 0, tzinfo=UTC)
@@ -199,9 +199,11 @@ def test_observe_and_configure_mark_the_vector_and_the_event(
     vec = TestVector(index=0)
     token = push_current_vector(vec)
     try:
-        ctx.observe("lux", 100.0, source_method="stand_in")
+        with captured_as("stand_in"):
+            ctx.observe("lux", 100.0)
         ctx.observe("temp", 25.0)
-        ctx.configure("vin", 5.0, source_method="operator")
+        with captured_as("operator"):
+            ctx.configure("vin", 5.0)
     finally:
         reset_current_vector(token)
     assert vec.observation_source_methods == {"lux": "stand_in"}

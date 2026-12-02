@@ -59,7 +59,7 @@ def read_rows(serial: str, *, want: int) -> list[StepRow]:
     rows: list[StepRow] = []
     while time.monotonic() < deadline:
         with RunsQuery() as rq:
-            runs = [r for r in rq.list_recent(limit=100) if r.uut_serial_number == serial]
+            runs = rq.list_recent(limit=1, serial=serial)
         if runs and runs[0].run_id:
             with StepsQuery() as sq:
                 rows = sq.list_for_run(runs[0].run_id, include_incomplete=True)

@@ -26,7 +26,7 @@ from contextvars import ContextVar
 from typing import Any
 
 from testerkit.config_errors import ConfigError
-from testerkit.execution._state import get_current_context, get_current_step
+from testerkit.execution._state import captured_as, get_current_context, get_current_step
 from testerkit.execution.run_scope import mark_judged
 from testerkit.execution.sequence import _resolve as resolve_refs
 from testerkit.execution.sidecar import resolve_limit
@@ -86,12 +86,30 @@ def current_stand_in() -> Any:
 
 
 def auto_confirm_mode() -> str | None:
-    """The auto-confirm switch's value, lower-cased (``confirm`` or ``cancel``); ``None`` when off.
+    """The auto-confirm switch: ``"confirm"``, ``"cancel"``, or ``None`` when off.
 
-    ``--auto-confirm`` sets the env var to ``confirm``; any non-empty value turns the switch on.
+    The one place the env var is read. ``--auto-confirm`` sets it to ``confirm``; ``cancel``
+    answers every prompt with Cancel. Empty, ``0`` and ``false`` (any case) are off; any
+    other value is ``confirm``.
     """
-    value = os.environ.get(TESTERKIT_AUTO_CONFIRM, "")
-    return value.lower() if value else None
+    value = os.environ.get(TESTERKIT_AUTO_CONFIRM, "").strip().lower()
+    if value in ("", "0", "false"):
+        return None
+    return "cancel" if value == "cancel" else "confirm"
+
+
+_answered_by_var: ContextVar[str] = ContextVar("_answered_by_var", default="operator")
+
+
+def answered_by() -> str:
+    """Where the last answer came from: ``operator``, or ``stand_in`` when the auto-confirm
+    switch gave it (set by :func:`ask` and the dialog bridge, read by :func:`record_answer`)."""
+    return _answered_by_var.get()
+
+
+def mark_stand_in_answer() -> None:
+    """Record that the answer being given now is a configured stand-in, not an operator's."""
+    _answered_by_var.set("stand_in")
 
 
 def auto_confirm_active() -> bool:
@@ -114,6 +132,7 @@ def ask(config: PromptConfig, stand_in: Any = NO_STAND_IN) -> Any:
         - ``text``: the operator's typed string.
         - ``number``: the operator's typed number, as a ``float``.
     """
+    _answered_by_var.set("operator")
     handler = _prompt_handler_var.get()
     if handler is not None:
         token = _stand_in_var.set(stand_in)
@@ -126,7 +145,9 @@ def ask(config: PromptConfig, stand_in: Any = NO_STAND_IN) -> Any:
     if mode is not None:
         if mode == "cancel":
             raise PromptCancelledError(f"Prompt {config.message!r} cancelled (auto-confirm).")
-        return auto_answer(config, stand_in)
+        answer = auto_answer(config, stand_in)
+        mark_stand_in_answer()
+        return answer
 
     if sys.stdin.isatty():
         return _tty_handler(config)
@@ -263,9 +284,9 @@ def record_answer(
     if is_number and isinstance(answer, int) and not isinstance(answer, bool):
         answer = float(answer)
     if output:
-        # An answer given with the auto-confirm switch on came from a stand-in, not an operator.
-        source_method = "stand_in" if auto_confirm_active() else "operator"
-        context.observe(name, answer, unit=config.unit, level=level, source_method=source_method)
+        # The answer is marked by where it came from: a stand-in, or the operator.
+        with captured_as(answered_by()):
+            context.observe(name, answer, unit=config.unit, level=level)
     if config.limit is None:
         return
     limit = resolve_limit(config.limit, name=name)

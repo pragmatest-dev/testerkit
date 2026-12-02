@@ -25,6 +25,7 @@ from testerkit.prompts.core import (
     auto_answer,
     auto_confirm_mode,
     current_stand_in,
+    mark_stand_in_answer,
     select_value,
 )
 
@@ -593,6 +594,7 @@ def _dispatch_prompt(config: Any, server_url: str | None) -> Any:
         # the answer goes through the manager as a preset response, so the dialog's events
         # are still recorded.
         answer = auto_answer(config, current_stand_in())
+        mark_stand_in_answer()
         if config.prompt_type == "choice":
             manager.preset_response(choice=(config.choices or []).index(answer), automatic=True)
         elif config.prompt_type == "confirm":

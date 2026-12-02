@@ -2,12 +2,19 @@
 
 from __future__ import annotations
 
+import os
+from pathlib import Path
 from typing import Any
 
-from testerkit.analysis.runs_query import RefusedRunFiles, RunsQuery
+import duckdb
 
-_OLD = "[runs] schema version '0.1': unsupported schema version (known: 0.2)"
-_UNSTAMPED = "[runs] schema version None: unstamped artifact — unsupported by design; regenerate"
+from testerkit.analysis.runs_query import RefusedRunFiles, RunsQuery
+from testerkit.data import _runs_duckdb_daemon as daemon
+from testerkit.data.schema_dispatch import SchemaStore, SchemaVersionRefused
+
+_OLD = {"reason": "older_format", "refused_version": "0.1"}
+_UNSTAMPED = {"reason": "older_format", "refused_version": None}
+_BAD = {"reason": "unreadable", "refused_version": None}
 
 
 def _query_returning(rows: list[dict[str, Any]]) -> tuple[RunsQuery, list[str]]:
@@ -23,9 +30,7 @@ def _query_returning(rows: list[dict[str, Any]]) -> tuple[RunsQuery, list[str]]:
 
 
 def test_refused_files_counts_old_format_and_unreadable_separately() -> None:
-    query, sql = _query_returning(
-        [{"error": _OLD}, {"error": _OLD}, {"error": _UNSTAMPED}, {"error": "bad footer"}]
-    )
+    query, sql = _query_returning([_OLD, _OLD, _UNSTAMPED, _BAD])
 
     refused = query.refused_files()
 
@@ -67,3 +72,27 @@ def test_unreadable_files_get_their_own_line_with_the_cause() -> None:
         lines[1]
         == "2 run files in data could not be read and are not shown. They are still on disk."
     )
+
+
+def test_the_ledger_records_the_reason_as_data_not_as_wording(tmp_path: Path) -> None:
+    """The count comes from the structured reason the daemon writes, so a change to the
+    refusal's English cannot turn every old file into an "unreadable" one."""
+    path = tmp_path / "run.parquet"
+    path.write_bytes(b"x")
+    stat = os.stat(path)
+    refusal = SchemaVersionRefused(SchemaStore.RUNS, "0.1", "a new wording", deferrable=False)
+    conn = duckdb.connect(":memory:")
+    daemon._ensure_schema(conn)
+    daemon._mark_ingested(conn, "old", stat, "quarantined", str(refusal), refusal=refusal)
+    daemon._mark_ingested(conn, "bad", stat, "quarantined", "footer unreadable")
+    daemon._mark_ingested(conn, "good", stat, "ok")
+
+    rows = conn.execute(
+        "SELECT path, reason, refused_version FROM _ingested ORDER BY path"
+    ).fetchall()
+
+    assert rows == [
+        ("bad", "unreadable", None),
+        ("good", None, None),
+        ("old", "older_format", "0.1"),
+    ]

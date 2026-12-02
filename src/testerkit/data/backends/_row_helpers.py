@@ -8,6 +8,7 @@ added in one place.
 from __future__ import annotations
 
 import json
+import logging
 from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
@@ -19,6 +20,8 @@ from testerkit.data.models import Measurement, TestRun, TestVector
 from testerkit.data.ref import classify_value, is_ref
 from testerkit.environment import EnvironmentSnapshot
 from testerkit.models.test_config import sweep_layer_rows
+
+_log = logging.getLogger(__name__)
 
 try:
     import importlib.util as _ilu
@@ -1206,9 +1209,21 @@ def planned_passes(item: dict[str, JsonValue]) -> list[int | None]:
     layers = item.get("outer_sweeps")
     if not isinstance(layers, list) or not layers:
         return [None]
-    return list(
-        range(len(sweep_layer_rows([layer for layer in layers if isinstance(layer, dict)])))
-    )
+    rows = _plan_sweep_rows([layer for layer in layers if isinstance(layer, dict)], item)
+    return [None] if rows is None else list(range(len(rows)))
+
+
+def _plan_sweep_rows(
+    layers: list[dict[str, JsonValue]], item: dict[str, JsonValue]
+) -> list[dict[str, Any]] | None:
+    """The rows of a plan entry's sweep layers; ``None`` (and a warning naming the entry) when
+    they do not expand. A plan entry comes from any producer, so a bad one costs its own
+    sweep records, never the run's whole materialization."""
+    try:
+        return sweep_layer_rows(layers)
+    except (ValueError, TypeError, KeyError, StopIteration) as exc:
+        _log.warning("plan entry %r has sweeps that do not expand: %s", item.get("step_path"), exc)
+        return None
 
 
 def _append_not_started(
@@ -1299,14 +1314,16 @@ def planned_vector_placeholders(
         step_target = raw_target if isinstance(raw_target, str) else ""
         raw_type = ci.get("step_type")
         step_type = raw_type if isinstance(raw_type, str) else "test"
-        points = sweep_layer_rows([layer for layer in layers if isinstance(layer, dict)])
+        points = _plan_sweep_rows([layer for layer in layers if isinstance(layer, dict)], ci)
         raw_outer = ci.get("outer_sweeps")
         outer_layers = (
             [layer for layer in raw_outer if isinstance(layer, dict)]
             if isinstance(raw_outer, list)
             else []
         )
-        outer_rows = sweep_layer_rows(outer_layers) if outer_layers else [{}]
+        outer_rows = _plan_sweep_rows(outer_layers, ci) if outer_layers else [{}]
+        if points is None or outer_rows is None:
+            continue
         for position, outer_row in enumerate(outer_rows):
             outer = position if outer_layers else None
             index = step_index_of.get((step_path, outer))

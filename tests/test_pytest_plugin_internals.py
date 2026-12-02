@@ -18,7 +18,9 @@ from testerkit.pytest_plugin.pytest_internals import (
 
 pytest_plugins = ["pytester"]
 
-INI = "[pytest]\nasyncio_default_fixture_loop_scope = function\n"
+# ``-p no:testerkit``: these in-process sessions only inspect fixtures; the TesterKit plugin
+# would open its stores and sockets and leave them for the garbage collector.
+INI = "[pytest]\naddopts = -p no:testerkit\nasyncio_default_fixture_loop_scope = function\n"
 
 
 def test_fixture_is_defined_sees_conftest_and_builtin_fixtures(pytester: pytest.Pytester) -> None:

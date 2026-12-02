@@ -37,6 +37,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
+from testerkit.benchmark.runner import _kill_daemons
 from testerkit.data.backends._row_helpers import build_run_metadata, build_run_row
 from testerkit.data.data_dir import get_or_create_machine_id, resolve_data_dir
 from testerkit.data.run_store import RunStore
@@ -297,6 +298,8 @@ def test_session_scope_exposes_machine_id_for_run_less_session(
     finally:
         scope.emit_ended()
         scope.close_stores()
+        # The session's stores spawned daemons on this test's own tmp dir: stop them.
+        _kill_daemons(tmp_path / "data")
 
 
 def test_run_inherits_machine_id_from_session_scope(

@@ -44,6 +44,7 @@ import pytest
 
 from testerkit.data import runs_duckdb_manager
 from testerkit.data._runs_duckdb_daemon import _ingest_one_file, _ingest_parquet_files, _open_index
+from testerkit.data.runs_duckdb_manager import RunsDuckDBManager
 from testerkit.data.schemas import RUN_ROW_SCHEMA
 
 
@@ -125,7 +126,8 @@ def test_fresh_daemon_spawns_within_timeout(tmp_path: Path) -> None:
         assert location.startswith("grpc://"), location
         assert elapsed < 5.0, f"daemon spawn took {elapsed:.1f}s (expected < 5s)"
     finally:
-        runs_duckdb_manager.release(runs_dir)
+        # The daemon is this test's own (a tmp dir): stop it, never leave it to idle out.
+        RunsDuckDBManager(runs_dir).force_restart()
 
 
 def test_query_during_ingest_does_not_hang(tmp_path: Path) -> None:
@@ -180,7 +182,7 @@ def test_query_during_ingest_does_not_hang(tmp_path: Path) -> None:
             assert time.monotonic() < deadline, f"only {n}/50 runs ingested"
             time.sleep(0.1)
     finally:
-        runs_duckdb_manager.release(runs_dir)
+        RunsDuckDBManager(runs_dir).force_restart()
 
 
 # ── Cascade-delete race (pre-existing bug, made routine by #53 P1) ──────

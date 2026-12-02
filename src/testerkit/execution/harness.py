@@ -34,6 +34,7 @@ from testerkit.execution._state import (
     get_active_part_context,
     get_active_station_config,
     get_active_test_characteristics,
+    get_capture_method,
     get_current_code_identity,
     get_current_context,
     get_current_run_scope,
@@ -295,7 +296,6 @@ class Context:
         *,
         unit: str | None = None,
         level: str | None = None,
-        source_method: str | None = None,
     ) -> None:
         """Record a configuration/stimulus value (an input — role ``input``).
 
@@ -309,9 +309,8 @@ class Context:
             unit: Optional engineering unit for this input (``"V"``, ``"Hz"``).
                 Rides onto the vector's IO entry ``unit`` field → the EAV unit column.
             level: ``"run"`` to record on the run itself; the only non-default value.
-            source_method: How the value was captured (``operator``, ``stand_in``); a value
-                a test writes is ``code``, which needs no argument.
         """
+        source_method = get_capture_method()
         run_only, also_run = self._writes_run_record(level)
         if run_only or also_run:
             run_scope = get_current_run_scope()
@@ -334,7 +333,6 @@ class Context:
         namespace: str | None = None,
         unit: str | None = None,
         level: str | None = None,
-        source_method: str | None = None,
     ) -> None:
         """Record an observation/measurement context (an output — role ``output``).
 
@@ -388,9 +386,8 @@ class Context:
                 writes), and (3) the event payload's ``name``. It
                 does NOT affect vector parameters, limit lookup keys,
                 run-context fields, or any other namespace.
-            source_method: How the value was captured (``operator``, ``stand_in``); a value
-                a test writes is ``code``, which needs no argument.
         """
+        source_method = get_capture_method()
         # Item 16: namespace= prefix sugar. Applies uniformly to the
         # observations dict key, the channel_id (when written to
         # ChannelStore), the file artifact name (when written to

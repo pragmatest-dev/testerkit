@@ -80,7 +80,7 @@ import pytest
 
 @pytest.fixture(autouse=True, scope="session")
 def bench_facts(context):
-    context.configure("operator_badge", "EMP-12345", source_method="operator")
+    context.configure("operator_badge", "EMP-12345")
     context.configure("fixture_serial", "FIX-001")
 
 

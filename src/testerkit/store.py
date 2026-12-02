@@ -916,6 +916,8 @@ def save_station(
     data = station.model_dump(exclude_none=True)
     if station.base:
         data = _sparse_station_data(station, target_file, project_root)
+    elif not target_file.exists() and data.get("name") == station.id:
+        del data["name"]  # the default label is the id, the file name: never written
     _write_model(target_file, data)
 
 
@@ -1374,6 +1376,10 @@ def save_part(
             exclude_none=True, exclude=_PART_COMPUTED
         )
         data = _apply_changes(read_yaml(target_file), data, held)
+    else:
+        for label in ("name", "part_number"):  # defaults to the id, the file name
+            if data.get(label) == part.id:
+                del data[label]
     _write_model(target_file, data)
 
 

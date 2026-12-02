@@ -245,7 +245,7 @@ with harness.step(name="measure"):
 
 Values written inside `run_vector` land on that vector's record. `level="run"` writes the run record and raises `RuntimeError` unless the run is active (the pytest plugin makes it active; so `level="run"` and `context.measure` work under pytest, not in a standalone harness).
 
-Every recorded input and output carries a `source_method`: `code` (the default), `operator`, or `stand_in`. Pass `source_method="operator"` to `configure()` / `observe()` when a person supplied the value. `harness.prompt()` returns the answer and does not record it; pass it to `observe()` yourself.
+Every recorded input and output carries a `source_method`: `code` (the default), `operator`, or `stand_in`. TesterKit sets `operator` and `stand_in` for a prompt's answer; a value your code passes to `configure()` / `observe()` is `code`. `harness.prompt()` returns the answer and does not record it; pass it to `observe()` yourself.
 
 There is no `Context.set(name, value)` method; the verb pair is `configure` / `observe`.
 

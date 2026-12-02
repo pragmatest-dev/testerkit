@@ -18,6 +18,7 @@ import pytest
 from testerkit.config_errors import ConfigError
 from testerkit.pytest_plugin import helpers
 from testerkit.pytest_plugin.helpers import select_station
+from testerkit.ui.shared.services import discover_launchable_stations
 
 pytest_plugins = ["pytester"]
 
@@ -72,6 +73,32 @@ class TestTemplatesAreNotSelectable:
             select_station(self._config(project))
 
         assert "2 station definitions found (bench_a, bench_b)" in str(info.value)
+
+    def test_the_launch_list_leaves_templates_out(self, project: Path) -> None:
+        _station(project, "family", "name: Family\n")
+        _station(project, "bench_a", "name: A\nbase: family\nhostname: elsewhere\n")
+
+        assert [s.id for s in discover_launchable_stations()] == ["bench_a"]
+
+    def test_naming_a_template_with_station_is_refused(self, project: Path) -> None:
+        _station(project, "family", "name: Family\n")
+        _station(project, "bench_a", "name: A\nbase: family\nhostname: elsewhere\n")
+        config = self._config(project)
+        config.getoption = lambda name, default=None: "family" if name == "--station" else default
+
+        with pytest.raises(ConfigError) as info:
+            select_station(config)
+
+        assert "family" in str(info.value)
+        assert "template" in str(info.value)
+
+    def test_naming_a_real_station_with_station_still_selects_it(self, project: Path) -> None:
+        _station(project, "family", "name: Family\n")
+        real = _station(project, "bench_a", "name: A\nbase: family\nhostname: elsewhere\n")
+        config = self._config(project)
+        config.getoption = lambda name, default=None: "bench_a" if name == "--station" else default
+
+        assert select_station(config) == (real, "--station")
 
     def test_a_base_with_a_hostname_stays_selectable(self, project: Path) -> None:
         family = _station(project, "family", "name: Family\nhostname: elsewhere\n")

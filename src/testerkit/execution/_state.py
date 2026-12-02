@@ -48,6 +48,26 @@ _current_vector_var: ContextVar[Any] = ContextVar("current_vector", default=None
 # Pushed by the harness around vector execution; consumed by ``observer.read`` to
 # stamp channel URIs onto the active vector's ``out_*`` columns (item 5).
 _current_context_var: ContextVar[Any] = ContextVar("current_context", default=None)
+# How the values recorded right now were captured (``operator``, ``stand_in``); ``None`` is a value
+# the test's own code wrote (``code``). Set by TesterKit around the values IT records for a person
+# (a prompt's answer); never an argument a test passes (decision 30).
+_capture_method_var: ContextVar[str | None] = ContextVar("capture_method", default=None)
+
+
+def get_capture_method() -> str | None:
+    """How the value being recorded was captured, or ``None`` for one the test's code wrote."""
+    return _capture_method_var.get()
+
+
+@contextmanager
+def captured_as(method: str) -> Iterator[None]:
+    """Mark every input and output recorded inside the block as captured by *method*."""
+    token = _capture_method_var.set(method)
+    try:
+        yield
+    finally:
+        _capture_method_var.reset(token)
+
 
 # Active RunScope — session singleton, set once per test by the runner.
 _current_run_scope_var: ContextVar[RunScope | None] = ContextVar("_current_run_scope", default=None)

@@ -50,12 +50,15 @@ from testerkit.store import (
     get_station as store_get_station,
 )
 from testerkit.store import (
+    get_station_paths,
+    kind_yaml_files,
     list_catalog_entries,
     list_parts,
     list_sequences,
     load_instrument_files,
     load_project_config,
     normalize_and_check_instrument_types,
+    station_templates,
 )
 from testerkit.store import (
     list_fixtures as store_list_fixtures,
@@ -313,6 +316,14 @@ def save_part(part_id: str, part_data: dict) -> None:
 def discover_stations():
     """Discover station configurations from YAML files."""
     return store_list_stations()
+
+
+def discover_launchable_stations():
+    """The stations a run can name: every station file except a template (Y167)."""
+    stations = store_list_stations()  # a station file that does not load raises here
+    files = [path for kind_dir in get_station_paths() for path in kind_yaml_files(kind_dir)]
+    templates = {path.stem for path in station_templates(files)}
+    return [station for station in stations if station.id not in templates]
 
 
 class StationRow(BaseModel):

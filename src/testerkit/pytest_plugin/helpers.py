@@ -250,6 +250,16 @@ def _choose_station(config) -> tuple[Path, str] | None:
         path = resolve_id_or_path(config, station_value, "stations")
         if path is None:
             raise _no_such_station("--station", station_value, config)
+        files = _station_files(config)
+        if path.resolve() in {t.resolve() for t in station_templates(files)}:
+            raise ConfigError(
+                field="--station",
+                problem=(
+                    f"--station {station_value!r} is a station template: it has no hostname or "
+                    "resources of its own, other stations build on it"
+                ),
+                fix=f"name a station built on it (a file with `base: {path.stem}`)",
+            )
         return path, "--station"
     hostname_hit = _hostname_match_station(config)
     if hostname_hit is not None:

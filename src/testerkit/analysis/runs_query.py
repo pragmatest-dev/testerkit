@@ -11,7 +11,6 @@ same Flight client, different storage shape.
 
 from __future__ import annotations
 
-import re
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -141,9 +140,6 @@ class RunRow(BaseModel):
     env_fingerprint: str | None = None
 
 
-_VERSION_REFUSAL = re.compile(r"^\[runs\] schema version (?:'([^']*)'|None)")
-
-
 class RefusedRunFiles(BaseModel):
     """Run files the index refused: written by an older TesterKit, or unreadable."""
 
@@ -229,6 +225,7 @@ class RunsQuery:
         station: str | list[str] | None = None,
         lot: str | list[str] | None = None,
         outcome: str | list[str] | None = None,
+        serial: str | list[str] | None = None,
         since: str | None = None,
         until: str | None = None,
     ) -> list[RunRow]:
@@ -242,9 +239,9 @@ class RunsQuery:
             include_incomplete: Default ``False`` — only finalized
                 runs (``ended_at IS NOT NULL``). UI list pages that
                 surface in-flight runs pass ``True``.
-            phase / part / station / lot / outcome: Multi-value
-                filters. ``str`` collapses to ``=``, ``list`` to
-                ``IN (…)``. ``None`` / empty contributes nothing.
+            phase / part / station / lot / outcome / serial: Multi-value
+                filters (``serial`` is the UUT serial number). ``str``
+                collapses to ``=``, ``list`` to ``IN (…)``. ``None`` / empty contributes nothing.
                 ``part`` filters by ``uut_part_number`` (operator-
                 facing); ``station`` by ``station_hostname``; ``lot``
                 by ``uut_lot_number``.
@@ -263,6 +260,7 @@ class RunsQuery:
                     "station_hostname": station,
                     "uut_lot_number": lot,
                     "outcome": outcome,
+                    "uut_serial_number": serial,
                 }
             )
         )
@@ -485,18 +483,19 @@ class RunsQuery:
         A file refused for its data-format stamp (older, or unstamped) counts as
         ``older_format``; any other refusal (a damaged file) as ``unreadable``.
         """
-        rows = self._query_dicts("SELECT error FROM _ingested WHERE status = 'quarantined'")
+        rows = self._query_dicts(
+            "SELECT reason, refused_version FROM _ingested WHERE status = 'quarantined'"
+        )
         versions: set[str] = set()
         older = 0
         unreadable = 0
         for row in rows:
-            match = _VERSION_REFUSAL.match(row["error"] or "")
-            if match is None:
+            if row["reason"] != "older_format":
                 unreadable += 1
                 continue
             older += 1
-            if match.group(1):
-                versions.add(match.group(1))
+            if row["refused_version"]:
+                versions.add(row["refused_version"])
         return RefusedRunFiles(
             older_format=older, older_versions=sorted(versions), unreadable=unreadable
         )
