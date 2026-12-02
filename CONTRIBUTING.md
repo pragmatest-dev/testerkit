@@ -500,7 +500,7 @@ pytest
 
 # Run the suite the way the commit hook does: 4 pytest-xdist workers
 # sharing the one project data folder
-pytest -q --benchmark-disable -n 4 --dist loadgroup
+pytest -q --benchmark-disable -n 2 --dist loadgroup
 
 # Run with coverage
 pytest --cov=testerkit
