@@ -104,7 +104,7 @@ def _observation_events(log: _FakeEventLog) -> list[Observation]:
 def test_pin_on_event_and_vector_with_connection(
     _ctx_with_logger: Context, _event_log: _FakeEventLog
 ) -> None:
-    conn = FixtureConnection(name="vout_measure", instrument="dmm", uut_pin="VOUT")
+    conn = FixtureConnection(name="vout_measure", instrument_role="dmm", uut_pin="VOUT")
     vec = TestVector(index=0)
     t_vec = push_current_vector(vec)
     t_conn = push_active_connection(conn)
@@ -121,7 +121,7 @@ def test_pin_on_event_and_vector_with_connection(
 
 
 def test_multiple_pins_all_stamped(_ctx_with_logger: Context, _event_log: _FakeEventLog) -> None:
-    conn = FixtureConnection(name="vin_sense", instrument="dmm", uut_pin="VIN")
+    conn = FixtureConnection(name="vin_sense", instrument_role="dmm", uut_pin="VIN")
     vec = TestVector(index=0)
     t_vec = push_current_vector(vec)
     t_conn = push_active_connection(conn)

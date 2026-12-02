@@ -1,18 +1,16 @@
 name: Buck 3.3 V Bench Fixture
 description: Direct-wire bench fixture — PSU on VIN, DMM on VOUT.
-part_id: buck_3v3
+parts: [buck_3v3]
 connections:
   vin_source:
-    name: vin_source
     uut_pin: TP_VIN
     net: VIN_5V
-    instrument: psu
+    instrument_role: psu
     instrument_channel: CH1
     instrument_terminal: hi
   vout_measure:
-    name: vout_measure
     uut_pin: TP_VOUT
     net: VOUT_3V3
-    instrument: dmm
+    instrument_role: dmm
     instrument_channel: '1'
     instrument_terminal: hi

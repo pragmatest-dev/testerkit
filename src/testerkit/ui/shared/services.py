@@ -1090,14 +1090,15 @@ def fixtures_with_provenance(
     for fixture_id, fixture in configured.items():
         stats = usage.get(fixture_id, {})
         runs = stats.get("runs", 0)
-        part_id = fixture.part_id or fixture.part_family or ""
-        part_label = (parts.get(part_id) or {}).get("name") or part_id
+        part_label = ", ".join(
+            (parts.get(part_id) or {}).get("name") or part_id for part_id in fixture.parts or []
+        )
         rows.append(
             FixtureRow(
                 id=fixture_id,
                 name=fixture.name or "",
                 part=part_label,
-                revision=fixture.part_revision or "",
+                revision=fixture.revision or "",
                 connections=len(fixture.connections or {}),
                 runs=runs,
                 passed=stats.get("passed", 0),
@@ -1132,26 +1133,25 @@ def load_fixture_config(fixture_id: str):
 def create_fixture(
     fixture_id: str,
     name: str,
-    part_id: str = "",
-    part_revision: str = "",
+    parts: list[str] | None = None,
     description: str = "",
 ):
     """Create a new fixture configuration file."""
-    return store_create_fixture(fixture_id, name, part_id, part_revision, description)
+    return store_create_fixture(fixture_id, name, parts, description)
 
 
 def save_fixture(fixture_id: str, fixture_data: dict, connections_data: dict) -> None:
     """Save a fixture (``fixture_id`` = the file name).
 
     The form fields and connections overlay the file's loaded model, so every
-    field the form does not show (``stations``, ``uut_resource``, ``sites``…) is kept.
+    field the form does not show (``stations``, ``uut_resource_name``, ``sites``…) is kept.
     """
     existing = store_get_fixture(fixture_id)
     held = existing.model_dump(exclude_none=True) if existing else {}
     form = dict(fixture_data)
-    if existing and existing.part_family and form.get("part_id") == existing.part_family:
-        form.pop("part_id")
-    fixture_dict = {key: value for key, value in {**held, **form}.items() if value != ""}
+    fixture_dict = {
+        key: value for key, value in {**held, **form}.items() if value != "" and value != []
+    }
     fixture_dict["id"] = fixture_id
     if connections_data or "sites" not in held:
         fixture_dict["connections"] = connections_data
@@ -1169,10 +1169,10 @@ def get_instrument_channels_from_library(instrument_type: str) -> list[str]:
     return ["1"]
 
 
-def get_fixtures_for_part(part_family: str):
-    """Get all fixtures for a part family."""
+def get_fixtures_for_part(part_id: str):
+    """Get all fixtures that list *part_id* in ``parts:``."""
     all_fixtures = discover_fixtures()
-    return [f for f in all_fixtures if (f.part_family or "") == part_family]
+    return [f for f in all_fixtures if part_id in (f.parts or [])]
 
 
 def get_compatible_stations_for_fixture(fixture_id: str):
@@ -1181,7 +1181,9 @@ def get_compatible_stations_for_fixture(fixture_id: str):
     if not fixture:
         return []
 
-    required_instruments = {c.instrument for c in fixture.connections.values() if c.instrument}
+    required_instruments = {
+        c.instrument_role for c in fixture.connections.values() if c.instrument_role
+    }
 
     compatible = []
     for station in discover_stations():

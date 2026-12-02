@@ -40,8 +40,7 @@ def fixture_edit_page(fixture_id: str):
             "id": "",
             "name": "",
             "description": "",
-            "part_id": "",
-            "part_revision": "",
+            "parts": [],
         }
         connections_data = {}
     elif config:
@@ -50,8 +49,7 @@ def fixture_edit_page(fixture_id: str):
             "id": config.id or fixture_id,
             "name": config.name or "",
             "description": config.description or "",
-            "part_id": config.part_id or config.part_family or "",
-            "part_revision": config.part_revision or "",
+            "parts": list(config.parts or []),
         }
         connections_data = (
             {k: v.model_dump() for k, v in config.connections.items()} if config.connections else {}
@@ -65,9 +63,8 @@ def fixture_edit_page(fixture_id: str):
 
     # Get available parts and stations for dropdowns
     part_options = {p["id"]: p.get("name", p["id"]) for p in parts}
-    current_part = fixture_data["part_id"]
-    if current_part and current_part not in part_options:
-        part_options[current_part] = current_part
+    for current_part in fixture_data["parts"]:
+        part_options.setdefault(current_part, current_part)
 
     # Collect all instrument names across all stations
     all_instruments = set()
@@ -77,7 +74,7 @@ def fixture_edit_page(fixture_id: str):
     default_instruments = ["dmm", "psu", "eload", "scope"]
     instrument_options = sorted(all_instruments) if all_instruments else default_instruments
     for connection in connections_data.values():
-        used = connection.get("instrument")
+        used = connection.get("instrument_role")
         if used and used not in instrument_options:
             instrument_options.append(used)
 
@@ -120,23 +117,16 @@ def fixture_edit_page(fixture_id: str):
 
                 with ui.row().classes("gap-4 w-full"):
                     with ui.column().classes("gap-1 flex-1"):
-                        ui.label("Part").classes("text-sm font-medium text-slate-700")
+                        ui.label("Parts").classes("text-sm font-medium text-slate-700")
                         ui.select(
                             options=part_options,
-                            value=form_data["fixture"]["part_id"] or None,
+                            value=form_data["fixture"]["parts"],
+                            multiple=True,
                             on_change=lambda e: (
-                                form_data["fixture"].update({"part_id": e.value or ""}),
+                                form_data["fixture"].update({"parts": list(e.value)}),
                                 saver.trigger() if saver else None,
                             ),
-                        ).props("outlined dense").classes("w-full")
-                    labeled_input(
-                        "Revision (optional)",
-                        form_data["fixture"]["part_revision"],
-                        on_change=lambda e: (
-                            form_data["fixture"].update({"part_revision": e.value}),
-                            saver.trigger() if saver else None,
-                        ),
-                    )
+                        ).props("outlined dense use-chips").classes("w-full")
 
                 labeled_textarea(
                     "Description",
@@ -273,9 +263,9 @@ def _render_connection_row(
                     ui.label("Instrument").classes("text-xs text-slate-500")
                     ui.select(
                         options=instrument_options,
-                        value=connection_data.get("instrument") or None,
+                        value=connection_data.get("instrument_role") or None,
                         on_change=lambda e, cd=connection_data: (
-                            cd.update({"instrument": e.value}),
+                            cd.update({"instrument_role": e.value}),
                             saver.trigger() if saver else None,
                         ),
                     ).props("outlined dense").classes("w-full")
@@ -325,7 +315,7 @@ def _show_add_connection_dialog(instrument_options: list, on_add: Callable):
         "name": "",
         "uut_pin": "",
         "net": "",
-        "instrument": instrument_options[0] if instrument_options else "",
+        "instrument_role": instrument_options[0] if instrument_options else "",
         "instrument_channel": "",
     }
 
@@ -359,8 +349,8 @@ def _show_add_connection_dialog(instrument_options: list, on_add: Callable):
                 ui.label("Instrument").classes("text-sm font-medium text-slate-700")
                 ui.select(
                     options=instrument_options,
-                    value=connection_form["instrument"],
-                    on_change=lambda e: connection_form.update({"instrument": e.value}),
+                    value=connection_form["instrument_role"],
+                    on_change=lambda e: connection_form.update({"instrument_role": e.value}),
                 ).props("outlined dense").classes("w-full")
 
             with ui.column().classes("gap-1"):
@@ -379,7 +369,7 @@ def _show_add_connection_dialog(instrument_options: list, on_add: Callable):
                     return
                 name = connection_form.pop("name")
                 # Only include non-empty values
-                data = {"name": name, **{k: v for k, v in connection_form.items() if v}}
+                data = {k: v for k, v in connection_form.items() if v}
                 on_add(name, data)
                 dialog.close()
 

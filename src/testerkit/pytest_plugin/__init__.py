@@ -466,16 +466,12 @@ def fixture_config(request) -> FixtureDefinition | None:
         if site_index < len(fc.sites):
             site = fc.sites[site_index]
             # Return a flat fixture config with just this site's connections
-            fc = FixtureDefinition(
-                id=fc.id,
-                name=fc.name,
-                description=fc.description,
-                part_id=fc.part_id,
-                part_family=fc.part_family,
-                part_revision=fc.part_revision,
-                connections=site.connections,
-                uut_resource=site.uut_resource,
-                stations=fc.stations,
+            fc = fc.model_copy(
+                update={
+                    "connections": site.connections,
+                    "sites": [],
+                    "uut_resource_name": site.uut_resource_name,
+                }
             )
 
     return fc
@@ -622,7 +618,7 @@ def uut(
     """Instantiate and yield the UUT communication driver.
 
     Resolves the driver class from ``PartDefinition.driver`` (the ``part`` fixture)
-    and connects using ``FixtureDefinition.uut_resource``. Follows the same pattern
+    and connects using ``FixtureDefinition.uut_resource_name``.Follows the same pattern
     as instrument fixtures — session-scoped, auto-disconnected at teardown.
 
     Usage in tests:
@@ -649,7 +645,7 @@ def uut(
         return
 
     # Resolve connection resource from fixture config
-    uut_resource = fixture_config.uut_resource if fixture_config else None
+    uut_resource_name = fixture_config.uut_resource_name if fixture_config else None
 
     if mock_instruments:
         from testerkit.instruments.mocks import Mock
@@ -658,8 +654,8 @@ def uut(
         yield inst
         return
 
-    if uut_resource:
-        inst = driver_class(uut_resource)
+    if uut_resource_name:
+        inst = driver_class(uut_resource_name)
     else:
         inst = driver_class()
 

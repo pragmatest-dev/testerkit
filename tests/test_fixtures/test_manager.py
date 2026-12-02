@@ -55,18 +55,18 @@ class TestFixtureManager:
         """Fixture providing a test fixture configuration."""
         return FixtureDefinition(
             id="test_fixture",
-            part_family="test_part",
+            parts=["test_part"],
             connections={
                 "vout_measure": FixtureConnection(
                     name="vout_measure",
-                    instrument="dmm_main",
+                    instrument_role="dmm_main",
                     instrument_channel="1",
                     uut_pin="VOUT",
                     net="VOUT_3V3",
                 ),
                 "vin_supply": FixtureConnection(
                     name="vin_supply",
-                    instrument="psu_main",
+                    instrument_role="psu_main",
                     instrument_channel="CH1",
                     uut_pin="VIN",
                     net="VIN_5V",
@@ -89,7 +89,7 @@ class TestFixtureManager:
         manager = FixtureManager(fx_config, inst_map)
         conn = manager.get_connection("vout_measure")
         assert conn.name == "vout_measure"
-        assert conn.instrument == "dmm_main"
+        assert conn.instrument_role == "dmm_main"
 
     def test_get_connection_not_found(self, fx_config, inst_map):
         manager = FixtureManager(fx_config, inst_map)
@@ -145,16 +145,16 @@ class TestPinAccessor:
         """Fixture providing a PinAccessor with mock instruments."""
         fc = FixtureDefinition(
             id="test_fixture",
-            part_family="test_part",
+            parts=["test_part"],
             connections={
                 "vout_measure": FixtureConnection(
                     name="vout_measure",
-                    instrument="dmm_main",
+                    instrument_role="dmm_main",
                     uut_pin="VOUT",
                 ),
                 "vin_supply": FixtureConnection(
                     name="vin_supply",
-                    instrument="psu_main",
+                    instrument_role="psu_main",
                     uut_pin="VIN",
                 ),
             },

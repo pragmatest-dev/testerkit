@@ -355,7 +355,7 @@ def _channel_selectors(
                 stubs.append(
                     FixtureConnection(
                         name=f"{inst_name}_ch{ch_str}",
-                        instrument=inst_name,
+                        instrument_role=inst_name,
                         instrument_channel=ch_str,
                     )
                 )
@@ -365,7 +365,9 @@ def _channel_selectors(
     for inst_name, channels in instrument_channels.items():
         if channels == "all":
             inst_matches = [
-                conn for conn in fixture_cfg.connections.values() if conn.instrument == inst_name
+                conn
+                for conn in fixture_cfg.connections.values()
+                if conn.instrument_role == inst_name
             ]
         else:
             inst_matches = []
@@ -375,7 +377,7 @@ def _channel_selectors(
                     (
                         conn
                         for conn in fixture_cfg.connections.values()
-                        if conn.instrument == inst_name and conn.instrument_channel == ch_str
+                        if conn.instrument_role == inst_name and conn.instrument_channel == ch_str
                     ),
                     None,
                 )
@@ -389,7 +391,7 @@ def _channel_selectors(
 
     if char_pins is not None:
         invalid = [
-            f"{conn.instrument}/{conn.instrument_channel}"
+            f"{conn.instrument_role}/{conn.instrument_channel}"
             for conn in matched
             if conn.uut_pin not in char_pins
         ]

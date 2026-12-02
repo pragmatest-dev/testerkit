@@ -793,20 +793,37 @@ def merge_definition(
     return merged
 
 
+def _kind_folder(path: Path, folder_name: str) -> Path:
+    """The kind folder (``stations``, ``fixtures``) holding *path*, wherever it is."""
+    return next((folder for folder in path.parents if folder.name == folder_name), path.parent)
+
+
 def _read_station_data(path: Path, *, chain: list[str]) -> dict[str, Any]:
     """The station file's data with its ``base:`` chain merged; *chain* collects the ids."""
-    stations_dir = next(
-        (folder for folder in path.parents if folder.name == "stations"), path.parent
+    return _read_based_data(
+        path, folder_name="stations", label="Station", keyed_maps=_STATION_KEYED_MAPS, chain=chain
     )
 
+
+def _read_based_data(
+    path: Path,
+    *,
+    folder_name: str,
+    label: str,
+    keyed_maps: tuple[str, ...],
+    chain: list[str],
+) -> dict[str, Any]:
+    """A definition file's data with its ``base:`` chain merged; *chain* collects the ids."""
+    kind_dir = _kind_folder(path, folder_name)
+
     def find_base(base_ref: str, _current: Path) -> Path | None:
-        return find_definition_file(stations_dir, base_ref)
+        return find_definition_file(kind_dir, base_ref)
 
     return _load_with_inheritance(
         path,
-        label="Station",
+        label=label,
         find_base=find_base,
-        merge=lambda base, variant: merge_definition(base, variant, _STATION_KEYED_MAPS),
+        merge=lambda base, variant: merge_definition(base, variant, keyed_maps),
         seen=chain,
     )
 
@@ -820,10 +837,12 @@ def load_station(path: Path) -> StationDefinition:
     try:
         return _validate_with_filename_id(StationDefinition, data, path)
     except ConfigError as exc:
-        raise _blame_station_file(path, exc) from exc
+        raise _blame_base_file(path, exc, "stations", _STATION_KEYED_MAPS) from exc
 
 
-def _blame_station_file(path: Path, exc: ConfigError) -> ConfigError:
+def _blame_base_file(
+    path: Path, exc: ConfigError, folder_name: str, keyed_maps: tuple[str, ...]
+) -> ConfigError:
     """Re-point *exc* from the variant *path* to the nearest file in its chain that holds the field.
 
     The merged data is validated, so a mistake inherited from a base file surfaces against
@@ -831,11 +850,9 @@ def _blame_station_file(path: Path, exc: ConfigError) -> ConfigError:
     """
     if exc.file != path or not exc.field:
         return exc
-    stations_dir = next(
-        (folder for folder in path.parents if folder.name == "stations"), path.parent
-    )
+    kind_dir = _kind_folder(path, folder_name)
     key, _, rest = exc.field.partition(".")
-    entry = rest.partition(".")[0] if key in _STATION_KEYED_MAPS else None
+    entry = rest.partition(".")[0] if key in keyed_maps else None
     current = path
     while True:
         data = read_yaml(current)
@@ -846,7 +863,7 @@ def _blame_station_file(path: Path, exc: ConfigError) -> ConfigError:
         base_ref = data.get("base")
         if holds or not base_ref:
             break
-        base_path = find_definition_file(stations_dir, base_ref)
+        base_path = find_definition_file(kind_dir, base_ref)
         if base_path is None:
             break
         current = base_path
@@ -1056,13 +1073,25 @@ def save_sequence(
 # =============================================================================
 
 
-def load_fixture(path: Path) -> FixtureDefinition:
-    """Load and validate a fixture YAML file.
+_FIXTURE_KEYED_MAPS = ("connections",)
 
-    The YAML's ``id`` field is filled from the filename stem if absent,
-    and asserted equal to the stem otherwise.
+
+def _read_fixture_data(path: Path, *, chain: list[str]) -> dict[str, Any]:
+    return _read_based_data(
+        path, folder_name="fixtures", label="Fixture", keyed_maps=_FIXTURE_KEYED_MAPS, chain=chain
+    )
+
+
+def load_fixture(path: Path) -> FixtureDefinition:
+    """Load and validate a fixture YAML file, resolving ``base:`` (Y78).
+
+    The file name stem is the id; an ``id:`` key is an error.
     """
-    return _validate_with_filename_id(FixtureDefinition, read_yaml(path), path)
+    data = _read_fixture_data(path, chain=[])
+    try:
+        return _validate_with_filename_id(FixtureDefinition, data, path)
+    except ConfigError as exc:
+        raise _blame_base_file(path, exc, "fixtures", _FIXTURE_KEYED_MAPS) from exc
 
 
 def get_fixture(
@@ -1097,8 +1126,7 @@ def save_fixture(
 def create_fixture(
     fixture_id: str,
     name: str,
-    part_id: str = "",
-    part_revision: str = "",
+    parts: list[str] | None = None,
     description: str = "",
     *,
     project_root: Path | None = None,
@@ -1118,8 +1146,7 @@ def create_fixture(
     fixture = FixtureDefinition(
         id=fixture_id,
         name=name,
-        part_id=part_id or None,
-        part_revision=part_revision or None,
+        parts=parts or None,
         description=description or None,
     )
     _write_model(fixture_file, fixture.model_dump(exclude_none=True))

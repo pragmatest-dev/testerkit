@@ -4,21 +4,19 @@ description: >-
   and dmm but land on different instrument channels. 2 sites makes
   this fixture is_multi_site, which is what fans a bare `pytest` into
   the parallel-site orchestrator (see README).
-part_id: dual_rail_uut
+parts: [dual_rail_uut]
 stations: [bench_dual]
 sites:
   - name: left
     connections:
       vout:
-        name: vout
-        instrument: dmm
+        instrument_role: dmm
         instrument_channel: "1"
         instrument_terminal: hi
         uut_pin: TP_VOUT
         net: VOUT_3V3
       vin:
-        name: vin
-        instrument: psu
+        instrument_role: psu
         instrument_channel: "1"
         instrument_terminal: hi
         uut_pin: TP_VIN
@@ -26,15 +24,13 @@ sites:
   - name: right
     connections:
       vout:
-        name: vout
-        instrument: dmm
+        instrument_role: dmm
         instrument_channel: "2"
         instrument_terminal: hi
         uut_pin: TP_VOUT
         net: VOUT_3V3
       vin:
-        name: vin
-        instrument: psu
+        instrument_role: psu
         instrument_channel: "2"
         instrument_terminal: hi
         uut_pin: TP_VIN

@@ -519,7 +519,7 @@ Switch routing for a fixture point.
 
 | Field | Type | Default |
 |---|---|---|
-| `switch` | `str` | *required* |
+| `switch_role` | `str` | *required* |
 | `channels` | `list[str]` | *required* |
 | `settling_ms` | `float` | `0` |
 
@@ -529,8 +529,8 @@ A named connection on a test fixture.
 
 | Field | Type | Default |
 |---|---|---|
-| `name` | `str` | *required* |
-| `instrument` | `str` | *required* |
+| `name` | `str` | `''` |
+| `instrument_role` | `str` | *required* |
 | `instrument_channel` | `str \| None` | `None` |
 | `instrument_terminal` | `str \| None` | `None` |
 | `description` | `str \| None` | `None` |
@@ -547,7 +547,7 @@ A UUT site within a multi-UUT fixture.
 |---|---|---|
 | `name` | `str \| None` | `None` |
 | `connections` | `dict[str, FixtureConnection]` | `{}` |
-| `uut_resource` | `str \| None` | `None` |
+| `uut_resource_name` | `str \| None` | `None` |
 | `description` | `str \| None` | `None` |
 
 #### `FixtureDefinition` {#model-fixturedefinition}
@@ -558,11 +558,14 @@ Test fixture definition (UUT interface).
 |---|---|---|
 | `id` | `str` | *required* |
 | `name` | `str \| None` | `None` |
-| `part_id` | `str \| None` | `None` |
-| `part_family` | `str \| None` | `None` |
-| `part_revision` | `str \| None` | `None` |
+| `base` | `str \| None` | `None` |
+| `parts` | `list[str] \| None` | `None` |
 | `stations` | `list[str] \| None` | `None` |
-| `uut_resource` | `str \| None` | `None` |
+| `serialized` | `bool` | `False` |
+| `manufacturer` | `str \| None` | `None` |
+| `model` | `str \| None` | `None` |
+| `revision` | `str \| None` | `None` |
+| `uut_resource_name` | `str \| None` | `None` |
 | `connections` | `dict[str, FixtureConnection]` | `{}` |
 | `sites` | `list[FixtureSite]` | `[]` |
 | `description` | `str \| None` | `None` |
@@ -1351,11 +1354,14 @@ Request body for saving an entity via the unified save endpoint.
 |---|---|---|
 | `id` | `str` | *required* |
 | `name` | `str \| None` | `None` |
-| `part_id` | `str \| None` | `None` |
-| `part_family` | `str \| None` | `None` |
-| `part_revision` | `str \| None` | `None` |
+| `base` | `str \| None` | `None` |
+| `parts` | `list[str] \| None` | `None` |
 | `stations` | `list[str] \| None` | `None` |
-| `uut_resource` | `str \| None` | `None` |
+| `serialized` | `bool` | `False` |
+| `manufacturer` | `str \| None` | `None` |
+| `model` | `str \| None` | `None` |
+| `revision` | `str \| None` | `None` |
+| `uut_resource_name` | `str \| None` | `None` |
 | `connections` | `dict[str, FixtureConnection]` | `{}` |
 | `sites` | `list[FixtureSite]` | `[]` |
 | `description` | `str \| None` | `None` |
@@ -1434,8 +1440,8 @@ One fixture in ``GET /fixtures``.
 |---|---|---|
 | `id` | `str` | *required* |
 | `name` | `str` | *required* |
-| `part_id` | `str \| None` | `None` |
-| `point_count` | `int` | *required* |
+| `parts` | `list[str] \| None` | `None` |
+| `connection_count` | `int` | *required* |
 
 #### `FixturesListResponse` {#model-fixtureslistresponse}
 
@@ -2125,16 +2131,16 @@ erDiagram
     FixtureDefinition {
         id string PK
         name string
-        part_id string FK
-        part_family string
-        part_revision string
+        parts list FK
+        stations list FK
+        serialized bool
     }
 
     FixtureConnection {
         name string PK
         uut_pin string FK
         net string
-        instrument string FK
+        instrument_role string FK
         instrument_channel string
         instrument_terminal string
     }

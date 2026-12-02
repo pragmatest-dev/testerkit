@@ -339,19 +339,18 @@ class DesignerState:
     def to_fixture_yaml(self) -> dict:
         """Serialize to FixtureDefinition YAML format."""
         # No ``id`` key: the file name is the id (N-2); ``save_fixture`` supplies it.
-        fixture = {
+        fixture: dict[str, Any] = {
             "name": self.fixture_name
             or self.fixture_id.replace("_", " ").replace("-", " ").title(),
         }
         if self.part_id:
-            fixture["part_id"] = self.part_id
+            fixture["parts"] = [self.part_id]
 
         connections = {}
         for connection_name, conn in self.connections.items():
             entry: dict[str, Any] = {
-                "name": connection_name,  # Required by FixtureConnection model
                 "uut_pin": conn["uut_pin"],
-                "instrument": conn["instrument"],
+                "instrument_role": conn["instrument"],
             }
             if conn.get("channel"):
                 entry["instrument_channel"] = conn["channel"]
@@ -436,7 +435,7 @@ class DesignerState:
             if hasattr(fc, "uut_pin"):
                 self.connections[connection_name] = {
                     "uut_pin": fc.uut_pin or "",
-                    "instrument": fc.instrument or "",
+                    "instrument": fc.instrument_role,
                     "channel": fc.instrument_channel or "1",
                     "terminal": fc.instrument_terminal,
                     "net": fc.net or "",
@@ -447,7 +446,7 @@ class DesignerState:
             else:
                 self.connections[connection_name] = {
                     "uut_pin": fc.get("uut_pin", ""),
-                    "instrument": fc.get("instrument", ""),
+                    "instrument": fc.get("instrument_role", ""),
                     "channel": fc.get("instrument_channel", "1"),
                     "terminal": fc.get("instrument_terminal"),
                     "net": fc.get("net", ""),

@@ -73,7 +73,7 @@ def list_fixtures_response(project_root: Path | None = None) -> FixturesListResp
     return FixturesListResponse(
         fixtures=[
             FixtureSummary(
-                id=f.id, name=f.name or f.id, part_id=f.part_id, point_count=len(f.connections)
+                id=f.id, name=f.name or f.id, parts=f.parts, connection_count=len(f.connections)
             )
             for f in scan.items
         ],

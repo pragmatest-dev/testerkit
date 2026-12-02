@@ -49,8 +49,7 @@ def _write_multi_site_fixture_with_connections(path: Path, channels: list[str]) 
             {
                 "connections": {
                     "sense": {
-                        "name": "sense",
-                        "instrument": "dmm",
+                        "instrument_role": "dmm",
                         "instrument_channel": ch,
                     }
                 }

@@ -241,10 +241,10 @@ class FixtureManager:
         connection = get_active_connection()
         if connection is None:
             return None
-        if connection.instrument != instrument:
+        if connection.instrument_role != instrument:
             raise RuntimeError(
                 f"Active fixture connection {connection.name!r} routes to instrument "
-                f"{connection.instrument!r}, not {instrument!r}. Check the test's "
+                f"{connection.instrument_role!r}, not {instrument!r}. Check the test's "
                 f"testerkit_connections marker declares the correct instrument for this driver."
             )
         if connection.route is not None and self._route_manager is not None:
@@ -255,11 +255,12 @@ class FixtureManager:
         self, connection_name: str, connection: FixtureConnection
     ) -> Instrument:
         """Resolve a fixture connection to its instrument, wrapping if routed."""
-        if connection.instrument not in self.instruments:
+        if connection.instrument_role not in self.instruments:
             raise KeyError(
-                f"Instrument '{connection.instrument}' for connection '{connection_name}' not found"
+                f"Instrument '{connection.instrument_role}' for connection "
+                f"'{connection_name}' not found"
             )
-        inst = self.instruments[connection.instrument]
+        inst = self.instruments[connection.instrument_role]
         return self._maybe_wrap_routed(inst, connection_name, connection)
 
     def _maybe_wrap_routed(

@@ -174,17 +174,16 @@ class TestFixtureConfig:
     def test_fixture_config(self):
         config = FixtureDefinition(
             id="part_a_fixture",
-            part_family="part_a",
+            parts=["part_a"],
             connections={
-                "vcc": FixtureConnection(name="VCC", instrument="psu", instrument_channel="CH1"),
-                "gnd": FixtureConnection(
-                    name="GND", instrument="psu", instrument_channel="CH1_GND"
-                ),
+                "vcc": FixtureConnection(instrument_role="psu", instrument_channel="CH1"),
+                "gnd": FixtureConnection(instrument_role="psu", instrument_channel="CH1_GND"),
             },
         )
         assert config.id == "part_a_fixture"
         assert "vcc" in config.connections
-        assert config.connections["vcc"].instrument == "psu"
+        assert config.connections["vcc"].instrument_role == "psu"
+        assert config.connections["vcc"].name == "vcc"
 
 
 class TestRetryConfig:

@@ -70,13 +70,12 @@ def test_fixture_connection_measurement_reads_back_instrument_role(
         textwrap.dedent(
             """
             name: Mini Fixture
-            part_id: mini
+            parts: [mini]
             connections:
               vout_measure:
-                name: vout_measure
                 uut_pin: TP_VOUT
                 net: VOUT_3V3
-                instrument: dmm
+                instrument_role: dmm
                 instrument_channel: '2'
                 instrument_terminal: hi
             """

@@ -1059,11 +1059,11 @@ def _match(
         if "error" in fixture_result:
             return fixture_result
 
-        points = fixture_result.get("points", {})
-        required_instruments = set()
-        for point in points.values():
-            if point.get("instrument"):
-                required_instruments.add(point["instrument"])
+        required_instruments = {
+            connection["instrument_role"]
+            for connection in fixture_result.get("connections", {}).values()
+            if connection.get("instrument_role")
+        }
 
         compatible = []
 

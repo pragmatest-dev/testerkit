@@ -79,7 +79,7 @@ class RouteManager:
             if connection.route is not None:
                 if connection.uut_pin:
                     self._pin_to_connection[connection.uut_pin] = connection_name
-                key = (connection.instrument, connection.instrument_channel)
+                key = (connection.instrument_role, connection.instrument_channel)
                 self._instrument_channel_map.setdefault(key, []).append(connection_name)
 
     @property
@@ -116,11 +116,11 @@ class RouteManager:
         self._check_conflicts(connection_name, connection, route)
 
         # Resolve switch instrument
-        switch = self._get_switch(route.switch)
+        switch = self._get_switch(route.switch_role)
 
         # Acquire locks: instrument → switch (consistent ordering)
-        self._acquire_lock_if_needed(connection.instrument, connection_name)
-        self._acquire_lock_if_needed(route.switch, connection_name)
+        self._acquire_lock_if_needed(connection.instrument_role, connection_name)
+        self._acquire_lock_if_needed(route.switch_role, connection_name)
 
         # Close channels
         switch.close_channels(route.channels)
@@ -132,7 +132,7 @@ class RouteManager:
         # Record active state
         self._active_routes[connection_name] = route
         for ch in route.channels:
-            self._channel_owners[(route.switch, ch)] = connection_name
+            self._channel_owners[(route.switch_role, ch)] = connection_name
 
         # Emit event
         self._emit_route_closed(connection_name, route)
@@ -140,7 +140,7 @@ class RouteManager:
         logger.debug(
             "Route activated: %s → %s channels %s",
             connection_name,
-            route.switch,
+            route.switch_role,
             route.channels,
         )
 
@@ -157,12 +157,12 @@ class RouteManager:
             return
 
         # Open channels
-        switch = self._get_switch(route.switch)
+        switch = self._get_switch(route.switch_role)
         switch.open_channels(route.channels)
 
         # Release channel ownership
         for ch in route.channels:
-            self._channel_owners.pop((route.switch, ch), None)
+            self._channel_owners.pop((route.switch_role, ch), None)
 
         # Emit event
         self._emit_route_opened(connection_name, route)
@@ -170,7 +170,7 @@ class RouteManager:
         logger.debug(
             "Route deactivated: %s → %s channels %s",
             connection_name,
-            route.switch,
+            route.switch_role,
             route.channels,
         )
 
@@ -232,20 +232,20 @@ class RouteManager:
         """Check for conflicts with currently active routes."""
         # Channel overlap: another connection using the same switch channels
         for ch in route.channels:
-            owner = self._channel_owners.get((route.switch, ch))
+            owner = self._channel_owners.get((route.switch_role, ch))
             if owner is not None and owner != connection_name:
                 raise RouteConflictError(
                     f"Cannot activate route for '{connection_name}': "
-                    f"switch channel ({route.switch}, {ch}) is owned by '{owner}'"
+                    f"switch channel ({route.switch_role}, {ch}) is owned by '{owner}'"
                 )
 
         # Instrument channel conflict: same instrument + channel already routed
-        inst_key = (connection.instrument, connection.instrument_channel)
+        inst_key = (connection.instrument_role, connection.instrument_channel)
         for other_name in self._instrument_channel_map.get(inst_key, []):
             if other_name != connection_name and other_name in self._active_routes:
                 raise RouteConflictError(
                     f"Cannot activate route for '{connection_name}': instrument channel "
-                    f"({connection.instrument}, {connection.instrument_channel}) "
+                    f"({connection.instrument_role}, {connection.instrument_channel}) "
                     f"is already routed to '{other_name}'"
                 )
 
@@ -306,7 +306,7 @@ class RouteManager:
 
         kwargs: dict[str, Any] = {
             "connection_name": connection_name,
-            "switch_role": route.switch,
+            "switch_role": route.switch_role,
             "channels": route.channels,
         }
         if self._session_id is not None:
@@ -321,7 +321,7 @@ class RouteManager:
 
         kwargs: dict[str, Any] = {
             "connection_name": connection_name,
-            "switch_role": route.switch,
+            "switch_role": route.switch_role,
             "channels": route.channels,
         }
         if self._session_id is not None:
