@@ -52,7 +52,8 @@ def _write_multi_site_fixture_with_connections(path: Path, channels: list[str]) 
 
 
 def _write_station(path: Path) -> None:
-    path.write_text(yaml.safe_dump({"name": "Test Station", "instruments": {}}))
+    dmm = {"type": "dmm", "mock": True}
+    path.write_text(yaml.safe_dump({"name": "Test Station", "instruments": {"dmm": dmm}}))
 
 
 def _write_pass_test(path: Path) -> None:

@@ -12,6 +12,7 @@ from collections import Counter
 
 from pydantic import BaseModel, Field
 
+from testerkit.config_errors import ConfigError
 from testerkit.models.test_config import FixtureConnection, FixtureDefinition
 
 
@@ -173,11 +174,19 @@ def _validate_instrument_refs(
     station_instruments: set[str],
     fixture_id: str,
 ) -> None:
-    """Validate that all fixture connection instrument refs exist in station."""
+    """Validate that every fixture connection's roles exist on the station."""
     for site in sites:
-        missing = site.instrument_roles - station_instruments
-        if missing:
-            raise ValueError(
-                f"Fixture '{fixture_id}' site {site.site_index} references instruments "
-                f"not in station config: {', '.join(sorted(missing))}"
-            )
+        for key, connection in site.connections.items():
+            wanted = [connection.instrument_role]
+            if connection.route is not None:
+                wanted.append(connection.route.switch_role)
+            for role in wanted:
+                if role not in station_instruments:
+                    raise ConfigError(
+                        field=f"fixture {fixture_id!r} site {site.site_index} connection {key!r}",
+                        problem=(
+                            f"instrument role not in station config: {role} "
+                            f"(the station's roles: {', '.join(sorted(station_instruments))})"
+                        ),
+                        fix="use one of the station's roles, or add the role to the station",
+                    )

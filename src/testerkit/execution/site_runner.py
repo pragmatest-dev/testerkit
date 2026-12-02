@@ -662,7 +662,9 @@ def run_multi_site_session(
         return False
     fixture_config = load_fixture(fixture_path)
 
-    sites = resolve_fixture_sites(fixture_config)
+    sites = resolve_fixture_sites(
+        fixture_config, set(station_config.instruments) if station_config else None
+    )
 
     shared_roles = detect_shared_instruments(sites)
     station_instruments = station_config.instruments if station_config else {}

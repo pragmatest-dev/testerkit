@@ -4,7 +4,6 @@ description: >-
   and dmm but land on different instrument channels. 2 sites makes
   this fixture is_multi_site, which is what fans a bare `pytest` into
   the parallel-site orchestrator (see README).
-parts: [dual_rail_uut]
 stations: [bench_dual]
 sites:
   - name: left
