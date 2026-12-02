@@ -1248,32 +1248,6 @@ def load_part(path: Path, parts_dir: Path | None = None) -> PartDefinition:
     return _validate_with_filename_id(PartDefinition, data, path)
 
 
-def _merge_dicts_with_sections(
-    base: dict[str, Any],
-    variant: dict[str, Any],
-    scalar_keys: tuple[str, ...],
-    section_keys: tuple[str, ...],
-) -> dict[str, Any]:
-    """Inheritance merge for ``base:``-style YAML refs.
-
-    Scalars from *scalar_keys* default from *base* and are overridden by
-    *variant*; any other variant keys carry through unchanged. Sections in
-    *section_keys* are taken whole from variant if present, else from base,
-    and deep-copied so callers can mutate without leaking back into base.
-    """
-    merged: dict[str, Any] = {}
-    for key in scalar_keys:
-        if key in base:
-            merged[key] = base[key]
-    merged.update(variant)
-    for section in section_keys:
-        if section in variant:
-            merged[section] = copy.deepcopy(variant[section])
-        elif section in base:
-            merged[section] = copy.deepcopy(base[section])
-    return merged
-
-
 _PART_KEYED_MAPS = ("pins", "signal_groups", "characteristics")
 
 
@@ -1514,7 +1488,7 @@ def create_part(
 # =============================================================================
 
 
-_SHIPPED_CATALOG_DIR = Path(__file__).parent / "instruments"
+_INSTRUMENT_TEMPLATES_DIR = Path(__file__).parent / "instruments"
 
 
 def load_catalog_entry(
@@ -1529,111 +1503,23 @@ def load_catalog_entry(
     )
 
     def find_base(base_ref: str, _current: Path) -> Path | None:
-        hits = _catalog_id_hits(
-            base_ref, list(dict.fromkeys([resolved_catalog_dir, _SHIPPED_CATALOG_DIR]))
-        )
+        # A base resolves only inside the project: the shipped generics are templates.
+        hits = _catalog_id_hits(base_ref, [resolved_catalog_dir])
         if len(hits) > 1:
             raise _duplicate_error("catalog entry", base_ref, hits[0][1], hits[1][1])
         return hits[0][1] if hits else None
 
     data = _load_with_inheritance(
         path,
-        label="Catalog",
+        label="Instrument definition",
         find_base=find_base,
-        merge=_merge_catalog_data,
+        merge=lambda base, variant: merge_definition(base, variant, _CATALOG_KEYED_MAPS),
         seen=[],
     )
     return _validate_with_filename_id(InstrumentDefinition, _with_catalog_defaults(data), path)
 
 
-_CATALOG_SCALAR_KEYS = ("manufacturer", "type", "name", "description")
-_CATALOG_SECTION_KEYS = ("channels", "attributes", "interfaces")
-
-
-def _merge_catalog_data(
-    base: dict[str, Any],
-    variant: dict[str, Any],
-) -> dict[str, Any]:
-    """Merge base and variant catalog YAML dicts.
-
-    Capabilities are merged by ``(function, direction)`` rather than
-    overridden whole — that's catalog-specific, so it lives here rather
-    than in :func:`_merge_dicts_with_sections`.
-    """
-    merged_entry = _merge_dicts_with_sections(
-        base, variant, _CATALOG_SCALAR_KEYS, _CATALOG_SECTION_KEYS
-    )
-
-    base_caps = base.get("capabilities") or []
-    variant_caps = variant.get("capabilities") or []
-
-    if variant_caps and base_caps:
-        merged_entry["capabilities"] = _merge_capabilities(base_caps, variant_caps)
-    elif variant_caps:
-        merged_entry["capabilities"] = variant_caps
-    elif base_caps:
-        merged_entry["capabilities"] = base_caps
-
-    return merged_entry
-
-
-def _cap_key(cap: dict[str, Any]) -> tuple[str, str]:
-    return (cap.get("function", ""), cap.get("direction", ""))
-
-
-def _merge_capabilities(
-    base_caps: list[dict[str, Any]],
-    variant_caps: list[dict[str, Any]],
-) -> list[dict[str, Any]]:
-    """Merge variant capabilities into base capabilities by (function, direction).
-
-    When function+direction keys match: signals/conditions/controls/attributes
-    are deep-merged at the parameter level. Other fields (channels, modes,
-    readback) are overwritten by the variant. New capabilities in the variant
-    are appended.
-    """
-    merged: list[dict[str, Any]] = [copy.deepcopy(c) for c in base_caps]
-    base_index: dict[tuple[str, str], int] = {_cap_key(cap): i for i, cap in enumerate(base_caps)}
-
-    for vcap in variant_caps:
-        key = _cap_key(vcap)
-        if key in base_index:
-            _deep_merge_cap(merged[base_index[key]], vcap)
-        else:
-            merged.append(copy.deepcopy(vcap))
-
-    return merged
-
-
-def _deep_merge_cap(base_cap: dict[str, Any], variant_cap: dict[str, Any]) -> None:
-    """Deep-merge a variant capability into a base capability in place."""
-    for section in ("signals", "conditions", "controls", "attributes"):
-        v_section = variant_cap.get(section)
-        if not v_section or not isinstance(v_section, dict):
-            continue
-
-        if section not in base_cap or not isinstance(base_cap.get(section), dict):
-            base_cap[section] = copy.deepcopy(v_section)
-            continue
-
-        b_section = base_cap[section]
-        for param_name, v_param in v_section.items():
-            if param_name not in b_section:
-                b_section[param_name] = copy.deepcopy(v_param)
-                continue
-
-            if isinstance(v_param, dict) and "bands" in v_param:
-                b_param = b_section[param_name]
-                if not isinstance(b_param, dict):
-                    b_section[param_name] = copy.deepcopy(v_param)
-                    continue
-                b_bands = b_param.get("bands", [])
-                b_param["bands"] = b_bands + copy.deepcopy(v_param["bands"])
-                for k, v in v_param.items():
-                    if k != "bands":
-                        b_param[k] = copy.deepcopy(v)
-            else:
-                b_section[param_name] = copy.deepcopy(v_param)
+_CATALOG_KEYED_MAPS = ("channels", "attributes")
 
 
 def _with_catalog_defaults(data: dict[str, Any]) -> dict[str, Any]:
@@ -1724,23 +1610,11 @@ def find_catalog_dirs(*, project_root: Path | None = None) -> list[Path]:
     """Find instrument-definition directories relative to project root.
 
     Server should be run from the project root (e.g., `cd demo && testerkit serve`),
-    so `instruments/` resolves to that project's definitions.
-
-    Also includes the definitions shipped in the testerkit package.
+    so `instruments/` resolves to that project's definitions. The generic definitions
+    shipped in the package are templates, copied into a project, never looked up here.
     """
-    dirs: list[Path] = []
-    root = _resolve_root(project_root)
-
-    # Project-local definitions (takes precedence)
-    catalog_dir = root / "instruments"
-    if catalog_dir.is_dir():
-        dirs.append(catalog_dir)
-
-    # Shipped definitions from site-packages
-    if _SHIPPED_CATALOG_DIR.is_dir():
-        dirs.append(_SHIPPED_CATALOG_DIR)
-
-    return dirs
+    catalog_dir = _resolve_root(project_root) / "instruments"
+    return [catalog_dir] if catalog_dir.is_dir() else []
 
 
 def _catalog_file_candidates(cat_dir: Path, name: str) -> list[Path]:
@@ -1809,7 +1683,7 @@ def instrument_templates() -> dict[str, Path]:
     Templates are not looked up at run time: a project copies the ones it uses into its own
     ``instruments/`` folder (``testerkit instrument new --from``, ``testerkit init``).
     """
-    return {path.stem: path for path in sorted(_SHIPPED_CATALOG_DIR.glob("generic_*.yaml"))}
+    return {path.stem: path for path in sorted(_INSTRUMENT_TEMPLATES_DIR.glob("generic_*.yaml"))}
 
 
 def copy_instrument_template(

@@ -8,7 +8,7 @@ import pytest
 from nicegui import ui
 from nicegui.testing.user_simulation import user_simulation
 
-from testerkit.store import get_catalog_entry, get_fixture
+from testerkit.store import copy_instrument_template, get_catalog_entry, get_fixture
 from testerkit.ui.pages.designer.state import DesignerState
 from testerkit.ui.shared import services
 
@@ -44,6 +44,7 @@ def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     (tmp_path / "stations" / "beta.yaml").write_text(_STATION.format(n="Beta"))
     (tmp_path / "fixtures").mkdir()
     (tmp_path / "fixtures" / "board.yaml").write_text(_FIXTURE)
+    copy_instrument_template("generic_dmm", project_root=tmp_path)
     return tmp_path
 
 

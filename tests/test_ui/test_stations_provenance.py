@@ -12,6 +12,7 @@ from datetime import datetime
 from types import SimpleNamespace
 
 from testerkit.models.enums import InstrumentType
+from testerkit.store import copy_instrument_template
 from testerkit.ui.shared import services
 
 
@@ -141,6 +142,9 @@ def test_configured_row_carries_base(monkeypatch):
     assert row.base == "bench"
 
 
-def test_role_dropdown_options():
+def test_role_dropdown_options(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    copy_instrument_template("generic_dmm", project_root=tmp_path)
+
     assert services.instrument_type_options() == [t.value for t in InstrumentType]
-    assert "generic_dmm" in services.definition_options()
+    assert services.definition_options() == ["generic_dmm"]

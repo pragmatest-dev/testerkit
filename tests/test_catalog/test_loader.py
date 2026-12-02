@@ -186,8 +186,8 @@ class TestCatalogInheritance:
         assert len(entry.capabilities) == 1
         assert entry.capabilities[0].function == MeasurementFunction.DC_VOLTAGE
 
-    def test_variant_overrides_channels(self, tmp_path):
-        """Variant with channels: replaces base's."""
+    def test_variant_adds_channels_by_name(self, tmp_path):
+        """Variant channels merge by name with the base's."""
         _write_yaml(tmp_path / "base_dmm.yaml", self._base_yaml())
         _write_yaml(
             tmp_path / "variant_dmm.yaml",
@@ -202,13 +202,10 @@ class TestCatalogInheritance:
         """,
         )
         entry = load_catalog_entry(tmp_path / "variant_dmm.yaml", catalog_dir=tmp_path)
-        assert list(entry.channels.keys()) == ["A"]
+        assert list(entry.channels.keys()) == ["1", "A"]
 
-    def test_variant_merges_capabilities(self, tmp_path):
-        """Variant capabilities merge with base.
-
-        New functions appended, matching functions merged.
-        """
+    def test_variant_capabilities_replace_the_base_list(self, tmp_path):
+        """A variant that states capabilities replaces the base's list whole."""
         _write_yaml(tmp_path / "base_dmm.yaml", self._base_yaml())
         _write_yaml(
             tmp_path / "variant_dmm.yaml",
@@ -225,14 +222,10 @@ class TestCatalogInheritance:
         """,
         )
         entry = load_catalog_entry(tmp_path / "variant_dmm.yaml", catalog_dir=tmp_path)
-        assert len(entry.capabilities) == 2
-        funcs = {c.function for c in entry.capabilities}
-        assert MeasurementFunction.DC_VOLTAGE in funcs  # inherited from base
-        assert MeasurementFunction.AC_VOLTAGE in funcs  # added by variant
+        assert [c.function for c in entry.capabilities] == [MeasurementFunction.AC_VOLTAGE]
 
-    def test_variant_appends_signal_bands(self, tmp_path):
-        """A variant redeclaring a matching capability/signal appends its
-        bands to the base's (deep-merge of deltas), keeping base-only keys."""
+    def test_variant_restated_signal_replaces_the_base_signal(self, tmp_path):
+        """A restated capability replaces the base's: bands and range are not merged."""
         _write_yaml(
             tmp_path / "base_dmm.yaml",
             """\
@@ -274,8 +267,8 @@ class TestCatalogInheritance:
         (cap,) = entry.capabilities
         voltage = cap.signals["voltage"]
         assert voltage.bands is not None
-        assert len(voltage.bands) == 2  # base band + variant band appended
-        assert voltage.range is not None  # base-only key survived the delta merge
+        assert len(voltage.bands) == 1  # only the variant's band
+        assert voltage.range is None  # the base's range is not inherited
 
     def test_variant_inherits_header_fields(self, tmp_path):
         """manufacturer, type inherited from base."""
