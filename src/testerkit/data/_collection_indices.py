@@ -7,8 +7,9 @@ algorithm is identical for any runner that produces an ordered list of
 test executions grouped by logical step — only the per-runner attribute
 extraction stays in the runner-specific plugin.
 
-* ``step_index`` is **sequence-relative**: it resets per parent (root
-  vs. class), and all variants of the same logical step share one value.
+* ``step_index`` is the step's **position in the run's manifest**: the order its logical
+  step first appears among the collected items, unique per run (every class, call and
+  module-level step takes its own), shared by all variants of the same logical step.
 * ``vector_index`` is the 0-based position within the sweep expansion
   for that step.
 * ``vector_count_planned`` records the manifest's intent so consumers
@@ -45,20 +46,14 @@ def assign_indices(keys: list[StepKey]) -> list[tuple[int, int, int]]:
     for key in keys:
         group_count[key] += 1
 
-    # Second pass: walk in order assigning step_index per parent and
-    # vector_index per key. The "parent" partition is by class_name (the
-    # second element of the key) — root-level functions share class_name=""
-    # so they count together; class methods count within their class.
-    parent_step_index: dict[str, dict[StepKey, int]] = defaultdict(dict)
+    # Second pass: walk in order assigning step_index per logical step (its first position)
+    # and vector_index per key.
+    step_index_of: dict[StepKey, int] = {}
     seen_in_group: dict[StepKey, int] = {}
 
     out: list[tuple[int, int, int]] = []
     for key in keys:
-        parent = key[1]  # class_name (or "" for root)
-        bucket = parent_step_index[parent]
-        if key not in bucket:
-            bucket[key] = len(bucket)
-        step_idx = bucket[key]
+        step_idx = step_index_of.setdefault(key, len(step_index_of))
 
         vec_idx = seen_in_group.get(key, 0)
         seen_in_group[key] = vec_idx + 1

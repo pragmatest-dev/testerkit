@@ -1076,6 +1076,13 @@ def _build_collected_items(
                 func_names.append("")
                 calls[len(owners)] = (groups, position, item.stash.get(_SKIP_REASON, None))
                 owners.append(None)
+        # A class's container row takes a position too, so every row of the run has its own.
+        cls = None if isinstance(item, SequenceStepItem) else getattr(item, "cls", None)
+        if cls is not None and f"class:{cls.__name__}" not in reserved:
+            reserved.add(f"class:{cls.__name__}")
+            keys.append(("", "", f"class:{cls.__name__}"))
+            func_names.append("")
+            owners.append(None)
         parts = item.nodeid.rsplit("::", 1)
         func_name = parts[-1] if len(parts) > 1 else item.name
         func_names.append(func_name)
@@ -1106,6 +1113,8 @@ def _build_collected_items(
     entry_of: dict[StepKey, int] = {}
     for item, key, func_name, (step_idx, vec_idx, _planned), at in placed:
         if item is None:
+            if at not in calls:
+                continue  # a class container: it takes a position, not a plan entry
             # A call has its own entry: its group record derives from it.
             groups, position, call_skip = calls[at]
             group = groups[position].group
@@ -1858,9 +1867,9 @@ def _ensure_class_container(logger_inst: Any, item: pytest.Item) -> None:
             class_name=stack[-1]["name"] if stack else container_name,
             step_type="sequence",
             step_target=container_target,
-            step_index=(
-                item.stash.get(_GROUP_STEP_INDEX, {}).get(group.path) if group is not None else None
-            ),
+            step_index=getattr(item, "stash", {})
+            .get(_GROUP_STEP_INDEX, {})
+            .get(group.path if group is not None else f"class:{container_name}"),
             step_retry=container_retry,
             step_path=group.path if group is not None else None,
             inputs=group.params if group is not None else None,

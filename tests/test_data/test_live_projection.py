@@ -545,10 +545,11 @@ def test_a_never_ran_row_differs_between_indexes_only_in_step_index() -> None:
         if (r := _build_step_row_from_acc(acc, e, run_ended_at=None, run_outcome=None))
     ]
     together = {
-        s.step_index: s for s in run_detail_parts(_table(batch), only=frozenset({"steps"})).steps
+        (s.step_index, s.step_name): s
+        for s in run_detail_parts(_table(batch), only=frozenset({"steps"})).steps
     }
-    assert {i: s.model_dump(mode="json") for i, s in together.items()} == {
-        e["index"]: project(e) for e in entries
+    assert {k: s.model_dump(mode="json") for k, s in together.items()} == {
+        (e["index"], e["name"]): project(e) for e in entries
     }
 
 

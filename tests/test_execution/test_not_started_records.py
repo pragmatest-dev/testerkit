@@ -184,3 +184,39 @@ steps:
     by_index = {v.vector_index: v for v in vectors}
     assert by_index[0].outcome == "passed"
     assert by_index[1].outcome == "failed"
+
+
+def test_step_index_is_the_plan_position_for_every_row(pytester: pytest.Pytester) -> None:
+    write_project(
+        pytester,
+        f"""
+{DEFAULTS}
+steps:
+  - {{name: rail_a, test: "tests/test_rail.py::test_ok"}}
+  - {{name: rail_b, test: "tests/test_rail.py::test_ok"}}
+  - {{name: rail_c, test: "tests/test_rail.py::test_ok"}}
+""",
+        test_src=TESTS,
+    )
+    _, rows, _ = run_all(pytester, "--sequence", "buck", "-k", "rail_b", want=3)
+    # The executed step and the skipped ones each take their own position in the plan.
+    assert {r.step_name: r.step_index for r in rows} == {"rail_a": 0, "rail_b": 1, "rail_c": 2}
+    assert [r.step_name for r in rows] == ["rail_a", "rail_b", "rail_c"]
+
+
+def test_step_index_is_unique_across_classes_and_module_functions(
+    pytester: pytest.Pytester,
+) -> None:
+    pytester.makepyfile(
+        test_mix="""
+        def test_top(): ...
+
+        class TestGroup:
+            def test_inner_a(self): ...
+            def test_inner_b(self): ...
+        """
+    )
+    pytester.makeini("[pytest]\naddopts = -p no:testerkit -p testerkit.pytest_plugin\n")
+    _, rows, _ = run_all(pytester, want=4)
+    indexes = [r.step_index for r in rows]
+    assert len(indexes) == len(set(indexes)), indexes

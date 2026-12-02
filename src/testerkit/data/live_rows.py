@@ -293,12 +293,15 @@ def _n(value: int | None) -> int:
     return -1 if value is None else value
 
 
-def _step_sort_key(step: StepRow) -> tuple[int, str, int, int]:
+def step_sort_key(step: StepRow) -> tuple[int, str, int, int, str]:
+    """Total order of step rows. The name breaks the tie between the variants of one step,
+    which share a plan position and a path."""
     return (
         _n(step.step_index),
         step.step_path or "",
         _n(step.step_retry),
         _n(step.vector_outer_index),
+        step.step_name or "",
     )
 
 
@@ -349,7 +352,7 @@ def sort_detail(detail: RunDetail) -> RunDetail:
     by their step key, then vector key, then position in the carrier's list."""
     return detail.model_copy(
         update={
-            "steps": sorted(detail.steps, key=_step_sort_key),
+            "steps": sorted(detail.steps, key=step_sort_key),
             "vectors": sorted(detail.vectors, key=_vector_sort_key),
             "measurements": sorted(detail.measurements, key=_measurement_sort_key),
             "inputs": sorted(detail.inputs, key=_io_sort_key),

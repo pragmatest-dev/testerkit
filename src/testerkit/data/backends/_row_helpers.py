@@ -1256,7 +1256,6 @@ def _append_not_started(
     (:func:`planned_passes`). A pass gets a "not-started" entry iff its
     ``(step_path, vector_outer_index)`` did not appear in the executed events.
     """
-    next_index = len(manifest)
     # A call a ``stop`` inside ended says why on its own row; the rows of the call that never
     # started carry that reason, not the run's.
     call_reasons = {
@@ -1264,7 +1263,10 @@ def _append_not_started(
         for m in manifest
         if m.get("step_type") == "sequence" and m.get("message")
     }
-    for ci in collected_items:
+    for position, ci in enumerate(collected_items):
+        raw_index = ci.get("step_index")
+        # The one index rule: a step's position in the plan, as the producer assigned it.
+        index = raw_index if isinstance(raw_index, int) else position
         raw_target = ci.get("step_target")
         step_target = raw_target if isinstance(raw_target, str) else ""
         raw_path = ci.get("step_path")
@@ -1278,7 +1280,7 @@ def _append_not_started(
                 continue
             manifest.append(
                 {
-                    "index": next_index,
+                    "index": index,
                     "name": _not_started_name(step_target, step_path),
                     "step_target": step_target,
                     "step_type": step_type,
@@ -1304,7 +1306,6 @@ def _append_not_started(
                     "step_retry": 0,
                 }
             )
-            next_index += 1
 
 
 def planned_vector_placeholders(

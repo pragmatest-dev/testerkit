@@ -64,6 +64,7 @@ from testerkit.data.live_rows import (
     estimate_doc_size,
     header_for,
     step_doc,
+    step_sort_key,
     to_live_docs,
 )
 from testerkit.data.read_models import (
@@ -455,7 +456,14 @@ class LiveRunProjection:
         built = self._build_ghost_templates(acc, misses, ended_at, outcome, con)
         cache = {k: self._ghost_cache[k] if k in self._ghost_cache else built[k] for k in set(keys)}
         last: dict[_StepKey, tuple[_GhostTemplate, int]] = {}
-        for key, entry in zip(keys, ghost, strict=True):
+        # The whole-run build's order (``sort_detail``), so the survivor of a shared doc id is
+        # the same row there and here.
+        for key, entry in sorted(
+            zip(keys, ghost, strict=True),
+            key=lambda pair: step_sort_key(
+                cache[pair[0]].row.model_copy(update={"step_index": pair[1]["index"]})
+            ),
+        ):
             template = cache[key]
             last[template.group] = (template, entry["index"])
         self._ghost_survivors = [
@@ -483,13 +491,22 @@ class LiveRunProjection:
                 )
             )
         ]
-        by_index = {
-            s.step_index: s
+        # Plan positions are shared by the variants and passes of one logical step, so a
+        # never-ran row is found by its position, pass, path and name together.
+        by_key = {
+            (s.step_index, s.vector_outer_index, s.step_path, s.step_name): s
             for s in run_detail_parts(_table(rows), only=frozenset({"steps"}), con=con).steps
         }
         out: dict[_EntryKey, _GhostTemplate] = {}
         for key, entry in entries.items():
-            step = by_index.get(entry["index"])
+            step = by_key.get(
+                (
+                    entry["index"],
+                    entry.get("vector_outer_index"),
+                    entry.get("step_path") or "",
+                    entry.get("name") or "",
+                )
+            )
             if step is None:
                 raise RuntimeError(f"no projected step row for never-ran entry {entry['index']}")
             out[key] = _GhostTemplate(row=step, group=_step_key(step))
