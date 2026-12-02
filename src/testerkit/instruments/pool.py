@@ -469,7 +469,7 @@ def _expected_identity(
     Nothing declared gives an empty identity (the role is not checked).
     """
     return InstrumentInfo(
-        model=definition.model if definition else None, serial=record.serial_number
+        model=(definition.model or None) if definition else None, serial=record.serial_number
     )
 
 

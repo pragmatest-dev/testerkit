@@ -5,6 +5,7 @@ from testerkit.matching.service import (
     StationCapability,
     _directions_compatible,
     capability_satisfies,
+    describe_requirement,
     get_required_capabilities,
     get_station_capabilities,
     match_capabilities,
@@ -535,3 +536,18 @@ class TestGetStationCapabilities:
         assert MeasurementFunction.DC_CURRENT in functions
         assert all(c.instrument_name == "dmm_main" for c in capabilities)
         assert all(c.instrument_type == "dmm" for c in capabilities)
+
+
+def test_a_requirement_is_worded_with_its_range():
+    req = _make_req(
+        direction=Direction.INPUT,
+        signals={"voltage": Signal(range=RangeSpec(low=0.001, high=750, unit="V"))},
+    )
+
+    assert describe_requirement(req) == "dc_voltage input, voltage range 1 mV to 750 V"
+
+
+def test_a_requirement_without_a_range_is_worded_by_function_and_direction():
+    req = _make_req(direction=Direction.INPUT, signals={"voltage": Signal(value=3.3, unit="V")})
+
+    assert describe_requirement(req) == "dc_voltage input"

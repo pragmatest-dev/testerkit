@@ -50,7 +50,7 @@ def test_two_unpinned_roles_of_one_definition_error_at_session_start(
 
     result = pytester.runpytest("--station=bench")
 
-    output = result.stdout.str()
+    output = result.stdout.str() + result.stderr.str()
     assert result.ret != pytest.ExitCode.OK
     assert "dmm_a" in output and "dmm_b" in output
     assert "resource_name or serial_number" in output
@@ -108,3 +108,15 @@ def test_a_mismatch_at_one_role_closes_the_roles_connected_before_it(
 
     assert result.ret != pytest.ExitCode.OK
     assert (pytester.path / "good_closed").exists()
+
+
+def test_unpinned_duplicates_error_even_when_no_test_asks_for_instruments(
+    pytester: pytest.Pytester,
+) -> None:
+    _project(pytester, _STATION)
+    pytester.makepyfile(test_ids="def test_unrelated():\n    assert True\n")
+
+    result = pytester.runpytest("--station=bench")
+
+    assert result.ret != pytest.ExitCode.OK
+    assert "resource_name or serial_number" in result.stdout.str() + result.stderr.str()

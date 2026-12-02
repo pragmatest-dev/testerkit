@@ -82,7 +82,7 @@ def list_fixtures_response(project_root: Path | None = None) -> FixturesListResp
 
 
 def list_instruments_response(project_root: Path | None = None) -> InstrumentsListResponse:
-    """Every instrument definition, project and shipped, plus the files that did not load."""
+    """Every instrument definition in the project, plus the files that did not load."""
     scan = scan_catalog_entries(project_root=project_root)
     return InstrumentsListResponse(
         instruments=[InstrumentSummary(id=e.id, type=e.type, name=e.name) for e in scan.items],

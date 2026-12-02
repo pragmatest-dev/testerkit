@@ -512,7 +512,6 @@ def instrument_records(request, station_config, mock_instruments) -> dict[str, I
 
     # Try to find and load instrument files
     from testerkit.instruments.loader import (
-        check_identical_definitions_are_pinned,
         find_instruments_dir,
         resolve_station_instruments,
     )
@@ -525,8 +524,6 @@ def instrument_records(request, station_config, mock_instruments) -> dict[str, I
     instrument_files = {}
     if instruments_dir:
         instrument_files = load_instrument_files(instruments_dir)
-
-    check_identical_definitions_are_pinned(station_config, mock_instruments)
 
     # Resolve station instruments to records
     records = resolve_station_instruments(station_config, instrument_files)

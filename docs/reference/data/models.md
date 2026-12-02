@@ -1535,7 +1535,7 @@ One instrument definition in ``GET /instruments``.
 
 #### `InstrumentsListResponse` {#model-instrumentslistresponse}
 
-``GET /instruments`` — instrument definitions (project and shipped catalog).
+``GET /instruments`` — instrument definitions in the project.
 
 | Field | Type | Default |
 |---|---|---|

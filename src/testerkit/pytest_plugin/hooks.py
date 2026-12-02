@@ -108,6 +108,7 @@ from testerkit.execution.sequence import (
 from testerkit.execution.site_runner import is_worker_mode
 from testerkit.execution.vectors import Vector
 from testerkit.execution.verify import exception_message
+from testerkit.instruments.loader import check_identical_definitions_are_pinned
 from testerkit.models.names_and_units import (
     find_project_root,
     reset_project_root,
@@ -413,6 +414,7 @@ def pytest_configure(config):
         from testerkit.store import load_station
 
         station_model = load_station(station_path)
+        check_identical_definitions_are_pinned(station_model, mocks_active(config))
     except ConfigError as exc:
         raise pytest.UsageError(str(exc)) from exc
     except (ValidationError, yaml.YAMLError, OSError, ValueError) as exc:

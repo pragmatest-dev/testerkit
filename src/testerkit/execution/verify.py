@@ -110,7 +110,13 @@ class LimitFailure(AssertionError):
         unit = f" {self.limit.unit}" if self.limit.unit else ""
         limit = self.limit
         words = describe_bound(
-            limit.low, limit.high, limit.comparator, limit.unit, "limit", nominal=limit.nominal
+            limit.low,
+            limit.high,
+            limit.comparator,
+            limit.unit,
+            "limit",
+            nominal=limit.nominal,
+            name=self.name,
         )
         lines = [f"{self.name} = {self.value}{unit} fails {words}"]
         trailer: list[str] = []

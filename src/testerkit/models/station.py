@@ -66,6 +66,17 @@ class StationInstrumentConfig(BaseModel):
         return None if value is None else canonical_instrument_type(value)
 
     @model_validator(mode="after")
+    def type_or_definition_required(self) -> Self:
+        """A role names its instrument class, directly or through its definition."""
+        if self.type is None and self.definition is None:
+            raise ValueError(
+                "a role needs `type`, or a `definition` that gives one. "
+                "Fix: add `type:` to the role, or name an existing instrument definition "
+                "in `definition:`"
+            )
+        return self
+
+    @model_validator(mode="after")
     def resource_required_for_real_hardware(self) -> Self:
         """Validate that something names the instrument when the role is not in mock mode."""
         if not self.mock and not (

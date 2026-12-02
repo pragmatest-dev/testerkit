@@ -362,7 +362,7 @@ def canonical_instrument_type(raw: str) -> str:
     if canonical is None:
         return normalized
     warnings.warn(
-        f"instrument type {raw!r} is a synonym; stored as {canonical.value!r}",
+        f"instrument type {raw!r} is a synonym; read as {canonical.value!r}",
         ConfigWarning,
         stacklevel=2,
     )

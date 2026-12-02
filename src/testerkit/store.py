@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import copy
 import os
+import re
 import warnings
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
@@ -71,7 +72,7 @@ from testerkit.models.names_and_units import (
 from testerkit.models.part import PartDefinition
 from testerkit.models.project import ProfileConfig, ProfileEntry, ProjectConfig
 from testerkit.models.sequence import SequenceConfig
-from testerkit.models.station import StationDefinition
+from testerkit.models.station import StationDefinition, StationInstrumentConfig
 from testerkit.models.test_config import FixtureDefinition, is_param_ref
 from testerkit.utils.generators import GENERATORS, OLD_GENERATOR_FIXES, generate
 from testerkit.utils.paths import (
@@ -1692,6 +1693,9 @@ def instrument_templates() -> dict[str, Path]:
     return {path.stem: path for path in sorted(_INSTRUMENT_TEMPLATES_DIR.glob("generic_*.yaml"))}
 
 
+_BARE_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*")
+
+
 def copy_instrument_template(
     template: str,
     name: str | None = None,
@@ -1710,7 +1714,14 @@ def copy_instrument_template(
             problem=f"no instrument template {template!r}",
             fix=f"use one of: {', '.join(templates)}",
         )
-    target = _resolve_root(project_root) / "instruments" / f"{name or template}.yaml"
+    stem = name or template
+    if not _BARE_ID.fullmatch(stem):
+        raise ConfigError(
+            field="name",
+            problem=f"{stem!r} is not a plain instrument id",
+            fix="use letters, digits, '_' and '-' only (it becomes instruments/<name>.yaml)",
+        )
+    target = _resolve_root(project_root) / "instruments" / f"{stem}.yaml"
     if target.exists():
         raise ConfigError(
             file=target,
@@ -1992,7 +2003,7 @@ def scan_instrument_assets(
 def scan_catalog_entries(
     *, project_root: Path | None = None
 ) -> DefinitionScan[InstrumentDefinition]:
-    """Every catalog file, project and shipped: entries that loaded, files that did not."""
+    """Every definition file in instruments/: entries that loaded, files that did not."""
     dir_of: dict[Path, Path] = {}
     for cat_dir in find_catalog_dirs(project_root=project_root):
         for path in _iter_catalog_files(cat_dir):
@@ -2286,7 +2297,7 @@ _KNOWN_INSTRUMENT_TYPES = {t.value for t in InstrumentType}
 
 
 def check_instrument_types(
-    instruments: Mapping[str, Mapping[str, Any]],
+    instruments: Mapping[str, StationInstrumentConfig],
     *,
     project_root: Path | None = None,
 ) -> list[str]:
@@ -2296,19 +2307,21 @@ def check_instrument_types(
         instruments: Role name → config. A role without a ``type`` is skipped.
         project_root: Project root for definition discovery; defaults to cwd.
     """
-    msgs: list[str] = []
-    for name, config in instruments.items():
-        type_name = config.get("type")
-        if not type_name or type_name in _KNOWN_INSTRUMENT_TYPES:
-            continue
-        known = _known_catalog_types(project_root=project_root)
-        if known and type_name not in known:
-            msgs.append(
-                f"instruments.{name}: Type '{type_name}' "
-                "not in InstrumentType enum or any instrument definition — "
-                "this is fine for custom types, but check for typos."
-            )
-    return msgs
+    unknown = {
+        name: config.type
+        for name, config in instruments.items()
+        if config.type and config.type not in _KNOWN_INSTRUMENT_TYPES
+    }
+    if not unknown:
+        return []
+    known = _known_catalog_types(project_root=project_root)
+    return [
+        f"instruments.{name}: Type '{type_name}' "
+        "not in InstrumentType enum or any instrument definition — "
+        "this is fine for custom types, but check for typos."
+        for name, type_name in unknown.items()
+        if type_name not in known
+    ]
 
 
 def _known_catalog_types(*, project_root: Path | None = None) -> set[str]:

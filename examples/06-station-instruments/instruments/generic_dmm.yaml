@@ -1,5 +1,5 @@
 manufacturer: Generic
-model: DMM
+model: ""  # a template names no model; set it to the instrument you connect
 name: Generic Digital Multimeter
 description: General-purpose DMM for DC/AC voltage, current, and resistance measurement
 type: dmm

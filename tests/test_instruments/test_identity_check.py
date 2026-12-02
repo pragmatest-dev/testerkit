@@ -252,3 +252,18 @@ def test_mocked_roles_are_not_checked_for_duplicates():
 
     real = {name: {"definition": "acme_m1", "driver": "x.Y"} for name in ("a", "b")}
     check_identical_definitions_are_pinned(_station(real), mock_all=True)
+
+
+def test_a_role_built_on_a_copied_template_connects_to_any_model(project, monkeypatch):
+    from testerkit.store import copy_instrument_template
+
+    copy_instrument_template("generic_dmm", "bench_dmm", project_root=project)
+    _patched(monkeypatch, _Driver(model="34461A"))
+    pool, record, log = _connect(None, definition="bench_dmm")
+
+    pool.connect("dmm", record)
+
+    (event,) = _identity_events(log)
+    assert event.matches is True
+    assert event.expected == {}
+    assert "dmm" in pool.active

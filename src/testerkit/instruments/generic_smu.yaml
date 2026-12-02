@@ -1,5 +1,5 @@
 manufacturer: Generic
-model: SMU
+model: ""  # a template names no model; set it to the instrument you connect
 name: Generic Source Measure Unit
 description: Single-channel SMU for precision voltage/current sourcing and measurement
 type: smu

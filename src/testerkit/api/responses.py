@@ -286,7 +286,7 @@ class InstrumentSummary(BaseModel):
 
 
 class InstrumentsListResponse(BaseModel):
-    """``GET /instruments`` — instrument definitions (project and shipped catalog)."""
+    """``GET /instruments`` — instrument definitions in the project."""
 
     instruments: list[InstrumentSummary]
     problems: list[ConfigProblem]

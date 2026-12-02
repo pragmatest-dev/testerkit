@@ -145,9 +145,6 @@ def station_init(station_id: str, name: str, location: str | None):
 
     from testerkit.store import check_instrument_types
 
-    for w in check_instrument_types(station_instruments):
-        click.echo(f"  Warning: {w}", err=True)
-
     definition = StationDefinition.model_validate(
         {
             "id": station_id,
@@ -156,6 +153,9 @@ def station_init(station_id: str, name: str, location: str | None):
             "instruments": station_instruments,
         }
     )
+    for w in check_instrument_types(definition.instruments):
+        click.echo(f"  Warning: {w}", err=True)
+
     station_file = stations_dir / f"{station_id}.yaml"
     station_file.write_text(dump_yaml(definition.model_dump(exclude_defaults=True)))
 

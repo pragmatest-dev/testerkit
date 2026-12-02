@@ -45,6 +45,9 @@ _SI_PREFIXES = (
     (1e-9, "n"),
 )
 
+# The edge symbol of a one-sided comparator: (low edge, high edge), the unused side blank.
+_ONE_SIDED_EDGES = {"LT": ("", "<"), "LE": ("", "≤"), "GT": ("<", ""), "GE": ("≤", "")}
+
 # The two edge symbols of a two-sided comparator: (low edge, high edge).
 _EDGES = {"GELE": ("≤", "≤"), "GELT": ("≤", "<"), "GTLE": ("<", "≤"), "GTLT": ("<", "<")}
 
@@ -91,13 +94,9 @@ def describe_bound(
     suffix = f" {unit}" if unit else ""
     code = str(comparator)
     # One-sided codes name their own edge; the unused side is simply absent.
-    left, right = _EDGES.get(code) or {
-        "LT": ("", "<"),
-        "LE": ("", "≤"),
-        "GT": ("<", ""),
-        "GE": ("≤", ""),
-    }.get(code, ("", ""))
-    if code in _EDGES or code in ("LT", "LE", "GT", "GE"):
+    edges = _EDGES.get(code)
+    if edges is not None or code in _ONE_SIDED_EDGES:
+        left, right = edges or _ONE_SIDED_EDGES[code]
         lower = f"{_num(low)} {left} " if low is not None else ""
         upper = f" {right} {_num(high)}" if high is not None else ""
         body = f"{lower}{name}{upper}"

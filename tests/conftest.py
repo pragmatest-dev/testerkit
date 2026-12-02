@@ -32,6 +32,8 @@ import pytest
 
 from testerkit.models.names_and_units import reset_project_root, set_project_root
 
+pytest_plugins = ["tests.event_loop_guard"]
+
 # Auto-confirm any interactive dialogs so tests don't block.
 os.environ.setdefault("TESTERKIT_AUTO_CONFIRM", "confirm")
 # Off AWS, the S3 client probes the EC2 instance-metadata endpoint for credentials and waits

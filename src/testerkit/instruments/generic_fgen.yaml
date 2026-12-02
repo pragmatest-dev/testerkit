@@ -1,5 +1,5 @@
 manufacturer: Generic
-model: Function Generator
+model: ""  # a template names no model; set it to the instrument you connect
 name: Generic Function Generator
 description: Arbitrary waveform and function generator for signal sourcing
 type: function_generator

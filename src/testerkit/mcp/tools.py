@@ -555,9 +555,7 @@ def _save_entity(
         from testerkit.store import check_instrument_types, save_station
 
         station = StationDefinition.model_validate({"id": id} | content)
-        type_warnings = check_instrument_types(
-            {k: v.model_dump() for k, v in station.instruments.items()}
-        )
+        type_warnings = check_instrument_types(station.instruments)
         root = get_project_root(project)
         save_station(station, project_root=root)
         res: dict[str, Any] = {

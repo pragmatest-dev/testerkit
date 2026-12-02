@@ -205,7 +205,7 @@ def check_identity(
     Raises:
         IdentityMismatch: The instrument reports an identity that differs from *expected*.
     """
-    declared = expected.model is not None or expected.serial is not None
+    declared = bool(expected.model or expected.serial)
     actual_info = get_instrument_info(driver)
     if actual_info is None:
         if declared:

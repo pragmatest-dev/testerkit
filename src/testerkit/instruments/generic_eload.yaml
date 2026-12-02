@@ -1,5 +1,5 @@
 manufacturer: Generic
-model: Electronic Load
+model: ""  # a template names no model; set it to the instrument you connect
 name: Generic DC Electronic Load
 description: Programmable DC electronic load for sinking current from UUT outputs
 type: electronic_load

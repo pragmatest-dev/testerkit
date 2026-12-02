@@ -1,5 +1,5 @@
 manufacturer: Generic
-model: PSU
+model: ""  # a template names no model; set it to the instrument you connect
 name: Generic DC Power Supply
 description: Programmable DC power supply for sourcing voltage and current to UUT
 type: psu

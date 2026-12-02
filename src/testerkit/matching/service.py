@@ -26,6 +26,7 @@ if TYPE_CHECKING:
 from pydantic import BaseModel, Field
 
 from testerkit.config_errors import ConfigError, ConfigWarning
+from testerkit.models.bounds import describe_bound
 from testerkit.models.capability import (
     AccuracySpec,
     Attribute,
@@ -551,6 +552,19 @@ def _standard_bounds(range_: RangeSpec) -> tuple[float | None, float | None]:
     return low, high
 
 
+def describe_requirement(requirement: CapabilityRequirement) -> str:
+    """A requirement in words: its function, direction and each signal's required range."""
+    parts = [f"{requirement.function.value} {requirement.direction.value}"]
+    for name, signal in requirement.signals.items():
+        if signal.range is not None:
+            rng = signal.range
+            parts.append(
+                f"{name} "
+                + describe_bound(rng.low, rng.high, rng.comparator.value, rng.unit, "range")
+            )
+    return ", ".join(parts)
+
+
 def _unspecified(station_cap: StationCapability, required: CapabilityRequirement) -> list[str]:
     """Where the requirement's operating point falls in a gap of the instrument's bands.
 
@@ -822,9 +836,7 @@ def find_partial_stations(part: PartDefinition) -> list[PartialStationMatch]:
                     coverage_pct=coverage_pct,
                     satisfied_count=satisfied_count,
                     total_count=total_count,
-                    missing=[
-                        f"{r.function.value} {r.direction.value}" for r in match_result.missing
-                    ],
+                    missing=[describe_requirement(r) for r in match_result.missing],
                 )
             )
 
@@ -1024,7 +1036,7 @@ def find_all_station_matches(part: PartDefinition) -> dict[str, list[dict[str, A
             "coverage": coverage_pct,
             "satisfied": satisfied_count,
             "total": total_count,
-            "missing": [f"{r.function.value} {r.direction.value}" for r in match_result.missing],
+            "missing": [describe_requirement(r) for r in match_result.missing],
         }
 
         if coverage_pct == 100:
