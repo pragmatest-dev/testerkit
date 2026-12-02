@@ -46,7 +46,7 @@ _SINGLE_WRITE_METHODS = frozenset(
 class ModbusObserver(DriverObserver):
     """Register-based classification for pymodbus / minimalmodbus."""
 
-    observer_protocols = ["modbus"]
+    driver_libraries = ["modbus"]
 
     _silent_methods = frozenset({"connect", "close"})
 

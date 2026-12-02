@@ -2,16 +2,14 @@
 
 from pathlib import Path
 
-import pytest
-
 import testerkit
-from testerkit.config_errors import ConfigError
 from testerkit.instruments.loader import find_instruments_dir
 from testerkit.store import (
     detect_file_type,
     find_catalog_dirs,
     get_catalog_entry,
     get_instrument_asset,
+    instrument_templates,
     list_catalog_entries,
     list_instrument_assets,
     scan_catalog_entries,
@@ -29,31 +27,21 @@ def _write(root: Path, rel: str, text: str) -> Path:
     return path
 
 
-def test_shipped_definitions_live_in_the_package_instruments_folder():
+def test_shipped_templates_live_in_the_package_instruments_folder():
     shipped = Path(testerkit.__file__).parent / "instruments" / "generic_dmm.yaml"
     assert shipped.exists()
+    assert set(instrument_templates()) >= {"generic_dmm", "generic_psu"}
 
 
-def test_shipped_definition_resolves_without_a_project_instruments_folder(tmp_path):
-    assert not (tmp_path / "instruments").exists()
-    entry = get_catalog_entry("generic_dmm", project_root=tmp_path)
-    assert entry is not None
-    assert entry.id == "generic_dmm"
+def test_a_shipped_template_does_not_resolve_in_a_project(tmp_path):
+    assert get_catalog_entry("generic_dmm", project_root=tmp_path) is None
 
 
-def test_definition_roots_are_project_instruments_then_the_package(tmp_path):
+def test_the_only_definition_root_is_the_project_instruments_folder(tmp_path):
+    assert find_catalog_dirs(project_root=tmp_path) == []
     _write(tmp_path, "instruments/acme_m1.yaml", _DEFINITION)
-    dirs = find_catalog_dirs(project_root=tmp_path)
-    assert dirs[0] == tmp_path / "instruments"
-    assert dirs[-1] == Path(testerkit.__file__).parent / "instruments"
-    assert "acme_m1" in {e.id for e in list_catalog_entries(project_root=tmp_path)}
-
-
-def test_project_file_named_like_a_shipped_definition_is_the_duplicate_error(tmp_path):
-    shadow = _write(tmp_path, "instruments/generic_dmm.yaml", _DEFINITION)
-    with pytest.raises(ConfigError) as err:
-        get_catalog_entry("generic_dmm", project_root=tmp_path)
-    assert str(shadow) in str(err.value)
+    assert find_catalog_dirs(project_root=tmp_path) == [tmp_path / "instruments"]
+    assert [e.id for e in list_catalog_entries(project_root=tmp_path)] == ["acme_m1"]
 
 
 def test_yaml_under_a_code_subfolder_is_not_loaded(tmp_path):
@@ -63,13 +51,6 @@ def test_yaml_under_a_code_subfolder_is_not_loaded(tmp_path):
     ids = {e.id for e in scan_catalog_entries(project_root=tmp_path).items}
     assert "acme_m1" in ids
     assert "acme_m2" not in ids
-
-
-def test_shipped_definitions_are_exactly_the_package_top_level_files(tmp_path):
-    shipped = Path(testerkit.__file__).parent / "instruments"
-    scan = scan_catalog_entries(project_root=tmp_path)
-    assert scan.problems == []
-    assert {e.id for e in scan.items} == {p.stem for p in shipped.glob("*.yaml")}
 
 
 def test_asset_files_are_read_from_assets_not_instruments(tmp_path):

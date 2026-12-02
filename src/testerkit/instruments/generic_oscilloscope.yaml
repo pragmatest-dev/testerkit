@@ -2,8 +2,7 @@ manufacturer: Generic
 model: Oscilloscope
 name: Generic Digital Oscilloscope
 description: Multi-channel oscilloscope for time-domain voltage waveform capture
-type: scope
-scaffold: true
+type: oscilloscope
 channels:
   CH1:
     terminals:

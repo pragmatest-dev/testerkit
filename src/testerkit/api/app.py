@@ -941,6 +941,7 @@ def create_api_router() -> APIRouter:
                 "part_id": part_id,
                 "station_id": station_id,
                 "compatible": match.compatible if match else False,
+                "problems": match.match_result.problems if match else [],
             }
         else:
             result = find_all_station_matches(part)

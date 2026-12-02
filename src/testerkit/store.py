@@ -156,8 +156,10 @@ __all__ = [
     "scan_stations",
     # Catalog
     "create_catalog_entry",
+    "copy_instrument_template",
     "find_by_model",
     "find_catalog_dirs",
+    "instrument_templates",
     "get_catalog_entry",
     "list_catalog_entries",
     "load_catalog_entry",
@@ -218,7 +220,7 @@ __all__ = [
     "find_definition_file",
     "id_key_error",
     "kind_yaml_files",
-    "normalize_and_check_instrument_types",
+    "check_instrument_types",
 ]
 
 # =============================================================================
@@ -818,9 +820,40 @@ def load_station(path: Path) -> StationDefinition:
     """
     data = _read_station_data(path, chain=[])
     try:
+        _fill_role_types(data, path)
         return _validate_with_filename_id(StationDefinition, data, path)
     except ConfigError as exc:
         raise _blame_station_file(path, exc) from exc
+
+
+def _fill_role_types(data: dict[str, Any], path: Path) -> None:
+    """Give every role that names no ``type`` the type of its ``definition``.
+
+    A role with neither a ``type`` nor a definition that gives one is a ``ConfigError``.
+    The role's own ``type`` always wins: types are advisory.
+    """
+    roles = data.get("instruments")
+    if not isinstance(roles, dict):
+        return
+    stations_dir = next(
+        (folder for folder in path.parents if folder.name == "stations"), path.parent
+    )
+    for role, config in roles.items():
+        if not isinstance(config, dict) or config.get("type"):
+            continue
+        ref = config.get("definition")
+        definition = resolve_catalog_ref(ref, project_root=stations_dir.parent) if ref else None
+        if definition is None:
+            raise ConfigError(
+                file=path,
+                field=f"instruments.{role}.type",
+                problem="a role needs `type`, or a `definition` that gives one",
+                fix=(
+                    f"add `type:` to the {role!r} role, or name an existing instrument "
+                    "definition in `definition:`"
+                ),
+            )
+        config["type"] = definition.type
 
 
 def _blame_station_file(path: Path, exc: ConfigError) -> ConfigError:
@@ -1217,32 +1250,6 @@ def load_part(path: Path, parts_dir: Path | None = None) -> PartDefinition:
     return _validate_with_filename_id(PartDefinition, data, path)
 
 
-def _merge_dicts_with_sections(
-    base: dict[str, Any],
-    variant: dict[str, Any],
-    scalar_keys: tuple[str, ...],
-    section_keys: tuple[str, ...],
-) -> dict[str, Any]:
-    """Inheritance merge for ``base:``-style YAML refs.
-
-    Scalars from *scalar_keys* default from *base* and are overridden by
-    *variant*; any other variant keys carry through unchanged. Sections in
-    *section_keys* are taken whole from variant if present, else from base,
-    and deep-copied so callers can mutate without leaking back into base.
-    """
-    merged: dict[str, Any] = {}
-    for key in scalar_keys:
-        if key in base:
-            merged[key] = base[key]
-    merged.update(variant)
-    for section in section_keys:
-        if section in variant:
-            merged[section] = copy.deepcopy(variant[section])
-        elif section in base:
-            merged[section] = copy.deepcopy(base[section])
-    return merged
-
-
 _PART_KEYED_MAPS = ("pins", "signal_groups", "characteristics")
 
 
@@ -1487,7 +1494,7 @@ def create_part(
 # =============================================================================
 
 
-_SHIPPED_CATALOG_DIR = Path(__file__).parent / "instruments"
+_INSTRUMENT_TEMPLATES_DIR = Path(__file__).parent / "instruments"
 
 
 def load_catalog_entry(
@@ -1502,111 +1509,23 @@ def load_catalog_entry(
     )
 
     def find_base(base_ref: str, _current: Path) -> Path | None:
-        hits = _catalog_id_hits(
-            base_ref, list(dict.fromkeys([resolved_catalog_dir, _SHIPPED_CATALOG_DIR]))
-        )
+        # A base resolves only inside the project: the shipped generics are templates.
+        hits = _catalog_id_hits(base_ref, [resolved_catalog_dir])
         if len(hits) > 1:
             raise _duplicate_error("catalog entry", base_ref, hits[0][1], hits[1][1])
         return hits[0][1] if hits else None
 
     data = _load_with_inheritance(
         path,
-        label="Catalog",
+        label="Instrument definition",
         find_base=find_base,
-        merge=_merge_catalog_data,
+        merge=lambda base, variant: merge_definition(base, variant, _CATALOG_KEYED_MAPS),
         seen=[],
     )
     return _validate_with_filename_id(InstrumentDefinition, _with_catalog_defaults(data), path)
 
 
-_CATALOG_SCALAR_KEYS = ("manufacturer", "type", "name", "description")
-_CATALOG_SECTION_KEYS = ("channels", "attributes", "interfaces")
-
-
-def _merge_catalog_data(
-    base: dict[str, Any],
-    variant: dict[str, Any],
-) -> dict[str, Any]:
-    """Merge base and variant catalog YAML dicts.
-
-    Capabilities are merged by ``(function, direction)`` rather than
-    overridden whole — that's catalog-specific, so it lives here rather
-    than in :func:`_merge_dicts_with_sections`.
-    """
-    merged_entry = _merge_dicts_with_sections(
-        base, variant, _CATALOG_SCALAR_KEYS, _CATALOG_SECTION_KEYS
-    )
-
-    base_caps = base.get("capabilities") or []
-    variant_caps = variant.get("capabilities") or []
-
-    if variant_caps and base_caps:
-        merged_entry["capabilities"] = _merge_capabilities(base_caps, variant_caps)
-    elif variant_caps:
-        merged_entry["capabilities"] = variant_caps
-    elif base_caps:
-        merged_entry["capabilities"] = base_caps
-
-    return merged_entry
-
-
-def _cap_key(cap: dict[str, Any]) -> tuple[str, str]:
-    return (cap.get("function", ""), cap.get("direction", ""))
-
-
-def _merge_capabilities(
-    base_caps: list[dict[str, Any]],
-    variant_caps: list[dict[str, Any]],
-) -> list[dict[str, Any]]:
-    """Merge variant capabilities into base capabilities by (function, direction).
-
-    When function+direction keys match: signals/conditions/controls/attributes
-    are deep-merged at the parameter level. Other fields (channels, modes,
-    readback) are overwritten by the variant. New capabilities in the variant
-    are appended.
-    """
-    merged: list[dict[str, Any]] = [copy.deepcopy(c) for c in base_caps]
-    base_index: dict[tuple[str, str], int] = {_cap_key(cap): i for i, cap in enumerate(base_caps)}
-
-    for vcap in variant_caps:
-        key = _cap_key(vcap)
-        if key in base_index:
-            _deep_merge_cap(merged[base_index[key]], vcap)
-        else:
-            merged.append(copy.deepcopy(vcap))
-
-    return merged
-
-
-def _deep_merge_cap(base_cap: dict[str, Any], variant_cap: dict[str, Any]) -> None:
-    """Deep-merge a variant capability into a base capability in place."""
-    for section in ("signals", "conditions", "controls", "attributes"):
-        v_section = variant_cap.get(section)
-        if not v_section or not isinstance(v_section, dict):
-            continue
-
-        if section not in base_cap or not isinstance(base_cap.get(section), dict):
-            base_cap[section] = copy.deepcopy(v_section)
-            continue
-
-        b_section = base_cap[section]
-        for param_name, v_param in v_section.items():
-            if param_name not in b_section:
-                b_section[param_name] = copy.deepcopy(v_param)
-                continue
-
-            if isinstance(v_param, dict) and "bands" in v_param:
-                b_param = b_section[param_name]
-                if not isinstance(b_param, dict):
-                    b_section[param_name] = copy.deepcopy(v_param)
-                    continue
-                b_bands = b_param.get("bands", [])
-                b_param["bands"] = b_bands + copy.deepcopy(v_param["bands"])
-                for k, v in v_param.items():
-                    if k != "bands":
-                        b_param[k] = copy.deepcopy(v)
-            else:
-                b_section[param_name] = copy.deepcopy(v_param)
+_CATALOG_KEYED_MAPS = ("channels", "attributes")
 
 
 def _with_catalog_defaults(data: dict[str, Any]) -> dict[str, Any]:
@@ -1697,23 +1616,11 @@ def find_catalog_dirs(*, project_root: Path | None = None) -> list[Path]:
     """Find instrument-definition directories relative to project root.
 
     Server should be run from the project root (e.g., `cd demo && testerkit serve`),
-    so `instruments/` resolves to that project's definitions.
-
-    Also includes the definitions shipped in the testerkit package.
+    so `instruments/` resolves to that project's definitions. The generic definitions
+    shipped in the package are templates, copied into a project, never looked up here.
     """
-    dirs: list[Path] = []
-    root = _resolve_root(project_root)
-
-    # Project-local definitions (takes precedence)
-    catalog_dir = root / "instruments"
-    if catalog_dir.is_dir():
-        dirs.append(catalog_dir)
-
-    # Shipped definitions from site-packages
-    if _SHIPPED_CATALOG_DIR.is_dir():
-        dirs.append(_SHIPPED_CATALOG_DIR)
-
-    return dirs
+    catalog_dir = _resolve_root(project_root) / "instruments"
+    return [catalog_dir] if catalog_dir.is_dir() else []
 
 
 def _catalog_file_candidates(cat_dir: Path, name: str) -> list[Path]:
@@ -1774,6 +1681,45 @@ def resolve_catalog_ref(
     """
     hits = _catalog_id_hits(definition, find_catalog_dirs(project_root=project_root))
     return _load_unique_catalog_hit(definition, hits)
+
+
+def instrument_templates() -> dict[str, Path]:
+    """The generic instrument definitions shipped as templates, by id.
+
+    Templates are not looked up at run time: a project copies the ones it uses into its own
+    ``instruments/`` folder (``testerkit instrument new --from``, ``testerkit init``).
+    """
+    return {path.stem: path for path in sorted(_INSTRUMENT_TEMPLATES_DIR.glob("generic_*.yaml"))}
+
+
+def copy_instrument_template(
+    template: str,
+    name: str | None = None,
+    *,
+    project_root: Path | None = None,
+) -> Path:
+    """Copy the shipped template *template* to ``instruments/<name>.yaml``; return the new file.
+
+    *name* defaults to the template id. A template that does not exist, or a target that
+    already exists, is a ``ConfigError``.
+    """
+    templates = instrument_templates()
+    if template not in templates:
+        raise ConfigError(
+            field="from",
+            problem=f"no instrument template {template!r}",
+            fix=f"use one of: {', '.join(templates)}",
+        )
+    target = _resolve_root(project_root) / "instruments" / f"{name or template}.yaml"
+    if target.exists():
+        raise ConfigError(
+            file=target,
+            problem="the instrument definition already exists",
+            fix="pick another name, or edit the existing file",
+        )
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(templates[template].read_text())
+    return target
 
 
 def find_by_model(
@@ -2328,68 +2274,41 @@ def dump_yaml(data: dict[str, Any]) -> str:
 
 
 # =============================================================================
-# Instrument-type normalization — load-time
+# Instrument-type advisory
 # =============================================================================
 #
-# `type:` values get lowercased and aliased to canonical InstrumentType
-# vocabulary. Unknown types soft-warn (custom types are fine) but typos
-# get surfaced.
+# `type:` is advisory and a synonym is canonicalised when the model loads
+# (`canonical_instrument_type`). An unknown type is allowed (custom types are
+# fine) but typos get surfaced here.
 
-
-_INSTRUMENT_TYPE_ALIASES: dict[str, str] = {
-    "digital_multimeter": InstrumentType.DMM,
-    "scope": InstrumentType.OSCILLOSCOPE,
-    "power_supply": InstrumentType.PSU,
-    "dc_power_supply": InstrumentType.PSU,
-    "fgen": InstrumentType.FUNCTION_GENERATOR,
-    "eload": InstrumentType.ELECTRONIC_LOAD,
-    "rf_siggen": InstrumentType.RF_SIGNAL_GENERATOR,
-    "signal_generator": InstrumentType.RF_SIGNAL_GENERATOR,
-    "picoammeter": InstrumentType.ELECTROMETER,
-    "optical_power_meter": InstrumentType.POWER_METER,
-}
 
 _KNOWN_INSTRUMENT_TYPES = {t.value for t in InstrumentType}
 
 
-def _normalize_instrument_type(raw: str) -> str:
-    """Lowercase, strip, and resolve aliases to canonical type."""
-    normalized = raw.strip().lower()
-    return _INSTRUMENT_TYPE_ALIASES.get(normalized, normalized)
-
-
-def normalize_and_check_instrument_types(
-    instruments: dict[str, dict],
+def check_instrument_types(
+    instruments: Mapping[str, Mapping[str, Any]],
     *,
     project_root: Path | None = None,
-) -> tuple[dict[str, dict], list[str]]:
-    """Normalize instrument types and warn about unknown ones.
+) -> list[str]:
+    """Notes for role types that are neither an ``InstrumentType`` nor a definition's type.
 
     Args:
-        instruments: Dict of instrument name → config dict. Each config
-            must have a ``type`` key.
-        project_root: Project root for catalog discovery; defaults to cwd.
-
-    Returns:
-        ``(instruments with normalized types, list of warning strings)``
+        instruments: Role name → config. A role without a ``type`` is skipped.
+        project_root: Project root for definition discovery; defaults to cwd.
     """
     msgs: list[str] = []
     for name, config in instruments.items():
-        if "type" not in config:
+        type_name = config.get("type")
+        if not type_name or type_name in _KNOWN_INSTRUMENT_TYPES:
             continue
-        original = config["type"]
-        config["type"] = _normalize_instrument_type(original)
-        if config["type"] != original:
-            msgs.append(f"instruments.{name}: Normalized type '{original}' → '{config['type']}'")
-        if config["type"] not in _KNOWN_INSTRUMENT_TYPES:
-            known = _known_catalog_types(project_root=project_root)
-            if known and config["type"] not in known:
-                msgs.append(
-                    f"instruments.{name}: Type '{config['type']}' "
-                    "not in InstrumentType enum or any catalog entry — "
-                    "this is fine for custom types, but check for typos."
-                )
-    return instruments, msgs
+        known = _known_catalog_types(project_root=project_root)
+        if known and type_name not in known:
+            msgs.append(
+                f"instruments.{name}: Type '{type_name}' "
+                "not in InstrumentType enum or any instrument definition — "
+                "this is fine for custom types, but check for typos."
+            )
+    return msgs
 
 
 def _known_catalog_types(*, project_root: Path | None = None) -> set[str]:

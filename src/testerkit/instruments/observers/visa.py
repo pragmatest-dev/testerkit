@@ -55,7 +55,7 @@ _RAW_READ_METHODS = frozenset({"read", "read_raw", "read_bytes"})
 class VisaObserver(DriverObserver):
     """SCPI string parsing from query()/write() calls."""
 
-    observer_protocols = ["visa"]
+    driver_libraries = ["visa"]
 
     def __init__(
         self,

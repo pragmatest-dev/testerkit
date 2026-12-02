@@ -20,15 +20,15 @@ always reflect the current graph state.
 | Control | Purpose |
 |---|---|
 | Part | Dropdown of every part in the project's `parts/` directory. Picking one loads the part's pin map onto the design surface and, if a matching fixture YAML already exists for the auto-generated fixture ID, loads its connections too. |
-| Station | Dropdown of every station in the project's `stations/` directory. Picking one loads the station's instruments + channels into the right-side pool of wiring targets. |
+| Station | Dropdown of every station in the project's `stations/` directory. Picking one loads the station's instruments + channels into the right-side pool of wiring targets. Each role's channels come from the instrument definition its `definition:` names (a single channel `1` when the role names none or the definition lists no channels). A role that leaves out `type` shows the `type` of its definition. |
 | Load Fixture | Opens a dialog listing every fixture in `fixtures/`. Pick one and the designer replaces the current connections with that fixture's. |
-| Add Instrument | Opens a dialog to add an instrument to this designer view only; the dialog says so, and the station file is not changed. Fields: Instrument Type (optional dropdown from the project catalog — selecting one pre-fills the channel names from the catalog entry's channels and carries its capabilities), Role Name (e.g. `dmm`, `psu`), Driver (e.g. `examples.drivers.DMM`), Channels (comma-separated). The instrument is gone when the page reloads. |
+| Add Instrument | Opens a dialog to add an instrument to this designer view only; the dialog says so, and the station file is not changed. Fields: Instrument Type (optional dropdown with one entry per `type` found among the project's own instrument definitions in `instruments/`, the shipped `generic_*` templates excluded unless you copied them in; selecting one pre-fills the channel names from that definition's channels and carries its capabilities), Role Name (e.g. `dmm`, `psu`), Driver (e.g. `examples.drivers.DMM`), Channels (comma-separated). The instrument is gone when the page reloads. |
 
 ## ID bar
 
 | Field | Purpose |
 |---|---|
-| System ID | Name of the design. Picking a part fills it with `<part_id>_system`. Auto-save needs it set. It is not written to the fixture file or to any station file, and it is not what the URL's `station=` carries (that is the station chosen in the Station dropdown). |
+| System ID | Name of the design. Picking a part fills it with `<part_id>_system` only when it is empty (Fixture ID likewise gets `<part_id>_fixture_v1` only when empty). Auto-save needs it set. It is not written to the fixture file or to any station file, and it is not what the URL's `station=` carries (that is the station chosen in the Station dropdown). |
 | Fixture ID | Identifier for the fixture YAML the designer writes on auto-save. |
 
 **Auto-save** writes `fixtures/<fixture_id>.yaml` whenever both IDs
@@ -131,10 +131,12 @@ the current state is bookmarkable.
 - Parts come from `parts/`.
 - Stations come from `stations/`.
 - Fixtures (loaded and saved) live in `fixtures/`.
-- Auto-Match uses the same
-  [capability matching](../../concepts/configuration/capabilities.md)
-  used elsewhere to find a station-channel that satisfies a part
-  pin's required signal direction.
+- Auto-Match is the designer's own pass, built on the same capability
+  model as [station matching](../../concepts/configuration/capabilities.md)
+  but not the same matcher. Signal and power pins get a channel whose
+  capability satisfies the pin's characteristic; each channel is used
+  once and readback capabilities are skipped. Ground pins are then wired
+  to the LO terminals of the allocated channels.
 
 ## Common tasks
 
@@ -152,6 +154,6 @@ the current state is bookmarkable.
 
 - [Fixtures](fixtures.md) — the entity reference for what gets saved
 - [Configuration reference → Fixture YAML](../configuration.md#fixture-yaml) — the schema the designer writes
-- [Concepts → Capabilities](../../concepts/configuration/capabilities.md) — how Auto-Match decides what fits
+- [Concepts → Capabilities](../../concepts/configuration/capabilities.md) — the capability model Auto-Match draws on (it is not the station matcher)
 - [Stations](stations.md) — the station whose instruments populate the channel side
 - [Parts](parts.md) — the part whose pins populate the UUT side

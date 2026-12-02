@@ -322,7 +322,7 @@ Single instrument entry in a station file.
 
 | Field | Type | Default |
 |---|---|---|
-| `type` | `str` | *required* |
+| `type` | `str \| None` | `None` |
 | `driver` | `str \| None` | `None` |
 | `resource_name` | `str \| None` | `None` |
 | `definition` | `str \| None` | `None` |
@@ -790,7 +790,8 @@ Structured capability data for a specific instrument make/model.
 | `description` | `str \| None` | `None` |
 | `type` | `str` | *required* |
 | `base` | `str \| None` | `None` |
-| `scaffold` | `bool` | `False` |
+| `datasheet` | `str \| None` | `None` |
+| `revision` | `str \| None` | `None` |
 | `driver` | `str \| None` | `None` |
 | `interfaces` | `list[str]` | `[]` |
 | `form_factor` | `str \| None` | `None` |
@@ -836,6 +837,7 @@ Complete instrument record combining identity and calibration.
 | `calibration` | `CalibrationInfo` | *via* `CalibrationInfo()` |
 | `driver` | `str \| None` | `None` |
 | `definition` | `str \| None` | `None` |
+| `serial_number` | `str \| None` | `None` |
 | `mocked` | `bool` | `False` |
 
 #### `ChannelKind` {#enum-channelkind}
@@ -1376,7 +1378,8 @@ Request body for saving an entity via the unified save endpoint.
 | `description` | `str \| None` | `None` |
 | `type` | `str` | *required* |
 | `base` | `str \| None` | `None` |
-| `scaffold` | `bool` | `False` |
+| `datasheet` | `str \| None` | `None` |
+| `revision` | `str \| None` | `None` |
 | `driver` | `str \| None` | `None` |
 | `interfaces` | `list[str]` | `[]` |
 | `form_factor` | `str \| None` | `None` |
@@ -1476,6 +1479,31 @@ One fixture in ``GET /fixtures``.
 | `part_id` | `str` | *required* |
 | `station_id` | `str` | *required* |
 | `compatible` | `bool` | *required* |
+| `problems` | `list[str]` | `[]` |
+
+#### `MatchStationRow` {#model-matchstationrow}
+
+One station's coverage of a part in ``GET /match?part_id=X``.
+
+| Field | Type | Default |
+|---|---|---|
+| `id` | `str` | *required* |
+| `name` | `str \| None` | `None` |
+| `location` | `str \| None` | `None` |
+| `coverage` | `int` | *required* |
+| `satisfied` | `int` | *required* |
+| `total` | `int` | *required* |
+| `missing` | `list[str]` | *required* |
+
+#### `MatchBuckets` {#model-matchbuckets}
+
+Stations grouped by how much of the part they cover.
+
+| Field | Type | Default |
+|---|---|---|
+| `compatible` | `list[MatchStationRow]` | *required* |
+| `partial` | `list[MatchStationRow]` | *required* |
+| `incompatible` | `list[MatchStationRow]` | *required* |
 
 #### `MatchAllResponse` {#model-matchallresponse}
 
@@ -1484,7 +1512,7 @@ One fixture in ``GET /fixtures``.
 | Field | Type | Default |
 |---|---|---|
 | `part_id` | `str` | *required* |
-| `stations` | `list[dict[str, Any]]` | *required* |
+| `stations` | `MatchBuckets` | *required* |
 
 #### `InstrumentTypesResponse` {#model-instrumenttypesresponse}
 

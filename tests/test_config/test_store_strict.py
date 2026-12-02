@@ -12,7 +12,6 @@ from click.testing import CliRunner
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-import testerkit
 from testerkit.api.app import create_api_router
 from testerkit.cli.validate import validate
 from testerkit.config_errors import USEFIXTURES_FIX, USEFIXTURES_PROBLEM, ConfigError
@@ -117,32 +116,30 @@ class TestStrictLoading:
             assert str(nested) in text
             assert "give it a new file name and `base: <id>`" in text
 
-    def test_project_catalog_entry_named_like_a_shipped_one_raises(self, tmp_path):
-        shadow = _write(tmp_path, "instruments/generic_dmm.yaml", _CATALOG.format(id="generic_dmm"))
+    def test_a_shipped_template_is_not_looked_up_in_a_project(self, tmp_path):
+        assert list_catalog_entries(project_root=tmp_path) == []
+        assert resolve_catalog_ref("generic_dmm", project_root=tmp_path) is None
+        assert get_catalog_entry("generic_dmm", project_root=tmp_path) is None
 
-        for call in (
-            lambda: list_catalog_entries(project_root=tmp_path),
-            lambda: resolve_catalog_ref("generic_dmm", project_root=tmp_path),
-            lambda: get_catalog_entry("generic_dmm", project_root=tmp_path),
-        ):
-            with pytest.raises(ConfigError) as err:
-                call()
-            assert str(shadow) in str(err.value)
-            assert "generic_dmm.yaml" in str(err.value)
-            assert "rename one file" in str(err.value)
+    def test_project_copy_of_a_template_is_just_a_definition(self, tmp_path):
+        _write(tmp_path, "instruments/generic_dmm.yaml", _CATALOG.format(id="generic_dmm"))
 
-    def test_project_catalog_entry_can_base_on_a_shipped_one(self, tmp_path):
+        entry = resolve_catalog_ref("generic_dmm", project_root=tmp_path)
+
+        assert entry is not None
+        assert [e.id for e in list_catalog_entries(project_root=tmp_path)] == ["generic_dmm"]
+
+    def test_project_catalog_entry_cannot_base_on_a_shipped_one(self, tmp_path):
         _write(
             tmp_path,
             "instruments/bench_dmm.yaml",
             "base: generic_dmm\nmodel: Bench DMM\nname: Bench DMM\n",
         )
 
-        entry = resolve_catalog_ref("bench_dmm", project_root=tmp_path)
+        with pytest.raises(ConfigError) as err:
+            resolve_catalog_ref("bench_dmm", project_root=tmp_path)
 
-        assert entry is not None
-        assert entry.id == "bench_dmm"
-        assert entry.capabilities, "capabilities come from the shipped base"
+        assert "generic_dmm" in str(err.value)
 
     def test_broken_catalog_file_raises(self, tmp_path):
         bad = _write(tmp_path, "instruments/bad.yaml", "manufacturer: Acme\n")
@@ -403,15 +400,13 @@ class TestBrowsingScans:
         assert {p.file for p in scan.problems} == {str(flat), str(nested)}
         assert all("also defined in" in p.problem for p in scan.problems)
 
-    def test_catalog_scan_flags_the_project_and_the_shipped_file(self, tmp_path):
-        shadow = _write(tmp_path, "instruments/generic_dmm.yaml", _CATALOG.format(id="generic_dmm"))
+    def test_catalog_scan_reads_only_the_project(self, tmp_path):
+        _write(tmp_path, "instruments/generic_dmm.yaml", _CATALOG.format(id="generic_dmm"))
 
         scan = scan_catalog_entries(project_root=tmp_path)
 
-        flagged = {Path(p.file) for p in scan.problems}
-        assert shadow in flagged
-        assert Path(testerkit.__file__).parent / "instruments" / "generic_dmm.yaml" in flagged
-        assert "generic_dmm" not in {e.id for e in scan.items}
+        assert scan.problems == []
+        assert [e.id for e in scan.items] == ["generic_dmm"]
 
     def test_broken_profile_file_is_a_problem(self, tmp_path):
         _write(tmp_path, "testerkit.yaml", "name: demo\n")
@@ -713,6 +708,7 @@ class TestMcpAndHttpAgreeOnBrokenDefinitions:
         self, api_client, tmp_path, monkeypatch
     ):
         bad = _write(tmp_path, "instruments/bad.yaml", "name: bad\nbogus_key: 1\n")
+        _write(tmp_path, "instruments/good.yaml", _CATALOG.format(id="good"))
         monkeypatch.chdir(tmp_path)
 
         response = api_client.get("/api/instruments/types")

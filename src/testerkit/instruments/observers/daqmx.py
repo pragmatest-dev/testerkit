@@ -23,7 +23,7 @@ _CHANNEL_ADD_PREFIXES = (
 class DaqmxObserver(DriverObserver):
     """Task-based DAQ classification for nidaqmx."""
 
-    observer_protocols = ["nidaqmx"]
+    driver_libraries = ["nidaqmx"]
 
     _silent_methods = frozenset({"start", "stop", "close", "wait_until_done"})
 

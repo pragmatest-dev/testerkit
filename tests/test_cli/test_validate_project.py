@@ -40,14 +40,12 @@ def test_two_station_files_with_one_id_fail(tmp_path, monkeypatch):
     assert first.name in output and second.parent.name in output
 
 
-def test_project_catalog_file_shadowing_a_shipped_definition_fails(tmp_path, monkeypatch):
+def test_project_copy_of_a_shipped_template_passes(tmp_path, monkeypatch):
     _write(tmp_path, "instruments/generic_dmm.yaml", _SHIPPED.read_text())
 
     code, output = _validate(tmp_path, monkeypatch)
 
-    assert code == 1
-    assert "instruments/generic_dmm.yaml FAIL" in output
-    assert "also defined in" in output
+    assert code == 0, output
 
 
 def test_unselected_bad_profile_fails_and_names_the_profile_file(tmp_path, monkeypatch):

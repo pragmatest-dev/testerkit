@@ -46,12 +46,12 @@ Three adoption levels — pick whichever matches the user's trust level today:
 
 2. **The `testerkit-datasheets` skill as a starting draft.** Point it at a new part's datasheet PDF. Treat the YAML files it produces as a first draft, then hand-edit. Often faster than starting from a blank file.
 
-3. **Full datasheet → tests pipeline.** Run the `testerkit-datasheets` skill end-to-end — instrument catalog entries, part spec, station wiring, and test scaffold, in one gated pipeline. Operator approval gates at every phase. See [how-to/datasheet-to-test](../../how-to/catalog/datasheet-to-test.md) for the walkthrough.
+3. **Full datasheet → tests pipeline.** Run the `testerkit-datasheets` skill end-to-end — instrument catalog entries, part spec, station wiring, and test scaffold, in one gated pipeline. Operator approval gates at every phase. See [how-to/datasheet-to-test](../../how-to/instruments/datasheet-to-test.md) for the walkthrough.
 
 ## See also
 
 - [How-to: AI-assisted test development via MCP](../../how-to/overview/mcp-integration.md) — registering the MCP server with each supported AI client
-- [How-to: datasheet-to-test walkthrough](../../how-to/catalog/datasheet-to-test.md) — the `testerkit-datasheets` skill end-to-end
+- [How-to: datasheet-to-test walkthrough](../../how-to/instruments/datasheet-to-test.md) — the `testerkit-datasheets` skill end-to-end
 - [Reference: skills](../../reference/overview/skills.md) — the 11 Agent Skills, MCP tools, and CLI
 - [Reference: MCP server + HTTP API](../../reference/runtime/api.md) — the operations AI clients call over MCP
 - [Reference: CLI](../../reference/cli.md) — the operations AI clients call via the terminal

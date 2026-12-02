@@ -20,7 +20,7 @@ from testerkit.models.instrument import ChannelKind
 class QCodesObserver(DescriptorObserver):
     """QCodes Parameter-aware observer."""
 
-    observer_protocols = ["qcodes"]
+    driver_libraries = ["qcodes"]
 
     def __init__(
         self,

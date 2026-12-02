@@ -18,7 +18,7 @@ from testerkit.instruments.observers.descriptor import DescriptorObserver
 class LantzObserver(DescriptorObserver):
     """Lantz Feat/DictFeat descriptor observer."""
 
-    observer_protocols = ["lantz"]
+    driver_libraries = ["lantz"]
 
     def __init__(
         self,

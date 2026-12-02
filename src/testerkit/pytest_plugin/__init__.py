@@ -11,6 +11,7 @@ from uuid import UUID, uuid4
 
 import pytest
 
+from testerkit.config_errors import ConfigError
 from testerkit.data.models import TestVector
 from testerkit.execution._state import (
     get_active_facets,
@@ -52,6 +53,7 @@ from testerkit.execution.verify import (
 from testerkit.fixtures.manager import FixtureManager, PinAccessor
 from testerkit.instruments.pool import InstrumentPool
 from testerkit.instruments.route_manager import RouteManager
+from testerkit.matching.service import band_gap_problems, enforce_band_gaps
 from testerkit.models.instrument import InstrumentRecord
 from testerkit.models.part import PartDefinition
 from testerkit.models.station import StationDefinition
@@ -171,6 +173,14 @@ def _build_run_metadata(request: pytest.FixtureRequest) -> dict[str, Any]:
     )
     station_config = _safe_get_session_fixture(request, "station_config")
     fixture_config = _safe_get_session_fixture(request, "fixture_config")
+    part = _safe_get_session_fixture(request, "part")
+    test_phase = resolve_test_phase(
+        requested_phase,
+        mocks_active=_mocks_active(request.config),
+        auto_confirm=auto_confirm_active(),
+    )
+    if part is not None and station_config is not None:
+        enforce_band_gaps(band_gap_problems(part, station_config), test_phase)
 
     return build_run_metadata(
         uut_serial=request.config.getoption("--uut-serial"),
@@ -180,15 +190,11 @@ def _build_run_metadata(request: pytest.FixtureRequest) -> dict[str, Any]:
         station_definition=_resolve_station_id(request.config),
         station_config=station_config,
         fixture_config=fixture_config,
-        part=_safe_get_session_fixture(request, "part"),
+        part=part,
         operator_id=request.config.getoption("--operator"),
         project_dir=request.config.rootpath,
         data_dir=request.config.getoption("--data-dir"),
-        test_phase=resolve_test_phase(
-            requested_phase,
-            mocks_active=_mocks_active(request.config),
-            auto_confirm=auto_confirm_active(),
-        ),
+        test_phase=test_phase,
         sequence_id=_resolve_sequence_id(request.config),
         profile_name=request.config.getoption("--test-profile", default=None),
         profile_facets=dict(get_active_facets()),
@@ -505,7 +511,11 @@ def instrument_records(request, station_config, mock_instruments) -> dict[str, I
         return records
 
     # Try to find and load instrument files
-    from testerkit.instruments.loader import find_instruments_dir, resolve_station_instruments
+    from testerkit.instruments.loader import (
+        check_identical_definitions_are_pinned,
+        find_instruments_dir,
+        resolve_station_instruments,
+    )
     from testerkit.store import load_instrument_files
 
     # Search from pytest invocation directory
@@ -515,6 +525,8 @@ def instrument_records(request, station_config, mock_instruments) -> dict[str, I
     instrument_files = {}
     if instruments_dir:
         instrument_files = load_instrument_files(instruments_dir)
+
+    check_identical_definitions_are_pinned(station_config, mock_instruments)
 
     # Resolve station instruments to records
     records = resolve_station_instruments(station_config, instrument_files)
@@ -588,6 +600,8 @@ def instruments(
         record.mocked = use_mock
         try:
             pool.connect(role, record, inline_config)
+        except ConfigError:
+            raise
         except ValueError:
             continue
 

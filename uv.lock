@@ -16,7 +16,7 @@ members = [
     "testerkit-example-03-inline-limits",
     "testerkit-example-04-sequence",
     "testerkit-example-05-part-spec",
-    "testerkit-example-06-station-catalog",
+    "testerkit-example-06-station-instruments",
     "testerkit-example-07-profiles",
     "testerkit-example-08-waveform-evidence",
     "testerkit-example-09-instrument-streaming",
@@ -4068,9 +4068,9 @@ requires-dist = [
 ]
 
 [[package]]
-name = "testerkit-example-06-station-catalog"
+name = "testerkit-example-06-station-instruments"
 version = "0.0.0"
-source = { editable = "examples/06-station-catalog" }
+source = { editable = "examples/06-station-instruments" }
 dependencies = [
     { name = "pytest" },
     { name = "testerkit" },

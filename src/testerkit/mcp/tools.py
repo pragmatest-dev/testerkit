@@ -552,10 +552,10 @@ def _save_entity(
 
     if entity_type == "station":
         from testerkit.models.station import StationDefinition
-        from testerkit.store import normalize_and_check_instrument_types, save_station
+        from testerkit.store import check_instrument_types, save_station
 
         station = StationDefinition.model_validate({"id": id} | content)
-        _, type_warnings = normalize_and_check_instrument_types(
+        type_warnings = check_instrument_types(
             {k: v.model_dump() for k, v in station.instruments.items()}
         )
         root = get_project_root(project)
@@ -930,7 +930,7 @@ def discover_tool(protocols: list[str] | None = None) -> dict[str, Any]:
                     "model": None,
                     "serial": None,
                     "type": None,
-                    "catalog_ref": None,
+                    "definition": None,
                 }
                 if info:
                     entry["manufacturer"] = info.manufacturer
@@ -944,7 +944,7 @@ def discover_tool(protocols: list[str] | None = None) -> dict[str, Any]:
                             and info.model.lower() == cat_entry.model.lower()
                         ):
                             entry["type"] = cat_entry.type
-                            entry["catalog_ref"] = cat_id
+                            entry["definition"] = cat_id
                             break
                 discovered.append(entry)
 

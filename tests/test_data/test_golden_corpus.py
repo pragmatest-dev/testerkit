@@ -23,7 +23,7 @@ Provenance:
   ``events.arrow`` (the run's event segment: session, run, steps, vectors,
   measurements, both instrument emissions, channel and reservation events) and the
   channel segment ``dmm.dc_voltage_bd3f7188.arrow`` come from
-  ``examples/06-station-catalog`` (``pytest`` with ``--uut-serial=GOLDEN-SN-0002``,
+  ``examples/06-station-instruments`` (``pytest`` with ``--uut-serial=GOLDEN-SN-0002``,
   mock instruments, ``TESTERKIT_AUTO_CONFIRM=1``). Re-frozen once, before the 0.2
   release, when L3c-6 removed ``custom_metadata`` from the ``run.started`` event;
 ``files.meta.json`` is the sidecar of ``burn_log.jsonl`` from

@@ -56,7 +56,7 @@ characteristics:
     unit: V
 ```
 
-**Station provides capabilities** (excerpt — `instruments:` only; the station file also needs `name:`, and each instrument also needs one of `mock: true`, `resource_name:` or `driver:` besides `type:` and `definition:`). `definition` points at an instrument definition — `instruments/*.yaml` — that declares this instrument model's full capability shape. See [reference/catalog-schema](../reference/catalog/schema.md).
+**Station provides capabilities** (excerpt — `instruments:` only; the station file also needs `name:`, and each instrument also needs one of `mock: true`, `resource_name:` or `driver:` besides `type:` and `definition:`). `definition` names an instrument definition — a file in your project's `instruments/` folder, file name = id — that declares this instrument model's full capability shape. Matching reads only the project's own definitions. The hands-on exercise below copies the ones it needs. See the [instrument definition schema](../reference/instruments/schema.md).
 ```yaml
 # stations/bench_1.yaml (excerpt)
 instruments:
@@ -80,7 +80,7 @@ The matcher checks each requirement in tiers:
 2. **Direction match** — Directions pair (OUTPUT↔INPUT, BIDIR satisfies both)
 3. **Parameter range** — Instrument's range contains the required value
 
-The matcher functions and the `/api/match` endpoint check through range. Two finer tiers — **accuracy** (instrument accuracy ≤ required, checked per condition) and **resolution** (instrument resolution at least as fine as required: ≥ for bits or digits, ≤ for an absolute resolution) — are part of the capability model and come into play when recommending instruments from the catalog.
+The matcher functions and the `/api/match` endpoint check through range. Two finer tiers — **accuracy** (instrument accuracy ≤ required, checked per condition) and **resolution** (instrument resolution at least as fine as required: ≥ for bits or digits, ≤ for an absolute resolution) — are part of the capability model and come into play when recommending instruments from your project's instrument definitions.
 
 ## Try It: Using the Matcher
 
@@ -110,11 +110,16 @@ for match in matches:
 ### HTTP API
 
 ```bash
-# Check a specific station
+# Every station in the project, grouped by coverage
+curl "http://localhost:8000/api/match?part_id=power_board"
+
+# One station
 curl "http://localhost:8000/api/match?part_id=power_board&station_id=bench_1"
 ```
 
-The HTTP endpoint checks one station at a time. To list every compatible station, use `find_compatible_stations` from the Python API above.
+Without `station_id` the response groups every station: `compatible` (100% of the part's requirements covered), `partial`, and `incompatible` (0%). Each row carries `id`, `name`, `location`, `coverage` (percent), `satisfied`, `total`, and `missing` (one `<function> <direction>` text per unmet requirement). The hands-on exercise below shows a real response.
+
+With `station_id` the response is `{"part_id", "station_id", "compatible": <bool>, "problems": [<text>]}`. `problems` lists operating points the matched instruments leave [unspecified](../concepts/configuration/capabilities.md#unspecified-operating-points).
 
 ## Hands-On Exercise
 
@@ -153,7 +158,18 @@ characteristics:
         accuracy: {pct_reading: 10}
 ```
 
-**2. Create two stations:**
+**2. Copy the instrument definitions:**
+
+`generic_dmm`, `generic_oscilloscope` and the other shipped `generic_*` definitions are templates. Stations read only the definitions in your project's `instruments/` folder, so copy the two this exercise uses:
+
+```bash
+testerkit instrument new --from generic_dmm
+testerkit instrument new --from generic_oscilloscope
+```
+
+Each command prints `Created <path>`; the new file is `instruments/<template>.yaml` and its name is the definition id. A project made by `testerkit init --tier bench` already holds `instruments/generic_dmm.yaml` (and `generic_psu.yaml`); the DMM copy then stops with an error that the instrument definition already exists, and you copy only the oscilloscope. `testerkit instrument list` shows what the project has.
+
+**3. Create two stations:**
 
 ```yaml
 # stations/station_a.yaml — DMM only
@@ -174,14 +190,14 @@ instruments:
     mock: true
     definition: generic_dmm
   scope:
-    type: scope
+    type: oscilloscope
     mock: true
     definition: generic_oscilloscope
 ```
 
-`generic_dmm` and `generic_oscilloscope` ship with TesterKit. The DMM measures `dc_voltage`; the scope captures `waveform`; nothing in Station A captures `waveform`.
+The DMM definition measures `dc_voltage`; the scope definition captures `waveform`; nothing in Station A captures `waveform`.
 
-**3. Run the matcher** from the project directory:
+**4. Run the matcher** from the project directory:
 
 ```python
 from testerkit.matching.service import check_station_compatibility
@@ -197,6 +213,31 @@ station_b compatible: True
 ```
 
 Station A has no `waveform` input for `clock_out` → missing capability. Station B has both → compatible.
+
+**5. Ask the server for every station at once.** With `testerkit serve` running:
+
+```bash
+curl "http://localhost:8000/api/match?part_id=my_part"
+```
+
+```json
+{
+  "part_id": "my_part",
+  "stations": {
+    "compatible": [
+      {"id": "station_b", "name": "Station B - DMM + scope", "location": null,
+       "coverage": 100, "satisfied": 2, "total": 2, "missing": []}
+    ],
+    "partial": [
+      {"id": "station_a", "name": "Station A - DMM only", "location": null,
+       "coverage": 50, "satisfied": 1, "total": 2, "missing": ["waveform output"]}
+    ],
+    "incompatible": []
+  }
+}
+```
+
+Any other station in the project (the `starter` station, which exists only in a project made with `testerkit init --tier bench`, `--tier factory` or `--starter`, for one) is listed in the bucket its coverage puts it in.
 
 ## Functions Are Specific
 
@@ -235,7 +276,8 @@ The printed direction is the characteristic's own (`output`), not the instrument
 
 - How `MeasurementFunction` provides fine-grained capability identification
 - The direction flip between parts and instruments
-- Tiered matching: function → direction → range → accuracy → resolution
+- Tiered matching: function → direction → range; station matching stops at range
+- Copying a shipped `generic_*` template into `instruments/` with `testerkit instrument new --from`
 - Using the matcher API (Python, HTTP)
 - Interpreting missing capability results
 

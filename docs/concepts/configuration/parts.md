@@ -205,7 +205,7 @@ How bands are read:
 
 Multiple accuracy components can be combined (e.g., `pct_reading: 1.0, absolute: 0.01` means ±(1% of reading + 0.01)).
 
-On a part characteristic, the tolerance window is computed around the band `value`, and `pct_range` is taken against that same value, so it behaves like `pct_reading` there: `pct_range: 5` on a `value: 3.3` band gives ±0.165 V. Capability matching compares `pct_range` separately, against the instrument's [catalog](../../reference/catalog/schema.md) accuracy.
+On a part characteristic, the tolerance window is computed around the band `value`, and `pct_range` is taken against that same value, so it behaves like `pct_reading` there: `pct_range: 5` on a `value: 3.3` band gives ±0.165 V. Capability matching compares `pct_range` separately, against the instrument's [catalog](../../reference/instruments/schema.md) accuracy.
 
 A limit that takes its bounds from a characteristic with a one-sided comparator keeps one edge of that tolerance window: the top edge for `LE` / `LT`, the bottom edge for `GE` / `GT`. With `value: 3.3` and `pct_reading: 5`, `LE` gives `high: 3.465` and `GE` gives `low: 3.135`. See [one-sided limits](../../how-to/execution/limits.md#one-sided-limits).
 

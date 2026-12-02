@@ -1,16 +1,16 @@
 ---
 name: catalog-scaffold
-description: Quickly create a catalog entry from Claude's knowledge of common instruments. No datasheet needed for well-known models.
+description: Quickly create an instrument definition from Claude's knowledge of common instruments. No datasheet needed for well-known models.
 ---
 
-# Catalog Scaffold
+# Instrument Quick Entry
 
 <overview>
-Create a basic catalog entry for a known instrument using Claude's existing knowledge.
+Create a basic instrument definition for a known instrument using Claude's existing knowledge.
 This is a FAST path for common instruments - no PDF parsing, no multi-phase extraction.
 
 Use this when:
-- Discovered an instrument not in catalog
+- Discovered an instrument with no definition in the project's `instruments/` folder
 - Need to get started quickly
 - Instrument is well-known (Keysight, Tektronix, Rigol, Fluke, etc.)
 
@@ -31,7 +31,7 @@ Use the catalog pipeline (`references/catalog-pipeline.md`) instead when:
 <rules>
 - Use your knowledge of the instrument - do NOT hallucinate specs you're unsure of
 - If you don't know the instrument well, say so and suggest the catalog pipeline (`references/catalog-pipeline.md`)
-- Mark the entry with `scaffold: true` so users know to verify/refine
+- Do NOT add `datasheet:` - that key means the definition was checked against a datasheet, and a quick entry was not. Add it later, after checking
 - Use conservative/approximate ranges - better to understate than overstate
 - Include only capabilities you're confident about
 </rules>
@@ -57,26 +57,30 @@ Ask the user to confirm the instrument type if there's any ambiguity.
 
 ---
 
-<phase id="2" name="Generate Catalog Entry">
+<phase id="2" name="Generate Instrument Definition">
 
 <step id="2.1">
-Read the appropriate generic template for reference:
-- DMM: src/testerkit/instruments/generic_dmm.yaml
-- PSU: src/testerkit/instruments/generic_psu.yaml
-- Oscilloscope: src/testerkit/instruments/generic_oscilloscope.yaml
-- Electronic Load: src/testerkit/instruments/generic_eload.yaml
+Pick the matching generic template for reference. The generic definitions are templates, not run-time lookups; copy one into the project with
+`testerkit instrument new [NAME] --from <generic>`:
+- DMM: `testerkit instrument new --from generic_dmm`
+- PSU: `testerkit instrument new --from generic_psu`
+- Oscilloscope: `testerkit instrument new --from generic_oscilloscope`
+- Electronic Load: `testerkit instrument new --from generic_eload`
+- Function Generator: `testerkit instrument new --from generic_fgen`
+- SMU: `testerkit instrument new --from generic_smu`
+
+A definition's `base:` resolves only to a definition inside the project's `instruments/` folder, so copy the template first.
 </step>
 
 <step id="2.2">
-Generate the catalog YAML with:
+Generate the instrument YAML with:
 
 ```yaml
 manufacturer: {Manufacturer}
 model: {Model}
 name: {Manufacturer} {Model} {brief description}
 description: {One-line description of the instrument}
-type: {dmm|psu|oscilloscope|fgen|eload|smu|...}
-scaffold: true  # IMPORTANT: marks this as needing verification
+type: {dmm|psu|oscilloscope|function_generator|electronic_load|smu}
 
 channels:
   # Based on your knowledge of this model
@@ -87,8 +91,10 @@ capabilities:
   # Include function, direction, signals with ranges
 ```
 
-Key rules for scaffold entries:
-- `scaffold: true` is REQUIRED - this flags it for later refinement
+Key rules for quick entries:
+- `type` must be a canonical instrument type name (oscilloscope, function_generator, electronic_load, psu, dmm, smu) - never scope, fgen, eload or power_supply
+- Do not write `scaffold: true` - that key is a load error ("delete it; add `datasheet:` when the definition was checked against one")
+- The optional keys are `datasheet:` (path or URL, set when the definition was checked against a datasheet) and `revision:`
 - Ranges should be CONSERVATIVE (understate rather than overstate)
 - Only include capabilities you're confident about
 - Channel count should match your knowledge of the model
@@ -102,7 +108,7 @@ Show the draft to the user for approval before saving.
 
 ---
 
-<phase id="3" name="Save Entry">
+<phase id="3" name="Save Definition">
 
 <step id="3.1">
 Save to: instruments/{manufacturer}/{manufacturer}_{model}.yaml
@@ -119,8 +125,7 @@ uv run python -c "from pathlib import Path; from testerkit.store import load_cat
 
 <step id="3.3">
 Report success and remind user:
-- Entry is marked `scaffold: true`
-- Ranges are approximate
+- Ranges are approximate; the definition has no `datasheet:` key because it was not checked against one
 - Run the catalog pipeline (`references/catalog-pipeline.md`) later for exact specs if needed
 </step>
 
@@ -132,7 +137,7 @@ Report success and remind user:
 
 **Example 1: Well-known DMM**
 ```
-User: scaffold Keysight 34461A
+User: quick entry Keysight 34461A
 
 Claude: I know this instrument well (high confidence):
 - 6.5 digit digital multimeter
@@ -140,12 +145,12 @@ Claude: I know this instrument well (high confidence):
 - Frequency, period, capacitance, temperature
 - Single channel
 
-[Generates catalog entry with conservative ranges]
+[Generates instrument definition with conservative ranges]
 ```
 
 **Example 2: Unknown instrument**
 ```
-User: scaffold Acme XYZ-9000
+User: quick entry Acme XYZ-9000
 
 Claude: I don't have reliable information about the Acme XYZ-9000.
 I recommend using the catalog pipeline (`references/catalog-pipeline.md`) with the part datasheet

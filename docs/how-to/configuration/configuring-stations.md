@@ -242,6 +242,8 @@ instruments:
       measure_voltage: 5.0
 ```
 
+`generic_dmm` and `generic_psu` are templates. Copy each into the project's `instruments/` folder first with `testerkit instrument new --from generic_dmm` (and `--from generic_psu`); `definition:` then names the copy.
+
 Run in CI:
 ```bash
 pytest tests/ --station=stations/ci_station.yaml --mock-instruments --uut-serial=CI-TEST

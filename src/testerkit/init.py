@@ -506,7 +506,7 @@ def _create_starter_files(path: Path) -> list[str]:
         List of created file paths (relative to project root).
     """
     from testerkit.models.sequence import SequenceConfig, SequenceStep
-    from testerkit.store import dump_yaml, save_sequence
+    from testerkit.store import copy_instrument_template, dump_yaml, save_sequence
 
     created_files: list[str] = []
 
@@ -550,6 +550,10 @@ def _create_starter_files(path: Path) -> list[str]:
         )
         station_file.write_text(comment_header + dump_yaml(station_content))
         created_files.append("stations/starter.yaml")
+        for template in ("generic_psu", "generic_dmm"):
+            if not (path / "instruments" / f"{template}.yaml").exists():
+                copied = copy_instrument_template(template, project_root=path)
+                created_files.append(str(copied.relative_to(path)))
 
     # Create parts/example_part.yaml
     part_file = path / "parts" / "example_part.yaml"

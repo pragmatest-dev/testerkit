@@ -234,13 +234,35 @@ class MatchSingleResponse(BaseModel):
     part_id: str
     station_id: str
     compatible: bool
+    # Operating points the matched instruments leave unspecified.
+    problems: list[str] = []
+
+
+class MatchStationRow(BaseModel):
+    """One station's coverage of a part in ``GET /match?part_id=X``."""
+
+    id: str
+    name: str | None = None
+    location: str | None = None
+    coverage: int
+    satisfied: int
+    total: int
+    missing: list[str]
+
+
+class MatchBuckets(BaseModel):
+    """Stations grouped by how much of the part they cover."""
+
+    compatible: list[MatchStationRow]
+    partial: list[MatchStationRow]
+    incompatible: list[MatchStationRow]
 
 
 class MatchAllResponse(BaseModel):
     """``GET /match?part_id=X`` — all-stations match result."""
 
     part_id: str
-    stations: list[dict[str, Any]]
+    stations: MatchBuckets
 
 
 # ---------------------------------------------------------------------------

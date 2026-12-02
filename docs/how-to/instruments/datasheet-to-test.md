@@ -9,7 +9,7 @@ For motivation see [why AI integration](../../concepts/overview/ai-integration.m
 - TesterKit installed (`pip install testerkit`)
 - A part datasheet PDF on disk
 - Claude Code installed and authenticated, with access to a high-capability model on your plan (Opus, GPT-5 / o-series, Gemini 2.5 Pro, or equivalent — the workflow does heavy PDF extraction)
-- A working catalog of instruments — either real catalog YAMLs in your project, or you can use TesterKit's bundled generics
+- Instrument definitions in your project's `instruments/` folder. Phase 2b recommends from those files only. To start from a template, copy one in: `testerkit instrument new --from generic_dmm` (the shipped templates are `generic_dmm`, `generic_psu`, `generic_oscilloscope`, `generic_eload`, `generic_fgen`, `generic_smu`)
 
 If you don't have Claude Code, swap to any client that supports MCP — the steps work the same, only the invocation differs. See the [skills reference](../../reference/overview/skills.md#install--cross-tool) for the matrix.
 
@@ -69,27 +69,27 @@ Common edits at this gate:
 
 ### Phase 2 — Save part spec
 
-Claude saves the spec to `parts/<id>.yaml`. The spec uses the same [Capability schema](../../reference/catalog/schema.md) as catalog entries. TesterKit validates the YAML against the catalog schema as it saves; you'll see Claude correct shape errors in-flight if it tries to save something invalid.
+Claude saves the spec to `parts/<id>.yaml`. The spec uses the same [Capability schema](../../reference/instruments/schema.md) as instrument definitions. TesterKit validates the YAML as it saves; you'll see Claude correct shape errors in-flight if it tries to save something invalid.
 
 Approval gate: review the saved YAML. Edit directly if you want — the agent re-reads on the next step.
 
 ### Phase 2b — Recommend instruments
 
-Claude calls `testerkit_match(part_id=<id>)` and proposes instruments that cover the part's specs (see [how capability matching works](../../concepts/overview/ai-integration.md)). Three outcomes:
+Claude calls `testerkit_match(requirements=[...])` with one requirement per characteristic (`function`, `direction`, and `low` / `high` / `unit`) and proposes instruments that cover the part's specs (see [how capability matching works](../../concepts/configuration/capabilities.md)). It reads the definitions in your project's `instruments/` folder only. Three outcomes:
 
 | Outcome | What Claude proposes |
 |---|---|
-| Catalog has matches | Shortlist of matched catalog entries with capability coverage |
-| Catalog is empty / no matches | Asks what equipment you have available |
-| Mixed | Catalog matches for some, asks about gaps |
+| Your definitions have matches | Shortlist of matched definitions with capability coverage |
+| No definitions / no matches | Asks what equipment you have available |
+| Mixed | Matches for some, asks about gaps |
 
-If you have a specific model the catalog doesn't know yet, Claude offers three paths:
+If you have a specific model with no definition yet, Claude offers three paths:
 
-1. **Fast, approximate:** ask Claude to scaffold a catalog entry from just the model number using its prior knowledge — good for a quick start, not production-accurate.
-2. `generic_dmm` / `generic_psu` / `generic_eload` / `generic_oscilloscope` — bundled with TesterKit, approximate capabilities, fine for mocked development.
-3. **Accurate, for production:** ask Claude to run the `testerkit-datasheets` catalog pipeline on the instrument's datasheet PDF — correct to the datasheet, for catalog entries where spec correctness matters.
+1. **Quick entry (fast, approximate):** ask Claude to write an instrument definition from just the model number using its prior knowledge. The file carries no `datasheet:` key, because it was not checked against one. Good for a quick start, not production-accurate.
+2. **Template:** `testerkit instrument new --from generic_dmm` copies a shipped template into `instruments/`. Approximate capabilities, fine for mocked development.
+3. **Accurate, for production:** ask Claude to run the `testerkit-datasheets` pipeline on the instrument's datasheet PDF. The definition is correct to the datasheet and carries `datasheet:`.
 
-Pick whichever fits where you are: generics if you're sketching, Claude's prior knowledge for well-known instruments, full datasheet for the production catalog entry.
+Pick whichever fits where you are: a template if you're sketching, quick entry for well-known instruments, the full datasheet for the definition a production station relies on.
 
 ### Phase 3 — Create station config
 
@@ -137,7 +137,7 @@ my_project/
 │   └── <part>.yaml                   # phase 4 sequence
 ├── tests/
 │   └── test_<part>.py                # phase 4
-└── instruments/                         # only if Phase 2b added an instrument entry
+└── instruments/                         # only if Phase 2b added an instrument definition
     └── <instrument>.yaml
 ```
 
@@ -148,9 +148,9 @@ Every file is plain YAML or Python. Git diffs work. Code review works. If you wa
 | Symptom | Cause | Fix |
 |---|---|---|
 | Claude can't find the workflow | MCP server not registered or Claude not restarted after `testerkit setup` | `claude mcp list` to verify; restart Claude Code |
-| Agent loops trying to save an invalid YAML | The save was rejected because the YAML didn't match the catalog schema | Let it iterate — validation is the feedback signal; or stop it and edit the YAML by hand |
+| Agent loops trying to save an invalid YAML | The save was rejected because the YAML didn't match the schema | Let it iterate — validation is the feedback signal; or stop it and edit the YAML by hand |
 | Tests error with `MissingLimitError` | Phase 4 generated `verify()` calls without limits, and no sequence / part spec covers them | Either add limits to the sequence's `limits:` block or switch the calls to `measure()` for characterization-only |
-| Instrument match returns nothing | Catalog is empty or capability requirements aren't covered | Use generics for development, or run the catalog pipeline on the datasheets of the missing instruments |
+| Instrument match returns nothing | `instruments/` is empty or the requirements aren't covered | Copy a template with `testerkit instrument new --from generic_dmm`, or run the `testerkit-datasheets` pipeline on the datasheets of the missing instruments |
 | Agent picks the wrong instrument | The capability match is correct but the agent's preference doesn't match yours | Tell it directly: "I want the Keithley 2400 for the load instead of the eload" — it'll update the station and re-validate |
 
 ## Variations
@@ -158,7 +158,7 @@ Every file is plain YAML or Python. Git diffs work. Code review works. If you wa
 Three ways to use this flow short of the full pipeline:
 
 1. **Just part spec.** Stop after Phase 2. You get a part YAML; do station + tests by hand.
-2. **Part + tests, mock instruments.** Stop after Phase 4, use the bundled `generic_*` instruments through Phase 2b, run `pytest --mock-instruments`. No real hardware needed; useful for test-code review before the bench is ready.
+2. **Part + tests, mock instruments.** Stop after Phase 4, copy the `generic_*` templates into `instruments/` for Phase 2b, run `pytest --mock-instruments`. No real hardware needed; useful for test-code review before the bench is ready.
 3. **Incremental update.** Re-invoke the workflow on a part that already has files. The agent reads the existing YAMLs and proposes diffs rather than from-scratch generation.
 
 ## See also
@@ -166,5 +166,5 @@ Three ways to use this flow short of the full pipeline:
 - [Concepts: why AI integration](../../concepts/overview/ai-integration.md) — motivation
 - [Reference: skills](../../reference/overview/skills.md) — full inventory of workflows, agents, MCP tools
 - [How-to: MCP integration](../overview/mcp-integration.md) — per-client setup detail
-- [Reference: catalog schema](../../reference/catalog/schema.md) — the shape part spec and catalog entries share
+- [Reference: instrument definition schema](../../reference/instruments/schema.md) — the shape part spec and instrument definitions share
 - [Tutorial step 3: pytest-native tests](../../tutorial/03-fixtures.md) — what the generated test code looks like in context

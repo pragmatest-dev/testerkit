@@ -124,7 +124,7 @@ MCP config — without writing anything.
 
 ```cli
 $ testerkit docs list reference
-reference/catalog/schema
+reference/instruments/schema
 reference/cli
 reference/overview/pytest-native
 reference/overview/skills

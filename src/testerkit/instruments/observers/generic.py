@@ -49,7 +49,7 @@ def strip_prefix(name: str, kind: ChannelKind) -> str:
 class GenericObserver(DriverObserver):
     """Prefix-based classification. Works for DIY drivers and TesterKit convention."""
 
-    observer_protocols = [
+    driver_libraries = [
         "generic",
         "yaqc",
         "lakeshore",

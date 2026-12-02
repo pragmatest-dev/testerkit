@@ -3,7 +3,6 @@ model: PSU
 name: Generic DC Power Supply
 description: Programmable DC power supply for sourcing voltage and current to UUT
 type: psu
-scaffold: true
 channels:
   CH1:
     terminals:

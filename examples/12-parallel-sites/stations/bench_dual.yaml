@@ -1,7 +1,7 @@
 name: Dual-Site Bench
 description: >-
   Bench shared by two UUT sites — one PSU and one DMM, each with two
-  channels (one per site). Mirrors examples/06-station-catalog's
+  channels (one per site). Mirrors examples/06-station-instruments's
   bench_01.yaml mock entries so --mock-instruments makes them
   instant/config-driven.
 instruments:

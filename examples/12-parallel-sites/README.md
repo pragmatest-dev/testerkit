@@ -17,7 +17,7 @@ for the full site model reference this example exercises.
 ## What's in here
 
 - **`stations/bench_dual.yaml`** — one bench, mock `psu` + `dmm` (same
-  `mock_config:` pattern as `examples/06-station-catalog`).
+  `mock_config:` pattern as `examples/06-station-instruments`).
 - **`fixtures/dual_site_bench.yaml`** — the 2-site fixture. Each site's
   `connections:` wires `vout` (dmm) and `vin` (psu) to that site's own
   `instrument_channel`; the instrument roles are shared, the channels

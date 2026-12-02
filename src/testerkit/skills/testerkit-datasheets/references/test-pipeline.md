@@ -21,7 +21,7 @@ This is a COLLABORATIVE workflow — the user approves at every gate.
 - Present choices as numbered lists at the END of your message.
 - ALWAYS use ask_user_input_v0 (or AskUserQuestion in Claude Code) at approval gates — never present options as text like [A]pprove [E]dit.
 - Pass project= to ALL MCP calls after init.
-- Part characteristics use the full Capability schema (signals, conditions, controls, attributes). See docs/reference/catalog/schema.md.
+- Part characteristics use the full Capability schema (signals, conditions, controls, attributes). See docs/reference/instruments/schema.md.
 </rules>
 
 <tools>
@@ -150,21 +150,20 @@ If the catalog is empty or has no matches, ask the user what instruments they ha
 "What test equipment do you have available?"
 
 Handle responses:
-- **Specific model** (e.g., "Keysight 34461A") → Use the scaffold path (`references/scaffold.md`) to create entry
-- **Generic type** (e.g., "some DMM", "a power supply") → Use generic_dmm, generic_psu, etc.
-- **Nothing yet** → Use generics for all required types, explain this is for planning/mocking
+- **Specific model** (e.g., "Keysight 34461A") → Use the quick-entry path (`references/scaffold.md`) to create entry
+- **Generic type** (e.g., "some DMM", "a power supply") → Copy a generic template into the project: `testerkit instrument new --from generic_dmm` (or generic_psu, etc.)
+- **Nothing yet** → Copy generic templates for all required types, explain this is for planning/mocking
 
-Generic instruments are in src/testerkit/instruments/:
-- generic_dmm, generic_psu, generic_oscilloscope, generic_eload
+The generic definitions (generic_dmm, generic_psu, generic_oscilloscope, generic_eload, generic_fgen, generic_smu) are templates. Each is copied into the project's `instruments/` folder with `testerkit instrument new [NAME] --from generic_dmm`; they are not looked up at run time.
 
-These provide baseline capabilities sufficient for mocked testing and test development.
+Once copied, they provide baseline capabilities sufficient for mocked testing and test development.
 Real instruments can be added later.
 </step>
 
 <step id="2b.4">
 For any instruments not in catalog, present options:
-1. Use the scaffold path (`references/scaffold.md`) (fast, uses Claude's knowledge of common instruments)
-2. Use generic_{type} template (fastest, approximate capabilities)
+1. Use the quick-entry path (`references/scaffold.md`) (fast, uses Claude's knowledge of common instruments)
+2. Copy a generic_{type} template with `testerkit instrument new --from generic_{type}` (fastest, approximate capabilities)
 3. Use the catalog pipeline (`references/catalog-pipeline.md`) with PDF (thorough, for exact specs)
 
 Recommend option 1 for well-known instruments, option 2 for unknowns or "just get started".

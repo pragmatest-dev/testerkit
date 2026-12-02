@@ -125,7 +125,13 @@ You always write `direction` from the point of view of the hardware it sits on: 
 
 ## Capability Matching
 
-Capabilities can be compared in five tiers, from function-only down through accuracy and resolution. Station matching (`find_compatible_stations`, `check_station_compatibility`, and the `/api/match` endpoint) checks the first three — function, direction and range — today; accuracy and resolution are used only when recommending instruments from the catalog:
+Capabilities can be compared in five tiers, from function-only down through accuracy and resolution. Station matching (`find_compatible_stations`, `check_station_compatibility`, and the `/api/match` endpoint) compares **function, direction and range** only. Range is compared in the standard unit of its quantity, so an instrument range in `mV` contains a requirement in `V`. Station matching does not read:
+
+- accuracy or resolution (tiers 4 and 5)
+- the `bands` on a part characteristic (its per-condition limits and accuracy rows)
+- `attributes` (bandwidth and the other fixed facts)
+
+Accuracy and resolution are used only when recommending instruments from the project's instrument definitions. A station matches when its instruments cover every characteristic's function, direction and range, whatever their accuracy:
 
 1. **Function match** — instrument has same `MeasurementFunction` as requirement
 2. **Direction match** — directions pair correctly (part OUTPUT ↔ instrument INPUT, and vice versa). A `bidir` instrument satisfies any part direction; a `bidir` part needs a `bidir` instrument; a `transform` part pairs only with a `transform` or `bidir` instrument.
@@ -145,6 +151,25 @@ matches = find_compatible_stations(part)   # takes the loaded PartDefinition obj
 for match in matches:
     print(f"{match.station_id}: {'Compatible' if match.compatible else 'Missing capabilities'}")
 ```
+
+### Unspecified operating points
+
+An instrument signal can carry `bands` with no top-level `range`, `accuracy` or `resolution` to fall back on. If the requirement's operating point (its signal value plus its conditions) lies in a gap between those bands, nothing the instrument states covers it. Matching still counts the capability as a match on function, direction and range, and lists the gap in the match result's `problems`:
+
+```
+psu dc_voltage_output voltage: unspecified at voltage=5, temperature=150; no band covers this point
+```
+
+The run checks this once, at start, against the part and station it is about to use. The outcome depends on the run's resolved test phase:
+
+| Resolved test phase | Result |
+|---|---|
+| any phase except `production` | warning |
+| `production` | error; the run does not start |
+
+The resolved phase is the requested `--test-phase` unless the run cannot produce trustworthy data. A run with mock instruments, with `--auto-confirm`, or from a dirty git tree resolves to `development`, so it warns even when `production` was requested.
+
+The error's fix is to add a band for that point, or a top-level value the bands fall back to. `GET /api/match?part_id=P&station_id=S` returns the same list as `problems`.
 
 ### Matching Algorithm
 
@@ -319,7 +344,7 @@ A requirement at `frequency` 5000 Hz (or 5 kHz) selects the 0.35% band. A requir
 Units follow the bound's `unit:`:
 
 - When both sides declare a unit of one quantity, the compare runs in the base unit of that quantity. A band in `kHz` matches a requirement in `Hz`; a band in `mV` matches a requirement in `V`.
-- Conversion applies to `when:` bounds. Signal range containment does not convert units.
+- Conversion applies to `when:` bounds and to signal range containment in station matching: a requirement of 0.5 V falls inside an instrument range written as 0 to 1000 `mV`.
 - Units of different quantities for one name (`kHz` in one band, `V` in another) fail at load, naming both.
 - A bound with no `unit:` takes the unit of the sibling signal, condition or control of the same name (its range `unit:`); with no sibling it is read as a number in the base unit.
 
@@ -358,17 +383,19 @@ capabilities:
     channels: ["1", "2"]  # Which channels support this capability
 ```
 
-## 3-Tier Instrument Catalog
+## Three levels of instrument data
 
 Capability data lives at three levels:
 
 ```
-instruments/keysight_34461a.yaml   ← Universal: "what can this MODEL do"
+instruments/keysight_34461a.yaml   ← Instrument definition: "what can this MODEL do" (file name = id)
 assets/dmm.yaml                    ← Unit-specific: info.serial, calibration, catalog_ref (named after the station role `dmm`)
 stations/bench_01.yaml             ← Project-local: type, driver, resource_name, definition
 ```
 
-When a station instrument has `definition: keysight_34461a`, the matching engine resolves capabilities from the catalog entry — providing detailed range/accuracy data without requiring each station config to repeat it.
+When a station role has `definition: keysight_34461a`, the matching engine resolves capabilities from that instrument definition, so each station file does not repeat the range and accuracy data. Definitions are looked up in the project's own `instruments/` folder only. The six shipped `generic_*` definitions (`generic_dmm`, `generic_psu`, `generic_oscilloscope`, `generic_eload`, `generic_fgen`, `generic_smu`) are templates: `testerkit instrument new --from generic_dmm` copies one into `instruments/`, and `testerkit init --tier bench` copies `generic_psu` and `generic_dmm`. A role's `type` may be left out when its `definition` names one; a role with neither is a configuration error.
+
+A definition's `type` is an advisory instrument class. A synonym (`scope`, `fgen`, `eload`, `power_supply`) loads with a warning and is stored as the canonical name (`oscilloscope`, `function_generator`, `electronic_load`, `psu`). A definition can build on another in the same `instruments/` folder with `base:`; see the [instrument definition schema](../../reference/instruments/schema.md).
 
 ## Using the Matcher
 

@@ -208,24 +208,24 @@ class DriverObserver:
     interprets what happened and emits appropriate events. Each driver
     library gets its own observer subclass.
 
-    Subclasses set ``observer_protocols`` to auto-register::
+    Subclasses set ``driver_libraries`` to auto-register::
 
         class MyObserver(DriverObserver):
-            observer_protocols = ["mylib"]
+            driver_libraries = ["mylib"]
     """
 
-    observer_protocols: list[str] = []
-    """Protocol names this observer handles. Set to auto-register."""
+    driver_libraries: list[str] = []
+    """Driver library names this observer handles. Set to auto-register."""
 
     _silent_methods: frozenset[str] = frozenset()
     """Per-subclass methods to skip (in addition to LIFECYCLE_METHODS)."""
 
     _registry: dict[str, type[DriverObserver]] = {}
-    """Maps protocol name → observer class. Populated by __init_subclass__."""
+    """Maps driver library name → observer class. Populated by __init_subclass__."""
 
     def __init_subclass__(cls, **kwargs: Any) -> None:
         super().__init_subclass__(**kwargs)
-        for name in cls.observer_protocols:
+        for name in cls.driver_libraries:
             DriverObserver._registry[name] = cls
 
     def __init__(

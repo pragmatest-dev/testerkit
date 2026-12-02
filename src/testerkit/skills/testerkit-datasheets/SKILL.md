@@ -17,7 +17,7 @@ hand, you're in the wrong skill (see `testerkit-tests`).
 |---|---|---|
 | An **instrument** datasheet PDF (DMM, PSU, scope, load…) — need exact specs, channels, accuracy | catalog pipeline | `references/catalog-pipeline.md` |
 | A **part/DUT** datasheet PDF — need characteristics, pins, and a test that exercises them | test pipeline | `references/test-pipeline.md` |
-| A **well-known instrument, no PDF** (Keysight, Tektronix, Rigol, Fluke…) — fast approximate entry | scaffold | `references/scaffold.md` |
+| A **well-known instrument, no PDF** (Keysight, Tektronix, Rigol, Fluke…) — fast approximate entry | quick entry | `references/scaffold.md` |
 | A **batch** of pending PDFs already queued in `instruments/QUEUE.md` | queue processor | `references/process-queue.md` |
 
 If the user's ask doesn't fit any row — e.g. they want a test but have no
@@ -50,16 +50,17 @@ instrument recommendation, station config, generated test) via
 In outline: parse the datasheet into characteristics + pins → save a part spec
 via `testerkit_project(action="save", type="part", ...)` → recommend catalog
 instruments via `testerkit_match` (falling back to generic instruments or the
-scaffold path below if the catalog has no match) → build a station → generate
+quick-entry path below if the project's `instruments/` folder has no match) → build a station → generate
 the test file plus, when operators need to edit values, a sequence YAML. Characteristic and limit shapes match what
 `testerkit-parts` and `testerkit-tests` describe — this pipeline is how those artifacts
 get their first draft from a datasheet instead of from scratch.
 
-## 4. No PDF, well-known instrument → scaffold
+## 4. No PDF, well-known instrument → quick entry
 
 If the user names a common instrument by model number and doesn't have (or need)
-the datasheet, read `references/scaffold.md` and follow it. It writes a catalog
-entry from model knowledge, marks it `scaffold: true`, and uses conservative
+the datasheet, read `references/scaffold.md` (the quick-entry procedure) and follow it. It writes an
+instrument definition from model knowledge, leaves out `datasheet:` (that key is set only when the
+definition was checked against a datasheet), and uses conservative
 ranges — never claim accuracy you can't back with a source. This is the fast
 path; the catalog pipeline in step 2 is the thorough path when exact
 specifications matter. If confidence in the instrument is low, say so and
@@ -92,7 +93,7 @@ validates clean — do not report success on an artifact you haven't checked.
 
 `references/`: `catalog-pipeline.md` (instrument → catalog, full phase spec),
 `test-pipeline.md` (part → spec/station/test, full phase spec), `scaffold.md`
-(no-PDF fast path), `process-queue.md` (batch driver). `agents/`: the five
+(quick entry, the no-PDF fast path), `process-queue.md` (batch driver). `agents/`: the five
 sub-agent prompts the catalog pipeline spawns
 (`section-splitter`, `scaffold-writer`, `section-extractor`, `section-writer`,
 `section-reviewer`). Sibling skills: `testerkit-tests` (writing tests without a

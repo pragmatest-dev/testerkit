@@ -2,8 +2,7 @@ manufacturer: Generic
 model: Electronic Load
 name: Generic DC Electronic Load
 description: Programmable DC electronic load for sinking current from UUT outputs
-type: eload
-scaffold: true
+type: electronic_load
 channels:
   '1':
     terminals:

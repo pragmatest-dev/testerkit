@@ -3,7 +3,7 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [project]
-name = "testerkit-example-06-station-catalog"
+name = "testerkit-example-06-station-instruments"
 version = "0.0.0"
 description = "Stage 6: station YAML + catalog + fixture connections — bench is config-driven; tests iterate ctx.connections"
 requires-python = ">=3.11"

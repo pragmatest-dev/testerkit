@@ -63,25 +63,47 @@ def check_calibration(role: str, calibration: CalibrationInfo) -> None:
         )
 
 
+class IdentityMismatch(RuntimeError):
+    """What answered at a role's resource is not the instrument the role declares."""
+
+    def __init__(self, message: str, mismatches: list[str]) -> None:
+        super().__init__(message)
+        self.mismatches = mismatches
+
+
+def _same(expected: str, actual: str | None) -> bool:
+    return actual is not None and expected.strip().lower() == actual.strip().lower()
+
+
 def verify_instrument_identity(
     role: str,
     actual: InstrumentInfo,
     expected: InstrumentInfo,
-    strict: bool = False,
+    resource_name: str = "",
 ) -> None:
-    """Verify instrument identity matches expected configuration.
+    """Compare what the instrument reports with what the role declares.
+
+    Only the model (from the role's definition) and the serial number (the role's pin)
+    are compared, ignoring case and surrounding spaces. The manufacturer is recorded,
+    never compared. A mismatch raises in every phase.
 
     Raises:
-        RuntimeError: If strict and identity doesn't match.
+        IdentityMismatch: Naming the role, what was expected, what was found and the resource.
     """
-    if not expected:
-        return
-    matches, mismatches = actual.matches(expected)
-    if not matches:
-        msg = f"{role}: instrument identity mismatch - {'; '.join(mismatches)}"
-        if strict:
-            raise RuntimeError(msg)
-        warnings.warn(msg, UserWarning, stacklevel=3)
+    mismatches: list[str] = []
+    if expected.model and not _same(expected.model, actual.model):
+        mismatches.append(f"model: expected {expected.model!r}, found {actual.model!r}")
+    if expected.serial and not _same(expected.serial, actual.serial):
+        mismatches.append(f"serial number: expected {expected.serial!r}, found {actual.serial!r}")
+    if mismatches:
+        where = f" at {resource_name!r}" if resource_name else ""
+        raise IdentityMismatch(
+            f"{role}: the instrument{where} is not the one the role declares "
+            f"({'; '.join(mismatches)}). "
+            "Fix: point the role's resource_name at the right instrument, or correct "
+            "the definition's model / the role's serial_number.",
+            mismatches,
+        )
 
 
 def get_instrument_info(inst: Any) -> InstrumentInfo | None:
@@ -171,26 +193,28 @@ def verify_and_wrap(
     event_log: EventLog | None,
     session_id: UUID | None,
     observer: DriverObserver | None = None,
+    expected: InstrumentInfo | None = None,
 ) -> Any:
     """Verify identity, check calibration, wrap in InstrumentProxy.
 
     Args:
         observer: Observer for event interpretation. If provided along with
             event_log and session_id, wraps driver in an InstrumentProxy.
+        expected: What the role declares (model from its definition, serial from its
+            pin). Nothing declared, or nothing reported by the instrument, leaves the
+            identity unchecked. Mocked roles are never checked.
 
     Returns the (possibly proxied) driver.
+
+    Raises:
+        IdentityMismatch: The instrument reports an identity that differs from *expected*.
     """
     if not record.mocked:
         actual_info = get_instrument_info(driver)
         if actual_info:
-            verify_instrument_identity(role, actual_info, record.info, strict=False)
+            if expected:
+                verify_instrument_identity(role, actual_info, expected, record.resource_name)
             record.info = actual_info
-        elif record.info:
-            warnings.warn(
-                f"{role}: could not query instrument identity",
-                UserWarning,
-                stacklevel=2,
-            )
 
     check_calibration(role, record.calibration)
 

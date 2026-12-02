@@ -5,7 +5,10 @@ They define WHAT can be measured/sourced (MeasurementFunction),
 in which direction (Direction), and with what physical properties.
 """
 
+import warnings
 from enum import StrEnum
+
+from testerkit.config_errors import ConfigWarning
 
 # =============================================================================
 # Core Capability Enums
@@ -332,3 +335,35 @@ class InstrumentType(StrEnum):
     CURRENT_SOURCE = "current_source"
     PULSE_GENERATOR = "pulse_generator"
     GAUSSMETER = "gaussmeter"
+
+
+_INSTRUMENT_TYPE_SYNONYMS: dict[str, InstrumentType] = {
+    "digital_multimeter": InstrumentType.DMM,
+    "scope": InstrumentType.OSCILLOSCOPE,
+    "power_supply": InstrumentType.PSU,
+    "dc_power_supply": InstrumentType.PSU,
+    "fgen": InstrumentType.FUNCTION_GENERATOR,
+    "eload": InstrumentType.ELECTRONIC_LOAD,
+    "rf_siggen": InstrumentType.RF_SIGNAL_GENERATOR,
+    "signal_generator": InstrumentType.RF_SIGNAL_GENERATOR,
+    "picoammeter": InstrumentType.ELECTROMETER,
+    "optical_power_meter": InstrumentType.POWER_METER,
+}
+
+
+def canonical_instrument_type(raw: str) -> str:
+    """The canonical ``InstrumentType`` name for *raw*; a synonym warns and is replaced.
+
+    Lowercases and strips *raw*. A name that is neither a synonym nor a known type is
+    returned as written: types are advisory and custom ones are allowed.
+    """
+    normalized = raw.strip().lower()
+    canonical = _INSTRUMENT_TYPE_SYNONYMS.get(normalized)
+    if canonical is None:
+        return normalized
+    warnings.warn(
+        f"instrument type {raw!r} is a synonym; stored as {canonical.value!r}",
+        ConfigWarning,
+        stacklevel=2,
+    )
+    return canonical.value

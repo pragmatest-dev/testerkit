@@ -57,4 +57,4 @@ Capture, query, debug, export, and dashboard the data a run produces.
 
 AI-assisted authoring against the capability catalog.
 
-- [Datasheet → tests with Claude Code](catalog/datasheet-to-test.md) — end-to-end walkthrough of the `datasheet-to-test` workflow
+- [Datasheet → tests with Claude Code](instruments/datasheet-to-test.md) — end-to-end walkthrough of the `datasheet-to-test` workflow

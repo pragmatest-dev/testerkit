@@ -34,6 +34,82 @@ _ONE_SIDED: dict[str, tuple[str, str, str]] = {
 }
 
 
+_PREFIXED_UNITS = frozenset({"V", "A", "W", "Hz", "ohm", "Ω", "F", "H", "s"})
+_SI_PREFIXES = (
+    (1e9, "G"),
+    (1e6, "M"),
+    (1e3, "k"),
+    (1.0, ""),
+    (1e-3, "m"),
+    (1e-6, "µ"),
+    (1e-9, "n"),
+)
+
+# The two edge symbols of a two-sided comparator: (low edge, high edge).
+_EDGES = {"GELE": ("≤", "≤"), "GELT": ("≤", "<"), "GTLE": ("<", "≤"), "GTLT": ("<", "<")}
+
+
+def _num(value: float) -> str:
+    return f"{value:g}"
+
+
+def _scaled(value: float, unit: str) -> str:
+    """*value* with an SI prefix on a base *unit* (``0.001, V`` -> ``1 mV``)."""
+    if unit not in _PREFIXED_UNITS or value == 0:
+        return f"{_num(value)} {unit}".strip()
+    for scale, prefix in _SI_PREFIXES:
+        if abs(value) >= scale:
+            return f"{_num(value / scale)} {prefix}{unit}"
+    return f"{_num(value)} {unit}"
+
+
+def describe_bound(
+    low: float | None,
+    high: float | None,
+    comparator: str,
+    unit: str,
+    role: str,
+    nominal: float | str | None = None,
+    name: str = "x",
+) -> str:
+    """The words tool output uses for a bound, by its *role*.
+
+    ``limit`` reads ``limit 3.2 ≤ x ≤ 3.45 V``, ``applies when`` reads
+    ``applies when 50 ≤ frequency ≤ 60 Hz`` (*name* is the condition), and ``range`` reads
+    ``range 1 mV to 750 V``. ``≤`` marks an inclusive edge and ``<`` an exclusive one.
+    """
+    if role == "range":
+        if low is not None and high is not None:
+            return f"range {_scaled(low, unit)} to {_scaled(high, unit)}"
+        if high is not None:
+            return f"range up to {_scaled(high, unit)}"
+        if low is not None:
+            return f"range from {_scaled(low, unit)}"
+        return "range unbounded"
+    if role not in ("limit", "applies when"):
+        raise ValueError(f"unknown bound role {role!r}: use 'limit', 'applies when' or 'range'")
+    suffix = f" {unit}" if unit else ""
+    code = str(comparator)
+    # One-sided codes name their own edge; the unused side is simply absent.
+    left, right = _EDGES.get(code) or {
+        "LT": ("", "<"),
+        "LE": ("", "≤"),
+        "GT": ("<", ""),
+        "GE": ("≤", ""),
+    }.get(code, ("", ""))
+    if code in _EDGES or code in ("LT", "LE", "GT", "GE"):
+        lower = f"{_num(low)} {left} " if low is not None else ""
+        upper = f" {right} {_num(high)}" if high is not None else ""
+        body = f"{lower}{name}{upper}"
+    elif code == "EQ":
+        body = f"{name} = {nominal}"
+    elif code == "NE":
+        body = f"{name} ≠ {nominal}"
+    else:
+        body = name
+    return f"{role} {body}{suffix}"
+
+
 def check_bound_sides(
     low: float | None,
     high: float | None,

@@ -1,6 +1,8 @@
-# Catalog cookbook
+# Instrument definition cookbook
 
-Worked recipes for the recurring datasheet shapes you'll meet when authoring `instruments/<vendor>/<model>.yaml`. One recipe per shape — each names the antipattern and the right YAML side-by-side. Read the [catalog schema reference](schema.md) first for the field definitions and the "what goes WHERE" decision tree, then come here for the worked YAML.
+Worked recipes for the recurring datasheet shapes you'll meet when authoring an instrument definition in `instruments/`. One recipe per shape — each names the antipattern and the right YAML side-by-side. Read the [instrument definition schema reference](schema.md) first for the field definitions and the "what goes WHERE" decision tree, then come here for the worked YAML.
+
+Blocks that start at `signals:`, `conditions:`, `controls:` or `attributes:` are fragments: they sit inside one entry of a definition's `capabilities:` list (next to its `function:` and `direction:`), or at the file root for `attributes:`.
 
 ## 1. Accuracy by frequency band → SpecBands
 
@@ -50,11 +52,11 @@ Any table where a value varies by a condition MUST become SpecBands on a signal.
 # the acquisition_mode control matches by option value, not a range):
   signals:
     reading_rate:
-      range: {low: 5.5, high: 28, unit: readings/s}
+      range: {low: 5.5, high: 28}
       bands:
         - when:
             acquisition_mode: single
-            fundamental_frequency: {low: 20, high: 100, unit: Hz}
+            fundamental_frequency: {low: 20, high: 100, comparator: GELT, unit: Hz}
           value: 14
         - when:
             acquisition_mode: single
@@ -107,7 +109,7 @@ Same pattern applies to sweep time, settling time, or ANY table with rows:
 # These are alternate representations of the same fixed hardware floor.
 # Create BOTH as attributes:
 attributes:
-  residual_distortion_pct: {value: 0.004, unit: pct}
+  residual_distortion_pct: {value: 0.004, unit: "%"}
   residual_distortion_dB: {value: -87, unit: dB}
 ```
 
@@ -126,9 +128,9 @@ attributes:
 # Example: signal range in percent, accuracy specified as ±0.8 dB
 signals:
   distortion:
-    range: {low: 0, high: 100, unit: pct}
+    range: {low: 0, high: 100, unit: "%"}
     accuracy: {absolute: 0.8, unit: dB}
-    resolution: {value: 0.0001, unit: pct}
+    resolution: {value: 0.0001, unit: "%"}
 
 ```
 
@@ -150,7 +152,7 @@ These structured values have dedicated models — `AccuracySpec`, `ResolutionSpe
 #
 # WRONG — flat attribute:
 attributes:
-  frequency_accuracy_pct_reading: {value: 0.01, unit: pct}
+  frequency_accuracy_pct_reading: {value: 0.01, unit: "%"}
 #
 # RIGHT — if a frequency signal exists on this capability:
 signals:
@@ -162,7 +164,7 @@ If no frequency signal exists (subsystem spec), keep it as an attribute, but the
 
 ```yaml
 attributes:
-  frequency_accuracy: {value: 0.01, unit: pct_reading}
+  frequency_accuracy: {value: 0.01, unit: "%"}
 ```
 
 ```yaml
@@ -211,6 +213,7 @@ conditions:
 # RIGHT — each control appears ONLY where the datasheet lists it:
 
 - function: dc_voltage
+  direction: input
   controls:
     range:
       options: [0.1, 1, 10, 100]
@@ -219,6 +222,7 @@ conditions:
       range: {low: 1, high: 100}
 
 - function: ac_voltage
+  direction: input
   controls:
     range:
       options: [0.1, 1, 10, 100]
@@ -227,10 +231,11 @@ conditions:
       options: ["none", "lowpass", "highpass"]
 
 - function: resistance
+  direction: input
   controls:
     range:
-      options: [0.1, 1, 10, 100]
-      unit: V
+      options: [100, 1000, 10000, 100000]
+      unit: ohm
     filter_type:           # ac_voltage and resistance only
       options: ["none", "lowpass", "highpass"]
 
@@ -242,14 +247,16 @@ conditions:
 
 ```yaml
 # Input impedance applies to ALL measurement capabilities on the same input.
-# It's a capability-level attribute (not a root-level entry attribute) because
+# It's a capability-level attribute (not a root-level attribute) because
 # different capabilities on the same instrument can have different impedances.
 - function: thd
+  direction: input
   attributes:
     input_impedance: {value: 1000000, unit: ohm}
     input_capacitance: {value: 100, unit: pF}
 
 - function: ac_voltage
+  direction: input
   attributes:
     input_impedance: {value: 1000000, unit: ohm}   # repeated
     input_capacitance: {value: 100, unit: pF}       # repeated
@@ -258,15 +265,15 @@ conditions:
 ## 9. Board-level vs capability-level attributes
 
 ```yaml
-# Device-wide facts → the entry's root attributes: (ONE place, not on capabilities)
+# Device-wide facts → the definition's root attributes: (ONE place, not on capabilities)
 # Capability-specific facts → capability attributes (repeated on each applicable cap)
 #
 # Board-level (root attributes:) — use range for low/high, value for scalars:
 attributes:
   operating_temperature: {range: {low: 0, high: 55, unit: degC}}
   storage_temperature: {range: {low: -40, high: 71, unit: degC}}
-  weight: {value: 157, unit: g}
-  warmup_time: {value: 15, unit: min}
+  weight: {value: 157}
+  warmup_time: {value: 900, unit: s}
 #
 # WRONG — _min/_max suffix pairs:
 #   operating_temp_min: {value: 0, unit: degC}
@@ -319,13 +326,17 @@ The `when` keys reference siblings (signals, conditions, or controls) on the sam
 
 ```yaml
 # WRONG — spec value hidden in a comment:
-accuracy: {absolute: 1.5}  # ±1.5 dB, 100 Hz–20 kHz
+signals:
+  distortion:
+    accuracy: {absolute: 1.5, unit: dB}  # 100 Hz–20 kHz
 
 ```
 
 ```yaml
 # RIGHT — frequency range in conditions, not comment:
-accuracy: {absolute: 1.5}
+signals:
+  distortion:
+    accuracy: {absolute: 1.5, unit: dB}
 conditions:
   fundamental_frequency:
     range: {low: 100, high: 20000, unit: Hz}
@@ -362,11 +373,11 @@ signals:
 ```
 
 ```yaml
-# Signal uses pct → use pct form:
+# Signal uses % → use % form:
 signals:
   distortion:
-    range: {low: 0, high: 100, unit: pct}
-    resolution: {value: 0.0001, unit: pct}
+    range: {low: 0, high: 100, unit: "%"}
+    resolution: {value: 0.0001, unit: "%"}
 ```
 
 ## 14. Redundant SpecBands — don't repeat top-level accuracy
@@ -401,6 +412,6 @@ signals:
 **Related quadrants:**
 
 - [Concepts](../../concepts/index.md) — concepts entry point for this category
-- [How-to → Catalog](../../how-to/catalog/index.md) — how-to entry point for this category
+- [How-to → Instruments](../../how-to/instruments/index.md) — how-to entry point for this category
 - [Integration](../../integration/index.md) — integration entry point for this category
 - [Tutorial](../../tutorial/index.md) — tutorial entry point for this category
