@@ -18,7 +18,7 @@ current page's outcomes:
 
 | Stat | Meaning |
 |---|---|
-| Total Runs | Total run count across all runs TesterKit has recorded — not just the visible page. |
+| Total Runs | Total run count across this project's runs — not just the visible page. |
 | Pass Rate (page) | Percentage of rows on the visible page with outcome `Passed`. |
 | Passed | Rows on the visible page with outcome `Passed` (green chip). |
 | Failed | Rows on the visible page with outcome `Failed` (red chip). |
@@ -36,7 +36,7 @@ Click a row to open the run's detail page at `/results/{run_id}`.
 
 | Column | What it shows |
 |---|---|
-| Outcome | Colored chip — Passed, Failed, Errored, Skipped, Aborted, Terminated, Done, or Running for in-flight runs |
+| Outcome | Colored chip — Passed, Failed, Errored, Skipped, Aborted, Terminated, Done, or Running for in-flight runs. A run with pending operator prompts also shows an amber bell with the prompt count; clicking the bell opens that run's live view (`/live/{run_id}`). The count updates every second. |
 | Serial | UUT serial number stamped on the run |
 | Part Number | UUT part number |
 | Hostname | Station hostname that ran the test |
@@ -53,7 +53,7 @@ with no part number stamped) render blank.
 
 The pagination footer at the bottom shows the current range
 (`1-50 of N`) and a rows-per-page selector with options of 10, 25, 50,
-100, and "all."
+and 100. The default is 50.
 
 ## Live updates
 
@@ -65,7 +65,52 @@ TesterKit projects don't appear here.
 
 When the table has no rows, the stats strip is hidden and a single
 card appears with a "Launch a Test" button that jumps to the Launch
-Test view (`/launch`). Fresh installs always start in this state.
+Test view (`/launch`). Fresh installs always start in this state. The
+card reads `No test results found.` / `Launch a test to populate this
+list.`; when run files were refused it reads as described in
+[Older-data notice](#older-data-notice).
+
+## Older-data notice
+
+Run files that the runs index refused are not listed. Two reasons:
+
+- the file was written by an older TesterKit (its data format does not
+  match the current one)
+- the file could not be read
+
+When any file was refused, the page shows the notice instead of
+dropping them silently. With runs to list, an amber banner appears
+above the stats strip, one line per reason:
+
+```text
+1 run in data was written by an older TesterKit (data format 0.1) and is not shown. They are still on disk. See the upgrade notes.
+3 run files in data could not be read and are not shown. They are still on disk.
+```
+
+`data` is the data folder as a path relative to the project; a data
+folder outside the project shows as the folder's own name. With
+several files the first line reads `N runs in data were written by an
+older TesterKit … and are not shown.` The `(data format …)` part is
+omitted when the files carry no format stamp. The counts come from
+`RunsQuery.refused_files()` in the
+[Python query API](../../data/query-api.md).
+
+When every file was refused and the table has no rows, the empty state
+reads `No runs in the current data format.`, followed by the notice
+lines and `Launch a test to write a run in the current format.`
+
+`testerkit runs` prints the same lines after the table; with `--json`
+they go to stderr so stdout stays valid JSON:
+
+```cli
+$ testerkit runs --limit 3
+Run ID     Started                    UUT Serial      Project              Station              Outcome
+----------------------------------------------------------------------------------------------------------
+33f5ccda   2026-12-01T16:30:17-0700   UUT001          testerkit-dev                             passed
+521efb1a   2026-12-01T16:15:55-0700   UUT001          testerkit-dev                             failed
+200b1908   2026-12-01T16:15:52-0700   UUT001          audit-oc                                  failed
+18 run files in data could not be read and are not shown. They are still on disk.
+```
 
 ## Underlying data
 

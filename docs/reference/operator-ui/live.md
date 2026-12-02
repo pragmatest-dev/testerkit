@@ -55,9 +55,14 @@ modal is the dialog UI; the sidebar is the notifier.
 A run started with `--auto-confirm` shows no modal: confirms are pressed
 Continue and every other prompt answers with its stand-in. The events tab
 still shows each automatic answer as an opened and a responded dialog event.
-If the operator cancels a modal, or its `timeout_seconds` runs out (300 s
-when unset), the run's outcome is `TERMINATED`, and a step with `retry:` is
-not asked again.
+The run's `test_phase` is set to `development`. With
+`TESTERKIT_AUTO_CONFIRM=cancel` every prompt is cancelled and no modal shows.
+A prompt with no `timeout_seconds` waits until it is answered. If the
+operator cancels a modal, or a `timeout_seconds` that was set runs out, the run's outcome is `TERMINATED`, and a step with `retry:` is
+not asked again. The current step finishes, teardown runs, and nothing else
+starts. The status pill on this page reads `FAILED` (it shows `PASSED` on exit
+code 0 and `FAILED` otherwise); the `TERMINATED` outcome appears on the
+Results page.
 
 For prompt-design guidance, see
 [Design operator prompts](../../how-to/execution/operator-prompts.md).

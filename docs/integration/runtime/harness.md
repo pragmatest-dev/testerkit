@@ -1,6 +1,6 @@
 # Test Harness Integration
 
-> **For new pytest projects, use the plugin: [TesterKit fixtures](../../reference/pytest/fixtures.md) (`context`, `verify`, `measure`, `pins`, … — 20 in total) and [TesterKit markers](../../reference/pytest/markers.md) (`testerkit_limits`, `testerkit_sweeps`, …) handle setup automatically.** `TestHarness` is the imperative entry point for non-pytest runners (Robot Framework, unittest, custom harnesses) or for situations where you need explicit lifecycle control.
+> **For new pytest projects, use the plugin: [TesterKit fixtures](../../reference/pytest/fixtures.md) (`context`, `verify`, `measure`, `pins`, …) and [TesterKit markers](../../reference/pytest/markers.md) (`testerkit_limits`, `testerkit_sweeps`, …) handle setup automatically.** `TestHarness` is the imperative entry point for non-pytest runners (Robot Framework, unittest, custom harnesses) or for situations where you need explicit lifecycle control.
 
 > If you only need to **record results** (run → steps → measurements → finish) from an external system, use **[`TesterKitClient`](../data/results-api.md)** — it wires the session/run events and persistence for you in ~4 lines:
 > ```python
@@ -21,8 +21,9 @@ If you don't need the harness's execution machinery, prefer `TesterKitClient`, w
 `TestHarness` writes through a `RunScope`. The logger only persists events to disk when it has an `EventLog` attached. The pytest plugin wires this up automatically; outside pytest you do it yourself:
 
 ```python
+from testerkit.data.data_dir import resolve_data_dir
 from testerkit.queries import EventStore
-from testerkit.data.events import RunStarted, SessionStarted
+from testerkit.data.events import RunStarted, SessionEnded, SessionStarted
 from testerkit.execution.harness import TestHarness
 from testerkit.execution.run_scope import RunScope
 
@@ -30,11 +31,11 @@ logger = RunScope(
     uut_serial="SN12345",
     station_definition="bench_1",
     test_phase="characterization",
-    data_dir="data",
+    data_dir=resolve_data_dir(),
 )
 
 # Attach an EventLog so emitted events actually hit disk.
-store = EventStore(_data_dir="data")
+store = EventStore.get_shared()
 logger.event_log = store.get_event_log(logger.test_run.session_id)
 
 # Emit run-open before any measurement, or the run never appears.
@@ -56,14 +57,16 @@ logger.event_log.emit(
     )
 )
 
-harness = TestHarness(logger=logger, step_name="test_output_voltage")
+harness = TestHarness(
+    logger=logger,
+    step_name="test_output_voltage",
+    session_id=logger.test_run.session_id,
+)
 
 # … iterate vectors, measure, etc.
 
 # Close the run: finalize() emits RunEnded only — caller is responsible for
 # closing the session and the event log.
-from testerkit.data.events import SessionEnded
-
 logger.finalize()                                                     # emits RunEnded and closes the open step
 logger.event_log.emit(SessionEnded(session_id=logger.test_run.session_id))
 logger.event_log.close()
@@ -78,9 +81,9 @@ testerkit runs            # the run appears with its run_id, serial, station, ou
 testerkit show <run_id>   # full run detail
 ```
 
-Runs write under the `data_dir` you passed to `RunScope`.
+Runs write under the `data_dir` you passed to `RunScope`; `resolve_data_dir()` returns the project's data folder.
 
-`RunScope` takes the run-level metadata directly (`uut_serial`, `station_definition` (required; pass `None` when no station applies), `station_name`, `operator_id`, `test_phase`, `part_definition`, `data_dir`, etc.). It constructs a `TestRun` and a `RunContext` (which exposes a `.set(key, value)` method for custom metadata) for you; you don't construct either.
+`RunScope` takes the run-level metadata directly (`uut_serial`, `station_definition` (required; pass `None` when no station applies), `station_name`, `operator_id`, `test_phase`, `part_definition`, `data_dir`, etc.). It constructs the `TestRun` for you; you don't construct one.
 
 A harness whose logger has no `event_log` still runs, but **nothing is persisted** — every event the harness would emit silently no-ops. Useful for unit-testing the harness loop without writing to disk; not what you want for a real run. If your data dir stays empty, this is the first thing to check.
 
@@ -128,7 +131,28 @@ for vector in harness.vectors:
         harness.measure("output_voltage", float(dmm.measure_dc_voltage()))
 ```
 
-`run_vector` is a context manager that opens / closes the vector boundary, runs the configured retry loop, and stamps every measurement inside with vector params and indices.
+`run_vector` is a context manager that opens / closes the vector boundary and stamps every measurement inside with vector params and indices. Retries come from `run_with_retry` / `run_all`, below.
+
+### Why a vector failed
+
+The `TestVector` that `run_vector` yields keeps the reason when the block inside raises:
+
+```python
+for vector in harness.vectors:
+    try:
+        with harness.run_vector(vector):
+            assert float(dmm.measure_dc_voltage()) > 0.1, "rail is dead"
+    except AssertionError:
+        pass
+```
+
+| What the block raises | Vector outcome | Vector `message` |
+|---|---|---|
+| `AssertionError("rail is dead")` | `failed` | `rail is dead` |
+| `AssertionError()` with no text | `failed` | none |
+| Any other exception, e.g. `RuntimeError("supply tripped")` | `errored` | `RuntimeError: supply tripped` (no traceback) |
+
+A measurement that misses its limit fails the vector with no message; the measurement row explains it. `harness.step()` writes no step message. In a pytest run the message lands in the `vector_message` column ([parquet schema](../../reference/data/parquet-schema.md)).
 
 ### Convenience entry points
 
@@ -206,43 +230,48 @@ harness.prompt(
 
 `prompt_type` is one of `"confirm"` (the default), `"choice"`, `"text"` or `"number"`. Pass `choices=[...]` for a choice prompt. `"input"` is not a prompt type; use `"text"`. The call returns `True`, the chosen string, the typed string or the typed number. See [Operator prompts](../../how-to/execution/operator-prompts.md).
 
-## Hierarchical context
+## Context
 
-`harness.context` returns the active `Context` (vector ▸ step ▸ run, most-specific-wins). `harness.run_context` returns the run-level `Context` directly. Each child context inherits from its parent and can override locally.
-
-To stamp stimulus values (recorded in the vector's `inputs` lane, `FieldRef.input(name)`), use `configure()`. For environmental readings (the `outputs` lane, `FieldRef.output(name)`), use `observe()`:
+`harness.context` is the one context object for every level. It acts on the record you are in: the vector inside `run_vector`, the run outside it. `configure()` writes an input of that record (`FieldRef.input(name)`); `observe()` writes an output (`FieldRef.output(name)`). `level="run"` is the only non-default `level` value; any other value raises `UsageError`.
 
 ```python
-harness.run_context.configure("operator", "jane")            # run scope
 with harness.step(name="measure"):
-    harness.context.configure("fixture.id", "FIX-01")        # step scope
     for vector in harness.vectors:
         with harness.run_vector(vector):
-            harness.context.observe("temp_probe.temperature", 24.8)   # vector scope
+            harness.context.configure("fixture.id", "FIX-01")              # vector input
+            harness.context.observe("temp_probe.temperature", 24.8)        # vector output
             harness.measure("output_voltage", float(dmm.measure_dc_voltage()))
 ```
 
-There is no `Context.set(name, value)` method — the verb pair is `configure` / `observe`. The pytest `run_context` fixture exposes a different object (a `RunContext`) which DOES have a `.set()` method for custom run-level metadata. Don't confuse the two: `harness.run_context` is a `Context`; the pytest `run_context` fixture is a `RunContext`.
+Values written inside `run_vector` land on that vector's record. `level="run"` writes the run record and raises `RuntimeError` unless the run is active (the pytest plugin makes it active; so `level="run"` and `context.measure` work under pytest, not in a standalone harness).
 
-Run-scope fields appear as columns in every parquet row this run produces. Step- and vector-scope fields appear only on the rows from that scope.
+Every recorded input and output carries a `source_method`: `code` (the default), `operator`, or `stand_in`. Pass `source_method="operator"` to `configure()` / `observe()` when a person supplied the value. `harness.prompt()` returns the answer and does not record it; pass it to `observe()` yourself.
 
-Bulk seeding (useful when you already hold the dict from somewhere else):
+There is no `Context.set(name, value)` method; the verb pair is `configure` / `observe`.
+
+Bulk helpers:
 
 ```python
-harness.context.set_params({"vin": 5.0, "load": 0.5})
-harness.context.set_observations({"temp_probe.temperature": 24.8})
+harness.context.configure_all({"psu.voltage": 5.0, "load": 0.5})
+harness.context.observe_all({"temp_probe.temperature": 24.8})
 ```
 
-`set_params` / `set_observations` are dict-update bulk helpers: equivalent to `configure(k, v)` / `observe(k, v)` for every key with one important asymmetry — `observe()` routes large numeric arrays to the channel store and stashes a `channel://` URI on the row, while `set_observations()` writes whatever you pass directly through with no channel-store routing. Use `observe()` for waveforms / array readings; use `set_observations()` for plain scalar dicts you've already assembled.
+`configure_all` / `observe_all` call `configure` / `observe` for every key. `observe()` routes large numeric arrays to the channel store and stashes a `channel://` URI on the record.
 
-`context.measure(name, value, ...)` is a third option for recording. It's a thin redirect to `harness.measure(...)`, so you can record without holding a harness reference — useful inside helper functions that already take a `Context`:
+`context.measure(name, value, ...)` records a value without judging it: the measurement row has outcome `done` and no limit is evaluated. `harness.measure(...)` resolves a limit and judges the value (`passed` / `failed`). Use `context.measure` inside helpers that take a `Context`:
 
 ```python
 def log_voltage(ctx, dmm):
     ctx.measure("output_voltage", float(dmm.measure_dc_voltage()))
 ```
 
-`harness.measure(...)` and `context.measure(...)` produce identical events; pick whichever is in scope.
+## Run message
+
+```python
+logger.record_run_message("operator pressed Stop")   # before logger.finalize()
+```
+
+`RunEnded` carries the text as `message`, and the run row keeps it in `run_message`. The first message recorded wins. A run that ends normally has none. In pytest the plugin records it for operator Stop, Ctrl-C (`KeyboardInterrupt`), a crash outside any step, and an `on_fail` stop; a harness integrator records it themselves.
 
 ## Spec-driven limits
 

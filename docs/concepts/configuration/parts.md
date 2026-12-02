@@ -4,7 +4,7 @@ A **Part** is what you're testing — a PCB, module, or device. Part specs defin
 
 ## Part Specification
 
-Part specs are defined in YAML files, in `parts/<name>.yaml`. The file name is the part's id; an `id:` key inside the file is an error.
+Part specs are defined in YAML files, in `parts/<name>.yaml`; a file may sit in a subfolder of `parts/`, and a file whose name starts with `_` is not a part. The file name is the part's id; an `id:` key inside the file is an error. `name:` is optional and defaults to the id. Two files in `parts/` with one file name are an error when `pytest` starts, and `testerkit part list` shows both with the problem.
 
 ```yaml
 # parts/power_board.yaml
@@ -91,7 +91,7 @@ pins:
 
 - **`direction`** — does the UUT provide or receive this? (`input` / `output` / `bidir`)
 - **`function`** — the measurement function (`dc_voltage`, `ac_voltage`, …); see [MeasurementFunction](../../reference/configuration.md)
-- **`unit`** — the engineering unit (`V`, `mV`, `A`, …); checked against the [names and units](../../reference/configuration.md) at load
+- **`unit`** — the engineering unit (`V`, `mV`, `A`, …); checked against the [shipped units](../../reference/configuration.md#names-and-units) and the project's own `units:` at load
 - **`pin`** or **`pins`** — which pin(s) the measurement is taken on (`pins` takes a list; `net` or `signal_group` also work)
 - **`bands`** — expected values and tolerances, per operating point
 
@@ -138,7 +138,7 @@ characteristics:
 
 ## Specifications with Conditions
 
-Each characteristic has one or more **spec bands** (the entries under `bands:`) that define expected values at specific operating conditions. A band's `when:` names condition dimensions (`temperature`, `load`, `input_voltage`, …) and gives each one a bound `{low, high, comparator, unit}`, a single value, or a list of values:
+Each characteristic has one or more **spec bands** (the entries under `bands:`) that define expected values at specific operating conditions. A band's `when:` names conditions (`temperature`, `load`, `input_voltage`, …) and gives each one a bound `{low, high, comparator, unit}`, a single value, or a list of values:
 
 ```yaml
 characteristics:
@@ -182,8 +182,18 @@ How bands are read:
   parts/overlap.yaml: characteristics.output_voltage.bands[1]: bands[0] and bands[1] overlap at temperature between 40 and 50, and neither lies inside the other
     Fix: make one row's conditions fall wholly inside the other's, or change an edge so the rows do not overlap
   ```
-- **A `when:` name is any name.** The names and units TesterKit ships are listed in the [configuration reference](../../reference/configuration.md); a name you add under `dimensions:` in `testerkit.yaml` gets its standard unit, and any other name is used as written. A name close to a shipped one (`tempurature`) loads with a warning that names the shipped spelling. Values a test sweeps for a known dimension are read in its standard unit.
-- **A gap is an error at run time.** A value that falls in no band errors the step (unless the test's own limit supplies `low`/`high` to fall back on); it never runs with no limit.
+- **A `when:` name is any name, matched exactly.** The band applies when the test has a sweep or param of the same name (`temperature` matches `temperature`, not `temp` or `Temperature`). TesterKit ships no list of condition names and accepts no synonyms.
+- **`dimensions:` in `testerkit.yaml` is optional.** It lists the condition names the project uses, each with an optional `description:`. Once it lists names, a `when:` name close to a listed one (`tempurature` for `temperature`) loads with a warning that names the listed spelling; a project that lists none is never warned. See [Names and units](../../reference/configuration.md#names-and-units).
+
+  ```yaml
+  # testerkit.yaml
+  dimensions:
+    temperature:
+      description: Ambient temperature at the UUT
+    load_current:
+  ```
+- **Units convert within one quantity.** A bound written with a `unit:` is read in the standard unit of its quantity (`mV` as `V`, `kHz` as `Hz`), and a swept value is a plain number in that standard unit. Bounds of one name written in `mV` and `V` compare; bounds written in units of two quantities (`V` and `A`) are an error when the part loads.
+- **A gap is an error at run time.** A value that falls in no band errors the step with the bands' `when:` listed; the step never runs with no limit. A limit that states its own `low` / `high` does not consult the part's bands.
 
 ### Accuracy Options
 
@@ -196,6 +206,8 @@ How bands are read:
 Multiple accuracy components can be combined (e.g., `pct_reading: 1.0, absolute: 0.01` means ±(1% of reading + 0.01)).
 
 On a part characteristic, the tolerance window is computed around the band `value`, and `pct_range` is taken against that same value, so it behaves like `pct_reading` there: `pct_range: 5` on a `value: 3.3` band gives ±0.165 V. Capability matching compares `pct_range` separately, against the instrument's [catalog](../../reference/catalog/schema.md) accuracy.
+
+A limit that takes its bounds from a characteristic with a one-sided comparator keeps one edge of that tolerance window: the top edge for `LE` / `LT`, the bottom edge for `GE` / `GT`. With `value: 3.3` and `pct_reading: 5`, `LE` gives `high: 3.465` and `GE` gives `low: 3.135`. See [one-sided limits](../../how-to/execution/limits.md#one-sided-limits).
 
 ## Signal Groups (Buses)
 

@@ -28,9 +28,9 @@ characteristic, then hand off.
 ## 2. Write the part YAML
 
 ```yaml
-# parts/buck_3v3.yaml
+# parts/buck_3v3.yaml            (the file name is the part id; no `id:` key)
 part_number: DEMO-BUCK-3V3         # printed/scanned identifier; stamped as
-name: Demo 3.3 V Buck Converter    # uut_part_number on every run
+name: Demo 3.3 V Buck Converter    # uut_part_number on every run; optional, defaults to the id
 revision: A
 
 pins:
@@ -123,12 +123,16 @@ testerkit_project(action="save", type="part", id="buck_3v3", content={...}, proj
   validation immediately — both are required, no defaults.
 - A characteristic with no physical interface (`pin`/`pins`/`net`/
   `signal_group`) fails validation at load, not at test time.
-- A `when:` key may be any name: a shipped or project dimension (added under
-  `dimensions:` in `testerkit.yaml`) gets its standard unit, and a name close to
-  a shipped one warns with the shipped spelling. A bound is
-  `{low, high, comparator, unit}`. Values a test sweeps for a known dimension
-  are read in its standard unit. On an instrument capability a key may instead
-  be a sibling `signals`/`conditions`/`controls` name.
+- A `when:` key is any name, matched exactly against the test's sweep or param of
+  the same name (`temperature` does not match `temp`). `dimensions:` in
+  `testerkit.yaml` is optional: it lists the condition names the project uses, each
+  with an optional `description:`, and once it lists names a `when:` name close to
+  one (`tempurature`) warns with the listed spelling. A bound is
+  `{low, high, comparator, unit}`. A bound with a `unit:` is read in its quantity's
+  standard unit (`mV` as `V`) and a swept value is a plain number in that unit;
+  bounds of one name in units of two quantities (`V` and `A`) fail the load. On an
+  instrument capability a key may instead be a sibling
+  `signals`/`conditions`/`controls` name.
 - Pins take `designator` (required), `net`, `type`. `unit:` is checked against
   the shipped and project units.
 

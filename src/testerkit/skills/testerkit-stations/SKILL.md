@@ -7,7 +7,7 @@ description: Use when a user wants to set up the bench — declare a station's i
 
 A station is `stations/<id>.yaml` — the bench's instrument roster, one entry
 per role (`psu`, `dmm`, `scope`, ...). The file name is the station id; the
-file has no `id:` key. TesterKit ships **no drivers**. Every
+file has no `id:` key, and `name:` is an optional label that defaults to the id. TesterKit ships **no drivers**. Every
 `driver:` you write points at a class the user already has — PyVISA, PyMeasure,
 a vendor SDK, or a plain class with `connect()`/`disconnect()`.
 
@@ -123,7 +123,7 @@ pytest --station=bench_01
 pytest --mock-instruments --station=bench_01
 ```
 
-A run uses one station. One station file in the project: pytest takes it.
+A run uses one station. One station file in the project (templates not counted): pytest takes it.
 More than one: `--station <id>`, a `hostname:` that matches the machine, or
 `default_station:` in `testerkit.yaml` picks it, in that order. The pytest
 header says which rule chose it:
@@ -134,8 +134,31 @@ station:  bench_01   (--station)
 
 `base: <other_station_id>` builds a different design on another: same-named
 roles replace the inherited role whole, new names add, `<role>: null` removes.
-A second physical bench of the same design is not a `base:` file. A base file
-counts as a station definition, so a base plus a variant needs a selector.
+A second physical bench of the same design is not a `base:` file.
+
+A station file with no `hostname:` and no `resource_name:` on any role, that
+another station names as its `base:`, is a **template**: a design with no bench
+behind it. `pytest` does not count a template when it looks for the one station, so a
+template plus one bench runs on the bench. `testerkit station list` still prints it,
+marked `(base of bench_01)`. A base that has a `hostname:` or a `resource_name:` is a
+bench in its own right and stays selectable.
+
+```yaml
+# stations/bench_design.yaml  (template: no hostname, no resource_name)
+instruments:
+  dmm: {type: dmm, driver: drivers.DMM}
+```
+
+```yaml
+# stations/bench_01.yaml
+base: bench_design
+instruments:
+  dmm: {type: dmm, driver: drivers.DMM, resource_name: "TCPIP::192.168.1.102::INSTR"}
+```
+
+A sequence that declares `roles:` must name only roles the station has; a step's
+`roles: {dmm: dmm_b}` points that step's `dmm` at the station's `dmm_b`
+(`testerkit-tests`).
 
 MCP equivalent (agent writing on the user's behalf) — call the schema before
 any save:
@@ -151,7 +174,12 @@ testerkit_project(action="save", type="station", id="bench_01", content={...}, p
   the run: `--station 'nope' matches no station definition (found: ...)`. It
   never falls back to the only station.
 - A fixture's or profile's `stations:` list is checked once at session start; a
-  station outside it stops the run with one error naming the list.
+  station outside it stops the run with one error naming the list. A profile with a
+  `stations:` list also needs a station: when none can be detected, the run stops
+  with the error "no station can be detected, and the profile's stations: lists [...]".
+- Two files in one definition folder (`stations/`, `parts/`, `fixtures/`,
+  `sequences/`, `profiles/`, `instruments/`) with the same id stop `pytest` at
+  session start: `station id 'x' is also defined in <other file>`.
 - `testerkit station list` prints a file that fails to load as a `problem`
   line and still exits 0; a run that does not name its station loads every
   station file for the `hostname:` match, so one broken file stops it.

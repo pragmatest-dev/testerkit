@@ -1,8 +1,8 @@
 # Read and write the test context
 
-The `context` fixture is the test's view of what's active right now: the run record, the station, the part, the current sweep iteration's params, the resolved limits, and the active fixture connections. It also stamps two kinds of side data onto the row — `configure()` for the stimulus inputs you set, `observe()` for the environmental readings you take.
+`context` is the one fixture for reading and recording test data at every level: in a test, in a session fixture, or in a `conftest.py`. It shows the run record, the station, the part, the current sweep iteration's params, the resolved limits, and the active fixture connections. `configure()` records the stimulus inputs you set; `observe()` records the readings you take. Both write the record you are in (see [Record run-level values](#record-run-level-values)).
 
-Take `context` as a test argument when you need any of that. If a test only takes a single measurement against a single setpoint and never sweeps, you can skip it.
+Take `context` as an argument when you need any of that. If a test takes one measurement against one setpoint and never sweeps, skip it.
 
 ```python
 def test_rails(self, context, psu, dmm, verify):
@@ -34,7 +34,7 @@ def test_rails(temperature, vin, load, context, psu, chamber, uut_load, dmm, ver
 
 The 2 × 3 × 2 sweep above runs 12 cases. Without `changed("temperature")`, the chamber resoaks 12 times. With it, twice.
 
-`changed("name")` is `True` on the first iteration — there is no previous value to compare against. If you want "second iteration onward", check `context.last("name") is not None` instead.
+`changed("name")` is `True` on the first iteration — there is no previous value to compare against. For "second iteration onward" on a swept or parametrized param, check `context.last("name") is not None`: `last` returns the previous iteration's param values as well as what you `configure`d or `observe`d.
 
 See [Test vectors](vector-expansion.md) for sweep shapes, axis ordering, and how `testerkit_sweeps` cross-products into iterations.
 
@@ -103,9 +103,47 @@ Inside a `context.connections` loop, `observe()` auto-stamps `uut_pin` from the 
 
 For how inputs and outputs land on measurement rows and how to query them by role and name, see [Traceability](traceability.md).
 
+## Record run-level values
+
+Some values belong to the whole run, not to one step: the operator's shift, the lab's ambient temperature, a fixture revision. Write them from a session-scoped fixture before the first step, or pass `level="run"` from anywhere.
+
+```python
+# conftest.py
+import pytest
+
+@pytest.fixture(autouse=True, scope="session")
+def bench_facts(context):
+    context.configure("shift", "day")                          # run record (before the first step)
+    context.configure("badge", "EMP-1", source_method="operator")
+    context.observe("lab_temp", 21.5, unit="degC", level="run")
+```
+
+```python
+# tests/test_rail.py
+import pytest
+
+@pytest.mark.testerkit_limits(v_rail={"low": 3.2, "high": 3.4, "unit": "V"})
+def test_rail(context, verify):
+    context.configure("vin", 5.0, unit="V")                    # this step's record
+    context.observe("humidity", 40.0, unit="%RH")              # this step's record
+    context.observe("room_temp", 22.1, unit="degC", level="run")  # run record
+    verify("v_rail", 3.3)
+```
+
+After this run the run record holds inputs `shift`, `badge` and outputs `lab_temp`, `room_temp`; the step record holds input `vin` and output `humidity`. A `level="run"` value is written once, on the run record, and not on the step that emitted it.
+
+- With no `level`, `configure` and `observe` write the record you are in. Inside a test that is the step or vector record. Before the first step (a session fixture, a `conftest.py`) a `configure` call writes both the run record and the fixture's own context, so the value is also visible through `context.params` and `context.last()` there; `observe` before the first step does the same, landing in the run record's outputs. When no run is active, both write only the context.
+- `level="run"` is the only value accepted. Any other `level` raises a usage error naming `level="run"`.
+- `level="run"` needs an active run; it raises `RuntimeError` otherwise.
+- A prompt step with `level: run` in a sequence records the operator's answer on the run record the same way. See [Operator prompts](operator-prompts.md).
+
+### Say how a value was captured
+
+Every recorded input and output carries a `source_method`. The default is `code`. The prompt system sets `operator` for an operator's typed answer and `stand_in` when the auto-answer switch (`--auto-confirm` or `TESTERKIT_AUTO_CONFIRM`) supplied the answer. Pass `source_method=` to `configure` or `observe` when your own code relays a value from one of those sources, as `badge` does above. The value is stored per input or output in the parquet `inputs` / `outputs` columns; see the [Parquet schema](../../reference/data/parquet-schema.md).
+
 ## Read back what you set last iteration
 
-`context.last("name")` returns whatever you set (via `configure` or `observe`) on the previous sweep iteration of the same test. It is **not** a measurement log — `last("output_voltage")` returns `None` if you `verify`d that value but never `configure`d or `observe`d it.
+`context.last("name")` returns the value of `name` on the previous sweep iteration of the same test: a sweep or parametrize value, or whatever you set via `configure` or `observe`. It is **not** a measurement log — `last("output_voltage")` returns `None` if you `verify`d that value but never `configure`d or `observe`d it.
 
 ```python
 def test_drift(self, context, dmm, verify):
@@ -204,8 +242,9 @@ class TestPowerBoard:
 
 ## Common mistakes
 
+- **`level="step"` (or any `level` other than `"run"`) is a usage error.** Leave `level` off to write the record you are in.
 - **`context.uut` is an `AttributeError`.** UUT identity is at `context.run.uut`. The bare `uut` fixture is the live driver — a different concept.
-- **`context.changed("foo")` is `True` on the first iteration.** Use `context.last("foo") is not None` if you mean "from the second iteration onward."
+- **`context.changed("foo")` is `True` on the first iteration.** For a swept or parametrized param, `context.last("foo") is not None` means "from the second iteration onward."
 - **`context.last("output_voltage")` returns `None` when you `verify`d but didn't `configure`/`observe`.** It reads the prior context's `configure` / `observe` stash, not the measurement log.
 - **`context.limits["x"]` is the config, not the resolved limit.** Use `context.get_limit("x")` for `low` / `high` / `nominal`.
 - **Reading the station inside a helper? Take the `station_config` fixture argument** instead of reaching through `context.run` — it's cleaner. The fixture returns `None` when no station is loaded; it never skips the test.

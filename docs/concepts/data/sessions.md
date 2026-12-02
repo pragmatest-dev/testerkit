@@ -33,7 +33,12 @@ Sessions are broader than test runs. A single session might contain multiple tes
 | **Test context** | `fixture_definition`, `test_phase`, `project_name` |
 | **Git** | `git_commit`, `git_branch`, `git_remote` |
 | **Environment** | `environment_json` (Python version, testerkit version, top-level deps, lockfile hash) |
-| **Custom** | `custom_metadata` dict |
+| **Variant** | `sequence_id`, `profile_id` |
+| **Operator** | `operator_id`, `operator_name` |
+| **Process** | `machine_id`, `pid`, `client` |
+| **Station / fixture identity** | `station_serial_number`, `station_manufacturer`, `station_model`, `fixture_serial_number`, `fixture_manufacturer`, `fixture_model` |
+
+Run-level `inputs` and `outputs` (written with `context.configure(..., level="run")` and `context.observe(..., level="run")`; see [Record run-level values](../../how-to/execution/test-context.md#record-run-level-values)) arrive on `RunEnded`.
 
 ### Station time
 

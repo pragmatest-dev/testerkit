@@ -96,8 +96,8 @@ def main() -> int:
     bad_station = Path(tempfile.mkdtemp(prefix="eval_bad_station_"))
     (bad_station / "stations").mkdir()
     (bad_station / "stations" / "bench_01.yaml").write_text(
-        "description: no name\n"
-    )  # missing `name`
+        "instruments:\n  dmm:\n    mock: true\n"
+    )  # role missing `type`
     g = grade(bad_station, BY_ID["stations_scaffold_bench"])
     print(g.summary())
     if g.station_valid is not False:

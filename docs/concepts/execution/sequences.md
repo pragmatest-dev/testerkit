@@ -44,7 +44,7 @@ Separating the two means an operator can tighten a limit in a reviewable one-fil
 Three layers, lowest first. A later layer wins.
 
 1. **The test's own code.** Inline markers such as `@pytest.mark.testerkit_limits(...)` on the function, its class or its module, and `@pytest.mark.parametrize` values. A step that names a class method (`tests/test_rail.py::TestRails::test_rail`) gets the class's fixtures and markers too.
-2. **The sequence's defaults.** `limits`, `mocks`, `retry`, `prompts` and `marks` at the top of the file apply to every step. (`characteristics`, `connections`, `params` and `roles` are step keys.)
+2. **The sequence's defaults.** `limits`, `mocks`, `retry`, `prompts`, `auto_answers` and `marks` at the top of the file apply to every step. (`characteristics`, `connections`, `params` and `roles` are step keys.)
 3. **The step.** The keys written on the step itself.
 
 How a layer combines with the one below depends on the field:
@@ -52,14 +52,27 @@ How a layer combines with the one below depends on the field:
 | Field | A later layer... |
 |---|---|
 | `limits`, `prompts`, `params`, `auto_answers` | **merges by name.** A name it repeats replaces the entry whole; a new name adds; `name: null` removes. |
-| `sweeps`, `mocks`, `retry`, `characteristics`, `connections`, `roles` | **replaces the whole value.** Stating the field anywhere above the test's own marker discards that marker's value. (`@pytest.mark.parametrize` values are the exception: they stand unless the step states the same names under `sweeps:` or `params:`.) |
+| `sweeps`, `mocks`, `retry`, `marks`, `characteristics`, `connections`, `roles` | **replaces the whole value.** Stating the field anywhere above the test's own marker discards that marker's value. (`@pytest.mark.parametrize` values are the exception: they stand unless the step states the same names under `sweeps:` or `params:`.) |
 
 A field neither the sequence nor the step states is left to the test's own marker. So a bare test with inline markers keeps working inside a sequence until a step takes the field over.
 
 Two things are not defaults for the steps:
 
-- The sequence's `params:` are its **interface**: the names and default values it exposes. A step receives one only by writing `{param: name}`.
-- The sequence's `sweeps:` loop the whole sequence. Every step runs once per row, in file order, then the next row.
+- The sequence's `params:` are its **interface**: the names and default values it exposes. A step receives one only by writing `{param: name}`, as a value in its own `params:` or `sweeps:`, or as a limit's `low`, `high`, `nominal` or `characteristic:` (a band's too).
+- The sequence's `sweeps:` loop the whole sequence. Every step runs once per row, in file order, then the next row. Every looped name is also a declared param: the param's value is the default, the loop supplies the values.
+
+A sequence may carry a `description:`, and so may each step. `testerkit sequence show <id>` prints them.
+
+A name may be in both a step's `params:` and its `sweeps:`. The sweep overrides the param: the step's vectors record the swept values.
+
+```yaml
+steps:
+  - name: rail
+    test: tests/test_rail.py::test_rail
+    params: {vin: 5}
+    sweeps:
+      - vin: [3, 7]        # the step runs at vin = 3 and vin = 7
+```
 
 A profile's per-test `tests:` entries do not apply to sequence steps; they apply to bare pytest runs. See [Profiles](../../how-to/execution/profiles.md).
 
@@ -67,10 +80,59 @@ A profile's per-test `tests:` entries do not apply to sequence steps; they apply
 
 A sequence runs its steps in file order, and by default each runs whatever happened before. Two keys on a step change that:
 
-- `requires:` names the steps that must have passed (or ran with no verdict) in this run. A step whose requirement failed, errored, was skipped or never ran is skipped, before its fixtures set up. Selecting one step with `-k`, `-m` or a path also runs what it requires; a required call runs whole.
-- `on_fail: stop`, on a step or at the top of the file, ends the run after that step fails, once its retries are used up and the step has finished all its vectors. The steps that had not started are recorded with no outcome ("Never Ran"). The default is `continue`. A `stop` on a step inside a called sequence ends the whole run unless the call step says `on_fail: continue`; then it ends only the call. A call step's `continue` also overrides a `stop` at the callee's top level. A step inside a call takes its `on_fail` from its own value, then the call step, then the calling sequence's top level, then the callee's top level. An operator Stop at a prompt ends the run whatever `on_fail` says.
+- `requires:` names the steps that must have passed (or ran with no verdict: `PASSED` or `DONE`) in this run. A step whose requirement failed, errored, was skipped or never ran is skipped, before its fixtures set up. Selecting one step with `-k`, `-m` or a path also runs what it requires; a required call runs whole.
+- `on_fail: stop`, on a step or at the top of the file, ends the run after that step fails, once its retries are used up and the step has finished all its vectors. The steps that had not started are recorded with no outcome ("Never Ran"). The default is `continue`. An operator Stop at a prompt ends the run whatever `on_fail` says. A call step's `on_fail` is covered [below](#a-call-step-sets-only-what-the-callee-declares).
 
-A **call step** (`sequence: <id>`) runs another sequence file as a group, so one sub-sequence serves every sequence that calls it. The call step can pass `params:` and `sweeps:` to the callee's declared params, and its other fields apply to the callee's own steps. The callee's own top-level values sit between the test's code and the calling step, and the caller's top-level values do not flow in. A call is recorded as a group row with the inner steps nested under it as `<call>/<step>`.
+## A call step sets only what the callee declares
+
+```yaml
+# sequences/temp_points.yaml — the callee
+description: One rail at a set chamber temperature
+roles: [dmm]
+params:
+  temp: 25
+  vmax: 3.4
+limits:
+  v_rail: {low: 3.2, high: {param: vmax}, unit: V}
+steps:
+  - name: rail
+    test: tests/test_rail.py::test_at_temp
+    params: {temp: {param: temp}}
+```
+
+```yaml
+# sequences/buck.yaml — the caller
+description: Buck converter rail at three chamber temperatures
+roles: [dmm, meter_b]
+steps:
+  - name: cold
+    sequence: temp_points
+    description: Cold corner, read on the second meter
+    params: {temp: -20, vmax: 3.45}
+    roles: {dmm: meter_b}
+  - name: warm_and_hot
+    sequence: temp_points
+    sweeps:
+      - temp: [25, 85]
+    requires: [cold]
+    on_fail: continue
+```
+
+A **call step** (`sequence: <id>`) runs another sequence file as a group, so one sub-sequence serves every sequence that calls it. The callee's `params:`, `sweeps:` and `roles:` are its interface, and a call step is the only way a caller reaches it. A call step carries `name`, `description`, `requires`, `params`, `sweeps`, `roles` and `on_fail`. Naming a param the callee does not declare is a load error that lists the ones it does. `limits`, `retry`, `prompts`, `mocks`, `characteristics`, `connections`, `marks` and `auto_answers` on a call step are load errors too (`a call step cannot set limits:`): the callee sets its own. To vary one of them per call, the callee declares a param and uses it as `{param: vmax}` in a limit's `low`, `high`, `nominal` or `characteristic:`, and each call passes a value.
+
+The callee's own top-level values sit between the test's code and the callee's steps; the caller's top-level values do not flow in. A call's `params:` are recorded as inputs on the call's group row, and a call is recorded as that group row with the inner steps nested under it as `<call>/<step>`.
+
+**`on_fail` on a call** says how far a stop inside it reaches:
+
+| Call step | A step inside the call that fails with `on_fail: stop`... |
+|---|---|
+| `propagate` (the default) | ends the whole run. A step inside the call takes its `on_fail` from its own value, then the calling sequence's top level, then the callee's top level. |
+| `continue` | ends only the call. It overrides a `stop` at either top level. |
+| `stop` | every step inside the call stops the run when it fails, unless it states its own `on_fail`. |
+
+**Roles.** A role is a station instrument name (`dmm`). A step's `roles: {dmm: meter_b}` points every request for `dmm` in that step at the station's `meter_b`. That covers a test argument, `instrument("dmm")` and the function-scoped fixtures the test uses. A fixture that outlives one test (session, package, module or class scope) and requests a re-pointed role is a load error: it is set up once and cannot follow one step. A sequence's `roles: [..]` declares the roles it works with. Each must be a role of the station, and a step's or call's targets must be among the declared ones, or the load fails and lists the valid names. A call's `roles: {<callee role>: <caller role>}` moves the callee's instrument by name; the callee's steps keep asking for `dmm`. How-to: [Roles](../../how-to/execution/sequences.md#roles).
+
+**A test path selects into calls.** `pytest --sequence buck tests/test_rail.py::test_at_temp` runs the call that holds a matching step, narrowed to that step, with the call's `params:` and `sweeps:`, and everything the step or the call `requires:`. The call's other steps are recorded as skipped. Selection is per step: a call is skipped only when none of its steps match. A path or `-k` that matches no step selects zero items: pytest exits with code 5 and no run is recorded. How-to: [Run part of a sequence](../../how-to/execution/sequences.md#run-part-of-a-sequence).
 
 A **prompt step** asks the operator; a later test step takes the answer as a param with `{output: <prompt step>}`, which also makes it require that step. With `--auto-confirm` the operator is not asked: each prompt uses a stand-in answer you wrote down in the file (`auto_answer:` on a prompt step; `auto_answers:` on a test step, or at the top of the file as a default for every step). A judged prompt is compared with its `limit:` like a real answer. How-to: [Flow control](../../how-to/execution/sequences.md#flow-control), [Operator prompts](../../how-to/execution/operator-prompts.md).
 
@@ -81,8 +143,8 @@ A step runs under the same outcome rules as any pytest test. See [Outcomes](outc
 - A step's resolved `params:` and its sweep values are its vector inputs.
 - A looped sequence records one step for the sequence, with one vector per pass and the loop values as the vector's inputs.
 - Every run records the id of the sequence it ran (`sequence_id`); a bare run has none.
-- A step that `-k`, `-m` or a test path left out, or whose `requires:` was not met, is recorded as **skipped**, so a narrowed run still shows the whole sequence. The reason appears in pytest's skip output, not in the run data.
-- A prompt step records `step_type` `prompt`, its message, as written in the file, as `step_target`, and the operator's answer as an output; with a `limit:` it passes or fails, without one it is DONE. A call records `step_type` `sequence` with the called sequence's id as `step_target`.
+- A step that `-k`, `-m` or a test path left out, or whose `requires:` was not met, is recorded as **skipped**, so a narrowed run still shows the whole sequence. The record's message gives the reason (`not selected (narrowed by ...)` for a narrowed-away step; the requirement and how it ended for an unmet `requires:`). See [Outcomes](outcomes.md#the-message-on-a-record).
+- A prompt step records `step_type` `prompt`, its message, as written in the file, as `step_target`, and the operator's answer as an output; with a `limit:` it passes or fails, without one it is DONE. A call records `step_type` `sequence` with the called sequence's id as `step_target`. A swept test step's step row and its vector rows carry the same `step_target`, without the `[variant]` id.
 - Steps that `on_fail: stop` kept from starting have no outcome and show as "Never Ran".
 
 ## Classes are sequences written in code

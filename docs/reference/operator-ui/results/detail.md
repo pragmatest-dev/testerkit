@@ -38,8 +38,8 @@ content. It carries:
 ## Tabs
 
 Below the header, a tab strip switches between five views. The
-Execution Timeline tab only appears for multi-site runs (sessions
-with at least one measurement that carries a `site_index`).
+Execution Timeline tab only appears for multi-site runs (a session
+that holds more than one run, one per site).
 
 | Tab | What's there |
 |---|---|
@@ -64,7 +64,7 @@ the corresponding tab.
 | Stat | Meaning |
 |---|---|
 | Steps | Total step count for the run |
-| Passed | Steps whose outcome is *not* `Failed`. Note this counts `Errored`, `Skipped`, and in-flight steps as passed too — it's a `total − failed` calculation, not "judged passed." |
+| Passed | Steps whose outcome is *not* `Failed`. Note this counts `Errored`, `Skipped`, in-flight, waiting, and never-ran steps as passed too — it's a `total − failed` calculation, not "judged passed." |
 | Failed | Steps whose outcome rolled up to `Failed` |
 | Pass Rate | `Passed / Steps`, rendered as a percentage rounded down (e.g. `99.7%` shows as `99%`). Shown only when the run has at least one step. |
 
@@ -81,22 +81,56 @@ the corresponding tab.
 
 ![Detail — Steps tab](../../../_assets/operator-ui/results/detail-steps.png)
 
-One row per step execution, in execution order — including skipped,
-never-run, and setup-only steps.
+One row per step execution, in execution order — including skipped
+and never-run steps.
 
 | Column | What it shows |
 |---|---|
 | # | Sequence-relative position within the parent step. Sweep variants of the same step share this number, distinguished by Vector. |
 | Step | Sequence-qualified path (e.g. `TestPowerSequence/test_efficiency`). Falls back to the step name when no path is recorded. |
 | Vector | Which sweep variant. `0` for non-swept steps; otherwise `0..N-1` across the variants of a step. |
-| Outcome | Colored chip showing the step's outcome. Beyond the final-state vocabulary listed for the header chip, step rows can also show `RUNNING` (step in flight), `WAITING` (queued / setup-only), and `NEVER RAN` (collected but never started). |
+| Outcome | Colored chip showing the step's outcome. Beyond the final-state vocabulary listed for the header chip, step rows can also show `RUNNING` (started, not ended), `WAITING` (planned, not started, run still open), and `NEVER RAN` (planned, never started, run ended). A planned step with a skip reason shows `SKIPPED`, with the reason in Message. |
+| Message | The reason recorded with the row's outcome: a skip reason, an error text, a `fail("why")` text, or why a planned record never started (`not started: <run message>`, or `not started: the run ended before it started` when the run recorded no message; blank while the run is open). Blank when no reason was recorded; a failure judged by limits has none. |
 | Duration (s) | Wall-clock duration in seconds, formatted to 3 decimals. `—` when the step hasn't finished. |
 | Measurements | Number of measurements recorded inside this step |
 | Inputs | Commanded sweep parameters for this step / vector, rendered as compact `key=value` pairs (bare parameter names, e.g. `freq=1000.0, level=-10.0`). Blank for non-swept steps. |
 | Outputs | Recorded vector-level observations for this step / vector, in the same compact `key=value` form. Blank when none were stamped. |
 
-Empty steps render the `No steps recorded yet.` message in the table
-body until the first row arrives.
+#### Show filter
+
+A **Show** dropdown sits above the steps table and filters the rows:
+
+| Show | Rows listed |
+|---|---|
+| All | Every record (default) |
+| Ran | Records that started |
+| Didn't run | Records that never started: steps not started, skipped steps, and sweep vectors that were planned but not run |
+
+The value is mirrored into the URL as `?show=all|ran|not_run`. A missing
+or unknown value is treated as `all`. Changing **Show** collapses any
+expanded summary row. See [Bookmarkable URL state](#bookmarkable-url-state).
+
+#### Unrun vectors summary row
+
+Two or more consecutive unrun vector rows of one step collapse into one
+summary row:
+
+```text
+rail   1–5   5 points not started: vin 4.3…8.3
+```
+
+The Vector column shows the first and last vector index. The Message
+column shows the count, then each sweep input's range (`min…max` for
+numeric values) or its distinct values. Click the summary row to
+expand it into its vectors; click again to collapse. A single unrun
+vector is not collapsed and shows its own message.
+
+#### Empty state
+
+With **Show** set to All, an empty table reads `No steps recorded yet.`
+With **Show** set to Ran or Didn't run, it reads
+`No steps match Show: Ran. Set Show to All to see every step and vector.`
+(or `Show: Didn't run`).
 
 ### Measurements
 
@@ -124,7 +158,7 @@ until the first row arrives.
 ### Execution Timeline (multi-site only)
 
 The Execution Timeline tab only appears for multi-site parallel
-sessions — runs where at least one measurement carries a `site_index`.
+sessions — a session that holds more than one run, one per site.
 It loads on demand: the first time you click the tab, the chart
 fetches the session's full step list and draws a Gantt of every
 site's activity, with this run's site highlighted.
@@ -134,8 +168,9 @@ For single-site runs (the common case) the tab is hidden entirely.
 ### UUT History
 
 A short table of other runs for the same UUT serial — useful for
-"is this unit's last 5 runs all green?" checks. Loads on demand on
-first click. Up to 10 rows, drawn from the project's most recent
+"is this unit's last 5 runs all green?" checks. For an ended run it
+loads right after the page renders; for an in-flight run, on first
+click. Up to 10 rows, drawn from the project's most recent
 100 runs — older history for the same UUT isn't shown here. Click
 any row to jump to that run's detail page.
 
@@ -191,17 +226,22 @@ For the underlying schemas, see
 
 ## Bookmarkable URL state
 
-The active tab is mirrored into the URL via the `tab` query parameter:
+The active tab is mirrored into the URL via the `tab` query parameter,
+and the Steps **Show** filter via the `show` query parameter:
 
-| URL | Tab |
+| URL | View |
 |---|---|
 | `/results/{run_id}` | Overview (default) |
 | `/results/{run_id}?tab=Steps` | Steps |
+| `/results/{run_id}?tab=Steps&show=ran` | Steps, Show: Ran |
+| `/results/{run_id}?tab=Steps&show=not_run` | Steps, Show: Didn't run |
 | `/results/{run_id}?tab=Measurements` | Measurements |
 | `/results/{run_id}?tab=Execution%20Timeline` | Execution Timeline (multi-site only) |
 | `/results/{run_id}?tab=UUT%20History` | UUT History |
 
-Bookmarking the URL bookmarks the run + the open tab.
+`show` accepts `all`, `ran`, or `not_run`; `all` is omitted from the
+URL. Bookmarking the URL bookmarks the run, the open tab, and the Show
+value.
 
 ## See also
 

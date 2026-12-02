@@ -10,9 +10,9 @@ We need a shared language that works for both sides. That language is `Capabilit
 
 ## What Is a Capability?
 
-A capability has three core dimensions:
+A capability has three core fields:
 
-| Dimension | Examples | Description |
+| Field | Examples | Description |
 |-----------|---------|-------------|
 | `function` | dc_voltage, ac_voltage, resistance, waveform, s_parameters, phase_noise, ... | Named measurement function |
 | `direction` | input, output, bidir, transform | Does it measure, source, or transform? |
@@ -128,7 +128,7 @@ You always write `direction` from the point of view of the hardware it sits on: 
 Capabilities can be compared in five tiers, from function-only down through accuracy and resolution. Station matching (`find_compatible_stations`, `check_station_compatibility`, and the `/api/match` endpoint) checks the first three — function, direction and range — today; accuracy and resolution are used only when recommending instruments from the catalog:
 
 1. **Function match** — instrument has same `MeasurementFunction` as requirement
-2. **Direction match** — directions pair correctly (part OUTPUT ↔ instrument INPUT, and vice versa). A `bidir` instrument satisfies any part direction; a `bidir` part needs a `bidir` instrument.
+2. **Direction match** — directions pair correctly (part OUTPUT ↔ instrument INPUT, and vice versa). A `bidir` instrument satisfies any part direction; a `bidir` part needs a `bidir` instrument; a `transform` part pairs only with a `transform` or `bidir` instrument.
 3. **Parameter range containment** — instrument's parameter ranges contain required values
 4. **Accuracy** — instrument accuracy must be better than required (condition-aware via [`SpecBand`](../../reference/data/models.md), the value-plus-condition record)
 5. **Resolution** — instrument resolution must meet or exceed required
@@ -262,7 +262,7 @@ Each collection has a well-defined purpose:
 - **Controls** are user-configurable but don't affect the fundamental capability.
 - **Attributes** are hardware facts (e.g. scope bandwidth). They are never measured, and station matching does not compare them today.
 
-A dimension name can't appear in more than one of `signals` / `conditions` / `controls` — TesterKit won't load a capability with that overlap. A name in `attributes` doesn't collide with the others.
+A name can't appear in more than one of `signals` / `conditions` / `controls` — TesterKit won't load a capability with that overlap. A name in `attributes` doesn't collide with the others.
 
 ### Condition-Dependent Specs (SpecBand)
 
@@ -288,7 +288,51 @@ conditions:
     range: {low: 3, high: 300000, unit: Hz}
 ```
 
-The `when:` keys reference the flat union of `signals`, `conditions`, and `controls` on the parent capability — any sibling dimension name is valid — or any other condition name. Multiple keys are ANDed (all must match). A bound is `{low, high, comparator, unit}` and includes both ends unless `comparator` says otherwise; bands that overlap must be nested, so rows that meet at an edge (5 Hz above) end the first with `comparator: GELT`. Condition names are free and matched exactly. Matching reads bounds and requirement values in the base unit of their quantity, so a requirement written in `kHz` matches a band written in `Hz`. When no band matches, the top-level accuracy/resolution applies as a default.
+The `when:` keys are condition names. They can be the names of sibling `signals`, `conditions` and `controls` on the parent capability, or any other name; a name is matched exactly against the same name in the requirement, with no synonyms. Multiple keys are ANDed (all must match). A bound is `{low, high, comparator, unit}` and includes both ends unless `comparator` says otherwise; bands that overlap must be nested, so rows that meet at an edge (5 Hz above) end the first with `comparator: GELT`. When no band matches, the top-level accuracy/resolution applies as a default.
+
+### Condition names and units
+
+```yaml
+# instruments/acdmm_khz.yaml
+manufacturer: Acme
+model: AC2
+type: dmm
+
+capabilities:
+  - function: ac_voltage
+    direction: input
+    signals:
+      voltage:
+        range: {low: 100, high: 750000, unit: mV}
+        accuracy: {pct_reading: 0.07}
+        bands:
+          - when:
+              frequency: {low: 1, high: 20, unit: kHz}
+            accuracy: {pct_reading: 0.35}
+    conditions:
+      frequency:
+        range: {low: 3, high: 300000, unit: Hz}
+```
+
+A requirement at `frequency` 5000 Hz (or 5 kHz) selects the 0.35% band. A requirement that names the condition `freq` selects no band: the name is `frequency` or it is a different condition.
+
+Units follow the bound's `unit:`:
+
+- When both sides declare a unit of one quantity, the compare runs in the base unit of that quantity. A band in `kHz` matches a requirement in `Hz`; a band in `mV` matches a requirement in `V`.
+- Conversion applies to `when:` bounds. Signal range containment does not convert units.
+- Units of different quantities for one name (`kHz` in one band, `V` in another) fail at load, naming both.
+- A bound with no `unit:` takes the unit of the sibling signal, condition or control of the same name (its range `unit:`); with no sibling it is read as a number in the base unit.
+
+A project can list the condition names it uses under `dimensions:` in `testerkit.yaml`. The list is opt-in; each name takes an optional `description:`:
+
+```yaml
+# testerkit.yaml
+dimensions:
+  supply_ripple: {description: Ripple at the supply pin}
+  fan_speed:
+```
+
+A `when:` name that is close to a listed name, and is not one itself, warns at load (`` `when:` name 'suply_ripple' is close to the project name 'supply_ripple' ``). A name the list does not contain and is not close to any listed name loads without a warning, and a project with no `dimensions:` is never warned. See [Names and units](../../reference/configuration.md#names-and-units) for the `units:` and `dimensions:` fields.
 
 ## Channel Specification
 
@@ -328,6 +372,8 @@ When a station instrument has `definition: keysight_34461a`, the matching engine
 
 ## Using the Matcher
 
+Station matching reads each station instrument's `definition:`; an instrument with no `definition:` is skipped with a warning.
+
 ### Python API
 
 ```python
@@ -348,9 +394,6 @@ if result and not result["compatible"]:
 ### HTTP API
 
 ```bash
-# Find all compatible stations
-curl "http://localhost:8000/api/match?part_id=power_board"
-
 # Check specific station
 curl "http://localhost:8000/api/match?part_id=power_board&station_id=bench_1"
 ```

@@ -20,7 +20,7 @@ only referenced by past runs). Columns:
 |---|---|
 | Status | **Configured** chip (grey) — a YAML file exists. **Observed** chip (amber) — appears in run history but has no YAML file. |
 | ID | Station identifier (the file name) |
-| Name | Human-readable station name |
+| Name | The file's `name:`; the ID when the file has no `name:` |
 | Base | The station definition this one builds on (`base:`), blank when it has none |
 | Location | Physical location, when set |
 | Instruments | Count of roles on the station; `—` for Observed rows |
@@ -33,12 +33,21 @@ Above the table, a filter card with **All / Configured / Observed** buttons
 narrows the view. The active filter is mirrored into the URL so the view is
 bookmarkable.
 
+A station file that is a [template](../../concepts/configuration/stations.md#templates)
+(another station names it in `base:`) is a Configured row like any other; the
+page does not mark it. Look for its ID in the Base column of the stations built on it.
+
 A station file that fails to load does not hide the rest of the list. The
 header shows a **⚠ N with problems** chip, the table gains a Problem column,
 and each broken file gets a row with status `error` and the file path plus
 the first line of the problem. The chip toggles `?status=problems`, which
 shows only those rows. The full message with its fix is on the broken
 station's detail page.
+
+Two files that give the same station ID (for example `stations/bench-a.yaml` and
+`stations/lab/bench-a.yaml`) are both problem rows, each reading
+`station id 'bench-a' is also defined in <the other file>`. Neither appears as a
+station until one is renamed.
 
 A **New Station** button at the top right jumps to `/stations/new`.
 Clicking a Configured row jumps to the detail view at `/stations/{id}`.
@@ -51,7 +60,8 @@ empty-state card explaining the entity and offering a Create Station button.
 
 A Station Information card with Back and Edit buttons (no Delete), a badge
 with the station's last run time (or "No runs from this station yet"), and the
-fields Station ID, Name, Location, Base and Description. Below it a tab strip
+fields Station ID, Name (the ID when the file has no `name:`), Location, Base
+and Description. Below it a tab strip
 with three tabs, and a **Start Test** button that opens
 [Launch Test](launch.md) with this station selected.
 
@@ -113,6 +123,10 @@ Stations are stored as YAML in `stations/*.yaml` under the project
 root. The Edit and New forms write to these files directly; the
 List + Detail views read them. Changes outside the UI (e.g. you edit
 the YAML in an IDE) are picked up on next page load.
+
+`GET /api/stations` and the MCP station listing return the same object:
+each station with its `id`, plus a `problems` list for the files that did not
+load. `GET /api/stations/{id}` returns the station with its `id`.
 
 For the YAML schema, see
 [Configuration reference → Stations](../configuration.md#station-yaml).

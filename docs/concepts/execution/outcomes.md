@@ -46,6 +46,87 @@ So:
 - Test body raises anything else → **ERRORED**.
 - Test body raises `pytest.skip.Exception` → **SKIPPED**.
 
+## Work that did not run
+
+```yaml
+limits:
+  v_rail: {low: 3.2, high: 3.4, unit: V}
+steps:
+  - {name: ok, test: tests/test_s.py::test_after}
+  - name: wiring
+    test: tests/test_s.py::test_wiring
+    on_fail: stop                    # the run ends here when wiring fails
+  - name: sweep
+    test: tests/test_s.py::test_sweep
+    sweeps: [{vin: [3.3, 5.0, 12.0]}]
+  - {name: later, test: tests/test_s.py::test_after}
+```
+
+`wiring` fails its limit. The run row ends FAILED with `run_message` = ``run stopped after `wiring` failed (on_fail: stop)``, and every step and vector that never started still gets a record:
+
+| Record | Outcome | Message |
+|---|---|---|
+| `ok` (step) | `passed` | none |
+| `wiring` (step) | `failed` | none: a limit failure states no reason |
+| `sweep` (step) | none | ``not started: run stopped after `wiring` failed (on_fail: stop)`` |
+| `sweep` (vector, one per `vin`) | none | the same `not started: ...` text; `inputs` hold `vin` = 3.3, 5.0, 12.0 |
+| `later` (step) | none | the same `not started: ...` text |
+
+A record that never started has no outcome and no start time; the operator UI shows it as "Never Ran" ([step manifest](step-manifest.md#what-is-derived-from-the-plan)). A run that ends with no stated reason gives `not started: the run ended before it started`. While the run is still open the message is empty.
+
+A step that is skipped is different: it has an outcome, `SKIPPED`, and a message that says why.
+
+| Why it was skipped | Message |
+|---|---|
+| `pytest.skip("no golden unit on the bench")` | `no golden unit on the bench` |
+| `-k`, `-m` or a test path narrowed the step away | `not selected (narrowed by -k later)` |
+| a step it `requires:` did not pass | `step 'after_wiring' requires 'wiring', which failed` |
+
+`requires:` is met only by `PASSED` or `DONE`. A requirement that is `FAILED`, `ERRORED`, `SKIPPED`, `TERMINATED` or never ran skips the step, and the message names the requirement and how it ended (`which failed`, `which errored`, `which was skipped`, `which was terminated`, `which did not run`). A narrowed-away step is decided before the run starts and records no vectors; a swept step skipped this way has one `SKIPPED` step record and no vector placeholders. The columns that carry these records are in the [parquet schema](../../reference/data/parquet-schema.md#records-for-work-that-did-not-run).
+
+## The message on a record
+
+Every step, vector and run record carries a nullable message (`step_message`, `vector_message`, `run_message`; `message` on `StepEnded`, `VectorEnded` and `RunEnded`). A record keeps a reason when one was stated, whatever its outcome:
+
+| What ended the record | Message |
+|---|---|
+| `pytest.skip(...)`, a narrowed-away step, an unmet `requires:` | the skip text (above) |
+| `assert x, "relay K3 did not close"` | the assertion's text, as pytest renders it (`relay K3 did not close` followed by `assert 1 == 2`) |
+| any other exception | `ExcType: message`, with no traceback (`ValueError: bad reading`) |
+| a cancelled or timed-out prompt | the cancel text |
+| a step that never started | `not started: <run message>` |
+| a measurement that missed its limit | none |
+| a prompt step whose text or choice `limit:` the answer missed | the prompt's own text (`choice: answer 'green' is not as required (EQ 'red')`) |
+
+A measurement that misses its limit has no message: the measurement and its limit are the explanation. TesterKit never writes a reason the code did not state.
+
+For a swept step, an exception in one variant puts its message on that variant's vector record (`RuntimeError: supply tripped` on the `vin` = 5.0 vector); the step record has none.
+
+The run record carries a message only when the run ends abnormally: operator Stop, Ctrl-C (`KeyboardInterrupt`), a crash outside any step, or an `on_fail: stop` (``run stopped after `<step>` failed (on_fail: stop)``; `errored` in place of `failed` when the step errored). A run whose steps merely fail or error has none.
+
+## A swept step's outcome
+
+A swept step records one step row and one vector row per variant. The step's outcome is the worst of its variants, by the [severity ladder](#the-severity-ladder): a sweep of `PASSED`, `FAILED`, `PASSED` is `FAILED`; `PASSED`, `ERRORED`, `PASSED` is `ERRORED`. Each variant keeps its own outcome on its vector row. The step row and the vector rows carry the same `step_target`, without the `[vin=5.0]` variant id; the variant is identified by the vector's `inputs`.
+
+## How `on_fail:` changes outcomes
+
+`on_fail:` never changes an outcome. It decides what happens to the steps that come next.
+
+| Setting | A failing or erroring step... |
+|---|---|
+| `continue` (default) | is recorded as it ended; every later step runs. |
+| `stop` | is recorded as it ended (a swept step runs all its variants first); teardown runs; every later step and vector is recorded as not started, with the run's message. The run ends with the worst outcome seen. |
+
+A skipped step never triggers `stop`. On a call step, `on_fail` sets how far a `stop` inside the call reaches:
+
+| Call step | A `stop` inside the call... |
+|---|---|
+| `propagate` (default) | ends the run, as above. |
+| `continue` | ends only the call. The call's remaining steps are not started, with `not started: the run ended before it started` when the run ends with no stated reason (the run itself did not stop), and the calling sequence goes on. |
+| `stop` | ends the run at the first failing step inside the call. |
+
+The call's own row (`inner_call`) rolls up from its steps, so it reads `FAILED` in all three cases. Under `continue`, a step that `requires:` the failed call is SKIPPED (`step 'dep' requires 'inner_call', which failed`); under `propagate` and `stop` the run has ended, so that step is not started, with the run's message. For the YAML, see [Flow control](../../how-to/execution/sequences.md#flow-control).
+
 ## What each outcome means
 
 ### `PASSED` — a verdict ran and was satisfied
@@ -70,7 +151,7 @@ The "I logged data" outcome. Not a "good" outcome and not a "bad" one — judgme
 
 ### `SKIPPED` — explicit skip
 
-- **Step-level**: `pytest.skip(...)`, `@pytest.mark.skip`, `@pytest.mark.skipif`, or a setup-phase skip exception. The test body either didn't run or stopped early. In a [sequence](sequences.md), a step is also SKIPPED when a step it `requires:` did not pass, or when `-k`, `-m` or a test path narrowed it away; it is skipped before its own fixtures set up (only the run-recording fixtures do), so an autouse fixture does not run for it.
+- **Step-level**: `pytest.skip(...)`, `@pytest.mark.skip`, `@pytest.mark.skipif`, or a setup-phase skip exception. The test body either didn't run or stopped early. In a [sequence](sequences.md), a step is also SKIPPED when a step it `requires:` was not PASSED or DONE, or when `-k`, `-m` or a test path narrowed it away; it is skipped before its own fixtures set up (only the run-recording fixtures do), so an autouse fixture does not run for it.
 - **Run-level**: cascade rollup where the only contained outcomes were SKIPPED.
 - **Vector-level**: `VectorBuilder.skip(...)` on the `TesterKitClient` builder path explicitly stamps SKIPPED. Not produced by the runtime cascade.
 
@@ -108,10 +189,10 @@ ABORTED on a parquet row means the run never closed cleanly — downstream tooli
 The row exists (it was collected, or a step was opened) but no outcome was ever set.
 
 - A pytest test that pytest collected but never ran — earlier failure aborted the session, or `--exitfirst` cut things short.
-- A sequence step that never started because an earlier step with `on_fail: stop` failed.
+- A sequence step, or a vector of a swept step, that never started because an earlier step with `on_fail: stop` failed or the run was stopped. Its record carries a `not started: ...` message; see [work that did not run](#work-that-did-not-run).
 - A vector that ran but recorded nothing and didn't raise.
 
-A finalized run whose row has no outcome simply never reached a verdict. The operator UI shows these as "Never Ran" — see [step manifest](step-manifest.md#never-ran).
+A finalized run whose row has no outcome simply never reached a verdict. The operator UI shows these as "Never Ran" — see [step manifest](step-manifest.md#what-is-derived-from-the-plan).
 
 ## Where each outcome gets stamped
 

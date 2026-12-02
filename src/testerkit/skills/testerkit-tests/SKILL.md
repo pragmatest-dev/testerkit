@@ -33,6 +33,11 @@ value? That's `stream(...)`, the live sibling of `observe`; it lands as a channe
 recorded as an input automatically, so `observe("vin", vin)` just duplicates it into
 the outputs lane.
 
+`context` is the one fixture for recording at every level: `context.configure(name,
+value)` records an input and `context.observe(name, value)` an output on the record
+you are in (step or vector). `level="run"` is the only other value and writes the run
+record. Run-level values use `context` with `level="run"`. Depth: `how-to/execution/test-context`.
+
 ## 2. Write the smallest test — zero config
 
 No station, no YAML. The limit is inline, either as the `limit=` argument:
@@ -87,12 +92,26 @@ pytest functions. Depth: `testerkit docs show how-to/execution/sequences`.
 
 **Flow in a sequence** (all YAML, no test code): a step is `test:`, `prompt:` (asks
 the operator) or `sequence: <id>` (runs another sequence file as a group).
-`requires: [step, ...]` skips a step whose prerequisite did not pass;
-`on_fail: stop` (step or top of file) ends the run after that step fails;
-`{output: prompt_step}` in `params:` hands an operator's answer to a test.
-`pytest --sequence <id> --auto-confirm` runs prompt steps without an operator,
-using each prompt's `auto_answer:` stand-in. Pages: `how-to/execution/sequences`
-(Flow control, Call another sequence), `how-to/execution/operator-prompts`.
+`requires: [step, ...]` skips a step whose prerequisite did not pass (only PASSED or
+DONE counts as passed); `on_fail: stop` (step or top of file) ends the run after that
+step fails; `{output: prompt_step}` in `params:` hands an operator's answer to a test.
+A prompt waits until answered; `timeout_seconds` caps the wait only when you set it.
+`pytest --sequence <id> --auto-confirm` runs prompt steps without an operator, using
+each prompt's `auto_answer:` stand-in, and records the run as `test_phase`
+`development`. Pages: `how-to/execution/sequences` (Flow control, Call another
+sequence), `how-to/execution/operator-prompts`.
+
+A **call step** (`sequence: <id>`) carries only `name`, `description`, `on_fail`,
+`requires`, `params`, `sweeps` and `roles`. `params:`/`sweeps:` keys must be params
+the callee declares; `limits`, `retry`, `prompts`, `mocks` and the other test-step keys
+are a load error (set them in the called sequence). A call's `on_fail` is `continue`,
+`stop` or `propagate` (default). To vary a callee's limits per call, declare `params:`
+in the callee and write `{param: name}` in its limit.
+
+**Roles:** a step's `roles: {dmm: meter_b}` points every request for `dmm` in that step
+(test argument or `instrument("dmm")`) at the station's `meter_b`. A sequence may
+declare `roles: [...]` for the roles it works with; when it does, a step's `roles:` target
+must be one of them.
 
 ## 4. Limits & guardbands (accuracy matters)
 
@@ -117,6 +136,9 @@ limits:
 - `{characteristic: X, guardband_pct: N}` (or `tolerance_pct` / `tolerance_abs`) —
   derived off the spec nominal, tighter → use this for "tighter than datasheet".
 - reference the characteristic with no band → inherits the spec band 1:1.
+- in a sequence, `low`, `high`, `nominal` and `characteristic:` can be
+  `{param: name}`, reading a param declared under the sequence's `params:`
+  (`v_rail: {low: {param: vmin}, high: {param: vmax}, unit: V}`).
 
 Defining the characteristic itself is a `testerkit-parts` job.
 

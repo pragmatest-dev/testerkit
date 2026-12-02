@@ -30,7 +30,7 @@ specific wins). Routing of the prompt itself is automatic:
 2. If stdin is a tty, it falls back to a terminal prompt.
 3. Otherwise the test raises `PromptUnavailableError`.
 
-With `--auto-confirm` (or `TESTERKIT_AUTO_CONFIRM=1`) nobody is asked on any of these routes; see [Answer prompts in CI](#answer-prompts-in-ci).
+With `--auto-confirm` (the same switch as `TESTERKIT_AUTO_CONFIRM=confirm`) nobody is asked on any of these routes; see [Answer prompts in CI](#answer-prompts-in-ci).
 
 ## The four prompt types
 
@@ -45,7 +45,7 @@ A one-line string is a `confirm` prompt: `prompt: "Insert UUT, then click Confir
 
 A `number` prompt that gets something that is not a number asks again, in the operator UI dialog and at the terminal.
 
-`timeout_seconds` caps how long the prompt waits in the operator UI (300 s when unset, for a run launched from the operator UI). On expiry, like an operator pressing Stop or Cancel, the run is **terminated**: the current step finishes, teardown runs, nothing else starts, and the run's outcome is `TERMINATED`. A step with `retry:` is not retried after a Stop, cancel or timeout, so the operator is never asked again. The terminal fallback has no timeout. Use the timeout as a "don't hang forever" safety net.
+A prompt has no timeout. It waits until the operator answers, in the operator UI and at the terminal. Set `timeout_seconds` (whole seconds) on a prompt to cap the wait in the operator UI. On expiry, like an operator pressing Stop or Cancel, the run is **terminated**: the current step finishes, teardown runs, nothing else starts, and the run's outcome is `TERMINATED`. A step with `retry:` is not retried after a Stop, cancel or timeout, so the operator is never asked again. The terminal fallback ignores `timeout_seconds`.
 
 ## Ask in a sequence: prompt steps
 
@@ -70,7 +70,7 @@ steps:
     requires: [connect_uut]
 ```
 
-A prompt step takes `name`, `prompt`, `params`, `sweeps`, `requires`, `on_fail`, `description` and `auto_answer`. See [Sequences](sequences.md#flow-control) for `requires:` and `on_fail:`.
+A prompt step takes `name`, `prompt`, `params`, `sweeps`, `requires`, `on_fail`, `description`, `level` and `auto_answer`. See [Sequences](sequences.md#flow-control) for `requires:` and `on_fail:`.
 
 The prompt takes `message`, `prompt_type`, `choices`, `timeout_seconds`, `unit` and `limit`. A `choice` prompt must list its `choices`, and `unit` must be a known unit symbol.
 
@@ -91,7 +91,21 @@ A prompt step with `sweeps:` asks once per vector and records one vector row eac
 - The answer is recorded as an output of the step, typed as the prompt's type.
 - With no `limit:`, the step ends **DONE**: the operator answered and nothing judged the answer.
 - With a `limit:`, the answer is judged. It ends **PASSED** when it meets the limit and **FAILED** when it misses.
-- An operator Stop, cancel or timeout ends the run **TERMINATED**.
+- An operator Stop, cancel or timeout ends the run **TERMINATED**. The step stays `terminated`, and the cancel's text is the step's `step_message` and the run's `run_message`. The text is `Prompt '<message>' cancelled (auto-confirm).` for `TESTERKIT_AUTO_CONFIRM=cancel`, and `Dialog for '<message>' cancelled.` or `Dialog for '<message>' timed out.` for the operator UI dialog. Steps that never started carry `not started: <that text>`.
+- Each answer carries a `source_method`: `operator` when a person answered, `stand_in` when the auto-answer switch did. See [Answer prompts in CI](#answer-prompts-in-ci).
+
+### Record the answer on the run
+
+`level: run` on a prompt step lands the answer on the run record instead of the step. The run row carries it in `outputs`.
+
+```yaml
+  - name: lot_id
+    prompt: {message: "Scan the lot number.", prompt_type: text}
+    auto_answer: "LOT-7"
+    level: run
+```
+
+`run` is the only value `level:` takes. The same switch exists in code as `context.observe(..., level="run")`; see [the `context` fixture](test-context.md).
 
 ### Judge an answer with `limit:`
 
@@ -142,7 +156,7 @@ A later test step can take a prompt step's answer as a param with `{output: step
 
 ## Answer prompts in CI
 
-A prompt needs a person. For a run with nobody there, `--auto-confirm` (or `TESTERKIT_AUTO_CONFIRM=1` in the environment) answers every prompt without asking:
+A prompt needs a person. For a run with nobody there, `--auto-confirm` (the same switch as `TESTERKIT_AUTO_CONFIRM=confirm` in the environment) answers every prompt without asking:
 
 - A `confirm` is pressed Continue.
 - Any other prompt uses its **stand-in answer**: the value you wrote down for CI.
@@ -171,9 +185,9 @@ A key under `auto_answers:` that names no prompt is a load error. A stand-in may
 def test_bench(prompt): ...
 ```
 
-A run with `--auto-confirm` that contains a prompt is recorded with `test_phase` `development`, because no operator gave the answers. Stand-ins are ignored when the switch is off: the operator is asked.
+A run with the switch on is recorded with `test_phase` `development`, decided at run start whether or not the run has a prompt. `--test-phase=production --auto-confirm` is not an error: the run is recorded `development`. The answers are recorded with `source_method` `stand_in`, and each `DialogResponded` event carries `response_type` `auto_answered`. Stand-ins are ignored when the switch is off: the operator is asked.
 
-With `TESTERKIT_AUTO_CONFIRM=cancel`, every prompt is cancelled and the run ends `TERMINATED`.
+With `TESTERKIT_AUTO_CONFIRM=cancel`, every prompt is cancelled and the run ends `TERMINATED`, with the cancel's text as the run's `run_message`.
 
 ## Design rules
 
@@ -225,14 +239,9 @@ Use `number` when the answer is a quantity, and give it a `unit`; the prompt the
 
 A `text` answer is a plain string; the test should validate it and fail with a useful message on a mismatch.
 
-### 6. Set timeout for the maximum sane wait
+### 6. Set a timeout only when the line cannot wait
 
-`timeout_seconds` ends the run `TERMINATED` when exceeded — it's a "don't hang the line forever" guard, not a
-silent default. Set it long enough that an operator returning from
-a coffee break can still answer (30-300 s is typical for
-operator-facing prompts). A run launched from the operator UI waits 300 s when
-`timeout_seconds` is unset, then ends `TERMINATED` like any timeout; set
-it explicitly for a longer wait.
+A prompt waits until answered. `timeout_seconds` is a "don't hang the line forever" guard you opt into: when exceeded, the run ends `TERMINATED`. Set it long enough that an operator returning from a coffee break can still answer.
 
 ### 7. Match the marker level to the prompt's scope
 
@@ -252,8 +261,7 @@ When a run is launched from the operator UI, each prompt becomes a modal at the 
 - An amber row in the **ACTIVE TESTS** sidebar block (visible from
   every page) showing "N dialog(s) waiting".
 - A modal at the live monitor (`/live/<run_id>`) with the message,
-  the choices / input field, and an Acknowledge / Submit button.
-- Per-run dialog state preserved across page reloads.
+  the choices / input field, a **Confirm** button and a **Cancel** button. Cancel ends the run `TERMINATED`.
 
 Test from the bench: run `testerkit serve`, launch a run that asks a
 prompt from the [Launch Test](../../reference/operator-ui/launch.md) form, then walk through what an operator would see. If
@@ -264,8 +272,8 @@ the production rollout.
 
 - **For headless CI, pass `--auto-confirm`.** Give every non-confirm
   prompt a stand-in, so CI exercises a known answer instead of hanging.
-  Pick a stand-in that passes the prompt's limit; the run is stamped
-  `development` either way.
+  Pick a stand-in that passes the prompt's limit; the switch stamps the
+  run `development` regardless.
 - **Don't use prompts as sleeps.** A 5-second `timeout_seconds=5`
   on a `confirm` to "wait for the supply to settle" is wrong;
   use `time.sleep()` or an actual condition-poll.

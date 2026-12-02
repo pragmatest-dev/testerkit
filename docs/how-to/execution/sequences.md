@@ -48,20 +48,22 @@ def test_idle_current(verify, psu):
     verify("i_idle", psu.measure_current())
 ```
 
-A step has a `name` and exactly one of three keys that say what it does:
+A step has a `name` and exactly one of `test`, `prompt` or `sequence`, which say what it does:
 
 | Key | Meaning |
 |---|---|
 | `name` | The step's name: letters, digits and underscores, starting with a letter or underscore. Unique within the sequence. It is the step's name in the run data and in `-k`. |
 | `test` | A test step. The test it runs: `path/to/file.py::function` or `path/to/file.py::TestClass::method` for a test file in your project, or `package.module::function` for a test in an installed package. |
-| `prompt` | A prompt step: it asks the operator. See [Operator prompts](operator-prompts.md#ask-in-a-sequence-prompt-steps). |
+| `prompt` | A prompt step: it asks the operator. It also takes `level: run` (the answer lands on the run record) and `auto_answer:` (the stand-in for CI). See [Operator prompts](operator-prompts.md#ask-in-a-sequence-prompt-steps). |
 | `sequence` | A call step: it runs another sequence file as a group. See [Call another sequence](#call-another-sequence). |
 
 A step with none of `test`, `prompt` and `sequence`, or with more than one, is a load error that names the step.
 
 Two steps can name the same `test:` under different `name:` values, for example one per rail of a board. Each records as its own step.
 
-The rest of a test step's keys are optional and use the same vocabulary as the [pytest markers](../../reference/pytest/markers.md): `limits`, `sweeps`, `mocks`, `retry`, `prompts`, `characteristics`, `connections`. The step adds `params`, `roles`, `description`, `requires`, `on_fail` and `auto_answers`; `marks` is the [escape hatch](../../reference/configuration.md#escape-hatches) for plugin marks. A call step takes the same keys with `sequence` in place of `test`. A mistyped key is a load error that names it.
+The rest of a test step's keys are optional and use the same vocabulary as the [pytest markers](../../reference/pytest/markers.md): `limits`, `sweeps`, `mocks`, `retry`, `prompts`, `characteristics`, `connections`. The step adds `params`, `roles`, `description`, `requires`, `on_fail` and `auto_answers`; `marks` is the [escape hatch](../../reference/configuration.md#escape-hatches) for plugin marks. A call step takes a smaller set of keys; see [Call another sequence](#call-another-sequence). A mistyped key is a load error that names it.
+
+A sequence can carry a `description:` at the top of the file, shown by `testerkit sequence show`. It is not recorded in run data.
 
 `requires` and `on_fail` are described under [Flow control](#flow-control), and `auto_answers` under [Answer prompts in CI](operator-prompts.md#answer-prompts-in-ci).
 
@@ -118,7 +120,9 @@ pytest --sequence buck -k idle            # only steps whose name or test class 
 pytest --sequence buck tests/test_rail.py # only steps whose test is in that file
 ```
 
-The header adds what narrowed the run (`sequence:  buck   (--sequence, narrowed by -k idle)`). The steps that did not match are recorded as **skipped**, so the run still shows the whole sequence. Run `pytest -rs` to see why each was skipped: the reason (`not selected (narrowed by -k idle)`) appears in pytest's skip output only; it is not stored with the run.
+The header adds what narrowed the run (`sequence:  buck   (--sequence, narrowed by -k idle)`). The steps that did not match are recorded as **skipped**, so the run still shows the whole sequence. pytest reports them as deselected; the run records each as `skipped` with the reason (`not selected (narrowed by -k idle)`) as the step's `step_message`.
+
+A test path or `-k` also selects into [called sequences](#call-another-sequence): the call that holds a matching step runs, narrowed to that step, with the call's `params:`, `sweeps:` and `requires:`. The called steps that do not match are recorded as skipped. A test path that does not exist is a startup error (`file or directory not found`); a path or `-k` that exists but names no step of the sequence deselects every step: pytest exits with code 5 and records no run.
 
 ## Limits
 
@@ -144,7 +148,22 @@ def test_record_rail(measure, dmm):
     measure("v_rail", dmm.measure_dc_voltage())  # recorded, not judged
 ```
 
-`name: null` removes an inherited limit. A `verify` on a measurement with no limit raises `MissingLimitError`, unless the active profile sets `verify_requires_limit: false`; with that setting the value is recorded and not judged. A test that only records the value uses `measure`, as `test_record_rail` does. Every limit form in [Test limits](limits.md) works here, including `characteristic:` limits read from the part. A `{param: ...}` reference is not allowed under `limits:`.
+`name: null` removes an inherited limit. A `verify` on a measurement with no limit raises `MissingLimitError`, unless the active profile sets `verify_requires_limit: false`; with that setting the value is recorded and not judged. A test that only records the value uses `measure`, as `test_record_rail` does. Every limit form in [Test limits](limits.md) works here, including `characteristic:` limits read from the part.
+
+A limit's `low`, `high`, `nominal` and `characteristic:` can be a `{param: name}` that reads a [sequence param](#sequence-params). A `{param: ...}` anywhere else under `limits:` is a load error.
+
+```yaml
+params:
+  vmin: 3.0
+  vmax: 3.4
+  channel: rail_3v3
+
+limits:
+  v_rail: {low: {param: vmin}, high: {param: vmax}, unit: V}
+  v_aux: {characteristic: {param: channel}, tolerance_pct: 2}
+```
+
+A value that is not a number where a bound needs one is a load error that names the limit.
 
 `prompts:` merges the same way.
 
@@ -166,7 +185,7 @@ def test_rail(verify, psu, dmm, vin: float = 5.0, load: float = 0.0, temp: float
 - A name the test has no argument for is a load error listing the arguments it does have.
 - If the test gives the argument a default, the value must be the same kind (number, string, boolean); a mismatch is a load error naming both.
 - The values are recorded as the step's vector inputs.
-- A name in `params:` cannot also be a key in the same step's `sweeps:`: it is a constant or a loop.
+- A name can be in both a step's `params:` and its `sweeps:`: the step runs at the sweep's values and records them as its vector inputs.
 
 `@pytest.mark.testerkit_params(vin=3.3)` on the test gives the same constants from code, including an argument that has no default; a step's `params:` win over it.
 
@@ -244,7 +263,7 @@ Instead of a list, a sweep dimension can be a generator with named arguments:
 | `logarithmic` | `start`, `stop`, `count` | Log-spaced real values (not exponents); both greater than 0; both ends included |
 | `repeat` | `value`, `count` | `value` repeated `count` times |
 
-A `linear` step that does not land on `stop` is a load error that suggests a step or count that does. The old names (`linspace`, `arange`, `logspace`, `geomspace`, `range`) and range strings were removed; each errors with its replacement.
+A `linear` step that does not land on `stop` is a load error that suggests a step or count that does. The generators are `linear`, `logarithmic` and `repeat`. Any other name in that position (`linspace`, `arange`, `logspace`, `geomspace`, `range`) or a range string such as `"3:5"` is a load error that names the matching generator form.
 
 An argument can be a `{param: name}`, and a whole sweep dimension can be one: `{vin: {param: vin_list}}`.
 
@@ -279,6 +298,21 @@ A test that asks for the `psu` fixture gets the station's `psu` instrument. `rol
 
 The target must be a role of the active station; one that is not is a load error listing the station's roles. The test must use the name, as an argument or as a string such as `instrument("psu")`.
 
+The re-point covers every request for the role in that step: the test's arguments, `instrument("psu")`, and function-scoped fixtures that take `psu`. A fixture with a scope wider than function (session, package, module, class) that takes a re-pointed role is a load error that names the fixture, because it is built once for the whole run.
+
+A sequence can declare the roles it works with:
+
+```yaml
+roles: [psu, dmm, psu_aux]
+
+steps:
+  - name: aux_rail
+    test: tests/test_rail.py::test_rail
+    roles: {psu: psu_aux}
+```
+
+With `roles:` at the top, every declared role must be a role of the active station, and a step's `roles:` targets must be among the declared roles; either mismatch is a load error that lists the valid names.
+
 ## Mocks and retries
 
 `mocks:` and `retry:` take the same shapes as the markers; see [Mock mode](../configuration/mock-mode.md) and [`testerkit_retry`](../../reference/pytest/markers.md#testerkit_retry).
@@ -293,7 +327,7 @@ The target must be a role of the active station; one that is not is a load error
     retry: {max_retries: 2, delay: 0.05}
 ```
 
-A step that states `sweeps`, `mocks`, `retry`, `characteristics` or `connections` uses its own value and ignores the test's own marker for that field. A step that does not state the field leaves the test's marker in force. At the top of the file only `mocks` and `retry` act as defaults for the steps (`sweeps` there loop the whole sequence; `characteristics` and `connections` are step keys only). For `limits` and `prompts` the layers merge by name as described above.
+A step that states `sweeps`, `mocks`, `retry`, `characteristics` or `connections` uses its own value and ignores the test's own marker for that field. A step that does not state the field leaves the test's marker in force. At the top of the file, `mocks`, `retry`, `marks` and `on_fail` act as defaults for the steps, and `limits`, `prompts` and `auto_answers` merge by name as described above (`sweeps` there loop the whole sequence; `characteristics` and `connections` are step keys only).
 
 ## Flow control
 
@@ -313,7 +347,7 @@ steps:
     requires: [rail_within_spec]
 ```
 
-`requires:` lists step names from the same sequence. A step runs only when each step it requires passed in this run (its outcome is PASSED or DONE after retries). When one did not pass, the step is **skipped**, with a reason that names the requirement (`step 'idle_current' requires 'rail_within_spec', which failed`). A requirement that errored, was skipped or did not run also skips the step, so a chain of steps stops at its first failure. The skipped step is recorded as SKIPPED, and no fixture of its own sets up, so an autouse fixture that powers the UUT does not run for it. `pytest -rs` shows the reason; it is not stored with the run.
+`requires:` lists step names from the same sequence. A step runs only when each step it requires passed in this run (its outcome is PASSED or DONE after retries). When one did not pass, the step is **skipped**, with a reason that names the requirement (`step 'idle_current' requires 'rail_within_spec', which failed`). A requirement that errored, was skipped or did not run also skips the step, so a chain of steps stops at its first failure. The skipped step is recorded as SKIPPED, and no fixture of its own sets up, so an autouse fixture that powers the UUT does not run for it. `pytest -rs` shows the reason, and the run stores it as the step's `step_message`.
 
 - A name that is not a step, a step further down the file, and a cycle are each a load error that names the step.
 - Selecting a step with `-k`, `-m`, a node id or a test path also runs everything it requires, transitively, in file order. `pytest --sequence buck -k idle_current` runs `connect_uut` and `rail_within_spec` first. A required call step runs whole, with every step inside it.
@@ -369,15 +403,19 @@ The call step can pass values in and loop the callee:
     params: {vin_max: 5.0}              # a param the callee declares
     sweeps:
       - {temp: [25, 85]}                # the callee runs once per row
+    on_fail: continue                   # a stop inside ends only this call
+    roles: {meter: dmm_b}               # the callee's `meter` is this sequence's `dmm_b`
 ```
 
 - `params:` and `sweeps:` keys must be params the callee declares under its own `params:`; any other name is a load error that lists the callee's.
-- The call step takes the same fields as a test step: `limits`, `mocks`, `retry`, `prompts`, `auto_answers`, `roles`, `connections`, `characteristics`, `requires` and `on_fail`. They apply to the callee's own steps, and none of them reaches the steps of a sequence the callee calls in turn.
-- Order, lowest first: the test's own code, the callee's top-level defaults, the call step, the step inside the callee. The caller's own top-level `limits`, `mocks` and so on do not flow into the callee, and a caller cannot address a step inside the callee.
+- A call step carries only `name`, `description`, `on_fail`, `requires`, `params`, `sweeps` and `roles`. The callee sets its own limits, retries, prompts, mocks and the rest. `limits`, `retry`, `prompts`, `mocks`, `characteristics`, `connections`, `marks` and `auto_answers` on a call step are a load error: ``a call step cannot set `limits:` ``, with the fix to set it in the called sequence or pass a value through its `params:`.
+- The call's `params:` are recorded as inputs on the call's group row.
+- Order, lowest first: the test's own code, the callee's top-level defaults, the step inside the callee. The caller's own top-level `limits`, `mocks` and so on do not flow into the callee, and a caller cannot address a step inside the callee. To vary a callee's limits per call, declare params in the callee and use them as [`{param: name}` in its limits](#limits).
+- `roles:` on a call maps the callee's role names to the caller's: `roles: {meter: dmm_b}` makes every `meter` in the callee the caller's `dmm_b`. When the callee declares `roles:`, the call can map only those names; when the caller declares `roles:`, each target must be one of them. Either mismatch is a load error that lists the valid names.
 - Step names need to be unique only within one sequence file. `requires:` inside the callee names the callee's own steps.
 - A callee can have its own `sweeps:` and can call a further sequence. A sequence that calls itself, directly or through others, is a load error that names the chain (`a -> b -> a`).
-- `on_fail: stop` inside a callee ends the whole run, unless the call step says `on_fail: continue`. Then the stop ends only the call (every remaining row of its `sweeps:` too) and the calling sequence carries on.
-- A step inside the callee takes its `on_fail` from, in order: its own `on_fail:`, the call step's, the calling sequence's top-level `on_fail:`, the callee's top-level `on_fail:`. So a calling sequence with `on_fail: stop` at the top stops when any step of a call fails, and a call step's `on_fail: continue` beats a callee that says `stop` at its top. `on_fail: stop` on the call step itself stops the run at the first failing step inside it, not after the call finishes.
+- A call's `on_fail:` is `continue`, `stop` or `propagate`; `propagate` is the default. With `propagate`, a `stop` inside the callee ends the whole run. With `continue`, the stop ends only the call (every remaining row of its `sweeps:` too) and the calling sequence carries on. With `stop`, the run stops at the first failing step inside the call.
+- A step inside the callee takes its `on_fail` from, in order: its own `on_fail:`, the call step's (`propagate` states nothing, so the lookup moves on), the calling sequence's top-level `on_fail:`, the callee's top-level `on_fail:`. So a calling sequence with `on_fail: stop` at the top stops when any step of a call fails, and a call step's `on_fail: continue` beats a callee that says `stop` at its top. A test step or prompt step takes `continue` or `stop` only; `propagate` is for call steps.
 
 ### Hand a prompt's answer to a step
 
@@ -403,10 +441,8 @@ A mistake in the sequence file, or in how it meets the tests, is a load error th
 
 | Mistake | Message points to |
 |---|---|
-| `id:` on a step | use `name:` |
-| `aliases:`, `runner:` | use `roles:`, `marks:` |
-| `gate:`, `confirm:` | the key is no longer accepted; use a `prompt:` step |
-| `expect:` | the key is no longer accepted; use a prompt's `limit:` |
+| `id:`, `aliases:`, `runner:`, `gate:`, `confirm:` or `expect:` | the key to write instead: `name:`, `roles:`, `marks:`, a `prompt:` step, or a prompt's `limit:` |
+| A sweep generator other than `linear`, `logarithmic` or `repeat`, or a range string | the generator form to write |
 | A step with none or more than one of `test:`, `prompt:`, `sequence:` | the step's name |
 | `requires:` naming no step, a later step, or forming a cycle | the step and the steps you can name |
 | A `sequence:` that names no file, or sequences that call each other | the sequences beside it; the call chain |
@@ -417,6 +453,11 @@ A mistake in the sequence file, or in how it meets the tests, is a load error th
 | `{output: x}` anywhere but a whole value of a test step's `params:` | where `{output:}` works |
 | A stand-in (`auto_answer`, `auto_answers`) that names no prompt, is not a number for a number prompt, or is not one of the `choices` | the step and the accepted values |
 | A `params:` or sweep name the test has no argument for | the test's arguments |
+| `limits:`, `retry:`, `prompts:`, `mocks:`, `characteristics:`, `connections:`, `marks:` or `auto_answers:` on a call step | ``a call step cannot set `<key>:` ``; set it in the called sequence |
+| A call's `roles:` naming a role the callee does not declare, or a target the caller does not declare | the declared roles |
+| A `roles:` target that is not a role of the active station | the station's roles |
+| A fixture wider than function scope that takes a re-pointed role | the fixture to make function-scoped |
+| `{param: x}` in a limit field other than `low`, `high`, `nominal` and `characteristic` | where `{param:}` works in a limit |
 | Two steps with one `name:` | give each a different `name:` |
 
 ## Where next

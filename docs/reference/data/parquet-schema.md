@@ -4,7 +4,7 @@ Each TesterKit run produces **one Parquet file**. The file has two layers: the a
 
 **At-rest — three row types.** Every row carries an explicit `record_type` discriminator with one of three values:
 
-- `record_type = 'run'` — exactly one row per file. Carries run-level identity, timing, outcome, plus UUT / station / project / git / environment context.
+- `record_type = 'run'` — exactly one row per file. Carries run-level identity, timing, outcome, plus UUT / station / project / git / environment context, and the run's own `inputs` / `outputs` (see [Run-level inputs and outputs](#run-level-inputs-and-outputs)).
 - `record_type = 'step'` — one row per step execution (per `step_path`, per retry). Carries the step's identity, timing, and rolled-up outcome — and, when the step measures directly, its own `inputs` / `outputs` / `measurements`. `vector_index` is always NULL on a step row; if the step is nested inside a parent loop, the iteration it ran under is carried by `vector_outer_index`.
 - `record_type = 'vector'` — a **condition point**: one row per iteration of a sweep or in-body loop (the `vectors` fixture / `run_vector`). Present **only** when a step loops — a step that measures directly emits no vector rows. Each vector row carries that point's own `inputs` / `outputs` / `measurements`, with `vector_index` its 0-based position in the loop.
 
@@ -66,9 +66,9 @@ To list steps: `WHERE record_type = 'step'`. To list vectors: `WHERE record_type
 | `step_path` | string | Hierarchical path, e.g. `TestPower/test_efficiency` |
 | `step_started_at` | timestamp[us, UTC] | Step start (NULL for unrun planned steps) |
 | `step_ended_at` | timestamp[us, UTC] | Step end |
-| `step_target` | string | What the step runs. For a `test` step, the pytest node id (`tests/test_power.py::TestPower::test_efficiency`); for a `sequence` step, the test class's node id |
-| `step_type` | string | `test` for a test function; `sequence` for a test class's group row |
-| `step_markers` | string | Names of the markers on the test, sorted and comma-joined; includes class- and module-level markers; `NULL` when there are none and always `NULL` on `sequence` (class) rows |
+| `step_target` | string | What the step runs. For a `test` step, the pytest node id (`tests/test_power.py::TestPower::test_efficiency`); for a `sequence` group row, the test class's node id, the id of the sequence a call step calls, or, for a sequence whose own `sweeps` loop its steps, that sequence file's node id. A step in a YAML sequence carries its `test:` value; a `prompt` step carries the prompt message. A swept step's row and its vector rows carry the target without the `[variant]` id (`...::test_efficiency`, not `...::test_efficiency[3.3]`). |
+| `step_type` | string | `test` for a test function; `prompt` for a prompt step; `sequence` for a group row (a test class or a call) |
+| `step_markers` | string | Names of the markers on the test, sorted and comma-joined; includes class- and module-level markers; `NULL` when there are none and always `NULL` on `sequence` group rows |
 | `step_retry` | int64 | 0-based step retry counter (0 = first execution); a step retry makes a new step row |
 | `vector_index` | int64 | Position in the loop; **NULL on run and step rows**, 0..N on vector rows. For a class-level sweep combined with a method-level sweep it counts across the whole expansion; in a `vectors` fixture loop it restarts for each outer iteration |
 | `vector_outer_index` | int64 | The enclosing parent-loop iteration a nested step/vector ran under; NULL when not nested |
@@ -91,7 +91,7 @@ To list steps: `WHERE record_type = 'step'`. To list vectors: `WHERE record_type
 | `uut_part_number` | string | Operator-facing part identifier (NOT `part_definition`) |
 | `uut_revision` | string | Hardware revision |
 | `uut_lot_number` | string | Manufacturing lot |
-| `uut_identity_source` | string | How the UUT identity was captured. Not filled yet; always NULL |
+| `uut_identity_source` | string | How the part number was captured: `entered` (given on the command line) or `config` (copied from the only part file); NULL otherwise |
 
 ## What — part spec
 
@@ -187,8 +187,8 @@ WHERE record_type = 'run';
 
 | Column | Type | Description |
 |--------|------|-------------|
-| `test_phase` | string | Free-form string; `--test-phase` help lists `production`, `characterization`, `development`, and `validation`. A run on a dirty git tree, or with mock instruments active, is stamped `development` whatever was requested |
-| `sequence_id` | string | Sequence the run executed. Not filled yet; always NULL |
+| `test_phase` | string | Free-form string; `--test-phase` help lists `production`, `characterization`, `development`, and `validation`. A run on a dirty git tree, with mock instruments active, or with the auto-confirm switch (`--auto-confirm`, or `TESTERKIT_AUTO_CONFIRM`) on is stamped `development` whatever was requested |
+| `sequence_id` | string | Id (file name without extension) of the selected sequence; NULL on a run with no sequence |
 | `profile_id` | string | Name of the active profile (`--test-profile`); NULL when no profile is active |
 | `project_name` | string | Project name from `testerkit.yaml` |
 | `git_commit` | string | Code version at test time |
@@ -197,7 +197,7 @@ WHERE record_type = 'run';
 
 ## Input conditions (`inputs` lane — at-rest format)
 
-At rest, a step's commanded conditions — or, for a swept iteration, a vector's — are stored in that row's `inputs` column as a typed nested list: `LIST<STRUCT<name, value_type, value_int, value_double, value_bool, value_text, value_timestamp, value_json, unit, uut_pin>>`. One struct per parameter; `value_type` selects which `value_*` field holds the actual value.
+At rest, a step's commanded conditions — or, for a swept iteration, a vector's — are stored in that row's `inputs` column as a typed nested list: `LIST<STRUCT<name, value_type, value_int, value_double, value_bool, value_text, value_timestamp, value_json, unit, uut_pin, source_method>>`. One struct per parameter; `value_type` selects which `value_*` field holds the actual value.
 
 The Query API projects these lane structs into the `inputs` EAV table (keyed by `name` — the table IS the role) for query-time access. See [Query API](query-api.md) for how to select input fields in analysis.
 
@@ -215,6 +215,7 @@ The Query API projects these lane structs into the `inputs` EAV table (keyed by 
 | `value_json` | string | Set when `value_type` is `list` or `dict`; NULL otherwise |
 | `unit` | string | Engineering unit set via `context.configure(key, value, unit="V")` |
 | `uut_pin` | string | UUT pin driven by this input (NULL if not applicable) |
+| `source_method` | string | How the value was captured: `code` (the default), `operator` (a prompt answer), or `stand_in` (a prompt answered by the auto-confirm switch). Every entry carries one. |
 
 **Naming convention** (applies to `name` inside each entry):
 
@@ -313,18 +314,19 @@ Through the Query API the same query reads the `measurements` view, where `chara
 | `testerkit_version` | string | Installed TesterKit version |
 | `env_fingerprint` | string | First 16 hex characters of the SHA-256 of the first lockfile found, checked in the order `uv.lock`, `poetry.lock`, `Pipfile.lock`, `requirements.txt`; NULL when none exists |
 
-## Custom metadata
+## Run-level inputs and outputs
 
-`run_context.set()` stores run-level metadata on the run:
+The run row carries its own `inputs` and `outputs` lists, with the same entry structure as on step and vector rows (`unit`, `uut_pin` on outputs, and `source_method` included).
 
 ```python
-def test_example(run_context, psu, dmm, verify):
-    run_context.set("fixture_serial", "FIX-001")
+def test_example(context):
+    context.configure("fixture_serial", "FIX-001", level="run")
+    context.observe("ambient_temp", 22.4, unit="C", level="run")
 ```
 
-At rest, custom metadata is a JSON blob in the Parquet **file-level metadata** under the key `custom_metadata` — not a column in the row data. One blob per file, written only when non-empty.
+A value lands on the run row when it is recorded with `level="run"` (the only non-default `level`), when it is recorded before the first step starts, or when it is a parameter of the selected sequence; the sequence's parameters are the run's own inputs. A parameter the sequence itself loops over is recorded per pass on the vector rows, not on the run row. `context` is the one fixture for every level; see [fixtures](../pytest/fixtures.md).
 
-The blob is captured once, from the run-start event, which pytest emits when the session-wide run fixture is set up, before the first test body runs. The `run_context` fixture itself depends on that fixture, so a `run_context.set()` call in a test body, or in any fixture that requests `run_context`, lands after the capture and does not reach the file. The pytest plugin has no other hook that fills the dict before the run starts, so pytest runs currently write no `custom_metadata` key.
+Parquet files carry no file-level `custom_metadata` key.
 
 ## `inputs` / `outputs` EAV tables (query projection)
 
@@ -342,9 +344,10 @@ The Query API projects all `inputs` and `outputs` lane entries into two long EAV
 | `value_json` | string | Populated when `value_type` is `list` or `dict` |
 | `unit` | string | Engineering unit |
 | `uut_pin` | string | UUT pin (for input-side stimulus entries) |
+| `source_method` | string | `code`, `operator`, or `stand_in` |
 | `run_id` | string | Links back to the run |
 | `file_path` | string | Parquet file the entry came from |
-| `step_index` | int32 | Step position within the run |
+| `step_index` | int32 | 0-based position of the step within its parent sequence (see `step_index` above) |
 | `step_path` | string | Hierarchical step id (part of the join key) |
 | `step_retry` | int64 | Enclosing-step retry (part of the join key) |
 | `vector_index` | int64 | 0-based index within the step's sweep (NULL for a step-scope entry) |
@@ -358,6 +361,30 @@ Querying these tables directly is rarely needed — use the [Query API](query-ap
 ### Projection tables are a normalized snowflake
 
 The query projection is a **snowflake**: each derived table (`runs`, `steps`, `vectors`, `measurements`, `inputs`, `outputs`, `instruments`) stores only its own grain's columns plus the foreign key to its parent. Run identity lives once in `runs`; step code/timing lives once in `steps`; the swept condition points live in `vectors`; the flat measurement fact and the `inputs`/`outputs` lanes carry only their payload plus the coordinate key that reaches their step/vector. The **views** JOIN back up the hierarchy: `measurements` rebuilds the wide, denormalized row shape with the full run identity; `instruments` adds a subset of run fields; `steps` and `vectors` add only a few. The storage underneath stays normalized (no denormalized copy that can drift). The projection is a persistent on-disk index, derived from the parquet files and reused on later starts when its recorded provenance (including the runs `schema_version` it was built with) matches; otherwise it is rebuilt.
+
+## Message columns
+
+| Column | Type | Description |
+|--------|------|-------------|
+| `step_message` | string | Why the step record ended as it did; NULL when none was stated |
+| `vector_message` | string | Same, on a vector row |
+| `run_message` | string | Same, on the run row |
+
+A record keeps any reason that was explicitly stated, on any outcome: a skip reason (`pytest.skip` text, an unmet `requires:`, `not selected (narrowed by ...)`), the text passed to `fail("why")`, the text of an `AssertionError`, error text as `ExcType: message` (no traceback), and a cancelled prompt's text. A step that fails only because a limit was missed has a NULL message; nothing is made up for it.
+
+The run row's `run_message` is set only when the run ends abnormally: operator Stop, Ctrl-C (`KeyboardInterrupt`), a crash outside any step, or an `on_fail` stop. The events carry the same text as `message` on `StepEnded`, `VectorEnded`, and `RunEnded` ([event types](event-types.md)).
+
+## Records for work that did not run
+
+A step or sweep vector that never started still has a record, derived from the run's plan (one plan entry per step). These records have NULL `step_started_at` / `vector_started_at`.
+
+| Record | `outcome` | Message |
+|--------|-----------|---------|
+| Step skipped at collection (narrowed away) | `skipped` | the skip reason |
+| Step that never started | NULL | `not started: <run message>` |
+| Vector for each unrun sweep vector of a step | NULL | `not started: <run message>`; its `inputs` hold the vector's sweep values |
+
+Where the run ended with no stated message, the text is `not started: the run ended before it started`. While the run is still open the message is NULL.
 
 ## Outcome values
 
@@ -413,7 +440,6 @@ Beyond columns, each Parquet file carries metadata:
 | Key | Description |
 |-----|-------------|
 | `environment_json` | Full environment snapshot (Python version, OS, TesterKit version, top-level deps, lockfile hash) |
-| `custom_metadata` | Run-level custom metadata, serialized as a JSON object; present only when non-empty (see [Custom metadata](#custom-metadata)) |
 | `schema_version` | At-rest schema version (`"0.2"`) |
 
 ```python
@@ -434,8 +460,6 @@ When exporting runs to CSV or HDF5, input and output lane entries use `input_` /
 |---|---|
 | `inputs` entry named `vin` | `input_vin` |
 | `outputs` entry named `v_rail` | `output_v_rail` |
-
-When a run has `custom_metadata`, each key is also exported as a `custom_<key>` column (CSV).
 
 ## Querying examples
 

@@ -110,6 +110,41 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
   accepts any `Callable[[dict], Any]`, and a click in the row-selection cell of a table with
   selection on now ticks the row without firing `on_row_click`.
 
+- Recording and sequence changes at data epoch 0.2 (unreleased, so no migration):
+  - Run, step and vector rows carry a message (`run_message`, `step_message`,
+    `vector_message`): why the record ended as it did (a skip reason, `fail("why")` or assertion
+    text, `ExcType: message`, a prompt cancel's text, `not started: <why>`). A failure judged by
+    limits has none. `testerkit runs` and the results page show a notice, "N run files ... not
+    shown ... still on disk", for files written at data format 0.1.
+  - The plan holds one entry per step, with its sweep definitions and `step_type`. Steps that
+    never started, steps narrowed away by `-k` or a test path, and unrun sweep vectors are derived
+    as records with a message; a test path selects into calls. A swept step's row carries the
+    `step_target` without its `[variant]` id.
+  - The run row carries `inputs` and `outputs` (the top sequence's params, and values written
+    with `level="run"`); a call step's `params:` are inputs on its group row. Every recorded
+    input and output carries `source_method` (`code`, `operator`, `stand_in`). Parquet files no
+    longer carry file-level `custom_metadata`.
+  - One `context` fixture serves every level; `configure` and `observe` take `level="run"` and
+    `source_method=`. The `run_context` fixture and `harness.run_context` are gone, and a
+    `prompt:` step takes `level: run`.
+  - The auto-answer switch (`--auto-confirm`, `TESTERKIT_AUTO_CONFIRM`) sets `test_phase` to
+    `development` at run start. A prompt has no default timeout; only `timeout_seconds` ends it.
+  - A call step takes only `name`, `description`, `on_fail`, `requires`, `params`, `sweeps` and
+    `roles`; its `on_fail` is `continue`, `stop` or `propagate` (the default). `{param:}` is
+    accepted in limit `low`, `high`, `nominal` and `characteristic:`. A sequence may declare
+    `roles:` and carry a `description:`; a step's `roles:` re-point reaches every request for the
+    role in that step. `requires:` is met only by PASSED or DONE. A name may be in both `params:`
+    and `sweeps:`.
+  - A one-sided comparator on a spec or tolerance limit takes the matching edge of the window.
+    Condition names are free and matched exactly; the names file keeps units only, and
+    `dimensions:` in `testerkit.yaml` is an opt-in list of names used for typo warnings.
+  - A station file with no `hostname:` or `resource_name:` that another station uses as `base:`
+    is a template and is not picked as the only station. A profile's `stations:` list is named in
+    the error when no station can be detected. `name:` is optional on stations and parts. The
+    part-folder workflow is gone. Duplicate definition ids are checked at pytest start. Every API
+    object for a definition carries `id`, MCP returns what HTTP returns, and `/api/fixtures`,
+    `/api/profiles` and `/api/instruments` list routes exist.
+
 ### Added
 
 - Three read-only Query API calls for the Measurements page, each with an HTTP route and an MCP

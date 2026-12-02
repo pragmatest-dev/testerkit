@@ -33,6 +33,7 @@ mock_instruments: false           # optional — global mock toggle (CLI: --mock
 profiles:                         # optional — named ProfileConfig blocks (see below)
   production:
     description: "Production line config"
+    stations: [bench_1]
     facets: {phase: production}
     runner:
       markexpr: "not slow"
@@ -70,7 +71,7 @@ profiles:
     description: "85 °C soak + adjacent retry on flaky thermal probe"
     facets: {phase: thermal, lab: bench_a}    # dimension-tagged for filtering
     extends: production                       # parent profile — last-wins merge
-    stations: [thermal_bench]                 # station definitions this profile accepts; the selected station must be listed
+    stations: [thermal_bench]                 # station definitions this profile accepts; the selected station, or a station it builds on with `base:`, must be listed
     fixture: thermal_fixture_v2               # bind to a Fixture (CLI --fixture wins)
     runner:
       markexpr: "thermal"
@@ -92,7 +93,7 @@ profiles:
 Concrete station deployment. Validated by [`StationDefinition`](data/models.md#model-stationdefinition). The file name is the station's id.
 
 ```yaml
-name: "Bench 1"                   # required — display name
+name: "Bench 1"                   # optional — display name (default: the file name)
 base: bench_01                    # optional — another station definition this one builds on
 hostname: bench-01.lab            # optional — auto-matches socket.gethostname() at session start
 location: "Lab 3, Rack B"
@@ -118,6 +119,7 @@ instruments:                      # dict[role, StationInstrumentConfig]; the key
     resource_name: "USB0::0x1AB1::0x0E11::DP8B240500001::INSTR"
 ```
 
+- A station definition with no `hostname:` and no `resource_name:` on any role, which another station names in `base:`, is a template. A template is never the "only station definition" and is left out of the list of stations in the several-definitions error. A definition with a `hostname:` or a `resource_name:` stays selectable when another station builds on it.
 - `base:` merges roles by name: a role the variant writes replaces the inherited one whole, a new name adds one, `<role>: null` removes one. See [Stations](../concepts/configuration/stations.md#a-station-design-built-on-another) and [Configuring stations](../how-to/configuration/configuring-stations.md#variants-with-base).
 - `mock_config` keys are driver method names (`measure_dc_voltage`, `set_voltage`), not signal names. See [how-to/mock-mode.md](../how-to/configuration/mock-mode.md).
 - `type:` loads with any string; the known values are the [`InstrumentType`](data/models.md#enum-instrumenttype) list.
@@ -141,7 +143,7 @@ description: "Standard 4-rail board fixture"
 
 connections:                           # dict[name, FixtureConnection]
   vout_measure:
-    name: vout_measure                 # REQUIRED — must match the key
+    name: vout_measure                 # REQUIRED — write the same name as the key
     instrument: dmm                    # role name on the station
     instrument_channel: "1"
     instrument_terminal: hi            # optional — hi / lo / sense_hi / sense_lo / signal / …
@@ -187,7 +189,7 @@ sites:                                 # list[FixtureSite] (ordered; index = pos
         uut_pin: VOUT
 ```
 
-- `FixtureConnection.name` is required — there is no key-as-name auto-fill. Declare `name:` matching the dict key on every connection.
+- `FixtureConnection.name` is required — there is no key-as-name auto-fill. Write `name:` on every connection, the same as its dict key.
 - `sites:` is an ordered list; each site's 0-based position is its `site_index` (never authored in YAML). The `name:` on a site is optional.
 - `connections:` and `sites:` are mutually exclusive on a single `FixtureDefinition` — validator rejects both being set.
 
@@ -198,7 +200,7 @@ See [concepts/fixtures.md](../concepts/configuration/fixtures.md) for the design
 Part specification. Validated by [`PartDefinition`](data/models.md#model-partdefinition). The file name is the part's id.
 
 ```yaml
-name: "DC-DC Power Board"             # required
+name: "DC-DC Power Board"             # optional — display name (default: the file name)
 part_number: PWR-CONV-001             # optional — operator-facing uut_part_number (default: the file name)
 base: power_board_base                # optional — inherits from another part (see Variants)
 revision: rev_a
@@ -261,23 +263,26 @@ See [tutorial/06-specifications.md](../tutorial/06-specifications.md) for the wo
 
 ## Sequence — `sequences/<id>.yaml` {#sequence-yaml}
 
-An ordered list of steps, plus defaults for every step. A step is a test with its own limits, params and sweeps, a prompt that asks the operator, or a call of another sequence. The file name is the id; an `id:` key is a load error. Validated by `SequenceConfig` (top level) and, for each entry of `steps:`, `SequenceStep` (a `test:` step), `PromptStep` (a `prompt:` step) or `CallStep` (a `sequence:` step). All reject unknown keys. For writing and running one, see [How-to → Sequences](../how-to/execution/sequences.md); for how the layers combine, see [Concepts → Sequences](../concepts/execution/sequences.md).
+An ordered list of steps, plus defaults for every step. A step is a test with its own limits, params and sweeps, a prompt that asks the operator, or a call of another sequence. The file name is the id; an `id:` key is a load error. The top level and each kind of step (`test:`, `prompt:`, `sequence:`) are validated separately; all reject unknown keys. For writing and running one, see [How-to → Sequences](../how-to/execution/sequences.md); for how the layers combine, see [Concepts → Sequences](../concepts/execution/sequences.md).
 
 ```yaml
 # sequences/buck.yaml
+description: Buck converter rail checks   # optional free text
+roles: [dmm, psu, psu_aux]            # optional — the station roles this sequence uses
 params:                               # the sequence's interface: names and defaults
   vin_max: 5.5
+  v_min: 3.28
   temp: 25                            # a loop key must be declared here
 
 sweeps:                               # loops the WHOLE sequence, one pass per row
   - {temp: [25, 85]}                  # keys must be declared under params:
 
-limits:                               # dict[measurement_name, MeasurementLimitConfig | null]
+limits:                               # dict[measurement_name, limit | null]
   v_rail: {low: 3.2, high: 3.4, unit: V}
 
-retry: {max_retries: 1, delay: 0.5}   # RetryConfig
+retry: {max_retries: 1, delay: 0.5}   # retry settings
 prompts: {}                           # dict[name, PromptConfig | null]
-mocks: []                             # list[MockEntry]
+mocks: []                             # list of mock entries
 
 steps:
   - name: connect_uut
@@ -289,7 +294,7 @@ steps:
     sweeps:                           # list[SweepEntry]; first layer is the outermost loop
       - {load: {linear: {start: 0, stop: 1, count: 5}}}
     limits:
-      v_rail: {low: 3.28, high: 3.32, unit: V}
+      v_rail: {low: {param: v_min}, high: 3.32, unit: V}   # {param: name} reads the sequence's params
     mocks:
       - {target: dmm.measure_dc_voltage, return_value: 3.31}
     retry:
@@ -327,20 +332,22 @@ steps:
     on_fail: continue
 ```
 
-Top-level keys of `SequenceConfig`:
+Top-level keys of a sequence file:
 
 | Key | Meaning |
 |---|---|
+| `description` | Free text shown where the sequence is viewed. |
+| `roles` | The station roles the sequence uses. Each must be a role of the active station, or the load fails. When listed, the targets of a step's `roles:` and the values of a call's `roles:` must be among them. |
 | `params` | The sequence's interface: names with default values. A step receives one only through `{param: name}`. |
 | `sweeps` | Loops the whole sequence, one pass per row. Every key must be declared under `params:`. |
 | `limits`, `prompts` | Defaults for every step; merge by name with the step's own. |
 | `retry`, `mocks` | Defaults for every step; a step that states the field replaces the default whole. |
 | `auto_answers` | Stand-in answers for CI, a default for every test step, call step and prompt step; a step's own value wins. A key is a prompt step's name or the name of a prompt a test step asks; a key that names neither is a load error. |
-| `on_fail` | `continue` (default) or `stop`; the default for every step, including calls. A step's own value wins. |
+| `on_fail` | `continue` (default) or `stop`; the default for every step inside it. A step's own value wins. |
 | `marks` | Plugin marks for every step; see [Escape hatches](#escape-hatches). |
 | `steps` | The ordered list of steps. |
 
-Keys of `SequenceStep` (a step with `test:`):
+Keys of a test step (a step with `test:`):
 
 | Key | Meaning |
 |---|---|
@@ -348,12 +355,12 @@ Keys of `SequenceStep` (a step with `test:`):
 | `test` | Required. `path/to/file.py::function`, `path/to/file.py::TestClass::method` or `package.module::function`. |
 | `requires` | Names of earlier steps of this sequence that must have passed, or the step is skipped. A name that is no step, a later step or a cycle is a load error. |
 | `on_fail` | `continue` or `stop`. `stop` ends the run when the step fails after its retries. Unset: the sequence's `on_fail`, else `continue`. |
-| `auto_answers` | `{prompt name: answer}`: the stand-in answers `--auto-confirm` gives the test's prompts. A value may be `{param: name}`. A name that is no prompt of the step is a load error. |
+| `auto_answers` | `{prompt name: answer}`: the stand-in answers `--auto-confirm` gives the test's prompts. A value may be `{param: name}`, where `name` is one of the step's own `params:` or sweep keys (pass a sequence param on with `params: {name: {param: name}}`). A name that is no prompt of the step is a load error. |
 | `description` | Free text, shown by `testerkit sequence show`. |
-| `params` | Constants for the test's own non-fixture arguments. A value may be `{param: name}`. A name here cannot also be a key in the step's `sweeps:`. |
+| `params` | Constants for the test's own non-fixture arguments. A value may be `{param: name}`. A name may also be a key in the step's `sweeps:`. |
 | `sweeps` | List of layers. Keys in one layer step together; layers multiply; a key in two layers is a load error. A value is a list, `{param: name}`, or a generator: `linear` (`start`, `stop`, and `step` or `count`), `logarithmic` (`start`, `stop`, `count`; real values, both above 0), `repeat` (`value`, `count`). |
-| `limits` | See [`MeasurementLimitConfig`](data/models.md#model-measurementlimitconfig). Supports direct `{low, high, nominal, unit}`, characteristic-driven `{characteristic, tolerance_pct}`, conditional `{bands: [...]}`, and `callable:`, each with an optional `guardband_pct` — see [how-to/limits.md](../how-to/execution/limits.md). `name: null` removes an inherited limit. A `{param: ...}` is a load error here. |
-| `mocks` | List of `MockEntry`: `target:` plus the keyword arguments of `unittest.mock.patch.object`. |
+| `limits` | See [the limit entry model](data/models.md#model-measurementlimitconfig). Supports direct `{low, high, nominal, unit}`, characteristic-driven `{characteristic, tolerance_pct}`, conditional `{bands: [...]}`, and `callable:`, each with an optional `guardband_pct` — see [how-to/limits.md](../how-to/execution/limits.md). `name: null` removes an inherited limit. In a sequence, `{param: name}` is accepted in `low`, `high`, `nominal` and `characteristic:` (also inside `bands:`) and is a load error in any other limit field. |
+| `mocks` | List of mock entries: `target:` plus the keyword arguments of `unittest.mock.patch.object`. |
 | `retry` | `max_retries`, `delay`, `on`. Each entry in `on` is a regex matched against `"<ExceptionClassName>: <message>"`; see [markers](pytest/markers.md#testerkit_retry). |
 | `prompts` | `dict[name, PromptConfig]`. `name: null` removes an inherited prompt. |
 | `characteristics` | List of part characteristic ids the test binds to. |
@@ -361,7 +368,7 @@ Keys of `SequenceStep` (a step with `test:`):
 | `roles` | `{role_the_test_uses: station_role}`. The target must be a role of the active station. |
 | `marks` | Plugin marks for the step; see [Escape hatches](#escape-hatches). |
 
-Keys of `PromptStep` (a step with `prompt:`):
+Keys of a prompt step (a step with `prompt:`):
 
 | Key | Meaning |
 |---|---|
@@ -369,11 +376,23 @@ Keys of `PromptStep` (a step with `prompt:`):
 | `prompt` | Required. A message string (a confirm prompt) or a [`PromptConfig`](data/models.md#model-promptconfig): `message`, `prompt_type` (`confirm`, `choice`, `text` or `number`), `choices`, `timeout_seconds`, `unit` and `limit`. A `limit:` judges the answer: a number against `low` / `high`; a text or choice answer with a text `nominal` and `comparator: EQ` (the default) or `NE` (one of `choices`). A confirm prompt takes no `limit:`. |
 | `params`, `sweeps` | Values that fill `{name}` placeholders in the message. A prompt with `sweeps:` asks once per vector. |
 | `requires`, `on_fail`, `description` | As for a test step. |
+| `level` | `run` records the answer on the run instead of the step. |
 | `auto_answer` | The one stand-in answer `--auto-confirm` gives. A number prompt needs a number, a choice prompt one of its `choices`; a value may be `{param: name}`. With the switch on, a prompt step with no stand-in is a load error (a confirm needs none). |
 
-Keys of `CallStep` (a step with `sequence:`): `name`, `sequence` (the id of a sequence file in the same `sequences/` folder, required) and the keys a test step takes, other than `test`. `params:` and `sweeps:` must name params the callee declares. How a call combines its fields with the callee's is in [How-to → Sequences](../how-to/execution/sequences.md#call-another-sequence).
+Keys of a call step (a step with `sequence:`):
 
-A key that was removed or renamed (`id`, `gate`, `expect`, `confirm`, `aliases`, `runner`) is a load error that names the key. `id`, `aliases` and `runner` point to `name:`, `roles:` and `marks:`.
+| Key | Meaning |
+|---|---|
+| `name` | Required; as for a test step. |
+| `sequence` | Required. The id of a sequence file in the same `sequences/` folder. |
+| `description`, `requires` | As for a test step. |
+| `params`, `sweeps` | Must name params the callee declares. A call's `params:` are recorded as inputs on the call's group row. |
+| `roles` | `{callee_role: caller_role}`. When the callee lists `roles:`, the key must be one of them; when the calling sequence lists `roles:`, the value must be one of them. |
+| `on_fail` | `continue`, `stop` or `propagate` (the default). The default `on_fail` for each step inside the call, ahead of the calling sequence's `on_fail` and then the callee's own; a step's own `on_fail` wins. `stop`: a failing step inside stops the run at once. `continue`: a failing step inside does not stop anything, even if the callee's `on_fail` is `stop`; a step inside that says `on_fail: stop` ends only this call. `propagate`: the call adds nothing, so each step's own value, then the calling sequence's, then the callee's applies. |
+
+Any other key (`limits`, `retry`, `prompts`, `mocks`, `characteristics`, `connections`, `marks`, `auto_answers`) is a load error: "a call step cannot set `<key>:`". The called sequence sets its own, and the call passes values through its `params:`. How a call combines its fields with the callee's is in [How-to → Sequences](../how-to/execution/sequences.md#call-another-sequence).
+
+A step or sequence that states `id`, `gate`, `expect`, `confirm`, `aliases` or `runner` fails to load with an error that names the key and the key to use: `name:` for `id`, `roles:` for `aliases`, `marks:` for `runner`, a `prompt:` step for `gate` and `confirm`, `limit:` for `expect`.
 
 ### Selecting a sequence
 
@@ -462,7 +481,7 @@ dimensions:
   fan_speed:                                 # a name needs no description
 ```
 
-- `dimensions:` is optional and declares no units, values or synonyms. It is only for typo warnings and shared analytics names: a `when:` name close to a declared name, and not one itself, warns. A project that lists no names is never warned.
+- `dimensions:` is optional; each entry is a name with an optional `description:`. It drives typo warnings: a `when:` name close to a declared name, and not one itself, warns. A project that lists no names is never warned.
 - A project unit takes no SI prefixes (`si_prefix` is an error), and a symbol that already reads as a prefix on a shipped unit (`kV`) is an error.
 - One `when:` name written in units of two quantities (`V` and `A`), or of units that do not convert (`degC` and `K`), fails at load.
 - `dimensions:` and `units:` are read from the `testerkit.yaml` of the project that holds the file being loaded, or of the pytest root during a run, so they apply when `pytest` starts in a subfolder.
@@ -524,7 +543,7 @@ Every loader raises with the offending field path on type / shape errors and a c
 - [Sequences (how-to)](../how-to/execution/sequences.md) — write, run and narrow a sequence
 - [Sequences (concepts)](../concepts/execution/sequences.md) — how a step's configuration is layered
 - [Profiles (how-to)](../how-to/execution/profiles.md) — workflow for the `profiles:` block
-- [Limits (how-to)](../how-to/execution/limits.md) — `MeasurementLimitConfig` shapes
+- [Limits (how-to)](../how-to/execution/limits.md) — limit entry shapes
 - [Spec-driven testing (how-to)](../how-to/execution/spec-driven-testing.md) — characteristic-driven limits
 - [Multi-UUT testing (how-to)](../how-to/execution/multi-uut-testing.md) — fixture `sites:` workflow
 - [Mock mode (how-to)](../how-to/configuration/mock-mode.md) — station `mock_config:` and sequence `mocks:`

@@ -33,7 +33,7 @@ Values from `configure()` land in the `inputs` lane and `observe()` in the `outp
 
 ### Run context
 
-Every measurement row also carries the run's context fields — `uut_serial_number`, `uut_part_number`, `station_hostname`, `operator_id`, `test_phase`, `git_commit`, and others. These come from the run record, not from individual test functions.
+Every row of the `measurements` view carries the run's context fields — `uut_serial_number`, `uut_part_number`, `station_hostname`, `operator_id`, `test_phase`, `git_commit`, and others. The CSV export carries `uut_serial_number`, `station_definition`, `operator_id` and `test_phase`. These come from the run record, not from individual test functions.
 
 ## Setting traceability in tests
 
@@ -70,21 +70,36 @@ def test_rails(self, context, psu, dmm, verify):
 
 See [Read and write the test context](test-context.md) for the full `configure()` / `observe()` API.
 
-### Custom run-level metadata with `run_context`
+### Run-level values
 
-Add metadata that should appear on every measurement row in the run:
+Values that belong to the whole run go on the run row's `inputs` and `outputs`, not on each measurement row:
 
 ```python
-def test_with_metadata(self, run_context, psu, dmm, verify):
-    run_context.set("operator_badge", "EMP-12345")
-    run_context.set("fixture_serial", "FIX-001")
-    run_context.set("ambient_temp", 23.5)
+# conftest.py
+import pytest
 
+@pytest.fixture(autouse=True, scope="session")
+def bench_facts(context):
+    context.configure("operator_badge", "EMP-12345", source_method="operator")
+    context.configure("fixture_serial", "FIX-001")
+
+
+# tests/test_power.py
+def test_output(context, psu, dmm, verify):
+    context.observe("ambient_temp", 23.5, unit="degC", level="run")
     psu.set_voltage(5.0)
     verify("output_voltage", dmm.measure_dc_voltage())
 ```
 
-`run_context.set(...)` fields are run-level `custom_metadata` — stored in the parquet file's metadata (and exported as `custom_<key>` columns in CSV), not on the per-measurement rows.
+A `configure` / `observe` call in a session-scoped fixture before the first step, or with `level="run"` from anywhere, writes the run row. Parquet files carry no file-level metadata for these values. `testerkit export <run_id> -f csv` (or `json`, `hdf5`) names them. `testerkit show <run_id> -f csv` and `-f json` write a smaller report without them. `-f hdf5` needs the `testerkit[hdf5]` extra:
+
+| Export | Run-level inputs | Run-level outputs |
+|--------|------------------|-------------------|
+| CSV | `run_input_<name>` column, repeated on every row | `run_output_<name>` column |
+| JSON | top-level `run_inputs` object (omitted when empty) | top-level `run_outputs` object (omitted when empty) |
+| HDF5 | root attribute `run_input_<name>` | root attribute `run_output_<name>` |
+
+See [Read and write the test context](test-context.md#record-run-level-values) for the full rules.
 
 ## Comparators (IEEE 1671)
 
@@ -143,12 +158,12 @@ steps:
 
 ### From the CSV export
 
-The CSV exporter writes one row per measurement with fixed columns plus dynamic `input_{name}` and `output_{name}` columns from `context.configure()` and `context.observe()`.
+`testerkit export <run_id> -f csv` writes `exports/csv/<first 8 characters of run_id>.csv`, one row per measurement with fixed columns plus dynamic `input_{name}` and `output_{name}` columns from `context.configure()` and `context.observe()`.
 
 ```python
 import pandas as pd
 
-df = pd.read_csv("reports/abc12345.csv")
+df = pd.read_csv("exports/csv/abc12345.csv")
 
 # Filter by UUT pin
 j1_3 = df[df["uut_pin"] == "J1.3"]
@@ -161,7 +176,7 @@ dmm_rows = df[df["instrument_role"] == "dmm_main"]
 failures = df[(df["outcome"] == "failed") & (df["input_vin"] == 12.0)]
 ```
 
-Key CSV columns: `measurement_name`, `value`, `unit`, `outcome`, `uut_pin`, `instrument_role`, `spec_ref`, `characteristic`, `limit_low`, `limit_high`, `limit_comparator`, `uut_serial_number`, `step_name`. Dynamic inputs appear as `input_{name}` and dynamic outputs as `output_{name}`.
+Key CSV columns: `run_id`, `step_index`, `vector_index`, `retry`, `measurement_name`, `value`, `unit`, `outcome`, `uut_pin`, `instrument_role`, `spec_ref`, `characteristic`, `limit_low`, `limit_high`, `limit_nominal`, `limit_comparator`, `uut_serial_number`, `station_definition`, `step_name`. Dynamic inputs appear as `input_{name}` and dynamic outputs as `output_{name}`.
 
 The CSV export drops the `measurement_` prefix relative to the DuckDB column names: `measurement_outcome` in DuckDB becomes `outcome` in CSV, and `measurement_value` becomes `value`.
 

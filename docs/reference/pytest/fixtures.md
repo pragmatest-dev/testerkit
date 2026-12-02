@@ -2,7 +2,7 @@
 
 The bundled pytest plugin registers a set of public fixtures. Take any of them in a test's signature; pytest resolves and injects them by name. Names beginning with `_` are internal and may change without notice.
 
-This page is the comprehensive reference. For a guided introduction see the [tutorial](../../tutorial/); for the eight `@pytest.mark.testerkit_*` markers see [TesterKit markers](markers.md).
+This page is the comprehensive reference. For a guided introduction see the [tutorial](../../tutorial/); for the `@pytest.mark.testerkit_*` markers see [TesterKit markers](markers.md).
 
 ## At a glance
 
@@ -13,13 +13,13 @@ Grouped by what you reach for the fixture **for**:
 | Recording measurements | Write a measurement row, resolve a limit, raise on FAIL, prompt the operator | `verify`, `measure`, `limits`, `prompt` |
 | Recording outputs & streams | Record a read-back value, or append samples to a channel | `observe`, `stream` |
 | Talking to instruments | Get a driver instance, route a signal, hit a UUT pin | `instruments`, `instrument`, `instrument_records`, `uut`, `pins`, `routes`, `fixture_manager` |
-| Reading per-test state | Active sweep params, observations, the connection currently being iterated | `context`, `connections` |
-| Reading loaded configuration | The typed YAML / CLI that shaped this run | `part`, `station_config`, `fixture_config`, `run_context`, `mock_instruments` |
+| Reading and writing run, step and vector state | Active sweep params, configured inputs, observed outputs, run-level values, the connection currently being iterated | `context`, `connections` |
+| Reading loaded configuration | The typed YAML / CLI that shaped this run | `part`, `station_config`, `fixture_config`, `mock_instruments` |
 | Flow control | Drive the test body's iteration / synchronization | `vectors`, `sync` |
 
 Plus **one role-named fixture per instrument the station YAML declares** (e.g. `dmm`, `psu`, `scope`). See [Per-role auto-fixtures](#per-role-auto-fixtures).
 
-Every fixture above is available in every test — pytest will resolve any of them by name. The "what you'd reach for it for" column is intent, not availability. Several have meaningful "no project state" defaults (`part` returns `None`, `instruments` returns `{}`, `connections` returns `None`, etc.) so taking one in a vanilla project is safe.
+Every fixture above is available in every test — pytest resolves any of them by name. The "what you'd reach for it for" column is intent, not availability. Most have a "no project state" default (`part` returns `None`, `instruments` returns `{}`, `connections` returns `None`, `routes`, `uut` and `sync` return `None`), so taking one in a vanilla project is safe. `pins` and `fixture_manager` are the exceptions: without a fixture file and instruments they raise `pytest.UsageError`.
 
 ---
 
@@ -29,7 +29,7 @@ The verbs you write into test bodies. Most tests need `verify` and nothing else 
 
 ### `verify` — function
 
-Callable: `verify(name, value, limit=None, characteristic=None)`. Records the measurement row (value, units, limits, traceability), resolves a limit from the active chain (sequence step / inline marker / part spec), stamps `measurement_outcome`, and **raises `AssertionError`** when the value is out of range.
+Callable: `verify(name, value, limit=None, characteristic=None, namespace=None, unit=None)`. Records the measurement row (value, units, limits, traceability), resolves a limit (see [Limits](../../how-to/execution/limits.md#where-limits-come-from) for where limits come from), stamps `measurement_outcome`, and **raises `AssertionError`** when the value is out of range. `value` is a number or `None`; any other type raises `TypeError` (use `observe` for arrays, waveforms and blobs).
 
 `limit=` accepts either a `Limit` model or a dict literal — `verify` coerces dicts via `Limit.model_validate(...)`.
 
@@ -46,7 +46,7 @@ Same record-side effect as `measure`; the only difference is `verify` raises on 
 
 ### `measure` — function
 
-Callable: `measure(name, value, limit=None, characteristic=None)`. The record-only sibling of `verify` — records a measurement row with `outcome = DONE` and **never raises**, even when no limit resolves. Use it when a value should be captured but not pass/fail judged (characterization, diagnostics, sweeps you plot post-hoc).
+Callable: `measure(name, value, limit=None, characteristic=None, namespace=None, unit=None)`. The record-only sibling of `verify` — records a measurement row with `outcome = DONE` and **never raises**, even when no limit resolves. Use it when a value should be captured but not pass/fail judged (characterization, diagnostics, sweeps you plot post-hoc).
 
 ```python
 def test_voltage(dmm, measure):
@@ -81,6 +81,10 @@ def test_visual(prompt, verify):
     verify("led_state", read_led_color())
 ```
 
+The answer is recorded as an output of the step, with `source_method` `operator`. A prompt with a `limit:` is judged like `verify`, and a miss fails the test.
+
+With `--auto-confirm` (or `TESTERKIT_AUTO_CONFIRM` set) the operator is not asked. A `confirm` prompt answers `True`; any other prompt answers with its stand-in from [`testerkit_auto_answers`](markers.md#testerkit_auto_answers) and a prompt with no stand-in raises a `ConfigError` naming the step. Stand-in answers are recorded with `source_method` `stand_in`, and the run is stamped `test_phase=development` at run start. Without the switch, a run with no operator UI and no terminal raises an error at the first prompt.
+
 See [`testerkit_prompts`](markers.md#testerkit_prompts) for the marker shape.
 
 ---
@@ -91,13 +95,15 @@ The verbs for read-back values and continuous samples. Like `verify`/`measure`, 
 
 ### `observe` — function
 
-Callable: `observe(name, value, *, namespace=None, unit=None)`. Records a read-back value (the response side — a measured output, not a pass/fail judgment) onto the active vector. The value's shape decides where it lands: scalars stay inline; arrays / `Waveform` go to the ChannelStore; blobs go to the FileStore — with a `channel://` / `file://` reference stamped on the vector.
+Callable: `observe(name, value, *, namespace=None, unit=None)`. Records a read-back value (the response side — a measured output, not a pass/fail judgment) on the record the test is in: the step, or the vector inside a sweep. The value's shape decides where it lands: scalars stay inline; arrays / `Waveform` go to the ChannelStore; blobs go to the FileStore — with a `channel://` / `file://` reference stamped on the record.
 
 ```python
-def test_rail(dmm, observe, verify):
+def test_rail(dmm, scope, observe):
     observe("v_rail", dmm.measure_dc_voltage())   # output, recorded not judged
     observe("scope_cap", scope.capture())          # Waveform → ChannelStore
 ```
+
+The fixture has no `level=` argument. To record a run-level output, call `context.observe(..., level="run")`.
 
 See [the three verbs](../../concepts/data/three-verbs.md) for how a value routes to the right store by shape.
 
@@ -119,7 +125,7 @@ These fixtures need a station YAML to produce useful results. Without one they r
 
 ### `instruments` — session
 
-Yields `dict[role_name, driver_instance]`. Connects every instrument declared in the station YAML at session start, disconnects at session end. Auto-mocks when `--mock-instruments` is on. Identity and calibration are checked against config for real hardware.
+Yields `dict[role_name, driver_instance]`. Connects every instrument declared in the station YAML at session start, disconnects at session end. Mocks every instrument when `--mock-instruments` is on, and any instrument whose station entry sets `mock: true`. For real hardware, an identity that differs from the instrument file and a calibration that is due soon or expired each issue a warning.
 
 ```python
 def test_voltage(instruments):
@@ -131,7 +137,7 @@ In most tests you take **role names directly** as fixtures (`def test_x(dmm, psu
 
 ### `instrument` — function
 
-Returns an `InstrumentAccessor` for role-keyed access with grouping:
+Returns a callable accessor: `instrument("dmm")` returns the driver for that role. Inside a sequence step that sets `roles:`, the call follows the re-pointing (see [Per-role auto-fixtures](#per-role-auto-fixtures)). A role the station does not have raises `KeyError` listing the available roles.
 
 ```python
 def test_one(instrument):
@@ -143,7 +149,7 @@ def test_all(instrument):
 
 ### `instrument_records` — session
 
-Returns `dict[role_name, InstrumentRecord]` — the resolved instrument metadata (driver class, resource string, calibration cert, mocked flag) before connection. Useful for tests that need identity or calibration info without taking the live driver.
+Returns `dict[role_name, InstrumentRecord]` — the resolved instrument metadata (driver, resource name, identity, calibration, mocked flag) before connection. Useful for tests that need identity or calibration info without taking the live driver.
 
 ### `uut` — session
 
@@ -156,7 +162,7 @@ def test_firmware(uut):
 
 ### `pins` — session
 
-Returns a `PinAccessor` for UUT-centric pin access. Looks up the instrument that the fixture YAML maps to each UUT pin, transparently activates the route if any switch is in the path.
+Returns a pin accessor for UUT-centric access: `pins["VOUT"]` gives the instrument the fixture file maps to that UUT pin, and activates the route first if a switch is in the path.
 
 ```python
 def test_output(pins):
@@ -169,7 +175,7 @@ Raises `pytest.UsageError` if no fixture config or instruments are loaded.
 
 ### `routes` — function
 
-Yields a `RouteManager` for explicit switch routing, or `None` when no routes exist:
+Yields the route manager for explicit switch routing, or `None` when no routes exist:
 
 ```python
 def test_vout(dmm, routes):
@@ -181,7 +187,7 @@ def test_vout(dmm, routes):
 
 ### `fixture_manager` — session
 
-Returns the `FixtureManager` directly, for the rare test that needs advanced lookup (e.g. net-name → connection) beyond what `pins` exposes:
+Returns the fixture manager, for the rare test that needs lookup (e.g. net name → connection) beyond what `pins` exposes. Raises `pytest.UsageError` if no fixture config or instruments are loaded:
 
 ```python
 def test_lookup(fixture_manager):
@@ -191,37 +197,55 @@ def test_lookup(fixture_manager):
 
 ---
 
-## Reading per-test state
+## Reading and writing run, step and vector state
 
-The active vector's params, observations, and the connection currently being iterated.
+The one `context` fixture, and the connection currently being iterated.
 
-### `context` — function
-
-Returns a `Context` exposing the run / UUT / station / vector state for the active test. Resolves on every test, with empty defaults when there's nothing to expose.
-
-| Method | Returns | Purpose |
-|---|---|---|
-| `context.get_param(name, default=None)` | `Any` | Read a sweep / parametrize value. |
-| `context.params` | `dict` | All active params for this row. |
-| `context.changed(key)` | `bool` | True if `key` differs from prior iteration. |
-| `context.last(key, default=None)` | `Any` | Prior iteration's value for `key`. |
-| `context.observe(key, value)` | `None` | Record a free-form observation. |
-| `context.observations` | `dict` | All recorded observations. |
-| `context.part` | `PartDefinition \| None` | Active part definition (= `part` fixture). |
-| `context.station` | `StationDefinition \| None` | Active station config (= `station_config` fixture). |
-| `context.run` | `TestRun \| None` | The current `TestRun`. |
-| `context.limits` | `LimitsView` | Read-only view of the active limits. |
-| `context.characteristics` | `tuple[str, ...]` | Active characteristic IDs from `testerkit_characteristics`. |
+### `context` — session
 
 ```python
+# tests/conftest.py
+import pytest
+
+@pytest.fixture(scope="session", autouse=True)
+def stamp_run(context):
+    context.configure("fixture_serial", "FIX-001")        # run record: before the first step
+    context.observe("ambient_temp", 23.5, unit="degC")
+
+
+# tests/test_rail.py
 def test_rail(context, psu, dmm, verify):
-    psu.set_voltage(context.get_param("vin", 5.0))
+    context.configure("vin", 5.0, unit="V")                # this step's (or vector's) input
+    context.configure("operator_badge", "EMP-12345", level="run")   # the run's input
+    psu.set_voltage(context.get_param("vin"))
     verify("vout", dmm.measure_dc_voltage())
 ```
 
+`context` is the one context fixture for every level. It is session-scoped, so a session fixture or `conftest.py` can take it, and it acts on whichever record is current when you call it: inside a sweep iteration, that iteration's vector; inside a test, the step; before the first step, the run.
+
+`context.configure(key, value, *, unit=None, level=None)` records an input; `context.observe(key, value, *, namespace=None, unit=None, level=None)` records an output. With no `level`, the value lands on the record you are in. A call made before the first step (a session fixture, `conftest.py`) writes the run record. `level="run"` writes the run record from anywhere and is the only accepted value; any other `level` raises `pytest.UsageError`. `level="run"` outside an active run raises `RuntimeError`.
+
+| Method | Returns | Purpose |
+|---|---|---|
+| `context.configure(key, value, *, unit=None, level=None)` | `None` | Record an input (setpoint, setting). |
+| `context.observe(key, value, *, namespace=None, unit=None, level=None)` | `None` | Record an output (read-back). Same shape routing as the [`observe` fixture](#observe--function). |
+| `context.get_param(name, default=None)` | `Any` | Read a sweep / parametrize value. |
+| `context.params` | `dict` | All active params for this row. |
+| `context.changed(key)` | `bool` | True if `key` differs from the prior iteration; True on the first. |
+| `context.last(key, default=None)` | `Any` | Prior iteration's value for `key`. |
+| `context.observations` | `dict` | All recorded observations. |
+| `context.get_limit(name)` | `Limit \| None` | The limit `verify` would resolve for `name`. |
+| `context.limits` | mapping | Read-only view of the active limits as written in config. |
+| `context.characteristics` | `tuple[str, ...]` | Active characteristic IDs from `testerkit_characteristics`. |
+| `context.part` | `PartDefinition \| None` | Active part definition (= `part` fixture). |
+| `context.station` | `StationDefinition \| None` | Active station config (= `station_config` fixture). |
+| `context.run` | run record `\| None` | The current run: id, UUT, station, part, operator. |
+
+Each recorded input and output carries a `source_method`: `code` for values a test writes. See [Read and write the test context](../../how-to/execution/test-context.md) for task recipes.
+
 ### `connections` — function
 
-Returns the `ConnectionIterator` resolved from `testerkit_characteristics` / `testerkit_connections` markers, or `None` when no markers are declared.
+Returns the connection iterator resolved from `testerkit_characteristics` / `testerkit_connections` markers, or `None` when no markers are declared.
 
 ```python
 def test_per_pin(connections, dmm):
@@ -254,23 +278,13 @@ def test_spec(part, context, dmm, verify):
 
 ### `station_config` — session
 
-Returns the `StationDefinition` of the one station chosen for the run (see [how one station is chosen](../../concepts/configuration/stations.md#how-one-station-is-chosen)), or `None` when the project has no station file. Also publishes the value to the active-station ContextVar so `context.station` works without taking the fixture.
+Returns the `StationDefinition` of the one station chosen for the run (see [how one station is chosen](../../concepts/configuration/stations.md#how-one-station-is-chosen)), or `None` when the project has no station file. `context.station` returns the same value.
 
 ### `fixture_config` — session
 
-Returns the `FixtureDefinition` resolved from `--fixture` / `fixtures/*.yaml`, or `None`. In worker mode (multi-site), extracts just this site's `connections` and `uut_resource`.
+Returns the `FixtureDefinition` resolved from `--fixture` / `fixtures/*.yaml`, or `None`. For a multi-site fixture file, it holds only the running site's `connections` and `uut_resource`.
 
-### `run_context` — session
-
-Returns the `RunContext` for the active run. Use it to attach run-level metadata that persists across tests:
-
-```python
-def test_setup(run_context):
-    run_context.set("operator_badge", "EMP-12345")
-    run_context.set("fixture_serial", "FIX-001")
-```
-
-For per-test or per-vector state, use `context` instead.
+Run-level values (an operator badge, a fixture serial) are written with [`context`](#context--session) and `level="run"`; there is no separate run-level fixture.
 
 ### `mock_instruments` — session
 
@@ -299,7 +313,7 @@ Choose self-loop mode when an outer setup (thermal soak, supply ramp) shouldn't 
 
 ### `sync` — session
 
-Yields a `SyncPoint` for multi-UUT coordination when running in worker mode (`_TESTERKIT_SITE_INDEX` is set), or `None` in single-site mode. `sync.wait(name, timeout=...)` blocks until every site reaches the same name:
+Yields a sync object for multi-UUT coordination when the test runs in a multi-site worker process, or `None` in single-site mode. `sync.wait(name, timeout=...)` blocks until every site reaches the same name:
 
 ```python
 def test_measure_hot(dmm, sync):
@@ -332,11 +346,24 @@ def test_rail(dmm, psu, verify):
 
 These names are not hard-coded — they come from your station YAML at session start.
 
+### Re-pointing a role in a sequence step
+
+A sequence step's `roles:` points a role name the test uses at a different role of the station:
+
+```yaml
+steps:
+  - name: aux_rail
+    test: tests/test_rail.py::test_rail
+    roles: {dmm: dmm_b}            # this step's `dmm` is the station's `dmm_b`
+```
+
+For that step, every request for `dmm` gets the `dmm_b` instrument: the test argument `dmm`, `instrument("dmm")`, and any function-scoped fixture that takes `dmm`. The step's `instruments` list records `dmm_b`. A session-scoped (or module- or class-scoped) fixture that takes `dmm` cannot follow, so collection stops with a load error naming that fixture and the fix: make it function-scoped, or do not re-point `dmm`. A step whose test and fixtures never request the re-pointed role is also a load error. See [Roles](../../how-to/execution/sequences.md#roles) for the YAML and the `roles:` list a sequence can declare.
+
 ---
 
 ## See also
 
-- [TesterKit markers](markers.md) — the eight `@pytest.mark.testerkit_*` decorators and their sequence-step equivalents
+- [TesterKit markers](markers.md) — the `@pytest.mark.testerkit_*` decorators and their sequence-step equivalents
 - [pytest-native reference](../overview/pytest-native.md) — how the bundled plugin uses pytest's own collection / fixtures / markers
 - [Models](../data/models.md) — `Limit`, `MeasurementLimitConfig`, `StationDefinition`, `FixtureDefinition` field shapes
 - [Test vectors & sweeps](../../how-to/execution/vector-expansion.md) — `testerkit_sweeps`, `parametrize`, and the `vectors` self-loop fixture

@@ -18,7 +18,7 @@ instruments:
     serial_number: "MY12345678"
 ```
 
-A **station** is the bench: the instruments one test setup has and how to reach them. It is a **station definition** — one YAML file in `stations/`. The file name is the station's id (`bench_01`); the file has no `id:` key. Each key under `instruments:` is a **role**. A role is the name your tests use for an instrument (`psu`, `dmm`); TesterKit registers a pytest fixture with that name. [Tutorial step 7](../../tutorial/07-real-instruments.md) writes one.
+A **station** is the bench: the instruments one test setup has and how to reach them. It is a **station definition** — one YAML file in `stations/`. The file name is the station's id (`bench_01`); the file has no `id:` key. `name:` is an optional label that defaults to the id. Each key under `instruments:` is a **role**. A role is the name your tests use for an instrument (`psu`, `dmm`); TesterKit registers a pytest fixture with that name. [Tutorial step 7](../../tutorial/07-real-instruments.md) writes one.
 
 TesterKit ships no instrument drivers. `driver:` points at a class you bring (PyMeasure, PyVISA, a vendor library, your own).
 
@@ -61,7 +61,41 @@ instruments:
 
 `base:` links designs. A second physical bench of the same design is not a variant, and `base:` is not how to write it: it is an asset record, which TesterKit does not yet keep for stations.
 
-A base file is a station definition like any other, so a base plus one variant counts as two definitions for [station selection](#how-one-station-is-chosen). An error in a base file names the base file and the field, not the variant.
+An error in a base file names the base file and the field, not the variant.
+
+### Templates
+
+A station file with no `hostname:` and no `resource_name:` on any role, that another station file names as its `base:`, is a **template**: a design with no bench behind it.
+
+```yaml
+# stations/bench_design.yaml  (template)
+instruments:
+  psu:
+    type: psu
+    driver: pymeasure.instruments.keysight.KeysightE36312A
+  dmm:
+    type: dmm
+    driver: pymeasure.instruments.keysight.Keysight34461A
+```
+
+```yaml
+# stations/bench_01.yaml
+base: bench_design
+location: Lab A
+instruments:
+  psu:
+    type: psu
+    driver: pymeasure.instruments.keysight.KeysightE36312A
+    resource_name: "GPIB0::5::INSTR"
+  dmm:
+    type: dmm
+    driver: pymeasure.instruments.keysight.Keysight34461A
+    resource_name: "TCPIP::192.168.1.100::INSTR"
+```
+
+A role replaces the inherited role whole, so `bench_01` restates `type` and `driver` next to the `resource_name` it adds. With `bench_design` and `bench_01` in the project, `pytest` runs on `bench_01` (`the only station definition`): a template is not counted when [rule 4](#how-one-station-is-chosen) looks for the one station. `testerkit station list` still prints it, marked `(base of bench_01)`.
+
+A base that carries a `hostname:` or a `resource_name:` on any role is a bench in its own right and stays selectable.
 
 ## How one station is chosen
 
@@ -72,7 +106,7 @@ A pytest run uses exactly one station. TesterKit picks it in this order, first m
 | 1 | `--station <id>` (or a path to a YAML file) | `station:  bench_01   (--station)` |
 | 2 | A station's `hostname:` equals this machine's hostname | `station:  bench_01   (hostname bench-pc-01)` |
 | 3 | `default_station` in `testerkit.yaml` | `station:  starter   (default_station)` |
-| 4 | The project has exactly one station definition | `station:  starter   (the only station definition)` |
+| 4 | The project has exactly one station definition that is not a [template](#templates) | `station:  starter   (the only station definition)` |
 | 5 | Several definitions and no rule above applies | the run stops before any test |
 
 `--station` and `default_station` are explicit choices: one that names no station file stops the run and lists the stations found, it never falls through to rule 4. For example `pytest --station nope` prints:
@@ -91,6 +125,8 @@ ERROR: station: 2 station definitions found (bench_01, starter) and nothing sele
   Fix: pass --station <id>, or set default_station in testerkit.yaml
 ```
 
+When a profile with a `stations:` list is active, the same error line ends with the list: ``nothing selects one; the profile's `stations:` lists ['bench_02']``.
+
 A project with no station file runs without a station; that is the bringup case in [Tiers](../overview/tiers.md).
 
 Fixtures and profiles can restrict which stations they accept with a `stations:` list of station definition names. The check runs once, at session start, for a profile and for a fixture with one site or several. A selected station that is not in the list stops the run before any test with one error that names the list:
@@ -100,7 +136,23 @@ ERROR: stations: station 'starter' is not in the `stations:` list of fixture 'ex
   Fix: choose one of those stations (--station <id>), or add 'starter' to fixture 'example_fixture''s `stations:`
 ```
 
-With no station chosen (a project with no station file) the list is not checked. A variant passes when its base is in the list. See [Fixtures](fixtures.md) and [Profiles](../../how-to/execution/profiles.md).
+A profile with a `stations:` list also requires a station: when none can be detected (the project has no station file), the run stops before any test and the error names the list:
+
+```
+ERROR: stations: no station can be detected, and the profile's `stations:` lists ['bench_02']
+  Fix: add a station definition, pass --station <id>, or give a listed station a `hostname:` that matches this machine
+```
+
+With no station chosen, a fixture's list is not checked. A variant passes when its base is in the list. See [Fixtures](fixtures.md) and [Profiles](../../how-to/execution/profiles.md).
+
+A sequence that declares `roles:` binds them to the station's roles by name: a declared role the station does not have fails the sequence's collection with ``roles: `scope` is not a role of station 'bench_01'``. See [Roles in the sequence how-to](../../how-to/execution/sequences.md#roles).
+
+Before any of this, pytest checks every definition folder (`stations/`, `parts/`, `fixtures/`, `sequences/`, `profiles/`, `instruments/`) for two files with the same id and stops on the first pair:
+
+```
+ERROR: .../stations/bench_02.yaml: station id 'bench_02' is also defined in .../stations/old/bench_02.yaml
+  Fix: rename one file; to vary a shipped definition give it a new file name and `base: <id>`
+```
 
 Check what a project holds without running a test:
 
