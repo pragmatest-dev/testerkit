@@ -46,7 +46,9 @@ async def results_page() -> None:
             ui.column().classes("w-full flex-1 min-h-0 gap-0").props('data-testid="results-table"')
         )
 
-        state: dict[str, Any] = {"table": None}
+        # The refused-file set changes only when a run is ingested, so it is read once, on page
+        # load, not on every live refresh.
+        state: dict[str, Any] = {"table": None, "notice": None}
 
         def _fetch_notice() -> list[str]:
             return _old_data_banner_lines(
@@ -73,7 +75,9 @@ async def results_page() -> None:
                 # the page handler stays responsive (otherwise NiceGUI's
                 # WebSocket heartbeat times out at 3s).
                 new_rows, total = await run.io_bound(_fetch_page, page, rpp)
-                notice = await run.io_bound(_fetch_notice)
+                if state["notice"] is None:
+                    state["notice"] = await run.io_bound(_fetch_notice)
+                notice = state["notice"]
             except (OSError, ValueError) as exc:
                 logger.warning("Failed to load results (keeping current view): %s", exc)
                 return

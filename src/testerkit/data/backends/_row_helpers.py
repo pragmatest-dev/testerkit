@@ -1323,6 +1323,10 @@ def planned_vector_placeholders(
     the index of the step record the placeholder sits under. A skipped step has none.
     """
     out: list[dict[str, Any]] = []
+    # The vector indices that ran, once per (step path, pass) rather than scanned per pass.
+    ran_by_pass: dict[tuple[str, int | None], set[int]] = {}
+    for path, o, vi in executed_vectors:
+        ran_by_pass.setdefault((path, o), set()).add(vi)
     for ci in collected_items:
         layers = ci.get("sweeps")
         if not isinstance(layers, list) or not layers or ci.get("skip_reason"):
@@ -1348,7 +1352,7 @@ def planned_vector_placeholders(
             index = step_index_of.get((step_path, outer))
             if index is None:
                 continue
-            ran = {vi for (path, o, vi) in executed_vectors if path == step_path and o == outer}
+            ran = ran_by_pass.get((step_path, outer), set())
             # A step that walks its own vectors numbers them from 0 in every pass; a step
             # whose vectors are items numbers them on across the passes.
             walked = position > 0 and any(vi < len(points) for vi in ran)
