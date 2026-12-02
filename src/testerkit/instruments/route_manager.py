@@ -29,7 +29,9 @@ from testerkit.instruments.locks import (
     ResourceInUse,
     ResourceMeta,
     acquire_resource,
+    clear_holder,
     describe_holder,
+    orphaned_keys,
 )
 from testerkit.instruments.switch import (
     RouteConflictError,
@@ -111,6 +113,8 @@ class RouteManager:
                     self._pin_to_connection[connection.uut_pin] = connection_name
                 key = (connection.instrument_role, connection.instrument_channel)
                 self._instrument_channel_map.setdefault(key, []).append(connection_name)
+
+        self._recover_session_orphans()
 
     @property
     def has_routes(self) -> bool:
@@ -315,6 +319,42 @@ class RouteManager:
             raise problem
         self._reserved_roles[connection_name] = role
 
+    def _recover_session_orphans(self) -> None:
+        """At session start, open every orphaned channel on each switch this session uses."""
+        for role, resource in self._switch_resources.items():
+            switch = self._instruments.get(role)
+            if switch is None or not self._is_switch(switch):
+                continue
+            try:
+                gate = acquire_resource(
+                    gate_key(resource), self._meta(role), timeout=self._lock_timeout
+                )
+            except ResourceInUse:
+                logger.warning("Skipping orphan recovery on %s: its command gate is busy", resource)
+                continue
+            try:
+                self._open_orphans(role, resource, switch, only=None)
+            finally:
+                self._drop_keys([(gate_key(resource), gate)])
+
+    def _open_orphans(
+        self, role: str, resource: str, switch: SwitchDriver, only: set[str] | None
+    ) -> None:
+        """Open each free-but-recorded channel (a dead owner's), clear it, and say so.
+
+        Opens by channel, never ``open_all``. Call under the switch's command gate.
+        """
+        for orphan in orphaned_keys(f"{resource}#ch#"):
+            key = channel_key(resource, orphan.channel)
+            if orphan.resource != key or (only is not None and orphan.channel not in only):
+                continue
+            switch.open_channels([orphan.channel])
+            clear_holder(key)
+            self._emit_route_opened(
+                orphan.connection, SwitchRoute(switch_role=role, channels=[orphan.channel])
+            )
+            logger.warning("Opened channel %s on %s left closed by a dead process", key, role)
+
     def _release_instrument(self, connection_name: str) -> None:
         """Give back the reservation :meth:`_reserve_instrument` took for the route."""
         role = self._reserved_roles.pop(connection_name, None)
@@ -343,6 +383,8 @@ class RouteManager:
                 whole = other_whole_switch_holders(resource)
                 if whole:
                     blocked = ("", whole[0])
+                else:
+                    self._open_orphans(route.switch_role, resource, switch, only=set(channels))
                 for channel in channels if blocked is None else []:
                     key = channel_key(resource, channel)
                     try:

@@ -456,3 +456,87 @@ class TestPoolWholeSwitch:
         pool.release_reservation("mux")
         assert owned_keys(f"{resource}#all") == []
         assert orphaned_keys(f"{resource}#all") == []
+
+
+def test_11_teardown_opens_only_this_processs_routes(tmp_path: Path) -> None:
+    """One process's teardown opens its own channels with ``open_channels``, never ``open_all``."""
+    resource = _resource()
+    left = _holding(tmp_path, "a", "mux", resource, channels=["101"])
+    right = _holding(tmp_path, "b", "mux", resource, channels=["102"])
+    proc_a, proc_b = start(left), start(right)
+    wait_for(left.ready_path)
+    wait_for(right.ready_path)
+    _release(left)
+    _join(proc_a)
+    calls = [(c["call"], c["channels"]) for c in read_log(left.log_path)]
+    assert ("open_channels", ["101"]) in calls
+    assert not [c for c in calls if c[0] == "open_all"]
+    assert ("open_channels", ["102"]) not in calls  # B's relay stays closed
+    assert [m.channel for m in owned_keys(f"{resource}#ch#")] == ["102"]
+    _release(right)
+    _join(proc_b)
+
+
+class _EventLog:
+    def __init__(self) -> None:
+        self.events: list = []
+
+    def emit(self, event) -> None:
+        self.events.append(event)
+
+
+def _killed_owner(tmp_path: Path, resource: str, channel: str = "101") -> ChildSpec:
+    """A child that closes *channel* and is then killed: its key is left orphaned."""
+    victim = _holding(
+        tmp_path, "dead", "mux", resource, channels=[channel], connection="rail_5v0", site="left"
+    )
+    proc = start(victim)
+    wait_for(victim.ready_path)
+    proc.kill()
+    proc.join(30)
+    return victim
+
+
+def _manager_on(resource: str, switch: _Switch, log: _EventLog) -> RouteManager:
+    connection = FixtureConnection(
+        name="rail_3v3",
+        instrument_role="dmm",
+        instrument_channel="1",
+        uut_pin="P1",
+        route=SwitchRoute(switch_role="mux", channels=["101"]),
+    )
+    return RouteManager(
+        connections={"rail_3v3": connection},
+        instruments={"dmm": _Dmm(), "mux": switch},
+        switch_resource_names={"mux": resource},
+        event_log=log,
+        lock_timeout=2.0,
+    )
+
+
+def test_12_a_new_session_opens_a_dead_owners_channel_and_says_so(tmp_path: Path) -> None:
+    resource = _resource()
+    _killed_owner(tmp_path, resource)
+    assert [m.channel for m in orphaned_keys(f"{resource}#ch#")] == ["101"]
+    switch, log = _Switch(), _EventLog()
+    manager = _manager_on(resource, switch, log)  # session start recovers orphans
+    assert switch.calls == ["open"]
+    assert orphaned_keys(f"{resource}#ch#") == []
+    opened = [e for e in log.events if type(e).__name__ == "RouteOpened"]
+    assert [(e.connection_name, e.switch_role, e.channels) for e in opened] == [
+        ("rail_5v0", "mux", ["101"])
+    ]
+    assert manager is not None
+
+
+def test_12_the_next_acquirer_opens_an_orphaned_channel_before_closing_it(tmp_path: Path) -> None:
+    resource = _resource()
+    switch, log = _Switch(), _EventLog()
+    manager = _manager_on(resource, switch, log)  # built while nothing is orphaned
+    assert switch.calls == []
+    _killed_owner(tmp_path, resource)
+    manager.activate("rail_3v3")
+    assert switch.calls == ["open", "close"]
+    assert [type(e).__name__ for e in log.events] == ["RouteOpened", "RouteClosed"]
+    manager.deactivate_all()
+    assert orphaned_keys(f"{resource}#ch#") == []
