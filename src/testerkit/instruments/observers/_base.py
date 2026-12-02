@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from testerkit.instruments.observer import DriverObserver
 
-# Maps driver module prefix → observer protocol name.
+# Maps driver module prefix → observer driver library name.
 _PREFIX_MAP: dict[str, str] = {
     # Cross-vendor frameworks
     "pymeasure.": "pymeasure",
@@ -54,15 +54,15 @@ _PREFIX_MAP: dict[str, str] = {
 }
 
 
-def detect_protocol(driver_class: type) -> str:
-    """Detect driver protocol from module namespace."""
+def detect_driver_library(driver_class: type) -> str:
+    """Detect the driver library from the driver class's module namespace."""
     module = driver_class.__module__
-    for prefix, protocol in _PREFIX_MAP.items():
+    for prefix, driver_library in _PREFIX_MAP.items():
         if module.startswith(prefix):
-            return protocol
+            return driver_library
     return "generic"
 
 
-def get_observer_class(protocol: str) -> type[DriverObserver]:
-    """Get the observer class for a protocol. Falls back to generic."""
-    return DriverObserver._registry.get(protocol, DriverObserver._registry["generic"])
+def get_observer_class(driver_library: str) -> type[DriverObserver]:
+    """Get the observer class for a driver library. Falls back to generic."""
+    return DriverObserver._registry.get(driver_library, DriverObserver._registry["generic"])

@@ -37,7 +37,7 @@ from testerkit.instruments.locks import (
     release_resource,
 )
 from testerkit.instruments.observer import DriverObserver, InstrumentEventBuilder
-from testerkit.instruments.observers import detect_protocol, get_observer_class
+from testerkit.instruments.observers import detect_driver_library, get_observer_class
 from testerkit.models.instrument import InstrumentInfo, InstrumentRecord
 from testerkit.models.station import StationInstrumentConfig
 
@@ -349,8 +349,8 @@ class InstrumentPool:
         if self._event_log is None:
             return None
 
-        protocol = detect_protocol(driver_class) if driver_class else "generic"
-        observer_cls = get_observer_class(protocol)
+        driver_library = detect_driver_library(driver_class) if driver_class else "generic"
+        observer_cls = get_observer_class(driver_library)
 
         emitter = InstrumentEventBuilder(
             event_log=self._event_log,

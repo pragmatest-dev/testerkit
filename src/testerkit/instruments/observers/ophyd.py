@@ -15,7 +15,7 @@ from testerkit.instruments.observers.generic import GenericObserver
 class OphydObserver(DriverObserver):
     """Ophyd device observer with dict-unpacking read()."""
 
-    observer_protocols = ["ophyd"]
+    driver_libraries = ["ophyd"]
 
     _silent_methods = frozenset(
         {

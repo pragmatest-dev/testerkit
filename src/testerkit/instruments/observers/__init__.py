@@ -22,7 +22,7 @@ import testerkit.instruments.observers.qcodes  # noqa: F401
 import testerkit.instruments.observers.scpi  # noqa: F401
 import testerkit.instruments.observers.tektronix  # noqa: F401
 import testerkit.instruments.observers.visa  # noqa: F401
-from testerkit.instruments.observers._base import detect_protocol, get_observer_class
+from testerkit.instruments.observers._base import detect_driver_library, get_observer_class
 
 logger = logging.getLogger(__name__)
 
@@ -33,4 +33,4 @@ for _ep in _entry_points(group="testerkit.observers"):
     except Exception as _exc:
         logger.debug("Observer plugin %s failed to load: %s", _ep.name, _exc)
 
-__all__ = ["detect_protocol", "get_observer_class"]
+__all__ = ["detect_driver_library", "get_observer_class"]

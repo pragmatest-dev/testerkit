@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 
 from testerkit.instruments.observer import DriverObserver
-from testerkit.instruments.observers import detect_protocol, get_observer_class
+from testerkit.instruments.observers import detect_driver_library, get_observer_class
 from testerkit.instruments.observers.daqmx import DaqmxObserver
 from testerkit.instruments.observers.generic import GenericObserver
 from testerkit.instruments.observers.lantz import LantzObserver
@@ -72,10 +72,10 @@ class TestDetectProtocol:
         ],
     )
     def test_protocol_detection(self, module: str, expected: str):
-        assert detect_protocol(_make_class(module)) == expected
+        assert detect_driver_library(_make_class(module)) == expected
 
     def test_unknown_is_generic(self):
-        assert detect_protocol(_make_class("my_custom_lib.driver")) == "generic"
+        assert detect_driver_library(_make_class("my_custom_lib.driver")) == "generic"
 
 
 class TestGetObserverClass:
@@ -121,7 +121,7 @@ class TestGetObserverClass:
 class TestAutoRegistration:
     def test_register_via_init_subclass(self):
         class CustomObserver(DriverObserver):
-            observer_protocols = ["test_custom_proto"]
+            driver_libraries = ["test_custom_proto"]
 
         assert get_observer_class("test_custom_proto") is CustomObserver
         # Cleanup

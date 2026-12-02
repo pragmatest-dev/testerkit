@@ -75,7 +75,7 @@ class PyMeasureObserver(DriverObserver):
     ``build_channel_map`` from this module). Behavior is identical.
     """
 
-    observer_protocols = ["pymeasure", "instrumentkit", "instrumental", "ivi", "slave"]
+    driver_libraries = ["pymeasure", "instrumentkit", "instrumental", "ivi", "slave"]
 
     def __init__(
         self,
