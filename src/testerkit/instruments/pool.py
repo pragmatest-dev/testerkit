@@ -39,7 +39,14 @@ from testerkit.instruments.locks import (
 )
 from testerkit.instruments.observer import DriverObserver, InstrumentEventBuilder
 from testerkit.instruments.observers import detect_driver_library, get_observer_class
+from testerkit.instruments.switch import (
+    SwitchGuard,
+    drop_key,
+    take_whole_switch,
+    whole_switch_key,
+)
 from testerkit.models.catalog import InstrumentDefinition
+from testerkit.models.enums import InstrumentType
 from testerkit.models.instrument import InstrumentInfo, InstrumentRecord
 from testerkit.models.station import StationInstrumentConfig
 from testerkit.store import resolve_catalog_ref
@@ -71,6 +78,8 @@ class InstrumentPool:
         self._locks: dict[str, BaseFileLock] = {}
         self._remote_proxies: dict[str, Any] = {}
         self._reservation_counts: dict[str, int] = {}
+        self._switch_roles: dict[str, str] = {}  # guarded switch role → resource name
+        self._whole_switch_locks: dict[str, tuple[BaseFileLock, int]] = {}
 
     @property
     def active(self) -> dict[str, Any]:
@@ -131,6 +140,16 @@ class InstrumentPool:
             disconnect(driver, role)
             raise
 
+        if not use_mock and record.resource_name and _is_switch_role(inst_config):
+            inst = SwitchGuard(
+                inst,
+                record.resource_name,
+                role,
+                station_id=self._station_id,
+                session_id=self._session_id,
+            )
+            self._switch_roles[role] = record.resource_name
+
         self._active[role] = inst
         self._records[role] = record
         self._emit_connected(role, record)
@@ -152,10 +171,43 @@ class InstrumentPool:
         step_index: int | None = None,
         step_retry: int | None = None,
     ) -> None:
-        """Reserve an attached role for a step; see :meth:`_lock_role` for the locking rules."""
+        """Reserve an attached role for a step; see :meth:`_lock_role` for the locking rules.
+
+        A step that reserves a (non-mocked) switch role uses the whole switch: it also
+        takes the switch's whole-switch key, which fails with ``RouteConflictError``
+        while another process owns a channel and makes other processes' routes wait.
+        """
         self._lock_role(role, timeout, step_index=step_index, step_retry=step_retry)
+        if role in self._switch_roles:
+            try:
+                self._take_whole_switch(role, timeout)
+            except BaseException:
+                self._unlock_role(role, step_index=step_index, step_retry=step_retry)
+                raise
         if role in self._records:
             self._reservation_counts[role] = self._reservation_counts.get(role, 0) + 1
+
+    def _take_whole_switch(self, role: str, timeout: float) -> None:
+        resource = self._switch_roles[role]
+        lock = take_whole_switch(
+            resource,
+            role,
+            station_id=self._station_id,
+            session_id=self._session_id,
+            timeout=timeout if timeout > 0 else 30.0,
+        )
+        _, count = self._whole_switch_locks.get(role, (lock, 0))
+        self._whole_switch_locks[role] = (lock, count + 1)
+
+    def _release_whole_switch(self, role: str) -> None:
+        lock, count = self._whole_switch_locks[role]
+        key = whole_switch_key(self._switch_roles[role])
+        if count > 1:
+            release_resource(key, lock)
+            self._whole_switch_locks[role] = (lock, count - 1)
+        else:
+            drop_key(key, lock)
+            del self._whole_switch_locks[role]
 
     def _lock_role(
         self,
@@ -254,6 +306,8 @@ class InstrumentPool:
         step_retry: int | None = None,
     ) -> None:
         """Release one reservation of *role*, leaving the driver attached."""
+        if role in self._whole_switch_locks:
+            self._release_whole_switch(role)
         self._unlock_role(role, step_index=step_index, step_retry=step_retry)
         if self._reservation_counts.get(role, 0) > 0:
             self._reservation_counts[role] -= 1
@@ -488,6 +542,11 @@ class InstrumentPool:
                 connected=True,
             )
         )
+
+
+def _is_switch_role(inst_config: StationInstrumentConfig | None) -> bool:
+    """True when the station role is declared ``type: switch``."""
+    return inst_config is not None and inst_config.type == InstrumentType.SWITCH
 
 
 def _resolve_definition(record: InstrumentRecord) -> InstrumentDefinition | None:

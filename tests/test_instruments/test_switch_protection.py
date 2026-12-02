@@ -25,7 +25,15 @@ from testerkit.instruments.locks import (
 )
 from testerkit.instruments.pool import InstrumentPool
 from testerkit.instruments.route_manager import RouteConflictError, RouteManager, channel_key
+from testerkit.instruments.switch import (
+    SwitchDriver,
+    SwitchGuard,
+    drop_key,
+    take_whole_switch,
+    whole_switch_key,
+)
 from testerkit.models.instrument import InstrumentRecord
+from testerkit.models.station import StationInstrumentConfig
 from testerkit.models.test_config import FixtureConnection, SwitchRoute
 from tests.test_instruments.switch_children import (
     ChildSpec,
@@ -214,6 +222,95 @@ def test_16_a_mocked_switch_takes_no_keys(tmp_path: Path) -> None:
     _join(proc_a, proc_b)
 
 
+def _since(resource: str, channel: str) -> str:
+    holder = lock_holder(channel_key(resource, channel))
+    assert holder is not None
+    return holder.acquired_at.astimezone(UTC).strftime("%H:%M:%SZ")
+
+
+def _two_owners(tmp_path: Path, resource: str) -> tuple[ChildSpec, ChildSpec, list, list[str]]:
+    left = _holding(
+        tmp_path, "a", "mux", resource, channels=["102"], site="left", connection="rail_5v0"
+    )
+    right = _holding(
+        tmp_path, "b", "mux", resource, channels=["201"], site="right", connection="rail_3v3"
+    )
+    procs = [start(left), start(right)]
+    wait_for(left.ready_path)
+    wait_for(right.ready_path)
+    return left, right, procs, [_since(resource, "102"), _since(resource, "201")]
+
+
+def test_9_open_all_is_refused_while_other_processes_own_channels(tmp_path: Path) -> None:
+    resource = _resource()
+    left, right, procs, since = _two_owners(tmp_path, resource)
+    guard = SwitchGuard(_Switch(), resource, "mux", station_id="bench_07", lock_timeout=0.5)
+    pid_a = read_result(left)["pid"]
+    pid_b = read_result(right)["pid"]
+    with pytest.raises(RouteConflictError) as refused:
+        guard.open_all()
+    assert str(refused.value) == (
+        f"open_all on switch {resource} (role 'mux') refused: 2 routes are owned by other "
+        "processes:\n"
+        f"  channel 102 — pid {pid_a} (station bench_07, site left, connection 'rail_5v0', "
+        f"since {since[0]})\n"
+        f"  channel 201 — pid {pid_b} (station bench_07, site right, connection 'rail_3v3', "
+        f"since {since[1]})\n"
+        "Fix: run it when those steps have finished. To open only your own routes, no call is "
+        "needed: they open at step end."
+    )
+    _release(left)
+    _release(right)
+    _join(*procs)
+    wrapped = _Switch()
+    SwitchGuard(wrapped, resource, "mux", lock_timeout=0.5).open_all()  # nothing owned now
+    assert wrapped.calls == ["open_all"]
+
+
+def test_a_guarded_switch_still_looks_like_a_switch() -> None:
+    guard = SwitchGuard(_Switch(), _resource(), "mux")
+    assert isinstance(guard, SwitchDriver)
+    assert RouteManager._is_switch(guard)
+    guard.close_channels(["1"])
+    guard.open_channels(["1"])
+    assert guard._switch.calls == ["close", "open"]  # type: ignore[attr-defined]
+
+
+def test_10_whole_switch_use_waits_out_routes_and_blocks_new_ones(tmp_path: Path) -> None:
+    resource = _resource()
+    owner = _holding(tmp_path, "a", "mux", resource, channels=["102"], connection="rail_5v0")
+    proc_a = start(owner)
+    wait_for(owner.ready_path)
+    with pytest.raises(RouteConflictError, match="refused: 1 route is owned by another process"):
+        take_whole_switch(resource, "mux", station_id="bench_07", timeout=0.5)
+    _release(owner)
+    _join(proc_a)
+
+    whole = take_whole_switch(resource, "mux", station_id="bench_07", timeout=0.5)
+    holder = lock_holder(f"{resource}#all")
+    assert holder is not None
+    waiter = _spec(
+        tmp_path, "b", "mux", resource, step_name="rails", connection="rail_3v3", lock_timeout=0.5
+    )
+    proc_b = start(waiter)
+    result = read_result(waiter)
+    since = holder.acquired_at.astimezone(UTC).strftime("%H:%M:%SZ")
+    assert result["error"] == "RouteConflictError"
+    assert result["message"] == (
+        f"step 'rails': cannot close route 'rail_3v3' — switch {resource} is in use as a whole "
+        "by\n"
+        f"pid {holder.pid} (station bench_07, since {since}). Waited 0.5 s.\n"
+        "Fix: wait for that step to finish, or wire the two connections to different channels "
+        "(fixtures/buck_mux.yaml)."
+    )
+    _join(proc_b)
+    drop_key(whole_switch_key(resource), whole)
+    after = _spec(tmp_path, "c", "mux", resource, lock_timeout=0.5)
+    proc_c = start(after)
+    assert read_result(after)["error"] is None
+    _join(proc_c)
+
+
 class _Switch:
     def __init__(self) -> None:
         self.calls: list[str] = []
@@ -326,3 +423,36 @@ class TestLockHelpers:
         release_resource(f"{resource}#ch#7", lock)  # holder "died": details left behind
         assert owned_keys(f"{resource}#ch#") == []
         assert [m.channel for m in orphaned_keys(f"{resource}#ch#")] == ["7"]
+
+
+@pytest.mark.usefixtures("_tmp_lock_dir")
+class TestPoolWholeSwitch:
+    """A step that reserves a switch role uses the whole switch (guard + whole-switch key)."""
+
+    def _pool(self, monkeypatch: pytest.MonkeyPatch, resource: str) -> InstrumentPool:
+        monkeypatch.setattr(
+            "testerkit.instruments.pool.load_and_connect", lambda *a, **kw: _Switch()
+        )
+        monkeypatch.setattr(
+            "testerkit.instruments.pool.verify_and_wrap", lambda driver, *a, **kw: driver
+        )
+        monkeypatch.setattr("testerkit.instruments.pool.check_identity", lambda *a, **kw: False)
+        pool = _empty_pool()
+        record = InstrumentRecord(
+            role="mux", instrument_id="mux", resource_name=resource, mocked=False
+        )
+        pool.connect("mux", record, StationInstrumentConfig(type="switch", resource_name=resource))
+        return pool
+
+    def test_connect_wraps_a_switch_role_in_the_guard(self, monkeypatch) -> None:
+        pool = self._pool(monkeypatch, _resource())
+        assert isinstance(pool.active["mux"], SwitchGuard)
+
+    def test_reserve_takes_and_release_gives_back_the_whole_switch(self, monkeypatch) -> None:
+        resource = _resource()
+        pool = self._pool(monkeypatch, resource)
+        pool.reserve("mux")
+        assert [m.pid for m in owned_keys(f"{resource}#all")] != []
+        pool.release_reservation("mux")
+        assert owned_keys(f"{resource}#all") == []
+        assert orphaned_keys(f"{resource}#all") == []

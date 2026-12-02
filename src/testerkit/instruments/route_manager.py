@@ -29,10 +29,16 @@ from testerkit.instruments.locks import (
     ResourceInUse,
     ResourceMeta,
     acquire_resource,
-    clear_holder,
-    release_resource,
+    describe_holder,
 )
-from testerkit.instruments.switch import SwitchDriver
+from testerkit.instruments.switch import (
+    RouteConflictError,
+    SwitchDriver,
+    channel_key,
+    drop_key,
+    gate_key,
+    other_whole_switch_holders,
+)
 from testerkit.models.test_config import FixtureConnection, SwitchRoute
 
 if TYPE_CHECKING:
@@ -40,24 +46,11 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-
-class RouteConflictError(Exception):
-    """Raised when a route activation would conflict with an active route."""
-
+__all__ = ["RouteConflictError", "RouteManager", "channel_key", "gate_key"]
 
 _SWITCH_METHODS = ("close_channels", "open_channels", "open_all")
 
 _RETRY_SECONDS = 0.05
-
-
-def channel_key(resource_name: str, channel: str) -> str:
-    """The lock key that owns *channel* on the switch at *resource_name*."""
-    return f"{resource_name}#ch#{channel}"
-
-
-def gate_key(resource_name: str) -> str:
-    """The lock key of the per-switch command gate."""
-    return f"{resource_name}#gate"
 
 
 class RouteManager:
@@ -345,16 +338,19 @@ class RouteManager:
         while True:
             gate = self._take_gate(connection_name, route, resource, deadline)
             taken: list[tuple[str, BaseFileLock]] = []
-            blocked: tuple[str, ResourceInUse] | None = None
+            blocked: tuple[str, ResourceMeta | None] | None = None  # ("" = the whole switch)
             try:
-                for channel in channels:
+                whole = other_whole_switch_holders(resource)
+                if whole:
+                    blocked = ("", whole[0])
+                for channel in channels if blocked is None else []:
                     key = channel_key(resource, channel)
                     try:
                         lock = acquire_resource(
                             key, self._meta(route.switch_role, connection_name, channel), timeout=0
                         )
                     except ResourceInUse as exc:
-                        blocked = (channel, exc)
+                        blocked = (channel, exc.holder)
                         break
                     taken.append((key, lock))
                 if blocked is None:
@@ -369,10 +365,10 @@ class RouteManager:
                 self._drop_keys([(gate_key(resource), gate)])
             if time.monotonic() >= deadline:
                 assert blocked is not None
-                channel, exc = blocked
+                channel, holder = blocked
                 raise RouteConflictError(
-                    self._owned_message(connection_name, resource, channel, exc.holder)
-                ) from exc
+                    self._owned_message(connection_name, resource, channel, holder)
+                )
             time.sleep(_RETRY_SECONDS)
 
     def _take_gate(
@@ -418,8 +414,7 @@ class RouteManager:
     def _drop_keys(keys: list[tuple[str, BaseFileLock]]) -> None:
         """Erase the holder details of each key and release it, last taken first."""
         for key, lock in reversed(keys):
-            clear_holder(key)
-            release_resource(key, lock)
+            drop_key(key, lock)
         keys.clear()
 
     @staticmethod
@@ -434,22 +429,13 @@ class RouteManager:
     def _owned_message(
         self, connection_name: str, resource: str, channel: str, holder: ResourceMeta | None
     ) -> str:
-        """The error for a channel another process owns past ``lock_timeout``."""
-        if holder is None:
-            owner = "another process"
-        else:
-            since = holder.acquired_at.astimezone(UTC).strftime("%H:%M:%SZ")
-            facts = [
-                f"station {holder.station_id}" if holder.station_id else "",
-                f"site {holder.site}" if holder.site else "",
-                f"connection '{holder.connection}'" if holder.connection else "",
-                f"since {since}",
-            ]
-            owner = f"pid {holder.pid} ({', '.join(f for f in facts if f)})"
+        """The error for a channel (or, with ``channel=""``, the whole switch) owned elsewhere."""
+        owner = "another process" if holder is None else describe_holder(holder)
         fixture_file = f" (fixtures/{self._fixture_id}.yaml)" if self._fixture_id else ""
+        what = f"switch channel {channel} on {resource}" if channel else f"switch {resource}"
+        verb = "is owned by" if channel else "is in use as a whole by"
         return (
-            f"{self._step_prefix()}cannot close route '{connection_name}' — switch channel "
-            f"{channel} on {resource} is owned by\n"
+            f"{self._step_prefix()}cannot close route '{connection_name}' — {what} {verb}\n"
             f"{owner}. Waited {self._lock_timeout:g} s.\n"
             "Fix: wait for that step to finish, or wire the two connections to different "
             f"channels{fixture_file}."

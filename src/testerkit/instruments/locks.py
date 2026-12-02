@@ -14,7 +14,7 @@ from __future__ import annotations
 import os
 import re
 import threading
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 from uuid import UUID
 
@@ -179,6 +179,18 @@ def _holder_path(resource: str) -> Path:
     time anyone tries to take it, which would erase the holder's details.
     """
     return _lock_dir() / f"{_sanitize_resource(resource)}.holder"
+
+
+def describe_holder(meta: ResourceMeta) -> str:
+    """``pid 4812 (station bench_07, site left, connection 'rail_5v0', since 14:02:11Z)``."""
+    since = meta.acquired_at.astimezone(UTC).strftime("%H:%M:%SZ")
+    facts = [
+        f"station {meta.station_id}" if meta.station_id else "",
+        f"site {meta.site}" if meta.site else "",
+        f"connection '{meta.connection}'" if meta.connection else "",
+        f"since {since}",
+    ]
+    return f"pid {meta.pid} ({', '.join(fact for fact in facts if fact)})"
 
 
 def lock_holder(resource: str) -> ResourceMeta | None:

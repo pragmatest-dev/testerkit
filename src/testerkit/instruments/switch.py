@@ -1,12 +1,145 @@
-"""Protocol for switch/relay matrix drivers.
+"""Protocol for switch/relay matrix drivers, and the keys that protect one.
 
 Channel-list style (not IviSwtch connect/disconnect) because:
 - Universal: works for NI relay drivers, SCPI matrices, Pickering
 - Fixture YAML specifies exact channels — no path-finding needed
 - Users with IviSwtch drivers write a thin adapter
+
+A switch is protected across processes by lock keys named after its resource
+name (never a role name): one per closed channel, one command gate, and one
+whole-switch key taken by a step that uses the switch role directly.
 """
 
-from typing import Protocol, runtime_checkable
+from __future__ import annotations
+
+import os
+import time
+from datetime import UTC, datetime
+from typing import Any, Protocol, runtime_checkable
+from uuid import UUID
+
+from filelock._api import BaseFileLock
+
+from testerkit.execution._state import get_current_site_name
+from testerkit.instruments.locks import (
+    ResourceInUse,
+    ResourceMeta,
+    acquire_resource,
+    clear_holder,
+    describe_holder,
+    owned_keys,
+    release_resource,
+)
+
+
+class RouteConflictError(Exception):
+    """Raised when a route or a whole-switch use conflicts with another owner."""
+
+
+def channel_key(resource_name: str, channel: str) -> str:
+    """The lock key that owns *channel* on the switch at *resource_name*."""
+    return f"{resource_name}#ch#{channel}"
+
+
+def gate_key(resource_name: str) -> str:
+    """The lock key of the per-switch command gate."""
+    return f"{resource_name}#gate"
+
+
+def whole_switch_key(resource_name: str) -> str:
+    """The lock key a step holds while it uses the whole switch."""
+    return f"{resource_name}#all"
+
+
+def drop_key(key: str, lock: BaseFileLock) -> None:
+    """Erase a key's holder details and release it."""
+    clear_holder(key)
+    release_resource(key, lock)
+
+
+def other_route_owners(resource_name: str) -> list[ResourceMeta]:
+    """Holder details of every channel on the switch owned by another process, by channel."""
+    owners = [m for m in owned_keys(f"{resource_name}#ch#") if m.pid != os.getpid()]
+    return sorted(owners, key=lambda m: m.channel)
+
+
+def other_whole_switch_holders(resource_name: str) -> list[ResourceMeta]:
+    """Holder details of the whole-switch key when another process holds it."""
+    return [m for m in owned_keys(whole_switch_key(resource_name)) if m.pid != os.getpid()]
+
+
+def _refused_message(resource_name: str, role: str, owners: list[ResourceMeta]) -> str:
+    count = len(owners)
+    owned = (
+        "1 route is owned by another process"
+        if count == 1
+        else f"{count} routes are owned by other processes"
+    )
+    lines = "\n".join(f"  channel {m.channel} — {describe_holder(m)}" for m in owners)
+    return (
+        f"open_all on switch {resource_name} (role '{role}') refused: {owned}:\n{lines}\n"
+        "Fix: run it when those steps have finished. To open only your own routes, "
+        "no call is needed: they open at step end."
+    )
+
+
+def _holder_meta(
+    role: str, station_id: str, session_id: UUID | None, key_session: UUID
+) -> ResourceMeta:
+    return ResourceMeta(
+        pid=os.getpid(),
+        session_id=session_id or key_session,
+        station_id=station_id,
+        role=role,
+        acquired_at=datetime.now(tz=UTC),
+        site=get_current_site_name() or "",
+    )
+
+
+def _take_gate(resource_name: str, meta: ResourceMeta, timeout: float) -> BaseFileLock:
+    try:
+        return acquire_resource(gate_key(resource_name), meta, timeout=timeout)
+    except ResourceInUse as exc:
+        raise RouteConflictError(
+            f"switch {resource_name} (role '{meta.role}'): the command gate is held by another "
+            f"process. Waited {timeout:g} s."
+        ) from exc
+
+
+def take_whole_switch(
+    resource_name: str,
+    role: str,
+    *,
+    station_id: str = "",
+    session_id: UUID | None = None,
+    timeout: float = 30.0,
+) -> BaseFileLock:
+    """Take the whole-switch key, refusing while another process owns any channel.
+
+    The check and the take happen under the command gate, so no route can close
+    between them; a route that closes later waits for the key.
+
+    Raises:
+        RouteConflictError: With the open_all refusal text when channels are owned elsewhere.
+    """
+    meta = _holder_meta(role, station_id, session_id, _KEY_SESSION)
+    gate = _take_gate(resource_name, meta, timeout)
+    try:
+        owners = other_route_owners(resource_name)
+        if owners:
+            raise RouteConflictError(_refused_message(resource_name, role, owners))
+        try:
+            return acquire_resource(whole_switch_key(resource_name), meta, timeout=0)
+        except ResourceInUse as exc:
+            raise RouteConflictError(
+                f"switch {resource_name} (role '{role}') is already in use as a whole by "
+                "another process."
+            ) from exc
+    finally:
+        drop_key(gate_key(resource_name), gate)
+
+
+_KEY_SESSION = UUID(int=0)
 
 
 @runtime_checkable
@@ -41,3 +174,52 @@ class SwitchDriver(Protocol):
     def open_all(self) -> None:
         """Open all channels on the switch (safe state)."""
         ...
+
+
+class SwitchGuard:
+    """Wraps a real switch driver; forwards everything and gates ``open_all``.
+
+    ``open_all`` opens relays other processes' routes depend on, so under the
+    switch's command gate it refuses while another process owns a channel.
+    Everything else (``close_channels``, ``open_channels``, any other attribute)
+    passes straight through.
+    """
+
+    def __init__(
+        self,
+        switch: Any,
+        resource_name: str,
+        role: str,
+        *,
+        station_id: str = "",
+        session_id: UUID | None = None,
+        lock_timeout: float = 30.0,
+    ) -> None:
+        self._switch = switch
+        self._resource_name = resource_name
+        self._role = role
+        self._station_id = station_id
+        self._session_id = session_id
+        self._lock_timeout = lock_timeout
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._switch, name)
+
+    def close_channels(self, channels: list[str]) -> None:
+        self._switch.close_channels(channels)
+
+    def open_channels(self, channels: list[str]) -> None:
+        self._switch.open_channels(channels)
+
+    def open_all(self) -> None:
+        """Open every channel, unless another process owns one (``RouteConflictError``)."""
+        meta = _holder_meta(self._role, self._station_id, self._session_id, _KEY_SESSION)
+        deadline = time.monotonic() + self._lock_timeout
+        gate = _take_gate(self._resource_name, meta, max(deadline - time.monotonic(), 0.05))
+        try:
+            owners = other_route_owners(self._resource_name)
+            if owners:
+                raise RouteConflictError(_refused_message(self._resource_name, self._role, owners))
+            self._switch.open_all()
+        finally:
+            drop_key(gate_key(self._resource_name), gate)
