@@ -930,6 +930,7 @@ def build_step_row(
     run_outcome: str | None,
     run_ended_at: datetime | None,
     instruments: list[dict[str, Any]],
+    run_message: str | None = None,
 ) -> dict[str, Any]:
     """Build one ``record_type = 'step'`` row from a step manifest entry.
 
@@ -974,6 +975,7 @@ def build_step_row(
         vector_retry=None,
         measurement_name=None,
         run_outcome=run_outcome,
+        run_message=run_message,
         inputs=dict(entry.get("inputs") or {}),
         outputs=dict(entry.get("outputs") or {}),
         input_units=dict(entry.get("input_units") or {}),
@@ -994,6 +996,7 @@ def build_vector_row(
     run_outcome: str | None,
     run_ended_at: datetime | None,
     instruments: list[dict[str, Any]],
+    run_message: str | None = None,
 ) -> dict[str, Any]:
     """Build one ``record_type = 'vector'`` row from a vector manifest entry.
 
@@ -1039,6 +1042,7 @@ def build_vector_row(
         vector_message=entry.get("message"),
         measurement_name=None,
         run_outcome=run_outcome,
+        run_message=run_message,
         inputs=dict(entry.get("inputs") or {}),
         outputs=dict(entry.get("outputs") or {}),
         input_units=dict(entry.get("input_units") or {}),

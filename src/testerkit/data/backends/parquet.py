@@ -648,6 +648,7 @@ def _build_step_row_from_acc(
         run_outcome=run_outcome,
         run_ended_at=run_ended_at,
         instruments=entry.get("instrument_records") or [],
+        run_message=acc.run_message,
     )
 
 
@@ -667,6 +668,7 @@ def _build_vector_row_from_acc(
         run_outcome=run_outcome,
         run_ended_at=run_ended_at,
         instruments=entry.get("instrument_records") or [],
+        run_message=acc.run_message,
     )
 
 
