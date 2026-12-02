@@ -115,6 +115,7 @@ class PartitionedAccumulator(EventAccumulator):
         self._dirty_parts: set[tuple[str, int | None]] = set()
         self._dirty_ghosts = False
         self._dirty_run = False
+        self._placeholders: dict[tuple[str, int | None], list[dict[str, Any]]] = {}
 
     def on_event(self, event: Any) -> None:
         """Fold ``event`` into the base state, then into the partition index."""
@@ -189,11 +190,22 @@ class PartitionedAccumulator(EventAccumulator):
             return set(), False, False
         parts, ghosts, run = self._dirty_parts, self._dirty_ghosts, self._dirty_run
         self._dirty_parts, self._dirty_ghosts, self._dirty_run = set(), False, False
+        if ghosts:
+            # A never-ran sweep point sits in the bucket of its vector index: a bucket whose
+            # placeholders changed (a point started, the run ended) is re-projected.
+            placeholders = self.placeholder_vectors()
+            for part in placeholders.keys() | self._placeholders.keys():
+                if placeholders.get(part) != self._placeholders.get(part):
+                    parts.add(part)
+            self._placeholders = placeholders
         return parts, ghosts, run
 
     def _blank_like(self) -> EventAccumulator:
         sub = EventAccumulator()
         sub._run_started = self._run_started
+        # Every row of a run carries the run's message (a run-level column), so a partition's
+        # rows must agree with the run row on it.
+        sub._run_ended = self._run_ended
         sub._markers_by_step = self._markers_by_step
         return sub
 
@@ -217,6 +229,7 @@ class PartitionedAccumulator(EventAccumulator):
         else:
             for event in self._vec_events_by_part.get((path, bucket), ()):
                 sub.on_event(event)
+            sub._injected_vector_entries = self._placeholders.get((path, bucket), [])
             looped = self._looped_pos.get(path, set())
             positions = {p for p in self._pos_by_bucket.get((path, bucket), ()) if p in looped}
         events = [e for voi, vi in positions for e in self._meas_by_pos.get((path, voi, vi), ())]
@@ -246,6 +259,27 @@ class PartitionedAccumulator(EventAccumulator):
         sub._collected_items = self._collected_items
         sub._run_ended = self._run_ended
         return sub._build_step_results_from_events()[executed:]
+
+    def placeholder_vectors(self) -> dict[PartKey, list[dict[str, Any]]]:
+        """The never-ran sweep points (planned, not executed) by partition, built by the
+        SAME function as the whole-run projection (``vector_placeholders``), from the plan
+        and the vectors executed anywhere in the run. ``{}`` when no items were discovered."""
+        if not self._collected_items:
+            return {}
+        sub = self._blank_like()
+        for events in self._path_step_events.values():
+            for event in events:
+                sub.on_event(event)
+        sub._collected_items = self._collected_items
+        sub._run_ended = self._run_ended
+        executed = {
+            (path, voi, vi) for path, positions in self._looped_pos.items() for voi, vi in positions
+        }
+        out: dict[PartKey, list[dict[str, Any]]] = {}
+        for entry in sub.vector_placeholders(executed):
+            part = (entry["step_path"], self._bucket_of(entry["vector_index"]))
+            out.setdefault(part, []).append(entry)
+        return out
 
 
 def _ended_params(acc: EventAccumulator) -> tuple[Any, str | None]:

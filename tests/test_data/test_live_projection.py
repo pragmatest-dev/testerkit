@@ -152,6 +152,47 @@ def test_never_ran_steps_match_the_whole_run_build() -> None:
     _replay(_with_ghosts(representative_events()), rejoined=False)
 
 
+def _planned_sweep(count: int) -> StepsDiscovered:
+    item = {
+        "step_target": "tests/test_hw.py::s",
+        "step_index": 0,
+        "step_path": "s",
+        "step_type": "test",
+        "markers": None,
+        "vector_count_planned": count,
+        "sweeps": [{"vin": [1.0 + i / 10 for i in range(count)]}],
+    }
+    return StepsDiscovered(session_id=SESSION_ID, run_id=RUN_ID, items=[item], occurred_at=ts(0.5))
+
+
+@pytest.mark.parametrize("width", [1, 2, 100])
+def test_never_ran_sweep_points_match_the_whole_run_build(width: int) -> None:
+    """A sweep that ran only some of its planned points: the points that never ran project
+    as placeholders live exactly as they do in the whole-run build (L3c review M1)."""
+    events = [
+        run_started(),
+        _planned_sweep(5),
+        *swept_step_events("s", 0, vectors=2, t=1),
+        RunEnded(
+            session_id=SESSION_ID,
+            run_id=RUN_ID,
+            outcome="terminated",
+            message="stopped",
+            occurred_at=ts(9),
+        ),
+    ]
+    _replay(events, width=width)
+    pool = AccumulatorPool(lambda: PartitionedAccumulator(width))
+    for evt in as_dicts(events):
+        pool.dispatch(evt)
+    acc = pool.get(RID)
+    assert acc is not None
+    proj = LiveRunProjection(width)
+    proj.refresh(acc)
+    live = rejoin(proj.header.run, proj.docs.values())  # type: ignore[union-attr]
+    assert sorted(v.vector_index or 0 for v in live.vectors) == [0, 1, 2, 3, 4]
+
+
 def test_multi_bucket_sweep_in_random_batches() -> None:
     events = [run_started(), *swept_step_events("sweep", 0, vectors=40, t=1)]
     events += plain_step_events("plain", 1, t=3)

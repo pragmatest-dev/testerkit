@@ -248,6 +248,10 @@ class EventAccumulator:
         self._vector_ends: dict[tuple[str, int | None, int, int], Any] = {}
         self._run_ended: Any = None  # RunEnded event (None for in-flight)
         self._collected_items: list[dict[str, JsonValue]] = []
+        # Placeholder vector entries a partition sub-accumulator is handed by its parent
+        # (the live projection builds them once from the whole run's plan); a whole-run
+        # accumulator derives its own from ``_collected_items`` instead.
+        self._injected_vector_entries: list[dict[str, Any]] = []
         # (step_path, step_target) → markers, populated when StepsDiscovered
         # arrives so ``_build_row`` can stamp step_markers on every measurement
         # row without rebuilding the lookup per measurement. step_path is part of
@@ -797,21 +801,29 @@ class EventAccumulator:
                     instrument_records=v_instruments,
                 )
             )
-        if self._collected_items:
-            step_index_of: dict[tuple[str, int | None], int] = {}
-            for step in self._build_step_results_from_events():
-                step_index_of.setdefault(
-                    (step["step_path"], step.get("vector_outer_index")), step["index"]
-                )
-            entries.extend(
-                planned_vector_placeholders(
-                    self._collected_items,
-                    {(k[0], k[1], k[2]) for k in keys},
-                    step_index_of,
-                    self._not_started_message(),
-                )
-            )
+        entries.extend(self.vector_placeholders({(k[0], k[1], k[2]) for k in keys}))
+        entries.extend(self._injected_vector_entries)
         return entries
+
+    def vector_placeholders(
+        self, executed_vectors: set[tuple[str, int | None, int]]
+    ) -> list[dict[str, Any]]:
+        """Placeholder vector entries for every planned sweep point not in
+        ``executed_vectors`` (``(step_path, outer, vector_index)`` of vectors that started or
+        ended). The one builder for both the whole-run projection and the live partitioned one."""
+        if not self._collected_items:
+            return []
+        step_index_of: dict[tuple[str, int | None], int] = {}
+        for step in self._build_step_results_from_events():
+            step_index_of.setdefault(
+                (step["step_path"], step.get("vector_outer_index")), step["index"]
+            )
+        return planned_vector_placeholders(
+            self._collected_items,
+            executed_vectors,
+            step_index_of,
+            self._not_started_message(),
+        )
 
     def _build_row(self, event: Any) -> dict[str, Any]:
         """Denormalize a MeasurementRecorded event into a flat row dict."""
