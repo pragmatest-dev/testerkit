@@ -3002,4 +3002,4 @@ def _classify_orphan(
 
 
 if __name__ == "__main__":
-    daemon_run(Path(sys.argv[1]))
+    daemon_run(Path(sys.argv[1]).resolve())

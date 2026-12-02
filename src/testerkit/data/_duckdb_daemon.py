@@ -761,4 +761,4 @@ def daemon_run(events_dir: Path) -> None:
 
 
 if __name__ == "__main__":
-    daemon_run(Path(sys.argv[1]))
+    daemon_run(Path(sys.argv[1]).resolve())

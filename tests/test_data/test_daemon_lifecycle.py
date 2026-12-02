@@ -155,3 +155,18 @@ def test_state_file_reader_never_sees_a_truncated_file(tmp_path: Path) -> None:
         stop.set()
         t.join()
     assert not bad
+
+
+def test_spawn_command_carries_an_absolute_dir_from_a_relative_one(
+    tmp_path: Path, monkeypatch: Any
+) -> None:
+    """A relative data dir must not reach the daemon as-is: it would index
+    relative ``file_path``s that break for any reader in another cwd."""
+
+    class _Module(_ToyManager):
+        _daemon_module = "toy.module"
+
+    monkeypatch.chdir(tmp_path)
+    cmd = _Module(Path("data/runs"))._spawn_cmd()
+    assert Path(cmd[-1]).is_absolute()
+    assert cmd[-1] == str((tmp_path / "data" / "runs").resolve())

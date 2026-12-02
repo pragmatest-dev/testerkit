@@ -201,7 +201,9 @@ class DaemonManager:
     _port_file: str | None = None
 
     def __init__(self, daemon_dir: Path) -> None:
-        self._dir = daemon_dir
+        # Absolute, so the spawned daemon (and every ``file_path`` it indexes)
+        # never depends on the cwd of whichever process spawned or reads it.
+        self._dir = daemon_dir.resolve()
 
     # -- Client-side API -----------------------------------------------------
 
