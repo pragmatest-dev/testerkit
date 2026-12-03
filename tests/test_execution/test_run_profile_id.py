@@ -53,3 +53,27 @@ def test_profile_name_reads_back_as_profile_id(
     assert run is not None, f"no run materialized for session {session_id}"
     assert run.profile_id == "bench_a"
     assert run.sequence_id is None
+
+
+def test_default_profile_reads_back_as_profile_id(
+    pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pytester.makefile(".yaml", testerkit="name: demo\ndefault_profile: bench_a\n")
+    (pytester.path / "profiles").mkdir()
+    (pytester.path / "profiles" / "bench_a.yaml").write_text("test_phase: debug\n")
+    pytester.makepyfile(
+        """
+        def test_dummy(context, measure):
+            measure("dummy", 1.0)
+        """
+    )
+    session_id = str(uuid4())
+    monkeypatch.setenv("_TESTERKIT_SESSION_ID", session_id)
+    result = pytester.runpytest_subprocess(
+        f"--uut-serial=SN-{uuid4().hex[:8]}", "--mock-instruments", "-q"
+    )
+    result.assert_outcomes(passed=1)
+
+    run = _run_for_session(session_id)
+    assert run is not None, f"no run materialized for session {session_id}"
+    assert run.profile_id == "bench_a"
