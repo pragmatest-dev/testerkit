@@ -52,6 +52,7 @@ class InputDialog(Dialog):
     type: DialogType = DialogType.INPUT
     placeholder: str = ""
     default_value: str = ""
+    suggestions: list[str] = Field(default_factory=list)  # Recent values, offered as a dropdown
     validation_pattern: str | None = None  # Regex for validation
     input_type: str = "text"  # text, number, password
 

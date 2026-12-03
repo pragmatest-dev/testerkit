@@ -29,7 +29,6 @@ from testerkit.execution._state import (
     set_session_inputs,
 )
 from testerkit.models.project import ProfileConfig, ProjectConfig
-from testerkit.models.test_config import PromptConfig
 from testerkit.prompts import ask as ask_prompt
 from testerkit.store import load_project_config
 
@@ -146,7 +145,7 @@ def resolve_required_inputs(
     config,
     *,
     phase: str = "production",
-    asker: Callable[[PromptConfig], Any] = ask_prompt,
+    asker: Callable[..., Any] = ask_prompt,
 ) -> dict[str, str]:
     """Resolve every declared ``required_inputs`` value at session start.
 
@@ -154,9 +153,10 @@ def resolve_required_inputs(
 
     1. CLI flag ``--<key>`` (already registered by ``pytest_addoption``).
     2. Env var ``TESTERKIT_<KEY>``.
-    3. Operator prompt via *asker* (default :func:`testerkit.prompts.ask`), using the
-       declared :class:`PromptConfig` (handler / auto-confirm / tty
-       fall-through, then ``PromptUnavailableError``).
+    3. Operator prompt via *asker* (default :func:`testerkit.prompts.ask`; called as
+       ``asker(prompt, field=<key>)``), using the declared :class:`PromptConfig` (handler /
+       auto-confirm / tty fall-through, then ``PromptUnavailableError``). The last values
+       answered for the key are offered.
 
     ``development`` never prompts: a value it is not given is warned about and recorded
     as absent. Any other phase raises :class:`ProfileError` if a value cannot be
@@ -189,7 +189,7 @@ def resolve_required_inputs(
             continue
 
         try:
-            value = asker(prompt_config)
+            value = asker(prompt_config, field=key)
         except Exception as exc:
             raise ProfileError(
                 f"Required input {key!r} not supplied: pass {flag}=<value>, "
@@ -210,7 +210,7 @@ def install_session_inputs(
     config,
     *,
     phase: str = "production",
-    asker: Callable[[PromptConfig], Any] = ask_prompt,
+    asker: Callable[..., Any] = ask_prompt,
 ) -> dict[str, str]:
     """Resolve ``required_inputs`` and stash them in the session ContextVar."""
     inputs = resolve_required_inputs(project, config, phase=phase, asker=asker)

@@ -67,6 +67,7 @@ from testerkit.models.config_problem import (
 )
 from testerkit.models.enums import InstrumentType
 from testerkit.models.global_config import GlobalConfig
+from testerkit.models.local_state import LocalState
 from testerkit.models.names_and_units import (
     NamesAndUnits,
     project_root_for,
@@ -597,6 +598,27 @@ def load_project_config(project_root: Path | None = None) -> ProjectConfig:
     if not path.exists():
         return ProjectConfig(name="testerkit")
     return load_project(path)
+
+
+LOCAL_STATE_FILE = Path(".testerkit") / "local.yaml"
+
+
+def load_local_state(project_root: Path) -> LocalState:
+    """Load ``.testerkit/local.yaml`` (the recent prompted values); empty when absent.
+
+    Tool state, not a definition: no file kind, no schema entry.
+    """
+    path = project_root / LOCAL_STATE_FILE
+    if not path.is_file():
+        return LocalState()
+    return _validate_yaml_file(LocalState, path)
+
+
+def save_local_state(project_root: Path, state: LocalState) -> Path:
+    """Write ``.testerkit/local.yaml``, creating the folder."""
+    path = project_root / LOCAL_STATE_FILE
+    _write_model(path, state.model_dump(exclude_defaults=True))
+    return path
 
 
 def load_names_and_units() -> NamesAndUnits:

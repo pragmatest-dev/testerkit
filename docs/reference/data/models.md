@@ -1320,6 +1320,7 @@ Request body for creating a dialog.
 | `allow_multiple` | `bool` | `False` |
 | `placeholder` | `str` | `''` |
 | `default_value` | `str` | `''` |
+| `suggestions` | `list[str]` | `[]` |
 | `confirm_label` | `str` | `'Confirm'` |
 | `cancel_label` | `str` | `'Cancel'` |
 

@@ -998,9 +998,9 @@ def ask_identity(
     return str(answer).strip() if answer is not None else None
 
 
-def ask_uncaptured(config: pytest.Config, prompt: PromptConfig) -> Any:
+def ask_uncaptured(config: pytest.Config, prompt: PromptConfig, *, field: str | None = None) -> Any:
     """:func:`testerkit.prompts.ask` with pytest's output capture suspended, so a terminal
-    prompt is seen and answered."""
+    prompt is seen and answered. *field* names the input, so its recent values are offered."""
     capture: Any = config.pluginmanager.getplugin("capturemanager")
     with capture.global_and_fixture_disabled() if capture else nullcontext():
-        return ask(prompt)
+        return ask(prompt, field=field)

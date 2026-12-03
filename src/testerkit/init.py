@@ -290,6 +290,9 @@ __pycache__/
 venv/
 
 {outputs_block}
+# TesterKit — this checkout's recent prompted values (tool state, not config)
+.testerkit/
+
 # Source-of-truth TesterKit config IS in git on purpose:
 #   stations/, parts/, fixtures/, tests/, instruments/, profiles/
 # Do NOT add those above — losing them silently is exactly the bug

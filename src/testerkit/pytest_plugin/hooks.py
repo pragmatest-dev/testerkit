@@ -705,7 +705,10 @@ def _resolve_identity(config: pytest.Config) -> None:
             if not orchestrator:
                 reported = _connect_unit(config)
             install_session_inputs(
-                project, config, phase=phase, asker=lambda prompt: ask_uncaptured(config, prompt)
+                project,
+                config,
+                phase=phase,
+                asker=lambda prompt, field: ask_uncaptured(config, prompt, field=field),
             )
             _resolve_fixture_serial(config, needed.get("fixture_serial_recorded"))
             _resolve_unit_serial(

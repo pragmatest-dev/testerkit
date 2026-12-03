@@ -60,6 +60,7 @@ class DialogCreate(BaseModel):
     # For input dialogs
     placeholder: str = ""
     default_value: str = ""
+    suggestions: list[str] = []
     # For confirm dialogs
     confirm_label: str = "Confirm"
     cancel_label: str = "Cancel"

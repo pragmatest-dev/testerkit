@@ -49,11 +49,28 @@ def create_dialog_container(run_id: str | None = None):
                                 ).classes("w-full")
 
                             elif dialog.type == DialogType.INPUT:
-                                ui.input(
-                                    placeholder=getattr(dialog, "placeholder", ""),
-                                    value=state["input"],
-                                    on_change=lambda e: state.update({"input": e.value}),
-                                ).classes("w-full")
+                                suggestions = getattr(dialog, "suggestions", [])
+                                if suggestions:
+                                    # Recent values as an editable dropdown: pick one or type
+                                    # a new one (typed text counts without pressing Enter).
+                                    select = ui.select(
+                                        options=suggestions,
+                                        value=None,
+                                        with_input=True,
+                                        new_value_mode="add-unique",
+                                        on_change=lambda e: state.update({"input": e.value or ""}),
+                                    ).classes("w-full")
+                                    select.props("hide-selected fill-input input-debounce=0")
+                                    select.on(
+                                        "input-value",
+                                        lambda e: state.update({"input": e.args or ""}),
+                                    )
+                                else:
+                                    ui.input(
+                                        placeholder=getattr(dialog, "placeholder", ""),
+                                        value=state["input"],
+                                        on_change=lambda e: state.update({"input": e.value}),
+                                    ).classes("w-full")
 
                             elif dialog.type == DialogType.IMAGE:
                                 image_url = getattr(dialog, "image_url", None)

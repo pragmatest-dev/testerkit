@@ -23,6 +23,7 @@ import os
 import sys
 from collections.abc import Callable, Mapping
 from contextvars import ContextVar
+from pathlib import Path
 from typing import Any
 
 from testerkit.config_errors import ConfigError
@@ -31,7 +32,9 @@ from testerkit.execution.run_scope import mark_judged
 from testerkit.execution.sequence import _resolve as resolve_refs
 from testerkit.execution.sidecar import resolve_limit
 from testerkit.models.bounds import COMPARATOR_CHECKS
+from testerkit.models.names_and_units import get_project_root
 from testerkit.models.test_config import ParamRef, PromptConfig, is_param_ref
+from testerkit.store import load_local_state, save_local_state
 from testerkit.verbs import measure, verify
 
 PromptHandler = Callable[[PromptConfig], Any]
@@ -117,7 +120,51 @@ def auto_confirm_active() -> bool:
     return auto_confirm_mode() is not None
 
 
-def ask(config: PromptConfig, stand_in: Any = NO_STAND_IN) -> Any:
+NEVER_REMEMBERED = frozenset({"serial_number", "uut_serial", "fixture_serial"})
+"""Inputs whose answers are never offered again: a serial identifies one unit."""
+
+_suggestions_var: ContextVar[tuple[str, ...]] = ContextVar("_suggestions_var", default=())
+
+
+def current_suggestions() -> list[str]:
+    """The recent values offered with the prompt now being asked (newest first; often none).
+
+    A handler (the dialog bridge) reads them as it reads :func:`current_stand_in`.
+    """
+    return list(_suggestions_var.get())
+
+
+def _remembered_root(config: PromptConfig, field: str | None) -> Path | None:
+    """The project whose recents apply to this prompt; ``None`` when none do.
+
+    Only a free-typed prompt (text or number) of a named, non-serial input in a project.
+    """
+    if field is None or field in NEVER_REMEMBERED or config.prompt_type not in ("text", "number"):
+        return None
+    return get_project_root()
+
+
+def _recent_values(root: Path, field: str) -> list[str]:
+    try:
+        return load_local_state(root).suggestions(field)
+    except (ConfigError, OSError):
+        return []
+
+
+def _remember(root: Path, field: str, answer: Any) -> None:
+    """Record an operator's answer; the file is tool state, so a failure never breaks a run."""
+    try:
+        state = load_local_state(root)
+    except (ConfigError, OSError):
+        return
+    state.remember(field, str(answer))
+    try:
+        save_local_state(root, state)
+    except OSError:
+        pass
+
+
+def ask(config: PromptConfig, stand_in: Any = NO_STAND_IN, *, field: str | None = None) -> Any:
     """Present a prompt to the operator and return their response.
 
     With the auto-confirm switch on, the operator is not asked: a confirm is pressed
@@ -126,12 +173,30 @@ def ask(config: PromptConfig, stand_in: Any = NO_STAND_IN) -> Any:
     An installed handler (the dialog bridge) reads the stand-in with :func:`current_stand_in`
     and applies the same rule.
 
+    *field* names the input a text or number prompt is for. The last three values an
+    operator answered for it are offered (``.testerkit/local.yaml`` of the project; read
+    only when the prompt is shown) and the new answer is remembered. A serial is never
+    remembered, and neither is a stand-in's answer.
+
     Returns:
         - ``confirm``: ``True`` once acknowledged.
         - ``choice``: the selected string from ``config.choices``.
         - ``text``: the operator's typed string.
         - ``number``: the operator's typed number, as a ``float``.
     """
+    root = _remembered_root(config, field)
+    recent = _recent_values(root, field) if root is not None and field is not None else []
+    token = _suggestions_var.set(tuple(recent))
+    try:
+        answer = _ask(config, stand_in, recent)
+    finally:
+        _suggestions_var.reset(token)
+    if root is not None and field is not None and answered_by() == "operator":
+        _remember(root, field, answer)
+    return answer
+
+
+def _ask(config: PromptConfig, stand_in: Any, recent: list[str]) -> Any:
     _answered_by_var.set("operator")
     handler = _prompt_handler_var.get()
     if handler is not None:
@@ -150,7 +215,7 @@ def ask(config: PromptConfig, stand_in: Any = NO_STAND_IN) -> Any:
         return answer
 
     if sys.stdin.isatty():
-        return _tty_handler(config)
+        return _tty_handler(config, recent)
 
     raise PromptUnavailableError(
         f"Cannot present prompt {config.message!r}: no UI handler installed, "
@@ -237,8 +302,10 @@ def auto_answer(config: PromptConfig, stand_in: Any = NO_STAND_IN) -> Any:
     return str(stand_in) if config.prompt_type == "text" else stand_in
 
 
-def _tty_handler(config: PromptConfig) -> Any:
+def _tty_handler(config: PromptConfig, recent: list[str] | None = None) -> Any:
     print(f"\n[Prompt] {config.message}")
+    if recent and config.prompt_type in ("text", "number"):
+        print(f"  Recent: {', '.join(recent)}  (Enter alone takes {recent[0]})")
     if config.prompt_type == "confirm":
         input("Press Enter to continue...")
         return select_value(config, confirmed=True)
@@ -256,11 +323,11 @@ def _tty_handler(config: PromptConfig) -> Any:
                 return select_value(config, choice=selection - 1)
             print("Invalid selection, try again.")
     if config.prompt_type == "text":
-        return select_value(config, value=input("Enter value: "))
+        return select_value(config, value=input("Enter value: ") or (recent or [""])[0])
     if config.prompt_type == "number":
         while True:
             try:
-                return select_value(config, value=input("Enter a number: "))
+                return select_value(config, value=input("Enter a number: ") or (recent or [""])[0])
             except ValueError:
                 print("Not a number, try again.")
     return None

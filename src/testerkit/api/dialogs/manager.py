@@ -25,6 +25,7 @@ from testerkit.prompts.core import (
     auto_answer,
     auto_confirm_mode,
     current_stand_in,
+    current_suggestions,
     mark_stand_in_answer,
     select_value,
 )
@@ -474,13 +475,15 @@ class DialogManager:
         run_id: str | None = None,
         step_name: str | None = None,
         timeout: float | None = None,
+        suggestions: list[str] | None = None,
     ) -> DialogResponse:
-        """Show a text input dialog."""
+        """Show a text input dialog; *suggestions* (recent values) make it an editable dropdown."""
         dialog = InputDialog(
             title=title,
             message=message,
             placeholder=placeholder,
             default_value=default_value,
+            suggestions=suggestions or [],
             run_id=run_id,
             step_name=step_name,
             timeout_seconds=timeout,
@@ -625,7 +628,11 @@ def _dispatch_prompt(config: Any, server_url: str | None) -> Any:
             )
         elif config.prompt_type in ("text", "number"):
             coro = manager.input(
-                config.message, title or "Input", run_id=run_id, timeout=config.timeout_seconds
+                config.message,
+                title or "Input",
+                run_id=run_id,
+                timeout=config.timeout_seconds,
+                suggestions=current_suggestions(),
             )
         else:
             raise ValueError(f"unknown prompt_type: {config.prompt_type!r}")
