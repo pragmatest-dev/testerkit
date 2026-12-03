@@ -11,7 +11,7 @@ import textwrap
 
 import pytest
 
-from tests.test_execution.profile_support import write_default_profile
+from tests.test_execution.test_sequence_run import write_default_profile
 
 pytest_plugins = ["pytester"]
 
@@ -106,8 +106,10 @@ def test_simple_path_absolute_limits_no_part(pytester: pytest.Pytester) -> None:
         pytester,
         textwrap.dedent(
             """
-            limits:
-              v_rail: {low: 3.2, high: 3.4, unit: V}
+            steps:
+              test_rail:
+                limits:
+                  v_rail: {low: 3.2, high: 3.4, unit: V}
             """
         ),
     )
@@ -138,7 +140,7 @@ def test_connections_marker_iterates_and_stamps_pin(pytester: pytest.Pytester) -
         pytester,
         textwrap.dedent(
             """
-            tests:
+            steps:
               test_rail:
                 connections: [vout_measure]
                 limits:
@@ -195,7 +197,7 @@ def test_characteristic_spec_derives_tolerance_limit(pytester: pytest.Pytester) 
         pytester,
         textwrap.dedent(
             """
-            tests:
+            steps:
               test_rail:
                 characteristics: [rail_3v3]
                 limits:
@@ -230,7 +232,7 @@ def test_multi_pin_characteristic_iterates_all_connections(pytester: pytest.Pyte
         pytester,
         textwrap.dedent(
             """
-            tests:
+            steps:
               test_dropout:
                 characteristics: [dropout]
                 limits:
@@ -260,7 +262,7 @@ def test_unconsumed_connections_iterator_fails_loudly(pytester: pytest.Pytester)
         pytester,
         textwrap.dedent(
             """
-            tests:
+            steps:
               test_rail:
                 connections: [vout_measure]
                 limits:
@@ -288,8 +290,10 @@ def test_no_markers_ctx_connections_is_none(pytester: pytest.Pytester) -> None:
         pytester,
         textwrap.dedent(
             """
-            limits:
-              v_rail: {low: 3.2, high: 3.4, unit: V}
+            steps:
+              test_rail:
+                limits:
+                  v_rail: {low: 3.2, high: 3.4, unit: V}
             """
         ),
     )
@@ -355,7 +359,7 @@ def test_multi_char_marker_iterates_union(pytester: pytest.Pytester) -> None:
         pytester,
         textwrap.dedent(
             """
-            tests:
+            steps:
               test_rails:
                 characteristics: [rail_3v3, idle_current]
                 limits:
@@ -394,7 +398,7 @@ def test_multi_char_default_iterator_stamps_per_connection_char(
         pytester,
         textwrap.dedent(
             """
-            tests:
+            steps:
               test_rails:
                 characteristics: [rail_3v3, idle_current]
                 limits:
@@ -433,7 +437,7 @@ def test_for_characteristic_narrows_and_pushes_active_char(
         pytester,
         textwrap.dedent(
             """
-            tests:
+            steps:
               test_rails:
                 characteristics: [rail_3v3, idle_current]
                 limits:
@@ -463,7 +467,7 @@ def test_per_limit_char_not_in_marker_errors(pytester: pytest.Pytester) -> None:
         pytester,
         textwrap.dedent(
             """
-            tests:
+            steps:
               test_rails:
                 characteristics: [rail_3v3]
                 limits:
@@ -502,7 +506,7 @@ def test_marker_absent_scope_derived_from_limit_chars(
         pytester,
         textwrap.dedent(
             """
-            tests:
+            steps:
               test_rails:
                 limits:
                   v_rail: {characteristic: rail_3v3, tolerance_pct: 2}
@@ -537,7 +541,7 @@ def test_verify_explicit_characteristic_override(
         pytester,
         textwrap.dedent(
             """
-            tests:
+            steps:
               test_rails:
                 characteristics: [rail_3v3, idle_current]
                 limits:
@@ -574,7 +578,7 @@ def test_ctx_limits_for_characteristic_filter(pytester: pytest.Pytester) -> None
         pytester,
         textwrap.dedent(
             """
-            tests:
+            steps:
               test_rails:
                 characteristics: [rail_3v3, idle_current]
                 limits:
@@ -659,7 +663,7 @@ def test_per_function_matching_routes_to_correct_connection(
         pytester,
         textwrap.dedent(
             """
-            tests:
+            steps:
               test_rail:
                 characteristics: [rail_3v3, rail_3v3_ripple]
                 limits:
@@ -727,7 +731,7 @@ def test_function_unset_connection_is_fallback(
         pytester,
         textwrap.dedent(
             """
-            tests:
+            steps:
               test_rail:
                 characteristics: [rail_3v3]
                 limits:

@@ -9,7 +9,7 @@ import pytest
 
 from testerkit import arange, geomspace, linspace, logspace, repeat
 from testerkit.store import expand_ranges
-from tests.test_execution.profile_support import write_default_profile
+from tests.test_execution.test_sequence_run import write_default_profile
 
 pytest_plugins = ["pytester"]
 
@@ -81,7 +81,7 @@ def test_yaml_zipped_axes_via_multi_key(pytester: pytest.Pytester) -> None:
     write_default_profile(
         pytester,
         """
-        tests:
+        steps:
           test_pairs:
             sweeps:
               - vin: {linear: {start: 3.3, stop: 5.5, count: 5}}

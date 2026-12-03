@@ -22,7 +22,7 @@ from testerkit.prompts import (
     get_prompt_handler,
     set_prompt_handler,
 )
-from tests.test_execution.profile_support import write_default_profile
+from tests.test_execution.test_sequence_run import write_default_profile
 
 pytest_plugins = ["pytester"]
 
@@ -247,7 +247,7 @@ def test_prompt_fixture_profile_yaml(pytester: pytest.Pytester) -> None:
         pytester,
         textwrap.dedent(
             """
-            tests:
+            steps:
               test_sidecar:
                 prompts:
                   setup: {message: "Insert UUT", prompt_type: confirm}
@@ -258,10 +258,10 @@ def test_prompt_fixture_profile_yaml(pytester: pytest.Pytester) -> None:
     result.assert_outcomes(passed=1)
 
 
-def test_prompt_fixture_per_test_overrides_file_level(
+def test_prompt_fixture_uses_the_profile_steps_prompt(
     pytester: pytest.Pytester,
 ) -> None:
-    """Per-test ``testerkit_prompts`` entry with same key wins over file-level."""
+    """A profile ``steps:`` entry's ``prompts:`` supplies the ``prompt`` fixture's dialog."""
     pytester.makeini(_INI)
     pytester.makepyfile(
         test_seq=textwrap.dedent(
@@ -291,9 +291,7 @@ def test_prompt_fixture_per_test_overrides_file_level(
         pytester,
         textwrap.dedent(
             """
-            prompts:
-              setup: {message: "file-level message", prompt_type: confirm}
-            tests:
+            steps:
               test_one:
                 prompts:
                   setup: {message: "per-test message", prompt_type: confirm}

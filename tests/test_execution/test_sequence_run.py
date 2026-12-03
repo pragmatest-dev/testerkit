@@ -58,6 +58,13 @@ def write_project(
     (pytester.path / "sequences" / f"{sequence_id}.yaml").write_text(sequence)
 
 
+def write_default_profile(pytester: pytest.Pytester, text: str) -> None:
+    """Write ``profiles/p.yaml`` (flat ``steps:`` shape) and make it the default profile."""
+    (pytester.path / "testerkit.yaml").write_text("name: demo\ndefault_profile: p\n")
+    (pytester.path / "profiles").mkdir(exist_ok=True)
+    (pytester.path / "profiles" / "p.yaml").write_text(textwrap.dedent(text))
+
+
 def wait_for_file_path(run_id: str, *, timeout: float = 30.0) -> str:
     """Poll until the run's step rows name their parquet file (the run is at rest)."""
     deadline = time.monotonic() + timeout
