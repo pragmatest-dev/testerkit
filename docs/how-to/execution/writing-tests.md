@@ -362,8 +362,8 @@ Everything else is standard pytest — see <https://docs.pytest.org/en/stable/re
 
 When the same test tree needs to run under different conditions — a quick
 validation sweep, a full production sweep, a debug scenario — declare
-**profiles** as one-file-per-scenario under `profiles/*.yaml`. CLI facet
-flags (e.g. `--test-phase=production`) select exactly one. See
+**profiles** as one-file-per-scenario under `profiles/*.yaml`. `--test-profile
+production` selects one by name. See
 [Profiles guide](profiles.md).
 
 ## Next Steps

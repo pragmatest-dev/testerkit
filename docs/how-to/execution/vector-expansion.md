@@ -367,7 +367,7 @@ condition before the inner loop fires off measurements.
 |---|---|
 | Code-owned sweep, IDE-friendly | Inline `@pytest.mark.testerkit_sweeps(...)` |
 | Operator-edited sweep (no code deploy) | `sweeps:` on a sequence step |
-| Different sweeps per scenario, bare `pytest` runs | Profile YAML (selected by CLI facet) |
+| Different sweeps per scenario, bare `pytest` runs | Profile YAML (selected with `--test-profile`) |
 | Test owns the loop (amortize setup) | `vectors` fixture in the signature |
 | Input / expected pairs from a spec table | Paired values (multi-kwarg or multi-key) |
 | All combinations of N parameters | Stacked decorators / multiple list items |

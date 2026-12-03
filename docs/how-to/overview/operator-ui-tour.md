@@ -198,13 +198,12 @@ Test Path dropdown is populated from the same source.
 
 ### Profiles — `/profiles`
 
-Browse the project's configured profiles. One profile = one
-named bundle of test config (`limits`, `sweeps`, `mocks`,
-`characteristics`, etc.) that overrides each test's own markers at
-session start of a bare `pytest` run. Loaded from `testerkit.yaml: profiles:` and
-`profiles/*.yaml`. Detail view shows the resolved YAML, the
-`extends:` inheritance chain, and a `Launch Test` shortcut that
-pre-fills `?test_profile=<name>`.
+Browse the project's configured profiles. One profile = one named run
+scenario: its phase, sequence, fixture and stations, plus the step overrides it
+lays over the sequence. Loaded from `profiles/*.yaml`. Detail view shows the
+profile's sequence with each step's limits and the layer each comes from, the
+profile's own YAML, and a `Launch Test` shortcut that pre-fills
+`?test_profile=<name>`.
 
 ![Profiles](../../_assets/operator-ui/tour/profiles.png)
 

@@ -1,64 +1,68 @@
-# Stage 7 — Profiles with `extends:`
+# Stage 7 — Profiles
 
-Separate the *scenario* (dev vs. production vs. characterization) from
-the *bench fact* (which characteristic a test references). Each scenario
-lives in its own file; shared behavior factors up through an
-`extends:` chain.
+Separate the *scenario* (development vs. production vs. characterization) from
+the *bench fact* (which characteristic a test references). The steps live in one
+sequence; each scenario is a profile file that picks the sequence and overrides
+a few of its steps.
 
 ## Diff from stage 6
 
-- Added `profiles/rail_family.yaml` — a parent with no facets; shared
-  vectors sweep
-- Added `profiles/development.yaml` — `extends: rail_family`, loose
-  (±5 %) limits
-- Added `profiles/production.yaml` — `extends: rail_family`, tight
-  (±1 %) limits
-- Added `profiles/characterization.yaml` — standalone, wide vectors
-  sweep, no limits
-- Stripped the per-test `testerkit_sweeps` + `testerkit_limits` markers
-  from the rail tests — they come from the profile now. `TestIdle` still
-  owns its limits in an inline `testerkit_limits` marker because idle
-  current doesn't vary by phase.
-- Runs as bare pytest (no sequence): a profile's `tests:` entries apply
-  to bare runs, not to sequence steps.
+- Added `sequences/rail.yaml` — the four rail checks as steps, with the sweep over
+  `vin` and a default `v_rail` limit (±2 %).
+- Added `profiles/development.yaml` — runs `rail`, loose (±5 %) limits on the two
+  rail steps.
+- Added `profiles/production.yaml` — runs `rail`, tight (±1 %) limits and the
+  `buck_3v3_bench` fixture.
+- Added `profiles/characterization.yaml` — runs `rail` with a wider `vin` sweep
+  and the `v_rail` limit removed.
+- `testerkit.yaml` sets `default_sequence: rail` and `default_profile: development`.
 
 ## Run it
 
-Each scenario is selected by CLI facet:
+Bare `pytest` runs the `rail` sequence under the `development` profile. Pick
+another profile by name:
 
 ```bash
 cd examples/07-profiles
 
 # Development: ±5 % limits, 3-row sweep
-uv run pytest --test-phase=development -v
+uv run pytest -v
 
-# Production: ±1 % limits, 3-row sweep inherited from rail_family
-uv run pytest --test-phase=production -v
+# Production: ±1 % limits
+uv run pytest --test-profile production -v
 
-# Characterization: 8-row sweep, no limits (record-only)
-uv run pytest --test-phase=characterization -v
+# Characterization: 8-row sweep, no rail limit
+uv run pytest --test-profile characterization -v
 ```
+
+Note: until the lenient "record without judging" rule lands (card L8-2), a
+measurement with no limit fails with "has no limit to judge against". The
+characterization run therefore fails on the `v_rail` steps today; the sweep
+and the removed limit are still shown correctly by `testerkit profile show
+characterization`.
 
 ## Why profiles
 
-Scenarios diverge — dev is sloppy, production is strict,
-characterization records everything without judgment — but the
-**test code** is the same everywhere. A profile holds exactly the
-bits that change per scenario. A scenario file is the diff reviewer's
-unit: one file shows what "production" means differently from "dev."
+Scenarios diverge — development is loose, production is strict,
+characterization records without judging — but the **test code** and the
+**sequence** are the same everywhere. A profile holds only what changes: its
+phase, fixture, stations, and the step settings it overrides. One profile file
+shows what "production" means differently from "development".
 
-`extends:` is single-parent inheritance. Walk parent-first, child
-last-wins on conflicts. Parent-less profiles (like `rail_family`)
-exist only as `extends:` targets — they don't match any CLI query.
+A profile's `steps:` are keyed by step name. An entry changes only the fields it
+writes; a limit entry replaces that limit whole, and `v_rail: null` removes it.
+A key that names no step of the sequence is an error at start-up.
 
-## Facet resolution
+A profile does not extend another one. A setting shared by every scenario goes
+in the sequence.
 
-- `--test-phase=X` is a CLI flag auto-synthesized from the
-  `facets.test_phase` keys declared across the profiles.
-- Exactly one profile must match the full facet query. Zero → error
-  listing declared scenarios. More than one → error.
-- CLI always wins. A profile sets scenario defaults; a CLI flag
-  overrides them at run time.
+## Picking a profile
+
+- `--test-profile <name>` picks one for a run.
+- `default_profile` in `testerkit.yaml` is what bare `pytest` uses.
+- `--no-test-profile` runs with neither.
+- The profile's `sequence:` selects the sequence; `--sequence` naming a different
+  one is an error.
 
 ## The road ahead
 
@@ -71,9 +75,9 @@ vanilla pytest
       → sequence file
         → station + catalog
           → part + fixture connections
-            → profiles + extends
+            → profiles
 ```
 
-Every layer you add is optional. A real project can sit at stage 4
-forever if the UUT never grows; stage 7 unlocks scenario variation
-when the part actually needs it.
+Every layer you add is optional. A real project can sit at stage 4 forever if
+the UUT never grows; stage 7 unlocks scenario variation when the part actually
+needs it.
