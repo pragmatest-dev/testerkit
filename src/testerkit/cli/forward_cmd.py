@@ -61,7 +61,7 @@ import uuid
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
@@ -72,6 +72,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from testerkit.cli.root import main
 from testerkit.data._accumulator_pool import AccumulatorPool
+from testerkit.data._index_epoch import folders_to_scan, watermark_after
 from testerkit.data.channels import flight_manager
 from testerkit.data.channels.client import ChannelClient
 from testerkit.data.event_store import EventStore
@@ -181,6 +182,39 @@ def _save_json(path: Path, obj: dict) -> None:
     os.replace(tmp, path)
 
 
+_WATERMARKS_FILE = "_forward_watermarks.json"
+
+
+@dataclass(frozen=True)
+class _Window:
+    """The date folders one forward pass reads. ``folders`` ``None`` means every
+    folder (no watermark yet, or ``--no-cursor``): the first pass reconciles
+    everything once. Otherwise the folders named from one day before the store's
+    watermark through tomorrow, looked up by name, so a poll costs the recent days,
+    not the history. ``start`` is the earliest date a cursor entry can still matter."""
+
+    folders: list[Path] | None
+    start: str | None
+
+
+def _window(store_dir: Path, marks_path: Path, key: str, *, use_cursor: bool) -> _Window:
+    mark = _load_json(marks_path).get(key) if use_cursor else None
+    if mark is None:
+        return _Window(None, None)
+    folders, _ = folders_to_scan(store_dir, str(mark))
+    return _Window(folders, (date.fromisoformat(str(mark)) - timedelta(days=1)).isoformat())
+
+
+def _advance_window(marks_path: Path, key: str, window: _Window, store_dir: Path) -> None:
+    """Record a finished pass: the store's watermark moves to the newest folder read."""
+    folders = window.folders
+    if folders is None:
+        folders = folders_to_scan(store_dir, None)[0] if store_dir.is_dir() else []
+    marks = _load_json(marks_path)
+    marks[key] = watermark_after(folders)
+    _save_json(marks_path, marks)
+
+
 def _load_cursor(path: Path) -> dict[str, int]:
     raw = _load_json(path)
     try:
@@ -264,8 +298,16 @@ def _load_runs_cursor(path: Path) -> set[tuple[str, str]]:
     return {(str(r), str(h)) for r, h in raw.get("sent_runs", [])}
 
 
-def _save_runs_cursor(path: Path, sent_runs: set[tuple[str, str]]) -> None:
-    _save_json(path, {"sent_runs": sorted(sent_runs)})
+def _load_run_dates(path: Path) -> dict[str, str]:
+    """``{run_id: date folder}`` for runs forwarded since dates were recorded; a run
+    without one (a cursor written earlier) is kept in the ledger and never pruned."""
+    return {str(r): str(d) for r, d in _load_json(path).get("run_dates", {}).items()}
+
+
+def _save_runs_cursor(
+    path: Path, sent_runs: set[tuple[str, str]], dates: dict[str, str] | None = None
+) -> None:
+    _save_json(path, {"sent_runs": sorted(sent_runs), "run_dates": dates or {}})
 
 
 def _resolve_positive(
@@ -405,6 +447,7 @@ def _forward_once(
     flush_all: bool = False,
     clock: Callable[[], float] = time.time,
     scanner: WalScanner | None = None,
+    window: _Window | None = None,
 ) -> dict | None:
     """Forward one events pass, in ascending order, in byte-bounded chunks.
 
@@ -430,7 +473,14 @@ def _forward_once(
 
     policy = policy or ForwardBatchPolicy()
     cursor = _load_cursor(cursor_path) if use_cursor else {}
-    table = read_segments(events_dir, cursor=cursor if use_cursor else None, scanner=scanner)
+    folders = None
+    if window is not None and window.folders is not None:
+        # The replicated folder is not a date folder, so the window never names it.
+        replicated = events_dir / "_replicated"
+        folders = [*window.folders, *([replicated] if replicated.is_dir() else [])]
+    table = read_segments(
+        events_dir, cursor=cursor if use_cursor else None, scanner=scanner, folders=folders
+    )
     if table is None or table.num_rows == 0:
         return None
     due = select_due_writers(
@@ -730,6 +780,7 @@ def _forward_channels_once(  # noqa: PLR0913
     flush_all: bool = False,
     clock: Callable[[], float] = time.time,
     scanner: ChannelScanner | None = None,
+    window: _Window | None = None,
 ) -> dict | None:
     """Forward due channel streams: batched, in numeric sequence order, up to
     ``_CHANNEL_WORKERS`` streams in parallel, each stream strictly serial.
@@ -750,7 +801,7 @@ def _forward_channels_once(  # noqa: PLR0913
     policy = policy or ForwardBatchPolicy()
     scanner = scanner or ChannelScanner()
     cursor = _load_channels_cursor(cursor_path) if use_cursor else ChannelsCursor()
-    streams = scanner.streams(channels_dir)
+    streams = scanner.streams(channels_dir, window.folders if window else None)
     now = clock()
     work: list[tuple[str, list[ChannelFile], int]] = []
     for stream, files in streams.items():
@@ -869,6 +920,7 @@ def _forward_files_once(
     *,
     timeout: float,
     use_cursor: bool = True,
+    window: _Window | None = None,
 ) -> dict | None:
     """Forward every new FileStore artifact not yet in the durable cursor.
 
@@ -881,7 +933,11 @@ def _forward_files_once(
     from testerkit.replication import read_new_file_records
 
     sent_uris = _load_files_cursor(cursor_path) if use_cursor else set()
-    records = read_new_file_records(files_dir, sent_uris)
+    folders = window.folders if window else None
+    if window is not None and window.start is not None:
+        # A URI older than the window is never read again, so it need not be remembered.
+        sent_uris = {u for u in sent_uris if u.split("/")[2] >= window.start}
+    records = read_new_file_records(files_dir, sent_uris, folders)
     if not records:
         return None
     forwarded = 0
@@ -967,6 +1023,7 @@ def _forward_runs_once(
     *,
     timeout: float,
     use_cursor: bool = True,
+    window: _Window | None = None,
 ) -> dict | None:
     """Forward every finished run Parquet not yet in the durable ledger.
 
@@ -979,7 +1036,13 @@ def _forward_runs_once(
     from testerkit.replication import read_new_run_artifacts
 
     sent_runs = _load_runs_cursor(cursor_path) if use_cursor else set()
-    artifacts = read_new_run_artifacts(runs_dir, sent_runs)
+    dates = _load_run_dates(cursor_path) if use_cursor else {}
+    if window is not None and window.start is not None:
+        # A run older than the window is never read again, so it need not be remembered.
+        old = {r for r, d in dates.items() if d < window.start}
+        sent_runs = {(r, h) for r, h in sent_runs if r not in old}
+        dates = {r: d for r, d in dates.items() if r not in old}
+    artifacts = read_new_run_artifacts(runs_dir, sent_runs, window.folders if window else None)
     if not artifacts:
         return None
     forwarded = 0
@@ -1010,8 +1073,9 @@ def _forward_runs_once(
         # the server has made its decision and quarantined what it didn't
         # keep, so there is nothing to retry — advance past it like a success.
         sent_runs.add((art.run_id, art.content_hash))
+        dates[art.run_id] = art.path.parent.name
         if use_cursor:
-            _save_runs_cursor(cursor_path, sent_runs)
+            _save_runs_cursor(cursor_path, sent_runs, dates)
         forwarded += 1
     return {"runs": forwarded}
 
@@ -1055,6 +1119,9 @@ def _forward_all_once(  # noqa: PLR0913
     ``channel_scanner`` carry the per-pass caches across a standing loop.
     """
     result: dict[str, dict] = {}
+    marks = events_cursor_path.parent / _WATERMARKS_FILE
+    stores = {"events": events_dir, "channels": channels_dir, "files": files_dir, "runs": runs_dir}
+    win = {k: _window(d, marks, k, use_cursor=use_cursor) for k, d in stores.items()}
     disp = _forward_once(
         events_dir,
         events_cursor_path,
@@ -1067,7 +1134,10 @@ def _forward_all_once(  # noqa: PLR0913
         flush_all=flush_all,
         clock=clock,
         scanner=wal_scanner,
+        window=win["events"],
     )
+    if use_cursor:
+        _advance_window(marks, "events", win["events"], events_dir)
     if disp is not None:
         result["events"] = disp
     if channels:
@@ -1082,13 +1152,24 @@ def _forward_all_once(  # noqa: PLR0913
             flush_all=flush_all,
             clock=clock,
             scanner=channel_scanner,
+            window=win["channels"],
         )
+        if use_cursor:
+            _advance_window(marks, "channels", win["channels"], channels_dir)
         if cdisp is not None:
             result["channels"] = cdisp
     if files:
         fdisp = _forward_files_once(
-            files_dir, files_cursor_path, url, token, timeout=timeout, use_cursor=use_cursor
+            files_dir,
+            files_cursor_path,
+            url,
+            token,
+            timeout=timeout,
+            use_cursor=use_cursor,
+            window=win["files"],
         )
+        if use_cursor:
+            _advance_window(marks, "files", win["files"], files_dir)
         if fdisp is not None:
             result["files"] = fdisp
     if runs:
@@ -1099,7 +1180,10 @@ def _forward_all_once(  # noqa: PLR0913
             token,
             timeout=timeout,
             use_cursor=use_cursor,
+            window=win["runs"],
         )
+        if use_cursor:
+            _advance_window(marks, "runs", win["runs"], runs_dir)
         if rdisp is not None:
             result["runs"] = rdisp
     return result

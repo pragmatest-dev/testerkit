@@ -63,7 +63,7 @@ import hashlib
 import json
 import re
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
@@ -105,12 +105,15 @@ class WalScanner:
     def __init__(self) -> None:
         self._files: dict[Path, tuple[int, int, dict[str, int]]] = {}
 
-    def read(self, events_dir: Path, cursor: dict[str, int]) -> pa.Table | None:
+    def read(
+        self, events_dir: Path, cursor: dict[str, int], folders: Sequence[Path] | None = None
+    ) -> pa.Table | None:
         """Same contract as :func:`read_segments`."""
         tables: list[pa.Table] = []
         seen: set[Path] = set()
         # Segments live one directory deep: ``events_dir/<date-or-_replicated>/*.arrow``.
-        for seg in sorted(events_dir.glob("*/*.arrow")):
+        # ``folders`` narrows the pass to those folders (the forwarder's catch-up window).
+        for seg in sorted(_arrow_files(events_dir, folders)):
             seen.add(seg)
             try:
                 st = seg.stat()
@@ -156,8 +159,20 @@ class WalScanner:
         return new_rows.sort_by([("writer_key", "ascending"), ("event_offset", "ascending")])
 
 
+def _arrow_files(root: Path, folders: Sequence[Path] | None) -> list[Path]:
+    """The ``*.arrow`` files one folder deep under ``root`` — all of them, or only
+    those in ``folders`` (a forwarder's window of date folders, looked up by name)."""
+    if folders is None:
+        return list(root.glob("*/*.arrow"))
+    return [seg for folder in folders for seg in folder.glob("*.arrow")]
+
+
 def read_segments(
-    events_dir: Path, *, cursor: dict[str, int] | None = None, scanner: WalScanner | None = None
+    events_dir: Path,
+    *,
+    cursor: dict[str, int] | None = None,
+    scanner: WalScanner | None = None,
+    folders: Sequence[Path] | None = None,
 ) -> pa.Table | None:
     """Read complete event batches from the WAL segments under ``events_dir``,
     keeping only rows past ``cursor`` (``{writer_key: last_event_offset}``).
@@ -172,7 +187,7 @@ def read_segments(
     A standing caller passes one long-lived :class:`WalScanner` as ``scanner`` so files
     already fully past the cursor are not re-read on every poll.
     """
-    return (scanner or WalScanner()).read(events_dir, cursor or {})
+    return (scanner or WalScanner()).read(events_dir, cursor or {}, folders)
 
 
 def select_due_writers(
@@ -353,8 +368,7 @@ def ingest_replicated(data_dir: Path, table: pa.Table) -> BatchDisposition:
 
 # Segment filename convention: ``{channel_id}_{session_short}[_NNN].arrow``
 # (see ``ChannelStore._ensure_writer`` / ``_ChannelWriter.path``). Mirrors the
-# identical pattern in ``ChannelStore.list_channel_refs`` and
-# ``ChannelIndex._scan_disk`` — channel_id may itself contain ``_``, so the
+# identical pattern in ``ChannelIndex._scan_disk`` — channel_id may itself contain ``_``, so the
 # greedy group only works because the filename is anchored on the trailing
 # 8-hex-char session_short (+ optional zero-padded rotation suffix).
 _SEGMENT_NAME_RE = re.compile(r"^(.+)_([0-9a-f]{8})(?:_(\d+))?$")
@@ -388,7 +402,7 @@ class ChannelSegment:
 
 
 def read_closed_channel_segments(
-    channels_dir: Path, sent: set[str] | frozenset[str]
+    channels_dir: Path, sent: set[str] | frozenset[str], folders: Sequence[Path] | None = None
 ) -> list[ChannelSegment]:
     """Read every CLOSED channel segment under ``channels_dir`` not already in
     ``sent`` (the caller's durable set of forwarded ``rel_path`` values).
@@ -409,7 +423,7 @@ def read_closed_channel_segments(
     are skipped (defensive — e.g. a stray non-segment ``.arrow`` file).
     """
     out: list[ChannelSegment] = []
-    for seg in sorted(channels_dir.glob("*/*.arrow"), key=_segment_order):
+    for seg in sorted(_arrow_files(channels_dir, folders), key=_segment_order):
         rel = seg.relative_to(channels_dir).as_posix()
         if rel in sent:
             continue
@@ -467,14 +481,20 @@ class ChannelScanner:
         self._clock = clock
         self._dirs: dict[Path, tuple[int, dict[str, list[ChannelFile]]]] = {}
 
-    def streams(self, channels_dir: Path) -> dict[str, list[ChannelFile]]:
-        """``{stream: [files in ascending numeric seq]}`` for every stream on disk."""
+    def streams(
+        self, channels_dir: Path, folders: Sequence[Path] | None = None
+    ) -> dict[str, list[ChannelFile]]:
+        """``{stream: [files in ascending numeric seq]}`` for every stream on disk, or
+        only those in ``folders`` (the forwarder's catch-up window of date folders)."""
         out: dict[str, list[ChannelFile]] = {}
         seen: set[Path] = set()
-        try:
-            day_dirs = sorted(d for d in channels_dir.iterdir() if d.is_dir())
-        except OSError:
-            day_dirs = []
+        if folders is not None:
+            day_dirs = sorted(folders)
+        else:
+            try:
+                day_dirs = sorted(d for d in channels_dir.iterdir() if d.is_dir())
+            except OSError:
+                day_dirs = []
         for day in day_dirs:
             seen.add(day)
             try:
@@ -552,7 +572,9 @@ class FileRecord:
     time the local files catalog records."""
 
 
-def read_new_file_records(files_dir: Path, sent: set[str] | frozenset[str]) -> list[FileRecord]:
+def read_new_file_records(
+    files_dir: Path, sent: set[str] | frozenset[str], folders: Sequence[Path] | None = None
+) -> list[FileRecord]:
     """Read every FileStore artifact under ``files_dir`` whose ``uri`` is not
     already in ``sent`` (the caller's durable set of forwarded URIs).
 
@@ -570,7 +592,13 @@ def read_new_file_records(files_dir: Path, sent: set[str] | frozenset[str]) -> l
     large files (see the forward extension's review notes).
     """
     out: list[FileRecord] = []
-    for sidecar in sorted(files_dir.glob(f"*/*/*{_FILE_SIDECAR_SUFFIX}")):
+    pattern = f"*/*{_FILE_SIDECAR_SUFFIX}"
+    sidecars = (
+        list(files_dir.glob(f"*/{pattern}"))
+        if folders is None
+        else [sc for folder in folders for sc in folder.glob(pattern)]
+    )
+    for sidecar in sorted(sidecars):
         blob = sidecar.with_name(sidecar.name[: -len(_FILE_SIDECAR_SUFFIX)])
         if not blob.exists():
             continue
@@ -626,7 +654,9 @@ class RunArtifact:
 
 
 def read_new_run_artifacts(
-    runs_dir: Path, sent: set[tuple[str, str]] | frozenset[tuple[str, str]]
+    runs_dir: Path,
+    sent: set[tuple[str, str]] | frozenset[tuple[str, str]],
+    folders: Sequence[Path] | None = None,
 ) -> list[RunArtifact]:
     """Read every finished run Parquet under ``runs_dir`` (the runs daemon's
     own ``<data_dir>/runs/runs/<date>/*.parquet`` layout — see
@@ -644,7 +674,12 @@ def read_new_run_artifacts(
     raised, the same tolerance every other reader here applies.
     """
     out: list[RunArtifact] = []
-    for pq_path in sorted(runs_dir.glob("*/*.parquet")):
+    paths = (
+        list(runs_dir.glob("*/*.parquet"))
+        if folders is None
+        else [pq for folder in folders for pq in folder.glob("*.parquet")]
+    )
+    for pq_path in sorted(paths):
         try:
             data = pq_path.read_bytes()
         except OSError:

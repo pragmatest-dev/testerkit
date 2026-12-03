@@ -127,9 +127,15 @@ def bump_after_scan(
 ) -> None:
     """Record a finished scan: the watermark moves to the newest scanned folder, never
     past today (a future-dated folder must not hide today's)."""
+    bump_scan_watermark(conn, watermark_after(folders, today=today))
+
+
+def watermark_after(folders: list[Path], *, today: date | None = None) -> str:
+    """The watermark a finished scan of ``folders`` earns: the newest date folder,
+    never past today (a future-dated folder must not hide today's)."""
     ceiling = (today or datetime.now(UTC).date()).isoformat()
     names = [p.name for p in folders if _DATE_FOLDER.match(p.name)]
-    bump_scan_watermark(conn, min(max(names), ceiling) if names else ceiling)
+    return min(max(names), ceiling) if names else ceiling
 
 
 def folders_to_scan(
