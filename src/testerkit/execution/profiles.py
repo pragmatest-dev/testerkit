@@ -17,6 +17,7 @@ its host's user-error type (e.g. ``ProfileError`` in
 
 from __future__ import annotations
 
+import getpass
 import os
 import warnings
 from collections.abc import Callable
@@ -127,6 +128,11 @@ def parse_flag_from_args(args, flag: str) -> str | None:
     return None
 
 
+# A ``required_inputs`` key named like a run column fills that column (Y180): the key is
+# the column name, the value the ``config.option`` attribute of the flag that also sets it.
+RUN_COLUMN_OPTIONS = {"operator_id": "operator", "uut_lot_number": "uut_lot_number"}
+
+
 def required_input_key_to_cli_flag(key: str) -> str:
     """Map a required-input key to its CLI flag form (``serial_number`` → ``--serial-number``)."""
     return f"--{key.replace('_', '-')}"
@@ -169,6 +175,9 @@ def resolve_required_inputs(
     for key, prompt_config in project.required_inputs.items():
         flag = required_input_key_to_cli_flag(key)
         cli_value = config.getoption(flag, default=None)
+        if not cli_value and key in RUN_COLUMN_OPTIONS:
+            # A key named like a run column is already answered by that column's flag.
+            cli_value = config.getoption(f"--{RUN_COLUMN_OPTIONS[key].replace('_', '-')}", None)
         if cli_value:
             resolved[key] = str(cli_value)
             continue
@@ -212,10 +221,31 @@ def install_session_inputs(
     phase: str = "production",
     asker: Callable[..., Any] = ask_prompt,
 ) -> dict[str, str]:
-    """Resolve ``required_inputs`` and stash them in the session ContextVar."""
+    """Resolve ``required_inputs``, stash them in the session ContextVar and fill the run
+    column a key is named after (Y180)."""
     inputs = resolve_required_inputs(project, config, phase=phase, asker=asker)
     set_session_inputs(inputs)
+    for key, option in RUN_COLUMN_OPTIONS.items():
+        if inputs.get(key) and not getattr(config.option, option, None):
+            setattr(config.option, option, inputs[key])
     return inputs
+
+
+def os_login_user() -> str | None:
+    """The OS login user, or ``None`` when it cannot be determined."""
+    try:
+        return getpass.getuser() or None
+    except Exception:  # noqa: BLE001 — getuser raises OSError/KeyError/ImportError by platform
+        return None
+
+
+def fill_operator(config) -> str | None:
+    """Settle the run's ``operator_id`` (Y181): ``--operator`` / launch field, else the
+    ``operator_id`` required input (already placed on ``--operator`` by
+    :func:`install_session_inputs`), else the OS login user. Returns what the run records."""
+    if not config.option.operator:
+        config.option.operator = os_login_user()
+    return config.option.operator
 
 
 def resolve_default_profile(

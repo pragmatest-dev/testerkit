@@ -103,6 +103,7 @@ from testerkit.execution.profile_steps import (
 )
 from testerkit.execution.profiles import (
     ProfileError,
+    fill_operator,
     install_active_profile,
     install_session_inputs,
     load_project_defaults,
@@ -743,6 +744,8 @@ def _resolve_identity(config: pytest.Config) -> None:
                 return ask_uncaptured(config, prompt, field=field)
 
             install_session_inputs(project, config, phase=phase, asker=asker)
+            if not is_worker_mode():  # a worker records what the orchestrator resolved
+                fill_operator(config)
             _resolve_fixture_serial(config, needed.get("fixture_serial_recorded"))
             _resolve_unit_serial(
                 config, needed.get("unit_serial_recorded"), reported, orchestrator=orchestrator
@@ -1939,6 +1942,7 @@ def pytest_addoption(parser):
         "--station-serial",
         "--fixture",
         "--fixture-serial",
+        "--uut-lot-number",
     }
     for key in sorted(project.required_inputs):
         flag = required_input_key_to_cli_flag(key)

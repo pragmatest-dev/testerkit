@@ -8,10 +8,15 @@ control disambiguation when profiles are declared.
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import pytest
 
+from testerkit.execution._state import set_session_inputs
 from testerkit.execution.profiles import (
     ProfileError,
+    fill_operator,
+    install_session_inputs,
     required_input_key_to_cli_flag,
     required_input_key_to_env_var,
     resolve_default_profile,
@@ -171,3 +176,107 @@ def test_profiles_declared_no_selection_no_default_returns_none() -> None:
         },
     )
     assert resolve_default_profile(None, False, project) is None
+
+
+# ---------------------------------------------------------------------------
+# Y180 / Y181 — a key named like a run column fills it; operator falls back to the OS user
+# ---------------------------------------------------------------------------
+
+
+class _OptionConfig(_StubConfig):
+    """A stub with the ``option`` namespace the run columns are filled on."""
+
+    def __init__(self, options: dict[str, str | None] | None = None) -> None:
+        super().__init__(options)
+        self.option = SimpleNamespace(operator=None, uut_lot_number=None)
+
+
+def _text(message: str) -> PromptConfig:
+    return PromptConfig(message=message, prompt_type="text")
+
+
+def test_a_required_operator_id_is_asked_and_fills_the_operator() -> None:
+    set_prompt_handler(lambda cfg: "badge-7")
+    try:
+        project = ProjectConfig(name="p", required_inputs={"operator_id": _text("Who?")})
+        config = _OptionConfig()
+        inputs = install_session_inputs(project, config, phase="production")
+        assert inputs == {"operator_id": "badge-7"}
+        assert config.option.operator == "badge-7"
+    finally:
+        set_prompt_handler(None)
+        set_session_inputs({})
+
+
+def test_a_required_lot_number_fills_the_run_lot() -> None:
+    set_prompt_handler(lambda cfg: "LOT-9")
+    try:
+        project = ProjectConfig(name="p", required_inputs={"uut_lot_number": _text("Lot?")})
+        config = _OptionConfig()
+        install_session_inputs(project, config, phase="production")
+        assert config.option.uut_lot_number == "LOT-9"
+    finally:
+        set_prompt_handler(None)
+        set_session_inputs({})
+
+
+def test_another_key_stays_in_the_session_inputs_only() -> None:
+    set_prompt_handler(lambda cfg: "W1")
+    try:
+        project = ProjectConfig(name="p", required_inputs={"wafer_id": _text("Wafer?")})
+        config = _OptionConfig()
+        install_session_inputs(project, config, phase="production")
+        assert (config.option.operator, config.option.uut_lot_number) == (None, None)
+    finally:
+        set_prompt_handler(None)
+        set_session_inputs({})
+
+
+def test_the_operator_flag_wins_and_the_input_is_not_asked() -> None:
+    def refuse(cfg: object) -> str:
+        raise AssertionError("must not ask")
+
+    set_prompt_handler(refuse)
+    try:
+        project = ProjectConfig(name="p", required_inputs={"operator_id": _text("Who?")})
+        config = _OptionConfig({"--operator": "flagged"})
+        config.option.operator = "flagged"
+        assert install_session_inputs(project, config, phase="production") == {
+            "operator_id": "flagged"
+        }
+        assert config.option.operator == "flagged"
+    finally:
+        set_prompt_handler(None)
+        set_session_inputs({})
+
+
+def test_the_lot_flag_wins_and_the_input_is_not_asked() -> None:
+    project = ProjectConfig(name="p", required_inputs={"uut_lot_number": _text("Lot?")})
+    config = _OptionConfig({"--uut-lot-number": "L1"})
+    assert resolve_required_inputs(project, config) == {"uut_lot_number": "L1"}
+
+
+def test_the_operator_falls_back_to_the_os_login_user(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("testerkit.execution.profiles.getpass.getuser", lambda: "ryan")
+    config = _OptionConfig()
+    assert fill_operator(config) == "ryan"
+    assert config.option.operator == "ryan"
+
+
+def test_an_operator_already_set_is_kept(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("testerkit.execution.profiles.getpass.getuser", lambda: "ryan")
+    config = _OptionConfig()
+    config.option.operator = "badge-7"
+    assert fill_operator(config) == "badge-7"
+
+
+def test_a_login_lookup_that_raises_leaves_the_operator_empty(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def broken() -> str:
+        raise OSError("no login")
+
+    monkeypatch.setattr("testerkit.execution.profiles.getpass.getuser", broken)
+    config = _OptionConfig()
+    assert fill_operator(config) is None
+    assert config.option.operator is None

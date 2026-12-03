@@ -455,8 +455,9 @@ def _build_child_cmd(config) -> list[str]:
 
 def _resolved_flags(config, args: list[str]) -> list[str]:
     """Flags for what the parent resolved by asking (a worker never asks): the fixture
-    serial, the part number and revision, and every required input. A flag already in
-    *args* is not repeated."""
+    serial, the part number and revision, the operator (so every worker records the value
+    the orchestrator settled, never its own lookup) and every required input. A flag
+    already in *args* is not repeated."""
     from testerkit.execution._state import get_session_inputs
     from testerkit.execution.profiles import required_input_key_to_cli_flag
 
@@ -464,6 +465,7 @@ def _resolved_flags(config, args: list[str]) -> list[str]:
         "--fixture-serial": config.getoption("--fixture-serial"),
         "--uut-part-number": config.getoption("--uut-part-number"),
         "--uut-revision": config.getoption("--uut-revision"),
+        "--operator": config.getoption("--operator"),
         **{required_input_key_to_cli_flag(k): v for k, v in get_session_inputs().items()},
     }
     return [

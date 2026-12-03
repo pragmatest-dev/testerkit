@@ -487,3 +487,56 @@ class TestFlagsPassedToWorkers:
     def test_a_flag_already_on_the_command_line_is_not_repeated(self) -> None:
         config = self._Config(fixture_serial="F1")
         assert _resolved_flags(config, ["--fixture-serial=F1"]) == []
+
+    def test_the_operator_the_orchestrator_settled_travels_to_every_worker(self) -> None:
+        config = self._Config(operator="ryan")
+        assert _resolved_flags(config, ["tests/"]) == ["--operator=ryan"]
+
+
+def _operator_of(pytester: pytest.Pytester, *args: str, yaml: str = "name: demo\n") -> str | None:
+    _project(pytester, conftest=_PROMPT_CONFTEST, yaml=yaml)
+    serial = f"SN-{uuid.uuid4().hex[:12]}"
+    result = pytester.runpytest_subprocess(f"--uut-serial={serial}", *args)
+    result.assert_outcomes(passed=1)
+    return read_back(serial, want=1)[0].operator_id
+
+
+_OPERATOR_INPUT = "name: demo\nrequired_inputs:\n  operator_id:\n    message: Who?\n"
+_OPERATOR_INPUT += "    prompt_type: text\n"
+
+
+def test_the_operator_defaults_to_the_os_login_user(pytester: pytest.Pytester) -> None:
+    import getpass
+
+    assert _operator_of(pytester) == getpass.getuser()
+
+
+def test_the_operator_flag_beats_the_login_user(pytester: pytest.Pytester) -> None:
+    assert _operator_of(pytester, "--operator=badge-1") == "badge-1"
+
+
+def test_a_required_operator_id_is_recorded_as_the_operator(
+    pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("TESTERKIT_OPERATOR_ID", "badge-2")
+    assert _operator_of(pytester, yaml=_OPERATOR_INPUT) == "badge-2"
+
+
+def test_the_operator_flag_beats_a_required_operator_id(
+    pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("TESTERKIT_OPERATOR_ID", "badge-2")
+    assert _operator_of(pytester, "--operator=badge-3", yaml=_OPERATOR_INPUT) == "badge-3"
+
+
+def test_a_required_lot_number_is_recorded_on_the_run(pytester: pytest.Pytester) -> None:
+    _project(
+        pytester,
+        conftest=_PROMPT_CONFTEST,
+        yaml="name: demo\nrequired_inputs:\n  uut_lot_number:\n    message: Lot?\n"
+        "    prompt_type: text\n",
+    )
+    serial = f"SN-{uuid.uuid4().hex[:12]}"
+    result = pytester.runpytest_subprocess(f"--uut-serial={serial}", "--uut-lot-number=LOT-5")
+    result.assert_outcomes(passed=1)
+    assert read_back(serial, want=1)[0].uut_lot_number == "LOT-5"
