@@ -71,6 +71,7 @@ from testerkit.execution._state import (
     set_test_node_configs,
 )
 from testerkit.execution.audit import audit_traceability
+from testerkit.execution.phase_policy import banner_lines
 from testerkit.execution.profile_steps import (
     ambiguous_keys,
     apply_profile_interface,
@@ -526,6 +527,7 @@ def pytest_report_header(config):
         demotion = phase_demotion_line(config)
         if demotion:
             lines.append(demotion)
+        lines.extend(banner_lines(current_test_phase(config), load_project_defaults()))
         if select_sequence(config) is None:
             lines.append(no_sequence_tip(config))
 

@@ -278,6 +278,7 @@ def read_yaml_line(path: Path, key_path: list[str | int]) -> int | None:
         node = loader.get_single_node()
     finally:
         loader.dispose()
+    line: int | None = None
     for step in key_path:
         if node is None:
             return None
@@ -286,12 +287,16 @@ def read_yaml_line(path: Path, key_path: list[str | int]) -> int | None:
             for key_node, value_node in node.value:
                 if key_node.value == step:
                     found = value_node
+                    line = key_node.start_mark.line + 1
             node = found
         elif isinstance(node, yaml.SequenceNode) and isinstance(step, int):
             node = node.value[step] if 0 <= step < len(node.value) else None
+            line = None if node is None else node.start_mark.line + 1
         else:
             return None
-    return None if node is None else node.start_mark.line + 1
+    if node is None:
+        return None
+    return line if key_path else node.start_mark.line + 1
 
 
 _KIND_FOLDERS: dict[str, str] = {

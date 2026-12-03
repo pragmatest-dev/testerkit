@@ -5,11 +5,11 @@ Schema for ``testerkit.yaml`` project config files — flat, all fields at root.
 
 from __future__ import annotations
 
-from typing import Any, Literal
+from typing import Any, Literal, get_args
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from testerkit.config_errors import ConfigError
+from testerkit.config_errors import ConfigError, did_you_mean
 from testerkit.models.data_options import ChannelOptions, FileOptions, SessionOptions, StreamTuning
 from testerkit.models.names_and_units import (
     ConditionName,
@@ -178,6 +178,59 @@ class MultiSiteConfig(BaseModel):
     child_grace_seconds: float = 5.0
 
 
+Requirement = Literal[
+    "unit_serial_recorded",
+    "fixture_serial_recorded",
+    "instruments_in_calibration",
+    "measurements_linked_to_spec",
+    "verify_limit_configured",
+]
+
+_RETIRED_PHASE_KEYS = ("calibration", "limits", "traceability", "guardband_pct", "tur_min")
+
+
+class PhasePolicy(BaseModel):
+    """What a run of one phase requires: ``phases.<phase>.require`` in ``testerkit.yaml``.
+
+    A written list replaces the built-in list for that phase.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    require: list[Requirement] = Field(default_factory=list)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _check_raw(cls, data: Any) -> Any:
+        if not isinstance(data, dict):
+            return data
+        for key in _RETIRED_PHASE_KEYS:
+            if key in data:
+                raise ConfigError(
+                    field=key,
+                    problem=f"`{key}:` is no longer a phase key",
+                    fix="list what the phase requires: `require: [<requirement>, ...]`",
+                )
+        return data
+
+    @field_validator("require", mode="before")
+    @classmethod
+    def _check_names(cls, names: Any) -> Any:
+        if not isinstance(names, list):
+            return names
+        known = get_args(Requirement)
+        for index, name in enumerate(names):
+            if name not in known:
+                hint = did_you_mean(str(name), known)
+                raise ConfigError(
+                    field=f"require[{index}]",
+                    problem=f"unknown requirement {name!r}",
+                    fix=(f"did you mean {hint!r}? " if hint else "")
+                    + f"choose from: {', '.join(known)}",
+                )
+        return names
+
+
 class ServerConfig(BaseModel):
     """TesterKit cloud server connection settings — ``server:`` in ``testerkit.yaml``.
 
@@ -227,6 +280,9 @@ class ProjectConfig(BaseModel):
     # and units added to the shipped list; a clash with a shipped unit is a load error.
     dimensions: dict[str, ConditionName] = Field(default_factory=dict)
     units: dict[str, Unit] = Field(default_factory=dict)
+    # What each phase requires, once for the whole repo; a phase with no entry uses the
+    # built-in list (``execution/phase_policy.py``).
+    phases: dict[str, PhasePolicy] = Field(default_factory=dict)
 
     @model_validator(mode="before")
     @classmethod

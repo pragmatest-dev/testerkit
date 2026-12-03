@@ -301,6 +301,14 @@ Multi-site orchestration knobs.
 |---|---|---|
 | `child_grace_seconds` | `float` | `5.0` |
 
+#### `PhasePolicy` {#model-phasepolicy}
+
+What a run of one phase requires: ``phases.<phase>.require`` in ``testerkit.yaml``.
+
+| Field | Type | Default |
+|---|---|---|
+| `require` | `list[Literal['unit_serial_recorded', 'fixture_serial_recorded', 'instruments_in_calibration', 'measurements_linked_to_spec', 'verify_limit_configured']]` | `[]` |
+
 #### `ServerConfig` {#model-serverconfig}
 
 TesterKit cloud server connection settings — ``server:`` in ``testerkit.yaml``.
@@ -332,6 +340,7 @@ Schema for testerkit.yaml project config files — all fields at root.
 | `multi_site` | `MultiSiteConfig` | *via* `MultiSiteConfig()` |
 | `dimensions` | `dict[str, ConditionName]` | `{}` |
 | `units` | `dict[str, Unit]` | `{}` |
+| `phases` | `dict[str, PhasePolicy]` | `{}` |
 
 ### Station — `testerkit.models.station`
 
