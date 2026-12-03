@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import os
-import warnings
 from collections.abc import Callable, Generator, Iterator
 from typing import Any
 from uuid import UUID, uuid4
@@ -75,6 +74,9 @@ from testerkit.pytest_plugin.autouse import (
 )
 from testerkit.pytest_plugin.helpers import (
     STEP_PARAMS,
+    UNIT_DRIVER_KEY,
+    UNIT_IDENTITY_KEY,
+    UnitIdentity,
     current_test_phase,
     item_vector_params,
     markers_by_precedence,
@@ -185,7 +187,10 @@ def _build_run_metadata(request: pytest.FixtureRequest) -> dict[str, Any]:
     if part is not None and station_config is not None:
         enforce_band_gaps(band_gap_problems(part, station_config), test_phase)
 
+    identity = request.config.stash.get(UNIT_IDENTITY_KEY, UnitIdentity())
     return build_run_metadata(
+        uut_reported=identity.reported,
+        uut_serial_entered=identity.serial_entered,
         uut_serial=request.config.getoption("--uut-serial"),
         uut_part_number=request.config.getoption("--uut-part-number"),
         uut_revision=request.config.getoption("--uut-revision"),
@@ -623,16 +628,12 @@ def instrument(instruments, instrument_records) -> InstrumentAccessor:
 
 
 @pytest.fixture(scope="session")
-def uut(
-    part,
-    fixture_config,
-    mock_instruments,
-) -> Generator[Any, None, None]:
-    """Instantiate and yield the UUT communication driver.
+def uut(request) -> Any:
+    """The UUT communication driver the part names, already connected.
 
-    Resolves the driver class from ``PartDefinition.driver`` (the ``part`` fixture)
-    and connects using ``FixtureDefinition.uut_resource_name``.Follows the same pattern
-    as instrument fixtures — session-scoped, auto-disconnected at teardown.
+    The session connects the driver at start (before identity is decided, so what the unit
+    reports is known) and disconnects it at the end; this fixture yields that same
+    instance. Under mock instruments it is a mock.
 
     Usage in tests:
         def test_firmware_version(uut):
@@ -641,51 +642,7 @@ def uut(
     Returns:
         Connected UUT driver instance, or None if part has no driver.
     """
-    if not part or not part.driver:
-        yield None
-        return
-
-    from testerkit.parts.loader import load_part_driver
-
-    driver_class = load_part_driver(part)
-    if driver_class is None:
-        warnings.warn(
-            f"UUT driver {part.driver!r} could not be imported",
-            UserWarning,
-            stacklevel=2,
-        )
-        yield None
-        return
-
-    # Resolve connection resource from fixture config
-    uut_resource_name = fixture_config.uut_resource_name if fixture_config else None
-
-    if mock_instruments:
-        from testerkit.instruments.mocks import Mock
-
-        inst: Any = Mock(driver_class)
-        yield inst
-        return
-
-    if uut_resource_name:
-        inst = driver_class(uut_resource_name)
-    else:
-        inst = driver_class()
-
-    connect_fn = getattr(inst, "connect", None)
-    if callable(connect_fn):
-        connect_fn()
-
-    yield inst
-
-    # Teardown: disconnect
-    try:
-        if hasattr(inst, "disconnect"):
-            inst.disconnect()
-        elif hasattr(inst, "close"):
-            inst.close()
-    except (OSError, RuntimeError) as exc:
-        warnings.warn(f"Failed to cleanup UUT driver: {exc}", stacklevel=2)
+    return request.config.stash.get(UNIT_DRIVER_KEY, None)
 
 
 @pytest.fixture(scope="session")

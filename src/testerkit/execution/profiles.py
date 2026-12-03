@@ -18,15 +18,18 @@ its host's user-error type (e.g. ``ProfileError`` in
 from __future__ import annotations
 
 import os
+import warnings
+from collections.abc import Callable
 from typing import Any
 
-from testerkit.config_errors import ConfigError
+from testerkit.config_errors import ConfigError, ConfigWarning
 from testerkit.execution._state import (
     set_active_profile,
     set_active_profile_name,
     set_session_inputs,
 )
 from testerkit.models.project import ProfileConfig, ProjectConfig
+from testerkit.models.test_config import PromptConfig
 from testerkit.prompts import ask as ask_prompt
 from testerkit.store import load_project_config
 
@@ -141,6 +144,9 @@ def required_input_key_to_env_var(key: str) -> str:
 def resolve_required_inputs(
     project: ProjectConfig,
     config,
+    *,
+    phase: str = "production",
+    asker: Callable[[PromptConfig], Any] = ask_prompt,
 ) -> dict[str, str]:
     """Resolve every declared ``required_inputs`` value at session start.
 
@@ -148,12 +154,13 @@ def resolve_required_inputs(
 
     1. CLI flag ``--<key>`` (already registered by ``pytest_addoption``).
     2. Env var ``TESTERKIT_<KEY>``.
-    3. Operator prompt via :func:`testerkit.prompts.ask`, using the
+    3. Operator prompt via *asker* (default :func:`testerkit.prompts.ask`), using the
        declared :class:`PromptConfig` (handler / auto-confirm / tty
        fall-through, then ``PromptUnavailableError``).
 
-    Raises :class:`ProfileError` if a value cannot be resolved —
-    fail-fast so a long sequence never runs with a missing serial.
+    ``development`` never prompts: a value it is not given is warned about and recorded
+    as absent. Any other phase raises :class:`ProfileError` if a value cannot be
+    resolved — fail-fast so a long sequence never runs with a missing input.
     """
     if not project.required_inputs:
         return {}
@@ -172,8 +179,17 @@ def resolve_required_inputs(
             resolved[key] = env_value
             continue
 
+        if phase == "development":
+            warnings.warn(
+                f"required input {key!r} was not given ({flag} or {env_var}); development "
+                "does not prompt, so it is recorded empty",
+                ConfigWarning,
+                stacklevel=2,
+            )
+            continue
+
         try:
-            value = ask_prompt(prompt_config)
+            value = asker(prompt_config)
         except Exception as exc:
             raise ProfileError(
                 f"Required input {key!r} not supplied: pass {flag}=<value>, "
@@ -189,9 +205,15 @@ def resolve_required_inputs(
     return resolved
 
 
-def install_session_inputs(project: ProjectConfig, config) -> dict[str, str]:
+def install_session_inputs(
+    project: ProjectConfig,
+    config,
+    *,
+    phase: str = "production",
+    asker: Callable[[PromptConfig], Any] = ask_prompt,
+) -> dict[str, str]:
     """Resolve ``required_inputs`` and stash them in the session ContextVar."""
-    inputs = resolve_required_inputs(project, config)
+    inputs = resolve_required_inputs(project, config, phase=phase, asker=asker)
     set_session_inputs(inputs)
     return inputs
 

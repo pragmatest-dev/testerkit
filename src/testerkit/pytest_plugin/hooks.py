@@ -72,7 +72,23 @@ from testerkit.execution._state import (
     set_test_node_configs,
 )
 from testerkit.execution.audit import audit_traceability
-from testerkit.execution.phase_policy import banner_lines, project_file, requirement_in_force
+from testerkit.execution.identity import (
+    DEFAULT_SERIAL,
+    ReportedIdentity,
+    check_reported_part,
+    connect_unit_driver,
+    disconnect_unit_driver,
+    read_reported_identity,
+    resolve_fixture_serial,
+    resolve_serial,
+)
+from testerkit.execution.phase_policy import (
+    RequirementInForce,
+    banner_lines,
+    project_file,
+    requirement_in_force,
+    requirements_for,
+)
 from testerkit.execution.profile_steps import (
     ambiguous_keys,
     apply_profile_interface,
@@ -114,7 +130,7 @@ from testerkit.execution.sequence import (
     unmet_requirement,
     unused_params,
 )
-from testerkit.execution.site_runner import is_worker_mode
+from testerkit.execution.site_runner import is_orchestrator_mode, is_worker_mode
 from testerkit.execution.vectors import Vector
 from testerkit.execution.verify import exception_message
 from testerkit.instruments.loader import check_identical_definitions_are_pinned
@@ -142,7 +158,12 @@ from testerkit.pytest_plugin.helpers import (
     STEP_OUTER,
     STEP_PARAMS,
     STEP_VECTOR,
+    UNIT_DRIVER_KEY,
+    UNIT_IDENTITY_KEY,
     AnswerRef,
+    UnitIdentity,
+    ask_identity,
+    ask_uncaptured,
     check_fixture_owned_roles,
     clear_answers,
     command_line_test_paths,
@@ -150,6 +171,7 @@ from testerkit.pytest_plugin.helpers import (
     current_test_phase,
     decide_implicit_fixture,
     find_fixture_file,
+    identity_prompts_allowed,
     item_vector_params,
     join_marker_names,
     load_chosen_fixture,
@@ -159,7 +181,6 @@ from testerkit.pytest_plugin.helpers import (
     no_sequence_tip,
     node_cls_func,
     phase_demotion_line,
-    prompt_for_serial,
     requested_test_phase,
     resolve_answers,
     resolve_station_id,
@@ -358,6 +379,13 @@ def pytest_configure(config):
     config.stash[_PROJECT_ROOT_TOKEN] = set_project_root(
         find_project_root(config.rootpath) or find_project_root(Path(config.invocation_params.dir))
     )
+    # A run launched by ``testerkit serve`` asks through the operator UI. The handler is in
+    # place from here on, so every identity prompt (part, serials, required inputs) uses it.
+    server_url = os.environ.get("TESTERKIT_API_URL")
+    if server_url:
+        from testerkit.api.dialogs import register_as_prompt_handler
+
+        register_as_prompt_handler(server_url=server_url)
     if config.getoption("--part"):
         raise pytest.UsageError(
             "--part was removed; use --uut-part-number <number> (and --uut-revision <rev>)"
@@ -420,7 +448,6 @@ def pytest_configure(config):
         install_active_profile(config)
         config.stash[_PROJECT_KEY] = load_project_defaults()
         config.stash[_PROJECT_FILE_KEY] = project_file()
-        install_session_inputs(load_project_defaults(), config)
         _install_profile_checks(config)
 
     # Auto-register instrument role fixtures from station config
@@ -646,39 +673,170 @@ def pytest_sessionstart(session):
     _install_termination_handler()
     clear_answers()
 
-    # If we're a test subprocess launched by ``testerkit serve``, bridge
-    # ``testerkit.prompts.ask`` to the dialog UI over HTTP. Otherwise the
-    # TTY / auto-confirm chain still applies.
-    server_url = os.environ.get("TESTERKIT_API_URL")
-    if server_url:
-        from testerkit.api.dialogs import register_as_prompt_handler
-
-        register_as_prompt_handler(server_url=server_url)
-
     config = session.config
     with _config_errors_as_usage():
         _resolve_and_install_site(config)
         _check_station_wiring(config)
+    _resolve_identity(config)
 
     # Open the correlation-root session here (not in the run fixture). Collect-only
     # runs produce no data, so they open no session.
     if not config.getoption("--collect-only", default=False):
         _open_session_for_pytest(session)
 
-    uut_serial = config.getoption("--uut-serial")
-    uut_serials = config.getoption("--uut-serials")
 
-    if uut_serials:
+def _resolve_identity(config: pytest.Config) -> None:
+    """Resolve every identity value once, before the run opens (Y32, Y61, Y177).
+
+    Order: the unit's own driver is created and connected first (when the part names one)
+    so what it reports is known before anything is asked; then ``required_inputs``, the
+    fixture serial and last the unit serial. Each value is flag, then environment, then
+    what the unit reported, then a prompt the phase's requirements call for.
+    """
+    if config.getoption("--collect-only", default=False):
+        return
+    project = config.stash[_PROJECT_KEY]
+    phase = current_test_phase(config)
+    needed = {r.name: r for r in requirements_for(phase, project, config.stash[_PROJECT_FILE_KEY])}
+    orchestrator = is_orchestrator_mode(config)
+    try:
+        with _config_errors_as_usage():
+            reported = ReportedIdentity()
+            if not orchestrator:
+                reported = _connect_unit(config)
+            install_session_inputs(
+                project, config, phase=phase, asker=lambda prompt: ask_uncaptured(config, prompt)
+            )
+            _resolve_fixture_serial(config, needed.get("fixture_serial_recorded"))
+            _resolve_unit_serial(
+                config, needed.get("unit_serial_recorded"), reported, orchestrator=orchestrator
+            )
+    except BaseException:
+        _disconnect_unit(config)
+        raise
+
+
+def _connect_unit(config: pytest.Config) -> ReportedIdentity:
+    """Connect the part's driver (kept on ``config.stash`` for the ``uut`` fixture) and read
+    what it reports; stop the run when that contradicts the part."""
+    choice = select_part(config)
+    if choice is None:
+        return ReportedIdentity()
+    part = load_part(choice[0])
+    if not part.driver:
+        return ReportedIdentity()
+    fixture = load_chosen_fixture(config)
+    try:
+        driver = connect_unit_driver(
+            part, fixture.uut_resource_name if fixture else None, mocked=mocks_active(config)
+        )
+    except Exception as exc:
+        raise ConfigError(
+            file=choice[0],
+            field="driver",
+            problem=f"the unit's driver {part.driver!r} could not connect: {exc}",
+            fix="check the fixture's uut_resource_name and the cabling, or run with "
+            "--mock-instruments",
+        ) from exc
+    if driver is None:
+        return ReportedIdentity()
+    config.stash[UNIT_DRIVER_KEY] = driver
+    reported = read_reported_identity(driver)
+    check_reported_part(
+        reported,
+        given_part_number=config.getoption("--uut-part-number"),
+        part_number=part.part_number,
+        part_revision=part.revision,
+        driver=part.driver,
+    )
+    if reported.part_number or reported.serial_number:
+        config.stash[UNIT_IDENTITY_KEY] = UnitIdentity(reported=True)
+    return reported
+
+
+def _disconnect_unit(config: pytest.Config) -> None:
+    """Disconnect the unit's driver, once."""
+    driver = config.stash.get(UNIT_DRIVER_KEY, None)
+    if driver is not None:
+        del config.stash[UNIT_DRIVER_KEY]
+        disconnect_unit_driver(driver)
+
+
+def _resolve_fixture_serial(config: pytest.Config, required: RequirementInForce | None) -> None:
+    """Ask for the fixture serial when a ``serialized: true`` fixture's phase requires it."""
+    given = config.getoption("--fixture-serial") or os.environ.get("TESTERKIT_FIXTURE_SERIAL")
+    fixture = load_chosen_fixture(config)
+
+    def prompt() -> str | None:
+        if not identity_prompts_allowed(config):
+            return None
+        return ask_identity(config, "Fixture serial number")
+
+    serial = resolve_fixture_serial(
+        given=given,
+        required=required,
+        serialized=bool(fixture and fixture.serialized),
+        prompt=prompt,
+    )
+    if serial and serial != config.getoption("--fixture-serial"):
+        config.option.fixture_serial = serial
+
+
+def _resolve_unit_serial(
+    config: pytest.Config,
+    required: RequirementInForce | None,
+    reported: ReportedIdentity,
+    *,
+    orchestrator: bool,
+) -> None:
+    """Decide the unit serial (one per site for a multi-site orchestrator) and record where
+    it came from."""
+    if config.getoption("--uut-serials"):
+        return
+    flag = config.getoption("--uut-serial")
+    given = None if flag in (None, DEFAULT_SERIAL) else flag
+    given = given or os.environ.get("TESTERKIT_UUT_SERIAL")
+
+    if orchestrator:
+        if given or required is None:
+            return
+        sites = _resolved_fixture_sites(config)
+        serials: list[str] = []
+        for site in sites:
+            label = site.site_name or str(site.site_index)
+            choice = resolve_serial(
+                given=None,
+                reported=None,
+                required=required,
+                prompt=lambda label=label: (
+                    ask_identity(config, f"Serial number of the unit at site {label}")
+                    if identity_prompts_allowed(config)
+                    else None
+                ),
+                flag="--uut-serials",
+            )
+            serials.append(f"{site.site_index}={choice.serial}")
+        if serials:
+            config.option.uut_serials = ",".join(serials)
         return
 
-    test_phase = current_test_phase(config)
-
-    if test_phase == "development":
-        return
-
-    if uut_serial == "UUT001":
-        serial = prompt_for_serial(test_phase)
-        config.option.uut_serial = serial
+    choice = resolve_serial(
+        given=given,
+        reported=reported.serial_number,
+        required=required,
+        prompt=lambda: (
+            ask_identity(config, "Serial number of the unit under test")
+            if identity_prompts_allowed(config)
+            else None
+        ),
+    )
+    if choice.serial:
+        config.option.uut_serial = choice.serial
+        if choice.source == "entered":
+            identity = config.stash.get(UNIT_IDENTITY_KEY, UnitIdentity())
+            config.stash[UNIT_IDENTITY_KEY] = identity.model_copy(update={"serial_entered": True})
+        elif choice.source == "reported":
+            config.stash[UNIT_IDENTITY_KEY] = UnitIdentity(reported=True)
 
 
 def _check_station_wiring(config) -> None:
@@ -1502,6 +1660,9 @@ def pytest_sessionfinish(session, exitstatus):  # noqa: ARG001
         # then finalize the run (RunEnded) before the stores close below.
         _close_open_class_container(run)
         run.finalize()
+
+    # The unit's driver was connected at session start; it goes away with the session.
+    _disconnect_unit(session.config)
 
     # Close the producer session: channel store flushes first (subscribers see
     # the final frames), then SessionEnded (orchestrator-only) + store teardown.
