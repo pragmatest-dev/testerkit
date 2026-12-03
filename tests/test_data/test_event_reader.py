@@ -10,7 +10,7 @@ import pyarrow as pa
 import pyarrow.ipc as ipc
 import pytest
 
-from testerkit.data._event_reader import EventReader, find_session_log
+from testerkit.data._event_reader import EventReader
 from testerkit.data.event_log import _IPC_SCHEMA
 from testerkit.data.events import TYPED_PAYLOAD_COLUMNS
 
@@ -71,28 +71,3 @@ class TestEventReader:
     def test_missing_file(self, tmp_path: Path):
         reader = EventReader(tmp_path / "nonexistent.arrow")
         assert reader.read_new() == []
-
-
-class TestFindSessionLog:
-    def test_finds_most_recent(self, tmp_path: Path):
-        import os
-        import time
-
-        events_dir = tmp_path / "events"
-        path1 = events_dir / "2026-03-05" / "old.arrow"
-        path2 = events_dir / "2026-03-06" / "new.arrow"
-        _write_events(path1, [{"event_type": "a"}])
-        # Ensure path1 has an older mtime
-        past = time.time() - 10
-        os.utime(path1, (past, past))
-        _write_events(path2, [{"event_type": "b"}])
-        result = find_session_log(events_dir)
-        assert result == path2
-
-    def test_returns_none_for_missing_dir(self, tmp_path: Path):
-        assert find_session_log(tmp_path / "nope") is None
-
-    def test_returns_none_for_empty_dir(self, tmp_path: Path):
-        events_dir = tmp_path / "events"
-        events_dir.mkdir()
-        assert find_session_log(events_dir) is None

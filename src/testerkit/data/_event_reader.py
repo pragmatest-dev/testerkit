@@ -64,38 +64,3 @@ class EventReader:
         """Read all events from the beginning."""
         self._batch_offset = 0
         return self.read_new()
-
-
-def find_unclosed_sessions(events_dir: Path) -> list[dict]:
-    """Find sessions that have SessionStarted but no SessionEnded.
-
-    Returns a list of dicts with session metadata (session_id, station_definition, etc.).
-    Useful for diagnostics — shows sessions interrupted by crashes.
-    """
-    if not events_dir.exists():
-        return []
-
-    unclosed: list[dict] = []
-    for arrow_path in events_dir.glob("*/*.arrow"):
-        reader = EventReader(arrow_path)
-        events = reader.read_all()
-        started = [e for e in events if e.get("event_type") == "session.started"]
-        ended = {e.get("session_id") for e in events if e.get("event_type") == "session.ended"}
-        for s in started:
-            if s.get("session_id") not in ended:
-                unclosed.append(s)
-    return unclosed
-
-
-def find_session_log(events_dir: Path) -> Path | None:
-    """Find the most recent Arrow IPC file in the events directory.
-
-    Scans date-partitioned directories (events/{date}/{session}.arrow)
-    and returns the newest file by modification time.
-    """
-    if not events_dir.exists():
-        return None
-    arrow_files = list(events_dir.glob("*/*.arrow"))
-    if not arrow_files:
-        return None
-    return max(arrow_files, key=lambda p: p.stat().st_mtime)

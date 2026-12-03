@@ -478,3 +478,114 @@ def test_clients_never_read_whole_event_tables():
                     offenders.append(f"{path.relative_to(_REPO_ROOT)}:{node.lineno}  {name}()")
     if offenders:
         pytest.fail("Unbounded event reads:\n  " + "\n  ".join(offenders))
+
+
+# Modules that may list or read data files, and why.  Everything else asks the
+# stores' daemons: the derived indexes are the only thing built from the files.
+_FILE_ACCESS_ALLOWED: dict[str, str] = {
+    # Index builders: they read the files and nothing else does.
+    "data/_duckdb_daemon.py": "events index builder",
+    "data/_runs_duckdb_daemon.py": "runs index builder",
+    "data/channels/index.py": "channels index builder",
+    "data/files/catalog.py": "files catalog builder",
+    "data/_index_epoch.py": "scan-watermark folder lookup for the builders",
+    "data/_ipc_writer.py": "reads one WAL segment by path",
+    # One known file, named by the caller or the index; never a listing.
+    "data/backends/parquet.py": "reads one run file by path",
+    "data/run_store.py": "reads one run file by path from the index",
+    "data/read_models.py": "reads one run file by path",
+    "data/event_log.py": "reads back this writer's own segment by path",
+    "data/channels/store.py": "reads back this process's own closed segments by path",
+    "data/_event_reader.py": "tails one session's event file by path",
+    "data/schema_migrate.py": "reads one file by path",
+    "sbom.py": "reads one run file by path",
+    # Forwarder: reads the window of recent date folders (looked up by name from a
+    # per-store watermark); the first pass, with no watermark, reconciles once.
+    "replication.py": "forwarder readers over the date-folder window",
+    # Explicit operator commands: run when asked, never on a query or ingest path.
+    "cli/data_cmd.py": "operator commands (promote, migrate, status, rebuild)",
+    "data/retention.py": "operator-run retention (off by default)",
+    "benchmark/runner.py": "benchmark storage footprint",
+    # Not data folders: configuration, documentation, skills, dashboards, locks.
+    "store.py": "YAML configuration folders",
+    "init.py": "project scaffolding",
+    "cli/validate.py": "YAML sequences",
+    "cli/station.py": "YAML stations",
+    "cli/docs_cmd.py": "shipped docs",
+    "cli/setup_cmd.py": "shipped skills",
+    "cli/runs.py": "an export output folder the command just wrote",
+    "execution/sequence.py": "YAML sequences",
+    "grafana/cli.py": "shipped dashboard JSON",
+    "instruments/locks.py": "instrument lock files",
+    "mcp/tools.py": "project file browsing",
+    "ui/pages/docs/page.py": "shipped docs",
+    "ui/shared/services.py": "test source files",
+}
+
+_LISTING_CALLS = {"glob", "rglob", "iterdir", "listdir", "scandir"}
+_PARQUET_READS = {"read_table", "ParquetFile", "read_metadata", "read_schema"}
+_IPC_READS = {"open_stream", "open_file"}
+
+
+def _file_access_calls(tree) -> list[tuple[int, str]]:
+    """``(line, call)`` for every call that lists a folder or reads a data file."""
+    import ast
+
+    found: list[tuple[int, str]] = []
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        func = node.func
+        name = func.attr if isinstance(func, ast.Attribute) else getattr(func, "id", None)
+        owner = (
+            func.value.id
+            if isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name)
+            else None
+        )
+        if name in _LISTING_CALLS or name in {"read_parquet", "read_ipc_batches"}:
+            found.append((node.lineno, name))
+        elif name == "walk" and owner == "os":
+            found.append((node.lineno, "os.walk"))
+        elif name in _PARQUET_READS and owner == "pq":
+            found.append((node.lineno, f"pq.{name}"))
+        elif name in _IPC_READS and owner == "ipc":
+            found.append((node.lineno, f"ipc.{name}"))
+    return found
+
+
+def test_only_index_builders_list_or_read_data_files():
+    """No module outside the allow-list globs a data folder or reads a data file.
+
+    Files are the source of truth and the derived indexes are built from them;
+    every other reader asks a daemon, so the cost of an operation does not grow
+    with the history.  A module that needs to list or read files joins
+    ``_FILE_ACCESS_ALLOWED`` with a reason -- a deliberate, reviewed step.
+    """
+    import ast
+
+    src = _REPO_ROOT / "src" / "testerkit"
+    offenders: list[str] = []
+    for path in sorted(src.rglob("*.py")):
+        rel = path.relative_to(src).as_posix()
+        if rel in _FILE_ACCESS_ALLOWED:
+            continue
+        for line, call in _file_access_calls(ast.parse(path.read_text())):
+            offenders.append(f"src/testerkit/{rel}:{line}  {call}")
+    if offenders:
+        pytest.fail(
+            "These modules list or read data files; ask the store's daemon, or add the "
+            "module to _FILE_ACCESS_ALLOWED with a reason:\n  " + "\n  ".join(offenders)
+        )
+
+
+def test_file_access_allow_list_has_no_stale_entries():
+    """An allow-list entry that no longer lists or reads files is dead weight."""
+    import ast
+
+    src = _REPO_ROOT / "src" / "testerkit"
+    stale = [
+        rel
+        for rel in _FILE_ACCESS_ALLOWED
+        if not (src / rel).exists() or not _file_access_calls(ast.parse((src / rel).read_text()))
+    ]
+    assert not stale, f"stale allow-list entries: {stale}"
