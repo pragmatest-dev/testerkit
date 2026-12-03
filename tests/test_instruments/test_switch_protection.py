@@ -14,6 +14,13 @@ from uuid import uuid4
 
 import pytest
 
+from testerkit.config_errors import ConfigError
+from testerkit.data.models import TestStep as StepRecord
+from testerkit.execution._state import (
+    push_current_step,
+    reset_current_step,
+    set_current_run_scope,
+)
 from testerkit.instruments.locks import (
     ResourceMeta,
     acquire_resource,
@@ -29,9 +36,11 @@ from testerkit.instruments.switch import (
     SwitchDriver,
     SwitchGuard,
     drop_key,
+    other_whole_switch_holders,
     take_whole_switch,
     whole_switch_key,
 )
+from testerkit.models.enums import MeasurementFunction
 from testerkit.models.instrument import InstrumentRecord
 from testerkit.models.station import StationInstrumentConfig
 from testerkit.models.test_config import FixtureConnection, SwitchRoute
@@ -380,7 +389,7 @@ class TestRoutedInstrumentReservation:
     def test_no_reservation_possible_refuses_to_close(self) -> None:
         pool = _empty_pool()  # the routed role was never attached
         manager, switch = _routed(pool)
-        with pytest.raises(RouteConflictError, match="this step does not hold instrument 'dmm'"):
+        with pytest.raises(RouteConflictError, match="instrument 'dmm' is not connected"):
             manager.activate("vout")
         assert switch.calls == []
 
@@ -540,3 +549,153 @@ def test_12_the_next_acquirer_opens_an_orphaned_channel_before_closing_it(tmp_pa
     assert [type(e).__name__ for e in log.events] == ["RouteOpened", "RouteClosed"]
     manager.deactivate_all()
     assert orphaned_keys(f"{resource}#ch#") == []
+
+
+class _FailingOpenSwitch(_Switch):
+    """Closes fine; opening raises (a VISA timeout) until ``fail_open`` is cleared."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.fail_open = True
+
+    def open_channels(self, channels: list[str]) -> None:
+        if self.fail_open:
+            raise TimeoutError("VISA timeout")
+        super().open_channels(channels)
+
+
+def _two_routes(pool: InstrumentPool, switch: _Switch) -> RouteManager:
+    connections = {
+        name: FixtureConnection(
+            name=name,
+            instrument_role="dmm",
+            instrument_channel=channel,
+            uut_pin=pin,
+            route=SwitchRoute(switch_role="mux", channels=[channel]),
+        )
+        for name, channel, pin in (("a", "101", "PIN_A"), ("b", "102", "PIN_B"))
+    }
+    return RouteManager(
+        connections=connections,
+        instruments={"dmm": _Dmm(), "mux": switch},
+        switch_resource_names={"mux": _resource()},
+        pool=pool,
+    )
+
+
+@pytest.mark.usefixtures("_tmp_lock_dir")
+class TestFailedOpenReleasesEverything:
+    def test_a_failed_open_gives_back_the_reservation_and_the_channel_owner(self) -> None:
+        pool = _pool_with("dmm")
+        switch = _FailingOpenSwitch()
+        manager = _two_routes(pool, switch)
+        manager.activate("a")
+        with pytest.raises(TimeoutError):
+            manager.deactivate("a")
+        assert not pool.holds_reservation("dmm")
+        switch.fail_open = False
+        manager.activate("a")  # the stale owner entry would refuse this
+        manager.deactivate("a")
+
+    def test_deactivate_all_continues_past_a_failure_and_reraises_it(self) -> None:
+        pool = _pool_with("dmm")
+        switch = _FailingOpenSwitch()
+        manager = _two_routes(pool, switch)
+        manager.activate("a")
+        manager.activate("b")
+        with pytest.raises(TimeoutError):
+            manager.deactivate_all()
+        assert manager.active_routes == {}
+        assert not pool.holds_reservation("dmm")
+
+
+class TestSwitchGuardForwardsWrites:
+    def test_attribute_set_and_delete_reach_the_driver(self) -> None:
+        driver = _Switch()
+        guard = SwitchGuard(driver, _resource(), "mux")
+        guard.timeout = 5000  # type: ignore[attr-defined]
+        assert driver.timeout == 5000  # type: ignore[attr-defined]
+        del guard.timeout  # type: ignore[attr-defined]
+        assert not hasattr(driver, "timeout")
+
+
+@pytest.mark.usefixtures("_tmp_lock_dir")
+class TestPoolDisconnectReleasesTheWholeSwitch:
+    def test_disconnect_drops_the_whole_switch_key_and_reservation(self, monkeypatch) -> None:
+        resource = _resource()
+        pool = TestPoolWholeSwitch()._pool(monkeypatch, resource)
+        pool.reserve("mux")
+        pool.disconnect("mux")
+        assert owned_keys(f"{resource}#all") == []
+        assert not pool.holds_reservation("mux")
+        assert other_whole_switch_holders(resource) == []
+
+
+class TestForPinAmbiguity:
+    def test_two_routed_connections_on_one_pin_are_an_error(self) -> None:
+        connections = {
+            name: FixtureConnection(
+                name=name,
+                instrument_role=role,
+                instrument_channel="1",
+                uut_pin="VOUT",
+                function=function,
+                route=SwitchRoute(switch_role="mux", channels=[channel]),
+            )
+            for name, role, function, channel in (
+                ("dc", "dmm", MeasurementFunction.DC_VOLTAGE, "101"),
+                ("ac", "scope", MeasurementFunction.AC_VOLTAGE, "102"),
+            )
+        }
+        manager = RouteManager(
+            connections=connections,
+            instruments={"dmm": _Dmm(), "scope": _Dmm(), "mux": _Switch()},
+        )
+        with pytest.raises(ConfigError, match="more than one connection"):
+            with manager.for_pin("VOUT"):
+                pass
+
+
+class _RecordingPool(InstrumentPool):
+    def __init__(self) -> None:
+        super().__init__(session_id=uuid4(), event_log=None, channel_store=None)
+        self.reserved: list[dict] = []
+        self.released: list[dict] = []
+
+    def reserve(self, role: str, timeout: float = 0, **kwargs) -> None:  # type: ignore[override]
+        self.reserved.append(kwargs)
+        super().reserve(role, timeout, **kwargs)
+
+    def release_reservation(self, role: str, **kwargs) -> None:  # type: ignore[override]
+        self.released.append(kwargs)
+        super().release_reservation(role, **kwargs)
+
+
+class _Scope:
+    current_step_index = 4
+
+
+class TestRouteReservationCarriesTheStep:
+    def test_the_routed_reservation_and_release_name_the_step(self) -> None:
+        pool = _RecordingPool()
+        pool.records["dmm"] = InstrumentRecord(
+            role="dmm", instrument_id="dmm", resource_name="", mocked=True
+        )
+        manager, _ = _routed(pool)
+        set_current_run_scope(_Scope())  # type: ignore[arg-type]
+        token = push_current_step(StepRecord(name="rail", retry=2))
+        try:
+            manager.activate("vout")
+            manager.deactivate("vout")
+        finally:
+            reset_current_step(token)
+            set_current_run_scope(None)
+        assert pool.reserved == [{"step_index": 4, "step_retry": 2}]
+        assert pool.released == [{"step_index": 4, "step_retry": 2}]
+
+
+class TestReservationErrors:
+    def test_a_role_that_is_not_connected_says_so(self) -> None:
+        manager, _ = _routed(_empty_pool())
+        with pytest.raises(RouteConflictError, match="instrument 'dmm' is not connected"):
+            manager.activate("vout")

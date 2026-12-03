@@ -205,6 +205,22 @@ class SwitchGuard:
     def __getattr__(self, name: str) -> Any:
         return getattr(self._switch, name)
 
+    def __setattr__(self, name: str, value: Any) -> None:
+        # The guard's own state is underscore-prefixed; every other write is the driver's.
+        if name.startswith("_"):
+            object.__setattr__(self, name, value)
+        else:
+            setattr(self._switch, name, value)
+
+    def __delattr__(self, name: str) -> None:
+        if name.startswith("_"):
+            object.__delattr__(self, name)
+        else:
+            delattr(self._switch, name)
+
+    def __repr__(self) -> str:
+        return f"SwitchGuard({self._switch!r})"
+
     def close_channels(self, channels: list[str]) -> None:
         self._switch.close_channels(channels)
 

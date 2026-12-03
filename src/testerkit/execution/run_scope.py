@@ -761,6 +761,11 @@ class RunScope:
         return self._current_step_index
 
     @property
+    def current_step_index(self) -> int:
+        """Index of the step that started last (``-1`` before any step)."""
+        return self._current_step_index
+
+    @property
     def session_id(self) -> UUID:
         """Session ID for event correlation."""
         return self._session_id

@@ -483,6 +483,12 @@ class InstrumentPool:
             while lock.is_locked:
                 release_resource(record.resource_name, lock)
 
+        whole = self._whole_switch_locks.pop(role, None)
+        if whole is not None:
+            drop_key(whole_switch_key(self._switch_roles[role]), whole[0])
+        self._switch_roles.pop(role, None)
+        self._reservation_counts.pop(role, None)
+
     def disconnect_all(self) -> None:
         """Disconnect all instruments in reverse acquisition order."""
         for role in reversed(list(self._active)):

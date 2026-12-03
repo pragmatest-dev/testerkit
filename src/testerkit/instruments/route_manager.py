@@ -24,7 +24,12 @@ from uuid import UUID, uuid4
 
 from filelock._api import BaseFileLock
 
-from testerkit.execution._state import get_current_site_name, get_current_step
+from testerkit.config_errors import ConfigError
+from testerkit.execution._state import (
+    get_current_run_scope,
+    get_current_site_name,
+    get_current_step,
+)
 from testerkit.instruments.locks import (
     ResourceInUse,
     ResourceMeta,
@@ -32,6 +37,7 @@ from testerkit.instruments.locks import (
     clear_holder,
     describe_holder,
     orphaned_keys,
+    release_resource,
 )
 from testerkit.instruments.switch import (
     RouteConflictError,
@@ -100,17 +106,20 @@ class RouteManager:
         # Active state
         self._active_routes: dict[str, SwitchRoute] = {}  # connection_name → active route
         self._held_keys: dict[str, list[tuple[str, BaseFileLock]]] = {}  # connection → keys
-        self._reserved_roles: dict[str, str] = {}  # connection_name → role it reserved
+        # connection_name → (role it reserved, step_index, step_retry) as reserved
+        self._reserved_roles: dict[str, tuple[str, int | None, int | None]] = {}
         self._channel_owners: dict[tuple[str, str], str] = {}  # (switch_role, channel) → connection
         # Build reverse lookup: uut_pin → connection_name (for for_pin)
-        self._pin_to_connection: dict[str, str] = {}
+        self._pin_to_connection: dict[str, list[str]] = {}
         # Build conflict model: instrument_channel → list of connection names
         self._instrument_channel_map: dict[tuple[str, str | None], list[str]] = {}
 
         for connection_name, connection in connections.items():
             if connection.route is not None:
                 if connection.uut_pin:
-                    self._pin_to_connection[connection.uut_pin] = connection_name
+                    self._pin_to_connection.setdefault(connection.uut_pin, []).append(
+                        connection_name
+                    )
                 key = (connection.instrument_role, connection.instrument_channel)
                 self._instrument_channel_map.setdefault(key, []).append(connection_name)
 
@@ -194,13 +203,15 @@ class RouteManager:
         if route is None:
             return
 
-        switch = self._get_switch(route.switch_role)
-        self._open_route(connection_name, route, switch)
-
-        # Release channel ownership
-        for ch in route.channels:
-            self._channel_owners.pop((route.switch_role, ch), None)
-        self._release_instrument(connection_name)
+        try:
+            switch = self._get_switch(route.switch_role)
+            self._open_route(connection_name, route, switch)
+        finally:
+            # Whatever the open did, this process no longer owns the route.
+            self._drop_keys(self._held_keys.pop(connection_name, []))
+            for ch in route.channels:
+                self._channel_owners.pop((route.switch_role, ch), None)
+            self._release_instrument(connection_name)
 
         # Emit event
         self._emit_route_opened(connection_name, route)
@@ -218,8 +229,15 @@ class RouteManager:
         Called at test teardown (per-test) or session teardown. Opens only the
         routes this manager closed, one ``open_channels`` call each.
         """
+        failures: list[Exception] = []
         for connection_name in list(self._active_routes):
-            self.deactivate(connection_name)
+            try:
+                self.deactivate(connection_name)
+            except Exception as exc:
+                logger.error("Could not open route %s: %s", connection_name, exc)
+                failures.append(exc)
+        if failures:
+            raise failures[0]
 
     @contextmanager
     def for_pin(self, pin_name: str) -> Generator[None, None, None]:
@@ -245,12 +263,20 @@ class RouteManager:
 
     def _resolve_pin(self, pin_name: str) -> str:
         """Resolve a UUT pin name to a fixture connection name."""
-        if pin_name not in self._pin_to_connection:
+        names = self._pin_to_connection.get(pin_name)
+        if not names:
             raise KeyError(
                 f"No routed fixture connection for UUT pin '{pin_name}'. "
                 f"Available routed pins: {sorted(self._pin_to_connection.keys())}"
             )
-        return self._pin_to_connection[pin_name]
+        if len(names) > 1:
+            listed = ", ".join(f"`{name}`" for name in names)
+            raise ConfigError(
+                problem=f"UUT pin `{pin_name}` is served by more than one connection ({listed})",
+                fix="route it by connection name, or add `function:` so each pin and "
+                "function has one connection",
+            )
+        return names[0]
 
     def _check_conflicts(
         self,
@@ -308,16 +334,23 @@ class RouteManager:
         """Reserve the routed instrument for the current step (re-entrant per step)."""
         if self._pool is None:
             return
-        problem = RouteConflictError(
-            f"cannot close route '{connection_name}': this step does not hold instrument '{role}'."
-        )
+        prefix = f"{self._step_prefix()}cannot close route '{connection_name}': "
+        step = get_current_step()
+        scope = get_current_run_scope()
+        step_index = scope.current_step_index if step is not None and scope is not None else None
+        step_retry = step.retry if step is not None else None
         try:
-            self._pool.reserve(role, timeout=self._lock_timeout)
+            self._pool.reserve(
+                role, timeout=self._lock_timeout, step_index=step_index, step_retry=step_retry
+            )
         except ResourceInUse as exc:
-            raise problem from exc
+            held_by = f" by {describe_holder(exc.holder)}" if exc.holder else ""
+            raise RouteConflictError(
+                f"{prefix}instrument '{role}' is held{held_by or ' by another process'}."
+            ) from exc
         if not self._pool.holds_reservation(role):
-            raise problem
-        self._reserved_roles[connection_name] = role
+            raise RouteConflictError(f"{prefix}instrument '{role}' is not connected.")
+        self._reserved_roles[connection_name] = (role, step_index, step_retry)
 
     def _recover_session_orphans(self) -> None:
         """At session start, open every orphaned channel on each switch this session uses."""
@@ -357,9 +390,10 @@ class RouteManager:
 
     def _release_instrument(self, connection_name: str) -> None:
         """Give back the reservation :meth:`_reserve_instrument` took for the route."""
-        role = self._reserved_roles.pop(connection_name, None)
-        if role is not None and self._pool is not None:
-            self._pool.release_reservation(role)
+        reserved = self._reserved_roles.pop(connection_name, None)
+        if reserved is not None and self._pool is not None:
+            role, step_index, step_retry = reserved
+            self._pool.release_reservation(role, step_index=step_index, step_retry=step_retry)
 
     def _close_route(self, connection_name: str, route: SwitchRoute, switch: SwitchDriver) -> None:
         """Take the route's channel keys under the gate, all or nothing, and close them.
@@ -396,7 +430,15 @@ class RouteManager:
                         break
                     taken.append((key, lock))
                 if blocked is None:
-                    switch.close_channels(route.channels)
+                    try:
+                        switch.close_channels(route.channels)
+                    except BaseException:
+                        # A half-closed relay must stay findable: release the keys but
+                        # keep their holder details, so the next acquirer opens them.
+                        for key, lock in reversed(taken):
+                            release_resource(key, lock)
+                        taken.clear()
+                        raise
                     self._held_keys[connection_name] = taken
                     return
                 self._drop_keys(taken)
