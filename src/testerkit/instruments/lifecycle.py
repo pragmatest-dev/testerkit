@@ -10,13 +10,14 @@ from __future__ import annotations
 import importlib
 import logging
 import warnings
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 from typing import Any
 from uuid import UUID
 
+from testerkit.config_errors import ConfigWarning
 from testerkit.data.event_log import EventLog
 from testerkit.instruments.observer import DriverObserver
-from testerkit.models.instrument import CalibrationInfo, InstrumentInfo, InstrumentRecord
+from testerkit.models.instrument import InstrumentInfo, InstrumentRecord
 
 logger = logging.getLogger(__name__)
 
@@ -43,20 +44,48 @@ def load_driver_class(driver_path: str | None) -> type | None:
 _CALIBRATION_WARNING_DAYS = 30
 
 
-def check_calibration(role: str, calibration: CalibrationInfo) -> None:
-    """Emit warnings if calibration is expired or due soon."""
-    if not calibration or not calibration.due_date:
+_NO_RECORD = "no calibration record"
+_NO_IDENTITY = "identity_source: none (no serial reported or pinned)"
+
+
+def calibration_problems(record: InstrumentRecord) -> list[str]:
+    """Why *record*'s instrument is not known to be in calibration (empty when it is).
+
+    A mocked role is never judged. The record is the asset's calibration, or the date the
+    instrument itself reported when there is no asset; a reported date that differs from
+    the asset's is a conflict. A role whose identity was neither reported by the
+    instrument nor pinned by ``serial_number`` cannot be tied to a calibration at all.
+    """
+    if record.mocked:
+        return []
+    problems: list[str] = []
+    recorded = record.calibration.due_date
+    reported = record.reported_cal_due
+    due = recorded or reported
+    today = datetime.now(UTC).date()
+    if due is None:
+        problems.append(_NO_RECORD)
+    elif due < today:
+        problems.append(f"calibration past due ({due})")
+    if recorded and reported and recorded != reported:
+        problems.append(f"instrument-reported date {reported} conflicts with the record {recorded}")
+    if record.identity_source() == "none":
+        problems.append(_NO_IDENTITY)
+    return problems
+
+
+def check_calibration(role: str, record: InstrumentRecord) -> None:
+    """Warn about *record*'s calibration: a ``ConfigWarning`` for a date that is past or in
+    conflict, a plain warning when the due date is near. (A phase that requires calibration
+    stops instead; a role with no record or no identity is only an error there, since
+    warning about an absence would fire on every run of an uncalibrated bench.)"""
+    problems = [p for p in calibration_problems(record) if p not in (_NO_RECORD, _NO_IDENTITY)]
+    if problems:
+        warnings.warn(f"{role}: {'; '.join(problems)}", ConfigWarning, stacklevel=3)
         return
+    calibration = record.calibration
     days_until = calibration.days_until_due()
-    if days_until is None:
-        return
-    if days_until < 0:
-        warnings.warn(
-            f"{role}: CALIBRATION EXPIRED (due {calibration.due_date}, {-days_until} days overdue)",
-            UserWarning,
-            stacklevel=3,
-        )
-    elif days_until < _CALIBRATION_WARNING_DAYS:
+    if days_until is not None and days_until < _CALIBRATION_WARNING_DAYS:
         warnings.warn(
             f"{role}: calibration due soon ({calibration.due_date}, {days_until} days remaining)",
             UserWarning,
@@ -268,7 +297,7 @@ def verify_and_wrap(
 
     Returns the (possibly proxied) driver.
     """
-    check_calibration(role, record.calibration)
+    check_calibration(role, record)
 
     if event_log is not None and session_id is not None and observer is not None:
         from testerkit.instruments.proxy import InstrumentProxy

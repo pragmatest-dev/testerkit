@@ -7,10 +7,14 @@ with (after demotion to ``development``), never the requested one.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from pathlib import Path
 
 from pydantic import BaseModel
 
+from testerkit.config_errors import ConfigError
+from testerkit.instruments.lifecycle import calibration_problems
+from testerkit.models.instrument import InstrumentRecord
 from testerkit.models.names_and_units import get_project_root
 from testerkit.models.project import ProjectConfig, Requirement
 from testerkit.store import load_project_config, read_yaml_line
@@ -92,6 +96,30 @@ def requirement_in_force(
         if requirement.name == name:
             return requirement
     return None
+
+
+def enforce_calibration(
+    records: Mapping[str, InstrumentRecord], requirement: RequirementInForce
+) -> None:
+    """Stop the run when a connected role is not known to be in calibration.
+
+    Raises:
+        ConfigError: listing every failing role with its reasons, the requirement and its
+            line. (A phase that does not require calibration only warns, per role, as each
+            instrument connects.)
+    """
+    failing = {role: calibration_problems(record) for role, record in records.items()}
+    lines = [f"  {role}: {'; '.join(why)}" for role, why in failing.items() if why]
+    if not lines:
+        return
+    raise ConfigError(
+        file=requirement.file,
+        line=requirement.line,
+        field=requirement.describe(),
+        problem="instruments are not in calibration:\n" + "\n".join(lines),
+        fix="record a calibration due date for each (an asset file or a driver `cal_due`), pin "
+        "or report its serial, or remove the requirement from testerkit.yaml",
+    )
 
 
 def left_out(phase: str, project: ProjectConfig) -> list[Requirement]:
