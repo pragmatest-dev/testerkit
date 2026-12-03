@@ -46,6 +46,20 @@ So:
 - Test body raises anything else → **ERRORED**.
 - Test body raises `pytest.skip.Exception` → **SKIPPED**.
 
+## Three limit states for a `verify`
+
+Whether a measurement is judged depends on its limit, and a `verify` can find one of three states:
+
+| State | The value is | Outcome |
+|---|---|---|
+| A limit is configured | Judged against it | `PASSED` or `FAILED` |
+| `name: null` removes an inherited limit | Recorded, not judged, in every phase | `DONE` |
+| Nothing is set | Decided by the run's phase | `ERRORED`, or `DONE` with one warning per measurement name for the run |
+
+"Nothing is set" is `ERRORED` when the run's phase requires `verify_limit_configured` (the built-in list of every phase except `characterization`), because a `verify` with no limit is a configuration mistake, not a unit that failed. The error names the measurement, the phase and the requirement, and says how to fix it. The yield views currently count `ERRORED` runs with the failed ones. In a phase that does not require it, such as `characterization`, the value is recorded and the step is `DONE`. See [`verify` with no limit](../../how-to/execution/limits.md#verify-with-no-limit--the-phase-decides) and [Phase requirements](../../reference/configuration.md#phase-requirements).
+
+`measure` always records and never judges, so it is `DONE` whatever the phase. A prompt step without a `limit:` is `DONE`, and a run where nothing was judged rolls up `DONE`.
+
 ## Work that did not run
 
 ```yaml
@@ -157,11 +171,12 @@ The "I logged data" outcome. Not a "good" outcome and not a "bad" one — judgme
 
 ### `ERRORED` — unhandled exception
 
-Two distinct paths land here, and they're not interchangeable:
+These paths land here, and they're not interchangeable:
 
 - **Step-level**: the test body (or setup / teardown) raised any non-`AssertionError`, non-skip exception. A `ValueError`, `RuntimeError`, `pyvisa.VisaIOError`, etc. **No `Measurement` row is recorded for the broken call** — the step is ERRORED, not the (non-existent) measurement.
 - **Measurement-level**: the row exists, with `value=None`. Happens when:
   - `verify("vout", instr.measure_voltage())` was called and `measure_voltage()` *returned* None silently (broken driver, mock not configured, swallowed timeout).
+- **A `verify` with no limit** in a phase that requires `verify_limit_configured` (see [Three limit states](#three-limit-states-for-a-verify)) is a step-level ERRORED: a `ConfigError` is raised, so no measurement row is recorded.
 
 Exceptions do not produce ERRORED measurements — they produce a step-level ERRORED with no measurement row.
 

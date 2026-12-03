@@ -32,7 +32,7 @@ Both produce identical rows on PASS. They differ only on FAIL:
 
 Rule of thumb: _would a fail here stop the line?_ → `verify`. Else → `measure`.
 
-`verify` also raises `MissingLimitError` when no limit can be resolved for the measurement — markers, the sequence step, profile, and part spec are all checked, and an empty result is a config bug rather than an "unchecked" path. Switch to `measure` if you intentionally want to record a value without judging it.
+When no limit can be resolved for a `verify` — markers, the sequence step, profile, and part spec are all checked — the run's phase decides: a phase that requires `verify_limit_configured` (the built-in list of every phase except `characterization`) ends the step `ERRORED` with a message naming the measurement, and `characterization` records the value as `DONE` with a warning. See [`verify` with no limit](limits.md#verify-with-no-limit--the-phase-decides). Switch to `measure` if you intentionally want to record a value without judging it.
 
 ## The core per-test fixtures
 
@@ -54,7 +54,7 @@ class TestPowerUp:
         verify("output_voltage", dmm.measure_dc_voltage())
 ```
 
-`verify` resolves the limit from the part YAML, writes a measurement row, and raises `AssertionError` on fail. Instrument fixtures (`psu`, `dmm`) are auto-registered from the station config — define a same-named `conftest.py` fixture only if you need custom setup/teardown.
+`verify` resolves the limit from the part YAML (the part must define a characteristic of that name), writes a measurement row, and raises `AssertionError` on fail. Instrument fixtures (`psu`, `dmm`) are auto-registered from the station config — define a same-named `conftest.py` fixture only if you need custom setup/teardown.
 
 ## Test classes are sequences
 
@@ -175,7 +175,7 @@ looks for a limit by measurement name through the layers (the test's inline mark
 2. Any limit from the active layers (inline `testerkit_limits` marker, sequence step, profile) whose
    key matches `name`
 3. Part spec via `characteristic: "<name>"` delegation
-4. None — unchecked, recorded anyway (characterization mode)
+4. None — `measure` records the value unchecked (`DONE`). A `verify` with nothing set follows the phase rule above.
 
 ```python
 @pytest.mark.testerkit_limits(

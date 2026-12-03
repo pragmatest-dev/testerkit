@@ -37,6 +37,10 @@ required_inputs:                  # optional — dict[name, PromptConfig] (opera
     message: "Scan operator badge"
     prompt_type: text
 
+phases:                           # optional — what a run of each phase requires (see Phase requirements)
+  production:
+    require: [unit_serial_recorded, verify_limit_configured]
+
 multi_site:                       # optional — multi-UUT orchestrator knobs
   child_grace_seconds: 5.0        # seconds from SIGTERM to SIGKILL per child pytest
 
@@ -46,11 +50,44 @@ units:                            # optional — extra unit symbols
   krpm: {quantity: frequency}
 ```
 
-- `required_inputs:` is `dict[str, PromptConfig]`, not a list.
+- `required_inputs:` is `dict[str, PromptConfig]`, not a list. Each value is resolved once, at session start: the `--<key>` flag (`operator_id` is `--operator-id`), then the environment variable `TESTERKIT_<KEY>`, then the prompt. Other phases stop with an error when a value cannot be had; `development` never prompts, so a missing value is a warning and the input is left out of the run. A text or number prompt offers the last three values typed for that key, newest first, as an editable dropdown in the operator UI and as a hint at the terminal. They are kept in `.testerkit/local.yaml`, a per-checkout file that is not committed, and are never kept for a serial.
 - Each `default_*` key is a fallback behind an explicit choice; the three differ when nothing is found:
   - `default_station` applies when there is no `--station` and no `hostname:` match. A name with no station file stops the run with an error listing the stations found. With no `default_station`, the project's only station definition is used; several definitions and nothing to choose between them stop the run. See [How one station is chosen](../concepts/configuration/stations.md#how-one-station-is-chosen).
   - `default_fixture` applies when there is no `--fixture` and the active profile names no fixture. A name with no file is skipped; the only file in `fixtures/` is used if there is exactly one, otherwise the run has no fixture.
   - `default_profile` applies to a bare `pytest` (no `--test-profile`, no `--no-test-profile`) in a project that has profile files. Without it, no profile applies.
+
+### Phase requirements {#phase-requirements}
+
+A phase (`development`, `characterization`, `validation`, `production`, or any name you use) says how far the data of a run can be trusted. `phases.<phase>.require` lists what a run of that phase must satisfy. A run is held to the list of the phase it is **stamped** with: a run that cannot produce trustworthy data (mock instruments, `--auto-confirm`, or uncommitted changes or no git) is stamped `development` whatever was requested, and `development`'s list applies.
+
+| Requirement | Checks | When | If not met |
+|-------------|--------|------|------------|
+| `unit_serial_recorded` | Each unit's serial is known: reported by the unit's driver, given with `--uut-serial` or `TESTERKIT_UUT_SERIAL`, or typed at a prompt. The default `--uut-serial` value `UUT001` does not count as a serial. | Before step 1 | The run does not start |
+| `fixture_serial_recorded` | The serial of a `serialized: true` fixture is known: given with `--fixture-serial` or `TESTERKIT_FIXTURE_SERIAL`, or typed at a prompt. | Before step 1 | The run does not start |
+| `instruments_in_calibration` | Every instrument that is not mocked has a calibration due date that is not past, the date the instrument reports (when it reports one) agrees with the record, and its identity is reported by the instrument or pinned by the role's `serial_number`. Every instrument is connected first. | Before step 1 | The run does not start; the error lists each instrument with its reason |
+| `measurements_linked_to_spec` | With a part in use, every measurement of the step names a `characteristic` or a `uut_pin`. | End of each step | That step is `FAILED` |
+| `verify_limit_configured` | A `verify` has a limit, or a `name: null` that removes it (see [`verify` with no limit](../how-to/execution/limits.md#verify-with-no-limit--the-phase-decides)). | When the step runs | That step is `ERRORED` |
+
+A serial is never prompted for in `development`, which does not prompt for any identity value: with a requirement written for it and no serial given, the run stops and names the flag and the environment variable.
+
+Without a `phases:` entry a phase uses its built-in list:
+
+| Phase | Built-in `require` |
+|-------|--------------------|
+| `development` | `verify_limit_configured` |
+| `characterization` | `unit_serial_recorded` |
+| `validation`, `production` and any other name | `unit_serial_recorded`, `verify_limit_configured` |
+
+A list you write **replaces** the built-in list for that phase; it is not added to it. An unknown requirement is a load error that names the closest match and lists the five. The phase keys `calibration`, `limits`, `traceability`, `guardband_pct` and `tur_min` are no longer accepted and are a load error. The policy is repo-wide: a profile picks a phase but cannot change its list, and there is no command-line switch that loosens it.
+
+The start banner lists every requirement in force with the `testerkit.yaml` line that turned it on (`built in` for a default), and names any built-in requirement that a written list leaves out:
+
+```text
+testerkit: requires unit_serial_recorded (testerkit.yaml:6)
+testerkit: verify_limit_configured is built in for 'production' but not in phases.production.require
+```
+
+Every stop or failure names the requirement, that line, what was found and the fix. When `instruments_in_calibration` is not required, an instrument whose due date is past, or whose reported date disagrees with its record, is a warning instead.
 
 ### Profile files — `profiles/<name>.yaml` {#profile-blocks-under-profiles}
 

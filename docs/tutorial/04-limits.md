@@ -113,7 +113,7 @@ def test_voltage(dmm, measure):
     measure("output_voltage", dmm.measure_dc_voltage())
 ```
 
-`verify` requires a limit: calling it with none (no inline `limit=`, no marker, no part spec) raises `MissingLimitError`. A test that should only record a value uses `measure`.
+`verify` expects a limit: calling it with none (no inline `limit=`, no marker, no sequence or profile limit, no part spec) ends the step `ERRORED`, with a message naming the measurement and how to fix it. That includes a plain `pytest` run, which counts as the `development` phase. Only a phase that does not require a limit, such as the built-in `characterization`, records the value unjudged instead. A test that should only record a value uses `measure`. The [limits guide](../how-to/execution/limits.md#verify-with-no-limit--the-phase-decides) covers which phases do what.
 
 ## Next
 
@@ -126,7 +126,7 @@ For limits that differ by temperature or load, see [condition-indexed bands](../
 - The `testerkit_limits` marker for attaching limits at class or function level
 - The `Outcome` ladder and what each value means
 - The `Comparator` enum for non-`GELE` checks
-- Recording without judging via `measure`, which always records `done`, or a record-only profile
+- Recording without judging via `measure`, which always records `done`, or a phase whose requirements do not include a limit
 
 ## Continue
 

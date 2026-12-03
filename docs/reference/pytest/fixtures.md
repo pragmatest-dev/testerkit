@@ -42,7 +42,7 @@ def test_rail_inline(dmm, verify):
            limit={"low": 3.2, "high": 3.4, "unit": "V"})          # inline dict literal
 ```
 
-Same record-side effect as `measure`; the only difference is `verify` raises on FAIL. Use `verify` when a fail should stop the line. With no resolvable limit, `verify` raises `MissingLimitError` — use `measure` to record a value without judging it.
+Same record-side effect as `measure`; the only difference is `verify` raises on FAIL. Use `verify` when a fail should stop the line. With no resolvable limit the run's phase decides: a phase that requires `verify_limit_configured` ends the step `ERRORED`, and `characterization` records the value as `DONE` with a warning (see [`verify` with no limit](../../how-to/execution/limits.md#verify-with-no-limit--the-phase-decides)). Use `measure` to record a value without judging it.
 
 ### `measure` — function
 
@@ -153,7 +153,7 @@ Returns `dict[role_name, InstrumentRecord]` — the resolved instrument metadata
 
 ### `uut` — session
 
-Yields the connected UUT driver (resolved from `PartDefinition.driver` + `FixtureDefinition.uut_resource_name`), or `None` when the part has no driver. Mocked when `--mock-instruments` is on.
+Yields the connected UUT driver (resolved from `PartDefinition.driver` + `FixtureDefinition.uut_resource_name`), or `None` when the part has no driver. Mocked when `--mock-instruments` is on. The session connects the driver at start, before it asks for any serial, so a serial the unit reports needs no prompt, and a part number or revision it reports is checked against the part file; this fixture yields that same connected instance. A driver that fails to connect stops the run, naming the part's `driver:` and `--mock-instruments`; one that cannot be imported only warns, and `uut` is then `None`. Under `--mock-instruments` the mock reports nothing, so a required serial is still asked for.
 
 ```python
 def test_firmware(uut):

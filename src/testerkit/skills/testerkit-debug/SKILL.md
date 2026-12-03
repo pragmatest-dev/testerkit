@@ -35,6 +35,7 @@ printing. For the UI: `/results/<run_id>` (finished) or `/live/<run_id>`
 | `testerkit show` looks stale, or a new run is missing | stale index | §5 |
 | the same step name appears twice with different outcomes | retry | §6 |
 | the run hangs with no progress, or `PromptUnavailableError` in CI | operator prompt waiting | §7 |
+| a message naming `requirement '<name>' (testerkit.yaml:<line>)`, or a step `ERRORED` for `verify(...) has no limit` | phase requirement | §8 |
 
 ## 2. Limit fail — where did the limit come from?
 
@@ -104,6 +105,28 @@ needs a stand-in answer, else a `ConfigError` names the step), or run under the
 operator UI so the dialog actually surfaces to a human. A `timeout_seconds` on
 the prompt ends the run `TERMINATED` instead of hanging forever — see
 `testerkit-interactive`.
+
+## 8. A phase requirement stopped or failed the run
+
+Every stop or failure from a phase requirement names the requirement, the
+`testerkit.yaml` line that turned it on (or `built in`), what was found, and
+the fix. The start banner lists the requirements in force. A run is held to its
+**stamped** phase: mock instruments, `--auto-confirm`, uncommitted changes or no
+git stamp it `development` whatever was requested, and `development`'s list
+applies (the stamped phase is in the HTML and JSON reports, `testerkit show
+<run_id> -f html`).
+
+| Requirement named | What happened | Fix |
+|---|---|---|
+| `unit_serial_recorded` / `fixture_serial_recorded` | run stopped before step 1: no serial from the unit's driver, `--uut-serial` / `--fixture-serial`, their `TESTERKIT_*` variables, or a prompt (`development` never prompts; `UUT001` is not a serial) | give the serial; a serial the unit reports must match one given |
+| `instruments_in_calibration` | run stopped before step 1, listing each real instrument with its reason: no calibration record, past due, reported date differs from the record, or no identity | `testerkit asset cal <asset> --due YYYY-MM-DD`, pin `serial_number` on the role, or take the requirement out of the phase |
+| `measurements_linked_to_spec` | a test failed at its end: a measurement names neither a `characteristic` nor a `uut_pin` (only with a part in use) | give it a limit with `characteristic:` or measure on a fixture connection's pin |
+| `verify_limit_configured` | a step is `ERRORED` (a configuration mistake, not a failed unit; yield views currently count it with failures): `verify('<name>', ...)` found no limit | give it a limit, or `<name>: null` under `limits:` to record it unjudged, or use `measure` |
+
+Without the requirement, a past or conflicting calibration date and a `verify`
+with no limit are warnings (the value is recorded `DONE`). The policy is
+`phases:` in `testerkit.yaml`; a written list replaces the phase's built-in
+one. See `testerkit docs show reference/configuration`.
 
 ## Best-practice defaults
 
