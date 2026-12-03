@@ -131,4 +131,15 @@ TARGETED_TESTS=(
 # --no-sync: a plain `uv run` re-syncs the venv from uv.lock and reinstalls the
 # ../testerkit path dependency over the copy installed above, so the suite would
 # test the main testerkit tree instead of the staged tree / built wheel.
-TK_REQUIRE_MINIO=1 timeout 300 uv run --no-sync pytest -q "${TARGETED_TESTS[@]}"
+#
+# Machine-wide test lock (both repos' tests/conftest.py): take it HERE, before the timed run,
+# so time spent queued behind another session's suite does not count against the 300 s
+# budget — otherwise a busy machine times the gate out (exit 124) after the testerkit suite
+# already passed. The env var tells the server conftest the lock is already held.
+lock_path="${TESTERKIT_TEST_SESSION_LOCK:-${TMPDIR:-/tmp}/testerkit-test-session.lock}"
+exec 9>>"${lock_path}"
+if ! flock --nonblock 9; then
+  echo "server-compat: another test session holds ${lock_path}; waiting…" >&2
+  flock 9
+fi
+TESTERKIT_TEST_SESSION_LOCK_HELD=1 TK_REQUIRE_MINIO=1 timeout 300 uv run --no-sync pytest -q "${TARGETED_TESTS[@]}"
