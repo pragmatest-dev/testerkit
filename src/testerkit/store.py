@@ -188,6 +188,8 @@ __all__ = [
     "asset_file_stem",
     "check_assets",
     "find_asset",
+    "find_instrument_asset",
+    "instrument_definition_chain",
     "get_asset",
     "list_assets",
     "load_asset",
@@ -2167,6 +2169,31 @@ def find_asset(
             if asset_definition(asset) == definition:
                 return asset
     return None
+
+
+def instrument_definition_chain(definition: str, *, project_root: Path | None = None) -> list[str]:
+    """The definition id followed by each definition it builds on with ``base:``."""
+    chain: list[str] = []
+    current: str | None = definition
+    while current and current not in chain:
+        chain.append(current)
+        entry = resolve_catalog_ref(current, project_root=project_root)
+        current = entry.base if entry else None
+    return chain
+
+
+def find_instrument_asset(
+    definition: str, serial_number: str, *, project_root: Path | None = None
+) -> InstrumentAsset | None:
+    """The instrument asset for *serial_number* whose ``instrument:`` is *definition* or one it
+    builds on; the nearest definition wins."""
+    found = find_asset(
+        "instrument",
+        instrument_definition_chain(definition, project_root=project_root),
+        serial_number,
+        project_root=project_root,
+    )
+    return found if isinstance(found, InstrumentAsset) else None
 
 
 def save_asset(

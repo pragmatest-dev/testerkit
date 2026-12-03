@@ -55,7 +55,7 @@ from testerkit.fixtures.manager import FixtureManager, PinAccessor
 from testerkit.instruments.pool import InstrumentPool
 from testerkit.instruments.route_manager import RouteManager
 from testerkit.matching.service import band_gap_problems, enforce_band_gaps
-from testerkit.models.instrument import InstrumentRecord
+from testerkit.models.instrument import CalibrationInfo, InstrumentRecord
 from testerkit.models.part import PartDefinition
 from testerkit.models.station import StationDefinition
 from testerkit.models.test_config import FixtureDefinition, PromptConfig
@@ -524,6 +524,8 @@ def instrument_records(request, station_config, mock_instruments) -> dict[str, I
     for role, rec in records.items():
         inline = inst_configs.get(role)
         rec.mocked = mock_instruments or (inline.mock if inline else False)
+        if rec.mocked:
+            rec.calibration = CalibrationInfo()  # a mocked role never looks up an asset
 
     set_instrument_records(records)
 

@@ -32,6 +32,7 @@ from testerkit.instruments.lifecycle import (
     load_driver_class,
     verify_and_wrap,
 )
+from testerkit.instruments.loader import apply_asset_calibration
 from testerkit.instruments.locks import (
     ResourceMeta,
     acquire_resource,
@@ -132,6 +133,7 @@ class InstrumentPool:
                     self._emit_identity(role, expected, record, exc.mismatches)
                     raise
                 self._emit_identity(role, expected if compared else InstrumentInfo(), record, [])
+                apply_asset_calibration(record)
             observer = self._build_observer(role, record, driver, driver_class)
             inst = verify_and_wrap(
                 driver, role, record, self._event_log, self._session_id, observer=observer

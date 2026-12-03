@@ -10,6 +10,26 @@ from pathlib import Path
 from testerkit.config_errors import ConfigError
 from testerkit.models.instrument import CalibrationInfo, InstrumentInfo, InstrumentRecord
 from testerkit.models.station import StationDefinition
+from testerkit.store import find_instrument_asset
+
+
+def apply_asset_calibration(record: InstrumentRecord) -> None:
+    """Record the calibration facts of the asset for the reported (or pinned) serial.
+
+    The asset is found by the role's definition (or one it builds on) and the serial, never
+    by the role name. No serial, no definition or no asset records nothing.
+    """
+    serial = record.info.serial or record.serial_number
+    if not (serial and record.definition):
+        return
+    asset = find_instrument_asset(record.definition, serial)
+    if asset is not None:
+        record.calibration = CalibrationInfo(
+            due_date=asset.cal_due,
+            last_cal=asset.cal_last,
+            certificate=asset.cal_certificate,
+            lab=asset.cal_lab,
+        )
 
 
 def resolve_station_instruments(
@@ -38,6 +58,10 @@ def resolve_station_instruments(
             definition=definition,
             serial_number=inst_config.serial_number,
         )
+        if not inst_config.mock:
+            # Run start: only a pinned serial can find the asset; connect looks again with
+            # the serial the driver reports.
+            apply_asset_calibration(records[role])
 
     return records
 
