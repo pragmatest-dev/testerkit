@@ -68,6 +68,7 @@ from testerkit.execution._state import (
     set_current_step_config,
     set_instrument_records,
     set_registered_instrument_roles,
+    set_session_scope,
     set_test_node_aliases,
     set_test_node_configs,
 )
@@ -672,6 +673,7 @@ def _open_session_for_pytest(session) -> None:
 
     session.stash[_SESSION_SCOPE_KEY] = scope
     session.stash[_SESSION_ID_KEY] = session_id
+    set_session_scope(scope)  # prompts at session start emit their dialog events into it
     session.stash[_RUNS_DIR_KEY] = runs_dir
 
 
@@ -707,6 +709,7 @@ def _close_session_after_failed_start(session) -> None:
     fails (pytest never calls sessionfinish when sessionstart raises)."""
     scope = session.stash.get(_SESSION_SCOPE_KEY, None)
     if scope is not None:
+        set_session_scope(None)
         cs = get_channel_store()
         if cs is not None:
             cs.close()
@@ -1729,6 +1732,7 @@ def pytest_sessionfinish(session, exitstatus):  # noqa: ARG001
     # (restoring any outer binding) — this replaces the blunt set_*(None) clears.
     scope = session.stash.get(_SESSION_SCOPE_KEY, None)
     if scope is not None:
+        set_session_scope(None)
         cs = get_channel_store()
         if cs is not None:
             cs.close()

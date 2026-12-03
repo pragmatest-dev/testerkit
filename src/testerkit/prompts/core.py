@@ -21,13 +21,22 @@ from __future__ import annotations
 
 import os
 import sys
-from collections.abc import Callable, Mapping
+import time
+from collections.abc import Callable, Iterator, Mapping
+from contextlib import contextmanager
 from contextvars import ContextVar
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 from testerkit.config_errors import ConfigError
-from testerkit.execution._state import captured_as, get_current_context, get_current_step
+from testerkit.execution._state import (
+    captured_as,
+    get_current_context,
+    get_current_run_scope,
+    get_current_step,
+)
+from testerkit.execution.dialog_events import emit_dialog_opened, emit_dialog_responded
 from testerkit.execution.run_scope import mark_judged
 from testerkit.execution.sequence import _resolve as resolve_refs
 from testerkit.execution.sidecar import resolve_limit
@@ -243,18 +252,78 @@ def _ask(config: PromptConfig, stand_in: Any, recent: list[str]) -> Any:
     mode = auto_confirm_mode()
     if mode is not None:
         if mode == "cancel":
-            raise PromptCancelledError(f"Prompt {config.message!r} cancelled (auto-confirm).")
-        answer = auto_answer(config, stand_in)
-        mark_stand_in_answer()
-        return answer
+            with _recorded(config, automatic=True) as record:
+                record.cancelled = True
+                raise PromptCancelledError(f"Prompt {config.message!r} cancelled (auto-confirm).")
+        with _recorded(config, automatic=True) as record:
+            answer = auto_answer(config, stand_in)
+            mark_stand_in_answer()
+            record.answer = answer
+            return answer
 
     if sys.stdin.isatty():
-        return _tty_handler(config, recent)
+        with _recorded(config, automatic=False) as record:
+            answer = _tty_handler(config, recent)
+            record.answer = answer
+            return answer
 
     raise PromptUnavailableError(
         f"Cannot present prompt {config.message!r}: no UI handler installed, "
         "stdin is not a tty, and TESTERKIT_AUTO_CONFIRM is unset."
     )
+
+
+class _Exchange:
+    """What a prompt answered (or how it ended), for its dialog events."""
+
+    answer: Any = None
+    cancelled: bool = False
+
+
+@contextmanager
+def _recorded(config: PromptConfig, *, automatic: bool) -> Iterator[_Exchange]:
+    """Record a prompt answered at the terminal or by the auto-confirm switch as the same
+    ``DialogOpened`` / ``DialogResponded`` pair the dialog path emits. Each is emitted
+    into the run's event log, else (at session start) the session's."""
+    dialog_id = uuid4()
+    dialog_type = _DIALOG_TYPES[config.prompt_type]
+    title = _DIALOG_TITLES[config.prompt_type]
+    run_scope = get_current_run_scope()
+    emit_dialog_opened(
+        run_scope, dialog_id=dialog_id, dialog_type=dialog_type, title=title, message=config.message
+    )
+    started = time.monotonic()
+    exchange = _Exchange()
+    try:
+        yield exchange
+    except BaseException:
+        exchange.cancelled = True  # an interrupt or end of input is no answer
+        raise
+    finally:
+        value: str | None = None
+        choice: int | None = None
+        answer = exchange.answer
+        if exchange.cancelled:
+            response_type = "cancelled"
+        else:
+            response_type = "auto_answered" if automatic else "answered"
+            if config.prompt_type == "choice" and answer in (config.choices or []):
+                choice = (config.choices or []).index(answer)
+            elif config.prompt_type in ("text", "number") and answer is not None:
+                value = str(answer)
+        emit_dialog_responded(
+            run_scope,
+            dialog_id=dialog_id,
+            dialog_type=dialog_type,
+            response_type=response_type,
+            duration_seconds=time.monotonic() - started,
+            value=value,
+            choice=choice,
+        )
+
+
+_DIALOG_TYPES = {"confirm": "confirm", "choice": "choice", "text": "input", "number": "input"}
+_DIALOG_TITLES = {"confirm": "Confirm", "choice": "Select", "text": "Input", "number": "Input"}
 
 
 def select_value(

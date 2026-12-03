@@ -18,8 +18,8 @@ from testerkit.api.dialogs.models import (
     ImageDialog,
     InputDialog,
 )
-from testerkit.data.events import DialogOpened, DialogResponded
 from testerkit.execution._state import get_current_run_scope, get_current_site_name
+from testerkit.execution.dialog_events import emit_dialog_opened, emit_dialog_responded
 from testerkit.execution.run_scope import launched_run_id
 from testerkit.prompts.core import (
     PromptCancelledError,
@@ -193,26 +193,17 @@ class DialogManager:
         return DialogResponse(dialog_id=dialog.id, confirmed=True), True
 
     def _emit_dialog_opened(self, dialog: Dialog) -> None:
-        """Emit a DialogOpened event if inside a test run.
-
-        Standalone UI / API contexts (where dialogs run without a test
-        run scope) silently no-op the parquet-event side; the dialog
-        itself still fires.
-        """
-        run_scope = get_current_run_scope()
-        if run_scope is None or run_scope.event_log is None:
-            return
-        run_scope.event_log.emit(
-            DialogOpened(
-                session_id=run_scope._session_id,
-                run_id=run_scope.test_run.id,
-                dialog_id=dialog.id,
-                dialog_type=dialog.type.value,
-                title=dialog.title,
-                message=dialog.message,
-                step_name=dialog.step_name,
-                blocking=dialog.blocking,
-            )
+        """Emit a DialogOpened event: into the run's log inside a test run, else (a prompt
+        at session start) into the session's log. Standalone UI / API contexts with neither
+        silently no-op the event side; the dialog itself still fires."""
+        emit_dialog_opened(
+            get_current_run_scope(),
+            dialog_id=dialog.id,
+            dialog_type=dialog.type.value,
+            title=dialog.title,
+            message=dialog.message,
+            step_name=dialog.step_name,
+            blocking=dialog.blocking,
         )
 
     def _emit_dialog_responded(
@@ -223,11 +214,7 @@ class DialogManager:
         *,
         auto_answered: bool = False,
     ) -> None:
-        """Emit a DialogResponded event if inside a test run."""
-        run_scope = get_current_run_scope()
-        if run_scope is None or run_scope.event_log is None:
-            return
-
+        """Emit a DialogResponded event (into the same log as its DialogOpened)."""
         if response.timed_out:
             response_type = "timed_out"
         elif response.cancelled:
@@ -241,17 +228,14 @@ class DialogManager:
             # type is already on the event for downstream filtering.
             response_type = "answered"
 
-        run_scope.event_log.emit(
-            DialogResponded(
-                session_id=run_scope._session_id,
-                run_id=run_scope.test_run.id,
-                dialog_id=dialog.id,
-                dialog_type=dialog.type.value,
-                response_type=response_type,
-                duration_seconds=duration,
-                value=response.value,
-                choice=response.choice,
-            )
+        emit_dialog_responded(
+            get_current_run_scope(),
+            dialog_id=dialog.id,
+            dialog_type=dialog.type.value,
+            response_type=response_type,
+            duration_seconds=duration,
+            value=response.value,
+            choice=response.choice,
         )
 
     async def show(self, dialog: Dialog) -> DialogResponse:

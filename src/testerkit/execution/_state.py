@@ -84,6 +84,7 @@ _channel_store_var: ContextVar[Any] = ContextVar("_channel_store")
 _collected_items_var: ContextVar[list[CollectedItem]] = ContextVar("_collected_items")
 _current_code_identity_var: ContextVar[dict[str, str | None]] = ContextVar("_current_code_identity")
 _event_store_var: ContextVar[Any] = ContextVar("_event_store")
+_session_scope_var: ContextVar[Any] = ContextVar("_session_scope")
 _active_limits_var: ContextVar[dict[str, Any]] = ContextVar("_active_limits")
 _removed_limits_var: ContextVar[frozenset[str]] = ContextVar("_removed_limits", default=frozenset())
 _active_test_characteristics_var: ContextVar[list[str]] = ContextVar("_active_test_characteristics")
@@ -547,6 +548,23 @@ def push_active_connection(
 def reset_active_connection(token: Token[FixtureConnection | None]) -> None:
     """Restore the prior active connection using a token from :func:`push_active_connection`."""
     _active_connection_var.reset(token)
+
+
+def get_session_scope() -> Any:
+    """Return the open producer session's scope (its id and event log), or None.
+
+    Installed by the pytest plugin as soon as the session opens, so a prompt asked at
+    session start, before any run exists, can still emit its dialog events.
+    """
+    try:
+        return _session_scope_var.get()
+    except LookupError:
+        return None
+
+
+def set_session_scope(value: Any) -> None:
+    """Set (or with None, clear) the open producer session's scope."""
+    _session_scope_var.set(value)
 
 
 def get_event_store() -> Any:
