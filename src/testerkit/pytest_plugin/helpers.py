@@ -623,7 +623,7 @@ def decide_implicit_fixture(config, items: list[pytest.Item]) -> tuple[Path, str
     needing = [item for item in items if item_needs_fixture(item)]
     if not needing:
         return None
-    fitting = _fitting_fixtures(config)
+    fitting, rejected = _fitting_fixtures(config)
     if len(fitting) == 1:
         choice: tuple[Path, str] | None = (fitting[0], "the only fixture that fits")
     elif fitting:
@@ -636,7 +636,7 @@ def decide_implicit_fixture(config, items: list[pytest.Item]) -> tuple[Path, str
             problem=(
                 f"step {needing[0].nodeid!r} needs a fixture and none fits the part and "
                 f"the station (fixtures found: "
-                f"{', '.join(p.stem for p in _kind_files(config, 'fixtures')) or 'none'})"
+                f"{'; '.join(f'{name}: {why}' for name, why in rejected) or 'none'})"
             ),
             fix="pass --fixture <id>, set default_fixture in testerkit.yaml, or add "
             "a fixture that wires this part to this station",
@@ -646,8 +646,23 @@ def decide_implicit_fixture(config, items: list[pytest.Item]) -> tuple[Path, str
     return choice
 
 
-def _fitting_fixtures(config) -> list[Path]:
-    """The fixture files that fit the chosen part and station: lists, pins and roles."""
+def unique_fixture_files(roots: list[Path]) -> list[Path]:
+    """Every fixture file under *roots*; one id in two different files is a :class:`ConfigError`."""
+    by_id: dict[str, Path] = {}
+    for root in roots:
+        for path in kind_yaml_files(root / "fixtures"):
+            first = by_id.setdefault(path.stem, path)
+            if first.resolve() != path.resolve():
+                raise ConfigError(
+                    file=first,
+                    problem=f"fixture id {path.stem!r} is also defined in {path}",
+                    fix="rename one of the files, the file name is the id",
+                )
+    return list(by_id.values())
+
+
+def _fitting_fixtures(config) -> tuple[list[Path], list[tuple[str, str]]]:
+    """The fixture files that fit the chosen part and station, and why each other did not."""
     station_choice = select_station(config)
     station = load_station(station_choice[0]) if station_choice else None
     station_chain = station_base_chain(station_choice[0]) if station_choice else []
@@ -655,11 +670,14 @@ def _fitting_fixtures(config) -> list[Path]:
     selected = load_part(part_choice[0]) if part_choice else None
     part_chain = part_base_chain(part_choice[0]) if part_choice else []
     fitting: list[Path] = []
-    for path in _kind_files(config, "fixtures"):
+    rejected: list[tuple[str, str]] = []
+    for path in unique_fixture_files(config_search_roots(config)):
         fixture = load_strict(load_fixture, path)
         if fixture.stations is not None and not any(n in fixture.stations for n in station_chain):
+            rejected.append((path.stem, f"its `stations:` list {fixture.stations} has no match"))
             continue
         if fixture.parts is not None and not part_chain:
+            rejected.append((path.stem, "it lists `parts:` and no part is selected"))
             continue
         try:
             check_fixture_fit(
@@ -668,10 +686,11 @@ def _fitting_fixtures(config) -> list[Path]:
                 station,
                 part_chain=part_chain or None,
             )
-        except ConfigError:
+        except ConfigError as exc:
+            rejected.append((path.stem, exc.problem))
             continue
         fitting.append(path)
-    return fitting
+    return fitting, rejected
 
 
 def _pick_among(config, fitting: list[Path]) -> tuple[Path, str] | None:
@@ -701,7 +720,9 @@ def _pick_among(config, fitting: list[Path]) -> tuple[Path, str] | None:
         )
     except (PromptUnavailableError, ConfigError) as exc:
         raise error from exc
-    chosen = next(path for path in fitting if path.stem == answer)
+    chosen = next((path for path in fitting if path.stem == answer), None)
+    if chosen is None:
+        raise error
     return chosen, "chosen at the prompt"
 
 

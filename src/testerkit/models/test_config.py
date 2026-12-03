@@ -648,9 +648,9 @@ class FixtureConnection(BaseModel):
     # ac_voltage). Optional. When set, the resolver matches connections
     # by (uut_pin, function) so a single pin can route to different
     # instruments for different characteristics (e.g. DMM for DC,
-    # Scope for AC ripple). When unset, falls back to first-match by
-    # pin — backward-compatible for fixtures without per-function
-    # connections.
+    # Scope for AC ripple). When unset, the connection is the pin's only
+    # one: a second connection on the pin must set a distinct function, and
+    # an ambiguous lookup is a ConfigError (Y121).
     function: MeasurementFunction | None = None
 
     # Switch routing (None = direct-wired, no switching needed)
@@ -765,8 +765,8 @@ class FixtureDefinition(BaseModel):
     definition id in the list); omitted means any part.
 
     Single-UUT fixtures use ``connections`` directly. Multi-UUT fixtures
-    use ``sites``, where each site has its own ``connections`` dict mapping
-    UUT pins to instrument channels. The two are mutually exclusive.
+    use ``sites``: the shared ``connections`` apply to every site and a site's
+    own ``connections`` entry overrides only the fields it names (Y122).
 
     For simple setups without formal fixtures, tests can use:
     - Direct instrument access via fixtures (dmm, psu)

@@ -1161,13 +1161,11 @@ def check_fixture_fit(
             fix=f"add {part_chain[0]!r} to the fixture's `parts:`, or choose another fixture",
         )
     roles = set(station.instruments) if station is not None else None
-    seen: set[tuple[str, str]] = set()
     for site_index in range(len(fixture.sites) or 1):
         for key, connection in fixture.site_connections(site_index).items():
             if connection.uut_pin:
                 for part in parts:
-                    if connection.uut_pin not in part.pins and (key, part.id) not in seen:
-                        seen.add((key, part.id))
+                    if connection.uut_pin not in part.pins:
                         raise ConfigError(
                             field=f"fixture {fixture.id!r} connection {key!r}",
                             problem=(

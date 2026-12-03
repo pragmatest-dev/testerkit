@@ -161,8 +161,9 @@ def _require_fixture_and_instruments(
     """Validate that fixture config and instruments are available."""
     if not fixture_config:
         raise pytest.UsageError(
-            f"The '{feature}' fixture requires a fixture config. "
-            "Provide --fixture <path> or create a fixtures/*.yaml file."
+            f"The '{feature}' fixture needs a fixture and none was selected. "
+            "A run picks the only fixture that fits the part and station; "
+            "otherwise pass --fixture <id> or set default_fixture in testerkit.yaml."
         )
     if not instruments:
         raise pytest.UsageError(

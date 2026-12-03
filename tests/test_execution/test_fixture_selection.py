@@ -8,6 +8,7 @@ import pytest
 
 from testerkit.config_errors import ConfigError
 from testerkit.execution.connections import ConnectionIterator
+from testerkit.pytest_plugin.helpers import unique_fixture_files
 
 pytest_plugins = ["pytester"]
 
@@ -212,3 +213,32 @@ def test_iterating_connections_with_no_fixture_selected_is_an_error() -> None:
 
     with pytest.raises(ConfigError, match="no fixture is selected"):
         iter(iterator)
+
+
+def test_none_fits_names_each_fixtures_reason(pytester: pytest.Pytester) -> None:
+    """Y96: a fixture that is dropped says why, so a typo is not a mystery."""
+    _project(pytester, _PINS, "bench")
+    (pytester.path / "fixtures" / "typo.yaml").write_text(
+        "parts: [ghost]\nconnections:\n  vout: {uut_pin: TP_VOUT, instrument_role: dmm}\n"
+    )
+    (pytester.path / "fixtures" / "bench.yaml").write_text(
+        "parts: [buck]\nconnections:\n  vout: {uut_pin: NOPE, instrument_role: dmm}\n"
+    )
+
+    result = pytester.runpytest("--mock-instruments")
+
+    output = _output(result)
+    assert result.ret == pytest.ExitCode.USAGE_ERROR
+    assert "typo" in output and "ghost" in output
+    assert "bench" in output and "NOPE" in output
+
+
+def test_one_fixture_id_in_two_search_roots_is_a_duplicate_error(tmp_path) -> None:
+    first = tmp_path / "a"
+    second = tmp_path / "b"
+    for root in (first, second):
+        (root / "fixtures").mkdir(parents=True)
+        (root / "fixtures" / "bench.yaml").write_text("connections: {}\n")
+
+    with pytest.raises(ConfigError, match="bench"):
+        unique_fixture_files([first, second])
