@@ -233,6 +233,17 @@ Export a test run or session to a different format via event replay.
 
 Fixture definition commands.
 
+#### `testerkit fixture check` {#cli-fixture-check}
+
+Check a fixture: its wiring fits the part and station, and its hardware is as filed.
+
+| Argument / option | Type | Description |
+|---|---|---|
+| `NAME` | `text` |  |
+| `--station` | `text` | Station whose roles to check against. |
+| `--part` | `text` | Part whose pins to check against. |
+| `--fixture-serial` | `text` | Check the fixture copy with this serial. |
+
 #### `testerkit fixture list` {#cli-fixture-list}
 
 List fixture definitions.
@@ -240,6 +251,16 @@ List fixture definitions.
 | Argument / option | Type | Description |
 |---|---|---|
 | `--json` | `flag` | Output as JSON |
+
+#### `testerkit fixture setup` {#cli-fixture-setup}
+
+Scan for a fixture's own controller and built-in instruments and write the fixture file.
+
+| Argument / option | Type | Description |
+|---|---|---|
+| `NAME` | `text` |  |
+| `--protocol` | `text` | Scan only this instrument discovery plugin (repeatable). Default: every one. |
+| `--yes` | `flag` | Write the changes without asking. |
 
 #### `testerkit fixture show` {#cli-fixture-show}
 
@@ -687,6 +708,15 @@ Show details for a specific test run.
 ### `testerkit station` (group) {#cli-station}
 
 Station management commands.
+
+#### `testerkit station check` {#cli-station-check}
+
+Connect every role as a run does, without tests, and report each one.
+
+| Argument / option | Type | Description |
+|---|---|---|
+| `NAME` | `text` |  |
+| `--station-serial` | `text` | Check the station copy with this serial. |
 
 #### `testerkit station list` {#cli-station-list}
 
