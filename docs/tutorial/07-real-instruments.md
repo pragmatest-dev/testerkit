@@ -213,7 +213,7 @@ instruments:
 
 The file has no `driver:` and an empty `mock_config`; add the driver (as in the first station file above) and `mock_config` values before a `--mock-instruments` run needs them. The project now holds two station files (`starter` from `testerkit init` and `bench_01`), so pass `--station=bench_01`; a bare `pytest` stops with `2 station definitions found`.
 
-An **asset** is the record of one physical unit: serial number and calibration. `station setup` wrote one for the dmm because you gave it a due date. TesterKit finds it at connect from the model and serial the instrument reports, not from the role name:
+An **asset** is the record of one physical unit: serial number and calibration. `station setup` wrote one for the dmm because you gave it a due date. TesterKit finds it at connect from the role's definition and the serial the instrument reports, not from the role name:
 
 ```yaml
 # assets/keysight_34465a_MY456.yaml

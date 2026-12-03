@@ -52,7 +52,7 @@ A **definition** is a design: what a kind of thing is. An **asset** is one physi
 
 An asset is its definition plus its `serial_number`, which is text and so is quoted in YAML. The file name is free. The definition holds what every copy shares and the asset only what differs between copies, so a second bench of the same design is a station asset, not a second station file. Asset fields and examples: [Configuring stations](../../how-to/configuration/configuring-stations.md#instrument-assets).
 
-An instrument asset is matched at connect, by the model and serial the driver reports, never by the role name. A run records, per instrument, where its identity and calibration came from: `reported` (the driver), `config` or `none`. For identity, `config` means the role's `serial_number` pin; for calibration, it means an asset record supplied the date. A mocked role never looks up an asset. [Mock mode](../../how-to/configuration/mock-mode.md#how-it-works) shows what a mocked run reads.
+An instrument asset is matched at connect, by the role's definition and the serial the driver reports (or the role's `serial_number` pin), never by the role name or the reported model. Serials compare exactly as written, apart from surrounding spaces. A run records, per instrument, where its identity and calibration came from: `reported` (the driver), `config` or `none`. For identity, `config` means the role's `serial_number` pin; for calibration, it means an asset record supplied the date. A mocked role never looks up an asset. [Mock mode](../../how-to/configuration/mock-mode.md#how-it-works) shows what a mocked run reads.
 
 ### Where an instrument belongs
 
@@ -130,7 +130,7 @@ A pytest run uses exactly one station. TesterKit picks it in this order, first m
 | 4 | The project has exactly one station definition that is not a [template](#templates) | `station:  starter   (the only station definition)` |
 | 5 | Several definitions and no rule above applies | the run stops before any test |
 
-`--station-serial` names the physical copy, and through its asset the definition. With `--station` as well, a serial no asset has records a new copy of that station; a serial that belongs to another station's asset stops the run naming both. A run on a copy takes the asset's per-role `resource_name` and `serial_number` and its `location` over the definition's, and records `station_serial_number`, `station_manufacturer` and `station_model` ([How-to](../../how-to/configuration/configuring-stations.md#a-second-copy-of-the-same-station)).
+`--station-serial` names the physical copy, and through its asset the definition. A serial no asset has, a serial that belongs to an asset of a station other than the `--station` you named (or one it builds on with `base:`), or a serial on the assets of two stations (with no `--station`) stops the run with an error that says how to fix it. With `--station` alone, a station asset that names this machine's hostname and that station still applies its facts to the run. `testerkit station check` chooses with these same rules. A run on a copy takes the asset's per-role `resource_name` and `serial_number` and its `location` over the definition's, and records `station_serial_number`, plus `station_manufacturer` and `station_model` from the station definition ([How-to](../../how-to/configuration/configuring-stations.md#a-second-copy-of-the-same-station)).
 
 `--station` and `default_station` are explicit choices: one that names no station file stops the run and lists the stations found, it never falls through to rule 4. For example `pytest --station nope` prints:
 
@@ -139,7 +139,7 @@ ERROR: --station: --station 'nope' matches no station definition (found: bench_0
   Fix: name an existing station definition, or add stations/nope.yaml
 ```
 
-Rule 2 loads every station file, so a `hostname:` that a station inherits through `base:` counts. When a base and a variant both match, the variant is chosen. When a hostname is written on a base that two variants build on, neither is chosen: pytest warns `Multiple stations match hostname` and selection continues with rules 3 to 5.
+Rule 2 loads every station file, so a `hostname:` that a station inherits through `base:` counts. When a base and a variant both match, the variant is chosen. A clash is an error, never a first match: a hostname on a base that two variants build on, two station files or two station assets naming one hostname (compared without regard to case), or a station asset and a station file that name this machine for different stations each stop the run with a message naming both.
 
 Rule 5 prints:
 

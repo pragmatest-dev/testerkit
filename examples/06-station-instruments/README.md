@@ -18,7 +18,9 @@ limits from stage 5 still apply.
   supply: its serial number and calibration dates. On real hardware the
   plugin finds it by definition and serial at connect (``bench_psu``
   builds on ``generic_psu``); a mocked run never looks it up, so this
-  chapter only shows the file and ``testerkit validate`` checks it.
+  chapter's mock run does not read it. ``testerkit validate`` checks the
+  file, and a test connects a stand-in driver that reports serial
+  ``SIM-PSU-001`` to show the asset being found.
 - Added ``stations/bench_01.yaml`` — a specific bench, wiring driver
   class → catalog entry → mock values.
 - Added ``fixtures/buck_3v3_bench.yaml`` — connections that route UUT

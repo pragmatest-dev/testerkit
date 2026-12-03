@@ -450,8 +450,9 @@ pytest tests/ --fixture=dual_site_bench --fixture-serial FX-0007
 ```
 
 - The serial must belong to an asset of the chosen fixture, or of a fixture it builds on with `base:`. An asset of another fixture stops the run with an error naming both.
-- A serial no asset has is recorded as a new copy.
-- The asset's `uut_resource_name`, its per-site `uut_resource_name` (keyed by site name; an unknown site name is an error), and its `resource_name` and built-in instruments' `resource_name` / `serial_number` replace the definition's.
+- A serial no asset has is recorded as given, as a copy with no record yet.
+- The asset's `uut_resource_name`, its per-site `uut_resource_name` (keyed by site name; an unknown site name is an error), and its `resource_name` and built-in instruments' `resource_name` / `serial_number` replace the definition's. `resource_name` is allowed only when the fixture definition has a `driver:`; on a fixture with none it is a load error.
+- A fixture asset may also record the fixture's own calibration: `cal_due`, `cal_last`, `cal_certificate` and `cal_lab`, the same fields as an instrument asset. They are stored and shown by `testerkit asset show` and set by `testerkit asset cal`; a run does not read them.
 - A run records `fixture_serial_number`, `fixture_manufacturer` and `fixture_model`.
 
 `serialized: true` on the definition marks a fixture whose copies carry serial labels. It is descriptive: it does not make `--fixture-serial` required.
@@ -479,10 +480,10 @@ connections:
 ```
 
 - **One role namespace.** Fixture roles and station roles share it. A role on both the chosen station and the chosen fixture is a load error naming both files; see [Where an instrument belongs](stations.md#where-an-instrument-belongs).
-- **The controller's role is the fixture's id.** Here `load_board`. Its reported model is checked against the fixture's `model`, and its serial against the `--fixture-serial` you gave. A mismatch stops the run like an instrument [identity check](../../tutorial/07-real-instruments.md#identity-check). TesterKit does not prompt for the serial.
-- **Roles become test arguments** when a station is chosen and the fixture is chosen before collection: by `--fixture`, a profile's `fixture:` or `default_fixture`. `def test_load(eload, verify)` then works. A test that takes a fixture-owned role when no fixture is chosen gets the usual role-not-found error.
+- **The controller's role is the fixture's id.** Here `load_board`. Its reported model is checked against the fixture's `model`, and its serial against the `--fixture-serial` you gave. A mismatch stops the run like an instrument [identity check](../../tutorial/07-real-instruments.md#identity-check). TesterKit does not prompt for the serial: when you give none, the serial the controller reports is recorded as the run's `fixture_serial_number`.
+- **Roles become test arguments** when a station is chosen and the fixture is chosen before collection: by `--fixture`, a profile's `fixture:` or `default_fixture`. `def test_load(eload, verify)` then works. A test that takes a fixture-owned role when that fixture is not chosen up front stops the run before any test with an error that names the fixture providing the role and says to pass `--fixture` or set `default_fixture`. Taking a role does not choose the fixture.
 - **No `sites:`.** An active fixture that has `sites:` is rejected at load: "can't be shared across sites yet". Move the instruments to the station.
-- **pytest only.** `testerkit connect` does not connect a fixture's instruments.
+- **pytest only.** The Python `connect()` call (`StationConnection`) does not connect a fixture's instruments.
 
 Write the fixture's file from the bench with `testerkit fixture setup NAME`: it looks for the controller through the fixture discovery plugins, then scans instruments and asks which are built into this fixture. It refuses a fixture with `base:`; edit that file by hand.
 

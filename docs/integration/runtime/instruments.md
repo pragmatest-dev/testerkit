@@ -295,7 +295,7 @@ At connect, the driver reports its model and serial (`manufacturer`, `model`, `s
 - **A driver can report its own date.** A `cal_due` attribute on the driver (a date, a datetime or an ISO date string) is read at connect and kept apart from the asset's. The run's `cal_due` is the driver's when reported, else the asset's.
 - **The run says which.** Each instrument record has `identity_source` and `cal_source`, each `reported` (from the driver), `config` or `none`. For identity, `config` means the role's `serial_number` pin; for calibration, it means an asset record supplied the date.
 
-`definition:` on the station role also points at the catalog entry the capability matcher reads; see the [catalog schema](../../reference/instruments/schema.md). `testerkit station check` shows, per role, whether an asset matched; see [Configuring stations](../../how-to/configuration/configuring-stations.md#check-the-bench). The full asset reference, including station and fixture assets, is in [Configuring stations](../../how-to/configuration/configuring-stations.md#instrument-assets).
+`definition:` on the station role also points at the catalog entry the capability matcher reads; see the [catalog schema](../../reference/instruments/schema.md). `testerkit station check` shows, per role, where identity and calibration came from and the due date (a `calibration config` line means an asset supplied it); see [Configuring stations](../../how-to/configuration/configuring-stations.md#check-the-bench). The full asset reference, including station and fixture assets, is in [Configuring stations](../../how-to/configuration/configuring-stations.md#instrument-assets).
 
 ## Next Steps
 

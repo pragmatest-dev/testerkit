@@ -37,6 +37,7 @@ Changes:
   add role psu: type psu, definition keysight_e36312a, resource_name TCPIP0::192.168.1.20::INSTR
   add role dmm: type dmm, definition keysight_34465a, resource_name TCPIP0::192.168.1.21::INSTR
   set assets/keysight_e36312a_MY123.yaml cal_due 2027-01-15
+  set hostname bench-pc-01
 Write these changes? [y/N]: y
 Written. Check them with: testerkit validate
 ```
@@ -50,7 +51,9 @@ Written. Check them with: testerkit validate
 
 It shows the differences from the files on disk and writes only after you confirm (`--yes` writes without asking). Comments in a station file that it rewrites are not kept. Run it again after any bench change: it lists only what differs, and says `No changes` when the files already match.
 
-The sample assumes the project already has `instruments/keysight_e36312a.yaml` and `instruments/keysight_34465a.yaml`; the role name defaults to the definition's `type` (for a model with no definition it defaults to the new definition's id). An instrument that answers without a manufacturer and model is listed as `could not identify` and left out; one the plugins never find is not listed. `station setup` writes no `driver:` and no `mock_config:`; add them by hand. With `starter` and `bench_01` both in the project, pass `--station=bench_01` (see [How one station is chosen](../../concepts/configuration/stations.md#how-one-station-is-chosen)).
+The first bench of a station keeps its facts in the station file: `station setup` writes the roles with their `resource_name`s and, when the file has no `hostname:`, this machine's hostname. Run on a second machine, for a station whose file names another machine or that already has copy records, it changes the shared station file not at all. It asks for the serial number of this copy (the PC name is the default) and writes an [asset record](#a-second-copy-of-the-same-station) with this machine's `hostname` and each role's changed `resource_name` (and the `serial_number` of a role that pins one the scan no longer finds). A role is matched to its instrument by address, else by definition when one role has that definition; a further copy cannot add a role, so an instrument with no role is left out until the role is added to the station definition.
+
+The sample assumes the project already has `instruments/keysight_e36312a.yaml` and `instruments/keysight_34465a.yaml`; on a first bench the role name defaults to the definition's `type` (for a model with no definition, the new definition's id); on a further copy an instrument matched to no role defaults to `skip`. An instrument that answers without a manufacturer and model is listed as `could not identify` and left out; one the plugins never find is not listed. `station setup` writes no `driver:` and no `mock_config:`; add them by hand. With `starter` and `bench_01` both in the project, pass `--station=bench_01` (see [How one station is chosen](../../concepts/configuration/stations.md#how-one-station-is-chosen)).
 
 The built-in plugins scan VISA, NI, serial and LXI. For a bus they do not cover, see [Writing a discovery plugin](../../integration/runtime/instruments.md#writing-a-discovery-plugin).
 
@@ -228,9 +231,10 @@ location: Lab A
 
 - **Kind.** A file in `assets/` is an instrument, fixture or station asset by which one key it has: `instrument:`, `fixture:` or `station:`. A file with none of them, or more than one, fails the load.
 - **Identity.** An asset is its definition plus its serial number; two files with the same pair are a load error. The file name is free.
-- **Match.** At connect, the model and serial the driver reports find the asset with that `instrument:` (or a definition that one builds on with `base:`) and that serial. A role with no `definition:`, or with neither a reported serial nor its own `serial_number:`, finds none. A mocked role never looks up an asset.
+- **Match.** At connect, the role's `definition:` and the serial the driver reports find the asset: the one whose `instrument:` is that definition (or a definition it builds on with `base:`) and whose `serial_number` is that serial. The role's own `serial_number:` pin stands in when the driver reports none. The reported model is checked against the definition; it does not find the asset. A role with no `definition:`, or with neither a reported serial nor its own `serial_number:`, finds none. A mocked role never looks up an asset.
+- **Serials.** A serial is free text and compares exactly as written; only surrounding spaces are ignored. `ab1` and `AB1` are two units.
 - **Calibration.** The asset's `cal_due` warns when it is past or less than 30 days away, as in [Calibration warnings](../../tutorial/07-real-instruments.md#calibration-warnings). A driver with a `cal_due` attribute (a date or an ISO date string) reports its own date; TesterKit keeps it apart from the asset's, and the run's `cal_due` is the driver's when it reported one.
-- **Run record.** Each instrument in a run records `identity_source` and `cal_source`, each `reported` (from the driver), `config` (from the role's `serial_number` or the asset) or `none`.
+- **Run record.** Each instrument in a run records `identity_source` and `cal_source`, each `reported` (from the driver), `config` or `none`. For identity, `config` means the role's `serial_number`; for calibration, it means an asset supplied the date.
 
 `station setup` writes an instrument asset when you give it a calibration due date.
 
@@ -256,7 +260,7 @@ A run records the copy's `station_serial_number`, and the definition's `station_
 pytest tests/ --station-serial BENCH-0002
 ```
 
-`--station-serial` finds the asset with that serial and so the station it belongs to. With `--station` as well, a serial no asset has records a new copy; a serial that belongs to another station is an error naming both. Without either, a station asset whose `hostname` is this machine's chooses the copy; see [How one station is chosen](../../concepts/configuration/stations.md#how-one-station-is-chosen).
+`--station-serial` finds the asset with that serial and so the station it belongs to. A serial no asset has is an error telling you to add the asset record; a serial that belongs to another station than the `--station` you named is an error naming both; a serial on assets of two stations needs `--station` as well. With `--station` alone, a station asset that names this machine's hostname and that station still lays its facts over it. Without either, a station asset whose `hostname` is this machine's chooses the copy; see [How one station is chosen](../../concepts/configuration/stations.md#how-one-station-is-chosen).
 
 For a fixture copy, `--fixture-serial` (or `TESTERKIT_FIXTURE_SERIAL`) works the same way; see [Fixtures](../../concepts/configuration/fixtures.md#serialized-and-active-fixtures).
 
@@ -379,7 +383,7 @@ A bad value or an unknown key stops pytest with a usage error before any test is
 
 ```cli
 $ testerkit station check bench_01
-station: bench_01
+station: bench_01 (--station)
   psu: reachable; identity reported; calibration config, due 2027-01-15 (409 days)
   dmm: identity mismatch: dmm: the instrument at 'TCPIP0::192.168.1.21::INSTR' is not the one the role declares (model: expected '34465A', found '34461A'). Fix: point the role's resource_name at the right instrument, or correct the definition's model / the role's serial_number.
 $ echo $?
@@ -388,7 +392,7 @@ $ echo $?
 
 Each role is connected as a run connects it, without any test. The line per role says whether the instrument answers, whether its reported model and serial match the role, where identity and calibration came from (`reported`, `config` or `none`), and the calibration due date with days remaining. A mocked role prints `mocked: no hardware checked`. One failing role does not stop the others; the exit code is 1 if any role fails.
 
-A role that cannot connect prints `not reachable:` and the error; a role with no calibration date prints `no date`. Without `NAME`, `station check` takes a station asset that names this machine's hostname, then `default_station`, then the only station definition (a run also matches a `hostname:` written in a station file; `station check` does not). `--station-serial S` checks the copy with that serial. The days remaining depend on the day you run it.
+A role that cannot connect prints `not reachable:` and the error; a role with no calibration date prints `no date`. `station check` chooses the station exactly as a run does (see [How one station is chosen](../../concepts/configuration/stations.md#how-one-station-is-chosen)), so it checks the station and copy `pytest` would run on. `--station-serial S` checks the copy with that serial. The first line says which station, which copy and why. Two roles of one definition with no `resource_name` or `serial_number` to tell them apart stop the check with the same error a run gives. The days remaining depend on the day you run it.
 
 ## Shared Instruments (Multi-UUT)
 
