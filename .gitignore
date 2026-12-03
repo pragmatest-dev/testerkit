@@ -21,6 +21,8 @@ dist/
 .claude/settings.local.json
 .claude/scheduled_tasks.lock
 .tmp/
+# Recent prompted values, per checkout.
+.testerkit/
 examples/uv.lock
 examples/*/uv.lock
 dist/

@@ -25,8 +25,14 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 from uuid import UUID, uuid4
 
+from testerkit.config_errors import ConfigError
 from testerkit.data.models import UUT
+from testerkit.execution._state import get_current_run_scope
+from testerkit.execution.phase_policy import enforce_calibration, requirement_in_force
 from testerkit.execution.sites import ResolvedSite
+from testerkit.instruments.lifecycle import check_identity, disconnect
+from testerkit.instruments.loader import apply_asset_calibration
+from testerkit.models.instrument import InstrumentInfo, InstrumentRecord
 
 if TYPE_CHECKING:
     from testerkit.data.event_store import EventStore
@@ -443,7 +449,28 @@ def _build_child_cmd(config) -> list[str]:
     if choice is not None and not config.getoption("--fixture"):
         filtered.append(f"--fixture={choice[0]}")
 
+    filtered.extend(_resolved_flags(config, filtered))
     return [sys.executable, "-m", "pytest"] + filtered
+
+
+def _resolved_flags(config, args: list[str]) -> list[str]:
+    """Flags for what the parent resolved by asking (a worker never asks): the fixture
+    serial, the part number and revision, and every required input. A flag already in
+    *args* is not repeated."""
+    from testerkit.execution._state import get_session_inputs
+    from testerkit.execution.profiles import required_input_key_to_cli_flag
+
+    passed = {
+        "--fixture-serial": config.getoption("--fixture-serial"),
+        "--uut-part-number": config.getoption("--uut-part-number"),
+        "--uut-revision": config.getoption("--uut-revision"),
+        **{required_input_key_to_cli_flag(k): v for k, v in get_session_inputs().items()},
+    }
+    return [
+        f"{flag}={value}"
+        for flag, value in passed.items()
+        if value and not any(arg == flag or arg.startswith(f"{flag}=") for arg in args)
+    ]
 
 
 def _extract_pytest_summary(output_lines: list[str]) -> str:
@@ -482,6 +509,45 @@ def _report_site_results(session, results: dict[int, SiteResult]) -> None:
     session.testsfailed = len(failed_sites)
 
 
+def _read_shared_record(record: InstrumentRecord, inst_cfg: Any, driver: Any) -> InstrumentRecord:
+    """Fill *record* with what a shared role's driver reports and its asset's calibration,
+    so the orchestrator can judge it as a worker judges a role of its own."""
+    record.definition = inst_cfg.definition
+    record.serial_number = inst_cfg.serial_number
+    check_identity(driver, record.role, record, InstrumentInfo())
+    apply_asset_calibration(record)
+    return record
+
+
+def _gate_shared_calibration(
+    config, records: dict[str, InstrumentRecord], drivers: dict[str, Any]
+) -> None:
+    """Before any worker starts, a phase that requires ``instruments_in_calibration`` stops
+    the run when a shared (served) instrument is not in calibration. The workers judge the
+    roles they connect themselves; these they only reach through the server. The phase is
+    the session's stamped phase (the orchestrator opens no run of its own) and the project
+    is the one loaded at configure."""
+    from testerkit.pytest_plugin.helpers import PROJECT_FILE_KEY, PROJECT_KEY, current_test_phase
+
+    project = config.stash.get(PROJECT_KEY, None)
+    if project is None:
+        return
+    requirement = requirement_in_force(
+        "instruments_in_calibration",
+        current_test_phase(config),
+        project,
+        config.stash.get(PROJECT_FILE_KEY, None),
+    )
+    if requirement is None:
+        return
+    try:
+        enforce_calibration(records, requirement)
+    except ConfigError:
+        for role, driver in drivers.items():
+            disconnect(driver, role)
+        raise
+
+
 def _run_subprocess_mode(
     session,
     sites: list[ResolvedSite],
@@ -501,11 +567,11 @@ def _run_subprocess_mode(
     import sys
 
     from testerkit.data.events import SessionStarted
-    from testerkit.execution._state import get_current_run_scope
     from testerkit.execution.session_scope import open_session
 
     server = None
     shared_drivers: dict[str, Any] = {}
+    shared_records: dict[str, InstrumentRecord] = {}
     shared_roles = shared_roles or set()
     station_instruments = station_instruments or {}
 
@@ -514,9 +580,8 @@ def _run_subprocess_mode(
     # worker has its own mock state (per-test mock values don't leak).
     served_roles: set[str] = set()
     if shared_roles:
-        from testerkit.instruments.lifecycle import disconnect, load_and_connect
+        from testerkit.instruments.lifecycle import load_and_connect
         from testerkit.instruments.server import InstrumentServer
-        from testerkit.models.instrument import InstrumentRecord
 
         concurrent_roles: set[str] = set()
         resources: dict[str, str] = {}
@@ -543,6 +608,7 @@ def _run_subprocess_mode(
                     mock_config=inst_cfg.mock_config,
                 )
                 shared_drivers[role] = driver
+                shared_records[role] = _read_shared_record(record, inst_cfg, driver)
                 served_roles.add(role)
                 if inst_cfg.resource_name:
                     resources[role] = inst_cfg.resource_name
@@ -551,7 +617,11 @@ def _run_subprocess_mode(
             except Exception as exc:
                 for cleanup_role, cleanup_driver in shared_drivers.items():
                     disconnect(cleanup_driver, cleanup_role)
+                if isinstance(exc, ConfigError):
+                    raise  # an asset or definition problem keeps its own message
                 raise RuntimeError(f"Failed to connect shared instrument {role!r}: {exc}") from exc
+
+        _gate_shared_calibration(session.config, shared_records, shared_drivers)
 
         if shared_drivers:
             server = InstrumentServer(
@@ -636,8 +706,6 @@ def _run_subprocess_mode(
         if server is not None:
             server.stop(force=True)
 
-        from testerkit.instruments.lifecycle import disconnect
-
         for role, driver in shared_drivers.items():
             disconnect(driver, role)
 
@@ -658,7 +726,6 @@ def run_multi_site_session(
     """
     import warnings
 
-    from testerkit.execution._state import get_current_run_scope
     from testerkit.execution.sites import detect_shared_instruments, resolve_fixture_sites
     from testerkit.execution.uut_provider import CLIUUTProvider
     from testerkit.pytest_plugin import _mocks_active

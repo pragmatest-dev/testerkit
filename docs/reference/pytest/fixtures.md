@@ -42,7 +42,7 @@ def test_rail_inline(dmm, verify):
            limit={"low": 3.2, "high": 3.4, "unit": "V"})          # inline dict literal
 ```
 
-Same record-side effect as `measure`; the only difference is `verify` raises on FAIL. Use `verify` when a fail should stop the line. With no resolvable limit, `verify` raises `MissingLimitError` — use `measure` to record a value without judging it.
+Same record-side effect as `measure`; the only difference is `verify` raises on FAIL. Use `verify` when a fail should stop the line. With no resolvable limit the run's phase decides: a phase that requires `verify_limit_configured` ends the step `ERRORED`, and `characterization` records the value as `DONE` with a warning (see [`verify` with no limit](../../how-to/execution/limits.md#verify-with-no-limit--the-phase-decides)). Use `measure` to record a value without judging it.
 
 ### `measure` — function
 
@@ -153,7 +153,7 @@ Returns `dict[role_name, InstrumentRecord]` — the resolved instrument metadata
 
 ### `uut` — session
 
-Yields the connected UUT driver (resolved from `PartDefinition.driver` + `FixtureDefinition.uut_resource_name`), or `None` when the part has no driver. Mocked when `--mock-instruments` is on.
+Yields the connected UUT driver (resolved from `PartDefinition.driver` + `FixtureDefinition.uut_resource_name`), or `None` when the part has no driver. Mocked when `--mock-instruments` is on. The session connects the driver at start, before it asks for any serial, so a serial the unit reports needs no prompt, and a part number or revision it reports is checked against the part file; this fixture yields that same connected instance. A driver that fails to connect stops the run, naming the part's `driver:` and `--mock-instruments`; one that cannot be imported only warns, and `uut` is then `None`. Under `--mock-instruments` the mock reports nothing, so a required serial is still asked for. The driver comes from the part the session chose, so overriding the `part` fixture in a `conftest.py` does not change which driver `uut` yields.
 
 ```python
 def test_firmware(uut):
@@ -261,11 +261,11 @@ Typed accessors over the YAML / CLI that shaped this run. Each one resolves to i
 
 ### `part` — session
 
-Returns the active `PartDefinition` loaded from `parts/*.yaml` (identity, pins, characteristics), or `None` if the project has no `parts/` directory. A `--uut-part-number` that matches no part and a `parts/` directory with several files and no selector each stop the run with a `UsageError`. For derived limits use the `limits` fixture or `context.get_limit(name)`.
+Returns the active `PartDefinition` loaded from `parts/*.yaml` (identity, pins, characteristics), or `None` if the project has no part files. A `--uut-part-number` that matches no part stops the run with a `UsageError`; so does a `parts/` directory with several files and no selector when nobody can be asked. In a non-development phase the operator is asked to pick the part number (and, for a number with several revisions, the revision) instead; `development`, collect-only runs and multi-site workers never ask. `TESTERKIT_UUT_PART_NUMBER` and `TESTERKIT_UUT_REVISION` act as the flags. For derived limits use the `limits` fixture or `context.get_limit(name)`.
 
 Resolution chain (first match wins):
-1. `--uut-part-number <pn>` (with `--uut-revision <rev>`) — match against `part_number:` across `parts/*.yaml`, without regard to case; a part file without `part_number:` answers to its file name. A file that states `revision:` serves only that revision and wins over a file with no `revision:` for it. A number whose files state several revisions, with no `--uut-revision`, stops the run with the fix `pass --uut-revision <rev> to choose one`; a revision no file serves stops it naming the revisions found.
-2. Single-file fallback when `parts/` holds exactly one part file (with `--uut-revision`, that file must not state a different revision). With several part files and no `--uut-part-number`, the run stops with `ERROR: part: 2 part definitions found (example_part, power_board) and nothing selects one` and the fix `pass --uut-part-number <number> (and --uut-revision <rev>)`.
+1. `--uut-part-number <pn>` (with `--uut-revision <rev>`) — match against `part_number:` across `parts/*.yaml`, without regard to case; a part file without `part_number:` answers to its file name. A file that states `revision:` serves only that revision and wins over a file with no `revision:` for it. A number whose files state several revisions, with no `--uut-revision`, is asked at a prompt where prompts are allowed, otherwise stops the run with the fix `pass --uut-revision <rev> to choose one`; a revision no file serves stops it naming the revisions found.
+2. Single-file fallback when `parts/` holds exactly one part file (with `--uut-revision`, that file must not state a different revision). With several part files and no `--uut-part-number` (and nobody to ask), the run stops with `ERROR: part: 2 part definitions found (example_part, power_board) and nothing selects one` and the fix `pass --uut-part-number <number> (and --uut-revision <rev>)`.
 3. `None` when there is no `parts/` directory.
 
 The session header names the choice: `part:  example_part   (the only part definition)`.

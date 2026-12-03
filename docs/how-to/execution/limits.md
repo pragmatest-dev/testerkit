@@ -42,7 +42,7 @@ The explicit `limit=` argument takes a narrower shape; see [Explicit `limit=` kw
 1. **Explicit `limit=`** — `verify("v", val, limit={"low": ..., "high": ..., "unit": "V"})` (dict literal or `Limit(...)`).
 2. **Active limits for `name`** — merged from the marker / sequence / profile cascade (precedence below).
 3. **Part spec** — if nothing matched and a part is selected, an unmatched `name` falls back to the part-spec characteristic of the same name, read at the active vector's values. If that characteristic is condition-indexed (its bands use `when:`) and no band holds those values, the step errors with a `ConfigError` naming the characteristic and the values; it is never silently unchecked. A `name` that is not a characteristic of the part gets no limit from this step (see [Spec-driven testing](spec-driven-testing.md#condition-indexed-example--when-accuracy-varies-with-operating-point)).
-4. **None** — characterization mode: `measure` records the value with `outcome = DONE` and no limit; `verify` raises `MissingLimitError`. A test that only records values uses `measure`.
+4. **None** — nothing sets a limit. `measure` records the value with `outcome = DONE` and no limit. For `verify` the run's phase decides, see [`verify` with no limit](#verify-with-no-limit--the-phase-decides).
 
 **Cascade precedence** (weakest → strongest, last to set a key wins): inline class marker → inline method marker → sequence `limits:` → step `limits:`. So a sequence entry overrides an inline decorator, and a step entry overrides the sequence's. A profile's `limits:` apply to bare `pytest` runs, on top of the inline markers; they do not apply to sequence steps.
 
@@ -355,13 +355,22 @@ measure("thermal_resistance", measure_rtheta())   # recorded, unchecked
 
 Values show up in the parquet output for post-hoc analysis.
 
-### `MissingLimitError` — why `verify` won't fall through to "unchecked"
+### `verify` with no limit — the phase decides
 
-`verify` is judgment-bearing — calling it with no resolvable limit raises `MissingLimitError` rather than silently recording the value. The error lists the ways to supply one: pass `limit=`, configure a limit through `@pytest.mark.testerkit_limits` / sequence / profile / part spec. A test that only records values uses `measure`.
+`verify` is judgment-bearing, so a `verify` that finds no limit is one of three cases:
 
-If you genuinely want to record without judging, use `measure(name, value)` instead — it records the value with `outcome = DONE` and never raises on missing limits. The two methods divide cleanly: `verify` if a pass/fail decision belongs on the row, `measure` if not.
+| State | What happens | Outcome |
+|-------|--------------|---------|
+| A limit is configured (`limit=`, marker, sequence, profile or part spec) | The value is judged | `PASSED` or `FAILED` |
+| `name: null` removes an inherited limit on purpose | The value is recorded and not judged, in every phase | `DONE` |
+| Nothing is set | The run's phase decides | `ERRORED` or `DONE` |
 
-A limit a sequence step or profile removes on purpose with `name: null` is different: a `verify` of that name is recorded, not judged, and the step ends DONE. Only a limit nobody configured raises.
+For "nothing is set", the phase's `verify_limit_configured` requirement (see [phase requirements](../../reference/configuration.md#phase-requirements)) decides:
+
+- **The phase requires it.** The run's stamped phase decides. The built-in list of `development`, `validation`, `production` and any other phase name except `characterization` includes it. The step ends `ERRORED`, a configuration mistake rather than a failed unit. The message names the measurement, the phase, the requirement with the `testerkit.yaml` line that turned it on (or `built in`), and the fix.
+- **The phase does not require it.** The built-in `characterization` list does not. The value is recorded and the step ends `DONE`, with one warning per measurement name for the run.
+
+An `ERRORED` step is not a failure of the unit, but an `ERRORED` run is not a pass, so the yield views count it against yield today; how yield is defined belongs to the planned metrics redesign. To run a phase without the check, write that phase's `require:` list without `verify_limit_configured`; to record one measurement without judging it, remove its limit with `name: null` or use `measure(name, value)`, which always records the value with `outcome = DONE`. The two methods divide cleanly: `verify` if a pass/fail decision belongs on the row, `measure` if not.
 
 ## Best practices
 

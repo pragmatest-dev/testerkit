@@ -927,8 +927,9 @@ class Context:
                 is a deferred follow-up — see design doc §4 and the
                 C3a scope decision.
             limit: Optional ``Limit`` (or dict) to judge against. When
-                omitted and no limit resolves from any source, raises
-                ``MissingLimitError``.
+                omitted and no limit resolves from any source, the stamped
+                phase decides: ``ConfigError`` when it requires
+                ``verify_limit_configured``, else recorded unjudged with a warning.
             characteristic: Override the active characteristic for
                 limit resolution.
             namespace: Item 16 — optional prefix sugar. When set, the
@@ -943,8 +944,8 @@ class Context:
 
         Raises:
             LimitFailure: When the value falls outside the limit.
-            MissingLimitError: When no limit is configured and the
-                active profile requires one.
+            ConfigError: When no limit is configured and the stamped phase
+                requires ``verify_limit_configured``.
         """
         return _perform_verify(
             name,

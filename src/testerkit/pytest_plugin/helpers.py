@@ -9,15 +9,16 @@ session fixtures defined in :mod:`testerkit.pytest_plugin.__init__`.
 from __future__ import annotations
 
 import os
-import sys
 import warnings
 from collections.abc import Mapping
+from contextlib import nullcontext
 from contextvars import ContextVar
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 import pytest
+from pydantic import BaseModel
 
 from testerkit.config_errors import ConfigError
 from testerkit.copies import (
@@ -30,9 +31,15 @@ from testerkit.execution import _git
 from testerkit.execution._state import get_active_profile, get_active_profile_name
 from testerkit.execution.profiles import load_project_defaults, resolve_test_phase
 from testerkit.execution.site_runner import is_worker_mode
+from testerkit.models.project import ProjectConfig
 from testerkit.models.station import StationDefinition
 from testerkit.models.test_config import FixtureDefinition, PromptConfig
-from testerkit.prompts import PromptUnavailableError, ask, auto_confirm_active
+from testerkit.prompts import (
+    PromptCancelledError,
+    PromptUnavailableError,
+    ask,
+    auto_confirm_active,
+)
 from testerkit.store import (
     check_fixture_fit,
     find_definition_file,
@@ -279,6 +286,26 @@ def _choose_station(config) -> tuple[tuple[Path, str] | None, StationCopy]:
 
 _PART_CHOICE_KEY: pytest.StashKey[tuple[Path, str] | None] = pytest.StashKey()
 
+# The unit's connected driver (made at session start, yielded by the ``uut`` fixture and
+# disconnected at session end) and how the unit's identity was obtained.
+UNIT_DRIVER_KEY: pytest.StashKey[Any] = pytest.StashKey()
+
+# The project (``testerkit.yaml``) and its file as loaded at configure; phase requirements
+# read these, never the working directory the run happens to be in.
+PROJECT_KEY: pytest.StashKey[ProjectConfig] = pytest.StashKey()
+PROJECT_FILE_KEY: pytest.StashKey[Path | None] = pytest.StashKey()
+
+
+class UnitIdentity(BaseModel):
+    """Where this run's unit identity came from: ``reported`` by the unit's driver, or the
+    serial was ``serial_entered`` (flag, environment, scan or prompt)."""
+
+    reported: bool = False
+    serial_entered: bool = False
+
+
+UNIT_IDENTITY_KEY: pytest.StashKey[UnitIdentity] = pytest.StashKey()
+
 
 def select_part(config) -> tuple[Path, str] | None:
     """The part definition file and why it was chosen, or ``None`` when there is no part.
@@ -317,8 +344,34 @@ def _choose_part(config) -> tuple[Path, str] | None:
         return None
     parts = [(path, load_strict(load_part, path)) for path in files]
     numbers = ", ".join(sorted(definition.part_number or "" for _, definition in parts))
-    part_number = config.getoption("--uut-part-number")
-    revision = config.getoption("--uut-revision")
+    part_number = config.getoption("--uut-part-number") or os.environ.get(
+        "TESTERKIT_UUT_PART_NUMBER"
+    )
+    revision = config.getoption("--uut-revision") or os.environ.get("TESTERKIT_UUT_REVISION")
+    if not part_number and len(files) > 1 and identity_prompts_allowed(config):
+        part_number = ask_identity(
+            config,
+            "Part number of the unit under test",
+            choices=sorted({d.part_number for _, d in parts if d.part_number}),
+            field="part_number",
+        )
+    if part_number and not revision and identity_prompts_allowed(config):
+        revisions = sorted(
+            {
+                d.revision
+                for _, d in parts
+                if d.revision and (d.part_number or "").casefold() == part_number.casefold()
+            }
+        )
+        if len(revisions) > 1:
+            revision = ask_identity(
+                config, f"Revision of part {part_number}", choices=revisions, field="revision"
+            )
+    # What was found in the environment or asked for is what a flag would have said.
+    if part_number and part_number != config.getoption("--uut-part-number"):
+        config.option.uut_part_number = part_number
+    if revision and revision != config.getoption("--uut-revision"):
+        config.option.uut_revision = revision
     if part_number:
         path = select_part_file(parts, part_number, revision)
         if path is not None:
@@ -927,33 +980,48 @@ def is_multi_site_worker() -> bool:
     return is_worker_mode() and int(os.environ.get("_TESTERKIT_SITE_COUNT", "1")) > 1
 
 
-def prompt_for_serial(test_phase: str, site_index: int | None = None) -> str:
-    """Prompt for UUT serial or raise if non-interactive.
-
-    Args:
-        test_phase: Current test phase (for error message).
-        site_index: If provided, prompt for a specific site.
-
-    Returns:
-        Non-empty serial string.
-    """
-    label = f" for site {site_index}" if site_index is not None else ""
-
-    if sys.stdin.isatty():
-        serial = input(
-            f"[testerkit] test_phase='{test_phase}' requires a UUT serial{label}.\n"
-            f"  Enter UUT serial (or Ctrl+C to abort): "
-        )
-        serial = serial.strip()
-        if not serial:
-            raise pytest.UsageError(
-                f"UUT serial number is required{label} for "
-                f"non-development test phases. "
-                "Use --uut-serial <serial> or enter a serial when prompted."
-            )
-        return serial
-
-    raise pytest.UsageError(
-        f"UUT serial number is required for test_phase='{test_phase}'{label}. "
-        "Use --uut-serial <serial> or --uut-serials <index>=serial."
+def identity_prompts_allowed(config: pytest.Config) -> bool:
+    """Whether a missing identity value may be asked for: not a collect-only run, not a
+    site worker (its orchestrator already asked), and not ``development`` (which never
+    prompts for what it does not need)."""
+    return (
+        not config.getoption("--collect-only", default=False)
+        and not is_worker_mode()
+        and current_test_phase(config) != "development"
     )
+
+
+def ask_identity(
+    config: pytest.Config,
+    message: str,
+    *,
+    choices: list[str] | None = None,
+    field: str | None = None,
+) -> str | None:
+    """Ask the operator for one identity value; ``None`` when nobody can be asked.
+
+    Goes through :func:`testerkit.prompts.ask` (terminal or the operator UI's dialog), with
+    pytest's output capture suspended so a terminal prompt is seen. Auto-confirm never
+    supplies an identity value: with no operator to ask, the answer is ``None``. *field*
+    names a non-serial input (part number, revision) so its recent answers come first.
+    """
+    prompt = PromptConfig(
+        message=message,
+        prompt_type="choice" if choices else "text",
+        choices=choices,
+    )
+    try:
+        answer = ask_uncaptured(config, prompt, field=field)
+    except PromptCancelledError:
+        raise
+    except PromptUnavailableError:
+        return None
+    return str(answer).strip() if answer is not None else None
+
+
+def ask_uncaptured(config: pytest.Config, prompt: PromptConfig, *, field: str | None = None) -> Any:
+    """:func:`testerkit.prompts.ask` with pytest's output capture suspended, so a terminal
+    prompt is seen and answered. *field* names the input, so its recent values are offered."""
+    capture: Any = config.pluginmanager.getplugin("capturemanager")
+    with capture.global_and_fixture_disabled() if capture else nullcontext():
+        return ask(prompt, field=field)

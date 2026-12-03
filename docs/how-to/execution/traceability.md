@@ -39,7 +39,7 @@ Every row of the `measurements` view carries the run's context fields — `uut_s
 
 ### Automatic (via `verify` with fixture connections)
 
-Whenever a fixture is chosen and the measured pin has a connection, `verify` stamps `fixture_connection`, `instrument_role` and `instrument_channel` from that connection, whether the test reaches the pin through `pins[...]` or iterates `context.connections` (or the `connections` fixture) under `@pytest.mark.testerkit_characteristics`. Inside a `connections` iteration the active connection also supplies `uut_pin` (the connection's `uut_pin` key) and the connection's `net` and `instrument_terminal`; those two are not columns on the measurement row. Streams the connection's own instrument records during an iteration carry that connection's `instrument_channel` and `uut_pin`; any other stream carries neither. See [How a measurement reaches the row](../../concepts/configuration/fixtures.md#how-a-measurement-reaches-the-row). `characteristic` comes from the limit for the measurement name, which takes the loop's active characteristic. `verify` needs a limit for the name — from `limit=`, a `testerkit_limits` marker (as here), a sequence, a profile, or the part spec — or it raises `MissingLimitError`.
+Whenever a fixture is chosen and the measured pin has a connection, `verify` stamps `fixture_connection`, `instrument_role` and `instrument_channel` from that connection, whether the test reaches the pin through `pins[...]` or iterates `context.connections` (or the `connections` fixture) under `@pytest.mark.testerkit_characteristics`. Inside a `connections` iteration the active connection also supplies `uut_pin` (the connection's `uut_pin` key) and the connection's `net` and `instrument_terminal`; those two are not columns on the measurement row. Streams the connection's own instrument records during an iteration carry that connection's `instrument_channel` and `uut_pin`; any other stream carries neither. See [How a measurement reaches the row](../../concepts/configuration/fixtures.md#how-a-measurement-reaches-the-row). `characteristic` comes from the limit for the measurement name, which takes the loop's active characteristic. `verify` needs a limit for the name — from `limit=`, a `testerkit_limits` marker (as here), a sequence, a profile, or the part spec — or the run's phase decides what happens, see [`verify` with no limit](limits.md#verify-with-no-limit--the-phase-decides).
 
 ```python
 @pytest.mark.testerkit_characteristics(["rail_3v3", "rail_5v"])
@@ -55,6 +55,18 @@ def test_all_rails(self, context, dmm, verify):
 `verify` does not accept `uut_pin`, `instrument_role`, or `instrument_channel` as arguments. These fields are stamped automatically from the part-spec characteristic and the fixture connection of the pin — through `pins[...]`, or through the `@pytest.mark.testerkit_characteristics` / `@pytest.mark.testerkit_connections` iteration shown in the section above.
 
 To control which pin and instrument appear on the measurement row, use the marker to select the right connection before calling `verify`. There is no hand-stamp path for these fields.
+
+### Requiring every measurement to be linked to the spec
+
+No phase requires linking by default. To make a phase refuse unlinked data, list `measurements_linked_to_spec` under that phase in `testerkit.yaml`:
+
+```yaml
+phases:
+  production:
+    require: [unit_serial_recorded, verify_limit_configured, measurements_linked_to_spec]
+```
+
+A list you write replaces the phase's built-in list, so repeat the built-in entries you still want (see [Phase requirements](../../reference/configuration.md#phase-requirements)). With a part in use, the check runs after each test in that phase that did not already fail or error. Each measurement of the step, whether recorded on the step or in one of its vectors, must name a `characteristic` or a `uut_pin`. When one names neither, the test fails, the step ends `FAILED`, and the message lists those measurements, the requirement with the `testerkit.yaml` line that turned it on, and the fix: give the measurement a limit with `characteristic:`, measure it on a fixture connection's pin, or take the requirement out of the phase's `require:` list. A run with no part in use is not checked, so give the run a part (`--uut-part-number` or `TESTERKIT_UUT_PART_NUMBER`, or a project with one part file) before relying on the requirement. The check applies to the run's stamped phase: mock instruments, `--auto-confirm` or uncommitted changes stamp it `development`.
 
 ### Recording stimulus conditions with `configure()`
 

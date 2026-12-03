@@ -25,14 +25,14 @@ TesterKit tests are **plain pytest** — pytest classes or loose module-level fu
 
 ## `verify` vs `measure` — pick one
 
-Both produce identical rows on PASS. They differ only on FAIL:
+Both record the same measurement row (value, units, limits, traceability). They differ in the outcome and in what happens on FAIL:
 
 - **`verify(name, value)`** — records the measurement row (value, units, limits, traceability), resolves a limit, stamps `measurement_outcome`, and **raises `AssertionError`** when the value is out of range. Same record-side effect as `measure`; the only difference is that `verify` raises on FAIL.
 - **`measure(name, value)`** — records a row with `outcome = DONE` and **never raises**. Use this for characterization sweeps where you want all points captured regardless of pass/fail.
 
 Rule of thumb: _would a fail here stop the line?_ → `verify`. Else → `measure`.
 
-`verify` also raises `MissingLimitError` when no limit can be resolved for the measurement — markers, the sequence step, profile, and part spec are all checked, and an empty result is a config bug rather than an "unchecked" path. Switch to `measure` if you intentionally want to record a value without judging it.
+When no limit can be resolved for a `verify` — markers, the sequence step, profile, and part spec are all checked — the run's phase decides: a phase that requires `verify_limit_configured` (the built-in list of every phase except `characterization`) ends the step `ERRORED` with a message naming the measurement, and `characterization` records the value as `DONE` with a warning. See [`verify` with no limit](limits.md#verify-with-no-limit--the-phase-decides). Switch to `measure` if you intentionally want to record a value without judging it.
 
 ## The core per-test fixtures
 
@@ -54,7 +54,7 @@ class TestPowerUp:
         verify("output_voltage", dmm.measure_dc_voltage())
 ```
 
-`verify` resolves the limit from the part YAML, writes a measurement row, and raises `AssertionError` on fail. Instrument fixtures (`psu`, `dmm`) are auto-registered from the station config — define a same-named `conftest.py` fixture only if you need custom setup/teardown.
+`verify` resolves the limit from the part YAML (the part must define a characteristic of that name), writes a measurement row, and raises `AssertionError` on fail. Instrument fixtures (`psu`, `dmm`) are auto-registered from the station config — define a same-named `conftest.py` fixture only if you need custom setup/teardown.
 
 ## Test classes are sequences
 
@@ -175,7 +175,7 @@ looks for a limit by measurement name through the layers (the test's inline mark
 2. Any limit from the active layers (inline `testerkit_limits` marker, sequence step, profile) whose
    key matches `name`
 3. Part spec via `characteristic: "<name>"` delegation
-4. None — unchecked, recorded anyway (characterization mode)
+4. None — `measure` records the value unchecked (`DONE`). A `verify` with nothing set follows the phase rule above.
 
 ```python
 @pytest.mark.testerkit_limits(
@@ -198,6 +198,7 @@ def test_rails(context, verify, measure, dmm):
 | `testerkit_mocks([{target: ..., ...}, ...])` | Patch one or more methods for the test (uses `unittest.mock.patch.object`) |
 | `testerkit_params(**values)`          | Constants for the test's own non-fixture arguments |
 | `testerkit_prompts(name={"message": ...})` | Pause for manual operator setup before, during, or after a test |
+| `testerkit_auto_answers(name=value)` | Stand-in answers for the step's prompts when `--auto-confirm` is on |
 | `testerkit_retry(max_retries=N)`     | Retry on transient failure (N retries beyond original; translates to `flaky` for pytest) |
 
 Marker fields can be authored three ways:
@@ -370,7 +371,7 @@ production` selects one by name. See
 
 - [Sequences](sequences.md) — put limits, params and sweeps in a YAML file and run it with `--sequence`
 - [TesterKit fixtures](../../reference/pytest/fixtures.md) — all the fixtures with signatures and examples
-- [TesterKit markers](../../reference/pytest/markers.md) — the eight `testerkit_*` markers
+- [TesterKit markers](../../reference/pytest/markers.md) — the nine `testerkit_*` markers
 - [pytest-native reference](../../reference/overview/pytest-native.md) — how TesterKit tests use pytest's own collection / fixtures / markers
 - [Profiles](profiles.md) — named config sets for the same test tree
 - [Limits guide](limits.md) — all limit forms and resolution order

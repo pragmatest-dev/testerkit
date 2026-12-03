@@ -25,6 +25,8 @@ from testerkit.execution._git import get_project_name
 def build_run_metadata(
     *,
     uut_serial: str | None,
+    uut_reported: bool = False,
+    uut_serial_entered: bool = False,
     uut_part_number: str | None = None,
     uut_revision: str | None = None,
     uut_lot_number: str | None = None,
@@ -87,6 +89,13 @@ def build_run_metadata(
             uut_revision = part.revision
     elif uut_part_number is not None:
         uut_identity_source = "entered"
+    # An entered serial counts as entered even when the part number was copied from the part
+    # file; anything the unit's own driver reported makes the identity ``reported`` unless the
+    # serial (the traceability key) was typed: then it is ``entered``.
+    if uut_serial_entered:
+        uut_identity_source = "entered"
+    elif uut_reported:
+        uut_identity_source = "reported"
 
     return {
         "uut_serial": uut_serial,

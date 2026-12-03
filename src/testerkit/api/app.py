@@ -249,6 +249,7 @@ def _create_dialog_from_request(request: DialogCreate):
             timeout_seconds=request.timeout_seconds,
             placeholder=request.placeholder,
             default_value=request.default_value,
+            suggestions=request.suggestions,
         )
     else:  # confirm is default
         return ConfirmDialog(

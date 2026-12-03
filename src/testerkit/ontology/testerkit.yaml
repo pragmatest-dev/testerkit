@@ -117,6 +117,16 @@ concepts:
       - { kind: references, target: fixture_config }    # default_fixture
       - { kind: references, target: profile_config }    # default_profile
       - { kind: declares,   target: server_config }
+      - { kind: declares,   target: phase_policy }      # phases
+
+  - id: phase_policy
+    category: primitive
+    summary: >
+      What a run of one phase requires (`phases.<phase>.require` in
+      testerkit.yaml): a list of the five named requirements. A written list
+      replaces the built-in one for that phase.
+    model: testerkit.models.project.PhasePolicy
+    authored_at: testerkit.yaml (under phases:)
 
   - id: profile_config
     category: definition
@@ -1396,6 +1406,8 @@ slices:
 # =============================================================================
 
 ontology_ignored:
+  - model: testerkit.models.local_state.LocalState
+    reason: "Tool state (.testerkit/local.yaml): the last prompted values; not a definition."
   - model: testerkit.models.asset.AssetFile
     reason: "The schema of an asset file: whichever of the three asset kinds its key names."
   - model: testerkit.models.asset.AssetRole

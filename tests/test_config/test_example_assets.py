@@ -10,6 +10,11 @@ from click.testing import CliRunner
 from testerkit.cli import main
 from testerkit.store import check_assets, list_assets
 
+# These tests are not about calibration: a role with no record warns, which is not the point.
+pytestmark = pytest.mark.filterwarnings(
+    "ignore:.*(no calibration record|identity_source. none):testerkit.config_errors.ConfigWarning"
+)
+
 _EXAMPLE = Path(__file__).resolve().parents[2] / "examples" / "06-station-instruments"
 
 

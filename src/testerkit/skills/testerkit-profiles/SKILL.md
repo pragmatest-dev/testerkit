@@ -30,7 +30,7 @@ steps:                            # overrides keyed by step path
 
 Other keys: `params` and `roles` (the sequence's interface; need `sequence`),
 `mock_instruments`, `auto_confirm`, and `on_fail` (the run's default for a step
-with no `on_fail`). Any other key is an error that names where it moved. A
+with no `on_fail`). A key that has moved is an error naming its new home; any other unknown key is an error too. A
 profile does not extend another one, select tests (`-k`, `-m` go on the command
 line) or set pytest options (they go in `pytest.ini`): a setting every scenario
 shares goes in the sequence.
@@ -69,6 +69,18 @@ test's own code → sequence → step → profile → CLI flags
 The profile is the last file layer. A mock-instruments run, an auto-confirm run
 or an uncommitted tree is stamped `development` whatever the profile's phase,
 and the run prints one line saying why.
+
+## What a phase requires is not in the profile
+
+A profile picks the phase (`test_phase:`); what a run of that phase must satisfy
+is repo-wide policy under `phases:` in `testerkit.yaml`, and a profile cannot
+loosen it (there is no command-line switch either). `phases.<phase>.require`
+lists any of `unit_serial_recorded`, `fixture_serial_recorded`,
+`instruments_in_calibration`, `measurements_linked_to_spec` and
+`verify_limit_configured`; a written list replaces the phase's built-in one.
+Requirements follow the stamped phase, so a mock run is held to `development`'s
+list. The start banner lists what is in force. See
+`testerkit docs show reference/configuration` (Phase requirements).
 
 ## Inspect and validate
 

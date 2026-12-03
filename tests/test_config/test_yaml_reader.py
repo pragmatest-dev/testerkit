@@ -71,6 +71,13 @@ class TestReadYamlLine:
         assert read_yaml_line(path, ["phases", "production", "mode"]) == 8
         assert read_yaml_line(path, ["phases", "production", "require", 2]) == 7
 
+    def test_mapping_key_is_its_own_line(self, tmp_path: Path) -> None:
+        path = _write(tmp_path / "a.yaml", "name: p\nphases:\n  production:\n    require: [a]\n")
+        assert read_yaml_line(path, ["phases"]) == 2
+        assert read_yaml_line(path, ["phases", "production"]) == 3
+        assert read_yaml_line(path, ["phases", "production", "require"]) == 4
+        assert read_yaml_line(path, ["phases", "production", "require", 0]) == 4
+
     def test_absent_path_is_none(self, tmp_path: Path) -> None:
         path = _write(tmp_path / "a.yaml", "a:\n  b: 1\nl:\n  - 1\n")
         assert read_yaml_line(path, ["a", "z"]) is None

@@ -67,6 +67,7 @@ from testerkit.models.config_problem import (
 )
 from testerkit.models.enums import InstrumentType
 from testerkit.models.global_config import GlobalConfig
+from testerkit.models.local_state import LocalState
 from testerkit.models.names_and_units import (
     NamesAndUnits,
     project_root_for,
@@ -278,6 +279,7 @@ def read_yaml_line(path: Path, key_path: list[str | int]) -> int | None:
         node = loader.get_single_node()
     finally:
         loader.dispose()
+    line: int | None = None
     for step in key_path:
         if node is None:
             return None
@@ -286,12 +288,16 @@ def read_yaml_line(path: Path, key_path: list[str | int]) -> int | None:
             for key_node, value_node in node.value:
                 if key_node.value == step:
                     found = value_node
+                    line = key_node.start_mark.line + 1
             node = found
         elif isinstance(node, yaml.SequenceNode) and isinstance(step, int):
             node = node.value[step] if 0 <= step < len(node.value) else None
+            line = None if node is None else node.start_mark.line + 1
         else:
             return None
-    return None if node is None else node.start_mark.line + 1
+    if node is None:
+        return None
+    return line if key_path else node.start_mark.line + 1
 
 
 _KIND_FOLDERS: dict[str, str] = {
@@ -592,6 +598,39 @@ def load_project_config(project_root: Path | None = None) -> ProjectConfig:
     if not path.exists():
         return ProjectConfig(name="testerkit")
     return load_project(path)
+
+
+LOCAL_STATE_FILE = Path(".testerkit") / "local.yaml"
+
+
+def load_local_state(project_root: Path) -> LocalState:
+    """Load ``.testerkit/local.yaml`` (the recent prompted values); empty when absent.
+
+    Tool state, not a definition: no file kind, no schema entry.
+    """
+    path = project_root / LOCAL_STATE_FILE
+    if not path.is_file():
+        return LocalState()
+    return _validate_yaml_file(LocalState, path)
+
+
+def save_local_state(project_root: Path, state: LocalState) -> Path:
+    """Write ``.testerkit/local.yaml``, creating the folder.
+
+    ``.testerkit/`` is TesterKit's own state folder: it gets a ``.gitignore`` of ``*`` (as
+    ``.venv`` and ``.pytest_cache`` do), so a project never sees an untracked file from it
+    and a production run is never demoted for a dirty working tree. The file is replaced
+    atomically; of two sessions writing at once the last one wins.
+    """
+    path = project_root / LOCAL_STATE_FILE
+    path.parent.mkdir(parents=True, exist_ok=True)
+    ignore = path.parent / ".gitignore"
+    if not ignore.exists():
+        ignore.write_text("*\n")
+    temp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
+    temp.write_text(dump_yaml(state.model_dump(exclude_defaults=True)))
+    os.replace(temp, path)
+    return path
 
 
 def load_names_and_units() -> NamesAndUnits:
@@ -2614,9 +2653,30 @@ def remove_project_key(path: Path, key: str) -> bool:
     return True
 
 
-def dump_yaml(data: dict[str, Any]) -> str:
-    """Dump a dict to a YAML string with TesterKit conventions."""
+_NOTE_COLUMN = 40
+
+
+def dump_yaml(
+    data: dict[str, Any], *, notes: Mapping[tuple[str | int, ...], str] | None = None
+) -> str:
+    """Dump a dict to a YAML string with TesterKit conventions.
+
+    *notes* adds comments: a path (keys and list indexes) to a mapping key puts the text on
+    the line above that key; a path to a list item puts it at the end of the item's line
+    (and writes that list in block style so each item has a line).
+    """
     styled = _fmt_apply_style(data)
+    for path, text in (notes or {}).items():
+        node = styled
+        for step in path[:-1]:
+            node = node[step]
+        if isinstance(node, CommentedSeq):
+            node.fa.set_block_style()
+            node.yaml_add_eol_comment(text, path[-1], column=_NOTE_COLUMN)
+        else:
+            node.yaml_set_comment_before_after_key(
+                path[-1], before=text, indent=2 * (len(path) - 1)
+            )
     ry = YAML()
     ry.default_flow_style = False
     ry.width = 120

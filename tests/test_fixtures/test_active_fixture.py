@@ -214,6 +214,7 @@ def _connect_fixture(monkeypatch, driver, *, pin=None):
     return pool, record
 
 
+@pytest.mark.filterwarnings("ignore:.*no calibration record:testerkit.config_errors.ConfigWarning")
 def test_the_fixtures_reported_model_is_checked_and_recorded(monkeypatch) -> None:
     pool, record = _connect_fixture(monkeypatch, _Controller(model="JIG-1"))
 

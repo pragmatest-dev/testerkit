@@ -6,8 +6,8 @@ each runner's native fixture/decorator surface. This module owns the
 runner-agnostic pieces every runner needs:
 
 * :class:`LimitFailure` — raised on FAIL, subclasses ``AssertionError``
-* :class:`MissingLimitError` — raised when ``verify`` is called without
-  a resolvable limit (use ``logger.measure`` for record-only)
+* a ``verify`` with no limit set raises ``ConfigError`` when the stamped phase requires
+  ``verify_limit_configured`` (else it records unjudged and warns once per name)
 * :func:`_compute_outcome` — pure function that returns the verify
   outcome for a value against a resolved limit
 * :class:`_LimitsMapping` — read-only ``name → Limit`` view
@@ -20,10 +20,13 @@ The pytest adapter wraps these in fixtures (see
 
 from __future__ import annotations
 
+import warnings
 from collections.abc import Mapping
 from typing import Any, Protocol
 
+from testerkit.config_errors import ConfigError, ConfigWarning
 from testerkit.data.models import Measurement, Outcome
+from testerkit.execution.phase_policy import active_project, requirement_in_force
 from testerkit.models.bounds import describe_bound
 from testerkit.models.test_config import Limit, coerce_limit
 from testerkit.prompts.core import PromptCancelledError
@@ -145,14 +148,36 @@ def exception_message(exc: BaseException) -> str | None:
     return f"{name}: {text}" if text else name
 
 
-class MissingLimitError(ValueError):
-    """Raised when ``verify`` is invoked with no resolvable limit.
+def _record_unjudged(run_scope: Any, name: str, value: Any, unit: str | None) -> Measurement:
+    """Handle a ``verify`` with nothing set: the stamped phase decides.
 
-    ``verify`` is judgment-bearing — calling it without a limit is a
-    config bug, not a recordable outcome. Test code that wants to
-    record a value without judging it should call ``logger.measure``
-    (which stamps :attr:`Outcome.DONE`).
+    A phase that requires ``verify_limit_configured`` stops the step (ERRORED, a
+    configuration mistake); any other phase records the value unjudged (DONE) and warns
+    once per measurement name for the run.
     """
+    if name not in run_scope.unlimited_names:
+        phase = run_scope.test_run.test_phase or "development"
+        requirement = requirement_in_force("verify_limit_configured", phase, active_project())
+        fix = (
+            "give it a limit (pass limit=, or set one in the sequence, a profile or a part "
+            f"characteristic), or write `{name}: null` under limits to record it without judging"
+        )
+        if requirement is not None:
+            raise ConfigError(
+                field=name,
+                problem=(
+                    f"verify({name!r}, ...) has no limit, and phase {phase!r} has "
+                    f"{requirement.describe()}"
+                ),
+                fix=fix,
+            )
+        run_scope.unlimited_names.add(name)
+        warnings.warn(
+            f"verify({name!r}, ...) has no limit, so it was recorded without judging. {fix}",
+            ConfigWarning,
+            stacklevel=3,
+        )
+    return run_scope.measure(name, value, limit=None, unit=unit)
 
 
 def _compute_outcome(value: float | None, limit: Limit) -> Outcome:
@@ -305,6 +330,10 @@ def _perform_verify(
     )
 
     with char_ctx:
+        if limit_obj is None and name in get_removed_limits():
+            # An explicit ``null``: recorded, not judged, DONE, in any phase (Y124); it also
+            # keeps the part's characteristic limit from applying.
+            return run_scope.measure(name, value, limit=None, unit=unit)
         effective_limit = _resolve_measurement_limit(
             name,
             inline_any=False,
@@ -315,16 +344,8 @@ def _perform_verify(
             limit=limit_obj,
             unit=None,
         )
-        if effective_limit is None and name in get_removed_limits():
-            # An explicit ``null`` removed the limit: recorded, not judged, DONE (Y124).
-            return run_scope.measure(name, value, limit=None, unit=unit)
         if effective_limit is None:
-            raise MissingLimitError(
-                f"verify({name!r}, ...) has no limit to judge against. "
-                "Pass limit=Limit(...), configure a limit via "
-                "@pytest.mark.testerkit_limits / sequence / profile / part spec, "
-                "or use logger.measure() to record without judging."
-            )
+            return _record_unjudged(run_scope, name, value, unit)
         outcome = _compute_outcome(
             float(value) if value is not None else None,
             effective_limit,

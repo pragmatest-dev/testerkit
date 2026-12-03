@@ -235,7 +235,7 @@ class TestRails:
 Take only fixtures the station provides (instrument roles such as `psu` and `dmm`, plus the TesterKit fixtures). A test argument that is neither a fixture nor a sweep or param value is a load error when the sequence runs. When a limit is `{characteristic: ...}`, the part's fixture declares connections and the test must iterate `context.connections`, as above.
 
 Notes for good generation:
-- Use `verify(name, v)` for judgment-bearing measurements — limits resolve from active part/sequence/profile; raises `LimitFailure` on out-of-band, `MissingLimitError` if no limit configured
+- Use `verify(name, v)` for judgment-bearing measurements — limits resolve from active part/sequence/profile; raises `LimitFailure` on out-of-band, with no limit configured the step is ERRORED when the phase requires `verify_limit_configured` (else DONE plus a warning)
 - Use `observe(name, v)` for record-only measurements and evidence (setup readouts, characterization, captures) — no judgment, never raises. Routes by shape: scalars land inline, arrays / `Waveform` go to ChannelStore, blobs / images go to FileStore as a `file://` artifact auto-linked from the run
 - Use `stream(name, sample)` to push one time-series sample to ChannelStore across a sweep (e.g. a rail logged under increasing load)
 - `observe` / `verify` / `stream` are the three test-author verbs — see `testerkit docs show concepts/data/three-verbs`

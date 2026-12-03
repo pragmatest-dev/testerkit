@@ -8,10 +8,16 @@ from uuid import uuid4
 
 import pytest
 
+from testerkit.config_errors import ConfigWarning
 from testerkit.data.event_log import EventLog
 from testerkit.data.events import InstrumentConnected
 from testerkit.instruments.pool import InstrumentPool
 from testerkit.models.instrument import CalibrationInfo, InstrumentRecord
+
+# A reported date alone is not a record, so these roles also warn about the missing record.
+pytestmark = pytest.mark.filterwarnings(
+    "ignore:.*(no calibration record|identity_source. none):testerkit.config_errors.ConfigWarning"
+)
 
 
 class _Log:
@@ -77,7 +83,8 @@ def test_a_reported_cal_due_is_read(monkeypatch, value, expected):
 def test_the_reported_date_does_not_overwrite_the_asset_date(monkeypatch):
     asset = CalibrationInfo(due_date=date(2031, 1, 1))
 
-    record, event = _connect(monkeypatch, _Driver(cal_due=date(2030, 5, 1)), calibration=asset)
+    with pytest.warns(ConfigWarning, match="conflicts with the record"):
+        record, event = _connect(monkeypatch, _Driver(cal_due=date(2030, 5, 1)), calibration=asset)
 
     assert record.calibration.due_date == date(2031, 1, 1)
     assert record.reported_cal_due == date(2030, 5, 1)

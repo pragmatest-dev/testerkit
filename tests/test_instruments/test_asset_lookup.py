@@ -19,6 +19,12 @@ _VARIANT = "base: generic_dmm\nmanufacturer: Acme\nmodel: M1\ntype: dmm\n"
 _ASSET = "instrument: generic_dmm\nserial_number: SN-7\ncal_due: 2031-01-01\ncal_lab: Lab A\n"
 
 
+# These tests are not about calibration: a role with no record warns, which is not the point.
+pytestmark = pytest.mark.filterwarnings(
+    "ignore:.*(no calibration record|identity_source. none):testerkit.config_errors.ConfigWarning"
+)
+
+
 class _Log:
     def __init__(self) -> None:
         self.events: list = []

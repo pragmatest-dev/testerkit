@@ -21,6 +21,12 @@ from testerkit.models.station import StationDefinition
 _DEFINITION = "manufacturer: Acme\nmodel: M1\ntype: dmm\n"
 
 
+# These tests are not about calibration: a role with no record warns, which is not the point.
+pytestmark = pytest.mark.filterwarnings(
+    "ignore:.*(no calibration record|identity_source. none):testerkit.config_errors.ConfigWarning"
+)
+
+
 class _Log:
     def __init__(self) -> None:
         self.events: list = []
@@ -151,6 +157,7 @@ def test_nothing_declared_is_recorded_unchecked_without_a_warning(project, monke
 
     with warnings.catch_warnings():
         warnings.simplefilter("error")
+        warnings.filterwarnings("ignore", message=".*no calibration record")  # not the point
         pool.connect("dmm", record)
 
     (event,) = _identity_events(log)

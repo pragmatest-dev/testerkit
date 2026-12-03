@@ -8,3 +8,11 @@ mock_instruments: true
 # With several profiles, bare ``pytest`` runs this one. Pass --test-profile <name>
 # to pick another, or --no-test-profile to run without any.
 default_profile: development
+
+# What a production run requires. A list written here replaces the built-in one; a phase
+# with no entry here keeps its built-in list. This example runs on mocks, so a production
+# run is relabelled development and these engage once real instruments and git are in play.
+phases:
+  production:
+    require: [unit_serial_recorded, fixture_serial_recorded, instruments_in_calibration,
+              measurements_linked_to_spec, verify_limit_configured]

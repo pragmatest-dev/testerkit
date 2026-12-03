@@ -68,14 +68,18 @@ required_inputs:
 
 Resolution order per key: CLI flag (`--serial-number`) → env var
 (`TESTERKIT_SERIAL_NUMBER`) → the declared prompt. Unresolved after all three
-fails the session before any test collects. Don't reach for this to gate a
-single test — that's `testerkit_prompts`.
+fails the session before any test collects, except in `development`, which
+never prompts: a missing input is a warning and is left out of the run. A text
+or number prompt offers the last three values answered for its key as an
+editable dropdown (a hint at the terminal), and a choice prompt lists them first;
+an empty answer takes none. They are kept in `.testerkit/local.yaml` (with its own
+`.gitignore`), never for a key whose name contains `serial`.
+Don't reach for this to gate a single test — that's `testerkit_prompts`.
 
-`prompt_for_serial` is a separate, TTY-only helper used for `--uut-serial`
-collection on non-development test phases — it raises immediately under CI
-or a non-tty session rather than falling back to auto-confirm. It is not
-part of the `testerkit_prompts`/`required_inputs` path; don't reach for it in
-new tests.
+The unit serial is asked for separately, at session start, when the stamped phase
+requires `unit_serial_recorded` (flag `--uut-serial`, env `TESTERKIT_UUT_SERIAL`,
+or a serial the unit's driver reports, otherwise a prompt). Auto-confirm never
+supplies an identity value, and the serial is never offered from a previous run.
 
 When a run uses a sequence (`pytest --sequence <id>`), the same entries go under
 `prompts:` at the top of `sequences/<id>.yaml` or on a step, so an operator can

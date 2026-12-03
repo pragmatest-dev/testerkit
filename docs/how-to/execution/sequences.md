@@ -148,7 +148,7 @@ def test_record_rail(measure, dmm):
     measure("v_rail", dmm.measure_dc_voltage())  # recorded, not judged
 ```
 
-`name: null` removes an inherited limit. A `verify` on a measurement with no limit raises `MissingLimitError`. A test that only records the value uses `measure`, as `test_record_rail` does. Every limit form in [Test limits](limits.md) works here, including `characteristic:` limits read from the part.
+`name: null` removes an inherited limit. A `verify` on a name whose limit `name: null` removed is recorded and not judged, and the step ends `DONE`. A `verify` on a measurement nobody gave a limit is decided by the run's phase, see [`verify` with no limit](limits.md#verify-with-no-limit--the-phase-decides). A test that only records the value uses `measure`, as `test_record_rail` does. Every limit form in [Test limits](limits.md) works here, including `characteristic:` limits read from the part.
 
 A limit's `low`, `high`, `nominal` and `characteristic:` can be a `{param: name}` that reads a [sequence param](#sequence-params). A `{param: ...}` anywhere else under `limits:` is a load error.
 

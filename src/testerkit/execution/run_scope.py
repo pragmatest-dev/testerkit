@@ -489,6 +489,8 @@ class RunScope:
         # ``measure()`` to raise DuplicateMeasurementError on accidental
         # double-logs within a step.
         self._step_seen_names: set[tuple[str, str | None, int | None, int | None]] = set()
+        # Measurement names a ``verify`` recorded unjudged (and warned about) in this run.
+        self.unlimited_names: set[str] = set()
         self._step_seen_repeatable: set[tuple[str, str | None, int | None, int | None]] = set()
         # Stacks of contextvar tokens — one entry per nested step / vector.
         # Single-token tracking would collapse parent state once a child

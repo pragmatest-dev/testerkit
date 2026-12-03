@@ -3,10 +3,15 @@
 Shared between CLI and MCP tool for consistent project initialization.
 """
 
+from __future__ import annotations
+
 import shutil
 import subprocess
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from testerkit.models.project import Requirement
 
 
 def _sanitize_name(name: str) -> str:
@@ -36,6 +41,35 @@ def check_command(cmd: str) -> bool:
 
 
 TIER_CHOICES = ("bringup", "bench", "factory")
+
+# The factory tier's phase policy: the five requirements of a production run, written through
+# the store with a comment on each. (The scaffold runs on mocks, so a production run is
+# relabelled development and none of these engage until real instruments and git are in play.)
+_FACTORY_REQUIREMENTS: list[Requirement] = [
+    "unit_serial_recorded",
+    "fixture_serial_recorded",
+    "instruments_in_calibration",
+    "measurements_linked_to_spec",
+    "verify_limit_configured",
+]
+_FACTORY_NOTES: dict[tuple[str | int, ...], str] = {
+    ("phases",): "What a production run requires. A list written here replaces the built-in one.",
+    (
+        "phases",
+        "production",
+        "require",
+        0,
+    ): "each unit's serial is known (reported, given, or asked)",
+    ("phases", "production", "require", 1): "a serialized fixture's serial is scanned or reported",
+    (
+        "phases",
+        "production",
+        "require",
+        2,
+    ): "every real instrument has a calibration record not past due",
+    ("phases", "production", "require", 3): "every measurement names a characteristic or uut_pin",
+    ("phases", "production", "require", 4): "every verify() has a limit, or an explicit null",
+}
 
 
 def init_project(
@@ -229,7 +263,7 @@ Run with --mock-instruments for hardware-free testing:
     # Create testerkit.yaml
     testerkit_yaml_path = path / "testerkit.yaml"
     if not testerkit_yaml_path.exists():
-        from testerkit.models.project import ProjectConfig
+        from testerkit.models.project import PhasePolicy, ProjectConfig
         from testerkit.store import dump_yaml
 
         proj_data: dict[str, Any] = {"name": project_name}
@@ -252,6 +286,8 @@ Run with --mock-instruments for hardware-free testing:
                     "mock_instruments": True,
                 }
             )
+        if tier == "factory":
+            proj_data["phases"] = {"production": PhasePolicy(require=_FACTORY_REQUIREMENTS)}
         proj = ProjectConfig(**proj_data)
         # exclude_defaults: the starter only ever sets a handful of
         # user-relevant fields (name/data_dir/default_station/
@@ -260,7 +296,11 @@ Run with --mock-instruments for hardware-free testing:
         # (channels/files/session/stream/multi_site sub-configs) the
         # starter never touches, which round-trip fine through
         # ProjectConfig's own defaults on load.
-        testerkit_yaml_path.write_text(dump_yaml(proj.model_dump(exclude_defaults=True)))
+        yaml_text = dump_yaml(
+            proj.model_dump(exclude_defaults=True),
+            notes=_FACTORY_NOTES if tier == "factory" else None,
+        )
+        testerkit_yaml_path.write_text(yaml_text)
         created_files.append("testerkit.yaml")
 
     # Create .gitignore
@@ -290,6 +330,9 @@ __pycache__/
 venv/
 
 {outputs_block}
+# TesterKit — this checkout's recent prompted values (tool state, not config)
+.testerkit/
+
 # Source-of-truth TesterKit config IS in git on purpose:
 #   stations/, parts/, fixtures/, tests/, instruments/, profiles/
 # Do NOT add those above — losing them silently is exactly the bug

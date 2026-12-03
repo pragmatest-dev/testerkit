@@ -126,8 +126,7 @@ limits:
 
 When the limit is pointed at a characteristic through `@pytest.mark.testerkit_limits(<name>={"characteristic": "<char_id>"})` (or a sequence step's `limits:`), TesterKit reads your active sweep conditions and uses the band whose `when:` clauses all hold. Bands may overlap only when one lies wholly inside the other, and the innermost wins, so the order of the list does not matter. Drive different conditions by adding `parametrize` / `testerkit_sweeps` axes, not by passing condition kwargs to `verify`.
 
-A bare `verify("output_voltage", value)` whose name is a characteristic of the part reads the same conditions. A test that sets no condition the bands need stops the step with a `ConfigError` naming the characteristic and the conditions it saw. Sweep values for a known dimension are read in its standard unit (`degC` for `temperature`, `A` for `load`).
-
+A bare `verify("output_voltage", value)` whose name is a characteristic of the part reads the same conditions. A test that sets no condition the bands need stops the step with a `ConfigError` naming the characteristic and the conditions it saw.
 ## What ends up in the parquet row
 
 Every `verify` records:
@@ -154,7 +153,7 @@ Your test body only names the measurement and supplies the reading. Pins, limits
 | Dynamic limit from conditions                          | a function-valued limit — see [Limits guide](limits.md) |
 | No limits, data collection only                        | `measure(...)` with no limits    |
 
-`verify` raises `MissingLimitError` when none of the resolution sources — markers, sequence, profile, or part spec — produce a limit for the named measurement. `verify` always expects a limit, so a missing one surfaces immediately rather than recording an unchecked value. Use `measure` when an unchecked row is what you want.
+When none of the resolution sources — markers, sequence, profile, or part spec — produce a limit for the named measurement, the run's phase decides what `verify` does: in a phase that requires `verify_limit_configured` the step ends `ERRORED` and the message names the measurement, so a missing limit surfaces immediately; in `characterization` the value is recorded unjudged with a warning. See [`verify` with no limit](limits.md#verify-with-no-limit--the-phase-decides). Use `measure` when an unchecked row is what you want.
 
 ## See also
 

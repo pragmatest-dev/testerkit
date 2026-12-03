@@ -282,6 +282,40 @@ pytest --sequence production \
   -v
 ```
 
+## Requiring More of a Production Run
+
+A run's phase says how far its data can be trusted. Until now every run was `development`, which asks little of a run. To hold production runs to a higher standard, add what a production run requires to `testerkit.yaml`:
+
+```yaml
+phases:
+  production:
+    require:
+      - unit_serial_recorded         # each unit's serial is known
+      - fixture_serial_recorded      # a serialized fixture's serial is known
+      - instruments_in_calibration   # every real instrument is in calibration
+      - measurements_linked_to_spec  # every measurement names a characteristic or a pin
+      - verify_limit_configured      # every verify() has a limit
+```
+
+A list you write replaces the built-in one for that phase, so write every requirement you want. [Phase requirements](../reference/configuration.md#phase-requirements) lists the five and each phase's defaults.
+
+Start a production run with `--test-phase=production` (or a profile that sets `test_phase: production`). The start banner lists every requirement in force with the `testerkit.yaml` line that turned it on:
+
+```text
+testerkit: requires unit_serial_recorded (testerkit.yaml:12)
+testerkit: requires instruments_in_calibration (testerkit.yaml:14)
+```
+
+The line numbers are those of your own file, and a further line names any built-in requirement your list leaves out. A run only counts as production when its data can be trusted. With `--mock-instruments`, `--auto-confirm`, uncommitted changes or no git, the run is stamped `development` whatever you asked for, and `development`'s requirements apply instead of production's (by default only `verify_limit_configured`). That is why a production run on a simulated bench still works: it runs as `development`.
+
+What each requirement does on a real production run:
+
+- **Serials.** With `--uut-serial` (or `TESTERKIT_UUT_SERIAL`) given, or a serial the unit's driver reports, nothing is asked; the default `UUT001` is not a serial. A fixture that is not `serialized: true` is never asked for one. Otherwise the operator is asked for it before step 1. A serial the unit reports must agree with one you also give. A `serialized: true` fixture whose own driver reports a serial is handled the same way: it is connected at session start, and a serial it reports needs no prompt.
+- **Calibration.** Every real instrument (mocked ones are skipped) is connected before step 1. The session stops before the first step, listing each instrument with its reason, when one has no calibration record, is past due, reports a date that disagrees with its record, or has no identity (neither reported by the instrument nor pinned by a `serial_number` on the station role). A date the instrument reports about itself is not a record. Record the due date on the instrument's asset with `testerkit asset cal <asset> --due YYYY-MM-DD`. A phase that does not require calibration only warns about each of those findings.
+- **Spec links and limits.** With a part in use, a test whose measurements name no characteristic or pin fails its step, and a `verify` with no limit ends its step `ERRORED`. The message names the measurement and says how to fix it.
+
+When a prompt asks for a value you have answered before, such as a lot number from `required_inputs` or a part number, it offers the last three, newest first: a hint at the terminal, an editable dropdown in an operator UI input dialog, and the first entries of a choice list. You always pick or type; pressing Enter on an empty answer takes nothing. They are kept per checkout in `.testerkit/local.yaml`, which TesterKit keeps out of git with its own `.gitignore`, and never for a serial.
+
 ## Viewing Results
 
 ### CLI

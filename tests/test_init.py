@@ -9,7 +9,7 @@ from click.testing import CliRunner
 
 from testerkit.cli.project import init
 from testerkit.init import _resolve_project_name, _sanitize_name, init_project
-from testerkit.store import load_profile
+from testerkit.store import load_profile, load_project
 
 
 class TestSanitizeName:
@@ -298,6 +298,27 @@ class TestInitProject:
     def test_bench_writes_no_profiles(self, tmp_path):
         init_project(tmp_path, git=False, tier="bench", name="proj")
         assert not (tmp_path / "profiles").exists()
+
+    def test_factory_writes_the_production_phase_policy_with_a_comment_per_line(self, tmp_path):
+        init_project(tmp_path, git=False, tier="factory", name="proj")
+        text = (tmp_path / "testerkit.yaml").read_text()
+        project = load_project(tmp_path / "testerkit.yaml")
+        assert project.phases["production"].require == [
+            "unit_serial_recorded",
+            "fixture_serial_recorded",
+            "instruments_in_calibration",
+            "measurements_linked_to_spec",
+            "verify_limit_configured",
+        ]
+        lines = [line for line in text.splitlines() if line.strip().startswith("- ")]
+        assert len(lines) == 5 and all("#" in line for line in lines)
+
+    def test_bench_and_bringup_write_no_phase_policy(self, tmp_path):
+        for tier in ("bringup", "bench"):
+            project = tmp_path / tier
+            project.mkdir()
+            init_project(project, git=False, tier=tier, name="proj")
+            assert "phases" not in self._read_testerkit_yaml(project)
 
 
 class TestInitAiPrompt:
