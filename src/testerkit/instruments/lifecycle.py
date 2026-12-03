@@ -10,6 +10,7 @@ from __future__ import annotations
 import importlib
 import logging
 import warnings
+from datetime import date, datetime
 from typing import Any
 from uuid import UUID
 
@@ -134,6 +135,32 @@ def get_instrument_info(inst: Any) -> InstrumentInfo | None:
     return None
 
 
+def read_reported_cal_due(driver: Any) -> date | None:
+    """The calibration due date the driver reports through a ``cal_due`` attribute.
+
+    A date, a datetime or an ISO date string is accepted. A driver with no such attribute,
+    an attribute that does not answer, or a value that is not a date gives ``None``;
+    nothing else is queried.
+    """
+    try:
+        value = getattr(driver, "cal_due", None)
+    except (TimeoutError, RuntimeError, OSError, ValueError) as exc:
+        logger.debug("Could not read cal_due: %s", exc)
+        return None
+    if isinstance(value, datetime):
+        return value.date()
+    if isinstance(value, date):
+        return value
+    if isinstance(value, str):
+        try:
+            return date.fromisoformat(value.strip()[:10])
+        except ValueError:
+            pass
+    if value is not None:
+        logger.debug("Ignoring cal_due %r: not a date", value)
+    return None
+
+
 def load_and_connect(
     record: InstrumentRecord,
     mock: bool = False,
@@ -206,6 +233,7 @@ def check_identity(
         IdentityMismatch: The instrument reports an identity that differs from *expected*.
     """
     declared = bool(expected.model or expected.serial)
+    record.reported_cal_due = read_reported_cal_due(driver)
     actual_info = get_instrument_info(driver)
     if actual_info is None:
         if declared:
@@ -217,6 +245,7 @@ def check_identity(
             )
         return False
     record.info = actual_info
+    record.identity_reported = True
     if not declared:
         return False
     verify_instrument_identity(role, actual_info, expected, record.resource_name)

@@ -3,154 +3,160 @@
 from __future__ import annotations
 
 import json
+from datetime import date
 
 import click
 
+from testerkit.api.config_lists import asset_row
+from testerkit.cli._common import load_or_exit
 from testerkit.cli.root import main
+from testerkit.models.asset import FixtureAsset, InstrumentAsset, asset_definition, kind_of_asset
+from testerkit.models.instrument import CalibrationInfo
+from testerkit.store import get_asset, save_asset, scan_assets
 
 
 @main.group("asset")
 def asset_group():
-    """Asset commands (the physical instruments you own)."""
+    """Asset commands (the physical copies of instruments, fixtures and stations)."""
     pass
+
+
+def _asset_json(asset) -> dict:
+    return asset_row(asset).model_dump(mode="json", exclude_none=True)
 
 
 @asset_group.command("list")
 @click.option("--json", "as_json", is_flag=True, help="Output as JSON")
-def instrument_list(as_json: bool):
-    """List all asset files."""
-    from testerkit.instruments.loader import find_instruments_dir
-    from testerkit.store import load_instrument_files
+def asset_list(as_json: bool):
+    """List all asset files.
 
-    instruments_dir = find_instruments_dir()
-    if not instruments_dir:
-        if as_json:
-            click.echo("[]")
-        else:
-            click.echo("No assets/ directory found")
-        return
-
-    instruments = load_instrument_files(instruments_dir)
-    if not instruments:
-        if as_json:
-            click.echo("[]")
-        else:
-            click.echo("No instrument files found")
-        return
-
+    A file that does not load is listed with its problem; the command still exits 0.
+    """
+    scanned = load_or_exit(scan_assets)
+    assets = scanned.items
     if as_json:
-        data = {
-            inst_id: asset.model_dump(mode="json", exclude_none=True)
-            for inst_id, asset in sorted(instruments.items())
-        }
-        click.echo(json.dumps(data, indent=2, default=str))
+        click.echo(json.dumps([_asset_json(a) for a in assets], indent=2, default=str))
         return
+    if not assets and not scanned.problems:
+        click.echo("No asset files found. Add one as assets/<name>.yaml.")
+        return
+    if assets:
+        click.echo(f"Found {len(assets)} asset(s):\n")
+        click.echo(f"{'ID':<30} {'Kind':<11} {'Definition':<25} {'Serial':<20}")
+        click.echo("-" * 88)
+    for asset in assets:
+        click.echo(
+            f"{asset.id:<30} {kind_of_asset(asset):<11} "
+            f"{asset_definition(asset):<25} {asset.serial_number:<20}"
+        )
+    for problem in scanned.problems:
+        where = f"{problem.file}: {problem.field}" if problem.field else problem.file
+        click.echo(f"{problem.id}  (problem: {where}: {problem.problem})")
 
-    click.echo(f"Found {len(instruments)} instrument(s):\n")
-    click.echo(f"{'ID':<25} {'Protocol':<10} {'Model':<30}")
-    click.echo("-" * 65)
 
-    for inst_id, asset in sorted(instruments.items()):
-        protocol = asset.protocol
-        model = ""
-        if asset.info:
-            mfr = asset.info.manufacturer or ""
-            mdl = asset.info.model or ""
-            model = f"{mfr} {mdl}".strip()
-
-        click.echo(f"{inst_id:<25} {protocol:<10} {model:<30}")
+def _echo_calibration(asset: InstrumentAsset | FixtureAsset) -> None:
+    cal = CalibrationInfo(
+        due_date=asset.cal_due,
+        last_cal=asset.cal_last,
+        certificate=asset.cal_certificate,
+        lab=asset.cal_lab,
+    )
+    if not cal:
+        return
+    click.echo("\nCalibration:")
+    if cal.due_date:
+        days = cal.days_until_due()
+        status = ""
+        if days is not None:
+            if days < 0:
+                status = click.style(f" (EXPIRED, {-days} days overdue)", fg="red")
+            elif days < 30:
+                status = click.style(f" (due soon, {days} days)", fg="yellow")
+            else:
+                status = f" ({days} days remaining)"
+        click.echo(f"  Due date: {cal.due_date}{status}")
+    if cal.last_cal:
+        click.echo(f"  Last cal: {cal.last_cal}")
+    if cal.certificate:
+        click.echo(f"  Certificate: {cal.certificate}")
+    if cal.lab:
+        click.echo(f"  Lab: {cal.lab}")
 
 
 @asset_group.command("show")
-@click.argument("instrument_id")
+@click.argument("asset_ref")
 @click.option("--json", "as_json", is_flag=True, help="Output as JSON")
-def instrument_show(instrument_id: str, as_json: bool):
-    """Show details for an asset."""
-    from testerkit.store import get_instrument_asset
+def asset_show(asset_ref: str, as_json: bool):
+    """Show an asset, by file name or by serial number.
 
-    asset = get_instrument_asset(instrument_id)
+    A serial that more than one asset has is an error listing them.
+    """
+    asset = load_or_exit(lambda: get_asset(asset_ref))
     if asset is None:
-        click.echo(f"Instrument not found: {instrument_id}", err=True)
+        click.echo(f"Asset not found: {asset_ref}", err=True)
         raise SystemExit(1)
-
     if as_json:
-        data = {"id": instrument_id, **asset.model_dump(mode="json", exclude_none=True)}
-        click.echo(json.dumps(data, indent=2, default=str))
+        click.echo(json.dumps(_asset_json(asset), indent=2, default=str))
         return
-
-    info = asset.info
-    cal = asset.calibration
-
-    click.echo(f"Instrument: {instrument_id}")
+    click.echo(f"Asset: {asset.id}")
     click.echo("-" * 40)
-    click.echo(f"Protocol: {asset.protocol}")
-    if asset.driver:
-        click.echo(f"Driver: {asset.driver}")
-
-    if info:
-        click.echo("\nIdentity:")
-        click.echo(f"  Manufacturer: {info.manufacturer or 'N/A'}")
-        click.echo(f"  Model: {info.model or 'N/A'}")
-        click.echo(f"  Serial: {info.serial or 'N/A'}")
-        click.echo(f"  Firmware: {info.firmware or 'N/A'}")
-
-    if cal and (cal.due_date or cal.last_cal or cal.certificate):
-        click.echo("\nCalibration:")
-        if cal.due_date:
-            days = cal.days_until_due()
-            status = ""
-            if days is not None:
-                if days < 0:
-                    status = click.style(f" (EXPIRED, {-days} days overdue)", fg="red")
-                elif days < 30:
-                    status = click.style(f" (due soon, {days} days)", fg="yellow")
-                else:
-                    status = f" ({days} days remaining)"
-            click.echo(f"  Due date: {cal.due_date}{status}")
-        if cal.last_cal:
-            click.echo(f"  Last cal: {cal.last_cal}")
-        if cal.certificate:
-            click.echo(f"  Certificate: {cal.certificate}")
-        if cal.lab:
-            click.echo(f"  Lab: {cal.lab}")
+    click.echo(f"{kind_of_asset(asset).capitalize()}: {asset_definition(asset)}")
+    click.echo(f"Serial: {asset.serial_number}")
+    if asset.location:
+        click.echo(f"Location: {asset.location}")
+    hostname = getattr(asset, "hostname", None)
+    if hostname:
+        click.echo(f"Hostname: {hostname}")
+    for key in ("uut_resource_name", "resource_name"):
+        value = getattr(asset, key, None)
+        if value:
+            click.echo(f"{key}: {value}")
+    for site, facts in getattr(asset, "sites", {}).items():
+        click.echo(f"  site {site}: uut_resource_name={facts.uut_resource_name or '-'}")
+    for role, entry in getattr(asset, "instruments", {}).items():
+        click.echo(
+            f"  {role}: resource_name={entry.resource_name or '-'}, "
+            f"serial_number={entry.serial_number or '-'}"
+        )
+    if isinstance(asset, InstrumentAsset | FixtureAsset):
+        _echo_calibration(asset)
 
 
 @asset_group.command("cal")
-@click.argument("instrument_id")
+@click.argument("asset_ref")
 @click.option("--due", "due_date", help="Calibration due date (YYYY-MM-DD)")
 @click.option("--last", "last_cal", help="Last calibration date (YYYY-MM-DD)")
 @click.option("--cert", "certificate", help="Certificate number")
 @click.option("--lab", help="Calibration lab name")
-def instrument_cal(
-    instrument_id: str,
+def asset_cal(
+    asset_ref: str,
     due_date: str | None,
     last_cal: str | None,
     certificate: str | None,
     lab: str | None,
 ):
-    """Update calibration information for an asset.
+    """Update calibration information for an instrument or fixture asset.
 
     Example:
-        testerkit asset cal keithley_dmm_001 --due 2025-12-15 --cert CAL-2025-001
+        testerkit asset cal dmm_1 --due 2025-12-15 --cert CAL-2025-001
     """
-    from testerkit.store import get_instrument_asset, save_instrument_asset
-
-    asset = get_instrument_asset(instrument_id)
+    asset = load_or_exit(lambda: get_asset(asset_ref))
     if asset is None:
-        click.echo(f"Instrument not found: {instrument_id}", err=True)
+        click.echo(f"Asset not found: {asset_ref}", err=True)
         raise SystemExit(1)
-
-    from datetime import date as date_type
-
+    if not isinstance(asset, InstrumentAsset | FixtureAsset):
+        click.echo(
+            f"{asset.id} is a station asset; only instrument and fixture assets have calibration",
+            err=True,
+        )
+        raise SystemExit(1)
     if due_date:
-        asset.calibration.due_date = date_type.fromisoformat(due_date)
+        asset.cal_due = date.fromisoformat(due_date)
     if last_cal:
-        asset.calibration.last_cal = date_type.fromisoformat(last_cal)
+        asset.cal_last = date.fromisoformat(last_cal)
     if certificate:
-        asset.calibration.certificate = certificate
+        asset.cal_certificate = certificate
     if lab:
-        asset.calibration.lab = lab
-
-    save_instrument_asset(asset)
-
-    click.echo(f"Updated calibration for {instrument_id}")
+        asset.cal_lab = lab
+    save_asset(asset)
+    click.echo(f"Updated calibration for {asset.id}")

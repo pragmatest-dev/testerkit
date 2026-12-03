@@ -40,6 +40,8 @@ def build_run_metadata(
     profile_name: str | None = None,
     session_inputs: dict[str, str] | None = None,
     instrument_records: dict[str, Any] | None = None,
+    station_serial: str | None = None,
+    fixture_serial: str | None = None,
 ) -> dict[str, Any]:
     """Build the kwargs dict :class:`RunScope` expects.
 
@@ -57,15 +59,20 @@ def build_run_metadata(
         part_revision = part.revision
 
     # Fixture id
-    fixture_definition = None
+    fixture_definition = fixture_manufacturer = fixture_model = None
     if fixture_config is not None:
         fixture_definition = getattr(fixture_config, "id", None) or getattr(
             fixture_config, "name", None
         )
+        fixture_manufacturer = getattr(fixture_config, "manufacturer", None)
+        fixture_model = getattr(fixture_config, "model", None)
 
     # Station info
     station_name = station_location = station_timezone = None
+    station_manufacturer = station_model = None
     if station_config is not None:
+        station_manufacturer = station_config.manufacturer
+        station_model = station_config.model
         station_timezone = station_config.timezone
         station_name = station_config.name
         station_location = station_config.location
@@ -90,12 +97,18 @@ def build_run_metadata(
         "station_definition": station_definition,
         "station_name": station_name,
         "station_location": station_location,
+        "station_serial_number": station_serial,
+        "station_manufacturer": station_manufacturer,
+        "station_model": station_model,
         "station_timezone": station_timezone,
         "operator_id": operator_id,
         "part_definition": part_definition,
         "part_name": part_name,
         "part_revision": part_revision,
         "fixture_definition": fixture_definition,
+        "fixture_serial_number": fixture_serial,
+        "fixture_manufacturer": fixture_manufacturer,
+        "fixture_model": fixture_model,
         "project_name": get_project_name(project_dir),
         "project_dir": project_dir,
         "data_dir": data_dir,

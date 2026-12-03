@@ -50,7 +50,7 @@ When you're ready to leave mocks behind, [Real Instruments](./docs/tutorial/07-r
 
 ```bash
 testerkit discover                 # scan for real instruments
-testerkit station init             # assign roles interactively
+testerkit station setup            # scan and assign roles interactively
 testerkit new-test output_voltage  # scaffold a new test
 pytest --mock-instruments       # develop without hardware
 pytest --station=my_bench       # run against real instruments
@@ -134,7 +134,7 @@ An AI assistant can read a datasheet, extract specs, recommend instruments, gene
 ```bash
 testerkit init <name> [--tier bringup|bench|factory]  # New project
 testerkit discover [--visa]        # Scan for instruments
-testerkit station init             # Interactive station setup
+testerkit station setup            # Interactive station setup
 testerkit new-test <name>          # Scaffold a test file
 testerkit serve [--reload]         # Operator UI
 testerkit runs / show <id>         # Results

@@ -5,7 +5,6 @@ from __future__ import annotations
 import os
 import warnings
 from collections.abc import Callable, Generator, Iterator
-from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -53,7 +52,7 @@ from testerkit.fixtures.manager import FixtureManager, PinAccessor
 from testerkit.instruments.pool import InstrumentPool
 from testerkit.instruments.route_manager import RouteManager
 from testerkit.matching.service import band_gap_problems, enforce_band_gaps
-from testerkit.models.instrument import InstrumentRecord
+from testerkit.models.instrument import CalibrationInfo, InstrumentRecord
 from testerkit.models.part import PartDefinition
 from testerkit.models.station import StationDefinition
 from testerkit.models.test_config import FixtureDefinition, PromptConfig
@@ -82,10 +81,10 @@ from testerkit.pytest_plugin.helpers import (
     select_part,
 )
 from testerkit.pytest_plugin.helpers import (
-    find_fixture_file as _find_fixture_file,
+    load_chosen_fixture as _load_chosen_fixture,
 )
 from testerkit.pytest_plugin.helpers import (
-    find_station_file as _find_station_file,
+    load_run_station as _load_run_station,
 )
 from testerkit.pytest_plugin.helpers import (
     mocks_active as _mocks_active,
@@ -98,6 +97,12 @@ from testerkit.pytest_plugin.helpers import (
 )
 from testerkit.pytest_plugin.helpers import (
     safe_get_session_fixture as _safe_get_session_fixture,
+)
+from testerkit.pytest_plugin.helpers import (
+    select_fixture_copy as _select_fixture_copy,
+)
+from testerkit.pytest_plugin.helpers import (
+    select_station_copy as _select_station_copy,
 )
 from testerkit.pytest_plugin.hooks import (
     SEQUENCE_PARAMS_KEY,
@@ -186,6 +191,8 @@ def _build_run_metadata(request: pytest.FixtureRequest) -> dict[str, Any]:
         uut_revision=request.config.getoption("--uut-revision"),
         uut_lot_number=request.config.getoption("--uut-lot-number"),
         station_definition=_resolve_station_id(request.config),
+        station_serial=_select_station_copy(request.config).serial_number,
+        fixture_serial=_select_fixture_copy(request.config).serial_number,
         station_config=station_config,
         fixture_config=fixture_config,
         part=part,
@@ -223,6 +230,9 @@ def _emit_run_start_events(run_scope: RunScope) -> None:
             station_name=run_scope.test_run.station_name,
             station_location=run_scope.test_run.station_location,
             station_hostname=run_scope.test_run.station_hostname,
+            station_serial_number=run_scope.test_run.station_serial_number,
+            station_manufacturer=run_scope.test_run.station_manufacturer,
+            station_model=run_scope.test_run.station_model,
             station_utc_offset_minutes=run_scope.test_run.station_utc_offset_minutes,
             station_timezone=run_scope.test_run.station_timezone,
             machine_id=run_scope.test_run.machine_id,
@@ -237,6 +247,9 @@ def _emit_run_start_events(run_scope: RunScope) -> None:
             operator_id=run_scope.test_run.operator_id,
             operator_name=run_scope.test_run.operator_name,
             fixture_definition=run_scope.test_run.fixture_definition,
+            fixture_serial_number=run_scope.test_run.fixture_serial_number,
+            fixture_manufacturer=run_scope.test_run.fixture_manufacturer,
+            fixture_model=run_scope.test_run.fixture_model,
             test_phase=run_scope.test_run.test_phase,
             sequence_id=run_scope.test_run.sequence_id,
             profile_id=get_active_profile_name(),
@@ -428,16 +441,9 @@ def station_config(request) -> StationDefinition | None:
     """
     from testerkit.execution._state import set_active_station_config
 
-    station_path = _find_station_file(request.config)
-    if station_path:
-        from testerkit.store import load_station
-
-        config = load_station(station_path)
-        set_active_station_config(config)
-        return config
-
-    set_active_station_config(None)
-    return None
+    config = _load_run_station(request.config)
+    set_active_station_config(config)
+    return config
 
 
 @pytest.fixture(scope="session")
@@ -457,14 +463,9 @@ def fixture_config(request) -> FixtureDefinition | None:
     Returns:
         FixtureDefinition instance, or None if not specified.
     """
-    fixture_path = _find_fixture_file(request.config)
-    if not fixture_path:
+    fc = _load_chosen_fixture(request.config)
+    if fc is None:
         return None
-    config_path = str(fixture_path)
-
-    from testerkit.store import load_fixture
-
-    fc = load_fixture(Path(config_path))
 
     if fc.sites:
         from testerkit.execution._state import get_current_site_index
@@ -506,29 +507,24 @@ def instrument_records(request, station_config, mock_instruments) -> dict[str, I
     if not station_config:
         return records
 
-    # Try to find and load instrument files
-    from testerkit.instruments.loader import (
-        find_instruments_dir,
-        resolve_station_instruments,
-    )
-    from testerkit.store import load_instrument_files
-
-    # Search from pytest invocation directory
-    invocation_dir = Path(request.config.invocation_params.dir)
-    instruments_dir = find_instruments_dir(invocation_dir)
-
-    instrument_files = {}
-    if instruments_dir:
-        instrument_files = load_instrument_files(instruments_dir)
+    from testerkit.instruments.loader import resolve_station_instruments
 
     # Resolve station instruments to records
-    records = resolve_station_instruments(station_config, instrument_files)
+    records = resolve_station_instruments(station_config)
+
+    # An active fixture's own driver is a role named by the fixture id: it must report the
+    # fixture definition's model.
+    chosen_fixture = _load_chosen_fixture(request.config)
+    if chosen_fixture is not None and chosen_fixture.driver and chosen_fixture.id in records:
+        records[chosen_fixture.id].declared_model = chosen_fixture.model
 
     # Set mocked flag early so InstrumentConnected events capture it
     inst_configs = station_config.instruments or {}
     for role, rec in records.items():
         inline = inst_configs.get(role)
         rec.mocked = mock_instruments or (inline.mock if inline else False)
+        if rec.mocked:
+            rec.calibration = CalibrationInfo()  # a mocked role never looks up an asset
 
     set_instrument_records(records)
 

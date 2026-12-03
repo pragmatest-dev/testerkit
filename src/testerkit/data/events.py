@@ -485,6 +485,10 @@ class InstrumentConnected(EventBase):
     cal_last: str | None = None
     cal_certificate: str | None = None
     cal_lab: str | None = None
+    # Where the identity / calibration date came from: the driver ("reported"), the
+    # station role's pin or an asset record ("config"), or nowhere ("none").
+    identity_source: Literal["reported", "config", "none"] | None = None
+    cal_source: Literal["reported", "config", "none"] | None = None
     mocked: bool = False
     # False on the run-start emission (declared from the station); True on the
     # pool's real connect.

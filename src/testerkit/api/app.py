@@ -25,8 +25,9 @@ from testerkit import __version__ as _testerkit_version_str
 from testerkit.analysis.measurements_query import IncludeFieldTypeError
 from testerkit.api._mime import sniff_mime
 from testerkit.api.config_lists import (
+    asset_row,
+    list_assets_response,
     list_fixtures_response,
-    list_instrument_assets_response,
     list_instruments_response,
     list_parts_response,
     list_profiles_response,
@@ -44,6 +45,8 @@ from testerkit.api.models import (
 )
 from testerkit.api.responses import (
     ActiveRunsResponse,
+    AssetRow,
+    AssetsResponse,
     DialogCreateResponse,
     DialogRespondAck,
     DialogsListResponse,
@@ -54,7 +57,6 @@ from testerkit.api.responses import (
     InputSetDaysResponse,
     InputSetsResponse,
     InputSetValuesResponse,
-    InstrumentAssetsResponse,
     InstrumentResponse,
     InstrumentsListResponse,
     InstrumentTypesResponse,
@@ -91,7 +93,7 @@ from testerkit.data.read_models import (
     MeasurementIdentity,
 )
 from testerkit.models.config_problem import DefinitionProblemResponse
-from testerkit.models.instrument_asset import InstrumentAssetFile
+from testerkit.store import get_asset as store_get_asset
 
 # Chunk size for streaming a file artifact body out of the blob backend —
 # big enough to amortize per-read overhead, small enough to bound memory.
@@ -975,20 +977,23 @@ def create_api_router() -> APIRouter:
             raise HTTPException(status_code=404, detail=f"Instrument definition '{id}' not found")
         return with_id(InstrumentResponse, result)
 
-    @router.get("/assets", response_model=InstrumentAssetsResponse)
-    def list_instrument_assets():
-        """List instrument asset files (physical devices you own) and those that did not load."""
-        return list_instrument_assets_response()
+    @router.get("/assets", response_model=AssetsResponse)
+    def list_assets():
+        """List asset records (physical copies of instruments, fixtures, stations) and those
+        that did not load."""
+        return list_assets_response()
 
-    @router.get("/assets/{asset_id}", response_model=InstrumentAssetFile)
-    def get_instrument_asset(asset_id: str):
-        """Get an instrument asset by ID."""
-        from testerkit.store import get_instrument_asset
-
-        result = get_instrument_asset(asset_id)
+    @router.get("/assets/{asset_id}", response_model=AssetRow)
+    def get_asset(asset_id: str):
+        """Get an asset by file name, or by serial number when only one asset has it."""
+        try:
+            result = store_get_asset(asset_id)
+        except ConfigError as exc:
+            # An ambiguous serial, or an asset that does not load.
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
         if not result:
-            raise HTTPException(status_code=404, detail=f"Instrument asset '{asset_id}' not found")
-        return result.model_dump()
+            raise HTTPException(status_code=404, detail=f"Asset '{asset_id}' not found")
+        return asset_row(result)
 
     # -------------------------------------------------------------------------
     # Manufacturing-test analytics

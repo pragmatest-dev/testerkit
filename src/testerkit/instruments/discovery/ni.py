@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import logging
 
-from testerkit.instruments.discovery._base import DiscoveryProtocol, check_import
+from testerkit.instruments.discovery._base import InstrumentDiscovery, check_import
 from testerkit.models.instrument import InstrumentInfo
 
 logger = logging.getLogger(__name__)
@@ -83,7 +83,7 @@ def get_info_ni(device: str) -> InstrumentInfo | None:
     return None
 
 
-class NiDiscovery(DiscoveryProtocol):
+class NiDiscovery(InstrumentDiscovery):
     """NI System Configuration discovery protocol."""
 
     name = "ni"
@@ -91,5 +91,5 @@ class NiDiscovery(DiscoveryProtocol):
     def discover(self) -> list[str]:
         return discover_ni()
 
-    def get_info(self, resource: str) -> InstrumentInfo | None:
-        return get_info_ni(resource)
+    def get_info(self, resource_name: str) -> InstrumentInfo | None:
+        return get_info_ni(resource_name)

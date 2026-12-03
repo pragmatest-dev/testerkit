@@ -194,6 +194,8 @@ Emitted when an instrument is connected and identified.
 | `cal_last` | `str \| None` | `None` |
 | `cal_certificate` | `str \| None` | `None` |
 | `cal_lab` | `str \| None` | `None` |
+| `identity_source` | `Literal['reported', 'config', 'none'] \| None` | `None` |
+| `cal_source` | `Literal['reported', 'config', 'none'] \| None` | `None` |
 | `mocked` | `bool` | `False` |
 | `connected` | `bool` | `False` |
 

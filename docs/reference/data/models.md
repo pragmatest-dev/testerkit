@@ -361,6 +361,9 @@ Schema for stations/*.yaml files — all fields at root.
 | `base` | `str \| None` | `None` |
 | `hostname` | `str \| None` | `None` |
 | `location` | `str \| None` | `None` |
+| `manufacturer` | `str \| None` | `None` |
+| `model` | `str \| None` | `None` |
+| `revision` | `str \| None` | `None` |
 | `timezone` | `str \| None` | `None` |
 | `description` | `str \| None` | `None` |
 | `instruments` | `dict[str, StationInstrumentConfig]` | `{}` |
@@ -599,6 +602,9 @@ Test fixture definition (UUT interface).
 | `model` | `str \| None` | `None` |
 | `revision` | `str \| None` | `None` |
 | `uut_resource_name` | `str \| None` | `None` |
+| `driver` | `str \| None` | `None` |
+| `resource_name` | `str \| None` | `None` |
+| `instruments` | `dict[str, StationInstrumentConfig]` | `{}` |
 | `connections` | `dict[str, FixtureConnection]` | `{}` |
 | `sites` | `list[FixtureSite]` | `[]` |
 | `description` | `str \| None` | `None` |
@@ -874,6 +880,9 @@ Complete instrument record combining identity and calibration.
 | `driver` | `str \| None` | `None` |
 | `definition` | `str \| None` | `None` |
 | `serial_number` | `str \| None` | `None` |
+| `declared_model` | `str \| None` | `None` |
+| `reported_cal_due` | `date \| None` | `None` |
+| `identity_reported` | `bool` | `False` |
 | `mocked` | `bool` | `False` |
 
 #### `ChannelKind` {#enum-channelkind}
@@ -887,21 +896,87 @@ Classification for instrument channels/attributes.
 | `'control'` |  |
 | `'configure'` |  |
 
-### Instrument asset — `testerkit.models.instrument_asset`
+### Asset records — `testerkit.models.asset`
 
-#### `InstrumentAssetFile` {#model-instrumentassetfile}
+#### `AssetRole` {#model-assetrole}
 
-Schema for assets/*.yaml files (per-device identity + calibration).
+One role's per-copy facts in a station or fixture asset.
+
+| Field | Type | Default |
+|---|---|---|
+| `resource_name` | `str \| None` | `None` |
+| `serial_number` | `str \| None` | `None` |
+
+#### `_AssetBase` {#model-_assetbase}
 
 | Field | Type | Default |
 |---|---|---|
 | `id` | `str` | *required* |
-| `protocol` | `str` | `'visa'` |
-| `driver` | `str \| None` | `None` |
-| `resource` | `str \| None` | `None` |
-| `catalog_ref` | `str \| None` | `None` |
-| `info` | `InstrumentInfo` | *via* `InstrumentInfo()` |
-| `calibration` | `CalibrationInfo` | *via* `CalibrationInfo()` |
+| `serial_number` | `str` | *required* |
+| `location` | `str \| None` | `None` |
+
+#### `InstrumentAsset` {#model-instrumentasset}
+
+A physical copy of an instrument: its serial and calibration.
+
+| Field | Type | Default |
+|---|---|---|
+| `id` | `str` | *required* |
+| `serial_number` | `str` | *required* |
+| `location` | `str \| None` | `None` |
+| `instrument` | `str` | *required* |
+| `cal_due` | `date \| None` | `None` |
+| `cal_last` | `date \| None` | `None` |
+| `cal_certificate` | `str \| None` | `None` |
+| `cal_lab` | `str \| None` | `None` |
+
+#### `StationAsset` {#model-stationasset}
+
+A physical copy of a station: its machine and its instruments' connection strings.
+
+| Field | Type | Default |
+|---|---|---|
+| `id` | `str` | *required* |
+| `serial_number` | `str` | *required* |
+| `location` | `str \| None` | `None` |
+| `station` | `str` | *required* |
+| `hostname` | `str \| None` | `None` |
+| `instruments` | `dict[str, AssetRole]` | `{}` |
+
+#### `FixtureAssetSite` {#model-fixtureassetsite}
+
+One site's per-copy facts in a fixture asset.
+
+| Field | Type | Default |
+|---|---|---|
+| `uut_resource_name` | `str \| None` | `None` |
+
+#### `FixtureAsset` {#model-fixtureasset}
+
+A physical copy of a fixture.
+
+| Field | Type | Default |
+|---|---|---|
+| `id` | `str` | *required* |
+| `serial_number` | `str` | *required* |
+| `location` | `str \| None` | `None` |
+| `fixture` | `str` | *required* |
+| `uut_resource_name` | `str \| None` | `None` |
+| `sites` | `dict[str, FixtureAssetSite]` | `{}` |
+| `resource_name` | `str \| None` | `None` |
+| `instruments` | `dict[str, AssetRole]` | `{}` |
+| `cal_due` | `date \| None` | `None` |
+| `cal_last` | `date \| None` | `None` |
+| `cal_certificate` | `str \| None` | `None` |
+| `cal_lab` | `str \| None` | `None` |
+
+#### `AssetFile` {#model-assetfile}
+
+Schema for assets/*.yaml: the kind is the one of ``instrument:``, ``fixture:``, ``station:`` that is present.
+
+| Field | Type | Default |
+|---|---|---|
+| `root` | `InstrumentAsset \| FixtureAsset \| StationAsset` | *required* |
 
 ### Runtime data (events, runs, steps, measurements) — `testerkit.data.models`
 
@@ -1067,10 +1142,16 @@ A complete test run with steps and measurements.
 | `station_name` | `str \| None` | `None` |
 | `station_location` | `str \| None` | `None` |
 | `station_hostname` | `str \| None` | `None` |
+| `station_serial_number` | `str \| None` | `None` |
+| `station_manufacturer` | `str \| None` | `None` |
+| `station_model` | `str \| None` | `None` |
 | `station_utc_offset_minutes` | `int \| None` | `None` |
 | `station_timezone` | `str \| None` | `None` |
 | `machine_id` | `str \| None` | `None` |
 | `fixture_definition` | `str \| None` | `None` |
+| `fixture_serial_number` | `str \| None` | `None` |
+| `fixture_manufacturer` | `str \| None` | `None` |
+| `fixture_model` | `str \| None` | `None` |
 | `test_phase` | `str \| None` | `None` |
 | `sequence_id` | `str \| None` | `None` |
 | `profile` | `str \| None` | `None` |
@@ -1342,6 +1423,9 @@ Request body for saving an entity via the unified save endpoint.
 | `base` | `str \| None` | `None` |
 | `hostname` | `str \| None` | `None` |
 | `location` | `str \| None` | `None` |
+| `manufacturer` | `str \| None` | `None` |
+| `model` | `str \| None` | `None` |
+| `revision` | `str \| None` | `None` |
 | `timezone` | `str \| None` | `None` |
 | `description` | `str \| None` | `None` |
 | `instruments` | `dict[str, StationInstrumentConfig]` | `{}` |
@@ -1401,6 +1485,9 @@ Request body for saving an entity via the unified save endpoint.
 | `model` | `str \| None` | `None` |
 | `revision` | `str \| None` | `None` |
 | `uut_resource_name` | `str \| None` | `None` |
+| `driver` | `str \| None` | `None` |
+| `resource_name` | `str \| None` | `None` |
+| `instruments` | `dict[str, StationInstrumentConfig]` | `{}` |
 | `connections` | `dict[str, FixtureConnection]` | `{}` |
 | `sites` | `list[FixtureSite]` | `[]` |
 | `description` | `str \| None` | `None` |
@@ -1637,13 +1724,36 @@ One instrument definition in ``GET /instruments``.
 | `instruments` | `list[InstrumentSummary]` | *required* |
 | `problems` | `list[ConfigProblem]` | *required* |
 
-#### `InstrumentAssetsResponse` {#model-instrumentassetsresponse}
+#### `AssetRow` {#model-assetrow}
 
-``GET /assets`` — physical-device asset files.
+One asset record: a physical copy of an instrument, a fixture or a station.
 
 | Field | Type | Default |
 |---|---|---|
-| `assets` | `list[dict[str, Any]]` | *required* |
+| `id` | `str` | *required* |
+| `kind` | `Literal['instrument', 'fixture', 'station']` | *required* |
+| `serial_number` | `str` | *required* |
+| `location` | `str \| None` | `None` |
+| `instrument` | `str \| None` | `None` |
+| `fixture` | `str \| None` | `None` |
+| `station` | `str \| None` | `None` |
+| `hostname` | `str \| None` | `None` |
+| `uut_resource_name` | `str \| None` | `None` |
+| `resource_name` | `str \| None` | `None` |
+| `sites` | `dict[str, FixtureAssetSite] \| None` | `None` |
+| `instruments` | `dict[str, AssetRole] \| None` | `None` |
+| `cal_due` | `date \| None` | `None` |
+| `cal_last` | `date \| None` | `None` |
+| `cal_certificate` | `str \| None` | `None` |
+| `cal_lab` | `str \| None` | `None` |
+
+#### `AssetsResponse` {#model-assetsresponse}
+
+``GET /assets`` — asset records: one per physical copy of an instrument, fixture or station.
+
+| Field | Type | Default |
+|---|---|---|
+| `assets` | `list[AssetRow]` | *required* |
 | `problems` | `list[ConfigProblem]` | *required* |
 
 #### `MetricsResponse` {#model-metricsresponse}

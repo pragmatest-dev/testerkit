@@ -3873,8 +3873,8 @@ the files.
 
 #### L6-5 · Station copies: hostname, `--station-serial`, overlay — sonnet
 - **Goal:** Y62, Y64, Y96 (station order), Y66; design §7.6.
-- **Files:** `src/testerkit/models/station.py` (delete `hostname`, `location`;
-  add optional `manufacturer`, `model`, `revision`),
+- **Files:** `src/testerkit/models/station.py` (`hostname`, `location` kept per
+  decision 19a/19b (ruling 3), not deleted; add optional `manufacturer`, `model`, `revision`),
   `src/testerkit/pytest_plugin/helpers.py` (`find_station_file`,
   `_hostname_match_station`), `src/testerkit/pytest_plugin/hooks.py`
   (`--station-serial`), `src/testerkit/pytest_plugin/__init__.py`

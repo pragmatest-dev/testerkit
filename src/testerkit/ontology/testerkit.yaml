@@ -280,12 +280,31 @@ concepts:
       Unit-specific tier of the 3-tier instrument model — a specific
       physical device (serial, calibration) referencing a catalog entry.
       Tier 2 of (catalog → asset → record).
-    model: testerkit.models.instrument_asset.InstrumentAssetFile
+    model: testerkit.models.asset.InstrumentAsset
     authored_at: assets/*.yaml
     relationships:
-      - { kind: references, target: instrument_catalog_entry }   # catalog_ref
+      - { kind: references, target: instrument_catalog_entry }   # instrument:
       - { kind: identifies,  target: instrument_info }
       - { kind: calibrated_per,  target: calibration_info }
+
+  - id: station_asset
+    category: definition
+    summary: >
+      A physical copy of a station: serial, hostname and per-role resource
+      names that override the definition's.
+    model: testerkit.models.asset.StationAsset
+    authored_at: assets/*.yaml
+    relationships:
+      - { kind: references, target: station_config }   # station:
+
+  - id: fixture_asset
+    category: definition
+    summary: >
+      A physical copy of a fixture: serial and per-copy UUT connection strings.
+    model: testerkit.models.asset.FixtureAsset
+    authored_at: assets/*.yaml
+    relationships:
+      - { kind: references, target: fixture_config }   # fixture:
 
   - id: fixture_config
     category: definition
@@ -1377,6 +1396,14 @@ slices:
 # =============================================================================
 
 ontology_ignored:
+  - model: testerkit.models.asset.AssetFile
+    reason: "The schema of an asset file: whichever of the three asset kinds its key names."
+  - model: testerkit.models.asset.AssetRole
+    reason: "One role's resource_name / serial_number override inside a station or fixture asset."
+  - model: testerkit.models.asset.FixtureAssetSite
+    reason: "One site's uut_resource_name inside a fixture asset."
+  - model: testerkit.models.asset._AssetBase
+    reason: "Private base: serial_number and location every asset has."
   - model: testerkit.models.test_config.ParamRef
     reason: "Value shape {param: name} inside sweep values; no identity of its own."
   - model: testerkit.models.test_config.SequenceSweepEntry

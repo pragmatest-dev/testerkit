@@ -32,6 +32,7 @@ from testerkit.instruments.lifecycle import (
     load_driver_class,
     verify_and_wrap,
 )
+from testerkit.instruments.loader import apply_asset_calibration
 from testerkit.instruments.locks import (
     ResourceMeta,
     acquire_resource,
@@ -132,6 +133,7 @@ class InstrumentPool:
                     self._emit_identity(role, expected, record, exc.mismatches)
                     raise
                 self._emit_identity(role, expected if compared else InstrumentInfo(), record, [])
+                apply_asset_calibration(record)
             observer = self._build_observer(role, record, driver, driver_class)
             inst = verify_and_wrap(
                 driver, role, record, self._event_log, self._session_id, observer=observer
@@ -532,11 +534,7 @@ class InstrumentPool:
                 model=record.info.model if record.info else None,
                 serial_number=record.info.serial if record.info else None,
                 firmware=record.info.firmware if record.info else None,
-                cal_due=(
-                    record.calibration.due_date.isoformat()
-                    if record.calibration and record.calibration.due_date
-                    else None
-                ),
+                cal_due=record.cal_due_iso(),
                 cal_last=(
                     record.calibration.last_cal.isoformat()
                     if record.calibration and record.calibration.last_cal
@@ -544,6 +542,8 @@ class InstrumentPool:
                 ),
                 cal_certificate=(record.calibration.certificate if record.calibration else None),
                 cal_lab=record.calibration.lab if record.calibration else None,
+                identity_source=record.identity_source(),
+                cal_source=record.cal_source(),
                 mocked=record.mocked,
                 connected=True,
             )
@@ -567,9 +567,8 @@ def _expected_identity(
 
     Nothing declared gives an empty identity (the role is not checked).
     """
-    return InstrumentInfo(
-        model=(definition.model or None) if definition else None, serial=record.serial_number
-    )
+    model = (definition.model or None) if definition else record.declared_model
+    return InstrumentInfo(model=model, serial=record.serial_number)
 
 
 def _resolve_driver_class(

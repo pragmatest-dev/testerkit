@@ -40,7 +40,7 @@ COVERED_MODULES = (
     "testerkit.data.models",
     "testerkit.data.events",
     "testerkit.data.channels.models",
-    "testerkit.models.instrument_asset",
+    "testerkit.models.asset",
 )
 
 # Mermaid edge-style mapping per verb category. Thick = semantic / type;

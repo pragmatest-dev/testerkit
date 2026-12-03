@@ -110,6 +110,11 @@ class StationDefinition(BaseModel):
     # ``--station=<id>`` on the matching machine.
     hostname: str | None = None
     location: str | None = None
+    # The station as a product: recorded on every run as ``station_manufacturer`` and
+    # ``station_model``; ``revision`` labels the design.
+    manufacturer: str | None = None
+    model: str | None = None
+    revision: str | None = None
     # IANA zone name (e.g. "America/Los_Angeles") of the station's site. When set, new runs
     # take their local-time offset and zone name from it instead of from the machine's clock
     # settings (a container or CI machine on UTC). Affects runs started after the edit only.

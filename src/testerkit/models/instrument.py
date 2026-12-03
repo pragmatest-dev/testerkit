@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from datetime import UTC, date, datetime
 from enum import StrEnum
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field, field_validator
 
@@ -115,6 +115,10 @@ class CalibrationInfo(BaseModel):
         return (self.due_date - datetime.now(UTC).date()).days
 
 
+# Where an identity or a calibration fact came from.
+SourceWord = Literal["reported", "config", "none"]
+
+
 class InstrumentRecord(BaseModel):
     """Complete instrument record combining identity and calibration.
 
@@ -151,5 +155,33 @@ class InstrumentRecord(BaseModel):
     # The station role's ``serial_number`` pin: the unit the role must find at its resource
     serial_number: str | None = None
 
+    # The model an active fixture's own driver must report (the fixture definition's
+    # ``model``); a role with a definition takes its model from there instead.
+    declared_model: str | None = None
+
+    # A calibration due date the driver reported through its ``cal_due`` attribute. Kept apart
+    # from ``calibration`` (the asset record) so a disagreement between the two can be seen.
+    reported_cal_due: date | None = None
+
+    # Whether the driver reported an identity at connect
+    identity_reported: bool = False
+
     # Whether this instrument is running in mock mode
     mocked: bool = False
+
+    def identity_source(self) -> SourceWord:
+        """Where the identity came from: the driver, the role's serial pin, or nowhere."""
+        if self.identity_reported:
+            return "reported"
+        return "config" if self.serial_number else "none"
+
+    def cal_source(self) -> SourceWord:
+        """Where the calibration date came from: the driver, an asset record, or nowhere."""
+        if self.reported_cal_due:
+            return "reported"
+        return "config" if self.calibration else "none"
+
+    def cal_due_iso(self) -> str | None:
+        """The calibration due date as recorded: the driver's when reported, else the asset's."""
+        due = self.reported_cal_due or self.calibration.due_date
+        return due.isoformat() if due else None

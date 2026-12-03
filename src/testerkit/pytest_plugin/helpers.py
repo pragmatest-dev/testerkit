@@ -9,7 +9,6 @@ session fixtures defined in :mod:`testerkit.pytest_plugin.__init__`.
 from __future__ import annotations
 
 import os
-import socket
 import sys
 import warnings
 from collections.abc import Mapping
@@ -21,25 +20,35 @@ from typing import Any
 import pytest
 
 from testerkit.config_errors import ConfigError
+from testerkit.copies import (
+    FixtureCopy,
+    StationCopy,
+    choose_fixture_copy,
+    choose_station,
+)
 from testerkit.execution import _git
 from testerkit.execution._state import get_active_profile, get_active_profile_name
 from testerkit.execution.profiles import load_project_defaults, resolve_test_phase
 from testerkit.execution.site_runner import is_worker_mode
-from testerkit.models.test_config import PromptConfig
+from testerkit.models.station import StationDefinition
+from testerkit.models.test_config import FixtureDefinition, PromptConfig
 from testerkit.prompts import PromptUnavailableError, ask, auto_confirm_active
 from testerkit.store import (
     check_fixture_fit,
     find_definition_file,
     fixture_parts_to_check,
+    fixture_roles,
     kind_yaml_files,
     load_fixture,
     load_part,
     load_station,
     load_strict,
+    overlay_fixture_asset,
+    overlay_station_asset,
     part_base_chain,
     select_part_file,
     station_base_chain,
-    station_templates,
+    station_with_fixture,
 )
 
 # A sequence step's vector values: the sequence loop's row for this pass, and the step's
@@ -168,36 +177,6 @@ def resolve_id_or_path(config, value: str, subdir: str) -> Path | None:
     return find_yaml_in_subdir(config, subdir, f"{value}.yaml")
 
 
-def _hostname_match_station(config) -> Path | None:
-    """Find a station definition whose ``hostname:`` matches this machine.
-
-    Loads every station under the project's search roots, so a ``hostname:``
-    inherited through ``base:`` counts. A definition that another match builds on
-    is passed over: a ``hostname:`` on a base selects the one child that inherits it.
-    A single remaining match wins. Several → warn listing the candidates and return
-    None (operator must pass ``--station``). None → None (caller falls through to
-    ``ProjectConfig.default_station``).
-    """
-    host = socket.gethostname()
-    matches: dict[str, tuple[Path, list[str]]] = {}
-    for yaml_path in _station_files(config):
-        station = load_station(yaml_path)
-        if station.hostname == host:
-            matches[station.id] = (yaml_path, station_base_chain(yaml_path))
-    built_on = {name for _, chain in matches.values() for name in chain[1:]}
-    candidates = {name: path for name, (path, _) in matches.items() if name not in built_on}
-    if len(candidates) == 1:
-        return next(iter(candidates.values()))
-    if len(candidates) > 1:
-        listed = ", ".join(sorted(candidates))
-        warnings.warn(
-            f"Multiple stations match hostname {host!r}: {listed}. "
-            "Pass --station=<id> to disambiguate.",
-            stacklevel=2,
-        )
-    return None
-
-
 def _kind_files(config, folder: str) -> list[Path]:
     """Every definition file under the project's search roots' *folder*, each file once."""
     files: list[Path] = []
@@ -219,98 +198,83 @@ def _station_files(config) -> list[Path]:
 _STATION_CHOICE_KEY: pytest.StashKey[tuple[Path, str] | None] = pytest.StashKey()
 
 
+_STATION_COPY_KEY: pytest.StashKey[StationCopy] = pytest.StashKey()
+
+
 def select_station(config) -> tuple[Path, str] | None:
     """The station definition file and why it was chosen, or ``None`` when there is no station.
 
     The choice is made on the first call and kept on ``config.stash``, so every hook,
     fixture and the session header read the same answer.
 
-    Order (first match wins), Y96:
+    The rules are :func:`testerkit.copies.choose_station`, shared with ``station check``
+    (first match wins), Y64, Y96:
 
-    1. ``--station <id-or-path>`` — an id looks up ``stations/<id>.yaml``; a path
-       (containing ``/`` or ending in ``.yaml``/``.yml``) is used as-is.
-    2. Hostname auto-match — ``socket.gethostname()`` against every station's
-       ``hostname:`` field.
-    3. ``ProjectConfig.default_station``.
-    4. The only station definition in the project.
-    5. Several station definitions and nothing selects: :class:`ConfigError`.
-    6. No station files: ``None`` (the bringup case).
+    1. ``--station-serial <serial>`` — the station asset with that serial and its definition.
+    2. ``--station <id-or-path>`` — an id looks up ``stations/<id>.yaml``; a path
+       (containing ``/`` or ending in ``.yaml``/``.yml``) is used as-is. A station asset
+       naming this machine and that station still lays its facts over it.
+    3. A station asset naming this machine's hostname, then a station file's ``hostname:``.
+    4. ``ProjectConfig.default_station``.
+    5. The only station definition in the project.
+    6. Several station definitions and nothing selects: :class:`ConfigError`.
+    7. No station files: ``None`` (the bringup case).
 
-    ``--station`` or ``default_station`` naming no file is a :class:`ConfigError`
-    (an explicit choice that matches nothing never falls back).
+    A name, serial or ``default_station`` matching nothing, and any ambiguity, is a
+    :class:`ConfigError` (an explicit choice never falls back, a clash never picks one).
 
-    The second item is the reason: ``--station``, ``hostname <host>``,
-    ``default_station`` or ``the only station definition``.
+    The second item is the reason: ``--station``, ``--station-serial``,
+    ``hostname <host>[, asset <id>]``, ``default_station`` or ``the only station definition``.
     """
     stash = getattr(config, "stash", None)
     if stash is not None and _STATION_CHOICE_KEY in stash:
         return stash[_STATION_CHOICE_KEY]
-    choice = _choose_station(config)
+    choice, copy = _choose_station(config)
     if stash is not None:
         stash[_STATION_CHOICE_KEY] = choice
+        stash[_STATION_COPY_KEY] = copy
     return choice
 
 
-def _choose_station(config) -> tuple[Path, str] | None:
-    station_value = config.getoption("--station")
-    if station_value:
-        path = resolve_id_or_path(config, station_value, "stations")
-        if path is None:
-            raise _no_such_station("--station", station_value, config)
-        files = _station_files(config)
-        if path.resolve() in {t.resolve() for t in station_templates(files)}:
-            raise ConfigError(
-                field="--station",
-                problem=(
-                    f"--station {station_value!r} is a station template: it has no hostname or "
-                    "resources of its own, other stations build on it"
-                ),
-                fix=f"name a station built on it (a file with `base: {path.stem}`)",
-            )
-        return path, "--station"
-    hostname_hit = _hostname_match_station(config)
-    if hostname_hit is not None:
-        return hostname_hit, f"hostname {socket.gethostname()}"
-    project = load_project_defaults()
-    if project.default_station:
-        path = find_yaml_in_subdir(config, "stations", f"{project.default_station}.yaml")
-        if path is None:
-            raise _no_such_station("default_station", project.default_station, config)
-        return path, "default_station"
-    all_files = _station_files(config)
-    templates = station_templates(all_files)
-    files = [path for path in all_files if path not in templates]
-    if len(files) == 1:
-        return files[0], "the only station definition"
-    if files:
-        listed = ", ".join(path.stem for path in files)
-        profile = get_active_profile()
-        listing = (
-            f"; the profile's `stations:` lists {profile.stations}"
-            if profile is not None and profile.stations is not None
-            else ""
-        )
-        raise ConfigError(
-            field="station",
-            problem=(
-                f"{len(files)} station definitions found ({listed}) and nothing selects one"
-                f"{listing}"
-            ),
-            fix="pass --station <id>, or set default_station in testerkit.yaml",
-        )
-    return None
+def select_station_copy(config) -> StationCopy:
+    """The station copy the run uses (see :func:`select_station`, which makes the choice)."""
+    select_station(config)
+    stash = getattr(config, "stash", None)
+    return stash.get(_STATION_COPY_KEY, StationCopy()) if stash is not None else StationCopy()
 
 
-def _no_such_station(selector: str, value: str, config) -> ConfigError:
-    found = ", ".join(path.stem for path in _station_files(config))
-    return ConfigError(
-        field=selector,
-        problem=(
-            f"{selector} {value!r} matches no station definition "
-            f"({'found: ' + found if found else 'no station files found'})"
-        ),
-        fix=f"name an existing station definition, or add stations/{value}.yaml",
+def load_chosen_station(config) -> StationDefinition | None:
+    """The chosen station definition with the copy's asset facts laid over it, or ``None``."""
+    path = find_station_file(config)
+    if path is None:
+        return None
+    station = load_station(path)
+    asset = select_station_copy(config).asset
+    return overlay_station_asset(station, asset) if asset is not None else station
+
+
+def load_run_station(config) -> StationDefinition | None:
+    """The station the run connects: the chosen station (with its copy's asset facts) plus the
+    roles of the chosen fixture, if that fixture is active. ``None`` without a station."""
+    station = load_chosen_station(config)
+    if station is None:
+        return None
+    fixture = load_chosen_fixture(config)
+    if fixture is None:
+        return station
+    return station_with_fixture(station, fixture, serial=select_fixture_copy(config).serial_number)
+
+
+def _choose_station(config) -> tuple[tuple[Path, str] | None, StationCopy]:
+    choice = choose_station(
+        _station_files(config),
+        lambda value: resolve_id_or_path(config, value, "stations"),
+        name=config.getoption("--station"),
+        serial=config.getoption("--station-serial"),
     )
+    if choice is None:
+        return None, StationCopy()
+    return (choice.path, choice.reason), choice.copy
 
 
 _PART_CHOICE_KEY: pytest.StashKey[tuple[Path, str] | None] = pytest.StashKey()
@@ -615,6 +579,30 @@ def _explicit_fixture(config) -> tuple[Path, str] | None:
     return None
 
 
+def select_fixture_copy(config) -> FixtureCopy:
+    """The fixture copy named by ``--fixture-serial`` (or ``TESTERKIT_FIXTURE_SERIAL``).
+
+    The serial must belong to an asset of the chosen fixture definition or of one it builds
+    on; an asset of another definition is an error naming both. A serial no asset has is a
+    new copy, recorded as given. Nothing is chosen when no fixture is.
+    """
+    serial = config.getoption("--fixture-serial") or os.environ.get("TESTERKIT_FIXTURE_SERIAL")
+    path = find_fixture_file(config)
+    if path is None:
+        return FixtureCopy()
+    return choose_fixture_copy(path, serial)
+
+
+def load_chosen_fixture(config) -> FixtureDefinition | None:
+    """The chosen fixture definition with the copy's asset facts laid over it, or ``None``."""
+    path = find_fixture_file(config)
+    if path is None:
+        return None
+    fixture = load_fixture(path)
+    asset = select_fixture_copy(config).asset
+    return overlay_fixture_asset(fixture, asset) if asset is not None else fixture
+
+
 def item_needs_fixture(item: pytest.Item) -> bool:
     """Whether the step's test asks for wiring (Y139).
 
@@ -686,10 +674,52 @@ def unique_fixture_files(roots: list[Path]) -> list[Path]:
     return list(by_id.values())
 
 
+def check_fixture_owned_roles(config, items: list[pytest.Item]) -> None:
+    """A test taking a role that only a fixture provides, when that fixture's roles are not
+    registered, is a :class:`ConfigError` naming the fixture that provides it (ruling 6).
+
+    A role of an active fixture is registered only when that fixture is chosen up front
+    (a flag, the profile or ``default_fixture``); asking for one does not choose it. Names
+    that something else provides (a conftest fixture, a station role) are left alone, and so
+    is a ``--collect-only`` listing.
+    """
+    if config.getoption("--collect-only", default=False):
+        return
+    missing = [
+        (item, name)
+        for item in items
+        for name in getattr(item, "fixturenames", [])
+        if name not in getattr(getattr(item, "_fixtureinfo", None), "name2fixturedefs", {})
+    ]
+    if not missing:
+        return
+    providers: dict[str, list[str]] = {}
+    for path in _kind_files(config, "fixtures"):
+        try:
+            roles = fixture_roles(load_strict(load_fixture, path))
+        except ConfigError:
+            continue  # a broken fixture file is reported where the fixture is used
+        for role in roles:
+            providers.setdefault(role, []).append(path.stem)
+    for item, name in missing:
+        if name in providers:
+            owners = ", ".join(providers[name])
+            raise ConfigError(
+                field="fixture",
+                problem=(
+                    f"step {item.nodeid!r} takes the role {name!r}, which is provided by "
+                    f"fixture {owners}, and that fixture is not chosen for this run"
+                ),
+                fix=f"pass --fixture {providers[name][0]}, or set default_fixture in "
+                "testerkit.yaml (a fixture chosen from the part and station registers "
+                "its roles too late for a test to take them)",
+            )
+
+
 def _fitting_fixtures(config) -> tuple[list[Path], list[tuple[str, str]]]:
     """The fixture files that fit the chosen part and station, and why each other did not."""
     station_choice = select_station(config)
-    station = load_station(station_choice[0]) if station_choice else None
+    station = load_chosen_station(config) if station_choice else None
     station_chain = station_base_chain(station_choice[0]) if station_choice else []
     part_choice = select_part(config)
     selected = load_part(part_choice[0]) if part_choice else None

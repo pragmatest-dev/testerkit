@@ -19,8 +19,8 @@ Carve-outs from the four-verb pattern:
 * ``load_project_config`` returns a default ``ProjectConfig(name="testerkit")``
   if ``testerkit.yaml`` is missing instead of raising; use ``load_project``
   for strict file-must-exist semantics.
-* ``save_instrument_asset`` accepts an explicit ``target_path=`` so callers
-  (CLI / MCP) can place files into typed subdirectories.
+* ``save_asset`` finds the file of an existing asset by definition + serial, and accepts
+  an explicit ``target_path=`` for a new one.
 
 File name is the id: the loaders for stations, fixtures, parts and catalog
 entries take the filename stem as the entity id. A definition file with an
@@ -32,6 +32,7 @@ from __future__ import annotations
 import copy
 import os
 import re
+import time
 import warnings
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from io import StringIO
@@ -48,6 +49,16 @@ from ruamel.yaml.scalarstring import DoubleQuotedScalarString
 from testerkit.config_errors import (
     ConfigError,
 )
+from testerkit.models.asset import (
+    Asset,
+    AssetKind,
+    FixtureAsset,
+    InstrumentAsset,
+    StationAsset,
+    asset_definition,
+    asset_kind,
+    kind_of_asset,
+)
 from testerkit.models.catalog import InstrumentDefinition
 from testerkit.models.config_problem import (
     ConfigProblem,
@@ -56,7 +67,6 @@ from testerkit.models.config_problem import (
 )
 from testerkit.models.enums import InstrumentType
 from testerkit.models.global_config import GlobalConfig
-from testerkit.models.instrument_asset import InstrumentAssetFile
 from testerkit.models.names_and_units import (
     NamesAndUnits,
     project_root_for,
@@ -87,24 +97,6 @@ _T = TypeVar("_T", bound=_HasId)
 _YAML_LOAD_ERRORS = (yaml.YAMLError, ValidationError, OSError, ValueError)
 
 
-def _check_id_matches_filename(entity_id: str, path: Path) -> None:
-    """Raise if the entity id disagrees with the YAML file's stem.
-
-    Filename and id are required to agree so users can navigate the
-    config directory without opening every file. Loaders fill the id
-    from the stem when YAML omits ``id:``, so this check only fires when
-    the user typed an explicit id that disagrees with the filename. If
-    the schema ever moves to a database the filename layer goes away
-    and this check becomes a no-op (no callers).
-    """
-    if entity_id != path.stem:
-        raise ValueError(
-            f"id mismatch in {path}: file declares id={entity_id!r} "
-            f"but filename stem is {path.stem!r}. "
-            f"Rename the file or fix the id field so they agree."
-        )
-
-
 _M = TypeVar("_M", bound=BaseModel)
 
 
@@ -129,21 +121,12 @@ def _validate_with_filename_id(model_cls: type[_M], data: dict[str, Any], path: 
         raise config_error_from_validation(exc, path) from exc
 
 
-def _validate_with_declared_id(model_cls: type[_M], data: dict[str, Any], path: Path) -> _M:
-    """Fill ``id`` from the file name stem if absent, validate, then assert agreement."""
-    with project_root_for(path):
-        entity = model_cls.model_validate({"id": path.stem} | data)
-    entity_id = entity.id  # type: ignore[attr-defined]
-    _check_id_matches_filename(entity_id, path)
-    return entity
-
-
 __all__ = [
     "load_strict",
     # Browsing scans
     "scan_catalog_entries",
     "scan_fixtures",
-    "scan_instrument_assets",
+    "scan_assets",
     "scan_parts",
     "scan_profiles",
     "scan_stations",
@@ -167,12 +150,21 @@ __all__ = [
     "list_fixtures",
     "load_fixture",
     "save_fixture",
-    # Instrument asset
-    "get_instrument_asset",
-    "list_instrument_assets",
-    "load_instrument_asset",
-    "load_instrument_files",
-    "save_instrument_asset",
+    # Assets
+    "asset_file_stem",
+    "check_assets",
+    "find_asset",
+    "find_instrument_asset",
+    "overlay_station_asset",
+    "overlay_fixture_asset",
+    "fixture_base_chain",
+    "fixture_roles",
+    "station_with_fixture",
+    "instrument_definition_chain",
+    "get_asset",
+    "list_assets",
+    "load_asset",
+    "save_asset",
     # Part
     "create_part",
     "find_part",
@@ -470,12 +462,9 @@ def check_definition_ids(project_root: Path) -> None:
     """Raise ``ConfigError`` when two definition files of one kind share an id.
 
     The file name is the id, so the check reads file names only: nothing is loaded.
-    The kinds are the folders of ``_KIND_FOLDERS`` that hold one definition per file
-    (assets are instrument asset files, checked by their own loaders).
+    The kinds are the folders of ``_KIND_FOLDERS`` that hold one definition per file.
     """
     for folder, kind in _KIND_FOLDERS.items():
-        if folder == "assets":
-            continue
         first_seen: dict[str, Path] = {}
         for path in kind_yaml_files(project_root / folder):
             if path.stem in first_seen:
@@ -800,19 +789,30 @@ def station_base_chain(path: Path) -> list[str]:
     return chain
 
 
-def station_templates(paths: Sequence[Path]) -> set[Path]:
+def station_templates(
+    paths: Sequence[Path],
+    *,
+    assets: Sequence[Asset] | None = None,
+    project_root: Path | None = None,
+) -> set[Path]:
     """The files among *paths* that are station templates (Y167).
 
     A template has no instance facts (no ``hostname`` and no ``resource_name`` on any role)
     and another file among *paths* builds on it with ``base:``. A definition with instance
-    facts stays selectable even when it is also a base.
+    facts stays selectable even when it is also a base. *assets* are the project's assets
+    when the caller already loaded them; otherwise they are read from *project_root*.
     """
     stations = {path: load_station(path) for path in paths}
     built_on = {station.base for station in stations.values() if station.base}
+    # A station copy names its definition: that definition is run on a real machine.
+    if assets is None:
+        assets = list_assets(project_root=project_root)
+    with_a_copy = {asset.station for asset in assets if isinstance(asset, StationAsset)}
     return {
         path
         for path, station in stations.items()
         if path.stem in built_on
+        and path.stem not in with_a_copy
         and station.hostname is None
         and all(role.resource_name is None for role in station.instruments.values())
     }
@@ -998,7 +998,7 @@ def save_sequence(
 # =============================================================================
 
 
-_FIXTURE_KEYED_MAPS = ("connections",)
+_FIXTURE_KEYED_MAPS = ("connections", "instruments")
 
 
 def _read_fixture_data(path: Path, *, chain: list[str]) -> dict[str, Any]:
@@ -1046,7 +1046,7 @@ def check_fixture_fit(
             ),
             fix=f"add {part_chain[0]!r} to the fixture's `parts:`, or choose another fixture",
         )
-    roles = set(station.instruments) if station is not None else None
+    roles = set(station_with_fixture(station, fixture).instruments) if station is not None else None
     for site_index in range(len(fixture.sites) or 1):
         for key, connection in fixture.site_connections(site_index).items():
             if connection.uut_pin:
@@ -1862,86 +1862,433 @@ def create_catalog_entry(
 
 
 # =============================================================================
-# Instrument Asset: load / get / list / save
+# Assets: load / get / list / save / cross-file checks
 # =============================================================================
 
-
-def load_instrument_asset(path: Path) -> InstrumentAssetFile:
-    """Load and validate an instrument asset YAML file.
-
-    The YAML's ``id`` field is filled from the filename stem if absent,
-    and asserted equal to the stem otherwise.
-    """
-    return _validate_with_declared_id(InstrumentAssetFile, read_yaml(path), path)
+_ASSET_MODELS: dict[str, type[Asset]] = {
+    "instrument": InstrumentAsset,
+    "fixture": FixtureAsset,
+    "station": StationAsset,
+}
 
 
-def load_instrument_files(instruments_dir: Path) -> dict[str, InstrumentAssetFile]:
-    """Load all instrument asset files from a directory, subfolders included.
+def load_asset(path: Path) -> Asset:
+    """Load one asset file; the kind is whichever of ``instrument:``, ``fixture:``,
+    ``station:`` it holds. The file name stem is the id and an ``id:`` key is an error."""
+    data = read_yaml(path)
+    try:
+        kind = asset_kind(data)
+    except ConfigError as exc:
+        raise ConfigError(file=path, field=exc.field, problem=exc.problem, fix=exc.fix) from exc
+    return _validate_with_filename_id(_ASSET_MODELS[kind], data, path)
 
-    A broken file or a duplicate id raises ``ConfigError``.
-    """
-    if not instruments_dir.exists():
-        return {}
 
-    pairs = [
-        (load_strict(load_instrument_asset, path), path)
-        for path in kind_yaml_files(instruments_dir)
+def same_serial(a: str, b: str) -> bool:
+    """Serials are free text (a barcode, an asset tag): they compare as written, trimming
+    surrounding whitespace only."""
+    return a.strip() == b.strip()
+
+
+def same_hostname(a: str, b: str) -> bool:
+    """Host names are case-insensitive."""
+    return a.strip().casefold() == b.strip().casefold()
+
+
+def _asset_identity(asset: Asset) -> tuple[str, str, str]:
+    return (kind_of_asset(asset), asset_definition(asset), asset.serial_number.strip())
+
+
+def asset_file_stem(definition: str, serial_number: str) -> str:
+    """The file name a new asset gets: ``<definition>_<serial>``, unsafe characters as ``_``."""
+    safe = re.sub(r"[^A-Za-z0-9_.-]", "_", serial_number.strip())
+    return f"{definition}_{safe}"
+
+
+def _asset_cross_errors(
+    pairs: Sequence[tuple[Asset, Path]], project_root: Path | None
+) -> list[ConfigError]:
+    """The cross-file checks: the definition exists, definition + serial is unique,
+    station roles are roles of the definition, one hostname names one station asset."""
+    errors: list[ConfigError] = []
+    seen: dict[tuple[str, str, str], Path] = {}
+    hostnames: dict[str, Path] = {}
+    for asset, path in pairs:
+        kind, definition = kind_of_asset(asset), asset_definition(asset)
+        identity = _asset_identity(asset)
+        if identity in seen:
+            errors.append(
+                ConfigError(
+                    file=path,
+                    field="serial_number",
+                    problem=(
+                        f"{kind} {definition!r} with serial {asset.serial_number!r} "
+                        f"is also in {seen[identity]}"
+                    ),
+                    fix="one physical copy is one file; delete or correct one of them",
+                )
+            )
+        seen.setdefault(identity, path)
+        error = _asset_definition_error(asset, path, project_root)
+        if error is not None:
+            errors.append(error)
+        if isinstance(asset, StationAsset) and asset.hostname:
+            other = hostnames.setdefault(asset.hostname.strip().casefold(), path)
+            if other != path:
+                errors.append(
+                    ConfigError(
+                        file=path,
+                        field="hostname",
+                        problem=f"hostname {asset.hostname!r} is also named by {other}",
+                        fix="one machine is one station copy; remove the hostname from one file",
+                    )
+                )
+    return errors
+
+
+def _asset_definition_error(
+    asset: Asset, path: Path, project_root: Path | None
+) -> ConfigError | None:
+    """The error when the asset's definition is missing or the asset names a role it lacks."""
+    if isinstance(asset, InstrumentAsset):
+        if resolve_catalog_ref(asset.instrument, project_root=project_root) is None:
+            return ConfigError(
+                file=path,
+                field="instrument",
+                problem=f"there is no instrument definition {asset.instrument!r}",
+                fix="name a file in instruments/ (its file name without .yaml)",
+            )
+        return None
+    if isinstance(asset, StationAsset):
+        station_file = _unique_hit(get_station_paths(project_root), asset.station, "station")
+        if station_file is None:
+            return ConfigError(
+                file=path,
+                field="station",
+                problem=f"there is no station definition {asset.station!r}",
+                fix="name a file in stations/ (its file name without .yaml)",
+            )
+        roles = load_station(station_file).instruments
+        unknown = [role for role in asset.instruments if role not in roles]
+        if unknown:
+            return ConfigError(
+                file=path,
+                field=f"instruments.{unknown[0]}",
+                problem=f"{unknown[0]!r} is not a role of station {asset.station!r}",
+                fix=f"an asset cannot add a role; the roles are {sorted(roles)}",
+            )
+        return None
+    fixture_file = _unique_hit(get_fixture_paths(project_root), asset.fixture, "fixture")
+    if fixture_file is None:
+        return ConfigError(
+            file=path,
+            field="fixture",
+            problem=f"there is no fixture definition {asset.fixture!r}",
+            fix="name a file in fixtures/ (its file name without .yaml)",
+        )
+    definition = load_fixture(fixture_file)
+    if asset.resource_name and not definition.driver:
+        return ConfigError(
+            file=path,
+            field="resource_name",
+            problem=f"fixture {asset.fixture!r} has no `driver:`, so it has no address to set",
+            fix="remove `resource_name`, or add `driver:` to the fixture definition "
+            "(a passive fixture has nothing to connect)",
+        )
+    roles = definition.instruments
+    unknown = [role for role in asset.instruments if role not in roles]
+    if unknown:
+        return ConfigError(
+            file=path,
+            field=f"instruments.{unknown[0]}",
+            problem=f"{unknown[0]!r} is not a role of fixture {asset.fixture!r}",
+            fix=f"an asset cannot add a role; the roles are {sorted(roles)}",
+        )
+    return None
+
+
+def _load_asset_pairs(project_root: Path | None) -> list[tuple[Asset, Path]]:
+    """Every asset file, loaded strictly; a broken file raises ``ConfigError``."""
+    files = _find_yaml_files(get_asset_paths(project_root))
+    pairs = [(load_strict(load_asset, path), path) for path in files]
+    _unique_or_raise(pairs, "asset")
+    return pairs
+
+
+# The loaded and cross-checked assets of one project, reused while no asset, station,
+# fixture or instrument definition file changes: a run asks for them at station selection,
+# template detection, the fixture copy and every role's connect, and loading is the cost.
+_AssetSet = tuple[list[tuple[Asset, Path]], list[ConfigError]]
+_ASSET_CACHE: dict[Path, tuple[tuple[tuple[str, int, int], ...], _AssetSet]] = {}
+# A file written this recently may be rewritten within the clock's granularity with the same
+# size, which the signature cannot tell apart: such a set is not kept.
+_ASSET_CACHE_SETTLE_NS = 2_000_000_000
+
+
+def _asset_signature(project_root: Path | None) -> tuple[tuple[str, int, int], ...]:
+    folders = [
+        *get_asset_paths(project_root),
+        *get_station_paths(project_root),
+        *get_fixture_paths(project_root),
+        *find_catalog_dirs(project_root=project_root),
     ]
-    return {asset.id: asset for asset in _unique_or_raise(pairs, "instrument")}
+    signature: list[tuple[str, int, int]] = []
+    for path in _find_yaml_files(folders):
+        stat = path.stat()
+        signature.append((str(path), stat.st_mtime_ns, stat.st_size))
+    return tuple(signature)
 
 
-def get_instrument_asset(
-    instrument_id: str,
+def _checked_assets(project_root: Path | None) -> _AssetSet:
+    """Every asset with its file, and the cross-file errors; a broken file raises."""
+    key = _resolve_root(project_root).resolve()
+    signature = _asset_signature(project_root)
+    cached = _ASSET_CACHE.get(key)
+    if cached is not None and cached[0] == signature:
+        return cached[1]
+    pairs = _load_asset_pairs(project_root)
+    checked: _AssetSet = (pairs, _asset_cross_errors(pairs, project_root))
+    newest = max((mtime for _, mtime, _ in signature), default=0)
+    if time.time_ns() - newest > _ASSET_CACHE_SETTLE_NS:
+        _ASSET_CACHE[key] = (signature, checked)
+    return checked
+
+
+def check_assets(project_root: Path | None = None) -> None:
+    """Raise the first ``ConfigError`` among the assets' cross-file checks."""
+    _, errors = _checked_assets(project_root)
+    if errors:
+        raise errors[0]
+
+
+def list_assets(*, project_root: Path | None = None) -> list[Asset]:
+    """Every asset of every kind. A broken file or a failed cross-file check raises
+    ``ConfigError``. The set is loaded and checked once while the files do not change."""
+    pairs, errors = _checked_assets(project_root)
+    if errors:
+        raise errors[0]
+    return [asset.model_copy(deep=True) for asset, _ in pairs]
+
+
+def get_asset(ref: str, *, project_root: Path | None = None) -> Asset | None:
+    """One asset by file-name id, or else by serial number when exactly one asset has it.
+
+    A serial that more than one asset has raises ``ConfigError`` listing them.
+    """
+    assets = list_assets(project_root=project_root)
+    for asset in assets:
+        if asset.id == ref:
+            return asset
+    by_serial = [asset for asset in assets if same_serial(asset.serial_number, ref)]
+    if len(by_serial) > 1:
+        raise ConfigError(
+            problem=f"serial {ref!r} is on more than one asset: "
+            + ", ".join(f"{a.id} ({kind_of_asset(a)} {asset_definition(a)})" for a in by_serial),
+            fix="give the asset file name instead",
+        )
+    return by_serial[0] if by_serial else None
+
+
+def find_asset(
+    kind: AssetKind,
+    definitions: Sequence[str],
+    serial_number: str,
     *,
     project_root: Path | None = None,
-) -> InstrumentAssetFile | None:
-    """Load a single instrument asset file by ID."""
-    return _get_by_id(
-        instrument_id, load_instrument_asset, get_asset_paths(project_root), "instrument"
+) -> Asset | None:
+    """The asset of *kind* whose definition is the first of *definitions* that has one for
+    *serial_number* (the nearest in a ``base:`` chain first); ``None`` when there is none."""
+    return find_asset_in(list_assets(project_root=project_root), kind, definitions, serial_number)
+
+
+def find_asset_in(
+    assets: Sequence[Asset], kind: AssetKind, definitions: Sequence[str], serial_number: str
+) -> Asset | None:
+    """:func:`find_asset` over assets already loaded."""
+    assets = [
+        asset
+        for asset in assets
+        if kind_of_asset(asset) == kind and same_serial(asset.serial_number, serial_number)
+    ]
+    for definition in definitions:
+        for asset in assets:
+            if asset_definition(asset) == definition:
+                return asset
+    return None
+
+
+def instrument_definition_chain(definition: str, *, project_root: Path | None = None) -> list[str]:
+    """The definition id followed by each definition it builds on with ``base:``."""
+    chain: list[str] = []
+    current: str | None = definition
+    while current and current not in chain:
+        chain.append(current)
+        entry = resolve_catalog_ref(current, project_root=project_root)
+        current = entry.base if entry else None
+    return chain
+
+
+def find_instrument_asset(
+    definition: str, serial_number: str, *, project_root: Path | None = None
+) -> InstrumentAsset | None:
+    """The instrument asset for *serial_number* whose ``instrument:`` is *definition* or one it
+    builds on; the nearest definition wins."""
+    found = find_asset(
+        "instrument",
+        instrument_definition_chain(definition, project_root=project_root),
+        serial_number,
+        project_root=project_root,
+    )
+    return found if isinstance(found, InstrumentAsset) else None
+
+
+def overlay_station_asset(station: StationDefinition, asset: StationAsset) -> StationDefinition:
+    """The station as run on this copy: the asset's ``resource_name`` / ``serial_number`` per
+    role and its ``location`` replace the definition's. An asset never adds a role."""
+    roles = dict(station.instruments)
+    for role, facts in asset.instruments.items():
+        if role not in roles:
+            raise ConfigError(
+                field=f"instruments.{role}",
+                problem=f"station asset {asset.id!r} names role {role!r}, "
+                f"which station {station.id!r} does not have",
+                fix="an asset changes a role's resource_name or serial_number; "
+                "add the role to the station definition",
+            )
+        roles[role] = roles[role].model_copy(update=facts.model_dump(exclude_none=True))
+    return station.model_copy(
+        update={"instruments": roles, "location": asset.location or station.location}
     )
 
 
-def list_instrument_assets(
-    *,
-    project_root: Path | None = None,
-) -> list[InstrumentAssetFile]:
-    """List all instrument asset files."""
-    return _list_all(load_instrument_asset, get_asset_paths(project_root), "instrument")
+def fixture_base_chain(path: Path) -> list[str]:
+    """The fixture's id followed by each definition it builds on with ``base:``."""
+    chain: list[str] = []
+    _read_fixture_data(path, chain=chain)
+    return chain
 
 
-def save_instrument_asset(
-    asset: InstrumentAssetFile,
+def fixture_roles(
+    fixture: FixtureDefinition, *, serial: str | None = None
+) -> dict[str, StationInstrumentConfig]:
+    """The roles an active fixture adds: its built-in instruments, and its own driver as a
+    role named by the fixture id (*serial* is the copy's serial, pinned on that role)."""
+    roles = dict(fixture.instruments)
+    if fixture.driver:
+        roles[fixture.id] = StationInstrumentConfig(
+            type="other",
+            driver=fixture.driver,
+            resource_name=fixture.resource_name,
+            serial_number=serial,
+        )
+    return roles
+
+
+def station_with_fixture(
+    station: StationDefinition, fixture: FixtureDefinition, *, serial: str | None = None
+) -> StationDefinition:
+    """The station with the fixture's roles added: station and fixture roles share one
+    namespace, so a role on both is a load error naming both."""
+    added = fixture_roles(fixture, serial=serial)
+    for role in added:
+        if role in station.instruments:
+            raise ConfigError(
+                field=f"instruments.{role}",
+                problem=f"role {role!r} is on both station {station.id!r} "
+                f"(stations/{station.id}.yaml) and fixture {fixture.id!r} "
+                f"(fixtures/{fixture.id}.yaml)",
+                fix="station and fixture roles share one namespace; rename one",
+            )
+    if not added:
+        return station
+    return station.model_copy(update={"instruments": {**station.instruments, **added}})
+
+
+def overlay_fixture_asset(fixture: FixtureDefinition, asset: FixtureAsset) -> FixtureDefinition:
+    """The fixture as run on this copy: the asset's ``uut_resource_name`` and per-site
+    ``uut_resource_name`` (keyed by site name), its ``resource_name`` and its built-in
+    instruments' ``resource_name`` / ``serial_number`` replace the definition's."""
+    for role in asset.instruments:
+        if role not in fixture.instruments:
+            raise ConfigError(
+                field=f"instruments.{role}",
+                problem=f"fixture asset {asset.id!r} names role {role!r}, "
+                f"which fixture {fixture.id!r} does not have",
+                fix="an asset changes a role's resource_name or serial_number; "
+                "add the role to the fixture definition",
+            )
+    instruments = {
+        role: config.model_copy(update=asset.instruments[role].model_dump(exclude_none=True))
+        if role in asset.instruments
+        else config
+        for role, config in fixture.instruments.items()
+    }
+    known = {site.name for site in fixture.sites if site.name is not None}
+    for name in asset.sites:
+        if name not in known:
+            raise ConfigError(
+                field=f"sites.{name}",
+                problem=f"fixture asset {asset.id!r} names site {name!r}, "
+                f"which fixture {fixture.id!r} does not have",
+                fix=f"use one of the definition's site names: {', '.join(sorted(known)) or 'none'}",
+            )
+    sites = [
+        site.model_copy(update={"uut_resource_name": over.uut_resource_name})
+        if site.name in asset.sites and (over := asset.sites[site.name]).uut_resource_name
+        else site
+        for site in fixture.sites
+    ]
+    return fixture.model_copy(
+        update={
+            "uut_resource_name": asset.uut_resource_name or fixture.uut_resource_name,
+            "resource_name": asset.resource_name or fixture.resource_name,
+            "instruments": instruments,
+            "sites": sites,
+        }
+    )
+
+
+def check_asset_save(asset: Asset, *, project_root: Path | None = None) -> None:
+    """Raise the ``ConfigError`` that saving *asset* would cause: its definition missing, a
+    role it does not have, a hostname another asset names. One bad record would fail every
+    run through the project, so a save checks first."""
+    target = _resolve_root(project_root) / "assets" / f"{asset.id}.yaml"
+    others = [
+        (existing, path)
+        for existing, path in _load_asset_pairs(project_root)
+        if _asset_identity(existing) != _asset_identity(asset)
+    ]
+    for error in _asset_cross_errors([*others, (asset, target)], project_root):
+        if error.file == target:
+            raise error
+
+
+def save_asset(
+    asset: Asset,
     *,
     target_path: Path | None = None,
     project_root: Path | None = None,
-) -> None:
-    """Save an instrument asset file.
+) -> Path:
+    """Save an asset and return the file written.
 
-    Unlike ``save_station`` / ``save_part`` / etc., this function accepts
-    an explicit ``target_path``. Instrument assets are organized into typed
-    subdirectories (``assets/<type>/<id>.yaml``) rather than the flat
-    layout the other entities use, and CLI / MCP callers compute the
-    subdir path themselves. When ``target_path`` is omitted we fall back to
-    the standard discovery via ``_resolve_save_path``.
-
-    Args:
-        asset: The instrument asset to save.
-        target_path: Exact file path to write. When provided, skip directory
-            discovery and write directly to this path.
-        project_root: Project root for directory discovery (ignored when
-            *target_path* is given).
+    An asset already on disk for the same definition and serial is updated in place; a new
+    one is written to ``assets/<asset.id>.yaml`` (build the id with :func:`asset_file_stem`)
+    unless *target_path* is given.
     """
-    if target_path is not None:
-        target_file = target_path
-    else:
+    target_file = target_path
+    if target_file is None:
+        for existing, path in _load_asset_pairs(project_root):
+            if _asset_identity(existing) == _asset_identity(asset):
+                target_file = path
+                break
+    if target_file is None:
         target_file = _resolve_save_path(
             asset.id,
             get_asset_paths(project_root),
             "assets",
             project_root,
         )
-
     _write_model(target_file, asset.model_dump(exclude_none=True))
+    return target_file
 
 
 # =============================================================================
@@ -2011,12 +2358,17 @@ def scan_parts(*, project_root: Path | None = None) -> DefinitionScan[PartDefini
     return _scan_files(files, load_part, "part")
 
 
-def scan_instrument_assets(
-    *, project_root: Path | None = None
-) -> DefinitionScan[InstrumentAssetFile]:
-    """Every instrument file: the instruments that loaded and the files that did not."""
-    files = _find_yaml_files(get_asset_paths(project_root))
-    return _scan_files(sorted(files), load_instrument_asset, "instrument")
+def scan_assets(*, project_root: Path | None = None) -> DefinitionScan[Asset]:
+    """Every asset file: the assets that loaded and one problem per file that did not,
+    including the cross-file checks."""
+    files = sorted(_find_yaml_files(get_asset_paths(project_root)))
+    scan = _scan_files(files, load_asset, "asset")
+    paths = {path.stem: path for path in files}
+    pairs = [(asset, paths[asset.id]) for asset in scan.items]
+    for error in _asset_cross_errors(pairs, project_root):
+        assert error.file is not None
+        scan.problems.append(ConfigProblem.from_error(error, error.file))
+    return scan
 
 
 def scan_catalog_entries(
@@ -2075,7 +2427,7 @@ FILE_LOADERS: dict[str, Callable[[Path], object]] = {
     "station": load_station,
     "sequence": load_sequence,
     "fixture": load_fixture,
-    "asset": load_instrument_asset,
+    "asset": load_asset,
     "project": load_project,
     "profile": load_profile,
     "part": load_part,

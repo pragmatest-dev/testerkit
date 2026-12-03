@@ -1,7 +1,7 @@
 """Tests for instrument discovery module."""
 
 from testerkit.instruments.discovery import (
-    DiscoveryProtocol,
+    InstrumentDiscovery,
     get_protocol,
     list_protocols,
     parse_idn,
@@ -102,14 +102,14 @@ class TestProtocolRegistry:
     def test_register_custom_protocol(self):
         """Custom protocols auto-register via __init_subclass__."""
 
-        class CustomDiscovery(DiscoveryProtocol):
+        class CustomDiscovery(InstrumentDiscovery):
             name = "custom_test"
 
             def discover(self) -> list[str]:
                 return ["CUSTOM::1", "CUSTOM::2"]
 
-            def get_info(self, resource: str) -> InstrumentInfo | None:
-                return InstrumentInfo(manufacturer="Custom", model=resource)
+            def get_info(self, resource_name: str) -> InstrumentInfo | None:
+                return InstrumentInfo(manufacturer="Custom", model=resource_name)
 
         # Verify auto-registration
         handler = get_protocol("custom_test")

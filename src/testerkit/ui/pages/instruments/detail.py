@@ -3,6 +3,7 @@
 from nicegui import ui
 
 from testerkit.config_errors import ConfigError
+from testerkit.models.asset import InstrumentAsset, asset_definition, kind_of_asset
 from testerkit.ui.shared.components import (
     config_error_card_for,
     data_table,
@@ -11,10 +12,9 @@ from testerkit.ui.shared.components import (
 )
 from testerkit.ui.shared.layout import create_layout
 from testerkit.ui.shared.services import (
-    discover_stations,
+    load_asset_by_id,
     load_catalog_entry_by_type,
-    load_instrument_asset_by_id,
-    load_station_config,
+    stations_using_definition,
 )
 
 
@@ -27,17 +27,14 @@ def instrument_detail_page(instrument_type: str):
     try:
         entry = load_catalog_entry_by_type(instrument_type)
         if not entry:
-            asset = load_instrument_asset_by_id(instrument_type)
+            asset = load_asset_by_id(instrument_type)
     except ConfigError as exc:
         error = exc
 
     if entry:
         create_layout(entry.name or instrument_type)
     elif asset:
-        mfr = asset.info.manufacturer or ""
-        model = asset.info.model or ""
-        title = f"{mfr} {model}".strip() if (mfr or model) else instrument_type
-        create_layout(title)
+        create_layout(f"{asset_definition(asset)} {asset.serial_number}")
     elif error:
         create_layout(instrument_type)
     else:
@@ -230,49 +227,45 @@ def _info_field(label: str, value: str):
 
 
 def _render_asset_detail(instrument_id: str, asset):
-    """Render detail view for an instrument asset file."""
-    info = asset.info
-    cal = asset.calibration
-
+    """Render detail view for an asset file."""
     # Identity card
     with ui.card().classes("w-full"):
         with ui.card_section():
             with ui.row().classes("items-center gap-4"):
                 ui.icon("inventory_2").classes("text-3xl text-slate-600")
                 with ui.column().classes("gap-0"):
-                    mfr = info.manufacturer or ""
-                    model = info.model or ""
-                    ui.label(f"{mfr} {model}".strip() or instrument_id).classes(
+                    ui.label(f"{asset_definition(asset)} {asset.serial_number}").classes(
                         "text-xl font-semibold"
                     )
                     ui.label(instrument_id).classes("text-sm text-slate-500 font-mono")
 
         with ui.card_section():
             with ui.grid(columns=3).classes("gap-6"):
-                _info_field("ID", instrument_id)
-                _info_field("Driver", asset.driver or "")
-                _info_field("Protocol", asset.protocol or "")
-                _info_field("Manufacturer", mfr)
-                _info_field("Model", str(model))
-                _info_field("Serial", str(info.serial or ""))
-                _info_field("Firmware", str(info.firmware or ""))
+                _info_field("File", instrument_id)
+                _info_field("Kind", kind_of_asset(asset))
+                _info_field("Definition", asset_definition(asset))
+                _info_field("Serial", asset.serial_number)
+                _info_field("Location", asset.location or "")
 
     # Calibration card
-    if cal:
+    if isinstance(asset, InstrumentAsset) and (
+        asset.cal_due or asset.cal_last or asset.cal_certificate or asset.cal_lab
+    ):
         with ui.card().classes("w-full"):
             with ui.card_section():
                 ui.label("Calibration").classes("text-lg font-semibold")
             with ui.card_section():
                 with ui.grid(columns=3).classes("gap-6"):
-                    due = cal.due_date
-                    _info_field("Due Date", str(due) if due else "")
-                    last = cal.last_cal
-                    _info_field("Last Calibration", str(last) if last else "")
-                    _info_field("Certificate", cal.certificate or "")
-                    _info_field("Lab", cal.lab or "")
+                    _info_field("Due Date", str(asset.cal_due or ""))
+                    _info_field("Last Calibration", str(asset.cal_last or ""))
+                    _info_field("Certificate", asset.cal_certificate or "")
+                    _info_field("Lab", asset.cal_lab or "")
 
-    # Linked stations
-    linked_stations = _find_stations_for_asset(instrument_id)
+    # Linked stations: the roles that use this copy's definition (a copy is matched to a role
+    # by definition and serial, not by role name)
+    linked_stations = (
+        stations_using_definition(asset.instrument) if isinstance(asset, InstrumentAsset) else []
+    )
     if linked_stations:
         with ui.card().classes("w-full"):
             with ui.card_section():
@@ -284,42 +277,11 @@ def _render_asset_detail(instrument_id: str, asset):
                     with ui.row().classes("items-center gap-2"):
                         ui.icon("dns").classes("text-slate-500")
                         ui.link(
-                            f"{station['name']} ({station['id']})",
-                            f"/stations/{station['id']}",
+                            f"{station.name} ({station.id})", f"/stations/{station.id}"
                         ).classes("text-blue-600 hover:underline")
-                        ui.label(f"Role: {station['role']}").classes("text-xs text-slate-500")
+                        ui.label(f"Role: {station.role}").classes("text-xs text-slate-500")
 
     ui.link("← Back to Instruments", "/instruments").classes("text-blue-600 hover:underline mt-4")
-
-
-def _find_stations_for_asset(instrument_id: str) -> list[dict]:
-    """Find stations that reference a given instrument asset."""
-    results = []
-    for station in discover_stations():
-        config = load_station_config(station.id)
-        if not config or not config.instruments:
-            continue
-        for role, inst in config.instruments.items():
-            # StationInstrumentConfig — check if it references this asset
-            # In the new format, instrument ID is in the resource or a direct reference
-            inst_id = getattr(inst, "id", None)
-            if isinstance(inst, str) and inst == instrument_id:
-                results.append(
-                    {
-                        "id": station.id,
-                        "name": station.name or station.id,
-                        "role": role,
-                    }
-                )
-            elif inst_id == instrument_id:
-                results.append(
-                    {
-                        "id": station.id,
-                        "name": station.name or station.id,
-                        "role": role,
-                    }
-                )
-    return results
 
 
 def _render_not_found():

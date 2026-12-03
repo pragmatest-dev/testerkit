@@ -348,7 +348,7 @@ Pydantic models for YAML config and shared enums.
 |------|---------|
 | `test_config.py` | `Limit`, `MeasurementLimitConfig`, `RetryConfig`, `SweepEntry`, `MockEntry`, `TestEntry`, `SidecarConfig`, `FixtureDefinition` |
 | `part.py` | `PartDefinition`, `PartCharacteristic`, `Pin` |
-| `station.py`, `instrument.py`, `instrument_asset.py` | Station and instrument models |
+| `station.py`, `instrument.py`, `asset.py` | Station, instrument and asset models |
 | `project.py` | Project / profile config (`verify_requires_limit`; guardband comes from `--guardband` or a limit entry's own `guardband_pct`, not the profile) |
 | `capability.py`, `catalog.py` | Capability and catalog models |
 

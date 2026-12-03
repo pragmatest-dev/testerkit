@@ -20,15 +20,15 @@ After install, `testerkit` is on `$PATH`.
 <!-- GENERATED:cli-commands:start -->
 ### `testerkit asset` (group) {#cli-asset}
 
-Asset commands (the physical instruments you own).
+Asset commands (the physical copies of instruments, fixtures and stations).
 
 #### `testerkit asset cal` {#cli-asset-cal}
 
-Update calibration information for an asset.
+Update calibration information for an instrument or fixture asset.
 
 | Argument / option | Type | Description |
 |---|---|---|
-| `INSTRUMENT_ID` | `text` |  |
+| `ASSET_REF` | `text` |  |
 | `--due` | `text` | Calibration due date (YYYY-MM-DD) |
 | `--last` | `text` | Last calibration date (YYYY-MM-DD) |
 | `--cert` | `text` | Certificate number |
@@ -44,11 +44,11 @@ List all asset files.
 
 #### `testerkit asset show` {#cli-asset-show}
 
-Show details for an asset.
+Show an asset, by file name or by serial number.
 
 | Argument / option | Type | Description |
 |---|---|---|
-| `INSTRUMENT_ID` | `text` |  |
+| `ASSET_REF` | `text` |  |
 | `--json` | `flag` | Output as JSON |
 
 ### `testerkit benchmark` {#cli-benchmark}
@@ -233,6 +233,17 @@ Export a test run or session to a different format via event replay.
 
 Fixture definition commands.
 
+#### `testerkit fixture check` {#cli-fixture-check}
+
+Check a fixture: its wiring fits the part and station, and its hardware is as filed.
+
+| Argument / option | Type | Description |
+|---|---|---|
+| `NAME` | `text` |  |
+| `--station` | `text` | Station whose roles to check against. |
+| `--part` | `text` | Part whose pins to check against. |
+| `--fixture-serial` | `text` | Check the fixture copy with this serial. |
+
 #### `testerkit fixture list` {#cli-fixture-list}
 
 List fixture definitions.
@@ -240,6 +251,16 @@ List fixture definitions.
 | Argument / option | Type | Description |
 |---|---|---|
 | `--json` | `flag` | Output as JSON |
+
+#### `testerkit fixture setup` {#cli-fixture-setup}
+
+Scan for a fixture's own controller and built-in instruments and write the fixture file.
+
+| Argument / option | Type | Description |
+|---|---|---|
+| `NAME` | `text` |  |
+| `--protocol` | `text` | Scan only this instrument discovery plugin (repeatable). Default: every one. |
+| `--yes` | `flag` | Write the changes without asking. |
 
 #### `testerkit fixture show` {#cli-fixture-show}
 
@@ -711,21 +732,29 @@ Show details for a specific test run.
 
 Station management commands.
 
-#### `testerkit station init` {#cli-station-init}
+#### `testerkit station check` {#cli-station-check}
 
-Initialize a new station configuration.
+Connect every role as a run does, without tests, and report each one.
 
 | Argument / option | Type | Description |
 |---|---|---|
-| `--station-id` | `text` | Unique station identifier |
-| `--name` | `text` | Human-readable station name |
-| `--location` | `text` | Physical location |
+| `NAME` | `text` |  |
+| `--station-serial` | `text` | Check the station copy with this serial. |
 
 #### `testerkit station list` {#cli-station-list}
 
 List station definitions.
 
 *(no options or arguments.)*
+
+#### `testerkit station setup` {#cli-station-setup}
+
+Scan for instruments and write the station, definitions and asset files.
+
+| Argument / option | Type | Description |
+|---|---|---|
+| `--protocol` | `text` | Scan only this discovery plugin (repeatable). Default: every instrument plugin. |
+| `--yes` | `flag` | Write the changes without asking. |
 
 #### `testerkit station show` {#cli-station-show}
 
@@ -734,23 +763,6 @@ Show a resolved station definition: its roles with type, definition and resource
 | Argument / option | Type | Description |
 |---|---|---|
 | `NAME` | `text` |  |
-
-#### `testerkit station update` {#cli-station-update}
-
-Re-discover and update instrument identity in configuration.
-
-| Argument / option | Type | Description |
-|---|---|---|
-| `STATION_ID` | `text` |  |
-
-#### `testerkit station validate` {#cli-station-validate}
-
-Validate station instruments against configuration.
-
-| Argument / option | Type | Description |
-|---|---|---|
-| `STATION_ID` | `text` |  |
-| `--strict` | `flag` | Fail on any mismatch |
 
 ### `testerkit validate` {#cli-validate}
 

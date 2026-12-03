@@ -14,7 +14,9 @@ For the full field-by-field reference of each model, see [models.md](data/models
 | `fixtures/<id>.yaml` | [`FixtureDefinition`](data/models.md#model-fixturedefinition) | UUT-pin ↔ instrument-channel routing (single-UUT) or per-site routing (multi-UUT). |
 | `parts/<id>.yaml` | [`PartDefinition`](data/models.md#model-partdefinition) | Part specification — pins, signal groups, characteristics. |
 | `instruments/<vendor>/<model>.yaml` | [`InstrumentDefinition`](data/models.md#model-instrumentdefinition) | Instrument capability catalog — see [the catalog schema](catalog/schema.md) for the full reference. |
-| `assets/<id>.yaml` | [`InstrumentAssetFile`](data/models.md#model-instrumentassetfile) | Asset file — one physical instrument's identity and calibration. |
+| `assets/<name>.yaml` (instrument) | [`InstrumentAsset`](data/models.md#model-instrumentasset) | Asset file — one physical instrument's serial and calibration. |
+| `assets/<name>.yaml` (station) | [`StationAsset`](data/models.md#model-stationasset) | Asset file — one physical copy of a station. |
+| `assets/<name>.yaml` (fixture) | [`FixtureAsset`](data/models.md#model-fixtureasset) | Asset file — one physical copy of a fixture. |
 <!-- GENERATED:configuration-file-index:end -->
 
 ## Project — `testerkit.yaml` {#project-testerkit-yaml}
@@ -93,7 +95,7 @@ instruments:                      # dict[role, StationInstrumentConfig]; the key
     driver: pymeasure.instruments.keysight.Keysight34461A
     resource_name: "TCPIP0::192.168.1.50::INSTR"   # passed to the driver class as its first argument
     definition: keysight_34461a   # optional — catalog entry for this instrument model
-    serial_number: "MY12345678"   # optional — the unit this role is meant to hold (stored, not yet checked)
+    serial_number: "MY12345678"   # optional — the unit this role is meant to hold (checked against the serial the driver reports; a mismatch stops the run)
     mock: false                   # true = substitute a mock returning mock_config values for the real driver
     mock_config:                  # keys are driver METHOD NAMES (not signal names)
       measure_dc_voltage: 3.31

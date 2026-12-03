@@ -26,21 +26,42 @@ TesterKit ships no instrument drivers. `driver:` points at a class you bring (Py
 
 | Key | Meaning |
 |---|---|
-| `type` | What kind of instrument fills the role: `dmm`, `psu`, `electronic_load`, `oscilloscope`, `smu`, and so on. Required. The file loads with any string; the known values are the `InstrumentType` list. |
+| `type` | What kind of instrument fills the role: `dmm`, `psu`, `electronic_load`, `oscilloscope`, `smu`, and so on. A role needs `type`, or a `definition` that gives one. The file loads with any string; the known values are the `InstrumentType` list. |
 | `driver` | Dotted import path of your driver class. |
 | `resource_name` | VISA address, COM port or other connection string. TesterKit passes it to the driver class as its first argument. |
 | `definition` | The name of the catalog entry for this instrument model. The catalog entry lists what the model can measure or source; capability matching reads it. See [Capabilities](capabilities.md). |
-| `serial_number` | Optional. The serial number of the unit this role is meant to hold. TesterKit accepts and stores the key; it does not yet compare it with the instrument's `*IDN?` reply. |
+| `serial_number` | Optional. The serial number of the unit this role must find, written as quoted text. A real role compares it with the serial the instrument reports; a difference stops the run. |
 | `mock`, `mock_config` | Run this role as a stand-in, and the canned values it returns. See [Mock mode](../../how-to/configuration/mock-mode.md). |
 | `description` | Free text. |
 
-A real-hardware role needs `driver` or `resource_name`. A role with `mock: true` needs neither.
+A real-hardware role needs at least one of `resource_name`, `driver`, `definition` or `serial_number`. A role with `mock: true` needs none.
 
 `type` and `definition` answer different questions. `type` says what the role is (any DMM). `definition` says which model sits there (a 34461A), so the catalog can say what it measures and to what accuracy.
 
-An **asset** is the other half: the record of one physical unit — its serial number, firmware and calibration due date — kept in `assets/`. An asset file is matched to a role by the role's name (`assets/dmm.yaml` for the role `dmm`). [Mock mode](../../how-to/configuration/mock-mode.md#how-it-works) shows what TesterKit reads from one.
-
 The full key list with types is in the [station reference](../../reference/configuration.md#station-yaml) and the [`StationDefinition`](../../reference/data/models.md#model-stationdefinition) model. A key that is not in that list fails the load, naming the key.
+
+## Definition and asset
+
+A **definition** is a design: what a kind of thing is. An **asset** is one physical copy of it. Assets live in `assets/`, and a file is one of three kinds by which key it has: `instrument:`, `station:` or `fixture:`, naming the definition it is a copy of.
+
+| | Definition | Asset |
+|---|---|---|
+| Instrument | `instruments/keysight_34461a.yaml`: manufacturer, model, capabilities | `assets/<any name>.yaml` with `instrument: keysight_34461a`: this unit's `serial_number` and calibration |
+| Station | `stations/bench_01.yaml`: roles, drivers, definitions | `station: bench_01` with this bench's `serial_number`, `hostname`, `location` and per-role `resource_name` / `serial_number` |
+| Fixture | `fixtures/buck_3v3_bench.yaml`: wiring | `fixture: buck_3v3_bench` with this copy's `serial_number`, `uut_resource_name` and per-site values |
+
+An asset is its definition plus its `serial_number`, which is text and so is quoted in YAML. The file name is free. The definition holds what every copy shares and the asset only what differs between copies, so a second bench of the same design is a station asset, not a second station file. Asset fields and examples: [Configuring stations](../../how-to/configuration/configuring-stations.md#instrument-assets).
+
+An instrument asset is matched at connect, by the role's definition and the serial the driver reports (or the role's `serial_number` pin), never by the role name or the reported model. Serials compare exactly as written, apart from surrounding spaces. A run records, per instrument, where its identity and calibration came from: `reported` (the driver), `config` or `none`. For identity, `config` means the role's `serial_number` pin; for calibration, it means an asset record supplied the date. A mocked role never looks up an asset. [Mock mode](../../how-to/configuration/mock-mode.md#how-it-works) shows what a mocked run reads.
+
+### Where an instrument belongs
+
+A role is declared in one of two places, by what happens to the instrument when the fixture is swapped:
+
+- **It stays on the bench: the station's `instruments:`.** The bench's DMM and PSU stay where they are when you change fixtures.
+- **It leaves with the fixture: the fixture's `instruments:`.** A programmable load board or an ID reader built into one fixture goes where that fixture goes. See [Fixtures: serialized and active fixtures](fixtures.md#serialized-and-active-fixtures).
+
+Station roles and fixture roles share one namespace, because a test names a role as a pytest fixture and a connection's `instrument_role` names it too. A role name on both the station and the chosen fixture is a load error naming both files.
 
 ## A station design built on another
 
@@ -59,13 +80,13 @@ instruments:
 
 `bench_hv` inherits everything `bench_01` states and changes only what it writes. A role with the same name replaces the inherited role whole. A new role name adds one: `bench_hv` above is `bench_01` plus an `hv_psu`. `psu: null` removes the inherited `psu`. Plain keys such as `location` replace the base's value. A chain of bases is allowed; a chain that loops back to itself fails the load and names the chain.
 
-`base:` links designs. A second physical bench of the same design is not a variant, and `base:` is not how to write it: it is an asset record, which TesterKit does not yet keep for stations.
+`base:` links designs. A second physical bench of the same design is not a variant, and `base:` is not how to write it: it is a [station asset](#definition-and-asset).
 
 An error in a base file names the base file and the field, not the variant.
 
 ### Templates
 
-A station file with no `hostname:` and no `resource_name:` on any role, that another station file names as its `base:`, is a **template**: a design with no bench behind it.
+A station file with no `hostname:` and no `resource_name:` on any role, that another station file names as its `base:` and that no station asset names with `station:`, is a **template**: a design with no bench behind it. Passing a template to `--station` is an error that tells you to name a station built on it.
 
 ```yaml
 # stations/bench_design.yaml  (template)
@@ -103,11 +124,13 @@ A pytest run uses exactly one station. TesterKit picks it in this order, first m
 
 | Order | Rule | Header line |
 |---|---|---|
-| 1 | `--station <id>` (or a path to a YAML file) | `station:  bench_01   (--station)` |
-| 2 | A station's `hostname:` equals this machine's hostname | `station:  bench_01   (hostname bench-pc-01)` |
+| 1 | `--station <id>` (or a path to a YAML file), or `--station-serial <serial>` | `station:  bench_01   (--station)` or `station:  bench_01   (--station-serial)` |
+| 2 | A station asset's `hostname:` equals this machine's hostname, else a station definition's `hostname:` does | `station:  bench_01   (hostname bench-pc-02, asset bench_01_BENCH-0002)` or `station:  bench_01   (hostname bench-pc-01)` |
 | 3 | `default_station` in `testerkit.yaml` | `station:  starter   (default_station)` |
 | 4 | The project has exactly one station definition that is not a [template](#templates) | `station:  starter   (the only station definition)` |
 | 5 | Several definitions and no rule above applies | the run stops before any test |
+
+`--station-serial` names the physical copy, and through its asset the definition. A serial no asset has, a serial that belongs to an asset of a station other than the `--station` you named (or one it builds on with `base:`), or a serial on the assets of two stations (with no `--station`) stops the run with an error that says how to fix it. With `--station` alone, a station asset that names this machine's hostname and that station still applies its facts to the run. `testerkit station check` chooses with these same rules. A run on a copy takes the asset's per-role `resource_name` and `serial_number` and its `location` over the definition's, and records `station_serial_number`, plus `station_manufacturer` and `station_model` from the station definition ([How-to](../../how-to/configuration/configuring-stations.md#a-second-copy-of-the-same-station)).
 
 `--station` and `default_station` are explicit choices: one that names no station file stops the run and lists the stations found, it never falls through to rule 4. For example `pytest --station nope` prints:
 
@@ -116,7 +139,7 @@ ERROR: --station: --station 'nope' matches no station definition (found: bench_0
   Fix: name an existing station definition, or add stations/nope.yaml
 ```
 
-Rule 2 loads every station file, so a `hostname:` that a station inherits through `base:` counts. When a base and a variant both match, the variant is chosen. When a hostname is written on a base that two variants build on, neither is chosen: pytest warns `Multiple stations match hostname` and selection continues with rules 3 to 5.
+Rule 2 loads every station file, so a `hostname:` that a station inherits through `base:` counts. When a base and a variant both match, the variant is chosen. A clash is an error, never a first match: a hostname on a base that two variants build on, two station files or two station assets naming one hostname (compared without regard to case), or a station asset and a station file that name this machine for different stations each stop the run with a message naming both.
 
 Rule 5 prints:
 
@@ -161,7 +184,7 @@ testerkit station list
 testerkit station show bench_01
 ```
 
-`list` prints one station id per line, with a base file marked `(base of <variant>)`. A file that fails to load is listed after the good ones as `<id>  (problem: <file>: <field>: <problem>)`, and `list` still exits 0. `show` prints the station with its `base:` resolved: each role with its `type`, `definition` and `resource_name`.
+`list` prints one station id per line, with a base file marked `(base of <variant>)`. A file that fails to load is listed after the good ones as `<id>  (problem: <file>: <field>: <problem>)`, and `list` still exits 0. `show` prints the station with its `base:` resolved: each role with its `type`, `definition` and `resource_name`. `testerkit station check` goes further and connects each role without running a test; see [Check the bench](../../how-to/configuration/configuring-stations.md#check-the-bench).
 
 A file left over in `stations/types/` stops the run with `station types were removed`; move its roles into a station definition and use `base:`. A `station_type:` key in a station file fails the load and names `base:` as its replacement.
 

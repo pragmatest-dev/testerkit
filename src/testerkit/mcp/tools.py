@@ -20,8 +20,9 @@ from uuid import UUID
 from pydantic import TypeAdapter, ValidationError
 
 from testerkit.api.config_lists import (
+    asset_row,
+    list_assets_response,
     list_fixtures_response,
-    list_instrument_assets_response,
     list_instruments_response,
     list_parts_response,
     list_profiles_response,
@@ -39,14 +40,18 @@ from testerkit.api.responses import (
 )
 from testerkit.config_errors import ConfigError
 from testerkit.data.models import ensure_utc
+from testerkit.models.asset import AssetFile, asset_kind
 from testerkit.models.config_problem import DefinitionProblemResponse
 from testerkit.store import (
+    check_asset_save,
+    get_asset,
     get_fixture,
     get_part,
     get_sequence,
     get_station,
     id_key_error,
     list_stations,
+    save_asset,
 )
 from testerkit.utils.enum_meta import lookup_enum as _lookup_enum_fn
 from testerkit.utils.enum_meta import render_enum_reference as _render_enum_reference_fn
@@ -330,7 +335,7 @@ def _list_entities(entity_type: str, project: str) -> dict[str, Any]:
     if entity_type == "sequence":
         return list_sequences_response(root).model_dump(mode="json")
     if entity_type == "asset":
-        return list_instrument_assets_response(root).model_dump(mode="json")
+        return list_assets_response(root).model_dump(mode="json")
     if entity_type == "fixture":
         return list_fixtures_response(root).model_dump(mode="json")
     if entity_type == "instrument":
@@ -368,7 +373,7 @@ def _get_entity(entity_type: str, id: str, project: str) -> dict[str, Any]:
         "sequence": _get_sequence,
         "fixture": _get_fixture,
         "instrument": _get_catalog_entry,
-        "asset": _get_instrument_asset,
+        "asset": _get_asset,
         "profile": _get_profile,
         "run": _get_run,
     }
@@ -440,14 +445,12 @@ def _get_catalog_entry(entry_id: str, project: str) -> dict[str, Any]:
     return with_id(InstrumentResponse, result).model_dump(mode="json")
 
 
-def _get_instrument_asset(instrument_id: str, project: str) -> dict[str, Any]:
-    """Get an instrument asset file by ID."""
-    from testerkit.ui.shared.services import load_instrument_asset_by_id
-
-    result = load_instrument_asset_by_id(instrument_id)
+def _get_asset(asset_id: str, project: str) -> dict[str, Any]:
+    """Get an asset by file name, or by serial number when only one asset has it."""
+    result = get_asset(asset_id, project_root=get_project_root(project))
     if not result:
-        return {"error": f"Instrument asset '{instrument_id}' not found"}
-    return result.model_dump(mode="json")
+        return {"error": f"Asset '{asset_id}' not found"}
+    return asset_row(result).model_dump(mode="json")
 
 
 def _get_run(run_id: str, project: str) -> dict[str, Any]:
@@ -475,8 +478,7 @@ def _validate_against_schema(
 
     The id comes from the save call (the file name), not the content, so it
     is supplied here the same way the save path supplies it. Content with an
-    ``id`` key is refused: a definition has none, and an asset's must be the
-    call's id.
+    ``id`` key is refused: a definition or asset has none; the file name is the id.
     Returns a list of validation error strings (empty if valid).
     """
     from testerkit.schema_export import SCHEMA_MAP, FileType
@@ -485,13 +487,12 @@ def _validate_against_schema(
     if model is None:
         return []  # No schema for this type (e.g. test)
     if "id" in content:
-        if entity_type != "asset":
-            return [str(id_key_error(entity_id))]
-        if content["id"] != entity_id:
-            return [
-                f"id: the content's id {content['id']!r} is not the call's id {entity_id!r}; "
-                "the call's id is the file name"
-            ]
+        return [str(id_key_error(entity_id))]
+    if entity_type == "asset":
+        try:
+            asset_kind(content)
+        except ConfigError as exc:
+            return [str(exc)]
 
     try:
         model.model_validate({"id": entity_id} | content)
@@ -594,12 +595,14 @@ def _save_entity(
         )
 
     if entity_type == "asset":
-        from testerkit.models.instrument_asset import InstrumentAssetFile
-        from testerkit.store import save_instrument_asset
-
-        return _save_generic_yaml(
-            InstrumentAssetFile, save_instrument_asset, "assets", id, content, project
-        )
+        asset = AssetFile.model_validate({"id": id} | content).root
+        try:
+            check_asset_save(asset, project_root=get_project_root(project))
+        except ConfigError as exc:
+            return {"success": False, "errors": [str(exc)]}
+        path = save_asset(asset, project_root=get_project_root(project))
+        # An asset already on disk for this definition and serial is updated where it is.
+        return {"success": True, "id": path.stem, "path": str(path)}
 
     return _save_test(id, content, project)
 
@@ -920,9 +923,9 @@ def discover_tool(protocols: list[str] | None = None) -> dict[str, Any]:
 
         discovered = []
         for proto, items in results.items():
-            for resource, info in items:
+            for resource_name, info in items:
                 entry: dict[str, Any] = {
-                    "address": resource,
+                    "resource_name": resource_name,
                     "protocol": proto,
                     "manufacturer": None,
                     "model": None,

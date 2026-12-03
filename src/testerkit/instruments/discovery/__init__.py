@@ -1,7 +1,7 @@
 """Instrument discovery and identification.
 
-Pluggable protocol registry for scanning and identifying instruments.
-Built-in protocols: VISA, NI, Serial, LXI.
+Pluggable registry for scanning and identifying instruments and fixtures.
+Built-in instrument plugins: VISA, NI, Serial, LXI.
 
 Extend via entry points in pyproject.toml::
 
@@ -14,7 +14,8 @@ import logging
 import testerkit.instruments.discovery.serial  # noqa: F401
 import testerkit.instruments.discovery.visa  # noqa: F401
 from testerkit.instruments.discovery._base import (
-    DiscoveryProtocol,
+    FixtureDiscovery,
+    InstrumentDiscovery,
     check_import,
     discover,
     discover_and_identify,
@@ -26,7 +27,7 @@ from testerkit.instruments.discovery._base import (
 from testerkit.instruments.discovery.visa import discover_visa, get_info_visa
 from testerkit.models.instrument import InstrumentInfo
 
-# Optional built-in protocols
+# Optional built-in plugins
 try:
     import testerkit.instruments.discovery.ni  # noqa: F401
 except ImportError:
@@ -48,7 +49,8 @@ for _ep in _entry_points(group="testerkit.discovery"):
         logger.debug("Discovery plugin %s failed to load: %s", _ep.name, _exc)
 
 __all__ = [
-    "DiscoveryProtocol",
+    "FixtureDiscovery",
+    "InstrumentDiscovery",
     "InstrumentInfo",
     "check_import",
     "discover",

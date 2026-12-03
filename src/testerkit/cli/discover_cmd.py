@@ -57,7 +57,7 @@ def discover(
 
         if as_json:
             data = {
-                proto: [{"resource": resource, "identity": info} for resource, info in items]
+                proto: [{"resource_name": resource, "identity": info} for resource, info in items]
                 for proto, items in results.items()
             }
             click.echo(json.dumps(data, indent=2, default=str))
@@ -91,4 +91,4 @@ def discover(
             for resource in resources:
                 click.echo(f"  {resource}")
 
-    click.echo("\nNext: testerkit station init")
+    click.echo("\nNext: testerkit station setup")

@@ -140,15 +140,18 @@ from testerkit.pytest_plugin.helpers import (
     STEP_PARAMS,
     STEP_VECTOR,
     AnswerRef,
+    check_fixture_owned_roles,
     clear_answers,
     command_line_test_paths,
     config_search_roots,
     current_test_phase,
     decide_implicit_fixture,
     find_fixture_file,
-    find_station_file,
     item_vector_params,
     join_marker_names,
+    load_chosen_fixture,
+    load_chosen_station,
+    load_run_station,
     mocks_active,
     no_sequence_tip,
     node_cls_func,
@@ -193,7 +196,6 @@ from testerkit.store import (
     load_fixture,
     load_part,
     load_sequence,
-    load_station,
     load_strict,
     part_base_chain,
     read_yaml,
@@ -428,10 +430,9 @@ def pytest_configure(config):
     station_path = station_choice[0]
 
     try:
-        from testerkit.store import load_station
-
-        station_model = load_station(station_path)
-        check_identical_definitions_are_pinned(station_model, mocks_active(config))
+        station_model = load_run_station(config)
+        if station_model is not None:
+            check_identical_definitions_are_pinned(station_model, mocks_active(config))
     except ConfigError as exc:
         raise pytest.UsageError(str(exc)) from exc
     except (ValidationError, yaml.YAMLError, OSError, ValueError) as exc:
@@ -565,12 +566,8 @@ def _open_session_for_pytest(session) -> None:
     from testerkit.data.channels.store import ChannelStore
     from testerkit.data.data_dir import resolve_data_dir
     from testerkit.execution.session_scope import build_session_started, open_session
-    from testerkit.pytest_plugin.helpers import (
-        find_station_file,
-        is_multi_site_worker,
-        resolve_station_id,
-    )
-    from testerkit.store import load_project_config, load_station
+    from testerkit.pytest_plugin.helpers import is_multi_site_worker, resolve_station_id
+    from testerkit.store import load_project_config
 
     config = session.config
     data_dir_opt = config.getoption("--data-dir")
@@ -579,8 +576,7 @@ def _open_session_for_pytest(session) -> None:
     env_session_id = os.environ.get("_TESTERKIT_SESSION_ID")
     session_id = UUID(env_session_id) if env_session_id else uuid4()
 
-    station_path = find_station_file(config)
-    station_config = load_station(station_path) if station_path else None
+    station_config = load_chosen_station(config)
     # Test sessions take the project's session-will defaults as-is (fail-fast
     # liveness — no interactive lease bump). testerkit.yaml ``session:`` → platform
     # default when unset.
@@ -672,8 +668,7 @@ def pytest_sessionstart(session):
 def _check_station_wiring(config) -> None:
     """Stop the session when the station is not in the profile's or fixture's ``stations:``."""
     choice = select_station(config)
-    fixture_path = find_fixture_file(config)
-    fixture = load_fixture(fixture_path) if fixture_path else None
+    fixture = load_chosen_fixture(config)
     if choice is None:
         profile = get_active_profile()
         if profile is not None and profile.stations is not None:
@@ -701,7 +696,7 @@ def _check_station_wiring(config) -> None:
     check_fixture_fit(
         fixture,
         fixture_parts_to_check(fixture, selected),
-        load_station(choice[0]) if choice else None,
+        load_chosen_station(config) if choice else None,
         part_chain=part_base_chain(part_choice[0]) if part_choice else None,
     )
 
@@ -808,6 +803,7 @@ def pytest_collection_finish(session) -> None:
     with _config_errors_as_usage():
         if decide_implicit_fixture(config, session.items) is not None:
             _resolve_and_install_site(config)
+        check_fixture_owned_roles(config, session.items)
 
 
 def pytest_report_collectionfinish(config) -> list[str]:
@@ -1619,9 +1615,16 @@ def pytest_addoption(parser):
         help="Station ID or YAML path. Bare id looks up "
         "``stations/<id>.yaml``; a value with ``/`` or ``.yaml``/"
         "``.yml`` is used as an explicit path. When unset, the "
-        "resolver tries hostname auto-match against stations/*.yaml "
+        "resolver tries hostname auto-match against station assets and stations/*.yaml "
         "``hostname:`` fields, then falls back to "
         "``ProjectConfig.default_station``.",
+    )
+    group.addoption(
+        "--station-serial",
+        default=None,
+        help="Serial number of the station copy to run on. Names the copy's asset record and "
+        "so the station definition it belongs to; with --station, it must be a copy of that "
+        "station. A serial no asset has is an error.",
     )
     group.addoption(
         "--sequence",
@@ -1680,6 +1683,13 @@ def pytest_addoption(parser):
         "fallback in ``fixtures/``.",
     )
     group.addoption(
+        "--fixture-serial",
+        default=None,
+        help="Serial number of the fixture copy on the bench (env TESTERKIT_FIXTURE_SERIAL). "
+        "Must belong to an asset of the chosen fixture definition or one it builds on; a "
+        "serial no asset has is recorded as given, for a copy with no record yet.",
+    )
+    group.addoption(
         "--test-phase",
         default=None,
         help="Test phase (development, validation, characterization, production). "
@@ -1706,7 +1716,14 @@ def pytest_addoption(parser):
         help="Skip profile resolution. Use when profiles are declared "
         "but you want to run with bare project defaults (ad-hoc runs).",
     )
-    builtin_flags = {"--test-phase", "--operator", "--station", "--fixture"}
+    builtin_flags = {
+        "--test-phase",
+        "--operator",
+        "--station",
+        "--station-serial",
+        "--fixture",
+        "--fixture-serial",
+    }
     for key in sorted(project.required_inputs):
         flag = required_input_key_to_cli_flag(key)
         if flag in builtin_flags:
@@ -2425,13 +2442,11 @@ def pytest_runtestloop(session):
     loop.
     """
     from testerkit.execution.site_runner import is_orchestrator_mode, run_multi_site_session
-    from testerkit.store import load_station
 
     if not is_orchestrator_mode(session.config):
         return None
 
-    station_path = find_station_file(session.config)
-    station_config_obj = load_station(station_path) if station_path else None
+    station_config_obj = load_chosen_station(session.config)
     return run_multi_site_session(session, station_config=station_config_obj)
 
 

@@ -6,7 +6,7 @@ Each submodule defines one schema family:
 * :mod:`testerkit.models.catalog`           — instrument catalog entries
 * :mod:`testerkit.models.enums`             — canonical enum vocabulary
 * :mod:`testerkit.models.instrument`        — calibration / discovered-instrument records
-* :mod:`testerkit.models.instrument_asset`  — instrument asset YAML files
+* :mod:`testerkit.models.asset`             — asset records (instrument, fixture, station copies)
 * :mod:`testerkit.models.part`           — part + characteristic + pin schemas
 * :mod:`testerkit.models.project`           — ``testerkit.yaml`` + profile schema
 * :mod:`testerkit.models.sequence`          — sequence files (steps, params, sweeps)

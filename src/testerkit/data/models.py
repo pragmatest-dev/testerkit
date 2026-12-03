@@ -497,6 +497,11 @@ class TestRun(BaseModel):
     station_name: str | None = None
     station_location: str | None = None
     station_hostname: str | None = None
+    # The station copy this run used (an asset record's serial, or the serial given for a
+    # new copy) and the station's make and model.
+    station_serial_number: str | None = None
+    station_manufacturer: str | None = None
+    station_model: str | None = None
     # The station's local time at ``started_at``: minutes EAST of UTC (local = UTC + offset;
     # Los Angeles in summer is -420, Nepal +345) and the IANA zone name (a label only). The
     # offset decides the run's summary day; both None when not recorded (UTC day).
@@ -511,8 +516,11 @@ class TestRun(BaseModel):
     # ``get_or_create_machine_id()``.
     machine_id: str | None = None
 
-    # Fixture traceability
+    # Fixture traceability: the definition, the copy's serial and the fixture's make and model.
     fixture_definition: str | None = None
+    fixture_serial_number: str | None = None
+    fixture_manufacturer: str | None = None
+    fixture_model: str | None = None
 
     # Phase / profile traceability
     test_phase: str | None = None

@@ -389,7 +389,7 @@ Capability data lives at three levels:
 
 ```
 instruments/keysight_34461a.yaml   ← Instrument definition: "what can this MODEL do" (file name = id)
-assets/dmm.yaml                    ← Unit-specific: info.serial, calibration, catalog_ref (named after the station role `dmm`)
+assets/keysight_34461a_MY12345678.yaml ← One physical copy: serial_number, cal_due, cal_last (found by definition + serial)
 stations/bench_01.yaml             ← Project-local: type, driver, resource_name, definition
 ```
 

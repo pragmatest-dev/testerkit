@@ -370,7 +370,7 @@ testerkit runs                     # list recent runs
 
     # Create .vscode/ with YAML schema validation. Generates one
     # JSON schema per TesterKit config type (sequence, profile, project,
-    # station, fixture, part, catalog, instrument_asset) from the
+    # station, fixture, part, catalog, asset) from the
     # backing Pydantic models, plus a settings.json that wires each
     # YAML glob (tests/**, profiles/**, etc.) to the right schema —
     # users get autocomplete + inline validation in VS Code via the
@@ -566,7 +566,7 @@ def _create_starter_files(path: Path) -> list[str]:
             "#\n"
             "# To connect real instruments:\n"
             "#   1. testerkit discover           — find instruments on your bench\n"
-            "#   2. testerkit station init       — create a real station config\n"
+            "#   2. testerkit station setup      — create a real station config\n"
             "#   3. Keep mock_config sections — they're used by --mock-instruments for CI\n"
             "#\n"
             "# See: docs/tutorial/07-real-instruments.md\n\n"

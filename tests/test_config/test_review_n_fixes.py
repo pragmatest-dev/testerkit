@@ -23,10 +23,10 @@ from testerkit.mcp import tools as mcp_tools
 from testerkit.mcp.server import create_mcp_server
 from testerkit.store import (
     detect_file_type,
+    get_asset,
     get_catalog_entry,
-    get_instrument_asset,
     get_part,
-    load_instrument_files,
+    list_assets,
     load_profile,
     load_project,
     scan_profiles,
@@ -35,7 +35,7 @@ from testerkit.ui.shared.components import problems_list_link
 
 _REPO = Path(__file__).resolve().parents[2]
 _PART = "name: {id}\ncharacteristics: {{}}\n"
-_ASSET = "id: {id}\nprotocol: visa\ndriver: testerkit.instruments.visa.VisaInstrument\n"
+_ASSET = "instrument: acme\nserial_number: {id}\n"
 _INSTRUMENT = "manufacturer: Acme\nmodel: M1\nname: {id}\ntype: dmm\n"
 
 
@@ -80,28 +80,27 @@ class TestSaveTakesTheIdFromTheCall:
         assert not (tmp_path / directory / "a.yaml").exists()
         assert not (tmp_path / directory / "b.yaml").exists()
 
-    def test_an_asset_content_id_that_is_not_the_calls_id_is_rejected(self, tmp_path):
-        content = {"protocol": "visa", "driver": "testerkit.instruments.visa.VisaInstrument"}
+    def test_an_asset_content_with_an_id_is_rejected(self, tmp_path):
+        content = {"instrument": "acme", "serial_number": "S1"}
+        (tmp_path / "instruments").mkdir()
+        (tmp_path / "instruments" / "acme.yaml").write_text(
+            "manufacturer: Acme\nmodel: A1\ntype: dmm\n"
+        )
 
         wrong = mcp_tools.testerkit_tool(
-            action="save",
-            type="asset",
-            id="a",
-            content={"id": "b", **content},
-            project=str(tmp_path),
-        )
-        right = mcp_tools.testerkit_tool(
             action="save",
             type="asset",
             id="a",
             content={"id": "a", **content},
             project=str(tmp_path),
         )
+        right = mcp_tools.testerkit_tool(
+            action="save", type="asset", id="a", content=content, project=str(tmp_path)
+        )
 
         assert wrong["success"] is False
         assert right["success"] is True
         assert (tmp_path / "assets" / "a.yaml").exists()
-        assert not (tmp_path / "assets" / "b.yaml").exists()
 
     def test_http_save_rejects_it_with_422(self, tmp_path):
         app = FastAPI()
@@ -157,16 +156,18 @@ class TestOneFileWalkPerKind:
     def test_an_asset_in_a_subfolder_reaches_a_run(self, tmp_path):
         _write(tmp_path, "assets/psu/psu.yaml", _ASSET.format(id="psu"))
 
-        assert set(load_instrument_files(tmp_path / "assets")) == {"psu"}
+        _write(tmp_path, "instruments/acme.yaml", _INSTRUMENT.format(id="acme"))
+        assert [a.id for a in list_assets(project_root=tmp_path)] == ["psu"]
 
     def test_asset_list_show_and_cal_find_an_asset_in_a_subfolder(self, tmp_path, monkeypatch):
+        _write(tmp_path, "instruments/acme.yaml", _INSTRUMENT.format(id="acme"))
         _write(tmp_path, "assets/psu/psu.yaml", _ASSET.format(id="psu"))
 
         listed = _invoke(monkeypatch, tmp_path, "asset", "list", "--json")
         shown = _invoke(monkeypatch, tmp_path, "asset", "show", "psu", "--json")
         calibrated = _invoke(monkeypatch, tmp_path, "asset", "cal", "psu", "--cert", "CAL-1")
 
-        assert listed.exit_code == 0 and "psu" in json.loads(listed.output)
+        assert listed.exit_code == 0 and "psu" in [a["id"] for a in json.loads(listed.output)]
         assert shown.exit_code == 0 and json.loads(shown.output)["id"] == "psu"
         assert calibrated.exit_code == 0, calibrated.output
         assert "CAL-1" in (tmp_path / "assets" / "psu" / "psu.yaml").read_text()
@@ -176,7 +177,7 @@ class TestOneFileWalkPerKind:
         result = _invoke(monkeypatch, tmp_path, "asset", "show", "nope")
 
         assert result.exit_code == 1
-        assert "Instrument not found: nope" in result.output
+        assert "Asset not found: nope" in result.output
 
     def test_validate_of_a_folder_runs_the_project_checks(self, tmp_path, monkeypatch):
         _write(tmp_path, "stations/bench.yaml", "name: bench\n")
@@ -390,6 +391,7 @@ class TestLinks:
 
 
 def test_an_asset_in_a_subfolder_is_found_by_the_getter(tmp_path):
+    _write(tmp_path, "instruments/acme.yaml", _INSTRUMENT.format(id="acme"))
     _write(tmp_path, "assets/psu/psu.yaml", _ASSET.format(id="psu"))
 
-    assert get_instrument_asset("psu", project_root=tmp_path) is not None
+    assert get_asset("psu", project_root=tmp_path) is not None

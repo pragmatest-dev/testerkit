@@ -18,6 +18,7 @@ schema crystallises at 1.0.
 
 from __future__ import annotations
 
+from datetime import date
 from typing import Any, Literal, TypeVar
 
 from pydantic import BaseModel, Field
@@ -33,6 +34,7 @@ from testerkit.data.read_models import (
     MeasurementDaySummaryRow,
     StationDayLabel,
 )
+from testerkit.models.asset import AssetKind, AssetRole, FixtureAssetSite
 from testerkit.models.catalog import InstrumentDefinition
 from testerkit.models.config_problem import ConfigProblem
 from testerkit.models.part import PartDefinition
@@ -346,10 +348,37 @@ class InstrumentsListResponse(BaseModel):
     problems: list[ConfigProblem]
 
 
-class InstrumentAssetsResponse(BaseModel):
-    """``GET /assets`` — physical-device asset files."""
+class AssetRow(BaseModel):
+    """One asset record: a physical copy of an instrument, a fixture or a station.
 
-    assets: list[dict[str, Any]]
+    ``id`` is the file name and ``kind`` says which of ``instrument`` / ``fixture`` /
+    ``station`` it is a copy of; the definition id is under that key. The other fields
+    are the per-kind facts and are absent where the kind has none.
+    """
+
+    id: str
+    kind: AssetKind
+    serial_number: str
+    location: str | None = None
+    instrument: str | None = None
+    fixture: str | None = None
+    station: str | None = None
+    hostname: str | None = None
+    uut_resource_name: str | None = None
+    resource_name: str | None = None
+    sites: dict[str, FixtureAssetSite] | None = None
+    instruments: dict[str, AssetRole] | None = None
+    cal_due: date | None = None
+    cal_last: date | None = None
+    cal_certificate: str | None = None
+    cal_lab: str | None = None
+
+
+class AssetsResponse(BaseModel):
+    """``GET /assets`` — asset records: one per physical copy of an instrument, fixture or
+    station."""
+
+    assets: list[AssetRow]
     problems: list[ConfigProblem]
 
 

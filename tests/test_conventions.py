@@ -511,7 +511,6 @@ _FILE_ACCESS_ALLOWED: dict[str, str] = {
     "init.py": "project scaffolding",
     "execution/profile_steps.py": "test source files, read to match profile keys",
     "cli/validate.py": "YAML sequences",
-    "cli/station.py": "YAML stations",
     "cli/docs_cmd.py": "shipped docs",
     "cli/setup_cmd.py": "shipped skills",
     "cli/runs.py": "an export output folder the command just wrote",

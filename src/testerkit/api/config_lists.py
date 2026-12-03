@@ -10,9 +10,10 @@ from pathlib import Path
 from typing import Any
 
 from testerkit.api.responses import (
+    AssetRow,
+    AssetsResponse,
     FixturesListResponse,
     FixtureSummary,
-    InstrumentAssetsResponse,
     InstrumentsListResponse,
     InstrumentSummary,
     LimitLayer,
@@ -37,13 +38,14 @@ from testerkit.execution.profile_steps import (
 )
 from testerkit.execution.sequence import effective_step, load_called
 from testerkit.matching.service import summarize_part
+from testerkit.models.asset import Asset, kind_of_asset
 from testerkit.models.project import ProfileConfig, ProfileEntry, ProfileStep
 from testerkit.models.sequence import CallStep, SequenceConfig, SequenceStep, Step
 from testerkit.models.test_config import MeasurementLimitConfig
 from testerkit.store import (
+    scan_assets,
     scan_catalog_entries,
     scan_fixtures,
-    scan_instrument_assets,
     scan_parts,
     scan_profiles,
     scan_sequences,
@@ -332,9 +334,16 @@ def profile_detail(profile_id: str, project_root: Path | None = None) -> Profile
     )
 
 
-def list_instrument_assets_response(project_root: Path | None = None) -> InstrumentAssetsResponse:
-    """Every instrument asset file: the assets that loaded and the files that did not."""
-    scan = scan_instrument_assets(project_root=project_root)
-    return InstrumentAssetsResponse(
-        assets=[a.model_dump() for a in scan.items], problems=scan.problems
+def asset_row(asset: Asset) -> AssetRow:
+    """An asset as HTTP, MCP and the CLI return it: its fields plus ``id`` and ``kind``."""
+    return AssetRow(
+        id=asset.id,
+        kind=kind_of_asset(asset),
+        **asset.model_dump(exclude_none=True),
     )
+
+
+def list_assets_response(project_root: Path | None = None) -> AssetsResponse:
+    """Every asset file: the assets that loaded and the files that did not."""
+    scan = scan_assets(project_root=project_root)
+    return AssetsResponse(assets=[asset_row(a) for a in scan.items], problems=scan.problems)

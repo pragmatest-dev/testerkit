@@ -2,7 +2,23 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from typing import TypeVar
+
 import click
+
+from testerkit.config_errors import ConfigError
+
+_T = TypeVar("_T")
+
+
+def load_or_exit(load: Callable[[], _T]) -> _T:
+    """Run a store read; a broken definition file prints its ``ConfigError`` and exits 1."""
+    try:
+        return load()
+    except ConfigError as exc:
+        click.echo(str(exc), err=True)
+        raise SystemExit(1) from exc
 
 
 def _format_instrument(resource: str, info: object | None) -> str:

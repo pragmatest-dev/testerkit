@@ -133,7 +133,7 @@ def _getting_started_card():
                                 icon="add",
                                 on_click=lambda: ui.navigate.to("/stations/new"),
                             ).props("outline size=sm")
-                        ui.label("or from CLI: testerkit station init").classes(
+                        ui.label("or from CLI: testerkit station setup").classes(
                             "text-xs text-slate-400 font-mono"
                         )
 

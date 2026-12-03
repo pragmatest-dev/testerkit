@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 from testerkit.api.app import create_api_router
 
 _DEFINITION = "manufacturer: Acme\nmodel: M1\nname: d1\ntype: dmm\n"
-_ASSET = "id: a1\nprotocol: visa\n"
+_ASSET = "instrument: d1\nserial_number: S1\n"
 
 
 def _write(root: Path, rel: str, text: str) -> None:
