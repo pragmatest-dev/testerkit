@@ -319,7 +319,6 @@ Start the pgwire server for Grafana.
 | `--host` | `text` | Bind address  *(default: `0.0.0.0`)* |
 | `--port` | `integer` | PostgreSQL wire protocol port  *(default: `5433`)* |
 | `--data-dir` | `path` |  |
-| `--refresh-seconds` | `integer` | Seconds between IPC table refreshes (events, channels)  *(default: `30`)* |
 
 #### `testerkit grafana setup` {#cli-grafana-setup}
 

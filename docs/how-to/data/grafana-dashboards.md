@@ -78,7 +78,7 @@ Average and P95 test duration over time, duration by step (identifies bottleneck
 Full test history for a specific serial number — all runs and measurements. Select by UUT serial.
 
 ### Event Log
-Event volume over time, event type breakdown, recent sessions with cross-store joins (event count + channel samples per session), instrument activity, and dialog events. Filter by event type.
+Event volume over time, event type breakdown, recent sessions (event count, event types and runs per session), instrument activity, and dialog events. Filter by event type.
 
 ### Channel Explorer
 Time-series visualization of instrument channel data. Per-session statistics (mean, min, max, stddev), channel volume over time. Selector picks by `source_method` (the driver method that produced the channel — e.g. `dmm.measure_voltage`).
@@ -93,26 +93,26 @@ Grafana (PostgreSQL datasource)
     |
     | PostgreSQL wire protocol
     v
-testerkit grafana serve (Buena Vista + DuckDB)
+testerkit grafana serve (Buena Vista)
     |
-    |-- read_parquet('<data_dir>/runs/**/*.parquet')  --> measurements, runs
-    |-- Arrow IPC (<data_dir>/events/**/*.arrow)      --> events
-    |-- Arrow IPC (<data_dir>/channels/**/*.arrow)    --> channels
+    |-- runs daemon index      --> runs, measurements, measurement_values, instruments
+    |-- events daemon index    --> events
+    |-- channels daemon index  --> channels
 ```
 
 `<data_dir>` is resolved automatically from your project's `testerkit.yaml` — you only pass `--data-dir` to point at a different store. All timestamps are stored as UTC and exposed as naive UTC timestamps for Grafana compatibility.
 
-The data server auto-refreshes Arrow IPC tables every 30 seconds (configurable with `--refresh-seconds`). Parquet views are always live (DuckDB reads on query).
+Every query is answered by the store's daemon from its index, so a dashboard costs what its query asks for, not the size of your history, and new runs, events and samples appear on the next query. One SQL statement reads one store (`runs` with `measurement_values`, or `events`, or `channels`); a query that joins across stores is refused.
 
 ## SQL Tables
 
 | Table | Source | Description |
 |-------|--------|-------------|
-| `measurements` | Parquet | Raw run/step/vector rows; each vector row's measurements are nested in a `measurements` list |
-| `measurement_values` | Parquet (VIEW) | One row per measurement — the flat view the measurement panels query (`measurement_name`, `value`, `outcome`, `units`, `nominal`, `limit_low`/`limit_high`, `measurement_timestamp`) |
-| `runs` | Parquet (VIEW) | One row per run — aggregated from measurements |
-| `events` | Arrow IPC | All event bus events with JSON payload |
-| `channels` | Arrow IPC | Instrument channel time-series data |
+| `measurements` | Runs index | One row per measurement, with its run, step and vector context |
+| `measurement_values` | Runs index | One row per measurement — the view the measurement panels query (`measurement_name`, `value`, `outcome`, `units`, `nominal`, `limit_low`/`limit_high`, `measurement_timestamp`) |
+| `runs` | Runs index | One row per run |
+| `events` | Events index | All event bus events with JSON payload |
+| `channels` | Channels index | Instrument channel time-series data |
 
 ## CLI Reference
 
@@ -121,7 +121,6 @@ testerkit grafana serve [OPTIONS]
     --host TEXT       Bind address (default: 0.0.0.0)
     --port INTEGER    pgwire port (default: 5433)
     --data-dir PATH   Override the data dir (default: resolved from testerkit.yaml)
-    --refresh-seconds INTEGER  Seconds between IPC refreshes (default: 30)
 
 testerkit grafana setup [OPTIONS]
     --grafana-url TEXT        API mode: Grafana URL

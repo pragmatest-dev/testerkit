@@ -1,137 +1,134 @@
-"""Regression tests for the Grafana DuckDB views (``grafana/server.py``).
+"""The Grafana pgwire server answers from the daemons' indexes (``grafana/server.py``).
 
-Schema 2.0 nests measurements under each vector row, so the ``measurements``
-view (a plain ``SELECT *`` over the parquet) exposes the nested
-``LIST<STRUCT>`` column, NOT one row per measurement. Measurement-centric
-dashboards therefore query the flat ``measurement_values`` view, which
-UNNESTs that list. These tests write a vector row with nested measurements
-and assert the flat view exposes one row per measurement with the columns
-the bundled dashboards reference.
+``route`` decides which store answers a statement and wraps it in the views the
+bundled dashboards query (``measurement_values``, ``runs``, ``events``,
+``channels`` ...).  The end-to-end test writes one run with the official writer,
+tells the runs daemon about it, and reads it back through ``DaemonQueries`` --
+the same path a Grafana panel takes, without any data file being read by the
+Grafana server itself.
 """
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+import json
+import time
 from pathlib import Path
 from uuid import uuid4
 
-import pyarrow as pa
-import pyarrow.parquet as pq
+import pytest
 
-from testerkit.data.schemas import RUN_ROW_SCHEMA
-from testerkit.grafana.server import create_connection
+from testerkit.data.backends.parquet import ParquetBackend
+from testerkit.data.data_dir import resolve_data_dir
+from testerkit.data.models import UUT, Measurement, Outcome, TestRun, TestStep, TestVector
+from testerkit.data.run_store import RunStore
+from testerkit.grafana.server import _VIEW_SQL, DaemonQueries, route
 
-_TS = datetime(2026, 6, 25, 12, 0, tzinfo=UTC)
-
-
-def _measurement(name: str, value: float, outcome: str) -> dict:
-    """One nested measurement struct (all _MEASUREMENT_STRUCT fields)."""
-    return {
-        "name": name,
-        "value": value,
-        "unit": "V",
-        "outcome": outcome,
-        "timestamp": _TS,
-        "limit_low": 3.1,
-        "limit_high": 3.5,
-        "limit_nominal": 3.3,
-        "limit_comparator": "GELE",
-        "characteristic": None,
-        "spec_ref": None,
-        "uut_pin": None,
-        "fixture_connection": None,
-        "instrument_role": "dmm",
-        "instrument_channel": None,
-    }
+_DASHBOARDS = Path(__file__).parent.parent / "src" / "testerkit" / "grafana" / "dashboards"
 
 
-def _write_vector_row(runs_dir: Path, measurements: list[dict]) -> None:
-    """Write one ``record_type='vector'`` row with a nested measurements list."""
-    runs_dir.mkdir(parents=True, exist_ok=True)
-    row: dict = {f.name: None for f in RUN_ROW_SCHEMA}
-    row.update(
-        {
-            "record_type": "vector",
-            "run_id": str(uuid4()),
-            "session_id": str(uuid4()),
-            "run_started_at": _TS,
-            "run_ended_at": _TS,
-            "run_outcome": "passed",
-            "step_index": 0,
-            "step_name": "test_rail",
-            "step_path": "test_rail",
-            "step_started_at": _TS,
-            "step_ended_at": _TS,
-            "vector_index": 0,
-            "vector_started_at": _TS,
-            "vector_ended_at": _TS,
-            "uut_serial_number": "SN001",
-            "uut_part_number": "PN-100",
-            "part_definition": "PN-100",
-            "test_phase": "production",
-            "measurements": measurements,
-        }
+def test_route_wraps_the_named_tables_and_picks_the_store() -> None:
+    routed = route("SELECT count(*) FROM runs WHERE outcome = 'passed'")
+    assert routed is not None
+    store, sql = routed
+    assert store == "runs"
+    assert sql.startswith("WITH runs AS (")
+    assert sql.endswith("SELECT count(*) FROM runs WHERE outcome = 'passed'")
+    events = route("SELECT * FROM events LIMIT 5")
+    channels = route("SELECT avg(value) FROM channels")
+    assert events is not None and events[0] == "events"
+    assert channels is not None and channels[0] == "channels"
+
+
+def test_route_leaves_session_statements_to_the_local_session() -> None:
+    assert route("SET search_path='main'") is None
+    assert route("SELECT 1") is None
+
+
+def test_route_merges_with_an_existing_with_clause() -> None:
+    routed = route("WITH x AS (SELECT 1) SELECT * FROM runs, x")
+    assert routed is not None
+    _, sql = routed
+    assert sql.count("WITH") == 1 and ", x AS (SELECT 1)" in sql
+
+
+def test_route_refuses_a_query_across_two_stores() -> None:
+    with pytest.raises(ValueError, match="one store"):
+        route("SELECT * FROM events e JOIN runs r ON r.run_id = e.run_id")
+
+
+def test_measurement_values_defined_before_the_measurements_it_reads() -> None:
+    order = list(_VIEW_SQL)
+    assert order.index("measurement_values") < order.index("measurements")
+
+
+def test_every_bundled_dashboard_query_routes_to_one_store() -> None:
+    queries = 0
+    for dash in _DASHBOARDS.glob("*.json"):
+        for panel in json.loads(dash.read_text()).get("panels", []):
+            for target in panel.get("targets", []):
+                sql = target.get("rawSql")
+                if sql:
+                    route(sql)  # raises if one statement spans two stores
+                    queries += 1
+    assert queries > 20
+
+
+def test_a_run_is_served_from_the_daemon_index() -> None:
+    data_dir = resolve_data_dir()
+    serial = f"GRAFANA-{uuid4().hex[:10]}"
+    run = TestRun(
+        uut=UUT(serial=serial, part_number="PN-1"),
+        test_phase="production",
+        outcome=Outcome.PASSED,
+        steps=[
+            TestStep(
+                name="rail",
+                outcome=Outcome.PASSED,
+                vectors=[
+                    TestVector(
+                        index=0,
+                        outcome=Outcome.PASSED,
+                        measurements=[
+                            Measurement(
+                                name="vout",
+                                value=3.3,
+                                unit="V",
+                                limit_low=3.1,
+                                limit_high=3.5,
+                                outcome=Outcome.PASSED,
+                            )
+                        ],
+                    )
+                ],
+            )
+        ],
     )
-    cols = {f.name: [row[f.name]] for f in RUN_ROW_SCHEMA}
-    pq.write_table(pa.table(cols, schema=RUN_ROW_SCHEMA), runs_dir / "run.parquet")
+    path = ParquetBackend(data_dir=data_dir).save_test_run(run)
+    store = RunStore()
+    try:
+        store.notify_new_run(path)
+    finally:
+        store.close()
 
-
-def test_measurement_values_unnests_one_row_per_measurement(tmp_path: Path) -> None:
-    _write_vector_row(
-        tmp_path / "runs" / "2026-06-25",
-        [_measurement("vout", 3.3, "PASS"), _measurement("iout", 0.5, "FAIL")],
+    queries = DaemonQueries(data_dir)
+    sql = (
+        "SELECT measurement_name, value, outcome, units, limit_low, limit_high, "
+        f"uut_serial_number FROM measurement_values WHERE uut_serial_number = '{serial}'"
     )
+    deadline = time.monotonic() + 30
+    table = queries.query(sql)
+    while (table is None or table.num_rows == 0) and time.monotonic() < deadline:
+        time.sleep(0.2)
+        table = queries.query(sql)
+    assert table is not None and table.num_rows == 1
+    row = table.to_pylist()[0]
+    assert row["measurement_name"] == "vout"
+    assert row["value"] == 3.3
+    assert row["units"] == "V"
+    assert row["limit_low"] == 3.1
 
-    conn = create_connection(tmp_path)
-    try:
-        rows = conn.execute(
-            "SELECT measurement_name, value, outcome, units, nominal, "
-            "limit_low, limit_high, instrument_role "
-            "FROM measurement_values ORDER BY measurement_name"
-        ).fetchall()
-    finally:
-        conn.close()
-
-    # The nested list of two measurements becomes two flat rows.
-    assert [r[0] for r in rows] == ["iout", "vout"]
-    by_name = {r[0]: r for r in rows}
-    assert by_name["vout"][1] == 3.3  # value <- struct.value
-    assert by_name["vout"][2] == "PASS"  # outcome <- struct.outcome
-    assert by_name["vout"][3] == "V"  # units <- struct.unit
-    assert by_name["vout"][4] == 3.3  # nominal <- struct.limit_nominal
-    assert by_name["vout"][5] == 3.1  # limit_low
-    assert by_name["iout"][2] == "FAIL"
-    assert by_name["iout"][7] == "dmm"  # instrument_role
-
-
-def test_measurement_values_exposes_dashboard_columns(tmp_path: Path) -> None:
-    """Every column the bundled measurement dashboards query is present."""
-    _write_vector_row(tmp_path / "runs", [_measurement("vout", 3.3, "PASS")])
-
-    conn = create_connection(tmp_path)
-    try:
-        present = {
-            d[0] for d in conn.execute("SELECT * FROM measurement_values LIMIT 0").description
-        }
-        # A representative measurement_distribution / failure_pareto filter.
-        count_row = conn.execute(
-            "SELECT count(*) FROM measurement_values WHERE measurement_name = 'vout'"
-        ).fetchone()
-    finally:
-        conn.close()
-
-    assert count_row is not None and count_row[0] == 1
-    for col in (
-        "measurement_name",
-        "value",
-        "units",
-        "outcome",
-        "nominal",
-        "limit_low",
-        "limit_high",
-        "measurement_timestamp",
-        "uut_serial_number",
-        "test_phase",
-        "part_definition",
-    ):
-        assert col in present, f"dashboard column {col!r} missing from measurement_values"
+    runs = queries.query(
+        f"SELECT run_id, phase, part_number FROM runs WHERE uut_serial_number = '{serial}'"
+    )
+    assert runs is not None and runs.num_rows == 1
+    assert runs.to_pylist()[0]["phase"] == "production"

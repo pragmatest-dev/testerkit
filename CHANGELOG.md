@@ -12,6 +12,14 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Changed
 
+- `testerkit grafana serve` answers from the daemons' indexes instead of reading the data files, so a
+  dashboard's cost no longer grows with history. A SQL statement now reads one store (the run
+  tables together, or `events`, or `channels`); a statement that joins across stores is refused with
+  an error naming the tables. The Event Log dashboard's recent-sessions table drops its
+  `channel_samples` column for that reason. The `--refresh-seconds` option is removed: it only
+  re-read the event and channel files on a timer, and new rows now appear on the next query.
+- The forwarder reads the last few days of date folders instead of the whole history each poll; the
+  first pass, with no `_forward_watermarks.json`, reconciles everything once.
 - Instrument definitions (phase L5). Breaking changes:
   - Definitions are looked up only in the project's `instruments/` folder. The six shipped
     `generic_*` definitions are templates, not a lookup root and not a `base:` target: copy one

@@ -151,6 +151,13 @@ class FlightQueryClient:
     def query(self, sql: str) -> list[dict[str, Any]]:
         """Execute a SQL query via Flight and return list of dicts.
 
+        Retry and error classification are those of :meth:`query_arrow`.
+        """
+        return self.query_arrow(sql).to_pylist()
+
+    def query_arrow(self, sql: str) -> pa.Table:
+        """Execute a SQL query via Flight and return the Arrow result table.
+
         Selective retry: TRANSIENT errors (daemon mid-restart,
         gRPC channel torn) retry up to 3× with exponential
         backoff + jitter. PERMANENT errors (Binder Error, Catalog
@@ -160,11 +167,11 @@ class FlightQueryClient:
         :mod:`testerkit.data._flight_errors` for the classification.
         """
 
-        def _do_query() -> list[dict[str, Any]]:
+        def _do_query() -> pa.Table:
             client = _get_pooled_client(self._location)
             ticket = flight.Ticket(f"{self._ticket_prefix}\0{sql}".encode())
             reader = client.do_get(ticket, options=call_options())
-            return reader.read_all().to_pylist()
+            return reader.read_all()
 
         def _drop() -> None:
             _drop_pooled_client(self._location)
@@ -180,7 +187,7 @@ class FlightQueryClient:
             _do_query,
             on_drop=_drop,
             on_reacquire=_reacquire,
-            on_empty=list,
+            on_empty=lambda: pa.table({}),
             label=self._label,
         )
 

@@ -1,10 +1,16 @@
-"""PostgreSQL wire-protocol server backed by DuckDB.
+"""PostgreSQL wire-protocol server over TesterKit's daemons.
 
-Exposes all TesterKit data stores (runs/parquet, events/IPC, channels/IPC)
-as a single SQL endpoint that Grafana's built-in PostgreSQL datasource
-can query directly.  No plugins, no file mounts, no data duplication.
+Exposes the run, event and channel stores as one SQL endpoint that Grafana's
+built-in PostgreSQL datasource can query directly.  No plugins, no file mounts,
+and no data files read here: every statement is answered by the store's daemon
+from its derived index, so a query costs what the query asks for, not the size
+of the history.
 
-Uses Buena Vista for the pgwire layer and PyArrow for zero-copy IPC reads.
+A statement reads from ONE store: the run tables (``runs``, ``measurements``,
+``measurement_values``, ``instruments``), ``events`` or ``channels``.  The
+tables Grafana sees are the same names the provisioned dashboards use; each is
+defined here as a view over the daemon's own index tables (column names and
+UTC timestamps shaped for the PostgreSQL wire protocol).
 
 Usage (standalone):
     python -m testerkit.grafana.server [--data-dir PATH] [--port 5433]
@@ -12,315 +18,197 @@ Usage (standalone):
 
 from __future__ import annotations
 
-import logging
 import re
-import threading
-import warnings
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-import duckdb
 import pyarrow as pa
-import pyarrow.ipc as ipc
-import pyarrow.parquet as pq
 
-from testerkit.data.events import EVENT_CATALOG_VERSION_KEY
-from testerkit.data.schema_dispatch import (
-    SchemaVersionRefused,
-    dispatch,
-    stamp_from_arrow_metadata,
-)
-from testerkit.data.schema_versions import SchemaStore
-
-_log = logging.getLogger(__name__)
+from testerkit.data import duckdb_manager, runs_duckdb_manager
+from testerkit.data._flight_query import FlightQueryClient
+from testerkit.data.channels import flight_manager
+from testerkit.data.channels.models import CHANNELS_FLIGHT_DB
+from testerkit.data.channels.server import SQL_VERB_PREFIX
 
 if TYPE_CHECKING:
     from buenavista import postgres  # pyright: ignore[reportMissingImports]
 
-
-def _sql_path(p: Path) -> str:
-    """Convert a path to a forward-slash string for use in SQL queries."""
-    return str(p).replace("\\", "/")
-
-
-_SCHEMA_VERSION_KEY = b"schema_version"
-
-# The stamps each IPC table's files must carry (store, metadata key).
-_IPC_STAMPS: dict[str, tuple[tuple[SchemaStore, bytes], ...]] = {
-    "events": (
-        (SchemaStore.EVENTS_ENVELOPE, _SCHEMA_VERSION_KEY),
-        (SchemaStore.EVENT_CATALOG, EVENT_CATALOG_VERSION_KEY),
+# View definitions, in dependency order (``measurement_values`` reads the daemon's
+# ``measurements`` view, so it is defined before the ``measurements`` view that
+# shadows it).  Timestamps are converted ``AT TIME ZONE 'UTC'`` because the
+# PostgreSQL wire layer cannot serialize TIMESTAMPTZ.
+_VIEW_SQL: dict[str, str] = {
+    "measurement_values": (
+        "SELECT * EXCLUDE (measurement_value, measurement_outcome, measurement_unit, "
+        "limit_nominal, measurement_timestamp, run_started_at, run_ended_at, "
+        "step_started_at, step_ended_at), "
+        "measurement_value AS value, measurement_outcome AS outcome, "
+        "measurement_unit AS units, limit_nominal AS nominal, "
+        "measurement_timestamp AT TIME ZONE 'UTC' AS measurement_timestamp, "
+        "run_started_at AT TIME ZONE 'UTC' AS run_started_at, "
+        "run_ended_at AT TIME ZONE 'UTC' AS run_ended_at, "
+        "step_started_at AT TIME ZONE 'UTC' AS step_started_at, "
+        "step_ended_at AT TIME ZONE 'UTC' AS step_ended_at "
+        "FROM measurements"
     ),
-    "channels": ((SchemaStore.CHANNELS, _SCHEMA_VERSION_KEY),),
+    "measurements": (
+        "SELECT * REPLACE ("
+        "run_started_at AT TIME ZONE 'UTC' AS run_started_at, "
+        "run_ended_at AT TIME ZONE 'UTC' AS run_ended_at, "
+        "step_started_at AT TIME ZONE 'UTC' AS step_started_at, "
+        "step_ended_at AT TIME ZONE 'UTC' AS step_ended_at, "
+        "measurement_timestamp AT TIME ZONE 'UTC' AS measurement_timestamp) "
+        "FROM measurements"
+    ),
+    "runs": (
+        "SELECT run_id, session_id, "
+        "started_at AT TIME ZONE 'UTC' AS started_at, "
+        "ended_at AT TIME ZONE 'UTC' AS ended_at, "
+        "CAST(outcome AS VARCHAR) AS outcome, uut_serial_number, "
+        "uut_part_number AS part_number, uut_lot_number AS lot, "
+        "station_definition, station_name, part_definition, part_name, "
+        "test_phase AS phase, num_measurements "
+        "FROM runs"
+    ),
+    "instruments": (
+        "SELECT * REPLACE ("
+        "run_started_at AT TIME ZONE 'UTC' AS run_started_at, "
+        "run_ended_at AT TIME ZONE 'UTC' AS run_ended_at) "
+        "FROM instruments"
+    ),
+    "events": (
+        "SELECT * REPLACE ("
+        "occurred_at AT TIME ZONE 'UTC' AS occurred_at, "
+        "received_at AT TIME ZONE 'UTC' AS received_at) "
+        "FROM events"
+    ),
+    # Durable index plus the live overlay of samples not yet in a closed segment.
+    "channels": (
+        "SELECT channel_id, session_id, "
+        "received_at AT TIME ZONE 'UTC' AS received_at, "
+        "sampled_at AT TIME ZONE 'UTC' AS sampled_at, "
+        "source_method, sample_interval, TRY_CAST(value AS DOUBLE) AS value, sample_offset "
+        "FROM (SELECT * FROM channel_index UNION ALL SELECT * FROM live.channel_live)"
+    ),
 }
 
+_STORE_OF: dict[str, str] = {
+    "measurement_values": "runs",
+    "measurements": "runs",
+    "runs": "runs",
+    "instruments": "runs",
+    "events": "events",
+    "channels": "channels",
+}
 
-def _stamps_readable(
-    metadata: dict[bytes, bytes] | None,
-    stamps: tuple[tuple[SchemaStore, bytes], ...],
-    path: Path,
-) -> bool:
-    """True when every stamp is one this TesterKit reads; otherwise warn and say False."""
-    for store, key in stamps:
-        try:
-            dispatch(store, stamp_from_arrow_metadata(metadata, key))
-        except SchemaVersionRefused as exc:
-            warnings.warn(f"Skipping {path}: {exc}", stacklevel=3)
-            return False
-    return True
+_TABLE_REF = re.compile(r"\b(?:from|join)\s+([A-Za-z_]\w*)", re.IGNORECASE)
+_LEADING_WITH = re.compile(r"^\s*with\s+", re.IGNORECASE)
 
 
-def _current_run_files(data_dir: Path) -> list[str]:
-    """Run parquet files whose schema stamp this TesterKit reads (older epochs are skipped)."""
-    files: list[str] = []
-    for f in sorted((data_dir / "runs").rglob("*.parquet")):
-        try:
-            metadata = pq.ParquetFile(f).schema_arrow.metadata
-        except (OSError, pa.ArrowInvalid) as exc:
-            warnings.warn(f"Skipping {f}: {exc}", stacklevel=2)
-            continue
-        if _stamps_readable(metadata, ((SchemaStore.RUNS, _SCHEMA_VERSION_KEY),), f):
-            files.append(_sql_path(f))
-    return files
+def route(sql: str) -> tuple[str, str] | None:
+    """Which store answers ``sql``, and the statement to send it.
 
-
-def _read_ipc_files(
-    directory: Path, stamps: tuple[tuple[SchemaStore, bytes], ...]
-) -> pa.Table | None:
-    """Read all Arrow IPC files under *directory* whose stamps are readable into one table."""
-    arrow_files = sorted(directory.rglob("*.arrow"))
-    if not arrow_files:
-        return None
-    tables: list[pa.Table] = []
-    for f in arrow_files:
-        try:
-            reader = ipc.open_stream(pa.OSFile(str(f), "rb"))
-            if not _stamps_readable(reader.schema.metadata, stamps, f):
-                continue
-            tables.append(reader.read_all())
-        except (OSError, pa.ArrowInvalid) as exc:
-            warnings.warn(f"Skipping {f}: {exc}", stacklevel=2)
-    if not tables:
-        return None
-    return pa.concat_tables(tables, promote_options="default")
-
-
-def create_connection(data_dir: Path) -> duckdb.DuckDBPyConnection:
-    """Create an in-memory DuckDB connection with VIEWs over TesterKit data.
-
-    - ``measurements`` / ``runs``: VIEWs over Parquet files (lazy, live)
-    - ``measurement_values``: flat one-row-per-measurement VIEW (UNNEST of
-      the nested ``measurements`` list) for measurement-centric dashboards
-    - ``events``: registered Arrow table from IPC files (zero-copy)
-    - ``channels``: registered Arrow table from IPC files (zero-copy)
+    Returns ``(store, statement)`` where ``statement`` is ``sql`` preceded by the
+    views for every TesterKit table it names, or ``None`` when it names none (a
+    session statement such as ``SET`` or ``BEGIN``, answered locally).  Raises
+    ``ValueError`` when one statement names tables of two stores.
     """
-    conn = duckdb.connect()
-    run_files = _current_run_files(data_dir)
-    # No readable run file: a glob that matches nothing, so the views bind as
-    # they did for an empty directory.
-    runs_source = (
-        "[" + ", ".join(f"'{f}'" for f in run_files) + "]"
-        if run_files
-        else f"'{_sql_path(data_dir)}/runs/**/*.parquet'"
-    )
-
-    # Parquet-based views (lazy — DuckDB reads on query)
-    conn.execute(
-        f"CREATE OR REPLACE VIEW measurements AS "
-        f"SELECT * REPLACE("
-        f"run_started_at AT TIME ZONE 'UTC' AS run_started_at, "
-        f"run_ended_at AT TIME ZONE 'UTC' AS run_ended_at, "
-        f"step_started_at AT TIME ZONE 'UTC' AS step_started_at, "
-        f"step_ended_at AT TIME ZONE 'UTC' AS step_ended_at, "
-        f"vector_started_at AT TIME ZONE 'UTC' AS vector_started_at, "
-        f"vector_ended_at AT TIME ZONE 'UTC' AS vector_ended_at) "
-        f"FROM read_parquet({runs_source}, "
-        f"union_by_name=true)"
-    )
-    conn.execute(
-        "CREATE OR REPLACE VIEW runs AS "
-        "SELECT run_id, first(session_id) AS session_id, "
-        "min(run_started_at) AS started_at, "
-        "max(run_ended_at) AS ended_at, "
-        "first(run_outcome) AS outcome, first(uut_serial_number) AS uut_serial_number, "
-        "first(uut_part_number) AS part_number, first(uut_lot_number) AS lot, "
-        "first(station_definition) AS station_definition, "
-        "first(station_name) AS station_name, "
-        "first(part_definition) AS part_definition, first(part_name) AS part_name, "
-        "first(test_phase) AS phase, count(*) AS num_measurements "
-        "FROM measurements GROUP BY run_id"
-    )
-    # Flat one-row-per-measurement view: UNNEST the nested `measurements`
-    # list (schema 2.0 nests measurements under each vector row). Column
-    # names match what the measurement-centric dashboards query.
-    conn.execute(
-        "CREATE OR REPLACE VIEW measurement_values AS "
-        "SELECT v.* EXCLUDE (measurements, inputs, outputs), "
-        "m.name AS measurement_name, "
-        "m.value AS value, "
-        "m.unit AS units, "
-        "m.outcome AS outcome, "
-        "m.timestamp AT TIME ZONE 'UTC' AS measurement_timestamp, "
-        "m.limit_low AS limit_low, "
-        "m.limit_high AS limit_high, "
-        "m.limit_nominal AS nominal, "
-        "m.limit_comparator AS limit_comparator, "
-        "m.characteristic AS characteristic, "
-        "m.spec_ref AS spec_ref, "
-        "m.uut_pin AS uut_pin, "
-        "m.instrument_role AS instrument_role "
-        "FROM measurements AS v, UNNEST(v.measurements) AS t(m) "
-        "WHERE v.record_type = 'vector'"
-    )
-
-    # Arrow IPC data — load into DuckDB tables via PyArrow.
-    # We use CREATE TABLE AS (arrow_scan) for cursor visibility across
-    # BuenaVista sessions (conn.register is not visible from cursors).
-    _load_all_ipc_tables(conn, data_dir)
-
-    return conn
-
-
-_IPC_TABLES: list[tuple[str, str, str]] = [
-    (
-        "events",
-        "events",
-        "occurred_at AT TIME ZONE 'UTC' AS occurred_at, "
-        "received_at AT TIME ZONE 'UTC' AS received_at",
-    ),
-    (
-        "channels",
-        "channels",
-        "received_at AT TIME ZONE 'UTC' AS received_at, "
-        "sampled_at AT TIME ZONE 'UTC' AS sampled_at",
-    ),
-]
-
-
-def _load_all_ipc_tables(conn: duckdb.DuckDBPyConnection, data_dir: Path) -> None:
-    """Load all IPC-backed tables from the results directory."""
-    for subdir, table_name, replace_expr in _IPC_TABLES:
-        _load_ipc_table(conn, data_dir / subdir, table_name, replace_expr)
-
-
-def _replace_expr_columns(replace_expr: str) -> list[str]:
-    """Extract column names from a SQL REPLACE clause (e.g. 'col AT TIME ZONE ...')."""
-    return re.findall(r"\b(\w+)\s+AT\s+TIME\s+ZONE", replace_expr)
-
-
-def _load_ipc_table(
-    conn: duckdb.DuckDBPyConnection,
-    directory: Path,
-    table_name: str,
-    replace_expr: str,
-) -> None:
-    """Load Arrow IPC files from *directory* into a DuckDB table.
-
-    *replace_expr* is a SQL REPLACE clause for AT TIME ZONE conversions
-    needed for Buena Vista pgwire compatibility (TIMESTAMPTZ serialization).
-    """
-    if not directory.exists():
-        return
-    arrow_table = _read_ipc_files(directory, _IPC_STAMPS[table_name])
-    if arrow_table is None:
-        return
-
-    # Filter replace_expr to only include columns present in the Arrow schema.
-    # Missing columns are skipped (with a warning) rather than failing the load.
-    schema_cols = set(arrow_table.schema.names)
-    missing = [col for col in _replace_expr_columns(replace_expr) if col not in schema_cols]
-    for col in missing:
-        _log.warning(
-            "IPC table '%s': column '%s' not found in Arrow schema — skipping time zone conversion",
-            table_name,
-            col,
+    names = {m.group(1).lower() for m in _TABLE_REF.finditer(sql)} & _STORE_OF.keys()
+    if not names:
+        return None
+    stores = {_STORE_OF[n] for n in names}
+    if len(stores) > 1:
+        raise ValueError(
+            f"a query can read one store; this one reads {', '.join(sorted(names))} "
+            f"({' and '.join(sorted(stores))}). Run one query per store."
         )
-    if missing:
-        missing_set = set(missing)
-        parts = [p.strip() for p in replace_expr.split(",")]
-        parts = [p for p in parts if not any(p.startswith(c) for c in missing_set)]
-        replace_expr = ", ".join(parts)
+    defs = ", ".join(f"{n} AS ({_VIEW_SQL[n]})" for n in _VIEW_SQL if n in names)
+    leading = _LEADING_WITH.match(sql)
+    if leading:
+        return stores.pop(), f"WITH {defs}, {sql[leading.end() :]}"
+    return stores.pop(), f"WITH {defs} {sql.strip()}"
 
-    tmp = f"_{table_name}_arrow"
-    conn.register(tmp, arrow_table)
-    if replace_expr:
-        conn.execute(
-            f"CREATE OR REPLACE TABLE {table_name} AS SELECT * REPLACE({replace_expr}) FROM {tmp}"
-        )
-    else:
-        conn.execute(f"CREATE OR REPLACE TABLE {table_name} AS SELECT * FROM {tmp}")
-    conn.unregister(tmp)
+
+class DaemonQueries:
+    """One Flight client per store, started on first use."""
+
+    def __init__(self, data_dir: Path) -> None:
+        self._data_dir = data_dir
+        self._clients: dict[str, FlightQueryClient] = {}
+
+    def _client(self, store: str) -> FlightQueryClient:
+        client = self._clients.get(store)
+        if client is not None:
+            return client
+        base = self._data_dir
+        if store == "runs":
+            runs_dir = base / "runs"
+            runs_dir.mkdir(parents=True, exist_ok=True)
+            client = FlightQueryClient(
+                runs_duckdb_manager.acquire(runs_dir),
+                "runs",
+                reacquire=lambda: runs_duckdb_manager.acquire(runs_dir),
+                label="grafana runs",
+            )
+        elif store == "events":
+            events_dir = base / "events"
+            events_dir.mkdir(parents=True, exist_ok=True)
+            client = FlightQueryClient(
+                duckdb_manager.acquire(events_dir),
+                "events",
+                reacquire=lambda: duckdb_manager.acquire(events_dir),
+                label="grafana events",
+            )
+        else:
+            channels_dir = base / "channels"
+            channels_dir.mkdir(parents=True, exist_ok=True)
+            client = FlightQueryClient(
+                flight_manager.acquire(channels_dir),
+                CHANNELS_FLIGHT_DB,
+                reacquire=lambda: flight_manager.acquire(channels_dir),
+                label="grafana channels",
+            )
+        self._clients[store] = client
+        return client
+
+    def query(self, sql: str) -> pa.Table | None:
+        """The Arrow result of ``sql`` from the daemon that owns its tables, or
+        ``None`` when it names no TesterKit table."""
+        routed = route(sql)
+        if routed is None:
+            return None
+        store, statement = routed
+        if store == "channels":
+            statement = SQL_VERB_PREFIX + statement
+        return self._client(store).query_arrow(statement)
 
 
 def _create_server(
-    conn: duckdb.DuckDBPyConnection,
+    queries: DaemonQueries,
     host: str = "127.0.0.1",
     port: int = 5433,
 ) -> postgres.BuenaVistaServer:
-    """Create a Buena Vista pgwire server wrapping a DuckDB connection."""
+    """Create a Buena Vista pgwire server answering from the daemons."""
     from buenavista import bv_dialects, postgres  # pyright: ignore[reportMissingImports]
-    from buenavista.backends.duckdb import DuckDBConnection  # pyright: ignore[reportMissingImports]
     from buenavista.examples.duckdb_postgres import (  # pyright: ignore[reportMissingImports]
         DuckDBPostgresRewriter,
     )
 
+    from testerkit.grafana.session import DaemonConnection
+
     rewriter = DuckDBPostgresRewriter(bv_dialects.BVPostgres(), bv_dialects.BVDuckDB())
-    server = postgres.BuenaVistaServer((host, port), DuckDBConnection(conn), rewriter=rewriter)
-    return server
+    return postgres.BuenaVistaServer((host, port), DaemonConnection(queries), rewriter=rewriter)
 
 
-def serve(
-    data_dir: Path,
-    host: str = "127.0.0.1",
-    port: int = 5433,
-    *,
-    refresh_seconds: int = 30,
-) -> None:
-    """Start the pgwire server (blocks forever).
-
-    A background thread re-reads Arrow IPC files every *refresh_seconds*
-    so Grafana sees new events/channels without a server restart.
-    """
-    conn = create_connection(data_dir)
-    server = _create_server(conn, host, port)
-
-    # Background refresh for IPC-backed tables
-    stop_event = threading.Event()
-
-    def _refresh_loop() -> None:
-        consecutive_failures = 0
-        while not stop_event.wait(refresh_seconds):
-            try:
-                _refresh_ipc_tables(conn, data_dir)
-                consecutive_failures = 0
-            except (OSError, pa.ArrowInvalid, duckdb.Error) as exc:
-                consecutive_failures += 1
-                if consecutive_failures >= 5:
-                    _log.error(
-                        "IPC refresh failing repeatedly (%d times): %s — "
-                        "Grafana may see stale data. Restart with: testerkit grafana serve",
-                        consecutive_failures,
-                        exc,
-                    )
-                else:
-                    warnings.warn(f"IPC refresh failed: {exc}", stacklevel=2)
-
-    refresh_thread = threading.Thread(target=_refresh_loop, daemon=True, name="grafana-ipc-refresh")
-    refresh_thread.start()
-
+def serve(data_dir: Path, host: str = "127.0.0.1", port: int = 5433) -> None:
+    """Start the pgwire server (blocks forever)."""
+    server = _create_server(DaemonQueries(data_dir), host, port)
     print(f"TesterKit pgwire server listening on {host}:{port}")
     print("Connect Grafana PostgreSQL datasource to this address.")
     try:
         server.serve_forever()
     finally:
-        stop_event.set()
         server.shutdown()
-        conn.close()
-
-
-def _refresh_ipc_tables(conn: duckdb.DuckDBPyConnection, data_dir: Path) -> None:
-    """Re-read Arrow IPC files and replace in-memory tables."""
-    _load_all_ipc_tables(conn, data_dir)
 
 
 if __name__ == "__main__":

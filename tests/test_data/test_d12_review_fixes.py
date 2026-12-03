@@ -20,7 +20,6 @@ from testerkit.data.live_channels import descriptor_from_registry
 from testerkit.data.models import UUT, TestRun
 from testerkit.data.schema_dispatch import SchemaVersionRefused, dispatch
 from testerkit.data.schema_versions import SchemaStore
-from testerkit.grafana.server import _IPC_STAMPS, _read_ipc_files, create_connection
 
 
 def test_no_instrument_source_is_null_not_empty() -> None:
@@ -86,36 +85,6 @@ def test_data_promote_refuses_a_0_1_run_file(
     assert "unsupported schema version" in result.output
     assert "1 run(s) refused" in result.output
     assert "new.parquet" not in result.output
-
-
-def test_grafana_reads_only_current_stamp_files(tmp_path: Path) -> None:
-    runs = tmp_path / "runs" / "2026-07-02"
-    runs.mkdir(parents=True)
-    shutil.copy(GOLDEN / "schema_v0_1" / "runs.parquet", runs / "old.parquet")
-    shutil.copy(GOLDEN / "schema_v0_2" / "runs.parquet", runs / "new.parquet")
-
-    with pytest.warns(UserWarning, match="old.parquet"):
-        conn = create_connection(tmp_path)
-    try:
-        columns = {d[0] for d in conn.execute("SELECT * FROM measurements LIMIT 0").description}
-    finally:
-        conn.close()
-    # A 0.1 file would union its old columns into the view.
-    assert "part_definition" in columns
-    assert "station_id" not in columns
-
-
-def test_grafana_skips_0_1_event_files(tmp_path: Path) -> None:
-    events = tmp_path / "events"
-    events.mkdir()
-    shutil.copy(GOLDEN / "schema_v0_1" / "events.arrow", events / "old.arrow")
-    shutil.copy(GOLDEN / "schema_v0_2" / "events.arrow", events / "new.arrow")
-
-    with pytest.warns(UserWarning, match="old.arrow"):
-        table = _read_ipc_files(events, _IPC_STAMPS["events"])
-
-    assert table is not None
-    assert table.num_rows == 93  # the 0.2 golden only; the 0.1 file adds none
 
 
 def test_envelope_0_1_is_refused() -> None:

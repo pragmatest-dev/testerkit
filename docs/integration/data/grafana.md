@@ -21,35 +21,37 @@ boundaries are.
 ## Architecture
 
 ```
-testerkit runs / measurements (parquet)   ┐
-testerkit events (Arrow IPC)              │── DuckDB connection
-testerkit channels (Arrow IPC)            ┘         │
-                                                 │ pgwire
-                                                 ▼
-                                       Grafana PostgreSQL data source
-                                                 │
-                                                 ▼
-                                       Provisioned dashboards
+runs daemon index      ┐
+events daemon index    │── answers each SQL statement
+channels daemon index  ┘          │
+                                  │ pgwire
+                                  ▼
+                        Grafana PostgreSQL data source
+                                  │
+                                  ▼
+                        Provisioned dashboards
 ```
 
 `testerkit grafana serve` boots a buenavista pgwire server on port
-5433 by default. The server creates an in-memory DuckDB connection
-with:
+5433 by default. It reads no data files: each statement is sent to
+the daemon that owns the tables it names, which answers from its
+index. The tables are:
 
-- `measurements` — view over `<data_dir>/runs/**/*.parquet`: the
-  raw run / step / vector rows, with each vector row's measurements
-  nested in a `measurements` list
-- `measurement_values` — flat view that unnests that list to one row
-  per measurement (`measurement_name`, `value`, `outcome`, `units`,
-  `nominal`, `limit_low` / `limit_high`, `measurement_timestamp`, …);
-  this is the source the measurement panels query
-- `runs` — view that aggregates to one row per run
-- `events` — Arrow table loaded from `<data_dir>/events/*.arrow`
-- `channels` — Arrow table loaded from `<data_dir>/channels/*.arrow`
+- `measurements` — one row per measurement, with its run, step and
+  vector context
+- `measurement_values` — the same rows with the columns the
+  measurement panels query (`measurement_name`, `value`, `outcome`,
+  `units`, `nominal`, `limit_low` / `limit_high`,
+  `measurement_timestamp`, …)
+- `runs` — one row per run
+- `instruments` — the instruments each run used
+- `events` — all events with their JSON payload
+- `channels` — channel samples (`value` as a number)
 
-Grafana queries these views over the wire. Parquet views are lazy
-and pick up new files between queries; Arrow tables refresh every 30
-seconds by default (`--refresh-seconds` overrides).
+Grafana queries these tables over the wire. New runs, events and
+samples show up on the next query. A statement reads one store: the
+run tables together, or `events`, or `channels`. A query that joins
+across stores is refused.
 
 A first-pass-yield-by-station query against the `runs` view:
 
@@ -75,7 +77,7 @@ ORDER BY measurement_timestamp;
 
 | Command | Purpose |
 |---|---|
-| `testerkit grafana serve` | Start the pgwire server. Options: `--host` (default `0.0.0.0`), `--port` (default `5433`), `--data-dir`, `--refresh-seconds` (default 30). |
+| `testerkit grafana serve` | Start the pgwire server. Options: `--host` (default `0.0.0.0`), `--port` (default `5433`), `--data-dir`. |
 | `testerkit grafana setup` | Install the provisioning config + dashboards into a Grafana instance. Two modes: file-based (writes into a local Grafana install) or API-based (POSTs to a Grafana HTTP API — for Docker, remote, or Grafana Cloud). |
 | `testerkit grafana export` | Write the dashboard JSON files and provisioning Jinja2 templates to a directory. Useful when you want to inspect them, hand-edit, or check into your project's infra repo. |
 
@@ -128,13 +130,8 @@ the views above.
 
 ## Limitations and caveats
 
-- **Refresh latency** — events and channels refresh into the
-  DuckDB tables every 30 seconds (configurable). Live dashboards
-  see new rows on the next refresh cycle, not immediately.
-- **In-memory connection** — every `testerkit grafana serve` process
-  owns its own DuckDB connection. Don't run multiple servers
-  pointing at the same data dir; they don't share state and
-  Grafana would see one or the other.
+- **One store per query** — a statement cannot join `runs` to
+  `events` or `channels`; run one query per store.
 - **Authentication** — the pgwire connection is set up under the
   `testerkit` user. The API-based setup path (`testerkit grafana setup
   --grafana-url ...`) also sends `testerkit` as the password. Suitable

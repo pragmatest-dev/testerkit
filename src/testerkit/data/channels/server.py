@@ -41,6 +41,9 @@ _CHANNELS_VERB = "__channels__"
 # routed through store.query would contend on _index_lock under write load and
 # trigger a spurious kill-and-respawn — the channels concurrent-write collapse.
 _PING_VERB = "__ping__"
+# ``__sql__:<statement>`` — a read-only SQL statement over the index, for the Grafana
+# pgwire server (the same way the events and runs daemons answer SQL tickets).
+SQL_VERB_PREFIX = "__sql__:"
 
 
 def _channel_descriptors_table(store: ChannelStore) -> pa.Table:
@@ -63,6 +66,8 @@ def _make_query_hook(store: ChannelStore):  # type: ignore[no-untyped-def]
             return store.query_registry()
         if payload == _CHANNELS_VERB:
             return _channel_descriptors_table(store)
+        if payload.startswith(SQL_VERB_PREFIX):
+            return store.sql(payload[len(SQL_VERB_PREFIX) :])
         channel_id, _, query_str = payload.partition("?")
         params = parse_qs(query_str)
         kwargs: dict[str, object] = {}

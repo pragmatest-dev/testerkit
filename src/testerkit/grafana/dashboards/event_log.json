@@ -56,7 +56,7 @@
       "datasource": { "type": "grafana-postgresql-datasource", "uid": "${DS_TESTERKIT}" },
       "targets": [
         {
-          "rawSql": "SELECT e.session_id, min(e.occurred_at) AS started, max(e.occurred_at) AS ended, count(*) AS event_count, count(DISTINCT e.event_type) AS event_types, count(DISTINCT e.run_id) FILTER (WHERE e.run_id IS NOT NULL) AS runs, (SELECT count(*) FROM channels c WHERE c.session_id = e.session_id) AS channel_samples FROM events e WHERE e.occurred_at BETWEEN '${__from:date}' AND '${__to:date}' GROUP BY e.session_id ORDER BY started DESC LIMIT 50",
+          "rawSql": "SELECT e.session_id, min(e.occurred_at) AS started, max(e.occurred_at) AS ended, count(*) AS event_count, count(DISTINCT e.event_type) AS event_types, count(DISTINCT e.run_id) FILTER (WHERE e.run_id IS NOT NULL) AS runs FROM events e WHERE e.occurred_at BETWEEN '${__from:date}' AND '${__to:date}' GROUP BY e.session_id ORDER BY started DESC LIMIT 50",
           "format": "table"
         }
       ]
