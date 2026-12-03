@@ -37,6 +37,21 @@ def check_command(cmd: str) -> bool:
 
 TIER_CHOICES = ("bringup", "bench", "factory")
 
+# The factory tier's phase policy, written as text so each requirement keeps its comment.
+# (The scaffold runs on mocks, so a production run is relabelled development and none of
+# these engage until real instruments and git are in play.)
+_FACTORY_PHASES = """
+# What a production run requires. A list written here replaces the built-in one.
+phases:
+  production:
+    require:
+      - unit_serial_recorded         # each unit's serial is known (reported, given, or asked)
+      - fixture_serial_recorded      # a serialized fixture's serial is scanned or reported
+      - instruments_in_calibration   # every real instrument has a calibration record not past due
+      - measurements_linked_to_spec  # every measurement names a characteristic or uut_pin
+      - verify_limit_configured      # every verify() has a limit, or an explicit null
+"""
+
 
 def init_project(
     path: Path,
@@ -260,7 +275,10 @@ Run with --mock-instruments for hardware-free testing:
         # (channels/files/session/stream/multi_site sub-configs) the
         # starter never touches, which round-trip fine through
         # ProjectConfig's own defaults on load.
-        testerkit_yaml_path.write_text(dump_yaml(proj.model_dump(exclude_defaults=True)))
+        yaml_text = dump_yaml(proj.model_dump(exclude_defaults=True))
+        if tier == "factory":
+            yaml_text += _FACTORY_PHASES
+        testerkit_yaml_path.write_text(yaml_text)
         created_files.append("testerkit.yaml")
 
     # Create .gitignore
