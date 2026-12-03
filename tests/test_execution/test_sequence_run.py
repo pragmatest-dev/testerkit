@@ -58,14 +58,6 @@ def write_project(
     (pytester.path / "sequences" / f"{sequence_id}.yaml").write_text(sequence)
 
 
-def add_record_only_profile(pytester: pytest.Pytester) -> str:
-    """A profile whose ``verify`` records a limitless measurement instead of raising."""
-    (pytester.path / "testerkit.yaml").write_text("name: demo\n")
-    (pytester.path / "profiles").mkdir(exist_ok=True)
-    (pytester.path / "profiles" / "char.yaml").write_text("verify_requires_limit: false\n")
-    return "--test-profile=char"
-
-
 def wait_for_file_path(run_id: str, *, timeout: float = 30.0) -> str:
     """Poll until the run's step rows name their parquet file (the run is at rest)."""
     deadline = time.monotonic() + timeout
@@ -184,7 +176,7 @@ steps:
     }
 
 
-def test_null_removes_a_limit_the_measurement_is_recorded_and_done(
+def test_null_removes_a_limit_so_a_verify_has_nothing_to_judge(
     pytester: pytest.Pytester,
 ) -> None:
     write_project(
@@ -205,13 +197,15 @@ steps:
             """
         ),
     )
-    profile = add_record_only_profile(pytester)
-    result, _, rows = run_sequence(pytester, "--sequence", "buck", profile, want=1)
-    result.assert_outcomes(passed=1)
-    assert [(r.outcome, r.measurement_count) for r in rows] == [("done", 1)]
+    result, _, rows = run_sequence(pytester, "--sequence", "buck", want=1)
+    # The null left the step no limit; a verify with nothing to judge against is refused
+    # (the lenient characterization replacement arrives with L8-2).
+    result.assert_outcomes(failed=1)
+    assert "has no limit to judge against" in result.stdout.str()
+    assert len(rows) == 1
 
 
-def test_null_removes_a_limit_the_code_declared(pytester: pytest.Pytester) -> None:
+def test_null_removes_a_limit_the_code_declared_too(pytester: pytest.Pytester) -> None:
     write_project(
         pytester,
         """
@@ -231,10 +225,12 @@ steps:
             """
         ),
     )
-    profile = add_record_only_profile(pytester)
-    result, _, rows = run_sequence(pytester, "--sequence", "buck", profile, want=1)
-    result.assert_outcomes(passed=1)
-    assert [(r.outcome, r.measurement_count) for r in rows] == [("done", 1)]
+    result, _, rows = run_sequence(pytester, "--sequence", "buck", want=1)
+    # The null left the step no limit; a verify with nothing to judge against is refused
+    # (the lenient characterization replacement arrives with L8-2).
+    result.assert_outcomes(failed=1)
+    assert "has no limit to judge against" in result.stdout.str()
+    assert len(rows) == 1
 
 
 def test_sequence_default_overrides_the_code_and_the_step_overrides_both(

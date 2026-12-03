@@ -9,6 +9,7 @@ from click.testing import CliRunner
 
 from testerkit.cli.project import init
 from testerkit.init import _resolve_project_name, _sanitize_name, init_project
+from testerkit.store import load_profile
 
 
 class TestSanitizeName:
@@ -266,7 +267,7 @@ class TestInitProject:
             assert not (project / "sequences").exists()
             assert "default_sequence" not in self._read_testerkit_yaml(project)
 
-    def test_tier_factory_writes_everything_bench_writes(self, tmp_path):
+    def test_tier_factory_writes_bench_plus_two_profiles(self, tmp_path):
         bench = tmp_path / "bench"
         factory = tmp_path / "factory"
         for root, tier in ((bench, "bench"), (factory, "factory")):
@@ -280,8 +281,23 @@ class TestInitProject:
                 if p.is_file() and ".vscode" not in p.parts
             )
 
-        assert files(factory) == files(bench)
+        assert files(factory) == sorted(
+            [*files(bench), "profiles/characterization.yaml", "profiles/production.yaml"]
+        )
         assert (factory / "stations" / "starter.yaml").exists()
+
+    def test_factory_profiles_name_their_phase_and_the_example_sequence(self, tmp_path):
+        init_project(tmp_path, git=False, tier="factory", name="proj")
+        for phase in ("production", "characterization"):
+            profile = load_profile(tmp_path / "profiles" / f"{phase}.yaml")
+            assert profile.test_phase == phase
+            assert profile.sequence == "example"
+        # No profile is selected by default: bare ``pytest`` runs as in the bench tier.
+        assert "default_profile" not in self._read_testerkit_yaml(tmp_path)
+
+    def test_bench_writes_no_profiles(self, tmp_path):
+        init_project(tmp_path, git=False, tier="bench", name="proj")
+        assert not (tmp_path / "profiles").exists()
 
 
 class TestInitAiPrompt:

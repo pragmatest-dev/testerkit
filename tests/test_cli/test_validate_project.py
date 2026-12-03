@@ -58,7 +58,7 @@ def test_unselected_bad_profile_fails_and_names_the_profile_file(tmp_path, monke
     assert code == 1
     assert "testerkit.yaml FAIL" in output
     assert "profiles/child.yaml" in output
-    assert "extends unknown profile 'nope'" in output
+    assert "`extends` is no longer a profile key" in output
 
 
 def test_unique_ids_still_pass(tmp_path, monkeypatch):
@@ -116,4 +116,4 @@ def test_profile_file_with_unknown_parent_fails(tmp_path, monkeypatch):
     result = CliRunner().invoke(validate, [str(tmp_path / "profiles" / "dev.yaml")])
 
     assert result.exit_code == 1
-    assert "nope" in result.output
+    assert "extends" in result.output

@@ -46,7 +46,7 @@ A name the test has no argument for fails collection with an error listing the t
 
 ## `testerkit_limits`
 
-Pin a `Limit` per measurement name. `verify(name, value)` resolves the limit for `name` from this marker, the sequence step's `limits:`, the profile, or the active part spec, and judges the value: outside the limit it raises `LimitFailure` (a subclass of `AssertionError`) and the row is FAILED; with no limit anywhere it raises `MissingLimitError` (unless the active profile sets `verify_requires_limit: false`, in which case `verify` records the value with outcome DONE and does not judge). `measure(name, value)` only records the value with outcome DONE — it never judges, never raises on a missing limit, and a limit passed to it is recorded on the row but not evaluated.
+Pin a `Limit` per measurement name. `verify(name, value)` resolves the limit for `name` from this marker, the sequence step's `limits:`, the profile, or the active part spec, and judges the value: outside the limit it raises `LimitFailure` (a subclass of `AssertionError`) and the row is FAILED; with no limit anywhere it raises `MissingLimitError`. `measure(name, value)` only records the value with outcome DONE — it never judges, never raises on a missing limit, and a limit passed to it is recorded on the row but not evaluated.
 
 **Signature:** `@pytest.mark.testerkit_limits(**by_name)` — one keyword per measurement name; each value is a dict matching `MeasurementLimitConfig`.
 
@@ -350,9 +350,9 @@ A profile's `tests:` entries apply to bare pytest runs, not to sequence steps. O
 
 CLI flags (`-k`, `-m`, `--mock-instruments`, etc.) compose with these rules rather than overriding them wholesale. In a sequence run, `-k`, `-m` and test paths narrow the sequence to the steps they match. See [Test configuration](../configuration.md#sequence-yaml) for the sequence file and [profiles](../../how-to/execution/profiles.md) for the profile.
 
-## `runner.markers` vs inline decorators
+## Config marks vs inline decorators
 
-A [profile](../../how-to/execution/profiles.md) can attach ecosystem marks (`flaky`, `skip`, `timeout`, ...) under `runner.markers:`. For a sequence step, see [Escape hatches](../configuration.md#escape-hatches). Those marks are placed ahead of the inline decorators on the test, so for a single-valued mark the config value is the closest mark and wins:
+A [profile](../../how-to/execution/profiles.md) can attach ecosystem marks (`flaky`, `skip`, `timeout`, ...) under a step's `marks:`, in a sequence or in a profile's `steps:`. For a sequence step, see [Escape hatches](../configuration.md#escape-hatches). Those marks are placed ahead of the inline decorators on the test, so for a single-valued mark the config value is the closest mark and wins:
 
 ```python
 @pytest.mark.timeout(5)
@@ -361,11 +361,10 @@ def test_slow(dmm): ...
 
 ```yaml
 # profile
-tests:
+steps:
   test_slow:
-    runner:
-      markers:
-        - timeout: 60
+    marks:
+      - timeout: 60
 ```
 
 `item.get_closest_marker("timeout").args` is `(60,)`. A `usefixtures` entry in config marks is a load error, because pytest fixes a test's fixtures before config marks apply: put `@pytest.mark.usefixtures(...)` on the test, or use an autouse fixture in conftest.py.

@@ -5,10 +5,11 @@ Schema for ``testerkit.yaml`` project config files — flat, all fields at root.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from testerkit.config_errors import ConfigError
 from testerkit.models.data_options import ChannelOptions, FileOptions, SessionOptions, StreamTuning
 from testerkit.models.names_and_units import (
     ConditionName,
@@ -16,35 +17,102 @@ from testerkit.models.names_and_units import (
     get_names_and_units,
     merge_names_and_units,
 )
-from testerkit.models.test_config import PromptConfig, TestEntry, check_stations_key
+from testerkit.models.sequence import SequenceLimit, check_marks
+from testerkit.models.test_config import (
+    MockEntry,
+    PromptConfig,
+    RetryConfig,
+    SequenceSweepEntry,
+    check_stations_key,
+)
+
+_PROFILE_RETIRED_KEYS: dict[str, str] = {
+    "facets": "set `test_phase:`; a profile is picked by name (--test-profile or default_profile)",
+    "extends": "put the shared part in the sequence, and name that sequence with `sequence:`",
+    "phase": "use `test_phase:`",
+    "tests": "use `steps:` (one entry per step path of the profile's sequence)",
+    "sequences": "use `sequence:` (a profile names one sequence)",
+    "station_type": "use `stations:` (a list of station definition names)",
+    "verify_requires_limit": "use `phases.<phase>.require` in testerkit.yaml",
+    "runner": "put pytest options in pytest.ini or pyproject.toml, and marks in a step's `marks:`",
+    "markexpr": "pass -m on the command line; a profile does not select tests",
+    "keyword": "pass -k on the command line; a profile does not select tests",
+    "addopts": (
+        "project-wide options go in pytest.ini or pyproject.toml [tool.pytest.ini_options] "
+        "addopts; per-run options (-m, -k, -n, -x, --junitxml) go on the command line"
+    ),
+    "timeout": "use a step's `marks:` (for example `marks: [{timeout: 600}]`)",
+}
 
 
-class ProfileConfig(TestEntry):
-    """A named config set applied to a pytest session.
+def _check_step_fields(data: Any, step: str) -> None:
+    """A ``steps:`` entry never names, retargets or adds a step."""
+    if not isinstance(data, dict):
+        return
+    for key in ("name", "test", "sequence"):
+        if key in data:
+            raise ConfigError(
+                field=f"steps.{step}.{key}",
+                problem=f"a profile cannot change a step's `{key}:`",
+                fix="a profile overrides a step's settings; it cannot add, rename or retarget one",
+            )
 
-    Same flat shape as a :class:`TestEntry` (file-level TesterKit-marker
-    fields apply to every test in the session, recursive ``tests:``
-    carries per-class / per-test overrides), plus profile-only
-    ``description`` / ``facets`` / ``extends``.
 
-    ``runner:`` is a flat per-runner config block — opaque to TesterKit
-    core (validated by the active runner's plugin against its own
-    Pydantic schema). For pytest, fields like ``markexpr``, ``keyword``,
-    ``markers`` live here; ``addopts`` is a load error (Y130 — pytest
-    options belong in ``pytest.ini`` or on the command line). One runner per session means
-    one schema validates the whole block; profiles authored for a
-    different runner fail fast on unknown fields.
+class ProfileStep(BaseModel):
+    """One ``steps:`` entry of a profile: overrides for the step at one path.
 
-    ``extends`` names another profile whose configuration is inherited
-    and overridden last-wins by this one. Chains are walked parent-first,
-    so a family / platform base can declare the shared 90% and each leaf
-    profile holds only deltas. Parent profiles with no ``facets`` are
-    reachable only as extends targets.
+    Every field is optional and applies only when written. Which fields the step
+    accepts depends on the step's kind (test, call or prompt); the check against the
+    profile's sequence names the step and the field.
     """
 
+    model_config = ConfigDict(extra="forbid")
+
+    limits: dict[str, SequenceLimit | None] = Field(default_factory=dict)
+    params: dict[str, Any] = Field(default_factory=dict)
+    sweeps: list[SequenceSweepEntry] = Field(default_factory=list)
+    mocks: list[MockEntry] = Field(default_factory=list)
+    retry: RetryConfig | None = None
+    prompts: dict[str, PromptConfig | None] = Field(default_factory=dict)
+    characteristics: list[str] = Field(default_factory=list)
+    connections: list[str] | dict[str, Any] | None = None
+    requires: list[str] = Field(default_factory=list)
+    roles: dict[str, str] = Field(default_factory=dict)
     description: str | None = None
-    facets: dict[str, str] = Field(default_factory=dict)
-    extends: str | None = None
+    auto_answers: dict[str, Any] = Field(default_factory=dict)
+    marks: list[dict[str, Any]] = Field(default_factory=list)
+    on_fail: Literal["continue", "stop", "propagate"] | None = None
+    # ``skip: true``: the step is SKIPPED with the profile named as the reason.
+    skip: bool | None = None
+    # A prompt step's dialog, replaced whole; and its CI stand-in answer.
+    prompt: PromptConfig | None = None
+    auto_answer: Any = None
+
+    @field_validator("marks", mode="before")
+    @classmethod
+    def _check_marks(cls, marks: Any) -> Any:
+        return check_marks(marks)
+
+
+class ProfileConfig(BaseModel):
+    """A profile: one flat file that picks a run's phase, fixture and sequence and overrides
+    the sequence's steps by path.
+
+    ``sequence`` names the sequence a run of the profile runs; ``params`` set that
+    sequence's interface defaults and ``roles`` map its role names to the station's
+    (both need ``sequence``). ``steps`` is keyed by step path: ``name``, or
+    ``call/child`` inside a call. A profile without ``sequence`` may still carry ``steps``
+    for the plain run's tests (a test name, ``Class/method`` or a pytest node id).
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    description: str | None = None
+    test_phase: str | None = None
+    sequence: str | None = None
+    params: dict[str, Any] = Field(default_factory=dict)
+    roles: dict[str, str] = Field(default_factory=dict)
+    steps: dict[str, ProfileStep] = Field(default_factory=dict)
     # Station definitions this profile runs on. A check, not a selector: the
     # chosen station (or a definition it builds on with ``base:``) must be
     # listed. Omitted = any station; an empty list is a load error.
@@ -53,23 +121,37 @@ class ProfileConfig(TestEntry):
     # field → ``ProjectConfig.default_fixture``. CLI wins; explicit
     # beats declarative.
     fixture: str | None = None
-    # When unset / True (default), ``verify(name, value)`` raises
-    # ``MissingLimitError`` if no limit resolves from any source
-    # (inline / marker / sequence / profile / part spec). Set to
-    # ``False`` on a characterization-style profile to record values
-    # without judging — verify() with no resolved limit falls back to
-    # ``logger.measure`` semantics (Outcome.DONE). Affects ``verify``
-    # only; ``logger.measure`` is already record-only and unaffected.
-    # Stored as ``bool | None`` so the profile-chain merger can tell
-    # unset from explicitly-True; only ``False`` opts into the lenient
-    # path.
-    verify_requires_limit: bool | None = None
+    mock_instruments: bool | None = None
+    auto_confirm: bool | None = None
+    # The run's default for a step with no ``on_fail`` of its own.
+    on_fail: Literal["continue", "stop"] | None = None
 
     @model_validator(mode="before")
     @classmethod
-    def _check_stations_key(cls, data: Any) -> Any:
+    def _check_raw(cls, data: Any) -> Any:
+        if not isinstance(data, dict):
+            return data
+        for old, new in _PROFILE_RETIRED_KEYS.items():
+            if old in data:
+                raise ConfigError(field=old, problem=f"`{old}` is no longer a profile key", fix=new)
         check_stations_key(data, old_key="station_type")
+        steps = data.get("steps")
+        if isinstance(steps, dict):
+            for key, entry in steps.items():
+                _check_step_fields(entry, str(key))
         return data
+
+    @model_validator(mode="after")
+    def _check_needs_sequence(self) -> ProfileConfig:
+        if self.sequence is None:
+            for key in ("params", "roles"):
+                if getattr(self, key):
+                    raise ConfigError(
+                        field=key,
+                        problem=f"`{key}:` is for a sequence, and this profile names none",
+                        fix="add `sequence: <id>`, or remove the key",
+                    )
+        return self
 
 
 class ProfileEntry(BaseModel):
@@ -137,8 +219,8 @@ class ProjectConfig(BaseModel):
     default_sequence: str | None = None
     default_profile: str | None = None
     mock_instruments: bool = False
+    # Filled from ``profiles/<name>.yaml`` only; a ``profiles:`` key here is a load error.
     profiles: dict[str, ProfileConfig] = Field(default_factory=dict)
-    runner: dict[str, Any] = Field(default_factory=dict)
     required_inputs: dict[str, PromptConfig] = Field(default_factory=dict)
     multi_site: MultiSiteConfig = Field(default_factory=MultiSiteConfig)
     # Condition names the project uses (opt-in, for typo warnings and shared analytics names)
@@ -146,15 +228,35 @@ class ProjectConfig(BaseModel):
     dimensions: dict[str, ConditionName] = Field(default_factory=dict)
     units: dict[str, Unit] = Field(default_factory=dict)
 
+    @model_validator(mode="before")
+    @classmethod
+    def _check_retired_keys(cls, data: Any) -> Any:
+        if isinstance(data, dict):
+            profiles = data.get("profiles")
+            # Built in code from loaded ProfileConfig objects is fine; written in YAML is not.
+            if "profiles" in data and not (
+                isinstance(profiles, dict)
+                and all(isinstance(p, ProfileConfig) for p in profiles.values())
+            ):
+                raise ConfigError(
+                    field="profiles",
+                    problem="profiles are not declared in testerkit.yaml",
+                    fix="write each one as profiles/<name>.yaml",
+                )
+            if "runner" in data:
+                raise ConfigError(
+                    field="runner",
+                    problem="`runner:` is no longer a key",
+                    fix="put pytest options in pytest.ini or pyproject.toml",
+                )
+        return data
+
     @model_validator(mode="after")
     def _check_names_and_units(self) -> ProjectConfig:
         merge_names_and_units(get_names_and_units(), self.units)
         return self
 
 
-# Resolve forward references — ProfileConfig inherits from TestEntry,
-# so it reads MeasurementLimitConfig / MockEntry / etc. from the
-# sibling module. Once that module is fully loaded, finalize the
-# schema here.
+ProfileStep.model_rebuild()
 ProfileConfig.model_rebuild()
 ProjectConfig.model_rebuild()

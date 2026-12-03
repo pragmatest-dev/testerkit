@@ -20,8 +20,7 @@ from testerkit.ui.shared.services import discover_profiles
 
 @ui.page("/profiles")
 def profiles_page(status: str = ""):
-    """Profiles list — every profile declared in ``testerkit.yaml`` or under
-    ``profiles/*.yaml``. Click a row for the detail view.
+    """Profiles list — every profile file under ``profiles/``. Click a row for the detail view.
 
     Profiles are config-only today — the runs parquet doesn't carry the
     profile that was active for a given run, so the merged-with-badge
@@ -56,17 +55,24 @@ def profiles_page(status: str = ""):
                 ui.icon("layers").classes("text-4xl text-slate-300")
                 ui.label("No profiles configured.").classes("text-slate-500 mt-2")
                 ui.label(
-                    "Add profile YAML files under profiles/ or declare them inline "
-                    "in testerkit.yaml. See the profiles reference for the schema."
+                    "Add a profile file under profiles/<name>.yaml. "
+                    "See the profiles reference for the schema."
                 ).classes("text-sm text-slate-400")
             return
 
         columns = [
             {"name": "name", "label": "Name", "field": "name", "align": "left", "sortable": True},
             {
-                "name": "extends",
-                "label": "Extends",
-                "field": "extends",
+                "name": "test_phase",
+                "label": "Phase",
+                "field": "test_phase",
+                "align": "left",
+                "sortable": True,
+            },
+            {
+                "name": "sequence",
+                "label": "Sequence",
+                "field": "sequence",
                 "align": "left",
                 "sortable": True,
             },
@@ -78,11 +84,10 @@ def profiles_page(status: str = ""):
                 "sortable": True,
             },
             {"name": "fixture", "label": "Fixture", "field": "fixture", "align": "left"},
-            {"name": "facets", "label": "Facets", "field": "facets", "align": "left"},
             {
-                "name": "tests_count",
-                "label": "Tests",
-                "field": "tests_count",
+                "name": "steps_count",
+                "label": "Steps",
+                "field": "steps_count",
                 "align": "right",
                 "sortable": True,
             },
@@ -97,11 +102,11 @@ def profiles_page(status: str = ""):
             {
                 "status": "ok",
                 "name": r.name,
-                "extends": r.extends or "—",
+                "test_phase": r.test_phase or "—",
+                "sequence": r.sequence or "—",
                 "stations": r.stations or "—",
                 "fixture": r.fixture or "—",
-                "facets": r.facets or "—",
-                "tests_count": r.tests_count,
+                "steps_count": r.steps_count,
             }
             for r in rows_data
         ]

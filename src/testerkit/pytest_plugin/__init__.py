@@ -14,7 +14,6 @@ import pytest
 from testerkit.config_errors import ConfigError
 from testerkit.data.models import TestVector
 from testerkit.execution._state import (
-    get_active_facets,
     get_active_limits,
     get_active_profile_name,
     get_channel_store,
@@ -42,7 +41,6 @@ from testerkit.execution.connections import ConnectionIterator
 from testerkit.execution.harness import Context, _ScopedContext
 from testerkit.execution.instrument_events import emit_instrument_events
 from testerkit.execution.metadata import build_run_metadata
-from testerkit.execution.profiles import resolve_test_phase
 from testerkit.execution.run_scope import RunScope
 from testerkit.execution.verify import (
     LimitsFn,
@@ -60,7 +58,7 @@ from testerkit.models.part import PartDefinition
 from testerkit.models.station import StationDefinition
 from testerkit.models.test_config import FixtureDefinition, PromptConfig
 from testerkit.parts.context import PartContext
-from testerkit.prompts import NO_STAND_IN, auto_confirm_active, record_answer
+from testerkit.prompts import NO_STAND_IN, record_answer
 from testerkit.prompts import ask as ask_prompt
 from testerkit.prompts.core import resolve_stand_in
 
@@ -78,6 +76,7 @@ from testerkit.pytest_plugin.autouse import (
 )
 from testerkit.pytest_plugin.helpers import (
     STEP_PARAMS,
+    current_test_phase,
     item_vector_params,
     markers_by_precedence,
     select_part,
@@ -173,17 +172,10 @@ def _require_fixture_and_instruments(
 
 def _build_run_metadata(request: pytest.FixtureRequest) -> dict[str, Any]:
     """Pytest adapter — read session fixtures + CLI options, delegate to runner-neutral builder."""
-    requested_phase = request.config.getoption("--test-phase") or os.environ.get(
-        "TESTERKIT_TEST_PHASE"
-    )
     station_config = _safe_get_session_fixture(request, "station_config")
     fixture_config = _safe_get_session_fixture(request, "fixture_config")
     part = _safe_get_session_fixture(request, "part")
-    test_phase = resolve_test_phase(
-        requested_phase,
-        mocks_active=_mocks_active(request.config),
-        auto_confirm=auto_confirm_active(),
-    )
+    test_phase = current_test_phase(request.config)
     if part is not None and station_config is not None:
         enforce_band_gaps(band_gap_problems(part, station_config), test_phase)
 
@@ -201,8 +193,7 @@ def _build_run_metadata(request: pytest.FixtureRequest) -> dict[str, Any]:
         data_dir=request.config.getoption("--data-dir"),
         test_phase=test_phase,
         sequence_id=_resolve_sequence_id(request.config),
-        profile_name=request.config.getoption("--test-profile", default=None),
-        profile_facets=dict(get_active_facets()),
+        profile_name=get_active_profile_name(),
         session_inputs=dict(get_session_inputs()),
         instrument_records=_safe_get_session_fixture(request, "instrument_records"),
     )

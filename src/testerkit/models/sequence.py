@@ -101,7 +101,7 @@ def _check_limit_refs(limits: Any, path: str = "limits") -> None:
                 )
 
 
-def _check_marks(marks: Any) -> Any:
+def check_marks(marks: Any) -> Any:
     """``marks`` is a list of single-key plugin marks; TesterKit marks and ``parametrize`` error."""
     if marks is None:
         return marks
@@ -208,7 +208,7 @@ class _StepFields(BaseModel):
     @field_validator("marks", mode="before")
     @classmethod
     def _check_marks(cls, marks: Any) -> Any:
-        return _check_marks(marks)
+        return check_marks(marks)
 
     @model_validator(mode="after")
     def _check_judged_once(self) -> Self:
@@ -407,7 +407,7 @@ class SequenceConfig(BaseModel):
     @field_validator("marks", mode="before")
     @classmethod
     def _check_marks(cls, marks: Any) -> Any:
-        return _check_marks(marks)
+        return check_marks(marks)
 
     @model_validator(mode="after")
     def _check_judged_once(self) -> Self:

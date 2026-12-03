@@ -1,0 +1,22 @@
+description: 3.3 V rail checks
+limits:
+  v_rail: {characteristic: rail_3v3, tolerance_pct: 2}
+steps:
+  - name: within_spec
+    description: Rail inside tolerance at nominal input
+    test: tests/test_rail.py::test_rail_within_spec
+    characteristics: [rail_3v3]
+  - name: holds_across_input
+    description: Rail inside tolerance across the input range
+    test: tests/test_rail.py::test_rail_holds_across_input
+    characteristics: [rail_3v3]
+    sweeps:
+      - {vin: [3.3, 5.0, 5.5]}
+  - name: idle_current
+    test: tests/test_rail.py::TestIdle::test_idle_current
+    characteristics: [rail_3v3, idle_current]
+    limits:
+      i_idle: {characteristic: idle_current, tolerance_pct: 20}
+  - name: no_load_voltage
+    test: tests/test_rail.py::TestIdle::test_no_load_voltage
+    characteristics: [rail_3v3, idle_current]

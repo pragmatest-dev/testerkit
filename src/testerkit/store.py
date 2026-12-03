@@ -34,7 +34,6 @@ import os
 import re
 import warnings
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
-from dataclasses import dataclass
 from io import StringIO
 from pathlib import Path
 from typing import Any, Protocol, TypeVar
@@ -47,14 +46,7 @@ from ruamel.yaml.comments import CommentedMap, CommentedSeq
 from ruamel.yaml.scalarstring import DoubleQuotedScalarString
 
 from testerkit.config_errors import (
-    PROFILE_ADDOPTS_FIX,
-    PROFILE_ADDOPTS_PROBLEM,
-    PROFILE_CYCLE_FIX,
-    PROFILE_UNKNOWN_PARENT_FIX,
     ConfigError,
-    check_no_config_usefixtures,
-    profile_cycle_problem,
-    profile_unknown_parent_problem,
 )
 from testerkit.models.catalog import InstrumentDefinition
 from testerkit.models.config_problem import (
@@ -559,153 +551,42 @@ def _list_all(
 # =============================================================================
 
 
-@dataclass
-class _MergedProfiles:
-    """The profiles of one project: inline and per file, with the files that did not merge."""
-
-    profiles: dict[str, ProfileConfig]
-    files: dict[str, Path]
-    errors: list[ConfigError]
+def _profile_files(project_root: Path) -> list[Path]:
+    """The ``profiles/<name>.yaml`` files of a project (subfolders included)."""
+    return list(kind_yaml_files(project_root / "profiles"))
 
 
-def _merge_profiles(project_file: Path, inline: Mapping[str, ProfileConfig]) -> _MergedProfiles:
-    """Merge the *inline* profiles of ``testerkit.yaml`` with ``profiles/<name>.yaml`` beside it.
-
-    A profile file that does not load, or whose name an inline profile already
-    has, is an error and is left out of the merge.
-    """
-    merged = _MergedProfiles(dict(inline), dict.fromkeys(inline, project_file), [])
-    profiles_dir = project_file.parent / "profiles"
-    if not profiles_dir.is_dir():
-        return merged
-    for yaml_path in sorted(profiles_dir.glob("*.yaml")):
-        name = yaml_path.stem
-        if name in inline:
-            merged.errors.append(
-                ConfigError(
-                    file=yaml_path,
-                    field="profiles",
-                    problem=f"profile {name!r} is also declared in {project_file}",
-                    fix=_DUPLICATE_FIX,
-                )
-            )
-            continue
-        try:
-            merged.profiles[name] = _validate_yaml_file(ProfileConfig, yaml_path)
-        except _YAML_LOAD_ERRORS as exc:
-            merged.errors.append(
-                exc
-                if isinstance(exc, ConfigError)
-                else ConfigError(problem=str(exc), file=yaml_path)
-            )
-            continue
-        merged.files[name] = yaml_path
-    return merged
+def save_profile(name: str, profile: ProfileConfig, *, project_root: Path | None = None) -> Path:
+    """Save a profile to ``profiles/<name>.yaml``; only the fields that differ from defaults."""
+    root = _resolve_root(project_root)
+    folder = root / "profiles"
+    folder.mkdir(exist_ok=True)
+    target = folder / f"{name}.yaml"
+    _write_model(target, profile.model_dump(exclude_defaults=True))
+    return target
 
 
 def load_project(path: Path) -> ProjectConfig:
     """Load and validate a testerkit.yaml project config file.
 
-    Also discovers one-file-per-profile YAMLs under ``<project_root>/profiles/``
-    and merges them into ``project.profiles`` keyed by filename stem. Every
-    profile is checked, selected or not: a name conflict between an inline
-    ``testerkit.yaml: profiles:`` entry and a ``profiles/*.yaml`` file, an
-    ``addopts:`` key, an ``extends:`` cycle, or an unknown parent each raise
-    :class:`ConfigError`.
+    Fills ``project.profiles`` from the ``profiles/`` folder beside it, keyed by file
+    stem. Every profile is loaded, selected or not; two files with one stem, or a file
+    that does not load, raise :class:`ConfigError`.
     """
     project = _validate_yaml_file(ProjectConfig, path)
-    merged = _merge_profiles(path, project.profiles)
-    if merged.errors:
-        raise merged.errors[0]
-    project.profiles.update(merged.profiles)
-    _check_profiles(project.profiles, merged.files)
+    seen: dict[str, Path] = {}
+    for yaml_path in _profile_files(path.parent):
+        name = yaml_path.stem
+        if name in seen:
+            raise _duplicate_error("profile", name, seen[name], yaml_path)
+        seen[name] = yaml_path
+        project.profiles[name] = load_profile(yaml_path)
     return project
 
 
 def load_profile(path: Path) -> ProfileConfig:
-    """Load and validate one ``profiles/<name>.yaml`` file, with the project's profile checks.
-
-    The profile joins the profiles of the ``testerkit.yaml`` next to its
-    ``profiles/`` folder. Only this file's problems are raised: a name
-    conflict, a schema or syntax error, ``addopts:``, config ``usefixtures``,
-    or an ``extends:`` cycle or unknown parent on its own chain.
-    """
-    project_file = path.parent.parent / "testerkit.yaml"
-    inline = (
-        _validate_yaml_file(ProjectConfig, project_file).profiles if project_file.exists() else {}
-    )
-    merged = _merge_profiles(project_file, inline)
-    resolved = path.resolve()
-    for error in merged.errors:
-        if error.file is not None and error.file.resolve() == resolved:
-            raise error
-    profile = merged.profiles.get(path.stem) or _validate_yaml_file(ProfileConfig, path)
-    profiles = {**merged.profiles, path.stem: profile}
-    files = {**merged.files, path.stem: path}
-    error = _own_profile_error(path.stem, profile, path) or _profile_chain_error(
-        path.stem, profiles, files
-    )
-    if error is not None:
-        raise error
-    return profile
-
-
-def _own_profile_error(name: str, profile: ProfileConfig, file: Path | None) -> ConfigError | None:
-    """The ``addopts:`` or config ``usefixtures`` error of one profile, if it has one."""
-    try:
-        if "addopts" in profile.runner:
-            raise ConfigError(
-                file=file,
-                field="runner.addopts",
-                problem=PROFILE_ADDOPTS_PROBLEM,
-                fix=PROFILE_ADDOPTS_FIX,
-            )
-        check_no_config_usefixtures(profile, file)
-    except ConfigError as exc:
-        return exc
-    return None
-
-
-def _profile_chain_error(
-    name: str, profiles: Mapping[str, ProfileConfig], files: Mapping[str, Path]
-) -> ConfigError | None:
-    """The cycle or unknown-parent error on the ``extends`` chain starting at *name*."""
-    visited: list[str] = []
-    current: str | None = name
-    while current is not None:
-        if current in visited:
-            return ConfigError(
-                file=files.get(visited[-1]),
-                field="extends",
-                problem=profile_cycle_problem(visited + [current]),
-                fix=PROFILE_CYCLE_FIX,
-            )
-        visited.append(current)
-        parent = profiles[current].extends
-        if parent is not None and parent not in profiles:
-            return ConfigError(
-                file=files.get(current),
-                field="extends",
-                problem=profile_unknown_parent_problem(current, parent),
-                fix=PROFILE_UNKNOWN_PARENT_FIX,
-            )
-        current = parent
-    return None
-
-
-def _check_profiles(
-    profiles: Mapping[str, ProfileConfig], files: Mapping[str, Path] | None = None
-) -> None:
-    """Raise :class:`ConfigError` for a profile with ``addopts:``, a cycle or an unknown parent."""
-    files = files or {}
-    for name, profile in profiles.items():
-        error = _own_profile_error(name, profile, files.get(name))
-        if error is not None:
-            raise error
-    for name in profiles:
-        error = _profile_chain_error(name, profiles, files)
-        if error is not None:
-            raise error
+    """Load and validate one ``profiles/<name>.yaml`` file."""
+    return _validate_yaml_file(ProfileConfig, path)
 
 
 def load_project_config(project_root: Path | None = None) -> ProjectConfig:
@@ -2151,42 +2032,13 @@ def scan_catalog_entries(
 
 
 def scan_profiles(*, project_root: Path | None = None) -> DefinitionScan[ProfileEntry]:
-    """Every profile: inline in ``testerkit.yaml`` and one file each under ``profiles/``."""
+    """Every file under ``profiles/``: the profiles that loaded and the files that did not."""
     root = _resolve_root(project_root)
-    project_file = root / "testerkit.yaml"
-    inline: dict[str, ProfileConfig] = {}
-    problems: list[ConfigProblem] = []
-    if project_file.exists():
-        try:
-            inline = _validate_yaml_file(ProjectConfig, project_file).profiles
-        except _YAML_LOAD_ERRORS as exc:
-            problems.append(ConfigProblem.from_error(exc, project_file))
-    merged = _merge_profiles(project_file, inline)
-    problems.extend(
-        ConfigProblem.from_error(error, error.file or project_file) for error in merged.errors
+    return _scan_files(
+        _profile_files(root),
+        lambda path: ProfileEntry(id=path.stem, config=load_profile(path)),
+        "profile",
     )
-    items = [ProfileEntry(id=name, config=cfg) for name, cfg in merged.profiles.items()]
-    files = merged.files
-    profiles = {entry.id: entry.config for entry in items}
-    failed: set[str] = set()
-    for entry in items:
-        error = _own_profile_error(entry.id, entry.config, files[entry.id]) or _profile_chain_error(
-            entry.id, profiles, files
-        )
-        if error is not None:
-            failed.add(entry.id)
-            problems.append(
-                ConfigProblem(
-                    id=entry.id,
-                    file=str(error.file or files[entry.id]),
-                    line=error.line,
-                    field=error.field,
-                    problem=error.problem,
-                    fix=error.fix,
-                )
-            )
-    items = [entry for entry in items if entry.id not in failed]
-    return DefinitionScan(items=items, problems=problems)
 
 
 # =============================================================================

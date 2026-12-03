@@ -315,23 +315,11 @@ def _perform_verify(
             unit=None,
         )
         if effective_limit is None:
-            # Characterization / record-only profile opt-in:
-            # when the active profile sets ``verify_requires_limit: false``,
-            # fall through to ``logger.measure`` semantics — record the
-            # value with Outcome.DONE, no judgment. Default behavior
-            # (no profile, or profile leaves verify_requires_limit unset,
-            # or sets it to True) raises.
-            from testerkit.execution._state import get_active_profile
-
-            profile = get_active_profile()
-            if profile is not None and profile.verify_requires_limit is False:
-                return run_scope.measure(name, value, limit=None, unit=unit)
             raise MissingLimitError(
                 f"verify({name!r}, ...) has no limit to judge against. "
                 "Pass limit=Limit(...), configure a limit via "
                 "@pytest.mark.testerkit_limits / sequence / profile / part spec, "
-                "use logger.measure() to record without judging, or "
-                "set ``verify_requires_limit: false`` on the active profile."
+                "or use logger.measure() to record without judging."
             )
         outcome = _compute_outcome(
             float(value) if value is not None else None,

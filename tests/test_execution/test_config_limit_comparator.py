@@ -73,6 +73,8 @@ def test_profile_limit_keeps_comparator(
     pytester.makepyfile(test_seq=f"def test_m(verify):\n    verify('m', {value})\n")
     (pytester.path / "testerkit.yaml").write_text("name: demo\n")
     (pytester.path / "profiles").mkdir()
-    (pytester.path / "profiles" / "p.yaml").write_text(f"limits:\n  m: {limit}\n")
+    (pytester.path / "profiles" / "p.yaml").write_text(
+        f"steps:\n  test_m:\n    limits:\n      m: {limit}\n"
+    )
     result = pytester.runpytest("--test-profile=p")
     result.assert_outcomes(**_outcomes(passed))

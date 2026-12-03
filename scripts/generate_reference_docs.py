@@ -922,10 +922,9 @@ def _generate_pytest_native(*, check: bool) -> bool:
     parts.append("")
     parts.append(
         "Plus dynamic flags generated from `testerkit.yaml`:"
-        " every `profiles[*].facets:` key becomes `--<facet-key>` and"
         " every `required_inputs:` key becomes `--<required-input-key>`."
-        " See [how-to/profiles.md](../../how-to/execution/profiles.md) for the resolution"
-        " chain (CLI flag → env var → profile binding → `default_*`)."
+        " See [how-to/profiles.md](../../how-to/execution/profiles.md) for what a"
+        " profile sets (`--test-profile` picks one by name)."
     )
 
     body = "\n".join(parts).rstrip() + "\n"

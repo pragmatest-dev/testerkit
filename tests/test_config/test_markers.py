@@ -33,8 +33,7 @@ class TestTestEntryShape:
         assert entry.connections is None
         assert entry.retry is None
         assert entry.prompts == {}
-        assert entry.runner == {}
-        assert entry.tests == {}
+        assert entry.marks == []
 
     def test_limits_coerced_to_measurement_limit_config(self) -> None:
         entry = TestEntry.model_validate({"limits": {"v_rail": {"tolerance_pct": 5.0}}})
@@ -84,9 +83,9 @@ class TestTestEntryShape:
         assert isinstance(entry.prompts["setup"], PromptConfig)
         assert entry.prompts["setup"].message == "Insert UUT"
 
-    def test_runner_is_opaque_dict(self) -> None:
-        entry = TestEntry.model_validate({"runner": {"markers": [{"flaky": {"reruns": 2}}]}})
-        assert entry.runner == {"markers": [{"flaky": {"reruns": 2}}]}
+    def test_marks_are_single_key_plugin_marks(self) -> None:
+        entry = TestEntry.model_validate({"marks": [{"flaky": {"reruns": 2}}]})
+        assert entry.marks == [{"flaky": {"reruns": 2}}]
 
     def test_unknown_top_level_key_rejected(self) -> None:
         # ``testerkit_X`` is the typo for ``X`` — caught by ``extra="forbid"``.
@@ -161,37 +160,11 @@ class TestEntryTree:
     def test_empty_is_valid(self) -> None:
         root = TestEntry()
         assert root.limits == {}
-        assert root.runner == {}
-        assert root.tests == {}
+        assert root.marks == []
 
-    def test_recursive_tree_with_class_branch_and_module_test(self) -> None:
-        root = TestEntry.model_validate(
-            {
-                "limits": {"v_rail": {"tolerance_pct": 5.0}},
-                "tests": {
-                    "TestRails": {
-                        "sweeps": [{"vin": [4.5, 5.0, 5.5]}],
-                        "tests": {
-                            "test_rail": {
-                                "limits": {"v_rail": {"tolerance_pct": 1.0}},
-                            },
-                        },
-                    },
-                    "test_standalone": {
-                        "runner": {"markers": [{"flaky": {"reruns": 2}}]},
-                    },
-                },
-            }
-        )
-        assert root.limits["v_rail"].tolerance_pct == 5.0
-        rails = root.tests["TestRails"]
-        assert isinstance(rails, TestEntry)
-        assert rails.sweeps[0].root == {"vin": [4.5, 5.0, 5.5]}
-        nested = rails.tests["test_rail"]
-        assert nested.limits["v_rail"].tolerance_pct == 1.0
-        standalone = root.tests["test_standalone"]
-        assert standalone.runner == {"markers": [{"flaky": {"reruns": 2}}]}
-        assert standalone.tests == {}
+    def test_no_nested_tests(self) -> None:
+        with pytest.raises(ValueError, match="extra"):
+            TestEntry.model_validate({"tests": {"test_rail": {}}})
 
     def test_rejects_unknown_top_level_key(self) -> None:
         with pytest.raises(ValueError, match="extra"):

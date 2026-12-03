@@ -117,7 +117,7 @@ class CodeLayers:
 class EffectiveStep(BaseModel):
     """One step's merged configuration.
 
-    ``entry`` carries the marker fields (``marks`` as ``runner.markers``). A name the
+    ``entry`` carries the marker fields and ``marks``. A name the
     code declared but a layer removed with ``null`` is listed in ``removed_limits`` /
     ``removed_prompts`` so the runner can take it off the test's own markers.
     """
@@ -236,7 +236,7 @@ def effective_step(
                 for name in _ENTRY_FIELDS
                 if name != "sweeps" and merged.get(name) is not None
             },
-            "runner": {"markers": merged["marks"]} if merged.get("marks") else {},
+            "marks": merged.get("marks") or [],
         }
     )
     entry = entry.model_copy(update={"sweeps": sweeps})

@@ -60,11 +60,13 @@ _TEST_FILE = textwrap.dedent(
 
 _CONFIG_ENTRY = textwrap.dedent(
     """\
-    retry: {max_retries: 3}
-    connections: [cfg_conn]
-    characteristics: [cfg_char]
-    prompts: {p_cfg: {message: cfg}}
-    mocks: [{target: cfg.attr}]
+    steps:
+      test_x:
+        retry: {max_retries: 3}
+        connections: [cfg_conn]
+        characteristics: [cfg_char]
+        prompts: {p_cfg: {message: cfg}}
+        mocks: [{target: cfg.attr}]
     """
 )
 
@@ -126,7 +128,7 @@ def test_limits_keep_last_wins(pytester: pytest.Pytester) -> None:
             """
         )
     )
-    _profile(pytester, "tests:\n  test_x:\n    limits:\n      m: {low: 0, high: 5}\n")
+    _profile(pytester, "steps:\n  test_x:\n    limits:\n      m: {low: 0, high: 5}\n")
     pytester.runpytest_subprocess("--test-profile=p").assert_outcomes(failed=1)
 
 
@@ -135,7 +137,7 @@ def test_profile_config_usefixtures_is_a_load_error(pytester: pytest.Pytester) -
     pytester.makepyfile(test_seq=_TEST_FILE)
     _profile(
         pytester,
-        "tests:\n  test_x:\n    runner:\n      markers:\n        - usefixtures: [dmm]\n",
+        "steps:\n  test_x:\n    marks:\n      - usefixtures: [dmm]\n",
     )
     result = pytester.runpytest_subprocess("--collect-only", "--test-profile=p")
     assert result.ret != 0
@@ -145,7 +147,7 @@ def test_profile_config_usefixtures_is_a_load_error(pytester: pytest.Pytester) -
 def test_profile_other_config_marks_still_load(pytester: pytest.Pytester) -> None:
     pytester.makeini(_INI)
     pytester.makepyfile(test_seq=_TEST_FILE)
-    _profile(pytester, "tests:\n  test_x:\n    runner:\n      markers:\n        - skip: no bench\n")
+    _profile(pytester, "steps:\n  test_x:\n    marks:\n      - skip: no bench\n")
     result = pytester.runpytest_subprocess(
         "--collect-only", "-p", "no:cacheprovider", "--test-profile=p"
     )
@@ -157,7 +159,7 @@ def test_profile_limit_with_bad_one_sided_comparator_is_a_config_error(
 ) -> None:
     pytester.makeini(_INI)
     pytester.makepyfile(test_seq=_TEST_FILE)
-    _profile(pytester, "tests:\n  test_x:\n    limits:\n      m: {low: 1, comparator: LT}\n")
+    _profile(pytester, "steps:\n  test_x:\n    limits:\n      m: {low: 1, comparator: LT}\n")
     result = pytester.runpytest_subprocess("--collect-only", "--test-profile=p")
     output = result.stdout.str() + result.stderr.str()
     assert result.ret != 0

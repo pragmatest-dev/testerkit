@@ -289,7 +289,7 @@ def test_sequence_and_no_sequence_together_is_a_usage_error(pytester: pytest.Pyt
     assert "--sequence and --no-sequence cannot be used together" in out
 
 
-def test_a_profile_with_a_sequence_warns_once_that_it_does_not_reach_the_steps(
+def test_a_profile_with_a_sequence_prints_no_warning_it_reaches_the_steps(
     pytester: pytest.Pytester,
 ) -> None:
     write_project(pytester, TWO_STEPS)
@@ -299,12 +299,8 @@ def test_a_profile_with_a_sequence_warns_once_that_it_does_not_reach_the_steps(
     result = pytester.runpytest_subprocess(
         "--sequence", "buck", "--test-profile=tight", "--collect-only"
     )
-    lines = [line for line in result.outlines if "do not reach" in line]
-    assert lines == [
-        "testerkit: the profile's limits and markers do not reach a sequence's steps yet"
-    ]
-    bare = pytester.runpytest_subprocess("--test-profile=tight", "--collect-only")
-    assert not [line for line in bare.outlines if "do not reach" in line]
+    assert not [line for line in result.outlines if "do not reach" in line]
+    assert any(line.startswith("profile:  tight") for line in result.outlines)
 
 
 def test_a_deselected_step_says_it_was_deselected_not_narrowed_by_none(

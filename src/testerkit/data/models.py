@@ -518,9 +518,6 @@ class TestRun(BaseModel):
     test_phase: str | None = None
     sequence_id: str | None = None  # the sequence the run followed; None on a bare run
     profile: str | None = None  # active --test-profile name, if any
-    # Raw CLI facet values used to select the profile; combined with git SHA
-    # this is the minimum reproducibility payload for the run.
-    profile_facets: dict[str, str] = Field(default_factory=dict)
     # Resolved required_inputs at session start (serial_number, operator, etc.).
     # Each project declares the keys; the values come from CLI flags, env
     # vars, or operator prompts at the start of the run.

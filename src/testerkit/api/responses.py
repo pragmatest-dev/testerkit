@@ -36,7 +36,7 @@ from testerkit.data.read_models import (
 from testerkit.models.catalog import InstrumentDefinition
 from testerkit.models.config_problem import ConfigProblem
 from testerkit.models.part import PartDefinition
-from testerkit.models.project import ProfileEntry
+from testerkit.models.project import ProfileConfig, ProfileEntry
 from testerkit.models.sequence import SequenceConfig
 from testerkit.models.station import StationDefinition
 from testerkit.models.test_config import FixtureDefinition
@@ -219,6 +219,43 @@ class ProfilesListResponse(BaseModel):
 
     profiles: list[ProfileEntry]
     problems: list[ConfigProblem]
+
+
+class LimitOrigin(BaseModel):
+    """One limit of a step and the layer it comes from."""
+
+    name: str
+    origin: Literal["profile", "step", "sequence default", "removed by profile"]
+
+
+class ProfileStepView(BaseModel):
+    """One step of a profile's sequence as the profile leaves it."""
+
+    path: str
+    kind: Literal["test", "call", "prompt"]
+    target: str
+    skipped: bool
+    overrides: list[str]
+    limits: list[LimitOrigin]
+    marks: list[str]
+
+
+class ProfileKeyMatch(BaseModel):
+    """One ``steps:`` key of a profile and what it names."""
+
+    key: str
+    # Step paths the key names in the profile's sequence; ``None`` for a profile without a
+    # sequence, where a key names discovered tests and is matched when pytest collects.
+    matched: list[str] | None
+
+
+class ProfileDetail(BaseModel):
+    """``GET /profiles/{id}``: a profile plus, when it names a sequence, its steps resolved."""
+
+    id: str
+    config: ProfileConfig
+    steps: list[ProfileStepView]
+    keys: list[ProfileKeyMatch]
 
 
 class StationCapabilitiesResponse(BaseModel):

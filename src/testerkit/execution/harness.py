@@ -927,9 +927,7 @@ class Context:
                 is a deferred follow-up — see design doc §4 and the
                 C3a scope decision.
             limit: Optional ``Limit`` (or dict) to judge against. When
-                omitted, falls through to ``logger.measure`` (DONE
-                outcome) when the active profile sets
-                ``verify_requires_limit: false``; otherwise raises
+                omitted and no limit resolves from any source, raises
                 ``MissingLimitError``.
             characteristic: Override the active characteristic for
                 limit resolution.

@@ -74,6 +74,9 @@ def test_class_level_vectors_rerun_whole_class(pytester: pytest.Pytester) -> Non
         pytester,
         test_body=textwrap.dedent(
             """
+            import pytest
+
+            @pytest.mark.testerkit_sweeps([{"temp": [25, 55]}])
             class TestSeq:
                 def test_a(self, temp, context):
                     assert context.get_param("temp") in (25, 55)
@@ -82,15 +85,7 @@ def test_class_level_vectors_rerun_whole_class(pytester: pytest.Pytester) -> Non
                     assert context.get_param("temp") in (25, 55)
             """
         ),
-        profile_yaml=textwrap.dedent(
-            """
-            tests:
-              TestSeq:
-                runner:
-                  markers:
-                    - parametrize: ["temp", [25, 55]]
-            """
-        ),
+        profile_yaml="description: none\n",
     )
 
     result = pytester.runpytest("-v")
@@ -103,6 +98,9 @@ def test_class_and_method_vectors_mix(pytester: pytest.Pytester) -> None:
         pytester,
         test_body=textwrap.dedent(
             """
+            import pytest
+
+            @pytest.mark.testerkit_sweeps([{"temp": [25, 55]}])
             class TestSeq:
                 def test_only_class(self, temp, context):
                     assert context.get_param("temp") in (25, 55)
@@ -116,9 +114,6 @@ def test_class_and_method_vectors_mix(pytester: pytest.Pytester) -> None:
             """
             tests:
               TestSeq:
-                runner:
-                  markers:
-                    - parametrize: ["temp", [25, 55]]
                 tests:
                   test_sweep:
                     runner:

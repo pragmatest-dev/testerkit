@@ -3,9 +3,8 @@
 The cascade-merged :class:`TestEntry` carries every TesterKit-marker
 field as a typed Pydantic value. This module turns those fields into
 ``pytest.mark.testerkit_<name>(...)`` calls and attaches them to the
-test item, plus translates any opaque ``runner.markers`` entries
-(``flaky`` / ``skip`` / etc.) the user wrote in YAML or via the
-profile cascade.
+test item, plus translates the ``marks`` entries (``flaky`` / ``timeout`` /
+etc.) a step or profile wrote in YAML.
 
 Also lives here:
 
@@ -57,10 +56,8 @@ class StackedMarkersError(ValueError):
 def apply_entry_markers(item: pytest.Item, entry: TestEntry) -> None:
     """Attach pytest markers for every non-empty TesterKit field on ``entry``.
 
-    Emits one ``testerkit_<name>`` marker per field, then walks
-    ``entry.runner.markers`` for opaque ecosystem markers
-    (``flaky`` / ``skip`` / etc.). ``parametrize`` entries are skipped
-    here — they're consumed by :mod:`testerkit.pytest_plugin.sweeps`.
+    Emits one ``testerkit_<name>`` marker per field, then walks ``entry.marks`` for
+    ecosystem marks (``flaky`` / ``timeout`` / etc.).
     """
     if entry.limits:
         item.add_marker(pytest.mark.testerkit_limits(**dict(entry.limits)))
@@ -92,14 +89,8 @@ def apply_entry_markers(item: pytest.Item, entry: TestEntry) -> None:
     if entry.prompts:
         item.add_marker(pytest.mark.testerkit_prompts(**dict(entry.prompts)))
 
-    for marker_entry in entry.runner.get("markers", []) or []:
-        if not isinstance(marker_entry, dict) or len(marker_entry) != 1:
-            raise ValueError(
-                f"runner.markers entries must be single-key dicts; got {marker_entry!r}"
-            )
+    for marker_entry in entry.marks:
         ((name, payload),) = marker_entry.items()
-        if name == "parametrize":
-            continue  # consumed by the runner's parametrize hook
         marker = getattr(pytest.mark, name)
         if isinstance(payload, dict):
             item.add_marker(marker(**payload), append=False)

@@ -93,9 +93,7 @@ def test_schema_error_in_profile_file_is_a_usage_error(pytester: pytest.Pytester
     pytester.makepyfile(test_ok=_TEST)
     (pytester.path / "testerkit.yaml").write_text("name: demo\n")
     (pytester.path / "profiles").mkdir()
-    (pytester.path / "profiles" / "prod.yaml").write_text(
-        "facets: {phase: production}\nbogus_key: 1\n"
-    )
+    (pytester.path / "profiles" / "prod.yaml").write_text("test_phase: production\nbogus_key: 1\n")
 
     _assert_names_file_and_field(pytester.runpytest(), "prod.yaml", "bogus_key")
 
@@ -214,10 +212,9 @@ def test_multi_site_fixture_stations_mismatch_stops_the_run(pytester: pytest.Pyt
 def test_station_chain_is_read_from_the_station_files_own_project(
     pytester: pytest.Pytester,
 ) -> None:
-    _station_project(
-        pytester,
-        "profiles:\n  p:\n    stations: [family]\n",
-    )
+    _station_project(pytester)
+    (pytester.path / "profiles").mkdir()
+    (pytester.path / "profiles" / "p.yaml").write_text("stations: [family]\n")
     other = pytester.path / "other" / "stations"
     other.mkdir(parents=True)
     (other / "family.yaml").write_text("name: Family\n")

@@ -130,37 +130,24 @@ def test_empty_prompt_value_raises(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_no_profiles_declared_returns_none() -> None:
     project = ProjectConfig(name="p")
-    assert resolve_default_profile(None, {}, False, project) is None
+    assert resolve_default_profile(None, False, project) is None
 
 
 def test_explicit_profile_name_passes_through() -> None:
     project = ProjectConfig(
         name="p",
-        profiles={"prod": ProfileConfig(facets={"test_phase": "production"})},
+        profiles={"prod": ProfileConfig(test_phase="production")},
     )
-    assert resolve_default_profile("prod", {}, False, project) == "prod"
-
-
-def test_facet_flags_bypass_default() -> None:
-    project = ProjectConfig(
-        name="p",
-        default_profile="dev",
-        profiles={
-            "dev": ProfileConfig(facets={"test_phase": "development"}),
-            "prod": ProfileConfig(facets={"test_phase": "production"}),
-        },
-    )
-    # User passed --test-phase=production; default_profile should not apply.
-    assert resolve_default_profile(None, {"test_phase": "production"}, False, project) is None
+    assert resolve_default_profile("prod", False, project) == "prod"
 
 
 def test_no_profile_flag_bypasses_default() -> None:
     project = ProjectConfig(
         name="p",
         default_profile="prod",
-        profiles={"prod": ProfileConfig(facets={"test_phase": "production"})},
+        profiles={"prod": ProfileConfig(test_phase="production")},
     )
-    assert resolve_default_profile(None, {}, True, project) is None
+    assert resolve_default_profile(None, True, project) is None
 
 
 def test_default_profile_applied_when_bare_pytest() -> None:
@@ -168,19 +155,19 @@ def test_default_profile_applied_when_bare_pytest() -> None:
         name="p",
         default_profile="dev",
         profiles={
-            "dev": ProfileConfig(facets={"test_phase": "development"}),
-            "prod": ProfileConfig(facets={"test_phase": "production"}),
+            "dev": ProfileConfig(test_phase="development"),
+            "prod": ProfileConfig(test_phase="production"),
         },
     )
-    assert resolve_default_profile(None, {}, False, project) == "dev"
+    assert resolve_default_profile(None, False, project) == "dev"
 
 
 def test_profiles_declared_no_selection_no_default_returns_none() -> None:
     project = ProjectConfig(
         name="p",
         profiles={
-            "dev": ProfileConfig(facets={"test_phase": "development"}),
-            "prod": ProfileConfig(facets={"test_phase": "production"}),
+            "dev": ProfileConfig(test_phase="development"),
+            "prod": ProfileConfig(test_phase="production"),
         },
     )
-    assert resolve_default_profile(None, {}, False, project) is None
+    assert resolve_default_profile(None, False, project) is None

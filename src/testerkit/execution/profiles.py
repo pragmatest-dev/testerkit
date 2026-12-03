@@ -2,12 +2,9 @@
 
 Two responsibilities live here:
 
-* **Profile resolution.** Load ``testerkit.yaml``, auto-synthesize a
-  ``--<facet>`` flag per declared facet key, resolve the active profile
-  from name / facets / both, walk any ``extends:`` chain parent-first,
-  install the merged :class:`ProfileConfig` on the ``_active_profile``
-  ContextVar, and compose runner-level ``keyword`` / ``markexpr``
-  filters (the runner adapter routes them to its host's primitives).
+* **Profile resolution.** Load the project's ``profiles/``, resolve the active profile
+  from ``--test-profile`` or ``default_profile``, and install the
+  :class:`ProfileConfig` on the ``_active_profile`` ContextVar.
 * **Test-phase demotion** (:func:`resolve_test_phase`). The data-stamp
   phase demotes to ``"development"`` on dirty git or active mocks so
   untrustworthy runs never stamp production. Profile selection reads
@@ -23,20 +20,15 @@ from __future__ import annotations
 import os
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field
-
 from testerkit.config_errors import ConfigError
 from testerkit.execution._state import (
-    set_active_facets,
     set_active_profile,
     set_active_profile_name,
     set_session_inputs,
 )
-from testerkit.execution.sidecar import _merge_entry_into
 from testerkit.models.project import ProfileConfig, ProjectConfig
-from testerkit.models.test_config import TestEntry
 from testerkit.prompts import ask as ask_prompt
-from testerkit.store import _check_profiles, load_project_config
+from testerkit.store import load_project_config
 
 
 class ProfileError(Exception):
@@ -48,49 +40,6 @@ class ProfileError(Exception):
     """
 
 
-class PytestRunner(BaseModel):
-    """Typed schema for the pytest runner's ``runner:`` block.
-
-    Tier 2 of the two-tier validation pattern: TesterKit core stores the
-    ``runner:`` block as ``dict[str, Any]`` (opaque, structurally
-    validated only); the active runner plugin owns content validation
-    via this Pydantic model. ``extra="forbid"`` catches typos in field
-    names (``markexp:`` instead of ``markexpr:``) at session start with
-    a clear error pointing at the offending field.
-
-    Per-test scope (a future per-test ``runner:`` overlay thread) will
-    add policy that rejects session-only fields (``markexpr``,
-    ``keyword``, ``plugins``, ``parallelism``) at sub-profile scopes;
-    for v1 the model just defines all valid fields. ``markers`` is a
-    list of single-key dicts (each entry is one ecosystem marker like
-    ``parametrize`` / ``flaky`` / ``skip``) — pytest's stacking
-    semantic stays for these.
-    """
-
-    model_config = ConfigDict(extra="forbid")
-
-    markexpr: str | None = None
-    keyword: str | None = None
-    plugins: list[str] = Field(default_factory=list)
-    parallelism: int | None = None
-    timeout: int | None = None
-    markers: list[dict[str, Any]] = Field(default_factory=list)
-
-
-def validate_pytest_runner(block: dict[str, Any]) -> PytestRunner:
-    """Validate a ``runner:`` block from project / profile scope.
-
-    Raises ``ProfileError`` with a runner-namespaced message on
-    unknown fields (``runner.<field>``), so users see exactly which
-    block to fix. Empty input returns an empty (all-defaults)
-    PytestRunner.
-    """
-    try:
-        return PytestRunner.model_validate(block)
-    except Exception as exc:  # pydantic.ValidationError — surface to user as UsageError
-        raise ProfileError(f"Invalid runner: block — {exc}") from exc
-
-
 def load_project_defaults() -> ProjectConfig:
     """Load :class:`ProjectConfig` from ``testerkit.yaml``; defaults when the file is absent.
 
@@ -99,223 +48,21 @@ def load_project_defaults() -> ProjectConfig:
     return load_project_config()
 
 
-def collect_profile_facet_keys(project: ProjectConfig) -> list[str]:
-    """Return the union of facet keys declared across all profiles.
+def resolve_active_profile(
+    profile_name: str | None, project: ProjectConfig
+) -> tuple[str | None, ProfileConfig | None]:
+    """Look up the profile *profile_name* names in the project's ``profiles/`` folder.
 
-    Used to auto-synthesize one ``--<facet>`` CLI flag per declared key,
-    so operators can select profiles by facet query instead of by name.
+    Returns ``(name, profile)``; ``(None, None)`` when no name is given. An unknown name
+    raises :class:`ProfileError` listing the known profiles.
     """
-    keys: set[str] = set()
-    for profile in project.profiles.values():
-        keys.update(profile.facets)
-    return sorted(keys)
-
-
-def facet_key_to_cli_flag(key: str) -> str:
-    """Map a facet key (``part``, ``instrument_set``) to its CLI flag form."""
-    return f"--{key.replace('_', '-')}"
-
-
-def _clone_test_entry(entry: TestEntry) -> TestEntry:
-    """Deep-clone a TestEntry so merge mutations don't leak into source models.
-
-    Pydantic's ``model_copy(deep=True)`` covers the marker fields plus
-    the ``runner:`` dict; the recursive ``tests:`` map is rebuilt with
-    fresh clones so children can be mutated independently.
-    """
-    cloned = entry.model_copy(deep=True)
-    cloned.tests = {k: _clone_test_entry(v) for k, v in entry.tests.items()}
-    return cloned
-
-
-def _merge_test_entries(
-    parent: dict[str, TestEntry],
-    child: dict[str, TestEntry],
-) -> dict[str, TestEntry]:
-    """Recursively merge two ``tests:`` trees parent-first, child overrides.
-
-    Same rule applied at every level: same key → child marker fields
-    merge into parent's (last-wins), nested ``tests:`` recurse.
-    Parent-only keys pass through.
-    """
-    merged: dict[str, TestEntry] = {
-        name: _clone_test_entry(entry) for name, entry in parent.items()
-    }
-    for name, child_entry in child.items():
-        existing = merged.get(name)
-        if existing is None:
-            merged[name] = _clone_test_entry(child_entry)
-        else:
-            _merge_entry_into(existing, child_entry)
-            existing.tests = _merge_test_entries(existing.tests, child_entry.tests)
-    return merged
-
-
-def flatten_profile_chain(leaf_name: str, project: ProjectConfig) -> ProfileConfig:
-    """Walk ``extends`` chain parent-first and merge into a single profile.
-
-    The leaf profile is the starting point; each ``extends`` link walks one
-    step further up the chain. The merge is parent-first so child values
-    win on conflicts — same rule as stacked pytest decorators.
-
-    Raises ``ProfileError`` for an unknown *leaf_name*, and ``ConfigError`` (the
-    store's profile checks) for ``addopts:``, config ``usefixtures``, an unknown
-    parent or a cycle.
-    """
-    profile = project.profiles.get(leaf_name)
+    if not profile_name:
+        return None, None
+    profile = project.profiles.get(profile_name)
     if profile is None:
         known = ", ".join(sorted(project.profiles)) or "(none defined)"
-        raise ProfileError(f"Unknown profile {leaf_name!r}; known profiles: {known}")
-    _check_profiles(project.profiles)
-    chain: list[ProfileConfig] = []
-    current: ProfileConfig | None = profile
-    while current is not None:
-        chain.append(current)
-        current = project.profiles[current.extends] if current.extends is not None else None
-    chain.reverse()
-
-    merged = ProfileConfig()
-    markexpr: str | None = None
-    keyword: str | None = None
-    for profile in chain:
-        if profile.description is not None:
-            merged.description = profile.description
-        merged.facets.update(profile.facets)
-        # Last-wins for the flat session-binding fields. These aren't
-        # marker fields, so ``_merge_entry_into`` doesn't pick them up
-        # — handle them explicitly here.
-        if profile.stations is not None:
-            merged.stations = profile.stations
-        if profile.fixture is not None:
-            merged.fixture = profile.fixture
-        if profile.verify_requires_limit is not None:
-            merged.verify_requires_limit = profile.verify_requires_limit
-        runner_block = dict(profile.runner)
-        # Validate to catch typos early.
-        runner = validate_pytest_runner(runner_block)
-        if runner.markexpr is not None:
-            markexpr = runner.markexpr
-        if runner.keyword is not None:
-            keyword = runner.keyword
-        # Strip flat session fields we handle specially; remaining keys
-        # (markers, timeout, plugins, parallelism) go through the
-        # generic last-wins runner merge.
-        for k in ("markexpr", "keyword"):
-            runner_block.pop(k, None)
-        # Merge marker fields directly onto the ProfileConfig (it shares
-        # TestEntry's flat shape); runner/tests merge separately.
-        scratch = TestEntry(
-            limits=profile.limits,
-            sweeps=profile.sweeps,
-            mocks=profile.mocks,
-            characteristics=profile.characteristics,
-            connections=profile.connections,
-            retry=profile.retry,
-            prompts=profile.prompts,
-            runner=runner_block,
-        )
-        _merge_entry_into(merged, scratch)
-        merged.tests = _merge_test_entries(merged.tests, profile.tests)
-
-    if markexpr is not None:
-        merged.runner["markexpr"] = markexpr
-    if keyword is not None:
-        merged.runner["keyword"] = keyword
-
-    merged.extends = None
-    return merged
-
-
-def resolve_active_profile(
-    profile_name: str | None,
-    facet_flags: dict[str, str],
-    project: ProjectConfig,
-) -> tuple[str | None, ProfileConfig | None, dict[str, str]]:
-    """Select a profile by name, by facet query, or by cross-checked both.
-
-    Resolution rules (see ``docs/how-to/profiles.md``):
-
-    * **Name + facets** — name wins, but every flag must match the
-      profile's declared facet value. Mismatches raise ``UsageError``.
-    * **Name only** — direct lookup in ``profiles:``.
-    * **Facets only** — filter profiles matching **all** provided flags.
-      A profile that does not declare a facet key the query uses does
-      **not** match (strict "unspecified" semantics). Zero matches and
-      >1 matches both raise ``UsageError``.
-    * **Neither** — returns ``(None, None, {})``.
-
-    Returns ``(profile_name, profile, facets_dict)``. ``facets_dict`` is
-    the profile's declared facets (so a name-only selection still gets
-    provenance facets populated) plus any explicitly provided flags.
-    """
-    if not profile_name and not facet_flags:
-        return None, None, {}
-
-    if profile_name:
-        profile = project.profiles.get(profile_name)
-        if profile is None:
-            known = ", ".join(sorted(project.profiles)) or "(none defined)"
-            raise ProfileError(f"Unknown --test-profile={profile_name!r}; known profiles: {known}")
-        if facet_flags:
-            mismatches = [
-                f"--{k.replace('_', '-')}={v!r} (profile declares {k}={profile.facets.get(k)!r})"
-                for k, v in facet_flags.items()
-                if profile.facets.get(k) != v
-            ]
-            if mismatches:
-                raise ProfileError(
-                    f"Profile {profile_name!r} does not match facet flags: " + ", ".join(mismatches)
-                )
-        merged = flatten_profile_chain(profile_name, project)
-        facets = {**merged.facets, **facet_flags}
-        return profile_name, merged, facets
-
-    # Facet-only query.
-    matches = [
-        (name, profile)
-        for name, profile in project.profiles.items()
-        if all(profile.facets.get(k) == v for k, v in facet_flags.items())
-    ]
-    if len(matches) == 0:
-        known = sorted(
-            " ".join(f"{k}={v}" for k, v in p.facets.items()) or "(no facets)"
-            for p in project.profiles.values()
-        )
-        raise ProfileError(
-            "No profile matches the facet query "
-            f"({', '.join(f'{k}={v}' for k, v in facet_flags.items())}); "
-            f"available facet combinations: {'; '.join(known) or '(none defined)'}"
-        )
-    if len(matches) > 1:
-        overlap = ", ".join(name for name, _ in matches)
-        raise ProfileError(
-            "Facet query is ambiguous — matches multiple profiles: "
-            f"{overlap}. Disambiguate with --test-profile=<name>."
-        )
-    name, _ = matches[0]
-    merged = flatten_profile_chain(name, project)
-    return name, merged, {**merged.facets, **facet_flags}
-
-
-def collect_facet_flags_from_config(config, project: ProjectConfig) -> dict[str, str]:
-    """Read user-provided facet flag values off ``config.option``."""
-    values: dict[str, str] = {}
-    for key in collect_profile_facet_keys(project):
-        raw = config.getoption(facet_key_to_cli_flag(key), default=None)
-        if raw:
-            values[key] = str(raw)
-    return values
-
-
-def compose_filter_expr(profile_expr: str, cli_expr: str) -> str:
-    """AND-compose a profile filter with any CLI-provided filter."""
-    profile_expr = (profile_expr or "").strip()
-    cli_expr = (cli_expr or "").strip()
-    if not profile_expr:
-        return cli_expr
-    if not cli_expr:
-        return profile_expr
-    return f"({profile_expr}) and ({cli_expr})"
+        raise ProfileError(f"Unknown --test-profile={profile_name!r}; known profiles: {known}")
+    return profile_name, profile
 
 
 def validate_phase_wiring(
@@ -358,33 +105,14 @@ def validate_phase_wiring(
 
 
 def install_active_profile(config) -> None:
-    """Resolve profile (name and/or facets) and install it; compose filter options.
-
-    ``keyword`` and ``markexpr`` are set on ``config.option`` **here**
-    (not in ``pytest_collection_modifyitems``) so pytest's own ``-k`` /
-    ``-m`` filter — which runs via its own modifyitems hook — sees them
-    during deselection. Marker injection per node-id remains in
-    ``pytest_collection_modifyitems`` because it depends on the item
-    list that only exists at collection time.
-    """
+    """Resolve the profile (``--test-profile`` or ``default_profile``) and install it."""
     project = load_project_defaults()
     profile_name = config.getoption("--test-profile", default=None)
     no_profile = config.getoption("--no-test-profile", default=False)
-    facet_flags = collect_facet_flags_from_config(config, project)
-    profile_name = resolve_default_profile(profile_name, facet_flags, no_profile, project)
-    resolved_name, profile, facets = resolve_active_profile(profile_name, facet_flags, project)
+    profile_name = resolve_default_profile(profile_name, no_profile, project)
+    resolved_name, profile = resolve_active_profile(profile_name, project)
     set_active_profile(profile)
     set_active_profile_name(resolved_name)
-    set_active_facets(facets)
-    if profile is None:
-        return
-    runner = validate_pytest_runner(profile.runner)
-    if runner.keyword:
-        existing = getattr(config.option, "keyword", None) or ""
-        config.option.keyword = compose_filter_expr(runner.keyword, existing)
-    if runner.markexpr:
-        existing = getattr(config.option, "markexpr", None) or ""
-        config.option.markexpr = compose_filter_expr(runner.markexpr, existing)
 
 
 def parse_flag_from_args(args, flag: str) -> str | None:
@@ -470,7 +198,6 @@ def install_session_inputs(project: ProjectConfig, config) -> dict[str, str]:
 
 def resolve_default_profile(
     profile_name: str | None,
-    facet_flags: dict[str, str],
     no_profile: bool,
     project: ProjectConfig,
 ) -> str | None:
@@ -480,7 +207,7 @@ def resolve_default_profile(
     (including profiles declared but none selected and no
     ``default_profile`` set — the report header then shows a tip).
     """
-    if profile_name or facet_flags or no_profile:
+    if profile_name or no_profile:
         return profile_name
     if not project.profiles:
         return None
@@ -503,12 +230,10 @@ def resolve_test_phase(
       switch alone, whether or not a prompt is planned, reached or asked: no operator gives
       the answers.
 
-    The demotions apply to the **data stamp only**. Profile selection
-    reads the raw CLI facet value via :func:`collect_facet_flags_from_config`
-    (unmodified), so ``--test-phase=production --mock-instruments`` on
-    a dev checkout still applies the production profile for test
-    execution (limits, markers, fixtures) — it just stamps the run
-    ``test_phase='development'`` so dashboards ignore it.
+    The demotions apply to the **data stamp only**: ``--test-phase=production
+    --mock-instruments`` on a dev checkout still runs the profile's settings (limits,
+    marks, fixtures) — it just stamps the run ``test_phase='development'`` so dashboards
+    ignore it.
     """
     # Lazy import: tests in test_phase_and_mocks.py patch
     # ``testerkit.execution._git.is_git_clean`` — top-level binding here

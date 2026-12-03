@@ -10,12 +10,8 @@ and emits ``(argnames, argvalues)`` tuples shaped for
 own translator next door (``openhtf_plugin/sweeps.py``, etc.) emitting
 their own multi-run primitive.
 
-Two callers feed sweep data through here:
-
-* ``TestEntry.sweeps`` — typed :class:`SweepEntry` instances from the
-  sequence / profile cascade.
-* ``TestEntry.runner.markers`` — opaque ``parametrize`` entries (each a
-  single-key dict) from the pytest runner's namespace.
+``TestEntry.sweeps`` — typed :class:`SweepEntry` instances from a sequence step or a
+profile's ``steps:`` entry — feeds sweep data through here.
 """
 
 from __future__ import annotations
@@ -45,49 +41,17 @@ def sweep_to_parametrize_args(entry: SweepEntry) -> tuple[str, list[Any]]:
     return argname_str, argvalues
 
 
-def runner_marker_parametrize_calls(
-    runner: dict[str, Any],
-) -> list[tuple[Any, list[Any], dict[str, Any]]]:
-    """Extract ``parametrize`` entries from a merged ``runner.markers`` list.
-
-    Runner markers are single-key dicts; for ``parametrize`` the
-    payload is either ``[argnames, argvalues]`` or
-    ``{argnames, argvalues, ...}``. Returns
-    ``(argnames, argvalues, extra_kwargs)`` triples in declared order.
-    """
-    out: list[tuple[Any, list[Any], dict[str, Any]]] = []
-    for entry in runner.get("markers", []) or []:
-        if not isinstance(entry, dict) or len(entry) != 1:
-            continue
-        ((name, payload),) = entry.items()
-        if name != "parametrize":
-            continue
-        if isinstance(payload, list) and len(payload) >= 2:
-            out.append((payload[0], list(payload[1]), {}))
-        elif isinstance(payload, dict):
-            argnames = payload.get("argnames")
-            argvalues = payload.get("argvalues")
-            extra = {k: v for k, v in payload.items() if k not in ("argnames", "argvalues")}
-            if argnames is not None and argvalues is not None:
-                out.append((argnames, list(argvalues), extra))
-    return out
-
-
 def parametrize_calls_for_entry(
     entry: TestEntry,
 ) -> list[tuple[Any, list[Any], dict[str, Any]]]:
     """Yield all ``(argnames, argvalues, extra)`` triples a TestEntry implies.
 
-    Concatenates ``entry.sweeps`` (translated via :func:`sweep_to_parametrize_args`)
-    with ``entry.runner.markers`` parametrize entries (via
-    :func:`runner_marker_parametrize_calls`). Order matches the merge
-    order — sweeps first, runner.markers last.
+    ``entry.sweeps`` translated via :func:`sweep_to_parametrize_args`, in declared order.
     """
     out: list[tuple[Any, list[Any], dict[str, Any]]] = []
     for sweep in entry.sweeps:
         argnames, argvalues = sweep_to_parametrize_args(sweep)
         out.append((argnames, argvalues, {}))
-    out.extend(runner_marker_parametrize_calls(entry.runner))
     return out
 
 

@@ -71,16 +71,22 @@ from testerkit.execution._state import (
     set_test_node_configs,
 )
 from testerkit.execution.audit import audit_traceability
-from testerkit.execution.cascade import cascade_for, find_unmatched_profile_keys
+from testerkit.execution.profile_steps import (
+    ambiguous_keys,
+    apply_profile_interface,
+    apply_profile_steps,
+    check_discovered_steps,
+    check_profile_steps,
+    discovered_entry,
+    skipped_paths,
+    unmatched_keys,
+)
 from testerkit.execution.profiles import (
     ProfileError,
-    collect_profile_facet_keys,
-    facet_key_to_cli_flag,
     install_active_profile,
     install_session_inputs,
     load_project_defaults,
     required_input_key_to_cli_flag,
-    resolve_test_phase,
     validate_phase_wiring,
 )
 from testerkit.execution.sequence import (
@@ -136,6 +142,7 @@ from testerkit.pytest_plugin.helpers import (
     clear_answers,
     command_line_test_paths,
     config_search_roots,
+    current_test_phase,
     decide_implicit_fixture,
     find_fixture_file,
     find_station_file,
@@ -144,7 +151,9 @@ from testerkit.pytest_plugin.helpers import (
     mocks_active,
     no_sequence_tip,
     node_cls_func,
+    phase_demotion_line,
     prompt_for_serial,
+    requested_test_phase,
     resolve_answers,
     resolve_station_id,
     select_fixture,
@@ -368,8 +377,7 @@ def pytest_configure(config):
         "is seconds between retries; on is an optional list of exception "
         "class names to retry on (default: any exception).",
         "testerkit_limits(**kwargs): Inject limits by measurement name. "
-        "Precedence per measurement name: code < sequence step. A profile's limits do "
-        "not reach a sequence's steps yet.",
+        "Precedence per measurement name: code < sequence < step < profile.",
         "testerkit_characteristics([<characteristic>, ...]): Bind the test to one "
         "or more part characteristics; provides spec-relative limit "
         "context and auto-derives fixture connections from the "
@@ -401,6 +409,7 @@ def pytest_configure(config):
             check_definition_ids(root)
         install_active_profile(config)
         install_session_inputs(load_project_defaults(), config)
+        _install_profile_checks(config)
 
     # Auto-register instrument role fixtures from station config
     with _config_errors_as_usage():
@@ -459,6 +468,34 @@ def pytest_configure(config):
     config.pluginmanager.register(_InstrumentFixtures(), "testerkit_instrument_fixtures")
 
 
+def _install_profile_checks(config) -> None:
+    """Check the profile's ``steps:`` where they can be checked before collection.
+
+    A profile without a sequence keeps the keys for discovered tests: their fields are
+    checked here and their names are matched once the tests are collected.
+    """
+    profile = get_active_profile()
+    if profile is None:
+        return
+    requested_test_phase(config)
+    add_selection_line(
+        "profile",
+        get_active_profile_name() or "",
+        "--test-profile" if config.getoption("--test-profile", default=None) else "default_profile",
+    )
+    if profile.auto_confirm and not os.environ.get(TESTERKIT_AUTO_CONFIRM):
+        # The profile's switch comes after the flag and the env var, which win when set.
+        before = os.environ.get(TESTERKIT_AUTO_CONFIRM)
+        os.environ[TESTERKIT_AUTO_CONFIRM] = "confirm"
+        config.add_cleanup(lambda: _restore_env(TESTERKIT_AUTO_CONFIRM, before))
+    if not profile.steps or select_sequence(config) is not None:
+        return
+    check_discovered_steps(get_active_profile_name() or "", profile)
+    seen = _DiscoveredTests()
+    config.stash[_DISCOVERED_KEY] = seen
+    config.pluginmanager.register(seen, "testerkit-discovered-tests")
+
+
 def pytest_report_header(config):
     """Show testerkit results location and the active profile in the header."""
     from testerkit.data.data_dir import resolve_data_dir
@@ -474,9 +511,7 @@ def pytest_report_header(config):
         lines = [f"testerkit: results → {resolved}"]
 
     profile_name = get_active_profile_name()
-    if profile_name:
-        lines.append(f"testerkit: profile={profile_name}")
-    elif not config.getoption("--no-test-profile", default=False):
+    if not profile_name and not config.getoption("--no-test-profile", default=False):
         available = sorted(load_project_defaults().profiles)
         if available:
             lines.append(
@@ -486,12 +521,11 @@ def pytest_report_header(config):
 
     if not is_worker_mode():
         lines.extend(get_selection_lines())
+        demotion = phase_demotion_line(config)
+        if demotion:
+            lines.append(demotion)
         if select_sequence(config) is None:
             lines.append(no_sequence_tip(config))
-        elif profile_name:
-            lines.append(
-                "testerkit: the profile's limits and markers do not reach a sequence's steps yet"
-            )
 
     return lines
 
@@ -624,12 +658,7 @@ def pytest_sessionstart(session):
     if uut_serials:
         return
 
-    requested_phase = config.getoption("--test-phase") or os.environ.get("TESTERKIT_TEST_PHASE")
-    test_phase = resolve_test_phase(
-        requested_phase,
-        mocks_active=mocks_active(config),
-        auto_confirm=auto_confirm_active(),
-    )
+    test_phase = current_test_phase(config)
 
     if test_phase == "development":
         return
@@ -791,11 +820,9 @@ def pytest_collection_modifyitems(config, items: list[pytest.Item]) -> None:
 
     Three passes:
 
-    1. **Profile application** (only when ``--test-profile`` is set):
-       inject markers for matching node-ids via ``item.add_marker`` and
-       compose profile ``keyword``/``markexpr`` filters with any CLI
-       ``-k`` / ``-m`` already present (AND-composed — CLI wins on
-       conflict since its expression is appended last).
+    1. **Profile application** (only when a profile is active): lay the profile's
+       ``steps:`` entries over the discovered tests as markers, and skip the tests it
+       skips.
 
     2. **Class-level-sweep reordering**: pytest's natural collection order
        for a class-level ``testerkit_sweeps`` marker is method-first (all
@@ -819,7 +846,7 @@ def pytest_collection_modifyitems(config, items: list[pytest.Item]) -> None:
     collected = _build_collected_items(items)
     set_collected_items(collected)
 
-    _warn_unmatched_profile_keys(items)
+    _check_profile_keys(config)
     _warn_method_mocks_in_non_dev_phase(items, config)
 
 
@@ -1256,12 +1283,7 @@ def _warn_method_mocks_in_non_dev_phase(items: list[pytest.Item], config: pytest
     overrides ``mocks: []`` (cascade strips them) — that's the
     declarative path.
     """
-    requested_phase = config.getoption("--test-phase") or os.environ.get("TESTERKIT_TEST_PHASE")
-    test_phase = resolve_test_phase(
-        requested_phase,
-        mocks_active=mocks_active(config),
-        auto_confirm=auto_confirm_active(),
-    )
+    test_phase = current_test_phase(config)
     if test_phase == "development":
         return
 
@@ -1304,28 +1326,53 @@ def _warn_method_mocks_in_non_dev_phase(items: list[pytest.Item], config: pytest
     )
 
 
-def _warn_unmatched_profile_keys(items: list[pytest.Item]) -> None:
-    """Pytest adapter — collect (cls, func) ids, delegate to runner-neutral matcher."""
+class _DiscoveredTests:
+    """Sees every collected test before ``-k`` / ``-m`` deselect any, for profile key matching."""
+
+    def __init__(self) -> None:
+        self.tests: list[tuple[str | None, str, str]] = []
+
+    @pytest.hookimpl(tryfirst=True)
+    def pytest_collection_modifyitems(self, items: list[pytest.Item]) -> None:
+        self.tests = []
+        for item in items:
+            if isinstance(item, pytest.Function) and not isinstance(item, SequenceStepItem):
+                cls_name, func_name = node_cls_func(item)
+                self.tests.append((cls_name, func_name or item.name, item.nodeid))
+
+
+_DISCOVERED_KEY = pytest.StashKey[_DiscoveredTests]()
+
+
+def _check_profile_keys(config: pytest.Config) -> None:
+    """A profile without a sequence: each ``steps:`` key names one collected test.
+
+    A name matching several tests, or a key matching none, is a usage error. A run whose
+    command line names test paths cannot tell a typo from a file it did not collect, so
+    it keeps unmatched keys silent; ``-k`` / ``-m`` deselections are seen in full.
+    """
     profile = get_active_profile()
-    if profile is None:
+    seen = config.stash.get(_DISCOVERED_KEY, None)
+    if profile is None or not profile.steps or seen is None or select_sequence(config):
         return
-    test_ids: list[tuple[str | None, str]] = []
-    for item in items:
-        if not isinstance(item, pytest.Function):
-            continue
-        cls = getattr(item, "cls", None)
-        cls_name = cls.__name__ if cls is not None else None
-        test_ids.append((cls_name, item.originalname))
-    unmatched = find_unmatched_profile_keys(profile, test_ids)
-    if not unmatched:
-        return
-    warnings.warn(
-        "Active profile has keys that match no collected test:\n"
-        + "\n".join(unmatched)
-        + "\nUse an exact test name, a class name with nested method, or remove the entry.",
-        UserWarning,
-        stacklevel=1,
-    )
+    name = get_active_profile_name() or ""
+    try:
+        for key, nodes in ambiguous_keys(profile, seen.tests).items():
+            raise ConfigError(
+                field=f"steps.{key}",
+                problem=f"profile {name!r}: `steps.{key}` matches {len(nodes)} tests",
+                fix=f"use a node id instead: {', '.join(nodes)}",
+            )
+        missing = unmatched_keys(profile, seen.tests)
+        if missing and not command_line_test_paths(config):
+            raise ConfigError(
+                field=f"steps.{missing[0]}",
+                problem=f"profile {name!r}: `steps.{missing[0]}` matches no collected test",
+                fix="use a test name, `Class/method`, or a pytest node id; remove the entry "
+                "if the test is gone",
+            )
+    except ConfigError as exc:
+        raise pytest.UsageError(str(exc)) from exc
 
 
 def _enforce_no_inline_stacking(item: pytest.Item) -> None:
@@ -1348,12 +1395,12 @@ def _enforce_judged_once(item: pytest.Item) -> None:
         raise pytest.UsageError(f"{item.nodeid}: {exc}") from exc
 
 
-def _cascade_for_item(item: pytest.Item) -> TestEntry:
-    """Pytest adapter — look up the profile, delegate to runner-neutral cascade."""
+def _entry_for_item(item: pytest.Item) -> tuple[TestEntry, str | None]:
+    """The marker fields and skip reason the active profile gives one discovered test."""
     if not isinstance(item, pytest.Function):
-        return TestEntry()
+        return TestEntry(), None
     cls_name, func_name = node_cls_func(item)
-    return cascade_for(get_active_profile(), cls_name, func_name)
+    return discovered_entry(get_active_profile(), cls_name, func_name or item.name, item.nodeid)
 
 
 def _looks_like_a_sidecar(yaml_path: Path) -> bool:
@@ -1365,7 +1412,7 @@ def _looks_like_a_sidecar(yaml_path: Path) -> bool:
         data = read_yaml(yaml_path)
     except (OSError, ValueError, yaml.YAMLError):
         return False
-    return isinstance(data, dict) and bool(set(data) & set(TestEntry.model_fields))
+    return isinstance(data, dict) and bool(set(data) & (set(TestEntry.model_fields) | {"tests"}))
 
 
 def _reject_leftover_sidecar(item: pytest.Item, seen: set[Path]) -> None:
@@ -1406,7 +1453,10 @@ def _apply_cascade_to_items(items: list[pytest.Item]) -> None:
             continue
         _enforce_no_inline_stacking(item)
         _enforce_judged_once(item)
-        apply_entry_markers(item, _cascade_for_item(item))
+        entry, skip_reason = _entry_for_item(item)
+        apply_entry_markers(item, entry)
+        if skip_reason is not None:
+            item.add_marker(pytest.mark.skip(reason=skip_reason))
 
 
 def pytest_sessionfinish(session, exitstatus):  # noqa: ARG001
@@ -1633,8 +1683,8 @@ def pytest_addoption(parser):
     group.addoption(
         "--test-profile",
         default=os.environ.get("TESTERKIT_TEST_PROFILE"),
-        help="Named profile from testerkit.yaml `profiles:` "
-        "(overrides vectors, limits, markers, and filter for the session).",
+        help="Named profile from `profiles/` (its phase, fixture, sequence and step "
+        "overrides for the session).",
     )
     group.addoption(
         "--no-test-profile",
@@ -1643,19 +1693,10 @@ def pytest_addoption(parser):
         help="Skip profile resolution. Use when profiles are declared "
         "but you want to run with bare project defaults (ad-hoc runs).",
     )
-    facet_keys = set(collect_profile_facet_keys(project))
-    for key in sorted(facet_keys):
-        if key == "test_phase":
-            continue
-        group.addoption(
-            facet_key_to_cli_flag(key),
-            default=None,
-            help=f"Select profile by facet {key!r} (from testerkit.yaml profiles).",
-        )
     builtin_flags = {"--test-phase", "--operator", "--station", "--fixture"}
     for key in sorted(project.required_inputs):
         flag = required_input_key_to_cli_flag(key)
-        if flag in builtin_flags or key in facet_keys:
+        if flag in builtin_flags:
             continue
         prompt_cfg = project.required_inputs[key]
         group.addoption(
@@ -2397,8 +2438,10 @@ def _cascade_parametrize_for_metafunc(
     cls = metafunc.cls
     cls_name = cls.__name__ if cls is not None else None
     func_name = metafunc.function.__name__
-    merged = cascade_for(get_active_profile(), cls_name, func_name)
-    return parametrize_calls_for_entry(merged)
+    entry, _ = discovered_entry(
+        get_active_profile(), cls_name, func_name, metafunc.definition.nodeid
+    )
+    return parametrize_calls_for_entry(entry)
 
 
 @pytest.hookimpl(tryfirst=True)
@@ -3125,8 +3168,25 @@ class SequenceFile(pytest.File):
         plan: list[_PlannedItem] = []
         try:
             sequence = load_strict(load_sequence, self.path)
+            profile = get_active_profile()
+            profile_name = get_active_profile_name() or ""
+            if profile is not None:
+                check_profile_steps(profile_name, profile, sequence, self.path, load_called)
+                sequence = apply_profile_interface(profile_name, profile, sequence)
+                sequence = apply_profile_steps(sequence, profile)
+            profile_roles = [dict(profile.roles)] if profile is not None and profile.roles else []
+            skipped = skipped_paths(profile)
+            # The profile's ``on_fail:`` replaces the sequence's default; a step's own wins.
+            run_on_fail = profile.on_fail if profile is not None else None
             check_declared_roles(
-                sequence,
+                sequence.model_copy(
+                    update={
+                        "roles": [
+                            (profile.roles.get(r, r) if profile is not None else r)
+                            for r in sequence.roles
+                        ]
+                    }
+                ),
                 get_registered_instrument_roles(),
                 resolve_station_id(config) or "",
                 self.path,
@@ -3144,7 +3204,7 @@ class SequenceFile(pytest.File):
             callees: dict[str, _Callee] = {}
             for step in sequence.steps:
                 if isinstance(step, CallStep):
-                    callees[step.name] = self._load_callee(step, self.path, "", nodes)
+                    callees[step.name] = self._load_callee(step, self.path, "", nodes, profile)
                     tests.append((step, _prompt_step_body, self.path, self))
                 elif isinstance(step, PromptStep):
                     tests.append((step, _prompt_step_body, self.path, self))
@@ -3169,18 +3229,31 @@ class SequenceFile(pytest.File):
                     if isinstance(step, CallStep):
                         plan.extend(
                             self._plan_call(
-                                sequence, step, callees[step.name], pass_row, groups, "", []
+                                sequence,
+                                step,
+                                callees[step.name],
+                                pass_row,
+                                groups,
+                                "",
+                                [],
+                                profile_roles,
                             )
                         )
                         continue
-                    plan_one = self._plan_prompt if isinstance(step, PromptStep) else self._plan
-                    planned = plan_one(sequence, step, func, module_file, home, pass_row)
+                    if isinstance(step, PromptStep):
+                        planned = self._plan_prompt(
+                            sequence, step, func, module_file, home, pass_row
+                        )
+                    else:
+                        planned = self._plan(
+                            sequence, step, func, module_file, home, pass_row, profile_roles
+                        )
                     _place(
                         planned,
                         groups,
                         step.name,
                         [(name, len(groups)) for name in step_requires(step)],
-                        step.on_fail or sequence.on_fail or "continue",
+                        step.on_fail or run_on_fail or sequence.on_fail or "continue",
                     )
                     plan.append(planned)
             for planned in plan:
@@ -3206,7 +3279,7 @@ class SequenceFile(pytest.File):
             )
 
         given = command_line_test_paths(config)
-        reason = f"not selected (narrowed by {sequence_narrowing(config) or 'deselection'})"
+        not_selected = f"not selected (narrowed by {sequence_narrowing(config) or 'deselection'})"
         position = 0
         # Vectors with equal values (``repeat``, ``[5, 5]``) get a counter, as pytest does.
         copies = Counter(
@@ -3233,9 +3306,33 @@ class SequenceFile(pytest.File):
         runs = named | required_steps(graph, named)
         # A call's steps run when the call does, and a call that a step requires runs whole.
         runs |= {p.key for p in plan if any(path in runs for path in _call_paths(p))}
+        # A step the profile skips (or one inside a call it skips) does not run; a step that
+        # runs cannot require one.
+        skip_keys = {
+            p.key for p in plan if p.key in skipped or any(c in skipped for c in _call_paths(p))
+        }
+        for planned in plan:
+            if planned.key in runs and planned.key not in skip_keys:
+                blocked = [r for r in planned.requires if r in skip_keys or r in skipped]
+                if blocked:
+                    raise pytest.UsageError(
+                        str(
+                            ConfigError(
+                                field=f"steps.{blocked[0]}.skip",
+                                problem=(
+                                    f"profile {profile_name!r} skips {blocked[0]!r}, which "
+                                    f"step {planned.key!r} requires"
+                                ),
+                                fix="skip the requiring step as well, or do not skip this one",
+                            )
+                        )
+                    )
+        runs -= skip_keys
+        profile_reason = f"skipped by profile {profile_name}"
         for planned in plan:
             step, func = planned.step, planned.func
             selected = planned.key in runs
+            reason = profile_reason if planned.key in skip_keys else not_selected
             # A step that takes `vectors` walks its rows itself: one item for all of them.
             if planned.walks_vectors:
                 planned.home.stash.setdefault(VECTORS_MATRIX_KEY, {})[step.name] = [
@@ -3326,17 +3423,28 @@ class SequenceFile(pytest.File):
             ) from exc
 
     def _load_callee(
-        self, call: CallStep, file: Path, where: str, nodes: dict[Path, pytest.Collector]
+        self,
+        call: CallStep,
+        file: Path,
+        where: str,
+        nodes: dict[Path, pytest.Collector],
+        profile: Any = None,
     ) -> _Callee:
-        """A call step's callee, checked, with its steps resolved (calls inside it too)."""
+        """A call step's callee, checked, with its steps resolved (calls inside it too).
+
+        The active profile's ``steps:`` entries for the callee's steps (keyed
+        ``<call path>/<step>``) are laid over them first.
+        """
         callee, callee_path = load_called(call, file)
+        if profile is not None:
+            callee = apply_profile_steps(callee, profile, f"{where}{call.name}/")
         check_requires(callee, callee_path)
         check_declared_params(callee, callee_path)
         inner = f"{where}{call.name}/"
         steps: list[tuple[Any, Callable[..., Any], Path, Any, _Callee | None]] = []
         for child in callee.steps:
             if isinstance(child, CallStep):
-                nested = self._load_callee(child, callee_path, inner, nodes)
+                nested = self._load_callee(child, callee_path, inner, nodes, profile)
                 steps.append((child, _prompt_step_body, callee_path, self, nested))
             elif isinstance(child, PromptStep):
                 steps.append((child, _prompt_step_body, callee_path, self, None))
@@ -3435,6 +3543,7 @@ class SequenceFile(pytest.File):
                         ],
                         child.on_fail
                         or (None if call.on_fail == "propagate" else call.on_fail)
+                        or _profile_on_fail()
                         or sequence.on_fail
                         or callee.on_fail
                         or "continue",
@@ -3622,6 +3731,12 @@ class _Callee:
     callee: Any
     path: Path
     steps: list[tuple[Any, Callable[..., Any], Path, Any, _Callee | None]]
+
+
+def _profile_on_fail() -> str | None:
+    """The active profile's ``on_fail:`` (the run's default), or ``None``."""
+    profile = get_active_profile()
+    return profile.on_fail if profile is not None else None
 
 
 def _place(

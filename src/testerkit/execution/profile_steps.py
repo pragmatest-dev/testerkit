@@ -1,0 +1,333 @@
+"""A profile's ``steps:``: overrides keyed by step path.
+
+Two uses, one entry model (:class:`~testerkit.models.project.ProfileStep`):
+
+* **A sequence run.** Each key is a step path of the profile's sequence (a bare name,
+  or ``call/child`` inside a call). :func:`check_profile_steps` resolves every key and
+  :func:`apply_profile_steps` returns the sequence with the entries laid over its steps
+  (the profile is the last tier: code < sequence < step < profile).
+* **A plain run.** Each key is a discovered test's step path (``test_name`` or
+  ``Class/method``) or its pytest node id. :func:`discovered_entry` builds the marker
+  fields for one test; :func:`discovered_keys` and :func:`unmatched_keys` report which
+  keys name which tests.
+
+Runner-neutral: the pytest plugin calls these at collection.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Collection, Iterable
+from pathlib import Path
+from typing import Any
+
+from pydantic import ValidationError
+
+from testerkit.config_errors import ConfigError
+from testerkit.models.project import ProfileConfig, ProfileStep
+from testerkit.models.sequence import CallStep, PromptStep, SequenceConfig, SequenceStep, Step
+from testerkit.models.test_config import MeasurementLimitConfig, TestEntry
+
+__all__ = [
+    "apply_profile_interface",
+    "apply_profile_steps",
+    "check_discovered_steps",
+    "check_profile_steps",
+    "discovered_entry",
+    "discovered_keys",
+    "override_step",
+    "skipped_paths",
+    "unmatched_keys",
+]
+
+_KEYED = ("limits", "params", "prompts", "auto_answers")
+
+# The fields a ProfileStep may set, by the kind of step it overrides.
+_TEST_FIELDS = frozenset(
+    {
+        "limits", "params", "sweeps", "mocks", "retry", "prompts", "characteristics",
+        "connections", "requires", "roles", "description", "auto_answers", "marks",
+        "on_fail", "skip",
+    }
+)  # fmt: skip
+_CALL_FIELDS = frozenset(
+    {"params", "sweeps", "requires", "roles", "description", "on_fail", "skip"}
+)
+_PROMPT_FIELDS = frozenset(
+    {"prompt", "params", "sweeps", "requires", "on_fail", "description", "auto_answer", "skip"}
+)
+# What a discovered test (a plain pytest test) can take: its markers, a skip and a description.
+_DISCOVERED_FIELDS = frozenset(
+    {
+        "limits", "sweeps", "mocks", "retry", "prompts", "characteristics", "connections",
+        "marks", "description", "skip",
+    }
+)  # fmt: skip
+
+
+def _kind(step: Step) -> tuple[str, frozenset[str]]:
+    if isinstance(step, CallStep):
+        return "a call step", _CALL_FIELDS
+    if isinstance(step, PromptStep):
+        return "a prompt step", _PROMPT_FIELDS
+    return "a test step", _TEST_FIELDS
+
+
+def _error(profile: str, key: str, problem: str, fix: str, field: str | None = None) -> ConfigError:
+    return ConfigError(
+        field=field or f"steps.{key}", problem=f"profile {profile!r}: {problem}", fix=fix
+    )
+
+
+def _walk(
+    sequence: SequenceConfig, file: Path, prefix: str, load_called: Callable[..., Any]
+) -> Iterable[tuple[str, Step, SequenceConfig, Path]]:
+    """Every step path of *sequence* (calls expanded) with its step and owning sequence."""
+    for step in sequence.steps:
+        path = f"{prefix}{step.name}"
+        yield path, step, sequence, file
+        if isinstance(step, CallStep):
+            callee, callee_file = load_called(step, file)
+            yield from _walk(callee, callee_file, f"{path}/", load_called)
+
+
+def check_profile_steps(
+    name: str,
+    profile: ProfileConfig,
+    sequence: SequenceConfig,
+    file: Path,
+    load_called: Callable[..., Any],
+) -> None:
+    """Every key of ``profile.steps`` names a step of *sequence*, with fields its kind takes.
+
+    A key that resolves to nothing is an error naming where it stopped. Skipping a step that
+    another step requires is checked at planning, where the steps a run selects are known.
+    """
+    if not profile.steps:
+        return
+    steps = {path: step for path, step, _, _ in _walk(sequence, file, "", load_called)}
+    for key, entry in profile.steps.items():
+        step = steps.get(key)
+        if step is None:
+            parts = key.split("/")
+            resolved = ""
+            for i in range(len(parts)):
+                candidate = "/".join(parts[: i + 1])
+                if candidate not in steps:
+                    break
+                resolved = candidate
+            siblings = sorted(
+                path.rpartition("/")[2] for path in steps if path.rpartition("/")[0] == resolved
+            )
+            where = f"stopped after {resolved!r}" if resolved else "stopped at the top"
+            raise _error(
+                name,
+                key,
+                f"`steps.{key}` matches no step of sequence {sequence.id!r} ({where})",
+                f"use one of: {', '.join(siblings) or 'none'}; a step inside a call is `call/step`",
+            )
+        kind, allowed = _kind(step)
+        for field in entry.model_fields_set - allowed:
+            raise _error(
+                name,
+                key,
+                f"`steps.{key}` is {kind}, which has no `{field}:`",
+                f"allowed here: {', '.join(sorted(allowed))}",
+                field=f"steps.{key}.{field}",
+            )
+
+
+def override_step(step: Step, entry: ProfileStep) -> Step:
+    """*step* with *entry*'s fields laid over it.
+
+    ``limits``, ``params``, ``prompts`` and ``auto_answers`` merge by key (an entry of the
+    same name replaces the step's whole; a ``null`` stays, so the removal reaches the
+    layers beneath); every other field replaces whole.
+    """
+    update: dict[str, Any] = {}
+    for field in entry.model_fields_set:
+        if field == "skip":
+            continue
+        value = getattr(entry, field)
+        if field in _KEYED:
+            value = {**getattr(step, field, {}), **value}
+        update[field] = value
+    return step.model_copy(update=update) if update else step
+
+
+def apply_profile_steps(sequence: SequenceConfig, profile: ProfileConfig, prefix: str = "") -> Any:
+    """*sequence* with the profile's entries laid over its steps; *prefix* is the call path."""
+    if not profile.steps:
+        return sequence
+    steps: list[Step] = []
+    for step in sequence.steps:
+        entry = profile.steps.get(f"{prefix}{step.name}")
+        steps.append(override_step(step, entry) if entry is not None else step)
+    return sequence.model_copy(update={"steps": steps})
+
+
+def apply_profile_interface(
+    name: str, profile: ProfileConfig, sequence: SequenceConfig
+) -> SequenceConfig:
+    """*sequence* with the profile's ``params:`` as its interface defaults (the lowest tier).
+
+    A call site's value, or a sweep over the param, still wins. A name the sequence does not
+    declare, or a ``roles:`` key that is not one of its declared roles, is an error naming
+    the profile and the sequence.
+    """
+    for param in profile.params:
+        if param not in sequence.params:
+            declared = ", ".join(sorted(sequence.params)) or "none declared"
+            raise _error(
+                name,
+                param,
+                f"`params.{param}` is not a param of sequence {sequence.id!r}",
+                f"use one of its params: {declared}",
+                field=f"params.{param}",
+            )
+    for role in profile.roles:
+        if sequence.roles and role not in sequence.roles:
+            raise _error(
+                name,
+                role,
+                f"`roles.{role}` is not a role of sequence {sequence.id!r}",
+                f"use one of its roles: {', '.join(sorted(sequence.roles))}",
+                field=f"roles.{role}",
+            )
+    if not profile.params:
+        return sequence
+    return sequence.model_copy(update={"params": {**sequence.params, **profile.params}})
+
+
+def skipped_paths(profile: ProfileConfig | None) -> set[str]:
+    """The step paths a profile skips."""
+    if profile is None:
+        return set()
+    return {key for key, entry in profile.steps.items() if entry.skip}
+
+
+# -- plain runs --------------------------------------------------------------------------
+
+
+def _is_node_id(key: str) -> bool:
+    return "::" in key
+
+
+def _step_path(cls_name: str | None, func_name: str) -> str:
+    return f"{cls_name}/{func_name}" if cls_name else func_name
+
+
+def check_discovered_steps(name: str, profile: ProfileConfig) -> None:
+    """Each ``steps:`` entry of a profile without a sequence uses only fields a plain test takes."""
+    for key, entry in profile.steps.items():
+        for field in entry.model_fields_set - _DISCOVERED_FIELDS:
+            raise _error(
+                name,
+                key,
+                f"`steps.{key}` names a discovered test, which has no `{field}:`",
+                f"allowed here: {', '.join(sorted(_DISCOVERED_FIELDS))}; "
+                "`params`, `requires`, `roles`, `on_fail` and prompt steps need a sequence",
+                field=f"steps.{key}.{field}",
+            )
+        for limit_name, limit in entry.limits.items():
+            if limit is None:
+                raise _error(
+                    name,
+                    key,
+                    f"`steps.{key}.limits.{limit_name}: null` removes a limit, "
+                    "which needs a sequence step",
+                    "set the limit instead, or remove the line",
+                    field=f"steps.{key}.limits.{limit_name}",
+                )
+        for prompt_name, prompt in entry.prompts.items():
+            if prompt is None:
+                raise _error(
+                    name,
+                    key,
+                    f"`steps.{key}.prompts.{prompt_name}: null` removes a prompt, "
+                    "which needs a sequence step",
+                    "set the prompt instead, or remove the line",
+                    field=f"steps.{key}.prompts.{prompt_name}",
+                )
+
+
+def discovered_keys(
+    profile: ProfileConfig, cls_name: str | None, func_name: str, node_id: str
+) -> list[str]:
+    """The profile keys that name one discovered test (by step path, then by node id)."""
+    path = _step_path(cls_name, func_name)
+    base = node_id.split("[", 1)[0]
+    return [
+        key
+        for key in profile.steps
+        if (key == path and not _is_node_id(key)) or (_is_node_id(key) and key == base)
+    ]
+
+
+def discovered_entry(
+    profile: ProfileConfig | None, cls_name: str | None, func_name: str, node_id: str
+) -> tuple[TestEntry, str | None]:
+    """The marker fields a profile gives one discovered test, and its skip reason (or ``None``).
+
+    A name key applies first and a node-id key over it. Keyed fields merge by name; the
+    rest replace whole.
+    """
+    entry = TestEntry()
+    if profile is None:
+        return entry, None
+    skip: str | None = None
+    fields: dict[str, Any] = {}
+    keys = sorted(
+        discovered_keys(profile, cls_name, func_name, node_id), key=lambda k: _is_node_id(k)
+    )
+    for key in keys:
+        step = profile.steps[key]
+        for field in step.model_fields_set & _DISCOVERED_FIELDS:
+            if field == "skip":
+                skip = "skipped by the profile" if step.skip else None
+                continue
+            if field == "description":
+                continue
+            value = getattr(step, field)
+            if field in ("limits", "prompts"):
+                value = {**fields.get(field, {}), **value}
+            fields[field] = value
+    if "limits" in fields:
+        try:
+            fields["limits"] = {
+                name: MeasurementLimitConfig.model_validate(limit.model_dump(exclude_unset=True))
+                for name, limit in fields["limits"].items()
+            }
+        except ValidationError as exc:
+            raise ConfigError(
+                field=f"steps.{func_name}.limits",
+                problem=f"a limit of {_step_path(cls_name, func_name)!r} is not valid for a "
+                f"plain test: {exc.errors()[0]['msg']}",
+                fix="`{param: name}` bounds need a sequence; write the value",
+            ) from exc
+    return entry.model_copy(update=fields), skip
+
+
+def unmatched_keys(
+    profile: ProfileConfig, tests: Collection[tuple[str | None, str, str]]
+) -> list[str]:
+    """The ``steps:`` keys that name none of *tests* (each ``(class, function, node id)``)."""
+    matched: set[str] = set()
+    for cls_name, func_name, node_id in tests:
+        matched.update(discovered_keys(profile, cls_name, func_name, node_id))
+    return [key for key in profile.steps if key not in matched]
+
+
+def ambiguous_keys(
+    profile: ProfileConfig, tests: Collection[tuple[str | None, str, str]]
+) -> dict[str, list[str]]:
+    """The name keys that match more than one test, with the node ids to use instead."""
+    nodes: dict[str, set[str]] = {}
+    for cls_name, func_name, node_id in tests:
+        for key in discovered_keys(profile, cls_name, func_name, node_id):
+            if not _is_node_id(key):
+                nodes.setdefault(key, set()).add(node_id.split("[", 1)[0])
+    return {key: sorted(ids) for key, ids in nodes.items() if len(ids) > 1}
+
+
+# Kept for type narrowing in callers.
+_ = (SequenceStep,)

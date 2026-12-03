@@ -1,13 +1,12 @@
-# Production profile — tight tolerance, same parametrize sweep inherited.
-facets:
-  test_phase: production
+# Production: tight tolerance on the same sequence.
+sequence: rail
+test_phase: production
 stations: [bench_01]
 fixture: buck_3v3_bench
-extends: rail_family
-tests:
-  test_rail_within_spec:
+steps:
+  within_spec:
     limits:
       v_rail: {characteristic: rail_3v3, tolerance_pct: 1}
-  test_rail_holds_across_input:
+  holds_across_input:
     limits:
       v_rail: {characteristic: rail_3v3, tolerance_pct: 1}

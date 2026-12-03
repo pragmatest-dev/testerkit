@@ -89,7 +89,6 @@ _active_test_characteristics_var: ContextVar[list[str]] = ContextVar("_active_te
 _active_characteristic_var: ContextVar[str | None] = ContextVar("_active_characteristic")
 _active_profile_var: ContextVar[ProfileConfig | None] = ContextVar("_active_profile")
 _active_profile_name_var: ContextVar[str | None] = ContextVar("_active_profile_name", default=None)
-_active_facets_var: ContextVar[dict[str, str]] = ContextVar("_active_facets")
 _session_inputs_var: ContextVar[dict[str, str]] = ContextVar("_session_inputs")
 _active_vector_params_var: ContextVar[dict[str, Any]] = ContextVar("_active_vector_params")
 _active_vector_index_var: ContextVar[int] = ContextVar("_active_vector_index")
@@ -455,24 +454,6 @@ def get_active_profile_name() -> str | None:
 def set_active_profile_name(value: str | None) -> None:
     """Set the active profile name. Returns None."""
     _active_profile_name_var.set(value)
-
-
-def get_active_facets() -> dict[str, str]:
-    """Return resolved profile facets, or empty dict if none.
-
-    Populated alongside ``_active_profile_var`` at session start from
-    the profile's declared facet keys and any facet CLI flags; recorded
-    onto each run row as provenance.
-    """
-    try:
-        return _active_facets_var.get()
-    except LookupError:
-        return {}
-
-
-def set_active_facets(value: dict[str, str]) -> None:
-    """Set the active-facets dict. Returns None."""
-    _active_facets_var.set(value)
 
 
 def get_session_inputs() -> dict[str, str]:

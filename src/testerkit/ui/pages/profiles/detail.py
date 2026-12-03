@@ -1,23 +1,17 @@
-"""Profile detail page — view one profile's resolved YAML + extends chain."""
+"""Profile detail page — view one profile's summary and YAML."""
 
 from nicegui import ui
 
-from testerkit.models.config_problem import DefinitionScan
-from testerkit.models.project import ProfileEntry
+from testerkit.api.config_lists import profile_detail
 from testerkit.store import dump_yaml, scan_profiles
-from testerkit.ui.shared.components import config_error_card, page_layout
+from testerkit.ui.shared.components import config_error_card, data_table, page_layout
 from testerkit.ui.shared.layout import create_layout
-from testerkit.ui.shared.services import discover_profiles
 
 
 @ui.page("/profiles/{name}")
 def profile_detail_page(name: str):
-    """One profile — header card + resolved YAML + extends-chain map.
-
-    The YAML is the merged in-memory ProfileConfig (after extends-chain
-    resolution at session start). Read-only — edits land via the
-    file system (no in-browser editor yet).
-    """
+    """One profile — header card + its YAML. Read-only — edits land via the
+    file system (no in-browser editor yet)."""
     create_layout(f"Profile · {name}")
 
     scan = scan_profiles()
@@ -46,44 +40,52 @@ def profile_detail_page(name: str):
                 on_click=lambda: ui.navigate.to(f"/launch?test_profile={name}"),
             ).props("color=primary")
 
-        # Summary card — extends, stations, fixture, facets
+        # Summary card — phase, sequence, stations, fixture, steps
         with ui.card().classes("w-full"):
             with ui.card_section():
                 ui.label("Summary").classes("font-semibold")
             with ui.card_section(), ui.row().classes("gap-6 flex-wrap"):
-                _meta_field("Extends", profile.extends or "—")
+                _meta_field("Phase", profile.test_phase or "—")
+                _meta_field("Sequence", profile.sequence or "—")
                 _meta_field("Stations", ", ".join(profile.stations or []) or "—")
                 _meta_field("Fixture", profile.fixture or "—")
-                facets_str = ", ".join(f"{k}={v}" for k, v in (profile.facets or {}).items()) or "—"
-                _meta_field("Facets", facets_str)
-                _meta_field("Tests", str(len(profile.tests or {})))
+                _meta_field("Steps", str(len(profile.steps)))
 
-        # Extends chain — walk parents recursively for the visual map
-        chain = _resolve_extends_chain(name, scan)
-        if len(chain) > 1:
+        detail = profile_detail(name)
+        if detail is not None and detail.steps:
             with ui.card().classes("w-full"):
                 with ui.card_section():
-                    ui.label("Inheritance").classes("font-semibold")
+                    ui.label("Steps").classes("font-semibold")
                     ui.label(
-                        "Parent profiles are applied first; this profile's "
-                        "fields override the merged result."
+                        "The profile's sequence, as this profile leaves it. "
+                        "Each limit names the layer it comes from."
                     ).classes("text-xs text-slate-500")
-                with ui.card_section(), ui.row().classes("items-center gap-2"):
-                    for i, link in enumerate(chain):
-                        if i > 0:
-                            ui.icon("arrow_forward", size="sm").classes("text-slate-400")
-                        if link == name:
-                            ui.badge(link, color="primary")
-                        else:
-                            ui.link(link, target=f"/profiles/{link}").classes("text-blue-600")
+                data_table(
+                    [
+                        {"name": "path", "label": "Step", "field": "path", "align": "left"},
+                        {"name": "target", "label": "Runs", "field": "target", "align": "left"},
+                        {"name": "limits", "label": "Limits", "field": "limits", "align": "left"},
+                        {"name": "marks", "label": "Marks", "field": "marks", "align": "left"},
+                        {"name": "state", "label": "State", "field": "state", "align": "left"},
+                    ],
+                    [
+                        {
+                            "path": step.path,
+                            "target": step.target,
+                            "limits": ", ".join(f"{x.name} ({x.origin})" for x in step.limits),
+                            "marks": ", ".join(step.marks),
+                            "state": "skipped" if step.skipped else "",
+                        }
+                        for step in detail.steps
+                    ],
+                    row_key="path",
+                )
 
         # The profile's own configuration, unmerged
         with ui.card().classes("w-full"):
             with ui.card_section():
                 ui.label("Profile YAML").classes("font-semibold")
-                ui.label(
-                    "This profile's own configuration, before its extends chain is merged."
-                ).classes("text-xs text-slate-500")
+                ui.label("This profile's own file.").classes("text-xs text-slate-500")
             with ui.card_section():
                 yaml_text = dump_yaml(profile.model_dump(exclude_none=True))
                 ui.code(yaml_text, language="yaml").classes("w-full")
@@ -96,21 +98,3 @@ def _meta_field(label: str, value: str) -> None:
     with ui.column().classes("gap-0"):
         ui.label(label).classes("text-xs text-slate-500 uppercase")
         ui.label(value).classes("text-sm font-medium text-slate-800")
-
-
-def _resolve_extends_chain(name: str, scan: DefinitionScan[ProfileEntry]) -> list[str]:
-    """Walk the ``extends:`` chain from root → leaf. Stops if a parent
-    isn't a known profile (silently — the runtime resolver would raise).
-    """
-    profiles = {p.name: p for p in discover_profiles(scan)}
-    chain: list[str] = []
-    current = name
-    seen: set[str] = set()
-    while current and current not in seen:
-        seen.add(current)
-        chain.append(current)
-        row = profiles.get(current)
-        if not row or not row.extends:
-            break
-        current = row.extends
-    return list(reversed(chain))

@@ -25,7 +25,6 @@ from testerkit import __version__ as _testerkit_version_str
 from testerkit.analysis.measurements_query import IncludeFieldTypeError
 from testerkit.api._mime import sniff_mime
 from testerkit.api.config_lists import (
-    get_profile_entry,
     list_fixtures_response,
     list_instrument_assets_response,
     list_instruments_response,
@@ -33,6 +32,7 @@ from testerkit.api.config_lists import (
     list_profiles_response,
     list_sequences_response,
     list_stations_response,
+    profile_detail,
 )
 from testerkit.api.dialogs.models import Dialog, DialogResponse
 from testerkit.api.models import (
@@ -66,6 +66,7 @@ from testerkit.api.responses import (
     PartRequirementsResponse,
     PartResponse,
     PartsListResponse,
+    ProfileDetail,
     ProfilesListResponse,
     RunLaunchResponse,
     RunsListResponse,
@@ -91,7 +92,6 @@ from testerkit.data.read_models import (
 )
 from testerkit.models.config_problem import DefinitionProblemResponse
 from testerkit.models.instrument_asset import InstrumentAssetFile
-from testerkit.models.project import ProfileEntry
 
 # Chunk size for streaming a file artifact body out of the blob backend —
 # big enough to amortize per-read overhead, small enough to bound memory.
@@ -859,10 +859,10 @@ def create_api_router() -> APIRouter:
         """List every profile: the profiles that loaded and the ones that did not."""
         return list_profiles_response()
 
-    @router.get("/profiles/{profile_id}", response_model=ProfileEntry)
+    @router.get("/profiles/{profile_id}", response_model=ProfileDetail)
     def get_profile(profile_id: str):
-        """Get a profile by id."""
-        entry = get_profile_entry(profile_id)
+        """Get a profile by id, with its sequence's steps resolved."""
+        entry = profile_detail(profile_id)
         if not entry:
             raise HTTPException(status_code=404, detail=f"Profile '{profile_id}' not found")
         return entry

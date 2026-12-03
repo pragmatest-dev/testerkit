@@ -1,11 +1,5 @@
-"""Profile ``tests:`` merging + ``limits`` resolution.
+"""``limits`` resolution.
 
-Two responsibilities live here:
-
-* **Profile entry merging** (:func:`merged_test_entry`).
-  Walk a profile's ``tests:`` tree and merge its file-level / class /
-  per-test fields into a single typed :class:`TestEntry` for the pytest
-  plugin to attach during collection.
 * **Limit resolution** (:func:`resolve_limit_config`, :func:`resolve_limit`).
   Turn a typed :class:`MeasurementLimitConfig` into a concrete
   :class:`Limit` against a part context + vector params, including
@@ -19,7 +13,7 @@ dispatch / parse / coerce layer. The resolver only walks typed objects.
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from testerkit.config_errors import ConfigError
 from testerkit.execution._state import (
@@ -33,107 +27,7 @@ from testerkit.models.enums import Comparator
 from testerkit.models.test_config import (
     Limit,
     MeasurementLimitConfig,
-    TestEntry,
 )
-
-if TYPE_CHECKING:
-    from testerkit.models.project import ProfileConfig
-
-
-def _merge_marker_fields_into(target: TestEntry, src: TestEntry) -> None:
-    """In-place merge ``src``'s TesterKit-marker fields into ``target`` (last-wins).
-
-    * ``limits`` / ``prompts`` — dict-key update (later overrides earlier).
-    * ``sweeps`` / ``mocks`` — list extend (file-level appears outer; later
-      entries with the same target overwrite during marker resolution).
-    * ``characteristics`` — last-wins replacement (single iteration scope in v1).
-    * ``connections`` / ``retry`` — last-wins replacement (singletons).
-    """
-    target.limits.update(src.limits)
-    target.sweeps.extend(src.sweeps)
-    target.mocks.extend(src.mocks)
-    if src.characteristics:
-        target.characteristics = list(src.characteristics)
-    if src.connections is not None:
-        # ``connections`` is a list[str] or dict[str, Any] discriminated
-        # one-of. The merge is read-then-replace per source; nothing
-        # downstream mutates ``target.connections`` (apply_entry_markers
-        # passes it to ``pytest.mark.X(...)`` which doesn't mutate marker
-        # args), so aliasing the source is safe — no copy needed.
-        target.connections = src.connections
-    if src.retry is not None:
-        target.retry = src.retry.model_copy(deep=True)
-    target.prompts.update(src.prompts)
-
-
-def _merge_runner_into(target: dict[str, Any], src: Mapping[str, Any]) -> None:
-    """In-place merge an opaque ``runner:`` block; ``markers`` lists concat, others last-wins."""
-    for key, value in src.items():
-        if key == "markers" and isinstance(value, list):
-            existing = target.get("markers")
-            if isinstance(existing, list):
-                target["markers"] = existing + list(value)
-            else:
-                target["markers"] = list(value)
-        else:
-            target[key] = value
-
-
-def _merge_entry_into(target: TestEntry, src: TestEntry) -> None:
-    """Merge marker fields + runner from ``src`` into ``target`` (last-wins).
-
-    Does not recurse into ``src.tests`` — that walk is the caller's
-    responsibility (see :func:`merged_test_entry` and
-    :func:`profiles._merge_test_entries`).
-    """
-    _merge_marker_fields_into(target, src)
-    _merge_runner_into(target.runner, src.runner)
-
-
-def merged_test_entry(
-    root: ProfileConfig | TestEntry | None,
-    cls_name: str | None,
-    func_name: str | None,
-) -> TestEntry:
-    """Walk a profile's ``tests:`` tree to build a merged :class:`TestEntry` for one test.
-
-    Cascade order (each step extends the prior with last-wins
-    semantics): root → class branch → leaf. Leaf lookup precedence
-    (most → least specific):
-
-    1. nested ``tests[Class].tests[method]`` (preferred form)
-    2. dotted shorthand ``tests["Class.method"]`` at the root
-    3. bare ``tests[method]`` shorthand at the root
-
-    The first match wins; class-branch fields still apply when the leaf
-    came from a dotted or bare shorthand. Accepts a
-    :class:`ProfileConfig` or a :class:`TestEntry` — they share the same
-    flat shape.
-    """
-    out = TestEntry()
-    if root is None:
-        return out
-    _merge_entry_into(out, root)
-    if cls_name is not None:
-        class_branch = root.tests.get(cls_name)
-        if class_branch is not None:
-            _merge_entry_into(out, class_branch)
-            if func_name is not None:
-                method_leaf = class_branch.tests.get(func_name)
-                if method_leaf is not None:
-                    _merge_entry_into(out, method_leaf)
-                    return out
-    if func_name is None:
-        return out
-    if cls_name is not None:
-        dotted_leaf = root.tests.get(f"{cls_name}.{func_name}")
-        if dotted_leaf is not None:
-            _merge_entry_into(out, dotted_leaf)
-            return out
-    bare_leaf = root.tests.get(func_name)
-    if bare_leaf is not None:
-        _merge_entry_into(out, bare_leaf)
-    return out
 
 
 def _window_limit(

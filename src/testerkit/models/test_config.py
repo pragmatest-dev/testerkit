@@ -41,14 +41,8 @@ from testerkit.utils.generators import (
 # Marker-scope schema — runner-neutral TesterKit-marker fields, flat
 # =============================================================================
 #
-# A "marker scope" is any node that carries TesterKit-marker fields,
-# an opaque ``runner:`` overlay, and a recursive ``tests:`` tree.
-# ``TestEntry`` is the recursive node; ``ProfileConfig`` (in ``models/project``)
-# adds ``description`` / ``facets`` / ``extends`` on top of the same
-# fields.
-#
-# Reserved keys at any level: ``runner``, ``tests``. Everything else
-# is a TesterKit marker field with a typed Pydantic sub-model:
+# ``TestEntry`` carries the TesterKit-marker fields one test ends up with,
+# each a typed Pydantic sub-model:
 #
 #   * ``limits``      → ``dict[str, MeasurementLimitConfig]``
 #   * ``sweeps``      → ``list[SweepEntry]``
@@ -295,38 +289,13 @@ class RetryConfig(BaseModel):
 
 
 class TestEntry(BaseModel):
-    """Recursive node in a profile ``tests:`` tree.
+    """The TesterKit-marker fields one test carries once its layers are merged.
 
-    Mirrors pytest's node-id structure: a class is a branch carrying
-    its own TesterKit-marker fields (applied to every nested test) and a
-    ``tests:`` dict holding its methods; a function is a leaf with the
-    same fields and an empty ``tests:``.
-
-    Every TesterKit-marker field is a typed Pydantic sub-model — Pydantic
-    validates at YAML load, so typos / type mismatches fail with
-    structured errors before any test runs.
-
-    ``runner:`` carries an opaque per-runner config block — for pytest,
-    fields like ``markers`` (ecosystem markers like ``flaky`` / ``skip``)
-    apply to this scope only. Validated by the active runner plugin
-    against its own Pydantic schema.
-
-    Example::
-
-        tests:
-          test_rail:                          # leaf
-            limits:
-              v_rail: {tolerance_pct: 1.0}
-          TestRails:                          # branch
-            sweeps:
-              - {vin: [4.5, 5.0, 5.5]}
-            tests:
-              test_rail:                      # nested leaf
-                limits:
-                  v_rail: {tolerance_pct: 1.0}
-                runner:
-                  markers:
-                    - flaky: {reruns: 2}
+    Built from a sequence step's effective configuration, or from a profile's ``steps:``
+    entry for a discovered test, and turned into ``testerkit_<name>`` markers on the test
+    item. Every field is a typed Pydantic sub-model, so typos and type mismatches fail at
+    YAML load, before any test runs. ``marks`` are single-key plugin marks (``flaky``,
+    ``timeout``) written in the YAML.
     """
 
     __test__ = False  # Prevent pytest collection (class name starts with "Test")
@@ -353,8 +322,7 @@ class TestEntry(BaseModel):
     connections: list[str] | dict[str, Any] | None = None
     retry: RetryConfig | None = None
     prompts: dict[str, PromptConfig] = Field(default_factory=dict)
-    runner: dict[str, Any] = Field(default_factory=dict)
-    tests: dict[str, TestEntry] = Field(default_factory=dict)
+    marks: list[dict[str, Any]] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def _check_judged_once(self) -> Self:

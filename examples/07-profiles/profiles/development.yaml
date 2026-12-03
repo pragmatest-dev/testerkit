@@ -1,12 +1,11 @@
-# Dev profile — loose tolerance for bringup.
-facets:
-  test_phase: development
+# Development: loose tolerance for bringup.
+sequence: rail
+test_phase: development
 stations: [bench_01]
-extends: rail_family
-tests:
-  test_rail_within_spec:
+steps:
+  within_spec:
     limits:
       v_rail: {characteristic: rail_3v3, tolerance_pct: 5}
-  test_rail_holds_across_input:
+  holds_across_input:
     limits:
       v_rail: {characteristic: rail_3v3, tolerance_pct: 5}

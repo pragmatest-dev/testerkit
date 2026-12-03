@@ -38,7 +38,6 @@ def build_run_metadata(
     test_phase: str | None = None,
     sequence_id: str | None = None,
     profile_name: str | None = None,
-    profile_facets: dict[str, str] | None = None,
     session_inputs: dict[str, str] | None = None,
     instrument_records: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
@@ -103,7 +102,6 @@ def build_run_metadata(
         "test_phase": test_phase,
         "sequence_id": sequence_id,
         "profile": profile_name,
-        "profile_facets": dict(profile_facets or {}),
         "session_inputs": dict(session_inputs or {}),
         "instruments": instrument_records,
         "environment": capture_environment(),

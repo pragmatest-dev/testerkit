@@ -21,7 +21,8 @@ from typing import Any
 import pytest
 
 from testerkit.config_errors import ConfigError
-from testerkit.execution._state import get_active_profile
+from testerkit.execution import _git
+from testerkit.execution._state import get_active_profile, get_active_profile_name
 from testerkit.execution.profiles import load_project_defaults, resolve_test_phase
 from testerkit.execution.site_runner import is_worker_mode
 from testerkit.models.test_config import PromptConfig
@@ -411,9 +412,11 @@ def select_sequence(config) -> tuple[Path, str] | None:
     Order (first match wins), Y96 / Y119:
 
     1. ``--sequence <id>`` — an id names ``sequences/<id>.yaml``.
-    2. ``ProjectConfig.default_sequence`` when the command line has no test paths
+    2. The active profile's ``sequence:`` (``--sequence`` for another sequence, or
+       ``--no-sequence``, conflicts with it).
+    3. ``ProjectConfig.default_sequence`` when the command line has no test paths
        and ``--no-sequence`` is not given.
-    3. No sequence. One sequence file alone is never picked.
+    4. No sequence. One sequence file alone is never picked.
 
     An unknown id is a :class:`ConfigError` listing the available ids. The second
     item is the reason: ``--sequence`` or ``default_sequence``.
@@ -435,8 +438,30 @@ def _choose_sequence(config) -> tuple[Path, str] | None:
             problem="--sequence and --no-sequence cannot be used together",
             fix="give one of them",
         )
+    profile = get_active_profile()
+    bound = profile.sequence if profile is not None else None
+    profile_name = get_active_profile_name()
+    if bound and sequence_id and sequence_id != bound:
+        raise ConfigError(
+            field="--sequence",
+            problem=(
+                f"--sequence {sequence_id!r} conflicts with profile {profile_name!r}, "
+                f"which runs sequence {bound!r}"
+            ),
+            fix=f"drop --sequence, or pick a profile for {sequence_id!r} (--test-profile)",
+        )
+    if bound and config.getoption("--no-sequence"):
+        raise ConfigError(
+            field="--no-sequence",
+            problem=f"--no-sequence conflicts with profile {profile_name!r}, which runs "
+            f"sequence {bound!r}",
+            fix="drop --no-sequence, or use --no-test-profile",
+        )
     if sequence_id:
         return _sequence_file(config, "--sequence", sequence_id), "--sequence"
+    if bound:
+        selector = f"profile {profile_name!r} `sequence:`"
+        return _sequence_file(config, selector, bound), f"from profile {profile_name}"
     if config.getoption("--no-sequence"):
         return None
     default = load_project_defaults().default_sequence
@@ -684,11 +709,7 @@ def _pick_among(config, fitting: list[Path]) -> tuple[Path, str] | None:
     )
     if config.getoption("--collect-only", default=False):
         return None
-    phase = resolve_test_phase(
-        config.getoption("--test-phase") or os.environ.get("TESTERKIT_TEST_PHASE"),
-        mocks_active=mocks_active(config),
-        auto_confirm=auto_confirm_active(),
-    )
+    phase = current_test_phase(config)
     if phase == "development":
         raise error
     try:
@@ -770,6 +791,59 @@ def node_cls_func(node: pytest.Item) -> tuple[str | None, str | None]:
     return cls_name, func_name
 
 
+def requested_test_phase(config: pytest.Config) -> str | None:
+    """The phase the run asks for: the profile's ``test_phase:``, else ``--test-phase`` /
+    ``TESTERKIT_TEST_PHASE``, else ``None`` (``development``).
+
+    A profile's phase plus a flag or env value that names a different one is a
+    :class:`ConfigError`.
+    """
+    given = config.getoption("--test-phase") or os.environ.get("TESTERKIT_TEST_PHASE")
+    profile = get_active_profile()
+    chosen = profile.test_phase if profile is not None else None
+    if chosen is None:
+        return given
+    if given and given != chosen:
+        raise ConfigError(
+            field="test_phase",
+            problem=(
+                f"--test-phase {given!r} conflicts with profile {get_active_profile_name()!r}, "
+                f"which sets test_phase {chosen!r}"
+            ),
+            fix="drop the flag (the profile picks the phase), or pick another profile",
+        )
+    return chosen
+
+
+def current_test_phase(config: pytest.Config) -> str:
+    """The phase the run is stamped with: the requested one after demotion to ``development``."""
+    return resolve_test_phase(
+        requested_test_phase(config),
+        mocks_active=mocks_active(config),
+        auto_confirm=auto_confirm_active(),
+    )
+
+
+def phase_demotion_line(config: pytest.Config) -> str | None:
+    """One line saying why a requested phase is stamped ``development``; ``None`` when it is not."""
+    requested = requested_test_phase(config)
+    if requested in (None, "development"):
+        return None
+    reasons: list[str] = []
+    if mocks_active(config):
+        reasons.append("mock instruments are on")
+    if auto_confirm_active():
+        reasons.append("auto-confirm is on")
+    if not _git.is_git_clean():
+        reasons.append("the working tree is not committed")
+    if not reasons:
+        return None
+    return (
+        f"testerkit: phase {requested!r} requested, run stamped 'development' "
+        f"({'; '.join(reasons)}); {requested} requirements do not apply"
+    )
+
+
 def mocks_active(config: pytest.Config) -> bool:
     """Return whether mock instruments are requested.
 
@@ -781,8 +855,9 @@ def mocks_active(config: pytest.Config) -> bool:
        (False). Either explicit flag wins.
     2. Env var ``TESTERKIT_MOCK_INSTRUMENTS=1`` — set by the API runner so
        a server-launched subprocess inherits the operator's choice.
-    3. ``testerkit.yaml: mock_instruments:`` — project default.
-    4. ``False`` if nothing else set.
+    3. The active profile's ``mock_instruments:``.
+    4. ``testerkit.yaml: mock_instruments:`` — project default.
+    5. ``False`` if nothing else set.
     """
     cli = config.getoption("mock_instruments", default=None)
     if cli is not None:
@@ -790,6 +865,9 @@ def mocks_active(config: pytest.Config) -> bool:
     env = os.environ.get("TESTERKIT_MOCK_INSTRUMENTS")
     if env is not None:
         return env == "1"
+    profile = get_active_profile()
+    if profile is not None and profile.mock_instruments is not None:
+        return profile.mock_instruments
     return load_project_defaults().mock_instruments
 
 
