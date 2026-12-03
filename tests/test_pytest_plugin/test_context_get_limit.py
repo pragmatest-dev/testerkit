@@ -50,7 +50,7 @@ def test_profile_limit_is_returned(pytester: pytest.Pytester) -> None:
     (pytester.path / "testerkit.yaml").write_text("name: demo\n")
     (pytester.path / "profiles").mkdir()
     (pytester.path / "profiles" / "p.yaml").write_text(
-        "limits:\n  vout: {low: 1.2, high: 1.8, unit: V}\n"
+        "steps:\n  test_marker_limit:\n    limits:\n      vout: {low: 1.2, high: 1.8, unit: V}\n"
     )
     result = _run(pytester, 1.2, 1.8, "--test-profile=p")
     result.assert_outcomes(passed=2)

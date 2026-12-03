@@ -36,7 +36,7 @@ from testerkit.data.read_models import (
 from testerkit.models.catalog import InstrumentDefinition
 from testerkit.models.config_problem import ConfigProblem
 from testerkit.models.part import PartDefinition
-from testerkit.models.project import ProfileEntry
+from testerkit.models.project import ProfileConfig, ProfileEntry
 from testerkit.models.sequence import SequenceConfig
 from testerkit.models.station import StationDefinition
 from testerkit.models.test_config import FixtureDefinition
@@ -219,6 +219,60 @@ class ProfilesListResponse(BaseModel):
 
     profiles: list[ProfileEntry]
     problems: list[ConfigProblem]
+
+
+LimitLayer = Literal["profile", "step", "sequence default", "removed by profile", "removed by step"]
+SettingLayer = Literal["profile", "step", "sequence default", "profile default"]
+
+
+class LimitOrigin(BaseModel):
+    """One limit of a step and the layer it comes from."""
+
+    name: str
+    origin: LimitLayer
+    # The limit as the run judges it ("3.2 to 3.4 V"); ``None`` when a layer removed it.
+    value: str | None = None
+
+
+class SettingView(BaseModel):
+    """One resolved setting of a step (params, sweeps, retry, marks, on_fail) and its layer."""
+
+    name: str
+    value: str
+    origin: SettingLayer
+
+
+class ProfileStepView(BaseModel):
+    """One step of a profile's sequence as the profile leaves it."""
+
+    path: str
+    kind: Literal["test", "call", "prompt"]
+    target: str
+    skipped: bool
+    overrides: list[str]
+    limits: list[LimitOrigin]
+    # The step's marks as the run applies them: each layer replaces the list whole (Y131).
+    marks: list[str]
+    settings: list[SettingView] = Field(default_factory=list)
+
+
+class ProfileKeyMatch(BaseModel):
+    """One ``steps:`` key of a profile and what it names."""
+
+    key: str
+    # Step paths the key names in the profile's sequence; for a profile without a sequence,
+    # the node ids of the project's test files it names (read without importing them).
+    # Empty = names nothing.
+    matched: list[str]
+
+
+class ProfileDetail(BaseModel):
+    """``GET /profiles/{id}``: a profile plus, when it names a sequence, its steps resolved."""
+
+    id: str
+    config: ProfileConfig
+    steps: list[ProfileStepView]
+    keys: list[ProfileKeyMatch]
 
 
 class StationCapabilitiesResponse(BaseModel):

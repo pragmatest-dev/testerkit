@@ -41,11 +41,12 @@ Separating the two means an operator can tighten a limit in a reviewable one-fil
 
 ## Where a step's configuration comes from
 
-Three layers, lowest first. A later layer wins.
+Four layers, lowest first. A later layer wins.
 
 1. **The test's own code.** Inline markers such as `@pytest.mark.testerkit_limits(...)` on the function, its class or its module, and `@pytest.mark.parametrize` values. A step that names a class method (`tests/test_rail.py::TestRails::test_rail`) gets the class's fixtures and markers too.
 2. **The sequence's defaults.** `limits`, `mocks`, `retry`, `prompts`, `auto_answers` and `marks` at the top of the file apply to every step. (`characteristics`, `connections`, `params` and `roles` are step keys.)
 3. **The step.** The keys written on the step itself.
+4. **The profile.** The `steps:` entry of the active [profile](../../how-to/execution/profiles.md) for the step. It combines with the layers below by the same rules, and its `limits: {name: null}` removes a limit the layers below set.
 
 How a layer combines with the one below depends on the field:
 
@@ -74,7 +75,7 @@ steps:
       - vin: [3, 7]        # the step runs at vin = 3 and vin = 7
 ```
 
-A profile's per-test `tests:` entries do not apply to sequence steps; they apply to bare pytest runs. See [Profiles](../../how-to/execution/profiles.md).
+A profile's `steps:` entries apply to the steps they name, and, for a run with no sequence, to the tests they name. See [Profiles](../../how-to/execution/profiles.md).
 
 ## How steps depend on each other
 

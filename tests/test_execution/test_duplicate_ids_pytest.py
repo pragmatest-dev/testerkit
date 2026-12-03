@@ -23,7 +23,7 @@ _STATION = "name: bench\n"
 _PART = "name: widget\ncharacteristics: {}\n"
 _FIXTURE = "name: jig\n"
 _SEQUENCE = "steps:\n  - {name: one, test: test_ok.py::test_ok}\n"
-_PROFILE = "tests: {}\n"
+_PROFILE = "description: x\n"
 _INSTRUMENT = "manufacturer: Acme\nmodel: M1\nname: dmm\ntype: dmm\n"
 
 # kind folder, id, file text, the kind word in the error

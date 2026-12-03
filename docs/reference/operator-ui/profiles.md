@@ -2,12 +2,10 @@
 
 **URLs:** `/profiles` (list), `/profiles/{name}` (detail)
 
-A profile is a named configuration set declared in `testerkit.yaml` under `profiles:` or
-as a standalone file in `profiles/*.yaml`. It carries session-wide test configuration —
-limits, mocks, markers, retry rules — plus metadata that ties the profile to a
-list of stations and a fixture, with optional facet labels. Profiles are config-only: they exist in YAML and
-are resolved at session start. The Profiles pages browse declared profiles and inspect
-one profile's resolved state.
+A profile is one run scenario, a standalone file in `profiles/*.yaml`. It names the phase,
+the sequence, the stations and the fixture of the scenario, and the step overrides it lays
+over the sequence. Profiles are config-only: they exist in YAML and are resolved at session
+start. The Profiles pages browse declared profiles and inspect one profile's resolved state.
 
 ## List — `/profiles`
 
@@ -16,12 +14,12 @@ number of profiles that loaded; problem rows are not counted.
 
 | Column | What it shows |
 |---|---|
-| Name | The profile name (key in `testerkit.yaml` or YAML filename stem) |
-| Extends | The parent profile this profile inherits from, or `—` if none |
+| Name | The profile name (the YAML filename stem) |
+| Phase | The profile's `test_phase:`, or `—` if unset |
+| Sequence | The profile's `sequence:`, or `—` if unset |
 | Stations | The station IDs in the profile's `stations:` list, comma-separated. `—` if unset (any station); see [Station check](#station-check-at-session-start) |
 | Fixture | The fixture ID this profile selects, or `—` if unset |
-| Facets | Key=value pairs from the profile's `facets:` map, comma-separated, or `—` |
-| Tests | Count of test-level overrides declared in this profile's `tests:` block |
+| Steps | Count of entries in this profile's `steps:` block |
 
 The table has no Configured / Observed chip or filter. Profiles are declared in YAML
 and have no run-history backing, so the merged-with-badge pattern does not apply —
@@ -37,21 +35,10 @@ and each broken profile gets a row with status `error`, `—` in the other colum
 and the file path plus the first line of the problem (prefixed with the field).
 The chip toggles `?status=problems`, which shows only those rows.
 
-A profile is a problem row when its file fails validation, when
-`stations:` is an empty list, when `runner:` contains `addopts`, when `extends:`
-names a profile that does not exist or forms a cycle, or when a
-`profiles/<name>.yaml` file repeats the name of a profile declared in
-`testerkit.yaml`. The full message with its fix is on the broken profile's
-detail page.
-
-Details of the rows:
-
-- A `testerkit.yaml` that fails to load is one problem row with ID `testerkit`.
-  No inline profiles are listed; the `profiles/*.yaml` files still are.
-- A duplicate name shows two rows: the inline profile as `ok`, and the
-  `profiles/<name>.yaml` file as `error`.
-- A cycle (`a` extends `b`, `b` extends `a`) gives one error row per profile in
-  the cycle. Each row's file path is the other profile's file.
+A profile is a problem row when its file fails validation (an unknown or retired key, an empty
+`stations:` list, a bad `steps:` entry), or when two
+files under `profiles/` share one name. The full message with its fix is on the broken
+profile's detail page.
 
 ### Empty state
 
@@ -59,31 +46,25 @@ When no profiles are declared in the project, the table is replaced with a card:
 
 > No profiles configured.
 >
-> Add profile YAML files under profiles/ or declare them inline in testerkit.yaml.
+> Add a profile file under profiles/<name>.yaml.
 > See the profiles reference for the schema.
 
 ## Detail — `/profiles/{name}`
 
-The detail page has no tabs. It renders three cards stacked vertically:
+The detail page has no tabs. It renders cards stacked vertically:
 
-**Summary card** — shows the same five fields as the list (Extends, Stations,
-Fixture, Facets, Tests count) in a row of labeled key-value pairs.
+**Summary card** — shows Phase, Sequence, Stations, Fixture and the Steps count in a row of
+labeled key-value pairs.
 
-**Inheritance card** — present only when the profile has one or more parents. It
-displays the full extends chain as a left-to-right sequence of names separated by
-arrows, root-first. Parent names are links to their own detail pages. The current
-profile's name appears as a primary badge (not a link). The card carries a note:
-"Parent profiles are applied first; this profile's fields override the merged result."
-
-The Inheritance card is omitted when the profile has no `extends:` set.
+**Steps card** — present when the profile names a sequence. One row per step of that sequence
+(steps inside a call included), as the profile leaves it: the step's path, what it runs, its
+limits each with the layer it comes from (`profile`, `step`, `sequence default` or
+`removed by profile`), its marks, and `skipped` when the profile skips it.
 
 **Profile YAML card** — displays the profile's own configuration as YAML in a
 code block: the profile as loaded, every field that is not null, including the
-empty defaults (`limits: {}`, `sweeps: []`, `tests: {}`, ...) for fields the file
-does not set. It does not merge in
-the parent profiles; a value inherited from a parent does not appear here (open
-the parent's page to read it). The YAML is read-only; edits require changing the
-source file directly.
+empty defaults (`params: {}`, `steps: {}`, ...) for fields the file does not set.
+The YAML is read-only; edits require changing the source file directly.
 
 ### Launch shortcut
 
@@ -131,26 +112,24 @@ the same way. For how a station is chosen, see
 
 ## Underlying data
 
-Profiles are loaded by merging two sources:
-
-1. The `profiles:` block declared inline in `testerkit.yaml`.
-2. Any `profiles/*.yaml` files in the project root (loaded by filename stem).
-
-The detail page shows each profile as loaded from its own entry or file; the
-`extends:` chain is applied only when a session selects the profile.
+Profiles are loaded from the `profiles/*.yaml` files in the project root, by filename stem.
 
 ### API and MCP
 
 `GET /api/profiles` returns `{"profiles": [...], "problems": [...]}`. Each entry in
 `profiles` is `{"id": "<name>", "config": {...}}`, where `config` holds the
-profile's own fields (`extends`, `stations`, `fixture`, `facets`, `tests`, ...).
+profile's own fields (`test_phase`, `sequence`, `stations`, `fixture`, `steps`, ...).
 Each entry in `problems` carries `id`, `file`, `line`, `field`, `problem`, `fix`.
 
-`GET /api/profiles/{id}` returns the one `{"id", "config"}` object, or 404 when
-no profile has that ID. A profile that did not load returns 422
-`application/problem+json`: `{"type": "definition-not-loaded", "title", "status",
-"detail", "problems": [...]}`, where `problems` holds the same problem object as
-above. For a cycle, the problem names the other profile's file.
+`GET /api/profiles/{id}` returns `{"id", "config", "steps", "keys"}`: `steps` lists the profile's
+sequence step by step with each limit's resolved value and the layer it comes from, the step's
+effective marks (each layer replaces the list whole) and its resolved settings; `keys` lists each
+`steps:` key with what it names (step paths of the sequence, or, for a profile without a sequence,
+the test node ids found in the project's test files). It is 404 when no profile has that ID. A
+profile that did not load, names a sequence that does not exist, or has a `steps:` key that names
+no step returns 422 `application/problem+json`: `{"type": "definition-not-loaded", "title",
+"status", "detail", "problems": [...]}`, where `problems` holds the same problem object as
+above.
 
 The MCP tools return the same objects: listing entities of kind `profile`
 returns what `GET /api/profiles` returns, and getting kind `profile` by ID
@@ -159,18 +138,16 @@ returns what `GET /api/profiles/{id}` returns, including the
 profile returns `{"error": "Profile '<id>' not found"}`.
 
 For the full schema of a profile block, see
-[Configuration reference → Profile blocks](../configuration.md#profile-blocks-under-profiles).
+[Configuration reference → Profile files](../configuration.md#profile-blocks-under-profiles).
 
 For the workflow of authoring and selecting profiles, see
 [How-to → Profiles](../../how-to/execution/profiles.md).
 
 ## See also
 
-- [Configuration reference → Profile blocks](../configuration.md#profile-blocks-under-profiles) —
-  every field in a `ProfileConfig`, including `extends`, `facets`, `stations`,
-  `fixture`, and `verify_requires_limit`
-- [How-to → Profiles](../../how-to/execution/profiles.md) — how to author, extend,
-  and select profiles at session start
+- [Configuration reference → Profile files](../configuration.md#profile-blocks-under-profiles) —
+  every field in a `ProfileConfig`
+- [How-to → Profiles](../../how-to/execution/profiles.md) — how to author and select profiles at session start
 - [Launch Test](launch.md) — the `/launch` page the detail page's Launch button
   navigates to
 - [Stations](stations.md) — `stations` restricts a profile to the listed station definitions

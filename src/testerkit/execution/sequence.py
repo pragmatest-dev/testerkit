@@ -117,7 +117,7 @@ class CodeLayers:
 class EffectiveStep(BaseModel):
     """One step's merged configuration.
 
-    ``entry`` carries the marker fields (``marks`` as ``runner.markers``). A name the
+    ``entry`` carries the marker fields and ``marks``. A name the
     code declared but a layer removed with ``null`` is listed in ``removed_limits`` /
     ``removed_prompts`` so the runner can take it off the test's own markers.
     """
@@ -173,6 +173,15 @@ def translate_roles(
         if name in own or target != name:
             translated[name] = target
     return translated
+
+
+def _nulled(sequence: SequenceConfig, step: SequenceStep, field_name: str) -> set[str]:
+    """Names a layer states as an explicit ``null`` in its *field_name* map."""
+    names: set[str] = set()
+    for model in (sequence, step):
+        layer = _layer(model).get(field_name) or {}
+        names.update(name for name, value in layer.items() if value is None)
+    return names
 
 
 def effective_step(
@@ -236,7 +245,7 @@ def effective_step(
                 for name in _ENTRY_FIELDS
                 if name != "sweeps" and merged.get(name) is not None
             },
-            "runner": {"markers": merged["marks"]} if merged.get("marks") else {},
+            "marks": merged.get("marks") or [],
         }
     )
     entry = entry.model_copy(update={"sweeps": sweeps})
@@ -246,8 +255,12 @@ def effective_step(
         auto_answers=merged.get("auto_answers", {}),
         roles=translate_roles(merged.get("roles", {}), role_maps),
         sweep_layers=sweep_layers,
-        removed_limits=sorted(set(code.limits) - set(entry.limits)),
-        removed_prompts=sorted(set(code.prompts) - set(entry.prompts)),
+        removed_limits=sorted(
+            (set(code.limits) | _nulled(sequence, step, "limits")) - set(entry.limits)
+        ),
+        removed_prompts=sorted(
+            (set(code.prompts) | _nulled(sequence, step, "prompts")) - set(entry.prompts)
+        ),
     )
 
 

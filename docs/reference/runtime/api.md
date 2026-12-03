@@ -237,7 +237,7 @@ Every route is mounted under the `/api/` prefix. Field shapes for request / resp
 | `GET` | `/api/fixtures` | `FixturesListResponse` | List every fixture file: the fixtures that loaded and the files that did not. |
 | `GET` | `/api/fixtures/{fixture_id}` | `FixtureResponse` | Get a fixture by id. |
 | `GET` | `/api/profiles` | `ProfilesListResponse` | List every profile: the profiles that loaded and the ones that did not. |
-| `GET` | `/api/profiles/{profile_id}` | `ProfileEntry` | Get a profile by id. |
+| `GET` | `/api/profiles/{profile_id}` | `ProfileDetail` | Get a profile by id, with its sequence's steps resolved. |
 | `GET` | `/api/assets` | `InstrumentAssetsResponse` | List instrument asset files (physical devices you own) and those that did not load. |
 | `GET` | `/api/assets/{asset_id}` | `InstrumentAssetFile` | Get an instrument asset by ID. |
 <!-- GENERATED:api-http-routes:end -->

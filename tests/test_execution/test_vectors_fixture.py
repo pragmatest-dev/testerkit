@@ -14,7 +14,7 @@ import textwrap
 
 import pytest
 
-from tests.test_execution.profile_support import write_default_profile
+from tests.test_execution.test_sequence_run import write_default_profile
 
 pytest_plugins = ["pytester"]
 
@@ -50,7 +50,7 @@ def test_vectors_fixture_profile_single_case_iterates_matrix(
     write_default_profile(
         pytester,
         """
-        tests:
+        steps:
           test_rails:
             sweeps:
                 - {vin: [4.5, 5.0, 5.5]}
@@ -105,7 +105,7 @@ def test_vectors_fixture_change_tracking_across_iterations(
         pytester,
         textwrap.dedent(
             """
-            tests:
+            steps:
               test_rails:
                 sweeps:
                     - {vin: [3.3, 5.0, 12.0]}
@@ -136,7 +136,7 @@ def test_vectors_fixture_vector_index_increments(pytester: pytest.Pytester) -> N
         pytester,
         textwrap.dedent(
             """
-            tests:
+            steps:
               test_rails:
                 sweeps:
                     - {vin: [3.3, 5.0, 12.0]}
@@ -172,7 +172,7 @@ def test_vectors_fixture_active_params_pushed_per_iteration(
         pytester,
         textwrap.dedent(
             """
-            tests:
+            steps:
               test_rails:
                 sweeps:
                     - {vin: [3.3, 5.0], load: [0.1, 0.8]}
@@ -224,7 +224,7 @@ def test_vectors_fixture_non_empty_matrix_unused_fails(pytester: pytest.Pytester
         pytester,
         textwrap.dedent(
             """
-            tests:
+            steps:
               test_rails:
                 sweeps:
                     - {vin: [3.3, 5.0]}
@@ -284,7 +284,7 @@ def test_vectors_fixture_crosses_parametrize_and_profile(
         pytester,
         textwrap.dedent(
             """
-            tests:
+            steps:
               test_rails:
                 sweeps:
                     - {vin: [3.3, 5.0]}
@@ -332,7 +332,7 @@ def test_vectors_fixture_mode2_child_context_hygiene(
         pytester,
         textwrap.dedent(
             """
-            tests:
+            steps:
               test_hygiene:
                 sweeps:
                     - {x: [10, 20]}

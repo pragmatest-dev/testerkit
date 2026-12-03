@@ -11,7 +11,7 @@ import textwrap
 
 import pytest
 
-from tests.test_execution.profile_support import write_default_profile
+from tests.test_execution.test_sequence_run import write_default_profile
 
 pytest_plugins = ["pytester"]
 
@@ -351,7 +351,7 @@ def test_test_data_beside_a_test_module_is_not_a_sidecar(pytester: pytest.Pytest
     pytester.runpytest("-v").assert_outcomes(passed=1)
 
 
-def test_a_profile_with_two_parametrize_entries_on_one_name_is_an_error(
+def test_a_profile_with_two_sweep_entries_on_one_name_is_an_error(
     pytester: pytest.Pytester,
 ) -> None:
     pytester.makeini(_INI)
@@ -359,12 +359,11 @@ def test_a_profile_with_two_parametrize_entries_on_one_name_is_an_error(
     write_default_profile(
         pytester,
         """
-        tests:
+        steps:
           test_rail:
-            runner:
-              markers:
-                - parametrize: ["vin", [3.3, 5.0]]
-                - parametrize: ["vin", [6.0, 7.0]]
+            sweeps:
+              - vin: [3.3, 5.0]
+              - vin: [6.0, 7.0]
         """,
     )
     assert pytester.runpytest("-v").ret != 0

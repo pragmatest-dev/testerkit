@@ -113,7 +113,7 @@ def test_voltage(dmm, measure):
     measure("output_voltage", dmm.measure_dc_voltage())
 ```
 
-`verify` requires a limit: calling it with none (no inline `limit=`, no marker, no part spec) raises `MissingLimitError`. For a wide characterization sweep where you want the same `verify()` test code to record values without judging, set `verify_requires_limit: false` on a [profile](../how-to/execution/profiles.md) — `verify` then falls back to `measure` semantics for that session.
+`verify` requires a limit: calling it with none (no inline `limit=`, no marker, no part spec) raises `MissingLimitError`. A test that should only record a value uses `measure`.
 
 ## Next
 

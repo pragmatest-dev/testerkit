@@ -21,7 +21,7 @@ The plugin registers these CLI flags out of the box:
 - `--mock-instruments` / `--no-mock-instruments`, `--test-phase`, `--test-profile` / `--no-test-profile`, `--operator`
 - `--data-dir`, `--strict-traceability`
 
-The full table with defaults and descriptions is in [reference/pytest-native.md](../../reference/overview/pytest-native.md). Dynamic flags for profile facets and `required_inputs:` keys are also registered — see that page.
+The full table with defaults and descriptions is in [reference/pytest-native.md](../../reference/overview/pytest-native.md). A dynamic flag for each `required_inputs:` key is also registered — see that page.
 
 Don't re-register these in your own `pytest_addoption` — pytest fails at collection if a flag is registered twice; the plugin already owns them.
 

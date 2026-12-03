@@ -1,86 +1,54 @@
-"""Class-method disambiguation in profile ``tests:`` keys.
+"""Class-method disambiguation in a profile's ``steps:`` keys on a plain run.
 
-Two classes in one file can share a method name (e.g. ``test_rail``).
-With the recursive tree shape, methods nest under their class branch
-(``tests.TestClass.tests.test_rail``), so the disambiguation is
-structural — no dotted-key parsing needed. A bare ``tests.test_rail``
-shorthand still matches a method when the class branch is absent.
+Two classes in one file can share a method name (``test_rail``). The key ``Class/method``
+names one of them; a bare method name applies to every test of that name; a node id
+applies to exactly one collected test.
 """
 
 from __future__ import annotations
 
-from testerkit.execution.sidecar import merged_test_entry
-from testerkit.models.test_config import TestEntry
+from testerkit.execution.profile_steps import discovered_entry
+from testerkit.models.project import ProfileConfig
+
+
+def _profile(steps: dict) -> ProfileConfig:
+    return ProfileConfig.model_validate({"steps": steps})
 
 
 class TestQualifiedClassMethodKeying:
     def test_two_classes_same_method_resolve_distinctly(self) -> None:
-        root = TestEntry(
-            tests={
-                "TestA": TestEntry(
-                    tests={"test_rail": TestEntry(characteristics=["char_a"])},
-                ),
-                "TestB": TestEntry(
-                    tests={"test_rail": TestEntry(characteristics=["char_b"])},
-                ),
+        profile = _profile(
+            {
+                "TestA/test_rail": {"characteristics": ["char_a"]},
+                "TestB/test_rail": {"characteristics": ["char_b"]},
             }
         )
-        a = merged_test_entry(root, "TestA", "test_rail")
-        b = merged_test_entry(root, "TestB", "test_rail")
+        a, _ = discovered_entry(profile, "TestA", "test_rail", "t.py::TestA::test_rail")
+        b, _ = discovered_entry(profile, "TestB", "test_rail", "t.py::TestB::test_rail")
         assert a.characteristics == ["char_a"]
         assert b.characteristics == ["char_b"]
 
-    def test_shorthand_matches_module_level_test(self) -> None:
-        root = TestEntry(
-            tests={"test_rail": TestEntry(characteristics=["bare_match"])},
-        )
-        entry = merged_test_entry(root, None, "test_rail")
+    def test_bare_name_matches_a_module_level_test(self) -> None:
+        profile = _profile({"test_rail": {"characteristics": ["bare_match"]}})
+        entry, _ = discovered_entry(profile, None, "test_rail", "t.py::test_rail")
         assert entry.characteristics == ["bare_match"]
 
-    def test_shorthand_matches_method_when_no_class_branch(self) -> None:
-        """Bare method name applies to a classed test when no class branch exists."""
-        root = TestEntry(
-            tests={"test_rail": TestEntry(characteristics=["shorthand_ok"])},
-        )
-        entry = merged_test_entry(root, "TestRails", "test_rail")
-        assert entry.characteristics == ["shorthand_ok"]
-
-    def test_class_branch_method_wins_over_shorthand(self) -> None:
-        root = TestEntry(
-            tests={
-                "test_rail": TestEntry(characteristics=["shorthand"]),
-                "TestRails": TestEntry(
-                    tests={"test_rail": TestEntry(characteristics=["nested"])},
-                ),
-            }
-        )
-        entry = merged_test_entry(root, "TestRails", "test_rail")
-        assert entry.characteristics == ["nested"]
-
-    def test_class_branch_markers_apply_to_method(self) -> None:
-        """Class-scoped markers (on the branch) flow down to nested methods."""
-        root = TestEntry(
-            tests={
-                "TestRails": TestEntry(
-                    characteristics=["class_scope"],
-                    tests={"test_rail": TestEntry()},
-                ),
-            }
-        )
-        entry = merged_test_entry(root, "TestRails", "test_rail")
-        assert entry.characteristics == ["class_scope"]
-
-    def test_module_level_test_does_not_match_class_branch(self) -> None:
-        root = TestEntry(
-            tests={
-                "Nonexistent": TestEntry(
-                    tests={"test_rail": TestEntry(characteristics=["no_match"])},
-                ),
-            }
-        )
-        entry = merged_test_entry(root, None, "test_rail")
+    def test_class_key_does_not_match_a_module_level_test(self) -> None:
+        profile = _profile({"Nonexistent/test_rail": {"characteristics": ["no_match"]}})
+        entry, _ = discovered_entry(profile, None, "test_rail", "t.py::test_rail")
         assert entry.characteristics == []
 
-    def test_missing_root_returns_empty(self) -> None:
-        entry = merged_test_entry(None, None, "test_rail")
-        assert entry == TestEntry()
+    def test_node_id_key_applies_over_the_name_key(self) -> None:
+        profile = _profile(
+            {
+                "TestA/test_rail": {"characteristics": ["by_name"]},
+                "t.py::TestA::test_rail": {"characteristics": ["by_node"]},
+            }
+        )
+        entry, _ = discovered_entry(profile, "TestA", "test_rail", "t.py::TestA::test_rail")
+        assert entry.characteristics == ["by_node"]
+
+    def test_no_profile_returns_an_empty_entry(self) -> None:
+        entry, skip = discovered_entry(None, None, "test_rail", "t.py::test_rail")
+        assert entry.characteristics == []
+        assert skip is None

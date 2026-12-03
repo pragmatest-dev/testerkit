@@ -29,6 +29,7 @@ from testerkit.execution._state import (
     set_active_test_characteristics,
     set_active_vector_params,
     set_current_run_scope,
+    set_removed_limits,
 )
 from testerkit.execution.connections import (
     ConnectionIterator,
@@ -235,20 +236,25 @@ def _testerkit_push_limits(
     # order — class-level markers are added before per-test ones,
     # so per-test correctly overrides.
     merged: dict[str, MeasurementLimitConfig] = {}
+    removed: set[str] = set()
     for node in request.node.listchain():
         for marker in node.own_markers:
             if marker.name != "testerkit_limits":
                 continue
             for name, spec in marker.kwargs.items():
                 if spec is None:
-                    # A sequence layer removed this limit (``name: null``).
+                    # A layer removed this limit (``name: null``): recorded, not judged.
                     merged.pop(name, None)
+                    removed.add(name)
                 elif isinstance(spec, MeasurementLimitConfig):
                     merged[name] = spec
+                    removed.discard(name)
                 else:
                     # Inline decorator passed a raw dict — Pydantic validates.
                     merged[name] = MeasurementLimitConfig.model_validate(spec)
+                    removed.discard(name)
     set_active_limits(merged)
+    set_removed_limits(frozenset(removed))
     chars = _scope_characteristics(request.node, merged)
     set_active_test_characteristics(chars)
     # When scope is exactly one char, push it as the ambient active char
@@ -262,6 +268,7 @@ def _testerkit_push_limits(
         if ambient_token is not None:
             reset_active_characteristic(ambient_token)
         set_active_limits({})
+        set_removed_limits(frozenset())
         set_active_test_characteristics([])
 
 

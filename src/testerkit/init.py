@@ -64,8 +64,9 @@ def init_project(
             fixture YAML. ``"bench"`` is equivalent to ``starter=True``: a
             station, part and fixture plus a swept example test and a
             one-step sequence that is the project's ``default_sequence``.
-            ``"factory"`` writes everything ``"bench"`` writes; profiles and
-            phases arrive in later releases.
+            ``"factory"`` writes everything ``"bench"`` writes plus
+            ``profiles/production.yaml`` and ``profiles/characterization.yaml``
+            (each names its phase and the example sequence).
 
     Returns:
         Dict with created_dirs, created_files, warnings, and git_initialized.
@@ -87,6 +88,7 @@ def init_project(
             "stations",
             "fixtures",
             *(["sequences"] if starter else []),
+            *(["profiles"] if tier == "factory" else []),
             "tests",
             "reports",
         ]
@@ -311,6 +313,7 @@ uv.lock
             "stations/": "Station configurations (YAML)",
             "fixtures/": "Test fixture definitions (YAML)",
             "sequences/": "Test sequences: which tests run, with their limits and sweeps (YAML)",
+            "profiles/": "Run settings per scenario: phase, fixture, step overrides (YAML)",
             "tests/": "Test code (Python)",
             "data/": "Local test output, kept here (gitignored). `testerkit data promote` moves it.",  # noqa: E501
             "reports/": "Generated HTML / PDF / CSV / JSON reports (gitignored)",
@@ -456,6 +459,8 @@ testerkit runs                     # list recent runs
     elif starter:
         starter_files = _create_starter_files(path)
         created_files.extend(starter_files)
+        if tier == "factory":
+            created_files.extend(_create_factory_profiles(path))
 
     # Initialize git repository (skip if already in a repo)
     git_initialized = False
@@ -494,6 +499,24 @@ def get_project_contents(path: Path) -> list[dict[str, str]]:
                 }
             )
     return contents
+
+
+def _create_factory_profiles(path: Path) -> list[str]:
+    """Write one profile per run scenario; none is selected by default, so bare ``pytest``
+    runs as in the bench tier."""
+    from testerkit.models.project import ProfileConfig
+    from testerkit.store import save_profile
+
+    created: list[str] = []
+    for scenario in ("production", "characterization"):
+        if not (path / "profiles" / f"{scenario}.yaml").exists():
+            save_profile(
+                scenario,
+                ProfileConfig(test_phase=scenario, sequence="example"),
+                project_root=path,
+            )
+            created.append(f"profiles/{scenario}.yaml")
+    return created
 
 
 def _create_starter_files(path: Path) -> list[str]:

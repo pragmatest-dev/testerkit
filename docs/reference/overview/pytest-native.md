@@ -16,7 +16,7 @@ The bundled pytest plugin uses pytest's default collection — no custom file co
 What TesterKit adds at collection time:
 
 - With `--sequence <id>` (or `default_sequence` in `testerkit.yaml`), `sequences/<id>.yaml` is collected as one item per step, in file order. Each step's `limits`, `sweeps`, `mocks` and the other step keys become the item's TesterKit markers. `testerkit_sweeps` expands into one pytest case per row exactly as if you had written `@pytest.mark.parametrize` — pytest still owns the case multiplication. See [Sequence configuration](../configuration.md#sequence-yaml) and [How-to → Sequences](../../how-to/execution/sequences.md).
-- Profiles (`--test-profile=<name>`) can add marks, such as `skip`, to items through a `runner.markers` entry.
+- Profiles (`--test-profile=<name>`) can add marks, such as `skip`, to items through a `marks:` entry of its `steps:`.
 
 With no sequence selected, pytest collects tests as usual and the inline `testerkit_*` markers drive limits and sweeps.
 
@@ -102,10 +102,10 @@ TesterKit adds the flags below.
 | `--fixture` | `text` |  | Fixture ID or YAML path. Bare id looks up ``fixtures/<id>.yaml``; a value with ``/`` or ``.yaml``/``.yml`` is used as an explicit path. When unset, the resolver tries the active profile's ``fixture:`` field, then ``ProjectConfig.default_fixture``, then the single-file fallback in ``fixtures/``. |
 | `--test-phase` | `text` |  | Test phase (development, validation, characterization, production). Defaults to development; a non-development phase is demoted to development on a dirty git tree or under --mock-instruments. |
 | `--strict-traceability` | `flag` | `False` | Fail tests whose measurements lack required traceability fields (run_id, step_name, and spec_ref/uut_pin when a spec is active). |
-| `--test-profile` | `text` | *resolved at runtime* | Named profile from testerkit.yaml `profiles:` (overrides vectors, limits, markers, and filter for the session). |
+| `--test-profile` | `text` | *resolved at runtime* | Named profile from `profiles/` (its phase, fixture, sequence and step overrides for the session). |
 | `--no-test-profile` | `flag` | `False` | Skip profile resolution. Use when profiles are declared but you want to run with bare project defaults (ad-hoc runs). |
 
-Plus dynamic flags generated from `testerkit.yaml`: every `profiles[*].facets:` key becomes `--<facet-key>` and every `required_inputs:` key becomes `--<required-input-key>`. See [how-to/profiles.md](../../how-to/execution/profiles.md) for the resolution chain (CLI flag → env var → profile binding → `default_*`).
+Plus dynamic flags generated from `testerkit.yaml`: every `required_inputs:` key becomes `--<required-input-key>`. See [how-to/profiles.md](../../how-to/execution/profiles.md) for what a profile sets (`--test-profile` picks one by name).
 <!-- GENERATED:pytest-plugin-flags:end -->
 
 ## Plugins that interact with TesterKit

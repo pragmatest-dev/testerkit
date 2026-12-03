@@ -100,7 +100,7 @@ def test_callable_limit_from_a_profile_judges_verify(
     (pytester.path / "testerkit.yaml").write_text("name: demo\n")
     (pytester.path / "profiles").mkdir()
     (pytester.path / "profiles" / "p.yaml").write_text(
-        "limits:\n  m: {callable: test_seq.limit_fn}\n"
+        "steps:\n  test_m:\n    limits:\n      m: {callable: test_seq.limit_fn}\n"
     )
     result = pytester.runpytest("-p", "no:cacheprovider", "--test-profile=p", _serial())
     result.assert_outcomes(**({"passed": 1} if passed else {"failed": 1}))
@@ -143,7 +143,9 @@ def test_profile_guardband_replaces_the_marker_limit_whole(pytester: pytest.Pyte
     )
     (pytester.path / "testerkit.yaml").write_text("name: demo\n")
     (pytester.path / "profiles").mkdir()
-    (pytester.path / "profiles" / "p.yaml").write_text("limits:\n  m: {low: 1, high: 3}\n")
+    (pytester.path / "profiles" / "p.yaml").write_text(
+        "steps:\n  test_m:\n    limits:\n      m: {low: 1, high: 3}\n"
+    )
     result = pytester.runpytest("-p", "no:cacheprovider", "--test-profile=p", _serial())
     result.assert_outcomes(passed=1)
 

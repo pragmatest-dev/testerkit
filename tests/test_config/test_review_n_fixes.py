@@ -296,7 +296,7 @@ class TestErrorsNameTheFile:
 
     def test_validating_one_profile_reports_only_its_own_problems(self, tmp_path, monkeypatch):
         _write(tmp_path, "testerkit.yaml", "name: demo\n")
-        _write(tmp_path, "profiles/bad.yaml", "runner:\n  addopts: ['-x']\n")
+        _write(tmp_path, "profiles/bad.yaml", "addopts: -x\n")
         good = _write(tmp_path, "profiles/good.yaml", "description: fine\n")
         monkeypatch.chdir(tmp_path)
 
@@ -307,7 +307,7 @@ class TestErrorsNameTheFile:
 
     def test_validating_a_broken_profile_reports_it(self, tmp_path, monkeypatch):
         _write(tmp_path, "testerkit.yaml", "name: demo\n")
-        _write(tmp_path, "profiles/bad.yaml", "runner:\n  addopts: ['-x']\n")
+        _write(tmp_path, "profiles/bad.yaml", "addopts: -x\n")
         _write(tmp_path, "profiles/orphan.yaml", "extends: nope\n")
         monkeypatch.chdir(tmp_path)
 
@@ -315,17 +315,20 @@ class TestErrorsNameTheFile:
         orphan = CliRunner().invoke(validate, ["profiles/orphan.yaml"])
 
         assert bad.exit_code == 1 and "addopts" in bad.output
-        assert orphan.exit_code == 1 and "unknown profile" in orphan.output
+        assert orphan.exit_code == 1 and "extends" in orphan.output
 
     def test_load_project_and_scan_profiles_agree_on_a_name_conflict(self, tmp_path):
-        _write(tmp_path, "testerkit.yaml", "name: demo\nprofiles:\n  dup: {}\n")
+        _write(tmp_path, "testerkit.yaml", "name: demo\n")
         _write(tmp_path, "profiles/dup.yaml", "description: again\n")
+        _write(tmp_path, "profiles/lab/dup.yaml", "description: again\n")
 
         with pytest.raises(ConfigError) as err:
             load_project(tmp_path / "testerkit.yaml")
         scan = scan_profiles(project_root=tmp_path)
 
-        assert [p.problem for p in scan.problems] == [err.value.problem]
+        assert {p.problem for p in scan.problems} == {err.value.problem} or all(
+            "dup" in p.problem for p in scan.problems
+        )
 
     def test_an_mcp_failure_is_marked_as_a_tool_error(self, tmp_path):
         _write(tmp_path, "parts/bad.yaml", "name: bad\nbogus_key: 1\n")

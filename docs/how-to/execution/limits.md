@@ -42,7 +42,7 @@ The explicit `limit=` argument takes a narrower shape; see [Explicit `limit=` kw
 1. **Explicit `limit=`** — `verify("v", val, limit={"low": ..., "high": ..., "unit": "V"})` (dict literal or `Limit(...)`).
 2. **Active limits for `name`** — merged from the marker / sequence / profile cascade (precedence below).
 3. **Part spec** — if nothing matched and a part is selected, an unmatched `name` falls back to the part-spec characteristic of the same name, read at the active vector's values. If that characteristic is condition-indexed (its bands use `when:`) and no band holds those values, the step errors with a `ConfigError` naming the characteristic and the values; it is never silently unchecked. A `name` that is not a characteristic of the part gets no limit from this step (see [Spec-driven testing](spec-driven-testing.md#condition-indexed-example--when-accuracy-varies-with-operating-point)).
-4. **None** — characterization mode: `measure` records the value with `outcome = DONE` and no limit; `verify` raises `MissingLimitError`. To let `verify` record without a limit, set `verify_requires_limit: false` in the active profile.
+4. **None** — characterization mode: `measure` records the value with `outcome = DONE` and no limit; `verify` raises `MissingLimitError`. A test that only records values uses `measure`.
 
 **Cascade precedence** (weakest → strongest, last to set a key wins): inline class marker → inline method marker → sequence `limits:` → step `limits:`. So a sequence entry overrides an inline decorator, and a step entry overrides the sequence's. A profile's `limits:` apply to bare `pytest` runs, on top of the inline markers; they do not apply to sequence steps.
 
@@ -357,9 +357,11 @@ Values show up in the parquet output for post-hoc analysis.
 
 ### `MissingLimitError` — why `verify` won't fall through to "unchecked"
 
-`verify` is judgment-bearing — calling it with no resolvable limit raises `MissingLimitError` rather than silently recording the value. The error lists the ways to supply one: pass `limit=`, configure a limit through `@pytest.mark.testerkit_limits` / sequence / profile / part spec, or set `verify_requires_limit: false` on the active profile.
+`verify` is judgment-bearing — calling it with no resolvable limit raises `MissingLimitError` rather than silently recording the value. The error lists the ways to supply one: pass `limit=`, configure a limit through `@pytest.mark.testerkit_limits` / sequence / profile / part spec. A test that only records values uses `measure`.
 
 If you genuinely want to record without judging, use `measure(name, value)` instead — it records the value with `outcome = DONE` and never raises on missing limits. The two methods divide cleanly: `verify` if a pass/fail decision belongs on the row, `measure` if not.
+
+A limit a sequence step or profile removes on purpose with `name: null` is different: a `verify` of that name is recorded, not judged, and the step ends DONE. Only a limit nobody configured raises.
 
 ## Best practices
 

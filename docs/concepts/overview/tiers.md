@@ -32,7 +32,7 @@ The test body in `tests/test_example.py` does not have to change as you add file
 - **A station.** `stations/*.yaml` declares the bench's instruments; TesterKit registers a fixture per instrument role (`dmm`, `psu`), so you delete the matching `conftest.py` fixtures. [Step 7](../../tutorial/07-real-instruments.md), [stations](../configuration/stations.md).
 - **A part.** `parts/*.yaml` carries the characteristics a test checks against, so a limit can be `{"characteristic": "output_voltage"}` instead of literal `low` / `high`. [Step 6](../../tutorial/06-specifications.md), [parts](../configuration/parts.md).
 - **A fixture.** `fixtures/*.yaml` maps UUT pins to instrument channels. [Fixtures](../configuration/fixtures.md).
-- **Profiles.** `profiles/*.yaml` override vectors, limits and markers for a named combination of facets such as test phase; `--test-phase` and `--test-profile` select one. [Profiles](../../how-to/execution/profiles.md).
+- **Profiles.** `profiles/*.yaml` set the phase, fixture and per-step overrides for one scenario; `--test-profile` selects one by name. [Profiles](../../how-to/execution/profiles.md).
 
 ## Two kinds of mock
 

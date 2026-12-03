@@ -13,8 +13,8 @@ import pytest
 from pydantic import ValidationError
 
 from testerkit.config_errors import ConfigError
-from testerkit.execution.profiles import flatten_profile_chain, validate_phase_wiring
-from testerkit.models.project import ProfileConfig, ProjectConfig
+from testerkit.execution.profiles import validate_phase_wiring
+from testerkit.models.project import ProfileConfig
 from testerkit.models.test_config import FixtureDefinition
 from testerkit.store import load_fixture, read_yaml, station_base_chain
 
@@ -123,40 +123,3 @@ class TestNoStation:
 
     def test_lists_without_a_chosen_station_check_nothing(self) -> None:
         validate_phase_wiring(_profile(["bench_a"]), None, _fixture(["bench_a"]))
-
-
-class TestProfileCascade:
-    """Profile cascade merges stations / fixture last-wins."""
-
-    def test_child_overrides_parent_stations(self) -> None:
-        project = ProjectConfig(
-            name="test",
-            profiles={
-                "parent": ProfileConfig(description="base", stations=["parent_bench"]),
-                "child": ProfileConfig(extends="parent", stations=["child_bench"]),
-            },
-        )
-        merged = flatten_profile_chain("child", project)
-        assert merged.stations == ["child_bench"]
-
-    def test_child_inherits_parent_stations_when_unset(self) -> None:
-        project = ProjectConfig(
-            name="test",
-            profiles={
-                "parent": ProfileConfig(description="base", stations=["parent_bench"]),
-                "child": ProfileConfig(extends="parent"),
-            },
-        )
-        merged = flatten_profile_chain("child", project)
-        assert merged.stations == ["parent_bench"]
-
-    def test_child_inherits_parent_fixture_when_unset(self) -> None:
-        project = ProjectConfig(
-            name="test",
-            profiles={
-                "parent": ProfileConfig(description="base", fixture="parent_fix"),
-                "child": ProfileConfig(extends="parent"),
-            },
-        )
-        merged = flatten_profile_chain("child", project)
-        assert merged.fixture == "parent_fix"

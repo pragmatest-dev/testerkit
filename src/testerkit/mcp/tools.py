@@ -20,7 +20,6 @@ from uuid import UUID
 from pydantic import TypeAdapter, ValidationError
 
 from testerkit.api.config_lists import (
-    get_profile_entry,
     list_fixtures_response,
     list_instrument_assets_response,
     list_instruments_response,
@@ -28,6 +27,7 @@ from testerkit.api.config_lists import (
     list_profiles_response,
     list_sequences_response,
     list_stations_response,
+    profile_detail,
 )
 from testerkit.api.responses import (
     FixtureResponse,
@@ -408,7 +408,7 @@ def _get_part(part_id: str, project: str) -> dict[str, Any]:
 
 def _get_profile(profile_id: str, project: str) -> dict[str, Any]:
     """Get a profile (the model the HTTP route returns)."""
-    entry = get_profile_entry(profile_id, get_project_root(project))
+    entry = profile_detail(profile_id, get_project_root(project))
     if entry is None:
         return {"error": f"Profile '{profile_id}' not found"}
     return entry.model_dump(mode="json")

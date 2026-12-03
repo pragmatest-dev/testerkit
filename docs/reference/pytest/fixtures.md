@@ -42,7 +42,7 @@ def test_rail_inline(dmm, verify):
            limit={"low": 3.2, "high": 3.4, "unit": "V"})          # inline dict literal
 ```
 
-Same record-side effect as `measure`; the only difference is `verify` raises on FAIL. Use `verify` when a fail should stop the line. With no resolvable limit, `verify` raises `MissingLimitError` — unless the active profile sets `verify_requires_limit: false`, in which case it falls back to `measure` semantics (record-only, `Outcome.DONE`).
+Same record-side effect as `measure`; the only difference is `verify` raises on FAIL. Use `verify` when a fail should stop the line. With no resolvable limit, `verify` raises `MissingLimitError` — use `measure` to record a value without judging it.
 
 ### `measure` — function
 

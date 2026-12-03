@@ -137,9 +137,9 @@ class TestTemplatesAreNotSelectable:
 def _project(pytester: pytest.Pytester, profile_stations: str, stations: dict[str, str]) -> None:
     pytester.makeini(_INI)
     pytester.makepyfile(test_ok="def test_a():\n    pass\n")
-    (pytester.path / "testerkit.yaml").write_text(
-        f"name: demo\nprofiles:\n  p:\n    stations: {profile_stations}\n"
-    )
+    (pytester.path / "testerkit.yaml").write_text("name: demo\n")
+    (pytester.path / "profiles").mkdir(exist_ok=True)
+    (pytester.path / "profiles" / "p.yaml").write_text(f"stations: {profile_stations}\n")
     for name, text in stations.items():
         _station(pytester.path, name, text)
 
@@ -211,7 +211,9 @@ class TestAProfilesStationsList:
     ) -> None:
         pytester.makeini(_INI)
         pytester.makepyfile(test_ok="def test_a():\n    pass\n")
-        (pytester.path / "testerkit.yaml").write_text("name: demo\nprofiles:\n  p: {}\n")
+        (pytester.path / "testerkit.yaml").write_text("name: demo\n")
+        (pytester.path / "profiles").mkdir(exist_ok=True)
+        (pytester.path / "profiles" / "p.yaml").write_text("description: p\n")
 
         result = pytester.runpytest("--test-profile=p")
 

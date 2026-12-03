@@ -83,10 +83,9 @@ async def test_part_stations_page_shows_the_card(broken_project: Path) -> None:
 @pytest.mark.parametrize(
     ("body", "needle"),
     [
-        ("runner:\n  addopts: -x\n", "a profile cannot carry pytest options"),
-        ("extends: b\n", "Cyclic profile extends chain"),
-        ("extends: nope\n", "extends unknown profile 'nope'"),
-        ("runner:\n  markers:\n    - usefixtures: [dmm]\n", "can't be added from config"),
+        ("addopts: -x\n", "`addopts` is no longer a profile key"),
+        ("extends: nope\n", "`extends` is no longer a profile key"),
+        ("steps:\n  t:\n    marks:\n      - usefixtures: [dmm]\n", "can't be added from config"),
     ],
 )
 async def test_profiles_page_shows_a_bad_profile_as_a_problem_row(
@@ -96,7 +95,7 @@ async def test_profiles_page_shows_a_bad_profile_as_a_problem_row(
     profiles = broken_project / "profiles"
     profiles.mkdir()
     (profiles / "a.yaml").write_text(body)
-    (profiles / "b.yaml").write_text("extends: a\n" if "Cyclic" in needle else "description: ok\n")
+    (profiles / "b.yaml").write_text("description: ok\n")
     main = Path(__file__).parent / "definition_error_pages_main.py"
     async with user_simulation(main_file=main) as user:
         await user.open("/profiles")

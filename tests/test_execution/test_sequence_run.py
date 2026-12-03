@@ -58,12 +58,11 @@ def write_project(
     (pytester.path / "sequences" / f"{sequence_id}.yaml").write_text(sequence)
 
 
-def add_record_only_profile(pytester: pytest.Pytester) -> str:
-    """A profile whose ``verify`` records a limitless measurement instead of raising."""
-    (pytester.path / "testerkit.yaml").write_text("name: demo\n")
+def write_default_profile(pytester: pytest.Pytester, text: str) -> None:
+    """Write ``profiles/p.yaml`` (flat ``steps:`` shape) and make it the default profile."""
+    (pytester.path / "testerkit.yaml").write_text("name: demo\ndefault_profile: p\n")
     (pytester.path / "profiles").mkdir(exist_ok=True)
-    (pytester.path / "profiles" / "char.yaml").write_text("verify_requires_limit: false\n")
-    return "--test-profile=char"
+    (pytester.path / "profiles" / "p.yaml").write_text(textwrap.dedent(text))
 
 
 def wait_for_file_path(run_id: str, *, timeout: float = 30.0) -> str:
@@ -184,7 +183,7 @@ steps:
     }
 
 
-def test_null_removes_a_limit_the_measurement_is_recorded_and_done(
+def test_null_removes_a_limit_so_a_verify_is_recorded_and_done(
     pytester: pytest.Pytester,
 ) -> None:
     write_project(
@@ -205,13 +204,13 @@ steps:
             """
         ),
     )
-    profile = add_record_only_profile(pytester)
-    result, _, rows = run_sequence(pytester, "--sequence", "buck", profile, want=1)
+    result, _, rows = run_sequence(pytester, "--sequence", "buck", want=1)
+    # An explicit null records the value unjudged: DONE, never an error (Y124).
     result.assert_outcomes(passed=1)
     assert [(r.outcome, r.measurement_count) for r in rows] == [("done", 1)]
 
 
-def test_null_removes_a_limit_the_code_declared(pytester: pytest.Pytester) -> None:
+def test_null_removes_a_limit_the_code_declared_too(pytester: pytest.Pytester) -> None:
     write_project(
         pytester,
         """
@@ -231,8 +230,8 @@ steps:
             """
         ),
     )
-    profile = add_record_only_profile(pytester)
-    result, _, rows = run_sequence(pytester, "--sequence", "buck", profile, want=1)
+    result, _, rows = run_sequence(pytester, "--sequence", "buck", want=1)
+    # An explicit null records the value unjudged: DONE, never an error (Y124).
     result.assert_outcomes(passed=1)
     assert [(r.outcome, r.measurement_count) for r in rows] == [("done", 1)]
 

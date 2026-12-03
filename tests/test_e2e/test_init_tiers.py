@@ -64,3 +64,19 @@ def test_bench_scaffold_passes_with_the_only_station(scaffold: Path, tmp_path: P
     assert "sequence:  example   (default_sequence)" in result.stdout
     assert list((scaffold / "data" / "runs").rglob("*.parquet"))
     assert not list(global_home.rglob("*.parquet")), "no run should reach the global store"
+
+
+def test_factory_scaffold_passes_and_prints_the_profile_tip(scaffold: Path, tmp_path: Path) -> None:
+    """A fresh factory scaffold passes bare ``pytest``; no profile is selected, so the header
+    names the two profiles and how to pick one."""
+    init_project(scaffold, git=False, tier="factory", name="proj")
+    global_home = tmp_path / "global_home"
+    global_home.mkdir()
+
+    result = _run_pytest(scaffold, global_home)
+
+    assert result.returncode == 0, f"STDOUT:\n{result.stdout}\nSTDERR:\n{result.stderr}"
+    assert "no profile (available:" in result.stdout
+    assert "--test-profile <name>" in result.stdout
+    assert list((scaffold / "data" / "runs").rglob("*.parquet"))
+    assert not list(global_home.rglob("*.parquet")), "no run should reach the global store"

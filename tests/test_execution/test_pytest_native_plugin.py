@@ -6,7 +6,7 @@ import textwrap
 
 import pytest
 
-from tests.test_execution.profile_support import write_default_profile
+from tests.test_execution.test_sequence_run import write_default_profile
 
 pytest_plugins = ["pytester"]
 
@@ -19,7 +19,7 @@ def _write_sequence(
     """Write a conftest/test_seq pair and the default profile into the pytester tmp dir.
 
     ``profile_yaml`` is written verbatim as ``profiles/p.yaml`` — callers pass the
-    profile's ``limits:`` / ``tests:`` shape.
+    profile's flat ``steps:`` shape.
     """
     pytester.makeconftest("")
     pytester.makepyfile(test_seq=test_body)
@@ -50,17 +50,13 @@ def test_method_level_vectors_parametrize_and_populate_context(pytester: pytest.
         ),
         profile_yaml=textwrap.dedent(
             """
-            tests:
-              TestSeq:
-                tests:
-                  test_uses_vin:
-                    runner:
-                      markers:
-                        - parametrize: ["vin", [4.5, 5.0]]
-                  test_uses_load:
-                    runner:
-                      markers:
-                        - parametrize: ["load", [0.1, 0.8]]
+            steps:
+              TestSeq/test_uses_vin:
+                sweeps:
+                  - vin: [4.5, 5.0]
+              TestSeq/test_uses_load:
+                sweeps:
+                  - load: [0.1, 0.8]
             """
         ),
     )
@@ -74,6 +70,9 @@ def test_class_level_vectors_rerun_whole_class(pytester: pytest.Pytester) -> Non
         pytester,
         test_body=textwrap.dedent(
             """
+            import pytest
+
+            @pytest.mark.testerkit_sweeps([{"temp": [25, 55]}])
             class TestSeq:
                 def test_a(self, temp, context):
                     assert context.get_param("temp") in (25, 55)
@@ -82,15 +81,7 @@ def test_class_level_vectors_rerun_whole_class(pytester: pytest.Pytester) -> Non
                     assert context.get_param("temp") in (25, 55)
             """
         ),
-        profile_yaml=textwrap.dedent(
-            """
-            tests:
-              TestSeq:
-                runner:
-                  markers:
-                    - parametrize: ["temp", [25, 55]]
-            """
-        ),
+        profile_yaml="description: none\n",
     )
 
     result = pytester.runpytest("-v")
@@ -103,6 +94,9 @@ def test_class_and_method_vectors_mix(pytester: pytest.Pytester) -> None:
         pytester,
         test_body=textwrap.dedent(
             """
+            import pytest
+
+            @pytest.mark.testerkit_sweeps([{"temp": [25, 55]}])
             class TestSeq:
                 def test_only_class(self, temp, context):
                     assert context.get_param("temp") in (25, 55)
@@ -114,16 +108,10 @@ def test_class_and_method_vectors_mix(pytester: pytest.Pytester) -> None:
         ),
         profile_yaml=textwrap.dedent(
             """
-            tests:
-              TestSeq:
-                runner:
-                  markers:
-                    - parametrize: ["temp", [25, 55]]
-                tests:
-                  test_sweep:
-                    runner:
-                      markers:
-                        - parametrize: ["vin", [3.3, 5.0]]
+            steps:
+              TestSeq/test_sweep:
+                sweeps:
+                  - vin: [3.3, 5.0]
             """
         ),
     )
@@ -201,14 +189,11 @@ def test_profile_keys_bind_to_method_signature(pytester: pytest.Pytester) -> Non
         ),
         profile_yaml=textwrap.dedent(
             """
-            tests:
-              TestSeq:
-                tests:
-                  test_direct_args:
-                    runner:
-                      markers:
-                        - parametrize: ["vin", [4.5, 5.0]]
-                        - parametrize: ["load", [0.1, 0.8]]
+            steps:
+              TestSeq/test_direct_args:
+                sweeps:
+                  - vin: [4.5, 5.0]
+                  - load: [0.1, 0.8]
             """
         ),
     )
@@ -259,13 +244,10 @@ def test_profile_and_decorator_mix(pytester: pytest.Pytester) -> None:
         ),
         profile_yaml=textwrap.dedent(
             """
-            tests:
-              TestSeq:
-                tests:
-                  test_mix:
-                    runner:
-                      markers:
-                        - parametrize: ["vin", [4.5, 5.0]]
+            steps:
+              TestSeq/test_mix:
+                sweeps:
+                  - vin: [4.5, 5.0]
             """
         ),
     )
@@ -286,13 +268,10 @@ def test_method_vec_id_uses_param_values(pytester: pytest.Pytester) -> None:
         ),
         profile_yaml=textwrap.dedent(
             """
-            tests:
-              TestSeq:
-                tests:
-                  test_foo:
-                    runner:
-                      markers:
-                        - parametrize: ["vin", [5.0, 3.3]]
+            steps:
+              TestSeq/test_foo:
+                sweeps:
+                  - vin: [5.0, 3.3]
             """
         ),
     )
@@ -473,11 +452,13 @@ def test_profile_limits_auto_resolve(pytester: pytest.Pytester) -> None:
         ),
         profile=textwrap.dedent(
             """
-            limits:
-              v_out:
-                low: 3.2
-                high: 3.4
-                unit: V
+            steps:
+              TestSeq/test_resolves:
+                limits:
+                  v_out:
+                    low: 3.2
+                    high: 3.4
+                    unit: V
             """
         ),
     )
@@ -508,14 +489,11 @@ def test_changed_chains_across_parametrize_cases(pytester: pytest.Pytester) -> N
         ),
         profile_yaml=textwrap.dedent(
             """
-            tests:
-              TestSeq:
-                tests:
-                  test_sweep:
-                    runner:
-                      markers:
-                        - parametrize:
-                            ["vin,expect_changed", [[4.5, true], [5.0, true], [5.0, false]]]
+            steps:
+              TestSeq/test_sweep:
+                sweeps:
+                  - vin: [4.5, 5.0, 5.0]
+                    expect_changed: [true, true, false]
             """
         ),
     )

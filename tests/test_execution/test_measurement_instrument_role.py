@@ -17,8 +17,8 @@ import pytest
 
 from testerkit.analysis.runs_query import RunsQuery
 from testerkit.data.run_store import RunStore
-from tests.test_execution.profile_support import write_default_profile
 from tests.test_execution.run_file_support import wait_for_run_file
+from tests.test_execution.test_sequence_run import write_default_profile
 
 pytest_plugins = ["pytester"]
 
@@ -104,7 +104,7 @@ def test_fixture_connection_measurement_reads_back_instrument_role(
         pytester,
         textwrap.dedent(
             """
-            tests:
+            steps:
               test_rail:
                 characteristics: [rail_3v3]
                 limits:

@@ -1021,9 +1021,9 @@ class ProfileRow(BaseModel):
     name: str
     stations: str = ""
     fixture: str = ""
-    extends: str = ""
-    facets: str = ""
-    tests_count: int = 0
+    test_phase: str = ""
+    sequence: str = ""
+    steps_count: int = 0
 
 
 def discover_sequences() -> list[str]:
@@ -1032,9 +1032,9 @@ def discover_sequences() -> list[str]:
 
 
 def discover_profiles(scan: DefinitionScan[ProfileEntry] | None = None) -> list[ProfileRow]:
-    """List configured profiles from the project's ``testerkit.yaml`` +
-    ``profiles/*.yaml`` files. Per-profile fields are extracted into a
-    typed display row. A browsing view passes the *scan* of the profile files.
+    """List configured profiles from the project's ``profiles/`` folder. Per-profile
+    fields are extracted into a typed display row. A browsing view passes the *scan*
+    of the profile files.
     """
     if scan is not None:
         profiles = {entry.id: entry.config for entry in scan.items}
@@ -1042,15 +1042,14 @@ def discover_profiles(scan: DefinitionScan[ProfileEntry] | None = None) -> list[
         profiles = load_project_config().profiles or {}
     rows: list[ProfileRow] = []
     for name, profile in profiles.items():
-        facets_str = ", ".join(f"{k}={v}" for k, v in (profile.facets or {}).items())
         rows.append(
             ProfileRow(
                 name=name,
                 stations=", ".join(profile.stations or []),
                 fixture=profile.fixture or "",
-                extends=profile.extends or "",
-                facets=facets_str,
-                tests_count=len(profile.tests or {}),
+                test_phase=profile.test_phase or "",
+                sequence=profile.sequence or "",
+                steps_count=len(profile.steps),
             )
         )
     return rows

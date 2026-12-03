@@ -1,138 +1,91 @@
 ---
 name: testerkit-profiles
-description: Use when a user wants different limits, sweeps, mocks, or fixture/station wiring depending on test phase — e.g. looser limits in validation vs tight in production, or a per-part variant — selected with a CLI flag at run time.
+description: Use when a user wants different limits, sweeps, mocks, or fixture/station wiring depending on the run scenario — e.g. looser limits in development vs tight in production, or a characterization run — chosen by profile name at run time.
 ---
 
-# Phase-varying test behavior with profiles
+# Scenario-varying runs with profiles
 
-A **profile** is a named set of session-level overrides, selected by a
-facet flag at run time. Reach for one only when the request is a
-**recurring lab condition** ("production", "characterization on
-tps54302") — not a one-off knob (use a CLI flag) and not a permanent
-change (edit the test's inline markers, or the sequence file; see `testerkit-tests`).
+A **profile** is one file, `profiles/<name>.yaml`, that says how a run of a
+sequence differs for one scenario. You pick it by name with `--test-profile`.
+Reach for one only when the request is a **recurring scenario**
+("production", "characterization") — not a one-off knob (use a CLI flag) and
+not a permanent change (edit the sequence file or the test's inline markers;
+see `testerkit-tests`).
 
 ## 1. Write the profile
 
-`profiles/<name>.yaml` — same field vocabulary as the test markers (`limits`,
-`sweeps`, `mocks`, `characteristics`, `connections`, `retry`, `prompts`; see
-`testerkit-tests`), plus profile-only `description` / `facets` / `extends`:
-
 ```yaml
 # profiles/production.yaml
-description: "Production-floor limits, tighter than validation"
-facets: {test_phase: production}
-
-limits:                       # applies to every test in the session
-  v_rail: {tolerance_pct: 5.0}
-
-tests:                        # per-class / per-test overrides
-  TestRails:
-    sweeps:
-      - {vin: [4.5, 5.0, 5.5]}
-    tests:
-      test_rail:
-        limits:
-          v_rail: {low: 3.25, high: 3.35}
-```
-
-`tests:` mirrors the pytest node tree (class → method); use the bare
-method name unless two classes in the file share a method name, then
-qualify with `TestClass.method`.
-
-## 2. Select it
-
-Every facet key any profile declares gets an auto-synthesized
-`--<facet>` flag:
-
-```bash
-pytest --test-phase=production         # facet query
-pytest --test-phase=characterization --variant=tps54302   # two facets
-pytest --test-profile=production       # name-based escape hatch
-pytest                                  # no profile → baseline
-```
-
-Zero facet matches → `UsageError` listing the declared combinations.
-More than one match → `UsageError` (tighten the query). `--test-profile`
-bypasses facet matching entirely; if facet flags are also passed, they
-must cross-check against that profile's declared facets.
-
-## 3. Share a base with `extends`
-
-```yaml
-# profiles/power_family.yaml — parent; no facets, so no facet flag selects it
-tests:
-  TestRails.test_rail:
-    limits:
-      v_rail: {low: 3.2, high: 3.4}
-```
-
-```yaml
-# profiles/production-tps54302.yaml — child
-facets: {test_phase: production, variant: tps54302}
-extends: power_family
-tests:
-  TestRails.test_rail:
-    limits:
-      v_rail: {low: 3.25, high: 3.35}   # tightens the family
-```
-
-Single parent per profile, walked parent-first, child wins last on
-overlap. A cycle or an unknown `extends:` target raises at project load.
-
-## 4. Wire stations + fixture (optional)
-
-A profile can also list the stations and the fixture a phase expects,
-so one flag sets limits *and* the bench wiring:
-
-```yaml
-# profiles/production.yaml
-facets: {test_phase: production}
+description: "Production line, tighter than development"
+test_phase: production            # the run's phase
+sequence: buck                    # the sequence this profile runs
 stations: [production_bench]      # the chosen station (or one it builds on with base:) must be listed
-fixture: buck_3v3_production      # CLI --fixture wins on conflict
+fixture: buck_3v3_production      # CLI --fixture wins
+steps:                            # overrides keyed by step path
+  rail:
+    limits:
+      v_rail: {low: 3.25, high: 3.35, unit: V}
+  lid_check: {skip: true}
 ```
 
-Two checks fire at session start (each a single usage error if it fails, no-op
-if the fields are unset): the chosen station, or a definition it builds on with
-`base:`, appears in the profile's `stations:`; the same for the fixture's
-`stations:`. A CLI `--fixture` conflicting with the profile's `fixture:` wins
-with a warning. The station itself is still chosen by `--station`, hostname,
-`default_station` or the only station file; `stations:` only restricts.
+Other keys: `params` and `roles` (the sequence's interface; need `sequence`),
+`mock_instruments`, `auto_confirm`, and `on_fail` (the run's default for a step
+with no `on_fail`). Any other key is an error that names where it moved. A
+profile does not extend another one, select tests (`-k`, `-m` go on the command
+line) or set pytest options (they go in `pytest.ini`): a setting every scenario
+shares goes in the sequence.
 
-## Cascade — where a profile sits
+## 2. Step overrides
 
-Merge order, least → most specific, last-wins per field:
+`steps:` is keyed by the step's `name`, or `call/child` inside a call step. An
+entry changes only the fields it writes: `limits`, `params`, `prompts` and
+`auto_answers` merge by name (`v_rail: null` removes a limit); every other
+field replaces whole; `skip: true` skips the step. A key naming no step of the
+sequence is an error listing the steps; a real step narrowed away by `-k`,
+`-m` or a test path is silent.
 
-```
-inline markers → profile (root → class → leaf) → CLI flags
-```
+Without `sequence:`, a key names a discovered test: `test_name`,
+`Class/method` or a node id, and takes the marker fields and `skip`. A key that
+names no test anywhere in the project is an error.
 
-A profile always overrides the inline markers for the same field — it's the
-top of the stack, not a peer. Profile `tests:` apply to bare pytest runs; they
-do not apply to the steps of a sequence yet. See `testerkit-mocks` for the same rule
-applied to `mocks:`.
-
-## Run it, then validate
+## 3. Select it
 
 ```bash
-pytest --test-phase=production
-testerkit validate                 # profiles/*.yaml against ProfileConfig
+pytest --test-profile=production       # by name
+pytest                                 # default_profile in testerkit.yaml, else no profile
+pytest --no-test-profile               # none
 ```
 
-A profile listing a `tests:` key that matches no collected test is a
-silent no-op on that key — TesterKit warns loudly at session start rather
-than failing, so watch the warning after adding or renaming a test.
+With profile files but no selection, the header prints a tip listing the names.
+`--sequence` naming a different sequence than the profile's is an error, and so
+is `--test-phase` naming a different phase than the profile's `test_phase`.
+
+## Where a profile sits
+
+```
+test's own code → sequence → step → profile → CLI flags
+```
+
+The profile is the last file layer. A mock-instruments run, an auto-confirm run
+or an uncommitted tree is stamped `development` whatever the profile's phase,
+and the run prints one line saying why.
+
+## Inspect and validate
+
+```bash
+testerkit profile list [--test-phase production] [--sequence buck]
+testerkit profile show production   # steps resolved, with the layer of each limit
+testerkit validate                  # profiles/*.yaml against ProfileConfig
+```
 
 ## Best-practice defaults
-- Create a profile for a **recurring facet** (phase, part variant),
-  never for a single knob a user sets once — that's a CLI flag.
-- Put shared limits in a parent via `extends:`; leaf profiles hold deltas.
-- List `stations:` and `fixture` when a phase always runs on one bench
+- Create a profile for a **recurring scenario**, never for a knob a user sets
+  once — that's a CLI flag.
+- Put what every scenario shares in the sequence; a profile holds only deltas.
+- List `stations:` and `fixture` when a scenario always runs on one bench
   design — don't make the operator remember a matching `--fixture`.
-- Prefer facet flags over `--test-profile=<name>` for anything an
-  operator selects routinely — the name is an escape hatch.
 
 ## Deeper
-Read the docs:
 ```bash
 testerkit docs show how-to/execution/profiles
 ```

@@ -1,0 +1,533 @@
+"""A profile's ``steps:`` overrides the steps of its sequence, and the tests of a plain run."""
+
+from __future__ import annotations
+
+import textwrap
+
+import pytest
+
+from testerkit.analysis.steps_query import StepsQuery
+from tests.test_execution.test_sequence_run import (
+    DEFAULTS,
+    TEST_RAIL,
+    run_sequence,
+    write_project,
+)
+
+pytest_plugins = ["pytester"]
+
+TWO_STEPS = f"""
+{DEFAULTS}
+steps:
+  - name: rail_a
+    test: tests/test_rail.py::test_rail
+  - name: rail_b
+    test: tests/test_rail.py::test_rail
+"""
+
+
+def _profile(pytester: pytest.Pytester, text: str, name: str = "p", **project: str) -> None:
+    extra = "".join(f"{key}: {value}\n" for key, value in project.items())
+    (pytester.path / "testerkit.yaml").write_text(f"name: demo\n{extra}")
+    (pytester.path / "profiles").mkdir(exist_ok=True)
+    (pytester.path / "profiles" / f"{name}.yaml").write_text(textwrap.dedent(text))
+
+
+def _output(result: pytest.RunResult) -> str:
+    return result.stdout.str() + result.stderr.str()
+
+
+def test_a_profile_limit_replaces_the_sequence_limit_for_that_step_only(
+    pytester: pytest.Pytester,
+) -> None:
+    write_project(pytester, TWO_STEPS)
+    _profile(
+        pytester,
+        """
+        sequence: buck
+        steps:
+          rail_a:
+            limits:
+              v_rail: {low: 9.0, high: 10.0, unit: V}
+        """,
+    )
+    result, _, rows = run_sequence(pytester, "--test-profile=p", want=2)
+    by_name = {r.step_name: r.outcome for r in rows}
+    assert by_name == {"rail_a": "failed", "rail_b": "passed"}
+    assert result.ret != 0
+
+
+def test_a_profile_key_matching_no_step_is_an_error_naming_the_steps(
+    pytester: pytest.Pytester,
+) -> None:
+    write_project(pytester, TWO_STEPS)
+    _profile(pytester, "sequence: buck\nsteps:\n  rail_c: {skip: true}\n")
+    result = pytester.runpytest_subprocess("--test-profile=p", "--collect-only")
+    out = _output(result)
+    assert result.ret != 0
+    assert "rail_c" in out
+    assert "rail_a" in out
+
+
+def test_a_key_narrowed_away_by_k_is_silent_but_a_typo_is_not(pytester: pytest.Pytester) -> None:
+    write_project(pytester, TWO_STEPS)
+    _profile(pytester, "sequence: buck\nsteps:\n  rail_b: {retry: {max_retries: 1}}\n")
+    narrowed = pytester.runpytest_subprocess("--test-profile=p", "-k", "rail_a", "--collect-only")
+    assert narrowed.ret == 0, _output(narrowed)
+    _profile(pytester, "sequence: buck\nsteps:\n  rail_typo: {skip: true}\n")
+    typo = pytester.runpytest_subprocess("--test-profile=p", "-k", "rail_a", "--collect-only")
+    assert typo.ret != 0
+    assert "rail_typo" in _output(typo)
+
+
+def test_skip_true_skips_the_step_naming_the_profile(pytester: pytest.Pytester) -> None:
+    write_project(pytester, TWO_STEPS)
+    _profile(pytester, "sequence: buck\nsteps:\n  rail_b: {skip: true}\n")
+    result, _, rows = run_sequence(pytester, "--test-profile=p", want=2)
+    by_name = {r.step_name: r for r in rows}
+    assert by_name["rail_a"].outcome == "passed"
+    assert by_name["rail_b"].outcome == "skipped"
+    assert "p" in (by_name["rail_b"].message or "")
+    result.assert_outcomes(passed=1, deselected=1)
+
+
+def test_profile_on_fail_replaces_the_sequence_default_but_not_a_steps_own(
+    pytester: pytest.Pytester,
+) -> None:
+    sequence = f"""
+{DEFAULTS}
+on_fail: continue
+steps:
+  - name: bad
+    test: tests/test_rail.py::test_bad
+  - name: after
+    test: tests/test_rail.py::test_rail
+"""
+    test_src = TEST_RAIL + textwrap.dedent(
+        """
+        def test_bad(context, verify):
+            verify("v_rail", 9.9)
+        """
+    )
+    write_project(pytester, sequence, test_src=test_src)
+    _profile(pytester, "sequence: buck\non_fail: stop\n")
+    _, _, rows = run_sequence(pytester, "--test-profile=p", want=1)
+    assert [(r.step_name, r.outcome) for r in rows] == [("bad", "failed")]
+
+
+def test_a_steps_own_on_fail_wins_over_the_profile(pytester: pytest.Pytester) -> None:
+    sequence = f"""
+{DEFAULTS}
+steps:
+  - name: bad
+    on_fail: continue
+    test: tests/test_rail.py::test_bad
+  - name: after
+    test: tests/test_rail.py::test_rail
+"""
+    test_src = TEST_RAIL + textwrap.dedent(
+        """
+        def test_bad(context, verify):
+            verify("v_rail", 9.9)
+        """
+    )
+    write_project(pytester, sequence, test_src=test_src)
+    _profile(pytester, "sequence: buck\non_fail: stop\n")
+    _, _, rows = run_sequence(pytester, "--test-profile=p", want=2)
+    by_name = {r.step_name: r.outcome for r in rows}
+    assert by_name == {"bad": "failed", "after": "passed"}
+
+
+def test_a_plain_run_profile_overrides_a_test_by_name(pytester: pytest.Pytester) -> None:
+    pytester.makeini("[pytest]\naddopts = -p no:testerkit -p testerkit.pytest_plugin\n")
+    pytester.makepyfile(test_seq="def test_m(verify):\n    verify('m', 7)\n")
+    _profile(
+        pytester,
+        "steps:\n  test_m:\n    limits:\n      m: {low: 0, high: 5}\n",
+        default_profile="p",
+    )
+    pytester.runpytest_subprocess().assert_outcomes(failed=1)
+
+
+def test_a_plain_run_key_matching_no_test_is_an_error(pytester: pytest.Pytester) -> None:
+    pytester.makeini("[pytest]\naddopts = -p no:testerkit -p testerkit.pytest_plugin\n")
+    pytester.makepyfile(test_seq="def test_m():\n    pass\n")
+    _profile(pytester, "steps:\n  test_nope: {skip: true}\n", default_profile="p")
+    result = pytester.runpytest_subprocess()
+    assert result.ret != 0
+    assert "test_nope" in _output(result)
+
+
+def test_a_plain_run_key_a_k_expression_narrowed_away_is_silent(
+    pytester: pytest.Pytester,
+) -> None:
+    pytester.makeini("[pytest]\naddopts = -p no:testerkit -p testerkit.pytest_plugin\n")
+    pytester.makepyfile(test_seq="def test_m():\n    pass\n\ndef test_n():\n    pass\n")
+    _profile(pytester, "steps:\n  test_n: {skip: true}\n", default_profile="p")
+    result = pytester.runpytest_subprocess("-k", "test_m")
+    result.assert_outcomes(passed=1)
+
+
+PLAIN_INI = "[pytest]\naddopts = -p no:testerkit -p testerkit.pytest_plugin\n"
+
+
+def test_a_plain_run_class_method_key_overrides_that_method(pytester: pytest.Pytester) -> None:
+    pytester.makeini(PLAIN_INI)
+    pytester.makepyfile(
+        test_seq="class TestA:\n    def test_m(self, verify):\n        verify('m', 7)\n"
+        "class TestB:\n    def test_m(self, verify):\n        verify('m', 7)\n"
+    )
+    _profile(
+        pytester,
+        "steps:\n  TestA/test_m:\n    limits:\n      m: {low: 0, high: 5}\n"
+        "  TestB/test_m:\n    limits:\n      m: {low: 0, high: 9}\n",
+        default_profile="p",
+    )
+    pytester.runpytest_subprocess().assert_outcomes(failed=1, passed=1)
+
+
+def test_a_plain_run_node_id_key_overrides_that_test(pytester: pytest.Pytester) -> None:
+    pytester.makeini(PLAIN_INI)
+    pytester.makepyfile(test_seq="def test_m(verify):\n    verify('m', 7)\n")
+    _profile(
+        pytester,
+        "steps:\n  test_seq.py::test_m:\n    limits:\n      m: {low: 0, high: 5}\n",
+        default_profile="p",
+    )
+    pytester.runpytest_subprocess().assert_outcomes(failed=1)
+
+
+def test_a_plain_run_name_matching_two_tests_names_the_node_ids(
+    pytester: pytest.Pytester,
+) -> None:
+    pytester.makeini(PLAIN_INI)
+    pytester.makepyfile(test_a="def test_m():\n    pass\n", test_b="def test_m():\n    pass\n")
+    _profile(pytester, "steps:\n  test_m: {skip: true}\n", default_profile="p")
+    out = _output(pytester.runpytest_subprocess())
+    assert "matches 2 tests" in out
+    assert "test_a.py::test_m" in out and "test_b.py::test_m" in out
+
+
+def test_with_a_test_path_a_key_naming_a_test_in_another_file_is_silent(
+    pytester: pytest.Pytester,
+) -> None:
+    pytester.makeini(PLAIN_INI)
+    pytester.makepyfile(test_a="def test_m():\n    pass\n", test_b="def test_n():\n    pass\n")
+    _profile(pytester, "steps:\n  test_n: {skip: true}\n", default_profile="p")
+    pytester.runpytest_subprocess("test_a.py").assert_outcomes(passed=1)
+
+
+def test_with_a_test_path_a_key_naming_no_test_anywhere_is_an_error(
+    pytester: pytest.Pytester,
+) -> None:
+    pytester.makeini(PLAIN_INI)
+    pytester.makepyfile(test_a="def test_m():\n    pass\n", test_b="def test_n():\n    pass\n")
+    _profile(pytester, "steps:\n  test_typo: {skip: true}\n", default_profile="p")
+    result = pytester.runpytest_subprocess("test_a.py")
+    assert result.ret != 0
+    assert "test_typo" in _output(result)
+
+
+def test_a_k_narrowed_key_is_silent_but_a_typo_is_an_error(pytester: pytest.Pytester) -> None:
+    pytester.makeini(PLAIN_INI)
+    pytester.makepyfile(test_seq="def test_m():\n    pass\n\ndef test_n():\n    pass\n")
+    _profile(pytester, "steps:\n  test_n: {skip: true}\n", default_profile="p")
+    pytester.runpytest_subprocess("-k", "test_m").assert_outcomes(passed=1)
+    _profile(pytester, "steps:\n  test_typo: {skip: true}\n", default_profile="p")
+    result = pytester.runpytest_subprocess("-k", "test_m")
+    assert result.ret != 0
+    assert "test_typo" in _output(result)
+
+
+def test_a_plain_run_skip_marks_the_test_skipped(pytester: pytest.Pytester) -> None:
+    pytester.makeini("[pytest]\naddopts = -p no:testerkit -p testerkit.pytest_plugin\n")
+    pytester.makepyfile(test_seq="def test_m():\n    pass\n\ndef test_n():\n    pass\n")
+    _profile(pytester, "steps:\n  test_n: {skip: true}\n", default_profile="p")
+    pytester.runpytest_subprocess().assert_outcomes(passed=1, skipped=1)
+
+
+def test_a_call_cycle_with_profile_steps_is_a_readable_error(pytester: pytest.Pytester) -> None:
+    write_project(pytester, "steps:\n  - {name: down, sequence: other}\n")
+    (pytester.path / "sequences" / "other.yaml").write_text(
+        "steps:\n  - {name: back, sequence: buck}\n"
+    )
+    _profile(pytester, "sequence: buck\nsteps:\n  down: {skip: true}\n")
+    out = _output(pytester.runpytest_subprocess("--test-profile=p"))
+    assert "buck -> other -> buck" in out
+    assert "RecursionError" not in out
+
+
+def test_a_profile_override_the_step_could_not_have_is_a_load_error(
+    pytester: pytest.Pytester,
+) -> None:
+    write_project(pytester, TWO_STEPS)
+    _profile(pytester, "sequence: buck\nsteps:\n  rail_a:\n    on_fail: propagate\n")
+    result = pytester.runpytest_subprocess("--test-profile=p")
+    out = _output(result)
+    assert result.ret != 0
+    assert "steps.rail_a" in out
+    assert "profile 'p'" in out
+
+
+# -- L7-2: a profile selects the sequence and sets its interface -----------------------------
+
+VIN_TEST = textwrap.dedent(
+    """
+    def test_rail(context, verify, vin=5.0):
+        context.observe("vin_seen", vin)
+        verify("v_rail", 3.3)
+        verify("v_aux", 1.5)
+    """
+)
+
+
+def test_a_profiles_sequence_is_the_run_and_the_session_line_names_the_profile(
+    pytester: pytest.Pytester,
+) -> None:
+    write_project(pytester, TWO_STEPS)
+    _profile(pytester, "sequence: buck\n")
+    result = pytester.runpytest_subprocess("--test-profile=p", "--collect-only")
+    assert "sequence:  buck   (from profile p)" in "\n".join(result.outlines)
+
+
+def test_sequence_flag_for_another_sequence_conflicts_with_the_profile(
+    pytester: pytest.Pytester,
+) -> None:
+    write_project(pytester, TWO_STEPS)
+    (pytester.path / "sequences" / "other.yaml").write_text(
+        "steps:\n  - name: x\n    test: tests/test_rail.py::test_rail\n"
+    )
+    _profile(pytester, "sequence: buck\n")
+    result = pytester.runpytest_subprocess("--test-profile=p", "--sequence", "other")
+    out = _output(result)
+    assert result.ret != 0
+    assert "'other'" in out and "'p'" in out and "'buck'" in out
+
+
+def test_no_sequence_flag_conflicts_with_a_profile_that_names_a_sequence(
+    pytester: pytest.Pytester,
+) -> None:
+    write_project(pytester, TWO_STEPS)
+    _profile(pytester, "sequence: buck\n")
+    result = pytester.runpytest_subprocess("--test-profile=p", "--no-sequence")
+    out = _output(result)
+    assert result.ret != 0
+    assert "--no-sequence" in out and "'p'" in out and "'buck'" in out
+
+
+def test_profile_params_are_the_lowest_tier(pytester: pytest.Pytester) -> None:
+    sequence = f"""
+{DEFAULTS}
+params: {{vin: 5.0}}
+steps:
+  - name: from_profile
+    test: tests/test_rail.py::test_rail
+    params: {{vin: {{param: vin}}}}
+  - name: from_step
+    test: tests/test_rail.py::test_rail
+    params: {{vin: 3.3}}
+"""
+    write_project(pytester, sequence, test_src=VIN_TEST)
+    _profile(pytester, "sequence: buck\nparams: {vin: 4.0}\n")
+    _, _, rows = run_sequence(pytester, "--test-profile=p", want=2)
+    assert {r.step_name: r.outcome for r in rows} == {
+        "from_profile": "passed",
+        "from_step": "passed",
+    }
+    assert {r.step_name: r.outputs["vin_seen"] for r in rows} == {
+        "from_profile": 4.0,
+        "from_step": 3.3,
+    }
+
+
+def test_a_profile_param_the_sequence_does_not_declare_is_an_error(
+    pytester: pytest.Pytester,
+) -> None:
+    write_project(pytester, TWO_STEPS)
+    _profile(pytester, "sequence: buck\nparams: {vin: 4.0}\n")
+    result = pytester.runpytest_subprocess("--test-profile=p")
+    assert result.ret != 0
+    assert "`params.vin` is not a param of sequence 'buck'" in _output(result)
+
+
+# -- L7-3: what a step entry may change, and how --------------------------------------------
+
+CALLED = f"""
+{DEFAULTS}
+steps:
+  - name: rail
+    test: tests/test_rail.py::test_rail
+"""
+
+
+def _call_project(pytester: pytest.Pytester, **kwargs: str) -> None:
+    write_project(pytester, "steps:\n  - {name: down, sequence: called}\n", **kwargs)
+    (pytester.path / "sequences" / "called.yaml").write_text(CALLED)
+
+
+def test_a_call_child_key_overrides_a_step_inside_the_call(pytester: pytest.Pytester) -> None:
+    _call_project(pytester)
+    _profile(
+        pytester,
+        "sequence: buck\nsteps:\n  down/rail:\n    limits:\n"
+        "      v_rail: {low: 9.0, high: 10.0, unit: V}\n",
+    )
+    _, _, rows = run_sequence(pytester, "--test-profile=p", want=2)
+    assert {r.step_path: r.outcome for r in rows}["down/rail"] == "failed"
+
+
+def test_a_call_child_key_naming_no_step_says_where_it_stopped(pytester: pytest.Pytester) -> None:
+    _call_project(pytester)
+    _profile(pytester, "sequence: buck\nsteps:\n  down/nope: {skip: true}\n")
+    out = _output(pytester.runpytest_subprocess("--test-profile=p"))
+    assert "stopped after 'down'" in out
+    assert "rail" in out
+
+
+def test_null_removes_a_sequence_limit_so_the_measurement_is_recorded_and_done(
+    pytester: pytest.Pytester,
+) -> None:
+    write_project(pytester, TWO_STEPS)
+    _profile(
+        pytester,
+        "sequence: buck\nsteps:\n  rail_a:\n    limits:\n      v_rail: null\n      v_aux: null\n",
+    )
+    _, _, rows = run_sequence(pytester, "--test-profile=p", want=2)
+    assert {r.step_name: r.outcome for r in rows} == {"rail_a": "done", "rail_b": "passed"}
+
+
+def test_a_profile_list_replaces_the_steps_list_whole(pytester: pytest.Pytester) -> None:
+    sequence = f"""
+{DEFAULTS}
+steps:
+  - name: rail
+    test: tests/test_rail.py::test_rail
+    sweeps:
+      - {{vin: [3.3, 5.0, 5.5]}}
+"""
+    test_src = textwrap.dedent(
+        """
+        def test_rail(context, verify, vin=5.0):
+            verify("v_rail", 3.3)
+            verify("v_aux", 1.5)
+        """
+    )
+    write_project(pytester, sequence, test_src=test_src)
+    _profile(pytester, "sequence: buck\nsteps:\n  rail:\n    sweeps:\n      - {vin: [3.3]}\n")
+    _, run, _ = run_sequence(pytester, "--test-profile=p", want=1)
+    assert run.run_id is not None
+    with StepsQuery() as sq:
+        vectors = sq.list_vectors_for_run(run.run_id)
+    assert [v.inputs["vin"] for v in vectors] == [3.3]
+
+
+def test_profile_params_merge_by_key_with_the_steps(pytester: pytest.Pytester) -> None:
+    sequence = f"""
+{DEFAULTS}
+params: {{vin: 5.0, load: 0.1}}
+steps:
+  - name: rail
+    test: tests/test_rail.py::test_rail
+    params: {{vin: 4.0, load: 0.5}}
+"""
+    test_src = textwrap.dedent(
+        """
+        def test_rail(context, verify, vin=5.0, load=0.1):
+            context.observe("vin_seen", vin)
+            context.observe("load_seen", load)
+            verify("v_rail", 3.3)
+            verify("v_aux", 1.5)
+        """
+    )
+    write_project(pytester, sequence, test_src=test_src)
+    _profile(pytester, "sequence: buck\nsteps:\n  rail:\n    params: {vin: 3.3}\n")
+    _, _, rows = run_sequence(pytester, "--test-profile=p", want=1)
+    assert (rows[0].outputs["vin_seen"], rows[0].outputs["load_seen"]) == (3.3, 0.5)
+
+
+def test_a_profile_prompt_replaces_the_prompt_step_whole_and_auto_answer_overrides(
+    pytester: pytest.Pytester,
+) -> None:
+    sequence = """
+steps:
+  - name: reading
+    prompt: {message: Chamber reading, prompt_type: number, unit: degC, limit: {low: 24, high: 26}}
+    auto_answer: 25
+  - name: lid
+    prompt: Close the lid
+"""
+    write_project(pytester, sequence)
+    _profile(
+        pytester,
+        "sequence: buck\nauto_confirm: true\nsteps:\n  reading:\n    auto_answer: 30\n"
+        "  lid:\n    prompt: {message: Lid is closed, prompt_type: confirm}\n",
+    )
+    _, _, rows = run_sequence(pytester, "--test-profile=p", want=2)
+    by_name = {r.step_name: r for r in rows}
+    assert by_name["reading"].outcome == "failed"
+    assert by_name["lid"].step_target == "Lid is closed"
+
+
+def test_skipping_a_step_another_step_requires_is_an_error(pytester: pytest.Pytester) -> None:
+    sequence = f"""
+{DEFAULTS}
+steps:
+  - name: rail_a
+    test: tests/test_rail.py::test_rail
+  - name: rail_b
+    test: tests/test_rail.py::test_rail
+    requires: [rail_a]
+"""
+    write_project(pytester, sequence)
+    _profile(pytester, "sequence: buck\nsteps:\n  rail_a: {skip: true}\n")
+    result = pytester.runpytest_subprocess("--test-profile=p")
+    out = _output(result)
+    assert result.ret != 0
+    assert "skips 'rail_a'" in out and "'rail_b' requires" in out
+
+
+def test_a_field_the_step_kind_does_not_take_is_an_error(pytester: pytest.Pytester) -> None:
+    _call_project(pytester)
+    _profile(
+        pytester,
+        "sequence: buck\nsteps:\n  down:\n    limits:\n      v_rail: {low: 1, high: 2}\n",
+    )
+    result = pytester.runpytest_subprocess("--test-profile=p")
+    assert result.ret != 0
+    assert "`steps.down` is a call step, which has no `limits:`" in _output(result)
+
+
+# -- L7-1 / L7-5: the profile line, the tip and the recorded profile ------------------------
+
+
+def _tip_lines(pytester: pytest.Pytester, *args: str) -> list[str]:
+    result = pytester.runpytest_subprocess("--collect-only", *args)
+    return [line for line in result.outlines if line.startswith("testerkit: no profile")]
+
+
+def test_profiles_present_and_none_selected_prints_the_tip(pytester: pytest.Pytester) -> None:
+    pytester.makeini(PLAIN_INI)
+    pytester.makepyfile(test_a="def test_m():\n    pass\n")
+    _profile(pytester, "description: one\n", name="prod")
+    assert _tip_lines(pytester) == [
+        "testerkit: no profile (available: prod — use --test-profile <name>)"
+    ]
+
+
+def test_no_tip_with_no_test_profile_or_a_selected_profile(pytester: pytest.Pytester) -> None:
+    pytester.makeini(PLAIN_INI)
+    pytester.makepyfile(test_a="def test_m():\n    pass\n")
+    _profile(pytester, "description: one\n", name="prod")
+    assert _tip_lines(pytester, "--no-test-profile") == []
+    assert _tip_lines(pytester, "--test-profile=prod") == []
+
+
+def test_two_profile_files_with_one_name_are_an_error(pytester: pytest.Pytester) -> None:
+    pytester.makeini(PLAIN_INI)
+    pytester.makepyfile(test_a="def test_m():\n    pass\n")
+    _profile(pytester, "description: one\n", name="prod")
+    (pytester.path / "profiles" / "lab").mkdir()
+    (pytester.path / "profiles" / "lab" / "prod.yaml").write_text("description: two\n")
+    result = pytester.runpytest_subprocess("--test-profile=prod")
+    assert result.ret != 0
+    assert "prod" in _output(result)

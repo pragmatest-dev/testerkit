@@ -22,7 +22,6 @@ pytest                            # Run tests
 pytest --mock-instruments         # Run with mock instruments (precedence: CLI > TESTERKIT_MOCK_INSTRUMENTS env > testerkit.yaml mock_instruments: > false)
 pytest --station=my_bench         # Run against specific station (id or YAML path)
 pytest --test-profile=production  # Apply a named profile
-pytest --test-phase=production    # Select profile by facet
 
 testerkit init [name] [--tier bringup|bench|factory]  # Scaffold a new project (skip-if-exists)
 testerkit new-test <name>             # Scaffold tests/test_<name>.py from your station
@@ -42,7 +41,7 @@ All configuration uses YAML files with Pydantic validation. Edit YAML directly o
 - **Parts** define what you're testing: characteristics, limits, pin map
 - **Stations** define your bench: which instruments, what roles they play; `base:` builds on another station definition
 - **Fixtures** map UUT pins to instrument channels; `stations: [...]` lists the station definitions the fixture may run on (checked at session start)
-- **Profiles** bundle session-level overrides — limits, sweeps, mocks, fixture, stations — keyed by facet (e.g. `test_phase: production`)
+- **Profiles** set a scenario's phase, sequence, fixture and stations and override steps — one file per scenario, picked by name (`--test-profile production`)
 
 ## Writing Tests
 

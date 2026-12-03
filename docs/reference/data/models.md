@@ -242,27 +242,47 @@ Instrument classification vocabulary.
 <!-- GENERATED:models-by-module:start -->
 ### Project & station YAML — `testerkit.models.project`
 
-#### `ProfileConfig` {#model-profileconfig}
+#### `ProfileStep` {#model-profilestep}
 
-A named config set applied to a pytest session.
+One ``steps:`` entry of a profile: overrides for the step at one path.
 
 | Field | Type | Default |
 |---|---|---|
-| `limits` | `dict[str, MeasurementLimitConfig]` | `{}` |
-| `sweeps` | `list[SweepEntry]` | `[]` |
+| `limits` | `dict[str, SequenceLimit \| None]` | `{}` |
+| `params` | `dict[str, Any]` | `{}` |
+| `sweeps` | `list[SequenceSweepEntry]` | `[]` |
 | `mocks` | `list[MockEntry]` | `[]` |
+| `retry` | `RetryConfig \| None` | `None` |
+| `prompts` | `dict[str, PromptConfig \| None]` | `{}` |
 | `characteristics` | `list[str]` | `[]` |
 | `connections` | `list[str] \| dict[str, Any] \| None` | `None` |
-| `retry` | `RetryConfig \| None` | `None` |
-| `prompts` | `dict[str, PromptConfig]` | `{}` |
-| `runner` | `dict[str, Any]` | `{}` |
-| `tests` | `dict[str, TestEntry]` | `{}` |
+| `requires` | `list[str]` | `[]` |
+| `roles` | `dict[str, str]` | `{}` |
 | `description` | `str \| None` | `None` |
-| `facets` | `dict[str, str]` | `{}` |
-| `extends` | `str \| None` | `None` |
+| `auto_answers` | `dict[str, Any]` | `{}` |
+| `marks` | `list[dict[str, Any]]` | `[]` |
+| `on_fail` | `Literal['continue', 'stop', 'propagate'] \| None` | `None` |
+| `skip` | `bool \| None` | `None` |
+| `prompt` | `PromptConfig \| None` | `None` |
+| `auto_answer` | `Any` | `None` |
+
+#### `ProfileConfig` {#model-profileconfig}
+
+A profile: one flat file that picks a run's phase, fixture and sequence and overrides the sequence's steps by path.
+
+| Field | Type | Default |
+|---|---|---|
+| `description` | `str \| None` | `None` |
+| `test_phase` | `str \| None` | `None` |
+| `sequence` | `str \| None` | `None` |
+| `params` | `dict[str, Any]` | `{}` |
+| `roles` | `dict[str, str]` | `{}` |
+| `steps` | `dict[str, ProfileStep]` | `{}` |
 | `stations` | `list[str] \| None` | `None` |
 | `fixture` | `str \| None` | `None` |
-| `verify_requires_limit` | `bool \| None` | `None` |
+| `mock_instruments` | `bool \| None` | `None` |
+| `auto_confirm` | `bool \| None` | `None` |
+| `on_fail` | `Literal['continue', 'stop'] \| None` | `None` |
 
 #### `ProfileEntry` {#model-profileentry}
 
@@ -308,7 +328,6 @@ Schema for testerkit.yaml project config files — all fields at root.
 | `default_profile` | `str \| None` | `None` |
 | `mock_instruments` | `bool` | `False` |
 | `profiles` | `dict[str, ProfileConfig]` | `{}` |
-| `runner` | `dict[str, Any]` | `{}` |
 | `required_inputs` | `dict[str, PromptConfig]` | `{}` |
 | `multi_site` | `MultiSiteConfig` | *via* `MultiSiteConfig()` |
 | `dimensions` | `dict[str, ConditionName]` | `{}` |
@@ -485,7 +504,7 @@ Runner-neutral retry config — translates to ``flaky`` under pytest.
 
 #### `TestEntry` {#model-testentry}
 
-Recursive node in a profile ``tests:`` tree.
+The TesterKit-marker fields one test carries once its layers are merged.
 
 | Field | Type | Default |
 |---|---|---|
@@ -496,8 +515,7 @@ Recursive node in a profile ``tests:`` tree.
 | `connections` | `list[str] \| dict[str, Any] \| None` | `None` |
 | `retry` | `RetryConfig \| None` | `None` |
 | `prompts` | `dict[str, PromptConfig]` | `{}` |
-| `runner` | `dict[str, Any]` | `{}` |
-| `tests` | `dict[str, TestEntry]` | `{}` |
+| `marks` | `list[dict[str, Any]]` | `[]` |
 
 #### `Limit` {#model-limit}
 
@@ -1056,7 +1074,6 @@ A complete test run with steps and measurements.
 | `test_phase` | `str \| None` | `None` |
 | `sequence_id` | `str \| None` | `None` |
 | `profile` | `str \| None` | `None` |
-| `profile_facets` | `dict[str, str]` | `{}` |
 | `session_inputs` | `dict[str, str]` | `{}` |
 | `operator_id` | `str \| None` | `None` |
 | `operator_name` | `str \| None` | `None` |
@@ -1483,6 +1500,61 @@ One fixture in ``GET /fixtures``.
 |---|---|---|
 | `profiles` | `list[ProfileEntry]` | *required* |
 | `problems` | `list[ConfigProblem]` | *required* |
+
+#### `LimitOrigin` {#model-limitorigin}
+
+One limit of a step and the layer it comes from.
+
+| Field | Type | Default |
+|---|---|---|
+| `name` | `str` | *required* |
+| `origin` | `Literal['profile', 'step', 'sequence default', 'removed by profile', 'removed by step']` | *required* |
+| `value` | `str \| None` | `None` |
+
+#### `SettingView` {#model-settingview}
+
+One resolved setting of a step (params, sweeps, retry, marks, on_fail) and its layer.
+
+| Field | Type | Default |
+|---|---|---|
+| `name` | `str` | *required* |
+| `value` | `str` | *required* |
+| `origin` | `Literal['profile', 'step', 'sequence default', 'profile default']` | *required* |
+
+#### `ProfileStepView` {#model-profilestepview}
+
+One step of a profile's sequence as the profile leaves it.
+
+| Field | Type | Default |
+|---|---|---|
+| `path` | `str` | *required* |
+| `kind` | `Literal['test', 'call', 'prompt']` | *required* |
+| `target` | `str` | *required* |
+| `skipped` | `bool` | *required* |
+| `overrides` | `list[str]` | *required* |
+| `limits` | `list[LimitOrigin]` | *required* |
+| `marks` | `list[str]` | *required* |
+| `settings` | `list[SettingView]` | `[]` |
+
+#### `ProfileKeyMatch` {#model-profilekeymatch}
+
+One ``steps:`` key of a profile and what it names.
+
+| Field | Type | Default |
+|---|---|---|
+| `key` | `str` | *required* |
+| `matched` | `list[str]` | *required* |
+
+#### `ProfileDetail` {#model-profiledetail}
+
+``GET /profiles/{id}``: a profile plus, when it names a sequence, its steps resolved.
+
+| Field | Type | Default |
+|---|---|---|
+| `id` | `str` | *required* |
+| `config` | `ProfileConfig` | *required* |
+| `steps` | `list[ProfileStepView]` | *required* |
+| `keys` | `list[ProfileKeyMatch]` | *required* |
 
 #### `StationCapabilitiesResponse` {#model-stationcapabilitiesresponse}
 

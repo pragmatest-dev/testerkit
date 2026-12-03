@@ -30,16 +30,6 @@ default_profile: production       # optional — fallback when no --test-profile
 default_sequence: buck            # optional — sequences/<id>.yaml run when no --sequence and no test paths are given (--no-sequence turns it off for one run)
 mock_instruments: false           # optional — global mock toggle (CLI: --mock-instruments)
 
-profiles:                         # optional — named ProfileConfig blocks (see below)
-  production:
-    description: "Production line config"
-    stations: [bench_1]
-    facets: {phase: production}
-    runner:
-      markexpr: "not slow"
-
-runner: {}                        # optional — dict[str, Any] consumed by the active runner's plugin
-
 required_inputs:                  # optional — dict[name, PromptConfig] (operator-input prompts)
   operator_id:
     message: "Scan operator badge"
@@ -54,39 +44,36 @@ units:                            # optional — extra unit symbols
   krpm: {quantity: frequency}
 ```
 
-- `runner:` is `dict[str, Any]` (default `{}`). It is *not* a string. The active runner's plugin validates the block against its own schema.
 - `required_inputs:` is `dict[str, PromptConfig]`, not a list.
 - Each `default_*` key is a fallback behind an explicit choice; the three differ when nothing is found:
   - `default_station` applies when there is no `--station` and no `hostname:` match. A name with no station file stops the run with an error listing the stations found. With no `default_station`, the project's only station definition is used; several definitions and nothing to choose between them stop the run. See [How one station is chosen](../concepts/configuration/stations.md#how-one-station-is-chosen).
   - `default_fixture` applies when there is no `--fixture` and the active profile names no fixture. A name with no file is skipped; the only file in `fixtures/` is used if there is exactly one, otherwise the run has no fixture.
-  - `default_profile` applies to a bare `pytest` (no `--test-profile`, no facet flag, no `--no-test-profile`) in a project that declares profiles. Without it, no profile applies.
+  - `default_profile` applies to a bare `pytest` (no `--test-profile`, no `--no-test-profile`) in a project that has profile files. Without it, no profile applies.
 
-### Profile blocks under `profiles:`
+### Profile files — `profiles/<name>.yaml` {#profile-blocks-under-profiles}
 
-A profile is a [`ProfileConfig`](data/models.md#model-profileconfig) — same flat shape as a test entry (limits / sweeps / mocks / retry / prompts apply session-wide), plus profile-only metadata. Selected at session start via `--test-profile <name>` or the `default_profile`.
+A profile is a [`ProfileConfig`](data/models.md#model-profileconfig): one file per run scenario, named by its file stem. Selected at session start with `--test-profile <name>` or `default_profile`. A `profiles:` or `runner:` key in `testerkit.yaml` is a load error.
 
 ```yaml
-profiles:
-  thermal_extended:
-    description: "85 °C soak + adjacent retry on flaky thermal probe"
-    facets: {phase: thermal, lab: bench_a}    # dimension-tagged for filtering
-    extends: production                       # parent profile — last-wins merge
-    stations: [thermal_bench]                 # station definitions this profile accepts; the selected station, or a station it builds on with `base:`, must be listed
-    fixture: thermal_fixture_v2               # bind to a Fixture (CLI --fixture wins)
-    runner:
-      markexpr: "thermal"
-      markers:                                # ecosystem markers applied via the cascade
-        - flaky:
-            reruns: 2
-    limits:                                   # session-wide limits
-      output_voltage: {low: 3.2, high: 3.4, unit: V}
-    tests:                                    # recursive per-class / per-method overrides
-      test_thermal:
-        sweeps:
-          - {temperature: [25, 85]}
+# profiles/production.yaml
+description: "Production line"
+test_phase: production                 # the run's phase
+sequence: buck                         # the sequence this profile runs
+params: {vin: 12}                      # the sequence's parameters (needs sequence)
+roles: {supply: psu1}                  # sequence role -> station role (needs sequence)
+stations: [bench_1]                    # station definitions this profile accepts; the selected station, or one it builds on with `base:`, must be listed
+fixture: buck_3v3_bench                # bind a fixture (--fixture wins)
+mock_instruments: false                # mocks on or off for this profile
+auto_confirm: false                    # answer prompts with their stand-ins
+on_fail: stop                          # default for a step with no on_fail of its own
+steps:                                 # overrides keyed by step path
+  rail:
+    limits:
+      v_rail: {characteristic: rail_3v3, tolerance_pct: 1}
+  lid: {skip: true}
 ```
 
-`extends:` chains are walked parent-first; leaves carry only deltas. A profile with no `facets:` cannot be picked by a facet flag such as `--test-phase`, but `--test-profile <name>` selects any profile by name, with or without `facets:`. See [how-to/profiles.md](../how-to/execution/profiles.md) for the workflow.
+Each `steps:` entry takes the same fields as the sequence step it names, plus `skip`. The profile is the last layer: code < sequence < step < profile. A key that names no step of the sequence is an error. See [how-to/profiles.md](../how-to/execution/profiles.md) for the workflow.
 
 ## Station — `stations/<id>.yaml` {#station-yaml}
 

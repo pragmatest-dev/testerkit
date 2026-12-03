@@ -197,13 +197,17 @@ class TestOneErrorPath:
 
     def test_config_error_inside_a_validator_is_unwrapped(self, tmp_path):
         _write(tmp_path, "testerkit.yaml", "name: demo\n")
-        bad = _write(tmp_path, "profiles/prod.yaml", "limits:\n  vout: {low: 1, comparator: LT}\n")
+        bad = _write(
+            tmp_path,
+            "profiles/prod.yaml",
+            "steps:\n  s:\n    limits:\n      vout: {low: 1, comparator: LT}\n",
+        )
 
         with pytest.raises(ConfigError) as err:
             load_project(tmp_path / "testerkit.yaml")
 
         assert err.value.file == bad
-        assert err.value.field == "limits.vout"
+        assert err.value.field == "steps.s.limits.vout"
         assert "comparator LT uses only 'high'" in err.value.problem
         assert err.value.fix
 
@@ -305,65 +309,51 @@ class TestEveryProfileIsChecked:
     def test_unselected_profile_with_addopts(self, tmp_path, monkeypatch):
         _write(tmp_path, "testerkit.yaml", "name: demo\n")
         _write(tmp_path, "profiles/ok.yaml", "description: fine\n")
-        bad = _write(tmp_path, "profiles/bad.yaml", "runner:\n  addopts: -m smoke\n")
+        bad = _write(tmp_path, "profiles/bad.yaml", "addopts: -m smoke\n")
         self._fails(tmp_path, bad, "addopts", monkeypatch=monkeypatch)
 
-    def test_cycle_between_unselected_profiles(self, tmp_path, monkeypatch):
-        _write(tmp_path, "testerkit.yaml", "name: demo\n")
-        _write(tmp_path, "profiles/a.yaml", "extends: b\n")
-        b = _write(tmp_path, "profiles/b.yaml", "extends: a\n")
-        self._fails(tmp_path, b, "Cyclic profile extends chain", monkeypatch=monkeypatch)
-
-    def test_unknown_parent(self, tmp_path, monkeypatch):
+    def test_extends_names_its_home(self, tmp_path, monkeypatch):
         _write(tmp_path, "testerkit.yaml", "name: demo\n")
         bad = _write(tmp_path, "profiles/child.yaml", "extends: nope\n")
-        self._fails(tmp_path, bad, "extends unknown profile 'nope'", monkeypatch=monkeypatch)
+        self._fails(tmp_path, bad, "`extends` is no longer a profile key", monkeypatch=monkeypatch)
 
-    def test_inline_and_file_name_conflict(self, tmp_path, monkeypatch):
-        _write(tmp_path, "testerkit.yaml", "name: demo\nprofiles:\n  dup:\n    description: x\n")
-        dup = _write(tmp_path, "profiles/dup.yaml", "description: y\n")
-        self._fails(tmp_path, dup, "also declared in", monkeypatch=monkeypatch)
+    def test_duplicate_profile_names_in_subfolders(self, tmp_path, monkeypatch):
+        _write(tmp_path, "testerkit.yaml", "name: demo\n")
+        _write(tmp_path, "profiles/dup.yaml", "description: x\n")
+        dup = _write(tmp_path, "profiles/lab/dup.yaml", "description: y\n")
+        with pytest.raises(ConfigError, match="also defined in") as err:
+            load_project(tmp_path / "testerkit.yaml")
+        assert err.value.file is not None
+        assert dup.name in str(err.value)
 
-    def test_inline_profile_with_addopts_names_testerkit_yaml(self, tmp_path):
+    def test_inline_profiles_in_testerkit_yaml_name_the_folder(self, tmp_path):
         project = _write(
-            tmp_path,
-            "testerkit.yaml",
-            "name: demo\nprofiles:\n  p:\n    runner:\n      addopts: -x\n",
+            tmp_path, "testerkit.yaml", "name: demo\nprofiles:\n  p:\n    description: x\n"
         )
         with pytest.raises(ConfigError) as err:
             load_project(project)
         assert err.value.file == project
+        assert "profiles/<name>.yaml" in str(err.value)
 
     def test_profile_with_config_usefixtures_names_file_and_field(self, tmp_path):
         profile = _write(
             tmp_path,
             "profiles/p.yaml",
-            "runner:\n  markers:\n    - usefixtures: [dmm]\n",
+            "steps:\n  test_x:\n    marks:\n      - usefixtures: [dmm]\n",
         )
         _write(tmp_path, "testerkit.yaml", "name: demo\n")
         with pytest.raises(ConfigError) as err:
             load_project(tmp_path / "testerkit.yaml")
         assert err.value.file == profile
-        assert err.value.field == "runner.markers"
+        assert err.value.field == "steps.test_x.marks.marks"
         assert USEFIXTURES_PROBLEM in str(err.value)
         assert USEFIXTURES_FIX in str(err.value)
-
-    def test_nested_profile_entry_with_config_usefixtures_names_the_path(self, tmp_path):
-        _write(
-            tmp_path,
-            "profiles/p.yaml",
-            "tests:\n  test_x:\n    runner:\n      markers:\n        - usefixtures: [dmm]\n",
-        )
-        _write(tmp_path, "testerkit.yaml", "name: demo\n")
-        with pytest.raises(ConfigError) as err:
-            load_project(tmp_path / "testerkit.yaml")
-        assert err.value.field == "tests.test_x.runner.markers"
 
     def test_other_config_marks_still_load(self, tmp_path):
         _write(
             tmp_path,
             "profiles/p.yaml",
-            "runner:\n  markers:\n    - timeout: 5\n    - skip: no bench\n",
+            "steps:\n  test_x:\n    marks:\n      - timeout: 5\n      - skip: no bench\n",
         )
         _write(tmp_path, "testerkit.yaml", "name: demo\n")
         assert "p" in load_project(tmp_path / "testerkit.yaml").profiles
@@ -421,11 +411,11 @@ class TestBrowsingScans:
     @pytest.mark.parametrize(
         ("body", "field", "needle"),
         [
-            ("runner:\n  addopts: -x\n", "runner.addopts", "a profile cannot carry pytest options"),
-            ("extends: nope\n", "extends", "extends unknown profile 'nope'"),
+            ("addopts: -x\n", "addopts", "no longer a profile key"),
+            ("extends: nope\n", "extends", "no longer a profile key"),
             (
-                "runner:\n  markers:\n    - usefixtures: [dmm]\n",
-                "runner.markers",
+                "steps:\n  t:\n    marks:\n      - usefixtures: [dmm]\n",
+                "steps.t.marks.marks",
                 "can't be added from config",
             ),
         ],
@@ -447,29 +437,6 @@ class TestBrowsingScans:
         with pytest.raises(ConfigError) as err:
             load_project(tmp_path / "testerkit.yaml")
         assert (err.value.field, err.value.problem) == (problem.field, problem.problem)
-
-    def test_scan_profiles_reports_a_cycle_on_each_profile_in_it(self, tmp_path):
-        _write(tmp_path, "testerkit.yaml", "name: demo\n")
-        a = _write(tmp_path, "profiles/a.yaml", "extends: b\n")
-        b = _write(tmp_path, "profiles/b.yaml", "extends: a\n")
-
-        scan = scan_profiles(project_root=tmp_path)
-
-        assert scan.items == []
-        assert {p.id: p.file for p in scan.problems} == {"a": str(b), "b": str(a)}
-        assert all("Cyclic profile extends chain" in p.problem for p in scan.problems)
-
-    def test_inline_profile_with_addopts_is_a_problem_row(self, tmp_path):
-        project = _write(
-            tmp_path,
-            "testerkit.yaml",
-            "name: demo\nprofiles:\n  x:\n    runner:\n      addopts: -x\n",
-        )
-
-        scan = scan_profiles(project_root=tmp_path)
-
-        assert scan.items == []
-        assert [(p.id, p.file) for p in scan.problems] == [("x", str(project))]
 
     def test_problem_carries_config_error_fields(self):
         err = ConfigError(problem="bad value", file=Path("a/b.yaml"), line=3, field="x", fix="y")
@@ -520,8 +487,10 @@ class TestListPageServices:
         assert rows[0]["row_key"] == scan.problems[0].file
 
     def test_row_keys_are_unique_when_a_problem_row_shares_an_id(self, tmp_path):
-        _write(tmp_path, "testerkit.yaml", "name: demo\nprofiles:\n  x:\n    description: a\n")
-        _write(tmp_path, "profiles/x.yaml", "description: b\n")
+        _write(tmp_path, "testerkit.yaml", "name: demo\n")
+        _write(tmp_path, "profiles/x.yaml", "description: a\n")
+        _write(tmp_path, "profiles/lab/x.yaml", "description: b\n")
+        _write(tmp_path, "profiles/y.yaml", "description: c\n")
         scan = scan_profiles(project_root=tmp_path)
         columns = with_problem_columns(
             [{"name": "name", "label": "Name", "field": "name"}],
@@ -537,7 +506,7 @@ class TestListPageServices:
         )
 
         keys = [row["row_key"] for row in rows]
-        assert len(keys) == len(set(keys)) == 2
+        assert len(keys) == len(set(keys)) == 3
 
     def test_no_problems_adds_no_columns(self):
         columns = [{"name": "id", "label": "ID", "field": "id"}]
