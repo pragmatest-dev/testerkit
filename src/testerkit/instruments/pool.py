@@ -95,8 +95,14 @@ class InstrumentPool:
         role: str,
         record: InstrumentRecord,
         inst_config: StationInstrumentConfig | None = None,
+        *,
+        driver: Any = None,
     ) -> Any:
         """Load → connect → verify → wrap → emit InstrumentConnected. No lock acquired.
+
+        *driver* is an already connected driver the session made earlier (an active fixture's,
+        read for its serial before the run): the pool uses it instead of connecting again and
+        owns its disconnect from here on.
 
         Idempotent: if the role is already active, returns the existing driver.
         If the role is served by a remote instrument server, delegates to
@@ -116,12 +122,13 @@ class InstrumentPool:
 
         definition = _resolve_definition(record) if not use_mock else None
         driver_class = _resolve_driver_class(record, definition) if not use_mock else None
-        driver = load_and_connect(
-            record,
-            mock=use_mock,
-            mock_config=mock_config,
-            driver_class=driver_class,
-        )
+        if driver is None:
+            driver = load_and_connect(
+                record,
+                mock=use_mock,
+                mock_config=mock_config,
+                driver_class=driver_class,
+            )
 
         try:
             expected = _expected_identity(record, definition)

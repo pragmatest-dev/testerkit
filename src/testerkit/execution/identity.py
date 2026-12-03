@@ -17,7 +17,7 @@ from pydantic import BaseModel
 
 from testerkit.config_errors import ConfigError
 from testerkit.execution.phase_policy import RequirementInForce
-from testerkit.instruments.lifecycle import check_identity, disconnect, load_and_connect
+from testerkit.instruments.lifecycle import check_identity, load_and_connect
 from testerkit.instruments.mocks import Mock
 from testerkit.models.instrument import InstrumentInfo, InstrumentRecord
 from testerkit.models.part import PartDefinition
@@ -168,40 +168,44 @@ def resolve_serial(
     return SerialChoice(serial=answered, source="entered")
 
 
-def read_fixture_reported_serial(fixture: FixtureDefinition, *, mocked: bool) -> str | None:
-    """Connect an active fixture's own driver, read the serial it reports, disconnect.
+def connect_fixture_driver(fixture: FixtureDefinition, *, mocked: bool) -> Any | None:
+    """Connect an active fixture's own driver, or ``None`` when the fixture has no driver
+    or the instruments are mocked (a mock reports nothing).
 
-    ``None`` when the fixture has no driver, the instruments are mocked (a mock reports
-    nothing) or the driver reports no serial. The run's instrument pool connects the driver
-    again for the run itself.
+    The session keeps this connection: the instrument pool takes it over for the run
+    (one connection per session), and the session disconnects it if the pool never does.
 
     Raises:
         ConfigError: The driver could not connect.
     """
     if mocked or not fixture.driver:
         return None
-    role = fixture.id
-    record = InstrumentRecord(
-        role=role,
-        instrument_id=role,
-        driver=fixture.driver,
-        resource_name=fixture.resource_name or "",
-        protocol="visa",
-        mocked=False,
-    )
     try:
-        driver = load_and_connect(record)
+        return load_and_connect(_fixture_record(fixture))
     except Exception as exc:
         raise ConfigError(
             field="driver",
             problem=f"the fixture's driver {fixture.driver!r} could not connect: {exc}",
             fix="check the fixture's resource_name and the cabling, or run with --mock-instruments",
         ) from exc
-    try:
-        check_identity(driver, role, record, InstrumentInfo())
-        return record.info.serial
-    finally:
-        disconnect(driver, role)
+
+
+def read_fixture_reported_serial(fixture: FixtureDefinition, driver: Any) -> str | None:
+    """The serial a connected fixture driver reports, or ``None`` when it reports none."""
+    record = _fixture_record(fixture)
+    check_identity(driver, fixture.id, record, InstrumentInfo())
+    return record.info.serial
+
+
+def _fixture_record(fixture: FixtureDefinition) -> InstrumentRecord:
+    return InstrumentRecord(
+        role=fixture.id,
+        instrument_id=fixture.id,
+        driver=fixture.driver or "",
+        resource_name=fixture.resource_name or "",
+        protocol="visa",
+        mocked=False,
+    )
 
 
 def resolve_fixture_serial(

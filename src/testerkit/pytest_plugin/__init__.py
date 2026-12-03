@@ -74,6 +74,7 @@ from testerkit.pytest_plugin.autouse import (
     _testerkit_resolve_connections,  # noqa: F401
 )
 from testerkit.pytest_plugin.helpers import (
+    FIXTURE_DRIVER_KEY,
     PROJECT_FILE_KEY,
     PROJECT_KEY,
     STEP_PARAMS,
@@ -539,9 +540,21 @@ def instrument_records(request, station_config, mock_instruments) -> dict[str, I
     return records
 
 
+def _take_fixture_driver(config: pytest.Config, role: str) -> Any:
+    """The active fixture's driver the session connected at start, handed to the pool for
+    the role named by the fixture id (the pool owns its disconnect from here); else None."""
+    chosen = _load_chosen_fixture(config)
+    if chosen is None or chosen.id != role:
+        return None
+    driver = config.stash.get(FIXTURE_DRIVER_KEY, None)
+    if driver is not None:
+        del config.stash[FIXTURE_DRIVER_KEY]
+    return driver
+
+
 @pytest.fixture(scope="session")
 def instruments(
-    station_config, mock_instruments, instrument_records, _run_scope
+    request, station_config, mock_instruments, instrument_records, _run_scope
 ) -> Generator[dict[str, Any], None, None]:
     """Create instrument instances from station configuration.
 
@@ -597,7 +610,12 @@ def instruments(
             use_mock = mock_instruments or (inline_config.mock if inline_config else False)
             record.mocked = use_mock
             try:
-                pool.connect(role, record, inline_config)
+                pool.connect(
+                    role,
+                    record,
+                    inline_config,
+                    driver=_take_fixture_driver(request.config, role),
+                )
             except ConfigError:
                 raise
             except ValueError:

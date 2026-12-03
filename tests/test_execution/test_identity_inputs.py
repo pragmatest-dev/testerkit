@@ -17,6 +17,7 @@ from testerkit.execution._state import set_session_inputs
 from testerkit.execution.identity import (
     ReportedIdentity,
     check_reported_part,
+    connect_fixture_driver,
     read_fixture_reported_serial,
     read_reported_identity,
     resolve_fixture_serial,
@@ -419,16 +420,17 @@ class TestFixtureReportedSerial:
     )
     _REQUIRED = RequirementInForce(name="fixture_serial_recorded")
 
-    def test_the_driver_is_connected_read_and_disconnected(self) -> None:
+    def test_the_driver_is_connected_read_and_left_connected(self) -> None:
         FixtureDriver.last_disconnected = False
-        assert read_fixture_reported_serial(self._FIXTURE, mocked=False) == "FX-7"
-        assert FixtureDriver.last_disconnected
+        driver = connect_fixture_driver(self._FIXTURE, mocked=False)
+        assert read_fixture_reported_serial(self._FIXTURE, driver) == "FX-7"
+        assert not FixtureDriver.last_disconnected
 
-    def test_a_mock_reports_nothing(self) -> None:
-        assert read_fixture_reported_serial(self._FIXTURE, mocked=True) is None
+    def test_a_mock_connects_nothing(self) -> None:
+        assert connect_fixture_driver(self._FIXTURE, mocked=True) is None
 
-    def test_a_fixture_without_a_driver_reports_nothing(self) -> None:
-        assert read_fixture_reported_serial(FixtureDefinition(id="plain"), mocked=False) is None
+    def test_a_fixture_without_a_driver_connects_nothing(self) -> None:
+        assert connect_fixture_driver(FixtureDefinition(id="plain"), mocked=False) is None
 
     def test_a_reported_serial_needs_no_prompt(self) -> None:
         serial = resolve_fixture_serial(
@@ -491,6 +493,74 @@ class TestFlagsPassedToWorkers:
     def test_the_operator_the_orchestrator_settled_travels_to_every_worker(self) -> None:
         config = self._Config(operator="ryan")
         assert _resolved_flags(config, ["tests/"]) == ["--operator=ryan"]
+
+
+_JIG_DRIVER = textwrap.dedent(
+    """
+    import pathlib
+
+    def _log(word):
+        with pathlib.Path("jig.txt").open("a") as handle:
+            handle.write(word + "\\n")
+
+    class Jig:
+        manufacturer = "Acme"
+        model = "J1"
+        serial = "JIG-7"
+
+        def __init__(self, resource_name=""):
+            _log("construct")
+
+        def disconnect(self):
+            _log("disconnect")
+    """
+)
+
+_JIG_YAML = "name: demo\nphases:\n  production:\n    require: [fixture_serial_recorded]\n"
+
+
+def _jig_project(pytester: pytest.Pytester, test_src: str) -> None:
+    _project(pytester, conftest=_NO_PROMPT_CONFTEST, yaml=_JIG_YAML, test_src=test_src)
+    (pytester.path / "jig_driver.py").write_text(_JIG_DRIVER)
+    (pytester.path / "stations").mkdir()
+    (pytester.path / "stations" / "bench.yaml").write_text("name: Bench\n")
+    (pytester.path / "fixtures").mkdir()
+    (pytester.path / "fixtures" / "jig.yaml").write_text(
+        "name: Jig\ndriver: jig_driver.Jig\nresource_name: R1\nserialized: true\n"
+    )
+
+
+def test_an_active_fixture_connects_once_and_the_tests_use_that_connection(
+    pytester: pytest.Pytester,
+) -> None:
+    _jig_project(
+        pytester,
+        "def test_a(instruments):\n    assert 'jig' in instruments\n"
+        "def test_b(instruments):\n    assert 'jig' in instruments\n",
+    )
+    result = pytester.runpytest_subprocess("--test-phase=production", "--fixture=jig")
+    result.assert_outcomes(passed=2)
+    assert (pytester.path / "jig.txt").read_text().splitlines() == ["construct", "disconnect"]
+
+
+def test_an_active_fixture_is_disconnected_when_the_session_start_stops(
+    pytester: pytest.Pytester,
+) -> None:
+    _jig_project(pytester, "def test_a():\n    pass\n")
+    result = pytester.runpytest_subprocess(
+        "--test-phase=production", "--fixture=jig", "--fixture-serial=OTHER"
+    )
+    assert result.ret != 0
+    assert (pytester.path / "jig.txt").read_text().splitlines() == ["construct", "disconnect"]
+
+
+def test_an_active_fixture_nobody_asked_for_a_serial_still_connects_once(
+    pytester: pytest.Pytester,
+) -> None:
+    _jig_project(pytester, "def test_a(instruments):\n    assert 'jig' in instruments\n")
+    result = pytester.runpytest_subprocess("--fixture=jig")  # development: no serial required
+    result.assert_outcomes(passed=1)
+    assert (pytester.path / "jig.txt").read_text().splitlines() == ["construct", "disconnect"]
 
 
 def _operator_of(pytester: pytest.Pytester, *args: str, yaml: str = "name: demo\n") -> str | None:

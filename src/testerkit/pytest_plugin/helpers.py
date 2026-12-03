@@ -290,6 +290,11 @@ _PART_CHOICE_KEY: pytest.StashKey[tuple[Path, str] | None] = pytest.StashKey()
 # disconnected at session end) and how the unit's identity was obtained.
 UNIT_DRIVER_KEY: pytest.StashKey[Any] = pytest.StashKey()
 
+# An active fixture's connected driver, made at session start for the same reason. The
+# instrument pool takes it over (removing it from the stash) when the run connects its
+# instruments; the session disconnects whatever is still here at the end.
+FIXTURE_DRIVER_KEY: pytest.StashKey[Any] = pytest.StashKey()
+
 # The project (``testerkit.yaml``) and its file as loaded at configure; phase requirements
 # read these, never the working directory the run happens to be in.
 PROJECT_KEY: pytest.StashKey[ProjectConfig] = pytest.StashKey()

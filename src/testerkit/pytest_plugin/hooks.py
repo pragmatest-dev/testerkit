@@ -76,6 +76,7 @@ from testerkit.execution.identity import (
     DEFAULT_SERIAL,
     ReportedIdentity,
     check_reported_part,
+    connect_fixture_driver,
     connect_unit_driver,
     disconnect_unit_driver,
     read_fixture_reported_serial,
@@ -161,6 +162,7 @@ from testerkit.prompts import (
 from testerkit.prompts import ask as ask_prompt
 from testerkit.prompts.core import TESTERKIT_AUTO_CONFIRM, auto_confirm_mode, resolve_stand_in
 from testerkit.pytest_plugin.helpers import (
+    FIXTURE_DRIVER_KEY,
     PROJECT_FILE_KEY,
     PROJECT_KEY,
     STEP_INHERITED_MARKS,
@@ -799,6 +801,10 @@ def _disconnect_unit(config: pytest.Config) -> None:
     if driver is not None:
         del config.stash[UNIT_DRIVER_KEY]
         disconnect_unit_driver(driver)
+    fixture_driver = config.stash.get(FIXTURE_DRIVER_KEY, None)
+    if fixture_driver is not None:  # the pool has not taken it over
+        del config.stash[FIXTURE_DRIVER_KEY]
+        disconnect_unit_driver(fixture_driver)
 
 
 def _resolve_fixture_serial(config: pytest.Config, required: RequirementInForce | None) -> None:
@@ -815,9 +821,13 @@ def _resolve_fixture_serial(config: pytest.Config, required: RequirementInForce 
         return ask_identity(config, "Fixture serial number")
 
     reported = None
-    if fixture is not None and serialized and required is not None:
-        if not is_worker_mode():
-            reported = read_fixture_reported_serial(fixture, mocked=mocks_active(config))
+    if fixture is not None and fixture.driver and not is_worker_mode():
+        # Connected once here (Y182); the instrument pool takes this connection over.
+        driver = connect_fixture_driver(fixture, mocked=mocks_active(config))
+        if driver is not None:
+            config.stash[FIXTURE_DRIVER_KEY] = driver
+            if serialized and required is not None:
+                reported = read_fixture_reported_serial(fixture, driver)
     serial = resolve_fixture_serial(
         given=given,
         reported=reported,
