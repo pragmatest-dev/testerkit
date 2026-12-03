@@ -30,21 +30,17 @@ from testerkit.api.responses import (
 )
 from testerkit.config_errors import ConfigError
 from testerkit.execution.profile_steps import (
-    apply_profile_interface,
     apply_profile_steps,
-    check_profile_steps,
+    check_profile,
     discovered_keys,
     static_tests,
 )
-from testerkit.execution.sequence import check_calls, effective_step, load_called
+from testerkit.execution.sequence import effective_step, load_called
 from testerkit.matching.service import summarize_part
 from testerkit.models.project import ProfileConfig, ProfileEntry, ProfileStep
 from testerkit.models.sequence import CallStep, SequenceConfig, SequenceStep, Step
 from testerkit.models.test_config import MeasurementLimitConfig
 from testerkit.store import (
-    find_sequence_file,
-    load_sequence,
-    load_strict,
     scan_catalog_entries,
     scan_fixtures,
     scan_instrument_assets,
@@ -324,20 +320,9 @@ def profile_detail(profile_id: str, project_root: Path | None = None) -> Profile
                 for key in config.steps
             ],
         )
-    file = find_sequence_file(config.sequence, project_root=project_root)
-    if file is None:
-        ids = sorted(s.id for s in scan_sequences(project_root=project_root).items)
-        raise ConfigError(
-            field="sequence",
-            problem=(
-                f"profile {found.id!r} names sequence {config.sequence!r}, which does not exist"
-            ),
-            fix=f"name one of: {', '.join(ids) or 'no sequence files found'}",
-        )
-    sequence = load_strict(load_sequence, file)
-    check_calls(sequence, file)
-    check_profile_steps(found.id, config, sequence, file, load_called)
-    sequence = apply_profile_interface(found.id, config, sequence)
+    checked = check_profile(found.id, config, project_root)
+    assert checked is not None  # the profile names a sequence
+    sequence, file = checked
     steps = _views(sequence, file, "", found.id, config)
     return ProfileDetail(
         id=found.id,

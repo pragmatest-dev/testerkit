@@ -117,3 +117,49 @@ def test_profile_file_with_unknown_parent_fails(tmp_path, monkeypatch):
 
     assert result.exit_code == 1
     assert "extends" in result.output
+
+
+def test_a_profile_step_key_naming_no_step_fails_validate(tmp_path, monkeypatch):
+    _write(tmp_path, "testerkit.yaml", "name: demo\n")
+    _write(tmp_path, "sequences/buck.yaml", "steps:\n  - name: rail\n    test: t.py::test_rail\n")
+    _write(tmp_path, "profiles/p.yaml", "sequence: buck\nsteps:\n  ghost: {skip: true}\n")
+
+    code, output = _validate(tmp_path, monkeypatch)
+
+    assert code == 1
+    assert "profiles/p.yaml FAIL" in output
+    assert "ghost" in output and "rail" in output
+
+
+def test_a_profile_param_or_role_the_sequence_does_not_declare_fails_validate(
+    tmp_path, monkeypatch
+):
+    _write(tmp_path, "testerkit.yaml", "name: demo\n")
+    _write(tmp_path, "sequences/buck.yaml", "steps:\n  - name: rail\n    test: t.py::test_rail\n")
+    _write(tmp_path, "profiles/p.yaml", "sequence: buck\nparams: {temp: 25}\n")
+
+    code, output = _validate(tmp_path, monkeypatch)
+
+    assert code == 1
+    assert "`params.temp` is not a param of sequence 'buck'" in output
+
+
+def test_a_profile_naming_a_missing_sequence_fails_validate(tmp_path, monkeypatch):
+    _write(tmp_path, "testerkit.yaml", "name: demo\n")
+    _write(tmp_path, "profiles/p.yaml", "sequence: nope\n")
+
+    code, output = _validate(tmp_path, monkeypatch)
+
+    assert code == 1
+    assert "names sequence 'nope', which does not exist" in output
+
+
+def test_a_good_profile_passes_validate(tmp_path, monkeypatch):
+    _write(tmp_path, "testerkit.yaml", "name: demo\n")
+    _write(tmp_path, "t.py", "def test_rail():\n    pass\n")
+    _write(tmp_path, "sequences/buck.yaml", "steps:\n  - name: rail\n    test: t.py::test_rail\n")
+    _write(tmp_path, "profiles/p.yaml", "sequence: buck\nsteps:\n  rail: {skip: true}\n")
+
+    code, output = _validate(tmp_path, monkeypatch)
+
+    assert code == 0, output

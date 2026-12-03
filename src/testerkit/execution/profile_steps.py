@@ -26,15 +26,18 @@ from typing import Any
 from pydantic import ValidationError
 
 from testerkit.config_errors import ConfigError
+from testerkit.execution.sequence import check_calls, load_called
 from testerkit.models.project import ProfileConfig, ProfileStep
 from testerkit.models.sequence import CallStep, PromptStep, SequenceConfig, Step
 from testerkit.models.test_config import MeasurementLimitConfig, TestEntry
+from testerkit.store import find_sequence_file, load_sequence, load_strict, scan_sequences
 
 __all__ = [
     "ambiguous_keys",
     "apply_profile_interface",
     "apply_profile_steps",
     "check_discovered_steps",
+    "check_profile",
     "check_profile_steps",
     "discovered_entry",
     "discovered_keys",
@@ -206,17 +209,43 @@ def apply_profile_interface(
                 field=f"params.{param}",
             )
     for role in profile.roles:
-        if sequence.roles and role not in sequence.roles:
+        if role not in sequence.roles:
             raise _error(
                 name,
                 role,
                 f"`roles.{role}` is not a role of sequence {sequence.id!r}",
-                f"use one of its roles: {', '.join(sorted(sequence.roles))}",
+                f"use one of its roles: {', '.join(sorted(sequence.roles)) or 'none declared'}",
                 field=f"roles.{role}",
             )
     if not profile.params:
         return sequence
     return sequence.model_copy(update={"params": {**sequence.params, **profile.params}})
+
+
+def check_profile(
+    name: str, profile: ProfileConfig, project_root: Path | None = None
+) -> tuple[SequenceConfig, Path] | None:
+    """The checks a run makes of a profile against its sequence, without running anything.
+
+    The sequence must exist (and its calls resolve), every ``steps:`` key must name a step
+    with fields its kind takes, and ``params:`` / ``roles:`` must name what the sequence
+    declares. Returns the sequence with the profile's ``params:`` applied and its file, or
+    ``None`` for a profile that names no sequence. Raises :class:`ConfigError`.
+    """
+    if not profile.sequence:
+        return None
+    file = find_sequence_file(profile.sequence, project_root=project_root)
+    if file is None:
+        ids = sorted(s.id for s in scan_sequences(project_root=project_root).items)
+        raise ConfigError(
+            field="sequence",
+            problem=f"profile {name!r} names sequence {profile.sequence!r}, which does not exist",
+            fix=f"name one of: {', '.join(ids) or 'no sequence files found'}",
+        )
+    sequence = load_strict(load_sequence, file)
+    check_calls(sequence, file)
+    check_profile_steps(name, profile, sequence, file, load_called)
+    return apply_profile_interface(name, profile, sequence), file
 
 
 def skipped_paths(profile: ProfileConfig | None) -> set[str]:

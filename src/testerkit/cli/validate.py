@@ -49,12 +49,14 @@ def validate(paths, file_type, as_json):
         testerkit validate
     """
     from testerkit.config_errors import ConfigError
+    from testerkit.execution.profile_steps import check_profile
     from testerkit.execution.sequence import check_sequence
     from testerkit.pytest_plugin.step_code import code_layers, import_step_test
     from testerkit.store import (
         definition_files,
         detect_file_type,
         get_station,
+        load_profile,
         load_project_config,
         load_sequence,
         scan_catalog_entries,
@@ -75,7 +77,15 @@ def validate(paths, file_type, as_json):
             else:
                 files.append(p)
     else:
-        for dirname in ("instruments", "assets", "parts", "stations", "fixtures", "sequences"):
+        for dirname in (
+            "instruments",
+            "assets",
+            "parts",
+            "stations",
+            "fixtures",
+            "sequences",
+            "profiles",
+        ):
             files.extend(definition_files(root / dirname, project_root=root))
         # Also check testerkit.yaml in project root
         project_yaml = root / "testerkit.yaml"
@@ -134,6 +144,11 @@ def validate(paths, file_type, as_json):
                     station_id,
                 )
             except ValueError as exc:
+                errors = [str(exc)]
+        if not errors and (file_type or detect_file_type(f)) == "profile":
+            try:
+                check_profile(f.stem, load_profile(f), root)
+            except (ConfigError, ValueError) as exc:
                 errors = [str(exc)]
         if not errors:
             errors = project_errors.get(f.resolve(), [])
