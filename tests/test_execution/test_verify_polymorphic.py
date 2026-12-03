@@ -1,7 +1,6 @@
 """verify is scalar-only — non-scalars route via ``observe``.
 
-Per the verb-semantic split (and ``MissingLimitError``'s long-standing
-docstring): ``verify`` is judgment-bearing — it judges a numeric scalar
+Per the verb-semantic split: ``verify`` is judgment-bearing — it judges a numeric scalar
 against a limit. Non-scalar values belong to ``observe``, which already
 handles every shape (Waveform / numeric_array → ChannelStore;
 bytes / Path / blob → FileStore) and stamps the resulting URI on the
@@ -176,10 +175,10 @@ class TestScalarPathStillWorks:
 
         assert "fails limit 3 ≤ vout < 3.6 V" in str(err.value)
 
-    def test_scalar_without_limit_raises_missing_limit(self, session: Any) -> None:
-        from testerkit.execution.verify import MissingLimitError
+    def test_scalar_without_limit_raises_config_error(self, session: Any) -> None:
+        from testerkit.config_errors import ConfigError
 
-        with pytest.raises(MissingLimitError):
+        with pytest.raises(ConfigError, match="verify_limit_configured"):
             _perform_verify("vout", 3.3)
 
     def test_none_value_with_limit_errors_outcome(self, session: Any) -> None:

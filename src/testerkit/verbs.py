@@ -98,7 +98,7 @@ def verify(
 
     Thin top-level pass-through to
     :meth:`testerkit.execution.harness.Context.verify`. See that method
-    for limit-resolution rules + ``MissingLimitError`` semantics.
+    for limit-resolution rules and what a ``verify`` with no limit does.
     """
     return _active_context().verify(
         name, value, limit, characteristic=characteristic, namespace=namespace, unit=unit
