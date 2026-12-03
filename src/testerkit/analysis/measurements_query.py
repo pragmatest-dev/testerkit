@@ -14,6 +14,7 @@ from __future__ import annotations
 import logging
 import re
 from collections.abc import Callable
+from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -488,6 +489,8 @@ def _build_and_clauses(
         phase_expr="COALESCE(test_phase, 'unknown')",
         date_expr=_STATION_DAY,
     )
+    # Coarse bounds the scan can prune on; the station-day filter above stays exact.
+    clauses = [*_run_window_clauses(since, until), *clauses]
     return ("\n    AND " + "\n    AND ".join(clauses)) if clauses else ""
 
 
@@ -519,6 +522,46 @@ def other_phase_in_view(
 
 _STATION_DAY = station_day_expr("run_started_at", "station_utc_offset_minutes")
 _STATION_LOCAL = station_local_expr("run_started_at", "station_utc_offset_minutes")
+
+
+_UNTIL_MARGIN_DAYS = {"day": 2, "week": 9, "month": 33}
+
+
+def _run_window_clauses(since: str | None, until: str | None, period: str = "day") -> list[str]:
+    """Coarse UTC bounds on ``run_started_at`` that every run inside ``since`` .. ``until``
+    (station-local days, or the weeks / months holding them) satisfies.
+
+    Pure pruning for the scan of the measurement views: the exact station-day filter still
+    applies after it, so the result never changes. The margins cover a station's UTC offset
+    (up to one day either side) and, for week and month periods, the rest of the period. A bound
+    that is not a ``YYYY-MM-DD`` date adds no clause.
+    """
+    out: list[str] = []
+    try:
+        if since:
+            out.append(f"run_started_at >= '{date.fromisoformat(since) - timedelta(days=1)}'")
+        if until:
+            margin = _UNTIL_MARGIN_DAYS.get(period, 33)
+            out.append(f"run_started_at < '{date.fromisoformat(until) + timedelta(days=margin)}'")
+    except ValueError:
+        return []
+    return out
+
+
+def _prune_runs_scan(sql: str, since: str | None, until: str | None, period: str = "day") -> str:
+    """``sql`` with the coarse ``run_started_at`` bounds added to its scan of
+    ``measurement_facts``, ahead of the per-run ``DISTINCT ON`` that would otherwise read every
+    measurement ever recorded. The shared SQL templates stay as the cloud server uses them."""
+    clauses = _run_window_clauses(since, until, period)
+    head, marker, tail = sql.partition("FROM measurement_facts\n")
+    if not clauses or not marker:
+        return sql
+    cond = " AND ".join(clauses)
+    if tail.lstrip().startswith("WHERE "):
+        tail = tail.replace("WHERE ", f"WHERE {cond} AND ", 1)
+    else:
+        tail = f"    WHERE {cond}\n" + tail
+    return head + marker + tail
 
 
 def _period_col(period: str) -> str:
@@ -1078,9 +1121,14 @@ class MeasurementsQuery:
             until=until,
             lot=lot,
         )
-        sql = _YIELD_SQL.format(
-            period_expr=_period_col(period),
-            where=where,
+        sql = _prune_runs_scan(
+            _YIELD_SQL.format(
+                period_expr=_period_col(period),
+                where=where,
+            ),
+            since,
+            until,
+            period,
         )
         return [YieldRow(**r) for r in self._query_dicts(sql)]
 
@@ -1115,7 +1163,9 @@ class MeasurementsQuery:
             until=until,
             lot=lot,
         )
-        sql = _YIELD_OVERALL_SQL.format(where=where, day_expr=_period_col("day"))
+        sql = _prune_runs_scan(
+            _YIELD_OVERALL_SQL.format(where=where, day_expr=_period_col("day")), since, until
+        )
         rows = self._query_dicts(sql)
         if not rows:
             return None
@@ -1224,9 +1274,14 @@ class MeasurementsQuery:
             until=until,
             lot=lot,
         )
-        sql = _TREND_SQL.format(
-            period_expr=_period_col(period),
-            where=where,
+        sql = _prune_runs_scan(
+            _TREND_SQL.format(
+                period_expr=_period_col(period),
+                where=where,
+            ),
+            since,
+            until,
+            period,
         )
         return [TrendRow(**r) for r in self._query_dicts(sql)]
 
@@ -1255,10 +1310,15 @@ class MeasurementsQuery:
         )
         lot_values = _coerce_filter_values(lot)
         lot_and = f"AND {_in_or_eq('uut_lot_number', lot_values)}" if lot_values else ""
-        sql = _RETEST_SQL.format(
-            period_expr=_period_col(period),
-            where=where,
-            lot_and=lot_and,
+        sql = _prune_runs_scan(
+            _RETEST_SQL.format(
+                period_expr=_period_col(period),
+                where=where,
+                lot_and=lot_and,
+            ),
+            since,
+            until,
+            period,
         )
         return [RetestRow(**r) for r in self._query_dicts(sql)]
 
@@ -1285,9 +1345,14 @@ class MeasurementsQuery:
             until=until,
             lot=lot,
         )
-        sql = _TIME_LOSS_SQL.format(
-            period_expr=_period_col(period),
-            where=where,
+        sql = _prune_runs_scan(
+            _TIME_LOSS_SQL.format(
+                period_expr=_period_col(period),
+                where=where,
+            ),
+            since,
+            until,
+            period,
         )
         return [TimeLossRow(**r) for r in self._query_dicts(sql)]
 

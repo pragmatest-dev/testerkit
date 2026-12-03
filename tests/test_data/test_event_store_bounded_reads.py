@@ -34,16 +34,16 @@ def _store_capturing_sql() -> tuple[EventStore, list[str]]:
 def test_sessions_limit_is_pushed_into_sql() -> None:
     store, sqls = _store_capturing_sql()
     store.sessions(limit=10)
-    assert "event_type = 'session.started'" in sqls[0]
-    assert "LIMIT 10" in sqls[0]
+    assert "event_type = 'session.started'" in sqls[-1]
+    assert "LIMIT 10" in sqls[-1]
 
 
 def test_sessions_can_be_looked_up_by_id() -> None:
     store, sqls = _store_capturing_sql()
     sid = uuid4()
     store.sessions(session_id=sid, limit=1)
-    assert f"session_id = '{sid}'" in sqls[0]
-    assert "LIMIT 1" in sqls[0]
+    assert f"session_id = '{sid}'" in sqls[-1]
+    assert "LIMIT 1" in sqls[-1]
 
 
 def test_events_filter_by_id_prefix_in_sql() -> None:

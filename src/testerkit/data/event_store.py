@@ -410,16 +410,7 @@ class EventStore:
         # chronological order. Without this, "show me the last 100
         # events" pulls every event over Flight.
         if limit is not None and limit > 0:
-            sql = f"""
-                SELECT * FROM (
-                    SELECT {projection}
-                    FROM events
-                    {where}
-                    ORDER BY received_at DESC, event_number DESC
-                    LIMIT {int(limit)}
-                )
-                ORDER BY received_at ASC, event_number ASC
-            """
+            rows = self._latest_rows(projection, conditions, int(limit))
         else:
             sql = f"""
                 SELECT {projection}
@@ -427,9 +418,38 @@ class EventStore:
                 {where}
                 ORDER BY received_at ASC, event_number ASC
             """
-        rows = self._flight_query(sql)
+            rows = self._flight_query(sql)
 
         return [_parse_event_row(row) for row in rows]
+
+    def _latest_rows(self, projection: str, conditions: list[str], limit: int) -> list[dict]:
+        """The ``limit`` most recent rows matching ``conditions``, oldest first.
+
+        ``event_number`` grows with every insert, so the newest rows sit in the top of its
+        range: look at the last ``limit * 4`` numbers first and widen (x8) only while that
+        window holds fewer than ``limit`` matches. The cost follows the window the answer
+        lives in, not the size of the log.
+        """
+        top = self._flight_query("SELECT max(event_number) AS n FROM events")
+        newest = int(top[0]["n"]) if top and top[0]["n"] is not None else 0
+        span = max(limit * 4, 2000)
+        while True:
+            floor = newest - span
+            windowed = [*conditions, f"event_number > {floor}"] if floor > 0 else conditions
+            where = f" WHERE {' AND '.join(windowed)}" if windowed else ""
+            rows = self._flight_query(f"""
+                SELECT * FROM (
+                    SELECT {projection}
+                    FROM events
+                    {where}
+                    ORDER BY received_at DESC, event_number DESC
+                    LIMIT {limit}
+                )
+                ORDER BY received_at ASC, event_number ASC
+            """)
+            if len(rows) >= limit or floor <= 0:
+                return rows
+            span *= 8
 
     def sessions(
         self,

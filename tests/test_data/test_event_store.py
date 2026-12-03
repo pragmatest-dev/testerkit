@@ -269,3 +269,42 @@ class TestClose:
         store.close()
         assert len(store._event_logs) == 0
         assert len(store._subscriptions) == 0
+
+
+class TestLatestRowsWindow:
+    """The latest-N read looks at the top of the ``event_number`` range first and widens
+    only while that window holds too few matches."""
+
+    @staticmethod
+    def _store(matching: set[int], newest: int):
+        seen: list[str] = []
+
+        def query(sql: str) -> list[dict]:
+            seen.append(sql)
+            if "max(event_number)" in sql:
+                return [{"n": newest}]
+            floor = (
+                int(sql.split("event_number > ")[1].split()[0]) if "event_number >" in sql else 0
+            )
+            return [{"event_number": n} for n in sorted(matching) if n > floor]
+
+        store = EventStore.__new__(EventStore)
+        store._flight_query = query  # type: ignore[method-assign]
+        return store, seen
+
+    def test_recent_matches_are_found_in_the_first_window(self):
+        store, seen = self._store(set(range(99_000, 100_001)), newest=100_000)
+        rows = store._latest_rows("event_number", [], 100)
+        assert len(rows) >= 100
+        assert len(seen) == 2  # max(event_number), then one windowed query
+
+    def test_window_widens_until_enough_matches(self):
+        store, seen = self._store({10, 20, 30}, newest=1_000_000)
+        rows = store._latest_rows("event_number", ["event_type = 'x'"], 3)
+        assert len(rows) == 3
+        assert len(seen) > 2
+
+    def test_small_log_is_read_whole(self):
+        store, seen = self._store({1, 2}, newest=2)
+        assert len(store._latest_rows("event_number", [], 100)) == 2
+        assert "event_number >" not in seen[-1]

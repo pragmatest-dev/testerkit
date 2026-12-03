@@ -310,7 +310,8 @@ def test_raw_values_and_metrics_buckets_ignore_the_session_time_zone(
 
         def trend(period: str) -> dict[str, date]:
             sql = _TREND_SQL.format(
-                period_expr=_period_col(period), where=_build_where(since="2026-09-01")
+                period_expr=_period_col(period),
+                where=_build_where(since="2026-09-01"),
             )
             return {row[1]: row[3] for row in con.execute(sql).fetchall()}
 
