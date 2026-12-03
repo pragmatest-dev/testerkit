@@ -296,12 +296,19 @@ def _parse_uuid(value: str) -> UUID:
         return UUID(h)
 
 
+def launched_run_id() -> UUID | None:
+    """The run id a launcher (``testerkit serve``) assigned to this process's run, if any.
+
+    Known before the run starts, so a prompt asked at session start can already be
+    tagged with the run the operator is watching.
+    """
+    env_id = os.environ.get("_TESTERKIT_RUN_ID")
+    return _parse_uuid(env_id) if env_id else None
+
+
 def _get_run_id() -> UUID:
     """Get run ID from environment or generate new one."""
-    env_id = os.environ.get("_TESTERKIT_RUN_ID")
-    if env_id:
-        return _parse_uuid(env_id)
-    return uuid4()
+    return launched_run_id() or uuid4()
 
 
 def _offset_minutes(moment: datetime, zone: tzinfo | None) -> int | None:

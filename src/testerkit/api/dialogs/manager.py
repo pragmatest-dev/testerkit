@@ -20,6 +20,7 @@ from testerkit.api.dialogs.models import (
 )
 from testerkit.data.events import DialogOpened, DialogResponded
 from testerkit.execution._state import get_current_run_scope, get_current_site_name
+from testerkit.execution.run_scope import launched_run_id
 from testerkit.prompts.core import (
     PromptCancelledError,
     auto_answer,
@@ -608,8 +609,14 @@ def _dispatch_prompt(config: Any, server_url: str | None) -> Any:
     site = get_current_site_name()
     title = f"Site {site}" if site else None
     # The dialog belongs to the run asking, so /live/<run_id> and the sidebar count find it.
+    # Prompts asked at session start come before the run exists; a launched run already
+    # knows its id (the launch page redirects to /live/<that id>), so they carry it too.
     run_scope = get_current_run_scope()
-    run_id = str(run_scope.test_run.id) if run_scope is not None else None
+    if run_scope is not None:
+        run_id: str | None = str(run_scope.test_run.id)
+    else:
+        planned = launched_run_id()
+        run_id = str(planned) if planned is not None else None
     while True:
         if config.prompt_type == "confirm":
             coro = manager.confirm(

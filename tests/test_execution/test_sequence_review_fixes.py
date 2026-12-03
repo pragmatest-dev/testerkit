@@ -556,3 +556,33 @@ class TestBridgeDialogCarriesTheRunId:
             for pending in manager.get_pending_dialogs():
                 manager.respond(pending.id, DialogResponse(dialog_id=pending.id, confirmed=True))
             worker.join(5)
+
+    def test_session_start_prompt_carries_the_launched_run_id(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A launched run's session-start prompt (before the run exists) shows on its /live page."""
+        import threading
+        import time
+
+        monkeypatch.delenv("TESTERKIT_AUTO_CONFIRM", raising=False)
+        run_id = str(uuid4())
+        monkeypatch.setenv("_TESTERKIT_RUN_ID", run_id)
+        manager = DialogManager()
+        monkeypatch.setattr(dialog_manager, "get_dialog_manager", lambda _url=None: manager)
+        monkeypatch.setattr(dialog_manager, "get_current_run_scope", lambda: None)
+        config = PromptConfig(message="Scan the lot", prompt_type="text")
+        worker = threading.Thread(
+            target=lambda: dialog_manager._dispatch_prompt(config, None), daemon=True
+        )
+        worker.start()
+        try:
+            deadline = time.monotonic() + 5
+            dialog = None
+            while dialog is None and time.monotonic() < deadline:
+                dialog = manager.get_pending_dialog(run_id)
+                time.sleep(0.01)
+            assert dialog is not None
+        finally:
+            for pending in manager.get_pending_dialogs():
+                manager.respond(pending.id, DialogResponse(dialog_id=pending.id, value="L1"))
+            worker.join(5)
