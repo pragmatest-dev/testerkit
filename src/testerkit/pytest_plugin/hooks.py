@@ -54,6 +54,7 @@ from testerkit.execution._state import (
     get_channel_store,
     get_current_context,
     get_current_run_scope,
+    get_current_step,
     get_instrument_pool,
     get_registered_instrument_roles,
     get_selection_lines,
@@ -71,7 +72,7 @@ from testerkit.execution._state import (
     set_test_node_configs,
 )
 from testerkit.execution.audit import audit_traceability
-from testerkit.execution.phase_policy import banner_lines
+from testerkit.execution.phase_policy import banner_lines, project_file, requirement_in_force
 from testerkit.execution.profile_steps import (
     ambiguous_keys,
     apply_profile_interface,
@@ -122,6 +123,7 @@ from testerkit.models.names_and_units import (
     reset_project_root,
     set_project_root,
 )
+from testerkit.models.project import ProjectConfig
 from testerkit.models.sequence import CallStep, PromptStep, SequenceStep
 from testerkit.models.test_config import (
     MockEntry,
@@ -328,6 +330,10 @@ def _config_errors_as_usage() -> Iterator[None]:
 
 
 _PROJECT_ROOT_TOKEN = pytest.StashKey[Token[Path | None]]()
+# The project (``testerkit.yaml``) and its file as loaded at configure; phase requirements
+# read these, never the working directory the run happens to be in.
+_PROJECT_KEY = pytest.StashKey[ProjectConfig]()
+_PROJECT_FILE_KEY = pytest.StashKey[Path | None]()
 
 
 def pytest_unconfigure(config):
@@ -412,6 +418,8 @@ def pytest_configure(config):
         for root in dict.fromkeys(config_search_roots(config)):
             check_definition_ids(root)
         install_active_profile(config)
+        config.stash[_PROJECT_KEY] = load_project_defaults()
+        config.stash[_PROJECT_FILE_KEY] = project_file()
         install_session_inputs(load_project_defaults(), config)
         _install_profile_checks(config)
 
@@ -527,7 +535,13 @@ def pytest_report_header(config):
         demotion = phase_demotion_line(config)
         if demotion:
             lines.append(demotion)
-        lines.extend(banner_lines(current_test_phase(config), load_project_defaults()))
+        lines.extend(
+            banner_lines(
+                current_test_phase(config),
+                config.stash.get(_PROJECT_KEY, None) or load_project_defaults(),
+                config.stash.get(_PROJECT_FILE_KEY, None),
+            )
+        )
         if select_sequence(config) is None:
             lines.append(no_sequence_tip(config))
 
@@ -1699,13 +1713,6 @@ def pytest_addoption(parser):
         "on a dirty git tree or under --mock-instruments.",
     )
     group.addoption(
-        "--strict-traceability",
-        action="store_true",
-        default=False,
-        help="Fail tests whose measurements lack required traceability fields "
-        "(run_id, step_name, and spec_ref/uut_pin when a spec is active).",
-    )
-    group.addoption(
         "--test-profile",
         default=os.environ.get("TESTERKIT_TEST_PROFILE"),
         help="Named profile from `profiles/` (its phase, fixture, sequence and step "
@@ -2134,13 +2141,12 @@ def pytest_runtest_call(item: pytest.Item) -> Iterator[None]:
     Stamps ``step.outcome`` from the call-phase exception (closes the
     bare-assert visibility gap — ``assert v > 0`` failures escalate the
     step to FAILED even when no measurement was recorded). On a passing
-    test, also runs :func:`_audit_traceability` to report (or enforce,
-    under ``--strict-traceability``) that every measurement carries the
-    required traceability fields.
+    test, also runs :func:`_audit_traceability`: when the stamped phase requires
+    ``measurements_linked_to_spec``, every measurement must name a characteristic or a
+    uut_pin.
     """
     logger_inst = get_current_run_scope()
     func = getattr(item, "function", None)
-    strict = bool(item.config.getoption("--strict-traceability"))
 
     if logger_inst is not None:
         func_name = _step_function_name(item, func, item.name)
@@ -2193,14 +2199,14 @@ def pytest_runtest_call(item: pytest.Item) -> Iterator[None]:
             outcome_obj = yield
             with _resumed_loop_vector():
                 _stamp_step_from_call_outcome(logger_inst, outcome_obj)
+            if outcome_obj.excinfo is None:
+                _audit_traceability(item, logger_inst)
             if outcome_obj.excinfo is not None and issubclass(
                 outcome_obj.excinfo[0], PromptCancelledError
             ):
                 # The operator stopped the run at a prompt: finish this step, run teardown,
                 # start nothing else.
                 item.session.shouldstop = "the operator stopped the run at a prompt"
-            if outcome_obj.excinfo is None:
-                _audit_traceability(logger_inst, strict=strict)
         finally:
             if outer_vec is not None:
                 logger_inst.end_outer_vector(outer_vec)
@@ -2425,13 +2431,30 @@ def pytest_keyboard_interrupt(excinfo: Any) -> None:
         runner._propagate_termination()
 
 
-def _audit_traceability(logger_inst: Any, *, strict: bool) -> None:
-    """Pytest adapter — read ``--strict-traceability`` + part context, delegate."""
-    audit_traceability(
-        logger_inst,
-        strict=strict,
-        spec_active=get_active_part_context() is not None,
+def _audit_traceability(item: pytest.Item, logger_inst: Any) -> None:
+    """Pytest adapter — the ``measurements_linked_to_spec`` check for the stamped phase.
+
+    A failed check fails the test and the step (the step was already stamped from the
+    call outcome, so it is escalated here).
+    """
+    requirement = requirement_in_force(
+        "measurements_linked_to_spec",
+        logger_inst.test_run.test_phase or "development",
+        item.config.stash[_PROJECT_KEY],
+        item.config.stash[_PROJECT_FILE_KEY],
     )
+    try:
+        audit_traceability(
+            logger_inst,
+            requirement=requirement,
+            spec_active=get_active_part_context() is not None,
+        )
+    except AssertionError as exc:
+        step = get_current_step()
+        if step is not None:
+            _escalate_step_and_run(logger_inst, step, Outcome.FAILED)
+            _keep_message(step, str(exc))
+        raise
 
 
 @pytest.hookimpl(tryfirst=True)

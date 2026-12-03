@@ -13,7 +13,7 @@ from pydantic import BaseModel
 
 from testerkit.models.names_and_units import get_project_root
 from testerkit.models.project import ProjectConfig, Requirement
-from testerkit.store import read_yaml_line
+from testerkit.store import load_project_config, read_yaml_line
 
 _BUILT_IN: dict[str, list[Requirement]] = {
     "development": ["verify_limit_configured"],
@@ -55,6 +55,11 @@ def project_file() -> Path | None:
     root = get_project_root()
     path = root / "testerkit.yaml" if root is not None else Path("testerkit.yaml")
     return path if path.is_file() else None
+
+
+def active_project() -> ProjectConfig:
+    """The ``testerkit.yaml`` of the project in use (the run's project root, else the cwd)."""
+    return load_project_config(get_project_root())
 
 
 def requirements_for(

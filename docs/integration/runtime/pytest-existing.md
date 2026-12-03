@@ -19,7 +19,7 @@ The plugin registers these CLI flags out of the box:
 - `--uut-serial`, `--uut-serials`, `--uut-part-number`, `--uut-revision`, `--uut-lot-number`
 - `--station`, `--site`, `--fixture`
 - `--mock-instruments` / `--no-mock-instruments`, `--test-phase`, `--test-profile` / `--no-test-profile`, `--operator`
-- `--data-dir`, `--strict-traceability`
+- `--data-dir`
 
 The full table with defaults and descriptions is in [reference/pytest-native.md](../../reference/overview/pytest-native.md). A dynamic flag for each `required_inputs:` key is also registered — see that page.
 

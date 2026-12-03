@@ -103,7 +103,6 @@ TesterKit adds the flags below.
 | `--fixture` | `text` |  | Fixture ID or YAML path. Bare id looks up ``fixtures/<id>.yaml``; a value with ``/`` or ``.yaml``/``.yml`` is used as an explicit path. When unset, the resolver tries the active profile's ``fixture:`` field, then ``ProjectConfig.default_fixture``, then the single-file fallback in ``fixtures/``. |
 | `--fixture-serial` | `text` |  | Serial number of the fixture copy on the bench (env TESTERKIT_FIXTURE_SERIAL). Must belong to an asset of the chosen fixture definition or one it builds on; a serial no asset has is recorded as given, for a copy with no record yet. |
 | `--test-phase` | `text` |  | Test phase (development, validation, characterization, production). Defaults to development; a non-development phase is demoted to development on a dirty git tree or under --mock-instruments. |
-| `--strict-traceability` | `flag` | `False` | Fail tests whose measurements lack required traceability fields (run_id, step_name, and spec_ref/uut_pin when a spec is active). |
 | `--test-profile` | `text` | *resolved at runtime* | Named profile from `profiles/` (its phase, fixture, sequence and step overrides for the session). |
 | `--no-test-profile` | `flag` | `False` | Skip profile resolution. Use when profiles are declared but you want to run with bare project defaults (ad-hoc runs). |
 

@@ -26,12 +26,10 @@ from typing import Any, Protocol
 
 from testerkit.config_errors import ConfigError, ConfigWarning
 from testerkit.data.models import Measurement, Outcome
-from testerkit.execution.phase_policy import requirement_in_force
+from testerkit.execution.phase_policy import active_project, requirement_in_force
 from testerkit.models.bounds import describe_bound
-from testerkit.models.names_and_units import get_project_root
 from testerkit.models.test_config import Limit, coerce_limit
 from testerkit.prompts.core import PromptCancelledError
-from testerkit.store import load_project_config
 
 
 class VerifyFn(Protocol):
@@ -159,9 +157,7 @@ def _record_unjudged(run_scope: Any, name: str, value: Any, unit: str | None) ->
     """
     if name not in run_scope.unlimited_names:
         phase = run_scope.test_run.test_phase or "development"
-        requirement = requirement_in_force(
-            "verify_limit_configured", phase, load_project_config(get_project_root())
-        )
+        requirement = requirement_in_force("verify_limit_configured", phase, active_project())
         fix = (
             "give it a limit (pass limit=, or set one in the sequence, a profile or a part "
             f"characteristic), or write `{name}: null` under limits to record it without judging"
