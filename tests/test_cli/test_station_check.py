@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import socket
 from pathlib import Path
 
 import pytest
@@ -131,3 +132,87 @@ def test_an_unknown_station_is_an_error(project):
 
     assert result.exit_code == 1
     assert "nope" in result.output
+
+
+def _on_host(monkeypatch: pytest.MonkeyPatch, name: str) -> None:
+    monkeypatch.setattr(socket, "gethostname", lambda: name)
+
+
+def test_the_check_chooses_a_station_file_by_its_hostname_as_a_run_does(
+    project, connected, monkeypatch
+):
+    """The same rules as `pytest` (testerkit.copies.choose_station), not a second copy."""
+    _on_host(monkeypatch, "pc-9")
+    (project / "stations" / "other.yaml").write_text(
+        "hostname: pc-9\ninstruments:\n"
+        "  psu: {type: psu, definition: acme_psu_1, resource_name: Z1}\n"
+    )
+    connected["drivers"] = {"psu": _Driver()}
+
+    result = _check()
+
+    assert result.exit_code == 0, result.output
+    assert "station: other (hostname pc-9)" in result.output
+    assert connected["resources"]["psu"] == "Z1"
+
+
+def test_the_check_says_which_copy_a_hostname_asset_selected(project, connected, monkeypatch):
+    _on_host(monkeypatch, "pc-2")
+    (project / "assets" / "bench_02.yaml").write_text(
+        "station: bench\nserial_number: '02'\nhostname: pc-2\n"
+        "instruments:\n  psu: {resource_name: R9}\n"
+    )
+    connected["drivers"] = {"psu": _Driver(), "dmm": _Driver(serial="S2")}
+
+    result = _check()
+
+    assert result.exit_code == 0, result.output
+    assert "station: bench, copy 02 (hostname pc-2, asset bench_02)" in result.output
+    assert connected["resources"]["psu"] == "R9"
+
+
+def test_a_serial_on_two_station_assets_is_an_error_not_the_first_match(project, connected):
+    (project / "stations" / "other.yaml").write_text("instruments: {}\n")
+    (project / "assets" / "a.yaml").write_text("station: bench\nserial_number: '02'\n")
+    (project / "assets" / "b.yaml").write_text("station: other\nserial_number: '02'\n")
+
+    result = _check("--station-serial", "02")
+
+    assert result.exit_code == 1
+    assert "more than one station asset" in result.output
+    assert "a (station bench)" in result.output and "b (station other)" in result.output
+
+
+def test_an_unknown_serial_is_an_error_even_with_a_station_name(project, connected):
+    result = _check("bench", "--station-serial", "NEW")
+
+    assert result.exit_code == 1
+    assert "no station asset has serial 'NEW'" in result.output
+
+
+def test_a_template_name_is_refused_like_a_run_refuses_it(project, connected):
+    (project / "stations" / "family.yaml").write_text("instruments: {}\n")
+    (project / "stations" / "bench.yaml").write_text(
+        "base: family\nhostname: pc-1\n"
+        "instruments:\n  psu: {type: psu, definition: acme_psu_1, resource_name: R1}\n"
+    )
+
+    result = _check("family")
+
+    assert result.exit_code == 1
+    assert "is a station template" in result.output
+
+
+def test_two_roles_of_one_definition_with_nothing_to_tell_them_apart_is_an_error(
+    project, connected
+):
+    (project / "stations" / "bench.yaml").write_text(
+        "instruments:\n"
+        "  a: {type: psu, definition: acme_psu_1}\n"
+        "  b: {type: psu, definition: acme_psu_1}\n"
+    )
+
+    result = _check("bench")
+
+    assert result.exit_code == 1
+    assert "share the definition 'acme_psu_1'" in result.output

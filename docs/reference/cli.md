@@ -24,7 +24,7 @@ Asset commands (the physical copies of instruments, fixtures and stations).
 
 #### `testerkit asset cal` {#cli-asset-cal}
 
-Update calibration information for an instrument asset.
+Update calibration information for an instrument or fixture asset.
 
 | Argument / option | Type | Description |
 |---|---|---|

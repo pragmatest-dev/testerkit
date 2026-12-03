@@ -11,10 +11,10 @@ from types import SimpleNamespace
 
 import pytest
 
+from testerkit import copies
 from testerkit.config_errors import ConfigError
 from testerkit.execution.metadata import build_run_metadata
 from testerkit.execution.run_scope import RunScope
-from testerkit.pytest_plugin import helpers
 from testerkit.pytest_plugin.helpers import (
     load_chosen_station,
     select_station,
@@ -37,7 +37,7 @@ _STATION = (
 def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("TESTERKIT_HOME", str(tmp_path / "home"))
-    monkeypatch.setattr(helpers.socket, "gethostname", lambda: "this-host")
+    monkeypatch.setattr(copies.socket, "gethostname", lambda: "this-host")
     return tmp_path
 
 
@@ -90,15 +90,73 @@ def test_a_serial_of_another_station_is_an_error_naming_both(project):
         select_station(_config(project, station="other", station_serial="02"))
 
 
-def test_an_unknown_serial_with_a_station_records_a_new_copy(project):
+def test_an_unknown_serial_with_a_station_is_an_error_naming_the_fix(project):
+    """No invented "new copy": a copy is a record in assets/ (Y64)."""
     _write(project, "stations", "bench", _STATION)
 
-    config = _config(project, station="bench", station_serial="NEW-7")
-    select_station(config)
+    with pytest.raises(ConfigError, match=r"(?s)no station asset has serial 'NEW-7'.*add assets/"):
+        select_station(_config(project, station="bench", station_serial="NEW-7"))
 
-    copy = select_station_copy(config)
-    assert copy.asset is None
-    assert copy.serial_number == "NEW-7"
+
+def test_a_serial_matches_exactly_as_written(project):
+    _write(project, "stations", "bench", _STATION)
+    _asset(project, "bench_ab", "AB1")
+
+    assert select_station_copy(_config(project, station_serial=" AB1 ")).serial_number == "AB1"
+    with pytest.raises(ConfigError, match="no station asset has serial 'ab1'"):
+        select_station(_config(project, station_serial="ab1"))
+
+
+def test_a_serial_with_a_template_name_is_refused_like_a_plain_station_flag(project):
+    _write(project, "stations", "family", "name: Family\n")
+    _write(project, "stations", "bench", "name: Bench\nbase: family\nhostname: other-host\n")
+    _asset(project, "bench_02", "02", station="bench")
+
+    with pytest.raises(ConfigError, match="is a station template"):
+        select_station(_config(project, station="family", station_serial="02"))
+
+
+def test_a_station_flag_still_applies_the_asset_naming_this_machine(project):
+    _write(project, "stations", "bench", _STATION)
+    _write(project, "stations", "other", "name: Other\n")
+    _asset(
+        project,
+        "bench_02",
+        "02",
+        extra="hostname: this-host\ninstruments:\n  dmm: {resource_name: 'GPIB::9::INSTR'}\n",
+    )
+
+    config = _config(project, station="bench")
+    choice = select_station(config)
+    station = load_chosen_station(config)
+
+    assert choice is not None and choice[1] == "--station"
+    assert select_station_copy(config).serial_number == "02"
+    assert station is not None
+    assert station.instruments["dmm"].resource_name == "GPIB::9::INSTR"
+    # an asset for another station is not laid over this one
+    other = _config(project, station="other")
+    assert select_station_copy(other).asset is None
+
+
+def test_an_asset_and_a_station_file_naming_one_machine_for_different_stations_is_an_error(
+    project,
+):
+    _write(project, "stations", "bench", _STATION)
+    _write(project, "stations", "other", "name: Other\nhostname: this-host\n")
+    _asset(project, "bench_02", "02", extra="hostname: this-host\n")
+
+    with pytest.raises(ConfigError, match=r"asset 'bench_02'.*file 'other.yaml'.*different"):
+        select_station(_config(project))
+
+
+def test_an_asset_and_the_same_stations_file_hostname_agree(project):
+    _write(project, "stations", "bench", "name: Bench\nhostname: this-host\n")
+    _asset(project, "bench_02", "02", extra="hostname: this-host\n")
+
+    config = _config(project)
+    assert select_station(config) is not None
+    assert select_station_copy(config).serial_number == "02"
 
 
 def test_an_unknown_serial_alone_is_an_error(project):
@@ -192,6 +250,7 @@ def test_a_station_with_a_copy_is_not_a_template(project):
 
 def test_run_metadata_carries_the_serial_make_and_model(project):
     _write(project, "stations", "bench", _STATION)
+    _asset(project, "bench_n7", "NEW-7")
     config = _config(project, station="bench", station_serial="NEW-7")
     station = load_chosen_station(config)
 

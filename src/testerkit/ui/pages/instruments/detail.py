@@ -14,6 +14,7 @@ from testerkit.ui.shared.layout import create_layout
 from testerkit.ui.shared.services import (
     load_asset_by_id,
     load_catalog_entry_by_type,
+    stations_using_definition,
 )
 
 
@@ -259,6 +260,26 @@ def _render_asset_detail(instrument_id: str, asset):
                     _info_field("Last Calibration", str(asset.cal_last or ""))
                     _info_field("Certificate", asset.cal_certificate or "")
                     _info_field("Lab", asset.cal_lab or "")
+
+    # Linked stations: the roles that use this copy's definition (a copy is matched to a role
+    # by definition and serial, not by role name)
+    linked_stations = (
+        stations_using_definition(asset.instrument) if isinstance(asset, InstrumentAsset) else []
+    )
+    if linked_stations:
+        with ui.card().classes("w-full"):
+            with ui.card_section():
+                with ui.row().classes("items-center gap-2"):
+                    ui.label("Linked Stations").classes("text-lg font-semibold")
+                    ui.badge(str(len(linked_stations))).props("outline")
+            with ui.card_section():
+                for station in linked_stations:
+                    with ui.row().classes("items-center gap-2"):
+                        ui.icon("dns").classes("text-slate-500")
+                        ui.link(
+                            f"{station.name} ({station.id})", f"/stations/{station.id}"
+                        ).classes("text-blue-600 hover:underline")
+                        ui.label(f"Role: {station.role}").classes("text-xs text-slate-500")
 
     ui.link("← Back to Instruments", "/instruments").classes("text-blue-600 hover:underline mt-4")
 

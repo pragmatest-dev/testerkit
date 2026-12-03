@@ -7,9 +7,9 @@ loaded plus a ``problems`` entry for each file that did not.
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any
 
 from testerkit.api.responses import (
+    AssetRow,
     AssetsResponse,
     FixturesListResponse,
     FixtureSummary,
@@ -116,16 +116,16 @@ def get_profile_entry(profile_id: str, project_root: Path | None = None) -> Prof
     return None
 
 
-def asset_payload(asset: Asset) -> dict[str, Any]:
-    """An asset as HTTP and MCP return it: its fields plus ``id`` and ``kind``."""
-    return {
-        "id": asset.id,
-        "kind": kind_of_asset(asset),
-        **asset.model_dump(mode="json", exclude_none=True),
-    }
+def asset_row(asset: Asset) -> AssetRow:
+    """An asset as HTTP, MCP and the CLI return it: its fields plus ``id`` and ``kind``."""
+    return AssetRow(
+        id=asset.id,
+        kind=kind_of_asset(asset),
+        **asset.model_dump(exclude_none=True),
+    )
 
 
 def list_assets_response(project_root: Path | None = None) -> AssetsResponse:
     """Every asset file: the assets that loaded and the files that did not."""
     scan = scan_assets(project_root=project_root)
-    return AssetsResponse(assets=[asset_payload(a) for a in scan.items], problems=scan.problems)
+    return AssetsResponse(assets=[asset_row(a) for a in scan.items], problems=scan.problems)

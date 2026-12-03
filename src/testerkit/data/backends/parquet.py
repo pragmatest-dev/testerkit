@@ -54,7 +54,6 @@ from testerkit.data.backends._row_helpers import (
     build_step_row,
     build_vector_row,
     decode_io_structs,
-    run_context_from_run_started,
     step_entry_dict,
     vector_entry_dict,
 )
@@ -623,7 +622,7 @@ def _build_run_row_from_acc(
     ended = acc._run_ended
     outputs = acc.run_outputs()
     return build_run_row(
-        run_context=run_context_from_run_started(s, s, include_env=True),
+        run_context=acc.run_context(s),
         run_outcome=run_outcome,
         run_ended_at=run_ended_at,
         instruments=acc._build_instrument_records(),
@@ -649,7 +648,7 @@ def _build_step_row_from_acc(
     if not s:
         return None
     return build_step_row(
-        run_context=run_context_from_run_started(s, s, include_env=True),
+        run_context=acc.run_context(s),
         entry=entry,
         run_outcome=run_outcome,
         run_ended_at=run_ended_at,
@@ -669,7 +668,7 @@ def _build_vector_row_from_acc(
     if not s:
         return None
     return build_vector_row(
-        run_context=run_context_from_run_started(s, s, include_env=True),
+        run_context=acc.run_context(s),
         entry=entry,
         run_outcome=run_outcome,
         run_ended_at=run_ended_at,

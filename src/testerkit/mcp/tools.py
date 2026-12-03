@@ -20,7 +20,7 @@ from uuid import UUID
 from pydantic import TypeAdapter, ValidationError
 
 from testerkit.api.config_lists import (
-    asset_payload,
+    asset_row,
     get_profile_entry,
     list_assets_response,
     list_fixtures_response,
@@ -40,15 +40,18 @@ from testerkit.api.responses import (
 )
 from testerkit.config_errors import ConfigError
 from testerkit.data.models import ensure_utc
-from testerkit.models.asset import asset_kind
+from testerkit.models.asset import AssetFile, asset_kind
 from testerkit.models.config_problem import DefinitionProblemResponse
 from testerkit.store import (
+    check_asset_save,
+    get_asset,
     get_fixture,
     get_part,
     get_sequence,
     get_station,
     id_key_error,
     list_stations,
+    save_asset,
 )
 from testerkit.utils.enum_meta import lookup_enum as _lookup_enum_fn
 from testerkit.utils.enum_meta import render_enum_reference as _render_enum_reference_fn
@@ -444,12 +447,10 @@ def _get_catalog_entry(entry_id: str, project: str) -> dict[str, Any]:
 
 def _get_asset(asset_id: str, project: str) -> dict[str, Any]:
     """Get an asset by file name, or by serial number when only one asset has it."""
-    from testerkit.store import get_asset
-
     result = get_asset(asset_id, project_root=get_project_root(project))
     if not result:
         return {"error": f"Asset '{asset_id}' not found"}
-    return asset_payload(result)
+    return asset_row(result).model_dump(mode="json")
 
 
 def _get_run(run_id: str, project: str) -> dict[str, Any]:
@@ -594,12 +595,14 @@ def _save_entity(
         )
 
     if entity_type == "asset":
-        from testerkit.models.asset import AssetFile
-        from testerkit.store import save_asset
-
         asset = AssetFile.model_validate({"id": id} | content).root
+        try:
+            check_asset_save(asset, project_root=get_project_root(project))
+        except ConfigError as exc:
+            return {"success": False, "errors": [str(exc)]}
         path = save_asset(asset, project_root=get_project_root(project))
-        return {"success": True, "id": asset.id, "path": str(path)}
+        # An asset already on disk for this definition and serial is updated where it is.
+        return {"success": True, "id": path.stem, "path": str(path)}
 
     return _save_test(id, content, project)
 
@@ -920,9 +923,9 @@ def discover_tool(protocols: list[str] | None = None) -> dict[str, Any]:
 
         discovered = []
         for proto, items in results.items():
-            for resource, info in items:
+            for resource_name, info in items:
                 entry: dict[str, Any] = {
-                    "address": resource,
+                    "resource_name": resource_name,
                     "protocol": proto,
                     "manufacturer": None,
                     "model": None,

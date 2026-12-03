@@ -25,7 +25,7 @@ from testerkit import __version__ as _testerkit_version_str
 from testerkit.analysis.measurements_query import IncludeFieldTypeError
 from testerkit.api._mime import sniff_mime
 from testerkit.api.config_lists import (
-    asset_payload,
+    asset_row,
     get_profile_entry,
     list_assets_response,
     list_fixtures_response,
@@ -45,6 +45,7 @@ from testerkit.api.models import (
 )
 from testerkit.api.responses import (
     ActiveRunsResponse,
+    AssetRow,
     AssetsResponse,
     DialogCreateResponse,
     DialogRespondAck,
@@ -92,6 +93,7 @@ from testerkit.data.read_models import (
 )
 from testerkit.models.config_problem import DefinitionProblemResponse
 from testerkit.models.project import ProfileEntry
+from testerkit.store import get_asset as store_get_asset
 
 # Chunk size for streaming a file artifact body out of the blob backend —
 # big enough to amortize per-read overhead, small enough to bound memory.
@@ -981,15 +983,17 @@ def create_api_router() -> APIRouter:
         that did not load."""
         return list_assets_response()
 
-    @router.get("/assets/{asset_id}")
+    @router.get("/assets/{asset_id}", response_model=AssetRow)
     def get_asset(asset_id: str):
         """Get an asset by file name, or by serial number when only one asset has it."""
-        from testerkit.store import get_asset as store_get_asset
-
-        result = store_get_asset(asset_id)
+        try:
+            result = store_get_asset(asset_id)
+        except ConfigError as exc:
+            # An ambiguous serial, or an asset that does not load.
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
         if not result:
             raise HTTPException(status_code=404, detail=f"Asset '{asset_id}' not found")
-        return asset_payload(result)
+        return asset_row(result)
 
     # -------------------------------------------------------------------------
     # Manufacturing-test analytics

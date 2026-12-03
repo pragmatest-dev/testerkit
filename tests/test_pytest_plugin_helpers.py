@@ -7,6 +7,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from testerkit import copies
 from testerkit.config_errors import ConfigError
 from testerkit.execution._state import add_selection_line, clear_selection_lines
 from testerkit.pytest_plugin import helpers
@@ -96,7 +97,7 @@ class TestSelectStation:
     @pytest.fixture
     def project(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         monkeypatch.chdir(tmp_path)
-        monkeypatch.setattr(helpers.socket, "gethostname", lambda: "this-host")
+        monkeypatch.setattr(copies.socket, "gethostname", lambda: "this-host")
         return tmp_path
 
     @staticmethod
@@ -190,9 +191,15 @@ class TestSelectStation:
         self._station(project, "bench_a", "name: A\nbase: family\n")
         self._station(project, "bench_b", "name: B\nbase: family\n")
 
-        with pytest.warns(UserWarning, match="Multiple stations match hostname"):
-            with pytest.raises(ConfigError, match="nothing selects one"):
-                select_station(self._config(project))
+        with pytest.raises(ConfigError, match=r"hostname 'this-host'.*bench_a.*bench_b"):
+            select_station(self._config(project))
+
+    def test_two_station_files_naming_one_hostname_is_an_error(self, project: Path) -> None:
+        self._station(project, "a", "name: A\nhostname: this-host\n")
+        self._station(project, "b", "name: B\nhostname: this-host\n")
+
+        with pytest.raises(ConfigError, match="more than one station file: a, b"):
+            select_station(self._config(project))
 
     def test_an_id_key_is_a_load_error_not_a_hostname_match(self, project: Path) -> None:
         self._station(project, "a", "id: other\nname: A\nhostname: this-host\n")

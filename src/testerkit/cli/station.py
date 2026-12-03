@@ -2,14 +2,27 @@
 
 from __future__ import annotations
 
+import socket
+
 import click
 
 from testerkit.cli._check import check_roles, select_station
+from testerkit.cli._common import load_or_exit
 from testerkit.cli._setup import confirm_plan, plan_instrument_setup, scan
 from testerkit.cli.root import main
-from testerkit.config_errors import ConfigError
+from testerkit.models.asset import StationAsset
 from testerkit.models.station import StationDefinition
-from testerkit.store import get_station, list_stations, save_station, scan_stations
+from testerkit.store import (
+    asset_file_stem,
+    get_station,
+    list_assets,
+    list_stations,
+    overlay_station_asset,
+    same_hostname,
+    same_serial,
+    save_station,
+    scan_stations,
+)
 
 
 @main.group()
@@ -29,7 +42,7 @@ def station_list():
     Example:
         testerkit station list
     """
-    scanned = _load_or_exit(scan_stations)
+    scanned = load_or_exit(scan_stations)
     stations = scanned.items
     if not stations and not scanned.problems:
         click.echo("No station definitions found. Add one as stations/<name>.yaml.")
@@ -51,7 +64,7 @@ def station_show(name: str):
     Example:
         testerkit station show bench_01
     """
-    definition = _load_or_exit(lambda: get_station(name))
+    definition = load_or_exit(lambda: get_station(name))
     if definition is None:
         click.echo(f"Station not found: {name}", err=True)
         raise SystemExit(1)
@@ -91,23 +104,72 @@ def station_setup(protocols: tuple[str, ...], assume_yes: bool):
         click.echo("No instrument answered the scan. Check the connections, then run it again.")
         return
 
-    known = [definition.id for definition in _load_or_exit(list_stations)]
+    known = [definition.id for definition in load_or_exit(list_stations)]
     default = known[0] if len(known) == 1 else "bench_01"
     listed = f" (existing: {', '.join(known)})" if known else ""
     station_id = click.prompt(f"Station id{listed}", default=default).strip()
-    existing = _load_or_exit(lambda: get_station(station_id))
+    existing = load_or_exit(lambda: get_station(station_id))
+    host = socket.gethostname()
 
-    plan = plan_instrument_setup(answered, dict(existing.instruments) if existing else {})
+    copies = [
+        asset
+        for asset in load_or_exit(list_assets)
+        if isinstance(asset, StationAsset) and asset.station == station_id
+    ]
+    mine = next((a for a in copies if a.hostname and same_hostname(a.hostname, host)), None)
+    # A station whose file names another machine, or that already has copy records, is a
+    # design this machine is a further copy of: its facts go in an asset record (Y62, Y63).
+    further = existing is not None and (
+        mine is not None
+        or bool(copies)
+        or (existing.hostname is not None and not same_hostname(existing.hostname, host))
+    )
+    if existing is not None and further:
+        copy_exists = mine is not None
+        if mine is None:
+            mine = _new_copy(station_id, host, copies)
+        effective = overlay_station_asset(existing, mine)
+        plan = plan_instrument_setup(
+            answered, dict(effective.instruments), copy=mine, copy_exists=copy_exists
+        )
+    else:
+        plan = plan_instrument_setup(answered, dict(existing.instruments) if existing else {})
+        if existing is None or existing.hostname is None:
+            plan.hostname = host
+            plan.lines.append(f"set hostname {host}")
     if not confirm_plan(plan, assume_yes):
         return
     plan.write_definitions_and_assets()
-    if plan.roles is not None:
-        save_station(
-            (existing or StationDefinition(id=station_id)).model_copy(
-                update={"instruments": plan.roles}
-            )
-        )
+    if plan.roles is not None or plan.hostname is not None:
+        station_definition = existing or StationDefinition(id=station_id)
+        update: dict = {
+            "instruments": plan.roles if plan.roles is not None else station_definition.instruments
+        }
+        if plan.hostname is not None:
+            update["hostname"] = plan.hostname
+        save_station(station_definition.model_copy(update=update))
     click.echo("Written. Check them with: testerkit validate")
+
+
+def _new_copy(station_id: str, host: str, copies: list[StationAsset]) -> StationAsset:
+    """The asset record for this machine as a further copy of *station_id*; asks its serial."""
+    serial = click.prompt(
+        "Serial number of this station copy (free text: a barcode, an asset tag, the PC name)",
+        default=host,
+    ).strip()
+    if any(same_serial(copy.serial_number, serial) for copy in copies):
+        click.echo(
+            f"Serial {serial!r} is already a copy of station {station_id!r}; "
+            "give this machine its own.",
+            err=True,
+        )
+        raise SystemExit(1)
+    return StationAsset(
+        id=asset_file_stem(station_id, serial),
+        station=station_id,
+        serial_number=serial,
+        hostname=host,
+    )
 
 
 @station.command("check")
@@ -117,28 +179,23 @@ def station_check(name: str | None, station_serial: str | None):
     """Connect every role as a run does, without tests, and report each one.
 
     Checks that each instrument answers, that what it reports matches the definition and
-    the role's serial_number, which asset record it matches, and its calibration date.
-    Exits 1 when any role fails. Without NAME the station is chosen as a run chooses it:
-    a station copy naming this machine, then default_station, then the only station.
+    the role's serial_number, and its calibration date (taken from the instrument's asset
+    record when one matches). Exits 1 when any role fails. The station is chosen exactly as
+    a run chooses it: `--station-serial`, then NAME, then a station copy naming this
+    machine, a station file's `hostname:`, `default_station`, then the only station. The
+    first line says which station and why.
 
     Example:
         testerkit station check bench_01
     """
-    chosen = _load_or_exit(lambda: select_station(name, station_serial))
-    click.echo(f"station: {chosen.id}")
+    chosen, choice = load_or_exit(lambda: select_station(name, station_serial))
+    serial = choice.copy.serial_number
+    copy = f", copy {serial}" if serial else ""
+    click.echo(f"station: {chosen.id}{copy} ({choice.reason})")
     failed = False
-    for result in check_roles(chosen):
+    for result in load_or_exit(lambda: check_roles(chosen)):
         click.echo(f"  {result.role}: {result.text}")
         failed = failed or not result.ok
     if not chosen.instruments:
         click.echo("  no roles")
     raise SystemExit(1 if failed else 0)
-
-
-def _load_or_exit(load):
-    """Run a store read; a broken definition file prints its ``ConfigError`` and exits 1."""
-    try:
-        return load()
-    except ConfigError as exc:
-        click.echo(str(exc), err=True)
-        raise SystemExit(1) from exc

@@ -5,14 +5,17 @@ from __future__ import annotations
 import json
 
 import click
+from pydantic import ValidationError
 
 from testerkit.api.config_lists import list_fixtures_response
 from testerkit.cli._check import check_roles, select_fixture, select_station
+from testerkit.cli._common import load_or_exit
 from testerkit.cli._setup import confirm_plan, plan_instrument_setup, scan
 from testerkit.cli.root import main
 from testerkit.config_errors import ConfigError
 from testerkit.instruments.discovery import FixtureDiscovery
 from testerkit.models.station import StationDefinition
+from testerkit.models.test_config import FixtureDefinition
 from testerkit.store import (
     check_fixture_fit,
     dump_yaml,
@@ -96,7 +99,7 @@ def fixture_setup(name: str, protocols: tuple[str, ...], assume_yes: bool):
     Example:
         testerkit fixture setup buck_3v3_bench
     """
-    definition = _load_or_exit(lambda: get_fixture(name))
+    definition = load_or_exit(lambda: get_fixture(name))
     if definition is None:
         click.echo(f"Fixture not found: {name}", err=True)
         raise SystemExit(1)
@@ -109,7 +112,7 @@ def fixture_setup(name: str, protocols: tuple[str, ...], assume_yes: bool):
         raise SystemExit(1)
 
     click.echo("Scanning for fixture controllers...")
-    controllers = scan((), FixtureDiscovery)
+    controllers = scan((), FixtureDiscovery, numbered=True)
     update: dict[str, str] = {}
     lines: list[str] = []
     if controllers:
@@ -120,12 +123,9 @@ def fixture_setup(name: str, protocols: tuple[str, ...], assume_yes: bool):
         ).strip()
         if picked.isdigit() and 1 <= int(picked) <= len(controllers):
             resource_name, info = controllers[int(picked) - 1]
-            driver = click.prompt(
-                "Driver class (module.Class, blank to skip)", default="", show_default=False
-            ).strip()
-            update = {"resource_name": resource_name}
-            if driver:
-                update["driver"] = driver
+            # A controller needs its driver: a resource name alone is no active fixture.
+            driver = click.prompt("Driver class (module.Class)").strip()
+            update = {"resource_name": resource_name, "driver": driver}
             if info.manufacturer and not definition.manufacturer:
                 update["manufacturer"] = info.manufacturer
             if info.model and not definition.model:
@@ -143,11 +143,19 @@ def fixture_setup(name: str, protocols: tuple[str, ...], assume_yes: bool):
     if not confirm_plan(plan, assume_yes):
         return
     plan.write_definitions_and_assets()
-    changes: dict = {key: value for key, value in update.items()}
+    changes: dict = dict(update)
     if plan.roles is not None:
         changes["instruments"] = plan.roles
     if changes:
-        save_fixture(definition.model_copy(update=changes))
+        try:
+            # Validated, so a fixture with `sites:` cannot be written with roles (Y70).
+            updated = FixtureDefinition.model_validate(
+                {"id": definition.id} | definition.model_dump(exclude_none=True) | changes
+            )
+        except ValidationError as exc:
+            click.echo(f"Not written: the changes make fixture {name!r} invalid: {exc}", err=True)
+            raise SystemExit(1) from exc
+        save_fixture(updated)
     click.echo("Written. Check them with: testerkit validate")
 
 
@@ -171,16 +179,16 @@ def fixture_check(
     """
     failed = False
     try:
-        definition, asset = select_fixture(name, fixture_serial)
-        if asset is not None:
-            definition = overlay_fixture_asset(definition, asset)
+        definition, copy = select_fixture(name, fixture_serial)
+        if copy.asset is not None:
+            definition = overlay_fixture_asset(definition, copy.asset)
         selected = get_part(part_id) if part_id else None
         if part_id and selected is None:
             raise ConfigError(
                 field="--part", problem=f"no part definition {part_id!r}", fix="check `part list`"
             )
         try:
-            station = select_station(station_id, None)
+            station = select_station(station_id, None)[0]
         except ConfigError:
             if station_id:
                 raise
@@ -196,17 +204,11 @@ def fixture_check(
         click.echo("  passive fixture: no hardware to check")
         return
     own = StationDefinition(
-        id=definition.id, instruments=fixture_roles(definition, serial=fixture_serial)
+        id=definition.id, instruments=fixture_roles(definition, serial=copy.serial_number)
     )
-    for result in check_roles(own, declared_models={definition.id: definition.model}):
+    for result in load_or_exit(
+        lambda: check_roles(own, declared_models={definition.id: definition.model})
+    ):
         click.echo(f"  {result.role}: {result.text}")
         failed = failed or not result.ok
     raise SystemExit(1 if failed else 0)
-
-
-def _load_or_exit(load):
-    try:
-        return load()
-    except ConfigError as exc:
-        click.echo(str(exc), err=True)
-        raise SystemExit(1) from exc

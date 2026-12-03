@@ -27,7 +27,7 @@ from testerkit.instruments.discovery._base import (
 from testerkit.instruments.discovery.visa import discover_visa, get_info_visa
 from testerkit.models.instrument import InstrumentInfo
 
-# Optional built-in protocols
+# Optional built-in plugins
 try:
     import testerkit.instruments.discovery.ni  # noqa: F401
 except ImportError:

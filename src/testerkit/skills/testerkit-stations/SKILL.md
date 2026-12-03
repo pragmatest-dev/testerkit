@@ -85,7 +85,10 @@ due date. It writes no `driver:` and no `mock_config:`; add them before a run ne
 them. A new file is a second station definition, so pass `--station <id>` afterwards.
 
 `testerkit station check [NAME] [--station-serial S]` connects each role as a run does
-and prints reachability, identity, which asset matched, and calibration.
+and prints reachability, where identity and calibration came from, and the
+calibration date. It chooses the station and copy exactly as a run does and names
+them on its first line. `station setup` on a second machine writes that machine's
+facts into a station asset record, never into the shared station file.
 
 An **asset** is one physical copy: `assets/<any name>.yaml` with exactly one of
 `instrument:`, `station:` or `fixture:` naming its definition, plus a quoted

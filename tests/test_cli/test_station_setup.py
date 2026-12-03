@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import socket
 from pathlib import Path
 
 import pytest
@@ -158,3 +159,67 @@ def test_an_instrument_discovery_plugin_appears_in_discover(project: Path) -> No
 
     assert "FAKESCAN" in result.output
     assert "FAKEFIXTURESCAN" not in result.output
+
+
+def _on_host(monkeypatch: pytest.MonkeyPatch, name: str) -> None:
+    monkeypatch.setattr(socket, "gethostname", lambda: name)
+
+
+def test_the_first_bench_keeps_its_hostname_and_addresses_in_the_station_file(
+    project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Ruling 3 (decisions 19a/19b): one bench's facts live in its station file."""
+    _on_host(monkeypatch, "pc-one")
+
+    result = _setup(_FIRST_RUN)
+
+    assert result.exit_code == 0, result.output
+    station = load_station(project / "stations" / "bench_01.yaml")
+    assert station.hostname == "pc-one"
+    assert station.instruments["dmm"].resource_name == "FAKE::2"
+    assert not (project / "assets").exists() or not list((project / "assets").glob("bench_*"))
+
+
+def test_a_further_bench_writes_an_asset_record_and_never_the_shared_station_file(
+    project: Path, scan, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Y62/Y68: per-copy facts go in an asset record once the station has a copy."""
+    _on_host(monkeypatch, "pc-one")
+    _setup(_FIRST_RUN)
+    shared = (project / "stations" / "bench_01.yaml").read_text()
+
+    _on_host(monkeypatch, "pc-two")
+    scan.found = {"FAKE::9": _PSU, "FAKE::8": _DMM}
+    # station; the serial of this copy; psu and dmm match their roles by definition (no
+    # question); two calibration prompts (blank); confirm.
+    result = _setup("bench_01\n02\n\n\ny\n")
+
+    assert result.exit_code == 0, result.output
+    assert (project / "stations" / "bench_01.yaml").read_text() == shared
+    asset = load_asset(project / "assets" / "bench_01_02.yaml")
+    assert asset.station == "bench_01"  # type: ignore[union-attr]
+    assert asset.hostname == "pc-two"  # type: ignore[union-attr]
+    assert asset.serial_number == "02"
+    roles = asset.instruments  # type: ignore[union-attr]
+    assert roles["psu"].resource_name == "FAKE::9"
+    assert roles["dmm"].resource_name == "FAKE::8"
+    assert CliRunner().invoke(main, ["validate"]).exit_code == 0
+
+    # run again on the same machine: the copy matches the scan, nothing to write
+    again = _setup("bench_01\n\n\n")
+    assert "No changes" in again.output
+
+
+def test_a_further_bench_cannot_reuse_another_copys_serial(
+    project: Path, scan, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _on_host(monkeypatch, "pc-one")
+    _setup(_FIRST_RUN)
+    _on_host(monkeypatch, "pc-two")
+    _setup("bench_01\n02\n\n\ny\n")
+
+    _on_host(monkeypatch, "pc-three")
+    result = _setup("bench_01\n02\n")
+
+    assert result.exit_code == 1
+    assert "already a copy of station 'bench_01'" in result.output

@@ -28,7 +28,7 @@ class _Log:
 
 
 class _Driver:
-    def __init__(self, serial: str | None = "sn-7") -> None:
+    def __init__(self, serial: str | None = "SN-7") -> None:
         self.manufacturer = "Acme"
         self.model = "M1"
         self.serial = serial
@@ -129,7 +129,7 @@ def test_run_start_records_the_asset_of_a_pinned_role(project):
         {
             "id": "bench",
             "instruments": {
-                "pinned": {"definition": "generic_dmm", "serial_number": "sn-7", "mock": False},
+                "pinned": {"definition": "generic_dmm", "serial_number": "SN-7", "mock": False},
                 "loose": {"definition": "generic_dmm", "resource_name": "GPIB::2::INSTR"},
                 "mocked": {"definition": "generic_dmm", "serial_number": "SN-7", "mock": True},
             },

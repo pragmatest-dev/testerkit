@@ -239,7 +239,7 @@ Every route is mounted under the `/api/` prefix. Field shapes for request / resp
 | `GET` | `/api/profiles` | `ProfilesListResponse` | List every profile: the profiles that loaded and the ones that did not. |
 | `GET` | `/api/profiles/{profile_id}` | `ProfileEntry` | Get a profile by id. |
 | `GET` | `/api/assets` | `AssetsResponse` | List asset records (physical copies of instruments, fixtures, stations) and those that did not load. |
-| `GET` | `/api/assets/{asset_id}` | — | Get an asset by file name, or by serial number when only one asset has it. |
+| `GET` | `/api/assets/{asset_id}` | `AssetRow` | Get an asset by file name, or by serial number when only one asset has it. |
 <!-- GENERATED:api-http-routes:end -->
 
 ### Response format

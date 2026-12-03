@@ -32,6 +32,7 @@ from __future__ import annotations
 import copy
 import os
 import re
+import time
 import warnings
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
@@ -104,24 +105,6 @@ _T = TypeVar("_T", bound=_HasId)
 _YAML_LOAD_ERRORS = (yaml.YAMLError, ValidationError, OSError, ValueError)
 
 
-def _check_id_matches_filename(entity_id: str, path: Path) -> None:
-    """Raise if the entity id disagrees with the YAML file's stem.
-
-    Filename and id are required to agree so users can navigate the
-    config directory without opening every file. Loaders fill the id
-    from the stem when YAML omits ``id:``, so this check only fires when
-    the user typed an explicit id that disagrees with the filename. If
-    the schema ever moves to a database the filename layer goes away
-    and this check becomes a no-op (no callers).
-    """
-    if entity_id != path.stem:
-        raise ValueError(
-            f"id mismatch in {path}: file declares id={entity_id!r} "
-            f"but filename stem is {path.stem!r}. "
-            f"Rename the file or fix the id field so they agree."
-        )
-
-
 _M = TypeVar("_M", bound=BaseModel)
 
 
@@ -144,15 +127,6 @@ def _validate_with_filename_id(model_cls: type[_M], data: dict[str, Any], path: 
             return model_cls.model_validate({"id": path.stem} | data)
     except ValidationError as exc:
         raise config_error_from_validation(exc, path) from exc
-
-
-def _validate_with_declared_id(model_cls: type[_M], data: dict[str, Any], path: Path) -> _M:
-    """Fill ``id`` from the file name stem if absent, validate, then assert agreement."""
-    with project_root_for(path):
-        entity = model_cls.model_validate({"id": path.stem} | data)
-    entity_id = entity.id  # type: ignore[attr-defined]
-    _check_id_matches_filename(entity_id, path)
-    return entity
 
 
 __all__ = [
@@ -496,7 +470,7 @@ def check_definition_ids(project_root: Path) -> None:
     """Raise ``ConfigError`` when two definition files of one kind share an id.
 
     The file name is the id, so the check reads file names only: nothing is loaded.
-    The kinds are the folders of ``_KIND_FOLDERS`` that hold one definition per file
+    The kinds are the folders of ``_KIND_FOLDERS`` that hold one definition per file.
     """
     for folder, kind in _KIND_FOLDERS.items():
         first_seen: dict[str, Path] = {}
@@ -934,17 +908,25 @@ def station_base_chain(path: Path) -> list[str]:
     return chain
 
 
-def station_templates(paths: Sequence[Path]) -> set[Path]:
+def station_templates(
+    paths: Sequence[Path],
+    *,
+    assets: Sequence[Asset] | None = None,
+    project_root: Path | None = None,
+) -> set[Path]:
     """The files among *paths* that are station templates (Y167).
 
     A template has no instance facts (no ``hostname`` and no ``resource_name`` on any role)
     and another file among *paths* builds on it with ``base:``. A definition with instance
-    facts stays selectable even when it is also a base.
+    facts stays selectable even when it is also a base. *assets* are the project's assets
+    when the caller already loaded them; otherwise they are read from *project_root*.
     """
     stations = {path: load_station(path) for path in paths}
     built_on = {station.base for station in stations.values() if station.base}
     # A station copy names its definition: that definition is run on a real machine.
-    with_a_copy = {asset.station for asset in list_assets() if isinstance(asset, StationAsset)}
+    if assets is None:
+        assets = list_assets(project_root=project_root)
+    with_a_copy = {asset.station for asset in assets if isinstance(asset, StationAsset)}
     return {
         path
         for path, station in stations.items()
@@ -2017,12 +1999,19 @@ def load_asset(path: Path) -> Asset:
     return _validate_with_filename_id(_ASSET_MODELS[kind], data, path)
 
 
-def _same_serial(a: str, b: str) -> bool:
+def same_serial(a: str, b: str) -> bool:
+    """Serials are free text (a barcode, an asset tag): they compare as written, trimming
+    surrounding whitespace only."""
+    return a.strip() == b.strip()
+
+
+def same_hostname(a: str, b: str) -> bool:
+    """Host names are case-insensitive."""
     return a.strip().casefold() == b.strip().casefold()
 
 
 def _asset_identity(asset: Asset) -> tuple[str, str, str]:
-    return (kind_of_asset(asset), asset_definition(asset), asset.serial_number.strip().casefold())
+    return (kind_of_asset(asset), asset_definition(asset), asset.serial_number.strip())
 
 
 def asset_file_stem(definition: str, serial_number: str) -> str:
@@ -2059,7 +2048,7 @@ def _asset_cross_errors(
         if error is not None:
             errors.append(error)
         if isinstance(asset, StationAsset) and asset.hostname:
-            other = hostnames.setdefault(asset.hostname, path)
+            other = hostnames.setdefault(asset.hostname.strip().casefold(), path)
             if other != path:
                 errors.append(
                     ConfigError(
@@ -2112,7 +2101,16 @@ def _asset_definition_error(
             problem=f"there is no fixture definition {asset.fixture!r}",
             fix="name a file in fixtures/ (its file name without .yaml)",
         )
-    roles = load_fixture(fixture_file).instruments
+    definition = load_fixture(fixture_file)
+    if asset.resource_name and not definition.driver:
+        return ConfigError(
+            file=path,
+            field="resource_name",
+            problem=f"fixture {asset.fixture!r} has no `driver:`, so it has no address to set",
+            fix="remove `resource_name`, or add `driver:` to the fixture definition "
+            "(a passive fixture has nothing to connect)",
+        )
+    roles = definition.instruments
     unknown = [role for role in asset.instruments if role not in roles]
     if unknown:
         return ConfigError(
@@ -2132,21 +2130,59 @@ def _load_asset_pairs(project_root: Path | None) -> list[tuple[Asset, Path]]:
     return pairs
 
 
+# The loaded and cross-checked assets of one project, reused while no asset, station,
+# fixture or instrument definition file changes: a run asks for them at station selection,
+# template detection, the fixture copy and every role's connect, and loading is the cost.
+_AssetSet = tuple[list[tuple[Asset, Path]], list[ConfigError]]
+_ASSET_CACHE: dict[Path, tuple[tuple[tuple[str, int, int], ...], _AssetSet]] = {}
+# A file written this recently may be rewritten within the clock's granularity with the same
+# size, which the signature cannot tell apart: such a set is not kept.
+_ASSET_CACHE_SETTLE_NS = 2_000_000_000
+
+
+def _asset_signature(project_root: Path | None) -> tuple[tuple[str, int, int], ...]:
+    folders = [
+        *get_asset_paths(project_root),
+        *get_station_paths(project_root),
+        *get_fixture_paths(project_root),
+        *find_catalog_dirs(project_root=project_root),
+    ]
+    signature: list[tuple[str, int, int]] = []
+    for path in _find_yaml_files(folders):
+        stat = path.stat()
+        signature.append((str(path), stat.st_mtime_ns, stat.st_size))
+    return tuple(signature)
+
+
+def _checked_assets(project_root: Path | None) -> _AssetSet:
+    """Every asset with its file, and the cross-file errors; a broken file raises."""
+    key = _resolve_root(project_root).resolve()
+    signature = _asset_signature(project_root)
+    cached = _ASSET_CACHE.get(key)
+    if cached is not None and cached[0] == signature:
+        return cached[1]
+    pairs = _load_asset_pairs(project_root)
+    checked: _AssetSet = (pairs, _asset_cross_errors(pairs, project_root))
+    newest = max((mtime for _, mtime, _ in signature), default=0)
+    if time.time_ns() - newest > _ASSET_CACHE_SETTLE_NS:
+        _ASSET_CACHE[key] = (signature, checked)
+    return checked
+
+
 def check_assets(project_root: Path | None = None) -> None:
     """Raise the first ``ConfigError`` among the assets' cross-file checks."""
-    errors = _asset_cross_errors(_load_asset_pairs(project_root), project_root)
+    _, errors = _checked_assets(project_root)
     if errors:
         raise errors[0]
 
 
 def list_assets(*, project_root: Path | None = None) -> list[Asset]:
     """Every asset of every kind. A broken file or a failed cross-file check raises
-    ``ConfigError``."""
-    pairs = _load_asset_pairs(project_root)
-    errors = _asset_cross_errors(pairs, project_root)
+    ``ConfigError``. The set is loaded and checked once while the files do not change."""
+    pairs, errors = _checked_assets(project_root)
     if errors:
         raise errors[0]
-    return [asset for asset, _ in pairs]
+    return [asset.model_copy(deep=True) for asset, _ in pairs]
 
 
 def get_asset(ref: str, *, project_root: Path | None = None) -> Asset | None:
@@ -2158,7 +2194,7 @@ def get_asset(ref: str, *, project_root: Path | None = None) -> Asset | None:
     for asset in assets:
         if asset.id == ref:
             return asset
-    by_serial = [asset for asset in assets if _same_serial(asset.serial_number, ref)]
+    by_serial = [asset for asset in assets if same_serial(asset.serial_number, ref)]
     if len(by_serial) > 1:
         raise ConfigError(
             problem=f"serial {ref!r} is on more than one asset: "
@@ -2177,10 +2213,17 @@ def find_asset(
 ) -> Asset | None:
     """The asset of *kind* whose definition is the first of *definitions* that has one for
     *serial_number* (the nearest in a ``base:`` chain first); ``None`` when there is none."""
+    return find_asset_in(list_assets(project_root=project_root), kind, definitions, serial_number)
+
+
+def find_asset_in(
+    assets: Sequence[Asset], kind: AssetKind, definitions: Sequence[str], serial_number: str
+) -> Asset | None:
+    """:func:`find_asset` over assets already loaded."""
     assets = [
         asset
-        for asset in list_assets(project_root=project_root)
-        if kind_of_asset(asset) == kind and _same_serial(asset.serial_number, serial_number)
+        for asset in assets
+        if kind_of_asset(asset) == kind and same_serial(asset.serial_number, serial_number)
     ]
     for definition in definitions:
         for asset in assets:
@@ -2320,6 +2363,21 @@ def overlay_fixture_asset(fixture: FixtureDefinition, asset: FixtureAsset) -> Fi
     )
 
 
+def check_asset_save(asset: Asset, *, project_root: Path | None = None) -> None:
+    """Raise the ``ConfigError`` that saving *asset* would cause: its definition missing, a
+    role it does not have, a hostname another asset names. One bad record would fail every
+    run through the project, so a save checks first."""
+    target = _resolve_root(project_root) / "assets" / f"{asset.id}.yaml"
+    others = [
+        (existing, path)
+        for existing, path in _load_asset_pairs(project_root)
+        if _asset_identity(existing) != _asset_identity(asset)
+    ]
+    for error in _asset_cross_errors([*others, (asset, target)], project_root):
+        if error.file == target:
+            raise error
+
+
 def save_asset(
     asset: Asset,
     *,
@@ -2329,7 +2387,8 @@ def save_asset(
     """Save an asset and return the file written.
 
     An asset already on disk for the same definition and serial is updated in place; a new
-    one is written to ``assets/<definition>_<serial>.yaml`` unless *target_path* is given.
+    one is written to ``assets/<asset.id>.yaml`` (build the id with :func:`asset_file_stem`)
+    unless *target_path* is given.
     """
     target_file = target_path
     if target_file is None:

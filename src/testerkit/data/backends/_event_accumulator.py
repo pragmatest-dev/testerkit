@@ -406,7 +406,7 @@ class EventAccumulator:
             "station_timezone": s.station_timezone,
             "station_location": s.station_location,
             "fixture_definition": s.fixture_definition,
-            "fixture_serial_number": s.fixture_serial_number,
+            "fixture_serial_number": s.fixture_serial_number or self._reported_fixture_serial(s),
             "fixture_manufacturer": s.fixture_manufacturer,
             "fixture_model": s.fixture_model,
             "outcome": outcome,
@@ -610,6 +610,27 @@ class EventAccumulator:
     # ------------------------------------------------------------------
     # Pure projection helpers — used by both snapshot and parquet write
     # ------------------------------------------------------------------
+
+    def run_context(self, event: Any) -> dict[str, Any]:
+        """The run-level columns every row carries, from ``RunStarted`` and what followed.
+
+        An active fixture's own driver is the role named by the fixture id; when the run
+        named no fixture serial, the serial that driver reported is the run's (Y61, Y67).
+        """
+        context = run_context_from_run_started(self._run_started, event, include_env=True)
+        started = self._run_started
+        if started is not None and not context["fixture_serial_number"]:
+            context["fixture_serial_number"] = self._reported_fixture_serial(started)
+        return context
+
+    def _reported_fixture_serial(self, started: RunStarted) -> str | None:
+        """The serial the fixture's own driver reported, if it connected and reported one."""
+        if not started.fixture_definition:
+            return None
+        for entry in self._build_instrument_records():
+            if entry["role"] == started.fixture_definition:
+                return entry["serial_number"]
+        return None
 
     def _build_instrument_records(self) -> list[dict[str, Any]]:
         """One entry per role, folded from the cached InstrumentConnected events.
@@ -876,7 +897,7 @@ class EventAccumulator:
         # measurement is ambient (vector_index=NULL).
         row = RunParquetRow(
             record_type="measurement",
-            **run_context_from_run_started(self._run_started, event, include_env=True),
+            **self.run_context(event),
             step_name=event.step_name,
             step_index=idx,
             step_path=event.step_path or event.step_name,

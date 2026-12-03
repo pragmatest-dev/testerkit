@@ -82,6 +82,10 @@ class TestSaveTakesTheIdFromTheCall:
 
     def test_an_asset_content_with_an_id_is_rejected(self, tmp_path):
         content = {"instrument": "acme", "serial_number": "S1"}
+        (tmp_path / "instruments").mkdir()
+        (tmp_path / "instruments" / "acme.yaml").write_text(
+            "manufacturer: Acme\nmodel: A1\ntype: dmm\n"
+        )
 
         wrong = mcp_tools.testerkit_tool(
             action="save",

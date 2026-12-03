@@ -278,4 +278,8 @@ def test_a_fixture_owned_role_is_not_found_when_no_fixture_is_chosen(
     result = pytester.runpytest("--mock-instruments")
 
     assert result.ret != 0
-    result.stdout.fnmatch_lines(["*mux*"])
+    # our error names the fixture that provides the role, not pytest's "fixture not found"
+    output = result.stdout.str() + result.stderr.str()
+    assert "role 'mux', which is provided by fixture jig" in output
+    assert "pass --fixture jig" in output
+    assert "fixture 'mux' not found" not in output

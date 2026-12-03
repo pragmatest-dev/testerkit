@@ -133,6 +133,9 @@ def test_save_result_carries_id_and_is_the_same_over_http_and_mcp(
     client: TestClient, project: Path, kind: str
 ) -> None:
     content = _KINDS[kind][4]
+    if kind == "asset":
+        # An asset with the same definition and serial as d1 is d1: the save updates it in place.
+        content = content | {"serial_number": "S2"}
 
     mcp = mcp_tools.testerkit_tool(
         action="save", type=kind, id="saved", content=content, project=str(project)

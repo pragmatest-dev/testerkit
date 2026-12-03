@@ -947,6 +947,10 @@ A physical copy of a fixture.
 | `sites` | `dict[str, FixtureAssetSite]` | `{}` |
 | `resource_name` | `str \| None` | `None` |
 | `instruments` | `dict[str, AssetRole]` | `{}` |
+| `cal_due` | `date \| None` | `None` |
+| `cal_last` | `date \| None` | `None` |
+| `cal_certificate` | `str \| None` | `None` |
+| `cal_lab` | `str \| None` | `None` |
 
 #### `AssetFile` {#model-assetfile}
 
@@ -1648,13 +1652,36 @@ One instrument definition in ``GET /instruments``.
 | `instruments` | `list[InstrumentSummary]` | *required* |
 | `problems` | `list[ConfigProblem]` | *required* |
 
-#### `AssetsResponse` {#model-assetsresponse}
+#### `AssetRow` {#model-assetrow}
 
-``GET /assets`` — asset records: one per physical copy of an instrument, fixture or station. Each row carries ``id`` (the file name) and ``kind``.
+One asset record: a physical copy of an instrument, a fixture or a station.
 
 | Field | Type | Default |
 |---|---|---|
-| `assets` | `list[dict[str, Any]]` | *required* |
+| `id` | `str` | *required* |
+| `kind` | `Literal['instrument', 'fixture', 'station']` | *required* |
+| `serial_number` | `str` | *required* |
+| `location` | `str \| None` | `None` |
+| `instrument` | `str \| None` | `None` |
+| `fixture` | `str \| None` | `None` |
+| `station` | `str \| None` | `None` |
+| `hostname` | `str \| None` | `None` |
+| `uut_resource_name` | `str \| None` | `None` |
+| `resource_name` | `str \| None` | `None` |
+| `sites` | `dict[str, FixtureAssetSite] \| None` | `None` |
+| `instruments` | `dict[str, AssetRole] \| None` | `None` |
+| `cal_due` | `date \| None` | `None` |
+| `cal_last` | `date \| None` | `None` |
+| `cal_certificate` | `str \| None` | `None` |
+| `cal_lab` | `str \| None` | `None` |
+
+#### `AssetsResponse` {#model-assetsresponse}
+
+``GET /assets`` — asset records: one per physical copy of an instrument, fixture or station.
+
+| Field | Type | Default |
+|---|---|---|
+| `assets` | `list[AssetRow]` | *required* |
 | `problems` | `list[ConfigProblem]` | *required* |
 
 #### `MetricsResponse` {#model-metricsresponse}

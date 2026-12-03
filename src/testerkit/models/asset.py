@@ -39,11 +39,12 @@ _KIND_ONLY_HOMES = {
     "instruments": "a station asset or a fixture asset",
     "uut_resource_name": "a fixture asset",
     "sites": "a fixture asset",
-    "cal_due": "an instrument asset",
-    "cal_last": "an instrument asset",
-    "cal_certificate": "an instrument asset",
-    "cal_lab": "an instrument asset",
+    "cal_due": "an instrument asset or a fixture asset",
+    "cal_last": "an instrument asset or a fixture asset",
+    "cal_certificate": "an instrument asset or a fixture asset",
+    "cal_lab": "an instrument asset or a fixture asset",
 }
+_CAL_FIELDS = {"cal_due", "cal_last", "cal_certificate", "cal_lab"}
 
 
 def asset_kind(data: Any) -> AssetKind:
@@ -158,8 +159,7 @@ class InstrumentAsset(_AssetBase):
         _wrong_home(
             data,
             "instrument",
-            {"instrument", "id", "serial_number", "location"}
-            | {"cal_due", "cal_last", "cal_certificate", "cal_lab"},
+            {"instrument", "id", "serial_number", "location"} | _CAL_FIELDS,
         )
         return data
 
@@ -197,9 +197,13 @@ class FixtureAsset(_AssetBase):
     uut_resource_name: str | None = None
     # Per-site values, keyed by the site's name in the definition.
     sites: dict[str, FixtureAssetSite] = Field(default_factory=dict)
-    # Built-in instruments of an active fixture (L6-7 checks the roles).
+    # The driver address of an active fixture, and its built-in instruments.
     resource_name: str | None = None
     instruments: dict[str, AssetRole] = Field(default_factory=dict)
+    cal_due: date | None = None
+    cal_last: date | None = None
+    cal_certificate: str | None = None
+    cal_lab: str | None = None
 
     @model_validator(mode="before")
     @classmethod
@@ -216,7 +220,8 @@ class FixtureAsset(_AssetBase):
                 "sites",
                 "resource_name",
                 "instruments",
-            },
+            }
+            | _CAL_FIELDS,
         )
         return data
 

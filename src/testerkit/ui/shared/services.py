@@ -24,6 +24,17 @@ from testerkit.models.project import ProfileEntry
 from testerkit.models.station import StationDefinition
 from testerkit.models.test_config import FixtureDefinition
 from testerkit.store import (
+    asset_file_stem,
+    get_station_paths,
+    instrument_definition_chain,
+    kind_yaml_files,
+    list_catalog_entries,
+    list_parts,
+    list_sequences,
+    load_project_config,
+    station_templates,
+)
+from testerkit.store import (
     create_catalog_entry as store_create_catalog_entry,
 )
 from testerkit.store import (
@@ -49,15 +60,6 @@ from testerkit.store import (
 )
 from testerkit.store import (
     get_station as store_get_station,
-)
-from testerkit.store import (
-    get_station_paths,
-    kind_yaml_files,
-    list_catalog_entries,
-    list_parts,
-    list_sequences,
-    load_project_config,
-    station_templates,
 )
 from testerkit.store import (
     list_assets as store_list_assets,
@@ -612,7 +614,7 @@ def _instrument_usage_stats() -> dict[tuple[str, str], dict[str, Any]]:
         return {}
 
     return {
-        (r["definition"], str(r["serial_number"]).strip().casefold()): {
+        (r["definition"], str(r["serial_number"]).strip()): {
             "runs": r.get("runs", 0),
             "passed": r.get("pass_count", 0),
             "failed": r.get("fail_count", 0),
@@ -655,24 +657,61 @@ def _definition_identity(definition_id: str) -> str:
     return f"{entry.manufacturer} {entry.model}".strip() if entry else ""
 
 
+def _definition_chain(definition_id: str) -> list[str]:
+    """The definition and the definitions it builds on; just itself when one does not load."""
+    try:
+        return instrument_definition_chain(definition_id)
+    except ConfigError:
+        return [definition_id]
+
+
+class LinkedStation(BaseModel):
+    """A station role that uses an instrument definition."""
+
+    id: str
+    name: str
+    role: str
+
+
+def stations_using_definition(definition_id: str) -> list[LinkedStation]:
+    """The stations with a role whose definition is *definition_id* or builds on it."""
+    linked: list[LinkedStation] = []
+    for station in store_list_stations():
+        for role, config in station.instruments.items():
+            if config.definition and definition_id in _definition_chain(config.definition):
+                linked.append(
+                    LinkedStation(id=station.id, name=station.name or station.id, role=role)
+                )
+    return linked
+
+
 def instrument_assets_with_provenance(
     scan: DefinitionScan[Asset] | None = None,
 ) -> list[InstrumentAssetRow]:
     """Union of instrument asset files and instruments observed in runs.
 
-    The two sides meet on (definition, serial number). An instrument that appears in a
-    run with a serial but has no asset file is rendered as ``observed_only``.
+    The two sides meet on the serial number and the definition: a run that used an
+    instrument of a definition built on the asset's definition (``base:``) counts for that
+    asset, as the runtime lookup finds it. An instrument that appears in a run with a
+    serial but has no asset file is rendered as ``observed_only``.
     """
     items = scan.items if scan is not None else discover_instrument_assets()
     configured = [a for a in items if isinstance(a, InstrumentAsset)]
     usage = _instrument_usage_stats()
 
+    chains = {definition: _definition_chain(definition) for definition, _serial in usage}
+
     rows: list[InstrumentAssetRow] = []
     claimed: set[tuple[str, str]] = set()
     for asset in configured:
-        key = (asset.instrument, asset.serial_number.strip().casefold())
-        claimed.add(key)
-        stats = usage.get(key, {})
+        used = [
+            key
+            for key in usage
+            if key[1] == asset.serial_number.strip() and asset.instrument in chains[key[0]]
+        ]
+        claimed.update(used)
+        matched = [usage[key] for key in used]
+        last_runs = [s["last_run"] for s in matched if s.get("last_run") is not None]
         rows.append(
             InstrumentAssetRow(
                 id=asset.id,
@@ -681,20 +720,20 @@ def instrument_assets_with_provenance(
                 serial=asset.serial_number,
                 cal_due=asset.cal_due.isoformat() if asset.cal_due else "",
                 cal_lab=asset.cal_lab or "",
-                runs=stats.get("runs", 0),
-                passed=stats.get("passed", 0),
-                failed=stats.get("failed", 0),
-                last_run=stats.get("last_run"),
+                runs=sum(s.get("runs", 0) for s in matched),
+                passed=sum(s.get("passed", 0) for s in matched),
+                failed=sum(s.get("failed", 0) for s in matched),
+                last_run=max(last_runs) if last_runs else None,
                 provenance="configured",
             )
         )
 
-    for (definition, _), stats in usage.items():
-        if (definition, _) in claimed:
+    for (definition, serial), stats in usage.items():
+        if (definition, serial) in claimed:
             continue
         rows.append(
             InstrumentAssetRow(
-                id=f"{definition}_{stats['serial']}",
+                id=asset_file_stem(definition, stats["serial"]),
                 definition=definition,
                 identity=_definition_identity(definition),
                 serial=stats["serial"],

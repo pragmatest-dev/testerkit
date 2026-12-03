@@ -16,7 +16,6 @@ from types import SimpleNamespace
 import pytest
 
 from testerkit.config_errors import ConfigError
-from testerkit.pytest_plugin import helpers
 from testerkit.pytest_plugin.helpers import select_station
 from testerkit.ui.shared.services import discover_launchable_stations
 
@@ -42,7 +41,7 @@ class TestTemplatesAreNotSelectable:
     @pytest.fixture
     def project(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         monkeypatch.chdir(tmp_path)
-        monkeypatch.setattr(helpers.socket, "gethostname", lambda: "this-host")
+        monkeypatch.setattr(socket, "gethostname", lambda: "this-host")
         return tmp_path
 
     @staticmethod

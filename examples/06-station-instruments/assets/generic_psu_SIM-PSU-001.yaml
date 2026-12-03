@@ -1,5 +1,7 @@
 instrument: generic_psu
-serial_number: "SIM-PSU-001"
-cal_last: 2026-01-15
-cal_due: 2027-01-15
-cal_lab: Bench calibration
+serial_number: SIM-PSU-001
+cal_due: 2030-01-01
+cal_last: 2026-01-01
+cal_certificate: CAL-PSU-2026-001
+cal_lab: In-house
+location: Bay 3

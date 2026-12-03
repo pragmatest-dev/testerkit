@@ -34,7 +34,7 @@ from testerkit.models.instrument import InstrumentInfo
 logger = logging.getLogger(__name__)
 
 # =============================================================================
-# Protocol Interface + Auto-Registration
+# Plugin base classes + auto-registration
 # =============================================================================
 
 _PROTOCOL_REGISTRY: dict[str, _Discovery] = {}
@@ -59,7 +59,7 @@ class _Discovery(abc.ABC):
 
     @abc.abstractmethod
     def discover(self) -> list[str]:
-        """Scan for available instrument resources."""
+        """Scan for available resource names."""
 
     @abc.abstractmethod
     def get_info(self, resource_name: str) -> InstrumentInfo | None:
@@ -80,7 +80,7 @@ def get_protocol(name: str) -> _Discovery | None:
 
 
 def list_protocols() -> list[str]:
-    """List all registered protocols."""
+    """List the names of all registered discovery plugins."""
     return list(_PROTOCOL_REGISTRY.keys())
 
 
@@ -124,32 +124,35 @@ def parse_idn(idn_response: str) -> InstrumentInfo:
 
 def _iter_protocols(
     protocols: list[str] | None = None,
-    kind: type[_Discovery] = InstrumentDiscovery,
+    plugin_class: type[_Discovery] = InstrumentDiscovery,
 ) -> list[tuple[str, _Discovery]]:
-    """Resolve plugin names to their handlers; only plugins that subclass *kind*."""
+    """Resolve plugin names to their handlers; only plugins that subclass *plugin_class*."""
     if protocols is None:
         protocols = list_protocols()
     result = []
     for name in protocols:
         handler = get_protocol(name)
-        if handler is not None and isinstance(handler, kind):
+        if handler is not None and isinstance(handler, plugin_class):
             result.append((name, handler))
     return result
 
 
 def discover(
-    protocols: list[str] | None = None, kind: type[_Discovery] = InstrumentDiscovery
+    protocols: list[str] | None = None,
+    plugin_class: type[_Discovery] = InstrumentDiscovery,
 ) -> dict[str, list[str]]:
-    """Discover instruments across multiple protocols.
+    """Scan the discovery plugins for resource names.
 
     Args:
-        protocols: List of protocol names to scan, or None for all registered.
+        protocols: Plugin names to scan, or None for every registered plugin of
+            *plugin_class*.
+        plugin_class: ``InstrumentDiscovery`` (default) or ``FixtureDiscovery``.
 
     Returns:
-        Dict mapping protocol name to list of resources found.
+        Dict mapping plugin name to the resource names found.
     """
     results: dict[str, list[str]] = {}
-    for name, proto in _iter_protocols(protocols, kind):
+    for name, proto in _iter_protocols(protocols, plugin_class):
         try:
             results[name] = proto.discover()
         except Exception as exc:
@@ -171,14 +174,15 @@ def get_info(protocol: str, resource_name: str) -> InstrumentInfo | None:
 
 
 def discover_and_identify(
-    protocols: list[str] | None = None, kind: type[_Discovery] = InstrumentDiscovery
+    protocols: list[str] | None = None,
+    plugin_class: type[_Discovery] = InstrumentDiscovery,
 ) -> dict[str, list[tuple[str, InstrumentInfo | None]]]:
-    """Discover instruments and query their identity.
+    """Scan the discovery plugins and query each resource's identity.
 
     This is the most comprehensive (and slowest) discovery function.
     """
     results: dict[str, list[tuple[str, InstrumentInfo | None]]] = {}
-    for name, proto in _iter_protocols(protocols, kind):
+    for name, proto in _iter_protocols(protocols, plugin_class):
         try:
             resources = proto.discover()
             results[name] = [(r, proto.get_info(r)) for r in resources]

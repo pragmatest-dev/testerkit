@@ -49,7 +49,7 @@ def test_configured_with_runs_joins_on_definition_and_serial(monkeypatch):
         services,
         "_instrument_usage_stats",
         lambda: {
-            ("dmm", "abc"): {
+            ("dmm", "ABC"): {
                 "runs": 8,
                 "passed": 7,
                 "failed": 1,

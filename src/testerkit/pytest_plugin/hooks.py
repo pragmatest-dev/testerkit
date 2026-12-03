@@ -133,6 +133,7 @@ from testerkit.pytest_plugin.helpers import (
     STEP_PARAMS,
     STEP_VECTOR,
     AnswerRef,
+    check_fixture_owned_roles,
     clear_answers,
     command_line_test_paths,
     config_search_roots,
@@ -772,6 +773,7 @@ def pytest_collection_finish(session) -> None:
     with _config_errors_as_usage():
         if decide_implicit_fixture(config, session.items) is not None:
             _resolve_and_install_site(config)
+        check_fixture_owned_roles(config, session.items)
 
 
 def pytest_report_collectionfinish(config) -> list[str]:
@@ -1558,8 +1560,8 @@ def pytest_addoption(parser):
         "--station-serial",
         default=None,
         help="Serial number of the station copy to run on. Names the copy's asset record and "
-        "so the station definition it belongs to; with --station, a serial no asset has "
-        "records a new copy.",
+        "so the station definition it belongs to; with --station, it must be a copy of that "
+        "station. A serial no asset has is an error.",
     )
     group.addoption(
         "--sequence",
@@ -1622,7 +1624,7 @@ def pytest_addoption(parser):
         default=None,
         help="Serial number of the fixture copy on the bench (env TESTERKIT_FIXTURE_SERIAL). "
         "Must belong to an asset of the chosen fixture definition or one it builds on; a "
-        "serial no asset has records a new copy.",
+        "serial no asset has is recorded as given, for a copy with no record yet.",
     )
     group.addoption(
         "--test-phase",
