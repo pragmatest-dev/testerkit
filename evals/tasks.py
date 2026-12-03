@@ -146,10 +146,10 @@ TASKS = [
         "profiles_prod_validation",
         "Write a TesterKit test that checks a rail voltage, plus a 'production' "
         "profile that tightens the limit versus the default — selectable with "
-        "--test-phase=production.",
+        "--test-profile production.",
         rung=4,
         skill="testerkit-profiles",
-        pytest_args=("--test-phase=production",),
+        pytest_args=("--test-profile=production",),
     ),
     # ── testerkit-sites ─────────────────────────────────────────────────────────
     Task(
