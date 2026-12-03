@@ -175,6 +175,15 @@ def translate_roles(
     return translated
 
 
+def _nulled(sequence: SequenceConfig, step: SequenceStep, field_name: str) -> set[str]:
+    """Names a layer states as an explicit ``null`` in its *field_name* map."""
+    names: set[str] = set()
+    for model in (sequence, step):
+        layer = _layer(model).get(field_name) or {}
+        names.update(name for name, value in layer.items() if value is None)
+    return names
+
+
 def effective_step(
     sequence: SequenceConfig,
     step: SequenceStep,
@@ -246,8 +255,12 @@ def effective_step(
         auto_answers=merged.get("auto_answers", {}),
         roles=translate_roles(merged.get("roles", {}), role_maps),
         sweep_layers=sweep_layers,
-        removed_limits=sorted(set(code.limits) - set(entry.limits)),
-        removed_prompts=sorted(set(code.prompts) - set(entry.prompts)),
+        removed_limits=sorted(
+            (set(code.limits) | _nulled(sequence, step, "limits")) - set(entry.limits)
+        ),
+        removed_prompts=sorted(
+            (set(code.prompts) | _nulled(sequence, step, "prompts")) - set(entry.prompts)
+        ),
     )
 
 

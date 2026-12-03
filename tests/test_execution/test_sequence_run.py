@@ -176,7 +176,7 @@ steps:
     }
 
 
-def test_null_removes_a_limit_so_a_verify_has_nothing_to_judge(
+def test_null_removes_a_limit_so_a_verify_is_recorded_and_done(
     pytester: pytest.Pytester,
 ) -> None:
     write_project(
@@ -198,11 +198,9 @@ steps:
         ),
     )
     result, _, rows = run_sequence(pytester, "--sequence", "buck", want=1)
-    # The null left the step no limit; a verify with nothing to judge against is refused
-    # (the lenient characterization replacement arrives with L8-2).
-    result.assert_outcomes(failed=1)
-    assert "has no limit to judge against" in result.stdout.str()
-    assert len(rows) == 1
+    # An explicit null records the value unjudged: DONE, never an error (Y124).
+    result.assert_outcomes(passed=1)
+    assert [(r.outcome, r.measurement_count) for r in rows] == [("done", 1)]
 
 
 def test_null_removes_a_limit_the_code_declared_too(pytester: pytest.Pytester) -> None:
@@ -226,11 +224,9 @@ steps:
         ),
     )
     result, _, rows = run_sequence(pytester, "--sequence", "buck", want=1)
-    # The null left the step no limit; a verify with nothing to judge against is refused
-    # (the lenient characterization replacement arrives with L8-2).
-    result.assert_outcomes(failed=1)
-    assert "has no limit to judge against" in result.stdout.str()
-    assert len(rows) == 1
+    # An explicit null records the value unjudged: DONE, never an error (Y124).
+    result.assert_outcomes(passed=1)
+    assert [(r.outcome, r.measurement_count) for r in rows] == [("done", 1)]
 
 
 def test_sequence_default_overrides_the_code_and_the_step_overrides_both(

@@ -85,6 +85,7 @@ _collected_items_var: ContextVar[list[CollectedItem]] = ContextVar("_collected_i
 _current_code_identity_var: ContextVar[dict[str, str | None]] = ContextVar("_current_code_identity")
 _event_store_var: ContextVar[Any] = ContextVar("_event_store")
 _active_limits_var: ContextVar[dict[str, Any]] = ContextVar("_active_limits")
+_removed_limits_var: ContextVar[frozenset[str]] = ContextVar("_removed_limits", default=frozenset())
 _active_test_characteristics_var: ContextVar[list[str]] = ContextVar("_active_test_characteristics")
 _active_characteristic_var: ContextVar[str | None] = ContextVar("_active_characteristic")
 _active_profile_var: ContextVar[ProfileConfig | None] = ContextVar("_active_profile")
@@ -346,6 +347,16 @@ def get_active_limits() -> dict[str, Any]:
 def set_active_limits(value: dict[str, Any]) -> None:
     """Set the active limits dict. Returns None."""
     _active_limits_var.set(value)
+
+
+def get_removed_limits() -> frozenset[str]:
+    """Return the limit names a layer explicitly removed with ``null`` for this test."""
+    return _removed_limits_var.get()
+
+
+def set_removed_limits(value: frozenset[str]) -> None:
+    """Set the explicitly-removed limit names. Returns None."""
+    _removed_limits_var.set(value)
 
 
 def get_active_test_characteristics() -> list[str]:

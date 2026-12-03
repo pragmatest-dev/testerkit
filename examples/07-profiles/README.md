@@ -35,12 +35,6 @@ uv run pytest --test-profile production -v
 uv run pytest --test-profile characterization -v
 ```
 
-Note: until the lenient "record without judging" rule lands (card L8-2), a
-measurement with no limit fails with "has no limit to judge against". The
-characterization run therefore fails on the `v_rail` steps today; the sweep
-and the removed limit are still shown correctly by `testerkit profile show
-characterization`.
-
 ## Why profiles
 
 Scenarios diverge — development is loose, production is strict,

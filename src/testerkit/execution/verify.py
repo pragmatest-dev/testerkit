@@ -255,6 +255,7 @@ def _perform_verify(
 
     from testerkit.execution._state import (
         get_current_run_scope,
+        get_removed_limits,
         pushed_active_characteristic,
     )
     from testerkit.execution.run_scope import _resolve_measurement_limit
@@ -314,6 +315,9 @@ def _perform_verify(
             limit=limit_obj,
             unit=None,
         )
+        if effective_limit is None and name in get_removed_limits():
+            # An explicit ``null`` removed the limit: recorded, not judged, DONE (Y124).
+            return run_scope.measure(name, value, limit=None, unit=unit)
         if effective_limit is None:
             raise MissingLimitError(
                 f"verify({name!r}, ...) has no limit to judge against. "

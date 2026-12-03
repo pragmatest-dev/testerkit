@@ -361,6 +361,8 @@ Values show up in the parquet output for post-hoc analysis.
 
 If you genuinely want to record without judging, use `measure(name, value)` instead — it records the value with `outcome = DONE` and never raises on missing limits. The two methods divide cleanly: `verify` if a pass/fail decision belongs on the row, `measure` if not.
 
+A limit a sequence step or profile removes on purpose with `name: null` is different: a `verify` of that name is recorded, not judged, and the step ends DONE. Only a limit nobody configured raises.
+
 ## Best practices
 
 1. **Prefer `verify(name, v)`** when a part spec exists — limits, UUT pin, and `spec_ref` all flow automatically
