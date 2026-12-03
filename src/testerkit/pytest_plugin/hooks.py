@@ -78,6 +78,7 @@ from testerkit.execution.identity import (
     check_reported_part,
     connect_unit_driver,
     disconnect_unit_driver,
+    read_fixture_reported_serial,
     read_reported_identity,
     resolve_fixture_serial,
     resolve_serial,
@@ -139,7 +140,6 @@ from testerkit.models.names_and_units import (
     reset_project_root,
     set_project_root,
 )
-from testerkit.models.project import ProjectConfig
 from testerkit.models.sequence import CallStep, PromptStep, SequenceStep
 from testerkit.models.test_config import (
     MockEntry,
@@ -150,10 +150,18 @@ from testerkit.models.test_config import (
     sweep_layer_rows,
     sweep_rows,
 )
-from testerkit.prompts import NO_STAND_IN, PromptCancelledError, auto_confirm_active, record_answer
+from testerkit.prompts import (
+    NO_STAND_IN,
+    PromptCancelledError,
+    PromptUnavailableError,
+    auto_confirm_active,
+    record_answer,
+)
 from testerkit.prompts import ask as ask_prompt
 from testerkit.prompts.core import TESTERKIT_AUTO_CONFIRM, auto_confirm_mode, resolve_stand_in
 from testerkit.pytest_plugin.helpers import (
+    PROJECT_FILE_KEY,
+    PROJECT_KEY,
     STEP_INHERITED_MARKS,
     STEP_OUTER,
     STEP_PARAMS,
@@ -351,10 +359,6 @@ def _config_errors_as_usage() -> Iterator[None]:
 
 
 _PROJECT_ROOT_TOKEN = pytest.StashKey[Token[Path | None]]()
-# The project (``testerkit.yaml``) and its file as loaded at configure; phase requirements
-# read these, never the working directory the run happens to be in.
-_PROJECT_KEY = pytest.StashKey[ProjectConfig]()
-_PROJECT_FILE_KEY = pytest.StashKey[Path | None]()
 
 
 def pytest_unconfigure(config):
@@ -446,8 +450,8 @@ def pytest_configure(config):
         for root in dict.fromkeys(config_search_roots(config)):
             check_definition_ids(root)
         install_active_profile(config)
-        config.stash[_PROJECT_KEY] = load_project_defaults()
-        config.stash[_PROJECT_FILE_KEY] = project_file()
+        config.stash[PROJECT_KEY] = load_project_defaults()
+        config.stash[PROJECT_FILE_KEY] = project_file()
         _install_profile_checks(config)
 
     # Auto-register instrument role fixtures from station config
@@ -565,8 +569,8 @@ def pytest_report_header(config):
         lines.extend(
             banner_lines(
                 current_test_phase(config),
-                config.stash.get(_PROJECT_KEY, None) or load_project_defaults(),
-                config.stash.get(_PROJECT_FILE_KEY, None),
+                config.stash.get(PROJECT_KEY, None) or load_project_defaults(),
+                config.stash.get(PROJECT_FILE_KEY, None),
             )
         )
         if select_sequence(config) is None:
@@ -682,7 +686,12 @@ def pytest_sessionstart(session):
     # Open the correlation-root session here (not in the run fixture). Collect-only
     # runs produce no data, so they open no session.
     if not config.getoption("--collect-only", default=False):
-        _open_session_for_pytest(session)
+        try:
+            _open_session_for_pytest(session)
+        except BaseException:
+            # pytest never calls sessionfinish when sessionstart raises.
+            _disconnect_unit(config)
+            raise
 
 
 def _resolve_identity(config: pytest.Config) -> None:
@@ -690,26 +699,30 @@ def _resolve_identity(config: pytest.Config) -> None:
 
     Order: the unit's own driver is created and connected first (when the part names one)
     so what it reports is known before anything is asked; then ``required_inputs``, the
-    fixture serial and last the unit serial. Each value is flag, then environment, then
-    what the unit reported, then a prompt the phase's requirements call for.
+    fixture serial (read from an active fixture's driver when it reports one) and last the
+    unit serial. A reported value is used without a prompt, and one given as well must match
+    it; otherwise a flag or environment value; otherwise a prompt the phase's requirements
+    call for.
     """
     if config.getoption("--collect-only", default=False):
         return
-    project = config.stash[_PROJECT_KEY]
+    project = config.stash[PROJECT_KEY]
     phase = current_test_phase(config)
-    needed = {r.name: r for r in requirements_for(phase, project, config.stash[_PROJECT_FILE_KEY])}
+    needed = {r.name: r for r in requirements_for(phase, project, config.stash[PROJECT_FILE_KEY])}
     orchestrator = is_orchestrator_mode(config)
     try:
-        with _config_errors_as_usage():
+        with _config_errors_as_usage(), _profile_errors_as_usage():
             reported = ReportedIdentity()
             if not orchestrator:
                 reported = _connect_unit(config)
-            install_session_inputs(
-                project,
-                config,
-                phase=phase,
-                asker=lambda prompt, field: ask_uncaptured(config, prompt, field=field),
-            )
+
+            def asker(prompt, field):
+                # A site worker never asks: the orchestrator passes what it resolved.
+                if not identity_prompts_allowed(config):
+                    raise PromptUnavailableError(f"{field!r} was not passed to this process")
+                return ask_uncaptured(config, prompt, field=field)
+
+            install_session_inputs(project, config, phase=phase, asker=asker)
             _resolve_fixture_serial(config, needed.get("fixture_serial_recorded"))
             _resolve_unit_serial(
                 config, needed.get("unit_serial_recorded"), reported, orchestrator=orchestrator
@@ -766,19 +779,27 @@ def _disconnect_unit(config: pytest.Config) -> None:
 
 
 def _resolve_fixture_serial(config: pytest.Config, required: RequirementInForce | None) -> None:
-    """Ask for the fixture serial when a ``serialized: true`` fixture's phase requires it."""
+    """Decide the fixture serial of a ``serialized: true`` fixture whose phase requires it:
+    what an active fixture's own driver reports (connected here, before the fixture-serial
+    prompt), else a prompt."""
     given = config.getoption("--fixture-serial") or os.environ.get("TESTERKIT_FIXTURE_SERIAL")
     fixture = load_chosen_fixture(config)
+    serialized = bool(fixture and fixture.serialized)
 
     def prompt() -> str | None:
         if not identity_prompts_allowed(config):
             return None
         return ask_identity(config, "Fixture serial number")
 
+    reported = None
+    if fixture is not None and serialized and required is not None:
+        if not is_worker_mode():
+            reported = read_fixture_reported_serial(fixture, mocked=mocks_active(config))
     serial = resolve_fixture_serial(
         given=given,
+        reported=reported,
         required=required,
-        serialized=bool(fixture and fixture.serialized),
+        serialized=serialized,
         prompt=prompt,
     )
     if serial and serial != config.getoption("--fixture-serial"):
@@ -817,6 +838,7 @@ def _resolve_unit_serial(
                     else None
                 ),
                 flag="--uut-serials",
+                env_var=None,
             )
             serials.append(f"{site.site_index}={choice.serial}")
         if serials:
@@ -1658,14 +1680,15 @@ def pytest_sessionfinish(session, exitstatus):  # noqa: ARG001
     after which every later step re-triggers a failed materialize.
     """
     run = session.stash.get(_RUN_SCOPE_KEY, None)
-    if run is not None:
-        # Close any open class container so its StepEnded reaches the event log,
-        # then finalize the run (RunEnded) before the stores close below.
-        _close_open_class_container(run)
-        run.finalize()
-
-    # The unit's driver was connected at session start; it goes away with the session.
-    _disconnect_unit(session.config)
+    try:
+        if run is not None:
+            # Close any open class container so its StepEnded reaches the event log,
+            # then finalize the run (RunEnded) before the stores close below.
+            _close_open_class_container(run)
+            run.finalize()
+    finally:
+        # The unit's driver was connected at session start; it goes away with the session.
+        _disconnect_unit(session.config)
 
     # Close the producer session: channel store flushes first (subscribers see
     # the final frames), then SessionEnded (orchestrator-only) + store teardown.
@@ -2604,8 +2627,8 @@ def _audit_traceability(item: pytest.Item, logger_inst: Any) -> None:
     requirement = requirement_in_force(
         "measurements_linked_to_spec",
         logger_inst.test_run.test_phase or "development",
-        item.config.stash[_PROJECT_KEY],
-        item.config.stash[_PROJECT_FILE_KEY],
+        item.config.stash[PROJECT_KEY],
+        item.config.stash[PROJECT_FILE_KEY],
     )
     try:
         audit_traceability(

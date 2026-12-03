@@ -182,7 +182,7 @@ def resolve_required_inputs(
         if phase == "development":
             warnings.warn(
                 f"required input {key!r} was not given ({flag} or {env_var}); development "
-                "does not prompt, so it is recorded empty",
+                "does not prompt, so it is left out of the run",
                 ConfigWarning,
                 stacklevel=2,
             )

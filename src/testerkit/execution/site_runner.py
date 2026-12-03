@@ -28,12 +28,7 @@ from uuid import UUID, uuid4
 from testerkit.config_errors import ConfigError
 from testerkit.data.models import UUT
 from testerkit.execution._state import get_current_run_scope
-from testerkit.execution.phase_policy import (
-    active_project,
-    enforce_calibration,
-    project_file,
-    requirement_in_force,
-)
+from testerkit.execution.phase_policy import enforce_calibration, requirement_in_force
 from testerkit.execution.sites import ResolvedSite
 from testerkit.instruments.lifecycle import check_identity, disconnect
 from testerkit.instruments.loader import apply_asset_calibration
@@ -454,7 +449,28 @@ def _build_child_cmd(config) -> list[str]:
     if choice is not None and not config.getoption("--fixture"):
         filtered.append(f"--fixture={choice[0]}")
 
+    filtered.extend(_resolved_flags(config, filtered))
     return [sys.executable, "-m", "pytest"] + filtered
+
+
+def _resolved_flags(config, args: list[str]) -> list[str]:
+    """Flags for what the parent resolved by asking (a worker never asks): the fixture
+    serial, the part number and revision, and every required input. A flag already in
+    *args* is not repeated."""
+    from testerkit.execution._state import get_session_inputs
+    from testerkit.execution.profiles import required_input_key_to_cli_flag
+
+    passed = {
+        "--fixture-serial": config.getoption("--fixture-serial"),
+        "--uut-part-number": config.getoption("--uut-part-number"),
+        "--uut-revision": config.getoption("--uut-revision"),
+        **{required_input_key_to_cli_flag(k): v for k, v in get_session_inputs().items()},
+    }
+    return [
+        f"{flag}={value}"
+        for flag, value in passed.items()
+        if value and not any(arg == flag or arg.startswith(f"{flag}=") for arg in args)
+    ]
 
 
 def _extract_pytest_summary(output_lines: list[str]) -> str:
@@ -503,16 +519,24 @@ def _read_shared_record(record: InstrumentRecord, inst_cfg: Any, driver: Any) ->
     return record
 
 
-def _gate_shared_calibration(records: dict[str, InstrumentRecord], drivers: dict[str, Any]) -> None:
+def _gate_shared_calibration(
+    config, records: dict[str, InstrumentRecord], drivers: dict[str, Any]
+) -> None:
     """Before any worker starts, a phase that requires ``instruments_in_calibration`` stops
     the run when a shared (served) instrument is not in calibration. The workers judge the
-    roles they connect themselves; these they only reach through the server."""
-    run_scope = get_current_run_scope()
+    roles they connect themselves; these they only reach through the server. The phase is
+    the session's stamped phase (the orchestrator opens no run of its own) and the project
+    is the one loaded at configure."""
+    from testerkit.pytest_plugin.helpers import PROJECT_FILE_KEY, PROJECT_KEY, current_test_phase
+
+    project = config.stash.get(PROJECT_KEY, None)
+    if project is None:
+        return
     requirement = requirement_in_force(
         "instruments_in_calibration",
-        (run_scope.test_run.test_phase if run_scope else None) or "development",
-        active_project(),
-        project_file(),
+        current_test_phase(config),
+        project,
+        config.stash.get(PROJECT_FILE_KEY, None),
     )
     if requirement is None:
         return
@@ -593,9 +617,11 @@ def _run_subprocess_mode(
             except Exception as exc:
                 for cleanup_role, cleanup_driver in shared_drivers.items():
                     disconnect(cleanup_driver, cleanup_role)
+                if isinstance(exc, ConfigError):
+                    raise  # an asset or definition problem keeps its own message
                 raise RuntimeError(f"Failed to connect shared instrument {role!r}: {exc}") from exc
 
-        _gate_shared_calibration(shared_records, shared_drivers)
+        _gate_shared_calibration(session.config, shared_records, shared_drivers)
 
         if shared_drivers:
             server = InstrumentServer(

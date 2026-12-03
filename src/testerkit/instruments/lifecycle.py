@@ -51,22 +51,22 @@ _NO_IDENTITY = "identity_source: none (no serial reported or pinned)"
 def calibration_problems(record: InstrumentRecord) -> list[str]:
     """Why *record*'s instrument is not known to be in calibration (empty when it is).
 
-    A mocked role is never judged. The record is the asset's calibration, or the date the
-    instrument itself reported when there is no asset; a reported date that differs from
-    the asset's is a conflict. A role whose identity was neither reported by the
-    instrument nor pinned by ``serial_number`` cannot be tied to a calibration at all.
+    A mocked role is never judged. The record is the asset's calibration; a date the
+    instrument reports about itself never stands in for it (it only cross-checks the
+    record, and a reported date that differs from the asset's is a conflict). A role whose
+    identity was neither reported by the instrument nor pinned by ``serial_number`` cannot
+    be tied to a calibration at all.
     """
     if record.mocked:
         return []
     problems: list[str] = []
     recorded = record.calibration.due_date
     reported = record.reported_cal_due
-    due = recorded or reported
     today = datetime.now(UTC).date()
-    if due is None:
+    if recorded is None:
         problems.append(_NO_RECORD)
-    elif due < today:
-        problems.append(f"calibration past due ({due})")
+    elif recorded < today:
+        problems.append(f"calibration past due ({recorded})")
     if recorded and reported and recorded != reported:
         problems.append(f"instrument-reported date {reported} conflicts with the record {recorded}")
     if record.identity_source() == "none":
@@ -75,11 +75,11 @@ def calibration_problems(record: InstrumentRecord) -> list[str]:
 
 
 def check_calibration(role: str, record: InstrumentRecord) -> None:
-    """Warn about *record*'s calibration: a ``ConfigWarning`` for a date that is past or in
-    conflict, a plain warning when the due date is near. (A phase that requires calibration
-    stops instead; a role with no record or no identity is only an error there, since
-    warning about an absence would fire on every run of an uncalibrated bench.)"""
-    problems = [p for p in calibration_problems(record) if p not in (_NO_RECORD, _NO_IDENTITY)]
+    """Warn about *record*'s calibration: a ``ConfigWarning`` for every problem (no record,
+    no identity, past due, conflicting dates), a plain warning when the due date is near.
+    A phase that requires calibration also stops the run before step 1 (see
+    ``enforce_calibration``)."""
+    problems = calibration_problems(record)
     if problems:
         warnings.warn(f"{role}: {'; '.join(problems)}", ConfigWarning, stacklevel=3)
         return

@@ -7,6 +7,8 @@ answers. A serial is never remembered.
 
 from __future__ import annotations
 
+import os
+import subprocess
 from pathlib import Path
 from typing import Any
 
@@ -17,6 +19,7 @@ import testerkit.prompts.core as prompts_core
 from testerkit.api.dialogs import manager as dialog_manager
 from testerkit.api.dialogs.manager import DialogManager
 from testerkit.api.dialogs.models import DialogResponse, InputDialog
+from testerkit.execution._git import is_git_clean
 from testerkit.execution.profiles import resolve_required_inputs
 from testerkit.init import init_project
 from testerkit.models.local_state import RECENT_LIMIT, LocalState
@@ -94,7 +97,52 @@ class TestAsk:
         assert seen == [["L2", "L1"]]
         assert load_local_state(project).recent["lot"] == ["L3", "L2", "L1"]
 
-    @pytest.mark.parametrize("field", ["serial_number", "uut_serial", "fixture_serial"])
+    def test_a_choice_prompt_lists_recent_values_first(self, project: Path) -> None:
+        state = LocalState()
+        state.remember("part_number", "PN-3")
+        state.remember("part_number", "PN-2")
+        save_local_state(project, state)
+        offered: list[list[str]] = []
+
+        def handler(config: PromptConfig) -> str:
+            offered.append(list(config.choices or []))
+            return (config.choices or [""])[0]
+
+        set_prompt_handler(handler)
+        prompt = PromptConfig(
+            message="Part", prompt_type="choice", choices=["PN-1", "PN-2", "PN-3", "PN-4"]
+        )
+        assert ask(prompt, field="part_number") == "PN-2"
+        assert offered == [["PN-2", "PN-3", "PN-1", "PN-4"]]
+        assert load_local_state(project).recent["part_number"] == ["PN-2", "PN-3"]
+
+    def test_the_operator_always_picks_an_empty_answer_takes_no_recent(
+        self, project: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        state = LocalState()
+        state.remember("lot", "L1")
+        save_local_state(project, state)
+        monkeypatch.setattr(prompts_core.sys.stdin, "isatty", lambda: True)
+        monkeypatch.setattr("builtins.input", lambda _prompt="": "")
+        assert ask(PromptConfig(message="Lot", prompt_type="text"), field="lot") == ""
+
+    def test_a_prompt_that_is_not_shown_never_opens_the_state_file(
+        self, project: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        def spy(*_a: Any, **_k: Any) -> LocalState:
+            raise AssertionError("the state file is read only when a prompt is shown")
+
+        monkeypatch.setattr(prompts_core, "load_local_state", spy)
+        monkeypatch.setenv("TESTERKIT_AUTO_CONFIRM", "1")
+        ask(PromptConfig(message="Lot", prompt_type="text"), "L9", field="lot")  # auto-confirm
+        monkeypatch.delenv("TESTERKIT_AUTO_CONFIRM")
+        monkeypatch.setattr(prompts_core.sys.stdin, "isatty", lambda: False)
+        with pytest.raises(prompts_core.PromptUnavailableError):  # headless
+            ask(PromptConfig(message="Lot", prompt_type="text"), field="lot")
+
+    @pytest.mark.parametrize(
+        "field", ["serial_number", "uut_serial", "fixture_serial", "board_serial", "Serial_No"]
+    )
     def test_a_serial_is_never_offered_or_written(self, project: Path, field: str) -> None:
         seen: list[list[str]] = []
         _answering("SN-1", seen)
@@ -226,3 +274,41 @@ class TestInit:
     def test_the_scaffold_gitignores_the_state_folder(self, tmp_path: Path) -> None:
         init_project(tmp_path, git=False, tier="bench", name="proj")
         assert "\n.testerkit/\n" in (tmp_path / ".gitignore").read_text()
+
+
+@pytest.mark.usefixtures("stop_scratch_project_daemons")
+class TestStateFolderIgnoresItself:
+    """An existing project has no ``.testerkit/`` line in its ``.gitignore``; the state folder
+    must never be an untracked file, or every later production run is demoted."""
+
+    def test_the_folder_ignores_itself_and_the_tree_stays_clean(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # Under pre-commit GIT_DIR / GIT_INDEX_FILE point at the repo being committed.
+        for name in [k for k in os.environ if k.startswith("GIT_")]:
+            monkeypatch.delenv(name)
+        env = dict(os.environ)
+
+        def git(*args: str) -> str:
+            return subprocess.run(
+                ["git", "-c", "user.email=t@t", "-c", "user.name=t", *args],
+                cwd=tmp_path,
+                env=env,
+                check=True,
+                capture_output=True,
+                text=True,
+            ).stdout
+
+        git("init", "-q")
+        (tmp_path / "testerkit.yaml").write_text("name: demo\n")
+        git("add", ".")
+        git("commit", "-qm", "project")
+        assert is_git_clean(tmp_path)
+
+        state = LocalState()
+        state.remember("lot", "L1")
+        save_local_state(tmp_path, state)
+
+        assert (tmp_path / ".testerkit" / ".gitignore").read_text() == "*\n"
+        assert git("status", "--porcelain") == ""
+        assert is_git_clean(tmp_path)

@@ -17,8 +17,11 @@ from pydantic import BaseModel
 
 from testerkit.config_errors import ConfigError
 from testerkit.execution.phase_policy import RequirementInForce
+from testerkit.instruments.lifecycle import check_identity, disconnect, load_and_connect
 from testerkit.instruments.mocks import Mock
+from testerkit.models.instrument import InstrumentInfo, InstrumentRecord
 from testerkit.models.part import PartDefinition
+from testerkit.models.test_config import FixtureDefinition
 from testerkit.parts.loader import load_part_driver
 
 # The serial ``--uut-serial`` defaults to; it never counts as a recorded serial.
@@ -57,7 +60,11 @@ def connect_unit_driver(
     driver = driver_class(uut_resource_name) if uut_resource_name else driver_class()
     connect = getattr(driver, "connect", None)
     if callable(connect):
-        connect()
+        try:
+            connect()
+        except BaseException:
+            disconnect_unit_driver(driver)  # the constructor may already hold the resource
+            raise
     return driver
 
 
@@ -129,7 +136,7 @@ def resolve_serial(
     required: RequirementInForce | None,
     prompt: Callable[[], str | None],
     flag: str = "--uut-serial",
-    env_var: str = "TESTERKIT_UUT_SERIAL",
+    env_var: str | None = "TESTERKIT_UUT_SERIAL",
 ) -> SerialChoice:
     """Decide the unit serial: reported, else given, else prompted when the phase requires it.
 
@@ -155,21 +162,69 @@ def resolve_serial(
         raise ConfigError(
             field="serial_number",
             problem=f"no unit serial was supplied, and {required.describe()} needs one",
-            fix=f"pass {flag} <serial> or set {env_var}, or take unit_serial_recorded out of "
-            "the phase's `require:` list in testerkit.yaml",
+            fix=f"pass {flag} <serial>{f' or set {env_var}' if env_var else ''}, or take "
+            "unit_serial_recorded out of the phase's `require:` list in testerkit.yaml",
         )
     return SerialChoice(serial=answered, source="entered")
+
+
+def read_fixture_reported_serial(fixture: FixtureDefinition, *, mocked: bool) -> str | None:
+    """Connect an active fixture's own driver, read the serial it reports, disconnect.
+
+    ``None`` when the fixture has no driver, the instruments are mocked (a mock reports
+    nothing) or the driver reports no serial. The run's instrument pool connects the driver
+    again for the run itself.
+
+    Raises:
+        ConfigError: The driver could not connect.
+    """
+    if mocked or not fixture.driver:
+        return None
+    role = fixture.id
+    record = InstrumentRecord(
+        role=role,
+        instrument_id=role,
+        driver=fixture.driver,
+        resource_name=fixture.resource_name or "",
+        protocol="visa",
+        mocked=False,
+    )
+    try:
+        driver = load_and_connect(record)
+    except Exception as exc:
+        raise ConfigError(
+            field="driver",
+            problem=f"the fixture's driver {fixture.driver!r} could not connect: {exc}",
+            fix="check the fixture's resource_name and the cabling, or run with --mock-instruments",
+        ) from exc
+    try:
+        check_identity(driver, role, record, InstrumentInfo())
+        return record.info.serial
+    finally:
+        disconnect(driver, role)
 
 
 def resolve_fixture_serial(
     *,
     given: str | None,
+    reported: str | None = None,
     required: RequirementInForce | None,
     serialized: bool,
     prompt: Callable[[], str | None],
 ) -> str | None:
-    """Decide the fixture serial: prompted only for a ``serialized: true`` fixture in a phase
-    that requires ``fixture_serial_recorded``; otherwise what was given (or nothing)."""
+    """Decide the fixture serial: the one its own driver reported (no prompt; one given as
+    well must match), else prompted for a ``serialized: true`` fixture in a phase that
+    requires ``fixture_serial_recorded``; otherwise what was given (or nothing)."""
+    if reported:
+        if given and given != reported:
+            raise ConfigError(
+                field="fixture_serial",
+                problem=f"the fixture reports serial {reported!r}, but --fixture-serial "
+                f"gave {given!r}",
+                fix="use the right fixture, or drop --fixture-serial (the fixture's own "
+                "serial is used)",
+            )
+        return reported
     if given or required is None or not serialized:
         return given
     answered = (prompt() or "").strip()

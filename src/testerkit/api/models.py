@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class LaunchRequest(BaseModel):
@@ -60,7 +60,7 @@ class DialogCreate(BaseModel):
     # For input dialogs
     placeholder: str = ""
     default_value: str = ""
-    suggestions: list[str] = []
+    suggestions: list[str] = Field(default_factory=list)
     # For confirm dialogs
     confirm_label: str = "Confirm"
     cancel_label: str = "Cancel"

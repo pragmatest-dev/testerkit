@@ -615,9 +615,21 @@ def load_local_state(project_root: Path) -> LocalState:
 
 
 def save_local_state(project_root: Path, state: LocalState) -> Path:
-    """Write ``.testerkit/local.yaml``, creating the folder."""
+    """Write ``.testerkit/local.yaml``, creating the folder.
+
+    ``.testerkit/`` is TesterKit's own state folder: it gets a ``.gitignore`` of ``*`` (as
+    ``.venv`` and ``.pytest_cache`` do), so a project never sees an untracked file from it
+    and a production run is never demoted for a dirty working tree. The file is replaced
+    atomically; of two sessions writing at once the last one wins.
+    """
     path = project_root / LOCAL_STATE_FILE
-    _write_model(path, state.model_dump(exclude_defaults=True))
+    path.parent.mkdir(parents=True, exist_ok=True)
+    ignore = path.parent / ".gitignore"
+    if not ignore.exists():
+        ignore.write_text("*\n")
+    temp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
+    temp.write_text(dump_yaml(state.model_dump(exclude_defaults=True)))
+    os.replace(temp, path)
     return path
 
 
@@ -2641,9 +2653,30 @@ def remove_project_key(path: Path, key: str) -> bool:
     return True
 
 
-def dump_yaml(data: dict[str, Any]) -> str:
-    """Dump a dict to a YAML string with TesterKit conventions."""
+_NOTE_COLUMN = 40
+
+
+def dump_yaml(
+    data: dict[str, Any], *, notes: Mapping[tuple[str | int, ...], str] | None = None
+) -> str:
+    """Dump a dict to a YAML string with TesterKit conventions.
+
+    *notes* adds comments: a path (keys and list indexes) to a mapping key puts the text on
+    the line above that key; a path to a list item puts it at the end of the item's line
+    (and writes that list in block style so each item has a line).
+    """
     styled = _fmt_apply_style(data)
+    for path, text in (notes or {}).items():
+        node = styled
+        for step in path[:-1]:
+            node = node[step]
+        if isinstance(node, CommentedSeq):
+            node.fa.set_block_style()
+            node.yaml_add_eol_comment(text, path[-1], column=_NOTE_COLUMN)
+        else:
+            node.yaml_set_comment_before_after_key(
+                path[-1], before=text, indent=2 * (len(path) - 1)
+            )
     ry = YAML()
     ry.default_flow_style = False
     ry.width = 120

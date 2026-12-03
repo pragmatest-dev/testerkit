@@ -90,10 +90,11 @@ def build_run_metadata(
     elif uut_part_number is not None:
         uut_identity_source = "entered"
     # An entered serial counts as entered even when the part number was copied from the part
-    # file; anything the unit's own driver reported makes the whole identity ``reported``.
+    # file; anything the unit's own driver reported makes the identity ``reported`` unless the
+    # serial (the traceability key) was typed: then it is ``entered``.
     if uut_serial_entered:
         uut_identity_source = "entered"
-    if uut_reported:
+    elif uut_reported:
         uut_identity_source = "reported"
 
     return {

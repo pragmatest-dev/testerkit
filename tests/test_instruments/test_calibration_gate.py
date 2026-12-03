@@ -12,13 +12,19 @@ from datetime import UTC, date, datetime, timedelta
 import pytest
 
 from testerkit.config_errors import ConfigError, ConfigWarning
-from testerkit.execution.phase_policy import RequirementInForce, enforce_calibration
+from testerkit.execution.phase_policy import (
+    RequirementInForce,
+    enforce_calibration,
+    project_file,
+)
+from testerkit.execution.profiles import load_project_defaults
 from testerkit.execution.site_runner import _gate_shared_calibration, _read_shared_record
 from testerkit.instruments.lifecycle import calibration_problems, check_calibration
 from testerkit.models.instrument import CalibrationInfo, InstrumentRecord
 from testerkit.models.names_and_units import reset_project_root, set_project_root
 from testerkit.models.project import ProfileConfig
 from testerkit.models.station import StationInstrumentConfig
+from testerkit.pytest_plugin.helpers import PROJECT_FILE_KEY, PROJECT_KEY
 
 pytest_plugins = ["pytester"]
 
@@ -59,9 +65,9 @@ class TestProblems:
     def test_past_due(self) -> None:
         assert calibration_problems(_record(due=_PAST)) == [f"calibration past due ({_PAST})"]
 
-    def test_a_reported_date_alone_counts_as_the_record(self) -> None:
-        assert calibration_problems(_record(reported=_FUTURE)) == []
-        assert calibration_problems(_record(reported=_PAST)) == [f"calibration past due ({_PAST})"]
+    def test_a_reported_date_alone_is_not_a_record(self) -> None:
+        assert calibration_problems(_record(reported=_FUTURE)) == ["no calibration record"]
+        assert calibration_problems(_record(reported=_PAST)) == ["no calibration record"]
 
     def test_a_reported_date_that_disagrees_with_the_record(self) -> None:
         other = _FUTURE + timedelta(days=1)
@@ -116,10 +122,13 @@ class TestCheckCalibration:
         with pytest.warns(ConfigWarning, match="conflicts with the record"):
             check_calibration("dmm", _record(due=_FUTURE, reported=other))
 
-    def test_an_absence_is_only_an_error_when_required(self) -> None:
-        with warnings.catch_warnings():
-            warnings.simplefilter("error")
-            check_calibration("dmm", _record(identity=False))
+    def test_no_record_warns(self) -> None:
+        with pytest.warns(ConfigWarning, match="dmm: no calibration record"):
+            check_calibration("dmm", _record())
+
+    def test_no_identity_warns(self) -> None:
+        with pytest.warns(ConfigWarning, match="identity_source: none"):
+            check_calibration("dmm", _record(due=_FUTURE, identity=False))
 
     def test_due_soon_stays_a_plain_warning(self) -> None:
         soon = _TODAY + timedelta(days=5)
@@ -183,7 +192,11 @@ def _project(
             f"instrument: acme_m1\nserial_number: SN-1\ncal_due: {asset_due}\n"
         )
     # A test that never asks for an instrument: the gate still connects them all first.
-    (pytester.path / "test_x.py").write_text("def test_x():\n    assert True\n")
+    (pytester.path / "test_x.py").write_text(
+        "from pathlib import Path\n\n"
+        "def test_x():\n    Path('ran.txt').write_text('x')\n\n"
+        "def test_y():\n    assert True\n"
+    )
 
 
 def test_a_required_run_stops_before_step_one_when_a_role_has_no_record(
@@ -196,6 +209,20 @@ def test_a_required_run_stops_before_step_one_when_a_role_has_no_record(
     assert "dmm: no calibration record" in text
     assert "requirement 'instruments_in_calibration' (testerkit.yaml:4)" in text
     assert (pytester.path / "connected.txt").exists()  # it was connected to find out
+    assert not (pytester.path / "ran.txt").exists()  # no step ran
+    assert "passed" not in result.outlines[-1] and "error" not in result.outlines[-1]
+
+
+def test_a_reported_date_alone_does_not_satisfy_a_required_run(
+    pytester: pytest.Pytester,
+) -> None:
+    _project(pytester, require=True)
+    (pytester.path / "drivers.py").write_text(
+        _DRIVERS.replace('serial = "SN-1"', f'serial = "SN-1"\n    cal_due = "{_FUTURE}"')
+    )
+    result = pytester.runpytest_subprocess("--station=bench")
+    assert result.ret != 0
+    assert "dmm: no calibration record" in "\n".join(result.outlines + result.errlines)
 
 
 def test_a_past_due_asset_stops_the_run(pytester: pytest.Pytester) -> None:
@@ -208,27 +235,35 @@ def test_a_past_due_asset_stops_the_run(pytester: pytest.Pytester) -> None:
 def test_an_asset_in_calibration_lets_the_run_through(pytester: pytest.Pytester) -> None:
     _project(pytester, require=True, asset_due=str(_FUTURE))
     result = pytester.runpytest_subprocess("--station=bench")
-    result.assert_outcomes(passed=1)
+    result.assert_outcomes(passed=2)
 
 
 def test_not_required_it_is_a_warning_and_the_run_goes_on(pytester: pytest.Pytester) -> None:
     _project(pytester, require=False, asset_due=str(_PAST))
     result = pytester.runpytest_subprocess("--station=bench")
-    result.assert_outcomes(passed=1, warnings=1)
+    result.assert_outcomes(passed=2, warnings=1)
     assert f"dmm: calibration past due ({_PAST})" in result.stdout.str()
+
+
+def test_not_required_a_missing_record_is_a_warning_too(pytester: pytest.Pytester) -> None:
+    _project(pytester, require=False)
+    (pytester.path / "test_x.py").write_text("def test_x(dmm):\n    assert dmm is not None\n")
+    result = pytester.runpytest_subprocess("--station=bench")
+    result.assert_outcomes(passed=1, warnings=1)
+    assert "dmm: no calibration record" in result.stdout.str()
 
 
 def test_a_mocked_role_is_never_judged(pytester: pytest.Pytester) -> None:
     _project(pytester, require=True, mock=True)
     result = pytester.runpytest_subprocess("--station=bench")
-    result.assert_outcomes(passed=1)
+    result.assert_outcomes(passed=2)
     assert not (pytester.path / "connected.txt").exists()
 
 
 def test_mock_instruments_skips_the_gate(pytester: pytest.Pytester) -> None:
     _project(pytester, require=True)
     result = pytester.runpytest_subprocess("--station=bench", "--mock-instruments")
-    result.assert_outcomes(passed=1)
+    result.assert_outcomes(passed=2)
 
 
 def test_a_profile_cannot_carry_the_requirement() -> None:
@@ -250,43 +285,79 @@ class _Shared:
         self.closed = True
 
 
-class TestSharedRoles:
-    """Shared roles reach the workers through the orchestrator's server, so it judges them."""
+class _Config:
+    """The slice of a pytest config the gate reads: the project stash and ``--test-phase``."""
 
-    @pytest.fixture
-    def project(self, tmp_path, monkeypatch: pytest.MonkeyPatch):
-        monkeypatch.chdir(tmp_path)
-        (tmp_path / "testerkit.yaml").write_text(
-            "name: demo\nphases:\n  development:\n    require: [instruments_in_calibration]\n"
+    def __init__(self, phase: str) -> None:
+        self.stash = pytest.Stash()
+        self._phase = phase
+
+    def getoption(self, name: str, default=None):
+        return self._phase if name == "--test-phase" else default
+
+
+class TestSharedRoles:
+    """Shared roles reach the workers through the orchestrator's server, so it judges them,
+    by the session's stamped phase (the orchestrator opens no run of its own)."""
+
+    def _config(self, root, phase: str, require: str, monkeypatch: pytest.MonkeyPatch):
+        monkeypatch.chdir(root)
+        (root / "testerkit.yaml").write_text(
+            f"name: demo\nphases:\n  {phase}:\n    require: [{require}]\n"
         )
-        token = set_project_root(tmp_path)
-        yield tmp_path
-        reset_project_root(token)
+        monkeypatch.setenv("TESTERKIT_MOCK_INSTRUMENTS", "0")
+        monkeypatch.delenv("TESTERKIT_AUTO_CONFIRM", raising=False)
+        monkeypatch.setattr("testerkit.execution._git.is_git_clean", lambda: True)
+        token = set_project_root(root)
+        config = _Config(phase)
+        config.stash[PROJECT_KEY] = load_project_defaults()
+        config.stash[PROJECT_FILE_KEY] = project_file()
+        return config, token
 
     def _record(self, driver: _Shared) -> InstrumentRecord:
         inst_cfg = StationInstrumentConfig(type="dmm", driver="x.Y", resource_name="R")
         record = InstrumentRecord(role="dmm", instrument_id="dmm", resource_name="R")
         return _read_shared_record(record, inst_cfg, driver)
 
-    def test_the_orchestrator_reads_what_the_driver_reports(self, project) -> None:
+    def test_the_orchestrator_reads_what_the_driver_reports(self, tmp_path) -> None:
         record = self._record(_Shared())
         assert record.identity_reported and record.info.serial == "SN-9"
 
-    def test_a_shared_role_without_a_record_stops_the_run_and_closes_it(self, project) -> None:
-        driver = _Shared()
-        with pytest.raises(ConfigError, match="dmm: no calibration record"):
-            _gate_shared_calibration({"dmm": self._record(driver)}, {"dmm": driver})
-        assert driver.closed
+    def test_a_production_requirement_stops_a_production_run_and_closes_the_role(
+        self, tmp_path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        config, token = self._config(
+            tmp_path, "production", "instruments_in_calibration", monkeypatch
+        )
+        try:
+            driver = _Shared()
+            with pytest.raises(ConfigError, match="dmm: no calibration record"):
+                _gate_shared_calibration(config, {"dmm": self._record(driver)}, {"dmm": driver})
+            assert driver.closed
+        finally:
+            reset_project_root(token)
+
+    def test_a_production_requirement_does_not_bind_a_development_run(
+        self, tmp_path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        config, token = self._config(
+            tmp_path, "production", "instruments_in_calibration", monkeypatch
+        )
+        try:
+            config._phase = "development"
+            driver = _Shared()
+            _gate_shared_calibration(config, {"dmm": self._record(driver)}, {"dmm": driver})
+            assert not driver.closed
+        finally:
+            reset_project_root(token)
 
     def test_nothing_is_judged_when_the_phase_does_not_require_it(
         self, tmp_path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        monkeypatch.chdir(tmp_path)
-        (tmp_path / "testerkit.yaml").write_text("name: demo\n")
-        token = set_project_root(tmp_path)
+        config, token = self._config(tmp_path, "production", "unit_serial_recorded", monkeypatch)
         try:
             driver = _Shared()
-            _gate_shared_calibration({"dmm": self._record(driver)}, {"dmm": driver})
+            _gate_shared_calibration(config, {"dmm": self._record(driver)}, {"dmm": driver})
             assert not driver.closed
         finally:
             reset_project_root(token)

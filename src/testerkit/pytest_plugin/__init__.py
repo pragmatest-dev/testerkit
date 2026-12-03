@@ -74,6 +74,8 @@ from testerkit.pytest_plugin.autouse import (
     _testerkit_resolve_connections,  # noqa: F401
 )
 from testerkit.pytest_plugin.helpers import (
+    PROJECT_FILE_KEY,
+    PROJECT_KEY,
     STEP_PARAMS,
     UNIT_DRIVER_KEY,
     UNIT_IDENTITY_KEY,
@@ -617,31 +619,34 @@ def instruments(
 @pytest.fixture(scope="session", autouse=True)
 def _calibration_gate(request, _run_scope) -> None:
     """Before step 1, a phase that requires ``instruments_in_calibration`` connects every
-    real instrument of the station and stops when one is not in calibration.
+    real instrument of the station and stops the session when one is not in calibration,
+    printing each failing role (no step runs).
 
     Otherwise nothing happens here: instruments connect when a test first asks for one, and
     a problem is a warning. Roles served by the multi-site orchestrator's instrument server
     are judged there, not in each site's worker.
     """
-    from testerkit.pytest_plugin.hooks import _PROJECT_FILE_KEY, _PROJECT_KEY
-
-    project = request.config.stash.get(_PROJECT_KEY, None)
+    project = request.config.stash.get(PROJECT_KEY, None)
     if project is None:
         return
     requirement = requirement_in_force(
         "instruments_in_calibration",
-        (_run_scope.test_run.test_phase if _run_scope else None) or "development",
+        current_test_phase(request.config),
         project,
-        request.config.stash.get(_PROJECT_FILE_KEY, None),
+        request.config.stash.get(PROJECT_FILE_KEY, None),
     )
     if requirement is None:
         return
     request.getfixturevalue("instruments")
     records = request.getfixturevalue("instrument_records")
     served_remotely = set(os.environ.get("_TESTERKIT_SHARED_ROLES", "").split(","))
-    enforce_calibration(
-        {role: rec for role, rec in records.items() if role not in served_remotely}, requirement
-    )
+    try:
+        enforce_calibration(
+            {role: rec for role, rec in records.items() if role not in served_remotely},
+            requirement,
+        )
+    except ConfigError as exc:
+        pytest.exit(str(exc), returncode=pytest.ExitCode.USAGE_ERROR)
 
 
 @pytest.fixture

@@ -117,8 +117,8 @@ def enforce_calibration(
         line=requirement.line,
         field=requirement.describe(),
         problem="instruments are not in calibration:\n" + "\n".join(lines),
-        fix="record a calibration due date for each (an asset file or a driver `cal_due`), pin "
-        "or report its serial, or remove the requirement from testerkit.yaml",
+        fix="record a calibration due date for each (an asset file; a date the driver reports "
+        "is not a record), pin or report its serial, or remove the requirement from testerkit.yaml",
     )
 
 

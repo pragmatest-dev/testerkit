@@ -14,6 +14,11 @@ from testerkit.data.events import InstrumentConnected
 from testerkit.instruments.pool import InstrumentPool
 from testerkit.models.instrument import CalibrationInfo, InstrumentRecord
 
+# A reported date alone is not a record, so these roles also warn about the missing record.
+pytestmark = pytest.mark.filterwarnings(
+    "ignore:.*(no calibration record|identity_source. none):testerkit.config_errors.ConfigWarning"
+)
+
 
 class _Log:
     def __init__(self) -> None:

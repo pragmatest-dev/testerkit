@@ -12,6 +12,11 @@ from testerkit.instruments.discovery import FixtureDiscovery, InstrumentDiscover
 from testerkit.models.instrument import InstrumentInfo
 from testerkit.store import get_fixture
 
+# These tests are not about calibration: a role with no record warns, which is not the point.
+pytestmark = pytest.mark.filterwarnings(
+    "ignore:.*(no calibration record|identity_source. none):testerkit.config_errors.ConfigWarning"
+)
+
 
 class _Controller(FixtureDiscovery):
     name = "fixctl"

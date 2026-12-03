@@ -118,13 +118,13 @@ applies (the stamped phase is in the HTML and JSON reports, `testerkit show
 
 | Requirement named | What happened | Fix |
 |---|---|---|
-| `unit_serial_recorded` / `fixture_serial_recorded` | run stopped before step 1: no serial from the unit's driver, `--uut-serial` / `--fixture-serial`, their `TESTERKIT_*` variables, or a prompt (`development` never prompts; `UUT001` is not a serial) | give the serial; a serial the unit reports must match one given |
-| `instruments_in_calibration` | run stopped before step 1, listing each real instrument with its reason: no calibration record, past due, reported date differs from the record, or no identity | `testerkit asset cal <asset> --due YYYY-MM-DD`, pin `serial_number` on the role, or take the requirement out of the phase |
+| `unit_serial_recorded` / `fixture_serial_recorded` | run stopped before step 1: no serial from the unit's driver (or, for a `serialized: true` fixture, the fixture's own driver), `--uut-serial` / `--fixture-serial`, their `TESTERKIT_*` variables, or a prompt (`development` never prompts; `UUT001` is not a serial) | give the serial; a serial the unit reports must match one given |
+| `instruments_in_calibration` | session stopped before the first step, listing each real instrument with its reason: no calibration record (a date the instrument reports itself is not one), past due, reported date differs from the record, or no identity | `testerkit asset cal <asset> --due YYYY-MM-DD`, pin `serial_number` on the role, or take the requirement out of the phase |
 | `measurements_linked_to_spec` | a test failed at its end: a measurement names neither a `characteristic` nor a `uut_pin` (only with a part in use) | give it a limit with `characteristic:` or measure on a fixture connection's pin |
-| `verify_limit_configured` | a step is `ERRORED` (a configuration mistake, not a failed unit; yield views currently count it with failures): `verify('<name>', ...)` found no limit | give it a limit, or `<name>: null` under `limits:` to record it unjudged, or use `measure` |
+| `verify_limit_configured` | a step is `ERRORED` (a configuration mistake, not a failed unit; yield views count it with failures today, and yield definitions belong to the planned metrics redesign): `verify('<name>', ...)` found no limit | give it a limit, or `<name>: null` under `limits:` to record it unjudged, or use `measure` |
 
-Without the requirement, a past or conflicting calibration date and a `verify`
-with no limit are warnings (the value is recorded `DONE`). The policy is
+Without the requirement, every calibration finding (no record, no identity, past
+due, conflicting date) and a `verify` with no limit are warnings (the value is recorded `DONE`). The policy is
 `phases:` in `testerkit.yaml`; a written list replaces the phase's built-in
 one. See `testerkit docs show reference/configuration`.
 

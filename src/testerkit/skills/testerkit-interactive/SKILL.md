@@ -71,8 +71,9 @@ Resolution order per key: CLI flag (`--serial-number`) → env var
 fails the session before any test collects, except in `development`, which
 never prompts: a missing input is a warning and is left out of the run. A text
 or number prompt offers the last three values answered for its key as an
-editable dropdown (a hint at the terminal), kept in `.testerkit/local.yaml`
-(never for a key named `serial_number`, `uut_serial` or `fixture_serial`).
+editable dropdown (a hint at the terminal), and a choice prompt lists them first;
+an empty answer takes none. They are kept in `.testerkit/local.yaml` (with its own
+`.gitignore`), never for a key whose name contains `serial`.
 Don't reach for this to gate a single test — that's `testerkit_prompts`.
 
 The unit serial is asked for separately, at session start, when the stamped phase

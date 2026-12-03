@@ -13,14 +13,18 @@ import uuid
 import pytest
 
 from testerkit.config_errors import ConfigError
+from testerkit.execution._state import set_session_inputs
 from testerkit.execution.identity import (
     ReportedIdentity,
     check_reported_part,
+    read_fixture_reported_serial,
     read_reported_identity,
     resolve_fixture_serial,
     resolve_serial,
 )
 from testerkit.execution.phase_policy import RequirementInForce
+from testerkit.execution.site_runner import _resolved_flags
+from testerkit.models.test_config import FixtureDefinition
 from tests.test_execution.test_sequence_run import INI, read_back
 
 pytest_plugins = ["pytester"]
@@ -33,6 +37,14 @@ def _operator_present(monkeypatch: pytest.MonkeyPatch) -> None:
     """The suite runs with auto-confirm on; these runs have an operator (it would demote
     every run to ``development``, which never prompts)."""
     monkeypatch.delenv("TESTERKIT_AUTO_CONFIRM", raising=False)
+
+
+@pytest.fixture
+def serial(monkeypatch: pytest.MonkeyPatch) -> str:
+    """A serial no earlier run recorded: the unit reports it, or the operator types it."""
+    value = f"SN-{uuid.uuid4().hex[:12]}"
+    monkeypatch.setenv("UNIT_SN", value)
+    return value
 
 
 def _no_prompt() -> str | None:
@@ -143,10 +155,11 @@ class TestReportedIdentity:
 
 _DRIVER = textwrap.dedent(
     """
+    import os
     import pathlib
 
     class Unit:
-        serial_number = "SN-REPORTED"
+        serial_number = os.environ.get("UNIT_SN")
         part_number = "WIDGET-1"
         revision = "A"
 
@@ -170,6 +183,7 @@ _DRIVER = textwrap.dedent(
 
 _PROMPT_CONFTEST = textwrap.dedent(
     """
+    import os
     import testerkit.execution._git as git
     from testerkit.prompts import set_prompt_handler
 
@@ -177,7 +191,7 @@ _PROMPT_CONFTEST = textwrap.dedent(
 
     def _answer(config):
         if "Serial number" in config.message:
-            return "SN-PROMPTED"
+            return os.environ["UNIT_SN"]
         raise AssertionError(f"unexpected prompt {config.message!r}")
 
     set_prompt_handler(_answer)
@@ -252,13 +266,13 @@ def test_environment_serial_satisfies_the_requirement(
 
 
 def test_a_missing_serial_is_asked_through_the_prompt_in_a_non_development_phase(
-    pytester: pytest.Pytester,
+    pytester: pytest.Pytester, serial: str
 ) -> None:
     _project(pytester, conftest=_PROMPT_CONFTEST)
-    result, back = _run(pytester, "--test-phase=production", serial="SN-PROMPTED")
+    result, back = _run(pytester, "--test-phase=production", serial=serial)
     result.assert_outcomes(passed=1)
     assert back is not None
-    assert back[0].uut_serial_number == "SN-PROMPTED"
+    assert back[0].uut_serial_number == serial
     assert back[0].uut_identity_source == "entered"
 
 
@@ -269,36 +283,38 @@ def test_development_never_prompts_for_a_serial(pytester: pytest.Pytester) -> No
 
 
 def test_a_reported_serial_needs_no_prompt_and_is_recorded_reported(
-    pytester: pytest.Pytester,
+    pytester: pytest.Pytester, serial: str
 ) -> None:
     _project(pytester, driver="unit_driver.Unit", conftest=_NO_PROMPT_CONFTEST)
-    result, back = _run(pytester, "--test-phase=production", serial="SN-REPORTED")
+    result, back = _run(pytester, "--test-phase=production", serial=serial)
     result.assert_outcomes(passed=1)
     assert back is not None and back[0].uut_identity_source == "reported"
 
 
 def test_a_given_serial_that_differs_from_the_reported_one_stops_the_run(
-    pytester: pytest.Pytester,
+    pytester: pytest.Pytester, serial: str
 ) -> None:
     _project(pytester, driver="unit_driver.Unit", conftest=_NO_PROMPT_CONFTEST)
     result = pytester.runpytest_subprocess("--test-phase=production", "--uut-serial=OTHER")
     assert result.ret != 0
     text = "\n".join(result.outlines + result.errlines)
-    assert "reports serial 'SN-REPORTED'" in text and "'OTHER'" in text
+    assert f"reports serial '{serial}'" in text and "'OTHER'" in text
 
 
-def test_a_given_serial_that_matches_the_reported_one_runs(pytester: pytest.Pytester) -> None:
+def test_a_given_serial_that_matches_the_reported_one_runs(
+    pytester: pytest.Pytester, serial: str
+) -> None:
     _project(pytester, driver="unit_driver.Unit", conftest=_NO_PROMPT_CONFTEST)
     result, back = _run(
-        pytester, "--test-phase=production", "--uut-serial=SN-REPORTED", serial="SN-REPORTED"
+        pytester, "--test-phase=production", f"--uut-serial={serial}", serial=serial
     )
     result.assert_outcomes(passed=1)
     assert back is not None and back[0].uut_identity_source == "reported"
 
 
-def test_a_unit_that_reports_nothing_is_asked(pytester: pytest.Pytester) -> None:
+def test_a_unit_that_reports_nothing_is_asked(pytester: pytest.Pytester, serial: str) -> None:
     _project(pytester, driver="unit_driver.Silent", conftest=_PROMPT_CONFTEST)
-    result, back = _run(pytester, "--test-phase=production", serial="SN-PROMPTED")
+    result, back = _run(pytester, "--test-phase=production", serial=serial)
     result.assert_outcomes(passed=1)
     assert back is not None and back[0].uut_identity_source == "entered"
 
@@ -326,13 +342,13 @@ def test_a_reported_part_number_that_contradicts_the_part_file_stops_the_run(
 
 
 def test_the_uut_fixture_yields_the_session_instance_without_a_second_connect(
-    pytester: pytest.Pytester,
+    pytester: pytest.Pytester, serial: str
 ) -> None:
     _project(
         pytester,
         driver="unit_driver.Unit",
         test_src=(
-            "def test_a(uut):\n    assert uut.serial_number == 'SN-REPORTED'\n"
+            f"def test_a(uut):\n    assert uut.serial_number == '{serial}'\n"
             "def test_b(uut):\n    assert uut is not None\n"
         ),
     )
@@ -355,3 +371,119 @@ def test_development_warns_about_a_missing_required_input_and_records_it_empty(
     result = pytester.runpytest_subprocess("-W", "default")
     result.assert_outcomes(passed=1)
     assert "required input 'wafer_id' was not given" in "\n".join(result.errlines)
+
+
+_GIT_CLEAN_CONFTEST = "import testerkit.execution._git as git\n\ngit.is_git_clean = lambda: True\n"
+
+
+def test_a_missing_required_input_is_a_usage_error_not_a_traceback(
+    pytester: pytest.Pytester,
+) -> None:
+    _project(
+        pytester,
+        conftest=_GIT_CLEAN_CONFTEST,
+        yaml="name: demo\nrequired_inputs:\n  lot:\n    message: Lot?\n    prompt_type: text\n",
+    )
+    result = pytester.runpytest_subprocess("--test-phase=production")
+    text = "\n".join(result.outlines + result.errlines)
+    assert result.ret == pytest.ExitCode.USAGE_ERROR
+    assert "INTERNALERROR" not in text
+    assert "Required input 'lot' not supplied" in text and "--lot" in text
+
+
+def test_a_typed_serial_beats_a_reported_part_number_as_the_identity_source(
+    pytester: pytest.Pytester,
+) -> None:
+    _project(pytester, driver="unit_driver.Unit")  # reports a part number, no serial (no UNIT_SN)
+    typed = f"TYPED-{uuid.uuid4().hex[:10]}"
+    result, back = _run(pytester, f"--uut-serial={typed}", serial=typed)
+    result.assert_outcomes(passed=1)
+    assert back is not None and back[0].uut_identity_source == "entered"
+
+
+class FixtureDriver:
+    """A fixture's own driver, as the fixture-serial read sees it."""
+
+    def __init__(self, resource_name: str = "") -> None:
+        self.manufacturer = "Acme"
+        self.model = "F1"
+        self.serial = "FX-7"
+
+    def disconnect(self) -> None:
+        FixtureDriver.last_disconnected = True
+
+
+class TestFixtureReportedSerial:
+    _FIXTURE = FixtureDefinition(
+        id="jig", driver=f"{__name__}.FixtureDriver", resource_name="R", serialized=True
+    )
+    _REQUIRED = RequirementInForce(name="fixture_serial_recorded")
+
+    def test_the_driver_is_connected_read_and_disconnected(self) -> None:
+        FixtureDriver.last_disconnected = False
+        assert read_fixture_reported_serial(self._FIXTURE, mocked=False) == "FX-7"
+        assert FixtureDriver.last_disconnected
+
+    def test_a_mock_reports_nothing(self) -> None:
+        assert read_fixture_reported_serial(self._FIXTURE, mocked=True) is None
+
+    def test_a_fixture_without_a_driver_reports_nothing(self) -> None:
+        assert read_fixture_reported_serial(FixtureDefinition(id="plain"), mocked=False) is None
+
+    def test_a_reported_serial_needs_no_prompt(self) -> None:
+        serial = resolve_fixture_serial(
+            given=None,
+            reported="FX-7",
+            required=self._REQUIRED,
+            serialized=True,
+            prompt=_no_prompt,
+        )
+        assert serial == "FX-7"
+
+    def test_a_given_serial_must_match_the_reported_one(self) -> None:
+        with pytest.raises(ConfigError, match="reports serial 'FX-7'.*gave 'FX-8'"):
+            resolve_fixture_serial(
+                given="FX-8",
+                reported="FX-7",
+                required=self._REQUIRED,
+                serialized=True,
+                prompt=_no_prompt,
+            )
+
+    def test_nothing_reported_asks_per_the_phase_policy(self) -> None:
+        serial = resolve_fixture_serial(
+            given=None,
+            reported=None,
+            required=self._REQUIRED,
+            serialized=True,
+            prompt=lambda: "FX-9",
+        )
+        assert serial == "FX-9"
+
+
+class TestFlagsPassedToWorkers:
+    """A worker cannot prompt, so the orchestrator hands over what it resolved by asking."""
+
+    class _Config:
+        def __init__(self, **options: str | None) -> None:
+            self._options = options
+
+        def getoption(self, name: str, default=None):
+            return self._options.get(name.lstrip("-").replace("-", "_"), default)
+
+    def test_prompted_fixture_serial_part_revision_and_inputs_travel_as_flags(self) -> None:
+        set_session_inputs({"lot_number": "L7"})
+        try:
+            config = self._Config(fixture_serial="F1", uut_part_number="PN-1", uut_revision="B")
+            assert _resolved_flags(config, ["tests/"]) == [
+                "--fixture-serial=F1",
+                "--uut-part-number=PN-1",
+                "--uut-revision=B",
+                "--lot-number=L7",
+            ]
+        finally:
+            set_session_inputs({})
+
+    def test_a_flag_already_on_the_command_line_is_not_repeated(self) -> None:
+        config = self._Config(fixture_serial="F1")
+        assert _resolved_flags(config, ["--fixture-serial=F1"]) == []

@@ -120,8 +120,11 @@ def auto_confirm_active() -> bool:
     return auto_confirm_mode() is not None
 
 
-NEVER_REMEMBERED = frozenset({"serial_number", "uut_serial", "fixture_serial"})
-"""Inputs whose answers are never offered again: a serial identifies one unit."""
+def is_serial_field(field: str) -> bool:
+    """Whether an input is a serial (``serial_number``, ``board_serial``, ...): a serial
+    identifies one unit, so its answers are never offered again."""
+    return "serial" in field.casefold()
+
 
 _suggestions_var: ContextVar[tuple[str, ...]] = ContextVar("_suggestions_var", default=())
 
@@ -137,11 +140,23 @@ def current_suggestions() -> list[str]:
 def _remembered_root(config: PromptConfig, field: str | None) -> Path | None:
     """The project whose recents apply to this prompt; ``None`` when none do.
 
-    Only a free-typed prompt (text or number) of a named, non-serial input in a project.
+    Only a text, number or choice prompt of a named, non-serial input in a project.
     """
-    if field is None or field in NEVER_REMEMBERED or config.prompt_type not in ("text", "number"):
+    if (
+        field is None
+        or is_serial_field(field)
+        or config.prompt_type not in ("text", "number", "choice")
+    ):
         return None
     return get_project_root()
+
+
+def _prompt_is_shown() -> bool:
+    """Whether :func:`ask` will actually put the prompt in front of an operator: a handler
+    or a terminal, and no auto-confirm (which answers from a stand-in)."""
+    return auto_confirm_mode() is None and (
+        _prompt_handler_var.get() is not None or sys.stdin.isatty()
+    )
 
 
 def _recent_values(root: Path, field: str) -> list[str]:
@@ -157,6 +172,8 @@ def _remember(root: Path, field: str, answer: Any) -> None:
         state = load_local_state(root)
     except (ConfigError, OSError):
         return
+    if isinstance(answer, float) and answer.is_integer():
+        answer = int(answer)
     state.remember(field, str(answer))
     try:
         save_local_state(root, state)
@@ -173,10 +190,12 @@ def ask(config: PromptConfig, stand_in: Any = NO_STAND_IN, *, field: str | None 
     An installed handler (the dialog bridge) reads the stand-in with :func:`current_stand_in`
     and applies the same rule.
 
-    *field* names the input a text or number prompt is for. The last three values an
+    *field* names the input a text, number or choice prompt is for. The last three values an
     operator answered for it are offered (``.testerkit/local.yaml`` of the project; read
-    only when the prompt is shown) and the new answer is remembered. A serial is never
-    remembered, and neither is a stand-in's answer.
+    only when the prompt is shown): a text or number prompt lists them as recent values, a
+    choice prompt lists them first among its choices. The new answer is remembered. A
+    serial is never remembered, and neither is a stand-in's answer. The operator always
+    picks: an empty answer never takes a recent value.
 
     Returns:
         - ``confirm``: ``True`` once acknowledged.
@@ -185,7 +204,15 @@ def ask(config: PromptConfig, stand_in: Any = NO_STAND_IN, *, field: str | None 
         - ``number``: the operator's typed number, as a ``float``.
     """
     root = _remembered_root(config, field)
-    recent = _recent_values(root, field) if root is not None and field is not None else []
+    recent = (
+        _recent_values(root, field)
+        if root is not None and field is not None and _prompt_is_shown()
+        else []
+    )
+    if config.prompt_type == "choice":
+        # A choice is already a known set: recents only put the newest first.
+        config = config.model_copy(update={"choices": _newest_first(config.choices, recent)})
+        recent = []
     token = _suggestions_var.set(tuple(recent))
     try:
         answer = _ask(config, stand_in, recent)
@@ -194,6 +221,13 @@ def ask(config: PromptConfig, stand_in: Any = NO_STAND_IN, *, field: str | None 
     if root is not None and field is not None and answered_by() == "operator":
         _remember(root, field, answer)
     return answer
+
+
+def _newest_first(choices: list[str] | None, recent: list[str]) -> list[str] | None:
+    if not choices or not recent:
+        return choices
+    first = [value for value in recent if value in choices]
+    return first + [choice for choice in choices if choice not in first]
 
 
 def _ask(config: PromptConfig, stand_in: Any, recent: list[str]) -> Any:
@@ -305,7 +339,7 @@ def auto_answer(config: PromptConfig, stand_in: Any = NO_STAND_IN) -> Any:
 def _tty_handler(config: PromptConfig, recent: list[str] | None = None) -> Any:
     print(f"\n[Prompt] {config.message}")
     if recent and config.prompt_type in ("text", "number"):
-        print(f"  Recent: {', '.join(recent)}  (Enter alone takes {recent[0]})")
+        print(f"  Recent: {', '.join(recent)}  (type one, or a new value)")
     if config.prompt_type == "confirm":
         input("Press Enter to continue...")
         return select_value(config, confirmed=True)
@@ -323,11 +357,11 @@ def _tty_handler(config: PromptConfig, recent: list[str] | None = None) -> Any:
                 return select_value(config, choice=selection - 1)
             print("Invalid selection, try again.")
     if config.prompt_type == "text":
-        return select_value(config, value=input("Enter value: ") or (recent or [""])[0])
+        return select_value(config, value=input("Enter value: "))
     if config.prompt_type == "number":
         while True:
             try:
-                return select_value(config, value=input("Enter a number: ") or (recent or [""])[0])
+                return select_value(config, value=input("Enter a number: "))
             except ValueError:
                 print("Not a number, try again.")
     return None
