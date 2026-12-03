@@ -223,9 +223,11 @@ class TestQuery:
         store.write("dmm.dc_voltage", 3.4)
         store.close()
 
-        # Create new store to query from files
-        store2 = ChannelStore(tmp_path, uuid4())
+        # History from another session is served by the index, which folds in the files
+        store2 = ChannelStore(tmp_path, uuid4(), index=True)
+        store2.open()
         result = store2.query("dmm.dc_voltage")
+        store2.close()
         assert len(result) == 2
 
     def test_query_last_n(self, tmp_path: Path):
@@ -234,8 +236,10 @@ class TestQuery:
             store.write("dmm.dc_voltage", float(i))
         store.close()
 
-        store2 = ChannelStore(tmp_path, uuid4())
+        store2 = ChannelStore(tmp_path, uuid4(), index=True)
+        store2.open()
         result = store2.query("dmm.dc_voltage", last_n=3)
+        store2.close()
         assert len(result) == 3
         assert result.column("value")[0].as_py() == 7.0
 

@@ -243,7 +243,7 @@ class ChannelIndex:
 
     # ---- lifecycle ----
 
-    def open(self) -> None:
+    def open(self, *, scan: bool = True) -> None:
         """Open the on-disk index and fold in segments closed since last run.
 
         The index is a persistent, content-addressed derived cache
@@ -280,7 +280,8 @@ class ChannelIndex:
         self._index_db.execute(
             "CREATE TABLE live.channel_live AS SELECT * FROM channel_index LIMIT 0"
         )
-        self._scan_disk()
+        if scan:
+            self._scan_disk()
 
     def close(self) -> None:
         """Stop the background scan and close the index connection."""
@@ -482,7 +483,11 @@ class ChannelIndex:
         self._scan_stop.clear()
 
         def _loop() -> None:
-            while not self._scan_stop.wait(interval):
+            # First pass runs at once: a daemon opened with scan=False serves
+            # while its cold build proceeds here, not before it answers.
+            first = True
+            while first or not self._scan_stop.wait(interval):
+                first = False
                 try:
                     self._scan_disk()
                 except (duckdb.Error, OSError) as exc:
@@ -571,6 +576,15 @@ class ChannelIndex:
         cur = self._cursor()
         result = cur.execute(f"SELECT {self._REGISTRY_COLUMNS} FROM channel_registry")
         return result.arrow().read_all()
+
+    def sql_arrow(self, sql: str) -> pa.Table:
+        """Run a read-only SQL statement over the index (``channel_index``, the live
+        overlay ``live.channel_live``, ``channel_registry``) and return the Arrow result.
+        Pending live rows are folded in first so the statement sees them."""
+        if self._index_db is None:
+            raise RuntimeError("channel index is not open")
+        self._flush_pending()
+        return self._cursor().execute(sql).arrow().read_all()
 
     # ---- row building + insert ----
 

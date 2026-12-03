@@ -32,7 +32,9 @@ def daemon_run(channels_dir: Path, host: str, port: int) -> None:
     # query from it. Opt 1 — it indexes producer files + live do_put
     # rows; it does NOT persist its own segment copy.
     store = ChannelStore(channels_dir.parent, UUID(int=0), index=True)
-    store.open()
+    # scan=False: the cold build runs on the background scan thread so the daemon
+    # answers immediately instead of after a full pass over every segment.
+    store.open(scan=False)
     if store._index is not None:
         store._index.start_background_scan()
 

@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import itertools
 import os
-import re
 import socket
 import warnings
 import weakref
@@ -230,6 +229,7 @@ class ChannelStore:
             flush_threshold if flush_threshold is not None else self._options.writer_flush_threshold
         )
         self._writers: dict[str, _ChannelWriter] = {}
+        self._own_segments: dict[str, list[Path]] = {}
         self._registry: dict[str, ChannelDescriptor] = {}
         # Per-(channel, session) monotonic write position. This store is
         # session-scoped, so one counter per channel mirrors EventStore's
@@ -302,12 +302,12 @@ class ChannelStore:
         self._push_relay: PushRelay | None = None
         self._finalizer: weakref.finalize | None = None
 
-    def open(self) -> None:
+    def open(self, *, scan: bool = True) -> None:
         if self._opened:
             return
         self._channels_dir.mkdir(parents=True, exist_ok=True)
         if self._index is not None:
-            self._index.open()
+            self._index.open(scan=scan)
         if self._serve:
             self._connect_or_serve()
             if self._async_push and self._flight_location is not None:
@@ -1214,22 +1214,17 @@ class ChannelStore:
             if pending is not None:
                 tables.append(pending)
 
-        # Read from closed files on disk (other sessions or filtered session)
-        if session_short:
-            glob_pattern = f"*/{channel_id}_{session_short}*.arrow"
-        else:
-            glob_pattern = f"*/{channel_id}_*.arrow"
-        for arrow_file in sorted(self._channels_dir.glob(glob_pattern)):
-            if arrow_file in active_paths:
-                continue
-            try:
-                reader = ipc.open_stream(pa.OSFile(str(arrow_file), "rb"))
-                file_table = reader.read_all()
-                tables.append(file_table)
-                if schema is None:
-                    schema = file_table.schema
-            except (pa.ArrowInvalid, OSError):
-                pass
+        # History from other sessions is the derived index's to serve (the channels
+        # daemon); an unindexed store answers only for what this process wrote.
+        if writer is None and (session_short is None or session_short == str(self._session_id)[:8]):
+            for seg_path in self._own_segments.get(channel_id, []):
+                try:
+                    file_table = ipc.open_stream(pa.OSFile(str(seg_path), "rb")).read_all()
+                    tables.append(file_table)
+                    if schema is None:
+                        schema = file_table.schema
+                except (pa.ArrowInvalid, OSError):
+                    pass
 
         if not tables:
             # Fallback schema for empty results
@@ -1278,6 +1273,13 @@ class ChannelStore:
             return self._index.query_registry()
         cols = ChannelIndex._REGISTRY_COLUMNS.split(",")
         return pa.table({c.strip(): [] for c in cols})
+
+    def sql(self, statement: str) -> pa.Table:
+        """Run a read-only SQL statement over the daemon's index (see
+        :meth:`ChannelIndex.sql_arrow`)."""
+        if self._index is None:
+            raise RuntimeError("SQL needs the indexed channels daemon")
+        return self._index.sql_arrow(statement)
 
     def ingest_batch(self, channel_id: str, batch: pa.RecordBatch) -> None:
         """Daemon do_put path: fan out the live batch + feed the index (no segment
@@ -1434,33 +1436,6 @@ class ChannelStore:
         """The session this store writes channels under."""
         return self._session_id
 
-    @staticmethod
-    def list_channel_refs(date_dirs: list[Path]) -> set[tuple[str, str]]:
-        """List (channel_id, session_short) pairs stored in the given date dirs.
-
-        Used by retention/materialize to discover which channel data lives
-        in directories that are about to be pruned.
-
-        Args:
-            date_dirs: Channel date directories to scan.
-
-        Returns:
-            Set of (channel_id, session_short) pairs.
-        """
-        # session_short is always 8 hex chars (first 8 of UUID)
-        # Filename: {channel_id}_{session_short}.arrow or {channel_id}_{session_short}_NNN.arrow
-        pattern = re.compile(r"^(.+)_([0-9a-f]{8})(?:_\d+)?$")
-
-        refs: set[tuple[str, str]] = set()
-        for dir_path in date_dirs:
-            if not dir_path.is_dir():
-                continue
-            for arrow_file in dir_path.rglob("*.arrow"):
-                m = pattern.match(arrow_file.stem)
-                if m:
-                    refs.add((m.group(1), m.group(2)))
-        return refs
-
     def __enter__(self) -> ChannelStore:
         return self
 
@@ -1535,6 +1510,10 @@ class ChannelStore:
             if self._index is not None:
                 self._index.close()
         finally:
+            # Remember this process's own segments so a closed store still answers for
+            # what it wrote (the index serves everything else).
+            for channel_id, writer in self._writers.items():
+                self._own_segments[channel_id] = writer.all_paths
             self._writers.clear()
             self._subscribers.clear()
             self._global_subscribers.clear()

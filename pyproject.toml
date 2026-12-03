@@ -232,7 +232,8 @@ select = ["E", "F", "I", "UP"]
 testpaths = ["tests"]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
-addopts = "-m 'not benchmark' --ignore=tests/test_e2e --strict-markers"
+addopts = "-m 'not benchmark and not scale' --ignore=tests/test_e2e --strict-markers"
+markers = ["scale: data-growth suite (opt-in: pytest -m scale) — synthetic 1k/10k/100k-run data folders"]
 # Any warning is an error — a warning must be either expected (wrap the call in
 # ``pytest.warns(...)``) or fixed. Scoped ``ignore`` entries below cover only
 # genuinely-benign noise we cannot silence at the source.
