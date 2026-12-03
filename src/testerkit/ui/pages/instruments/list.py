@@ -11,10 +11,10 @@ from typing import Any
 
 from nicegui import ui
 
+from testerkit.models.asset import Asset
 from testerkit.models.catalog import InstrumentDefinition
 from testerkit.models.config_problem import DefinitionScan
-from testerkit.models.instrument_asset import InstrumentAssetFile
-from testerkit.store import scan_catalog_entries, scan_instrument_assets
+from testerkit.store import scan_assets, scan_catalog_entries
 from testerkit.ui.shared.components import (
     data_table,
     format_datetime,
@@ -50,7 +50,7 @@ def instruments_page(filter: str = "All", status: str = ""):
     active_filter = filter if filter in _FILTER_OPTIONS else "All"
     problems_only = problems_filter_active(status)
     catalog_scan = scan_catalog_entries()
-    asset_scan = scan_instrument_assets()
+    asset_scan = scan_assets()
 
     with page_layout():
         with ui.row().classes("items-center justify-between w-full"):
@@ -147,9 +147,7 @@ def _render_catalog_tab(scan: DefinitionScan[InstrumentDefinition], problems_onl
     status_cell_slot(table, "status")
 
 
-def _render_inventory_tab(
-    active_filter: str, scan: DefinitionScan[InstrumentAssetFile], problems_only: bool
-):
+def _render_inventory_tab(active_filter: str, scan: DefinitionScan[Asset], problems_only: bool):
     """Inventory = physical asset files joined with observed-from-runs.
 
     Each row carries a status chip (Configured / In use / Observed)
@@ -168,8 +166,8 @@ def _render_inventory_tab(
                             "font-semibold text-blue-900"
                         )
                         ui.label(
-                            "Use `testerkit station init` to discover instruments "
-                            "and create asset files."
+                            "Add one as assets/<name>.yaml (instrument: <definition>, "
+                            "serial_number: ...), or run `testerkit station setup`."
                         ).classes("text-sm text-blue-800")
         return
 
@@ -182,7 +180,7 @@ def _render_inventory_tab(
             "sortable": True,
         },
         {"name": "id", "label": "ID", "field": "id", "align": "left", "sortable": True},
-        {"name": "driver", "label": "Driver", "field": "driver", "align": "left"},
+        {"name": "definition", "label": "Definition", "field": "definition", "align": "left"},
         {
             "name": "identity",
             "label": "Manufacturer / Model",
@@ -216,7 +214,7 @@ def _render_inventory_tab(
     def _to_table_row(r) -> dict:
         return {
             "id": r.id,
-            "driver": r.driver,
+            "definition": r.definition,
             "identity": r.identity,
             "serial": r.serial,
             "cal_due": r.cal_due,

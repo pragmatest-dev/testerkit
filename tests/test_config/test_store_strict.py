@@ -26,12 +26,11 @@ from testerkit.store import (
     get_catalog_entry,
     get_part,
     get_station,
+    list_assets,
     list_catalog_entries,
-    list_instrument_assets,
     list_parts,
     list_stations,
     load_catalog_from_directory,
-    load_instrument_files,
     load_project,
     resolve_catalog_ref,
     save_station,
@@ -152,14 +151,11 @@ class TestStrictLoading:
             load_catalog_from_directory(tmp_path / "instruments")
 
     def test_broken_instrument_asset_raises(self, tmp_path):
-        bad = _write(tmp_path, "assets/bad.yaml", "id: bad\nbogus_key: 1\n")
+        bad = _write(tmp_path, "assets/bad.yaml", "instrument: x\nserial_number: S\nbogus_key: 1\n")
 
         with pytest.raises(ConfigError) as err:
-            list_instrument_assets(project_root=tmp_path)
+            list_assets(project_root=tmp_path)
         assert err.value.file == bad
-
-        with pytest.raises(ConfigError):
-            load_instrument_files(tmp_path / "assets")
 
 
 class TestOneErrorPath:

@@ -292,8 +292,9 @@ class InstrumentsListResponse(BaseModel):
     problems: list[ConfigProblem]
 
 
-class InstrumentAssetsResponse(BaseModel):
-    """``GET /assets`` — physical-device asset files."""
+class AssetsResponse(BaseModel):
+    """``GET /assets`` — asset records: one per physical copy of an instrument, fixture or
+    station. Each row carries ``id`` (the file name) and ``kind``."""
 
     assets: list[dict[str, Any]]
     problems: list[ConfigProblem]

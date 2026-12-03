@@ -367,7 +367,7 @@ testerkit runs                     # list recent runs
 
     # Create .vscode/ with YAML schema validation. Generates one
     # JSON schema per TesterKit config type (sequence, profile, project,
-    # station, fixture, part, catalog, instrument_asset) from the
+    # station, fixture, part, catalog, asset) from the
     # backing Pydantic models, plus a settings.json that wires each
     # YAML glob (tests/**, profiles/**, etc.) to the right schema —
     # users get autocomplete + inline validation in VS Code via the

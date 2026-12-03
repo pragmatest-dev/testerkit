@@ -510,7 +510,6 @@ _FILE_ACCESS_ALLOWED: dict[str, str] = {
     "store.py": "YAML configuration folders",
     "init.py": "project scaffolding",
     "cli/validate.py": "YAML sequences",
-    "cli/station.py": "YAML stations",
     "cli/docs_cmd.py": "shipped docs",
     "cli/setup_cmd.py": "shipped skills",
     "cli/runs.py": "an export output folder the command just wrote",

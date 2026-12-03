@@ -514,23 +514,10 @@ def instrument_records(request, station_config, mock_instruments) -> dict[str, I
     if not station_config:
         return records
 
-    # Try to find and load instrument files
-    from testerkit.instruments.loader import (
-        find_instruments_dir,
-        resolve_station_instruments,
-    )
-    from testerkit.store import load_instrument_files
-
-    # Search from pytest invocation directory
-    invocation_dir = Path(request.config.invocation_params.dir)
-    instruments_dir = find_instruments_dir(invocation_dir)
-
-    instrument_files = {}
-    if instruments_dir:
-        instrument_files = load_instrument_files(instruments_dir)
+    from testerkit.instruments.loader import resolve_station_instruments
 
     # Resolve station instruments to records
-    records = resolve_station_instruments(station_config, instrument_files)
+    records = resolve_station_instruments(station_config)
 
     # Set mocked flag early so InstrumentConnected events capture it
     inst_configs = station_config.instruments or {}

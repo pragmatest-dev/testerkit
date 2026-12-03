@@ -869,21 +869,83 @@ Classification for instrument channels/attributes.
 | `'control'` |  |
 | `'configure'` |  |
 
-### Instrument asset — `testerkit.models.instrument_asset`
+### Asset records — `testerkit.models.asset`
 
-#### `InstrumentAssetFile` {#model-instrumentassetfile}
+#### `AssetRole` {#model-assetrole}
 
-Schema for assets/*.yaml files (per-device identity + calibration).
+One role's per-copy facts in a station or fixture asset.
+
+| Field | Type | Default |
+|---|---|---|
+| `resource_name` | `str \| None` | `None` |
+| `serial_number` | `str \| None` | `None` |
+
+#### `_AssetBase` {#model-_assetbase}
 
 | Field | Type | Default |
 |---|---|---|
 | `id` | `str` | *required* |
-| `protocol` | `str` | `'visa'` |
-| `driver` | `str \| None` | `None` |
-| `resource` | `str \| None` | `None` |
-| `catalog_ref` | `str \| None` | `None` |
-| `info` | `InstrumentInfo` | *via* `InstrumentInfo()` |
-| `calibration` | `CalibrationInfo` | *via* `CalibrationInfo()` |
+| `serial_number` | `str` | *required* |
+| `location` | `str \| None` | `None` |
+
+#### `InstrumentAsset` {#model-instrumentasset}
+
+A physical copy of an instrument: its serial and calibration.
+
+| Field | Type | Default |
+|---|---|---|
+| `id` | `str` | *required* |
+| `serial_number` | `str` | *required* |
+| `location` | `str \| None` | `None` |
+| `instrument` | `str` | *required* |
+| `cal_due` | `date \| None` | `None` |
+| `cal_last` | `date \| None` | `None` |
+| `cal_certificate` | `str \| None` | `None` |
+| `cal_lab` | `str \| None` | `None` |
+
+#### `StationAsset` {#model-stationasset}
+
+A physical copy of a station: its machine and its instruments' connection strings.
+
+| Field | Type | Default |
+|---|---|---|
+| `id` | `str` | *required* |
+| `serial_number` | `str` | *required* |
+| `location` | `str \| None` | `None` |
+| `station` | `str` | *required* |
+| `hostname` | `str \| None` | `None` |
+| `instruments` | `dict[str, AssetRole]` | `{}` |
+
+#### `FixtureAssetSite` {#model-fixtureassetsite}
+
+One site's per-copy facts in a fixture asset.
+
+| Field | Type | Default |
+|---|---|---|
+| `uut_resource_name` | `str \| None` | `None` |
+
+#### `FixtureAsset` {#model-fixtureasset}
+
+A physical copy of a fixture.
+
+| Field | Type | Default |
+|---|---|---|
+| `id` | `str` | *required* |
+| `serial_number` | `str` | *required* |
+| `location` | `str \| None` | `None` |
+| `fixture` | `str` | *required* |
+| `uut_resource_name` | `str \| None` | `None` |
+| `sites` | `dict[str, FixtureAssetSite]` | `{}` |
+| `resource_name` | `str \| None` | `None` |
+| `instruments` | `dict[str, AssetRole]` | `{}` |
+
+#### `AssetFile` {#model-assetfile}
+
+Schema for assets/*.yaml: the kind is the one of ``instrument:``, ``fixture:``, ``station:`` that is present.
+
+| Field | Type | Default |
+|---|---|---|
+| `root` | `InstrumentAsset \| FixtureAsset \| StationAsset` | *required* |
 
 ### Runtime data (events, runs, steps, measurements) — `testerkit.data.models`
 
@@ -1565,9 +1627,9 @@ One instrument definition in ``GET /instruments``.
 | `instruments` | `list[InstrumentSummary]` | *required* |
 | `problems` | `list[ConfigProblem]` | *required* |
 
-#### `InstrumentAssetsResponse` {#model-instrumentassetsresponse}
+#### `AssetsResponse` {#model-assetsresponse}
 
-``GET /assets`` — physical-device asset files.
+``GET /assets`` — asset records: one per physical copy of an instrument, fixture or station. Each row carries ``id`` (the file name) and ``kind``.
 
 | Field | Type | Default |
 |---|---|---|

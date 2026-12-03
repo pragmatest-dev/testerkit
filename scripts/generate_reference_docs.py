@@ -360,7 +360,7 @@ _MODELS_MODULES: list[tuple[str, str]] = [
     ("Capabilities (catalog signal/condition/control/attribute)", "testerkit.models.capability"),
     ("Catalog entry", "testerkit.models.catalog"),
     ("Instrument record", "testerkit.models.instrument"),
-    ("Instrument asset", "testerkit.models.instrument_asset"),
+    ("Asset records", "testerkit.models.asset"),
     ("Runtime data (events, runs, steps, measurements)", "testerkit.data.models"),
     ("Channel store records", "testerkit.data.channels.models"),
     ("HTTP API request shapes", "testerkit.api.models"),
@@ -510,9 +510,19 @@ _CONFIG_FILES: list[tuple[str, str, str]] = [
         " — see [the catalog schema](catalog/schema.md) for the full reference.",
     ),
     (
-        "`assets/<id>.yaml`",
-        "testerkit.models.instrument_asset.InstrumentAssetFile",
-        "Asset file — one physical instrument's identity and calibration.",
+        "`assets/<name>.yaml` (instrument)",
+        "testerkit.models.asset.InstrumentAsset",
+        "Asset file — one physical instrument's serial and calibration.",
+    ),
+    (
+        "`assets/<name>.yaml` (station)",
+        "testerkit.models.asset.StationAsset",
+        "Asset file — one physical copy of a station.",
+    ),
+    (
+        "`assets/<name>.yaml` (fixture)",
+        "testerkit.models.asset.FixtureAsset",
+        "Asset file — one physical copy of a fixture.",
     ),
 ]
 

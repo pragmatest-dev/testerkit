@@ -22,8 +22,8 @@ from typing import Literal
 
 from pydantic import BaseModel
 
+from testerkit.models.asset import AssetFile
 from testerkit.models.catalog import InstrumentDefinition
-from testerkit.models.instrument_asset import InstrumentAssetFile
 from testerkit.models.part import PartDefinition
 from testerkit.models.project import ProfileConfig, ProjectConfig
 from testerkit.models.sequence import SequenceConfig
@@ -46,7 +46,7 @@ SCHEMA_MAP: dict[FileType, type[BaseModel]] = {
     "part": PartDefinition,
     "station": StationDefinition,
     "fixture": FixtureDefinition,
-    "asset": InstrumentAssetFile,
+    "asset": AssetFile,
     "project": ProjectConfig,
     "profile": ProfileConfig,
     "sequence": SequenceConfig,

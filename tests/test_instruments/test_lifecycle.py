@@ -66,7 +66,7 @@ class TestStationResourceName:
                 },
             }
         )
-        record = resolve_station_instruments(station, {})["dmm"]
+        record = resolve_station_instruments(station)["dmm"]
         assert record.definition == "generic_dmm"
         inst = load_and_connect(record, driver_class=_RecordingDriver)
         assert inst.resource_name == "TCPIP::10.0.0.7::INSTR"

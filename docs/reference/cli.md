@@ -20,15 +20,15 @@ After install, `testerkit` is on `$PATH`.
 <!-- GENERATED:cli-commands:start -->
 ### `testerkit asset` (group) {#cli-asset}
 
-Asset commands (the physical instruments you own).
+Asset commands (the physical copies of instruments, fixtures and stations).
 
 #### `testerkit asset cal` {#cli-asset-cal}
 
-Update calibration information for an asset.
+Update calibration information for an instrument asset.
 
 | Argument / option | Type | Description |
 |---|---|---|
-| `INSTRUMENT_ID` | `text` |  |
+| `ASSET_REF` | `text` |  |
 | `--due` | `text` | Calibration due date (YYYY-MM-DD) |
 | `--last` | `text` | Last calibration date (YYYY-MM-DD) |
 | `--cert` | `text` | Certificate number |
@@ -44,11 +44,11 @@ List all asset files.
 
 #### `testerkit asset show` {#cli-asset-show}
 
-Show details for an asset.
+Show an asset, by file name or by serial number.
 
 | Argument / option | Type | Description |
 |---|---|---|
-| `INSTRUMENT_ID` | `text` |  |
+| `ASSET_REF` | `text` |  |
 | `--json` | `flag` | Output as JSON |
 
 ### `testerkit benchmark` {#cli-benchmark}
@@ -688,16 +688,6 @@ Show details for a specific test run.
 
 Station management commands.
 
-#### `testerkit station init` {#cli-station-init}
-
-Initialize a new station configuration.
-
-| Argument / option | Type | Description |
-|---|---|---|
-| `--station-id` | `text` | Unique station identifier |
-| `--name` | `text` | Human-readable station name |
-| `--location` | `text` | Physical location |
-
 #### `testerkit station list` {#cli-station-list}
 
 List station definitions.
@@ -711,23 +701,6 @@ Show a resolved station definition: its roles with type, definition and resource
 | Argument / option | Type | Description |
 |---|---|---|
 | `NAME` | `text` |  |
-
-#### `testerkit station update` {#cli-station-update}
-
-Re-discover and update instrument identity in configuration.
-
-| Argument / option | Type | Description |
-|---|---|---|
-| `STATION_ID` | `text` |  |
-
-#### `testerkit station validate` {#cli-station-validate}
-
-Validate station instruments against configuration.
-
-| Argument / option | Type | Description |
-|---|---|---|
-| `STATION_ID` | `text` |  |
-| `--strict` | `flag` | Fail on any mismatch |
 
 ### `testerkit validate` {#cli-validate}
 

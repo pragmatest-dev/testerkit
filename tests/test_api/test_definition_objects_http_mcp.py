@@ -41,8 +41,8 @@ _KINDS = {
         "assets",
         "assets",
         "assets",
-        "id: d1\nprotocol: visa\n",
-        {"protocol": "visa"},
+        "instrument: d1\nserial_number: S1\n",
+        {"instrument": "d1", "serial_number": "S1"},
     ),
     "profile": (
         "profiles",

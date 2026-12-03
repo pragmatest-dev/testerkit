@@ -23,7 +23,7 @@ def _write(root: Path, rel: str, text: str) -> None:
             {"name": "d1", "manufacturer": "Acme", "model": "M1", "type": "dmm", "bogus_key": 1},
             "bogus_key",
         ),
-        ("asset", {"protocol": "visa", "bogus_key": 1}, "bogus_key"),
+        ("asset", {"instrument": "d1", "serial_number": "S1", "bogus_key": 1}, "bogus_key"),
     ],
 )
 def test_save_validates_against_the_kind_schema(tmp_path, kind, content, bad_key):
@@ -48,7 +48,7 @@ def test_save_validation_takes_the_id_from_the_call():
 
 def test_list_and_get_use_the_kind_names(tmp_path, monkeypatch):
     _write(tmp_path, "instruments/d1.yaml", "manufacturer: Acme\nmodel: M1\nname: d1\ntype: dmm\n")
-    _write(tmp_path, "assets/a1.yaml", "id: a1\nprotocol: visa\n")
+    _write(tmp_path, "assets/a1.yaml", "instrument: d1\nserial_number: S1\n")
     monkeypatch.chdir(tmp_path)
 
     instruments = mcp_tools.testerkit_tool(action="list", type="instrument", project=str(tmp_path))

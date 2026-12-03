@@ -7,11 +7,12 @@ loaded plus a ``problems`` entry for each file that did not.
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
 from testerkit.api.responses import (
+    AssetsResponse,
     FixturesListResponse,
     FixtureSummary,
-    InstrumentAssetsResponse,
     InstrumentsListResponse,
     InstrumentSummary,
     PartsListResponse,
@@ -22,12 +23,13 @@ from testerkit.api.responses import (
 )
 from testerkit.config_errors import ConfigError
 from testerkit.matching.service import summarize_part
+from testerkit.models.asset import Asset, kind_of_asset
 from testerkit.models.project import ProfileEntry
 from testerkit.models.sequence import SequenceConfig
 from testerkit.store import (
+    scan_assets,
     scan_catalog_entries,
     scan_fixtures,
-    scan_instrument_assets,
     scan_parts,
     scan_profiles,
     scan_sequences,
@@ -114,9 +116,16 @@ def get_profile_entry(profile_id: str, project_root: Path | None = None) -> Prof
     return None
 
 
-def list_instrument_assets_response(project_root: Path | None = None) -> InstrumentAssetsResponse:
-    """Every instrument asset file: the assets that loaded and the files that did not."""
-    scan = scan_instrument_assets(project_root=project_root)
-    return InstrumentAssetsResponse(
-        assets=[a.model_dump() for a in scan.items], problems=scan.problems
-    )
+def asset_payload(asset: Asset) -> dict[str, Any]:
+    """An asset as HTTP and MCP return it: its fields plus ``id`` and ``kind``."""
+    return {
+        "id": asset.id,
+        "kind": kind_of_asset(asset),
+        **asset.model_dump(mode="json", exclude_none=True),
+    }
+
+
+def list_assets_response(project_root: Path | None = None) -> AssetsResponse:
+    """Every asset file: the assets that loaded and the files that did not."""
+    scan = scan_assets(project_root=project_root)
+    return AssetsResponse(assets=[asset_payload(a) for a in scan.items], problems=scan.problems)

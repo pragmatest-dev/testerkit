@@ -1,0 +1,260 @@
+"""Asset record schemas.
+
+Schema for ``assets/*.yaml``: one record per physical copy of an instrument, a
+fixture or a station. The kind is the one key present, ``instrument:``, ``fixture:``
+or ``station:``, and its value is the definition the copy is of. The file name is
+free; the identity of an asset is its definition and serial number.
+"""
+
+from __future__ import annotations
+
+from datetime import date
+from typing import Annotated, Any, Literal
+
+from pydantic import BaseModel, Discriminator, Field, RootModel, Tag, model_validator
+from pydantic.json_schema import SkipJsonSchema
+
+from testerkit.config_errors import ConfigError
+
+AssetKind = Literal["instrument", "fixture", "station"]
+ASSET_KINDS: tuple[AssetKind, ...] = ("instrument", "fixture", "station")
+
+_OLD_FORMAT_KEYS = ("id", "info", "calibration", "catalog_ref", "resource", "driver", "protocol")
+
+# Keys that are valid on some other kind or on a role / definition, and where they belong.
+_COMMON_HOMES = {
+    "resource_name": "the station role (or a fixture asset's own resource_name)",
+    "driver": "the station role or the instrument definition",
+    "protocol": "the instrument definition",
+    "manufacturer": "the instrument definition",
+    "model": "the instrument definition",
+    "firmware": "the instrument definition",
+    "info": "the instrument definition (the serial is `serial_number`)",
+    "calibration": "flat `cal_due`, `cal_last`, `cal_certificate`, `cal_lab`",
+    "catalog_ref": "`instrument:`",
+    "options": "nothing: instrument options are not recorded",
+}
+_KIND_ONLY_HOMES = {
+    "hostname": "a station asset",
+    "instruments": "a station asset or a fixture asset",
+    "uut_resource_name": "a fixture asset",
+    "sites": "a fixture asset",
+    "cal_due": "an instrument asset",
+    "cal_last": "an instrument asset",
+    "cal_certificate": "an instrument asset",
+    "cal_lab": "an instrument asset",
+}
+
+
+def asset_kind(data: Any) -> AssetKind:
+    """The kind a raw asset mapping declares; none or several kind keys is a ``ConfigError``."""
+    if not isinstance(data, dict):
+        raise ConfigError(problem="an asset file must be a mapping", fix="start with `instrument:`")
+    present: list[AssetKind] = [kind for kind in ASSET_KINDS if kind in data]
+    if len(present) == 1:
+        return present[0]
+    if present:
+        raise ConfigError(
+            problem=f"an asset names one thing it is a copy of, but this file has {present}",
+            fix="keep one of `instrument:`, `fixture:` or `station:`",
+        )
+    old = [key for key in _OLD_FORMAT_KEYS if key in data]
+    if old:
+        raise ConfigError(
+            field=old[0],
+            problem="this is the old asset format (one file per role)",
+            fix=(
+                "name what this is a copy of with `instrument:`, `fixture:` or `station:`; "
+                "use `serial_number`, flat `cal_due` / `cal_last` / `cal_certificate` / "
+                "`cal_lab`; resource_name and driver belong to the station role"
+            ),
+        )
+    raise ConfigError(
+        problem="an asset must name what it is a copy of",
+        fix="add `instrument:`, `fixture:` or `station:` with a definition id",
+    )
+
+
+def _wrong_home(data: Any, kind: AssetKind, own_fields: set[str]) -> None:
+    """Raise a ``ConfigError`` naming where a key belongs when it is not on this kind."""
+    if not isinstance(data, dict):
+        return
+    for key in data:
+        if key in own_fields:
+            continue
+        home = _COMMON_HOMES.get(key) or _KIND_ONLY_HOMES.get(key)
+        if home:
+            article = "an" if kind == "instrument" else "a"
+            raise ConfigError(
+                field=key,
+                problem=f"`{key}` is not a field of {article} {kind} asset",
+                fix=f"it belongs to {home}" if not home.startswith("`") else f"use {home}",
+            )
+
+
+def _check_serial(data: Any, where: str = "") -> None:
+    """A serial is text; a YAML number would lose its leading zeros, so it must be quoted."""
+    if isinstance(data, dict) and "serial_number" in data:
+        serial = data["serial_number"]
+        if not isinstance(serial, str):
+            raise ConfigError(
+                field=f"{where}serial_number",
+                problem=f"`serial_number` must be text, but {serial!r} was read as a number",
+                fix=f'quote it, e.g. serial_number: "{serial}"',
+            )
+
+
+class AssetRole(BaseModel):
+    """One role's per-copy facts in a station or fixture asset."""
+
+    model_config = {"extra": "forbid"}
+
+    resource_name: str | None = None
+    serial_number: str | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _check(cls, data: Any) -> Any:
+        _check_serial(data)
+        if isinstance(data, dict):
+            for key in ("driver", "definition", "type", "mock", "mock_config", "protocol"):
+                if key in data:
+                    raise ConfigError(
+                        field=key,
+                        problem=f"`{key}` cannot be changed by an asset",
+                        fix="an asset overrides only `resource_name` and `serial_number`; "
+                        f"`{key}` belongs to the role in the definition",
+                    )
+        return data
+
+
+class _AssetBase(BaseModel):
+    model_config = {"extra": "forbid"}
+
+    # The file name stem; identity is the definition and the serial.
+    id: SkipJsonSchema[str] = Field(exclude=True)
+    serial_number: str
+    location: str | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _check_serial_text(cls, data: Any) -> Any:
+        _check_serial(data)
+        return data
+
+
+class InstrumentAsset(_AssetBase):
+    """A physical copy of an instrument: its serial and calibration."""
+
+    instrument: str
+    cal_due: date | None = None
+    cal_last: date | None = None
+    cal_certificate: str | None = None
+    cal_lab: str | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _wrong_keys(cls, data: Any) -> Any:
+        _wrong_home(
+            data,
+            "instrument",
+            {"instrument", "id", "serial_number", "location"}
+            | {"cal_due", "cal_last", "cal_certificate", "cal_lab"},
+        )
+        return data
+
+
+class StationAsset(_AssetBase):
+    """A physical copy of a station: its machine and its instruments' connection strings."""
+
+    station: str
+    hostname: str | None = None
+    instruments: dict[str, AssetRole] = Field(default_factory=dict)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _wrong_keys(cls, data: Any) -> Any:
+        _wrong_home(
+            data,
+            "station",
+            {"station", "id", "serial_number", "location", "hostname", "instruments"},
+        )
+        return data
+
+
+class FixtureAssetSite(BaseModel):
+    """One site's per-copy facts in a fixture asset."""
+
+    model_config = {"extra": "forbid"}
+
+    uut_resource_name: str | None = None
+
+
+class FixtureAsset(_AssetBase):
+    """A physical copy of a fixture."""
+
+    fixture: str
+    uut_resource_name: str | None = None
+    # Per-site values, keyed by the site's name in the definition.
+    sites: dict[str, FixtureAssetSite] = Field(default_factory=dict)
+    # Built-in instruments of an active fixture (L6-7 checks the roles).
+    resource_name: str | None = None
+    instruments: dict[str, AssetRole] = Field(default_factory=dict)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _wrong_keys(cls, data: Any) -> Any:
+        _wrong_home(
+            data,
+            "fixture",
+            {
+                "fixture",
+                "id",
+                "serial_number",
+                "location",
+                "uut_resource_name",
+                "sites",
+                "resource_name",
+                "instruments",
+            },
+        )
+        return data
+
+
+Asset = InstrumentAsset | StationAsset | FixtureAsset
+
+
+def _kind_of(value: Any) -> str:
+    if isinstance(value, dict):
+        return asset_kind(value)
+    return {InstrumentAsset: "instrument", StationAsset: "station", FixtureAsset: "fixture"}[
+        type(value)
+    ]
+
+
+class AssetFile(
+    RootModel[
+        Annotated[
+            Annotated[InstrumentAsset, Tag("instrument")]
+            | Annotated[FixtureAsset, Tag("fixture")]
+            | Annotated[StationAsset, Tag("station")],
+            Discriminator(_kind_of),
+        ]
+    ]
+):
+    """Schema for assets/*.yaml: the kind is the one of ``instrument:``, ``fixture:``,
+    ``station:`` that is present."""
+
+
+def asset_definition(asset: Asset) -> str:
+    """The definition id the asset is a copy of."""
+    if isinstance(asset, InstrumentAsset):
+        return asset.instrument
+    if isinstance(asset, StationAsset):
+        return asset.station
+    return asset.fixture
+
+
+def kind_of_asset(asset: Asset) -> AssetKind:
+    """The kind of a loaded asset."""
+    return _kind_of(asset)  # type: ignore[return-value]

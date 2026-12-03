@@ -10,14 +10,15 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field
 
 from testerkit.analysis.runs_query import RefusedRunFiles
+from testerkit.config_errors import ConfigError
 from testerkit.data.backends.parquet import ParquetBackend
 from testerkit.data.models import RunSummary
 from testerkit.instruments.loader import resolve_station_instruments
 from testerkit.matching import service as matching_service
+from testerkit.models.asset import Asset, InstrumentAsset
 from testerkit.models.catalog import InstrumentDefinition
 from testerkit.models.config_problem import DefinitionScan
 from testerkit.models.enums import InstrumentType
-from testerkit.models.instrument_asset import InstrumentAssetFile
 from testerkit.models.part import PartDefinition
 from testerkit.models.project import ProfileEntry
 from testerkit.models.station import StationDefinition
@@ -35,13 +36,13 @@ from testerkit.store import (
     create_station as store_create_station,
 )
 from testerkit.store import (
+    get_asset as store_get_asset,
+)
+from testerkit.store import (
     get_catalog_entry as store_get_catalog_entry,
 )
 from testerkit.store import (
     get_fixture as store_get_fixture,
-)
-from testerkit.store import (
-    get_instrument_asset as store_get_instrument_asset,
 )
 from testerkit.store import (
     get_part as store_get_part,
@@ -55,18 +56,20 @@ from testerkit.store import (
     list_catalog_entries,
     list_parts,
     list_sequences,
-    load_instrument_files,
     load_project_config,
     station_templates,
+)
+from testerkit.store import (
+    list_assets as store_list_assets,
 )
 from testerkit.store import (
     list_fixtures as store_list_fixtures,
 )
 from testerkit.store import (
-    list_instrument_assets as store_list_instrument_assets,
+    list_stations as store_list_stations,
 )
 from testerkit.store import (
-    list_stations as store_list_stations,
+    resolve_catalog_ref as store_resolve_catalog_ref,
 )
 from testerkit.store import (
     save_catalog_entry as store_save_catalog_entry,
@@ -80,7 +83,6 @@ from testerkit.store import (
 from testerkit.store import (
     save_station as store_save_station,
 )
-from testerkit.utils.paths import get_asset_paths
 
 # -----------------------------------------------------------------------------
 # Part Services
@@ -511,9 +513,9 @@ def save_catalog_entry(instrument_type: str, data: dict) -> None:
     store_save_catalog_entry(entry)
 
 
-def discover_instrument_assets():
-    """Discover per-device instrument asset files."""
-    return store_list_instrument_assets()
+def discover_instrument_assets() -> list[InstrumentAsset]:
+    """Discover the instrument asset files (one per physical instrument)."""
+    return [a for a in store_list_assets() if isinstance(a, InstrumentAsset)]
 
 
 class UUTRow(BaseModel):
@@ -581,28 +583,26 @@ def uuts_from_runs() -> list[UUTRow]:
     ]
 
 
-def _instrument_id_usage_stats() -> dict[str, dict[str, Any]]:
-    """Run-count stats keyed by instrument role from the ``instruments`` view.
+def _instrument_usage_stats() -> dict[tuple[str, str], dict[str, Any]]:
+    """Run-count stats keyed by (definition, serial number) from the ``instruments`` view.
 
-    One row per (run, instrument) — no UNNEST needed. Groups by
-    ``role`` and counts distinct ``run_id`` per instrument. Reads the
-    ``instruments`` VIEW (not the ``instruments_materialized`` table directly)
-    for ``run_outcome``/``run_started_at`` — those are run identity, joined in
-    from ``runs`` by the view (projection-normalization, 0.3.1); the
-    materialized table itself carries only the instrument's own fields.
+    One row per (run, instrument). Instruments that reported or were pinned to no serial
+    are left out: a physical copy is known by its definition and serial.
     """
     from testerkit.analysis.runs_query import RunsQuery
 
     sql = """
         SELECT
-            role AS value,
+            definition,
+            serial_number,
             COUNT(DISTINCT run_id) AS runs,
             COUNT(DISTINCT run_id) FILTER (WHERE run_outcome = 'passed') AS pass_count,
             COUNT(DISTINCT run_id) FILTER (WHERE run_outcome = 'failed') AS fail_count,
             MAX(run_started_at) AS last_run
         FROM instruments
-        WHERE role IS NOT NULL AND role <> ''
-        GROUP BY role
+        WHERE definition IS NOT NULL AND definition <> ''
+          AND serial_number IS NOT NULL AND serial_number <> ''
+        GROUP BY definition, serial_number
         ORDER BY runs DESC
     """
     try:
@@ -612,29 +612,29 @@ def _instrument_id_usage_stats() -> dict[str, dict[str, Any]]:
         return {}
 
     return {
-        r["value"]: {
+        (r["definition"], str(r["serial_number"]).strip().casefold()): {
             "runs": r.get("runs", 0),
             "passed": r.get("pass_count", 0),
             "failed": r.get("fail_count", 0),
             "last_run": r.get("last_run"),
+            "serial": str(r["serial_number"]),
         }
         for r in rows
-        if r.get("value")
     }
 
 
 class InstrumentAssetRow(BaseModel):
     """One row in the merged instrument-inventory list.
 
-    Mirrors :class:`StationRow` / :class:`PartRow` / :class:`FixtureRow`.
-    ``identity`` is the joined manufacturer + model display string from
-    the asset YAML (empty for observed-only rows).
+    ``id`` is the asset's file name; an observed-only row has no file, so its id is
+    ``<definition>_<serial>``. ``identity`` is the definition's manufacturer + model
+    (empty when the definition is not in the project).
     """
 
     model_config = {"extra": "forbid"}
 
     id: str
-    driver: str = ""
+    definition: str = ""
     identity: str = ""
     serial: str = ""
     cal_due: str = ""
@@ -646,46 +646,42 @@ class InstrumentAssetRow(BaseModel):
     provenance: Literal["configured", "observed_only"]
 
 
+def _definition_identity(definition_id: str) -> str:
+    """Manufacturer + model of an instrument definition; empty when it does not load."""
+    try:
+        entry = store_resolve_catalog_ref(definition_id)
+    except ConfigError:
+        return ""
+    return f"{entry.manufacturer} {entry.model}".strip() if entry else ""
+
+
 def instrument_assets_with_provenance(
-    scan: DefinitionScan[InstrumentAssetFile] | None = None,
+    scan: DefinitionScan[Asset] | None = None,
 ) -> list[InstrumentAssetRow]:
-    """Union of YAML-configured instrument assets and assets observed in runs.
+    """Union of instrument asset files and instruments observed in runs.
 
-    Observed side comes from :func:`_instrument_id_usage_stats` which
-    queries ``instruments_materialized`` — an instrument id that appears
-    in any run but has no asset YAML is rendered as ``observed_only``.
+    The two sides meet on (definition, serial number). An instrument that appears in a
+    run with a serial but has no asset file is rendered as ``observed_only``.
     """
-    from datetime import date as _date
-
-    configured = {
-        a.id: a for a in (scan.items if scan is not None else discover_instrument_assets())
-    }
-    flagged = {p.id for p in scan.problems} if scan is not None else set()
-    usage = _instrument_id_usage_stats()
+    items = scan.items if scan is not None else discover_instrument_assets()
+    configured = [a for a in items if isinstance(a, InstrumentAsset)]
+    usage = _instrument_usage_stats()
 
     rows: list[InstrumentAssetRow] = []
-    for asset_id, asset in configured.items():
-        stats = usage.get(asset_id, {})
-        runs = stats.get("runs", 0)
-        mfr = asset.info.manufacturer or ""
-        model = asset.info.model or ""
-        identity = f"{mfr} {model}".strip()
-
-        cal_due = asset.calibration.due_date
-        if cal_due:
-            cal_str = cal_due.isoformat() if isinstance(cal_due, _date) else str(cal_due)
-        else:
-            cal_str = ""
-
+    claimed: set[tuple[str, str]] = set()
+    for asset in configured:
+        key = (asset.instrument, asset.serial_number.strip().casefold())
+        claimed.add(key)
+        stats = usage.get(key, {})
         rows.append(
             InstrumentAssetRow(
-                id=asset_id,
-                driver=asset.driver or "",
-                identity=identity,
-                serial=str(asset.info.serial or ""),
-                cal_due=cal_str,
-                cal_lab=asset.calibration.lab or "",
-                runs=runs,
+                id=asset.id,
+                definition=asset.instrument,
+                identity=_definition_identity(asset.instrument),
+                serial=asset.serial_number,
+                cal_due=asset.cal_due.isoformat() if asset.cal_due else "",
+                cal_lab=asset.cal_lab or "",
+                runs=stats.get("runs", 0),
                 passed=stats.get("passed", 0),
                 failed=stats.get("failed", 0),
                 last_run=stats.get("last_run"),
@@ -693,12 +689,15 @@ def instrument_assets_with_provenance(
             )
         )
 
-    for asset_id, stats in usage.items():
-        if asset_id in configured or asset_id in flagged:
+    for (definition, _), stats in usage.items():
+        if (definition, _) in claimed:
             continue
         rows.append(
             InstrumentAssetRow(
-                id=asset_id,
+                id=f"{definition}_{stats['serial']}",
+                definition=definition,
+                identity=_definition_identity(definition),
+                serial=stats["serial"],
                 runs=stats.get("runs", 0),
                 passed=stats.get("passed", 0),
                 failed=stats.get("failed", 0),
@@ -710,9 +709,9 @@ def instrument_assets_with_provenance(
     return rows
 
 
-def load_instrument_asset_by_id(instrument_id: str):
-    """Load a single instrument asset file by ID."""
-    return store_get_instrument_asset(instrument_id)
+def load_asset_by_id(asset_ref: str) -> Asset | None:
+    """Load one asset by file name, or by serial number when only one asset has it."""
+    return store_get_asset(asset_ref)
 
 
 def resolve_station_instrument_records(station_id: str) -> dict:
@@ -721,11 +720,7 @@ def resolve_station_instrument_records(station_id: str) -> dict:
     if not config:
         return {}
 
-    all_instrument_files: dict = {}
-    for instruments_dir in get_asset_paths():
-        all_instrument_files.update(load_instrument_files(instruments_dir))
-
-    return resolve_station_instruments(config, all_instrument_files)
+    return resolve_station_instruments(config)
 
 
 def create_catalog_entry(

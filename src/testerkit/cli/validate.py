@@ -57,9 +57,9 @@ def validate(paths, file_type, as_json):
         get_station,
         load_project_config,
         load_sequence,
+        scan_assets,
         scan_catalog_entries,
         scan_fixtures,
-        scan_instrument_assets,
         scan_parts,
         scan_stations,
     )
@@ -90,7 +90,7 @@ def validate(paths, file_type, as_json):
             scan_stations(project_root=root),
             scan_fixtures(project_root=root),
             scan_parts(project_root=root),
-            scan_instrument_assets(project_root=root),
+            scan_assets(project_root=root),
             scan_catalog_entries(project_root=root),
         ):
             for problem in scan.problems:
