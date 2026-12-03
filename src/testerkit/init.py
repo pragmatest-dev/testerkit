@@ -543,7 +543,7 @@ def _create_starter_files(path: Path) -> list[str]:
             "#\n"
             "# To connect real instruments:\n"
             "#   1. testerkit discover           — find instruments on your bench\n"
-            "#   2. testerkit station init       — create a real station config\n"
+            "#   2. testerkit station setup      — create a real station config\n"
             "#   3. Keep mock_config sections — they're used by --mock-instruments for CI\n"
             "#\n"
             "# See: docs/tutorial/07-real-instruments.md\n\n"

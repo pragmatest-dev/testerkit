@@ -16,7 +16,7 @@ import logging
 import xml.etree.ElementTree as ET
 from urllib.request import urlopen
 
-from testerkit.instruments.discovery._base import DiscoveryProtocol, check_import
+from testerkit.instruments.discovery._base import InstrumentDiscovery, check_import
 from testerkit.models.instrument import InstrumentInfo
 
 logger = logging.getLogger(__name__)
@@ -140,7 +140,7 @@ def _parse_identification_xml(xml_bytes: bytes) -> InstrumentInfo | None:
     )
 
 
-class LxiDiscovery(DiscoveryProtocol):
+class LxiDiscovery(InstrumentDiscovery):
     """LXI/mDNS discovery protocol."""
 
     name = "lxi"
@@ -148,5 +148,5 @@ class LxiDiscovery(DiscoveryProtocol):
     def discover(self) -> list[str]:
         return discover_lxi()
 
-    def get_info(self, resource: str) -> InstrumentInfo | None:
-        return get_info_lxi(resource)
+    def get_info(self, resource_name: str) -> InstrumentInfo | None:
+        return get_info_lxi(resource_name)

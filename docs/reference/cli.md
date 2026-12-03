@@ -694,6 +694,15 @@ List station definitions.
 
 *(no options or arguments.)*
 
+#### `testerkit station setup` {#cli-station-setup}
+
+Scan for instruments and write the station, definitions and asset files.
+
+| Argument / option | Type | Description |
+|---|---|---|
+| `--protocol` | `text` | Scan only this discovery plugin (repeatable). Default: every instrument plugin. |
+| `--yes` | `flag` | Write the changes without asking. |
+
 #### `testerkit station show` {#cli-station-show}
 
 Show a resolved station definition: its roles with type, definition and resource name.

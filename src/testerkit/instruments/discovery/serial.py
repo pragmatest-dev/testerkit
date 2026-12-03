@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 
-from testerkit.instruments.discovery._base import DiscoveryProtocol, check_import
+from testerkit.instruments.discovery._base import InstrumentDiscovery, check_import
 from testerkit.models.instrument import InstrumentInfo
 
 logger = logging.getLogger(__name__)
@@ -61,7 +61,7 @@ def get_info_serial(port: str) -> InstrumentInfo | None:
     return None
 
 
-class SerialDiscovery(DiscoveryProtocol):
+class SerialDiscovery(InstrumentDiscovery):
     """Serial port discovery protocol."""
 
     name = "serial"
@@ -69,5 +69,5 @@ class SerialDiscovery(DiscoveryProtocol):
     def discover(self) -> list[str]:
         return discover_serial()
 
-    def get_info(self, resource: str) -> InstrumentInfo | None:
-        return get_info_serial(resource)
+    def get_info(self, resource_name: str) -> InstrumentInfo | None:
+        return get_info_serial(resource_name)

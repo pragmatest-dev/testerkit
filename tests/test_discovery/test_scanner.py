@@ -1,7 +1,7 @@
 """Tests for instrument discovery functions."""
 
 from testerkit.instruments.discovery import (
-    DiscoveryProtocol,
+    InstrumentDiscovery,
     get_protocol,
     list_protocols,
     parse_idn,
@@ -57,13 +57,13 @@ class TestProtocolRegistry:
         assert get_protocol("nonexistent") is None
 
     def test_register_custom_protocol(self):
-        class ScannerCustom(DiscoveryProtocol):
+        class ScannerCustom(InstrumentDiscovery):
             name = "scanner_test_custom"
 
             def discover(self) -> list[str]:
                 return ["CUSTOM::1"]
 
-            def get_info(self, resource: str) -> InstrumentInfo | None:
+            def get_info(self, resource_name: str) -> InstrumentInfo | None:
                 return InstrumentInfo(manufacturer="Custom")
 
         assert "scanner_test_custom" in list_protocols()

@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 
 from testerkit.instruments.discovery._base import (
-    DiscoveryProtocol,
+    InstrumentDiscovery,
     check_import,
     parse_idn,
 )
@@ -86,7 +86,7 @@ def get_info_visa(
         return None
 
 
-class VisaDiscovery(DiscoveryProtocol):
+class VisaDiscovery(InstrumentDiscovery):
     """VISA discovery protocol."""
 
     name = "visa"
@@ -94,5 +94,5 @@ class VisaDiscovery(DiscoveryProtocol):
     def discover(self) -> list[str]:
         return discover_visa()
 
-    def get_info(self, resource: str) -> InstrumentInfo | None:
-        return get_info_visa(resource)
+    def get_info(self, resource_name: str) -> InstrumentInfo | None:
+        return get_info_visa(resource_name)
