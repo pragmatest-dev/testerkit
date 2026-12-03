@@ -342,6 +342,9 @@ Schema for stations/*.yaml files — all fields at root.
 | `base` | `str \| None` | `None` |
 | `hostname` | `str \| None` | `None` |
 | `location` | `str \| None` | `None` |
+| `manufacturer` | `str \| None` | `None` |
+| `model` | `str \| None` | `None` |
+| `revision` | `str \| None` | `None` |
 | `timezone` | `str \| None` | `None` |
 | `description` | `str \| None` | `None` |
 | `instruments` | `dict[str, StationInstrumentConfig]` | `{}` |
@@ -1113,10 +1116,16 @@ A complete test run with steps and measurements.
 | `station_name` | `str \| None` | `None` |
 | `station_location` | `str \| None` | `None` |
 | `station_hostname` | `str \| None` | `None` |
+| `station_serial_number` | `str \| None` | `None` |
+| `station_manufacturer` | `str \| None` | `None` |
+| `station_model` | `str \| None` | `None` |
 | `station_utc_offset_minutes` | `int \| None` | `None` |
 | `station_timezone` | `str \| None` | `None` |
 | `machine_id` | `str \| None` | `None` |
 | `fixture_definition` | `str \| None` | `None` |
+| `fixture_serial_number` | `str \| None` | `None` |
+| `fixture_manufacturer` | `str \| None` | `None` |
+| `fixture_model` | `str \| None` | `None` |
 | `test_phase` | `str \| None` | `None` |
 | `sequence_id` | `str \| None` | `None` |
 | `profile` | `str \| None` | `None` |
@@ -1389,6 +1398,9 @@ Request body for saving an entity via the unified save endpoint.
 | `base` | `str \| None` | `None` |
 | `hostname` | `str \| None` | `None` |
 | `location` | `str \| None` | `None` |
+| `manufacturer` | `str \| None` | `None` |
+| `model` | `str \| None` | `None` |
+| `revision` | `str \| None` | `None` |
 | `timezone` | `str \| None` | `None` |
 | `description` | `str \| None` | `None` |
 | `instruments` | `dict[str, StationInstrumentConfig]` | `{}` |

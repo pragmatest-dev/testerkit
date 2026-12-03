@@ -1,0 +1,221 @@
+"""Station copies (L6-5): choosing a copy, laying its asset over the definition, run columns.
+
+Order: ``--station`` / ``--station-serial``, then a station asset naming this machine's
+hostname, then a station file's ``hostname:``, ``default_station``, the only definition.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from testerkit.config_errors import ConfigError
+from testerkit.execution.metadata import build_run_metadata
+from testerkit.execution.run_scope import RunScope
+from testerkit.pytest_plugin import helpers
+from testerkit.pytest_plugin.helpers import (
+    load_chosen_station,
+    select_station,
+    select_station_copy,
+)
+
+_STATION = (
+    "name: Bench\n"
+    "manufacturer: Acme\n"
+    "model: Bench-9\n"
+    "location: Lab A\n"
+    "instruments:\n"
+    "  dmm:\n"
+    "    type: dmm\n"
+    "    resource_name: GPIB::1::INSTR\n"
+)
+
+
+@pytest.fixture
+def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("TESTERKIT_HOME", str(tmp_path / "home"))
+    monkeypatch.setattr(helpers.socket, "gethostname", lambda: "this-host")
+    return tmp_path
+
+
+def _config(root: Path, **options: str) -> SimpleNamespace:
+    return SimpleNamespace(
+        stash=pytest.Stash(),
+        getoption=lambda name, default=None: options.get(
+            name.lstrip("-").replace("-", "_"), default
+        ),
+        rootpath=root,
+        invocation_params=SimpleNamespace(dir=root),
+    )
+
+
+def _write(root: Path, folder: str, name: str, text: str) -> Path:
+    path = root / folder / f"{name}.yaml"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text)
+    return path
+
+
+def _asset(root: Path, name: str, serial: str, *, station: str = "bench", extra: str = "") -> Path:
+    return _write(root, "assets", name, f"station: {station}\nserial_number: {serial!r}\n{extra}")
+
+
+def test_a_serial_alone_names_the_copy_and_its_definition(project):
+    _write(project, "stations", "bench", _STATION)
+    _write(project, "stations", "other", "name: Other\n")
+    asset = _asset(project, "bench_02", "02")
+
+    config = _config(project, station_serial="02")
+    choice = select_station(config)
+    assert choice is not None
+    path, reason = choice
+
+    assert path.stem == "bench"
+    assert reason == "--station-serial"
+    copy_asset = select_station_copy(config).asset
+    assert copy_asset is not None
+    assert copy_asset.id == asset.stem
+    assert select_station_copy(config).serial_number == "02"
+
+
+def test_a_serial_of_another_station_is_an_error_naming_both(project):
+    _write(project, "stations", "bench", _STATION)
+    _write(project, "stations", "other", "name: Other\n")
+    _asset(project, "bench_02", "02")
+
+    with pytest.raises(ConfigError, match=r"bench_02.*station bench.*not to station 'other'"):
+        select_station(_config(project, station="other", station_serial="02"))
+
+
+def test_an_unknown_serial_with_a_station_records_a_new_copy(project):
+    _write(project, "stations", "bench", _STATION)
+
+    config = _config(project, station="bench", station_serial="NEW-7")
+    select_station(config)
+
+    copy = select_station_copy(config)
+    assert copy.asset is None
+    assert copy.serial_number == "NEW-7"
+
+
+def test_an_unknown_serial_alone_is_an_error(project):
+    _write(project, "stations", "bench", _STATION)
+
+    with pytest.raises(ConfigError, match="no station asset has serial 'NEW-7'"):
+        select_station(_config(project, station_serial="NEW-7"))
+
+
+def test_a_station_asset_naming_this_hostname_selects_its_definition(project):
+    _write(project, "stations", "bench", _STATION)
+    _write(project, "stations", "other", "name: Other\n")
+    _asset(project, "bench_02", "02", extra="hostname: this-host\n")
+
+    config = _config(project)
+    choice = select_station(config)
+    assert choice is not None
+    path, reason = choice
+
+    assert path.stem == "bench"
+    assert reason == "hostname this-host, asset bench_02"
+    assert select_station_copy(config).serial_number == "02"
+
+
+def test_two_station_assets_naming_one_hostname_is_a_load_error(project):
+    _write(project, "stations", "bench", _STATION)
+    _asset(project, "bench_02", "02", extra="hostname: this-host\n")
+    _asset(project, "bench_03", "03", extra="hostname: this-host\n")
+
+    with pytest.raises(ConfigError, match="this-host"):
+        select_station(_config(project))
+
+
+def test_a_station_file_hostname_still_selects_without_a_copy(project):
+    _write(project, "stations", "bench", "name: Bench\nhostname: this-host\n")
+
+    config = _config(project)
+    select_station(config)
+
+    assert select_station_copy(config).serial_number is None
+
+
+def test_the_asset_lays_its_facts_over_the_definition(project):
+    _write(project, "stations", "bench", _STATION)
+    _asset(
+        project,
+        "bench_02",
+        "02",
+        extra=(
+            "location: Lab B\n"
+            "instruments:\n"
+            "  dmm:\n"
+            "    resource_name: GPIB::9::INSTR\n"
+            "    serial_number: '555'\n"
+        ),
+    )
+
+    station = load_chosen_station(_config(project, station_serial="02"))
+
+    assert station is not None
+    assert station.instruments["dmm"].resource_name == "GPIB::9::INSTR"
+    assert station.instruments["dmm"].serial_number == "555"
+    assert station.instruments["dmm"].type == "dmm"
+    assert station.location == "Lab B"
+
+
+def test_an_asset_cannot_add_a_role(project):
+    _write(project, "stations", "bench", _STATION)
+    _asset(
+        project,
+        "bench_02",
+        "02",
+        extra="instruments:\n  psu:\n    resource_name: X\n",
+    )
+
+    with pytest.raises(ConfigError, match="psu"):
+        load_chosen_station(_config(project, station_serial="02"))
+
+
+def test_a_station_with_a_copy_is_not_a_template(project):
+    _write(project, "stations", "family", "name: Family\n")
+    _write(project, "stations", "bench", "name: Bench\nbase: family\n")
+    _asset(project, "family_01", "01", station="family")
+
+    from testerkit.store import station_templates
+
+    paths = [project / "stations" / "family.yaml", project / "stations" / "bench.yaml"]
+
+    assert station_templates(paths) == set()
+
+
+def test_run_metadata_carries_the_serial_make_and_model(project):
+    _write(project, "stations", "bench", _STATION)
+    config = _config(project, station="bench", station_serial="NEW-7")
+    station = load_chosen_station(config)
+
+    meta = build_run_metadata(
+        uut_serial="U1",
+        station_definition="bench",
+        station_config=station,
+        station_serial=select_station_copy(config).serial_number,
+        project_dir=project,
+    )
+
+    assert meta["station_serial_number"] == "NEW-7"
+    assert meta["station_manufacturer"] == "Acme"
+    assert meta["station_model"] == "Bench-9"
+    assert meta["station_location"] == "Lab A"
+    assert RunScope(**_scope_kwargs(meta)).test_run.station_serial_number == "NEW-7"
+
+
+def _scope_kwargs(meta: dict) -> dict:
+    keys = {
+        "station_definition",
+        "station_serial_number",
+        "station_manufacturer",
+        "station_model",
+        "station_location",
+    }
+    return {"uut_serial": "U1", **{k: v for k, v in meta.items() if k in keys}}

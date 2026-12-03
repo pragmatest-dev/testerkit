@@ -24,17 +24,23 @@ from testerkit.config_errors import ConfigError
 from testerkit.execution._state import get_active_profile
 from testerkit.execution.profiles import load_project_defaults, resolve_test_phase
 from testerkit.execution.site_runner import is_worker_mode
-from testerkit.models.test_config import PromptConfig
+from testerkit.models.asset import FixtureAsset, StationAsset
+from testerkit.models.station import StationDefinition
+from testerkit.models.test_config import FixtureDefinition, PromptConfig
 from testerkit.prompts import PromptUnavailableError, ask, auto_confirm_active
 from testerkit.store import (
     check_fixture_fit,
     find_definition_file,
+    fixture_base_chain,
     fixture_parts_to_check,
     kind_yaml_files,
+    list_assets,
     load_fixture,
     load_part,
     load_station,
     load_strict,
+    overlay_fixture_asset,
+    overlay_station_asset,
     part_base_chain,
     select_part_file,
     station_base_chain,
@@ -218,6 +224,94 @@ def _station_files(config) -> list[Path]:
 _STATION_CHOICE_KEY: pytest.StashKey[tuple[Path, str] | None] = pytest.StashKey()
 
 
+@dataclass(frozen=True)
+class StationCopy:
+    """The physical station copy a run uses: its asset record, or just a serial given for a
+    copy with no record yet. Both ``None`` when the run names no copy."""
+
+    asset: StationAsset | None = None
+    serial_number: str | None = None
+
+
+_STATION_COPY_KEY: pytest.StashKey[StationCopy] = pytest.StashKey()
+
+
+def _station_assets() -> list[StationAsset]:
+    return [asset for asset in list_assets() if isinstance(asset, StationAsset)]
+
+
+def _station_file_for(config, definition: str, asset: StationAsset) -> Path:
+    path = find_yaml_in_subdir(config, "stations", f"{definition}.yaml")
+    if path is None:
+        raise ConfigError(
+            field="station",
+            problem=f"station asset {asset.id!r} is for station {definition!r}, "
+            "which has no definition file",
+            fix=f"add stations/{definition}.yaml or correct the asset's `station:`",
+        )
+    return path
+
+
+def _choose_by_serial(config, serial: str, station_value: str | None):
+    """``--station-serial``: the copy with that serial, and the definition it belongs to."""
+    same = [
+        a
+        for a in _station_assets()
+        if a.serial_number.strip().casefold() == serial.strip().casefold()
+    ]
+    if station_value:
+        path = resolve_id_or_path(config, station_value, "stations")
+        if path is None:
+            raise _no_such_station("--station", station_value, config)
+        chain = station_base_chain(path)
+        for definition in chain:
+            for asset in same:
+                if asset.station == definition:
+                    return path, "--station", StationCopy(asset, asset.serial_number)
+        if same:
+            elsewhere = ", ".join(f"{a.id} (station {a.station})" for a in same)
+            raise ConfigError(
+                field="--station-serial",
+                problem=f"serial {serial!r} belongs to {elsewhere}, not to station {path.stem!r}",
+                fix="name the station the copy belongs to, or give a serial of a new copy",
+            )
+        return path, "--station", StationCopy(None, serial.strip())
+    if len(same) > 1:
+        raise ConfigError(
+            field="--station-serial",
+            problem=f"serial {serial!r} is on more than one station asset: "
+            + ", ".join(f"{a.id} (station {a.station})" for a in same),
+            fix="also pass --station <id>",
+        )
+    if not same:
+        raise ConfigError(
+            field="--station-serial",
+            problem=f"no station asset has serial {serial!r}",
+            fix="add assets/<name>.yaml with `station:` and that `serial_number:`, "
+            "or also pass --station <id> to run a new copy",
+        )
+    asset = same[0]
+    return (
+        _station_file_for(config, asset.station, asset),
+        "--station-serial",
+        StationCopy(asset, asset.serial_number),
+    )
+
+
+def _choose_by_hostname_asset(config):
+    """The station asset naming this machine's hostname, or ``None`` (two is a load error)."""
+    host = socket.gethostname()
+    named = [a for a in _station_assets() if a.hostname and a.hostname == host]
+    if not named:
+        return None
+    asset = named[0]
+    return (
+        _station_file_for(config, asset.station, asset),
+        f"hostname {host}, asset {asset.id}",
+        StationCopy(asset, asset.serial_number),
+    )
+
+
 def select_station(config) -> tuple[Path, str] | None:
     """The station definition file and why it was chosen, or ``None`` when there is no station.
 
@@ -244,14 +338,37 @@ def select_station(config) -> tuple[Path, str] | None:
     stash = getattr(config, "stash", None)
     if stash is not None and _STATION_CHOICE_KEY in stash:
         return stash[_STATION_CHOICE_KEY]
-    choice = _choose_station(config)
+    choice, copy = _choose_station(config)
     if stash is not None:
         stash[_STATION_CHOICE_KEY] = choice
+        stash[_STATION_COPY_KEY] = copy
     return choice
 
 
-def _choose_station(config) -> tuple[Path, str] | None:
+def select_station_copy(config) -> StationCopy:
+    """The station copy the run uses (see :func:`select_station`, which makes the choice)."""
+    select_station(config)
+    stash = getattr(config, "stash", None)
+    return stash.get(_STATION_COPY_KEY, StationCopy()) if stash is not None else StationCopy()
+
+
+def load_chosen_station(config) -> StationDefinition | None:
+    """The chosen station definition with the copy's asset facts laid over it, or ``None``."""
+    path = find_station_file(config)
+    if path is None:
+        return None
+    station = load_station(path)
+    asset = select_station_copy(config).asset
+    return overlay_station_asset(station, asset) if asset is not None else station
+
+
+def _choose_station(config) -> tuple[tuple[Path, str] | None, StationCopy]:
+    no_copy = StationCopy()
     station_value = config.getoption("--station")
+    serial = config.getoption("--station-serial")
+    if serial:
+        path, reason, copy = _choose_by_serial(config, serial, station_value)
+        return (path, reason), copy
     if station_value:
         path = resolve_id_or_path(config, station_value, "stations")
         if path is None:
@@ -266,21 +383,25 @@ def _choose_station(config) -> tuple[Path, str] | None:
                 ),
                 fix=f"name a station built on it (a file with `base: {path.stem}`)",
             )
-        return path, "--station"
+        return (path, "--station"), no_copy
+    asset_hit = _choose_by_hostname_asset(config)
+    if asset_hit is not None:
+        path, reason, copy = asset_hit
+        return (path, reason), copy
     hostname_hit = _hostname_match_station(config)
     if hostname_hit is not None:
-        return hostname_hit, f"hostname {socket.gethostname()}"
+        return (hostname_hit, f"hostname {socket.gethostname()}"), no_copy
     project = load_project_defaults()
     if project.default_station:
         path = find_yaml_in_subdir(config, "stations", f"{project.default_station}.yaml")
         if path is None:
             raise _no_such_station("default_station", project.default_station, config)
-        return path, "default_station"
+        return (path, "default_station"), no_copy
     all_files = _station_files(config)
     templates = station_templates(all_files)
     files = [path for path in all_files if path not in templates]
     if len(files) == 1:
-        return files[0], "the only station definition"
+        return (files[0], "the only station definition"), no_copy
     if files:
         listed = ", ".join(path.stem for path in files)
         profile = get_active_profile()
@@ -297,7 +418,7 @@ def _choose_station(config) -> tuple[Path, str] | None:
             ),
             fix="pass --station <id>, or set default_station in testerkit.yaml",
         )
-    return None
+    return None, no_copy
 
 
 def _no_such_station(selector: str, value: str, config) -> ConfigError:
@@ -590,6 +711,58 @@ def _explicit_fixture(config) -> tuple[Path, str] | None:
     return None
 
 
+@dataclass(frozen=True)
+class FixtureCopy:
+    """The physical fixture copy a run uses: its asset record, or just a serial given for a
+    copy with no record yet. Both ``None`` when the run names no copy."""
+
+    asset: FixtureAsset | None = None
+    serial_number: str | None = None
+
+
+def select_fixture_copy(config) -> FixtureCopy:
+    """The fixture copy named by ``--fixture-serial`` (or ``TESTERKIT_FIXTURE_SERIAL``).
+
+    The serial must belong to an asset of the chosen fixture definition or of one it builds
+    on; an asset of another definition is an error naming both. A serial no asset has is a
+    new copy, recorded as given. Nothing is chosen when no fixture is.
+    """
+    serial = (
+        config.getoption("--fixture-serial") or os.environ.get("TESTERKIT_FIXTURE_SERIAL") or ""
+    ).strip()
+    path = find_fixture_file(config)
+    if not serial or path is None:
+        return FixtureCopy()
+    same = [
+        a
+        for a in list_assets()
+        if isinstance(a, FixtureAsset) and a.serial_number.strip().casefold() == serial.casefold()
+    ]
+    chain = fixture_base_chain(path)
+    for definition in chain:
+        for asset in same:
+            if asset.fixture == definition:
+                return FixtureCopy(asset, asset.serial_number)
+    if same:
+        elsewhere = ", ".join(f"{a.id} (fixture {a.fixture})" for a in same)
+        raise ConfigError(
+            field="--fixture-serial",
+            problem=f"serial {serial!r} belongs to {elsewhere}, not to fixture {path.stem!r}",
+            fix="pass the fixture the copy belongs to, or give a serial of a new copy",
+        )
+    return FixtureCopy(None, serial)
+
+
+def load_chosen_fixture(config) -> FixtureDefinition | None:
+    """The chosen fixture definition with the copy's asset facts laid over it, or ``None``."""
+    path = find_fixture_file(config)
+    if path is None:
+        return None
+    fixture = load_fixture(path)
+    asset = select_fixture_copy(config).asset
+    return overlay_fixture_asset(fixture, asset) if asset is not None else fixture
+
+
 def item_needs_fixture(item: pytest.Item) -> bool:
     """Whether the step's test asks for wiring (Y139).
 
@@ -649,7 +822,7 @@ def decide_implicit_fixture(config, items: list[pytest.Item]) -> tuple[Path, str
 def _fitting_fixtures(config) -> list[Path]:
     """The fixture files that fit the chosen part and station: lists, pins and roles."""
     station_choice = select_station(config)
-    station = load_station(station_choice[0]) if station_choice else None
+    station = load_chosen_station(config) if station_choice else None
     station_chain = station_base_chain(station_choice[0]) if station_choice else []
     part_choice = select_part(config)
     selected = load_part(part_choice[0]) if part_choice else None

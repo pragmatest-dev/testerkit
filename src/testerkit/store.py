@@ -189,6 +189,9 @@ __all__ = [
     "check_assets",
     "find_asset",
     "find_instrument_asset",
+    "overlay_station_asset",
+    "overlay_fixture_asset",
+    "fixture_base_chain",
     "instrument_definition_chain",
     "get_asset",
     "list_assets",
@@ -938,10 +941,13 @@ def station_templates(paths: Sequence[Path]) -> set[Path]:
     """
     stations = {path: load_station(path) for path in paths}
     built_on = {station.base for station in stations.values() if station.base}
+    # A station copy names its definition: that definition is run on a real machine.
+    with_a_copy = {asset.station for asset in list_assets() if isinstance(asset, StationAsset)}
     return {
         path
         for path, station in stations.items()
         if path.stem in built_on
+        and path.stem not in with_a_copy
         and station.hostname is None
         and all(role.resource_name is None for role in station.instruments.values())
     }
@@ -2194,6 +2200,58 @@ def find_instrument_asset(
         project_root=project_root,
     )
     return found if isinstance(found, InstrumentAsset) else None
+
+
+def overlay_station_asset(station: StationDefinition, asset: StationAsset) -> StationDefinition:
+    """The station as run on this copy: the asset's ``resource_name`` / ``serial_number`` per
+    role and its ``location`` replace the definition's. An asset never adds a role."""
+    roles = dict(station.instruments)
+    for role, facts in asset.instruments.items():
+        if role not in roles:
+            raise ConfigError(
+                field=f"instruments.{role}",
+                problem=f"station asset {asset.id!r} names role {role!r}, "
+                f"which station {station.id!r} does not have",
+                fix="an asset changes a role's resource_name or serial_number; "
+                "add the role to the station definition",
+            )
+        roles[role] = roles[role].model_copy(update=facts.model_dump(exclude_none=True))
+    return station.model_copy(
+        update={"instruments": roles, "location": asset.location or station.location}
+    )
+
+
+def fixture_base_chain(path: Path) -> list[str]:
+    """The fixture's id followed by each definition it builds on with ``base:``."""
+    chain: list[str] = []
+    _read_fixture_data(path, chain=chain)
+    return chain
+
+
+def overlay_fixture_asset(fixture: FixtureDefinition, asset: FixtureAsset) -> FixtureDefinition:
+    """The fixture as run on this copy: the asset's ``uut_resource_name`` and per-site
+    ``uut_resource_name`` (keyed by site name) replace the definition's."""
+    known = {site.name for site in fixture.sites if site.name is not None}
+    for name in asset.sites:
+        if name not in known:
+            raise ConfigError(
+                field=f"sites.{name}",
+                problem=f"fixture asset {asset.id!r} names site {name!r}, "
+                f"which fixture {fixture.id!r} does not have",
+                fix=f"use one of the definition's site names: {', '.join(sorted(known)) or 'none'}",
+            )
+    sites = [
+        site.model_copy(update={"uut_resource_name": over.uut_resource_name})
+        if site.name in asset.sites and (over := asset.sites[site.name]).uut_resource_name
+        else site
+        for site in fixture.sites
+    ]
+    return fixture.model_copy(
+        update={
+            "uut_resource_name": asset.uut_resource_name or fixture.uut_resource_name,
+            "sites": sites,
+        }
+    )
 
 
 def save_asset(

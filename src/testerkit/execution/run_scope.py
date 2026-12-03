@@ -350,6 +350,9 @@ class RunScope:
         station_name: str | None = None,
         station_location: str | None = None,
         station_hostname: str | None = None,
+        station_serial_number: str | None = None,
+        station_manufacturer: str | None = None,
+        station_model: str | None = None,
         station_timezone: str | None = None,
         machine_id: str | None = None,
         operator_id: str | None = None,
@@ -367,6 +370,9 @@ class RunScope:
         part_revision: str | None = None,
         # Fixture traceability
         fixture_definition: str | None = None,
+        fixture_serial_number: str | None = None,
+        fixture_manufacturer: str | None = None,
+        fixture_model: str | None = None,
         # UUT details
         uut_part_number: str | None = None,
         uut_revision: str | None = None,
@@ -432,6 +438,9 @@ class RunScope:
             station_name=station_name,
             station_location=station_location,
             station_hostname=station_hostname or socket.gethostname(),
+            station_serial_number=station_serial_number,
+            station_manufacturer=station_manufacturer,
+            station_model=station_model,
             # Inherited from the session (the source-of-truth capture point —
             # a session can exist with no run) when the caller passes it;
             # falls back to the same chokepoint accessor for a bare RunScope
@@ -448,6 +457,9 @@ class RunScope:
             part_name=part_name,
             part_revision=part_revision,
             fixture_definition=fixture_definition,
+            fixture_serial_number=fixture_serial_number,
+            fixture_manufacturer=fixture_manufacturer,
+            fixture_model=fixture_model,
             git_commit=git_commit,
             git_branch=git_branch,
             git_remote=git_remote,

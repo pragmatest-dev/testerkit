@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import socket
 import textwrap
 
 import pytest
@@ -736,6 +737,22 @@ def test_header_names_default_station(pytester: pytest.Pytester) -> None:
 
     result.assert_outcomes(passed=1)
     result.stdout.fnmatch_lines(["station:  a   (default_station)"])
+
+
+def test_header_names_the_station_asset_found_by_hostname(pytester: pytest.Pytester) -> None:
+    _station_project(pytester, "bench", "other")
+    assets = pytester.path / "assets"
+    assets.mkdir()
+    (assets / "bench_02.yaml").write_text(
+        f"station: bench\nserial_number: '02'\nhostname: {socket.gethostname()}\n"
+    )
+
+    result = pytester.runpytest("-v", "--mock-instruments")
+
+    result.assert_outcomes(passed=1)
+    result.stdout.fnmatch_lines(
+        [f"station:  bench   (hostname {socket.gethostname()}, asset bench_02)"]
+    )
 
 
 def test_two_station_files_and_no_selector_stop_the_run_listing_both(

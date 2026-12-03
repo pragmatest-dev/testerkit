@@ -91,7 +91,8 @@ TesterKit adds the flags below.
 | `--uut-part-number` | `text` |  | UUT part number |
 | `--uut-revision` | `text` |  | UUT revision |
 | `--uut-lot-number` | `text` |  | UUT lot/batch number (mirrors TESTERKIT_UUT_LOT_NUMBER env var) |
-| `--station` | `text` |  | Station ID or YAML path. Bare id looks up ``stations/<id>.yaml``; a value with ``/`` or ``.yaml``/``.yml`` is used as an explicit path. When unset, the resolver tries hostname auto-match against stations/*.yaml ``hostname:`` fields, then falls back to ``ProjectConfig.default_station``. |
+| `--station` | `text` |  | Station ID or YAML path. Bare id looks up ``stations/<id>.yaml``; a value with ``/`` or ``.yaml``/``.yml`` is used as an explicit path. When unset, the resolver tries hostname auto-match against station assets and stations/*.yaml ``hostname:`` fields, then falls back to ``ProjectConfig.default_station``. |
+| `--station-serial` | `text` |  | Serial number of the station copy to run on. Names the copy's asset record and so the station definition it belongs to; with --station, a serial no asset has records a new copy. |
 | `--sequence` | `text` |  | Sequence id: run the steps of ``sequences/<id>.yaml``. Test paths, ``-k`` and ``-m`` narrow the run to the steps they match. |
 | `--no-sequence` | `flag` | `False` | Run without a sequence even when ``default_sequence`` is set in testerkit.yaml. |
 | `--operator` | `text` |  | Operator id (badge or login) |
@@ -100,6 +101,7 @@ TesterKit adds the flags below.
 | `--auto-confirm` | `flag` | `False` | Do not ask the operator: press Continue on confirms and answer every other prompt with its stand-in (`auto_answer:` / `auto_answers:`). Same switch as the TESTERKIT_AUTO_CONFIRM env var; the flag wins. A run that uses it is stamped test_phase=development. |
 | `--no-mock-instruments` | `flag` (inverse) | `True` | Use real hardware (overrides TESTERKIT_MOCK_INSTRUMENTS env and testerkit.yaml `mock_instruments: true`). |
 | `--fixture` | `text` |  | Fixture ID or YAML path. Bare id looks up ``fixtures/<id>.yaml``; a value with ``/`` or ``.yaml``/``.yml`` is used as an explicit path. When unset, the resolver tries the active profile's ``fixture:`` field, then ``ProjectConfig.default_fixture``, then the single-file fallback in ``fixtures/``. |
+| `--fixture-serial` | `text` |  | Serial number of the fixture copy on the bench (env TESTERKIT_FIXTURE_SERIAL). Must belong to an asset of the chosen fixture definition or one it builds on; a serial no asset has records a new copy. |
 | `--test-phase` | `text` |  | Test phase (development, validation, characterization, production). Defaults to development; a non-development phase is demoted to development on a dirty git tree or under --mock-instruments. |
 | `--strict-traceability` | `flag` | `False` | Fail tests whose measurements lack required traceability fields (run_id, step_name, and spec_ref/uut_pin when a spec is active). |
 | `--test-profile` | `text` | *resolved at runtime* | Named profile from testerkit.yaml `profiles:` (overrides vectors, limits, markers, and filter for the session). |
