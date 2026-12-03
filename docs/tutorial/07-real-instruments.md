@@ -186,6 +186,7 @@ Changes:
   write instruments/keysight_e36312a.yaml
   write instruments/keysight_34465a.yaml
   set assets/keysight_34465a_MY456.yaml cal_due 2020-01-01
+  set hostname bench-pc-01
 Write these changes? [y/N]: y
 Written. Check them with: testerkit validate
 ```
@@ -196,6 +197,7 @@ The station file it wrote:
 
 ```yaml
 # stations/bench_01.yaml
+hostname: "bench-pc-01"
 instruments:
   psu:
     type: "psu"
@@ -211,7 +213,7 @@ instruments:
     mock_config: {}
 ```
 
-The file has no `driver:` and an empty `mock_config`; add the driver (as in the first station file above) and `mock_config` values before a `--mock-instruments` run needs them. The project now holds two station files (`starter` from `testerkit init` and `bench_01`), so pass `--station=bench_01`; a bare `pytest` stops with `2 station definitions found`.
+The setup wrote `hostname:` (this machine's name; `bench-pc-01` here) because the station file had none. The file has no `driver:` of its own, because both definitions are new; a role whose definition names a driver takes it from the definition. It has an empty `mock_config`; add the driver (as in the first station file above) and `mock_config` values before a `--mock-instruments` run needs them. The project now holds two station files (`starter` from `testerkit init` and `bench_01`). On the machine named in `hostname:` a bare `pytest` selects `bench_01`; on any other machine it stops with `2 station definitions found`, so pass `--station=bench_01` there.
 
 An **asset** is the record of one physical unit: serial number and calibration. `station setup` wrote one for the dmm because you gave it a due date. TesterKit finds it at connect from the role's definition and the serial the instrument reports, not from the role name:
 
@@ -238,7 +240,7 @@ Check every role, without running a test:
 
 ```cli
 $ testerkit station check bench_01
-station: bench_01
+station: bench_01 (--station)
   psu: reachable; identity reported; calibration none, no date
   dmm: reachable; identity reported; calibration config, due 2020-01-01 (-2522 days)
 ```
@@ -277,7 +279,7 @@ Two real roles that share one definition need a `resource_name` or a `serial_num
 
 | Symptom | Cause | Fix |
 |---------|-------|-----|
-| `UserWarning: dmm: could not load driver class 'pymeasure.instruments.keysight.Keysight34461A'`, then `AttributeError: 'NoneType' object has no attribute 'set_voltage'` in the test (the role fixture is `None`) | The `driver:` path does not import: the package is not installed or the class name is wrong. | `pip install pymeasure` (or `uv add pymeasure`). Verify the full import path in `driver:`. |
+| `UserWarning: dmm: could not load driver class 'pymeasure.instruments.keysight.Keysight34461A'`, then `AttributeError: 'NoneType' object has no attribute 'set_voltage'` in the test (the role fixture is `None`) | The `driver:` path does not import and the role's definition names no driver that loads: the package is not installed or the class name is wrong. | `pip install pymeasure` (or `uv add pymeasure`). Verify the full import path in `driver:`. |
 | Instrument not responding / timeout | PyVISA can't reach the instrument | Verify resource string with `testerkit discover`. Check network / GPIB cables. |
 | `is not the one the role declares` error at connect | The instrument that answered reports a different model or serial number than the role's definition or `serial_number:` | Point the role's `resource_name` at the right instrument, or correct the definition's `model:` / the role's `serial_number:`. See [Identity Check](#identity-check). |
 | `CALIBRATION EXPIRED` warning | `cal_due` has passed in the instrument asset YAML | Update the asset's `cal_due`, or accept the warning for development. |

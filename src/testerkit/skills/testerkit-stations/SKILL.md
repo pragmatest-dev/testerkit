@@ -81,14 +81,18 @@ serial (blank skips). It lists what differs and writes only after you confirm
 (`--yes` skips the question); comments in a station file it rewrites are not kept.
 It writes roles with `type`, `definition` and `resource_name`, a definition file for
 a new model, and an instrument asset (`assets/<definition>_<serial>.yaml`) for each
-due date. It writes no `driver:` and no `mock_config:`; add them before a run needs
-them. A new file is a second station definition, so pass `--station <id>` afterwards.
+due date. When the station file has no `hostname:`, it also writes this machine's name
+there, so the file is selected on this machine. It writes no `driver:` and no
+`mock_config:`; add them before a run needs them. A new file is a second station
+definition: on this machine its `hostname:` selects it, and on any other machine pass
+`--station <id>`.
 
 `testerkit station check [NAME] [--station-serial S]` connects each role as a run does
 and prints reachability, where identity and calibration came from, and the
 calibration date. It chooses the station and copy exactly as a run does and names
-them on its first line. `station setup` on a second machine writes that machine's
-facts into a station asset record, never into the shared station file.
+them on its first line. When the station already exists and either has a copy record
+or its `hostname:` names another machine, `station setup` writes this machine's facts
+into a station asset record, never into the shared station file.
 
 An **asset** is one physical copy: `assets/<any name>.yaml` with exactly one of
 `instrument:`, `station:` or `fixture:` naming its definition, plus a quoted
@@ -118,7 +122,9 @@ connections:
 (`testerkit-parts`) before the fixture. `parts: [..]` scopes the fixture to the
 listed parts (every `uut_pin` must exist on each); omit it for any part.
 `testerkit fixture check NAME [--station ID] [--part ID] [--fixture-serial S]` checks
-from the files that the wiring fits; `--fixture-serial` (env `TESTERKIT_FIXTURE_SERIAL`)
+from the files that the wiring fits. An active fixture's own roles are also connected
+and reported like `station check` (exit 1 on a failure); a passive fixture is not
+connected. `--fixture-serial` (env `TESTERKIT_FIXTURE_SERIAL`)
 names the fixture copy at run time.
 
 A fixture with `driver:` / `resource_name:` / `instruments:` of its own is **active**

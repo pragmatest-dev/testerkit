@@ -36,7 +36,7 @@ dmm.close()
 
 ### With Station Config
 
-For raw PyVISA (no driver class), supply only `resource_name:` in your station YAML. TesterKit opens the
+For raw PyVISA (no driver class on the role or on its `definition:`), supply only `resource_name:` in your station YAML. TesterKit opens the
 resource via `rm.open_resource(resource_name)`:
 
 ```yaml
@@ -47,7 +47,7 @@ instruments:
   dmm:
     type: dmm
     resource_name: "TCPIP::192.168.1.100::INSTR"
-    # no driver: — TesterKit opens via rm.open_resource(resource_name)
+    # no driver: here or in a definition — TesterKit opens via rm.open_resource(resource_name)
 ```
 
 The `driver:` field is for a custom driver class that takes a resource string as its only argument.
@@ -101,8 +101,8 @@ def test_output_voltage(psu, dmm, measure):
 
 **Driver instantiation rule:** When `driver:` is set, TesterKit calls `driver_class(resource_name)` with
 the resource string as the only argument. Any class that accepts a resource string first arg works
-(PyMeasure, custom `VisaInstrument` subclasses, any SCPI wrapper with that convention). Omit
-`driver:` and supply `resource_name:` alone for raw PyVISA.
+(PyMeasure, custom `VisaInstrument` subclasses, any SCPI wrapper with that convention). With
+no `driver:` on the role or its `definition:`, supply `resource_name:` alone for raw PyVISA.
 
 ## Mock Instruments
 
@@ -289,7 +289,7 @@ instruments:
     definition: keysight_34461a     # the asset above is found through this
 ```
 
-At connect, the driver reports its model and serial (`manufacturer`, `model`, `serial` attributes when `manufacturer` is set, otherwise an `*IDN?` reply). TesterKit finds the asset whose `instrument:` is the role's `definition:` (or a definition that one builds on with `base:`) and whose `serial_number` equals the reported serial. The role's name takes no part. A role with no `definition:`, or with neither a reported serial nor its own `serial_number:`, finds no asset; a mocked role never looks one up.
+At connect, the driver reports its model and serial (`manufacturer`, `model`, `serial` attributes when `manufacturer` is set, otherwise an `*IDN?` reply). TesterKit finds the asset whose `instrument:` is the role's `definition:` (or a definition that one builds on with `base:`) and whose `serial_number` equals the reported serial (surrounding spaces are ignored; the comparison is otherwise case-sensitive). At run start TesterKit looks once with only the role's own `serial_number:`, then again at connect with the reported serial. The role's name takes no part. A role with no `definition:`, or with neither a reported serial nor its own `serial_number:`, finds no asset; a mocked role never looks one up.
 
 - **Calibration is configuration.** `cal_due`, `cal_last`, `cal_certificate` and `cal_lab` come from the asset. TesterKit warns when the asset's `cal_due` is past or less than 30 days away; a date the driver reports does not raise this warning.
 - **A driver can report its own date.** A `cal_due` attribute on the driver (a date, a datetime or an ISO date string) is read at connect and kept apart from the asset's. The run's `cal_due` is the driver's when reported, else the asset's.

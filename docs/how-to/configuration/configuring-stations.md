@@ -210,7 +210,7 @@ instruments:
     resource_name: "GPIB0::7::INSTR"
 ```
 
-`bench_hv` has `bench_1`'s `dmm` and `psu` and its own `hv_psu`. A role with the same name replaces the inherited role whole; a new role name adds one; `psu: null` removes the inherited `psu`. A key such as `location` replaces the base's value. Check the result with `testerkit station show bench_hv`. A base file counts as a station definition when TesterKit picks the station, so a project with `bench_1` and `bench_hv` needs `--station` or `default_station`; see [How one station is chosen](../../concepts/configuration/stations.md#how-one-station-is-chosen).
+`bench_hv` has `bench_1`'s `dmm` and `psu` and its own `hv_psu`. A role with the same name replaces the inherited role whole; a new role name adds one; `psu: null` removes the inherited `psu`. A key such as `location` replaces the base's value. Check the result with `testerkit station show bench_hv`. A base file that carries a `hostname:` or a role `resource_name:` counts as a station definition when TesterKit picks the station, and so does one a station asset record names; a base file with none of these is a template and is skipped. `bench_1` here has `resource_name:` values, so a project with `bench_1` and `bench_hv` needs `--station` or `default_station`; see [How one station is chosen](../../concepts/configuration/stations.md#how-one-station-is-chosen).
 
 `base:` links designs. A second physical bench of the same design is not a variant: it is a station asset record; see [A second copy of the same station](#a-second-copy-of-the-same-station).
 

@@ -170,7 +170,7 @@ With no station chosen, a fixture's list is not checked. A variant passes when i
 
 A sequence that declares `roles:` binds them to the station's roles by name: a declared role the station does not have fails the sequence's collection with ``roles: `scope` is not a role of station 'bench_01'``. See [Roles in the sequence how-to](../../how-to/execution/sequences.md#roles).
 
-Before any of this, pytest checks every definition folder (`stations/`, `parts/`, `fixtures/`, `sequences/`, `profiles/`, `instruments/`) for two files with the same id and stops on the first pair:
+Before any of this, pytest checks every definition folder (`stations/`, `parts/`, `fixtures/`, `assets/`, `sequences/`, `profiles/`, `instruments/`) for two files with the same id and stops on the first pair:
 
 ```
 ERROR: .../stations/bench_02.yaml: station id 'bench_02' is also defined in .../stations/old/bench_02.yaml
