@@ -260,16 +260,19 @@ def _resolve_measurement_limit(
 
 
 def instrument_cal_fields(rec: InstrumentRecord) -> dict[str, Any]:
-    """Return ``{cal_due, cal_last, cal_certificate, cal_lab}`` from a record.
+    """Return the calibration fields and the two source words from a record.
 
-    Dates are ISO-formatted. None-safe over missing ``calibration``.
+    ``cal_due`` is the driver's date when it reported one, else the asset's. Dates are
+    ISO-formatted. None-safe over missing ``calibration``.
     """
     cal = rec.calibration
     return {
-        "cal_due": cal.due_date.isoformat() if cal and cal.due_date else None,
+        "cal_due": rec.cal_due_iso(),
         "cal_last": cal.last_cal.isoformat() if cal and cal.last_cal else None,
         "cal_certificate": cal.certificate if cal else None,
         "cal_lab": cal.lab if cal else None,
+        "identity_source": rec.identity_source(),
+        "cal_source": rec.cal_source(),
     }
 
 

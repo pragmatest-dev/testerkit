@@ -856,6 +856,8 @@ Complete instrument record combining identity and calibration.
 | `driver` | `str \| None` | `None` |
 | `definition` | `str \| None` | `None` |
 | `serial_number` | `str \| None` | `None` |
+| `reported_cal_due` | `date \| None` | `None` |
+| `identity_reported` | `bool` | `False` |
 | `mocked` | `bool` | `False` |
 
 #### `ChannelKind` {#enum-channelkind}
