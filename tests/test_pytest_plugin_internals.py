@@ -141,3 +141,22 @@ def test_override_fixture_changes_one_item_only(pytester: pytest.Pytester) -> No
         """
     )
     pytester.runpytest("-p", "no:testerkit").assert_outcomes(passed=2)
+
+
+def test_session_opens_before_identity_is_resolved(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The session is open before the first identity prompt can be dispatched."""
+    from types import SimpleNamespace
+
+    from testerkit.pytest_plugin import hooks
+
+    calls: list[str] = []
+    config = SimpleNamespace(getoption=lambda name, default=None: False)
+    session = SimpleNamespace(config=config)
+    monkeypatch.setattr(hooks, "_install_termination_handler", lambda: None)
+    monkeypatch.setattr(hooks, "clear_answers", lambda: None)
+    monkeypatch.setattr(hooks, "_resolve_and_install_site", lambda c: None)
+    monkeypatch.setattr(hooks, "_check_station_wiring", lambda c: None)
+    monkeypatch.setattr(hooks, "_open_session_for_pytest", lambda s: calls.append("open"))
+    monkeypatch.setattr(hooks, "_resolve_identity", lambda c: calls.append("identity"))
+    hooks.pytest_sessionstart(session)
+    assert calls == ["open", "identity"]

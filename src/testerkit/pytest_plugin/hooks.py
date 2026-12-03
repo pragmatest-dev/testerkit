@@ -681,10 +681,10 @@ def pytest_sessionstart(session):
     with _config_errors_as_usage():
         _resolve_and_install_site(config)
         _check_station_wiring(config)
-    _resolve_identity(config)
 
-    # Open the correlation-root session here (not in the run fixture). Collect-only
-    # runs produce no data, so they open no session.
+    # Open the correlation-root session before anything that can emit events or ask
+    # the operator (identity prompts go through the dialog system). Collect-only runs
+    # produce no data, so they open no session.
     if not config.getoption("--collect-only", default=False):
         try:
             _open_session_for_pytest(session)
@@ -692,6 +692,26 @@ def pytest_sessionstart(session):
             # pytest never calls sessionfinish when sessionstart raises.
             _disconnect_unit(config)
             raise
+    try:
+        _resolve_identity(config)
+    except BaseException:
+        _close_session_after_failed_start(session)
+        raise
+
+
+def _close_session_after_failed_start(session) -> None:
+    """Close the session opened in ``pytest_sessionstart`` when identity resolution
+    fails (pytest never calls sessionfinish when sessionstart raises)."""
+    scope = session.stash.get(_SESSION_SCOPE_KEY, None)
+    if scope is not None:
+        cs = get_channel_store()
+        if cs is not None:
+            cs.close()
+        scope.emit_ended()
+        scope.close_stores()
+    runs_dir = session.stash.get(_RUNS_DIR_KEY, None)
+    if runs_dir is not None:
+        runs_duckdb_manager.release(runs_dir)
 
 
 def _resolve_identity(config: pytest.Config) -> None:
