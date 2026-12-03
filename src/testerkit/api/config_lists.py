@@ -7,6 +7,7 @@ loaded plus a ``problems`` entry for each file that did not.
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
 from testerkit.api.responses import (
     FixturesListResponse,
@@ -14,6 +15,7 @@ from testerkit.api.responses import (
     InstrumentAssetsResponse,
     InstrumentsListResponse,
     InstrumentSummary,
+    LimitLayer,
     LimitOrigin,
     PartsListResponse,
     ProfileDetail,
@@ -22,14 +24,25 @@ from testerkit.api.responses import (
     ProfileStepView,
     SequencesListResponse,
     SequenceSummary,
+    SettingLayer,
+    SettingView,
     StationsListResponse,
 )
 from testerkit.config_errors import ConfigError
+from testerkit.execution.profile_steps import (
+    apply_profile_interface,
+    apply_profile_steps,
+    check_profile_steps,
+)
+from testerkit.execution.sequence import check_calls, effective_step, load_called
 from testerkit.matching.service import summarize_part
-from testerkit.models.project import ProfileEntry
+from testerkit.models.project import ProfileConfig, ProfileEntry, ProfileStep
 from testerkit.models.sequence import CallStep, SequenceConfig, SequenceStep, Step
+from testerkit.models.test_config import MeasurementLimitConfig
 from testerkit.store import (
-    get_sequence,
+    find_sequence_file,
+    load_sequence,
+    load_strict,
     scan_catalog_entries,
     scan_fixtures,
     scan_instrument_assets,
@@ -119,35 +132,117 @@ def get_profile_entry(profile_id: str, project_root: Path | None = None) -> Prof
     return None
 
 
-def _walk_steps(sequence: SequenceConfig, prefix: str, root: Path | None, seen: tuple[str, ...]):
-    """Every step path of *sequence* with its step and owning sequence (calls expanded)."""
-    for step in sequence.steps:
-        path = f"{prefix}{step.name}"
-        yield path, step, sequence
-        if isinstance(step, CallStep) and step.sequence not in seen:
-            callee = get_sequence(step.sequence, project_root=root)
-            if callee is not None:
-                yield from _walk_steps(callee, f"{path}/", root, (*seen, step.sequence))
+def _limit_text(limit: MeasurementLimitConfig) -> str:
+    """A limit as it is judged: its bounds, nominal and tolerance, or what it derives from."""
+    parts: list[str] = []
+    if limit.low is not None or limit.high is not None:
+        low = "-inf" if limit.low is None else f"{limit.low:g}"
+        high = "inf" if limit.high is None else f"{limit.high:g}"
+        parts.append(f"{low} to {high}")
+    if limit.nominal is not None:
+        parts.append(f"nominal {limit.nominal}")
+    if limit.tolerance_pct is not None:
+        parts.append(f"+/-{limit.tolerance_pct:g}%")
+    if limit.tolerance_abs is not None:
+        parts.append(f"+/-{limit.tolerance_abs:g}")
+    if limit.characteristic:
+        parts.append(f"from {limit.characteristic}")
+    if limit.bands:
+        parts.append(f"{len(limit.bands)} bands")
+    if limit.callable:
+        parts.append(f"callable {limit.callable}")
+    text = " ".join(parts) or "unbounded"
+    return f"{text} {limit.unit}" if limit.unit else text
 
 
-def _step_view(path: str, step: Step, owner: SequenceConfig, entry) -> ProfileStepView:
-    overrides = sorted(entry.model_fields_set) if entry is not None else []
+def _mark_text(mark: dict[str, Any]) -> str:
+    ((name, payload),) = mark.items()
+    return name if payload in (None, {}, []) else f"{name}: {payload}"
+
+
+def _layer(field: str, entry: ProfileStep | None, step: Step) -> SettingLayer:
+    """The layer that last states *field*: profile, step, or the sequence's defaults."""
+    if entry is not None and field in entry.model_fields_set:
+        return "profile"
+    if field in step.model_fields_set:
+        return "step"
+    return "sequence default"
+
+
+def _step_view(
+    path: str,
+    original: Step,
+    step: Step,
+    owner: SequenceConfig,
+    entry: ProfileStep | None,
+    profile: ProfileConfig,
+) -> ProfileStepView:
+    """One step as the run leaves it: the profile's entry laid over *original* (-> *step*)."""
     limits: list[LimitOrigin] = []
     marks: list[str] = []
-    if isinstance(step, SequenceStep):
-        names = {*owner.limits, *step.limits, *(entry.limits if entry else {})}
-        for name in sorted(names):
-            if entry is not None and name in entry.limits:
-                origin = "removed by profile" if entry.limits[name] is None else "profile"
-            elif name in step.limits:
-                origin = "step"
+    settings: list[SettingView] = []
+    if isinstance(step, SequenceStep) and isinstance(original, SequenceStep):
+        effective = effective_step(owner, step)
+        for name in sorted({*effective.entry.limits, *effective.removed_limits}):
+            limit = effective.entry.limits.get(name)
+            limit_origin: LimitLayer
+            in_entry = entry is not None and name in entry.limits
+            if limit is None:
+                limit_origin = "removed by profile" if in_entry else "removed by step"
+            elif in_entry:
+                limit_origin = "profile"
+            elif original.limits.get(name) is not None:
+                limit_origin = "step"
             else:
-                origin = "sequence default"
-            limits.append(LimitOrigin(name=name, origin=origin))
-        marks = [
-            next(iter(mark))
-            for mark in [*owner.marks, *step.marks, *(entry.marks if entry else [])]
-        ]
+                limit_origin = "sequence default"
+            limits.append(
+                LimitOrigin(
+                    name=name,
+                    origin=limit_origin,
+                    value=None if limit is None else _limit_text(limit),
+                )
+            )
+        marks = [_mark_text(mark) for mark in effective.entry.marks]
+        if marks:
+            settings.append(
+                SettingView(
+                    name="marks", value=", ".join(marks), origin=_layer("marks", entry, original)
+                )
+            )
+        for name, value in effective.params.items():
+            param_origin: SettingLayer = (
+                "profile" if entry is not None and name in entry.params else "step"
+            )
+            settings.append(
+                SettingView(name=f"param {name}", value=str(value), origin=param_origin)
+            )
+        if effective.sweep_layers:
+            settings.append(
+                SettingView(
+                    name="sweeps",
+                    value="; ".join(str(layer) for layer in effective.sweep_layers),
+                    origin=_layer("sweeps", entry, original),
+                )
+            )
+        if effective.entry.retry is not None:
+            settings.append(
+                SettingView(
+                    name="retry",
+                    value=f"max_retries {effective.entry.retry.max_retries}",
+                    origin=_layer("retry", entry, original),
+                )
+            )
+    on_fail = getattr(step, "on_fail", None)
+    if on_fail is not None:
+        settings.append(
+            SettingView(name="on_fail", value=on_fail, origin=_layer("on_fail", entry, original))
+        )
+    elif profile.on_fail is not None:
+        settings.append(
+            SettingView(name="on_fail", value=profile.on_fail, origin="profile default")
+        )
+    elif owner.on_fail is not None:
+        settings.append(SettingView(name="on_fail", value=owner.on_fail, origin="sequence default"))
     kind = (
         "test"
         if isinstance(step, SequenceStep)
@@ -167,41 +262,74 @@ def _step_view(path: str, step: Step, owner: SequenceConfig, entry) -> ProfileSt
         kind=kind,
         target=target,
         skipped=bool(entry is not None and entry.skip),
-        overrides=overrides,
+        overrides=sorted(entry.model_fields_set) if entry is not None else [],
         limits=limits,
         marks=marks,
+        settings=settings,
     )
+
+
+def _views(
+    sequence: SequenceConfig,
+    file: Path,
+    prefix: str,
+    name: str,
+    profile: ProfileConfig,
+) -> list[ProfileStepView]:
+    """Every step of *sequence* (calls expanded) as *profile* leaves it."""
+    applied = apply_profile_steps(sequence, profile, prefix, name)
+    views: list[ProfileStepView] = []
+    for original, step in zip(sequence.steps, applied.steps, strict=True):
+        path = f"{prefix}{step.name}"
+        views.append(_step_view(path, original, step, applied, profile.steps.get(path), profile))
+        if isinstance(step, CallStep):
+            callee, callee_file = load_called(step, file)
+            views.extend(_views(callee, callee_file, f"{path}/", name, profile))
+    return views
 
 
 def profile_detail(profile_id: str, project_root: Path | None = None) -> ProfileDetail | None:
     """One profile with its steps resolved against its sequence (the feed for every surface).
 
     A profile that names a sequence lists each step of it (calls expanded) with the limits
-    and marks it ends up with and the layer each limit comes from, and what each ``steps:``
-    key names. A profile without a sequence lists its keys only: they name discovered tests,
-    matched when pytest collects. ``None`` when there is no such profile.
+    (resolved values and the layer each comes from), marks and settings it ends up with,
+    and what each ``steps:`` key names. The checks a run makes of the profile against its
+    sequence run here too: a missing sequence, a key naming no step, a field the step kind
+    does not take, an undeclared param all raise a ``ConfigError``. A profile without a
+    sequence lists its keys only: they name discovered tests, matched when pytest collects.
+    ``None`` when there is no such profile.
     """
     found = get_profile_entry(profile_id, project_root)
     if found is None:
         return None
     config = found.config
-    sequence = get_sequence(config.sequence, project_root=project_root) if config.sequence else None
-    if sequence is None:
+    if not config.sequence:
         return ProfileDetail(
             id=found.id,
             config=config,
             steps=[],
             keys=[ProfileKeyMatch(key=key, matched=None) for key in config.steps],
         )
-    walked = list(_walk_steps(sequence, "", project_root, (sequence.id,)))
-    paths = {path for path, _, _ in walked}
+    file = find_sequence_file(config.sequence, project_root=project_root)
+    if file is None:
+        ids = sorted(s.id for s in scan_sequences(project_root=project_root).items)
+        raise ConfigError(
+            field="sequence",
+            problem=(
+                f"profile {found.id!r} names sequence {config.sequence!r}, which does not exist"
+            ),
+            fix=f"name one of: {', '.join(ids) or 'no sequence files found'}",
+        )
+    sequence = load_strict(load_sequence, file)
+    check_calls(sequence, file)
+    check_profile_steps(found.id, config, sequence, file, load_called)
+    sequence = apply_profile_interface(found.id, config, sequence)
+    steps = _views(sequence, file, "", found.id, config)
     return ProfileDetail(
         id=found.id,
         config=config,
-        steps=[_step_view(p, s, o, config.steps.get(p)) for p, s, o in walked],
-        keys=[
-            ProfileKeyMatch(key=key, matched=[key] if key in paths else []) for key in config.steps
-        ],
+        steps=steps,
+        keys=[ProfileKeyMatch(key=key, matched=[key]) for key in config.steps],
     )
 
 

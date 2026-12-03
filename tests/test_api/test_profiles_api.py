@@ -18,9 +18,15 @@ from testerkit.mcp import tools as mcp_tools
 _SEQUENCE = """\
 limits:
   v_rail: {low: 3.2, high: 3.4, unit: V}
+marks:
+  - timeout: 600
 steps:
   - name: rail
     test: tests/test_rail.py::test_rail
+  - name: other
+    test: tests/test_rail.py::test_rail
+    marks:
+      - slow: null
 """
 
 
@@ -31,8 +37,12 @@ def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     (tmp_path / "profiles").mkdir()
     (tmp_path / "profiles" / "prod.yaml").write_text(
         "test_phase: production\nsequence: buck\nsteps:\n  rail:\n    limits:\n"
-        "      v_rail: null\n  ghost: {skip: true}\n"
+        "      v_rail: null\n    marks:\n      - timeout: 60\n"
     )
+    (tmp_path / "profiles" / "ghost.yaml").write_text(
+        "sequence: buck\nsteps:\n  ghost: {skip: true}\n"
+    )
+    (tmp_path / "profiles" / "lost.yaml").write_text("sequence: nope\n")
     (tmp_path / "profiles" / "plain.yaml").write_text("steps:\n  test_x: {skip: true}\n")
     monkeypatch.chdir(tmp_path)
     return tmp_path
@@ -57,8 +67,43 @@ def test_http_mcp_cli_and_service_agree(client: TestClient, project: Path) -> No
 
 def test_bound_profile_resolves_steps_and_unmatched_keys(client: TestClient) -> None:
     body = client.get("/api/profiles/prod").json()
-    assert body["steps"][0]["limits"] == [{"name": "v_rail", "origin": "removed by profile"}]
-    assert {k["key"]: k["matched"] for k in body["keys"]} == {"rail": ["rail"], "ghost": []}
+    assert body["steps"][0]["limits"] == [
+        {"name": "v_rail", "origin": "removed by profile", "value": None}
+    ]
+    assert {k["key"]: k["matched"] for k in body["keys"]} == {"rail": ["rail"]}
+
+
+def test_marks_are_the_effective_marks_each_layer_replacing_whole(client: TestClient) -> None:
+    steps = {s["path"]: s for s in client.get("/api/profiles/prod").json()["steps"]}
+    # The profile's marks replace the sequence default; the step's own replace it too.
+    assert steps["rail"]["marks"] == ["timeout: 60"]
+    assert steps["other"]["marks"] == ["slow"]
+
+
+def test_resolved_limit_values_carry_their_origin(client: TestClient, project: Path) -> None:
+    (project / "profiles" / "tight.yaml").write_text(
+        "sequence: buck\nsteps:\n  rail:\n    limits:\n"
+        "      v_rail: {low: 3.25, high: 3.35, unit: V}\n"
+    )
+    steps = {s["path"]: s for s in client.get("/api/profiles/tight").json()["steps"]}
+    assert steps["rail"]["limits"] == [
+        {"name": "v_rail", "origin": "profile", "value": "3.25 to 3.35 V"}
+    ]
+    assert steps["other"]["limits"] == [
+        {"name": "v_rail", "origin": "sequence default", "value": "3.2 to 3.4 V"}
+    ]
+
+
+def test_a_key_matching_no_step_is_an_error_like_the_run(client: TestClient) -> None:
+    response = client.get("/api/profiles/ghost")
+    assert response.status_code == 422
+    assert "ghost" in response.text
+
+
+def test_a_sequence_that_does_not_exist_is_an_error_not_no_sequence(client: TestClient) -> None:
+    response = client.get("/api/profiles/lost")
+    assert response.status_code == 422
+    assert "nope" in response.text and "buck" in response.text
 
 
 def test_sequence_less_profile_lists_keys_only(client: TestClient) -> None:

@@ -61,7 +61,8 @@ def profile_list(test_phase: str | None, sequence_id: str | None, as_json: bool)
 def profile_show(name: str, as_json: bool):
     """Show a profile: its settings, then its sequence's steps as the profile leaves them.
 
-    Each limit names the layer it comes from (profile, step, or sequence default).
+    Each limit and setting shows its resolved value and the layer it comes from (profile,
+    step, or sequence default).
     A profile without a sequence lists its `steps:` keys, which name tests matched at
     collection.
 
@@ -106,9 +107,10 @@ def profile_show(name: str, as_json: bool):
             if step.overrides:
                 click.echo(f"    profile sets: {', '.join(step.overrides)}")
             for limit in step.limits:
-                click.echo(f"    limit {limit.name}: {limit.origin}")
-            if step.marks:
-                click.echo(f"    marks: {', '.join(step.marks)}")
+                value = limit.value if limit.value is not None else "removed"
+                click.echo(f"    limit {limit.name}: {value}  [{limit.origin}]")
+            for setting in step.settings:
+                click.echo(f"    {setting.name}: {setting.value}  [{setting.origin}]")
     if detail.keys:
         click.echo("keys:")
         for key in detail.keys:

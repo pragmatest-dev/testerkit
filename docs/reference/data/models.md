@@ -1508,7 +1508,18 @@ One limit of a step and the layer it comes from.
 | Field | Type | Default |
 |---|---|---|
 | `name` | `str` | *required* |
-| `origin` | `Literal['profile', 'step', 'sequence default', 'removed by profile']` | *required* |
+| `origin` | `Literal['profile', 'step', 'sequence default', 'removed by profile', 'removed by step']` | *required* |
+| `value` | `str \| None` | `None` |
+
+#### `SettingView` {#model-settingview}
+
+One resolved setting of a step (params, sweeps, retry, marks, on_fail) and its layer.
+
+| Field | Type | Default |
+|---|---|---|
+| `name` | `str` | *required* |
+| `value` | `str` | *required* |
+| `origin` | `Literal['profile', 'step', 'sequence default', 'profile default']` | *required* |
 
 #### `ProfileStepView` {#model-profilestepview}
 
@@ -1523,6 +1534,7 @@ One step of a profile's sequence as the profile leaves it.
 | `overrides` | `list[str]` | *required* |
 | `limits` | `list[LimitOrigin]` | *required* |
 | `marks` | `list[str]` | *required* |
+| `settings` | `list[SettingView]` | `[]` |
 
 #### `ProfileKeyMatch` {#model-profilekeymatch}
 

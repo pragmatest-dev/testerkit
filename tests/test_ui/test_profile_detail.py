@@ -43,7 +43,9 @@ async def test_detail_page_lists_the_steps_with_each_limits_layer(project: Path)
     async with user_simulation(main_file=main) as user:
         await user.open("/profiles/prod")
         await user.should_see("production", retries=50)
-        (table,) = user.find(ui.table).elements
-        by_step = {row["path"]: row for row in table.rows}
-        assert "v_rail (profile)" in by_step["rail"]["limits"]
+        tables = list(user.find(ui.table).elements)
+        by_step = {row["path"]: row for t in tables for row in t.rows if "path" in row}
+        assert "v_rail (profile): 3.25 to 3.35 V" in by_step["rail"]["limits"]
         assert by_step["idle"]["state"] == "skipped"
+        keys = {row["key"]: row["names"] for t in tables for row in t.rows if "key" in row}
+        assert keys == {"rail": "rail", "idle": "idle"}

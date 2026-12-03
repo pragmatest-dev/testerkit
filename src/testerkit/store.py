@@ -968,6 +968,11 @@ def get_sequence(sequence_id: str, *, project_root: Path | None = None) -> Seque
     return _get_by_id(sequence_id, load_sequence, get_sequence_paths(project_root), "sequence")
 
 
+def find_sequence_file(sequence_id: str, *, project_root: Path | None = None) -> Path | None:
+    """The file ``sequences/**/<sequence_id>.yaml``, or ``None``; two such files raise."""
+    return _unique_hit(get_sequence_paths(project_root), sequence_id, "sequence")
+
+
 def list_sequences(*, project_root: Path | None = None) -> list[SequenceConfig]:
     """List all sequences."""
     return _list_all(load_sequence, get_sequence_paths(project_root), "sequence")

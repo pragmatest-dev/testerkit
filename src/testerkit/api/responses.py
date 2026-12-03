@@ -221,11 +221,25 @@ class ProfilesListResponse(BaseModel):
     problems: list[ConfigProblem]
 
 
+LimitLayer = Literal["profile", "step", "sequence default", "removed by profile", "removed by step"]
+SettingLayer = Literal["profile", "step", "sequence default", "profile default"]
+
+
 class LimitOrigin(BaseModel):
     """One limit of a step and the layer it comes from."""
 
     name: str
-    origin: Literal["profile", "step", "sequence default", "removed by profile"]
+    origin: LimitLayer
+    # The limit as the run judges it ("3.2 to 3.4 V"); ``None`` when a layer removed it.
+    value: str | None = None
+
+
+class SettingView(BaseModel):
+    """One resolved setting of a step (params, sweeps, retry, marks, on_fail) and its layer."""
+
+    name: str
+    value: str
+    origin: SettingLayer
 
 
 class ProfileStepView(BaseModel):
@@ -237,7 +251,9 @@ class ProfileStepView(BaseModel):
     skipped: bool
     overrides: list[str]
     limits: list[LimitOrigin]
+    # The step's marks as the run applies them: each layer replaces the list whole (Y131).
     marks: list[str]
+    settings: list[SettingView] = Field(default_factory=list)
 
 
 class ProfileKeyMatch(BaseModel):

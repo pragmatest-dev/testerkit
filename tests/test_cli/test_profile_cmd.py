@@ -52,8 +52,8 @@ def test_list_filters_by_phase_and_sequence(project: Path) -> None:
 
 def test_show_names_each_limits_layer_and_the_skip(project: Path) -> None:
     out = CliRunner().invoke(main, ["profile", "show", "prod"]).output
-    assert "limit v_rail: profile" in out
-    assert "limit v_rail: sequence default" in out
+    assert "limit v_rail: 3.25 to 3.35 V  [profile]" in out
+    assert "limit v_rail: 3.2 to 3.4 V  [sequence default]" in out
     assert "[skipped]" in out
     assert "rail  -> rail" in out
 

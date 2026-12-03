@@ -3,8 +3,14 @@
 from nicegui import ui
 
 from testerkit.api.config_lists import profile_detail
+from testerkit.config_errors import ConfigError
 from testerkit.store import dump_yaml, scan_profiles
-from testerkit.ui.shared.components import config_error_card, data_table, page_layout
+from testerkit.ui.shared.components import (
+    config_error_card,
+    config_error_card_for,
+    data_table,
+    page_layout,
+)
 from testerkit.ui.shared.layout import create_layout
 
 
@@ -51,7 +57,12 @@ def profile_detail_page(name: str):
                 _meta_field("Fixture", profile.fixture or "—")
                 _meta_field("Steps", str(len(profile.steps)))
 
-        detail = profile_detail(name)
+        try:
+            detail = profile_detail(name)
+        except ConfigError as exc:
+            config_error_card_for(exc, name)
+            ui.link("← Back to Profiles", "/profiles").classes("text-blue-600 hover:underline")
+            return
         if detail is not None and detail.steps:
             with ui.card().classes("w-full"):
                 with ui.card_section():
@@ -72,13 +83,38 @@ def profile_detail_page(name: str):
                         {
                             "path": step.path,
                             "target": step.target,
-                            "limits": ", ".join(f"{x.name} ({x.origin})" for x in step.limits),
+                            "limits": ", ".join(
+                                f"{x.name} ({x.origin})" + (f": {x.value}" if x.value else "")
+                                for x in step.limits
+                            ),
                             "marks": ", ".join(step.marks),
                             "state": "skipped" if step.skipped else "",
                         }
                         for step in detail.steps
                     ],
                     row_key="path",
+                )
+
+        if detail is not None and detail.keys:
+            with ui.card().classes("w-full"):
+                with ui.card_section():
+                    ui.label("Keys").classes("font-semibold")
+                    ui.label("What each `steps:` key names.").classes("text-xs text-slate-500")
+                data_table(
+                    [
+                        {"name": "key", "label": "Key", "field": "key", "align": "left"},
+                        {"name": "names", "label": "Names", "field": "names", "align": "left"},
+                    ],
+                    [
+                        {
+                            "key": key.key,
+                            "names": "a test, matched when pytest collects"
+                            if key.matched is None
+                            else ", ".join(key.matched),
+                        }
+                        for key in detail.keys
+                    ],
+                    row_key="key",
                 )
 
         # The profile's own configuration, unmerged
