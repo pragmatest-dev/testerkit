@@ -73,7 +73,8 @@ Both share the same `FixtureConnection` shape underneath.
 | `uut_resource_name` | Optional UUT-side connection string (a COM port, USB serial number, etc.) for tests that talk to the UUT directly |
 | `connections` | Named UUT-pin to instrument-channel pairings. Single-UUT shape; on a multi-site fixture, the connections every site shares. |
 | `sites` | Ordered list of UUT positions. Each site states only what differs from the shared `connections`. |
-| `serialized`, `manufacturer`, `model`, `revision` | Optional description of the physical fixture. `serialized: true` marks a fixture whose physical copies each carry a serial label. |
+| `serialized`, `manufacturer`, `model`, `revision` | Optional description of the physical fixture. `serialized: true` marks a fixture whose physical copies each carry a serial label. A run records `fixture_manufacturer` and `fixture_model`. |
+| `driver`, `resource_name`, `instruments` | Optional. Make the fixture active: a controller of its own and built-in instruments. See [Serialized and active fixtures](#serialized-and-active-fixtures). |
 | `description` | Free-form documentation |
 
 The retired keys `part_id`, `part_family`, `part_revision` and `uut_resource` are load errors that name the replacement (`parts:` and `uut_resource_name:`). A part's revision is checked on the part, not the fixture.
@@ -84,7 +85,7 @@ A connection is the addressable unit: one UUT-side signal path. Its name is its 
 
 | Field | Description |
 |---|---|
-| `instrument_role` | Station role of the instrument (must match a key in `station.instruments`). Required. The old key `instrument:` is a load error. |
+| `instrument_role` | Role of the instrument: a key in the station's `instruments:`, or in the fixture's own [`instruments:`](#serialized-and-active-fixtures). Required. The old key `instrument:` is a load error. |
 | `instrument_channel` | Channel on the instrument (`"1"`, `"CH2"`, `"ai0"`) |
 | `instrument_terminal` | Physical terminal on the channel (`hi`, `lo`, `sense_hi`, `sense_lo`, `signal`). Optional. |
 | `uut_pin` | Part pin this connection is wired to (must match a `pins.<name>` key on every part the fixture lists) |
@@ -327,7 +328,7 @@ pytest tests/ \
 
 The parenthesis names the tier: `--fixture`, `profile`, `default_fixture`, `the only fixture that fits`, or `chosen at the prompt`. A name that matches no file is an error; an explicit choice never falls back. When `--fixture` and the profile disagree, `--fixture` wins with a warning.
 
-A fixture **fits** when its `parts:` lists the chosen part (or a definition the part builds on with `base:`), its `stations:` lists the chosen station (or one it builds on), every `uut_pin` exists on every part it wires, and every `instrument_role` and `route.switch_role` exists on the station. A chosen fixture that does not fit stops the run with an error naming the fixture, the connection and the missing pin or role. When no fixture fits and a step needs one, the error names that step. When several fit:
+A fixture **fits** when its `parts:` lists the chosen part (or a definition the part builds on with `base:`), its `stations:` lists the chosen station (or one it builds on), every `uut_pin` exists on every part it wires, and every `instrument_role` and `route.switch_role` exists on the station or the fixture. A chosen fixture that does not fit stops the run with an error naming the fixture, the connection and the missing pin or role. When no fixture fits and a step needs one, the error names that step. When several fit:
 
 - In the `development` test phase the run stops with an error listing them. Pass `--fixture` or set `default_fixture`.
 - In other phases the operator is asked "Which fixture is on the bench?"; a headless run stops with the same error.
@@ -336,7 +337,7 @@ Stations do not pin a fixture themselves.
 
 ## Checking the wiring
 
-A wiring or continuity check is an ordinary test step. Nothing is built in beyond the identity checks TesterKit makes when it connects each instrument. Protect it with `on_fail: stop` and make the steps that depend on it require it:
+A wiring or continuity check on the hardware is an ordinary test step. Nothing is built in beyond the identity checks TesterKit makes when it connects each instrument; `testerkit fixture check` confirms that the files fit (each pin is on the part, each role on the station or fixture), not that the wires are good. Protect it with `on_fail: stop` and make the steps that depend on it require it:
 
 ```yaml
 # sequences/power_board.yaml
@@ -423,6 +424,78 @@ pytest tests/ \
 
 The recorded measurement row carries `characteristic=output_voltage` (from the part spec, by matching the measurement name) and `uut_pin=J1.3` (the `designator` of pin `VOUT` in the part). `fixture_connection`, `instrument_role` and `instrument_channel` come from the pin's connection, as shown in [How a measurement reaches the row](#how-a-measurement-reaches-the-row).
 
+## Serialized and active fixtures
+
+Advanced. A fixture with wiring only (everything above) needs none of this. Two additions apply to a fixture that is a physical unit with its own serial label, or one that carries hardware of its own.
+
+### A fixture copy
+
+An asset in `assets/` with a `fixture:` key records one physical copy of a fixture definition:
+
+```yaml
+# assets/dual_site_bench_FX-0007.yaml   (any file name works)
+fixture: dual_site_bench
+serial_number: "FX-0007"           # quoted: a serial is text
+location: Lab A
+uut_resource_name: /dev/ttyUSB0
+sites:
+  right:                           # a site name from the definition's `sites:`
+    uut_resource_name: /dev/ttyUSB1
+```
+
+Name the copy on the command line, or in the environment as `TESTERKIT_FIXTURE_SERIAL`:
+
+```bash
+pytest tests/ --fixture=dual_site_bench --fixture-serial FX-0007
+```
+
+- The serial must belong to an asset of the chosen fixture, or of a fixture it builds on with `base:`. An asset of another fixture stops the run with an error naming both.
+- A serial no asset has is recorded as a new copy.
+- The asset's `uut_resource_name`, its per-site `uut_resource_name` (keyed by site name; an unknown site name is an error), and its `resource_name` and built-in instruments' `resource_name` / `serial_number` replace the definition's.
+- A run records `fixture_serial_number`, `fixture_manufacturer` and `fixture_model`.
+
+`serialized: true` on the definition marks a fixture whose copies carry serial labels. It is descriptive: it does not make `--fixture-serial` required.
+
+### An active fixture
+
+A fixture with `driver:` or `instruments:` is **active**: it has a controller of its own, built-in instruments, or both.
+
+```yaml
+# fixtures/load_board.yaml
+parts: [power_board]
+manufacturer: Acme
+model: LB-100
+driver: drivers.load_board.LoadBoard     # the fixture's own controller, your class
+resource_name: "ASRL/dev/ttyUSB2::INSTR"
+instruments:                             # built-in instruments: same role entries as a station's
+  eload:
+    type: electronic_load
+    driver: drivers.eload.MyELoad
+    resource_name: "TCPIP::192.168.1.150::INSTR"
+connections:
+  VOUT:
+    uut_pin: VOUT
+    instrument_role: eload
+```
+
+- **One role namespace.** Fixture roles and station roles share it. A role on both the chosen station and the chosen fixture is a load error naming both files; see [Where an instrument belongs](stations.md#where-an-instrument-belongs).
+- **The controller's role is the fixture's id.** Here `load_board`. Its reported model is checked against the fixture's `model`, and its serial against the `--fixture-serial` you gave. A mismatch stops the run like an instrument [identity check](../../tutorial/07-real-instruments.md#identity-check). TesterKit does not prompt for the serial.
+- **Roles become test arguments** when a station is chosen and the fixture is chosen before collection: by `--fixture`, a profile's `fixture:` or `default_fixture`. `def test_load(eload, verify)` then works. A test that takes a fixture-owned role when no fixture is chosen gets the usual role-not-found error.
+- **No `sites:`.** An active fixture that has `sites:` is rejected at load: "can't be shared across sites yet". Move the instruments to the station.
+- **pytest only.** `testerkit connect` does not connect a fixture's instruments.
+
+Write the fixture's file from the bench with `testerkit fixture setup NAME`: it looks for the controller through the fixture discovery plugins, then scans instruments and asks which are built into this fixture. It refuses a fixture with `base:`; edit that file by hand.
+
+```cli
+$ testerkit fixture check load_board --station bench_01 --part power_board --fixture-serial LB-0042
+fixture: load_board
+  wiring: fits station bench_01
+  eload: reachable; identity reported; calibration config, due 2027-01-15 (409 days)
+  load_board: reachable; identity reported; calibration none, no date
+```
+
+`fixture check` reads the files to check that every connection's pin is on the part and every `instrument_role` is on the station or the fixture; an active fixture is also connected. It exits 1 on any problem. The days remaining depend on the day you run it.
+
 ## See also
 
 - [Parts](parts.md) — what pins and characteristics get declared on the UUT side
@@ -433,4 +506,5 @@ The recorded measurement row carries `characteristic=output_voltage` (from the p
 - [How-to — Multi-UUT testing](../../how-to/execution/multi-uut-testing.md) — sites, shared instruments, parallel workers in practice
 - [TesterKit fixtures](../../reference/pytest/fixtures.md) — the `pins`, `instruments`, `instrument`, `fixture_manager`, `connections` pytest fixtures that read this YAML
 - [Configuration reference](../../reference/configuration.md) — fixture YAML schema field-by-field
-- [CLI reference](../../reference/cli.md#cli-fixture) — `testerkit fixture list` and `fixture show`
+- [CLI reference](../../reference/cli.md#cli-fixture) — `testerkit fixture list`, `show`, `setup` and `check`
+- [How-to — Configuring stations](../../how-to/configuration/configuring-stations.md#a-second-copy-of-the-same-station) — a station copy works the same way as a fixture copy

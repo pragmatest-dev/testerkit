@@ -156,7 +156,47 @@ info = get_info_visa("TCPIP::192.168.1.100::INSTR")
 Or use the CLI:
 ```bash
 testerkit discover
+testerkit discover --json     # each instrument: "resource_name" and "identity"
 ```
+
+`testerkit station setup` runs the same scan and writes the station; see [Configuring stations](../../how-to/configuration/configuring-stations.md#write-the-station-from-the-bench).
+
+### Writing a discovery plugin
+
+The built-in plugins scan VISA, NI, serial and LXI. To scan another bus, write a plugin and register it as an entry point:
+
+```python
+# my_package/discovery.py
+from testerkit.instruments.discovery import InstrumentDiscovery
+from testerkit.models.instrument import InstrumentInfo
+
+
+class SrsDiscovery(InstrumentDiscovery):
+    name = "srs"
+
+    def discover(self) -> list[str]:
+        """Scan for resources. Slow; runs at setup time only."""
+        return ["ASRL/dev/ttyUSB3::INSTR"]
+
+    def get_info(self, resource_name: str) -> InstrumentInfo | None:
+        """Identify one resource. Fast; None when it does not answer."""
+        return InstrumentInfo(manufacturer="SRS", model="SR830", serial="s/n 20113")
+```
+
+```toml
+# pyproject.toml
+[project.entry-points."testerkit.discovery"]
+srs = "my_package.discovery:SrsDiscovery"
+```
+
+Two base classes, one per thing that answers a scan:
+
+| Base class | A plugin scans for | Used by |
+|---|---|---|
+| `InstrumentDiscovery` | Instruments | `testerkit discover`, `testerkit station setup`, `testerkit fixture setup` (for its built-in instruments) |
+| `FixtureDiscovery` | A self-identifying fixture: a controller, an ID chip or reader | `testerkit fixture setup` |
+
+Both take the same two methods, `discover()` and `get_info(resource_name)`, and a `name`. The plugin is found by its `name`: `testerkit station setup --protocol srs` scans only it. TesterKit loads every entry point in the `testerkit.discovery` group when `testerkit.instruments.discovery` is imported; a plugin that fails to import is skipped with a debug log message, so check that it loads if `srs` never appears in the scan.
 
 ## Integration Patterns
 
@@ -222,54 +262,40 @@ if __name__ == "__main__":
 
 ## Traceability
 
-A measurement row records `instrument_role` (and `instrument_channel` when the connection names one) when the test iterates `context.connections`; a measurement taken outside that loop has no active connection to name. The run records each instrument with `role`, `definition`, `resource_name`, `serial_number`, `model`, `firmware`, calibration fields and a `connected` flag, joined from the instrument asset YAML. For the column layout, see the [parquet schema](../../reference/data/parquet-schema.md).
+A measurement row records `instrument_role` (and `instrument_channel` when the connection names one) when the test iterates `context.connections`; a measurement taken outside that loop has no active connection to name. The run records each instrument with `role`, `definition`, `resource_name`, `serial_number`, `model`, `firmware`, calibration fields, `identity_source`, `cal_source` and a `connected` flag; the calibration fields come from the driver or the instrument asset (see below). For the column layout, see the [parquet schema](../../reference/data/parquet-schema.md).
 
 ### Instrument Asset Files
 
-Per-device identity and calibration live in `assets/<id>.yaml` (the `InstrumentAssetFile`
-schema). The asset's id is its file name, and it must match the instrument's role key in the station
-YAML — that is how the loader joins them at session start. An `id:` line in the file is optional; if present it must equal the file name.
+An instrument asset records one physical unit's serial number and calibration. The unit's manufacturer and model live in its definition, not in the asset:
 
 ```yaml
-# assets/dmm.yaml     ← filename and id both match the station role "dmm"
-id: dmm
-protocol: visa
-driver: pymeasure.instruments.keysight.Keysight34461A
-resource: "TCPIP::192.168.1.100::INSTR"
-catalog_ref: keysight/34461a
-info:
-  manufacturer: "Keysight"
-  model: "34461A"
-  serial: "MY12345678"
-  firmware: "A.03.10"
-calibration:
-  due_date: 2025-06-15
-  last_cal: 2024-06-15
-  certificate: "CAL-2024-1234"
-  lab: "Acme Calibration"
+# assets/keysight_34461a_MY12345678.yaml   (any file name works)
+instrument: keysight_34461a        # the instrument definition this unit is a copy of
+serial_number: "MY12345678"        # quoted: a serial is text
+cal_last: 2024-06-15
+cal_due: 2025-06-15
+cal_certificate: "CAL-2024-1234"
+cal_lab: "Acme Calibration"
+location: Lab A
 ```
-
-The `info:` block (`manufacturer`, `model`, `serial`, `firmware`) holds the identity the loader
-verifies against the live `*IDN?` response at session start. The `calibration:` block is
-configuration only — it is not queried from the device. TesterKit emits a warning if
-`calibration.due_date` is in the past or within 30 days.
-
-The station YAML carries the instrument's role, driver, and resource. The asset file carries
-identity and calibration for that physical unit. They join on the role key:
 
 ```yaml
 # stations/bench_1.yaml
-name: "Test Bench 1"
-
 instruments:
-  dmm:                                              # role key
+  dmm:
     type: dmm
     driver: pymeasure.instruments.keysight.Keysight34461A
     resource_name: "TCPIP::192.168.1.100::INSTR"
-    # assets/dmm.yaml (id: dmm) is joined here automatically
+    definition: keysight_34461a     # the asset above is found through this
 ```
 
-`definition:` on the station instrument entry points at the catalog entry the capability matcher reads — see [catalog schema](../../reference/instruments/schema.md). The matcher reads only the station file's `definition:`. A `catalog_ref:` in the asset file is used only when the station entry has no `definition:`, to find the instrument's driver class and the run's instrument record; the matcher ignores it.
+At connect, the driver reports its model and serial (`manufacturer`, `model`, `serial` attributes when `manufacturer` is set, otherwise an `*IDN?` reply). TesterKit finds the asset whose `instrument:` is the role's `definition:` (or a definition that one builds on with `base:`) and whose `serial_number` equals the reported serial. The role's name takes no part. A role with no `definition:`, or with neither a reported serial nor its own `serial_number:`, finds no asset; a mocked role never looks one up.
+
+- **Calibration is configuration.** `cal_due`, `cal_last`, `cal_certificate` and `cal_lab` come from the asset. TesterKit warns when the asset's `cal_due` is past or less than 30 days away; a date the driver reports does not raise this warning.
+- **A driver can report its own date.** A `cal_due` attribute on the driver (a date, a datetime or an ISO date string) is read at connect and kept apart from the asset's. The run's `cal_due` is the driver's when reported, else the asset's.
+- **The run says which.** Each instrument record has `identity_source` and `cal_source`, each `reported` (from the driver), `config` or `none`. For identity, `config` means the role's `serial_number` pin; for calibration, it means an asset record supplied the date.
+
+`definition:` on the station role also points at the catalog entry the capability matcher reads; see the [catalog schema](../../reference/instruments/schema.md). `testerkit station check` shows, per role, whether an asset matched; see [Configuring stations](../../how-to/configuration/configuring-stations.md#check-the-bench). The full asset reference, including station and fixture assets, is in [Configuring stations](../../how-to/configuration/configuring-stations.md#instrument-assets).
 
 ## Next Steps
 

@@ -73,7 +73,7 @@ with three tabs, and a **Start Test** button that opens
 
 On the Instruments tab, Definition, Resource name and Pinned serial number
 are the role's `definition`, `resource_name` and `serial_number` keys.
-Manufacturer / Model, Serial and Cal Due come from the role's asset file;
+Manufacturer / Model, Serial and Cal Due come from the instrument definition and the asset record matching the role's definition and serial;
 Status reads **Mocked** for a role with `mock: true` and **Ready** otherwise.
 The page shows the station with its `base:` resolved, so inherited roles
 appear as if the variant had written them.

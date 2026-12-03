@@ -153,7 +153,7 @@ VISA: Found 3 instrument(s)
   Keysight E36312A (SN: MY87654321) (TCPIP::192.168.1.101::INSTR)
   Keithley 2400 (SN: SN98765) (GPIB0::22::INSTR)
 
-Next: testerkit station init
+Next: testerkit station setup
 ```
 
 Each line shows the manufacturer + model + serial + VISA resource
@@ -165,68 +165,85 @@ the CLI doesn't print.
 
 ## Writing the Station File From the Bench
 
-`testerkit station init` runs the same scan, asks for a role per instrument, and writes the station file:
+`testerkit station setup` runs the same scan, asks for a role per instrument, and writes the station file:
 
 ```cli
-$ testerkit station init --station-id bench_01 --name "Engineering Bench" --location "Lab A"
+$ testerkit station setup
+Scanning for instruments...
+  Keysight E36312A (SN: MY123) (TCPIP0::192.168.1.20::INSTR)
+  Keysight 34465A (SN: MY456) (TCPIP0::192.168.1.21::INSTR)
+Station id (existing: starter) [starter]: bench_01
+  Keysight E36312A (TCPIP0::192.168.1.20::INSTR): role name (skip to leave it out) [keysight_e36312a]: psu
+  Type of Keysight E36312A [other]: psu
+  Keysight E36312A (TCPIP0::192.168.1.20::INSTR): calibration due (YYYY-MM-DD, blank to skip):
+  Keysight 34465A (TCPIP0::192.168.1.21::INSTR): role name (skip to leave it out) [keysight_34465a]: dmm
+  Type of Keysight 34465A [other]: dmm
+  Keysight 34465A (TCPIP0::192.168.1.21::INSTR): calibration due (YYYY-MM-DD, blank to skip): 2020-01-01
 
-Discovering instruments...
-
-[1] Keysight E36312A (SN: MY123) (TCPIP0::192.168.1.20::INSTR)
-  Assign role (e.g., dmm, psu) or 'skip' [skip]: psu
-  Driver class (e.g., pymeasure.instruments.keithley.Keithley2000) []: pymeasure.instruments.keysight.KeysightE36312A
-  Created assets/psu.yaml
-
-[2] Keysight 34465A (SN: MY456) (TCPIP0::192.168.1.21::INSTR)
-  Assign role (e.g., dmm, psu) or 'skip' [skip]: dmm
-  Driver class (e.g., pymeasure.instruments.keithley.Keithley2000) []:
-  Created assets/dmm.yaml
-
-Created stations/bench_01.yaml
-Created 2 instrument file(s)
-
-Run tests with: pytest --station=bench_01
+Changes:
+  add role psu: type psu, definition keysight_e36312a, resource_name TCPIP0::192.168.1.20::INSTR
+  add role dmm: type dmm, definition keysight_34465a, resource_name TCPIP0::192.168.1.21::INSTR
+  write instruments/keysight_e36312a.yaml
+  write instruments/keysight_34465a.yaml
+  set assets/keysight_34465a_MY456.yaml cal_due 2020-01-01
+Write these changes? [y/N]: y
+Written. Check them with: testerkit validate
 ```
 
-The station file it writes:
+Each role is the name you typed at the prompt. The scan knows the manufacturer, model and serial; the prompts cover what it cannot: the role, the instrument type of a model the project has no definition for, and a calibration due date. The date here is already past so the next run shows a warning.
+
+The station file it wrote:
 
 ```yaml
 # stations/bench_01.yaml
-name: "Engineering Bench"
-location: "Lab A"
 instruments:
-  psu: {type: "psu", driver: "pymeasure.instruments.keysight.KeysightE36312A", resource_name: "TCPIP0::192.168.1.20::INSTR"}
-  dmm: {type: "dmm", resource_name: "TCPIP0::192.168.1.21::INSTR"}
+  psu:
+    type: "psu"
+    resource_name: "TCPIP0::192.168.1.20::INSTR"
+    definition: "keysight_e36312a"
+    mock: false
+    mock_config: {}
+  dmm:
+    type: "dmm"
+    resource_name: "TCPIP0::192.168.1.21::INSTR"
+    definition: "keysight_34465a"
+    mock: false
+    mock_config: {}
 ```
 
-The role (`psu`, `dmm`) is what you typed at the prompt. The file has no `mock_config`, so add it before a `--mock-instruments` run needs values. The project now holds two station files (`starter` from `testerkit init` and `bench_01`), so pass `--station=bench_01` — a bare `pytest` stops with `2 station definitions found`.
+The file has no `driver:` and an empty `mock_config`; add the driver (as in the first station file above) and `mock_config` values before a `--mock-instruments` run needs them. The project now holds two station files (`starter` from `testerkit init` and `bench_01`), so pass `--station=bench_01`; a bare `pytest` stops with `2 station definitions found`.
 
-An **asset** is the record of one physical unit: serial number, firmware, calibration due date. `station init` writes one per instrument, named after its role (`assets/psu.yaml`):
+An **asset** is the record of one physical unit: serial number and calibration. `station setup` wrote one for the dmm because you gave it a due date. TesterKit finds it at connect from the model and serial the instrument reports, not from the role name:
 
 ```yaml
-# assets/psu.yaml
-id: "psu"
-protocol: "visa"
-driver: "pymeasure.instruments.keysight.KeysightE36312A"
-info: {manufacturer: "Keysight", model: "E36312A", serial: "MY123"}
-calibration: {}
+# assets/keysight_34465a_MY456.yaml
+serial_number: "MY456"
+instrument: "keysight_34465a"
+cal_due: 2020-01-01
 ```
 
-TesterKit attaches an asset to a station role when the asset file is named after the role, so `assets/dmm.yaml` is the record for the role `dmm`. Add a `calibration:` block with a past due date and the run warns:
+See [Instrument assets](../how-to/configuration/configuring-stations.md#instrument-assets) for every asset field and [Stations](../concepts/configuration/stations.md#definition-and-asset) for how a definition and an asset differ.
 
-```yaml
-# assets/dmm.yaml
-id: "dmm"
-protocol: "visa"
-info: {manufacturer: "Keysight", model: "34465A", serial: "MY456"}
-calibration: {due_date: "2020-01-01"}
-```
+## Calibration Warnings {#calibration-warnings}
+
+Run against the bench. The dmm's asset says its calibration is overdue, so the run warns:
 
 ```
 UserWarning: dmm: CALIBRATION EXPIRED (due 2020-01-01, 2522 days overdue)
 ```
 
-The overdue-day count depends on the day you run it.
+The overdue-day count depends on the day you run it. A due date less than 30 days away warns `calibration due soon`.
+
+Check every role, without running a test:
+
+```cli
+$ testerkit station check bench_01
+station: bench_01
+  psu: reachable; identity reported; calibration none, no date
+  dmm: reachable; identity reported; calibration config, due 2020-01-01 (-2522 days)
+```
+
+`station check` exits 1 if any role fails to connect (`not reachable`) or reports a different model or serial than the role declares (`identity mismatch`). See [Configuring stations](../how-to/configuration/configuring-stations.md#check-the-bench).
 
 ## Identity Check {#identity-check}
 
@@ -263,8 +280,8 @@ Two real roles that share one definition need a `resource_name` or a `serial_num
 | `UserWarning: dmm: could not load driver class 'pymeasure.instruments.keysight.Keysight34461A'`, then `AttributeError: 'NoneType' object has no attribute 'set_voltage'` in the test (the role fixture is `None`) | The `driver:` path does not import: the package is not installed or the class name is wrong. | `pip install pymeasure` (or `uv add pymeasure`). Verify the full import path in `driver:`. |
 | Instrument not responding / timeout | PyVISA can't reach the instrument | Verify resource string with `testerkit discover`. Check network / GPIB cables. |
 | `is not the one the role declares` error at connect | The instrument that answered reports a different model or serial number than the role's definition or `serial_number:` | Point the role's `resource_name` at the right instrument, or correct the definition's `model:` / the role's `serial_number:`. See [Identity Check](#identity-check). |
-| `CALIBRATION EXPIRED` warning | Cal due date has passed in the instrument asset YAML | Update the `calibration.due_date` field, or accept the warning for development. |
-| No `CALIBRATION EXPIRED` warning although the asset's date has passed | The asset file is not named after the station role | Name it `assets/<role>.yaml`; an `id:` line, if present, must match the file name. |
+| `CALIBRATION EXPIRED` warning | `cal_due` has passed in the instrument asset YAML | Update the asset's `cal_due`, or accept the warning for development. |
+| No `CALIBRATION EXPIRED` warning although the asset's date has passed | The asset was not found. The role has no `definition:`, the instrument reports no serial and the role has no `serial_number:`, the asset's `instrument:` names another definition, its `serial_number` differs from what the instrument reports, or the role is mocked | Run `testerkit station check`: `calibration none` means no asset with a calibration date matched. Make `instrument:` the role's `definition:` (or one it builds on with `base:`) and `serial_number:` the instrument's serial, quoted. |
 | Mock-mode results stamped as `development` even though you asked for `--test-phase=validation` | When mock instruments are on for the whole session (`--mock-instruments`, `TESTERKIT_MOCK_INSTRUMENTS=1` or `mock_instruments: true` in `testerkit.yaml`), the platform demotes `test_phase` to `development` on the result rows. A single role with `mock: true` does not. The run still passes; the data is just tagged as dev. | Mock data shouldn't pollute validation metrics. Run against real hardware (drop the session-wide mock setting) to keep `validation` in the data. |
 | Fixture `psu` not found (or any role) | Station not loaded, or role not defined | Check `--station` flag points to the right file. Verify the role exists in your station YAML. |
 
@@ -338,6 +355,8 @@ pytest --sequence power --station=bench_1 --mock-instruments --uut-serial=SIM001
 - `--mock-instruments` flag for hardware-free testing
 - Per-test mock values with `mocks` on a sequence step
 - VISA address formats
+- Writing the station from the bench with `testerkit station setup`, and checking it with `testerkit station check`
+- An instrument asset records one unit's serial and calibration
 
 ## Continue
 

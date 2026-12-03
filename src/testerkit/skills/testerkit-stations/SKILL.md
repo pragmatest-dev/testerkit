@@ -42,7 +42,7 @@ instruments:
     driver: drivers.DMM
     resource_name: TCPIP::192.168.1.102::INSTR
     definition: generic_dmm                      # first copy it: testerkit instrument new --from generic_dmm
-    serial_number: MY12345678                    # optional — the unit meant for this role
+    serial_number: "MY12345678"                  # optional — the unit this role must find; quoted text
     mock_config:
       measure_dc_voltage: 3.31
 ```
@@ -56,9 +56,9 @@ def test_rail_within_spec(verify, psu, dmm) -> None:
     verify("v_rail", dmm.measure_dc_voltage(), limit={"low": 3.2, "high": 3.4, "unit": "V"})
 ```
 
-One of `resource_name`, `driver`, or `mock: true` is required per instrument — a
-real-hardware entry with none of the three fails validation at load, naming
-which to set. `driver:` resolves as a dotted import path
+Each instrument needs `type`, or a `definition` that gives one. A real-hardware entry
+also needs one of `resource_name`, `driver`, `definition` or `serial_number` (or
+`mock: true`); with none it fails validation at load, naming which to set. `driver:` resolves as a dotted import path
 (`importlib.import_module`) — the user's own package, or a third-party path
 like `pymeasure.instruments.keithley.Keithley2400`. If `driver:` is unset but
 `resource_name:` is a VISA string, TesterKit opens it as a raw PyVISA resource instead.
@@ -68,16 +68,34 @@ like `pymeasure.instruments.keithley.Keithley2400`. If `driver:` is unset but
 ```bash
 testerkit discover              # scan VISA/NI/serial/LXI, print *IDN? results
 testerkit discover --visa --json
-testerkit station init          # interactive: discovers, then prompts for a role per instrument
+testerkit station setup         # interactive: scans, asks, shows the differences, writes on confirm
+testerkit station check bench_01   # connects every role without tests; exit 1 on a failing role
 ```
 
-`testerkit discover` is read-only. `testerkit station init` walks each discovered
-instrument, asks for a role, and writes `stations/<id>.yaml` (each role has
-`type` = the role you typed, `resource_name`, and `driver` when you gave one) plus
-one asset file per instrument, `assets/<role>.yaml`, so it attaches to that
-role. `init` writes no `mock_config:`;
-add it before a `--mock-instruments` run needs values. The new file is a second
-station definition, so pass `--station <id>` afterwards.
+`testerkit discover` is read-only. `testerkit station setup` scans the instrument
+discovery plugins (`--protocol NAME`, repeatable, limits it) and asks only what a
+scan cannot know: the station id, a role per instrument (`skip` leaves it out; a role
+already at that `resource_name` keeps its name), the type of a model with no
+definition in the project, and a calibration due date per instrument that reports a
+serial (blank skips). It lists what differs and writes only after you confirm
+(`--yes` skips the question); comments in a station file it rewrites are not kept.
+It writes roles with `type`, `definition` and `resource_name`, a definition file for
+a new model, and an instrument asset (`assets/<definition>_<serial>.yaml`) for each
+due date. It writes no `driver:` and no `mock_config:`; add them before a run needs
+them. A new file is a second station definition, so pass `--station <id>` afterwards.
+
+`testerkit station check [NAME] [--station-serial S]` connects each role as a run does
+and prints reachability, identity, which asset matched, and calibration.
+
+An **asset** is one physical copy: `assets/<any name>.yaml` with exactly one of
+`instrument:`, `station:` or `fixture:` naming its definition, plus a quoted
+`serial_number`. An instrument asset (`cal_due`, `cal_last`, `cal_certificate`,
+`cal_lab`, `location`) is found at connect by the serial the driver reports and the
+role's `definition:`, never by role name. A station asset (`hostname`,
+`instruments.<role>.{resource_name, serial_number}`, `location`) is a second bench of
+the same design; `--station-serial S` names it. A bench instrument belongs in the
+station's `instruments:`; one that leaves with a fixture belongs in the fixture's
+(roles share one namespace; a duplicate is a load error).
 
 ## 4. Wire pins to instruments — a fixture (only past one bench/one DUT)
 
@@ -87,15 +105,22 @@ part runs on more than one bench, or a bench runs more than one part:
 
 ```yaml
 # fixtures/buck_3v3_bench.yaml
-part_id: buck_3v3
+parts: [buck_3v3]
 connections:
-  vin_source: {name: vin_source, uut_pin: TP_VIN, instrument: psu, instrument_channel: CH1}
-  vout_measure: {name: vout_measure, uut_pin: TP_VOUT, instrument: dmm, instrument_channel: "1"}
+  vin_source: {uut_pin: TP_VIN, instrument_role: psu, instrument_channel: CH1}
+  vout_measure: {uut_pin: TP_VOUT, instrument_role: dmm, instrument_channel: "1"}
 ```
 
 `uut_pin` references a pin key from the part spec — write the part
 (`testerkit-parts`) before the fixture. `parts: [..]` scopes the fixture to the
 listed parts (every `uut_pin` must exist on each); omit it for any part.
+`testerkit fixture check NAME [--station ID] [--part ID] [--fixture-serial S]` checks
+from the files that the wiring fits; `--fixture-serial` (env `TESTERKIT_FIXTURE_SERIAL`)
+names the fixture copy at run time.
+
+A fixture with `driver:` / `resource_name:` / `instruments:` of its own is **active**
+(advanced; pytest only, no `sites:`). `testerkit fixture setup NAME` writes it from
+the bench; see the fixtures concept page.
 
 ## 5. Catalog — optional capability matching
 
@@ -116,7 +141,7 @@ are `testerkit-mocks`, not this skill.
 ## 7. Save, validate, run
 
 ```bash
-testerkit validate stations/bench_01.yaml   # or: testerkit validate (scans stations/, parts/, fixtures/, instruments/)
+testerkit validate stations/bench_01.yaml   # or: testerkit validate (scans instruments/, assets/, parts/, stations/, fixtures/, sequences/)
 testerkit station list                      # one station id per line
 testerkit station show bench_01             # roles with type, definition, resource_name
 pytest --station=bench_01
@@ -124,8 +149,10 @@ pytest --mock-instruments --station=bench_01
 ```
 
 A run uses one station. One station file in the project (templates not counted): pytest takes it.
-More than one: `--station <id>`, a `hostname:` that matches the machine, or
-`default_station:` in `testerkit.yaml` picks it, in that order. The pytest
+More than one: `--station <id>` (or `--station-serial <serial>`), a station asset
+naming this machine's hostname, a `hostname:` in a station file that matches the
+machine, or `default_station:` in `testerkit.yaml` picks it, in that order. A
+station that a station asset names is not a template; `--station` on a template is an error. The pytest
 header says which rule chose it:
 
 ```
@@ -189,8 +216,8 @@ testerkit_project(action="save", type="station", id="bench_01", content={...}, p
   Pass `--station <id>` or set `default_station`.
 - No station file at all → an instrument-named fixture (`psu`) fails as a
   missing pytest fixture, not a clear "no station" error.
-- `serial_number:` is stored but not yet checked against the instrument's
-  `*IDN?` reply.
+- A role's `serial_number:` and its definition's `model` are compared with what the
+  instrument reports; a mismatch stops the run in every phase.
 - A station or fixture YAML that fails Pydantic validation aborts test
   collection — fix the file, don't work around it.
 

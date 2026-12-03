@@ -108,7 +108,7 @@ instruments:                      # dict[role, StationInstrumentConfig]; the key
     driver: pymeasure.instruments.keysight.Keysight34461A
     resource_name: "TCPIP0::192.168.1.50::INSTR"   # passed to the driver class as its first argument
     definition: keysight_34461a   # optional — catalog entry for this instrument model
-    serial_number: "MY12345678"   # optional — the unit this role is meant to hold (stored, not yet checked)
+    serial_number: "MY12345678"   # optional — the unit this role is meant to hold (checked against the serial the driver reports; a mismatch stops the run)
     mock: false                   # true = substitute a mock returning mock_config values for the real driver
     mock_config:                  # keys are driver METHOD NAMES (not signal names)
       measure_dc_voltage: 3.31
