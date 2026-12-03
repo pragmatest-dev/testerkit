@@ -509,6 +509,7 @@ _FILE_ACCESS_ALLOWED: dict[str, str] = {
     # Not data folders: configuration, documentation, skills, dashboards, locks.
     "store.py": "YAML configuration folders",
     "init.py": "project scaffolding",
+    "execution/profile_steps.py": "test source files, read to match profile keys",
     "cli/validate.py": "YAML sequences",
     "cli/station.py": "YAML stations",
     "cli/docs_cmd.py": "shipped docs",

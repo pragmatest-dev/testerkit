@@ -33,6 +33,8 @@ from testerkit.execution.profile_steps import (
     apply_profile_interface,
     apply_profile_steps,
     check_profile_steps,
+    discovered_keys,
+    static_tests,
 )
 from testerkit.execution.sequence import check_calls, effective_step, load_called
 from testerkit.matching.service import summarize_part
@@ -296,7 +298,8 @@ def profile_detail(profile_id: str, project_root: Path | None = None) -> Profile
     and what each ``steps:`` key names. The checks a run makes of the profile against its
     sequence run here too: a missing sequence, a key naming no step, a field the step kind
     does not take, an undeclared param all raise a ``ConfigError``. A profile without a
-    sequence lists its keys only: they name discovered tests, matched when pytest collects.
+    sequence lists its keys only: they name discovered tests, matched by reading the
+    project's test files.
     ``None`` when there is no such profile.
     """
     found = get_profile_entry(profile_id, project_root)
@@ -304,11 +307,22 @@ def profile_detail(profile_id: str, project_root: Path | None = None) -> Profile
         return None
     config = found.config
     if not config.sequence:
+        tests = static_tests(project_root or Path.cwd())
         return ProfileDetail(
             id=found.id,
             config=config,
             steps=[],
-            keys=[ProfileKeyMatch(key=key, matched=None) for key in config.steps],
+            keys=[
+                ProfileKeyMatch(
+                    key=key,
+                    matched=[
+                        node_id
+                        for cls_name, func_name, node_id in tests
+                        if key in discovered_keys(config, cls_name, func_name, node_id)
+                    ],
+                )
+                for key in config.steps
+            ],
         )
     file = find_sequence_file(config.sequence, project_root=project_root)
     if file is None:

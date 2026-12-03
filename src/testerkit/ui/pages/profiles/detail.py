@@ -108,9 +108,7 @@ def profile_detail_page(name: str):
                     [
                         {
                             "key": key.key,
-                            "names": "a test, matched when pytest collects"
-                            if key.matched is None
-                            else ", ".join(key.matched),
+                            "names": ", ".join(key.matched) or "nothing",
                         }
                         for key in detail.keys
                     ],

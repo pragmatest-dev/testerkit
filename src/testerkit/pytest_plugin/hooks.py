@@ -79,6 +79,7 @@ from testerkit.execution.profile_steps import (
     check_profile_steps,
     discovered_entry,
     skipped_paths,
+    static_tests,
     unmatched_keys,
 )
 from testerkit.execution.profiles import (
@@ -1347,9 +1348,11 @@ _DISCOVERED_KEY = pytest.StashKey[_DiscoveredTests]()
 def _check_profile_keys(config: pytest.Config) -> None:
     """A profile without a sequence: each ``steps:`` key names one collected test.
 
-    A name matching several tests, or a key matching none, is a usage error. A run whose
-    command line names test paths cannot tell a typo from a file it did not collect, so
-    it keeps unmatched keys silent; ``-k`` / ``-m`` deselections are seen in full.
+    A name matching several tests, or a key matching none, is a usage error. ``-k`` / ``-m``
+    deselections are seen in full. When the command line names test paths, pytest collects only
+    those, so a key naming a test elsewhere is told from a typo by reading the project's other
+    test files without importing them: a key that names a test there stays silent, a key that
+    names none is an error.
     """
     profile = get_active_profile()
     seen = config.stash.get(_DISCOVERED_KEY, None)
@@ -1364,10 +1367,20 @@ def _check_profile_keys(config: pytest.Config) -> None:
                 fix=f"use a node id instead: {', '.join(nodes)}",
             )
         missing = unmatched_keys(profile, seen.tests)
-        if missing and not command_line_test_paths(config):
+        if missing and command_line_test_paths(config):
+            elsewhere = static_tests(
+                config.rootpath,
+                scan=[config.rootpath / path for path in config.getini("testpaths")] or None,
+                files=config.getini("python_files"),
+                functions=config.getini("python_functions"),
+                classes=config.getini("python_classes"),
+                skip_dirs=config.getini("norecursedirs"),
+            )
+            missing = unmatched_keys(profile, [*seen.tests, *elsewhere])
+        if missing:
             raise ConfigError(
                 field=f"steps.{missing[0]}",
-                problem=f"profile {name!r}: `steps.{missing[0]}` matches no collected test",
+                problem=f"profile {name!r}: `steps.{missing[0]}` matches no test",
                 fix="use a test name, `Class/method`, or a pytest node id; remove the entry "
                 "if the test is gone",
             )

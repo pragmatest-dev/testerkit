@@ -73,6 +73,10 @@ def test_a_key_narrowed_away_by_k_is_silent_but_a_typo_is_not(pytester: pytest.P
     _profile(pytester, "sequence: buck\nsteps:\n  rail_b: {retry: {max_retries: 1}}\n")
     narrowed = pytester.runpytest_subprocess("--test-profile=p", "-k", "rail_a", "--collect-only")
     assert narrowed.ret == 0, _output(narrowed)
+    _profile(pytester, "sequence: buck\nsteps:\n  rail_typo: {skip: true}\n")
+    typo = pytester.runpytest_subprocess("--test-profile=p", "-k", "rail_a", "--collect-only")
+    assert typo.ret != 0
+    assert "rail_typo" in _output(typo)
 
 
 def test_skip_true_skips_the_step_naming_the_profile(pytester: pytest.Pytester) -> None:
@@ -161,6 +165,77 @@ def test_a_plain_run_key_a_k_expression_narrowed_away_is_silent(
     _profile(pytester, "steps:\n  test_n: {skip: true}\n", default_profile="p")
     result = pytester.runpytest_subprocess("-k", "test_m")
     result.assert_outcomes(passed=1)
+
+
+PLAIN_INI = "[pytest]\naddopts = -p no:testerkit -p testerkit.pytest_plugin\n"
+
+
+def test_a_plain_run_class_method_key_overrides_that_method(pytester: pytest.Pytester) -> None:
+    pytester.makeini(PLAIN_INI)
+    pytester.makepyfile(
+        test_seq="class TestA:\n    def test_m(self, verify):\n        verify('m', 7)\n"
+        "class TestB:\n    def test_m(self, verify):\n        verify('m', 7)\n"
+    )
+    _profile(
+        pytester,
+        "steps:\n  TestA/test_m:\n    limits:\n      m: {low: 0, high: 5}\n"
+        "  TestB/test_m:\n    limits:\n      m: {low: 0, high: 9}\n",
+        default_profile="p",
+    )
+    pytester.runpytest_subprocess().assert_outcomes(failed=1, passed=1)
+
+
+def test_a_plain_run_node_id_key_overrides_that_test(pytester: pytest.Pytester) -> None:
+    pytester.makeini(PLAIN_INI)
+    pytester.makepyfile(test_seq="def test_m(verify):\n    verify('m', 7)\n")
+    _profile(
+        pytester,
+        "steps:\n  test_seq.py::test_m:\n    limits:\n      m: {low: 0, high: 5}\n",
+        default_profile="p",
+    )
+    pytester.runpytest_subprocess().assert_outcomes(failed=1)
+
+
+def test_a_plain_run_name_matching_two_tests_names_the_node_ids(
+    pytester: pytest.Pytester,
+) -> None:
+    pytester.makeini(PLAIN_INI)
+    pytester.makepyfile(test_a="def test_m():\n    pass\n", test_b="def test_m():\n    pass\n")
+    _profile(pytester, "steps:\n  test_m: {skip: true}\n", default_profile="p")
+    out = _output(pytester.runpytest_subprocess())
+    assert "matches 2 tests" in out
+    assert "test_a.py::test_m" in out and "test_b.py::test_m" in out
+
+
+def test_with_a_test_path_a_key_naming_a_test_in_another_file_is_silent(
+    pytester: pytest.Pytester,
+) -> None:
+    pytester.makeini(PLAIN_INI)
+    pytester.makepyfile(test_a="def test_m():\n    pass\n", test_b="def test_n():\n    pass\n")
+    _profile(pytester, "steps:\n  test_n: {skip: true}\n", default_profile="p")
+    pytester.runpytest_subprocess("test_a.py").assert_outcomes(passed=1)
+
+
+def test_with_a_test_path_a_key_naming_no_test_anywhere_is_an_error(
+    pytester: pytest.Pytester,
+) -> None:
+    pytester.makeini(PLAIN_INI)
+    pytester.makepyfile(test_a="def test_m():\n    pass\n", test_b="def test_n():\n    pass\n")
+    _profile(pytester, "steps:\n  test_typo: {skip: true}\n", default_profile="p")
+    result = pytester.runpytest_subprocess("test_a.py")
+    assert result.ret != 0
+    assert "test_typo" in _output(result)
+
+
+def test_a_k_narrowed_key_is_silent_but_a_typo_is_an_error(pytester: pytest.Pytester) -> None:
+    pytester.makeini(PLAIN_INI)
+    pytester.makepyfile(test_seq="def test_m():\n    pass\n\ndef test_n():\n    pass\n")
+    _profile(pytester, "steps:\n  test_n: {skip: true}\n", default_profile="p")
+    pytester.runpytest_subprocess("-k", "test_m").assert_outcomes(passed=1)
+    _profile(pytester, "steps:\n  test_typo: {skip: true}\n", default_profile="p")
+    result = pytester.runpytest_subprocess("-k", "test_m")
+    assert result.ret != 0
+    assert "test_typo" in _output(result)
 
 
 def test_a_plain_run_skip_marks_the_test_skipped(pytester: pytest.Pytester) -> None:

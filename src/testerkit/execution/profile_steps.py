@@ -16,7 +16,10 @@ Runner-neutral: the pytest plugin calls these at collection.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Collection, Iterable
+import ast
+import fnmatch
+import os
+from collections.abc import Callable, Collection, Iterable, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -24,10 +27,11 @@ from pydantic import ValidationError
 
 from testerkit.config_errors import ConfigError
 from testerkit.models.project import ProfileConfig, ProfileStep
-from testerkit.models.sequence import CallStep, PromptStep, SequenceConfig, SequenceStep, Step
+from testerkit.models.sequence import CallStep, PromptStep, SequenceConfig, Step
 from testerkit.models.test_config import MeasurementLimitConfig, TestEntry
 
 __all__ = [
+    "ambiguous_keys",
     "apply_profile_interface",
     "apply_profile_steps",
     "check_discovered_steps",
@@ -36,6 +40,7 @@ __all__ = [
     "discovered_keys",
     "override_step",
     "skipped_paths",
+    "static_tests",
     "unmatched_keys",
 ]
 
@@ -55,11 +60,11 @@ _CALL_FIELDS = frozenset(
 _PROMPT_FIELDS = frozenset(
     {"prompt", "params", "sweeps", "requires", "on_fail", "description", "auto_answer", "skip"}
 )
-# What a discovered test (a plain pytest test) can take: its markers, a skip and a description.
+# What a discovered test (a plain pytest test) can take: its markers and a skip.
 _DISCOVERED_FIELDS = frozenset(
     {
         "limits", "sweeps", "mocks", "retry", "prompts", "characteristics", "connections",
-        "marks", "description", "skip",
+        "marks", "skip",
     }
 )  # fmt: skip
 
@@ -301,8 +306,6 @@ def discovered_entry(
             if field == "skip":
                 skip = "skipped by the profile" if step.skip else None
                 continue
-            if field == "description":
-                continue
             value = getattr(step, field)
             if field in ("limits", "prompts"):
                 value = {**fields.get(field, {}), **value}
@@ -333,6 +336,61 @@ def unmatched_keys(
     return [key for key in profile.steps if key not in matched]
 
 
+def _name_matches(name: str, patterns: Sequence[str]) -> bool:
+    """pytest's rule: a pattern with a glob character is a glob, any other is a prefix."""
+    return any(
+        fnmatch.fnmatch(name, pat) if any(c in pat for c in "*?[") else name.startswith(pat)
+        for pat in patterns
+    )
+
+
+def static_tests(
+    root: Path,
+    *,
+    scan: Sequence[Path] | None = None,
+    files: Sequence[str] = ("test_*.py", "*_test.py"),
+    functions: Sequence[str] = ("test",),
+    classes: Sequence[str] = ("Test",),
+    skip_dirs: Sequence[str] = (".*", "build", "dist", "node_modules", "venv", "*.egg"),
+) -> list[tuple[str | None, str, str]]:
+    """Every test the project's test files define, read without importing them.
+
+    Each is ``(class, function, node id)`` for a top-level test function or a method of a
+    top-level test class, with the node id written as pytest prints it (no ``[...]``).
+    Parametrized and generated tests appear once under their base name. Used to tell a profile
+    key naming a test the run did not collect (narrowed away by a path) from one naming no
+    test at all.
+    """
+    tests: list[tuple[str | None, str, str]] = []
+    for base in scan or [root]:
+        for folder, dirs, names in os.walk(base):
+            dirs[:] = [d for d in dirs if not _name_matches_glob(d, skip_dirs)]
+            for file_name in sorted(names):
+                if not _name_matches_glob(file_name, files):
+                    continue
+                path = Path(folder) / file_name
+                try:
+                    tree = ast.parse(path.read_text(encoding="utf-8"))
+                except (SyntaxError, UnicodeDecodeError, OSError):
+                    continue
+                rel = path.relative_to(root).as_posix() if path.is_relative_to(root) else str(path)
+                for node in tree.body:
+                    is_def = isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+                    if is_def and _name_matches(node.name, functions):
+                        tests.append((None, node.name, f"{rel}::{node.name}"))
+                    elif isinstance(node, ast.ClassDef) and _name_matches(node.name, classes):
+                        for item in node.body:
+                            is_method = isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef))
+                            if is_method and _name_matches(item.name, functions):
+                                nid = f"{rel}::{node.name}::{item.name}"
+                                tests.append((node.name, item.name, nid))
+    return tests
+
+
+def _name_matches_glob(name: str, patterns: Sequence[str]) -> bool:
+    return any(fnmatch.fnmatch(name, pat) for pat in patterns)
+
+
 def ambiguous_keys(
     profile: ProfileConfig, tests: Collection[tuple[str | None, str, str]]
 ) -> dict[str, list[str]]:
@@ -343,7 +401,3 @@ def ambiguous_keys(
             if not _is_node_id(key):
                 nodes.setdefault(key, set()).add(node_id.split("[", 1)[0])
     return {key: sorted(ids) for key, ids in nodes.items() if len(ids) > 1}
-
-
-# Kept for type narrowing in callers.
-_ = (SequenceStep,)

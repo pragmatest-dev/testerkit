@@ -35,13 +35,10 @@ and each broken profile gets a row with status `error`, `—` in the other colum
 and the file path plus the first line of the problem (prefixed with the field).
 The chip toggles `?status=problems`, which shows only those rows.
 
-A profile is a problem row when its file fails validation (an unknown or retired key such
-as `extends:` or `addopts:`, an empty `stations:` list, a bad `steps:` entry), or when two
+A profile is a problem row when its file fails validation (an unknown or retired key, an empty
+`stations:` list, a bad `steps:` entry), or when two
 files under `profiles/` share one name. The full message with its fix is on the broken
 profile's detail page.
-
-- A `testerkit.yaml` that fails to load is one problem row with ID `testerkit`. The
-  `profiles/*.yaml` files still are listed.
 
 ### Empty state
 
@@ -125,12 +122,14 @@ profile's own fields (`test_phase`, `sequence`, `stations`, `fixture`, `steps`, 
 Each entry in `problems` carries `id`, `file`, `line`, `field`, `problem`, `fix`.
 
 `GET /api/profiles/{id}` returns `{"id", "config", "steps", "keys"}`: `steps` lists the profile's
-sequence step by step with the layer of each limit, and `keys` lists each `steps:` key with the
-step paths it names (a profile without a sequence lists its keys with no match, since they name
-tests matched when pytest collects). It is 404 when no profile has that ID. A profile that did not load returns 422
-`application/problem+json`: `{"type": "definition-not-loaded", "title", "status",
-"detail", "problems": [...]}`, where `problems` holds the same problem object as
-above. For a cycle, the problem names the other profile's file.
+sequence step by step with each limit's resolved value and the layer it comes from, the step's
+effective marks (each layer replaces the list whole) and its resolved settings; `keys` lists each
+`steps:` key with what it names (step paths of the sequence, or, for a profile without a sequence,
+the test node ids found in the project's test files). It is 404 when no profile has that ID. A
+profile that did not load, names a sequence that does not exist, or has a `steps:` key that names
+no step returns 422 `application/problem+json`: `{"type": "definition-not-loaded", "title",
+"status", "detail", "problems": [...]}`, where `problems` holds the same problem object as
+above.
 
 The MCP tools return the same objects: listing entities of kind `profile`
 returns what `GET /api/profiles` returns, and getting kind `profile` by ID

@@ -45,8 +45,8 @@ sequence is an error listing the steps; a real step narrowed away by `-k`,
 `-m` or a test path is silent.
 
 Without `sequence:`, a key names a discovered test: `test_name`,
-`Class/method` or a node id, and takes the marker fields, `description` and
-`skip`.
+`Class/method` or a node id, and takes the marker fields and `skip`. A key that
+names no test anywhere in the project is an error.
 
 ## 3. Select it
 

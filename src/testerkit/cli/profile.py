@@ -63,8 +63,7 @@ def profile_show(name: str, as_json: bool):
 
     Each limit and setting shows its resolved value and the layer it comes from (profile,
     step, or sequence default).
-    A profile without a sequence lists its `steps:` keys, which name tests matched at
-    collection.
+    A profile without a sequence lists its `steps:` keys with the tests they name.
 
     Example:
         testerkit profile show production
@@ -114,9 +113,7 @@ def profile_show(name: str, as_json: bool):
     if detail.keys:
         click.echo("keys:")
         for key in detail.keys:
-            if key.matched is None:
-                click.echo(f"  {key.key}  (names a test; matched when pytest collects)")
-            elif key.matched:
+            if key.matched:
                 click.echo(f"  {key.key}  -> {', '.join(key.matched)}")
             else:
-                click.echo(f"  {key.key}  -> no step")
+                click.echo(f"  {key.key}  -> matches nothing")

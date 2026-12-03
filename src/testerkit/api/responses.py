@@ -260,9 +260,10 @@ class ProfileKeyMatch(BaseModel):
     """One ``steps:`` key of a profile and what it names."""
 
     key: str
-    # Step paths the key names in the profile's sequence; ``None`` for a profile without a
-    # sequence, where a key names discovered tests and is matched when pytest collects.
-    matched: list[str] | None
+    # Step paths the key names in the profile's sequence; for a profile without a sequence,
+    # the node ids of the project's test files it names (read without importing them).
+    # Empty = names nothing.
+    matched: list[str]
 
 
 class ProfileDetail(BaseModel):

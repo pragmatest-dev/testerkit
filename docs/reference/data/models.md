@@ -1543,7 +1543,7 @@ One ``steps:`` key of a profile and what it names.
 | Field | Type | Default |
 |---|---|---|
 | `key` | `str` | *required* |
-| `matched` | `list[str] \| None` | *required* |
+| `matched` | `list[str]` | *required* |
 
 #### `ProfileDetail` {#model-profiledetail}
 

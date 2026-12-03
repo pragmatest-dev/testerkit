@@ -43,6 +43,8 @@ def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         "sequence: buck\nsteps:\n  ghost: {skip: true}\n"
     )
     (tmp_path / "profiles" / "lost.yaml").write_text("sequence: nope\n")
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests" / "test_x.py").write_text("def test_x():\n    pass\n")
     (tmp_path / "profiles" / "plain.yaml").write_text("steps:\n  test_x: {skip: true}\n")
     monkeypatch.chdir(tmp_path)
     return tmp_path
@@ -109,7 +111,7 @@ def test_a_sequence_that_does_not_exist_is_an_error_not_no_sequence(client: Test
 def test_sequence_less_profile_lists_keys_only(client: TestClient) -> None:
     body = client.get("/api/profiles/plain").json()
     assert body["steps"] == []
-    assert body["keys"] == [{"key": "test_x", "matched": None}]
+    assert body["keys"] == [{"key": "test_x", "matched": ["tests/test_x.py::test_x"]}]
 
 
 def test_unknown_is_404(client: TestClient) -> None:

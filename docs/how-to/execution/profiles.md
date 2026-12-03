@@ -96,9 +96,10 @@ that sets its own `on_fail` keeps it.
 A profile that names no sequence still takes `steps:`. Each key then names a
 discovered test: its name (`test_rail`), `Class/method`, or a pytest node id
 (`tests/test_rail.py::test_rail`). A name that matches several tests, or a key
-that matches none, stops the run, unless the command line names test paths. A
+that matches no test anywhere in the project, stops the run. A test path, `-k` or
+`-m` that leaves a test out of this run does not count against its key. A
 plain test takes the marker fields (`limits`, `sweeps`, `mocks`, `retry`,
-`prompts`, `characteristics`, `connections`, `marks`), `description` and `skip`.
+`prompts`, `characteristics`, `connections`, `marks`) and `skip`.
 
 ## Phase, mocks and auto-confirm
 
