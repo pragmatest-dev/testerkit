@@ -66,9 +66,7 @@ phases:
     require: [unit_serial_recorded, verify_limit_configured, measurements_linked_to_spec]
 ```
 
-A list you write replaces the phase's built-in list, so repeat the built-in entries you still want (see [Phase requirements](../../reference/configuration.md#phase-requirements)). With a part in use, the check runs after each test in that phase that did not already fail or error. Each measurement of the step, whether recorded on the step or in one of its vectors, must name a `characteristic` or a `uut_pin`. When one names neither, the test fails, the step ends `FAILED`, and the message lists those measurements, the requirement with the `testerkit.yaml` line that turned it on, and the fix: give the measurement a limit with `characteristic:`, measure it on a fixture connection's pin, or take the requirement out of the phase's `require:` list. A run with no part in use is not checked.
-
-The old `--strict-traceability` switch is gone; this requirement replaces it.
+A list you write replaces the phase's built-in list, so repeat the built-in entries you still want (see [Phase requirements](../../reference/configuration.md#phase-requirements)). With a part in use, the check runs after each test in that phase that did not already fail or error. Each measurement of the step, whether recorded on the step or in one of its vectors, must name a `characteristic` or a `uut_pin`. When one names neither, the test fails, the step ends `FAILED`, and the message lists those measurements, the requirement with the `testerkit.yaml` line that turned it on, and the fix: give the measurement a limit with `characteristic:`, measure it on a fixture connection's pin, or take the requirement out of the phase's `require:` list. A run with no part in use is not checked, so give the run a part (`--uut-part-number` or `TESTERKIT_UUT_PART_NUMBER`, or a project with one part file) before relying on the requirement. The check applies to the run's stamped phase: mock instruments, `--auto-confirm` or uncommitted changes stamp it `development`.
 
 ### Recording stimulus conditions with `configure()`
 

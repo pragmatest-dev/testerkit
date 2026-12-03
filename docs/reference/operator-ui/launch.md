@@ -35,9 +35,9 @@ project's `default_sequence`, as a bare `pytest` does.
 
 The form passes its UUT Serial Number to the run, so the serial is never asked a second time. The run's phase is the `test_phase` of the Profile, which is the project's `default_profile` when you pick none; a run with no phase is `development`, and mock hardware (or uncommitted changes in the project) makes it `development` as well. What else a run asks for follows that phase, as set out in [Phase requirements](../configuration.md#phase-requirements):
 
-- A value the project lists under `required_inputs:` (a lot number, an operator badge) and the part number or revision when several parts match are asked before the first step. In `development` nothing is asked: a missing input is left out of the run with a warning.
-- A text or number question offers the last three values answered for it: pick one or type a new value. The values are kept per checkout and never for a serial.
-- A requirement the run cannot meet, such as an instrument that is not in calibration, stops the run before step 1; the message in the run's output names the requirement and the line of `testerkit.yaml` that turned it on.
+- A value the project lists under `required_inputs:` (a lot number, an operator badge) and the part number or revision when a blank Part field leaves several parts matching are asked before the first step. In `development` nothing is asked: a missing input is left out of the run with a warning.
+- A text or number question offers the last three values answered for it: pick one or type a new value (an empty answer takes none). A choice list shows those that are among its choices first. The values are kept per checkout and never for a serial.
+- A requirement the run cannot meet, such as an instrument that is not in calibration, stops the session before the first step; the message in the run's output names the requirement and where it comes from: the line of `testerkit.yaml` that turned it on, or `built in`.
 
 ## Pre-fill via URL
 

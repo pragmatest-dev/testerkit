@@ -25,7 +25,7 @@ TesterKit tests are **plain pytest** — pytest classes or loose module-level fu
 
 ## `verify` vs `measure` — pick one
 
-Both produce identical rows on PASS. They differ only on FAIL:
+Both record the same measurement row (value, units, limits, traceability). They differ in the outcome and in what happens on FAIL:
 
 - **`verify(name, value)`** — records the measurement row (value, units, limits, traceability), resolves a limit, stamps `measurement_outcome`, and **raises `AssertionError`** when the value is out of range. Same record-side effect as `measure`; the only difference is that `verify` raises on FAIL.
 - **`measure(name, value)`** — records a row with `outcome = DONE` and **never raises**. Use this for characterization sweeps where you want all points captured regardless of pass/fail.
@@ -198,6 +198,7 @@ def test_rails(context, verify, measure, dmm):
 | `testerkit_mocks([{target: ..., ...}, ...])` | Patch one or more methods for the test (uses `unittest.mock.patch.object`) |
 | `testerkit_params(**values)`          | Constants for the test's own non-fixture arguments |
 | `testerkit_prompts(name={"message": ...})` | Pause for manual operator setup before, during, or after a test |
+| `testerkit_auto_answers(name=value)` | Stand-in answers for the step's prompts when `--auto-confirm` is on |
 | `testerkit_retry(max_retries=N)`     | Retry on transient failure (N retries beyond original; translates to `flaky` for pytest) |
 
 Marker fields can be authored three ways:
@@ -370,7 +371,7 @@ production` selects one by name. See
 
 - [Sequences](sequences.md) — put limits, params and sweeps in a YAML file and run it with `--sequence`
 - [TesterKit fixtures](../../reference/pytest/fixtures.md) — all the fixtures with signatures and examples
-- [TesterKit markers](../../reference/pytest/markers.md) — the eight `testerkit_*` markers
+- [TesterKit markers](../../reference/pytest/markers.md) — the nine `testerkit_*` markers
 - [pytest-native reference](../../reference/overview/pytest-native.md) — how TesterKit tests use pytest's own collection / fixtures / markers
 - [Profiles](profiles.md) — named config sets for the same test tree
 - [Limits guide](limits.md) — all limit forms and resolution order
