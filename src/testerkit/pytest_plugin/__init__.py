@@ -85,7 +85,7 @@ from testerkit.pytest_plugin.helpers import (
     load_chosen_fixture as _load_chosen_fixture,
 )
 from testerkit.pytest_plugin.helpers import (
-    load_chosen_station as _load_chosen_station,
+    load_run_station as _load_run_station,
 )
 from testerkit.pytest_plugin.helpers import (
     mocks_active as _mocks_active,
@@ -449,7 +449,7 @@ def station_config(request) -> StationDefinition | None:
     """
     from testerkit.execution._state import set_active_station_config
 
-    config = _load_chosen_station(request.config)
+    config = _load_run_station(request.config)
     set_active_station_config(config)
     return config
 
@@ -519,6 +519,12 @@ def instrument_records(request, station_config, mock_instruments) -> dict[str, I
 
     # Resolve station instruments to records
     records = resolve_station_instruments(station_config)
+
+    # An active fixture's own driver is a role named by the fixture id: it must report the
+    # fixture definition's model.
+    chosen_fixture = _load_chosen_fixture(request.config)
+    if chosen_fixture is not None and chosen_fixture.driver and chosen_fixture.id in records:
+        records[chosen_fixture.id].declared_model = chosen_fixture.model
 
     # Set mocked flag early so InstrumentConnected events capture it
     inst_configs = station_config.instruments or {}

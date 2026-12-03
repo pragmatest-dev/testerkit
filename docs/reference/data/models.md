@@ -584,6 +584,9 @@ Test fixture definition (UUT interface).
 | `model` | `str \| None` | `None` |
 | `revision` | `str \| None` | `None` |
 | `uut_resource_name` | `str \| None` | `None` |
+| `driver` | `str \| None` | `None` |
+| `resource_name` | `str \| None` | `None` |
+| `instruments` | `dict[str, StationInstrumentConfig]` | `{}` |
 | `connections` | `dict[str, FixtureConnection]` | `{}` |
 | `sites` | `list[FixtureSite]` | `[]` |
 | `description` | `str \| None` | `None` |
@@ -859,6 +862,7 @@ Complete instrument record combining identity and calibration.
 | `driver` | `str \| None` | `None` |
 | `definition` | `str \| None` | `None` |
 | `serial_number` | `str \| None` | `None` |
+| `declared_model` | `str \| None` | `None` |
 | `reported_cal_due` | `date \| None` | `None` |
 | `identity_reported` | `bool` | `False` |
 | `mocked` | `bool` | `False` |
@@ -1460,6 +1464,9 @@ Request body for saving an entity via the unified save endpoint.
 | `model` | `str \| None` | `None` |
 | `revision` | `str \| None` | `None` |
 | `uut_resource_name` | `str \| None` | `None` |
+| `driver` | `str \| None` | `None` |
+| `resource_name` | `str \| None` | `None` |
+| `instruments` | `dict[str, StationInstrumentConfig]` | `{}` |
 | `connections` | `dict[str, FixtureConnection]` | `{}` |
 | `sites` | `list[FixtureSite]` | `[]` |
 | `description` | `str \| None` | `None` |

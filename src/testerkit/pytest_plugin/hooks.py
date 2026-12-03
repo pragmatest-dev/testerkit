@@ -142,6 +142,7 @@ from testerkit.pytest_plugin.helpers import (
     join_marker_names,
     load_chosen_fixture,
     load_chosen_station,
+    load_run_station,
     mocks_active,
     no_sequence_tip,
     node_cls_func,
@@ -418,7 +419,7 @@ def pytest_configure(config):
     station_path = station_choice[0]
 
     try:
-        station_model = load_chosen_station(config)
+        station_model = load_run_station(config)
         if station_model is not None:
             check_identical_definitions_are_pinned(station_model, mocks_active(config))
     except ConfigError as exc:

@@ -28,6 +28,7 @@ from testerkit.models.bounds import COMPARATOR_CHECKS, check_bound_sides
 from testerkit.models.capability import check_band_list, parse_when_value
 from testerkit.models.enums import Comparator, MeasurementFunction
 from testerkit.models.names_and_units import UnitSymbol, check_when_keys
+from testerkit.models.station import StationInstrumentConfig
 from testerkit.utils.generators import (
     GENERATOR_ARGUMENTS,
     RANGE_STRING_FIX,
@@ -799,6 +800,14 @@ class FixtureDefinition(BaseModel):
     # UUT connection string (e.g., COM3, /dev/ttyUSB0)
     uut_resource_name: str | None = None
 
+    # An active fixture: a controller the fixture is reached through (``driver`` at
+    # ``resource_name``, connected like an instrument under the fixture's id) and/or
+    # built-in instruments (same role entries as a station's; one role namespace with
+    # the station's).
+    driver: str | None = None
+    resource_name: str | None = None
+    instruments: dict[str, StationInstrumentConfig] = Field(default_factory=dict)
+
     # UUT-pin ↔ instrument-channel pairings (single-UUT)
     connections: dict[str, FixtureConnection] = Field(default_factory=dict)
     # Multi-UUT site list (ordered; site_index = list position, never authored)
@@ -879,6 +888,20 @@ class FixtureDefinition(BaseModel):
         if not self.sites:
             return self.uut_resource_name
         return self.sites[site_index].uut_resource_name or self.uut_resource_name
+
+    @property
+    def is_active(self) -> bool:
+        """True when the fixture has a driver or built-in instruments of its own."""
+        return bool(self.driver or self.instruments)
+
+    @model_validator(mode="after")
+    def _active_fixture_has_no_sites(self) -> Self:
+        if self.is_active and self.sites:
+            raise ValueError(
+                "an active fixture (one with `driver:` or `instruments:`) can't be shared "
+                "across sites yet. Fix: remove `sites:`, or move the instruments to the station"
+            )
+        return self
 
     @model_validator(mode="after")
     def _validate_connections_and_sites(self) -> Self:

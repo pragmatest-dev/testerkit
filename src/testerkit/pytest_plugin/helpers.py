@@ -45,6 +45,7 @@ from testerkit.store import (
     select_part_file,
     station_base_chain,
     station_templates,
+    station_with_fixture,
 )
 
 # A sequence step's vector values: the sequence loop's row for this pass, and the step's
@@ -360,6 +361,18 @@ def load_chosen_station(config) -> StationDefinition | None:
     station = load_station(path)
     asset = select_station_copy(config).asset
     return overlay_station_asset(station, asset) if asset is not None else station
+
+
+def load_run_station(config) -> StationDefinition | None:
+    """The station the run connects: the chosen station (with its copy's asset facts) plus the
+    roles of the chosen fixture, if that fixture is active. ``None`` without a station."""
+    station = load_chosen_station(config)
+    if station is None:
+        return None
+    fixture = load_chosen_fixture(config)
+    if fixture is None:
+        return station
+    return station_with_fixture(station, fixture, serial=select_fixture_copy(config).serial_number)
 
 
 def _choose_station(config) -> tuple[tuple[Path, str] | None, StationCopy]:

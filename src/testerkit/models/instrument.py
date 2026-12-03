@@ -155,6 +155,10 @@ class InstrumentRecord(BaseModel):
     # The station role's ``serial_number`` pin: the unit the role must find at its resource
     serial_number: str | None = None
 
+    # The model an active fixture's own driver must report (the fixture definition's
+    # ``model``); a role with a definition takes its model from there instead.
+    declared_model: str | None = None
+
     # A calibration due date the driver reported through its ``cal_due`` attribute. Kept apart
     # from ``calibration`` (the asset record) so a disagreement between the two can be seen.
     reported_cal_due: date | None = None

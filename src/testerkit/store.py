@@ -192,6 +192,8 @@ __all__ = [
     "overlay_station_asset",
     "overlay_fixture_asset",
     "fixture_base_chain",
+    "fixture_roles",
+    "station_with_fixture",
     "instrument_definition_chain",
     "get_asset",
     "list_assets",
@@ -1128,7 +1130,7 @@ def save_sequence(
 # =============================================================================
 
 
-_FIXTURE_KEYED_MAPS = ("connections",)
+_FIXTURE_KEYED_MAPS = ("connections", "instruments")
 
 
 def _read_fixture_data(path: Path, *, chain: list[str]) -> dict[str, Any]:
@@ -1176,7 +1178,7 @@ def check_fixture_fit(
             ),
             fix=f"add {part_chain[0]!r} to the fixture's `parts:`, or choose another fixture",
         )
-    roles = set(station.instruments) if station is not None else None
+    roles = set(station_with_fixture(station, fixture).instruments) if station is not None else None
     seen: set[tuple[str, str]] = set()
     for site_index in range(len(fixture.sites) or 1):
         for key, connection in fixture.site_connections(site_index).items():
@@ -2102,12 +2104,22 @@ def _asset_definition_error(
                 fix=f"an asset cannot add a role; the roles are {sorted(roles)}",
             )
         return None
-    if _unique_hit(get_fixture_paths(project_root), asset.fixture, "fixture") is None:
+    fixture_file = _unique_hit(get_fixture_paths(project_root), asset.fixture, "fixture")
+    if fixture_file is None:
         return ConfigError(
             file=path,
             field="fixture",
             problem=f"there is no fixture definition {asset.fixture!r}",
             fix="name a file in fixtures/ (its file name without .yaml)",
+        )
+    roles = load_fixture(fixture_file).instruments
+    unknown = [role for role in asset.instruments if role not in roles]
+    if unknown:
+        return ConfigError(
+            file=path,
+            field=f"instruments.{unknown[0]}",
+            problem=f"{unknown[0]!r} is not a role of fixture {asset.fixture!r}",
+            fix=f"an asset cannot add a role; the roles are {sorted(roles)}",
         )
     return None
 
@@ -2228,9 +2240,61 @@ def fixture_base_chain(path: Path) -> list[str]:
     return chain
 
 
+def fixture_roles(
+    fixture: FixtureDefinition, *, serial: str | None = None
+) -> dict[str, StationInstrumentConfig]:
+    """The roles an active fixture adds: its built-in instruments, and its own driver as a
+    role named by the fixture id (*serial* is the copy's serial, pinned on that role)."""
+    roles = dict(fixture.instruments)
+    if fixture.driver:
+        roles[fixture.id] = StationInstrumentConfig(
+            type="other",
+            driver=fixture.driver,
+            resource_name=fixture.resource_name,
+            serial_number=serial,
+        )
+    return roles
+
+
+def station_with_fixture(
+    station: StationDefinition, fixture: FixtureDefinition, *, serial: str | None = None
+) -> StationDefinition:
+    """The station with the fixture's roles added: station and fixture roles share one
+    namespace, so a role on both is a load error naming both."""
+    added = fixture_roles(fixture, serial=serial)
+    for role in added:
+        if role in station.instruments:
+            raise ConfigError(
+                field=f"instruments.{role}",
+                problem=f"role {role!r} is on both station {station.id!r} "
+                f"(stations/{station.id}.yaml) and fixture {fixture.id!r} "
+                f"(fixtures/{fixture.id}.yaml)",
+                fix="station and fixture roles share one namespace; rename one",
+            )
+    if not added:
+        return station
+    return station.model_copy(update={"instruments": {**station.instruments, **added}})
+
+
 def overlay_fixture_asset(fixture: FixtureDefinition, asset: FixtureAsset) -> FixtureDefinition:
     """The fixture as run on this copy: the asset's ``uut_resource_name`` and per-site
-    ``uut_resource_name`` (keyed by site name) replace the definition's."""
+    ``uut_resource_name`` (keyed by site name), its ``resource_name`` and its built-in
+    instruments' ``resource_name`` / ``serial_number`` replace the definition's."""
+    for role in asset.instruments:
+        if role not in fixture.instruments:
+            raise ConfigError(
+                field=f"instruments.{role}",
+                problem=f"fixture asset {asset.id!r} names role {role!r}, "
+                f"which fixture {fixture.id!r} does not have",
+                fix="an asset changes a role's resource_name or serial_number; "
+                "add the role to the fixture definition",
+            )
+    instruments = {
+        role: config.model_copy(update=asset.instruments[role].model_dump(exclude_none=True))
+        if role in asset.instruments
+        else config
+        for role, config in fixture.instruments.items()
+    }
     known = {site.name for site in fixture.sites if site.name is not None}
     for name in asset.sites:
         if name not in known:
@@ -2249,6 +2313,8 @@ def overlay_fixture_asset(fixture: FixtureDefinition, asset: FixtureAsset) -> Fi
     return fixture.model_copy(
         update={
             "uut_resource_name": asset.uut_resource_name or fixture.uut_resource_name,
+            "resource_name": asset.resource_name or fixture.resource_name,
+            "instruments": instruments,
             "sites": sites,
         }
     )
