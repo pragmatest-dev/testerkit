@@ -136,8 +136,8 @@ def check_profile_steps(
             )
 
 
-def override_step(step: Step, entry: ProfileStep) -> Step:
-    """*step* with *entry*'s fields laid over it.
+def override_step(step: Step, entry: ProfileStep, profile: str = "", key: str = "") -> Step:
+    """*step* with *entry*'s fields laid over it, validated as the step model it is.
 
     ``limits``, ``params``, ``prompts`` and ``auto_answers`` merge by key (an entry of the
     same name replaces the step's whole; a ``null`` stays, so the removal reaches the
@@ -151,17 +151,33 @@ def override_step(step: Step, entry: ProfileStep) -> Step:
         if field in _KEYED:
             value = {**getattr(step, field, {}), **value}
         update[field] = value
-    return step.model_copy(update=update) if update else step
+    if not update:
+        return step
+    try:
+        return type(step).model_validate({**step.model_dump(exclude_unset=True), **update})
+    except ValidationError as exc:
+        first = exc.errors()[0]
+        where = ".".join(str(part) for part in first["loc"])
+        raise _error(
+            profile,
+            key or step.name,
+            f"`steps.{key or step.name}` is not valid for the step: {first['msg']}",
+            "fix the entry so the step it makes could have been written in the sequence file",
+            field=f"steps.{key or step.name}.{where}" if where else None,
+        ) from exc
 
 
-def apply_profile_steps(sequence: SequenceConfig, profile: ProfileConfig, prefix: str = "") -> Any:
+def apply_profile_steps(
+    sequence: SequenceConfig, profile: ProfileConfig, prefix: str = "", name: str = ""
+) -> SequenceConfig:
     """*sequence* with the profile's entries laid over its steps; *prefix* is the call path."""
     if not profile.steps:
         return sequence
     steps: list[Step] = []
     for step in sequence.steps:
-        entry = profile.steps.get(f"{prefix}{step.name}")
-        steps.append(override_step(step, entry) if entry is not None else step)
+        key = f"{prefix}{step.name}"
+        entry = profile.steps.get(key)
+        steps.append(override_step(step, entry, name, key) if entry is not None else step)
     return sequence.model_copy(update={"steps": steps})
 
 

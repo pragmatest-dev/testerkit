@@ -3170,10 +3170,11 @@ class SequenceFile(pytest.File):
             sequence = load_strict(load_sequence, self.path)
             profile = get_active_profile()
             profile_name = get_active_profile_name() or ""
+            check_calls(sequence, self.path)
             if profile is not None:
                 check_profile_steps(profile_name, profile, sequence, self.path, load_called)
                 sequence = apply_profile_interface(profile_name, profile, sequence)
-                sequence = apply_profile_steps(sequence, profile)
+                sequence = apply_profile_steps(sequence, profile, name=profile_name)
             profile_roles = [dict(profile.roles)] if profile is not None and profile.roles else []
             skipped = skipped_paths(profile)
             # The profile's ``on_fail:`` replaces the sequence's default; a step's own wins.
@@ -3193,7 +3194,6 @@ class SequenceFile(pytest.File):
             )
             check_declared_params(sequence, self.path)
             check_requires(sequence, self.path)
-            check_calls(sequence, self.path)
             # A param the sequence itself loops never held for the whole run: each pass records it.
             looped = {name for entry in sequence_loop(sequence, self.path) for name in entry.root}
             config.stash[SEQUENCE_PARAMS_KEY] = {
@@ -3437,7 +3437,12 @@ class SequenceFile(pytest.File):
         """
         callee, callee_path = load_called(call, file)
         if profile is not None:
-            callee = apply_profile_steps(callee, profile, f"{where}{call.name}/")
+            callee = apply_profile_steps(
+                callee,
+                profile,
+                f"{where}{call.name}/",
+                name=get_active_profile_name() or "",
+            )
         check_requires(callee, callee_path)
         check_declared_params(callee, callee_path)
         inner = f"{where}{call.name}/"

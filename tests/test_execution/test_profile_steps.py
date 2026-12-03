@@ -168,3 +168,26 @@ def test_a_plain_run_skip_marks_the_test_skipped(pytester: pytest.Pytester) -> N
     pytester.makepyfile(test_seq="def test_m():\n    pass\n\ndef test_n():\n    pass\n")
     _profile(pytester, "steps:\n  test_n: {skip: true}\n", default_profile="p")
     pytester.runpytest_subprocess().assert_outcomes(passed=1, skipped=1)
+
+
+def test_a_call_cycle_with_profile_steps_is_a_readable_error(pytester: pytest.Pytester) -> None:
+    write_project(pytester, "steps:\n  - {name: down, sequence: other}\n")
+    (pytester.path / "sequences" / "other.yaml").write_text(
+        "steps:\n  - {name: back, sequence: buck}\n"
+    )
+    _profile(pytester, "sequence: buck\nsteps:\n  down: {skip: true}\n")
+    out = _output(pytester.runpytest_subprocess("--test-profile=p"))
+    assert "buck -> other -> buck" in out
+    assert "RecursionError" not in out
+
+
+def test_a_profile_override_the_step_could_not_have_is_a_load_error(
+    pytester: pytest.Pytester,
+) -> None:
+    write_project(pytester, TWO_STEPS)
+    _profile(pytester, "sequence: buck\nsteps:\n  rail_a:\n    on_fail: propagate\n")
+    result = pytester.runpytest_subprocess("--test-profile=p")
+    out = _output(result)
+    assert result.ret != 0
+    assert "steps.rail_a" in out
+    assert "profile 'p'" in out
