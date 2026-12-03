@@ -95,7 +95,7 @@ TesterKit adds the flags below.
 | `--station-serial` | `text` |  | Serial number of the station copy to run on. Names the copy's asset record and so the station definition it belongs to; with --station, it must be a copy of that station. A serial no asset has is an error. |
 | `--sequence` | `text` |  | Sequence id: run the steps of ``sequences/<id>.yaml``. Test paths, ``-k`` and ``-m`` narrow the run to the steps they match. |
 | `--no-sequence` | `flag` | `False` | Run without a sequence even when ``default_sequence`` is set in testerkit.yaml. |
-| `--operator` | `text` |  | Operator id (badge or login) |
+| `--operator` | `text` |  | Operator id (badge or login). Default: an `operator_id` required input, else the OS login user. |
 | `--data-dir` | `text` | *resolved at runtime* | Directory for Parquet results (default: platform data dir) |
 | `--mock-instruments` | `flag` | `False` | Use mock instruments instead of real hardware. Resolution: this flag > TESTERKIT_MOCK_INSTRUMENTS env var > testerkit.yaml `mock_instruments:` > false. |
 | `--auto-confirm` | `flag` | `False` | Do not ask the operator: press Continue on confirms and answer every other prompt with its stand-in (`auto_answer:` / `auto_answers:`). Same switch as the TESTERKIT_AUTO_CONFIRM env var; the flag wins. A run that uses it is stamped test_phase=development. |

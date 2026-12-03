@@ -1878,7 +1878,12 @@ def pytest_addoption(parser):
         default=False,
         help="Run without a sequence even when ``default_sequence`` is set in testerkit.yaml.",
     )
-    group.addoption("--operator", default=None, help="Operator id (badge or login)")
+    group.addoption(
+        "--operator",
+        default=None,
+        help="Operator id (badge or login). Default: an `operator_id` required input, "
+        "else the OS login user.",
+    )
     group.addoption(
         "--data-dir",
         default=project.data_dir,

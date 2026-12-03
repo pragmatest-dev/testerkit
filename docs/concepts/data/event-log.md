@@ -107,6 +107,8 @@ TesterKit defines events across 12 categories.
 | `DialogOpened` | `dialog.opened` | Operator dialog shown, execution paused |
 | `DialogResponded` | `dialog.responded` | Operator responded to dialog |
 
+Every prompt in a pytest session records this pair: one answered in the operator UI, at the terminal, or by `--auto-confirm`. A prompt asked inside a run carries the run's id. A prompt asked at session start, before the run exists (identity, `required_inputs`, serials), is written to the session's event log with the session id; when the operator UI launched the run it also carries that run's id, otherwise it has no run id. The run itself is stored as usual.
+
 ## Event Timeline
 
 A typical test session emits events in this order:

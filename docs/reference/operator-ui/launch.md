@@ -23,7 +23,7 @@ Mock Hardware checkbox.
 | Station | Which station to run on. Dropdown is filtered by the selected Part when one is selected; otherwise shows every station. A hint line below the dropdown tells you what's filtered ("3 compatible station(s)" / "Showing all stations. Select a part to filter." / "No compatible stations - consider mock mode"). | yes |
 | Profile | Which test profile to apply for the session (its limits, markers, and fixtures). Dropdown lists the project's discovered profiles; defaults to `(none)`. | optional |
 | Mock Hardware | When checked, runs against mock-instrument stand-ins instead of real hardware. Useful for dry runs and CI. | optional |
-| Operator | Your name. Stamped on the run record for traceability. | optional |
+| Operator | Your name. Stamped on the run record for traceability. Left empty, the run uses the project's `operator_id` required input (asked before the first step), else the OS login user of the machine running the test. | optional |
 | Start Test button | Submits the form. Validates required fields, starts the run via the API, then redirects to `/live/{run_id}`. |
 
 If UUT Serial or Station is empty, the form pops "Please fill in
@@ -35,7 +35,7 @@ project's `default_sequence`, as a bare `pytest` does.
 
 The form passes its UUT Serial Number to the run, so the serial is never asked a second time. The run's phase is the `test_phase` of the Profile, which is the project's `default_profile` when you pick none; a run with no phase is `development`, and mock hardware (or uncommitted changes in the project) makes it `development` as well. What else a run asks for follows that phase, as set out in [Phase requirements](../configuration.md#phase-requirements):
 
-- A value the project lists under `required_inputs:` (a lot number, an operator badge) and the part number or revision when a blank Part field leaves several parts matching are asked before the first step. In `development` nothing is asked: a missing input is left out of the run with a warning.
+- A value the project lists under `required_inputs:` (a lot number, an operator badge) and the part number or revision when a blank Part field leaves several parts matching are asked before the first step. In `development` nothing is asked: a missing input is left out of the run with a warning. These questions are asked before the run's first step, yet each question asked is still recorded as a dialog in the session's event log, with the run id of the run you launched.
 - A text or number question offers the last three values answered for it: pick one or type a new value (an empty answer takes none). A choice list shows those that are among its choices first. The values are kept per checkout and never for a serial.
 - A requirement the run cannot meet, such as an instrument that is not in calibration, stops the session before the first step; the message in the run's output names the requirement and where it comes from: the line of `testerkit.yaml` that turned it on, or `built in`.
 
