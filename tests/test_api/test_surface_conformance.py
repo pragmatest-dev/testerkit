@@ -33,9 +33,10 @@ def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     (tmp_path / "fixtures" / "fx_base.yaml").write_text("name: Base fixture\n")
     (tmp_path / "fixtures" / "fx_child.yaml").write_text("name: Child\nbase: fx_base\n")
     (tmp_path / "assets").mkdir()
-    for name in ("dmm_a", "dmm_b"):
+    # One serial on two different definitions: both files load, the serial is ambiguous.
+    for name, definition in (("dmm_a", "generic_dmm"), ("dmm_b", "generic_dmm_hi")):
         (tmp_path / "assets" / f"{name}.yaml").write_text(
-            "kind: instrument\ndefinition: generic_dmm\nserial_number: SN-DUP\n"
+            f"instrument: {definition}\nserial_number: SN-DUP\n"
         )
     monkeypatch.chdir(tmp_path)
     return tmp_path
@@ -87,6 +88,13 @@ def test_ambiguous_asset_serial_is_the_problem_object_on_http_and_mcp(
     http = client.get("/api/assets/SN-DUP")
     assert http.status_code == 422
     assert http.headers["content-type"].startswith("application/problem+json")
+    # Y144: no config file is the cause, so a plain problem with the error's own text and
+    # no `problems` extension — not "a definition file did not load".
+    body = http.json()
+    assert body["type"] == "about:blank"
+    assert body["title"] == "Unprocessable Content"
+    assert "serial 'SN-DUP' is on more than one asset" in body["detail"]
+    assert "problems" not in body
     mcp = mcp_tools.testerkit_tool(action="get", type="asset", id="SN-DUP", project=str(project))
     assert mcp == http.json()
 

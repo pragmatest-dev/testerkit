@@ -275,7 +275,7 @@ class _DefinitionAwareRoute(APIRoute):
             except ConfigError as exc:
                 body = DefinitionProblemResponse.from_error(exc)
                 return JSONResponse(
-                    body.model_dump(mode="json"),
+                    body.body(),
                     status_code=body.status,
                     media_type="application/problem+json",
                 )

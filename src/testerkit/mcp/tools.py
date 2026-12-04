@@ -314,7 +314,7 @@ SAVEABLE_TYPES = [
 
 def _definition_problem(exc: ConfigError) -> dict[str, Any]:
     """A definition the tool needs did not load: the HTTP routes' 422 problem object."""
-    return DefinitionProblemResponse.from_error(exc).model_dump(mode="json")
+    return DefinitionProblemResponse.from_error(exc).body()
 
 
 def _list_entities(
