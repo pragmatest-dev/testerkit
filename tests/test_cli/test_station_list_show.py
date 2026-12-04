@@ -25,6 +25,10 @@ def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.chdir(tmp_path)
     stations = tmp_path / "stations"
     stations.mkdir()
+    (tmp_path / "instruments").mkdir()
+    (tmp_path / "instruments" / "generic_psu.yaml").write_text(
+        "manufacturer: Acme\nmodel: PSU-1\ntype: psu\n"
+    )
     (stations / "family.yaml").write_text(_FAMILY)
     (stations / "bench_a.yaml").write_text("name: A\nbase: family\n")
     (stations / "bench_b.yaml").write_text("name: B\nbase: family\n")

@@ -22,6 +22,7 @@ from testerkit.store import (
     same_serial,
     save_station,
     scan_stations,
+    update_station_in_place,
 )
 
 
@@ -147,7 +148,9 @@ def station_setup(protocols: tuple[str, ...], assume_yes: bool):
         }
         if plan.hostname is not None:
             update["hostname"] = plan.hostname
-        save_station(station_definition.model_copy(update=update))
+        changed = station_definition.model_copy(update=update)
+        if not update_station_in_place(changed):
+            save_station(changed)
     click.echo("Written. Check them with: testerkit validate")
 
 

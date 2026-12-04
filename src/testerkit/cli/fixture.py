@@ -26,6 +26,7 @@ from testerkit.store import (
     overlay_fixture_asset,
     save_fixture,
     scan_fixtures,
+    update_fixture_in_place,
 )
 
 
@@ -155,7 +156,8 @@ def fixture_setup(name: str, protocols: tuple[str, ...], assume_yes: bool):
         except ValidationError as exc:
             click.echo(f"Not written: the changes make fixture {name!r} invalid: {exc}", err=True)
             raise SystemExit(1) from exc
-        save_fixture(updated)
+        if not update_fixture_in_place(updated):
+            save_fixture(updated)
     click.echo("Written. Check them with: testerkit validate")
 
 

@@ -107,7 +107,8 @@ def test_role_with_a_definition_that_does_not_exist_and_no_type_is_a_config_erro
     )
     with pytest.raises(ConfigError) as err:
         load_station(path)
-    assert "instruments.dmm.type" in str(err.value)
+    assert "instruments.dmm.definition" in str(err.value)
+    assert "nope" in str(err.value)
 
 
 def test_role_driver_may_come_from_the_definition(tmp_path):

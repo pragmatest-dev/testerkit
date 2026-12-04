@@ -106,7 +106,7 @@ Per [`StationInstrumentConfig`](../../reference/data/models.md):
 | `type` | `type` or `definition` | Instrument type (dmm, psu, etc.); left out, it comes from the role's `definition` |
 | `driver` | One of `driver`, `resource_name`, `definition`, `serial_number` (unless `mock: true`) | The driver to load, written `package.module.DriverName` (e.g. `pymeasure.instruments.keysight.Keysight34461A`) |
 | `resource_name` | One of `driver`, `resource_name`, `definition`, `serial_number` (unless `mock: true`) | VISA address or connection string; passed to the driver class as its first argument |
-| `definition` | No | Name of the catalog entry for this instrument model; capability matching reads it, and an [instrument asset](#instrument-assets) is found through it |
+| `definition` | No | Id of an instrument definition in the project's `instruments/` folder (a name with no such file fails the load); capability matching reads it, and an [instrument asset](#instrument-assets) is found through it |
 | `serial_number` | No | Serial number of the unit this role must find, written as quoted text (`"0123"` keeps its leading zero). A real role compares it with the serial the instrument reports, ignoring case and surrounding spaces; a difference stops the run. See [Identity Check](../../tutorial/07-real-instruments.md#identity-check) |
 | `description` | No | Human-readable description |
 | `mock` | No | Always mock this instrument (even without `--mock-instruments`). Default `false` |

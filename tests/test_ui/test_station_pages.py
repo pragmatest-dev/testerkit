@@ -25,6 +25,10 @@ instruments:
 @pytest.fixture
 def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.chdir(tmp_path)
+    (tmp_path / "instruments").mkdir()
+    (tmp_path / "instruments" / "generic_dmm.yaml").write_text(
+        "manufacturer: A\nmodel: B\ntype: dmm\n"
+    )
     return tmp_path
 
 

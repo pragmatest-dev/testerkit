@@ -39,12 +39,11 @@ from io import StringIO
 from pathlib import Path
 from typing import Any, Protocol, TypeVar
 
-import platformdirs
 import yaml
 from pydantic import BaseModel, ValidationError
 from ruamel.yaml import YAML
 from ruamel.yaml.comments import CommentedMap, CommentedSeq
-from ruamel.yaml.scalarstring import DoubleQuotedScalarString
+from ruamel.yaml.scalarstring import DoubleQuotedScalarString, ScalarString
 
 from testerkit.config_errors import (
     ConfigError,
@@ -194,6 +193,8 @@ __all__ = [
     "station_templates",
     "merge_definition",
     "save_station",
+    "update_station_in_place",
+    "update_fixture_in_place",
     # YAML formatting
     "dump_yaml",
     "format_file",
@@ -418,9 +419,7 @@ def _write_model(path: Path, model_data: dict[str, Any]) -> None:
     path.write_text(dump_yaml(model_data))
 
 
-_DUPLICATE_FIX = (
-    "rename one file; to vary a shipped definition give it a new file name and `base: <id>`"
-)
+_DUPLICATE_FIX = "rename one of the files, the file name is the id"
 
 
 def load_strict(loader: Callable[[Path], _T], path: Path) -> _T:
@@ -750,10 +749,28 @@ def load_station(path: Path) -> StationDefinition:
     """
     data = _read_station_data(path, chain=[])
     try:
+        _check_role_definitions(data, path, "stations")
         _fill_role_types(data, path)
         return _validate_with_filename_id(StationDefinition, data, path)
     except ConfigError as exc:
         raise _blame_base_file(path, exc, "stations", _STATION_KEYED_MAPS) from exc
+
+
+def _check_role_definitions(data: dict[str, Any], path: Path, folder_name: str) -> None:
+    """Every role ``definition:`` names a definition in the project (Y41, Y171)."""
+    roles = data.get("instruments")
+    if not isinstance(roles, dict):
+        return
+    project_root = _kind_folder(path, folder_name).parent
+    for role, config in roles.items():
+        ref = config.get("definition") if isinstance(config, dict) else None
+        if ref and resolve_catalog_ref(ref, project_root=project_root) is None:
+            raise ConfigError(
+                file=path,
+                field=f"instruments.{role}.definition",
+                problem=f"there is no instrument definition {ref!r}",
+                fix="name a file in the project's instruments/ (its file name without .yaml)",
+            )
 
 
 def _fill_role_types(data: dict[str, Any], path: Path) -> None:
@@ -895,6 +912,102 @@ def save_station(
     _write_model(target_file, data)
 
 
+def _definition_facts(model: BaseModel) -> dict[str, Any]:
+    """The keys a definition file holds: set values only."""
+    return model.model_dump(exclude_none=True, exclude_defaults=True)
+
+
+def _write_differences(
+    doc: CommentedMap, current: Mapping[str, Any], new: Mapping[str, Any], *, key: str | None = None
+) -> None:
+    """Set in *doc* only the keys where *new* differs from *current*; comments stay.
+
+    A key the file does not hold (an inherited role, a new key) is written whole; a key
+    that is gone is deleted, or set to ``null`` when the file only inherits it.
+    """
+    for name, value in new.items():
+        if name not in doc:
+            if name not in current or current[name] != value:
+                doc[name] = _fmt_apply_style(value, key=name)
+            continue
+        old = current.get(name)
+        if old == value:
+            continue
+        held = doc[name]
+        if isinstance(value, dict) and isinstance(held, CommentedMap) and isinstance(old, dict):
+            _write_differences(held, old, value, key=name)
+        elif isinstance(held, str) and isinstance(value, str):
+            # Keep the file's own quoting: plain stays plain, quoted stays quoted.
+            doc[name] = type(held)(value) if isinstance(held, ScalarString) else value
+        else:
+            doc[name] = _fmt_apply_style(value, key=name)
+    for name in current:
+        if name in new:
+            continue
+        if name in doc:
+            del doc[name]
+        elif key == "instruments":
+            doc[name] = None
+
+
+def _update_in_place(
+    path: Path,
+    current: BaseModel,
+    new: BaseModel,
+    loader: Callable[[Path], BaseModel],
+) -> None:
+    """Write into *path* only what *new* changes from *current*; validate; undo if invalid."""
+    original = path.read_text()
+    ry = YAML()
+    ry.preserve_quotes = True
+    ry.width = 120
+    ry.indent(mapping=2, sequence=2, offset=0)
+    doc = ry.load(original)
+    if doc is None:
+        doc = CommentedMap()
+    _write_differences(doc, _definition_facts(current), _definition_facts(new))
+    buf = StringIO()
+    ry.dump(doc, buf)
+    if buf.getvalue() == original:
+        return
+    path.write_text(buf.getvalue())
+    try:
+        loader(path)
+    except Exception:
+        path.write_text(original)
+        raise
+
+
+def update_station_in_place(
+    station: StationDefinition, *, project_root: Path | None = None
+) -> bool:
+    """Write into an existing station file only what *station* changes (Y68).
+
+    Comments, key order and every untouched line stay as written; a new file is the
+    caller's :func:`save_station`. The result is loaded back through the model, and the
+    file is restored if that fails. Returns False when no station file exists yet.
+    """
+    hit = _unique_hit(get_station_paths(project_root), station.id, "station")
+    if hit is None:
+        return False
+    _update_in_place(hit, load_station(hit), station, load_station)
+    return True
+
+
+def update_fixture_in_place(
+    fixture: FixtureDefinition, *, project_root: Path | None = None
+) -> bool:
+    """Write into an existing fixture file only what *fixture* changes (Y68).
+
+    Same rules as :func:`update_station_in_place`.
+    """
+    hit = _unique_hit(get_fixture_paths(project_root), fixture.id, "fixture")
+    if hit is None:
+        return False
+    _update_in_place(hit, load_fixture(hit), fixture, load_fixture)
+    return True
+
+
 def _sparse_station_data(
     station: StationDefinition, target_file: Path, project_root: Path | None
 ) -> dict[str, Any]:
@@ -931,31 +1044,18 @@ def find_station_config(
 ) -> StationDefinition:
     """Find and load station config by ID.
 
-    Search order:
-    1. ``./stations/{station_id}.yaml`` (project-local, via ``get_station``)
-    2. ``~/.local/share/testerkit/stations/{station_id}.yaml`` (machine-global)
+    A station is a project definition: ``./stations/{station_id}.yaml`` (or a
+    subfolder of ``stations/``). There is no machine-wide station file.
 
     Raises:
-        FileNotFoundError: If station not found in any location.
+        FileNotFoundError: If the project has no such station.
     """
-    # 1. Project-local search
     result = get_station(station_id, project_root=project_root)
     if result is not None:
         return result
 
-    # 2. Machine-global fallback
-    home = Path(os.environ.get("TESTERKIT_HOME", platformdirs.user_data_dir("testerkit")))
-    global_path = home / "stations" / f"{station_id}.yaml"
-    if global_path.exists():
-        try:
-            return load_station(global_path)
-        except _YAML_LOAD_ERRORS:
-            pass
-
     raise FileNotFoundError(
-        f"Station {station_id!r} not found. Searched:\n"
-        f"  - ./stations/{station_id}.yaml (project-local)\n"
-        f"  - {global_path} (machine-global)"
+        f"Station {station_id!r} not found. Searched:\n  - ./stations/{station_id}.yaml (project)"
     )
 
 
@@ -1053,6 +1153,7 @@ def load_fixture(path: Path) -> FixtureDefinition:
     """
     data = _read_fixture_data(path, chain=[])
     try:
+        _check_role_definitions(data, path, "fixtures")
         return _validate_with_filename_id(FixtureDefinition, data, path)
     except ConfigError as exc:
         raise _blame_base_file(path, exc, "fixtures", _FIXTURE_KEYED_MAPS) from exc
@@ -1843,8 +1944,8 @@ def list_catalog_entries(
 ) -> list[InstrumentDefinition]:
     """List all catalog entries across all catalog directories.
 
-    A broken file, or the same id in a project and a shipped catalog (or twice
-    in one), raises ``ConfigError``.
+    A broken file, or the same id twice in the project's definitions, raises
+    ``ConfigError``.
     """
     pairs = list(_iter_loaded_catalog_entries(find_catalog_dirs(project_root=project_root)))
     return _unique_or_raise(pairs, "catalog entry")
@@ -2607,8 +2708,27 @@ def _fmt_quote_if_needed(v: Any) -> Any:
     return v
 
 
+def _fmt_flow_row(data: Any) -> Any:
+    """A band row: one flow mapping on one line, nested mappings and lists flowed inside."""
+    if isinstance(data, dict):
+        cm = CommentedMap()
+        for k, v in data.items():
+            cm[k] = _fmt_flow_row(v)
+        cm.fa.set_flow_style()
+        return cm
+    if isinstance(data, list):
+        cs = CommentedSeq(_fmt_flow_row(v) for v in data)
+        cs.fa.set_flow_style()
+        return cs
+    return _fmt_quote_if_needed(data)
+
+
 def _fmt_apply_style(data: Any, key: str | None = None) -> Any:
     """Recursively apply TesterKit YAML style rules."""
+    if key == "bands" and isinstance(data, list) and all(isinstance(v, dict) for v in data):
+        cs = CommentedSeq(_fmt_flow_row(v) for v in data)
+        cs.fa.set_block_style()
+        return cs
     if isinstance(data, dict):
         cm = CommentedMap()
         for k, v in data.items():
