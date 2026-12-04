@@ -129,6 +129,8 @@ class EffectiveStep(BaseModel):
     roles: dict[str, str] = Field(default_factory=dict)
     # The sweep layers the plan stores: the entry's ``sweeps`` with generators as written.
     sweep_layers: list[dict[str, Any]] = Field(default_factory=list)
+    # The same layers exactly as written (``{param:}`` kept), for the vector preview (Y196).
+    written_sweep_layers: list[dict[str, Any]] = Field(default_factory=list)
     removed_limits: list[str] = Field(default_factory=list)
     removed_prompts: list[str] = Field(default_factory=list)
 
@@ -239,6 +241,10 @@ def effective_step(
     kept = [layer for layer in code.parametrize if not stated & set(layer.root)]
     sweeps = [*kept, *sweeps]
     sweep_layers = [*(dict(layer.root) for layer in kept), *stated_sweeps]
+    written_sweep_layers = [
+        *(dict(layer.root) for layer in kept),
+        *sweep_definitions(merged.get("sweeps", []), None),
+    ]
     entry = TestEntry.model_validate(
         {
             **{
@@ -256,6 +262,7 @@ def effective_step(
         auto_answers=merged.get("auto_answers", {}),
         roles=translate_roles(merged.get("roles", {}), role_maps),
         sweep_layers=sweep_layers,
+        written_sweep_layers=written_sweep_layers,
         removed_limits=sorted(
             (set(code.limits) | _nulled(sequence, step, "limits")) - set(entry.limits)
         ),
@@ -599,7 +606,7 @@ def check_sequence(
     check_requires(sequence, file)
     check_calls(sequence, file)
     loop = sequence_loop(sequence, file)
-    loop_written = sweep_definitions(sequence.sweeps, sequence.params)
+    loop_written = sweep_definitions(sequence.sweeps, None)
     previews: list[str] = []
     prompt_names: set[str] = set()
     for step in sequence.steps:
@@ -609,7 +616,7 @@ def check_sequence(
                 _preview(
                     step.name,
                     [*loop, *_resolve_sweeps(step.sweeps, sequence.params)],
-                    [*loop_written, *sweep_definitions(step.sweeps, sequence.params)],
+                    [*loop_written, *sweep_definitions(step.sweeps, None)],
                 )
             )
             continue
@@ -619,7 +626,7 @@ def check_sequence(
             check_declared_params(callee, callee_file)
             check_requires(callee, callee_file)
             above = [*loop, *_resolve_sweeps(step.sweeps, sequence.params)]
-            above_written = [*loop_written, *sweep_definitions(step.sweeps, sequence.params)]
+            above_written = [*loop_written, *sweep_definitions(step.sweeps, None)]
             previews.extend(_preview(step.name, above, above_written))
             previews.extend(
                 _callee_previews(callee, callee_file, load_test, above, above_written, step.name)
@@ -650,7 +657,9 @@ def check_sequence(
         layers = [*loop, *effective.entry.sweeps]
         params = _resolved_params(effective.params, sequence, {})
         check_when_names(step.name, effective.entry.limits, sweep_rows(layers), file, params)
-        previews.extend(_preview(step.name, layers, [*loop_written, *effective.sweep_layers]))
+        previews.extend(
+            _preview(step.name, layers, [*loop_written, *effective.written_sweep_layers])
+        )
     check_auto_answer_names(sequence, file, prompt_names)
     return previews
 
@@ -670,16 +679,16 @@ def _callee_previews(
     callee's own file is checked on its own, so an error here only drops the step's lines.
     """
     loop = [*above, *sequence_loop(sequence, file)]
-    loop_written = [*above_written, *sweep_definitions(sequence.sweeps, sequence.params)]
+    loop_written = [*above_written, *sweep_definitions(sequence.sweeps, None)]
     previews: list[str] = []
     for step in sequence.steps:
         name = f"{path}/{step.name}"
         if isinstance(step, PromptStep):
             layers = [*loop, *_resolve_sweeps(step.sweeps, sequence.params)]
-            written = [*loop_written, *sweep_definitions(step.sweeps, sequence.params)]
+            written = [*loop_written, *sweep_definitions(step.sweeps, None)]
         elif isinstance(step, CallStep):
             layers = [*loop, *_resolve_sweeps(step.sweeps, sequence.params)]
-            written = [*loop_written, *sweep_definitions(step.sweeps, sequence.params)]
+            written = [*loop_written, *sweep_definitions(step.sweeps, None)]
             previews.extend(_preview(name, layers, written))
             callee, callee_file = load_called(step, file)
             previews.extend(_callee_previews(callee, callee_file, load_test, layers, written, name))
@@ -693,7 +702,7 @@ def _callee_previews(
             except (ConfigError, LookupError):
                 continue
             layers = [*loop, *effective.entry.sweeps]
-            written = [*loop_written, *effective.sweep_layers]
+            written = [*loop_written, *effective.written_sweep_layers]
         previews.extend(_preview(name, layers, written))
     return previews
 
@@ -722,9 +731,10 @@ def _preview(
     """The preview of a step whose vectors come from *layers* (none: no lines).
 
     One line per loop level (keys of one layer are paired, shown in parentheses with the
-    count): the definition as written, then the resolved values when a generator was
-    written; and a last line with the total and the levels joined by ``×``. *definitions*
-    are the levels as written (``{param:}`` resolved, generators not expanded), one per layer.
+    count): the definition as written, then the resolved values when they differ from it
+    (Y196: a ``{param:}`` reference or a generator); and a last line with the total and the
+    levels joined by ``×``. *definitions* are the levels exactly as written (``{param:}``
+    kept, generators not expanded), one per layer.
     """
     if not layers:
         return []
@@ -1166,23 +1176,40 @@ def _resolve_sweeps(
 
 
 def sweep_definitions(
-    sweeps: Sequence[SweepEntry | SequenceSweepEntry], defaults: Mapping[str, Any]
+    sweeps: Sequence[SweepEntry | SequenceSweepEntry], defaults: Mapping[str, Any] | None
 ) -> list[dict[str, Any]]:
     """The sweep layers as the plan stores them: ``{param:}`` resolved, generators as written.
 
     A generator stays its ``{linear: {...}}`` mapping (arguments resolved); it is expanded
-    only when a record is built, with the same generators :func:`_resolve` uses.
+    only when a record is built, with the same generators :func:`_resolve` uses. With
+    *defaults* ``None`` nothing is resolved: the layers exactly as the file writes them
+    (``{param: name}`` kept), which the vector preview shows first (Y196).
     """
     layers: list[dict[str, Any]] = []
     for entry in sweeps:
         layer: dict[str, Any] = {}
         for arg, values in entry.root.items():
-            if isinstance(values, GeneratorCall):
+            if defaults is None:
+                layer[arg] = _as_written(values)
+            elif isinstance(values, GeneratorCall):
                 layer[arg] = {values.name: _resolve(values.args, defaults)}
             else:
                 layer[arg] = _resolve(values, defaults)
         layers.append(layer)
     return layers
+
+
+def _as_written(value: Any) -> Any:
+    """*value* as the file writes it: ``{param: name}`` kept, generators unexpanded."""
+    if isinstance(value, ParamRef):
+        return {"param": value.param}
+    if isinstance(value, GeneratorCall):
+        return {value.name: _as_written(value.args)}
+    if isinstance(value, dict):
+        return {k: _as_written(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_as_written(v) for v in value]
+    return value
 
 
 def type_word(value: Any) -> str:

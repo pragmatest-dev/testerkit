@@ -444,6 +444,23 @@ steps:
     assert "rail: 12 vectors = temp(3) × (vin, load)(4)" in result.output
 
 
+def test_the_preview_shows_a_param_reference_as_written_then_its_values(tmp_path: Path) -> None:
+    """Y196: the definition as written ({param:} kept), then the resolved values."""
+    result = _validate(
+        tmp_path,
+        """
+params: {vins: [3, 4, 5]}
+steps:
+  - name: rail
+    test: tests/test_rail.py::test_rail
+    sweeps:
+      - vin: {param: vins}
+""",
+    )
+    assert result.exit_code == 0, result.output
+    assert "rail: vin(3) = {param: 'vins'} = [3, 4, 5]" in result.output
+
+
 def test_the_preview_puts_the_sequence_loop_outermost(tmp_path: Path) -> None:
     result = _validate(
         tmp_path,
