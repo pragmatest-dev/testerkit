@@ -42,7 +42,6 @@ class VerbKind(StrEnum):
     RESOLVES_VIA = "resolves_via"  # MLC → bands/lookup/step
     RESOLVES_TO = "resolves_to"  # MLC → Limit (materialized)
     DERIVES_FROM = "derives_from"  # MLC → PartCharacteristic
-    APPLIES_STIMULUS = "applies_stimulus"  # TestVector → StimulusRecord
 
     # Temporal containment — Session → Run → Step/CollectedItem → Vector → Measurement.
     CONTAINS = "contains"

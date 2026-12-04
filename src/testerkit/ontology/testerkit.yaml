@@ -42,7 +42,6 @@
 #     resolves_to        MeasurementLimitConfig resolves_to Limit at vector time.
 #     derives_from       MeasurementLimitConfig derives_from PartCharacteristic
 #                        (spec value + tolerance).
-#     applies_stimulus   TestVector applies_stimulus StimulusRecord.
 #
 #   Temporal containment —
 #     contains           Runtime sequence: Session → Run → Step/CollectedItem
@@ -616,14 +615,13 @@ concepts:
     category: runtime
     summary: >
       One parameter-set execution of a step. Carries params (in_*),
-      observations (out_*), stimulus signal paths, measurements, retry
+      observations (out_*), measurements, retry
       counter, a per-vector outcome and an optional message (why it ended
       as it did).
     model: testerkit.data.models.TestVector
     relationships:
       - { kind: stored_in,  target: run_store }
       - { kind: contains,   target: measurement }
-      - { kind: applies_stimulus, target: stimulus_record }
       - { kind: references, target: outcome }            # outcome: Outcome | None
 
   - id: measurement
@@ -639,13 +637,6 @@ concepts:
       - { kind: references, target: outcome }            # outcome: Outcome | None
       - { kind: references, target: limit }              # limit_low/high/nominal stamped from a Limit
       - { kind: emits,      target: measurement_recorded }
-
-  - id: stimulus_record
-    category: runtime
-    summary: >
-      Captured stimulus (commanded inputs) — param/value/unit +
-      instrument/resource/channel + uut_pin + fixture_connection.
-    model: testerkit.data.models.StimulusRecord
 
   - id: uut
     category: runtime

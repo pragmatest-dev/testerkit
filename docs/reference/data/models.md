@@ -988,21 +988,6 @@ Schema for assets/*.yaml: the kind is the one of ``instrument:``, ``fixture:``, 
 
 ### Runtime data (events, runs, steps, measurements) — `testerkit.data.models`
 
-#### `StimulusRecord` {#model-stimulusrecord}
-
-Record of a stimulus applied during test execution.
-
-| Field | Type | Default |
-|---|---|---|
-| `param` | `str` | *required* |
-| `value` | `float \| None` | `None` |
-| `unit` | `str \| None` | `None` |
-| `instrument` | `str \| None` | `None` |
-| `resource` | `str \| None` | `None` |
-| `channel` | `str \| None` | `None` |
-| `uut_pin` | `str \| None` | `None` |
-| `fixture_connection` | `str \| None` | `None` |
-
 #### `Measurement` {#model-measurement}
 
 A single measurement with optional limit checking.
@@ -1042,7 +1027,6 @@ A test vector execution with its input parameters and observations.
 | `observation_pins` | `dict[str, str]` | `{}` |
 | `param_source_methods` | `dict[str, str]` | `{}` |
 | `observation_source_methods` | `dict[str, str]` | `{}` |
-| `stimulus` | `list[StimulusRecord]` | `[]` |
 | `retry` | `int` | `0` |
 | `max_retries` | `int` | `0` |
 | `outcome` | `Outcome \| None` | `None` |
@@ -2523,17 +2507,6 @@ erDiagram
         measurements list
     }
 
-    StimulusRecord {
-        param string
-        value float
-        unit string
-        instrument string
-        resource string
-        channel string
-        uut_pin string
-        fixture_connection string
-    }
-
     Measurement {
         name string
         value float
@@ -2608,7 +2581,6 @@ erDiagram
     TestRun }o--|| StationDefinition : "on"
     TestRun ||--o{ TestStep : "contains"
     TestStep ||--o{ TestVector : "contains"
-    TestVector ||--o{ StimulusRecord : "has inputs"
     TestVector ||--o{ Measurement : "measurements"
     Measurement }o--|| Outcome : "has"
     TestVector }o--|| Outcome : "has"

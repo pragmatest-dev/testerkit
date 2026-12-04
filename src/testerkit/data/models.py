@@ -31,30 +31,6 @@ def ensure_utc(dt: datetime) -> datetime:
     return dt.astimezone(UTC)
 
 
-class StimulusRecord(BaseModel):
-    """Record of a stimulus applied during test execution.
-
-    Captures the full signal path when an instrument sets an input condition:
-    - param: The parameter name (e.g., "vin", "load", "temp")
-    - value: The commanded value
-    - unit: Unit of the value
-    - instrument: Station config name (e.g., "psu_main")
-    - resource: VISA address or connection string
-    - channel: Channel on instrument (e.g., "CH1")
-    - uut_pin: UUT pin being driven
-    - fixture_connection: Named fixture connection
-    """
-
-    param: str
-    value: float | None = None
-    unit: str | None = None
-    instrument: str | None = None  # Station config name (e.g., "psu_main")
-    resource: str | None = None  # VISA address or connection string
-    channel: str | None = None  # Channel on instrument (e.g., "CH1")
-    uut_pin: str | None = None  # UUT pin being driven
-    fixture_connection: str | None = None  # Named fixture connection
-
-
 class Outcome(StrEnum):
     """Canonical terminal outcome of a measurement / step / run.
 
@@ -323,7 +299,6 @@ class TestVector(BaseModel):
     # listed was written by code.
     param_source_methods: dict[str, str] = Field(default_factory=dict)
     observation_source_methods: dict[str, str] = Field(default_factory=dict)
-    stimulus: list[StimulusRecord] = Field(default_factory=list)  # Stimulus signal paths
     retry: int = 0  # Retry counter — 0 for the first execution, N for the Nth retry
     max_retries: int = 0  # Maximum retries allowed (0 = no retries, single execution)
     outcome: Outcome | None = None

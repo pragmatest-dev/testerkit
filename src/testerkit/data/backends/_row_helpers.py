@@ -723,7 +723,7 @@ def build_measurement_struct(measurement: Measurement) -> dict[str, Any]:
 
 
 def build_input_columns(vector: TestVector) -> dict[str, Any]:
-    """Build inputs dict from vector params and stimulus records.
+    """Build inputs dict from vector params.
 
     Keys are unprefixed (e.g. ``"vin"``); the result is encoded as the
     ``inputs`` IO struct list by ``to_flat_dict()``.
@@ -734,21 +734,6 @@ def build_input_columns(vector: TestVector) -> dict[str, Any]:
         if param.startswith("_"):
             continue
         cols[param] = value
-
-    for stim in vector.stimulus:
-        param = stim.param
-        if stim.value is not None:
-            cols[param] = stim.value
-        if stim.instrument:
-            cols[f"{param}_instrument"] = stim.instrument
-        if stim.resource:
-            cols[f"{param}_resource"] = stim.resource
-        if stim.channel:
-            cols[f"{param}_channel"] = stim.channel
-        if stim.uut_pin:
-            cols[f"{param}_uut_pin"] = stim.uut_pin
-        if stim.fixture_connection:
-            cols[f"{param}_fixture_connection"] = stim.fixture_connection
 
     return cols
 
