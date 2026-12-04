@@ -69,6 +69,20 @@ def test_profile_list_filters_http_mcp_cli_agree(profiles: Path) -> None:
     assert list_profiles_response(test_phase="production").profiles[0].id == "prod"
 
 
+def test_filtered_profile_list_still_reports_files_that_did_not_load(profiles: Path) -> None:
+    """Y144: `problems` is always present, `[]` only when clean — a filter does not hide it."""
+    (profiles / "profiles" / "broken.yaml").write_text("test_phase: [not, a, phase\n")
+    app = FastAPI()
+    app.include_router(create_api_router())
+    http = TestClient(app).get("/api/profiles", params={"test_phase": "production"}).json()
+    via_mcp = mcp_tools.testerkit_tool(
+        action="list", type="profile", project=str(profiles), test_phase="production"
+    )
+    for body in (http, via_mcp):
+        assert _ids(body) == ["prod"]
+        assert [p["id"] for p in body["problems"]] == ["broken"]
+
+
 @pytest.mark.parametrize(
     "path",
     [

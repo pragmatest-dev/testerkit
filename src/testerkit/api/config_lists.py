@@ -117,18 +117,18 @@ def list_profiles_response(
 ) -> ProfilesListResponse:
     """Every profile: the profiles that loaded and the ones that did not.
 
-    ``test_phase`` and ``sequence`` keep only the profiles with that phase / sequence; a
-    filtered list leaves out the files that did not load (their phase and sequence are unknown).
+    ``test_phase`` and ``sequence`` keep only the profiles with that phase / sequence. The
+    files that did not load are always listed in ``problems`` (``[]`` only when every file
+    loaded, Y144): their phase and sequence are unknown, so a filter cannot rule them out.
     """
     scan = scan_profiles(project_root=project_root)
-    filtered = test_phase is not None or sequence is not None
     profiles = [
         p
         for p in scan.items
         if (test_phase is None or p.config.test_phase == test_phase)
         and (sequence is None or p.config.sequence == sequence)
     ]
-    return ProfilesListResponse(profiles=profiles, problems=[] if filtered else scan.problems)
+    return ProfilesListResponse(profiles=profiles, problems=scan.problems)
 
 
 def get_profile_entry(profile_id: str, project_root: Path | None = None) -> ProfileEntry | None:
