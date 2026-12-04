@@ -4,10 +4,16 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import click
 
 from testerkit.cli.root import main
+from testerkit.config_errors import ConfigError
+
+if TYPE_CHECKING:
+    from testerkit.models.part import PartDefinition
+    from testerkit.models.station import StationDefinition
 
 
 @main.command()
@@ -48,16 +54,13 @@ def validate(paths, file_type, as_json):
         testerkit validate sequences/
         testerkit validate
     """
-    from testerkit.config_errors import ConfigError
-    from testerkit.execution.profile_steps import check_profile
+    from testerkit.execution.profile_steps import check_discovered_steps, check_profile
     from testerkit.execution.sequence import check_sequence
     from testerkit.pytest_plugin.step_code import code_layers, import_step_test
     from testerkit.store import (
         definition_files,
         detect_file_type,
-        get_station,
         load_profile,
-        load_project_config,
         load_sequence,
         scan_assets,
         scan_catalog_entries,
@@ -93,30 +96,43 @@ def validate(paths, file_type, as_json):
             files.append(project_yaml)
 
     # Project-level checks: one id in two files, a project file shadowing a
-    # shipped definition. Profile checks run when testerkit.yaml loads.
+    # shipped definition. A project file that does not load is reported on
+    # ``testerkit.yaml`` alone: the scans read its units and names, so they wait.
     project_errors: dict[Path, list[str]] = {}
-    if not paths or any(Path(p).is_dir() for p in paths):
-        for scan in (
-            scan_stations(project_root=root),
-            scan_fixtures(project_root=root),
-            scan_parts(project_root=root),
-            scan_assets(project_root=root),
-            scan_catalog_entries(project_root=root),
-        ):
-            for problem in scan.problems:
-                file = Path(problem.file).resolve()
-                if file.is_relative_to(root.resolve()):
-                    error = ConfigError(
-                        file=Path(problem.file),
-                        line=problem.line,
-                        field=problem.field,
-                        problem=problem.problem,
-                        fix=problem.fix,
-                    )
-                    project_errors.setdefault(file, []).append(str(error))
+    scanning = not paths or any(Path(p).is_dir() for p in paths)
+    project_yaml = root / "testerkit.yaml"
+    project_problem = _project_problem(root)
+    project_loads = project_problem is None
+    if project_problem is not None:
+        project_errors[project_yaml.resolve()] = [project_problem]
+    if scanning and project_loads:
+        try:
+            for scan in (
+                scan_stations(project_root=root),
+                scan_fixtures(project_root=root),
+                scan_parts(project_root=root),
+                scan_assets(project_root=root),
+                scan_catalog_entries(project_root=root),
+            ):
+                for problem in scan.problems:
+                    file = Path(problem.file).resolve()
+                    if file.is_relative_to(root.resolve()):
+                        error = ConfigError(
+                            file=Path(problem.file),
+                            line=problem.line,
+                            field=problem.field,
+                            problem=problem.problem,
+                            fix=problem.fix,
+                        )
+                        project_errors.setdefault(file, []).append(str(error))
+            _check_duplicate_part_claims(root, project_errors)
+        except ConfigError as exc:
+            blamed = (exc.file or project_yaml).resolve()
+            project_errors.setdefault(blamed, []).append(str(exc))
 
-    if not paths or any(Path(p).is_dir() for p in paths):
+    if scanning and project_loads:
         _check_default_sequence(root, project_errors)
+    stations = _selectable_stations(root)
 
     if not files:
         if as_json:
@@ -131,27 +147,46 @@ def validate(paths, file_type, as_json):
 
     for f in files:
         rel = f.relative_to(Path.cwd()) if f.is_relative_to(Path.cwd()) else f
-        errors = validate_yaml(f, file_type=file_type)
+        # An error that opens with another file's path is that file's to report.
+        errors = [
+            err for err in validate_yaml(f, file_type=file_type) if not _belongs_elsewhere(err, f)
+        ]
+        kind = file_type or detect_file_type(f)
         previews: list[str] = []
-        if not errors and (file_type or detect_file_type(f)) == "sequence":
+        if not errors and kind == "sequence":
             try:
-                station_id, station_roles = _station_roles(root, get_station, load_project_config)
-                previews = check_sequence(
-                    load_sequence(f),
-                    f,
-                    _test_loader(root, import_step_test, code_layers),
-                    station_roles,
-                    station_id,
-                )
+                for station in _stations_for_run(root, stations) or [None]:
+                    roles = set(station.instruments) if station is not None else None
+                    lines = check_sequence(
+                        load_sequence(f),
+                        f,
+                        _test_loader(root, import_step_test, code_layers),
+                        roles,
+                        station.id if station is not None else "",
+                    )
+                    previews = previews or lines
             except ValueError as exc:
                 errors = [str(exc)]
-        if not errors and (file_type or detect_file_type(f)) == "profile":
+        if not errors and kind == "profile":
             try:
-                check_profile(f.stem, load_profile(f), root)
-            except (ConfigError, ValueError) as exc:
+                profile = load_profile(f)
+                check_profile(f.stem, profile, root)
+                if not profile.sequence and profile.steps:
+                    # No sequence of its own: the run is a plain pytest run (Y201).
+                    check_discovered_steps(f.stem, profile)
+            except ConfigError as exc:
+                errors = [str(_with_file(exc, f))]
+            except ValueError as exc:
                 errors = [str(exc)]
+        if not errors and kind == "fixture":
+            try:
+                _check_fixture_fits(root, f, stations)
+            except ConfigError as exc:
+                errors = [str(_with_file(exc, f))]
         if not errors:
-            errors = project_errors.get(f.resolve(), [])
+            errors = [
+                err for err in project_errors.get(f.resolve(), []) if not _belongs_elsewhere(err, f)
+            ]
         if errors:
             if as_json:
                 json_results.append({"file": str(rel), "status": "FAIL", "errors": errors})
@@ -178,6 +213,129 @@ def validate(paths, file_type, as_json):
         raise SystemExit(1)
 
 
+def _project_problem(root: Path) -> str | None:
+    """What is wrong with ``testerkit.yaml`` itself, else ``None``.
+
+    An error that blames another file (a profile that ``testerkit.yaml`` loads) is that
+    file's to report.
+    """
+    from testerkit.models.names_and_units import project_names_and_units
+    from testerkit.store import load_project_config
+
+    path = (root / "testerkit.yaml").resolve()
+    try:
+        load_project_config(root)
+        project_names_and_units()
+    except ConfigError as exc:
+        if exc.file is None or exc.file.resolve() == path:
+            return str(exc)
+    except ValueError as exc:
+        return str(exc)
+    return None
+
+
+def _belongs_elsewhere(error: str, file: Path) -> bool:
+    """The error opens with the path of a different file: that file reports it."""
+    head, found, _ = error.partition(".yaml")
+    named = Path(head + found)
+    return bool(found) and named.is_absolute() and named.resolve() != file.resolve()
+
+
+def _with_file(exc: ConfigError, file: Path) -> ConfigError:
+    """*exc*, naming *file* when it names none."""
+    if exc.file is not None:
+        return exc
+    return ConfigError(file=file, line=exc.line, field=exc.field, problem=exc.problem, fix=exc.fix)
+
+
+def _check_duplicate_part_claims(root: Path, project_errors: dict[Path, list[str]]) -> None:
+    """Two part files claiming one (part number, revision) fail, each naming the other (Y31)."""
+    from testerkit.store import definition_files, load_part, select_part_file
+
+    candidates = []
+    for path in definition_files(root / "parts", project_root=root):
+        try:
+            candidates.append((path, load_part(path)))
+        except ValueError:
+            continue  # the scan reports a part that does not load
+    claims: dict[tuple[str, str | None], list[tuple[Path, PartDefinition]]] = {}
+    for path, part in candidates:
+        if part.part_number:
+            claims.setdefault((part.part_number.lower(), part.revision), []).append((path, part))
+    for (part_number, revision), group in claims.items():
+        if len(group) < 2:
+            continue
+        for first in group:
+            ordered = [first, *(item for item in group if item is not first)]
+            try:
+                select_part_file(ordered, part_number, revision)
+            except ConfigError as exc:
+                project_errors.setdefault(first[0].resolve(), []).append(str(exc))
+
+
+def _selectable_stations(root: Path) -> list[tuple[Path, StationDefinition, list[str]]]:
+    """Each station a run could select: its file, definition and ``base:`` chain."""
+    from testerkit.store import (
+        definition_files,
+        load_station,
+        station_base_chain,
+        station_templates,
+    )
+
+    files = definition_files(root / "stations", project_root=root)
+    try:
+        templates = station_templates(files, project_root=root)
+        return [
+            (path, load_station(path), station_base_chain(path))
+            for path in files
+            if path not in templates
+        ]
+    except ValueError:
+        return []  # a station file that does not load is reported on that file
+
+
+def _stations_for_run(root: Path, selectable) -> list[StationDefinition]:
+    """The station a run would select; every selectable station when none is chosen (Y96)."""
+    from testerkit.copies import choose_station
+    from testerkit.store import definition_files, find_definition_file, load_station
+    from testerkit.utils.paths import get_station_paths
+
+    def resolve(value: str):
+        for folder in get_station_paths(root):
+            hit = find_definition_file(folder, value)
+            if hit is not None:
+                return hit
+        return None
+
+    files = definition_files(root / "stations", project_root=root)
+    try:
+        choice = choose_station(files, resolve)
+        if choice is not None:
+            return [load_station(choice.path)]
+    except ValueError:
+        pass  # nothing selects one station, so the sequence must fit each of them
+    return [station for _, station, _ in selectable]
+
+
+def _check_fixture_fits(root: Path, file: Path, selectable) -> None:
+    """The fixture's pins are on its parts and its roles on its stations (Y69).
+
+    Its stations are the selectable ones its ``stations:`` list names (a listed name also
+    covers every station built on it), or every selectable station when it lists none.
+    """
+    from testerkit.store import check_fixture_fit, fixture_parts_to_check, load_fixture
+
+    fixture = load_fixture(file)
+    parts = fixture_parts_to_check(fixture, None, project_root=root)
+    fitting = [
+        station
+        for _, station, chain in selectable
+        if fixture.stations is None or any(name in fixture.stations for name in chain)
+    ]
+    for station in fitting or [None]:
+        check_fixture_fit(fixture, parts, station)
+
+
 def _test_loader(root, import_step_test, code_layers):
     """A step's test and the configuration its markers carry, for ``check_sequence``."""
 
@@ -188,19 +346,8 @@ def _test_loader(root, import_step_test, code_layers):
     return load
 
 
-def _station_roles(root, get_station, load_project_config):
-    """The id and instrument roles of the project's default station; no roles when it has none."""
-    try:
-        station_id = load_project_config(root).default_station
-    except ValueError:
-        return "", None
-    station = get_station(station_id, project_root=root) if station_id else None
-    return (station_id or ""), (set(station.instruments) if station is not None else None)
-
-
 def _check_default_sequence(root, project_errors):
     """``default_sequence`` in ``testerkit.yaml`` names a sequence file that exists."""
-    from testerkit.config_errors import ConfigError
     from testerkit.store import load_project_config
 
     try:

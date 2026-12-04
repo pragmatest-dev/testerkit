@@ -76,7 +76,7 @@ sequences/buck.yaml OK
 1 passed, 0 failed
 ```
 
-It checks prompt steps and call steps too: a prompt step's message placeholders and stand-in, and a call's `params:` and `sweeps:` against the called sequence. A swept prompt step or call step gets a preview line like any other. It also reports a `requires:` that names no step and, when the project has a default station, a `roles:` target that is not one of its roles. It does not check a `sweeps:` key or a fixture against the test's arguments, or whether the test uses a re-pointed role; `pytest` reports those as load errors before any step runs. `testerkit validate` with no path also reports a `default_sequence` in `testerkit.yaml` that names no sequence file.
+It checks prompt steps and call steps too: a prompt step's message placeholders and stand-in, and a call's `params:` and `sweeps:` against the called sequence. A swept prompt step or call step gets a preview line like any other. It also reports a `requires:` that names no step and a sequence role or a step's `roles:` target that is not a role of the station a run would choose (the same rule `pytest` uses; when nothing chooses one station, the roles must exist on every selectable station). It does not check a `sweeps:` key or a fixture against the test's arguments, or whether the test uses a re-pointed role; `pytest` reports those as load errors before any step runs. `testerkit validate` with no path also reports a `default_sequence` in `testerkit.yaml` that names no sequence file.
 
 ## Run it
 

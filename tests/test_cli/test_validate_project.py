@@ -56,8 +56,7 @@ def test_unselected_bad_profile_fails_and_names_the_profile_file(tmp_path, monke
     code, output = _validate(tmp_path, monkeypatch)
 
     assert code == 1
-    assert "testerkit.yaml FAIL" in output
-    assert "profiles/child.yaml" in output
+    assert _fails(output) == ["profiles/child.yaml"]
     assert "`extends` is no longer a profile key" in output
 
 
@@ -163,3 +162,157 @@ def test_a_good_profile_passes_validate(tmp_path, monkeypatch):
     code, output = _validate(tmp_path, monkeypatch)
 
     assert code == 0, output
+
+
+# -- B5: validate reports each problem once, on the file that holds it ---------------------
+
+
+def _fails(output: str) -> list[str]:
+    return [line.removesuffix(" FAIL") for line in output.splitlines() if line.endswith(" FAIL")]
+
+
+def test_a_bad_project_file_with_an_asset_present_is_one_fail_and_no_traceback(
+    tmp_path, monkeypatch
+):
+    _write(tmp_path, "testerkit.yaml", "name: demo\ndimensions: 5\n")
+    _write(tmp_path, "instruments/generic_dmm.yaml", _SHIPPED.read_text())
+    _write(tmp_path, "assets/a.yaml", "instrument: generic_dmm\nserial_number: S1\n")
+
+    monkeypatch.chdir(tmp_path)
+    result = CliRunner().invoke(validate, [])
+
+    assert result.exit_code == 1
+    assert isinstance(result.exception, SystemExit), repr(result.exception)
+    assert _fails(result.output) == ["testerkit.yaml"]
+
+
+def test_a_project_file_error_is_reported_once_on_the_project_file(tmp_path, monkeypatch):
+    _write(tmp_path, "testerkit.yaml", "name: demo\ndimensions: 5\n")
+    _write(tmp_path, "instruments/generic_dmm.yaml", _SHIPPED.read_text())
+
+    code, output = _validate(tmp_path, monkeypatch)
+
+    assert code == 1
+    assert _fails(output) == ["testerkit.yaml"]
+
+
+def test_a_profile_error_is_attributed_to_the_profile_file_with_its_path(tmp_path, monkeypatch):
+    _write(tmp_path, "testerkit.yaml", "name: demo\n")
+    _write(tmp_path, "profiles/p.yaml", "sequence: nope\n")
+
+    code, output = _validate(tmp_path, monkeypatch)
+
+    assert code == 1
+    assert _fails(output) == ["profiles/p.yaml"]
+    problem = next(line for line in output.splitlines() if "which does not exist" in line)
+    assert problem.startswith(str(tmp_path / "profiles" / "p.yaml"))
+
+
+_BUCK_PART = "part_number: BUCK\npins:\n  VOUT: {designator: TP1}\n"
+_ONE_ROLE_STATION = "instruments:\n  psu: {type: psu, mock: true}\n"
+
+
+def test_a_fixture_needing_a_role_its_station_lacks_fails_naming_both(tmp_path, monkeypatch):
+    _write(tmp_path, "testerkit.yaml", "name: demo\n")
+    _write(tmp_path, "stations/bench_01.yaml", _ONE_ROLE_STATION)
+    _write(
+        tmp_path,
+        "fixtures/jig.yaml",
+        "stations: [bench_01]\nconnections:\n  v: {instrument_role: hv_dmm}\n",
+    )
+
+    code, output = _validate(tmp_path, monkeypatch)
+
+    assert code == 1
+    assert _fails(output) == ["fixtures/jig.yaml"]
+    assert "hv_dmm" in output and "bench_01" in output
+
+
+def test_a_fixture_that_fits_its_station_passes(tmp_path, monkeypatch):
+    _write(tmp_path, "testerkit.yaml", "name: demo\n")
+    _write(tmp_path, "stations/bench_01.yaml", _ONE_ROLE_STATION)
+    _write(
+        tmp_path,
+        "fixtures/jig.yaml",
+        "stations: [bench_01]\nconnections:\n  v: {instrument_role: psu}\n",
+    )
+
+    code, output = _validate(tmp_path, monkeypatch)
+
+    assert code == 0, output
+
+
+def test_two_part_files_claiming_one_part_number_and_revision_both_fail(tmp_path, monkeypatch):
+    _write(tmp_path, "testerkit.yaml", "name: demo\n")
+    _write(tmp_path, "parts/buck.yaml", _BUCK_PART)
+    _write(tmp_path, "parts/buck_dup.yaml", _BUCK_PART)
+
+    code, output = _validate(tmp_path, monkeypatch)
+
+    assert code == 1
+    assert sorted(_fails(output)) == ["parts/buck.yaml", "parts/buck_dup.yaml"]
+    assert "also claimed by" in output
+
+
+def test_part_files_with_different_revisions_pass(tmp_path, monkeypatch):
+    _write(tmp_path, "testerkit.yaml", "name: demo\n")
+    _write(tmp_path, "parts/buck_a.yaml", _BUCK_PART + "revision: A\n")
+    _write(tmp_path, "parts/buck_b.yaml", _BUCK_PART + "revision: B\n")
+
+    code, output = _validate(tmp_path, monkeypatch)
+
+    assert code == 0, output
+
+
+_SEQUENCE_WITH_ROLE = "roles: [hv_dmm]\nsteps:\n  - name: rail\n    test: t.py::test_rail\n"
+
+
+def test_sequence_roles_are_checked_against_the_only_station_without_a_default(
+    tmp_path, monkeypatch
+):
+    monkeypatch.setenv("TESTERKIT_HOME", str(tmp_path / "home"))
+    _write(tmp_path, "testerkit.yaml", "name: demo\n")
+    _write(tmp_path, "t.py", "def test_rail():\n    pass\n")
+    _write(tmp_path, "stations/bench_01.yaml", _ONE_ROLE_STATION)
+    _write(tmp_path, "sequences/buck.yaml", _SEQUENCE_WITH_ROLE)
+
+    code, output = _validate(tmp_path, monkeypatch)
+
+    assert code == 1
+    assert _fails(output) == ["sequences/buck.yaml"]
+    assert "hv_dmm" in output and "bench_01" in output
+
+
+def test_sequence_roles_are_checked_against_every_station_when_none_is_selected(
+    tmp_path, monkeypatch
+):
+    monkeypatch.setenv("TESTERKIT_HOME", str(tmp_path / "home"))
+    _write(tmp_path, "testerkit.yaml", "name: demo\n")
+    _write(tmp_path, "t.py", "def test_rail():\n    pass\n")
+    _write(tmp_path, "stations/bench_01.yaml", _ONE_ROLE_STATION)
+    _write(tmp_path, "stations/bench_02.yaml", _ONE_ROLE_STATION)
+    _write(tmp_path, "sequences/buck.yaml", _SEQUENCE_WITH_ROLE)
+
+    code, output = _validate(tmp_path, monkeypatch)
+
+    assert code == 1
+    assert _fails(output) == ["sequences/buck.yaml"]
+
+
+def test_a_sequence_less_profile_with_steps_is_checked_as_a_plain_run_profile(
+    tmp_path, monkeypatch
+):
+    _write(tmp_path, "testerkit.yaml", "name: demo\ndefault_sequence: rail\n")
+    _write(tmp_path, "t.py", "def test_rail():\n    pass\n")
+    _write(tmp_path, "sequences/rail.yaml", "steps:\n  - name: rail\n    test: t.py::test_rail\n")
+    _write(
+        tmp_path,
+        "profiles/bench_quick.yaml",
+        "steps:\n  test_rail: {params: {x: 1}}\n",
+    )
+
+    code, output = _validate(tmp_path, monkeypatch)
+
+    assert code == 1
+    assert _fails(output) == ["profiles/bench_quick.yaml"]
+    assert "names a discovered test" in output
