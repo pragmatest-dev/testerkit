@@ -26,7 +26,13 @@ from typing import Any
 from pydantic import ValidationError
 
 from testerkit.config_errors import ConfigError
-from testerkit.execution.sequence import check_calls, load_called
+from testerkit.execution.sequence import (
+    check_calls,
+    check_interface_value,
+    load_called,
+    step_requires,
+    type_word,
+)
 from testerkit.models.project import ProfileConfig, ProfileStep
 from testerkit.models.sequence import CallStep, PromptStep, SequenceConfig, Step
 from testerkit.models.test_config import MeasurementLimitConfig, TestEntry
@@ -39,8 +45,10 @@ __all__ = [
     "check_discovered_steps",
     "check_profile",
     "check_profile_steps",
+    "check_skipped_required",
     "discovered_entry",
     "discovered_keys",
+    "discovered_removals",
     "override_step",
     "skipped_paths",
     "static_tests",
@@ -108,7 +116,8 @@ def check_profile_steps(
     """Every key of ``profile.steps`` names a step of *sequence*, with fields its kind takes.
 
     A key that resolves to nothing is an error naming where it stopped. Skipping a step that
-    another step requires is checked at planning, where the steps a run selects are known.
+    another step requires is checked by :func:`check_skipped_required` (over the whole
+    sequence) and at planning (over the steps a run selects).
     """
     if not profile.steps:
         return
@@ -142,6 +151,37 @@ def check_profile_steps(
                 f"allowed here: {', '.join(sorted(allowed))}",
                 field=f"steps.{key}.{field}",
             )
+
+
+def check_skipped_required(
+    name: str,
+    profile: ProfileConfig,
+    sequence: SequenceConfig,
+    file: Path,
+    load_called: Callable[..., Any],
+) -> None:
+    """A step that stays in the sequence cannot ``requires:`` a step the profile skips (Y18).
+
+    Checked over the whole sequence; a run narrowed with ``-k`` or a path may leave the
+    requiring step out, so planning checks only the steps that run.
+    """
+    skipped = skipped_paths(profile)
+    if not skipped:
+        return
+    for path, step, _, _ in _walk(sequence, file, "", load_called):
+        scope = path.rpartition("/")[0]
+        if path in skipped or any(path.startswith(f"{s}/") for s in skipped):
+            continue
+        for required in step_requires(step):
+            key = f"{scope}/{required}" if scope else required
+            if key in skipped or any(key.startswith(f"{s}/") for s in skipped):
+                raise _error(
+                    name,
+                    key,
+                    f"it skips {key!r}, which step {path!r} requires",
+                    "skip the requiring step as well, or do not skip this one",
+                    field=f"steps.{key}.skip",
+                )
 
 
 def override_step(step: Step, entry: ProfileStep, profile: str = "", key: str = "") -> Step:
@@ -217,6 +257,16 @@ def apply_profile_interface(
                 f"use one of its roles: {', '.join(sorted(sequence.roles)) or 'none declared'}",
                 field=f"roles.{role}",
             )
+    for param, value in profile.params.items():
+        problem = check_interface_value(param, value, sequence.params[param])
+        if problem is not None:
+            raise _error(
+                name,
+                param,
+                f"`params.{param}`: {problem}",
+                f"give `{param}` a {type_word(sequence.params[param])}",
+                field=f"params.{param}",
+            )
     if not profile.params:
         return sequence
     return sequence.model_copy(update={"params": {**sequence.params, **profile.params}})
@@ -245,6 +295,7 @@ def check_profile(
     sequence = load_strict(load_sequence, file)
     check_calls(sequence, file)
     check_profile_steps(name, profile, sequence, file, load_called)
+    check_skipped_required(name, profile, sequence, file, load_called)
     return apply_profile_interface(name, profile, sequence), file
 
 
@@ -278,26 +329,6 @@ def check_discovered_steps(name: str, profile: ProfileConfig) -> None:
                 "`params`, `requires`, `roles`, `on_fail` and prompt steps need a sequence",
                 field=f"steps.{key}.{field}",
             )
-        for limit_name, limit in entry.limits.items():
-            if limit is None:
-                raise _error(
-                    name,
-                    key,
-                    f"`steps.{key}.limits.{limit_name}: null` removes a limit, "
-                    "which needs a sequence step",
-                    "set the limit instead, or remove the line",
-                    field=f"steps.{key}.limits.{limit_name}",
-                )
-        for prompt_name, prompt in entry.prompts.items():
-            if prompt is None:
-                raise _error(
-                    name,
-                    key,
-                    f"`steps.{key}.prompts.{prompt_name}: null` removes a prompt, "
-                    "which needs a sequence step",
-                    "set the prompt instead, or remove the line",
-                    field=f"steps.{key}.prompts.{prompt_name}",
-                )
 
 
 def discovered_keys(
@@ -313,17 +344,14 @@ def discovered_keys(
     ]
 
 
-def discovered_entry(
-    profile: ProfileConfig | None, cls_name: str | None, func_name: str, node_id: str
-) -> tuple[TestEntry, str | None]:
-    """The marker fields a profile gives one discovered test, and its skip reason (or ``None``).
+def _discovered_fields(
+    profile: ProfileConfig, cls_name: str | None, func_name: str, node_id: str
+) -> tuple[dict[str, Any], str | None]:
+    """The fields the profile's entries give one discovered test, merged, and its skip reason.
 
-    A name key applies first and a node-id key over it. Keyed fields merge by name; the
-    rest replace whole.
+    A name key applies first and a node-id key over it. ``limits`` and ``prompts`` merge by
+    name (a ``null`` stays); every other field replaces whole.
     """
-    entry = TestEntry()
-    if profile is None:
-        return entry, None
     skip: str | None = None
     fields: dict[str, Any] = {}
     keys = sorted(
@@ -339,6 +367,38 @@ def discovered_entry(
             if field in ("limits", "prompts"):
                 value = {**fields.get(field, {}), **value}
             fields[field] = value
+    return fields, skip
+
+
+def discovered_removals(
+    profile: ProfileConfig | None, cls_name: str | None, func_name: str, node_id: str
+) -> tuple[list[str], list[str]]:
+    """The limit and prompt names a profile removes (``name: null``) from one discovered test."""
+    if profile is None:
+        return [], []
+    fields, _ = _discovered_fields(profile, cls_name, func_name, node_id)
+    return (
+        sorted(n for n, v in fields.get("limits", {}).items() if v is None),
+        sorted(n for n, v in fields.get("prompts", {}).items() if v is None),
+    )
+
+
+def discovered_entry(
+    profile: ProfileConfig | None, cls_name: str | None, func_name: str, node_id: str
+) -> tuple[TestEntry, str | None]:
+    """The marker fields a profile gives one discovered test, and its skip reason (or ``None``).
+
+    A name key applies first and a node-id key over it. Keyed fields merge by name; the
+    rest replace whole.
+    """
+    entry = TestEntry()
+    if profile is None:
+        return entry, None
+    fields, skip = _discovered_fields(profile, cls_name, func_name, node_id)
+    # A ``null`` removes a limit or prompt the test's code gives (:func:`discovered_removals`).
+    for field in ("limits", "prompts"):
+        if field in fields:
+            fields[field] = {n: v for n, v in fields[field].items() if v is not None}
     if "limits" in fields:
         try:
             fields["limits"] = {

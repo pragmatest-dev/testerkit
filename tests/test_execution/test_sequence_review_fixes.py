@@ -367,7 +367,7 @@ class TestOnFailOfACall:
         assert outcomes(rows)["after"] is None
         assert run.outcome == "failed"
 
-    def test_the_calling_step_beats_the_callees_own_default(
+    def test_the_callees_own_default_beats_the_calling_step(
         self, pytester: pytest.Pytester
     ) -> None:
         callee = "on_fail: stop\n" + STOPPING.replace(", on_fail: stop", "")
@@ -379,8 +379,9 @@ class TestOnFailOfACall:
             callee,
         )
         _, _, rows, _ = run_all(pytester, "--sequence", "buck", want=4)
-        # `continue` on the call: both callee steps run (the callee's `stop` default loses).
-        assert outcomes(rows)["temp_points/b"] == "passed"
+        # Inside the callee only its own default decides (Y187): `stop` ends the callee, and
+        # the call's `continue` carries the caller on.
+        assert outcomes(rows)["temp_points/b"] is None
         assert outcomes(rows)["after"] == "passed"
 
 

@@ -104,8 +104,9 @@ sequence), `how-to/execution/operator-prompts`.
 A **call step** (`sequence: <id>`) carries only `name`, `description`, `on_fail`,
 `requires`, `params`, `sweeps` and `roles`. `params:`/`sweeps:` keys must be params
 the callee declares; `limits`, `retry`, `prompts`, `mocks` and the other test-step keys
-are a load error (set them in the called sequence). A call's `on_fail` is `continue`,
-`stop` or `propagate` (default). To vary a callee's limits per call, declare `params:`
+are a load error (set them in the called sequence). A call's `on_fail` is `continue`
+(default) or `stop` and acts on the call's result; a `stop` inside the callee ends only
+the callee. To vary a callee's limits per call, declare `params:`
 in the callee and write `{param: name}` in its limit.
 
 **Roles:** a step's `roles: {dmm: meter_b}` points every request for `dmm` in that step

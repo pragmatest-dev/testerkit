@@ -17,6 +17,8 @@ from pydantic import (
     Discriminator,
     Field,
     Tag,
+    ValidationError,
+    ValidatorFunctionWrapHandler,
     field_validator,
     model_validator,
 )
@@ -55,6 +57,19 @@ _CALL_REMOVED_KEYS = (
     "marks",
     "auto_answers",
 )
+
+
+def reject_propagate(data: Any) -> None:
+    """``on_fail: propagate`` is gone: a call step takes ``continue`` or ``stop`` like any step."""
+    if isinstance(data, dict) and data.get("on_fail") == "propagate":
+        raise ConfigError(
+            field="on_fail",
+            problem="`on_fail: propagate` is no longer a value; `on_fail` is `continue` or `stop`",
+            fix=(
+                "use `stop` to end the caller when this call fails, or `continue` to carry on "
+                "(a stop inside a called sequence ends only that call)"
+            ),
+        )
 
 
 def _reject_old_keys(data: Any, replacements: dict[str, str]) -> None:
@@ -161,9 +176,13 @@ class _Name(BaseModel):
     @classmethod
     def _check_name(cls, name: str) -> str:
         if not _NAME_PATTERN.fullmatch(name):
-            raise ValueError(
-                f"step name {name!r} must start with a letter or underscore and use only "
-                "letters, digits and underscores (no '/')"
+            raise ConfigError(
+                field="name",
+                problem=(
+                    f"step name {name!r} must start with a letter or underscore and use only "
+                    "letters, digits and underscores (no '/')"
+                ),
+                fix="rename the step (a `/` is how a path joins a call to its step: `call/step`)",
             )
         return name
 
@@ -234,9 +253,9 @@ class CallStep(_SequenceKey, _Name):
     """A step that runs another sequence; it sets only what the callee declares (Y161).
 
     ``params`` and ``sweeps`` are keyed by the callee's params; ``roles`` maps the callee's
-    role names to the caller's. ``on_fail`` says how far a stop inside the call reaches:
-    ``propagate`` (unset) passes it up to the caller, ``continue`` ends only the call, ``stop``
-    stops the run if the call fails.
+    role names to the caller's. ``on_fail`` acts on the call's result like any step's: ``stop``
+    ends the caller when the call fails, ``continue`` carries on. A stop inside the call ends
+    only the call.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -246,11 +265,12 @@ class CallStep(_SequenceKey, _Name):
     requires: list[str] = Field(default_factory=list)
     roles: dict[str, str] = Field(default_factory=dict)
     description: str | None = None
-    on_fail: Literal["continue", "stop", "propagate"] | None = None
+    on_fail: Literal["continue", "stop"] | None = None
 
     @model_validator(mode="before")
     @classmethod
     def _check_raw(cls, data: Any) -> Any:
+        reject_propagate(data)
         if isinstance(data, dict):
             for key in _CALL_REMOVED_KEYS:
                 if key in data:
@@ -378,6 +398,40 @@ Step = Annotated[
 ]
 
 
+_STEP_CLASSES: dict[str, type[BaseModel]] = {
+    "test": SequenceStep,
+    "sequence": CallStep,
+    "prompt": PromptStep,
+}
+
+
+def _step_error(exc: ValidationError) -> ConfigError:
+    """The first error of a step as a ``ConfigError`` on the step-kind-neutral field."""
+    errors = exc.errors()
+    # A ConfigError raised inside a validator says more than a union branch's type error.
+    error = next(
+        (e for e in errors if isinstance(e.get("ctx", {}).get("error"), ConfigError)), errors[0]
+    )
+    loc = [str(part) for part in error["loc"]]
+    kind = loc[1] if len(loc) > 1 and loc[1] in _STEP_CLASSES else None
+    if kind is not None:
+        del loc[1]
+    inner = error.get("ctx", {}).get("error")
+    if isinstance(inner, ConfigError):
+        # A field validator's location already ends with the field it names.
+        own = inner.field if inner.field and (not loc or loc[-1] != inner.field) else None
+        field = ".".join([*loc, own] if own else loc)
+        return ConfigError(problem=inner.problem, field=field, fix=inner.fix, line=inner.line)
+    problem = error["msg"].removeprefix("Value error, ")
+    fix = "correct the value"
+    if error["type"] == "extra_forbidden" and kind is not None:
+        allowed = ", ".join(f"`{name}`" for name in _STEP_CLASSES[kind].model_fields)
+        fix = f"remove `{loc[-1]}:` (or fix its spelling); a {kind} step takes: {allowed}"
+    elif error["type"] == "missing":
+        fix = f"add `{loc[-1]}:`"
+    return ConfigError(problem=problem, field=".".join(loc), fix=fix)
+
+
 class SequenceConfig(BaseModel):
     """Schema for ``sequences/<id>.yaml``: sequence-wide defaults and the ordered steps."""
 
@@ -403,6 +457,16 @@ class SequenceConfig(BaseModel):
     def _check_raw(cls, data: Any) -> Any:
         _check_fields(data, old_keys=_OLD_KEYS, step_level=False)
         return data
+
+    @field_validator("steps", mode="wrap")
+    @classmethod
+    def _locate_step_errors(cls, value: Any, handler: ValidatorFunctionWrapHandler) -> Any:
+        """A step's error names its field without the step kind (``steps.0.limits``) and
+        carries a fix."""
+        try:
+            return handler(value)
+        except ValidationError as exc:
+            raise _step_error(exc) from exc
 
     @field_validator("marks", mode="before")
     @classmethod

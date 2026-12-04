@@ -2,12 +2,16 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 import pytest
+from pydantic import ValidationError
 
+from testerkit.config_errors import ConfigError
 from testerkit.execution.sequence import effective_step
 from testerkit.execution.sidecar import resolve_limit_config
+from testerkit.models.config_problem import config_error_from_validation
 from testerkit.models.enums import Comparator
 from testerkit.models.sequence import CallStep, PromptStep, SequenceConfig, SequenceStep
 from testerkit.models.test_config import (
@@ -339,7 +343,7 @@ class TestStepKinds:
                 "requires": ["a"],
                 "roles": {"dmm": "dmm_b"},
                 "description": "d",
-                "on_fail": "propagate",
+                "on_fail": "stop",
             }
         )
         assert isinstance(seq.steps[0], CallStep)
@@ -606,3 +610,25 @@ class TestAutoAnswerLoadErrors:
             self._effective({"prompts": {"p": prompt}, "auto_answers": {"p": "z"}})
         assert "'z' is not one of the prompt's choices" in str(exc.value)
         self._effective({"prompts": {"p": prompt}, "auto_answers": {"p": "a"}})
+
+
+class TestStepErrorsAreNeutralAndHaveAFix:
+    """P1: every load error names file, field, problem and fix; the field has no step-kind tag."""
+
+    @staticmethod
+    def _error(*steps: dict[str, Any]) -> ConfigError:
+        with pytest.raises(ValidationError) as exc:
+            SequenceConfig.model_validate({"id": "s", "steps": list(steps)})
+        return config_error_from_validation(exc.value, Path("sequences/s.yaml"))
+
+    def test_an_extra_key_on_a_prompt_step(self):
+        error = self._error({"name": "p", "prompt": "ok", "limits": {"v": {"low": 1}}})
+        assert error.field == "steps.0.limits"
+        assert error.fix
+        assert "Fix:" in str(error)
+
+    def test_a_step_name_with_a_slash(self):
+        error = self._error({"name": "a/b", "test": "t.py::t"})
+        assert error.field == "steps.0.name"
+        assert error.fix
+        assert "Fix:" in str(error)

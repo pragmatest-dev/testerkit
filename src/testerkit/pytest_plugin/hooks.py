@@ -100,6 +100,7 @@ from testerkit.execution.profile_steps import (
     check_discovered_steps,
     check_profile_steps,
     discovered_entry,
+    discovered_removals,
     skipped_paths,
     static_tests,
     unmatched_keys,
@@ -1763,6 +1764,14 @@ def _apply_cascade_to_items(items: list[pytest.Item]) -> None:
         _enforce_judged_once(item)
         entry, skip_reason = _entry_for_item(item)
         apply_entry_markers(item, entry)
+        cls_name, func_name = node_cls_func(item)
+        limits, prompts = discovered_removals(
+            get_active_profile(), cls_name, func_name or item.name, item.nodeid
+        )
+        if limits:
+            item.add_marker(pytest.mark.testerkit_limits(**dict.fromkeys(limits)))
+        if prompts:
+            item.add_marker(pytest.mark.testerkit_prompts(**dict.fromkeys(prompts)))
         if skip_reason is not None:
             item.add_marker(pytest.mark.skip(reason=skip_reason))
 
@@ -2797,7 +2806,7 @@ def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:
 
     Sources:
       * Inline ``@pytest.mark.testerkit_sweeps(...)`` decorators.
-      * Profile ``config.sweeps`` and ``runner.markers`` parametrize entries.
+      * Profile ``config.sweeps`` and ``runner.marks`` parametrize entries.
 
     This hook applies each as :meth:`metafunc.parametrize`, stacking
     with inline ``@pytest.mark.parametrize`` decorators (which pytest's
@@ -3050,9 +3059,10 @@ class _Group:
 
     A ``loop`` is a sequence whose own ``sweeps`` loop its steps (its steps record at the
     top level of the path, Y76); a ``call`` is a call step (its steps record as
-    ``<call path>/<step>``). ``continues`` is a call step that says ``on_fail: continue``:
-    a ``stop`` inside it ends only the call. ``sweeps`` is the group's own sweep layers
-    (resolved): each of its iterations is one row of their product.
+    ``<call path>/<step>``). ``stops`` is a call step whose ``on_fail`` is ``stop``: when the
+    call ends failed, the caller stops too. A ``stop`` inside a call always ends only the call.
+    ``sweeps`` is the group's own sweep layers (resolved): each of its iterations is one row
+    of their product.
     """
 
     def __init__(
@@ -3061,7 +3071,7 @@ class _Group:
         name: str,
         path: str,
         target: str,
-        continues: bool = False,
+        stops: bool = False,
         sweeps: SweepLayers | None = None,
         params: dict[str, Any] | None = None,
     ):
@@ -3069,7 +3079,7 @@ class _Group:
         self.name = name
         self.path = path
         self.target = target
-        self.continues = continues
+        self.stops = stops
         self.sweeps = sweeps or []
         # The values a call step's ``params:`` pass: the group row's own inputs.
         self.params = params or {}
@@ -3527,17 +3537,12 @@ class SequenceFile(pytest.File):
             # The profile's ``on_fail:`` replaces the sequence's default; a step's own wins.
             run_on_fail = profile.on_fail if profile is not None else None
             check_declared_roles(
-                sequence.model_copy(
-                    update={
-                        "roles": [
-                            (profile.roles.get(r, r) if profile is not None else r)
-                            for r in sequence.roles
-                        ]
-                    }
-                ),
+                sequence,
                 get_registered_instrument_roles(),
                 resolve_station_id(config) or "",
                 self.path,
+                profile_name,
+                profile.roles if profile is not None else None,
             )
             check_declared_params(sequence, self.path)
             check_requires(sequence, self.path)
@@ -3833,7 +3838,7 @@ class SequenceFile(pytest.File):
             call.name,
             path,
             callee.id,
-            continues=call.on_fail == "continue",
+            stops=(call.on_fail or _profile_on_fail() or sequence.on_fail or "continue") == "stop",
             sweeps=sweep_definitions(call.sweeps, {**sequence.params, **values}),
             params={name: effective.params[name] for name in call.params},
         )
@@ -3893,12 +3898,7 @@ class SequenceFile(pytest.File):
                             *call_requires,
                             *((f"{path}/{name}", len(groups)) for name in step_requires(child)),
                         ],
-                        child.on_fail
-                        or (None if call.on_fail == "propagate" else call.on_fail)
-                        or _profile_on_fail()
-                        or sequence.on_fail
-                        or callee.on_fail
-                        or "continue",
+                        child.on_fail or _profile_on_fail() or callee.on_fail or "continue",
                     )
                     out.append(planned)
         return out
@@ -4108,6 +4108,20 @@ def _place(
     planned.on_fail = on_fail
 
 
+def _in_call(
+    item: pytest.Item | None, group: _Group, position: int, scope: tuple[int, ...]
+) -> bool:
+    """Whether *item* is a step of *group* (at depth *position*, in the iteration *scope*)."""
+    if not isinstance(item, SequenceStepItem):
+        return False
+    refs = item.stash[_STEP_GROUPS]
+    return (
+        len(refs) > position
+        and refs[position].group is group
+        and item.stash[_STEP_INSTANCE][:position] == scope
+    )
+
+
 def _call_paths(planned: _PlannedItem) -> list[str]:
     """The paths of the calls a planned step runs under."""
     return [ref.group.path for ref in planned.groups if ref.group.kind == "call"]
@@ -4265,9 +4279,11 @@ class _SequenceStepGate:
         self._ran: dict[tuple[str, tuple[int, ...]], list[Any]] = {}
         # The step (name, iteration, what happened) whose ``on_fail: stop`` ended the run.
         self._stopped: tuple[str, tuple[int, ...], str] | None = None
-        # The calls a ``stop`` inside ended (the call says ``on_fail: continue``): the call and
-        # the iteration of the groups around it, with the step (name, iteration) that stopped.
+        # The calls a ``stop`` inside ended: the call and the iteration of the groups around
+        # it, with the step (name, iteration) that stopped.
         self.ended: dict[tuple[_Group, tuple[int, ...]], tuple[str, tuple[int, ...]]] = {}
+        # The calls whose result was already weighed (call, iteration of the groups around it).
+        self._closed: set[tuple[_Group, tuple[int, ...]]] = set()
         # What the item in the protocol now failed with once its retries ran out.
         self._current_failure: str | None = None
 
@@ -4324,21 +4340,51 @@ class _SequenceStepGate:
         if scope is not None and position < len(stack):
             _keep_message(scope.test_run.steps[stack[position]["first_step_index"]], message)
 
-    def _stop(self, item: SequenceStepItem, failure: str) -> None:
-        """A step failed with ``on_fail: stop``: end the innermost call that says to continue
-        past it, else the run.
+    def _stop(
+        self,
+        item: SequenceStepItem,
+        failure: str,
+        key: str | None = None,
+        above: int | None = None,
+    ) -> None:
+        """A step (or a call, named *key*, standing at depth *above*) failed with
+        ``on_fail: stop``: end the innermost call around it, else the run.
         """
-        key, instance = _step_key(item), item.stash[_STEP_INSTANCE]
+        key = key or _step_key(item)
+        instance = item.stash[_STEP_INSTANCE]
         groups = item.stash[_STEP_GROUPS]
-        for position in reversed(range(len(groups))):
+        for position in reversed(range(len(groups) if above is None else above)):
             group = groups[position].group
-            if group.kind == "call" and group.continues:
+            if group.kind == "call":
                 self.ended[(group, instance[:position])] = (key, instance)
                 self._say_why_call_ended(
                     position, f"call stopped after `{key}` {failure} (on_fail: stop)"
                 )
                 return
         self._stopped = (key, instance, failure)
+
+    def _stop_failed_calls(self, item: SequenceStepItem, nextitem: pytest.Item | None) -> None:
+        """A call step that says ``on_fail: stop`` stops its caller when the call ends failed.
+
+        A call is over when a ``stop`` inside ended it, or when the next step is outside it
+        (every row of its sweeps done).
+        """
+        groups = item.stash[_STEP_GROUPS]
+        instance = item.stash[_STEP_INSTANCE]
+        for position in reversed(range(len(groups))):
+            group = groups[position].group
+            if group.kind != "call":
+                continue
+            scope = instance[:position]
+            if (group, scope) in self._closed:
+                continue
+            if (group, scope) not in self.ended and _in_call(nextitem, group, position, scope):
+                continue
+            self._closed.add((group, scope))
+            result = retry_aware_rollup(self._steps_of(group.path, scope))
+            if group.stops and result in (Outcome.FAILED, Outcome.ERRORED):
+                self._stop(item, "failed", key=group.path, above=position)
+                return
 
     def pytest_runtest_logreport(self, report: pytest.TestReport) -> None:
         # A retried attempt reports ``rerun``; only the final attempt can report ``failed``.
@@ -4361,6 +4407,14 @@ class _SequenceStepGate:
             and item.stash[_STEP_ON_FAIL] == "stop"
         ):
             self._stop(item, failure)
+        run_scope = get_current_run_scope()
+        step = _find_step_for_item(run_scope, item) if run_scope is not None else None
+        if step is not None:
+            ran = self._ran.setdefault((_step_key(item), item.stash[_STEP_INSTANCE]), [])
+            if not any(step is seen for seen in ran):
+                ran.append(step)
+        if self._stopped is None:
+            self._stop_failed_calls(item, nextitem)
         if self._stopped is not None:
             name, instance, what = self._stopped
             following = nextitem if isinstance(nextitem, SequenceStepItem) else None
@@ -4376,12 +4430,6 @@ class _SequenceStepGate:
                     stopping_scope.record_run_message(
                         f"run stopped after `{name}` {what} (on_fail: stop)"
                     )
-        run_scope = get_current_run_scope()
-        step = _find_step_for_item(run_scope, item) if run_scope is not None else None
-        if step is not None:
-            ran = self._ran.setdefault((_step_key(item), item.stash[_STEP_INSTANCE]), [])
-            if not any(step is seen for seen in ran):
-                ran.append(step)
 
 
 class _SequenceCallEnd:

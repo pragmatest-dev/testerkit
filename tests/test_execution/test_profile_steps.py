@@ -5,8 +5,10 @@ from __future__ import annotations
 import textwrap
 
 import pytest
+from click.testing import CliRunner
 
 from testerkit.analysis.steps_query import StepsQuery
+from testerkit.cli.validate import validate
 from tests.test_execution.test_sequence_run import (
     DEFAULTS,
     TEST_RAIL,
@@ -186,6 +188,48 @@ def test_a_plain_run_class_method_key_overrides_that_method(pytester: pytest.Pyt
     pytester.runpytest_subprocess().assert_outcomes(failed=1, passed=1)
 
 
+def test_a_sequence_less_profile_with_steps_gives_way_the_default_sequence(
+    pytester: pytest.Pytester,
+) -> None:
+    write_project(pytester, TWO_STEPS)
+    pytester.makepyfile(test_plain="def test_m(verify):\n    verify('m', 7)\n")
+    _profile(
+        pytester,
+        "steps:\n  test_m:\n    limits:\n      m: {low: 0, high: 5}\n",
+        default_profile="p",
+        default_sequence="buck",
+    )
+    out = _output(pytester.runpytest_subprocess())
+    assert "sequence:  buck" not in out
+    assert "test_plain.py" in out
+
+
+def test_a_sequence_less_profile_with_steps_and_sequence_flag_is_an_error(
+    pytester: pytest.Pytester,
+) -> None:
+    write_project(pytester, TWO_STEPS)
+    _profile(pytester, "steps:\n  test_m: {skip: true}\n", name="bench_quick")
+    result = pytester.runpytest_subprocess("--test-profile=bench_quick", "--sequence", "buck")
+    assert result.ret != 0
+    assert (
+        "profile `bench_quick` sets steps for the plain pytest run; "
+        "sequence `buck` was selected with `--sequence`. Drop one."
+    ) in _output(result)
+
+
+def test_a_plain_run_profile_removes_a_limit_with_null(pytester: pytest.Pytester) -> None:
+    pytester.makeini(PLAIN_INI)
+    pytester.makepyfile(
+        test_seq="import pytest\n\n"
+        "@pytest.mark.testerkit_limits(m={'low': 0, 'high': 5})\n"
+        "def test_m(verify):\n    verify('m', 7)\n"
+    )
+    pytester.runpytest_subprocess().assert_outcomes(failed=1)
+    _profile(pytester, "steps:\n  test_m:\n    limits:\n      m: null\n", default_profile="p")
+    result = pytester.runpytest_subprocess()
+    result.assert_outcomes(passed=1)
+
+
 def test_a_plain_run_node_id_key_overrides_that_test(pytester: pytest.Pytester) -> None:
     pytester.makeini(PLAIN_INI)
     pytester.makepyfile(test_seq="def test_m(verify):\n    verify('m', 7)\n")
@@ -266,7 +310,8 @@ def test_a_profile_override_the_step_could_not_have_is_a_load_error(
     out = _output(result)
     assert result.ret != 0
     assert "steps.rail_a" in out
-    assert "profile 'p'" in out
+    assert "propagate" in out
+    assert "`continue` or `stop`" in out
 
 
 # -- L7-2: a profile selects the sequence and sets its interface -----------------------------
@@ -338,6 +383,52 @@ steps:
         "from_profile": 4.0,
         "from_step": 3.3,
     }
+
+
+def test_validate_catches_a_profile_that_skips_a_required_step(
+    pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    write_project(
+        pytester,
+        f"""
+{DEFAULTS}
+steps:
+  - name: rail_a
+    test: tests/test_rail.py::test_rail
+  - name: rail_b
+    test: tests/test_rail.py::test_rail
+    requires: [rail_a]
+""",
+    )
+    _profile(pytester, "sequence: buck\nsteps:\n  rail_a: {skip: true}\n")
+    monkeypatch.chdir(pytester.path)
+    out = CliRunner().invoke(validate, ["profiles/p.yaml"]).output
+    assert "FAIL" in out
+    assert "skips 'rail_a'" in out
+    assert "'rail_b'" in out
+
+
+def test_a_profile_param_of_the_wrong_type_is_an_error(pytester: pytest.Pytester) -> None:
+    write_project(
+        pytester,
+        f"""
+{DEFAULTS}
+params: {{vin: 5.0}}
+steps:
+  - name: rail_a
+    test: tests/test_rail.py::test_rail
+    params: {{vin: {{param: vin}}}}
+""",
+        test_src=VIN_TEST,
+    )
+    _profile(pytester, 'sequence: buck\nparams: {vin: "high"}\n')
+    result = pytester.runpytest_subprocess("--test-profile=p")
+    out = _output(result)
+    assert result.ret != 0
+    assert "`vin`" in out
+    assert "number" in out
+    assert "text" in out
+    assert "profile 'p'" in out
 
 
 def test_a_profile_param_the_sequence_does_not_declare_is_an_error(

@@ -463,7 +463,8 @@ def select_sequence(config) -> tuple[Path, str] | None:
     2. The active profile's ``sequence:`` (``--sequence`` for another sequence, or
        ``--no-sequence``, conflicts with it).
     3. ``ProjectConfig.default_sequence`` when the command line has no test paths
-       and ``--no-sequence`` is not given.
+       and ``--no-sequence`` is not given. It gives way to a plain run when the profile
+       has ``steps:`` but no ``sequence:``; ``--sequence`` with such a profile is an error.
     4. No sequence. One sequence file alone is never picked.
 
     An unknown id is a :class:`ConfigError` listing the available ids. The second
@@ -505,6 +506,17 @@ def _choose_sequence(config) -> tuple[Path, str] | None:
             f"sequence {bound!r}",
             fix="drop --no-sequence, or use --no-test-profile",
         )
+    # A profile with `steps:` and no `sequence:` sets steps for the plain pytest run (Y201).
+    plain_steps = profile is not None and not bound and bool(profile.steps)
+    if sequence_id and plain_steps:
+        raise ConfigError(
+            field="--sequence",
+            problem=(
+                f"profile `{profile_name}` sets steps for the plain pytest run; "
+                f"sequence `{sequence_id}` was selected with `--sequence`. Drop one."
+            ),
+            fix="drop --sequence, or drop the profile's `steps:` (or give it a `sequence:`)",
+        )
     if sequence_id:
         return _sequence_file(config, "--sequence", sequence_id), "--sequence"
     if bound:
@@ -513,7 +525,7 @@ def _choose_sequence(config) -> tuple[Path, str] | None:
     if config.getoption("--no-sequence"):
         return None
     default = load_project_defaults().default_sequence
-    if default and not command_line_test_paths(config):
+    if default and not plain_steps and not command_line_test_paths(config):
         return _sequence_file(config, "default_sequence", default), "default_sequence"
     return None
 

@@ -211,6 +211,29 @@ steps:
     assert "'bench'" in out
 
 
+def test_an_unbound_role_names_the_profile_mapping(pytester: pytest.Pytester) -> None:
+    _project(
+        pytester,
+        f"""
+roles: [dmm]
+{DEFAULTS}
+steps:
+  - name: meter_a
+    test: tests/test_rail.py::test_rail
+""",
+    )
+    (pytester.path / "testerkit.yaml").write_text("name: demo\n")
+    (pytester.path / "profiles").mkdir(exist_ok=True)
+    (pytester.path / "profiles" / "bench_p.yaml").write_text("sequence: buck\nroles: {dmm: dmm2}\n")
+    result = pytester.runpytest_subprocess(
+        "--test-profile=bench_p", "--station=bench", "--mock-instruments"
+    )
+    assert result.ret != 0
+    out = "\n".join(result.outlines + result.errlines)
+    assert "`dmm` -> `dmm2` (profile `bench_p` `roles:`) is not a role of station 'bench'" in out
+    assert "profile `bench_p`" in out.split("Fix:")[-1]
+
+
 def test_the_target_must_be_a_station_role(pytester: pytest.Pytester) -> None:
     _project(
         pytester,

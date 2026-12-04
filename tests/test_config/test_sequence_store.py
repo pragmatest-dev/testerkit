@@ -206,7 +206,8 @@ def test_validate_previews_the_sweeps_a_test_carries_in_code(project: Path, monk
     )
     out = _validate(project, monkeypatch, "sequences/code.yaml")
     assert "sequences/code.yaml OK" in out
-    assert "rail: vin(3) = 3 vectors, outer: vin" in out
+    assert "rail: vin(3) = [3.3, 5.0, 5.5]" in out
+    assert "rail: 3 vectors = vin(3)" in out
 
 
 def test_the_design_prompt_example_with_a_lux_unit_loads(tmp_path: Path):

@@ -184,8 +184,10 @@ def test_a_sequence_sweep_runs_every_step_once_per_outer_value_in_order(
     # The preview of the same file matches the expansion: three passes of each step.
     path = pytester.path / "sequences" / "buck.yaml"
     assert check_sequence(load_sequence(path), path) == [
-        "rail_a: temp(3) = 3 vectors, outer: temp",
-        "rail_b: temp(3) = 3 vectors, outer: temp",
+        "rail_a: temp(3) = [25, 85, 125]",
+        "rail_a: 3 vectors = temp(3)",
+        "rail_b: temp(3) = [25, 85, 125]",
+        "rail_b: 3 vectors = temp(3)",
     ]
     vectors = _vectors(run.run_id)
     by_path = {}
@@ -398,8 +400,48 @@ steps:
 """,
     )
     assert result.exit_code == 0, result.output
-    assert "rail: vin(3) × load(2) = 6 vectors, outer: vin" in result.output
+    assert "rail: vin(3) = [3, 4, 5]" in result.output
+    assert "rail: load(2) = {linear: {start: 0, stop: 1, count: 2}} = [0, 1]" in result.output
+    assert "rail: 6 vectors = vin(3) × load(2)" in result.output
     assert "idle:" not in result.output
+
+
+def test_the_preview_shows_expanded_values_shortened(tmp_path: Path) -> None:
+    result = _validate(
+        tmp_path,
+        DEFAULTS
+        + """
+steps:
+  - name: rail
+    test: tests/test_rail.py::test_rail
+    sweeps:
+      - vin: {linear: {start: 3.0, stop: 6.0, step: 0.1}}
+""",
+    )
+    assert result.exit_code == 0, result.output
+    line = next(ln for ln in result.output.splitlines() if "rail: vin(31)" in ln)
+    assert "(31)" in line
+    assert line.endswith("= [3.0, 3.1, 3.2, ..., 5.9, 6.0]")
+
+
+def test_the_preview_shows_paired_names_in_parentheses(tmp_path: Path) -> None:
+    result = _validate(
+        tmp_path,
+        DEFAULTS
+        + """
+steps:
+  - name: rail
+    test: tests/test_rail.py::test_rail
+    sweeps:
+      - temp: [-20, 25, 85]
+      - vin: [3.0, 3.3, 5.0, 12.0]
+        load: [0.1, 0.5, 1.0, 2.0]
+""",
+    )
+    assert result.exit_code == 0, result.output
+    assert "rail: temp(3) = [-20, 25, 85]" in result.output
+    assert "rail: (vin, load)(4) = ([3.0, 3.3, 5.0, 12.0], [0.1, 0.5, 1.0, 2.0])" in result.output
+    assert "rail: 12 vectors = temp(3) × (vin, load)(4)" in result.output
 
 
 def test_the_preview_puts_the_sequence_loop_outermost(tmp_path: Path) -> None:
@@ -418,7 +460,9 @@ steps:
 """,
     )
     assert result.exit_code == 0, result.output
-    assert "rail: temp(2) × load(3) = 6 vectors, outer: temp" in result.output
+    assert "rail: temp(2) = [25, 85]" in result.output
+    assert "rail: load(3) = [1, 2, 3]" in result.output
+    assert "rail: 6 vectors = temp(2) × load(3)" in result.output
 
 
 def test_validate_names_both_lengths_after_references_resolve(tmp_path: Path) -> None:

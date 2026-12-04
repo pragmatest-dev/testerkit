@@ -71,9 +71,18 @@ A sequence can carry a `description:` at the top of the file, shown by `testerki
 
 ```
 sequences/buck.yaml OK
-  rail_holds_across_input: vin(3) = 3 vectors, outer: vin
+  rail_holds_across_input: vin(3) = [3.3, 5.0, 5.5]
+  rail_holds_across_input: 3 vectors = vin(3)
 
 1 passed, 0 failed
+```
+
+A step's preview has one line per loop level, outermost first (the sequence's own `sweeps:`, then the step's). Keys that step together share a level and show in parentheses, `(vin, load)(4)`. A level written as a generator shows the definition, then the values it expands to, with a long list shortened to its first three and last two values. The last line is the total, the levels joined by `×`:
+
+```
+  rail: vin(31) = {linear: {start: 3.0, stop: 6.0, step: 0.1}} = [3.0, 3.1, 3.2, ..., 5.9, 6.0]
+  rail: load(2) = [0.1, 0.5]
+  rail: 62 vectors = vin(31) × load(2)
 ```
 
 It checks prompt steps and call steps too: a prompt step's message placeholders and stand-in, and a call's `params:` and `sweeps:` against the called sequence. A swept prompt step or call step gets a preview line like any other. It also reports a `requires:` that names no step and, when the project has a default station, a `roles:` target that is not one of its roles. It does not check a `sweeps:` key or a fixture against the test's arguments, or whether the test uses a re-pointed role; `pytest` reports those as load errors before any step runs. `testerkit validate` with no path also reports a `default_sequence` in `testerkit.yaml` that names no sequence file.
@@ -403,7 +412,7 @@ The call step can pass values in and loop the callee:
     params: {vin_max: 5.0}              # a param the callee declares
     sweeps:
       - {temp: [25, 85]}                # the callee runs once per row
-    on_fail: continue                   # a stop inside ends only this call
+    on_fail: continue                   # carry on when this call fails (`stop` ends this sequence)
     roles: {meter: dmm_b}               # the callee's `meter` is this sequence's `dmm_b`
 ```
 
@@ -414,8 +423,8 @@ The call step can pass values in and loop the callee:
 - `roles:` on a call maps the callee's role names to the caller's: `roles: {meter: dmm_b}` makes every `meter` in the callee the caller's `dmm_b`. When the callee declares `roles:`, the call can map only those names; when the caller declares `roles:`, each target must be one of them. Either mismatch is a load error that lists the valid names.
 - Step names need to be unique only within one sequence file. `requires:` inside the callee names the callee's own steps.
 - A callee can have its own `sweeps:` and can call a further sequence. A sequence that calls itself, directly or through others, is a load error that names the chain (`a -> b -> a`).
-- A call's `on_fail:` is `continue`, `stop` or `propagate`; `propagate` is the default. With `propagate`, a `stop` inside the callee ends the whole run. With `continue`, the stop ends only the call (every remaining row of its `sweeps:` too) and the calling sequence carries on. With `stop`, the run stops at the first failing step inside the call.
-- A step inside the callee takes its `on_fail` from, in order: its own `on_fail:`, the call step's (`propagate` states nothing, so the lookup moves on), the calling sequence's top-level `on_fail:`, the callee's top-level `on_fail:`. So a calling sequence with `on_fail: stop` at the top stops when any step of a call fails, and a call step's `on_fail: continue` beats a callee that says `stop` at its top. A test step or prompt step takes `continue` or `stop` only; `propagate` is for call steps.
+- Each level decides from its own steps' results. A step inside the callee takes its `on_fail` from, in order: its own `on_fail:`, the profile's top-level `on_fail:`, the callee's top-level `on_fail:`, then `continue`. A `stop` inside the callee ends the callee (every remaining row of its `sweeps:` too), which then reads `FAILED`. The call step is a step whose result is the callee's result, and its own `on_fail:` (`continue` or `stop`, like any step) says what the caller does with a failed call: `stop` ends the caller, `continue` carries on. The call step takes its default like the caller's other steps: the profile's top-level `on_fail:`, then the calling sequence's top-level `on_fail:`, then `continue`.
+- The calling sequence's top-level `on_fail:` applies to its own steps, call steps included, and never reaches inside the callee. To stop the whole run when a nested call fails, set `on_fail: stop` on the call step at every level; each failed call then stops the sequence that contains it, up to the run. `propagate` is not a value: `on_fail: propagate` is a load error that names `continue` and `stop`.
 
 ### Hand a prompt's answer to a step
 

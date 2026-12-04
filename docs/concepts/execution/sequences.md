@@ -123,13 +123,14 @@ A **call step** (`sequence: <id>`) runs another sequence file as a group, so one
 
 The callee's own top-level values sit between the test's code and the callee's steps; the caller's top-level values do not flow in. A call's `params:` are recorded as inputs on the call's group row, and a call is recorded as that group row with the inner steps nested under it as `<call>/<step>`.
 
-**`on_fail` on a call** says how far a stop inside it reaches:
+**`on_fail` on a call** acts on the call's result, like any step's. Inside the call, only the callee's own steps (and its top-level `on_fail:`) decide: a `stop` ends the call, which returns `FAILED`. The call step then decides what the caller does with it:
 
-| Call step | A step inside the call that fails with `on_fail: stop`... |
+| Call step | A call that ended `FAILED` or `ERRORED`... |
 |---|---|
-| `propagate` (the default) | ends the whole run. A step inside the call takes its `on_fail` from its own value, then the calling sequence's top level, then the callee's top level. |
-| `continue` | ends only the call. It overrides a `stop` at either top level. |
-| `stop` | every step inside the call stops the run when it fails, unless it states its own `on_fail`. |
+| `continue` (the default) | leaves the calling sequence running. |
+| `stop` | ends the calling sequence, which returns `FAILED` to its own caller; set `stop` at every level to end the run. |
+
+The calling sequence's top-level `on_fail:` sets the default of its own steps, call steps included, and does not reach into the callee.
 
 **Roles.** A role is a station instrument name (`dmm`). A step's `roles: {dmm: meter_b}` points every request for `dmm` in that step at the station's `meter_b`. That covers a test argument, `instrument("dmm")` and the function-scoped fixtures the test uses. A fixture that outlives one test (session, package, module or class scope) and requests a re-pointed role is a load error: it is set up once and cannot follow one step. A sequence's `roles: [..]` declares the roles it works with. Each must be a role of the station, and a step's or call's targets must be among the declared ones, or the load fails and lists the valid names. A call's `roles: {<callee role>: <caller role>}` moves the callee's instrument by name; the callee's steps keep asking for `dmm`. How-to: [Roles](../../how-to/execution/sequences.md#roles).
 

@@ -20,7 +20,6 @@ result as markers.
 from __future__ import annotations
 
 import inspect
-import math
 from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -66,6 +65,7 @@ __all__ = [
     "EffectiveStep",
     "check_declared_params",
     "check_declared_roles",
+    "check_interface_value",
     "check_requires",
     "check_roles",
     "check_sequence",
@@ -78,6 +78,7 @@ __all__ = [
     "sequence_loop",
     "sequence_passes",
     "stated_fields",
+    "type_word",
     "sweep_definitions",
     "sweep_rows",
     "translate_roles",
@@ -584,9 +585,9 @@ def check_sequence(
 ) -> list[str]:
     """Resolve and check a sequence; one preview line per swept step.
 
-    A line reads ``vin(3) × load(2) = 6 vectors, outer: vin``: the layers outermost first
-    (the sequence's own loop, then the step's sweeps, code layer included), each with its
-    length.
+    A step's lines are one per loop level (``vin(3) = [3, 4, 5]``; paired names in
+    parentheses), outermost first (the sequence's own loop, then the step's sweeps, code layer
+    included), then the total (``6 vectors = vin(3) × load(2)``).
 
     *load_test* finds a step's test and the configuration its markers carry (a
     ``LookupError`` means it does not resolve); without it only the file itself is checked.
@@ -598,13 +599,18 @@ def check_sequence(
     check_requires(sequence, file)
     check_calls(sequence, file)
     loop = sequence_loop(sequence, file)
+    loop_written = sweep_definitions(sequence.sweeps, sequence.params)
     previews: list[str] = []
     prompt_names: set[str] = set()
     for step in sequence.steps:
         if isinstance(step, PromptStep):
             plan_prompt_step(sequence, step, {}, file)
             previews.extend(
-                _preview(step.name, [*loop, *_resolve_sweeps(step.sweeps, sequence.params)])
+                _preview(
+                    step.name,
+                    [*loop, *_resolve_sweeps(step.sweeps, sequence.params)],
+                    [*loop_written, *sweep_definitions(step.sweeps, sequence.params)],
+                )
             )
             continue
         if isinstance(step, CallStep):
@@ -612,8 +618,11 @@ def check_sequence(
             called_sequence(sequence, step, callee, {}, file)
             check_declared_params(callee, callee_file)
             check_requires(callee, callee_file)
+            above = [*loop, *_resolve_sweeps(step.sweeps, sequence.params)]
+            above_written = [*loop_written, *sweep_definitions(step.sweeps, sequence.params)]
+            previews.extend(_preview(step.name, above, above_written))
             previews.extend(
-                _preview(step.name, [*loop, *_resolve_sweeps(step.sweeps, sequence.params)])
+                _callee_previews(callee, callee_file, load_test, above, above_written, step.name)
             )
             continue
         func: Callable[..., Any] | None = None
@@ -641,22 +650,104 @@ def check_sequence(
         layers = [*loop, *effective.entry.sweeps]
         params = _resolved_params(effective.params, sequence, {})
         check_when_names(step.name, effective.entry.limits, sweep_rows(layers), file, params)
-        previews.extend(_preview(step.name, layers))
+        previews.extend(_preview(step.name, layers, [*loop_written, *effective.sweep_layers]))
     check_auto_answer_names(sequence, file, prompt_names)
     return previews
 
 
-def _preview(name: str, layers: Sequence[SweepEntry]) -> list[str]:
-    """The preview line of a step whose vectors come from *layers* (none: no line)."""
+def _callee_previews(
+    sequence: SequenceConfig,
+    file: Path,
+    load_test: Callable[[SequenceStep], tuple[Callable[..., Any], CodeLayers]] | None,
+    above: Sequence[SweepEntry],
+    above_written: Sequence[Mapping[str, Any]],
+    path: str,
+) -> list[str]:
+    """The preview lines of a called sequence's steps: every loop level on the way down.
+
+    A step's chain is the enclosing sequence's levels, each calling level's, the callee's own
+    loop, then the step's own, outermost first. Only steps that loop somewhere get lines. The
+    callee's own file is checked on its own, so an error here only drops the step's lines.
+    """
+    loop = [*above, *sequence_loop(sequence, file)]
+    loop_written = [*above_written, *sweep_definitions(sequence.sweeps, sequence.params)]
+    previews: list[str] = []
+    for step in sequence.steps:
+        name = f"{path}/{step.name}"
+        if isinstance(step, PromptStep):
+            layers = [*loop, *_resolve_sweeps(step.sweeps, sequence.params)]
+            written = [*loop_written, *sweep_definitions(step.sweeps, sequence.params)]
+        elif isinstance(step, CallStep):
+            layers = [*loop, *_resolve_sweeps(step.sweeps, sequence.params)]
+            written = [*loop_written, *sweep_definitions(step.sweeps, sequence.params)]
+            previews.extend(_preview(name, layers, written))
+            callee, callee_file = load_called(step, file)
+            previews.extend(_callee_previews(callee, callee_file, load_test, layers, written, name))
+            continue
+        else:
+            try:
+                code = CodeLayers()
+                if load_test is not None:
+                    _, code = load_test(step)
+                effective = effective_step(sequence, step, code)
+            except (ConfigError, LookupError):
+                continue
+            layers = [*loop, *effective.entry.sweeps]
+            written = [*loop_written, *effective.sweep_layers]
+        previews.extend(_preview(name, layers, written))
+    return previews
+
+
+def _show(value: Any) -> str:
+    """A value as written in YAML flow style; a list past five values keeps its first three
+    and last two."""
+    if isinstance(value, list):
+        shown = [_show(v) for v in value]
+        if len(shown) > 5:
+            shown = [*shown[:3], "...", *shown[-2:]]
+        return f"[{', '.join(shown)}]"
+    if isinstance(value, dict):
+        return "{" + ", ".join(f"{k}: {_show(v)}" for k, v in value.items()) + "}"
+    return repr(value) if isinstance(value, str) else str(value)
+
+
+def _paired(shown: Sequence[str]) -> str:
+    """One shown value, or the paired values of one level in parentheses."""
+    return shown[0] if len(shown) == 1 else f"({', '.join(shown)})"
+
+
+def _preview(
+    name: str, layers: Sequence[SweepEntry], definitions: Sequence[Mapping[str, Any]]
+) -> list[str]:
+    """The preview of a step whose vectors come from *layers* (none: no lines).
+
+    One line per loop level (keys of one layer are paired, shown in parentheses with the
+    count): the definition as written, then the resolved values when a generator was
+    written; and a last line with the total and the levels joined by ``×``. *definitions*
+    are the levels as written (``{param:}`` resolved, generators not expanded), one per layer.
+    """
     if not layers:
         return []
-    sizes = [len(sweep_rows([layer])) for layer in layers]
-    dims = " × ".join(
-        f"{'+'.join(layer.root)}({size})" for layer, size in zip(layers, sizes, strict=True)
-    )
-    count = math.prod(sizes)
-    noun = "vector" if count == 1 else "vectors"
-    return [f"{name}: {dims} = {count} {noun}, outer: {'+'.join(layers[0].root)}"]
+    lines: list[str] = []
+    levels: list[str] = []
+    total = 1
+    for layer, written in zip(layers, definitions, strict=True):
+        size = len(sweep_rows([layer]))
+        total *= size
+        names = list(layer.root)
+        label = f"{names[0]}({size})" if len(names) == 1 else f"({', '.join(names)})({size})"
+        levels.append(label)
+
+        as_written = _paired([_show(written[n]) for n in names])
+        resolved = _paired([_show(layer.root[n]) for n in names])
+        lines.append(
+            f"{name}: {label} = {as_written}"
+            if as_written == resolved
+            else f"{name}: {label} = {as_written} = {resolved}"
+        )
+    noun = "vector" if total == 1 else "vectors"
+    lines.append(f"{name}: {total} {noun} = {' × '.join(levels)}")
+    return lines
 
 
 def is_output_ref(value: Any) -> bool:
@@ -842,6 +933,16 @@ def check_calls(sequence: SequenceConfig, file: Path, chain: Sequence[str] = ())
                         ),
                         fix=f"use one of its params: {declared}",
                     )
+        for name, value in step.params.items():
+            problem = check_interface_value(name, value, callee.params.get(name))
+            if problem is not None:
+                raise ConfigError(
+                    file=file,
+                    field=f"steps.{step.name}.params.{name}",
+                    problem=f"step {step.name!r}: {problem}",
+                    fix=f"pass `{name}` a {type_word(callee.params[name])}, "
+                    f"or change `{name}`'s default in `{step.sequence}`",
+                )
         if sequence.roles:
             for name, target in step.roles.items():
                 if target not in sequence.roles:
@@ -981,21 +1082,44 @@ def check_declared_roles(
     station_roles: Collection[str] | None,
     station: str,
     file: Path,
+    profile: str = "",
+    profile_roles: Mapping[str, str] | None = None,
 ) -> None:
-    """Every role the sequence declares is a role of the station (roles bind by name)."""
+    """Every role the sequence declares is a role of the station (roles bind by name).
+
+    A profile's ``roles:`` map a declared role to the station role it is bound to (*profile*
+    names it); the error then names the profile, whose mapping is what to change.
+    """
     if station_roles is None:
         return
+    mapping = profile_roles or {}
     for role in sequence.roles:
-        if role not in station_roles:
+        target = mapping.get(role, role)
+        if target in station_roles:
+            continue
+        has = ", ".join(sorted(station_roles))
+        if role in mapping:
             raise ConfigError(
                 file=file,
                 field="roles",
-                problem=f"`{role}` is not a role of station {station!r}",
+                problem=(
+                    f"`{role}` -> `{target}` (profile `{profile}` `roles:`) is not a role of "
+                    f"station {station!r}"
+                ),
                 fix=(
-                    f"add `{role}` to the station's instruments, or remove it from the "
-                    f"sequence's `roles:` (the station has: {', '.join(sorted(station_roles))})"
+                    f"change `{role}: {target}` under `roles:` in profile `{profile}` to one of "
+                    f"the station's roles ({has}), or add `{target}` to the station's instruments"
                 ),
             )
+        raise ConfigError(
+            file=file,
+            field="roles",
+            problem=f"`{role}` is not a role of station {station!r}",
+            fix=(
+                f"add `{role}` to the station's instruments, or remove it from the "
+                f"sequence's `roles:` (the station has: {has})"
+            ),
+        )
 
 
 def _resolve(value: Any, defaults: Mapping[str, Any]) -> Any:
@@ -1059,6 +1183,38 @@ def sweep_definitions(
                 layer[arg] = _resolve(values, defaults)
         layers.append(layer)
     return layers
+
+
+def type_word(value: Any) -> str:
+    """The kind of a value, in the words a config author uses."""
+    if isinstance(value, bool):
+        return "true/false"
+    if isinstance(value, (int, float)):
+        return "number"
+    if isinstance(value, str):
+        return "text"
+    if isinstance(value, list):
+        return "list"
+    if isinstance(value, dict):
+        return "mapping"
+    return type(value).__name__
+
+
+def check_interface_value(name: str, value: Any, default: Any) -> str | None:
+    """The problem with *value* for the sequence param *name* whose interface default is
+    *default* (the type is inferred from the default, Y54), or ``None``.
+
+    A ``{param:}`` / ``{output:}`` reference is read at run time, and a param without a
+    default has no type to check.
+    """
+    if default is None or is_param_ref(value) or is_output_ref(value):
+        return None
+    if _type_ok(value, default):
+        return None
+    return (
+        f"`{name}` is {value!r} ({type_word(value)}), but the interface default "
+        f"{default!r} makes it a {type_word(default)}"
+    )
 
 
 def _type_ok(value: Any, default: Any) -> bool:

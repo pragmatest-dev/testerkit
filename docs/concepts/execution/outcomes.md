@@ -131,15 +131,17 @@ A swept step records one step row and one vector row per variant. The step's out
 | `continue` (default) | is recorded as it ended; every later step runs. |
 | `stop` | is recorded as it ended (a swept step runs all its variants first); teardown runs; every later step and vector is recorded as not started, with the run's message. The run ends with the worst outcome seen. |
 
-A skipped step never triggers `stop`. On a call step, `on_fail` sets how far a `stop` inside the call reaches:
+A skipped step never triggers `stop`. A call step is a step whose result is the called sequence's result, and each level decides from its own steps:
 
-| Call step | A `stop` inside the call... |
+- Inside the call, only the callee's own steps (and the callee's top-level `on_fail:`) decide. A `stop` ends the call (the call's remaining steps are not started, with the reason that ended it), and the call returns `FAILED`. The caller's top-level `on_fail:` never reaches inside.
+- The call step's own `on_fail:` (`continue` or `stop`) acts on that result like any step's:
+
+| Call step | A call that ended `FAILED` or `ERRORED`... |
 |---|---|
-| `propagate` (default) | ends the run, as above. |
-| `continue` | ends only the call. The call's remaining steps are not started, with `not started: the run ended before it started` when the run ends with no stated reason (the run itself did not stop), and the calling sequence goes on. |
-| `stop` | ends the run at the first failing step inside the call. |
+| `continue` (default) | is recorded as it ended; the calling sequence goes on. |
+| `stop` | ends the calling sequence. If that sequence is itself called, it returns `FAILED` to its caller, whose call step decides in turn, up to the run. |
 
-The call's own row (`inner_call`) rolls up from its steps, so it reads `FAILED` in all three cases. Under `continue`, a step that `requires:` the failed call is SKIPPED (`step 'dep' requires 'inner_call', which failed`); under `propagate` and `stop` the run has ended, so that step is not started, with the run's message. For the YAML, see [Flow control](../../how-to/execution/sequences.md#flow-control).
+The call's own row (`inner_call`) rolls up from its steps, so it reads `FAILED` in both cases. Under `continue`, a step that `requires:` the failed call is SKIPPED (`step 'dep' requires 'inner_call', which failed`); under `stop` the calling sequence has ended, so that step is not started, with the message that says why. For the YAML, see [Flow control](../../how-to/execution/sequences.md#flow-control).
 
 ## What each outcome means
 

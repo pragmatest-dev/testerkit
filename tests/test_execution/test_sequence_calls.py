@@ -309,6 +309,36 @@ def test_validate_checks_a_call(pytester: pytest.Pytester, monkeypatch: pytest.M
     assert "buck -> buck" in bad
 
 
+def test_the_preview_chains_every_loop_level_down_into_a_call(
+    pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    write(
+        pytester,
+        "params: {vin: 5}\nsweeps:\n  - vin: [3, 5]\nsteps:\n"
+        "  - name: temp_points\n    sequence: temp_points\n"
+        "    params: {temp: {param: vin}}\n    sweeps:\n      - temp: [1, 2, 3]\n",
+    )
+    monkeypatch.chdir(pytester.path)
+    out = CliRunner().invoke(validate, ["sequences/buck.yaml"]).output
+    assert "temp_points/rail: 6 vectors = vin(2) × temp(3)" in out
+
+
+def test_a_call_value_is_type_checked_against_the_interface_default(
+    pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    write(
+        pytester,
+        "steps:\n  - {name: temp_points, sequence: temp_points, params: {temp: hot}}\n",
+        TEMP_POINTS,
+    )
+    monkeypatch.chdir(pytester.path)
+    out = CliRunner().invoke(validate, ["sequences/buck.yaml"]).output
+    assert "FAIL" in out
+    assert "`temp`" in out
+    assert "number" in out
+    assert "text" in out
+
+
 STOPPING = (
     "params: {temp: 25}\n" + LIMIT + "steps:\n"
     "  - {name: a, test: tests/test_rail.py::test_bad, on_fail: stop}\n"
@@ -321,9 +351,10 @@ def outcomes(rows: list[StepRow]) -> dict[str, str | None]:
 
 
 class TestStopInsideACall:
-    """``stop`` inside a call ends the run unless the calling step says ``on_fail: continue``."""
+    """A ``stop`` inside a call ends the call; the call step's own ``on_fail`` (Y187) decides
+    what the caller does with the failed call."""
 
-    def test_it_ends_the_run_by_default(self, pytester: pytest.Pytester) -> None:
+    def test_it_ends_only_the_call_by_default(self, pytester: pytest.Pytester) -> None:
         write(
             pytester,
             "steps:\n  - {name: temp_points, sequence: temp_points}\n"
@@ -336,7 +367,7 @@ class TestStopInsideACall:
             "temp_points": "failed",
             "temp_points/a": "failed",
             "temp_points/b": None,
-            "after": None,
+            "after": "passed",
         }
         assert run.outcome == "failed"
 
@@ -398,7 +429,7 @@ FAILING = (
 
 
 class TestOnFailOfACall:
-    """A calling step's ``on_fail``: ``propagate`` (the default), ``continue`` or ``stop``."""
+    """A calling step's ``on_fail`` (``continue`` or ``stop``) acts on the call's result."""
 
     @staticmethod
     def _caller(on_fail: str | None, *, sweeps: bool = False) -> str:
@@ -413,36 +444,87 @@ class TestOnFailOfACall:
             + "  - {name: after, test: tests/test_rail.py::test_ok}\n"
         )
 
-    def test_only_a_calling_step_takes_propagate(self) -> None:
+    def test_propagate_is_a_load_error_naming_continue_and_stop(self) -> None:
         from testerkit.models.sequence import CallStep, PromptStep, SequenceStep
 
         assert CallStep.model_validate({"name": "c", "sequence": "x"}).on_fail is None
-        assert (
-            CallStep.model_validate({"name": "c", "sequence": "x", "on_fail": "propagate"}).on_fail
-            == "propagate"
-        )
+        with pytest.raises(ValueError, match="continue.*stop"):
+            CallStep.model_validate({"name": "c", "sequence": "x", "on_fail": "propagate"})
         with pytest.raises(ValueError):
             SequenceStep.model_validate({"name": "s", "test": "t.py::t", "on_fail": "propagate"})
         with pytest.raises(ValueError):
             PromptStep.model_validate({"name": "p", "prompt": "ok", "on_fail": "propagate"})
 
-    @pytest.mark.parametrize("on_fail", [None, "propagate"])
-    def test_propagate_passes_a_stop_up_to_the_run(
-        self, pytester: pytest.Pytester, on_fail: str | None
-    ) -> None:
-        write(pytester, self._caller(on_fail), STOPPING)
+    def test_an_unset_call_contains_a_stop(self, pytester: pytest.Pytester) -> None:
+        write(pytester, self._caller(None), STOPPING)
         _, run, rows, _ = run_all(pytester, "--sequence", "buck", want=4)
-        assert outcomes(rows)["after"] is None
+        assert outcomes(rows)["after"] == "passed"
         assert outcomes(rows)["temp_points/b"] is None
         assert run.outcome == "failed"
 
-    def test_propagate_passes_a_stop_through_every_row_of_a_swept_call(
+    def test_the_caller_top_level_stop_does_not_reach_into_the_callee(
         self, pytester: pytest.Pytester
     ) -> None:
-        write(pytester, self._caller("propagate", sweeps=True), STOPPING)
-        _, _, rows, _ = run_all(pytester, "--sequence", "buck", want=3)
+        # Callee steps say nothing and the call says nothing: ``b`` still runs. The caller's
+        # ``stop`` default applies to the call step itself, so the failed call ends the run.
+        write(pytester, "on_fail: stop\n" + self._caller(None), FAILING)
+        _, _, rows, _ = run_all(pytester, "--sequence", "buck", want=4)
+        assert outcomes(rows)["temp_points/b"] == "passed"
         assert outcomes(rows)["after"] is None
+
+    def test_the_callee_default_stop_ends_the_callee_whatever_the_call_says(
+        self, pytester: pytest.Pytester
+    ) -> None:
+        write(pytester, self._caller("continue"), "on_fail: stop\n" + FAILING)
+        _, _, rows, _ = run_all(pytester, "--sequence", "buck", want=4)
+        assert outcomes(rows)["temp_points/b"] is None
+        assert outcomes(rows)["after"] == "passed"
+
+    def test_a_stop_ends_the_callee_through_every_row_of_a_swept_call(
+        self, pytester: pytest.Pytester
+    ) -> None:
+        write(pytester, self._caller(None, sweeps=True), STOPPING)
+        _, _, rows, _ = run_all(pytester, "--sequence", "buck", want=3)
+        assert outcomes(rows)["after"] == "passed"
         assert [r.outcome for r in rows if r.step_path == "temp_points/a"] == ["failed", None]
+
+    def test_a_stop_passes_up_level_by_level(self, pytester: pytest.Pytester) -> None:
+        # The callee stops, its call says ``stop`` (ends ``middle``), whose call says ``stop``
+        # (ends the run): propagation emerges level by level.
+        write(
+            pytester,
+            "limits: {v_rail: {low: 3.2, high: 3.4, unit: V}}\nsteps:\n"
+            "  - {name: outer, sequence: middle, on_fail: stop}\n"
+            "  - {name: after, test: tests/test_rail.py::test_ok}\n",
+            STOPPING,
+        )
+        (pytester.path / "sequences" / "middle.yaml").write_text(
+            "steps:\n  - {name: inner, sequence: temp_points, on_fail: stop}\n"
+            "  - {name: later, test: tests/test_rail.py::test_ok}\n"
+        )
+        _, _, rows, _ = run_all(pytester, "--sequence", "buck", want=5)
+        assert outcomes(rows)["outer/inner/b"] is None
+        assert outcomes(rows)["outer/later"] is None
+        assert outcomes(rows)["after"] is None
+
+    def test_an_inner_call_that_continues_leaves_the_outer_callee_running(
+        self, pytester: pytest.Pytester
+    ) -> None:
+        write(
+            pytester,
+            "limits: {v_rail: {low: 3.2, high: 3.4, unit: V}}\nsteps:\n"
+            "  - {name: outer, sequence: middle, on_fail: stop}\n"
+            "  - {name: after, test: tests/test_rail.py::test_ok}\n",
+            STOPPING,
+        )
+        (pytester.path / "sequences" / "middle.yaml").write_text(
+            LIMIT + "steps:\n  - {name: inner, sequence: temp_points}\n"
+            "  - {name: later, test: tests/test_rail.py::test_ok}\n"
+        )
+        _, _, rows, _ = run_all(pytester, "--sequence", "buck", want=5)
+        assert outcomes(rows)["outer/later"] == "passed"
+        # ``outer`` failed (its inner call failed) and says ``stop``: the run ends.
+        assert outcomes(rows)["after"] is None
 
     def test_continue_contains_a_stop(self, pytester: pytest.Pytester) -> None:
         write(pytester, self._caller("continue"), STOPPING)
@@ -458,10 +540,11 @@ class TestOnFailOfACall:
     def test_stop_stops_the_run_when_any_step_of_the_call_fails(
         self, pytester: pytest.Pytester
     ) -> None:
-        # Neither callee step says ``stop``; the calling step does.
+        # Neither callee step says ``stop``, so the callee runs on (``b`` passes); the failed
+        # call's own ``stop`` then ends the caller.
         write(pytester, self._caller("stop"), FAILING)
         _, run, rows, _ = run_all(pytester, "--sequence", "buck", want=4)
-        assert outcomes(rows)["temp_points/b"] is None
+        assert outcomes(rows)["temp_points/b"] == "passed"
         assert outcomes(rows)["after"] is None
         assert run.outcome == "failed"
 
@@ -469,7 +552,8 @@ class TestOnFailOfACall:
         write(pytester, self._caller("stop", sweeps=True), FAILING)
         _, _, rows, _ = run_all(pytester, "--sequence", "buck", want=3)
         assert outcomes(rows)["after"] is None
-        assert [r.outcome for r in rows if r.step_path == "temp_points/a"] == ["failed", None]
+        # Every row of the swept call runs; the call as a whole then stops the caller.
+        assert [r.outcome for r in rows if r.step_path == "temp_points/a"] == ["failed", "failed"]
 
 
 class TestNesting:
@@ -640,7 +724,9 @@ class TestParamsInLimits:
         result = pytester.runpytest_subprocess("--sequence", "buck")
         assert result.ret != 0
         out = "\n".join(result.outlines + result.errlines)
-        assert "steps.rail.limits.v_rail" in out
+        # Caught at load against the callee's interface default (3.0).
+        assert "`vmin`" in out
+        assert "number" in out
 
     def test_an_undeclared_param_in_a_limit_is_a_load_error(
         self, pytester: pytest.Pytester

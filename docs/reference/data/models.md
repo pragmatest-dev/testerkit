@@ -261,7 +261,7 @@ One ``steps:`` entry of a profile: overrides for the step at one path.
 | `description` | `str \| None` | `None` |
 | `auto_answers` | `dict[str, Any]` | `{}` |
 | `marks` | `list[dict[str, Any]]` | `[]` |
-| `on_fail` | `Literal['continue', 'stop', 'propagate'] \| None` | `None` |
+| `on_fail` | `Literal['continue', 'stop'] \| None` | `None` |
 | `skip` | `bool \| None` | `None` |
 | `prompt` | `PromptConfig \| None` | `None` |
 | `auto_answer` | `Any` | `None` |
