@@ -30,7 +30,6 @@ class CollectingLog:
 def _make_record(role: str = "dmm") -> InstrumentRecord:
     return InstrumentRecord(
         role=role,
-        instrument_id=f"{role}-001",
         resource_name="",
         mocked=True,
     )
@@ -40,7 +39,6 @@ def _make_real_record(role: str = "dmm", resource: str = "GPIB::16::INSTR") -> I
     """Non-mocked record with a resource string — for lock behaviour tests."""
     return InstrumentRecord(
         role=role,
-        instrument_id=f"{role}-001",
         resource_name=resource,
         mocked=False,
     )

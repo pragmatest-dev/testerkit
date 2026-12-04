@@ -200,7 +200,6 @@ def read_fixture_reported_serial(fixture: FixtureDefinition, driver: Any) -> str
 def _fixture_record(fixture: FixtureDefinition) -> InstrumentRecord:
     return InstrumentRecord(
         role=fixture.id,
-        instrument_id=fixture.id,
         driver=fixture.driver or "",
         resource_name=fixture.resource_name or "",
         protocol="visa",

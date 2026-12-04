@@ -65,7 +65,6 @@ def _connect(monkeypatch, driver, *, role="dmm", definition="generic_dmm", pin=N
     pool = InstrumentPool(session_id=uuid4(), event_log=cast(EventLog, _Log()), channel_store=None)
     record = InstrumentRecord(
         role=role,
-        instrument_id=role,
         resource_name="GPIB::1::INSTR",
         definition=definition,
         serial_number=pin,

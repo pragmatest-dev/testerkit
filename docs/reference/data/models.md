@@ -881,7 +881,6 @@ Complete instrument record combining identity and calibration.
 | Field | Type | Default |
 |---|---|---|
 | `role` | `str` | *required* |
-| `instrument_id` | `str` | *required* |
 | `resource_name` | `str` | *required* |
 | `protocol` | `str` | `'visa'` |
 | `info` | `InstrumentInfo` | *via* `InstrumentInfo()` |

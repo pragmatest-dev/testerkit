@@ -362,9 +362,7 @@ def _empty_pool() -> InstrumentPool:
 
 def _pool_with(role: str) -> InstrumentPool:
     pool = _empty_pool()
-    pool.records[role] = InstrumentRecord(
-        role=role, instrument_id=role, resource_name="", mocked=True
-    )
+    pool.records[role] = InstrumentRecord(role=role, resource_name="", mocked=True)
     return pool
 
 
@@ -447,9 +445,7 @@ class TestPoolWholeSwitch:
         )
         monkeypatch.setattr("testerkit.instruments.pool.check_identity", lambda *a, **kw: False)
         pool = _empty_pool()
-        record = InstrumentRecord(
-            role="mux", instrument_id="mux", resource_name=resource, mocked=False
-        )
+        record = InstrumentRecord(role="mux", resource_name=resource, mocked=False)
         pool.connect("mux", record, StationInstrumentConfig(type="switch", resource_name=resource))
         return pool
 
@@ -678,9 +674,7 @@ class _Scope:
 class TestRouteReservationCarriesTheStep:
     def test_the_routed_reservation_and_release_name_the_step(self) -> None:
         pool = _RecordingPool()
-        pool.records["dmm"] = InstrumentRecord(
-            role="dmm", instrument_id="dmm", resource_name="", mocked=True
-        )
+        pool.records["dmm"] = InstrumentRecord(role="dmm", resource_name="", mocked=True)
         manager, _ = _routed(pool)
         set_current_run_scope(_Scope())  # type: ignore[arg-type]
         token = push_current_step(StepRecord(name="rail", retry=2))

@@ -598,7 +598,6 @@ def _run_subprocess_mode(
             try:
                 record = InstrumentRecord(
                     role=role,
-                    instrument_id=role,
                     driver=inst_cfg.driver,
                     resource_name=inst_cfg.resource_name or "",
                     protocol="visa",

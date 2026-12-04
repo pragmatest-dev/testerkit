@@ -48,19 +48,16 @@ class TestInstrumentAccessor:
         records = {
             "dmm1": InstrumentRecord(
                 role="dmm1",
-                instrument_id="k2000_1",
                 resource_name="FAKE",
                 driver="drivers.Keithley2000",
             ),
             "dmm2": InstrumentRecord(
                 role="dmm2",
-                instrument_id="k2000_2",
                 resource_name="FAKE",
                 driver="drivers.Keithley2000",
             ),
             "psu": InstrumentRecord(
                 role="psu",
-                instrument_id="e3631a",
                 resource_name="FAKE",
                 driver="drivers.E3631A",
             ),
@@ -75,7 +72,6 @@ class TestInstrumentAccessor:
             records={
                 "dmm": InstrumentRecord(
                     role="dmm",
-                    instrument_id="k2000",
                     resource_name="FAKE",
                     driver="drivers.Keithley2000",
                 ),
@@ -92,13 +88,11 @@ class TestInstrumentAccessor:
             records={
                 "dmm": InstrumentRecord(
                     role="dmm",
-                    instrument_id="k2000",
                     resource_name="FAKE",
                     driver="drivers.Keithley2000",
                 ),
                 "psu": InstrumentRecord(
                     role="psu",
-                    instrument_id="e3631a",
                     resource_name="FAKE",
                     driver="drivers.Keithley2000",
                 ),

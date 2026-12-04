@@ -68,7 +68,6 @@ def _run(project, monkeypatch, *, reports, pin, cal_due, asset, mocked=False):
     pool = InstrumentPool(session_id=uuid4(), event_log=cast(EventLog, log), channel_store=None)
     record = InstrumentRecord(
         role="dmm",
-        instrument_id="dmm",
         resource_name="GPIB::1::INSTR",
         definition="acme_m1",
         serial_number=pin,
@@ -127,7 +126,7 @@ def test_the_declared_event_carries_the_words(project):
     log = _Log()
     scope = SimpleNamespace(_session_id=uuid4(), test_run=SimpleNamespace(id=uuid4()))
     record = InstrumentRecord(
-        role="dmm", instrument_id="dmm", resource_name="X", definition="acme_m1", serial_number="S"
+        role="dmm", resource_name="X", definition="acme_m1", serial_number="S"
     )
 
     emit_instrument_events(scope, log, {"dmm": record})  # type: ignore[arg-type]

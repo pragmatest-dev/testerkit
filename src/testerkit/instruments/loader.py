@@ -49,7 +49,6 @@ def resolve_station_instruments(
 
         records[role] = InstrumentRecord(
             role=role,
-            instrument_id=role,
             resource_name=resource_name,
             protocol=protocol,
             info=info,

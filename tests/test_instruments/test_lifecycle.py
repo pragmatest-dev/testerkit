@@ -31,7 +31,6 @@ class TestLoadAndConnect:
     def test_mock_instrument(self):
         record = InstrumentRecord(
             role="dmm",
-            instrument_id="dmm-001",
             resource_name="GPIB::16::INSTR",
             info=InstrumentInfo(manufacturer="Keithley", model="2000"),
         )
@@ -76,7 +75,6 @@ class TestVerifyAndWrap:
     def test_returns_driver_without_event_log(self):
         record = InstrumentRecord(
             role="dmm",
-            instrument_id="dmm-001",
             resource_name="",
             mocked=True,
         )
@@ -91,7 +89,6 @@ class TestVerifyAndWrap:
         event_log = EventLog(tmp_path / "events", session_id)
         record = InstrumentRecord(
             role="dmm",
-            instrument_id="dmm-001",
             resource_name="",
             mocked=True,
         )

@@ -55,7 +55,6 @@ def _connect(monkeypatch, driver, calibration=None, mocked=False):
     pool = InstrumentPool(session_id=uuid4(), event_log=cast(EventLog, log), channel_store=None)
     record = InstrumentRecord(
         role="dmm",
-        instrument_id="dmm",
         resource_name="GPIB::1::INSTR",
         calibration=calibration or CalibrationInfo(),
         mocked=mocked,
