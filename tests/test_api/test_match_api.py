@@ -9,6 +9,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from testerkit.api.app import create_api_router
+from testerkit.matching.service import check_station_compatibility
 from testerkit.store import copy_instrument_template
 
 _PART = """\
@@ -66,3 +67,12 @@ def test_one_station_reports_compatibility_and_problems(client: TestClient) -> N
     body = response.json()
     assert body["compatible"] is True
     assert body["problems"] == []
+
+
+def test_station_compatibility_names_the_matching_role(client: TestClient) -> None:
+    """Y60: references say role — the match report names the station role, not 'instrument'."""
+    report = check_station_compatibility("board", "full")
+    assert report is not None
+    matched_by = report["matches"][0]["matched_by"]
+    assert matched_by["role"] == "dmm"
+    assert "instrument" not in matched_by

@@ -780,7 +780,7 @@ def check_station_compatibility(
                 "function": m.requirement.function.value,
                 "direction": m.requirement.direction.value,
                 "matched_by": {
-                    "instrument": m.matched_by.role,
+                    "role": m.matched_by.role,
                     "capability": m.matched_by.name,
                     "channel": m.matched_by.channel,
                 }

@@ -219,19 +219,14 @@ def _render_capabilities_tab(station_id: str, config):
                 )
             with ui.card_section():
                 columns = [
-                    {
-                        "name": "instrument",
-                        "label": "Instrument",
-                        "field": "instrument",
-                        "align": "left",
-                    },
+                    {"name": "role", "label": "Role", "field": "role", "align": "left"},
                     {"name": "capability", "label": "Capability", "field": "capability"},
                     {"name": "function", "label": "Function", "field": "function"},
                     {"name": "direction", "label": "Direction", "field": "direction"},
                 ]
                 rows = [
                     {
-                        "instrument": cap.role,
+                        "role": cap.role,
                         "capability": cap.name,
                         "function": cap.function,
                         "direction": cap.direction,
