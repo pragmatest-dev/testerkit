@@ -69,6 +69,27 @@ def test_profile_list_filters_http_mcp_cli_agree(profiles: Path) -> None:
     assert list_profiles_response(test_phase="production").profiles[0].id == "prod"
 
 
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/api/runs",
+        "/api/parts",
+        "/api/stations",
+        "/api/sequences",
+        "/api/fixtures",
+        "/api/instruments",
+        "/api/assets",
+        "/api/events",
+        "/api/dialogs",
+    ],
+)
+def test_every_route_rejects_an_unknown_query_parameter(path: str, client: TestClient) -> None:
+    """Y144: one convention for every resource and query — unknown query parameter = 400."""
+    response = client.get(path, params={"no_such_filter": "x"})
+    assert response.status_code == 400
+    assert "no_such_filter" in response.json()["detail"]
+
+
 def test_profile_list_unknown_query_parameter_is_400(profiles: Path) -> None:
     app = FastAPI()
     app.include_router(create_api_router())

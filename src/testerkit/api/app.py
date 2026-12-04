@@ -296,12 +296,15 @@ def reject_unknown_query_parameters(request: Request) -> None:
         )
 
 
-_NO_UNKNOWN = Depends(reject_unknown_query_parameters)
-
-
 def create_api_router() -> APIRouter:
     """Create the JSON API router."""
-    router = APIRouter(prefix="/api", tags=["api"], route_class=_DefinitionAwareRoute)
+    router = APIRouter(
+        prefix="/api",
+        tags=["api"],
+        route_class=_DefinitionAwareRoute,
+        # Y144: every route answers an unknown query parameter with 400.
+        dependencies=[Depends(reject_unknown_query_parameters)],
+    )
 
     from testerkit.store import load_project_config
 
@@ -873,7 +876,7 @@ def create_api_router() -> APIRouter:
             raise HTTPException(status_code=404, detail=f"Fixture '{fixture_id}' not found")
         return with_id(FixtureResponse, fixture)
 
-    @router.get("/profiles", response_model=ProfilesListResponse, dependencies=[_NO_UNKNOWN])
+    @router.get("/profiles", response_model=ProfilesListResponse)
     def list_all_profiles(test_phase: str | None = None, sequence: str | None = None):
         """List every profile: the profiles that loaded and the ones that did not.
 
@@ -937,7 +940,6 @@ def create_api_router() -> APIRouter:
     @router.get(
         "/match",
         response_model=MatchSingleResponse | MatchAllResponse,
-        dependencies=[_NO_UNKNOWN],
     )
     def match_capabilities(part_definition: str, station_definition: str | None = None):
         """Match part requirements to station capabilities.
@@ -1027,7 +1029,6 @@ def create_api_router() -> APIRouter:
         "/metrics/summary",
         response_model=MetricsResponse,
         response_class=ORJSONResponse,
-        dependencies=[_NO_UNKNOWN],
     )
     def metrics_summary(
         uut_part_number: str | None = None,
@@ -1059,7 +1060,6 @@ def create_api_router() -> APIRouter:
         "/metrics/pareto",
         response_model=MetricsResponse,
         response_class=ORJSONResponse,
-        dependencies=[_NO_UNKNOWN],
     )
     def metrics_pareto(
         uut_part_number: str | None = None,
@@ -1091,7 +1091,6 @@ def create_api_router() -> APIRouter:
         "/metrics/ppk",
         response_model=MetricsResponse,
         response_class=ORJSONResponse,
-        dependencies=[_NO_UNKNOWN],
     )
     def metrics_ppk(
         uut_part_number: str | None = None,
@@ -1123,7 +1122,6 @@ def create_api_router() -> APIRouter:
         "/metrics/trend",
         response_model=MetricsResponse,
         response_class=ORJSONResponse,
-        dependencies=[_NO_UNKNOWN],
     )
     def metrics_trend(
         uut_part_number: str | None = None,
@@ -1155,7 +1153,6 @@ def create_api_router() -> APIRouter:
         "/metrics/retest",
         response_model=MetricsResponse,
         response_class=ORJSONResponse,
-        dependencies=[_NO_UNKNOWN],
     )
     def metrics_retest(
         uut_part_number: str | None = None,
@@ -1226,7 +1223,6 @@ def create_api_router() -> APIRouter:
         "/metrics/measurement-identities",
         response_model=MeasurementIdentitiesResponse,
         response_class=ORJSONResponse,
-        dependencies=[_NO_UNKNOWN],
     )
     def metrics_measurement_identities(
         uut_part_number: str | None = None, station: str | None = None
@@ -1241,7 +1237,6 @@ def create_api_router() -> APIRouter:
         "/metrics/station-day-label",
         response_model=StationDayLabelResponse,
         response_class=ORJSONResponse,
-        dependencies=[_NO_UNKNOWN],
     )
     def metrics_station_day_label(
         uut_part_number: Annotated[list[str] | None, Query()] = None,
@@ -1291,7 +1286,6 @@ def create_api_router() -> APIRouter:
         "/metrics/time-loss",
         response_model=MetricsResponse,
         response_class=ORJSONResponse,
-        dependencies=[_NO_UNKNOWN],
     )
     def metrics_time_loss(
         uut_part_number: str | None = None,
