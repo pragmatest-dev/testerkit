@@ -141,6 +141,18 @@ def test_step_rows_and_events_carry_type_and_target(tmp_path: Path) -> None:
     for e in vectors:
         assert e.get("node_id") is None
 
+    # Y154: a step row is variant-less; each vector row keeps its own `[variant]` target.
+    param_vectors = [
+        e
+        for e in events
+        if e["event_type"] == "test.vector_started" and e["step_name"] == "test_param"
+    ]
+    assert sorted(e["step_target"].rpartition("::")[2] for e in param_vectors) == [
+        "test_param[1]",
+        "test_param[2]",
+    ]
+    assert by_path["TestSeq/test_param"][0]["step_target"].endswith("::TestSeq::test_param")
+
     (discovered,) = [e for e in events if e["event_type"] == "test.steps_discovered"]
     for item in discovered["items"]:
         assert item["step_target"]

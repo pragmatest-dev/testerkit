@@ -120,7 +120,7 @@ The run record carries a message only when the run ends abnormally: operator Sto
 
 ## A swept step's outcome
 
-A swept step records one step row and one vector row per variant. The step's outcome is the worst of its variants, by the [severity ladder](#the-severity-ladder): a sweep of `PASSED`, `FAILED`, `PASSED` is `FAILED`; `PASSED`, `ERRORED`, `PASSED` is `ERRORED`. Each variant keeps its own outcome on its vector row. The step row and the vector rows carry the same `step_target`, without the `[vin=5.0]` variant id; the variant is identified by the vector's `inputs`.
+A swept step records one step row and one vector row per variant. The step's outcome is the worst of its variants, by the [severity ladder](#the-severity-ladder): a sweep of `PASSED`, `FAILED`, `PASSED` is `FAILED`; `PASSED`, `ERRORED`, `PASSED` is `ERRORED`. Each variant keeps its own outcome on its vector row. The step row's `step_target` has no `[vin=5.0]` variant id; each vector row keeps its own, and the variant is also identified by the vector's `inputs`.
 
 ## How `on_fail:` changes outcomes
 

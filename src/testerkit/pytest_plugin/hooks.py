@@ -2055,6 +2055,8 @@ def _extract_code_identity(item: pytest.Item) -> dict[str, str | None]:
     """
     return {
         "step_target": _item_row_target(item),
+        # A vector row names its own variant (``test_rail[3.3]``); the step row does not.
+        "vector_target": _item_step_target(item),
         "markers": join_marker_names(item.own_markers),
     }
 

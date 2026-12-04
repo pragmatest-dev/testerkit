@@ -621,6 +621,14 @@ def get_current_code_identity() -> dict[str, str | None]:
         return {}
 
 
+def get_current_vector_target(step: Any) -> str | None:
+    """The ``step_target`` a vector row of the running test carries: its node id with the
+    ``[variant]``, else the step's own target."""
+    return get_current_code_identity().get("vector_target") or (
+        getattr(step, "step_target", None) if step else None
+    )
+
+
 def set_current_code_identity(value: dict[str, str | None]) -> None:
     """Set code identity for the currently running test item."""
     _current_code_identity_var.set(value)
