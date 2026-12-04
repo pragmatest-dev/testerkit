@@ -3463,17 +3463,11 @@ class SequenceFile(pytest.File):
             # The profile's ``on_fail:`` replaces the sequence's default; a step's own wins.
             run_on_fail = profile.on_fail if profile is not None else None
             check_declared_roles(
-                sequence.model_copy(
-                    update={
-                        "roles": [
-                            (profile.roles.get(r, r) if profile is not None else r)
-                            for r in sequence.roles
-                        ]
-                    }
-                ),
+                sequence,
                 get_registered_instrument_roles(),
                 resolve_station_id(config) or "",
                 self.path,
+                profile.roles if profile is not None else None,
             )
             check_declared_params(sequence, self.path)
             check_requires(sequence, self.path)

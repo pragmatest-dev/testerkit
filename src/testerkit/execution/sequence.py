@@ -581,6 +581,7 @@ def check_sequence(
     load_test: Callable[[SequenceStep], tuple[Callable[..., Any], CodeLayers]] | None = None,
     station_roles: Collection[str] | None = None,
     station: str = "",
+    profile_roles: Mapping[str, str] | None = None,
 ) -> list[str]:
     """Resolve and check a sequence; one preview line per swept step.
 
@@ -592,8 +593,9 @@ def check_sequence(
     ``LookupError`` means it does not resolve); without it only the file itself is checked.
     *station_roles* are the roles of the station *station*; a step's ``roles:`` and the
     sequence's own ``roles:`` are checked against them, and without them those are not checked.
+    *profile_roles* is the profile's ``roles:`` adapter, applied as the run applies it.
     """
-    check_declared_roles(sequence, station_roles, station, file)
+    check_declared_roles(sequence, station_roles, station, file, profile_roles)
     check_declared_params(sequence, file)
     check_requires(sequence, file)
     check_calls(sequence, file)
@@ -981,11 +983,18 @@ def check_declared_roles(
     station_roles: Collection[str] | None,
     station: str,
     file: Path,
+    profile_roles: Mapping[str, str] | None = None,
 ) -> None:
-    """Every role the sequence declares is a role of the station (roles bind by name)."""
+    """Every role the sequence declares is a role of the station (roles bind by name).
+
+    *profile_roles* is the active profile's ``roles:`` adapter (Y156): a declared role it
+    maps is looked up on the station under the name it maps to.
+    """
     if station_roles is None:
         return
-    for role in sequence.roles:
+    adapter = profile_roles or {}
+    for declared in sequence.roles:
+        role = adapter.get(declared, declared)
         if role not in station_roles:
             raise ConfigError(
                 file=file,

@@ -155,6 +155,7 @@ def validate(paths, file_type, as_json):
         previews: list[str] = []
         if not errors and kind == "sequence":
             try:
+                profile_roles = _run_profile_roles(root)
                 for station in _stations_for_run(root, stations) or [None]:
                     roles = set(station.instruments) if station is not None else None
                     lines = check_sequence(
@@ -163,6 +164,7 @@ def validate(paths, file_type, as_json):
                         _test_loader(root, import_step_test, code_layers),
                         roles,
                         station.id if station is not None else "",
+                        profile_roles,
                     )
                     previews = previews or lines
             except ValueError as exc:
@@ -292,6 +294,23 @@ def _selectable_stations(root: Path) -> list[tuple[Path, StationDefinition, list
         ]
     except ValueError:
         return []  # a station file that does not load is reported on that file
+
+
+def _run_profile_roles(root: Path) -> dict[str, str]:
+    """The ``roles:`` adapter of the profile a plain ``pytest`` run would use (Y156)."""
+    from testerkit.execution.profiles import (
+        ProfileError,
+        resolve_active_profile,
+        resolve_default_profile,
+    )
+    from testerkit.store import load_project_config
+
+    project = load_project_config(root)
+    try:
+        _, profile = resolve_active_profile(resolve_default_profile(None, False, project), project)
+    except ProfileError:
+        return {}  # a `default_profile` naming no profile is the project file's to report
+    return dict(profile.roles) if profile is not None else {}
 
 
 def _stations_for_run(root: Path, selectable) -> list[StationDefinition]:

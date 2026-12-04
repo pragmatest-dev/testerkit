@@ -283,6 +283,19 @@ def test_sequence_roles_are_checked_against_the_only_station_without_a_default(
     assert "hv_dmm" in output and "bench_01" in output
 
 
+def test_sequence_roles_go_through_the_profile_roles_mapping_like_the_run(tmp_path, monkeypatch):
+    monkeypatch.setenv("TESTERKIT_HOME", str(tmp_path / "home"))
+    _write(tmp_path, "testerkit.yaml", "name: demo\ndefault_profile: bench\n")
+    _write(tmp_path, "t.py", "def test_rail():\n    pass\n")
+    _write(tmp_path, "stations/bench_01.yaml", _ONE_ROLE_STATION)
+    _write(tmp_path, "sequences/buck.yaml", _SEQUENCE_WITH_ROLE)
+    _write(tmp_path, "profiles/bench.yaml", "sequence: buck\nroles: {hv_dmm: psu}\n")
+
+    code, output = _validate(tmp_path, monkeypatch)
+
+    assert code == 0, output
+
+
 def test_sequence_roles_are_checked_against_every_station_when_none_is_selected(
     tmp_path, monkeypatch
 ):
