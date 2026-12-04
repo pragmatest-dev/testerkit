@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from dataclasses import field as dataclass_field
+from http import HTTPStatus
 from pathlib import Path
 from typing import Any, Generic, TypeVar
 
@@ -104,3 +105,10 @@ class DefinitionProblemResponse(BaseModel):
     def body(self) -> dict[str, Any]:
         """The JSON body: ``problems`` appears only when a config file is the cause."""
         return self.model_dump(mode="json", exclude_none=True)
+
+
+def problem(status: int, detail: str) -> dict[str, Any]:
+    """A plain RFC 9457 problem body: ``about:blank`` and the status phrase as the title."""
+    return DefinitionProblemResponse(
+        type="about:blank", title=HTTPStatus(status).phrase, status=status, detail=detail
+    ).body()

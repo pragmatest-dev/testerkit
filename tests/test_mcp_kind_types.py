@@ -64,4 +64,5 @@ def test_list_and_get_use_the_kind_names(tmp_path, monkeypatch):
 def test_old_kind_names_are_unknown(tmp_path, old):
     result = mcp_tools.testerkit_tool(action="list", type=old, project=str(tmp_path))
 
-    assert "Unknown type" in result["error"]
+    assert result["status"] == 400
+    assert "Unknown type" in result["detail"]

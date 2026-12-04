@@ -14,6 +14,7 @@ from testerkit.api.app import create_api_router
 from testerkit.api.responses import PartsListResponse, StationsListResponse
 from testerkit.cli import main
 from testerkit.mcp import tools as mcp_tools
+from testerkit.models.config_problem import problem
 from testerkit.store import copy_instrument_template
 
 
@@ -122,3 +123,47 @@ def test_part_show_prints_each_band_rows_effective_region(project: Path) -> None
     assert "band regions:" in result.output
     outer = next(line for line in result.output.splitlines() if "bands[0]:" in line)
     assert outer.endswith("minus characteristics.vout.bands[1]")
+
+
+@pytest.mark.parametrize(
+    ("kind", "route"),
+    [
+        ("station", "stations"),
+        ("part", "parts"),
+        ("profile", "profiles"),
+        ("sequence", "sequences"),
+        ("fixture", "fixtures"),
+        ("instrument", "instruments"),
+        ("asset", "assets"),
+        ("run", "runs"),
+    ],
+)
+def test_mcp_get_of_a_missing_definition_is_the_404_problem_object(
+    client: TestClient, project: Path, kind: str, route: str
+) -> None:
+    result = mcp_tools.testerkit_tool(action="get", type=kind, id="nope", project=str(project))
+    assert result["status"] == 404
+    assert result["title"] == "Not Found"
+    assert result["type"] == "about:blank"
+    assert "nope" in result["detail"]
+    assert "error" not in result
+    assert client.get(f"/api/{route}/nope").status_code == 404
+
+
+def test_mcp_unknown_action_is_the_400_problem_object(project: Path) -> None:
+    result = mcp_tools.testerkit_tool(action="bogus", project=str(project))
+    assert result["status"] == 400
+    assert result["title"] == "Bad Request"
+    assert result["type"] == "about:blank"
+    assert "Unknown action 'bogus'" in result["detail"]
+    assert "error" not in result
+
+
+def test_problem_helper_is_about_blank_with_the_status_phrase() -> None:
+    result = problem(501, "Not implemented")
+    assert result == {
+        "type": "about:blank",
+        "title": "Not Implemented",
+        "status": 501,
+        "detail": "Not implemented",
+    }

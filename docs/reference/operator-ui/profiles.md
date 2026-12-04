@@ -135,7 +135,9 @@ The MCP tools return the same objects: listing entities of kind `profile`
 returns what `GET /api/profiles` returns, and getting kind `profile` by ID
 returns what `GET /api/profiles/{id}` returns, including the
 `definition-not-loaded` body for a profile that did not load. An ID with no
-profile returns `{"error": "Profile '<id>' not found"}`.
+profile returns a problem object with `status` 404, `title` `Not Found`, `type`
+`about:blank` and `detail` `Profile '<id>' not found`; the MCP client sees it as a
+tool error.
 
 For the full schema of a profile block, see
 [Configuration reference → Profile files](../configuration.md#profile-blocks-under-profiles).

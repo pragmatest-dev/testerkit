@@ -119,7 +119,12 @@ def test_mcp_get_unknown_and_broken(project: Path) -> None:
     unknown = mcp_tools.testerkit_tool(
         action="get", type="sequence", id="nope", project=str(project)
     )
-    assert unknown == {"error": "Sequence 'nope' not found"}
+    assert unknown == {
+        "type": "about:blank",
+        "title": "Not Found",
+        "status": 404,
+        "detail": "Sequence 'nope' not found",
+    }
 
     (project / "sequences" / "bad.yaml").write_text("id: bad\nsteps: []\n")
     broken = mcp_tools.testerkit_tool(action="get", type="sequence", id="bad", project=str(project))

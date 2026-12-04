@@ -42,7 +42,7 @@ from testerkit.api.responses import (
 from testerkit.config_errors import ConfigError
 from testerkit.data.models import ensure_utc
 from testerkit.models.asset import AssetFile, asset_kind
-from testerkit.models.config_problem import DefinitionProblemResponse
+from testerkit.models.config_problem import DefinitionProblemResponse, problem
 from testerkit.store import (
     check_asset_save,
     get_asset,
@@ -115,10 +115,11 @@ def get_project_root(project: str | None = None) -> Path:
 def _lookup_enum(term: str) -> dict[str, Any]:
     """Look up enum value by abbreviation."""
     if not term:
-        return {
-            "error": "Provide a term via 'id' parameter, "
-            "e.g. testerkit_project(action='lookup_enum', id='FRES')"
-        }
+        return problem(
+            400,
+            "Provide a term via 'id' parameter, "
+            "e.g. testerkit_project(action='lookup_enum', id='FRES')",
+        )
 
     results = _lookup_enum_fn(term)
     if not results:
@@ -166,7 +167,7 @@ def testerkit_tool(
     """
     valid_actions = ["init", "list", "get", "save", "read", "lookup_enum", "enum_reference"]
     if action not in valid_actions:
-        return {"error": f"Unknown action '{action}'. Valid: {valid_actions}"}
+        return problem(400, f"Unknown action '{action}'. Valid: {valid_actions}")
 
     if action == "lookup_enum":
         return _lookup_enum(id or path or "")
@@ -179,35 +180,36 @@ def testerkit_tool(
 
     # All other actions require project parameter
     if not project:
-        return {
-            "error": f"action='{action}' requires 'project' parameter"
-            " - use the path from testerkit_project(action='init')"
-        }
+        return problem(
+            400,
+            f"action='{action}' requires 'project' parameter"
+            " - use the path from testerkit_project(action='init')",
+        )
 
     if action == "list":
         if not type:
-            return {"error": "action='list' requires 'type' parameter"}
+            return problem(400, "action='list' requires 'type' parameter")
         return _list_entities(type, project, test_phase, sequence)
     elif action == "get":
         if not type:
-            return {"error": "action='get' requires 'type' parameter"}
+            return problem(400, "action='get' requires 'type' parameter")
         if not id:
-            return {"error": "action='get' requires 'id' parameter"}
+            return problem(400, "action='get' requires 'id' parameter")
         return _get_entity(type, id, project)
     elif action == "save":
         if not type:
-            return {"error": "action='save' requires 'type' parameter"}
+            return problem(400, "action='save' requires 'type' parameter")
         if not id:
-            return {"error": "action='save' requires 'id' parameter"}
+            return problem(400, "action='save' requires 'id' parameter")
         if not content:
-            return {"error": "action='save' requires 'content' parameter"}
+            return problem(400, "action='save' requires 'content' parameter")
         return _save_entity(type, id, content, project)
     elif action == "read":
         if not path:
-            return {"error": "action='read' requires 'path' parameter"}
+            return problem(400, "action='read' requires 'path' parameter")
         return _read_file(path, project)
 
-    return {"error": "Not implemented"}
+    return problem(501, "Not implemented")
 
 
 # =============================================================================
@@ -254,10 +256,10 @@ def _init_project(
         project_path.mkdir(parents=True)
 
     if not project_path.exists():
-        return {"error": f"Path does not exist: {path}"}
+        return problem(404, f"Path does not exist: {path}")
 
     if not project_path.is_dir():
-        return {"error": f"Path is not a directory: {path}"}
+        return problem(400, f"Path is not a directory: {path}")
 
     created_dirs: list[str] = []
     created_files: list[str] = []
@@ -312,6 +314,11 @@ SAVEABLE_TYPES = [
 ]
 
 
+def _is_problem(result: dict[str, Any]) -> bool:
+    """Whether *result* is a problem object (RFC 9457 shape) rather than a normal result."""
+    return {"type", "title", "status", "detail"} <= result.keys()
+
+
 def _definition_problem(exc: ConfigError) -> dict[str, Any]:
     """A definition the tool needs did not load: the HTTP routes' 422 problem object."""
     return DefinitionProblemResponse.from_error(exc).body()
@@ -330,7 +337,7 @@ def _list_entities(
     (``{"<kind>": [...], "problems": [...]}``).
     """
     if entity_type not in ENTITY_TYPES:
-        return {"error": f"Unknown type '{entity_type}'. Valid: {ENTITY_TYPES}"}
+        return problem(400, f"Unknown type '{entity_type}'. Valid: {ENTITY_TYPES}")
 
     if entity_type == "run":
         items = _list_runs(project)
@@ -375,7 +382,7 @@ def _list_runs(project: str) -> list[dict[str, Any]]:
 def _get_entity(entity_type: str, id: str, project: str) -> dict[str, Any]:
     """Get full details of an entity."""
     if entity_type not in ENTITY_TYPES:
-        return {"error": f"Unknown type '{entity_type}'. Valid: {ENTITY_TYPES}"}
+        return problem(400, f"Unknown type '{entity_type}'. Valid: {ENTITY_TYPES}")
 
     handlers = {
         "station": _get_station,
@@ -393,7 +400,7 @@ def _get_entity(entity_type: str, id: str, project: str) -> dict[str, Any]:
         return _definition_problem(exc)
 
     # Definitions return exactly the HTTP get body (Y173); errors pass through unwrapped.
-    if "error" in result or entity_type != "run":
+    if _is_problem(result) or entity_type != "run":
         return result
 
     return {
@@ -407,7 +414,7 @@ def _get_station(station_id: str, project: str) -> dict[str, Any]:
     """Get station configuration."""
     station = get_station(station_id, project_root=get_project_root(project))
     if station is None:
-        return {"error": f"Station '{station_id}' not found"}
+        return problem(404, f"Station '{station_id}' not found")
     return with_id(StationResponse, station).model_dump(mode="json")
 
 
@@ -417,7 +424,7 @@ def _get_part(part_id: str, project: str) -> dict[str, Any]:
     part = get_part(part_id, project_root=root)
 
     if part is None:
-        return {"error": f"Part '{part_id}' not found in parts/"}
+        return problem(404, f"Part '{part_id}' not found in parts/")
     return with_id(PartResponse, part).model_dump(mode="json")
 
 
@@ -425,7 +432,7 @@ def _get_profile(profile_id: str, project: str) -> dict[str, Any]:
     """Get a profile (the model the HTTP route returns)."""
     entry = profile_detail(profile_id, get_project_root(project))
     if entry is None:
-        return {"error": f"Profile '{profile_id}' not found"}
+        return problem(404, f"Profile '{profile_id}' not found")
     return entry.model_dump(mode="json")
 
 
@@ -433,7 +440,7 @@ def _get_sequence(sequence_id: str, project: str) -> dict[str, Any]:
     """Get a sequence (the model the HTTP route returns)."""
     sequence = get_sequence(sequence_id, project_root=get_project_root(project))
     if sequence is None:
-        return {"error": f"Sequence '{sequence_id}' not found"}
+        return problem(404, f"Sequence '{sequence_id}' not found")
     return with_id(SequenceResponse, sequence).model_dump(mode="json")
 
 
@@ -441,7 +448,7 @@ def _get_fixture(fixture_id: str, project: str) -> dict[str, Any]:
     """Get fixture configuration."""
     fixture = get_fixture(fixture_id, project_root=get_project_root(project))
     if fixture is None:
-        return {"error": f"Fixture '{fixture_id}' not found"}
+        return problem(404, f"Fixture '{fixture_id}' not found")
     return with_id(FixtureResponse, fixture).model_dump(mode="json")
 
 
@@ -451,7 +458,7 @@ def _get_catalog_entry(entry_id: str, project: str) -> dict[str, Any]:
 
     result = load_catalog_entry_by_type(entry_id)
     if not result:
-        return {"error": f"Instrument definition '{entry_id}' not found"}
+        return problem(404, f"Instrument definition '{entry_id}' not found")
     return with_id(InstrumentResponse, result).model_dump(mode="json")
 
 
@@ -459,7 +466,7 @@ def _get_asset(asset_id: str, project: str) -> dict[str, Any]:
     """Get an asset by file name, or by serial number when only one asset has it."""
     result = get_asset(asset_id, project_root=get_project_root(project))
     if not result:
-        return {"error": f"Asset '{asset_id}' not found"}
+        return problem(404, f"Asset '{asset_id}' not found")
     return asset_row(result).model_dump(mode="json")
 
 
@@ -470,7 +477,7 @@ def _get_run(run_id: str, project: str) -> dict[str, Any]:
     data_dir = str(_resolve_data_dir(project))
     view = load_run_view(run_id, data_dir=data_dir)
     if view is None:
-        return {"error": f"Run '{run_id}' not found"}
+        return problem(404, f"Run '{run_id}' not found")
     return view.model_dump(mode="json")
 
 
@@ -544,7 +551,7 @@ def _save_entity(
 ) -> dict[str, Any]:
     """Validate and save an entity."""
     if entity_type not in SAVEABLE_TYPES:
-        return {"error": f"Unknown type '{entity_type}'. Saveable: {SAVEABLE_TYPES}"}
+        return problem(400, f"Unknown type '{entity_type}'. Saveable: {SAVEABLE_TYPES}")
 
     # Validate content against schema before saving
     schema_errors = _validate_against_schema(entity_type, id, content)
@@ -865,9 +872,9 @@ def _read_file(path: str, project: str) -> dict[str, Any]:
     try:
         filepath = filepath.resolve()
         if not str(filepath).startswith(str(root.resolve())):
-            return {"error": "Path must be within project directory"}
+            return problem(400, "Path must be within project directory")
     except (OSError, ValueError):
-        return {"error": f"Invalid path: {path}"}
+        return problem(400, f"Invalid path: {path}")
 
     if not filepath.exists():
         suggestions = []
@@ -903,7 +910,7 @@ def _read_file(path: str, project: str) -> dict[str, Any]:
             "content": content,
         }
     except (OSError, UnicodeDecodeError) as e:
-        return {"error": f"Failed to read file: {e}"}
+        return problem(500, f"Failed to read file: {e}")
 
 
 # =============================================================================
@@ -970,7 +977,7 @@ def discover_tool(protocols: list[str] | None = None) -> dict[str, Any]:
     except ConfigError as exc:
         return _definition_problem(exc)
     except (ImportError, OSError, RuntimeError) as e:
-        return {"error": f"Discovery failed: {e}"}
+        return problem(500, f"Discovery failed: {e}")
 
 
 # =============================================================================
@@ -1027,7 +1034,7 @@ def _match(
         root = get_project_root(project) if project else None
         part = get_part(part_id, project_root=root)
         if not part:
-            return {"error": f"Part '{part_id}' not found"}
+            return problem(404, f"Part '{part_id}' not found")
 
         cap_reqs = get_required_capabilities(part)
         req_list = [
@@ -1060,16 +1067,16 @@ def _match(
         project_root = get_project_root(project) if project else None
         result = check_station_compatibility(part_id, station_id, project_root)
         if not result:
-            return {"error": "Part or station not found"}
+            return problem(404, "Part or station not found")
         return result
 
     # Fixture: find stations with required instruments
     if fixture_id:
         if not project:
-            return {"error": "fixture_id matching requires 'project' parameter"}
+            return problem(400, "fixture_id matching requires 'project' parameter")
 
         fixture_result = _get_fixture(fixture_id, project)
-        if "error" in fixture_result:
+        if _is_problem(fixture_result):
             return fixture_result
 
         required_instruments = {
@@ -1084,7 +1091,7 @@ def _match(
             sid = station.id
             station_config = _get_station(sid, project)
 
-            if "error" not in station_config:
+            if not _is_problem(station_config):
                 station_instruments = set(station_config.get("instruments", {}).keys())
                 missing = required_instruments - station_instruments
 
@@ -1102,7 +1109,7 @@ def _match(
             "stations": compatible,
         }
 
-    return {"error": "Provide part_id, part_id+station_id, or fixture_id"}
+    return problem(400, "Provide part_id, part_id+station_id, or fixture_id")
 
 
 # =============================================================================
@@ -1128,10 +1135,11 @@ def run_tool(
         sequence: Sequence id to run (``--sequence``)
     """
     if not project:
-        return {
-            "error": "project parameter is required"
-            " - pass the path returned from testerkit_project(action='init')"
-        }
+        return problem(
+            400,
+            "project parameter is required"
+            " - pass the path returned from testerkit_project(action='init')",
+        )
 
     # Determine test target
     root = get_project_root(project)
@@ -1142,7 +1150,7 @@ def run_tool(
     elif test.endswith(".py") or "/" in test:
         test_path = root / test
         if not test_path.exists():
-            return {"error": f"Test file not found: {test}"}
+            return problem(404, f"Test file not found: {test}")
         test_targets = [str(test_path)]
     else:
         # Try to find test file
@@ -1214,9 +1222,9 @@ def run_tool(
         }
 
     except subprocess.TimeoutExpired:
-        return {"error": "Test execution timed out"}
+        return problem(500, "Test execution timed out")
     except (OSError, RuntimeError) as e:
-        return {"error": f"Failed to run tests: {e}"}
+        return problem(500, f"Failed to run tests: {e}")
 
 
 # =============================================================================
@@ -1234,7 +1242,7 @@ def open_tool(entity_type: str, id: str, base_url: str = "http://localhost:8000"
     }
 
     if entity_type not in routes:
-        return {"error": f"Unknown type '{entity_type}'. Valid: {list(routes.keys())}"}
+        return problem(400, f"Unknown type '{entity_type}'. Valid: {list(routes.keys())}")
 
     url = f"{base_url}{routes[entity_type]}"
 
@@ -1749,7 +1757,7 @@ def runs_tool(
     try:
         if action == "get":
             if not run_id:
-                return {"error": "run_id is required when action='get'"}
+                return problem(400, "run_id is required when action='get'")
             run = q.get(run_id)
             return {"run": run.model_dump(mode="json") if run else None}
         return {
@@ -1786,7 +1794,7 @@ def schema_tool(yaml_type: str | None = None) -> dict[str, Any]:
         }
 
     if yaml_type not in SCHEMA_MAP:
-        return {"error": f"Unknown type '{yaml_type}'. Valid: {list(SCHEMA_MAP.keys())}"}
+        return problem(400, f"Unknown type '{yaml_type}'. Valid: {list(SCHEMA_MAP.keys())}")
 
     model = SCHEMA_MAP[yaml_type]
     return {
@@ -1847,7 +1855,7 @@ def metrics_tool(
         project: Project root path.
     """
     if action not in _METRICS_ACTIONS:
-        return {"error": f"Unknown action '{action}'. Valid: {list(_METRICS_ACTIONS)}"}
+        return problem(400, f"Unknown action '{action}'. Valid: {list(_METRICS_ACTIONS)}")
 
     from testerkit.analysis.measurements_query import MeasurementsQuery
 
@@ -1883,7 +1891,7 @@ def metrics_tool(
                 rows = store.time_loss(**kwargs, period=period)
                 return {"data": [r.model_dump() for r in rows]}
             case _:
-                return {"error": f"Unknown action '{action}'"}
+                return problem(400, f"Unknown action '{action}'")
 
 
 # ---------------------------------------------------------------------------

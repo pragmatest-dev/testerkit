@@ -1380,8 +1380,8 @@ def create_api_router() -> APIRouter:
         from testerkit.mcp.tools import testerkit_tool
 
         result = testerkit_tool(action="read", path=path, project=project)
-        if isinstance(result, dict) and "error" in result:
-            raise HTTPException(status_code=400, detail=result["error"])
+        if isinstance(result, dict) and {"status", "detail"} <= result.keys():
+            raise HTTPException(status_code=400, detail=result["detail"])
         return result
 
     @router.get("/enum/{abbrev}", response_model=GenericObjectResponse)
