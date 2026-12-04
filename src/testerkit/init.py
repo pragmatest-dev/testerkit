@@ -242,8 +242,13 @@ The testerkit pytest plugin auto-registers fixtures for each instrument role
 defined in your station config. For example, if your station has:
 
     instruments:
-      dmm: keithley_2000
-      psu: keysight_e36313a
+      dmm:
+        definition: bench_dmm
+      psu:
+        definition: bench_psu
+
+(create a definition from a shipped template, e.g.
+`testerkit instrument new bench_dmm --from generic_dmm`)
 
 Then `dmm` and `psu` fixtures are automatically available in your tests.
 No manual fixture definitions needed here.
@@ -555,7 +560,7 @@ def _create_factory_profiles(path: Path) -> list[str]:
         if not (path / "profiles" / f"{scenario}.yaml").exists():
             save_profile(
                 scenario,
-                ProfileConfig(test_phase=scenario, sequence="example"),
+                ProfileConfig(test_phase=scenario),
                 project_root=path,
             )
             created.append(f"profiles/{scenario}.yaml")

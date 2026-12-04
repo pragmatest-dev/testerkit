@@ -286,12 +286,14 @@ class TestInitProject:
         )
         assert (factory / "stations" / "starter.yaml").exists()
 
-    def test_factory_profiles_name_their_phase_and_the_example_sequence(self, tmp_path):
+    def test_factory_profiles_carry_only_their_phase(self, tmp_path):
+        # Y85: factory profiles carry `test_phase`; Y118: a profile without `sequence:`
+        # carries run settings only (the bench `default_sequence` still picks the sequence).
         init_project(tmp_path, git=False, tier="factory", name="proj")
         for phase in ("production", "characterization"):
             profile = load_profile(tmp_path / "profiles" / f"{phase}.yaml")
             assert profile.test_phase == phase
-            assert profile.sequence == "example"
+            assert profile.sequence is None
         # No profile is selected by default: bare ``pytest`` runs as in the bench tier.
         assert "default_profile" not in self._read_testerkit_yaml(tmp_path)
 
