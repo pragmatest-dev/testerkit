@@ -8,11 +8,13 @@ selection reads the unmodified CLI value.
 
 from __future__ import annotations
 
+from typing import cast
 from unittest.mock import patch
 
 import pytest
 
 from testerkit.execution.profiles import resolve_test_phase
+from testerkit.pytest_plugin.helpers import current_test_phase
 
 pytest_plugins = ["pytester"]
 
@@ -47,6 +49,29 @@ class TestResolveTestPhase:
         """Mocks-active branch should not even consult git status."""
         with patch("testerkit.execution._git.is_git_clean", side_effect=AssertionError):
             assert resolve_test_phase("production", mocks_active=True) == "development"
+
+
+class _PhaseConfig:
+    """Config stand-in for ``current_test_phase``: a stash and ``--test-phase production``."""
+
+    def __init__(self) -> None:
+        self.stash = pytest.Stash()
+
+    def getoption(self, name: str, default: object = None) -> object:
+        return {"--test-phase": "production", "mock_instruments": False}.get(name, default)
+
+
+class TestStampedPhaseResolvedOnce:
+    def test_a_later_change_of_the_git_state_does_not_change_the_phase(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.delenv("TESTERKIT_AUTO_CONFIRM", raising=False)
+        monkeypatch.delenv("TESTERKIT_TEST_PHASE", raising=False)
+        config = cast("pytest.Config", _PhaseConfig())
+        with patch("testerkit.execution._git.is_git_clean", return_value=True):
+            assert current_test_phase(config) == "production"
+        with patch("testerkit.execution._git.is_git_clean", return_value=False):
+            assert current_test_phase(config) == "production"
 
 
 class TestMockInstrumentsNoUsageError:

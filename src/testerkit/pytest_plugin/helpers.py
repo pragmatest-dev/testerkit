@@ -285,6 +285,7 @@ def _choose_station(config) -> tuple[tuple[Path, str] | None, StationCopy]:
 
 
 _PART_CHOICE_KEY: pytest.StashKey[tuple[Path, str] | None] = pytest.StashKey()
+_TEST_PHASE_KEY: pytest.StashKey[str] = pytest.StashKey()
 
 # The unit's connected driver (made at session start, yielded by the ``uut`` fixture and
 # disconnected at session end) and how the unit's identity was obtained.
@@ -315,16 +316,19 @@ UNIT_IDENTITY_KEY: pytest.StashKey[UnitIdentity] = pytest.StashKey()
 def select_part(config) -> tuple[Path, str] | None:
     """The part definition file and why it was chosen, or ``None`` when there is no part.
 
-    The choice is made on the first call and kept on ``config.stash``, once per session,
-    so the session header, the ``part`` fixture and the run metadata read the same answer.
+    The choice is made once per session and kept on ``config.stash``, so the session header,
+    the ``part`` fixture and the run metadata read the same answer.
 
     Order (first match wins), Y96:
 
     1. ``--uut-part-number <number>`` (with ``--uut-revision <rev>``) — the part file
        that claims that part number. A number no file claims is a :class:`ConfigError`.
     2. The only part definition in the project.
-    3. Several part definitions and nothing given: :class:`ConfigError` listing the
-       part numbers.
+    3. Several part definitions (or several revisions of the part number) and nothing
+       given: :class:`ConfigError` listing the part numbers, unless the operator can be
+       asked. Then ``None`` is returned and nothing is kept: the question is asked at
+       session start, after the operator and before the revision, lot and serial, by
+       :func:`resolve_part_choice`.
     4. No part files: ``None`` (the bringup case).
 
     The second item is the reason: ``--uut-part-number`` or ``the only part definition``.
@@ -332,10 +336,25 @@ def select_part(config) -> tuple[Path, str] | None:
     stash = getattr(config, "stash", None)
     if stash is not None and _PART_CHOICE_KEY in stash:
         return stash[_PART_CHOICE_KEY]
-    choice = _choose_part(config)
+    choice = _choose_part(config, ask=False)
+    if choice is _ASK_LATER:
+        return None
     if stash is not None:
         stash[_PART_CHOICE_KEY] = choice
     return choice
+
+
+def resolve_part_choice(config) -> tuple[Path, str] | None:
+    """:func:`select_part`, asking the operator for the part number and then the revision
+    when they are still open and a prompt is allowed (session start, after the session has
+    opened so the questions are recorded as dialogs)."""
+    stash = getattr(config, "stash", None)
+    if stash is not None and _PART_CHOICE_KEY in stash:
+        return stash[_PART_CHOICE_KEY]
+    choice = _choose_part(config, ask=True)
+    if stash is not None:
+        stash[_PART_CHOICE_KEY] = choice
+    return choice  # type: ignore[return-value]  # ask=True never defers
 
 
 def _part_files(config) -> list[Path]:
@@ -343,7 +362,10 @@ def _part_files(config) -> list[Path]:
     return _kind_files(config, "parts")
 
 
-def _choose_part(config) -> tuple[Path, str] | None:
+_ASK_LATER: Any = object()  # "the operator is asked at session start": nothing chosen yet
+
+
+def _choose_part(config, *, ask: bool) -> tuple[Path, str] | None:
     files = _part_files(config)
     if not files:
         return None
@@ -354,6 +376,8 @@ def _choose_part(config) -> tuple[Path, str] | None:
     )
     revision = config.getoption("--uut-revision") or os.environ.get("TESTERKIT_UUT_REVISION")
     if not part_number and len(files) > 1 and identity_prompts_allowed(config):
+        if not ask:
+            return _ASK_LATER
         part_number = ask_identity(
             config,
             "Part number of the unit under test",
@@ -369,6 +393,8 @@ def _choose_part(config) -> tuple[Path, str] | None:
             }
         )
         if len(revisions) > 1:
+            if not ask:
+                return _ASK_LATER
             revision = ask_identity(
                 config, f"Revision of part {part_number}", choices=revisions, field="revision"
             )
@@ -732,25 +758,14 @@ def unique_fixture_files(roots: list[Path]) -> list[Path]:
     return list(by_id.values())
 
 
-def check_fixture_owned_roles(config, items: list[pytest.Item]) -> None:
-    """A test taking a role that only a fixture provides, when that fixture's roles are not
-    registered, is a :class:`ConfigError` naming the fixture that provides it (ruling 6).
+def fixture_owned_roles(config) -> dict[str, list[str]]:
+    """Every role a fixture definition adds (its built-in instruments and its own driver),
+    with the ids of the fixtures that provide it.
 
-    A role of an active fixture is registered only when that fixture is chosen up front
-    (a flag, the profile or ``default_fixture``); asking for one does not choose it. Names
-    that something else provides (a conftest fixture, a station role) are left alone, and so
-    is a ``--collect-only`` listing.
+    Each is registered as a test argument that resolves the chosen fixture at first use
+    (Y96, Y182): asking for a role does not choose the fixture, and a fixture chosen from
+    the part and station (after collection) supplies its roles as well.
     """
-    if config.getoption("--collect-only", default=False):
-        return
-    missing = [
-        (item, name)
-        for item in items
-        for name in getattr(item, "fixturenames", [])
-        if name not in getattr(getattr(item, "_fixtureinfo", None), "name2fixturedefs", {})
-    ]
-    if not missing:
-        return
     providers: dict[str, list[str]] = {}
     for path in _kind_files(config, "fixtures"):
         try:
@@ -759,19 +774,18 @@ def check_fixture_owned_roles(config, items: list[pytest.Item]) -> None:
             continue  # a broken fixture file is reported where the fixture is used
         for role in roles:
             providers.setdefault(role, []).append(path.stem)
-    for item, name in missing:
-        if name in providers:
-            owners = ", ".join(providers[name])
-            raise ConfigError(
-                field="fixture",
-                problem=(
-                    f"step {item.nodeid!r} takes the role {name!r}, which is provided by "
-                    f"fixture {owners}, and that fixture is not chosen for this run"
-                ),
-                fix=f"pass --fixture {providers[name][0]}, or set default_fixture in "
-                "testerkit.yaml (a fixture chosen from the part and station registers "
-                "its roles too late for a test to take them)",
-            )
+    return providers
+
+
+def role_not_chosen(role: str, owners: list[str]) -> ConfigError:
+    """The error for a test taking *role* of a fixture this run did not choose."""
+    return ConfigError(
+        field="fixture",
+        problem=(
+            f"role {role!r} belongs to fixture {', '.join(owners)}, which this run did not choose"
+        ),
+        fix=f"pass --fixture {owners[0]}, or set default_fixture in testerkit.yaml",
+    )
 
 
 def _fitting_fixtures(config) -> tuple[list[Path], list[tuple[str, str]]]:
@@ -925,12 +939,21 @@ def requested_test_phase(config: pytest.Config) -> str | None:
 
 
 def current_test_phase(config: pytest.Config) -> str:
-    """The phase the run is stamped with: the requested one after demotion to ``development``."""
-    return resolve_test_phase(
+    """The phase the run is stamped with: the requested one after demotion to ``development``.
+
+    Decided once, at the first call (session start, Y152), and kept on ``config.stash``: a
+    later change to the working tree or the environment does not move the stamp."""
+    stash = getattr(config, "stash", None)
+    if stash is not None and _TEST_PHASE_KEY in stash:
+        return stash[_TEST_PHASE_KEY]
+    phase = resolve_test_phase(
         requested_test_phase(config),
         mocks_active=mocks_active(config),
         auto_confirm=auto_confirm_active(),
     )
+    if stash is not None:
+        stash[_TEST_PHASE_KEY] = phase
+    return phase
 
 
 def phase_demotion_line(config: pytest.Config) -> str | None:

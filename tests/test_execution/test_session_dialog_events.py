@@ -175,3 +175,63 @@ def test_a_session_start_prompt_is_in_the_event_store_with_its_ids(
     assert run.uut_serial_number == serial
     if launched:
         assert str(run.run_id) == run_id
+
+
+_ORDER_CONFTEST = textwrap.dedent(
+    """
+    import os
+    import testerkit.execution._git as git
+    from testerkit.api.dialogs import get_dialog_manager, register_as_prompt_handler
+
+    git.is_git_clean = lambda: True
+    manager = get_dialog_manager(None)
+    # Answers are consumed in the order the prompts are asked: operator, part number
+    # (choices OTHER-2, WIDGET-1), revision (choices A, B), lot, serial.
+    manager.preset_response(value="op-1")
+    manager.preset_response(choice=1)
+    manager.preset_response(choice=0)
+    manager.preset_response(value="LOT-1")
+    manager.preset_response(value=os.environ["ORDER_SN"])
+    register_as_prompt_handler()
+    """
+)
+
+
+def test_session_start_prompts_are_asked_in_order_and_each_is_a_dialog_event(
+    pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Y32 order: operator, part number, revision, lot, serial last; each with the session id."""
+    monkeypatch.delenv("TESTERKIT_AUTO_CONFIRM", raising=False)
+    session_id = str(uuid.uuid4())
+    serial = f"SN-{uuid.uuid4().hex[:12]}"
+    monkeypatch.setenv("_TESTERKIT_SESSION_ID", session_id)
+    monkeypatch.setenv("ORDER_SN", serial)
+    pytester.makeini(INI)
+    (pytester.path / "testerkit.yaml").write_text(
+        "name: demo\nrequired_inputs:\n  uut_lot_number:\n    message: Which lot?\n"
+        "    prompt_type: text\n  operator_id:\n    message: Who is testing?\n"
+        "    prompt_type: text\n"
+    )
+    (pytester.path / "conftest.py").write_text(_ORDER_CONFTEST)
+    (pytester.path / "parts").mkdir()
+    for name, number, revision in (
+        ("widget_a", "WIDGET-1", "A"),
+        ("widget_b", "WIDGET-1", "B"),
+        ("other", "OTHER-2", "A"),
+    ):
+        (pytester.path / "parts" / f"{name}.yaml").write_text(
+            f"name: {name}\npart_number: {number}\nrevision: {revision}\n"
+        )
+    (pytester.path / "test_x.py").write_text('def test_x(measure):\n    measure("v", 1.0)\n')
+    result = pytester.runpytest_subprocess("--test-phase=production")
+    result.assert_outcomes(passed=1)
+
+    opened = _events(session_id, "dialog.opened", 5)
+    messages = [row["message"] for row in sorted(opened, key=lambda r: r["occurred_at"])]
+    assert [
+        next(k for k in ("Who", "Part number", "Revision", "lot", "Serial") if k in m)
+        for m in messages
+    ] == ["Who", "Part number", "Revision", "lot", "Serial"]
+    assert all(str(row["session_id"]) == session_id for row in opened)
+    run, _ = read_back(serial, want=1)
+    assert (run.operator_id, run.uut_part_number, run.uut_revision) == ("op-1", "WIDGET-1", "A")

@@ -12,13 +12,14 @@ from types import SimpleNamespace
 
 import pytest
 
-from testerkit.execution._state import set_session_inputs
+from testerkit.execution._state import get_session_inputs, set_session_inputs
 from testerkit.execution.profiles import (
     ProfileError,
     fill_operator,
     install_session_inputs,
     required_input_key_to_cli_flag,
     required_input_key_to_env_var,
+    required_input_stages,
     resolve_default_profile,
     resolve_required_inputs,
 )
@@ -203,6 +204,37 @@ def test_a_required_operator_id_is_asked_and_fills_the_operator() -> None:
         inputs = install_session_inputs(project, config, phase="production")
         assert inputs == {"operator_id": "badge-7"}
         assert config.option.operator == "badge-7"
+    finally:
+        set_prompt_handler(None)
+        set_session_inputs({})
+
+
+def test_required_inputs_are_asked_operator_then_lot_then_the_rest() -> None:
+    project = ProjectConfig(
+        name="p",
+        required_inputs={
+            "wafer_id": _text("Wafer?"),
+            "uut_lot_number": _text("Lot?"),
+            "operator_id": _text("Who?"),
+            "bay": _text("Bay?"),
+        },
+    )
+    assert required_input_stages(project) == (
+        ["operator_id"],
+        ["uut_lot_number", "wafer_id", "bay"],
+    )
+
+
+def test_a_stage_of_inputs_adds_to_the_ones_already_resolved() -> None:
+    set_prompt_handler(lambda cfg: "x")
+    try:
+        project = ProjectConfig(
+            name="p", required_inputs={"operator_id": _text("Who?"), "wafer_id": _text("W?")}
+        )
+        config = _OptionConfig()
+        install_session_inputs(project, config, phase="production", keys=["operator_id"])
+        install_session_inputs(project, config, phase="production", keys=["wafer_id"], merge=True)
+        assert set(get_session_inputs()) == {"operator_id", "wafer_id"}
     finally:
         set_prompt_handler(None)
         set_session_inputs({})

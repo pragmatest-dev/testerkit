@@ -122,8 +122,8 @@ class TestMultiUutE2E:
         assert "site[0]: PASS" in result.stdout
         assert "site[1]: FAIL" in result.stdout
 
-    def test_single_serial_warning(self, tmp_path):
-        """Single --uut-serial with 2 sites emits warning."""
+    def test_single_serial_with_several_sites_is_an_error(self, tmp_path):
+        """One --uut-serial with 2 sites stops the run naming --uut-serials (Y31, Y32)."""
         fixture_path = tmp_path / "fixture.yaml"
         station_path = tmp_path / "station.yaml"
         test_file = tmp_path / "test_pass.py"
@@ -156,4 +156,6 @@ class TestMultiUutE2E:
         )
 
         combined = result.stdout + result.stderr
-        assert "Single --uut-serial" in combined, f"Expected serial warning in output:\n{combined}"
+        assert result.returncode != 0
+        assert "--uut-serials" in combined, f"Expected the error in output:\n{combined}"
+        assert "Multi-UUT Results" not in combined

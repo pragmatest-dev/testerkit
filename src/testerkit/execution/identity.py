@@ -92,14 +92,15 @@ def check_reported_part(
     reported: ReportedIdentity,
     *,
     given_part_number: str | None,
+    given_revision: str | None = None,
     part_number: str | None,
     part_revision: str | None,
     driver: str,
 ) -> None:
     """Stop the run when the unit's reported part number or revision contradicts the config.
 
-    The part number is compared with the one given (flag) and with the part file's; the
-    revision with the part file's. Part numbers compare without regard to case.
+    The part number and the revision are each compared with the one given (flag) and with
+    the part file's. Part numbers compare without regard to case.
     """
     for label, known in (("--uut-part-number", given_part_number), ("the part file", part_number)):
         if reported.part_number and known and reported.part_number.casefold() != known.casefold():
@@ -111,15 +112,16 @@ def check_reported_part(
                 ),
                 fix="connect the right unit, or correct the part number",
             )
-    if reported.revision and part_revision and reported.revision != part_revision:
-        raise ConfigError(
-            field="revision",
-            problem=(
-                f"the unit ({driver}) reports revision {reported.revision!r}, "
-                f"but the part file says {part_revision!r}"
-            ),
-            fix="connect the right unit, or select the part file for that revision",
-        )
+    for label, known in (("--uut-revision", given_revision), ("the part file", part_revision)):
+        if reported.revision and known and reported.revision != known:
+            raise ConfigError(
+                field="revision",
+                problem=(
+                    f"the unit ({driver}) reports revision {reported.revision!r}, "
+                    f"but {label} says {known!r}"
+                ),
+                fix="connect the right unit, or select the part file for that revision",
+            )
 
 
 class SerialChoice(BaseModel):

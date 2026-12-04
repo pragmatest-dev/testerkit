@@ -60,6 +60,24 @@ def test_one_fitting_fixture_is_chosen_and_announced(pytester: pytest.Pytester) 
     assert "fixture:  bench   (the only fixture that fits)" in _output(result)
 
 
+def test_a_test_takes_a_role_of_the_implicitly_chosen_fixture(pytester: pytest.Pytester) -> None:
+    """Y96, Y182: the fixture is chosen from a step's ``pins``; its built-in role is then
+    an argument for any test."""
+    _project(
+        pytester,
+        _PINS + "def test_role(mux):\n    assert mux is not None\n",
+        "bench",
+    )
+    (pytester.path / "fixtures" / "bench.yaml").write_text(
+        _FIXTURE + "instruments:\n  mux: {type: switch, mock: true}\n"
+    )
+
+    result = pytester.runpytest("--mock-instruments")
+
+    assert result.ret == pytest.ExitCode.OK, _output(result)
+    assert "fixture:  bench   (the only fixture that fits)" in _output(result)
+
+
 def test_two_fitting_fixtures_stop_in_development_and_list_them(
     pytester: pytest.Pytester,
 ) -> None:

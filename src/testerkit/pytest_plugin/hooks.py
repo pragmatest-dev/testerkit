@@ -54,6 +54,7 @@ from testerkit.execution._state import (
     get_channel_store,
     get_current_context,
     get_current_run_scope,
+    get_current_site_index,
     get_current_step,
     get_instrument_pool,
     get_registered_instrument_roles,
@@ -110,6 +111,7 @@ from testerkit.execution.profiles import (
     install_session_inputs,
     load_project_defaults,
     required_input_key_to_cli_flag,
+    required_input_stages,
     validate_phase_wiring,
 )
 from testerkit.execution.sequence import (
@@ -176,13 +178,13 @@ from testerkit.pytest_plugin.helpers import (
     UnitIdentity,
     ask_identity,
     ask_uncaptured,
-    check_fixture_owned_roles,
     clear_answers,
     command_line_test_paths,
     config_search_roots,
     current_test_phase,
     decide_implicit_fixture,
     find_fixture_file,
+    fixture_owned_roles,
     identity_prompts_allowed,
     item_vector_params,
     join_marker_names,
@@ -195,7 +197,9 @@ from testerkit.pytest_plugin.helpers import (
     phase_demotion_line,
     requested_test_phase,
     resolve_answers,
+    resolve_part_choice,
     resolve_station_id,
+    role_not_chosen,
     select_fixture,
     select_part,
     select_sequence,
@@ -511,6 +515,25 @@ def pytest_configure(config):
 
         setattr(_InstrumentFixtures, role, staticmethod(_make()))
 
+    # A role a fixture adds is a test argument too, whichever way that fixture ends up
+    # chosen: it resolves at first use, and says so when the run did not choose its fixture.
+    for role, owners in fixture_owned_roles(config).items():
+        if role in instruments_map:
+            continue
+
+        def _make_owned(r=role, owned_by=owners):
+            @pytest.fixture(scope="session")
+            def _fix(instruments):
+                if r not in instruments:
+                    raise role_not_chosen(r, owned_by)
+                return instruments[r]
+
+            _fix.__name__ = r
+            _fix.__qualname__ = r
+            return _fix
+
+        setattr(_InstrumentFixtures, role, staticmethod(_make_owned()))
+
     config.pluginmanager.register(_InstrumentFixtures(), "testerkit_instrument_fixtures")
 
 
@@ -684,8 +707,10 @@ def pytest_sessionstart(session):
 
     config = session.config
     with _config_errors_as_usage():
+        current_test_phase(config)  # the stamped phase is decided here, once (Y152)
         _resolve_and_install_site(config)
-        _check_station_wiring(config)
+        if config.getoption("--collect-only", default=False):
+            _check_station_wiring(config)  # no identity is asked in a listing
 
     # Open the correlation-root session before anything that can emit events or ask
     # the operator (identity prompts go through the dialog system). Collect-only runs
@@ -721,26 +746,17 @@ def _close_session_after_failed_start(session) -> None:
 
 
 def _resolve_identity(config: pytest.Config) -> None:
-    """Resolve every identity value once, before the run opens (Y32, Y61, Y177).
-
-    Order: the unit's own driver is created and connected first (when the part names one)
-    so what it reports is known before anything is asked; then ``required_inputs``, the
-    fixture serial (read from an active fixture's driver when it reports one) and last the
-    unit serial. A reported value is used without a prompt, and one given as well must match
-    it; otherwise a flag or environment value; otherwise a prompt the phase's requirements
-    call for.
-    """
+    """Ask for the identity values that do not depend on the fixture, once, at session start
+    (Y32): the operator (when ``operator_id`` is a required input), the part number, the
+    revision, the lot and the other ``required_inputs``, each from a flag, then the
+    environment, then a prompt. The fixture and unit serials come last, once the fixture is
+    decided: :func:`_resolve_serials`."""
     if config.getoption("--collect-only", default=False):
         return
     project = config.stash[PROJECT_KEY]
     phase = current_test_phase(config)
-    needed = {r.name: r for r in requirements_for(phase, project, config.stash[PROJECT_FILE_KEY])}
-    orchestrator = is_orchestrator_mode(config)
     try:
         with _config_errors_as_usage(), _profile_errors_as_usage():
-            reported = ReportedIdentity()
-            if not orchestrator:
-                reported = _connect_unit(config)
 
             def asker(prompt, field):
                 # A site worker never asks: the orchestrator passes what it resolved.
@@ -748,9 +764,46 @@ def _resolve_identity(config: pytest.Config) -> None:
                     raise PromptUnavailableError(f"{field!r} was not passed to this process")
                 return ask_uncaptured(config, prompt, field=field)
 
-            install_session_inputs(project, config, phase=phase, asker=asker)
+            first, later = required_input_stages(project)
+            install_session_inputs(project, config, phase=phase, asker=asker, keys=first)
             if not is_worker_mode():  # a worker records what the orchestrator resolved
                 fill_operator(config)
+            if select_part(config) is None and (choice := resolve_part_choice(config)):
+                add_selection_line("part", choice[0].stem, choice[1])
+            _check_station_wiring(config)
+            install_session_inputs(
+                project, config, phase=phase, asker=asker, keys=later, merge=True
+            )
+    except BaseException:
+        _disconnect_unit(config)
+        raise
+
+
+def _resolve_serials(config: pytest.Config) -> None:
+    """Connect the unit and settle the fixture and unit serials, last (Y32, Y61, Y177, Y182).
+
+    Runs once the fixture is decided (an implicitly chosen one included, Y96), still before
+    the run opens. The unit's own driver is connected first (when the part names one), then
+    the fixture serial (read from an active fixture's driver when it reports one) and last
+    the unit serial, one per site for a multi-site fixture. A reported value is used without
+    a prompt, and one given as well must match it; otherwise a flag or environment value;
+    otherwise a prompt the phase's requirements call for.
+    """
+    if config.getoption("--collect-only", default=False):
+        return
+    project = config.stash[PROJECT_KEY]
+    needed = {
+        r.name: r
+        for r in requirements_for(
+            current_test_phase(config), project, config.stash[PROJECT_FILE_KEY]
+        )
+    }
+    orchestrator = is_orchestrator_mode(config)
+    try:
+        with _config_errors_as_usage(), _profile_errors_as_usage():
+            reported = ReportedIdentity()
+            if not orchestrator:
+                reported = _connect_unit(config)
             _resolve_fixture_serial(config, needed.get("fixture_serial_recorded"))
             _resolve_unit_serial(
                 config, needed.get("unit_serial_recorded"), reported, orchestrator=orchestrator
@@ -772,7 +825,9 @@ def _connect_unit(config: pytest.Config) -> ReportedIdentity:
     fixture = load_chosen_fixture(config)
     try:
         driver = connect_unit_driver(
-            part, fixture.uut_resource_name if fixture else None, mocked=mocks_active(config)
+            part,
+            fixture.site_uut_resource_name(get_current_site_index()) if fixture else None,
+            mocked=mocks_active(config),
         )
     except Exception as exc:
         raise ConfigError(
@@ -789,6 +844,7 @@ def _connect_unit(config: pytest.Config) -> ReportedIdentity:
     check_reported_part(
         reported,
         given_part_number=config.getoption("--uut-part-number"),
+        given_revision=config.getoption("--uut-revision"),
         part_number=part.part_number,
         part_revision=part.revision,
         driver=part.driver,
@@ -829,8 +885,7 @@ def _resolve_fixture_serial(config: pytest.Config, required: RequirementInForce 
         driver = connect_fixture_driver(fixture, mocked=mocks_active(config))
         if driver is not None:
             config.stash[FIXTURE_DRIVER_KEY] = driver
-            if serialized and required is not None:
-                reported = read_fixture_reported_serial(fixture, driver)
+            reported = read_fixture_reported_serial(fixture, driver)
     serial = resolve_fixture_serial(
         given=given,
         reported=reported,
@@ -858,9 +913,16 @@ def _resolve_unit_serial(
     given = given or os.environ.get("TESTERKIT_UUT_SERIAL")
 
     if orchestrator:
+        sites = _resolved_fixture_sites(config)
+        if given and len(sites) > 1:
+            raise ConfigError(
+                field="--uut-serial",
+                problem=f"one serial {given!r} was given for {len(sites)} sites",
+                fix="each site needs its own serial: pass --uut-serials "
+                "(0=SN1,1=SN2 or left=SN1,right=SN2), or leave it out to be asked per site",
+            )
         if given or required is None:
             return
-        sites = _resolved_fixture_sites(config)
         serials: list[str] = []
         for site in sites:
             label = site.site_name or str(site.site_index)
@@ -1033,12 +1095,14 @@ def pytest_collection_finish(session) -> None:
 
     A flag, the profile or ``default_fixture`` named the fixture at startup; otherwise the
     only definition that fits is chosen here, and only when a selected step needs wiring.
+    The unit and fixture serials are settled right after, so a fixture chosen here is
+    treated like one named up front (Y67, Y182, Y179).
     """
     config = session.config
     with _config_errors_as_usage():
         if decide_implicit_fixture(config, session.items) is not None:
             _resolve_and_install_site(config)
-        check_fixture_owned_roles(config, session.items)
+    _resolve_serials(config)
 
 
 def pytest_report_collectionfinish(config) -> list[str]:

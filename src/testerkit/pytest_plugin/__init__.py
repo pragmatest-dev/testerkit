@@ -337,10 +337,6 @@ def _run_scope(request) -> Generator[RunScope, None, None]:
         session_id = UUID(env_session_id) if env_session_id else uuid4()
     meta["session_id"] = session_id
 
-    env_uut_serial = os.environ.get("TESTERKIT_UUT_SERIAL")
-    if env_uut_serial:
-        meta["uut_serial"] = env_uut_serial
-
     # The run inherits machine_id from the already-open session (the source of
     # truth — see SessionScope.machine_id) rather than re-deriving it; RunScope
     # only falls back to its own accessor call when no session was opened

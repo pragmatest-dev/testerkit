@@ -70,8 +70,6 @@ def _build_site_env(
         env["TESTERKIT_UUT_REVISION"] = uut.revision
     if uut.lot_number:
         env["TESTERKIT_UUT_LOT_NUMBER"] = uut.lot_number
-    if site.uut_resource_name:
-        env["TESTERKIT_UUT_RESOURCE_NAME"] = site.uut_resource_name
     return env
 
 
@@ -94,7 +92,6 @@ class SiteRunner:
     - ``_TESTERKIT_SITE_COUNT`` — total site count (for sync)
     - ``TESTERKIT_UUT_SERIAL`` — UUT serial for this site
     - ``TESTERKIT_UUT_PART_NUMBER`` — optional UUT metadata
-    - ``TESTERKIT_UUT_RESOURCE_NAME`` — UUT driver connection string
     - ``_TESTERKIT_INSTRUMENT_SERVER`` — instrument server address (if shared instruments)
     - ``_TESTERKIT_SHARED_ROLES`` — comma-separated roles served remotely
 
@@ -726,8 +723,6 @@ def run_multi_site_session(
     Returns ``True`` to signal the caller should suppress pytest's default
     test-execution loop.
     """
-    import warnings
-
     from testerkit.execution.sites import detect_shared_instruments, resolve_fixture_sites
     from testerkit.execution.uut_provider import CLIUUTProvider
     from testerkit.pytest_plugin import _mocks_active
@@ -754,13 +749,6 @@ def run_multi_site_session(
         sites=sites,
     )
     uuts = {site.site_index: provider.get_uut(site.site_index) for site in sites}
-
-    if uut_serial and not uut_serials_raw and len(sites) > 1:
-        warnings.warn(
-            f"Single --uut-serial '{uut_serial}' applied to all {len(sites)} sites. "
-            f"Use --uut-serials for per-site assignment.",
-            stacklevel=1,
-        )
 
     current_run_scope = get_current_run_scope()
     session_id = current_run_scope.test_run.session_id if current_run_scope else uuid4()

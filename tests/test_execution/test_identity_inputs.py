@@ -153,6 +153,17 @@ class TestReportedIdentity:
                 driver="d",
             )
 
+    def test_revision_must_agree_with_the_flag_when_the_part_file_has_none(self) -> None:
+        with pytest.raises(ConfigError, match="reports revision 'B'.*--uut-revision.*'A'"):
+            check_reported_part(
+                ReportedIdentity(revision="B"),
+                given_part_number=None,
+                given_revision="A",
+                part_number=None,
+                part_revision=None,
+                driver="d",
+            )
+
 
 _DRIVER = textwrap.dedent(
     """
@@ -264,6 +275,17 @@ def test_environment_serial_satisfies_the_requirement(
     result, back = _run(pytester, serial=serial)
     result.assert_outcomes(passed=1)
     assert back is not None and back[0].uut_identity_source == "entered"
+
+
+def test_the_flag_serial_is_recorded_when_the_environment_also_has_one(
+    pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _project(pytester)
+    flag_serial = f"SN-FLAG-{uuid.uuid4().hex}"
+    monkeypatch.setenv("TESTERKIT_UUT_SERIAL", f"SN-ENV-{uuid.uuid4().hex}")
+    result, back = _run(pytester, f"--uut-serial={flag_serial}", serial=flag_serial)
+    result.assert_outcomes(passed=1)
+    assert back is not None and back[0].uut_serial_number == flag_serial
 
 
 def test_a_missing_serial_is_asked_through_the_prompt_in_a_non_development_phase(
@@ -519,14 +541,15 @@ _JIG_DRIVER = textwrap.dedent(
 _JIG_YAML = "name: demo\nphases:\n  production:\n    require: [fixture_serial_recorded]\n"
 
 
-def _jig_project(pytester: pytest.Pytester, test_src: str) -> None:
+def _jig_project(pytester: pytest.Pytester, test_src: str, *, serialized: bool = True) -> None:
     _project(pytester, conftest=_NO_PROMPT_CONFTEST, yaml=_JIG_YAML, test_src=test_src)
     (pytester.path / "jig_driver.py").write_text(_JIG_DRIVER)
     (pytester.path / "stations").mkdir()
     (pytester.path / "stations" / "bench.yaml").write_text("name: Bench\n")
     (pytester.path / "fixtures").mkdir()
     (pytester.path / "fixtures" / "jig.yaml").write_text(
-        "name: Jig\ndriver: jig_driver.Jig\nresource_name: R1\nserialized: true\n"
+        "name: Jig\ndriver: jig_driver.Jig\nresource_name: R1\n"
+        f"serialized: {str(serialized).lower()}\n"
     )
 
 
@@ -561,6 +584,47 @@ def test_an_active_fixture_nobody_asked_for_a_serial_still_connects_once(
     result = pytester.runpytest_subprocess("--fixture=jig")  # development: no serial required
     result.assert_outcomes(passed=1)
     assert (pytester.path / "jig.txt").read_text().splitlines() == ["construct", "disconnect"]
+
+
+_RESOURCE_DRIVER = textwrap.dedent(
+    """
+    import pathlib
+
+    class Unit:
+        serial_number = None
+        part_number = None
+        revision = None
+
+        def __init__(self, resource_name=None):
+            with pathlib.Path("resource.txt").open("a") as handle:
+                handle.write(f"{resource_name}\\n")
+    """
+)
+
+
+def test_a_site_connects_its_unit_through_its_own_uut_resource_name(
+    pytester: pytest.Pytester,
+) -> None:
+    _project(pytester, driver="resource_driver.Unit", conftest=_NO_PROMPT_CONFTEST)
+    (pytester.path / "resource_driver.py").write_text(_RESOURCE_DRIVER)
+    (pytester.path / "fixtures").mkdir()
+    (pytester.path / "fixtures" / "duo.yaml").write_text(
+        "name: Duo\nsites:\n  - name: a\n    uut_resource_name: COM3\n"
+        "  - name: b\n    uut_resource_name: COM4\nuut_resource_name: COM1\n"
+    )
+    result = pytester.runpytest_subprocess("--fixture=duo", "--site=b", "-W", "ignore")
+    result.assert_outcomes(passed=1)
+    assert (pytester.path / "resource.txt").read_text().splitlines() == ["COM4"]
+
+
+def test_a_given_fixture_serial_is_checked_against_a_reported_one_in_any_phase(
+    pytester: pytest.Pytester,
+) -> None:
+    _jig_project(pytester, "def test_a():\n    pass\n", serialized=False)
+    result = pytester.runpytest_subprocess("--fixture=jig", "--fixture-serial=FX-B")
+    assert result.ret != 0
+    text = "\n".join(result.outlines + result.errlines)
+    assert "JIG-7" in text and "FX-B" in text
 
 
 def _operator_of(pytester: pytest.Pytester, *args: str, yaml: str = "name: demo\n") -> str | None:
@@ -610,3 +674,77 @@ def test_a_required_lot_number_is_recorded_on_the_run(pytester: pytest.Pytester)
     result = pytester.runpytest_subprocess(f"--uut-serial={serial}", "--uut-lot-number=LOT-5")
     result.assert_outcomes(passed=1)
     assert read_back(serial, want=1)[0].uut_lot_number == "LOT-5"
+
+
+_SITE_CONFTEST = textwrap.dedent(
+    """
+    import json
+    import testerkit.execution._git as git
+    from testerkit.prompts import set_prompt_handler
+
+    git.is_git_clean = lambda: True
+    asked = []
+
+    def _answer(config):
+        asked.append(config.message)
+        if "Fixture serial" in config.message:
+            return FIXTURE_SN
+        label = config.message.rsplit(" ", 1)[-1]
+        return SERIALS[label]
+
+    set_prompt_handler(_answer)
+    """
+)
+
+_DUO = "name: Duo\nsites:\n  - name: a\n  - name: b\n"
+
+
+def test_each_site_of_a_multi_site_fixture_is_asked_for_its_own_serial(
+    pytester: pytest.Pytester,
+) -> None:
+    first, second = f"SN-A-{uuid.uuid4().hex[:10]}", f"SN-B-{uuid.uuid4().hex[:10]}"
+    _project(
+        pytester,
+        conftest=f"SERIALS = {{'a': {first!r}, 'b': {second!r}}}\nFIXTURE_SN = None\n"
+        + _SITE_CONFTEST,
+    )
+    (pytester.path / "fixtures").mkdir()
+    (pytester.path / "fixtures" / "duo.yaml").write_text(_DUO)
+    result = pytester.runpytest_subprocess("--test-phase=production", "--fixture=duo")
+    assert result.ret == 0, "\n".join(result.outlines + result.errlines)
+    for serial in (first, second):
+        assert read_back(serial, want=1)[0].uut_serial_number == serial
+
+
+def test_a_serialized_fixture_is_asked_for_its_serial_and_it_is_recorded(
+    pytester: pytest.Pytester,
+) -> None:
+    fixture_serial = f"FX-{uuid.uuid4().hex[:10]}"
+    unit_serial = f"SN-{uuid.uuid4().hex[:10]}"
+    _project(
+        pytester,
+        conftest=f"SERIALS = {{}}\nFIXTURE_SN = {fixture_serial!r}\n" + _SITE_CONFTEST,
+        yaml=_JIG_YAML,
+    )
+    (pytester.path / "fixtures").mkdir()
+    (pytester.path / "fixtures" / "clip.yaml").write_text("name: Clip\nserialized: true\n")
+    result = pytester.runpytest_subprocess(
+        "--test-phase=production", "--fixture=clip", f"--uut-serial={unit_serial}"
+    )
+    result.assert_outcomes(passed=1)
+    assert read_back(unit_serial, want=1)[0].fixture_serial_number == fixture_serial
+
+
+def test_a_workers_typed_serial_that_differs_from_its_units_stops_that_site(
+    pytester: pytest.Pytester, serial: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _project(pytester, driver="unit_driver.Unit", conftest=_NO_PROMPT_CONFTEST)
+    (pytester.path / "fixtures").mkdir()
+    (pytester.path / "fixtures" / "duo.yaml").write_text(_DUO)
+    monkeypatch.setenv("_TESTERKIT_SITE_INDEX", "1")
+    monkeypatch.setenv("_TESTERKIT_SITE_COUNT", "2")
+    monkeypatch.setenv("TESTERKIT_UUT_SERIAL", f"TYPED-{uuid.uuid4().hex[:8]}")
+    result = pytester.runpytest_subprocess("--fixture=duo", "--test-phase=production")
+    assert result.ret != 0
+    text = "\n".join(result.outlines + result.errlines)
+    assert f"reports serial '{serial}'" in text and "TYPED-" in text

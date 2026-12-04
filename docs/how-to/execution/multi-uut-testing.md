@@ -58,7 +58,7 @@ The fixture is chosen once, in the parent process, before any site starts: `--fi
 | Option | Description |
 |--------|-------------|
 | `--fixture` | Fixture id or path (a fixture with 2+ sites → parallel sites) |
-| `--uut-serial` | Single serial applied to all sites (with warning) |
+| `--uut-serial` | One serial, for a single-site run; with several sites it stops the run and names `--uut-serials` |
 | `--uut-serials` | Per-site assignment — positional (`SN001,SN002`), by index (`0=SN001,1=SN002`), or by name (`left=SN001,right=SN002`); see [Serial Assignment](#serial-assignment) |
 | `--site` | Target one site, by index or name, for a single-process run — useful for debugging one UUT position in isolation. Setting `--site` always runs single-process, even against a multi-site fixture; pair it with `--uut-serial` for that site's identity, not `--uut-serials` (see below). |
 | `--mock-instruments` | Use mock instruments (each site gets independent mocks) |
@@ -86,7 +86,7 @@ Requires every site referenced by name to actually have a `name:` set — a toke
 
 A single `--uut-serials` string is positional **or** keyed, never both — any `=` in the string switches every entry to keyed parsing, so `SN001,1=SN002` is a parse error rather than a silent partial match.
 
-**Single serial:** Using `--uut-serial` with multiple sites applies the same serial to all sites and emits a warning. This is useful for development but not recommended for production.
+**Single serial:** Using `--uut-serial` with multiple sites is an error that names `--uut-serials`; each site records its own serial.
 
 ## Reading Per-Site Results
 
@@ -180,7 +180,6 @@ Inside a site's test process these identify the UUT, so your test or a serial-po
 | `TESTERKIT_UUT_PART_NUMBER` | UUT part number (shared across sites) |
 | `TESTERKIT_UUT_REVISION` | UUT revision (shared across sites) |
 | `TESTERKIT_UUT_LOT_NUMBER` | UUT lot / batch (shared across sites) |
-| `TESTERKIT_UUT_RESOURCE_NAME` | Per-site UUT control connection (e.g. `/dev/ttyUSB0`) from the site's `uut_resource_name:` (or the fixture's) |
 
 ### Viewing Per-Site Output
 
@@ -195,7 +194,7 @@ Site stdout is prefixed with `[site:N]` in the terminal output:
 
 **Sites appear to hang:** A `sync.wait()` may be waiting on a site that already failed. TesterKit releases the other sites automatically when a site exits, but shorten a too-long `timeout=` if the wait is the bottleneck.
 
-**Same serial warning:** If you see "Single --uut-serial applied to all N sites", use `--uut-serials` for per-site assignment.
+**One serial for several sites:** `--uut-serial` with a multi-site fixture stops the run before any site starts; give each site its own serial with `--uut-serials`.
 
 **`--uut-serials` looks ignored when `--site` is also set:** `--site` always runs single-process against the one site you named — it never reads `--uut-serials`. Use `--uut-serial` for that site's identity instead.
 

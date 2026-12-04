@@ -213,13 +213,13 @@ class TestBase:
 
 
 class TestUutResourceNameEnv:
-    def test_site_env_uses_the_renamed_variable(self) -> None:
+    def test_site_env_carries_no_resource_name(self) -> None:
+        """A worker reads its own site's ``uut_resource_name`` from the fixture file."""
         site = ResolvedSite(site_index=0, uut_resource_name="/dev/ttyUSB0")
 
         env = _build_site_env(0, UUT(serial="S1"), site, {})
 
-        assert env["TESTERKIT_UUT_RESOURCE_NAME"] == "/dev/ttyUSB0"
-        assert "TESTERKIT_UUT_RESOURCE" not in env
+        assert not [key for key in env if key.startswith("TESTERKIT_UUT_RESOURCE")]
 
 
 class TestMcpMatchByFixture:

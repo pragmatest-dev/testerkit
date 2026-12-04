@@ -20,11 +20,12 @@ from __future__ import annotations
 import getpass
 import os
 import warnings
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from typing import Any
 
 from testerkit.config_errors import ConfigError, ConfigWarning
 from testerkit.execution._state import (
+    get_session_inputs,
     set_active_profile,
     set_active_profile_name,
     set_session_inputs,
@@ -146,12 +147,24 @@ def required_input_key_to_env_var(key: str) -> str:
     return f"TESTERKIT_{key.upper()}"
 
 
+def required_input_stages(project: ProjectConfig) -> tuple[list[str], list[str]]:
+    """The declared ``required_inputs`` keys in the order they are asked (Y32): the operator
+    first, then the lot, then the others in the order they are declared. The part number
+    and revision are asked between the two lists; the serial comes last."""
+    keys = list(project.required_inputs)
+    first = [key for key in keys if key == "operator_id"]
+    lot = [key for key in keys if key == "uut_lot_number"]
+    rest = [key for key in keys if key not in ("operator_id", "uut_lot_number")]
+    return first, lot + rest
+
+
 def resolve_required_inputs(
     project: ProjectConfig,
     config,
     *,
     phase: str = "production",
     asker: Callable[..., Any] = ask_prompt,
+    keys: Collection[str] | None = None,
 ) -> dict[str, str]:
     """Resolve every declared ``required_inputs`` value at session start.
 
@@ -173,6 +186,8 @@ def resolve_required_inputs(
 
     resolved: dict[str, str] = {}
     for key, prompt_config in project.required_inputs.items():
+        if keys is not None and key not in keys:
+            continue
         flag = required_input_key_to_cli_flag(key)
         cli_value = config.getoption(flag, default=None)
         if not cli_value and key in RUN_COLUMN_OPTIONS:
@@ -220,11 +235,14 @@ def install_session_inputs(
     *,
     phase: str = "production",
     asker: Callable[..., Any] = ask_prompt,
+    keys: Collection[str] | None = None,
+    merge: bool = False,
 ) -> dict[str, str]:
-    """Resolve ``required_inputs``, stash them in the session ContextVar and fill the run
-    column a key is named after (Y180)."""
-    inputs = resolve_required_inputs(project, config, phase=phase, asker=asker)
-    set_session_inputs(inputs)
+    """Resolve ``required_inputs`` (only *keys* when given), stash them in the session
+    ContextVar (added to the ones already there when *merge*) and fill the run column a
+    key is named after (Y180)."""
+    inputs = resolve_required_inputs(project, config, phase=phase, asker=asker, keys=keys)
+    set_session_inputs({**get_session_inputs(), **inputs} if merge else inputs)
     for key, option in RUN_COLUMN_OPTIONS.items():
         if inputs.get(key) and not getattr(config.option, option, None):
             setattr(config.option, option, inputs[key])
