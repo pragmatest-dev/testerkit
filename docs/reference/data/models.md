@@ -1530,7 +1530,7 @@ Request body for saving an entity via the unified save endpoint.
 
 | Field | Type | Default |
 |---|---|---|
-| `parts` | `list[dict[str, Any]]` | *required* |
+| `parts` | `list[PartSummary]` | *required* |
 | `problems` | `list[ConfigProblem]` | *required* |
 
 #### `PartRequirementsResponse` {#model-partrequirementsresponse}
@@ -1542,13 +1542,31 @@ Request body for saving an entity via the unified save endpoint.
 | `part_id` | `str` | *required* |
 | `requirements` | `list[RequirementSummary]` | *required* |
 
+#### `StationSummary` {#model-stationsummary}
+
+One station in ``GET /stations``: the station with its id.
+
+| Field | Type | Default |
+|---|---|---|
+| `id` | `str` | *required* |
+| `name` | `str \| None` | `None` |
+| `base` | `str \| None` | `None` |
+| `hostname` | `str \| None` | `None` |
+| `location` | `str \| None` | `None` |
+| `manufacturer` | `str \| None` | `None` |
+| `model` | `str \| None` | `None` |
+| `revision` | `str \| None` | `None` |
+| `timezone` | `str \| None` | `None` |
+| `description` | `str \| None` | `None` |
+| `instruments` | `dict[str, StationInstrumentConfig]` | `{}` |
+
 #### `StationsListResponse` {#model-stationslistresponse}
 
 ``GET /stations`` — station summaries.
 
 | Field | Type | Default |
 |---|---|---|
-| `stations` | `list[dict[str, Any]]` | *required* |
+| `stations` | `list[StationSummary]` | *required* |
 | `problems` | `list[ConfigProblem]` | *required* |
 
 #### `SequenceSummary` {#model-sequencesummary}
@@ -1591,7 +1609,7 @@ One fixture in ``GET /fixtures``.
 
 #### `ProfilesListResponse` {#model-profileslistresponse}
 
-``GET /profiles`` — every profile, inline or in its own file.
+``GET /profiles`` — every profile (each is its own file).
 
 | Field | Type | Default |
 |---|---|---|
@@ -1664,7 +1682,7 @@ One ``steps:`` key of a profile and what it names.
 
 #### `MatchSingleResponse` {#model-matchsingleresponse}
 
-``GET /match?part_id=X&station_id=Y`` — one-station match check.
+``GET /match?part_definition=X&station_definition=Y`` — one-station match check.
 
 | Field | Type | Default |
 |---|---|---|
@@ -1675,7 +1693,7 @@ One ``steps:`` key of a profile and what it names.
 
 #### `MatchStationRow` {#model-matchstationrow}
 
-One station's coverage of a part in ``GET /match?part_id=X``.
+One station's coverage of a part in ``GET /match?part_definition=X``.
 
 | Field | Type | Default |
 |---|---|---|
@@ -1699,7 +1717,7 @@ Stations grouped by how much of the part they cover.
 
 #### `MatchAllResponse` {#model-matchallresponse}
 
-``GET /match?part_id=X`` — all-stations match result.
+``GET /match?part_definition=X`` — all-stations match result.
 
 | Field | Type | Default |
 |---|---|---|

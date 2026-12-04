@@ -138,7 +138,7 @@ the bench; see the fixtures concept page.
 `definition:` on a station role links to it, and covers `driver:`
 when the station entry omits one. Skip it for a one-bench project — it
 earns its keep once you're matching a part against several candidate
-stations (MCP `testerkit_match(part_id=...)`).
+stations (MCP `testerkit_match(part_definition=...)`).
 
 ## 6. No hardware yet
 

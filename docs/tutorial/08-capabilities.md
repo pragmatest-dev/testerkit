@@ -111,10 +111,10 @@ for match in matches:
 
 ```bash
 # Every station in the project, grouped by coverage
-curl "http://localhost:8000/api/match?part_id=power_board"
+curl "http://localhost:8000/api/match?part_definition=power_board"
 
 # One station
-curl "http://localhost:8000/api/match?part_id=power_board&station_id=bench_1"
+curl "http://localhost:8000/api/match?part_definition=power_board&station_definition=bench_1"
 ```
 
 Without `station_id` the response groups every station: `compatible` (100% of the part's requirements covered), `partial`, and `incompatible` (0%). Each row carries `id`, `name`, `location`, `coverage` (percent), `satisfied`, `total`, and `missing` (one `<function> <direction>` text per unmet requirement). The hands-on exercise below shows a real response.
@@ -217,7 +217,7 @@ Station A has no `waveform` input for `clock_out` → missing capability. Statio
 **5. Ask the server for every station at once.** With `testerkit serve` running:
 
 ```bash
-curl "http://localhost:8000/api/match?part_id=my_part"
+curl "http://localhost:8000/api/match?part_definition=my_part"
 ```
 
 ```json

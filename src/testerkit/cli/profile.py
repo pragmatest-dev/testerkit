@@ -29,17 +29,11 @@ def profile_list(test_phase: str | None, sequence_id: str | None, as_json: bool)
     Example:
         testerkit profile list --test-phase production
     """
-    listing = list_profiles_response()
-    profiles = [
-        p
-        for p in listing.profiles
-        if (test_phase is None or p.config.test_phase == test_phase)
-        and (sequence_id is None or p.config.sequence == sequence_id)
-    ]
-    problems = listing.problems if test_phase is None and sequence_id is None else []
+    listing = list_profiles_response(test_phase=test_phase, sequence=sequence_id)
+    profiles = listing.profiles
+    problems = listing.problems
     if as_json:
-        payload = listing.model_copy(update={"profiles": profiles, "problems": problems})
-        click.echo(json.dumps(payload.model_dump(mode="json"), indent=2))
+        click.echo(json.dumps(listing.model_dump(mode="json"), indent=2))
         return
     if not profiles and not problems:
         click.echo("No profiles found. Add one as profiles/<name>.yaml.")

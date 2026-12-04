@@ -8,8 +8,10 @@ from pathlib import Path
 import click
 
 from testerkit.api.config_lists import list_instruments_response
+from testerkit.cli._common import with_base_suffix
 from testerkit.cli.root import main
 from testerkit.config_errors import ConfigError
+from testerkit.models.capability import model_band_region_lines
 from testerkit.store import (
     copy_instrument_template,
     dump_yaml,
@@ -29,7 +31,9 @@ def instrument_group():
 def instrument_list(as_json: bool):
     """List instrument definitions.
 
-    A file that does not load is listed with its problem; the command still exits 0.
+    A definition other instruments build on with ``base:`` is shown as
+    ``<id> (base of <a>, <b>)``. A file that does not load is listed with its problem;
+    the command still exits 0.
 
     Example:
         testerkit instrument list
@@ -45,7 +49,8 @@ def instrument_list(as_json: bool):
         )
         return
     for definition in sorted(scan.items, key=lambda d: d.id):
-        click.echo(f"{definition.id}  {definition.type}  {definition.name}")
+        label = with_base_suffix(definition, scan.items)
+        click.echo(f"{label}  {definition.type}  {definition.name}")
     for problem in scan.problems:
         where = f"{problem.file}: {problem.field}" if problem.field else problem.file
         click.echo(f"{problem.id}  (problem: {where}: {problem.problem})")
@@ -55,6 +60,8 @@ def instrument_list(as_json: bool):
 @click.argument("name")
 def instrument_show(name: str):
     """Show a resolved instrument definition (its `base:` chain applied) as YAML.
+
+    Band rows follow as `band regions:` lines: each row's box, minus the rows nested inside it.
 
     Example:
         testerkit instrument show keysight_34461a
@@ -69,6 +76,11 @@ def instrument_show(name: str):
         raise SystemExit(1)
     click.echo(f"instrument: {definition.id}")
     click.echo(dump_yaml(definition.model_dump(mode="json", exclude_none=True)), nl=False)
+    regions = model_band_region_lines(definition)
+    if regions:
+        click.echo("\nband regions:")
+        for line in regions:
+            click.echo(f"  {line}")
 
 
 @instrument_group.command("new")

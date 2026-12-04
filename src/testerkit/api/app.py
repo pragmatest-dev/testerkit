@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Annotated, Any
 from uuid import UUID
 
-from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.openapi.docs import get_redoc_html, get_swagger_ui_html
 from fastapi.openapi.utils import get_openapi
 from fastapi.responses import (
@@ -281,6 +281,22 @@ class _DefinitionAwareRoute(APIRoute):
                 )
 
         return guarded
+
+
+def reject_unknown_query_parameters(request: Request) -> None:
+    """A query parameter the route does not declare is a 400 (Y144)."""
+    route = request.scope["route"]
+    known = {param.alias for param in route.dependant.query_params}
+    unknown = sorted(set(request.query_params) - known)
+    if unknown:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Unknown query parameter {', '.join(unknown)}; this route takes "
+            f"{', '.join(sorted(known)) or 'no query parameters'}",
+        )
+
+
+_NO_UNKNOWN = Depends(reject_unknown_query_parameters)
 
 
 def create_api_router() -> APIRouter:
@@ -857,10 +873,13 @@ def create_api_router() -> APIRouter:
             raise HTTPException(status_code=404, detail=f"Fixture '{fixture_id}' not found")
         return with_id(FixtureResponse, fixture)
 
-    @router.get("/profiles", response_model=ProfilesListResponse)
-    def list_all_profiles():
-        """List every profile: the profiles that loaded and the ones that did not."""
-        return list_profiles_response()
+    @router.get("/profiles", response_model=ProfilesListResponse, dependencies=[_NO_UNKNOWN])
+    def list_all_profiles(test_phase: str | None = None, sequence: str | None = None):
+        """List every profile: the profiles that loaded and the ones that did not.
+
+        ``test_phase`` and ``sequence`` keep only the profiles with that phase / sequence.
+        """
+        return list_profiles_response(test_phase=test_phase, sequence=sequence)
 
     @router.get("/profiles/{profile_id}", response_model=ProfileDetail)
     def get_profile(profile_id: str):
@@ -908,20 +927,26 @@ def create_api_router() -> APIRouter:
                     function=cap.function.value,
                     direction=cap.direction.value,
                     instrument_type=cap.instrument_type,
-                    instrument_name=cap.instrument_name,
+                    role=cap.role,
                     channel=cap.channel,
                 ).model_dump()
                 for cap in capabilities
             ],
         }
 
-    @router.get("/match", response_model=MatchSingleResponse | MatchAllResponse)
-    def match_capabilities(part_id: str, station_id: str | None = None):
+    @router.get(
+        "/match",
+        response_model=MatchSingleResponse | MatchAllResponse,
+        dependencies=[_NO_UNKNOWN],
+    )
+    def match_capabilities(part_definition: str, station_definition: str | None = None):
         """Match part requirements to station capabilities.
 
-        If station_id is provided, returns detailed match for that station.
+        If station_definition is provided, returns detailed match for that station.
         Otherwise, returns all stations with their compatibility status.
         """
+        part_id = part_definition
+        station_id = station_definition
         from testerkit.matching.service import (
             find_all_station_matches,
             find_compatible_stations,
@@ -987,11 +1012,9 @@ def create_api_router() -> APIRouter:
     @router.get("/assets/{asset_id}", response_model=AssetRow)
     def get_asset(asset_id: str):
         """Get an asset by file name, or by serial number when only one asset has it."""
-        try:
-            result = store_get_asset(asset_id)
-        except ConfigError as exc:
-            # An ambiguous serial, or an asset that does not load.
-            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        # An ambiguous serial, or an asset that does not load, raises a ConfigError: the
+        # route class answers it with the 422 problem object.
+        result = store_get_asset(asset_id)
         if not result:
             raise HTTPException(status_code=404, detail=f"Asset '{asset_id}' not found")
         return asset_row(result)
@@ -1000,12 +1023,17 @@ def create_api_router() -> APIRouter:
     # Manufacturing-test analytics
     # -------------------------------------------------------------------------
 
-    @router.get("/metrics/summary", response_model=MetricsResponse, response_class=ORJSONResponse)
+    @router.get(
+        "/metrics/summary",
+        response_model=MetricsResponse,
+        response_class=ORJSONResponse,
+        dependencies=[_NO_UNKNOWN],
+    )
     def metrics_summary(
-        part: str | None = None,
+        uut_part_number: str | None = None,
         station: str | None = None,
-        lot: str | None = None,
-        phase: str | None = None,
+        uut_lot_number: str | None = None,
+        test_phase: str | None = None,
         since: str | None = None,
         until: str | None = None,
         period: str = "day",
@@ -1016,10 +1044,10 @@ def create_api_router() -> APIRouter:
                 "data": [
                     r.model_dump()
                     for r in q.yield_summary(
-                        part=part,
+                        part=uut_part_number,
                         station=station,
-                        lot=lot,
-                        phase=phase,
+                        lot=uut_lot_number,
+                        phase=test_phase,
                         since=since,
                         until=until,
                         period=period,
@@ -1027,12 +1055,17 @@ def create_api_router() -> APIRouter:
                 ]
             }
 
-    @router.get("/metrics/pareto", response_model=MetricsResponse, response_class=ORJSONResponse)
+    @router.get(
+        "/metrics/pareto",
+        response_model=MetricsResponse,
+        response_class=ORJSONResponse,
+        dependencies=[_NO_UNKNOWN],
+    )
     def metrics_pareto(
-        part: str | None = None,
+        uut_part_number: str | None = None,
         station: str | None = None,
-        lot: str | None = None,
-        phase: str | None = None,
+        uut_lot_number: str | None = None,
+        test_phase: str | None = None,
         since: str | None = None,
         until: str | None = None,
         top_n: int = 10,
@@ -1043,10 +1076,10 @@ def create_api_router() -> APIRouter:
                 "data": [
                     r.model_dump()
                     for r in q.pareto(
-                        part=part,
+                        part=uut_part_number,
                         station=station,
-                        lot=lot,
-                        phase=phase,
+                        lot=uut_lot_number,
+                        phase=test_phase,
                         since=since,
                         until=until,
                         top_n=top_n,
@@ -1054,12 +1087,17 @@ def create_api_router() -> APIRouter:
                 ]
             }
 
-    @router.get("/metrics/ppk", response_model=MetricsResponse, response_class=ORJSONResponse)
+    @router.get(
+        "/metrics/ppk",
+        response_model=MetricsResponse,
+        response_class=ORJSONResponse,
+        dependencies=[_NO_UNKNOWN],
+    )
     def metrics_ppk(
-        part: str | None = None,
+        uut_part_number: str | None = None,
         station: str | None = None,
-        lot: str | None = None,
-        phase: str | None = None,
+        uut_lot_number: str | None = None,
+        test_phase: str | None = None,
         since: str | None = None,
         until: str | None = None,
         min_samples: int = 10,
@@ -1070,10 +1108,10 @@ def create_api_router() -> APIRouter:
                 "data": [
                     r.model_dump()
                     for r in q.ppk(
-                        part=part,
+                        part=uut_part_number,
                         station=station,
-                        lot=lot,
-                        phase=phase,
+                        lot=uut_lot_number,
+                        phase=test_phase,
                         since=since,
                         until=until,
                         min_samples=min_samples,
@@ -1081,12 +1119,17 @@ def create_api_router() -> APIRouter:
                 ]
             }
 
-    @router.get("/metrics/trend", response_model=MetricsResponse, response_class=ORJSONResponse)
+    @router.get(
+        "/metrics/trend",
+        response_model=MetricsResponse,
+        response_class=ORJSONResponse,
+        dependencies=[_NO_UNKNOWN],
+    )
     def metrics_trend(
-        part: str | None = None,
+        uut_part_number: str | None = None,
         station: str | None = None,
-        lot: str | None = None,
-        phase: str | None = None,
+        uut_lot_number: str | None = None,
+        test_phase: str | None = None,
         since: str | None = None,
         until: str | None = None,
         period: str = "day",
@@ -1097,10 +1140,10 @@ def create_api_router() -> APIRouter:
                 "data": [
                     r.model_dump()
                     for r in q.trend(
-                        part=part,
+                        part=uut_part_number,
                         station=station,
-                        lot=lot,
-                        phase=phase,
+                        lot=uut_lot_number,
+                        phase=test_phase,
                         since=since,
                         until=until,
                         period=period,
@@ -1108,12 +1151,17 @@ def create_api_router() -> APIRouter:
                 ]
             }
 
-    @router.get("/metrics/retest", response_model=MetricsResponse, response_class=ORJSONResponse)
+    @router.get(
+        "/metrics/retest",
+        response_model=MetricsResponse,
+        response_class=ORJSONResponse,
+        dependencies=[_NO_UNKNOWN],
+    )
     def metrics_retest(
-        part: str | None = None,
+        uut_part_number: str | None = None,
         station: str | None = None,
-        lot: str | None = None,
-        phase: str | None = None,
+        uut_lot_number: str | None = None,
+        test_phase: str | None = None,
         since: str | None = None,
         until: str | None = None,
         period: str = "day",
@@ -1124,10 +1172,10 @@ def create_api_router() -> APIRouter:
                 "data": [
                     r.model_dump()
                     for r in q.retest(
-                        part=part,
+                        part=uut_part_number,
                         station=station,
-                        lot=lot,
-                        phase=phase,
+                        lot=uut_lot_number,
+                        phase=test_phase,
                         since=since,
                         until=until,
                         period=period,
@@ -1178,26 +1226,30 @@ def create_api_router() -> APIRouter:
         "/metrics/measurement-identities",
         response_model=MeasurementIdentitiesResponse,
         response_class=ORJSONResponse,
+        dependencies=[_NO_UNKNOWN],
     )
-    def metrics_measurement_identities(part: str | None = None, station: str | None = None):
+    def metrics_measurement_identities(
+        uut_part_number: str | None = None, station: str | None = None
+    ):
         """The measurement identities (step, name, characteristic ID, pin) seen on each part
-        and station, narrowed to ``part`` and ``station`` when given."""
+        and station, narrowed to ``uut_part_number`` and ``station`` when given."""
         with _measurements_query() as q:
-            rows = q.measurement_identities(part=part, station=station)
+            rows = q.measurement_identities(part=uut_part_number, station=station)
             return {"data": [r.model_dump(mode="json") for r in rows]}
 
     @router.get(
         "/metrics/station-day-label",
         response_model=StationDayLabelResponse,
         response_class=ORJSONResponse,
+        dependencies=[_NO_UNKNOWN],
     )
     def metrics_station_day_label(
-        part: Annotated[list[str] | None, Query()] = None,
+        uut_part_number: Annotated[list[str] | None, Query()] = None,
         station: Annotated[list[str] | None, Query()] = None,
         since: str | None = None,
         until: str | None = None,
     ):
-        """The label for the station days of the runs of ``part`` and ``station`` (each
+        """The label for the station days of the runs of ``uut_part_number`` and ``station`` (each
         repeatable, as ``?station=a&station=b``; each narrows when given) whose station day
         falls in ``since`` .. ``until`` (``YYYY-MM-DD``, inclusive,
         station days like the view's window): ``Day (station time, America/Los_Angeles)`` for
@@ -1208,7 +1260,9 @@ def create_api_router() -> APIRouter:
         recorded one, ``; older runs in UTC`` ends the parenthesis (``Day (station time,
         America/Los_Angeles; older runs in UTC)``)."""
         with _measurements_query() as q:
-            label = q.station_day_label(part=part, station=station, since=since, until=until)
+            label = q.station_day_label(
+                part=uut_part_number, station=station, since=since, until=until
+            )
             return {"data": label.model_dump()}
 
     @router.post(
@@ -1233,12 +1287,17 @@ def create_api_router() -> APIRouter:
                 raise HTTPException(status_code=422, detail=str(exc)) from exc
             return {"data": [r.model_dump(mode="json", exclude={"file_path"}) for r in rows]}
 
-    @router.get("/metrics/time-loss", response_model=MetricsResponse, response_class=ORJSONResponse)
+    @router.get(
+        "/metrics/time-loss",
+        response_model=MetricsResponse,
+        response_class=ORJSONResponse,
+        dependencies=[_NO_UNKNOWN],
+    )
     def metrics_time_loss(
-        part: str | None = None,
+        uut_part_number: str | None = None,
         station: str | None = None,
-        lot: str | None = None,
-        phase: str | None = None,
+        uut_lot_number: str | None = None,
+        test_phase: str | None = None,
         since: str | None = None,
         until: str | None = None,
         period: str = "day",
@@ -1249,10 +1308,10 @@ def create_api_router() -> APIRouter:
                 "data": [
                     r.model_dump()
                     for r in q.time_loss(
-                        part=part,
+                        part=uut_part_number,
                         station=station,
-                        lot=lot,
-                        phase=phase,
+                        lot=uut_lot_number,
+                        phase=test_phase,
                         since=since,
                         until=until,
                         period=period,

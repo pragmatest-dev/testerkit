@@ -7,7 +7,7 @@ from datetime import date
 
 import click
 
-from testerkit.api.config_lists import asset_row
+from testerkit.api.config_lists import asset_row, list_assets_response
 from testerkit.cli._common import load_or_exit
 from testerkit.cli.root import main
 from testerkit.models.asset import FixtureAsset, InstrumentAsset, asset_definition, kind_of_asset
@@ -35,7 +35,7 @@ def asset_list(as_json: bool):
     scanned = load_or_exit(scan_assets)
     assets = scanned.items
     if as_json:
-        click.echo(json.dumps([_asset_json(a) for a in assets], indent=2, default=str))
+        click.echo(json.dumps(list_assets_response().model_dump(mode="json"), indent=2))
         return
     if not assets and not scanned.problems:
         click.echo("No asset files found. Add one as assets/<name>.yaml.")

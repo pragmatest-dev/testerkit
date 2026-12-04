@@ -70,3 +70,33 @@ def test_the_mcp_run_tool_takes_a_sequence_and_no_test(
     tools.run_tool(None, "bench", "SN1", str(tmp_path), sequence="buck")
     assert "--sequence=buck" in captured
     assert not any(arg.endswith(".py") or arg == "tests" for arg in captured)
+
+
+def test_the_mcp_run_tool_does_not_search_part_folders(tmp_path: Path) -> None:
+    (tmp_path / "testerkit.yaml").write_text("name: demo\n")
+    folder = tmp_path / "parts" / "board" / "tests"
+    folder.mkdir(parents=True)
+    (folder / "test_board.py").write_text("def test_board():\n    pass\n")
+    result = tools.run_tool("board", "bench", "SN1", str(tmp_path))
+    assert "error" in result
+    assert result["searched"] == [str(tmp_path / "tests" / "test_board.py")]
+
+
+def test_the_mcp_run_tool_mints_the_run_id_it_returns(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    seen: dict[str, Any] = {}
+
+    class _Done:
+        returncode = 0
+        stdout = "1 passed"
+
+    def fake_run(cmd: list[str], **kwargs: Any) -> _Done:
+        seen.update(kwargs["env"])
+        return _Done()
+
+    monkeypatch.setattr(tools.subprocess, "run", fake_run)
+    (tmp_path / "testerkit.yaml").write_text("name: demo\n")
+    result = tools.run_tool(None, "bench", "SN1", str(tmp_path))
+    assert result["run_id"] == seen["_TESTERKIT_RUN_ID"]
+    assert result["run_id"] != "unknown"

@@ -43,7 +43,7 @@ def _make_station_cap(
             readback=readback,
         ),
         instrument_type=instrument_type,
-        instrument_name=instrument_name,
+        role=instrument_name,
         channel=channel,
     )
 
@@ -534,7 +534,7 @@ class TestGetStationCapabilities:
         functions = [c.function for c in capabilities]
         assert MeasurementFunction.DC_VOLTAGE in functions
         assert MeasurementFunction.DC_CURRENT in functions
-        assert all(c.instrument_name == "dmm_main" for c in capabilities)
+        assert all(c.role == "dmm_main" for c in capabilities)
         assert all(c.instrument_type == "dmm" for c in capabilities)
 
 

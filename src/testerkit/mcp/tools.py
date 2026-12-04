@@ -9,13 +9,14 @@ Tools:
 """
 
 import logging
+import os
 import subprocess
 import sys
 from collections.abc import Callable
 from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any, Literal, cast
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from pydantic import TypeAdapter, ValidationError
 
@@ -152,12 +153,16 @@ def testerkit_tool(
     create: bool = True,
     scaffold: bool = True,
     project: str | None = None,
+    test_phase: str | None = None,
+    sequence: str | None = None,
 ) -> dict[str, Any]:
     """Unified CRUD operations dispatcher.
 
     Args:
         project: Project root path. Required for list/get/save/read actions.
                  For init action, use 'path' parameter instead.
+        test_phase: With ``list`` of ``profile``: only profiles of this phase.
+        sequence: With ``list`` of ``profile``: only profiles of this sequence.
     """
     valid_actions = ["init", "list", "get", "save", "read", "lookup_enum", "enum_reference"]
     if action not in valid_actions:
@@ -182,7 +187,7 @@ def testerkit_tool(
     if action == "list":
         if not type:
             return {"error": "action='list' requires 'type' parameter"}
-        return _list_entities(type, project)
+        return _list_entities(type, project, test_phase, sequence)
     elif action == "get":
         if not type:
             return {"error": "action='get' requires 'type' parameter"}
@@ -312,7 +317,12 @@ def _definition_problem(exc: ConfigError) -> dict[str, Any]:
     return DefinitionProblemResponse.from_error(exc).model_dump(mode="json")
 
 
-def _list_entities(entity_type: str, project: str) -> dict[str, Any]:
+def _list_entities(
+    entity_type: str,
+    project: str,
+    test_phase: str | None = None,
+    sequence: str | None = None,
+) -> dict[str, Any]:
     """List entities of a given type.
 
     Config kinds list every definition file found; ``problems`` (always present)
@@ -340,7 +350,7 @@ def _list_entities(entity_type: str, project: str) -> dict[str, Any]:
         return list_fixtures_response(root).model_dump(mode="json")
     if entity_type == "instrument":
         return list_instruments_response(root).model_dump(mode="json")
-    return list_profiles_response(root).model_dump(mode="json")
+    return list_profiles_response(root, test_phase, sequence).model_dump(mode="json")
 
 
 def _list_runs(project: str) -> list[dict[str, Any]]:
@@ -969,23 +979,25 @@ def discover_tool(protocols: list[str] | None = None) -> dict[str, Any]:
 
 
 def match_tool(
-    part_id: str | None = None,
-    station_id: str | None = None,
-    fixture_id: str | None = None,
+    part_definition: str | None = None,
+    station_definition: str | None = None,
+    fixture_definition: str | None = None,
     requirements: list[dict[str, Any]] | None = None,
     project: str | None = None,
 ) -> dict[str, Any]:
     """Check compatibility between parts, stations, and fixtures.
 
     Args:
-        part_id: part id to check compatibility for
-        station_id: Station ID for detailed check
-        fixture_id: Fixture ID to find compatible stations
+        part_definition: part id to check compatibility for
+        station_definition: Station ID for detailed check
+        fixture_definition: Fixture ID to find compatible stations
         requirements: Ad-hoc capability requirements for catalog recommendations
         project: Project root path (required for fixture/requirements matching)
     """
     try:
-        return _match(part_id, station_id, fixture_id, requirements, project)
+        return _match(
+            part_definition, station_definition, fixture_definition, requirements, project
+        )
     except ConfigError as exc:
         return _definition_problem(exc)
 
@@ -1134,10 +1146,7 @@ def run_tool(
         test_targets = [str(test_path)]
     else:
         # Try to find test file
-        possible_paths = [
-            root / "tests" / f"test_{test}.py",
-            root / "parts" / test / "tests" / f"test_{test}.py",
-        ]
+        possible_paths = [root / "tests" / f"test_{test}.py"]
         test_targets = []
         for p in possible_paths:
             if p.exists():
@@ -1166,10 +1175,13 @@ def run_tool(
         cmd.append(f"--sequence={sequence}")
 
     started_at = datetime.now(UTC)
+    # The run id is minted here and handed to the run, as the HTTP launcher does.
+    run_id = str(uuid4())
 
     try:
         result = subprocess.run(
             cmd,
+            env={**os.environ, "_TESTERKIT_RUN_ID": run_id, "_TESTERKIT_SESSION_ID": run_id},
             capture_output=True,
             text=True,
             timeout=300,
@@ -1189,13 +1201,6 @@ def run_tool(
             status = "failed"
         else:
             status = "error"
-
-        # Get run_id from results
-        from testerkit.data.backends.parquet import ParquetBackend
-
-        backend = ParquetBackend(data_dir=str(data_dir))
-        recent_runs = backend.list_runs(limit=1)
-        run_id = recent_runs[0].test_run_id or "unknown" if recent_runs else "unknown"
 
         return {
             "run_id": run_id,
@@ -1808,16 +1813,16 @@ _METRICS_ACTIONS: tuple[MetricsAction, ...] = (
 
 def metrics_tool(
     action: str,
-    part: str | None = None,
+    uut_part_number: str | None = None,
     station: str | None = None,
-    phase: str | None = None,
+    test_phase: str | None = None,
     since: str | None = None,
     until: str | None = None,
     period: str = "day",
     top_n: int = 10,
     min_samples: int = 10,
     project: str | None = None,
-    lot: str | None = None,
+    uut_lot_number: str | None = None,
 ) -> dict[str, Any]:
     """Query manufacturing-test analytics (DuckDB SQL aggregated from parquet rows).
 
@@ -1826,10 +1831,10 @@ def metrics_tool(
             ``summary`` returns yield rows with FPY, final yield, run counts,
             duration stats, RTY (rolled throughput yield), DPMO (defects per
             million step opportunities), and DPPM (defective parts per million).
-        part: Filter by part/part number.
+        uut_part_number: Filter by part number.
         station: Filter by station name.
-        lot: Filter by lot number (``uut_lot_number``).
-        phase: Filter by test phase. With none, development is hidden only when the other
+        uut_lot_number: Filter by lot number.
+        test_phase: Filter by test phase. With none, development is hidden only when the other
             filters leave data from another phase; 'all' = no filter.
         since: Start date (ISO 8601 date or UTC timestamp, inclusive). The server is
             UTC-only; date-only values (e.g. ``"2024-01-01"``) are compared against UTC
@@ -1849,12 +1854,12 @@ def metrics_tool(
     data_dir = _resolve_data_dir(project)
 
     kwargs: dict[str, Any] = {
-        "part": part,
+        "part": uut_part_number,
         "station": station,
-        "phase": phase,
+        "phase": test_phase,
         "since": since,
         "until": until,
-        "lot": lot,
+        "lot": uut_lot_number,
     }
 
     with MeasurementsQuery(_data_dir=data_dir) as store:
@@ -2038,33 +2043,33 @@ def input_sets_tool(
 
 
 def measurement_identities_tool(
-    part: str | None = None,
+    uut_part_number: str | None = None,
     station: str | None = None,
     project: str | None = None,
 ) -> dict[str, Any]:
     """The measurement identities (step, name, characteristic ID, pin) seen on each part and
-    station, narrowed to ``part`` and ``station`` when given.
+    station, narrowed to ``uut_part_number`` and ``station`` when given.
 
     Args:
-        part: Narrow to one part number.
+        uut_part_number: Narrow to one part number.
         station: Narrow to one station hostname.
         project: Project root path.
     """
     from testerkit.analysis.measurements_query import MeasurementsQuery
 
     with MeasurementsQuery(_data_dir=_resolve_data_dir(project)) as store:
-        rows = store.measurement_identities(part=part, station=station)
+        rows = store.measurement_identities(part=uut_part_number, station=station)
         return {"data": [r.model_dump(mode="json") for r in rows]}
 
 
 def station_day_label_tool(
-    part: str | list[str] | None = None,
+    uut_part_number: str | list[str] | None = None,
     station: str | list[str] | None = None,
     since: str | None = None,
     until: str | None = None,
     project: str | None = None,
 ) -> dict[str, Any]:
-    """The label for the station days of the runs of ``part`` and ``station``.
+    """The label for the station days of the runs of ``uut_part_number`` and ``station``.
 
     Summary days are each station's local calendar date. The label names the zone of the
     stations in view: ``Day (station time, America/Los_Angeles)`` for one zone name,
@@ -2076,8 +2081,8 @@ def station_day_label_tool(
     ``{"error": ...}``.
 
     Args:
-        part: Narrow to one part number or a list of them (an empty list or none means every
-            part).
+        uut_part_number: Narrow to one part number or a list of them (an empty list or none
+            means every part).
         station: Narrow to one station hostname or a list of them (an empty list or none
             means every station).
         since: First station day, ``YYYY-MM-DD`` (inclusive).
@@ -2093,7 +2098,9 @@ def station_day_label_tool(
     except ValidationError as exc:
         return {"error": str(exc)}
     with MeasurementsQuery(_data_dir=_resolve_data_dir(project)) as store:
-        label = store.station_day_label(part=part, station=station, since=first, until=last)
+        label = store.station_day_label(
+            part=uut_part_number, station=station, since=first, until=last
+        )
         return {"data": label.model_dump()}
 
 

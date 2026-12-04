@@ -232,7 +232,9 @@ class TestMcpMatchByFixture:
             "  dmm:\n    type: dmm\n    mock: true\n"
         )
 
-        result: dict[str, Any] = mcp_tools.match_tool(fixture_id="bench", project=str(tmp_path))
+        result: dict[str, Any] = mcp_tools.match_tool(
+            fixture_definition="bench", project=str(tmp_path)
+        )
 
         assert sorted(result["required_instruments"]) == ["dmm", "psu"]
         assert result["stations"][0]["compatible"] is True

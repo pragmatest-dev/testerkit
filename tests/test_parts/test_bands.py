@@ -7,7 +7,13 @@ from pydantic import ValidationError
 
 from testerkit.config_errors import ConfigError
 from testerkit.execution.limits import derive_limit
-from testerkit.models.capability import RangeSpec, SpecBand, band_matches, select_band
+from testerkit.models.capability import (
+    RangeSpec,
+    SpecBand,
+    band_matches,
+    band_region_lines,
+    select_band,
+)
 from testerkit.models.enums import Comparator
 from testerkit.models.part import PartCharacteristic
 
@@ -83,6 +89,20 @@ def test_nested_rows_the_innermost_wins_in_either_order() -> None:
         char = _char(*rows)
         assert _value(char.get_spec_at({"temperature": 25})) == 2.0
         assert _value(char.get_spec_at({"temperature": 50})) == 1.0
+
+
+def test_effective_region_lines_name_the_nested_rows_each_row_excludes() -> None:
+    char = _char(
+        _row({"temperature": {"low": 0, "high": 100}}, 1.0),
+        _row({"temperature": {"low": 20, "high": 30}}, 2.0),
+        _row({"temperature": {"low": 200, "high": 300}}, 3.0),
+    )
+    lines = band_region_lines(char.bands or [], "bands")
+    assert lines[0].startswith("bands[0]: ")
+    assert lines[0].endswith("minus bands[1]")
+    assert "minus" not in lines[1]
+    assert "minus" not in lines[2]
+    assert all("temperature" in line for line in lines)
 
 
 def test_nested_across_dimensions() -> None:

@@ -130,7 +130,9 @@ def fixture_data() -> dict[str, str]:
 class TestMetricsCLI:
     def test_summary(self, fixture_data):
         runner = CliRunner()
-        result = runner.invoke(main, ["metrics", "summary", "--part", fixture_data["part"]])
+        result = runner.invoke(
+            main, ["metrics", "summary", "--uut-part-number", fixture_data["part"]]
+        )
         assert result.exit_code == 0
         assert "Pass" in result.output or "Runs" in result.output
 
@@ -138,7 +140,7 @@ class TestMetricsCLI:
         runner = CliRunner()
         result = runner.invoke(
             main,
-            ["metrics", "summary", "--part", fixture_data["part"], "--json"],
+            ["metrics", "summary", "--uut-part-number", fixture_data["part"], "--json"],
         )
         assert result.exit_code == 0
         assert "total_runs" in result.output
@@ -149,7 +151,9 @@ class TestMetricsCLI:
         lens which uses the always-populated measurements view.
         """
         runner = CliRunner()
-        result = runner.invoke(main, ["metrics", "pareto", "--part", fixture_data["part"]])
+        result = runner.invoke(
+            main, ["metrics", "pareto", "--uut-part-number", fixture_data["part"]]
+        )
         assert result.exit_code == 0
 
     def test_pareto_group_by_measurement(self, fixture_data):
@@ -160,7 +164,7 @@ class TestMetricsCLI:
             [
                 "metrics",
                 "pareto",
-                "--part",
+                "--uut-part-number",
                 fixture_data["part"],
                 "--group-by",
                 "measurement",
@@ -171,25 +175,29 @@ class TestMetricsCLI:
 
     def test_ppk(self, fixture_data):
         runner = CliRunner()
-        result = runner.invoke(main, ["metrics", "ppk", "--part", fixture_data["part"]])
+        result = runner.invoke(main, ["metrics", "ppk", "--uut-part-number", fixture_data["part"]])
         assert result.exit_code == 0
 
     def test_trend(self, fixture_data):
         runner = CliRunner()
-        result = runner.invoke(main, ["metrics", "trend", "--part", fixture_data["part"]])
+        result = runner.invoke(
+            main, ["metrics", "trend", "--uut-part-number", fixture_data["part"]]
+        )
         assert result.exit_code == 0
         assert "2026-01-01" in result.output
 
     def test_retest(self, fixture_data):
         runner = CliRunner()
-        result = runner.invoke(main, ["metrics", "retest", "--part", fixture_data["part"]])
+        result = runner.invoke(
+            main, ["metrics", "retest", "--uut-part-number", fixture_data["part"]]
+        )
         assert result.exit_code == 0
 
     def test_time_loss(self, fixture_data):
         runner = CliRunner()
         result = runner.invoke(
             main,
-            ["metrics", "time-loss", "--part", fixture_data["part"]],
+            ["metrics", "time-loss", "--uut-part-number", fixture_data["part"]],
         )
         assert result.exit_code == 0
         assert "Total(s)" in result.output

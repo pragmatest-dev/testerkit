@@ -32,7 +32,7 @@ def _station_cap(signal: Signal, **kwargs) -> StationCapability:
         signals={"voltage": signal},
         **kwargs,
     )
-    return StationCapability(capability=cap, instrument_type="dmm", instrument_name="dmm")
+    return StationCapability(capability=cap, instrument_type="dmm", role="dmm")
 
 
 def _requirement(signal: Signal, conditions: dict | None = None) -> CapabilityRequirement:

@@ -39,7 +39,7 @@ def test_list_prints_one_id_per_line(project: Path) -> None:
     result = _invoke("fixture", "list")
 
     assert result.exit_code == 0
-    assert result.output.splitlines() == ["bench", "bench_hv"]
+    assert result.output.splitlines() == ["bench (base of bench_hv)", "bench_hv"]
 
 
 def test_list_json_has_fixtures_and_problems(project: Path) -> None:

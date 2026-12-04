@@ -47,7 +47,7 @@ def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
 
 
 def test_all_stations_come_back_in_three_buckets(client: TestClient) -> None:
-    response = client.get("/api/match", params={"part_id": "board"})
+    response = client.get("/api/match", params={"part_definition": "board"})
 
     assert response.status_code == 200
     stations = response.json()["stations"]
@@ -58,7 +58,9 @@ def test_all_stations_come_back_in_three_buckets(client: TestClient) -> None:
 
 
 def test_one_station_reports_compatibility_and_problems(client: TestClient) -> None:
-    response = client.get("/api/match", params={"part_id": "board", "station_id": "full"})
+    response = client.get(
+        "/api/match", params={"part_definition": "board", "station_definition": "full"}
+    )
 
     assert response.status_code == 200
     body = response.json()

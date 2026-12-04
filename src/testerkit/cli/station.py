@@ -7,7 +7,7 @@ import socket
 import click
 
 from testerkit.cli._check import check_roles, select_station
-from testerkit.cli._common import load_or_exit
+from testerkit.cli._common import load_or_exit, with_base_suffix
 from testerkit.cli._setup import confirm_plan, plan_instrument_setup, scan
 from testerkit.cli.root import main
 from testerkit.models.asset import StationAsset
@@ -49,9 +49,7 @@ def station_list():
         click.echo("No station definitions found. Add one as stations/<name>.yaml.")
         return
     for definition in stations:
-        children = sorted(other.id for other in stations if other.base == definition.id)
-        suffix = f" (base of {', '.join(children)})" if children else ""
-        click.echo(f"{definition.id}{suffix}")
+        click.echo(with_base_suffix(definition, stations))
     for problem in scanned.problems:
         where = f"{problem.file}: {problem.field}" if problem.field else problem.file
         click.echo(f"{problem.id}  (problem: {where}: {problem.problem})")

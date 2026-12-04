@@ -26,16 +26,15 @@ detail, or an export is `testerkit-data`; diagnosing a single failure is
 ```bash
 testerkit metrics summary --station bench_01 --since 7d --json
 testerkit metrics pareto --group-by step --top 5
-testerkit metrics ppk --part PN-1042 --min-samples 30
+testerkit metrics ppk --uut-part-number PN-1042 --min-samples 30
 testerkit metrics trend --period week
 testerkit metrics retest
 testerkit metrics time-loss
 ```
 
 Every subcommand shares one filter set: `--since`/`--until` (relative
-`7d`/`4h`/`30m` or ISO, `--utc` for UTC interpretation), `--part`
-(`uut_part_number`), `--station` (`station_hostname` — never
-`station_definition`/`station_name`), `--phase` (omitted hides `development` only
+`7d`/`4h`/`30m` or ISO, `--utc` for UTC interpretation), `--uut-part-number`, `--station` (`station_hostname` — never
+`station_definition`/`station_name`), `--test-phase` (omitted hides `development` only
 when the other filters leave data from another phase; `all` = no filter),
 `--json`.
 

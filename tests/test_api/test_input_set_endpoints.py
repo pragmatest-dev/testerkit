@@ -335,7 +335,9 @@ def test_input_sets_route_rejects_an_unknown_field(client: TestClient) -> None:
 def test_measurement_identities_route_narrows_by_part_and_station(
     client: TestClient, endpoint_part: str
 ) -> None:
-    resp = client.get("/api/metrics/measurement-identities", params={"part": endpoint_part})
+    resp = client.get(
+        "/api/metrics/measurement-identities", params={"uut_part_number": endpoint_part}
+    )
     assert resp.status_code == 200
     got = [MeasurementCombinationsCatalogRow.model_validate(r) for r in resp.json()["data"]]
     assert [(r.step_path, r.measurement_name, r.uut_part_number) for r in got] == [
@@ -347,10 +349,12 @@ def test_measurement_identities_route_narrows_by_part_and_station(
         assert q.measurement_identities(part=endpoint_part, station="nowhere") == []
     none = client.get(
         "/api/metrics/measurement-identities",
-        params={"part": endpoint_part, "station": "nowhere"},
+        params={"uut_part_number": endpoint_part, "station": "nowhere"},
     )
     assert none.json()["data"] == []
-    mcp = _call_registered_tool("testerkit_measurement_identities", {"part": endpoint_part})
+    mcp = _call_registered_tool(
+        "testerkit_measurement_identities", {"uut_part_number": endpoint_part}
+    )
     assert mcp == resp.json()
 
 

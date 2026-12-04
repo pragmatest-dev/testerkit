@@ -146,7 +146,7 @@ async def test_launch_page_refuses_when_part_ids_are_duplicated(
 
 
 def test_match_tool_returns_the_422_problem_object(broken_project: Path) -> None:
-    result = mcp_tools.match_tool(part_id="p1", project=str(broken_project))
+    result = mcp_tools.match_tool(part_definition="p1", project=str(broken_project))
 
     assert result["type"] == "definition-not-loaded"
     assert result["status"] == 422
@@ -157,7 +157,7 @@ def test_match_route_is_422_problem_json(broken_project: Path) -> None:
     app = FastAPI()
     app.include_router(create_api_router())
 
-    response = TestClient(app).get("/api/match", params={"part_id": "p1"})
+    response = TestClient(app).get("/api/match", params={"part_definition": "p1"})
 
     assert response.status_code == 422
     assert response.headers["content-type"].startswith("application/problem+json")

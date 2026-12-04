@@ -214,11 +214,11 @@ running on demand when the tab loads. When a run finishes, the page
 picks up the new data automatically (it watches for `run.ended`) —
 no Refresh needed.
 
-CLI equivalents per tab, all accepting the flags `--phase`, `--part`,
+CLI equivalents per tab, all accepting the flags `--test-phase`, `--uut-part-number`,
 `--station`, `--lot`, `--since`, `--until` and `--json` for
 machine-readable output. The flags differ from the page's filters:
 `--since` and `--until` take a local datetime (UTC with `--utc`) or a
-duration such as `7d`, not station days; `--phase`, `--part` and
+duration such as `7d`, not station days; `--test-phase`, `--uut-part-number` and
 `--station` take one value each.
 
 | Tab | CLI |

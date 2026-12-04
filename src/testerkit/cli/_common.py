@@ -2,14 +2,25 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
-from typing import TypeVar
+from collections.abc import Callable, Iterable
+from typing import Protocol, TypeVar
 
 import click
 
 from testerkit.config_errors import ConfigError
 
 _T = TypeVar("_T")
+
+
+class _Based(Protocol):
+    id: str
+    base: str | None
+
+
+def with_base_suffix(definition: _Based, definitions: Iterable[_Based]) -> str:
+    """The definition's id, followed by ``(base of <a>, <b>)`` when others build on it (Y56)."""
+    children = sorted(other.id for other in definitions if other.base == definition.id)
+    return f"{definition.id} (base of {', '.join(children)})" if children else definition.id
 
 
 def load_or_exit(load: Callable[[], _T]) -> _T:

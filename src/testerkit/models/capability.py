@@ -931,3 +931,54 @@ def check_band_list(bands: Sequence[HasWhen], *, label: str) -> None:
                 )
             if not inside and not outside:
                 raise _partial_overlap_error(boxes[i], boxes[j], i, j, label)
+
+
+def band_region_lines(bands: Sequence[HasWhen], label: str) -> list[str]:
+    """One line per band row: its box, minus the rows nested inside it (Y34).
+
+    A row's effective region is its box without the boxes of the rows inside it; the line
+    names those rows (the outermost ones, as the rows inside them lie in them).
+    """
+    names = project_names_and_units()
+    boxes = [_box(band.when, names) for band in bands]
+    lines: list[str] = []
+    for i, band in enumerate(bands):
+        box = ", ".join(f"{name}: {_flow(spec)}" for name, spec in band.when.items())
+        inner = [j for j in range(len(bands)) if j != i and _box_within(boxes[j], boxes[i])]
+        direct = [
+            j for j in inner if not any(k != j and _box_within(boxes[j], boxes[k]) for k in inner)
+        ]
+        minus = f", minus {', '.join(f'{label}[{j}]' for j in direct)}" if direct else ""
+        lines.append(f"{label}[{i}]: {box or 'every condition'}{minus}")
+    return lines
+
+
+def model_band_region_lines(model: BaseModel, path: str = "") -> list[str]:
+    """:func:`band_region_lines` for every ``bands:`` list found anywhere in *model*."""
+    lines: list[str] = []
+    for name in type(model).model_fields:
+        value = getattr(model, name)
+        here = f"{path}.{name}" if path else name
+        if name == "bands" and isinstance(value, list) and value and hasattr(value[0], "when"):
+            lines.extend(band_region_lines(value, here))
+        else:
+            lines.extend(_nested_band_region_lines(value, here))
+    return lines
+
+
+def _nested_band_region_lines(value: Any, path: str) -> list[str]:
+    if isinstance(value, BaseModel):
+        return model_band_region_lines(value, path)
+    if isinstance(value, dict):
+        return [
+            line
+            for key, item in value.items()
+            for line in _nested_band_region_lines(item, f"{path}.{key}")
+        ]
+    if isinstance(value, list):
+        return [
+            line
+            for i, item in enumerate(value)
+            for line in _nested_band_region_lines(item, f"{path}[{i}]")
+        ]
+    return []

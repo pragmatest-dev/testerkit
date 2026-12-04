@@ -9,7 +9,7 @@ from pydantic import ValidationError
 
 from testerkit.api.config_lists import list_fixtures_response
 from testerkit.cli._check import check_roles, select_fixture, select_station
-from testerkit.cli._common import load_or_exit
+from testerkit.cli._common import load_or_exit, with_base_suffix
 from testerkit.cli._setup import confirm_plan, plan_instrument_setup, scan
 from testerkit.cli.root import main
 from testerkit.config_errors import ConfigError
@@ -41,7 +41,9 @@ def fixture():
 def fixture_list(as_json: bool):
     """List fixture definitions.
 
-    A file that does not load is listed with its problem; the command still exits 0.
+    A definition other fixtures build on with ``base:`` is shown as
+    ``<id> (base of <a>, <b>)``. A file that does not load is listed with its problem;
+    the command still exits 0.
 
     Example:
         testerkit fixture list
@@ -54,7 +56,7 @@ def fixture_list(as_json: bool):
         click.echo("No fixture definitions found. Add one as fixtures/<name>.yaml.")
         return
     for definition in sorted(scan.items, key=lambda f: f.id):
-        click.echo(definition.id)
+        click.echo(with_base_suffix(definition, scan.items))
     for problem in scan.problems:
         where = f"{problem.file}: {problem.field}" if problem.field else problem.file
         click.echo(f"{problem.id}  (problem: {where}: {problem.problem})")

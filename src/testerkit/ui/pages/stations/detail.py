@@ -231,7 +231,7 @@ def _render_capabilities_tab(station_id: str, config):
                 ]
                 rows = [
                     {
-                        "instrument": cap.instrument_name,
+                        "instrument": cap.role,
                         "capability": cap.name,
                         "function": cap.function,
                         "direction": cap.direction,

@@ -169,7 +169,7 @@ The run checks this once, at start, against the part and station it is about to 
 
 The resolved phase is the requested `--test-phase` unless the run cannot produce trustworthy data. A run with mock instruments, with `--auto-confirm`, or from a dirty git tree resolves to `development`, so it warns even when `production` was requested.
 
-The error's fix is to add a band for that point, or a top-level value the bands fall back to. `GET /api/match?part_id=P&station_id=S` returns the same list as `problems`.
+The error's fix is to add a band for that point, or a top-level value the bands fall back to. `GET /api/match?part_definition=P&station_definition=S` returns the same list as `problems`.
 
 ### Matching Algorithm
 

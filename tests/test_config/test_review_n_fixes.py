@@ -167,7 +167,9 @@ class TestOneFileWalkPerKind:
         shown = _invoke(monkeypatch, tmp_path, "asset", "show", "psu", "--json")
         calibrated = _invoke(monkeypatch, tmp_path, "asset", "cal", "psu", "--cert", "CAL-1")
 
-        assert listed.exit_code == 0 and "psu" in [a["id"] for a in json.loads(listed.output)]
+        assert listed.exit_code == 0 and "psu" in [
+            a["id"] for a in json.loads(listed.output)["assets"]
+        ]
         assert shown.exit_code == 0 and json.loads(shown.output)["id"] == "psu"
         assert calibrated.exit_code == 0, calibrated.output
         assert "CAL-1" in (tmp_path / "assets" / "psu" / "psu.yaml").read_text()

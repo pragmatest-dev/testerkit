@@ -88,7 +88,7 @@ class StationCapability(BaseModel):
 
     capability: InstrumentCapability
     instrument_type: str  # Which instrument type provides this
-    instrument_name: str  # Instance name in station config
+    role: str  # Role name in the station config
     channel: str | None = None  # Specific channel this capability is on
 
     # Convenience accessors
@@ -175,19 +175,29 @@ class PartialStationMatch(BaseModel):
 # -----------------------------------------------------------------------------
 
 
-def summarize_part(part: PartDefinition) -> dict[str, Any]:
-    """One part as a summary dict (id and label-only fields)."""
-    return {
-        "id": part.id,
-        "name": part.name,
-        "description": part.description,
-        "revision": part.revision,
-        "characteristics_count": len(part.characteristics),
-    }
+class PartSummary(BaseModel):
+    """One part in ``GET /parts``: its id and label-only fields."""
+
+    id: str
+    name: str | None = None
+    description: str | None = None
+    revision: str | None = None
+    characteristics_count: int
 
 
-def list_parts_summary() -> list[dict[str, Any]]:
-    """List all available parts as summary dicts (for API compatibility)."""
+def summarize_part(part: PartDefinition) -> PartSummary:
+    """One part as a summary row (id and label-only fields)."""
+    return PartSummary(
+        id=part.id,
+        name=part.name,
+        description=part.description,
+        revision=part.revision,
+        characteristics_count=len(part.characteristics),
+    )
+
+
+def list_parts_summary() -> list[PartSummary]:
+    """List all available parts as summary rows."""
     from testerkit.store import list_parts
 
     return [summarize_part(p) for p in list_parts()]
@@ -296,7 +306,7 @@ def _expand_capability(
                 StationCapability(
                     capability=cap,
                     instrument_type=inst_type,
-                    instrument_name=inst_name,
+                    role=inst_name,
                     channel=ch,
                 )
             )
@@ -305,7 +315,7 @@ def _expand_capability(
             StationCapability(
                 capability=cap,
                 instrument_type=inst_type,
-                instrument_name=inst_name,
+                role=inst_name,
             )
         )
 
@@ -583,7 +593,7 @@ def _unspecified(station_cap: StationCapability, required: CapabilityRequirement
             continue
         if get_spec_at(measure, operating_point) is None:
             found.append(
-                f"{station_cap.instrument_name} {station_cap.name} {name}: "
+                f"{station_cap.role} {station_cap.name} {name}: "
                 f"unspecified at {describe_values(operating_point)}; "
                 "no band covers this point"
             )
@@ -770,7 +780,7 @@ def check_station_compatibility(
                 "function": m.requirement.function.value,
                 "direction": m.requirement.direction.value,
                 "matched_by": {
-                    "instrument": m.matched_by.instrument_name,
+                    "instrument": m.matched_by.role,
                     "capability": m.matched_by.name,
                     "channel": m.matched_by.channel,
                 }

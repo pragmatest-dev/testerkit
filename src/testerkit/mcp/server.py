@@ -325,6 +325,8 @@ def create_mcp_server() -> FastMCP:
         create: bool = True,
         scaffold: bool = True,
         project: str | None = None,
+        test_phase: str | None = None,
+        sequence: str | None = None,
     ) -> list[dict[str, Any]] | dict[str, Any] | ToolResult:
         """Unified TesterKit operations: init, list, get, save, read.
 
@@ -364,11 +366,26 @@ def create_mcp_server() -> FastMCP:
             scaffold: For init - create folder structure (default True)
             project: Project root path (required for list/get/save/read
                 - use path from init response)
+            test_phase: For list of profile: only profiles of this test phase
+            sequence: For list of profile: only profiles of this sequence
 
         Returns:
             Action-specific results.
         """
-        return _marked(testerkit_tool(action, type, id, path, content, create, scaffold, project))
+        return _marked(
+            testerkit_tool(
+                action,
+                type,
+                id,
+                path,
+                content,
+                create,
+                scaffold,
+                project,
+                test_phase,
+                sequence,
+            )
+        )
 
     # -------------------------------------------------------------------------
     # Tool 2: testerkit_discover
@@ -396,9 +413,9 @@ def create_mcp_server() -> FastMCP:
 
     @mcp.tool(name="testerkit_match")
     def match(
-        part_id: str | None = None,
-        station_id: str | None = None,
-        fixture_id: str | None = None,
+        part_definition: str | None = None,
+        station_definition: str | None = None,
+        fixture_definition: str | None = None,
         requirements: list[dict[str, Any]] | None = None,
         project: str | None = None,
     ) -> dict[str, Any] | ToolResult:
@@ -406,9 +423,10 @@ def create_mcp_server() -> FastMCP:
 
         Usage patterns:
         - match(requirements=[...], project="...") → Recommend catalog instruments
-        - match(part_id="...") → Find compatible stations, derive requirements
-        - match(part_id="...", station_id="...") → Detailed compatibility check
-        - match(fixture_id="...", project="...") → Find stations with required instruments
+        - match(part_definition="...") → Find compatible stations, derive requirements
+        - match(part_definition="...", station_definition="...") → Detailed compatibility check
+        - match(fixture_definition="...", project="...") → Find stations with required
+          instruments
 
         Requirements format (for catalog recommendations):
         ```python
@@ -425,9 +443,9 @@ def create_mcp_server() -> FastMCP:
         ```
 
         Args:
-            part_id: part id to check compatibility for
-            station_id: Station ID for detailed check (requires part_id)
-            fixture_id: Fixture ID to find compatible stations
+            part_definition: part id to check compatibility for
+            station_definition: Station ID for detailed check (requires part_definition)
+            fixture_definition: Fixture ID to find compatible stations
             requirements: Ad-hoc capability requirements for catalog instrument
                 recommendations. Each dict: function (required), direction (required),
                 low, high, unit (optional), accuracy (optional dict with
@@ -439,7 +457,11 @@ def create_mcp_server() -> FastMCP:
         Returns:
             Compatibility results with requirements and matches.
         """
-        return _marked(match_tool(part_id, station_id, fixture_id, requirements, project))
+        return _marked(
+            match_tool(
+                part_definition, station_definition, fixture_definition, requirements, project
+            )
+        )
 
     # -------------------------------------------------------------------------
     # Tool 4: testerkit_run
@@ -610,16 +632,16 @@ def create_mcp_server() -> FastMCP:
     @mcp.tool(name="testerkit_metrics")
     def query_metrics(
         action: str,
-        part: str | None = None,
+        uut_part_number: str | None = None,
         station: str | None = None,
-        phase: str | None = None,
+        test_phase: str | None = None,
         since: str | None = None,
         until: str | None = None,
         period: str = "day",
         top_n: int = 10,
         min_samples: int = 10,
         project: str | None = None,
-        lot: str | None = None,
+        uut_lot_number: str | None = None,
     ) -> dict[str, Any]:
         """Query manufacturing-test analytics (DuckDB SQL aggregated from parquet rows).
 
@@ -633,10 +655,10 @@ def create_mcp_server() -> FastMCP:
 
         Args:
             action: One of: summary, pareto, ppk, trend, retest, time_loss.
-            part: Filter by part/part number.
+            uut_part_number: Filter by part number.
             station: Filter by station name.
-            lot: Filter by lot number (``uut_lot_number``).
-            phase: Test phase. With none, development is hidden only when the other filters
+            uut_lot_number: Filter by lot number.
+            test_phase: Test phase. With none, development is hidden only when the other filters
                 leave data from another phase; 'all' = no filter.
             since: Start date (ISO 8601 date or UTC timestamp, inclusive). The server
                 is UTC-only; date-only values (e.g. ``"2024-01-01"``) are compared
@@ -650,16 +672,16 @@ def create_mcp_server() -> FastMCP:
         """
         return metrics_tool(
             action,
-            part=part,
+            uut_part_number=uut_part_number,
             station=station,
-            phase=phase,
+            test_phase=test_phase,
             since=since,
             until=until,
             period=period,
             top_n=top_n,
             min_samples=min_samples,
             project=project,
-            lot=lot,
+            uut_lot_number=uut_lot_number,
         )
 
     @mcp.tool(name="testerkit_input_set_cells")
@@ -792,29 +814,31 @@ def create_mcp_server() -> FastMCP:
 
     @mcp.tool(name="testerkit_measurement_identities")
     def query_measurement_identities(
-        part: str | None = None,
+        uut_part_number: str | None = None,
         station: str | None = None,
         project: str | None = None,
     ) -> dict[str, Any]:
         """The measurement identities (step, name, characteristic ID, pin) seen on each part
-        and station, narrowed to ``part`` and ``station`` when given.
+        and station, narrowed to ``uut_part_number`` and ``station`` when given.
 
         Args:
-            part: Narrow to one part number.
+            uut_part_number: Narrow to one part number.
             station: Narrow to one station hostname.
             project: Project root path.
         """
-        return measurement_identities_tool(part=part, station=station, project=project)
+        return measurement_identities_tool(
+            uut_part_number=uut_part_number, station=station, project=project
+        )
 
     @mcp.tool(name="testerkit_station_day_label")
     def query_station_day_label(
-        part: str | list[str] | None = None,
+        uut_part_number: str | list[str] | None = None,
         station: str | list[str] | None = None,
         since: str | None = None,
         until: str | None = None,
         project: str | None = None,
     ) -> dict[str, Any]:
-        """The label for the station days of the runs of ``part`` and ``station``.
+        """The label for the station days of the runs of ``uut_part_number`` and ``station``.
 
         Summary days are each station's local calendar date. The label names the zone of the
         stations in view: ``Day (station time, America/Los_Angeles)`` for one zone name,
@@ -826,8 +850,8 @@ def create_mcp_server() -> FastMCP:
         returns ``{"error": ...}``.
 
         Args:
-            part: Narrow to one part number or a list of them (an empty list or none means
-                every part).
+            uut_part_number: Narrow to one part number or a list of them (an empty list or
+                none means every part).
             station: Narrow to one station hostname or a list of them (an empty list or none
                 means every station).
             since: First station day, ``YYYY-MM-DD`` (inclusive).
@@ -835,7 +859,11 @@ def create_mcp_server() -> FastMCP:
             project: Project root path.
         """
         return station_day_label_tool(
-            part=part, station=station, since=since, until=until, project=project
+            uut_part_number=uut_part_number,
+            station=station,
+            since=since,
+            until=until,
+            project=project,
         )
 
     @mcp.tool(name="testerkit_input_set_values")

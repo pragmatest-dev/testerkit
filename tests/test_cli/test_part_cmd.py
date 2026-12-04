@@ -44,7 +44,7 @@ def test_list_prints_one_id_per_line(project: Path) -> None:
     result = _invoke("part", "list")
 
     assert result.exit_code == 0
-    assert result.output.splitlines() == ["base_board", "variant"]
+    assert result.output.splitlines() == ["base_board (base of variant)", "variant"]
 
 
 def test_list_json_has_parts_and_problems(project: Path) -> None:

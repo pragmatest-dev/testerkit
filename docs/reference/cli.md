@@ -437,10 +437,12 @@ Top failures (Pareto). Group by part / step / measurement.
 | `--utc` | `flag` | Interpret bare --since/--until values as UTC.  Also enabled by setting TESTERKIT_UTC=1 in the environment. |
 | `--lot` | `text` | Lot number |
 | `--station` | `text` | Station ID |
-| `--part` | `text` | Part ID |
+| `--uut-part-number` | `text` | Part number |
 | `--until` | `text` | Include runs started at or before this time.  Same format as --since. |
 | `--since` | `text` | Include runs started at or after this time.  Accepts a relative duration (e.g. '7d', '4h', '30m') or an ISO date/datetime (e.g. '2024-01-01', '2024-01-01T08:00:00').  Bare values are interpreted as local time unless --utc is set. |
-| `--phase` | `text` | Test phase (or 'all') |
+| `--part` | `text` |  |
+| `--phase` | `text` |  |
+| `--test-phase` | `text` | Test phase (or 'all') |
 | `--data-dir` | `text` | Results directory |
 | `--top` | `integer` | Number of top failures  *(default: `10`)* |
 | `--group-by` | `{part, step, measurement}` | Lens for the pareto: ``part`` groups runs by ``uut_part_number`` (most-failing SKUs); ``step`` groups steps by ``step_path`` (most-failing tests); ``measurement`` groups limit-bearing measurements by name (the historical default).  *(default: `part`)* |
@@ -455,10 +457,12 @@ Process performance (Ppk/Pp) per measurement.
 | `--utc` | `flag` | Interpret bare --since/--until values as UTC.  Also enabled by setting TESTERKIT_UTC=1 in the environment. |
 | `--lot` | `text` | Lot number |
 | `--station` | `text` | Station ID |
-| `--part` | `text` | Part ID |
+| `--uut-part-number` | `text` | Part number |
 | `--until` | `text` | Include runs started at or before this time.  Same format as --since. |
 | `--since` | `text` | Include runs started at or after this time.  Accepts a relative duration (e.g. '7d', '4h', '30m') or an ISO date/datetime (e.g. '2024-01-01', '2024-01-01T08:00:00').  Bare values are interpreted as local time unless --utc is set. |
-| `--phase` | `text` | Test phase (or 'all') |
+| `--part` | `text` |  |
+| `--phase` | `text` |  |
+| `--test-phase` | `text` | Test phase (or 'all') |
 | `--data-dir` | `text` | Results directory |
 | `--min-samples` | `integer` | Minimum sample count  *(default: `10`)* |
 
@@ -472,10 +476,12 @@ Retest rates: how often UUTs are retried.
 | `--utc` | `flag` | Interpret bare --since/--until values as UTC.  Also enabled by setting TESTERKIT_UTC=1 in the environment. |
 | `--lot` | `text` | Lot number |
 | `--station` | `text` | Station ID |
-| `--part` | `text` | Part ID |
+| `--uut-part-number` | `text` | Part number |
 | `--until` | `text` | Include runs started at or before this time.  Same format as --since. |
 | `--since` | `text` | Include runs started at or after this time.  Accepts a relative duration (e.g. '7d', '4h', '30m') or an ISO date/datetime (e.g. '2024-01-01', '2024-01-01T08:00:00').  Bare values are interpreted as local time unless --utc is set. |
-| `--phase` | `text` | Test phase (or 'all') |
+| `--part` | `text` |  |
+| `--phase` | `text` |  |
+| `--test-phase` | `text` | Test phase (or 'all') |
 | `--data-dir` | `text` | Results directory |
 | `--period` | `{day, week, month}` | *(default: `day`)* |
 
@@ -489,10 +495,12 @@ Yield summary: FPY, final yield, run counts, RTY, DPMO, DPPM, duration stats.
 | `--utc` | `flag` | Interpret bare --since/--until values as UTC.  Also enabled by setting TESTERKIT_UTC=1 in the environment. |
 | `--lot` | `text` | Lot number |
 | `--station` | `text` | Station ID |
-| `--part` | `text` | Part ID |
+| `--uut-part-number` | `text` | Part number |
 | `--until` | `text` | Include runs started at or before this time.  Same format as --since. |
 | `--since` | `text` | Include runs started at or after this time.  Accepts a relative duration (e.g. '7d', '4h', '30m') or an ISO date/datetime (e.g. '2024-01-01', '2024-01-01T08:00:00').  Bare values are interpreted as local time unless --utc is set. |
-| `--phase` | `text` | Test phase (or 'all') |
+| `--part` | `text` |  |
+| `--phase` | `text` |  |
+| `--test-phase` | `text` | Test phase (or 'all') |
 | `--data-dir` | `text` | Results directory |
 | `--period` | `{day, week, month}` | *(default: `day`)* |
 
@@ -506,10 +514,12 @@ Time lost to failures and errors.
 | `--utc` | `flag` | Interpret bare --since/--until values as UTC.  Also enabled by setting TESTERKIT_UTC=1 in the environment. |
 | `--lot` | `text` | Lot number |
 | `--station` | `text` | Station ID |
-| `--part` | `text` | Part ID |
+| `--uut-part-number` | `text` | Part number |
 | `--until` | `text` | Include runs started at or before this time.  Same format as --since. |
 | `--since` | `text` | Include runs started at or after this time.  Accepts a relative duration (e.g. '7d', '4h', '30m') or an ISO date/datetime (e.g. '2024-01-01', '2024-01-01T08:00:00').  Bare values are interpreted as local time unless --utc is set. |
-| `--phase` | `text` | Test phase (or 'all') |
+| `--part` | `text` |  |
+| `--phase` | `text` |  |
+| `--test-phase` | `text` | Test phase (or 'all') |
 | `--data-dir` | `text` | Results directory |
 | `--period` | `{day, week, month}` | *(default: `day`)* |
 
@@ -523,10 +533,12 @@ Yield trend over time.
 | `--utc` | `flag` | Interpret bare --since/--until values as UTC.  Also enabled by setting TESTERKIT_UTC=1 in the environment. |
 | `--lot` | `text` | Lot number |
 | `--station` | `text` | Station ID |
-| `--part` | `text` | Part ID |
+| `--uut-part-number` | `text` | Part number |
 | `--until` | `text` | Include runs started at or before this time.  Same format as --since. |
 | `--since` | `text` | Include runs started at or after this time.  Accepts a relative duration (e.g. '7d', '4h', '30m') or an ISO date/datetime (e.g. '2024-01-01', '2024-01-01T08:00:00').  Bare values are interpreted as local time unless --utc is set. |
-| `--phase` | `text` | Test phase (or 'all') |
+| `--part` | `text` |  |
+| `--phase` | `text` |  |
+| `--test-phase` | `text` | Test phase (or 'all') |
 | `--data-dir` | `text` | Results directory |
 | `--period` | `{day, week, month}` | *(default: `day`)* |
 
