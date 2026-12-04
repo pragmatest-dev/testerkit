@@ -419,7 +419,7 @@ A step or sequence that states `id`, `gate`, `expect`, `confirm`, `aliases` or `
 
 ### Selecting a sequence
 
-`pytest --sequence <id>` runs `sequences/<id>.yaml`; the argument is an id, not a path. `default_sequence: <id>` in `testerkit.yaml` runs that sequence when the command line gives no test paths. `pytest --no-sequence` ignores `default_sequence` for one run. With neither, the run is a bare pytest run. Test paths, `-k` and `-m` narrow the sequence to the steps they match; the steps left out are recorded as skipped.
+`pytest --sequence <id>` runs `sequences/<id>.yaml`; the argument is an id, not a path. `default_sequence: <id>` in `testerkit.yaml` runs that sequence when the command line gives no test paths. `pytest --no-sequence` ignores `default_sequence` for one run, and so does a selected profile with `steps:` and no `sequence:` (it sets steps for the plain pytest run; with `--sequence` as well, the run stops with an error naming both). With neither, the run is a bare pytest run. Test paths, `-k` and `-m` narrow the sequence to the steps they match; the steps left out are recorded as skipped.
 
 ```yaml
 # testerkit.yaml

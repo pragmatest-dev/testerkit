@@ -101,6 +101,26 @@ that matches no test anywhere in the project, stops the run. A test path, `-k` o
 plain test takes the marker fields (`limits`, `sweeps`, `mocks`, `retry`,
 `prompts`, `characteristics`, `connections`, `marks`) and `skip`.
 
+`null` removes a limit or prompt the test sets in code. A measurement whose
+limit is removed is still recorded, with no pass/fail judgment:
+
+```yaml
+# profiles/bench_quick.yaml
+steps:
+  test_rail:
+    limits:
+      v_out: null
+```
+
+A profile with `steps:` and no `sequence:` is for the plain pytest run, so
+`default_sequence` gives way while it is selected: the run is a plain pytest run,
+as with `--no-sequence`. Selecting it together with `--sequence` stops the run
+with an error naming both:
+
+```cli
+profile `bench_quick` sets steps for the plain pytest run; sequence `rail` was selected with `--sequence`. Drop one.
+```
+
 ## Phase, mocks and auto-confirm
 
 The run's phase is, in order: the profile's `test_phase`, then `--test-phase` or
