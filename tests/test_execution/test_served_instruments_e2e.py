@@ -16,6 +16,8 @@ from pathlib import Path
 import pytest
 
 from testerkit.analysis.runs_query import RunsQuery
+from testerkit.analysis.steps_query import StepsQuery
+from tests.polling import wait_until
 
 pytest_plugins = ["pytester"]
 
@@ -30,6 +32,7 @@ _INI = textwrap.dedent(
 _DRIVERS = textwrap.dedent(
     """
     import os
+    import time
     from pathlib import Path
 
 
@@ -40,7 +43,7 @@ _DRIVERS = textwrap.dedent(
 
         def __init__(self, resource_name=""):
             self._disconnected = False
-            Path(f"connected_{os.getpid()}.txt").write_text("yes")
+            Path(f"connected_{os.getpid()}.txt").write_text(str(time.time()))
 
         def read(self):
             if self._disconnected:
@@ -139,6 +142,12 @@ def _text(result: pytest.RunResult) -> str:
     return "\n".join(result.outlines + result.errlines)
 
 
+def _run_id(serial: str) -> str | None:
+    with RunsQuery() as rq:
+        runs = rq.list_recent(limit=1, serial=serial, include_incomplete=True)
+    return str(runs[0].run_id) if runs and runs[0].run_id else None
+
+
 def test_a_served_mismatch_stops_every_site_before_step_one(pytester: pytest.Pytester) -> None:
     _project(
         pytester,
@@ -194,15 +203,23 @@ def test_a_shared_role_reached_only_by_name_is_connected_once_by_the_server(
         pytester,
         _DMM,
         """
+        import os
+        import time
+        from pathlib import Path
+
         def test_x(instrument):
+            Path(f"asked_{os.getpid()}.txt").write_text(str(time.time()))
             assert instrument("dmm").read() == 1.0
         """,
     )
     result, _, _ = _run(pytester)
     text = _text(result)
     assert result.ret == 0, text
-    # Not connected before the sites started: the server connected it when a site asked, once.
-    assert len(list(Path(pytester.path).glob("connected_*.txt"))) == 1
+    connected = list(Path(pytester.path).glob("connected_*.txt"))
+    assert len(connected) == 1  # once, for both sites
+    # Lazy: the server connected it after a site asked, not before the sites started.
+    first_ask = min(float(p.read_text()) for p in Path(pytester.path).glob("asked_*.txt"))
+    assert float(connected[0].read_text()) >= first_ask
 
 
 def test_a_served_by_name_mismatch_errors_that_step_in_each_site(pytester: pytest.Pytester) -> None:
@@ -210,11 +227,16 @@ def test_a_served_by_name_mismatch_errors_that_step_in_each_site(pytester: pytes
         pytester,
         _DMM.replace("drivers.Dmm", "drivers.OtherDmm"),
         """
-        def test_x(instrument):
+        from pathlib import Path
+
+        def test_first(instrument):
             instrument("dmm")
+
+        def test_second():
+            Path("ran_second.txt").write_text("x")
         """,
     )
-    result, _, _ = _run(pytester)
+    result, first, second = _run(pytester)
     text = _text(result)
     assert result.ret != 0
     for site in ("[site:0]", "[site:1]"):
@@ -222,6 +244,19 @@ def test_a_served_by_name_mismatch_errors_that_step_in_each_site(pytester: pytes
             site in line and "is not the one the role declares" in line
             for line in text.splitlines()
         ), text
+    # The step errored and the run stopped before the next step, in each site.
+    assert not (Path(pytester.path) / "ran_second.txt").exists()
+    for serial in (first, second):
+        run_id = wait_until(
+            lambda s=serial: _run_id(s), timeout=30.0, what=f"a run for serial {serial}"
+        )
+        with StepsQuery() as sq:
+            rows = {
+                r.step_name or "": r for r in sq.list_for_run(str(run_id), include_incomplete=True)
+            }
+        errored = next(r for name, r in rows.items() if name.endswith("test_first"))
+        assert errored.outcome == "errored"
+        assert "is not the one the role declares" in (errored.message or "")
 
 
 def test_one_site_finishing_does_not_disconnect_the_instrument_another_site_uses(
@@ -238,16 +273,32 @@ def test_one_site_finishing_does_not_disconnect_the_instrument_another_site_uses
         if os.environ.get("_TESTERKIT_SITE_INDEX") == "1":
             # Collection runs before the step reserves the instrument: site 0 runs and
             # finishes (disconnecting its connection) while site 1 is still collecting.
-            deadline = time.monotonic() + 30
-            while not Path("site0_done.txt").exists() and time.monotonic() < deadline:
+            # Site 0's conftest writes the file once its session, fixtures included, is over.
+            deadline = time.monotonic() + 60
+            while not Path("site0_finished.txt").exists() and time.monotonic() < deadline:
                 time.sleep(0.05)
-            time.sleep(1.0)
+            assert Path("site0_finished.txt").exists(), "site 0 never finished"
 
         def test_x(dmm):
             assert dmm.read() == 1.0
-            if os.environ["_TESTERKIT_SITE_INDEX"] == "0":
-                Path("site0_done.txt").write_text("x")
         """,
+    )
+    (pytester.path / "conftest.py").write_text(
+        textwrap.dedent(
+            """
+            import os
+            from pathlib import Path
+
+            import pytest
+
+
+            @pytest.hookimpl(wrapper=True)
+            def pytest_sessionfinish(session, exitstatus):
+                yield
+                if os.environ.get("_TESTERKIT_SITE_INDEX") == "0":
+                    Path("site0_finished.txt").write_text("x")
+            """
+        )
     )
     result, _, _ = _run(pytester)
     text = _text(result)

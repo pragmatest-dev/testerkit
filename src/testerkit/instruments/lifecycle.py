@@ -34,11 +34,41 @@ def load_driver_class(driver_path: str | None) -> type | None:
     if not driver_path:
         return None
     try:
-        module_path, class_name = driver_path.rsplit(".", 1)
-        module = importlib.import_module(module_path)
-        return getattr(module, class_name)
+        return _import_driver_class(driver_path)
     except (ImportError, AttributeError, ValueError):
         return None
+
+
+def _import_driver_class(driver_path: str) -> type:
+    """Import the class at *driver_path*; the import error says why it could not be."""
+    module_path, class_name = driver_path.rsplit(".", 1)
+    module = importlib.import_module(module_path)
+    return getattr(module, class_name)
+
+
+def require_driver_class(role: str, driver_path: str) -> type:
+    """The class at *driver_path*, or a ``ConfigError`` naming the role and the import problem.
+
+    The one place the "driver could not be loaded" error is written: a run start, the
+    pool and ``testerkit validate`` all raise it.
+    """
+    try:
+        return _import_driver_class(driver_path)
+    except (ImportError, AttributeError, ValueError) as exc:
+        raise ConfigError(
+            field=f"instruments.{role}.driver",
+            problem=f"driver {driver_path!r} could not be loaded: {exc}",
+            fix="correct the import path, or install the package that provides it",
+        ) from exc
+
+
+def no_driver_error(role: str) -> ConfigError:
+    """The error for a role with neither a driver nor a resource_name to open."""
+    return ConfigError(
+        field=f"instruments.{role}",
+        problem="has no driver and no resource_name",
+        fix="set `resource_name:` or `driver:` on the role or its definition",
+    )
 
 
 _CALIBRATION_WARNING_DAYS = 30
@@ -225,8 +255,8 @@ def load_and_connect(
             inst.firmware = record.info.firmware
         return inst
 
-    if driver_class is None:
-        driver_class = load_driver_class(record.driver)
+    if driver_class is None and record.driver:
+        driver_class = require_driver_class(record.role, record.driver)
     if driver_class is not None:
         inst = driver_class(record.resource_name)
     elif record.resource_name:
@@ -235,11 +265,7 @@ def load_and_connect(
         rm = pyvisa.ResourceManager("@py")
         inst = rm.open_resource(record.resource_name)
     else:
-        raise ConfigError(
-            field=f"instruments.{record.role}",
-            problem="has no driver and no resource_name",
-            fix="set `resource_name:` or `driver:` on the role or its definition",
-        )
+        raise no_driver_error(record.role)
 
     # Bring-your-own-driver: PyMeasure / Lantz / etc. expose ``connect``;
     # raw PyVISA resources (the ``rm.open_resource`` branch above) do not.

@@ -70,6 +70,10 @@ from testerkit.pytest_plugin.autouse import (
     _testerkit_resolve_connections,  # noqa: F401
 )
 from testerkit.pytest_plugin.helpers import (
+    RUN_POOL_KEY,
+    RUN_RECORDS_KEY,
+    SESSION_ID_KEY,
+    SESSION_SCOPE_KEY,
     STEP_PARAMS,
     UNIT_DRIVER_KEY,
     UNIT_IDENTITY_KEY,
@@ -127,12 +131,7 @@ from testerkit.pytest_plugin.hooks import (
     pytest_sessionstart,
     pytest_unconfigure,
 )
-from testerkit.pytest_plugin.run_instruments import (
-    RUN_POOL_KEY,
-    RUN_RECORDS_KEY,
-    RunRoles,
-    build_instrument_records,
-)
+from testerkit.pytest_plugin.run_instruments import RunRoles, build_instrument_records
 
 # Pytest discovers hooks and fixtures by attribute lookup on this
 # module, not by ``__all__``. ``__all__`` lists only the pytest hook
@@ -314,11 +313,7 @@ def _run_scope(request) -> Generator[RunScope, None, None]:
     RunEnded (+ instrument events + StepsDiscovered).
     """
     from testerkit.data.data_dir import resolve_data_dir
-    from testerkit.pytest_plugin.hooks import (
-        _RUN_SCOPE_KEY,
-        _SESSION_ID_KEY,
-        _SESSION_SCOPE_KEY,
-    )
+    from testerkit.pytest_plugin.hooks import _RUN_SCOPE_KEY
 
     meta = _build_run_metadata(request)
     data_dir = meta["data_dir"]
@@ -328,7 +323,7 @@ def _run_scope(request) -> Generator[RunScope, None, None]:
 
     # Session_id is minted by _open_session_for_pytest at sessionstart and stashed.
     # Fall back to env/uuid4 for collect-only / headless paths where no session opened.
-    stash_session_id = request.session.stash.get(_SESSION_ID_KEY, None)
+    stash_session_id = request.session.stash.get(SESSION_ID_KEY, None)
     if stash_session_id is not None:
         session_id = stash_session_id
     else:
@@ -340,7 +335,7 @@ def _run_scope(request) -> Generator[RunScope, None, None]:
     # truth — see SessionScope.machine_id) rather than re-deriving it; RunScope
     # only falls back to its own accessor call when no session was opened
     # (collect-only / headless paths never reach here anyway).
-    scope = request.session.stash.get(_SESSION_SCOPE_KEY, None)
+    scope = request.session.stash.get(SESSION_SCOPE_KEY, None)
     if scope is not None:
         meta["machine_id"] = scope.machine_id
 
@@ -382,9 +377,13 @@ def _run_instruments(request, _run_scope) -> Generator[InstrumentPool | None, No
         pool.bind_run(_run_scope.test_run.id)
     set_active_instruments(pool.active)
     set_instrument_pool(pool)
-    yield pool
-    pool.disconnect_all()
-    set_instrument_pool(None)
+    try:
+        yield pool
+    finally:
+        try:
+            pool.disconnect_all()
+        finally:
+            set_instrument_pool(None)
 
 
 def _emit_instrument_events(

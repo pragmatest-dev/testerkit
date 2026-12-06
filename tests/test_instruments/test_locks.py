@@ -10,6 +10,7 @@ import pytest
 from testerkit.instruments.locks import (
     ResourceInUse,
     ResourceMeta,
+    _sanitize_resource,
     acquire_resource,
     clear_holder,
     lock_holder,
@@ -212,3 +213,21 @@ class TestHolderNote:
 
         assert lock_holder(resource) is not None
         clear_holder(resource)
+
+
+@pytest.mark.parametrize(
+    "resource",
+    [
+        "TCPIP0::192.168.1.5::inst0::INSTR",
+        "USB0::0x2A8D::0x0101::MY12345678::INSTR",
+        "GPIB0::22::INSTR",
+        "ASRL/dev/ttyUSB0::INSTR",
+        "TCPIP::host::5025::SOCKET#ch#101",
+        "TCPIP::host?x=1::INSTR",
+    ],
+)
+def test_a_lock_file_name_made_from_a_visa_address_is_safe_on_windows(resource):
+    name = _sanitize_resource(resource)
+
+    assert name
+    assert not set(name) & set('<>:"/\\|?*#')

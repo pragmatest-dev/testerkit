@@ -125,7 +125,7 @@ These fixtures need a station YAML to produce useful results. Without one they r
 
 ### `instruments` — session
 
-Yields `dict[role_name, driver_instance]` of the roles connected so far. Taking `instruments` counts as taking every instrument role of the station. A real role is connected, identity-checked and calibration-judged before step 1, for every role the selected tests take; a role no selected test takes is not connected. Everything is disconnected at session end. Mocks every instrument when `--mock-instruments` is on, and any instrument whose station entry sets `mock: true`. A real role whose instrument is not the one it declares stops the run before step 1.
+Holds the instruments the run uses. Every role the selected tests take as arguments, and every role their sequence steps name, is connected and identity-checked after collection, before step 1; a test that takes `instruments` itself counts as taking every station role. Calibration is judged at the same point when the phase requires `instruments_in_calibration`. A role reached only by name (`instrument("dmm")`) connects and is checked the first time it is asked for; a role no selected test takes or looks up is never connected. Everything is disconnected at session end. Mocks every instrument when `--mock-instruments` is on, and any instrument whose station entry sets `mock: true`. A real role whose instrument is not the one it declares stops the run before step 1.
 
 ```python
 def test_voltage(instruments):
@@ -137,7 +137,7 @@ In most tests you take **role names directly** as fixtures (`def test_x(dmm, psu
 
 ### `instrument` — function
 
-Returns a callable accessor: `instrument("dmm")` returns the driver for that role. Inside a sequence step that sets `roles:`, the call follows the re-pointing (see [Per-role auto-fixtures](#per-role-auto-fixtures)). A role the station does not have raises `KeyError` listing the available roles.
+Returns a callable accessor: `instrument("dmm")` returns the driver for that role. A role not yet connected connects (and is identity-checked) on this call. Inside a sequence step that sets `roles:`, the call follows the re-pointing (see [Per-role auto-fixtures](#per-role-auto-fixtures)). A role the station does not have raises `KeyError` listing the available roles.
 
 ```python
 def test_one(instrument):

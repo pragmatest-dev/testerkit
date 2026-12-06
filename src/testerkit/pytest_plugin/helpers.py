@@ -15,7 +15,7 @@ from contextlib import nullcontext
 from contextvars import ContextVar
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
 import pytest
@@ -62,6 +62,11 @@ from testerkit.store import (
     station_base_chain,
     station_with_fixture,
 )
+
+if TYPE_CHECKING:
+    from testerkit.execution.session_scope import SessionScope
+    from testerkit.instruments.pool import InstrumentPool
+    from testerkit.models.instrument import InstrumentRecord
 
 # A sequence step's vector values: the sequence loop's row for this pass, and the step's
 # own sweep row. Pytest parametrization stores neither; they live on the item.
@@ -303,8 +308,14 @@ FIXTURE_DRIVER_KEY: pytest.StashKey[Any] = pytest.StashKey()
 
 # The producer session opened at sessionstart: its scope and id (read by the run fixture, the
 # pre-run instrument step and sessionfinish).
-SESSION_SCOPE_KEY: pytest.StashKey[Any] = pytest.StashKey()
+SESSION_SCOPE_KEY: pytest.StashKey[SessionScope] = pytest.StashKey()
 SESSION_ID_KEY: pytest.StashKey[UUID] = pytest.StashKey()
+
+# The run's instruments (``run_instruments``): the pool that holds them, the records the
+# station resolves to, and the session the pool's connects can stop.
+RUN_POOL_KEY: pytest.StashKey[InstrumentPool] = pytest.StashKey()
+RUN_RECORDS_KEY: pytest.StashKey[dict[str, InstrumentRecord]] = pytest.StashKey()
+RUN_SESSION_KEY: pytest.StashKey[pytest.Session] = pytest.StashKey()
 
 # A sequence step's ``roles:`` (test role name -> station role) and the station roles it
 # hands to the test as arguments (set on each item at collection).

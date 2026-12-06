@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import os
+import threading
 from collections.abc import Collection, Iterator, Mapping
 from datetime import UTC, datetime
 from pathlib import Path
@@ -19,6 +20,7 @@ from testerkit.execution._state import (
     get_current_run_scope,
     get_current_site_name,
     get_registered_instrument_roles,
+    set_instrument_records,
 )
 from testerkit.execution.phase_policy import (
     enforce_band_coverage,
@@ -27,8 +29,9 @@ from testerkit.execution.phase_policy import (
 )
 from testerkit.execution.site_runner import is_orchestrator_mode
 from testerkit.instruments.lifecycle import IdentityMismatch
+from testerkit.instruments.loader import resolve_station_instruments
 from testerkit.instruments.locks import ResourceMeta
-from testerkit.instruments.pool import InstrumentPool
+from testerkit.instruments.pool import InstrumentPool, served_roles
 from testerkit.instruments.route_manager import recover_switch_orphans
 from testerkit.matching.service import band_findings
 from testerkit.models.instrument import CalibrationInfo, InstrumentRecord
@@ -38,6 +41,9 @@ from testerkit.pytest_plugin.helpers import (
     FIXTURE_DRIVER_KEY,
     PROJECT_FILE_KEY,
     PROJECT_KEY,
+    RUN_POOL_KEY,
+    RUN_RECORDS_KEY,
+    RUN_SESSION_KEY,
     SESSION_ID_KEY,
     SESSION_SCOPE_KEY,
     STEP_ROLE_ARGS_KEY,
@@ -55,9 +61,8 @@ from testerkit.store import declaring_file, load_part
 
 logger = logging.getLogger(__name__)
 
-RUN_POOL_KEY: pytest.StashKey[InstrumentPool] = pytest.StashKey()
-RUN_RECORDS_KEY: pytest.StashKey[dict[str, InstrumentRecord]] = pytest.StashKey()
-RUN_SESSION_KEY: pytest.StashKey[pytest.Session] = pytest.StashKey()
+# One connect at a time: a role is connected once even when two threads ask for it together.
+_CONNECT_LOCK = threading.RLock()
 
 _CONNECT_FIX = (
     "check the address, the cabling and that the instrument is on, or run with --mock-instruments"
@@ -72,13 +77,9 @@ def build_instrument_records(
     Returns:
         Dict mapping role name to InstrumentRecord
     """
-    from testerkit.execution._state import set_instrument_records
-    from testerkit.instruments.loader import resolve_station_instruments
-
-    records: dict[str, InstrumentRecord] = {}
-    set_instrument_records(records)
-
     if not station_config:
+        records: dict[str, InstrumentRecord] = {}
+        set_instrument_records(records)
         return records
 
     # Resolve station instruments to records
@@ -112,7 +113,7 @@ def take_fixture_driver(config: pytest.Config, role: str) -> Any:
     driver = config.stash.get(FIXTURE_DRIVER_KEY, None)
     if driver is not None:
         del config.stash[FIXTURE_DRIVER_KEY]
-    return driver
+    return driver  # the pool disconnects it when the connect fails (``InstrumentPool.connect``)
 
 
 def _fixturenames(item: pytest.Item) -> list[str]:
@@ -213,26 +214,30 @@ def connect_role(config: pytest.Config, role: str) -> Any:
     A mismatch on a lookup by name errors the step that asked and stops the run (Y218 (4)).
     """
     pool = config.stash[RUN_POOL_KEY]
-    if role in pool.active:
-        return pool.active[role]
-    records = config.stash[RUN_RECORDS_KEY]
-    try:
-        return _connect(config, pool, role, records[role])
-    except IdentityMismatch as exc:
-        text = str(exc)
-        session = config.stash.get(RUN_SESSION_KEY, None)
-        if session is not None:
-            session.shouldstop = text
-        scope = get_current_run_scope()
-        if scope is not None:
-            scope.record_run_message(text)
-        raise
+    with _CONNECT_LOCK:
+        if role in pool.active:
+            return pool.active[role]
+        records = config.stash[RUN_RECORDS_KEY]
+        try:
+            return _connect(config, pool, role, records[role])
+        except IdentityMismatch as exc:
+            text = str(exc)
+            session = config.stash.get(RUN_SESSION_KEY, None)
+            if session is not None:
+                session.shouldstop = text
+            scope = get_current_run_scope()
+            if scope is not None:
+                scope.record_run_message(text)
+            raise
 
 
 class RunRoles(Mapping[str, Any]):
     """The run's instruments by role.
 
     Reading a role connects it (and checks its identity) the first time (Y198, Y218 (42)).
+    Asking whether a role exists, its length and its keys read the station's records only:
+    none of them connects anything. ``values()`` and ``items()`` read every role, so they
+    connect every role.
     """
 
     def __init__(self, config: pytest.Config) -> None:
@@ -243,6 +248,9 @@ class RunRoles(Mapping[str, Any]):
         if role not in records or RUN_POOL_KEY not in self._config.stash:
             raise KeyError(role)
         return connect_role(self._config, role)
+
+    def __contains__(self, role: object) -> bool:
+        return role in self._config.stash.get(RUN_RECORDS_KEY, {})
 
     def __iter__(self) -> Iterator[str]:
         return iter(self._config.stash.get(RUN_RECORDS_KEY, {}))
@@ -290,10 +298,12 @@ def connect_before_step_one(session: pytest.Session) -> None:
         _judge_calibration(config, records, up_front)
         _check_band_coverage(config, station)
         _recover_orphans(session, pool, station)
-    except (ConfigError, IdentityMismatch) as exc:
+    except BaseException as exc:
         if pool is not None:
             pool.disconnect_all()
-        pytest.exit(str(exc), returncode=pytest.ExitCode.USAGE_ERROR)
+        if isinstance(exc, (ConfigError, IdentityMismatch)):
+            pytest.exit(str(exc), returncode=pytest.ExitCode.USAGE_ERROR)
+        raise
 
 
 def _check_band_coverage(config: pytest.Config, station: StationDefinition) -> None:
@@ -331,7 +341,7 @@ def _judge_calibration(
     if requirement is None:
         return
     # A served role is judged where it connects, by the multi-site orchestrator.
-    served = set(os.environ.get("_TESTERKIT_SHARED_ROLES", "").split(","))
+    served = served_roles()
     enforce_calibration(
         {
             role: records[role]

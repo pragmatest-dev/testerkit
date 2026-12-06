@@ -10,8 +10,7 @@ from typing import TYPE_CHECKING, Any
 import click
 
 from testerkit.cli.root import main
-from testerkit.config_errors import ConfigError
-from testerkit.config_errors import with_file as _with_file
+from testerkit.config_errors import ConfigError, with_file
 
 if TYPE_CHECKING:
     from testerkit.models.part import PartDefinition
@@ -190,14 +189,14 @@ def validate(paths, file_type, as_json):
                     # No sequence of its own: the run is a plain pytest run (Y201).
                     check_discovered_steps(f.stem, profile)
             except ConfigError as exc:
-                errors = [str(_with_file(exc, f))]
+                errors = [str(with_file(exc, f))]
             except ValueError as exc:
                 errors = [str(exc)]
         if not errors and kind == "fixture":
             try:
                 _check_fixture_fits(root, f, stations)
             except ConfigError as exc:
-                errors = [str(_with_file(exc, f))]
+                errors = [str(with_file(exc, f))]
         if not errors and kind == "station" and f.resolve() not in templates:
             try:
                 _check_station_roles(f, root)
@@ -315,23 +314,29 @@ def _check_duplicate_part_claims(root: Path, project_errors: dict[Path, list[str
 
 def _station_template_files(root: Path) -> set[Path]:
     """The station files that are templates (base-only, no instance facts), resolved."""
-    from testerkit.store import definition_files, station_templates
+    # Lazy imports in this module keep ``testerkit --help`` fast: the store and the driver
+    # loader are only needed once a project is validated.
+    from testerkit.store import definition_files, load_station, station_templates
 
-    files = definition_files(root / "stations", project_root=root)
-    try:
-        return {path.resolve() for path in station_templates(files, project_root=root)}
-    except ValueError:
-        return set()  # a station file that does not load is reported on that file
+    files = []
+    for path in definition_files(root / "stations", project_root=root):
+        try:
+            load_station(path)
+        except ValueError:
+            continue  # a station that does not load is reported on its own file only
+        files.append(path)
+    return {path.resolve() for path in station_templates(files, project_root=root)}
 
 
 def _check_station_roles(path: Path, root: Path) -> None:
     """Every station role names a driver that loads or a resource to open, unless it says
     ``mock: true`` (Y218 (5), (23)); the error names the file that declares the role."""
-    from testerkit.instruments.lifecycle import load_driver_class
+    from testerkit.instruments.lifecycle import no_driver_error, require_driver_class
     from testerkit.store import declaring_file, load_station, resolve_catalog_ref
 
     station = load_station(path)
     sys.path.insert(0, str(root))  # a run finds the project's own drivers from its root
+    imported_before = set(sys.modules)
     try:
         for role, entry in station.instruments.items():
             if entry.mock is True:
@@ -340,23 +345,27 @@ def _check_station_roles(path: Path, root: Path) -> None:
             if not driver and entry.definition:
                 definition = resolve_catalog_ref(entry.definition)
                 driver = definition.driver if definition is not None else None
-            file = declaring_file(path, role, kind="station")
-            if driver and load_driver_class(driver) is None:
-                raise ConfigError(
-                    file=file,
-                    field=f"instruments.{role}.driver",
-                    problem=f"driver {driver!r} could not be loaded",
-                    fix="correct the import path, or install the package that provides it",
-                )
-            if not driver and not entry.resource_name:
-                raise ConfigError(
-                    file=file,
-                    field=f"instruments.{role}",
-                    problem="has no driver and no resource_name",
-                    fix="set `resource_name:` or `driver:` on the role or its definition",
-                )
+            try:
+                if driver:
+                    require_driver_class(role, driver)
+                elif not entry.resource_name:
+                    raise no_driver_error(role)
+            except ConfigError as exc:
+                raise with_file(exc, declaring_file(path, role, kind="station")) from exc
     finally:
         sys.path.remove(str(root))
+        _forget_project_modules(imported_before, root)
+
+
+def _forget_project_modules(imported_before: set[str], root: Path) -> None:
+    """Drop the project's own modules a check imported, so they do not outlive it."""
+    for name in set(sys.modules) - imported_before:
+        file = getattr(sys.modules[name], "__file__", None)
+        if not file:
+            continue
+        path = Path(file).resolve()
+        if path.is_relative_to(root.resolve()) and "site-packages" not in path.parts:
+            del sys.modules[name]
 
 
 def _selectable_stations(root: Path) -> list[tuple[Path, StationDefinition, list[str]]]:

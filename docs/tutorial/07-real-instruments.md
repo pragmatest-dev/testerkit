@@ -265,7 +265,7 @@ instruments:
 
 The instrument identifies itself through `manufacturer`, `model` and `serial` attributes on its driver (used when `manufacturer` is set), otherwise by answering `*IDN?`. Model and serial number are compared ignoring case and surrounding spaces; the manufacturer is recorded, never compared.
 
-The check runs before step 1, for every real role the selected tests take. A mismatch stops the run in every test phase, `development` included, and names the role, what was expected, what was found and the resource:
+The check runs before step 1, for every real role a selected test takes as an argument or a sequence step names. Take roles as test arguments (`def test_x(dmm)`) so they are connected and checked before step 1: a wrong instrument is then caught before the run starts. A role looked up by name in a test body (`instrument("dmm")`) connects and is checked the first time it is asked for; a mismatch there errors that step and stops the run where it happens. A mismatch stops the run in every test phase, `development` included, and names the role, what was expected, what was found and the resource:
 
 ```
 dmm: the instrument at 'TCPIP0::192.168.1.21::INSTR' is not the one the role declares (model: expected '34465A', found '34461A'). Fix: point the role's resource_name at the right instrument, or correct the definition's model / the role's serial_number.
@@ -279,7 +279,7 @@ Two real roles of the same model (from their definitions, including a fixture's 
 
 | Symptom | Cause | Fix |
 |---------|-------|-----|
-| `UserWarning: dmm: could not load driver class 'pymeasure.instruments.keysight.Keysight34461A'`, then an `AttributeError` naming a PyVISA resource class (for example `'TCPIPInstrument' object has no attribute 'set_voltage'`) in the test, or a VISA error at connect if the address does not answer | The `driver:` path does not import and the role's definition names no driver that loads, so TesterKit opens the role's `resource_name` as a plain PyVISA resource, which has none of the driver's methods. The package is not installed or the class name is wrong. | `pip install pymeasure` (or `uv add pymeasure`). Verify the full import path in `driver:`. |
+| `driver 'pymeasure.instruments.keysight.Keysight34461A' could not be loaded` error at start, or from `testerkit validate` | The `driver:` path (on the role or its definition) does not import: the package is not installed or the class name is wrong. The error also gives Python's own import message. | `pip install pymeasure` (or `uv add pymeasure`). Verify the full import path in `driver:`. |
 | Instrument not responding / timeout | PyVISA can't reach the instrument | Verify resource string with `testerkit discover`. Check network / GPIB cables. |
 | `is not the one the role declares` error at connect | The instrument that answered reports a different model or serial number than the role's definition or `serial_number:` | Point the role's `resource_name` at the right instrument, or correct the definition's `model:` / the role's `serial_number:`. See [Identity Check](#identity-check). |
 | `has no driver and no resource_name` error at start, or from `testerkit validate` | The station role names neither a `driver:` (on the role or its definition) nor a `resource_name:`, so there is nothing to connect | Set `resource_name:` or `driver:` on the role or its definition, or mark the role `mock: true`. |

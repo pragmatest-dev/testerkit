@@ -185,7 +185,7 @@ class InstrumentRecord(BaseModel):
 
 
 class ServedIdentity(BaseModel):
-    """A served role's identity check, made once where it connects, handed to each site (Y197)."""
+    """A served role's identity check, made once where it connects, handed to each site."""
 
     model_config = {"extra": "forbid"}
 

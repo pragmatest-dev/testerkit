@@ -611,9 +611,7 @@ def pytest_report_header(config):
 
 # Stash keys for the producer session opened at sessionstart and closed at
 # sessionfinish — the run fixture (RunStarted) and pytest_sessionfinish
-# (SessionEnded + close) read the scope/id from here.
-_SESSION_SCOPE_KEY = SESSION_SCOPE_KEY
-_SESSION_ID_KEY = SESSION_ID_KEY
+# (SessionEnded + close) read the scope/id from here (the keys live in ``helpers``).
 # The run controller (RunScope) for THIS pytest session, stored by the run
 # fixture. Used by pytest_sessionfinish to finalize the session's own run on a
 # KeyboardInterrupt (where sessionfinish fires before the fixture's teardown) —
@@ -697,8 +695,8 @@ def _open_session_for_pytest(session) -> None:
     runs_dir.mkdir(parents=True, exist_ok=True)
     runs_duckdb_manager.acquire(runs_dir)
 
-    session.stash[_SESSION_SCOPE_KEY] = scope
-    session.stash[_SESSION_ID_KEY] = session_id
+    session.stash[SESSION_SCOPE_KEY] = scope
+    session.stash[SESSION_ID_KEY] = session_id
     set_session_scope(scope)  # prompts at session start emit their dialog events into it
     session.stash[_RUNS_DIR_KEY] = runs_dir
 
@@ -735,7 +733,7 @@ def pytest_sessionstart(session):
 def _close_session_after_failed_start(session) -> None:
     """Close the session opened in ``pytest_sessionstart`` when identity resolution
     fails (pytest never calls sessionfinish when sessionstart raises)."""
-    scope = session.stash.get(_SESSION_SCOPE_KEY, None)
+    scope = session.stash.get(SESSION_SCOPE_KEY, None)
     if scope is not None:
         set_session_scope(None)
         cs = get_channel_store()
@@ -1807,7 +1805,7 @@ def pytest_sessionfinish(session, exitstatus):  # noqa: ARG001
     # the final frames), then SessionEnded (orchestrator-only) + store teardown.
     # close_stores() resets the EventStore/ChannelStore ContextVar tokens
     # (restoring any outer binding) — this replaces the blunt set_*(None) clears.
-    scope = session.stash.get(_SESSION_SCOPE_KEY, None)
+    scope = session.stash.get(SESSION_SCOPE_KEY, None)
     if scope is not None:
         set_session_scope(None)
         cs = get_channel_store()
@@ -2060,7 +2058,7 @@ def _extract_code_identity(item: pytest.Item) -> dict[str, str | None]:
 @pytest.hookimpl(tryfirst=True)
 def pytest_runtest_setup(item):
     """Per-test setup: clear aliases/config, capture code identity, reset mocks."""
-    set_current_step_aliases(dict(item.stash.get(_STEP_ROLES, {})))
+    set_current_step_aliases(dict(item.stash.get(STEP_ROLES_KEY, {})))
     set_current_step_config({})
 
     set_current_code_identity(_extract_code_identity(item))
@@ -3020,10 +3018,6 @@ _STEP_POSITION: pytest.StashKey[int] = pytest.StashKey()
 _STEP_TEST: pytest.StashKey[str] = pytest.StashKey()
 # Names pytest itself supplies to a test; they are not looked up as fixtures.
 _BUILTIN_ARGUMENTS = frozenset({"request"})
-# The step's ``roles:`` (test role name -> station role) and the station roles it hands
-# to the test as arguments.
-_STEP_ROLES = STEP_ROLES_KEY
-_STEP_ROLE_ARGS = STEP_ROLE_ARGS_KEY
 # The groups a sequence step records inside, outermost first: the sequence's own ``sweeps``
 # loop, a call step per row of its sweeps, a called sequence's own loop. Each with the row
 # of its sweeps the step runs in (equal rows are still separate iterations).
@@ -3702,8 +3696,8 @@ class SequenceFile(pytest.File):
                     )
                     item.sequence_file = self
                     item.stash[STEP_PARAMS] = planned.params
-                    item.stash[_STEP_ROLES] = {}
-                    item.stash[_STEP_ROLE_ARGS] = []
+                    item.stash[STEP_ROLES_KEY] = {}
+                    item.stash[STEP_ROLE_ARGS_KEY] = []
                     item.stash[_STEP_PROMPT] = step
                 elif selected:
                     item = SequenceStepItem.from_parent(
@@ -3716,9 +3710,9 @@ class SequenceFile(pytest.File):
                     )
                     item.sequence_file = self
                     item.stash[STEP_PARAMS] = _bound_answers(planned)
-                    item.stash[_STEP_ROLES] = planned.roles
+                    item.stash[STEP_ROLES_KEY] = planned.roles
                     try:
-                        item.stash[_STEP_ROLE_ARGS] = _repoint_roles(item, planned, self.path)
+                        item.stash[STEP_ROLE_ARGS_KEY] = _repoint_roles(item, planned, self.path)
                     except ConfigError as exc:
                         raise pytest.UsageError(str(exc)) from exc
                     _enforce_no_inline_stacking(item)
@@ -4322,7 +4316,7 @@ class _SequenceStepGate:
                 return
             item.stash[_SKIP_REASON] = f"step {_step_key(item)!r} {why}"
         item.fixturenames[:] = [n for n in item.fixturenames if n in _RECORDING_FIXTURES]
-        item.stash[_STEP_ROLE_ARGS] = []
+        item.stash[STEP_ROLE_ARGS_KEY] = []
 
     def in_ended_call(self, item: pytest.Item) -> bool:
         """Whether *item* is a step of a call that a ``stop`` inside has ended."""

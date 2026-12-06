@@ -29,6 +29,7 @@ from testerkit.instruments.server import (
 from testerkit.instruments.switch import RouteConflictError, channel_key, open_all_refused_message
 from testerkit.models.station import StationInstrumentConfig
 from testerkit.models.test_config import FixtureConnection, SwitchRoute
+from tests.polling import wait_until
 from tests.test_instruments.test_switch_protection import _killed_owner
 
 
@@ -135,17 +136,12 @@ class _Rig:
             lock_timeout=0.5,
         )
 
-    def wait_for(self, condition: Callable[[], bool], timeout: float = 5.0) -> None:
-        deadline = time.monotonic() + timeout
-        while time.monotonic() < deadline:
-            if condition():
-                return
-            time.sleep(0.02)
-        raise AssertionError("the server did not get there in time")
+    def wait_for(self, condition: Callable[[], bool]) -> None:
+        wait_until(condition, what="the server to get there")
 
     def close(self) -> None:
         for proxy in self.proxies:
-            proxy._disconnect()
+            proxy.disconnect()
         self.server.stop(force=True)
 
 
@@ -212,7 +208,7 @@ def test_a_departed_sites_channels_open_at_once_and_the_log_names_it(
     caplog.set_level(logging.WARNING, logger="testerkit.instruments.server")
     site_a, site_b = rig.site(), rig.site()
     assert site_a.close_route(["101"], _left(), 1.0) is None
-    site_a._disconnect()
+    site_a.disconnect()
     rig.wait_for(lambda: ("open", ["101"]) in rig.switch.calls)
     text = "\n".join(record.getMessage() for record in caplog.records)
     assert "101" in text and rig.resource in text
@@ -227,7 +223,7 @@ def test_a_failed_automatic_open_stays_orphaned_and_the_next_route_retries_it(
     site_a, site_b = rig.site(), rig.site()
     assert site_a.close_route(["101"], _left(), 1.0) is None
     rig.switch.fail_open = True
-    site_a._disconnect()
+    site_a.disconnect()
     rig.wait_for(lambda: any("stays orphaned" in r.getMessage() for r in caplog.records))
     rig.switch.fail_open = False
     assert site_b.close_route(["102"], _right(), 1.0) is None
@@ -303,7 +299,7 @@ def test_a_stopping_server_also_opens_an_orphaned_channel(
     site_a = rig.site()
     assert site_a.close_route(["101"], _left(), 1.0) is None
     rig.switch.fail_open = True
-    site_a._disconnect()
+    site_a.disconnect()
     rig.wait_for(lambda: any("stays orphaned" in r.getMessage() for r in caplog.records))
     rig.switch.fail_open = False
     rig.server.stop(force=True)

@@ -66,7 +66,7 @@ def open_orphans(
     resource: str,
     switch: SwitchDriver,
     only: set[str] | None,
-    emit_opened: Callable[[str, SwitchRoute], None],
+    emit_opened: Callable[[str, SwitchRoute], None] | None,
 ) -> None:
     """Open each free-but-recorded channel (a dead owner's), clear it, and say so.
 
@@ -78,7 +78,8 @@ def open_orphans(
             continue
         switch.open_channels([orphan.channel])
         clear_holder(key)
-        emit_opened(orphan.connection, SwitchRoute(switch_role=role, channels=[orphan.channel]))
+        if emit_opened is not None:
+            emit_opened(orphan.connection, SwitchRoute(switch_role=role, channels=[orphan.channel]))
         logger.warning("Opened channel %s on %s left closed by a dead process", key, role)
 
 
@@ -89,9 +90,11 @@ def recover_switch_orphans(
     meta: ResourceMeta,
     *,
     lock_timeout: float,
-    emit_opened: Callable[[str, SwitchRoute], None],
+    emit_opened: Callable[[str, SwitchRoute], None] | None,
 ) -> None:
-    """Open every orphaned channel on one switch, under its command gate."""
+    """Open every orphaned channel on one switch, under its command gate.
+
+    *emit_opened* says each channel opened; ``None`` for a caller with no run to say it to."""
     try:
         gate = acquire_resource(gate_key(resource), meta, timeout=lock_timeout)
     except ResourceInUse:

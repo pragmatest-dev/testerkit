@@ -31,18 +31,28 @@ from testerkit.data.models import UUT
 from testerkit.execution._state import get_current_run_scope
 from testerkit.execution.phase_policy import enforce_calibration, requirement_in_force
 from testerkit.execution.sites import ResolvedSite
-from testerkit.instruments.lifecycle import IdentityMismatch, check_identity, disconnect
+from testerkit.instruments.lifecycle import (
+    IdentityMismatch,
+    check_identity,
+    disconnect,
+    load_and_connect,
+)
 from testerkit.instruments.loader import apply_asset_calibration
 from testerkit.instruments.locks import ResourceMeta
-from testerkit.instruments.pool import declared_identity
+from testerkit.instruments.pool import (
+    SERVER_ENV,
+    SHARED_IDENTITY_ENV,
+    SHARED_ROLES_ENV,
+    declared_identity,
+)
 from testerkit.instruments.route_manager import recover_switch_orphans
+from testerkit.instruments.server import InstrumentServer
 from testerkit.models.instrument import (
     SERVED_IDENTITIES,
     InstrumentInfo,
     InstrumentRecord,
     ServedIdentity,
 )
-from testerkit.models.test_config import SwitchRoute
 
 if TYPE_CHECKING:
     from testerkit.data.event_store import EventStore
@@ -209,11 +219,11 @@ class SiteRunner:
 
         # Instrument server env vars for shared instruments
         if self._instrument_server_address and self._shared_roles:
-            base_env["_TESTERKIT_INSTRUMENT_SERVER"] = self._instrument_server_address
-            base_env["_TESTERKIT_SHARED_ROLES"] = ",".join(
+            base_env[SERVER_ENV] = self._instrument_server_address
+            base_env[SHARED_ROLES_ENV] = ",".join(
                 sorted(self._shared_roles),
             )
-            base_env["_TESTERKIT_SHARED_IDENTITY"] = SERVED_IDENTITIES.dump_json(
+            base_env[SHARED_IDENTITY_ENV] = SERVED_IDENTITIES.dump_json(
                 {r: i for r, i in self._shared_identity.items() if r in self._shared_roles}
             ).decode()
 
@@ -554,8 +564,6 @@ def _check_shared_identity(record: InstrumentRecord, inst_cfg: Any, driver: Any)
 
 def _open_shared_driver(role: str, inst_cfg: Any) -> tuple[InstrumentRecord, Any]:
     """Connect a shared role's real driver (mocked roles are never shared)."""
-    from testerkit.instruments.lifecycle import load_and_connect
-
     record = InstrumentRecord(
         role=role,
         driver=inst_cfg.driver,
@@ -579,10 +587,6 @@ def _connector_for(role: str, inst_cfg: Any) -> Callable[[], tuple[Any, ServedId
             raise
 
     return connect
-
-
-def _no_route_event(connection: str, route: SwitchRoute) -> None:
-    """The orchestrator has no session log or run when it recovers orphans: no event."""
 
 
 def _recover_served_switch_orphans(
@@ -610,7 +614,7 @@ def _recover_served_switch_orphans(
                     site="",
                 ),
                 lock_timeout=30.0,
-                emit_opened=_no_route_event,
+                emit_opened=None,  # the orchestrator has no session log or run to say it to
             )
         except Exception as exc:
             for cleanup_role, cleanup_driver in drivers.items():
@@ -692,8 +696,6 @@ def _run_subprocess_mode(
     identities: dict[str, ServedIdentity] = {}
     up_front_roles = shared_roles if up_front_roles is None else up_front_roles
     if shared_roles:
-        from testerkit.instruments.server import InstrumentServer
-
         concurrent_roles: set[str] = set()
         resources: dict[str, str] = {}
         connectors: dict[str, Callable[[], tuple[Any, ServedIdentity]]] = {}
@@ -818,6 +820,8 @@ def _run_subprocess_mode(
 
         if server is not None:
             server.stop(force=True)
+            # The roles the server connected on demand are its own; they go once its clients have.
+            shared_drivers.update(server.take_lazy_drivers())
 
         for role, driver in shared_drivers.items():
             disconnect(driver, role)
@@ -837,6 +841,7 @@ def run_multi_site_session(
     Returns ``True`` to signal the caller should suppress pytest's default
     test-execution loop.
     """
+    # Lazy: the pytest plugin modules import this module (``is_orchestrator_mode``).
     from testerkit.execution.sites import detect_shared_instruments, resolve_fixture_sites
     from testerkit.execution.uut_provider import CLIUUTProvider
     from testerkit.pytest_plugin import _mocks_active

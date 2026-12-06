@@ -7,7 +7,6 @@ Pytester subprocess runs write to the project data dir; each run is found again 
 from __future__ import annotations
 
 import textwrap
-import time
 import uuid
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -19,6 +18,7 @@ import pytest
 from testerkit.analysis.runs_query import RunsQuery
 from testerkit.analysis.steps_query import StepsQuery
 from testerkit.data.event_store import EventStore
+from tests.polling import wait_until
 
 pytest_plugins = ["pytester"]
 
@@ -44,7 +44,7 @@ _DRIVERS = textwrap.dedent(
             Path("connected_dmm.txt").write_text("yes")
 
         def disconnect(self):
-            pass
+            Path("disconnected_dmm.txt").write_text("yes")
 
 
     class OtherDmm(Dmm):
@@ -144,14 +144,12 @@ def _text(result: pytest.RunResult) -> str:
 
 
 def _run_id(serial: str, *, timeout: float = 30.0) -> UUID:
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
+    def find() -> UUID | None:
         with RunsQuery() as rq:
             runs = rq.list_recent(limit=1, serial=serial, include_incomplete=True)
-        if runs and runs[0].run_id:
-            return UUID(str(runs[0].run_id))
-        time.sleep(0.05)
-    raise AssertionError(f"no run for serial {serial}")
+        return UUID(str(runs[0].run_id)) if runs and runs[0].run_id else None
+
+    return wait_until(find, timeout=timeout, what=f"a run for serial {serial}")
 
 
 def _no_run(serial: str) -> bool:
@@ -253,10 +251,12 @@ def test_a_steps_connection_names_its_instrument_and_switch(pytester: pytest.Pyt
         """,
         extra={"fixtures/fx.yaml": _FIXTURE_ROUTED},
     )
-    result, _ = _run(pytester, "--fixture=fx")
+    result, serial = _run(pytester, "--fixture=fx")
     result.assert_outcomes(passed=1)
-    assert (pytester.path / "connected_dmm.txt").exists()
-    assert (pytester.path / "connected_mux.txt").exists()
+    # Connected up front (the run's first connect events say so), not when the step asked.
+    events = _connected_events(serial)
+    assert events["dmm"][0] is True
+    assert events["mux"][0] is True
 
 
 def test_a_mocks_entry_does_not_count(pytester: pytest.Pytester) -> None:
@@ -280,9 +280,12 @@ def test_a_mocks_entry_does_not_count(pytester: pytest.Pytester) -> None:
         },
     )
     result, serial = _run(pytester, "--sequence=seq")
-    # The entry is applied to the role when its step starts (a lookup by name), after the run
-    # opens, so the up-front connect never stops the session for it.
+    # The up-front connect never stops the session for the entry: the run opened, and the role
+    # it targets was not connected before step 1.
     assert result.ret != pytest.ExitCode.USAGE_ERROR
+    events = _connected_events(serial)
+    assert events["dmm"][0] is True
+    assert events["psu"][0] is False
 
 
 def test_a_fixture_own_role_is_in_the_up_front_set(pytester: pytest.Pytester) -> None:
@@ -439,13 +442,15 @@ def test_a_lookup_by_name_mismatch_errors_that_step_and_stops_the_run(
     result, serial = _run(pytester, "-p", "no:randomly")
     run_id = _run_id(serial)
     with StepsQuery() as sq:
-        deadline = time.monotonic() + 30
-        rows: list[Any] = []
-        while time.monotonic() < deadline:
-            rows = sq.list_for_run(str(run_id), include_incomplete=True)
-            if len(rows) >= 2:
-                break
-            time.sleep(0.05)
+        rows: list[Any] = wait_until(
+            lambda: (
+                found
+                if len(found := sq.list_for_run(str(run_id), include_incomplete=True)) >= 2
+                else None
+            ),
+            timeout=30.0,
+            what="both steps of the run",
+        )
     by_name = {row.step_name: row for row in rows}
     first = next(row for name, row in by_name.items() if name.endswith("test_first"))
     second = next(row for name, row in by_name.items() if name.endswith("test_second"))
@@ -494,11 +499,12 @@ def test_an_inherited_role_error_names_the_base_file(pytester: pytest.Pytester) 
         """,
         extra={"stations/bench_a.yaml": "base: bench\nhostname: nowhere.example\n"},
     )
-    result, _ = _run(pytester)
     result = pytester.runpytest_subprocess("--station=bench_a", f"--uut-serial={uuid.uuid4().hex}")
     assert result.ret == pytest.ExitCode.USAGE_ERROR
     text = _text(result)
-    assert "bench.yaml" in text and "instruments.dmm" in text
+    assert "bench.yaml" in text and "bench_a.yaml" not in text  # the base declares the role
+    assert "instruments.dmm" in text
+    assert "has no driver and no resource_name" in text
 
 
 def test_a_fixture_role_error_names_the_fixture_file(pytester: pytest.Pytester) -> None:
@@ -539,6 +545,59 @@ def test_a_typo_driver_path_stops_the_run(pytester: pytest.Pytester) -> None:
     assert result.ret == pytest.ExitCode.USAGE_ERROR
     assert "driver 'nosuch.Mod.Cls' could not be loaded" in _text(result)
     assert _no_run(serial)
+
+
+def test_a_definitions_driver_that_does_not_import_stops_the_run(
+    pytester: pytest.Pytester,
+) -> None:
+    _project(
+        pytester,
+        ["  dmm:\n    definition: acme_dd\n    resource_name: R1\n"],
+        """
+        def test_x(dmm):
+            pass
+        """,
+        extra={
+            "instruments/acme_dd.yaml": (
+                "manufacturer: Acme\nmodel: M1\ntype: dmm\ndriver: nosuch.Mod.Cls\n"
+            )
+        },
+    )
+    result, serial = _run(pytester)
+    text = _text(result)
+    assert result.ret == pytest.ExitCode.USAGE_ERROR
+    assert "driver 'nosuch.Mod.Cls' could not be loaded" in text
+    assert "No module named" in text  # the real import error, not only the path
+    assert _no_run(serial)  # not a silent fall-through to a raw VISA open
+
+
+def test_a_failure_that_is_not_a_config_error_still_disconnects_what_connected(
+    pytester: pytest.Pytester,
+) -> None:
+    _project(
+        pytester,
+        [_role(_DMM)],
+        """
+        def test_x(dmm):
+            pass
+        """,
+        extra={
+            "conftest.py": textwrap.dedent(
+                """
+                import testerkit.pytest_plugin.run_instruments as run_instruments
+
+                def boom(*args, **kwargs):
+                    raise OSError("disk full")
+
+                run_instruments._check_band_coverage = boom
+                """
+            )
+        },
+    )
+    result, _ = _run(pytester)
+    assert result.ret != 0
+    assert "disk full" in _text(result)
+    assert (pytester.path / "disconnected_dmm.txt").exists()
 
 
 def test_a_mocked_role_with_neither_is_not_an_error(pytester: pytest.Pytester) -> None:

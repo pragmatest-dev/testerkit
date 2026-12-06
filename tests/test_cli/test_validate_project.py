@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import sys
 from pathlib import Path
 
 import click
@@ -461,4 +462,42 @@ def test_validate_skips_a_template_and_reports_its_role_through_a_station_built_
     assert code == 1
     assert _fails(output) == ["stations/bench_a.yaml"]
     assert "stations/family.yaml OK" in output
-    assert "family.yaml" in output and "instruments.dmm" in output
+    # The error names the template that declares the role, not just the station built on it.
+    error_lines = [
+        line for line in output.splitlines() if "has no driver and no resource_name" in line
+    ]
+    assert error_lines and all(
+        "family.yaml" in line and "instruments.dmm" in line for line in error_lines
+    )
+
+
+def test_a_station_that_does_not_load_does_not_turn_off_template_skipping(tmp_path, monkeypatch):
+    _write(tmp_path, "testerkit.yaml", "name: demo\n")
+    _write(tmp_path, "instruments/acme_m1.yaml", _DMM_DEFINITION)
+    _write(tmp_path, "stations/family.yaml", "instruments:\n  dmm:\n    definition: acme_m1\n")
+    _write(tmp_path, "stations/bench_a.yaml", "base: family\nhostname: bench-a.example\n")
+    _write(tmp_path, "stations/broken.yaml", "instruments: 5\n")
+
+    code, output = _validate(tmp_path, monkeypatch)
+
+    assert code == 1
+    assert "stations/family.yaml OK" in output  # still a template: its own role is not checked
+    assert "stations/broken.yaml" in _fails(output)
+
+
+def test_validate_does_not_leave_the_projects_driver_modules_imported(tmp_path, monkeypatch):
+    _write(tmp_path, "testerkit.yaml", "name: demo\n")
+    _write(tmp_path, "instruments/acme_m1.yaml", _DMM_DEFINITION)
+    _write(tmp_path, "benchdrivers_validate_probe.py", "class Dmm:\n    pass\n")
+    _write(
+        tmp_path,
+        "stations/bench.yaml",
+        "instruments:\n  dmm:\n    definition: acme_m1\n"
+        "    driver: benchdrivers_validate_probe.Dmm\n",
+    )
+
+    code, output = _validate(tmp_path, monkeypatch)
+
+    assert code == 0, output
+    assert "benchdrivers_validate_probe" not in sys.modules
+    assert str(tmp_path) not in sys.path

@@ -112,6 +112,8 @@ Per [`StationInstrumentConfig`](../../reference/data/models.md):
 | `mock` | No | Always mock this instrument (even without `--mock-instruments`). Default `false` |
 | `mock_config` | No | Return values when running in mock mode |
 
+Each role needs a `driver:` (on the role or its definition) or a `resource_name:`. `testerkit validate` reports a role with neither, or a `driver:` that does not import, unless the role says `mock: true`; a run reports it before step 1 for every role it does not mock.
+
 ## Using a station's instruments in a test
 
 Each role under `instruments:` becomes a pytest fixture of the same name. A `dmm:` role gives you a `dmm` fixture; `psu:` gives `psu`. Rename the role, rename the fixture.

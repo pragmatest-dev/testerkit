@@ -116,7 +116,7 @@ A measurement that misses its limit has no message: the measurement and its limi
 
 For a swept step, an exception in one variant puts its message on that variant's vector record (`RuntimeError: supply tripped` on the `vin` = 5.0 vector); the step record has none.
 
-The run record carries a message only when the run ends abnormally: operator Stop, Ctrl-C (`KeyboardInterrupt`), a crash outside any step, or an `on_fail: stop` (``run stopped after `<step>` failed (on_fail: stop)``; `errored` in place of `failed` when the step errored). A run whose steps merely fail or error has none.
+The run record carries a message only when the run ends abnormally: operator Stop, Ctrl-C (`KeyboardInterrupt`), a crash outside any step, an `on_fail: stop` (``run stopped after `<step>` failed (on_fail: stop)``; `errored` in place of `failed` when the step errored), or an instrument looked up by name (`instrument("dmm")`) that is not the one its role declares: that step is errored with the mismatch, later steps are not started, and the run message is the mismatch text. A run whose steps merely fail or error has none.
 
 ## A swept step's outcome
 

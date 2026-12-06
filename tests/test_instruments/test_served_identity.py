@@ -9,6 +9,7 @@ from uuid import uuid4
 
 import pytest
 
+from testerkit.config_errors import ConfigError
 from testerkit.data.event_log import EventLog
 from testerkit.data.events import IdentityVerified, InstrumentConnected
 from testerkit.execution.site_runner import _check_shared_identity
@@ -56,12 +57,31 @@ def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return tmp_path
 
 
+class _LocalDriver(_Driver):
+    """The class a local connect loads by its ``driver:`` path (the real load path)."""
+
+    identity: dict[str, str] = {}
+
+    def __init__(self, resource_name: str = "") -> None:
+        super().__init__(**self.identity)
+
+
 def _patched(monkeypatch: pytest.MonkeyPatch, driver: _Driver) -> None:
-    monkeypatch.setattr("testerkit.instruments.pool.load_and_connect", lambda *a, **kw: driver)
+    """A local connect loads ``_LocalDriver``, which reports what *driver* reports."""
+    monkeypatch.setattr(
+        _LocalDriver,
+        "identity",
+        {"manufacturer": driver.manufacturer, "model": driver.model, "serial": driver.serial},
+    )
 
 
 def _record(definition: str | None = "acme_m1") -> InstrumentRecord:
-    return InstrumentRecord(role="dmm", resource_name=_RESOURCE, definition=definition)
+    return InstrumentRecord(
+        role="dmm",
+        resource_name=_RESOURCE,
+        definition=definition,
+        driver=f"{__name__}._LocalDriver",
+    )
 
 
 def _pool(log: _Log) -> InstrumentPool:
@@ -229,3 +249,19 @@ def test_a_role_the_server_connects_on_its_first_ask_is_checked_then(project, mo
         assert event.matches is False
     finally:
         server.stop(force=True)
+
+
+def test_a_malformed_handed_identity_names_the_variable_not_a_validation_error(
+    project, served, monkeypatch
+):
+    monkeypatch.setenv("_TESTERKIT_SHARED_IDENTITY", '{"dmm": {"expected": 5, "bogus": true}}')
+    pool = _pool(_Log())
+    with pytest.raises(ConfigError, match="_TESTERKIT_SHARED_IDENTITY"):
+        pool.connect("dmm", _record())
+    assert "dmm" not in pool.active
+
+
+def test_an_unparseable_handed_identity_names_the_variable(project, served, monkeypatch):
+    monkeypatch.setenv("_TESTERKIT_SHARED_IDENTITY", "not json")
+    with pytest.raises(ConfigError, match="_TESTERKIT_SHARED_IDENTITY"):
+        _pool(_Log()).connect("dmm", _record())

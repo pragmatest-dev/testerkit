@@ -7,6 +7,7 @@ This is NOT a user-facing API.
 
 from __future__ import annotations
 
+import functools
 import os
 import time
 from datetime import UTC, datetime
@@ -14,6 +15,7 @@ from typing import Any
 from uuid import UUID
 
 from filelock._api import BaseFileLock
+from pydantic import ValidationError
 
 from testerkit.config_errors import ConfigError
 from testerkit.data.event_log import EventLog
@@ -31,7 +33,7 @@ from testerkit.instruments.lifecycle import (
     disconnect,
     identity_mismatch_message,
     load_and_connect,
-    load_driver_class,
+    require_driver_class,
     verify_and_wrap,
 )
 from testerkit.instruments.loader import apply_asset_calibration
@@ -42,6 +44,7 @@ from testerkit.instruments.locks import (
 )
 from testerkit.instruments.observer import DriverObserver, InstrumentEventBuilder
 from testerkit.instruments.observers import detect_driver_library, get_observer_class
+from testerkit.instruments.server import RemoteInstrumentProxy, connect_to_server
 from testerkit.instruments.switch import (
     SwitchGuard,
     drop_key,
@@ -58,6 +61,12 @@ from testerkit.models.instrument import (
 )
 from testerkit.models.station import StationInstrumentConfig
 from testerkit.store import resolve_catalog_ref
+
+# How the multi-site orchestrator tells its site processes which roles an instrument server
+# serves: the server's address, the served role names, and each role's identity check.
+SERVER_ENV = "_TESTERKIT_INSTRUMENT_SERVER"
+SHARED_ROLES_ENV = "_TESTERKIT_SHARED_ROLES"
+SHARED_IDENTITY_ENV = "_TESTERKIT_SHARED_IDENTITY"
 
 
 class InstrumentPool:
@@ -134,17 +143,21 @@ class InstrumentPool:
         if role in self._active:
             return self._active[role]
 
-        shared_roles = os.environ.get("_TESTERKIT_SHARED_ROLES", "")
-        server_addr = os.environ.get("_TESTERKIT_INSTRUMENT_SERVER", "")
-        if role in shared_roles.split(",") and server_addr:
-            return self._acquire_remote(role, record, server_addr)
+        if role in served_roles():
+            return self._acquire_remote(role, record, os.environ[SERVER_ENV])
 
         use_mock = self._mock_all or record.mocked
         record.mocked = use_mock
         mock_config = (inst_config.mock_config if inst_config else None) or {}
 
-        definition = _resolve_definition(record) if not use_mock else None
-        driver_class = _resolve_driver_class(record, definition) if not use_mock else None
+        # A handed-over driver is the pool's from here: a failure below disconnects it.
+        try:
+            definition = _resolve_definition(record) if not use_mock else None
+            driver_class = _resolve_driver_class(record, definition) if not use_mock else None
+        except BaseException:
+            if driver is not None:
+                disconnect(driver, role)
+            raise
         if driver is None:
             driver = load_and_connect(
                 record,
@@ -264,9 +277,7 @@ class InstrumentPool:
                 ``timeout`` expires (``0`` = fail immediately; ``-1`` = wait
                 forever for a live holder).
         """
-        shared_roles = os.environ.get("_TESTERKIT_SHARED_ROLES", "")
-        server_addr = os.environ.get("_TESTERKIT_INSTRUMENT_SERVER", "")
-        if role in shared_roles.split(",") and server_addr:
+        if role in served_roles():
             raw = self._remote_proxies.get(role)
             if raw is not None:
                 t0 = time.monotonic()
@@ -366,9 +377,7 @@ class InstrumentPool:
         The underlying flock is freed only when all outstanding ``reserve``
         refcounts have been released. A no-op if no reservation is held.
         """
-        shared_roles = os.environ.get("_TESTERKIT_SHARED_ROLES", "")
-        server_addr = os.environ.get("_TESTERKIT_INSTRUMENT_SERVER", "")
-        if role in shared_roles.split(",") and server_addr:
+        if role in served_roles():
             raw = self._remote_proxies.get(role)
             if raw is not None:
                 raw.release_reservation()
@@ -455,8 +464,6 @@ class InstrumentPool:
         Still wraps in InstrumentProxy if event log is active. When the orchestrator handed
         over the role's identity check, the site records it and stops on a mismatch (Y197).
         """
-        from testerkit.instruments.server import RemoteInstrumentProxy, connect_to_server
-
         address = connect_to_server(server_addr)
         proxy = RemoteInstrumentProxy(address, role)
 
@@ -630,19 +637,29 @@ def declared_identity(record: InstrumentRecord) -> InstrumentInfo:
 
 def served_roles() -> frozenset[str]:
     """Roles this process reaches through an instrument server; empty outside a multi-site site."""
-    if not os.environ.get("_TESTERKIT_INSTRUMENT_SERVER"):
+    if not os.environ.get(SERVER_ENV):
         return frozenset()
-    return frozenset(
-        name for name in os.environ.get("_TESTERKIT_SHARED_ROLES", "").split(",") if name
-    )
+    return frozenset(name for name in os.environ.get(SHARED_ROLES_ENV, "").split(",") if name)
+
+
+@functools.cache
+def _parse_served_identities(raw: str) -> dict[str, ServedIdentity]:
+    try:
+        return SERVED_IDENTITIES.validate_json(raw)
+    except ValidationError as exc:
+        raise ConfigError(
+            field=SHARED_IDENTITY_ENV,
+            problem=f"is not a valid served-identity payload: {exc.error_count()} error(s)",
+            fix="this variable is set by the multi-site orchestrator; do not set it by hand",
+        ) from exc
 
 
 def _served_identity(role: str) -> ServedIdentity | None:
     """The identity check the orchestrator handed over for served *role*, or ``None``."""
-    raw = os.environ.get("_TESTERKIT_SHARED_IDENTITY", "")
+    raw = os.environ.get(SHARED_IDENTITY_ENV, "")
     if not raw:
         return None
-    return SERVED_IDENTITIES.validate_json(raw).get(role)
+    return _parse_served_identities(raw).get(role)
 
 
 def _expected_identity(
@@ -662,19 +679,10 @@ def _resolve_driver_class(
     """Resolve driver class from record, trying explicit driver then definition."""
     # 1. Explicit driver path
     if record.driver:
-        cls = load_driver_class(record.driver)
-        if cls is not None:
-            return cls
-        raise ConfigError(
-            field=f"instruments.{record.role}.driver",
-            problem=f"driver {record.driver!r} could not be loaded",
-            fix="correct the import path, or install the package that provides it",
-        )
+        return require_driver_class(record.role, record.driver)
 
-    # 2. Definition → catalog entry → driver field
+    # 2. Definition → catalog entry → driver field; one that does not import is as much
+    # an error at run start as a role's own (Y218 (5)).
     if definition is not None and definition.driver:
-        try:
-            return load_driver_class(definition.driver)
-        except (ImportError, OSError, ValueError, KeyError):
-            pass
+        return require_driver_class(record.role, definition.driver)
     return None
