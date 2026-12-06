@@ -11,6 +11,7 @@ from testerkit.instruments.locks import (
     ResourceInUse,
     ResourceMeta,
     acquire_resource,
+    clear_holder,
     lock_holder,
     release_resource,
 )
@@ -171,7 +172,7 @@ class TestReentrant:
 
 class TestHolderNote:
     def test_a_final_release_deletes_the_holder_note(self):
-        resource = "GPIB::30::INSTR"
+        resource = f"GPIB::{uuid4().hex}::INSTR"
         lock = acquire_resource(resource, _meta())
         assert lock_holder(resource) is not None
 
@@ -179,8 +180,20 @@ class TestHolderNote:
 
         assert lock_holder(resource) is None
 
+    def test_a_stray_release_does_not_delete_another_holders_note(self):
+        resource = f"GPIB::{uuid4().hex}::INSTR"
+        first = acquire_resource(resource, _meta())
+        release_resource(resource, first)
+        second = acquire_resource(resource, _meta())
+        try:
+            release_resource(resource, first)  # a double release of the old lock
+
+            assert lock_holder(resource) is not None
+        finally:
+            release_resource(resource, second)
+
     def test_a_release_that_leaves_a_count_keeps_the_note(self):
-        resource = "GPIB::31::INSTR"
+        resource = f"GPIB::{uuid4().hex}::INSTR"
         meta = _meta()
         lock = acquire_resource(resource, meta)
         acquire_resource(resource, meta)
@@ -192,9 +205,10 @@ class TestHolderNote:
         assert lock_holder(resource) is None
 
     def test_keep_holder_keeps_the_note_after_the_final_release(self):
-        resource = "GPIB::32::INSTR"
+        resource = f"GPIB::{uuid4().hex}::INSTR"
         lock = acquire_resource(resource, _meta())
 
         release_resource(resource, lock, keep_holder=True)
 
         assert lock_holder(resource) is not None
+        clear_holder(resource)

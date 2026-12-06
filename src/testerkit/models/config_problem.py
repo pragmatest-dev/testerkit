@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from dataclasses import field as dataclass_field
 from http import HTTPStatus
@@ -122,6 +122,9 @@ class ParameterErrorDetail(BaseModel):
     detail: str
 
 
+_REQUEST_PARTS = frozenset({"body", "query", "path", "header", "cookie"})
+
+
 class RequestNotValidResponse(BaseModel):
     """RFC 9457 body for a malformed request (HTTP 422): the ``errors`` extension (Y218 (27)).
 
@@ -160,10 +163,12 @@ class RequestNotValidResponse(BaseModel):
             if errors:
                 path, message = errors[0]
                 first = f"{'.'.join(path)}: {message}" if path else message
-            else:
+            elif parameter_errors:
                 name, message = parameter_errors[0]
                 first = f"{name}: {message}"
-            detail = f"{detail_prefix}: {first}"
+            else:
+                first = ""
+            detail = f"{detail_prefix}: {first}" if first else detail_prefix
         entries: list[RequestErrorDetail | ParameterErrorDetail] = [
             RequestErrorDetail(pointer=json_pointer((*pointer_root, *path)), detail=message)
             for path, message in errors
@@ -173,6 +178,32 @@ class RequestNotValidResponse(BaseModel):
             for name, message in parameter_errors
         ]
         return cls(detail=detail, errors=entries)
+
+    @classmethod
+    def from_validation_errors(
+        cls, validation_errors: Iterable[Mapping[str, Any]]
+    ) -> RequestNotValidResponse:
+        """The body for pydantic or FastAPI validation errors (``exc.errors()``).
+
+        The request-part prefix of a location (``body``, ``query``, ...) is dropped; a
+        query-parameter error is named by ``parameter`` instead of a pointer (Y218 (58)).
+        """
+        errors: list[tuple[tuple[str, ...], str]] = []
+        parameter_errors: list[tuple[str, str]] = []
+        for error in validation_errors:
+            loc = [str(part) for part in error["loc"]]
+            if len(loc) > 1 and loc[0] == "query":
+                parameter_errors.append((loc[1], error["msg"]))
+                continue
+            if len(loc) > 1 and loc[0] in _REQUEST_PARTS:
+                loc = loc[1:]
+            errors.append((tuple(loc), error["msg"]))
+        return cls.from_errors(errors, parameter_errors=parameter_errors)
+
+    @classmethod
+    def from_include_error(cls, index: int, message: str) -> RequestNotValidResponse:
+        """The body for the ``include`` entry at *index* that cannot be read (Y218 (58)(1))."""
+        return cls.from_errors([(("include", str(index)), message)])
 
 
 def json_pointer(segments: Sequence[str]) -> str:

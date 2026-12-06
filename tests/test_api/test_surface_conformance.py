@@ -396,6 +396,27 @@ def test_a_bad_query_parameter_is_named() -> None:
     assert body_error[0]["pointer"] == "#/message"
 
 
+def test_request_not_valid_strips_the_request_part_and_routes_query_errors() -> None:
+    body = RequestNotValidResponse.from_validation_errors(
+        [
+            {"loc": ("body", "name"), "msg": "Field required"},
+            {"loc": ("query", "limit"), "msg": "bad int"},
+            {"loc": ("name",), "msg": "no prefix"},
+        ]
+    )
+    assert body.model_dump()["errors"] == [
+        {"pointer": "#/name", "detail": "Field required"},
+        {"pointer": "#/name", "detail": "no prefix"},
+        {"parameter": "limit", "detail": "bad int"},
+    ]
+
+
+def test_request_not_valid_with_no_errors_and_a_prefix_does_not_raise() -> None:
+    body = RequestNotValidResponse.from_errors([], detail_prefix="Content does not match")
+    assert body.detail == "Content does not match"
+    assert body.errors == []
+
+
 def test_mcp_bad_since_names_the_parameter() -> None:
     result = mcp_tools.station_day_label_tool(since="nope")
     assert result["type"] == "request-not-valid"
@@ -448,7 +469,7 @@ def station_on_a_base(project: Path) -> Path:
         ("instrument", "instruments", "generic_dmm_hi", "generic_dmm"),
     ],
 )
-def test_mcp_and_http_definition_gets_match(
+def test_mcp_and_http_definition_gets_return_the_same_body_with_files(
     station_on_a_base: Path,
     client: TestClient,
     kind: str,
@@ -561,4 +582,6 @@ def test_mcp_and_http_get_run_return_the_same_body(project: Path, client: TestCl
     finally:
         notifier.close()
     mcp = mcp_tools.testerkit_tool(action="get", type="run", id=run_id, project=str(project))
-    assert mcp == client.get(f"/api/runs/{run_id}").json()
+    http = client.get(f"/api/runs/{run_id}").json()
+    assert http["run_id"] == run_id
+    assert mcp == http

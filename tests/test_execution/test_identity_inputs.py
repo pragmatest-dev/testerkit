@@ -233,27 +233,6 @@ _LOT_YAML = (
 )
 
 
-def test_development_asks_a_required_input_its_requirement_names(
-    pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    lot = f"LOT-{uuid.uuid4().hex[:8]}"
-    monkeypatch.setenv("UNIT_LOT", lot)
-    _project(pytester, conftest=_LOT_PROMPT_CONFTEST, yaml=_LOT_YAML)
-    serial = uuid.uuid4().hex
-    result, back = _run(pytester, f"--uut-serial={serial}", serial=serial)
-    result.assert_outcomes(passed=1)
-    assert back is not None
-    assert back[0].uut_lot_number == lot
-
-
-def test_development_still_never_prompts_for_a_serial_with_the_requirement(
-    pytester: pytest.Pytester,
-) -> None:
-    _project(pytester, conftest=_NO_PROMPT_CONFTEST, yaml=_LOT_YAML)
-    result = pytester.runpytest_subprocess("--uut-lot-number=L1")
-    result.assert_outcomes(passed=1)
-
-
 _NO_PROMPT_CONFTEST = textwrap.dedent(
     """
     import testerkit.execution._git as git
@@ -293,6 +272,28 @@ def _project(
 def _run(pytester: pytest.Pytester, *args: str, serial: str | None = None):
     result = pytester.runpytest_subprocess("-v", *args)
     return result, (read_back(serial, want=1) if serial else None)
+
+
+def test_development_asks_a_required_input_its_requirement_names(
+    pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    lot = f"LOT-{uuid.uuid4().hex[:8]}"
+    monkeypatch.setenv("UNIT_LOT", lot)
+    _project(pytester, conftest=_LOT_PROMPT_CONFTEST, yaml=_LOT_YAML)
+    serial = uuid.uuid4().hex
+    result, back = _run(pytester, f"--uut-serial={serial}", serial=serial)
+    result.assert_outcomes(passed=1)
+    assert back is not None
+    assert back[0].uut_lot_number == lot
+
+
+def test_development_still_never_prompts_for_a_serial_with_the_requirement(
+    pytester: pytest.Pytester,
+) -> None:
+    # _NO_PROMPT_CONFTEST fails the run on any prompt, so passing means no serial prompt.
+    _project(pytester, conftest=_NO_PROMPT_CONFTEST, yaml=_LOT_YAML)
+    result = pytester.runpytest_subprocess("--uut-lot-number=L1")
+    result.assert_outcomes(passed=1)
 
 
 def test_development_with_a_written_requirement_and_no_serial_stops(

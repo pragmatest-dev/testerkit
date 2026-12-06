@@ -841,6 +841,13 @@ def _station_row(
     )
 
 
+def _coverage(match_result: MatchResult, total_count: int) -> tuple[int, int, int]:
+    """``(satisfied, total, coverage percent)`` of *total_count* requirements."""
+    satisfied_count = len([m for m in match_result.matches if m.satisfied])
+    coverage_pct = int((satisfied_count / total_count) * 100) if total_count > 0 else 0
+    return satisfied_count, total_count, coverage_pct
+
+
 def station_match_report(
     part: PartDefinition, station_config: StationDefinition
 ) -> MatchSingleResponse:
@@ -849,12 +856,10 @@ def station_match_report(
     available = get_station_capabilities(station_config)
     match_result = match_capabilities(required, available)
 
-    satisfied_count = len([m for m in match_result.matches if m.satisfied])
-    total_count = len(required)
-    coverage_pct = int((satisfied_count / total_count) * 100) if total_count > 0 else 0
+    satisfied_count, total_count, coverage_pct = _coverage(match_result, len(required))
     row = _station_row(station_config, match_result, satisfied_count, total_count, coverage_pct)
     return MatchSingleResponse(
-        **row.model_dump(),
+        **dict(row),
         compatible=match_result.compatible,
         matches=[
             RequirementMatch(
@@ -900,10 +905,7 @@ def _evaluate_stations(
         available = get_station_capabilities(station_config)
         match_result = match_capabilities(required, available)
 
-        satisfied_count = len([m for m in match_result.matches if m.satisfied])
-        total_count = len(required)
-        coverage_pct = int((satisfied_count / total_count) * 100) if total_count > 0 else 0
-
+        satisfied_count, total_count, coverage_pct = _coverage(match_result, len(required))
         results.append((station, match_result, satisfied_count, total_count, coverage_pct))
     return results
 

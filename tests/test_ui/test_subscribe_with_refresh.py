@@ -200,23 +200,68 @@ class TestSubscribeWithRefresh:
         unsub = subscribe_with_refresh(store, ["run.ended"], _refresh, debounce_seconds=0.01)
         store.emit({"event_type": "run.ended"})
         unsub()
-        await _drain(0.1)
+        for _ in range(3):  # let the scheduled start callback run
+            await asyncio.sleep(0)
         assert calls == []
+
+    async def test_an_async_refresh_runs_without_a_nicegui_page(self):
+        """With no NiceGUI client the async refresh still runs, on the subscribing loop."""
+        from testerkit.ui.shared.components import subscribe_with_refresh
+
+        store = _FakeEventStore()
+        ran = asyncio.Event()
+        loops: list[asyncio.AbstractEventLoop] = []
+
+        async def _refresh() -> None:
+            loops.append(asyncio.get_running_loop())
+            ran.set()
+
+        unsub = subscribe_with_refresh(store, ["run.ended"], _refresh, debounce_seconds=0.01)
+        try:
+            store.emit({"event_type": "run.ended"})
+            await asyncio.wait_for(ran.wait(), timeout=5)
+            assert loops == [asyncio.get_running_loop()]
+        finally:
+            unsub()
+
+    async def test_unsubscribe_cancels_an_in_flight_async_refresh(self):
+        """A refresh that is mid-await when the page goes away is cancelled."""
+        from testerkit.ui.shared.components import subscribe_with_refresh
+
+        store = _FakeEventStore()
+        started = asyncio.Event()
+        cancelled = asyncio.Event()
+
+        async def _refresh() -> None:
+            started.set()
+            try:
+                await asyncio.Event().wait()  # never finishes on its own
+            except asyncio.CancelledError:
+                cancelled.set()
+                raise
+
+        unsub = subscribe_with_refresh(store, ["run.ended"], _refresh, debounce_seconds=0.01)
+        store.emit({"event_type": "run.ended"})
+        await asyncio.wait_for(started.wait(), timeout=5)
+        unsub()
+        await asyncio.wait_for(cancelled.wait(), timeout=5)
 
     async def test_unsubscribe_cancels_a_deferred_refresh(self):
         """A refresh deferred by the debounce window never fires after unsubscribe."""
         from testerkit.ui.shared.components import subscribe_with_refresh
 
+        debounce = 0.05
         store = _FakeEventStore()
         calls: list[int] = []
         unsub = subscribe_with_refresh(
-            store, ["run.ended"], lambda: calls.append(1), debounce_seconds=0.2
+            store, ["run.ended"], lambda: calls.append(1), debounce_seconds=debounce
         )
-        store.emit({"event_type": "run.ended"})
-        await _drain(0.01)
+        store.emit({"event_type": "run.ended"})  # leading edge: refreshes now
         store.emit({"event_type": "run.ended"})  # inside the window: deferred
         unsub()
-        await _drain(0.3)
+        past_the_window = asyncio.Event()
+        asyncio.get_running_loop().call_later(debounce * 2, past_the_window.set)
+        await asyncio.wait_for(past_the_window.wait(), timeout=5)
         assert len(calls) == 1
 
     async def test_refresh_callback_exception_does_not_break_subscription(self):

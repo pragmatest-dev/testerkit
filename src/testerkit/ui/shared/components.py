@@ -10,14 +10,14 @@ import json
 import re
 import time
 import uuid
-from collections.abc import Awaitable, Callable, Collection
+from collections.abc import Callable, Collection, Coroutine
 from datetime import UTC, date, datetime
 from functools import lru_cache
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, NamedTuple
 from urllib.parse import quote
 
-from nicegui import background_tasks, ui
+from nicegui import ui
 
 from testerkit.config_errors import ConfigError
 from testerkit.models.config_problem import ConfigProblem
@@ -1121,14 +1121,14 @@ def subscribe_with_refresh(
         pass
 
     state: dict[str, Any] = {"last_run": 0.0, "pending": False, "closed": False, "timer": None}
-    tasks: set[Any] = set()
+    tasks: set[_asyncio.Task[Any]] = set()
     loop = _asyncio.get_event_loop()
 
-    def _start(make: Callable[[], Awaitable[Any]]) -> None:
-        """Run one async refresh as a task we can cancel on teardown."""
+    def _start(make: Callable[[], Coroutine[Any, Any, Any]]) -> None:
+        """Run one async refresh as a task on the subscribe-time loop, cancelled on teardown."""
         if state["closed"]:
             return
-        task = background_tasks.create(make(), name="subscribe_with_refresh")
+        task = loop.create_task(make(), name="subscribe_with_refresh")
         tasks.add(task)
         task.add_done_callback(tasks.discard)
 

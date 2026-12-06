@@ -144,8 +144,10 @@ Do NOT build requirements manually.
 </step>
 
 <step id="2b.3">
-If testerkit_match returns catalog recommendations, present them.
-If the catalog is empty or has no matches, ask the user what instruments they have:
+With only `part_definition`, testerkit_match returns the project's stations in three buckets
+(`compatible`, `partial`, `incompatible`), each row with its `coverage` and what is `missing`.
+Present the stations that cover the part, or the `missing` list of the closest ones.
+If the project has no stations, or none cover the part, ask the user what instruments they have:
 
 "What test equipment do you have available?"
 

@@ -159,6 +159,7 @@ def release_resource(resource: str, lock: BaseFileLock, *, keep_holder: bool = F
     (Y48).
     """
     should_release = False
+    dropped_entry = False
     with _registry_lock:
         key = _lock_to_key.get(id(lock))
         if key is not None and key[0] == resource:
@@ -169,11 +170,14 @@ def release_resource(resource: str, lock: BaseFileLock, *, keep_holder: bool = F
                 del _registry[key]
                 del _lock_to_key[id(lock)]
                 should_release = True
+                dropped_entry = True
         else:
             should_release = True
 
     if should_release:
-        if not keep_holder:
+        # Only the release that dropped the entry owned the note; a stray release of an
+        # unknown lock must not delete the note of whoever holds the resource now.
+        if dropped_entry and not keep_holder:
             clear_holder(resource)
         lock.release()
 

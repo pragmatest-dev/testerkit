@@ -91,6 +91,7 @@ def test_an_asset_save_that_fails_a_cross_check_is_a_problem_object(tmp_path):
     )
 
     assert result["status"] == 422
+    assert result["type"] == "definition-not-loaded"
     assert "success" not in result
 
 

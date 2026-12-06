@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import inspect
 from collections.abc import Callable, Coroutine, Iterator
 from http import HTTPStatus
 from pathlib import Path
@@ -64,8 +65,6 @@ from testerkit.api.responses import (
     InstrumentResponse,
     InstrumentsListResponse,
     InstrumentTypesResponse,
-    MatchAllResponse,
-    MatchSingleResponse,
     MeasurementIdentitiesResponse,
     MeasurementsListResponse,
     MetricsResponse,
@@ -96,6 +95,7 @@ from testerkit.data.read_models import (
     InputSetValuesRequest,
     MeasurementIdentity,
 )
+from testerkit.matching.service import MatchAllResponse, MatchSingleResponse
 from testerkit.models.config_problem import (
     DefinitionProblemResponse,
     RequestNotValidResponse,
@@ -312,25 +312,19 @@ def _tool_reply(result: Any) -> Any:
     return result
 
 
-_REQUEST_PARTS = {"body", "query", "path", "header", "cookie"}
+API_PREFIX = "/api"
+"""The URL prefix of every JSON API route; the problem-object handlers apply under it only."""
+
+
+def _request_not_valid_response(body: RequestNotValidResponse) -> JSONResponse:
+    return JSONResponse(
+        body.model_dump(mode="json"), status_code=422, media_type="application/problem+json"
+    )
 
 
 async def request_not_valid(request: Request, exc: RequestValidationError) -> JSONResponse:
     """A malformed request is a 422 ``request-not-valid`` problem object (Y218 (27))."""
-    errors = []
-    parameter_errors = []
-    for error in exc.errors():
-        loc = [str(part) for part in error["loc"]]
-        if len(loc) > 1 and loc[0] == "query":
-            parameter_errors.append((loc[1], error["msg"]))
-            continue
-        if len(loc) > 1 and loc[0] in _REQUEST_PARTS:
-            loc = loc[1:]
-        errors.append((tuple(loc), error["msg"]))
-    body = RequestNotValidResponse.from_errors(errors, parameter_errors=parameter_errors)
-    return JSONResponse(
-        body.model_dump(mode="json"), status_code=422, media_type="application/problem+json"
-    )
+    return _request_not_valid_response(RequestNotValidResponse.from_validation_errors(exc.errors()))
 
 
 def _problem_response(status: int, detail: str, headers: Any = None) -> JSONResponse:
@@ -343,31 +337,60 @@ def _problem_response(status: int, detail: str, headers: Any = None) -> JSONResp
 
 
 def _is_api_path(request: Request) -> bool:
-    return request.url.path.startswith("/api/")
+    path = request.url.path
+    return path == API_PREFIX or path.startswith(f"{API_PREFIX}/")
 
 
-async def http_error(request: Request, exc: StarletteHTTPException) -> Response:
-    """An unknown route (404), a wrong method (405) or any raised HTTP error is a problem object.
+async def _call_handler(handler: Callable[..., Any], request: Request, exc: Exception) -> Any:
+    result = handler(request, exc)
+    return await result if inspect.isawaitable(result) else result
 
-    API routes only (Y218 (58)); UI pages keep NiceGUI's error pages."""
-    if not _is_api_path(request):
+
+def _http_error_handler(previous: Callable[..., Any] | None) -> Callable[..., Any]:
+    """The HTTP-error handler: a problem object on API routes, *previous* elsewhere."""
+
+    async def http_error(request: Request, exc: StarletteHTTPException) -> Response:
+        if _is_api_path(request):
+            return _problem_response(exc.status_code, str(exc.detail), exc.headers)
+        if previous is not None:
+            return await _call_handler(previous, request, exc)
         return await http_exception_handler(request, exc)
-    return _problem_response(exc.status_code, str(exc.detail), exc.headers)
+
+    return http_error
 
 
-async def server_error(request: Request, exc: Exception) -> JSONResponse:
-    """An unhandled exception is a 500 problem object; the body carries no traceback.
+def _server_error_handler(previous: Callable[..., Any] | None) -> Callable[..., Any]:
+    """The unhandled-exception handler: a 500 problem object (no traceback) on API routes."""
 
-    API routes only (Y218 (58)); UI pages keep NiceGUI's error pages."""
-    if not _is_api_path(request):
+    async def server_error(request: Request, exc: Exception) -> Response:
+        if _is_api_path(request):
+            return _problem_response(500, HTTPStatus(500).phrase)
+        if previous is not None:
+            return await _call_handler(previous, request, exc)
         raise exc
-    return _problem_response(500, HTTPStatus(500).phrase)
+
+    return server_error
 
 
 def register_problem_handlers(app: Any) -> None:
-    """Make *app* answer every HTTP error on an API route with the problem object (Y144)."""
+    """Make *app* answer every HTTP error on an API route with the problem object (Y144).
+
+    Only routes under ``/api`` are touched (Y218 (58)(3)): any other path goes to the
+    handler registered before this one, so the operator UI keeps NiceGUI's error pages.
+    NiceGUI registers its 404 page for the status code, which Starlette consults before a
+    handler for the exception class, so 404 and 405 are registered by status as well."""
+    handlers = app.exception_handlers
+    if getattr(handlers.get(Exception), "_testerkit_problem_handler", False):
+        return
+    previous_http = handlers.get(StarletteHTTPException)
     app.add_exception_handler(RequestValidationError, request_not_valid)
-    app.add_exception_handler(StarletteHTTPException, http_error)
+    app.add_exception_handler(StarletteHTTPException, _http_error_handler(previous_http))
+    for status in (404, 405):
+        app.add_exception_handler(
+            status, _http_error_handler(handlers.get(status) or previous_http)
+        )
+    server_error = _server_error_handler(handlers.get(Exception))
+    server_error._testerkit_problem_handler = True  # pyright: ignore[reportFunctionMemberAccess]
     app.add_exception_handler(Exception, server_error)
 
 
@@ -410,7 +433,7 @@ def reject_unknown_query_parameters(request: Request) -> None:
 def create_api_router() -> APIRouter:
     """Create the JSON API router."""
     router = APIRouter(
-        prefix="/api",
+        prefix=API_PREFIX,
         tags=["api"],
         route_class=_DefinitionAwareRoute,
         # Y144: every route answers an unknown query parameter with 400.
@@ -1062,11 +1085,9 @@ def create_api_router() -> APIRouter:
         If station_definition is provided, returns detailed match for that station.
         Otherwise, returns all stations with their compatibility status.
         """
-        from testerkit.mcp.tools import match_tool
+        from testerkit.mcp.tools import match_report
 
-        return _tool_reply(
-            match_tool(part_definition=part_definition, station_definition=station_definition)
-        )
+        return _tool_reply(match_report(part_definition, station_definition, None))
 
     # -------------------------------------------------------------------------
     # Instruments & Catalog
@@ -1373,12 +1394,8 @@ def create_api_router() -> APIRouter:
             try:
                 rows = q.input_set_values(request)
             except IncludeFieldTypeError as exc:
-                return JSONResponse(
-                    RequestNotValidResponse.from_errors(
-                        [(("include", str(exc.index)), str(exc))]
-                    ).model_dump(mode="json"),
-                    status_code=422,
-                    media_type="application/problem+json",
+                return _request_not_valid_response(
+                    RequestNotValidResponse.from_include_error(exc.index, str(exc))
                 )
             return {"data": [r.model_dump(mode="json", exclude={"file_path"}) for r in rows]}
 

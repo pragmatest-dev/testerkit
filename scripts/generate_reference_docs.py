@@ -365,6 +365,8 @@ _MODELS_MODULES: list[tuple[str, str]] = [
     ("Channel store records", "testerkit.data.channels.models"),
     ("HTTP API request shapes", "testerkit.api.models"),
     ("HTTP API response shapes", "testerkit.api.responses"),
+    ("Definition files (in a definition's response)", "testerkit.models.definition_files"),
+    ("Capability matching (the `match` response)", "testerkit.matching.service"),
     ("Query API row records", "testerkit.analysis.runs_query"),
     ("Query API row records (steps)", "testerkit.analysis.steps_query"),
     ("Query API facets & filters", "testerkit.analysis.measurement_facets"),

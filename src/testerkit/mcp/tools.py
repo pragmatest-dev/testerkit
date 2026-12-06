@@ -328,9 +328,7 @@ SAVEABLE_TYPES = [
 
 def _request_not_valid(exc: ValidationError) -> dict[str, Any]:
     """A request model that did not validate: the HTTP body handler's 422 object (Y144)."""
-    return RequestNotValidResponse.from_errors(
-        [(tuple(str(part) for part in err["loc"]), err["msg"]) for err in exc.errors()]
-    ).model_dump(mode="json")
+    return RequestNotValidResponse.from_validation_errors(exc.errors()).model_dump(mode="json")
 
 
 def _definition_problem(exc: ConfigError) -> dict[str, Any]:
@@ -2194,7 +2192,7 @@ def input_set_values_tool(
         try:
             rows = store.input_set_values(request)
         except IncludeFieldTypeError as exc:
-            return RequestNotValidResponse.from_errors(
-                [(("include", str(exc.index)), str(exc))]
-            ).model_dump(mode="json")
+            return RequestNotValidResponse.from_include_error(exc.index, str(exc)).model_dump(
+                mode="json"
+            )
         return {"data": [r.model_dump(mode="json", exclude={"file_path"}) for r in rows]}

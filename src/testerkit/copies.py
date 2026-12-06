@@ -80,7 +80,8 @@ class StationChoice:
         """Why the station was chosen, as the session line prints it."""
         if self.rule == "hostname":
             asset = f", asset {self.copy.asset.id}" if self.copy.asset else ""
-            return f"hostname {self.host}{asset}"
+            host = f" {self.host}" if self.host else ""
+            return f"hostname{host}{asset}"
         return _REASON_BY_RULE[self.rule]
 
 

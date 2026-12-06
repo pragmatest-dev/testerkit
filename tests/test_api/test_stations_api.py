@@ -8,6 +8,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from testerkit import store
 from testerkit.api.app import create_api_router
 
 _BASE = """\
@@ -84,6 +85,19 @@ def test_a_station_body_has_no_base_and_names_its_files(client: TestClient, tmp_
     }
     solo = client.get("/api/stations/base_bench").json()
     assert solo["files"]["chain"] == [{"id": "base_bench", "path": "stations/base_bench.yaml"}]
+
+
+def test_a_loaded_definition_whose_file_is_not_found_by_id_still_has_files(
+    client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The file lookup and the loaded definition diverge: `files` is still a validated value."""
+    monkeypatch.setattr(store, "_definition_chain_files", lambda *_args: [])
+
+    response = client.get("/api/stations/base_bench")
+
+    assert response.status_code == 200
+    assert response.json()["files"] == {"relative_to": tmp_path.resolve().as_posix(), "chain": []}
+    assert store.merged_definition_files("station", "no-such-id").chain == []
 
 
 def test_unknown_station_is_404(client: TestClient) -> None:

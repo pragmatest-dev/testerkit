@@ -25,7 +25,6 @@ from testerkit.instruments.locks import (
     ResourceInUse,
     ResourceMeta,
     acquire_resource,
-    clear_holder,
     describe_holder,
     owned_keys,
     release_resource,
@@ -52,8 +51,7 @@ def whole_switch_key(resource_name: str) -> str:
 
 
 def drop_key(key: str, lock: BaseFileLock) -> None:
-    """Erase a key's holder details and release it."""
-    clear_holder(key)
+    """Release a key; its final release erases the holder details."""
     release_resource(key, lock)
 
 

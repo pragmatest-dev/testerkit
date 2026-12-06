@@ -1033,8 +1033,9 @@ def is_multi_site_worker() -> bool:
 
 def identity_prompts_allowed(config: pytest.Config) -> bool:
     """Whether a missing identity value may be asked for: not a collect-only run, not a
-    site worker (its orchestrator already asked), and not ``development`` (which never
-    prompts for what it does not need)."""
+    site worker (its orchestrator already asked), and not ``development``, which never
+    prompts for the serial, part number or revision. A required input its phase names is
+    asked in every phase, ``development`` included; this gate does not cover it."""
     return (
         not config.getoption("--collect-only", default=False)
         and not is_worker_mode()

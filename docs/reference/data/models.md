@@ -1813,6 +1813,185 @@ Permissive passthrough for endpoints that return ad-hoc objects.
 
 *(no fields)*
 
+### Definition files (in a definition's response) — `testerkit.models.definition_files`
+
+#### `DefinitionFile` {#model-definitionfile}
+
+One file of a definition's chain: its id and its path (relative to ``relative_to``, or absolute for a file outside it).
+
+| Field | Type | Default |
+|---|---|---|
+| `id` | `str` | *required* |
+| `path` | `str` | *required* |
+
+#### `DefinitionFiles` {#model-definitionfiles}
+
+The files a definition was merged from — itself first, then each base — and the folder their paths are relative to (Y218 (48)).
+
+| Field | Type | Default |
+|---|---|---|
+| `relative_to` | `str` | *required* |
+| `chain` | `list[DefinitionFile]` | *required* |
+
+### Capability matching (the `match` response) — `testerkit.matching.service`
+
+#### `CapabilityRequirement` {#model-capabilityrequirement}
+
+A required instrument capability derived from a part characteristic.
+
+| Field | Type | Default |
+|---|---|---|
+| `capability` | `PartCharacteristic` | *required* |
+| `characteristic_name` | `str` | *required* |
+| `pins` | `list[str]` | `[]` |
+
+#### `StationCapability` {#model-stationcapability}
+
+A capability provided by a station instrument.
+
+| Field | Type | Default |
+|---|---|---|
+| `capability` | `InstrumentCapability` | *required* |
+| `instrument_type` | `str` | *required* |
+| `role` | `str` | *required* |
+| `channel` | `str \| None` | `None` |
+
+#### `CapabilityMatch` {#model-capabilitymatch}
+
+Result of matching a single requirement to a capability.
+
+| Field | Type | Default |
+|---|---|---|
+| `requirement` | `CapabilityRequirement` | *required* |
+| `matched_by` | `StationCapability \| None` | `None` |
+| `satisfied` | `bool` | `False` |
+| `unspecified` | `list[str]` | `[]` |
+| `unchecked` | `list[str]` | `[]` |
+
+#### `MatchResult` {#model-matchresult}
+
+Result of matching all requirements against available capabilities.
+
+| Field | Type | Default |
+|---|---|---|
+| `compatible` | `bool` | `False` |
+| `matches` | `list[CapabilityMatch]` | `[]` |
+| `missing` | `list[CapabilityRequirement]` | `[]` |
+| `unused` | `list[StationCapability]` | `[]` |
+| `unchecked` | `list[str]` | `[]` |
+| `problems` | `list[str]` | `[]` |
+
+#### `StationMatch` {#model-stationmatch}
+
+Summary of a station's compatibility with a part.
+
+| Field | Type | Default |
+|---|---|---|
+| `station_id` | `str` | *required* |
+| `station_name` | `str` | *required* |
+| `compatible` | `bool` | *required* |
+| `match_result` | `MatchResult` | *required* |
+
+#### `PartialStationMatch` {#model-partialstationmatch}
+
+Summary of a station's partial compatibility with a part.
+
+| Field | Type | Default |
+|---|---|---|
+| `station_id` | `str` | *required* |
+| `station_name` | `str` | *required* |
+| `location` | `str \| None` | `None` |
+| `coverage_pct` | `int` | *required* |
+| `satisfied_count` | `int` | *required* |
+| `total_count` | `int` | *required* |
+| `missing` | `list[str]` | `[]` |
+
+#### `MatchStationRow` {#model-matchstationrow}
+
+One station's coverage of a part in ``GET /match?part_definition=X``.
+
+| Field | Type | Default |
+|---|---|---|
+| `id` | `str` | *required* |
+| `name` | `str \| None` | `None` |
+| `location` | `str \| None` | `None` |
+| `coverage` | `int` | *required* |
+| `satisfied` | `int` | *required* |
+| `total` | `int` | *required* |
+| `missing` | `list[str]` | *required* |
+| `problems` | `list[str]` | `[]` |
+| `unchecked` | `list[str]` | `[]` |
+
+#### `MatchedBy` {#model-matchedby}
+
+The station capability that covers a requirement.
+
+| Field | Type | Default |
+|---|---|---|
+| `role` | `str` | *required* |
+| `capability` | `str` | *required* |
+| `channel` | `str \| None` | `None` |
+
+#### `RequirementMatch` {#model-requirementmatch}
+
+One requirement and what covers it (``None``: nothing does).
+
+| Field | Type | Default |
+|---|---|---|
+| `characteristic` | `str \| None` | `None` |
+| `function` | `str` | *required* |
+| `direction` | `str` | *required* |
+| `matched_by` | `MatchedBy \| None` | `None` |
+
+#### `MatchSingleResponse` {#model-matchsingleresponse}
+
+``GET /match?part_definition=X&station_definition=Y`` — that station's row plus what covers each requirement (Y218 (47)).
+
+| Field | Type | Default |
+|---|---|---|
+| `id` | `str` | *required* |
+| `name` | `str \| None` | `None` |
+| `location` | `str \| None` | `None` |
+| `coverage` | `int` | *required* |
+| `satisfied` | `int` | *required* |
+| `total` | `int` | *required* |
+| `missing` | `list[str]` | *required* |
+| `problems` | `list[str]` | `[]` |
+| `unchecked` | `list[str]` | `[]` |
+| `compatible` | `bool` | *required* |
+| `matches` | `list[RequirementMatch]` | *required* |
+
+#### `MatchBuckets` {#model-matchbuckets}
+
+Stations grouped by how much of the part they cover.
+
+| Field | Type | Default |
+|---|---|---|
+| `compatible` | `list[MatchStationRow]` | *required* |
+| `partial` | `list[MatchStationRow]` | *required* |
+| `incompatible` | `list[MatchStationRow]` | *required* |
+
+#### `MatchAllResponse` {#model-matchallresponse}
+
+``GET /match?part_definition=X`` — all-stations match result.
+
+| Field | Type | Default |
+|---|---|---|
+| `part_id` | `str` | *required* |
+| `stations` | `MatchBuckets` | *required* |
+
+#### `PartSummary` {#model-partsummary}
+
+One part in ``GET /parts``: its id and label-only fields.
+
+| Field | Type | Default |
+|---|---|---|
+| `id` | `str` | *required* |
+| `name` | `str \| None` | `None` |
+| `description` | `str \| None` | `None` |
+| `revision` | `str \| None` | `None` |
+| `characteristics_count` | `int` | *required* |
+
 ### Query API row records — `testerkit.analysis.runs_query`
 
 #### `RunRow` {#model-runrow}

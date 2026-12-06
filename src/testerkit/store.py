@@ -2932,7 +2932,7 @@ def _shown_path(file: Path, root: Path) -> str:
     resolved = file.resolve()
     if resolved.is_relative_to(root):
         return resolved.relative_to(root).as_posix()
-    return str(resolved)
+    return resolved.as_posix()
 
 
 def _definition_chain_files(kind: str, entity_id: str, project_root: Path | None) -> list[Path]:
@@ -2967,19 +2967,22 @@ def _definition_chain_files(kind: str, entity_id: str, project_root: Path | None
     return files
 
 
+def _merged_files_and_scope(
+    kind: str, entity_id: str, project_root: Path | None
+) -> tuple[DefinitionFiles, bool]:
+    """The definition's files, and whether their paths are relative to a project folder."""
+    files = _definition_chain_files(kind, entity_id, project_root)
+    root, is_project = _shown_root(project_root)
+    chain = [DefinitionFile(id=file.stem, path=_shown_path(file, root)) for file in files]
+    return DefinitionFiles(relative_to=root.as_posix(), chain=chain), is_project
+
+
 def merged_definition_files(
     kind: str, entity_id: str, *, project_root: Path | None = None
-) -> DefinitionFiles | None:
-    """The files a definition was merged from and the folder their paths are relative to
-    (Y218 (48)); ``None`` when no such definition exists."""
-    files = _definition_chain_files(kind, entity_id, project_root)
-    if not files:
-        return None
-    root, _ = _shown_root(project_root)
-    return DefinitionFiles(
-        relative_to=str(root),
-        chain=[DefinitionFile(id=file.stem, path=_shown_path(file, root)) for file in files],
-    )
+) -> DefinitionFiles:
+    """The files a loaded definition was merged from and the folder their paths are relative
+    to (Y218 (48)). The chain is empty when no file is found under *entity_id*."""
+    return _merged_files_and_scope(kind, entity_id, project_root)[0]
 
 
 def base_chain_comment(
@@ -2988,11 +2991,10 @@ def base_chain_comment(
     """``# a (stations/a.yaml), built on b (stations/b.yaml)``: the line ``show`` prints above a
     definition built on others (Y218 (34)); ``None`` for one built on nothing. A second line
     names the folder the paths are relative to (Y218 (46))."""
-    found = merged_definition_files(kind, entity_id, project_root=project_root)
-    if found is None or len(found.chain) < 2:
+    found, is_project = _merged_files_and_scope(kind, entity_id, project_root)
+    if len(found.chain) < 2:
         return None
     first = "# " + ", built on ".join(f"{file.id} ({file.path})" for file in found.chain)
-    _, is_project = _shown_root(project_root)
     if is_project:
         second = f"# paths relative to the project folder {found.relative_to}"
     else:

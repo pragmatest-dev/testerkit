@@ -35,15 +35,7 @@ from testerkit.data.read_models import (
     MeasurementDaySummaryRow,
     StationDayLabel,
 )
-from testerkit.matching.service import (  # noqa: F401 -- re-exported for api.md and app.py
-    MatchAllResponse,
-    MatchBuckets,
-    MatchedBy,
-    MatchSingleResponse,
-    MatchStationRow,
-    PartSummary,
-    RequirementMatch,
-)
+from testerkit.matching.service import PartSummary
 from testerkit.models.asset import AssetKind, AssetRole, FixtureAssetSite
 from testerkit.models.catalog import InstrumentDefinition
 from testerkit.models.config_problem import ConfigProblem
@@ -193,7 +185,7 @@ _D = TypeVar("_D", bound=BaseModel)
 
 def with_id(response_cls: type[_D], definition: BaseModel, **extra: Any) -> _D:
     """The definition as its response model, which carries the id (and any *extra* fields)."""
-    return response_cls.model_construct(**dict(definition), **extra)
+    return response_cls.model_validate({**dict(definition), **extra})
 
 
 class PartsListResponse(BaseModel):
