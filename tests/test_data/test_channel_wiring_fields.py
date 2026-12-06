@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -67,25 +68,32 @@ def test_an_unwired_stream_carries_neither(tmp_path: Path) -> None:
     assert (started.instrument_channel, started.uut_pin) == (None, None)
 
 
-@pytest.mark.parametrize("fn", ["declare", "write", "write_many", "channels.declare"])
-def test_the_old_resource_keyword_names_the_new_one(tmp_path: Path, fn: str) -> None:
+@pytest.mark.parametrize(
+    ("name", "call"),
+    [
+        pytest.param("declare", lambda store, **kw: store.declare("dmm.v", **kw), id="declare"),
+        pytest.param("write", lambda store, **kw: store.write("dmm.v", 1.0, **kw), id="write"),
+        pytest.param(
+            "write_many", lambda store, **kw: store.write_many("dmm.v", [1.0], **kw), id="many"
+        ),
+        pytest.param("declare", lambda store, **kw: channels.declare("dmm.v", **kw), id="module"),
+    ],
+)
+def test_the_old_resource_keyword_names_the_new_one(
+    tmp_path: Path, name: str, call: Callable[..., Any]
+) -> None:
     store = ChannelStore(tmp_path, uuid4())
     store.open()
-    calls: dict[str, Any] = {
-        "declare": lambda **kw: store.declare("dmm.v", **kw),
-        "write": lambda **kw: store.write("dmm.v", 1.0, **kw),
-        "write_many": lambda **kw: store.write_many("dmm.v", [1.0], **kw),
-        "channels.declare": lambda **kw: channels.declare("dmm.v", **kw),
-    }
-    name = fn.split(".")[-1]
-    with pytest.raises(
-        TypeError,
-        match=re.escape(f"{name}() no longer takes 'resource'; use 'instrument_resource_name'"),
-    ):
-        calls[fn](resource="GPIB::16")
-    with pytest.raises(TypeError, match=re.escape(f"{name}() got unexpected arguments: nope")):
-        calls[fn](nope=1)
-    store.close()
+    try:
+        with pytest.raises(
+            TypeError,
+            match=re.escape(f"{name}() no longer takes 'resource'; use 'instrument_resource_name'"),
+        ):
+            call(store, resource="GPIB::16")
+        with pytest.raises(TypeError, match="unexpected keyword argument 'nope'"):
+            call(store, nope=1)
+    finally:
+        store.close()
 
 
 def test_first_registration_wins(tmp_path: Path) -> None:

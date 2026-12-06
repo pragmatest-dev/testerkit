@@ -33,13 +33,13 @@ from importlib.metadata import version as _pkg_version
 from testerkit.client import TesterKitClient
 from testerkit.connect import connect
 from testerkit.data.models import Outcome, Waveform, XYData
-from testerkit.expand import (  # noqa: F401 - the four old names stay importable and raise
-    arange,
-    geomspace,
+from testerkit.expand import (
+    arange,  # noqa: F401  removed: still importable, raises on call
+    geomspace,  # noqa: F401  removed: still importable, raises on call
     linear,
-    linspace,
+    linspace,  # noqa: F401  removed: still importable, raises on call
     logarithmic,
-    logspace,
+    logspace,  # noqa: F401  removed: still importable, raises on call
     repeat,
 )
 from testerkit.instruments.mocks import Mock

@@ -47,7 +47,7 @@ def test_the_old_resource_keyword_names_the_new_one(store: FileStore) -> None:
         match=re.escape("write() no longer takes 'resource'; use 'instrument_resource_name'"),
     ):
         store.write("x", b"abc", session_id=_session_id(), resource="USB::1")  # type: ignore[call-arg]
-    with pytest.raises(TypeError, match=re.escape("write() got unexpected arguments: nope")):
+    with pytest.raises(TypeError, match="unexpected keyword argument 'nope'"):
         store.write("x", b"abc", session_id=_session_id(), nope=1)  # type: ignore[call-arg]
 
 

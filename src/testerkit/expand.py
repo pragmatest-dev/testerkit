@@ -28,7 +28,10 @@ from typing import Any, NoReturn, TypeVar, cast
 
 from testerkit.utils.generators import generate
 
+__all__ = ["linear", "logarithmic", "repeat"]
+
 F = TypeVar("F", bound=Callable[..., Any])
+T = TypeVar("T")
 
 
 def _keywords_only(form: str) -> Callable[[F], F]:
@@ -50,7 +53,10 @@ def _keywords_only(form: str) -> Callable[[F], F]:
 def linear(
     *, start: float, stop: float, step: float | None = None, count: int | None = None
 ) -> list[float] | list[int]:
-    """Values from ``start`` to ``stop`` (both included), by ``step`` or ``count``; as YAML."""
+    """Values from ``start`` to ``stop`` (both included), by ``step`` or ``count``.
+
+    The same list the YAML ``linear:`` generator builds.
+    """
     given = {"start": start, "stop": stop, "step": step, "count": count}
     return generate("linear", {key: value for key, value in given.items() if value is not None})
 
@@ -62,7 +68,7 @@ def logarithmic(*, start: float, stop: float, count: int) -> list[float]:
 
 
 @_keywords_only("repeat(value=, count=)")
-def repeat(*, value: Any, count: int) -> list[Any]:
+def repeat(*, value: T, count: int) -> list[T]:
     """``value`` ``count`` times — YAML ``repeat``."""
     return generate("repeat", {"value": value, "count": count})
 

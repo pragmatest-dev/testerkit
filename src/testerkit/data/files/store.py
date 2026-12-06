@@ -44,6 +44,7 @@ from testerkit.data.files.catalog_manager import (
 from testerkit.data.files.models import FileArtifactMetadata
 from testerkit.data.files.serializers import find_serializer
 from testerkit.data.files.streaming import StreamingSink, _BaseSink, get_format
+from testerkit.utils.renamed_keywords import renamed_keywords
 
 if TYPE_CHECKING:
     from testerkit.data.event_log import EventLog
@@ -91,6 +92,7 @@ class FileStore:
             )
         )
 
+    @renamed_keywords({"resource": "instrument_resource_name"})
     def write(
         self,
         name: str,
@@ -102,7 +104,6 @@ class FileStore:
         instrument_role: str = "",
         instrument_resource_name: str = "",
         run_id: UUID | None = None,
-        **removed: Any,
     ) -> str:
         """Write ``value`` to FileStore; return its ``file://`` URI.
 
@@ -146,13 +147,8 @@ class FileStore:
             any collision-avoidance ``_2`` / ``_3`` suffix).
 
         Raises:
-            TypeError: ``resource`` was passed (use ``instrument_resource_name``)
-                or an unknown argument was passed.
+            TypeError: ``resource`` was passed (use ``instrument_resource_name``).
         """
-        if "resource" in removed:
-            raise TypeError("write() no longer takes 'resource'; use 'instrument_resource_name'")
-        if removed:
-            raise TypeError(f"write() got unexpected arguments: {', '.join(sorted(removed))}")
         serializer = find_serializer(value)
         # Path values: the source file's suffix wins over the
         # serializer's default ``.bin`` so e.g. ``capture.tdms`` stays

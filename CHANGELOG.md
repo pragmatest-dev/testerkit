@@ -183,6 +183,39 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
     part-folder workflow is gone. Duplicate definition ids are checked at pytest start. Every API
     object for a definition carries `id`, MCP returns what HTTP returns, and `/api/fixtures`,
     `/api/profiles` and `/api/instruments` list routes exist.
+- Config redesign, runs and instruments. Breaking changes:
+  - The Python range helpers match the YAML generators: `linear(start=, stop=, count=)` or
+    `linear(start=, stop=, step=)`, `logarithmic(start=, stop=, count=)` and
+    `repeat(value=, count=)`, keyword arguments only (a positional call is a `TypeError` naming the
+    keyword form). `linspace`, `arange`, `logspace` and `geomspace` stay importable and raise a
+    `TypeError` naming the replacement.
+  - `resource=` is now `instrument_resource_name=` on `channels.declare`, `ChannelStore.declare`,
+    `write` and `write_many`, and `FileStore.write`; the old keyword raises a `TypeError` naming the
+    new one. `TesterKitClient.start_run` takes `station_definition=`, and `station_id=` raises a
+    `TypeError`. `ResourceInUse.resource` is now `.key`; the lock-holder note carries
+    `station_definition` and `key` (a note written with `station_id` / `resource` is still read for
+    one release). The instrument server and its site clients cross the wire with this record, so
+    they must run the same TesterKit version.
+  - `skip:` is a step field in a sequence file for test, call and prompt steps (`true` or a reason),
+    and a profile can skip or un-skip a step with `skip: true|false|reason`. It always becomes
+    pytest's skip mark, and the recorded reason names the file that set it. `marks: [{skip: ...}]`
+    is a load error that points at `skip:`.
+  - Instruments are connected, identity-checked, calibration-judged and have orphaned switch
+    channels reopened before step 1, not at first use. A role shared across sites is served by the
+    instrument server. A switch served that way is protected there: a second holder is refused with
+    a message naming who holds it.
+  - MCP `testerkit_run` no longer takes `test` and returns `{run_id, status}` at once; it takes the
+    same fields as the launch form. `testerkit_run_status` reports a launched run. The HTTP, UI and
+    MCP launches share one path and answer a refusal with the same problem body.
+  - One match object is returned by `GET /api/match` and the MCP match tool, and MCP get-run
+    returns the HTTP body. A definition's JSON carries `files` (the chain of files merged) and no
+    longer `base`.
+  - A request body that does not validate answers 422 `application/problem+json` of type
+    `request-not-valid` with one entry per field, and a bad query parameter names the parameter.
+    A save error, an `include:` pointer and a parameter error say which file, field and fix.
+  - The launch form asks the inputs the chosen sequence or profile `require:`s, keeps a
+    profile-bound sequence, and mirrors its state into the URL. A launch that fails inside the
+    background run ends the run as failed with the reason.
 
 ### Added
 

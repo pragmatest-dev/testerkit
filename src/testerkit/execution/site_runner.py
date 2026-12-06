@@ -593,7 +593,7 @@ def _recover_served_switch_orphans(
     drivers: dict[str, Any],
     station_instruments: dict[str, Any],
     session_id: UUID,
-    station_id: str,
+    station_definition: str,
 ) -> None:
     """Open a dead process's orphaned channels on each shared switch before it is served."""
     for role in sorted(drivers):
@@ -608,7 +608,7 @@ def _recover_served_switch_orphans(
                 ResourceMeta(
                     pid=os.getpid(),
                     session_id=session_id,
-                    station_definition=station_id,
+                    station_definition=station_definition,
                     role=role,
                     acquired_at=datetime.now(tz=UTC),
                     site="",
@@ -665,7 +665,7 @@ def _run_subprocess_mode(
     mock_all: bool = False,
     child_grace_seconds: float = 5.0,
     up_front_roles: set[str] | None = None,
-    station_id: str = "",
+    station_definition: str = "",
 ) -> None:
     """Run multi-site tests using subprocess-per-site.
 
@@ -733,7 +733,7 @@ def _run_subprocess_mode(
         if not any(identity.mismatches for identity in identities.values()):
             _gate_shared_calibration(session.config, shared_records, shared_drivers)
             _recover_served_switch_orphans(
-                shared_drivers, station_instruments, session_id, station_id
+                shared_drivers, station_instruments, session_id, station_definition
             )
 
         if shared_drivers or connectors:
@@ -747,7 +747,7 @@ def _run_subprocess_mode(
 
     current_run_scope = get_current_run_scope()
 
-    station_definition = ""
+    run_station_definition = ""
     station_name = None
     station_location = None
     operator_id = None
@@ -755,7 +755,7 @@ def _run_subprocess_mode(
     fixture_definition = None
     if current_run_scope:
         tr = current_run_scope.test_run
-        station_definition = tr.station_definition
+        run_station_definition = tr.station_definition
         station_name = tr.station_name
         station_location = tr.station_location
         operator_id = tr.operator_id
@@ -768,7 +768,7 @@ def _run_subprocess_mode(
     scope = open_session(
         SessionStarted.from_station(
             session_id=session_id,
-            station_definition=station_definition,
+            station_definition=run_station_definition,
             station_name=station_name,
             station_location=station_location,
             operator_id=operator_id,
@@ -888,7 +888,7 @@ def run_multi_site_session(
         mock_all=_mocks_active(session.config),
         child_grace_seconds=project_config.multi_site.child_grace_seconds,
         up_front_roles=up_front_roles,
-        station_id=(station_config.id or "") if station_config else "",
+        station_definition=(station_config.id or "") if station_config else "",
     )
 
     return True

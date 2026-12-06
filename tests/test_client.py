@@ -47,4 +47,4 @@ def test_start_run_stores_station_definition(tmp_path):
 def test_start_run_rejects_station_id_naming_station_definition(tmp_path):
     client = TesterKitClient(data_dir=tmp_path)
     with pytest.raises(TypeError, match="station_definition"):
-        client.start_run(uut_serial="SN-OLD", station_id="bench")
+        client.start_run(uut_serial="SN-OLD", station_id="bench")  # pyright: ignore[reportCallIssue]

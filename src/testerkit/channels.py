@@ -48,6 +48,7 @@ from testerkit.execution._state import (
     get_current_run_scope,
     no_active_resource_error,
 )
+from testerkit.utils.renamed_keywords import renamed_keywords
 
 if TYPE_CHECKING:
     from uuid import UUID
@@ -105,6 +106,7 @@ def write(name: str, sample: Any, *, namespace: str | None = None) -> str:
     return _resolve_store().write(full_name, sample, source="stream", run_id=_resolve_run_id())
 
 
+@renamed_keywords({"resource": "instrument_resource_name"})
 def declare(
     name: str,
     *,
@@ -115,7 +117,6 @@ def declare(
     namespace: str | None = None,
     instrument_channel: str | None = None,
     uut_pin: str | None = None,
-    **removed: Any,
 ) -> None:
     """Declare a channel's identity for this session before writing data.
 
@@ -126,13 +127,8 @@ def declare(
     Identity is immutable within the session: a conflicting unit raises.
 
     Raises:
-        TypeError: ``resource`` was passed (use ``instrument_resource_name``)
-            or an unknown argument was passed.
+        TypeError: ``resource`` was passed (use ``instrument_resource_name``).
     """
-    if "resource" in removed:
-        raise TypeError("declare() no longer takes 'resource'; use 'instrument_resource_name'")
-    if removed:
-        raise TypeError(f"declare() got unexpected arguments: {', '.join(sorted(removed))}")
     full_name = f"{namespace}.{name}" if namespace else name
     _resolve_store().declare(
         full_name,

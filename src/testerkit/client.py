@@ -57,6 +57,7 @@ from testerkit.data.models import (
     TestVector,
     escalate_outcome,
 )
+from testerkit.utils.renamed_keywords import renamed_keywords
 
 
 def _to_float(value: float | int | str | None) -> float | None:
@@ -388,17 +389,17 @@ class TesterKitClient:
         """
         self._backend = ParquetBackend(data_dir=resolve_data_dir(data_dir))
 
+    @renamed_keywords({"station_id": "station_definition"})
     def start_run(
         self,
         uut_serial: str,
-        station_definition: str | None = None,
+        station_definition: str,
         *,
         uut_part_number: str | None = None,
         uut_revision: str | None = None,
         uut_lot_number: str | None = None,
         operator: str | None = None,
         test_phase: str | None = None,
-        **removed: Any,
     ) -> RunBuilder:
         """Start a new test run.
 
@@ -416,15 +417,8 @@ class TesterKitClient:
             A RunBuilder for adding steps and measurements.
 
         Raises:
-            TypeError: ``station_id`` was passed (use ``station_definition``), an
-                unknown argument was passed, or ``station_definition`` is missing.
+            TypeError: ``station_id`` was passed (use ``station_definition``).
         """
-        if "station_id" in removed:
-            raise TypeError("start_run() no longer takes 'station_id'; use 'station_definition'")
-        if removed:
-            raise TypeError(f"start_run() got unexpected arguments: {', '.join(sorted(removed))}")
-        if station_definition is None:
-            raise TypeError("start_run() missing required argument: 'station_definition'")
         return RunBuilder(
             self,
             uut_serial=uut_serial,

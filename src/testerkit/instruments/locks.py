@@ -47,7 +47,7 @@ class ResourceMeta(BaseModel):
 
     pid: int
     session_id: UUID
-    # Old notes wrote ``station_id``: read for one release (Y218 (54)).
+    # Old notes wrote ``station_id``: read for one release.
     station_definition: str = Field(
         validation_alias=AliasChoices("station_definition", "station_id")
     )
@@ -57,7 +57,7 @@ class ResourceMeta(BaseModel):
     connection: str = ""
     channel: str = ""
     # The lock key (``<resource_name>#ch#<n>``, ``#gate``, ``#all``). Old notes wrote
-    # ``resource``: read for one release (Y218 (54)).
+    # ``resource``: read for one release.
     key: str = Field(default="", validation_alias=AliasChoices("key", "resource"))
 
 
@@ -83,15 +83,15 @@ _lock_to_key: dict[int, tuple[str, int, UUID, str]] = {}
 _registry_lock = threading.Lock()
 
 
-def _holder_key(resource: str, meta: ResourceMeta) -> tuple[str, int, UUID, str]:
-    return (resource, meta.pid, meta.session_id, meta.role)
+def _holder_key(key: str, meta: ResourceMeta) -> tuple[str, int, UUID, str]:
+    return (key, meta.pid, meta.session_id, meta.role)
 
 
-def acquire_resource(resource: str, meta: ResourceMeta, timeout: float = 0) -> BaseFileLock:
-    """Acquire a file lock for a physical resource.
+def acquire_resource(key: str, meta: ResourceMeta, timeout: float = 0) -> BaseFileLock:
+    """Acquire a file lock for a lock key (a resource, one of its channels, its gate).
 
     Re-entrant for the same holder: if ``(pid, session_id, role)`` already
-    holds *resource*, the acquisition increments a refcount and returns
+    holds *key*, the acquisition increments a refcount and returns
     immediately without contending — enabling nested steps where a
     class-container step holds the lease while a method step re-acquires the
     same instrument.  N acquires from the same holder require N calls to
@@ -108,7 +108,8 @@ def acquire_resource(resource: str, meta: ResourceMeta, timeout: float = 0) -> B
     a later phase.
 
     Args:
-        resource: Resource address (e.g. ``GPIB::16::INSTR``).
+        key: Lock key: a resource address (e.g. ``GPIB::16::INSTR``) or a
+            channel, gate or whole-switch key built from one.
         meta: Metadata about the acquirer (written into lock file).
         timeout: Seconds to wait for a live holder.  ``0`` = fail immediately;
             positive = bounded wait; ``-1`` = wait forever.
@@ -121,32 +122,30 @@ def acquire_resource(resource: str, meta: ResourceMeta, timeout: float = 0) -> B
         ResourceInUse: If the lock is held by a different holder and
             ``timeout`` expires before it is released.
     """
-    key = _holder_key(resource, meta)
+    holder_key = _holder_key(key, meta)
 
     with _registry_lock:
-        if key in _registry:
-            refcount, existing_lock = _registry[key]
-            _registry[key] = (refcount + 1, existing_lock)
+        if holder_key in _registry:
+            refcount, existing_lock = _registry[holder_key]
+            _registry[holder_key] = (refcount + 1, existing_lock)
             return existing_lock
 
-    lock_path = _lock_dir() / f"{_sanitize_resource(resource)}.lock"
+    lock_path = _lock_dir() / f"{_sanitize_resource(key)}.lock"
     lock = FileLock(lock_path)
     try:
         lock.acquire(timeout=timeout)
     except Timeout:
-        holder = lock_holder(resource)
-        raise ResourceInUse(resource, holder) from None
+        holder = lock_holder(key)
+        raise ResourceInUse(key, holder) from None
 
     try:
-        _holder_path(resource).write_text(
-            meta.model_copy(update={"key": resource}).model_dump_json()
-        )
+        _holder_path(key).write_text(meta.model_copy(update={"key": key}).model_dump_json())
     except OSError:
         pass
 
     with _registry_lock:
-        _registry[key] = (1, lock)
-        _lock_to_key[id(lock)] = key
+        _registry[holder_key] = (1, lock)
+        _lock_to_key[id(lock)] = holder_key
 
     return lock
 
@@ -159,9 +158,8 @@ def release_resource(resource: str, lock: BaseFileLock, *, keep_holder: bool = F
     zero, that is, after as many :func:`release_resource` calls as there were
     :func:`acquire_resource` calls from the same holder.
 
-    A final release deletes the holder note (Y218 (49)); ``keep_holder=True`` keeps it
-    for a channel whose relay may still be closed, so the next acquirer opens it first
-    (Y48).
+    A final release deletes the holder note; ``keep_holder=True`` keeps it
+    for a channel whose relay may still be closed, so the next acquirer opens it first.
     """
     should_release = False
     dropped_entry = False
@@ -208,10 +206,10 @@ def describe_holder(meta: ResourceMeta) -> str:
     return f"pid {meta.pid} ({', '.join(fact for fact in facts if fact)})"
 
 
-def lock_holder(resource: str) -> ResourceMeta | None:
-    """Read the holder details of *resource*. Returns None if absent or unreadable."""
+def lock_holder(key: str) -> ResourceMeta | None:
+    """Read the holder details of lock *key*. Returns None if absent or unreadable."""
     try:
-        text = _holder_path(resource).read_text().strip()
+        text = _holder_path(key).read_text().strip()
         if text:
             return ResourceMeta.model_validate_json(text)
     except (OSError, ValueError):

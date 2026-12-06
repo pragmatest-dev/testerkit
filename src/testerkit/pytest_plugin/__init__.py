@@ -603,7 +603,7 @@ def _route_manager(
 
     session_id = _run_scope._session_id if _run_scope else None
     event_log = _run_scope.event_log if _run_scope else None
-    station_id = _run_scope.test_run.station_definition or "" if _run_scope else ""
+    station_definition = _run_scope.test_run.station_definition or "" if _run_scope else ""
 
     switch_roles = {c.route.switch_role for c in fixture_config.connections.values() if c.route}
     # A switch is owned by its resource name; a mocked or resource-less one takes no keys.
@@ -621,7 +621,7 @@ def _route_manager(
         connections=fixture_config.connections,
         instruments=RunRoles(request.config),
         session_id=session_id,
-        station_definition=station_id,
+        station_definition=station_definition,
         event_log=event_log,
         switch_resource_names=switch_resource_names,
         pool=pool,

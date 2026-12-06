@@ -36,7 +36,7 @@ Run scope:
 | `TesterKitClient` public methods | `src/testerkit/client.py` | `TesterKitClient`, `RunBuilder`, `StepBuilder`, `VectorBuilder` — every public method |
 | `connect()` / `StationConnection` public methods | `src/testerkit/connect.py` | every public method + property |
 | `TestHarness` public methods | `src/testerkit/execution/harness.py` | every public method on `TestHarness` and `Context` |
-| Range expanders | `src/testerkit/expand.py` | every public function (`arange`, `linspace`, `geomspace`, `logspace`, `repeat`, etc.) |
+| Range expanders | `src/testerkit/expand.py` | every public function (`linear`, `logarithmic`, `repeat`) |
 | Outcome enum values | `src/testerkit/data/models.py` — `class Outcome` | every value |
 | Comparator enum values | `src/testerkit/models/enums.py` — `class Comparator` | every value |
 | Direction enum values | `src/testerkit/models/enums.py` — `class Direction` | every value |
@@ -218,4 +218,4 @@ Coverage is binary at the symbol level: is it documented or not, and if so, how 
 - Private surfaces (leading `_`) are excluded. The 6 autouse internals in `pytest_plugin/autouse.py` are private and should NOT be in this audit (though `audit-accuracy` may flag them as missing from reference if user code reaches them via side effects).
 - The 21st `_route_manager` fixture is private; not counted as a public surface.
 - Per-role auto-fixtures (dynamic from station YAML) are a *mechanism*, not enumerable symbols — report as one row noting the mechanism exists and where it's documented.
-- Range expanders that are re-exported from the top-level `testerkit` package (`arange`, `linspace`, etc.) count once at the export site; document under the recommended home.
+- Range expanders that are re-exported from the top-level `testerkit` package (`linear`, `logarithmic`, etc.) count once at the export site; document under the recommended home.
