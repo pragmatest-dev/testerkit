@@ -7,22 +7,26 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
+import pytest
+
 from testerkit.analysis.runs_query import RunsQuery
-from testerkit.api import runner as runner_module
+from testerkit.api.responses import RunLaunchResponse
+from testerkit.api.runner import RUNNING, TestRunner
 from testerkit.mcp import tools
 from tests.polling import wait_until
 
 
 def test_the_mcp_run_tool_returns_before_the_run_ends_and_the_run_is_stored(
-    tmp_path: Path, monkeypatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     (tmp_path / "testerkit.yaml").write_text("name: demo\n")
     (tmp_path / "tests").mkdir()
     (tmp_path / "tests" / "test_ok.py").write_text("def test_ok():\n    assert True\n")
-    monkeypatch.setattr(runner_module, "_runner", None)
+    runner = TestRunner()
+    monkeypatch.setattr(tools, "get_runner", lambda: runner)
     serial = uuid4().hex
 
-    async def launch() -> tuple[dict[str, Any], bool]:
+    async def launch() -> tuple[dict[str, Any], Any, Any]:
         answer = await tools.run_tool(
             str(tmp_path),
             {
@@ -31,15 +35,18 @@ def test_the_mcp_run_tool_returns_before_the_run_ends_and_the_run_is_stored(
                 "mock_instruments": True,
             },
         )
-        task = runner_module.get_runner().runs[answer["run_id"]].task
-        assert task is not None
-        still_running = not task.done()
-        await task
-        return answer, still_running
+        # The tool has returned; the real pytest process has not produced a result yet.
+        at_return = runner.get_status(answer["run_id"])
+        async for _ in runner.stream(RunLaunchResponse.model_validate(answer).run_id):
+            pass
+        return answer, at_return, runner.get_status(answer["run_id"])
 
-    answer, still_running = asyncio.run(launch())
-    assert still_running
-    assert answer["status"] == "running"
+    answer, at_return, at_end = asyncio.run(launch())
+    assert answer["status"] == RUNNING
+    assert at_return is not None
+    assert (at_return.status, at_return.progress_pct, at_return.current_step) == (RUNNING, 0, None)
+    assert at_end is not None
+    assert (at_end.status, at_end.progress_pct) == ("completed", 100)
     run = wait_until(
         lambda: RunsQuery().get(answer["run_id"]), timeout=60, what="the launched run in the store"
     )

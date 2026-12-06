@@ -14,7 +14,9 @@ from fastmcp import Client
 from testerkit.api import runner as runner_module
 from testerkit.api.app import create_api_router
 from testerkit.api.models import LaunchRequest, RunStatus
-from testerkit.api.runner import RunInfo, TestRunner
+from testerkit.api.responses import RunLaunchResponse
+from testerkit.api.runner import RUNNING, TestRunner
+from testerkit.config_errors import ConfigError
 from testerkit.mcp import tools
 from testerkit.mcp.server import create_mcp_server
 
@@ -25,6 +27,14 @@ class _FakeProcess:
 
     async def wait(self) -> int:
         return 0
+
+
+async def _finished(runner: TestRunner, launched: RunLaunchResponse) -> dict[str, Any]:
+    """Follow the run's stream to its end; the last event."""
+    last: dict[str, Any] = {}
+    async for event in runner.stream(launched.run_id):
+        last = event
+    return last
 
 
 def _launched(
@@ -44,8 +54,12 @@ def _launched(
     monkeypatch.setattr(asyncio, "create_subprocess_exec", fake_exec)
     fields = {"uut_serial_number": "SN1", "station_definition": "bench", **fields}
     request = LaunchRequest(**fields)
-    info = RunInfo(run_id="r1", request=request, project_root=tmp_path)
-    asyncio.run(TestRunner(data_dir=tmp_path)._run_tests(info))
+
+    async def launch() -> None:
+        runner = TestRunner(data_dir=tmp_path)
+        await _finished(runner, await runner.start(request, tmp_path))
+
+    asyncio.run(launch())
     return captured
 
 
@@ -75,10 +89,7 @@ def test_the_run_starts_in_the_project_and_writes_to_its_data_dir(
 
     async def launch() -> None:
         runner = TestRunner()
-        run_id = await runner.start(LaunchRequest(uut_serial_number="SN1"), project)
-        task = runner.runs[run_id].task
-        assert task is not None  # the runner holds the task for the run's life
-        await task
+        await _finished(runner, await runner.start(LaunchRequest(uut_serial_number="SN1"), project))
 
     asyncio.run(launch())
     assert seen["cwd"] == str(project)
@@ -163,14 +174,17 @@ def test_post_runs_with_the_launch_field_names_reaches_the_runner_argv(
         captured.extend(cmd)
         return _FakeProcess()
 
-    class _InlineRunner:
-        async def start(self, request: LaunchRequest, project_root: Path) -> str:
-            info = RunInfo(run_id="r1", request=request, project_root=project_root)
-            await TestRunner(data_dir=tmp_path)._run_tests(info)
-            return "r1"
+    class _FinishingRunner(TestRunner):
+        """A runner whose launch answers once the run has ended (the test client's loop ends
+        with the request, so a background run would be cut off)."""
+
+        async def start(self, request: LaunchRequest, project_root: Path) -> RunLaunchResponse:
+            launched = await super().start(request, project_root)
+            await _finished(self, launched)
+            return launched
 
     monkeypatch.setattr(asyncio, "create_subprocess_exec", fake_exec)
-    monkeypatch.setattr(runner_module, "get_runner", lambda: _InlineRunner())
+    monkeypatch.setattr(runner_module, "get_runner", lambda: _FinishingRunner(data_dir=tmp_path))
     app = FastAPI()
     app.include_router(create_api_router())
 
@@ -186,7 +200,8 @@ def test_post_runs_with_the_launch_field_names_reaches_the_runner_argv(
     )
 
     assert response.status_code == 200
-    assert response.json()["run_id"] == "r1"
+    body = RunLaunchResponse.model_validate(response.json())
+    assert body.status == RUNNING
     assert cmd_tail(captured) == [
         "--uut-serial=SN9",
         "--uut-part-number=PN-100",
@@ -220,6 +235,117 @@ def test_no_serial_passes_no_serial_flag(monkeypatch: pytest.MonkeyPatch, tmp_pa
     assert not any(arg.startswith("--uut-serial") for arg in cmd)
 
 
+# -- a launch that cannot be carried out is reported, not lost ----------------------------
+
+
+def test_a_spawn_that_fails_ends_the_run_as_failed_with_the_reason(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    async def no_uv(*_cmd: str, **_kwargs: Any) -> _FakeProcess:
+        raise FileNotFoundError("uv")
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", no_uv)
+
+    async def launch() -> tuple[dict[str, Any], RunStatus | None, list[str]]:
+        runner = TestRunner(data_dir=tmp_path)
+        launched = await runner.start(LaunchRequest(), tmp_path)
+        last = await _finished(runner, launched)
+        return last, runner.get_status(launched.run_id), runner.runs[launched.run_id].output_lines
+
+    last, status, output = asyncio.run(launch())
+    assert last["status"] == "failed"
+    assert status is not None
+    assert (status.status, status.progress_pct) == ("failed", 100)
+    assert any("uv" in line for line in output)
+
+
+def test_output_that_is_not_utf8_does_not_end_the_run_as_failed(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    class _Output:
+        returncode = 0
+
+        def __init__(self) -> None:
+            self.stdout = self._lines()
+
+        @staticmethod
+        async def _lines() -> Any:
+            yield b"caf\xe9 PASSED\n"
+
+        async def wait(self) -> int:
+            return 0
+
+    async def fake_exec(*_cmd: str, **_kwargs: Any) -> _Output:
+        return _Output()
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", fake_exec)
+
+    async def launch() -> dict[str, Any]:
+        runner = TestRunner(data_dir=tmp_path)
+        return await _finished(runner, await runner.start(LaunchRequest(), tmp_path))
+
+    assert asyncio.run(launch())["status"] == "completed"
+
+
+def test_a_project_whose_config_does_not_load_is_refused_before_the_run_starts(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "testerkit.yaml").write_text("name: demo\nnot_a_key: 1\n")
+    runner = TestRunner()
+    with pytest.raises(ConfigError):
+        asyncio.run(runner.start(LaunchRequest(), tmp_path))
+    assert runner.runs == {}
+
+
+def test_post_runs_answers_a_project_that_does_not_load_with_a_problem_object(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    runner = TestRunner()
+    monkeypatch.setattr(runner_module, "get_runner", lambda: runner)
+    app = FastAPI()
+    app.include_router(create_api_router())
+    # The server serves the project it started in; its config breaks after it came up.
+    (tmp_path / "testerkit.yaml").write_text("name: demo\nnot_a_key: 1\n")
+    monkeypatch.chdir(tmp_path)
+
+    response = TestClient(app).post("/api/runs", json={})
+
+    assert response.status_code == 422
+    assert response.headers["content-type"].startswith("application/problem+json")
+    assert response.json()["status"] == 422
+    assert runner.runs == {}
+
+
+def test_the_mcp_run_tool_answers_a_project_that_does_not_load_with_the_same_problem(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    (tmp_path / "testerkit.yaml").write_text("name: demo\nnot_a_key: 1\n")
+    runner = TestRunner()
+    monkeypatch.setattr(tools, "get_runner", lambda: runner)
+
+    answer = asyncio.run(tools.run_tool(str(tmp_path), {}))
+
+    assert answer["status"] == 422
+    assert "testerkit.yaml did not load" in answer["detail"]
+    assert runner.runs == {}
+
+
+def test_the_mcp_run_tool_answers_a_project_folder_that_is_not_there(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    runner = TestRunner()
+    monkeypatch.setattr(tools, "get_runner", lambda: runner)
+
+    answer = asyncio.run(tools.run_tool(str(tmp_path / "nowhere"), {}))
+
+    assert answer["status"] == 404
+    assert "nowhere" in answer["detail"]
+    assert runner.runs == {}
+
+
+# -- the MCP run tool ----------------------------------------------------------------------
+
+
 def _mcp_launch(
     monkeypatch: pytest.MonkeyPatch, project: Path, **fields: Any
 ) -> tuple[dict[str, Any], list[str], dict[str, Any], dict[str, Any]]:
@@ -234,16 +360,14 @@ def _mcp_launch(
         seen_kwargs.update(kwargs)
         return _FakeProcess()
 
+    runner = TestRunner()
     monkeypatch.setattr(asyncio, "create_subprocess_exec", fake_exec)
-    monkeypatch.setattr(runner_module, "_runner", None)
+    monkeypatch.setattr(tools, "get_runner", lambda: runner)
 
     async def launch() -> dict[str, Any]:
         answer = await tools.run_tool(str(project), fields)
-        runner = runner_module.get_runner()
         if "run_id" in answer:
-            task = runner.runs[answer["run_id"]].task
-            assert task is not None
-            await task
+            await _finished(runner, RunLaunchResponse.model_validate(answer))
         return answer
 
     return asyncio.run(launch()), argv, seen_env, seen_kwargs
@@ -261,7 +385,7 @@ def test_the_mcp_run_tool_takes_the_launch_fields_and_runs_in_the_project(
     assert not any(arg.endswith(".py") or arg == "tests" for arg in argv)
     assert kwargs["cwd"] == str(tmp_path)
     assert set(answer) == {"run_id", "status"}
-    assert answer["status"] == "running"
+    assert answer["status"] == RUNNING
     assert answer["run_id"] == env["_TESTERKIT_RUN_ID"]
 
 
@@ -269,13 +393,34 @@ def test_the_mcp_run_tool_refuses_a_field_the_launch_request_does_not_take(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     (tmp_path / "testerkit.yaml").write_text("name: demo\n")
-    answer, argv, _env, _kwargs = _mcp_launch(monkeypatch, tmp_path, test="board")
+    answer, argv, _env, _kwargs = _mcp_launch(monkeypatch, tmp_path, bogus="board")
     assert answer["type"] == "request-not-valid"
     assert answer["status"] == 422
     assert argv == []
 
 
-def test_cli_mcp_and_http_send_the_same_fields() -> None:
+def test_the_mcp_tool_call_refuses_a_test_argument(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    (tmp_path / "testerkit.yaml").write_text("name: demo\n")
+    runner = TestRunner()
+    monkeypatch.setattr(tools, "get_runner", lambda: runner)
+    server = create_mcp_server()
+
+    async def call() -> bool:
+        async with Client(server) as client:
+            result = await client.call_tool(
+                "testerkit_run",
+                {"project": str(tmp_path), "test": "board"},
+                raise_on_error=False,
+            )
+            return result.is_error
+
+    assert asyncio.run(call())
+    assert runner.runs == {}
+
+
+def test_the_mcp_run_tool_takes_every_launch_field() -> None:
     server = create_mcp_server()
 
     async def schema() -> dict[str, Any]:
@@ -292,41 +437,51 @@ def test_the_mcp_run_tool_answers_at_once_and_status_reports_the_run(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     (tmp_path / "testerkit.yaml").write_text("name: demo\n")
-
-    class _Slow:
-        stdout = None
-        returncode = 0
-
-        async def wait(self) -> int:
-            await asyncio.sleep(0.2)
-            return 0
-
-    async def fake_exec(*_cmd: str, **_kwargs: Any) -> _Slow:
-        return _Slow()
-
-    monkeypatch.setattr(asyncio, "create_subprocess_exec", fake_exec)
-    monkeypatch.setattr(runner_module, "_runner", None)
+    runner = TestRunner()
+    monkeypatch.setattr(tools, "get_runner", lambda: runner)
     server = create_mcp_server()
 
-    async def drive() -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
+    async def drive() -> tuple[dict[str, Any], dict[str, Any], dict[str, Any], dict[str, Any]]:
+        release = asyncio.Event()
+
+        class _Held:
+            stdout = None
+            returncode = 0
+
+            async def wait(self) -> int:
+                await release.wait()
+                return 0
+
+        async def fake_exec(*_cmd: str, **_kwargs: Any) -> _Held:
+            return _Held()
+
+        monkeypatch.setattr(asyncio, "create_subprocess_exec", fake_exec)
         async with Client(server) as client:
             started = (
                 await client.call_tool(
                     "testerkit_run", {"project": str(tmp_path), "uut_serial_number": "SN1"}
                 )
             ).data
-            status = (
+            # The process has not ended: the tool answered while the run is in progress.
+            during = (
                 await client.call_tool("testerkit_run_status", {"run_id": started["run_id"]})
             ).data
             missing = await client.call_tool(
                 "testerkit_run_status", {"run_id": "nope"}, raise_on_error=False
             )
             assert missing.structured_content is not None
-            return started, status, missing.structured_content
+            release.set()
+            await _finished(runner, RunLaunchResponse.model_validate(started))
+            after = (
+                await client.call_tool("testerkit_run_status", {"run_id": started["run_id"]})
+            ).data
+            return started, during, after, missing.structured_content
 
-    started, status, missing = asyncio.run(drive())
-    assert started["status"] == "running"
-    assert set(status) == set(RunStatus.model_fields)
-    assert status["run_id"] == started["run_id"]
+    started, during, after, missing = asyncio.run(drive())
+    assert started["status"] == RUNNING
+    assert set(during) == set(RunStatus.model_fields)
+    assert during["run_id"] == started["run_id"]
+    assert during["status"] == RUNNING
+    assert after["status"] == "completed"
     assert missing["status"] == 404
     assert missing["detail"] == "Run 'nope' not found"

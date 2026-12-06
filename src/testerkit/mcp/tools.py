@@ -33,14 +33,12 @@ from testerkit.api.responses import (
     FixtureResponse,
     InstrumentResponse,
     PartResponse,
-    RunLaunchResponse,
     SequenceResponse,
     StationResponse,
     with_id,
 )
-from testerkit.api.runner import get_runner
+from testerkit.api.runner import get_runner, project_data_dir
 from testerkit.config_errors import ConfigError, did_you_mean
-from testerkit.data.data_dir import project_data_dir
 from testerkit.data.models import ensure_utc
 from testerkit.matching.service import (
     MatchAllResponse,
@@ -1109,10 +1107,12 @@ async def run_tool(project: str, fields: dict[str, Any]) -> dict[str, Any]:
     except ValidationError as exc:
         return _request_not_valid(exc)
     try:
-        run_id = await get_runner().start(request, get_project_root(project))
-    except (OSError, ValueError, RuntimeError) as exc:
-        return problem(500, f"Failed to start the run: {exc}")
-    return RunLaunchResponse(run_id=run_id, status="running").model_dump(mode="json")
+        launched = await get_runner().start(request, get_project_root(project))
+    except ConfigError as exc:
+        return _definition_problem(exc)
+    except NotADirectoryError as exc:
+        return problem(404, str(exc))
+    return launched.model_dump(mode="json")
 
 
 def run_status_tool(run_id: str) -> dict[str, Any]:

@@ -26,7 +26,7 @@ from contextvars import Token
 from dataclasses import dataclass
 from dataclasses import field as dataclass_field
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any
 
 import pytest
 import yaml
@@ -99,8 +99,11 @@ from testerkit.execution.profile_steps import (
     apply_profile_steps,
     check_discovered_steps,
     check_profile_steps,
+    check_skipped_required,
     discovered_entry,
     discovered_removals,
+    discovered_skip,
+    profile_unskipped,
     skip_choices,
     static_tests,
     unmatched_keys,
@@ -116,6 +119,7 @@ from testerkit.execution.profiles import (
     validate_phase_wiring,
 )
 from testerkit.execution.sequence import (
+    SkipChoice,
     called_sequence,
     check_auto_answer_names,
     check_calls,
@@ -1534,8 +1538,7 @@ def _build_collected_items(
 
 
 def _skipped_without_running(item: pytest.Item) -> str | None:
-    """Why a step is skipped without running: a `skip:` of the sequence or profile, else
-    narrowed away at collection."""
+    """The reason a step does not run: a `skip:` of the sequence or profile, or not selected."""
     return item.stash.get(_CONFIG_SKIP, None) or item.stash.get(_SKIP_REASON, None)
 
 
@@ -1722,21 +1725,30 @@ def _enforce_judged_once(item: pytest.Item) -> None:
         raise pytest.UsageError(f"{item.nodeid}: {exc}") from exc
 
 
-def _entry_for_item(item: pytest.Item) -> tuple[TestEntry, str | Literal[False] | None]:
-    """The marker fields and skip the active profile gives one discovered test.
-
-    The skip is the reason to record, ``False`` for a stated ``skip: false``, or ``None``.
-    """
+def _entry_for_item(item: pytest.Item) -> TestEntry:
+    """The marker fields the active profile gives one discovered test."""
     if not isinstance(item, pytest.Function):
-        return TestEntry(), None
+        return TestEntry()
     cls_name, func_name = node_cls_func(item)
-    return discovered_entry(
+    return discovered_entry(get_active_profile(), cls_name, func_name or item.name, item.nodeid)
+
+
+def _skip_for_item(item: pytest.Function) -> SkipChoice | None:
+    """The ``skip:`` the active profile states for one discovered test, or ``None``."""
+    cls_name, func_name = node_cls_func(item)
+    return discovered_skip(
         get_active_profile(),
         cls_name,
         func_name or item.name,
         item.nodeid,
         get_active_profile_name() or "",
     )
+
+
+def _drop_code_skip(item: pytest.Item) -> None:
+    """Remove the function's own unconditional ``@pytest.mark.skip`` (not skipif, not a class's
+    or module's marks): a stated ``skip:`` replaces it."""
+    item.own_markers[:] = [m for m in item.own_markers if m.name != "skip"]
 
 
 def _looks_like_a_sidecar(yaml_path: Path) -> bool:
@@ -1789,8 +1801,8 @@ def _apply_cascade_to_items(items: list[pytest.Item]) -> None:
             continue
         _enforce_no_inline_stacking(item)
         _enforce_judged_once(item)
-        entry, config_skip = _entry_for_item(item)
-        apply_entry_markers(item, entry)
+        apply_entry_markers(item, _entry_for_item(item))
+        config_skip = _skip_for_item(item)
         cls_name, func_name = node_cls_func(item)
         limits, prompts = discovered_removals(
             get_active_profile(), cls_name, func_name or item.name, item.nodeid
@@ -1800,12 +1812,10 @@ def _apply_cascade_to_items(items: list[pytest.Item]) -> None:
         if prompts:
             item.add_marker(pytest.mark.testerkit_prompts(**dict.fromkeys(prompts)))
         if config_skip is not None:
-            # A stated `skip:` replaces the function's own unconditional skip (not skipif, not
-            # a class's or module's marks).
-            item.own_markers[:] = [m for m in item.own_markers if m.name != "skip"]
-        if config_skip:
-            item.add_marker(pytest.mark.skip(reason=config_skip))
-            item.stash[_CONFIG_SKIP] = config_skip
+            _drop_code_skip(item)
+            if config_skip.skips:
+                item.add_marker(pytest.mark.skip(reason=config_skip.text))
+                item.stash[_CONFIG_SKIP] = config_skip.text
 
 
 def pytest_sessionfinish(session, exitstatus):  # noqa: ARG001
@@ -2814,9 +2824,7 @@ def _cascade_parametrize_for_metafunc(
     cls = metafunc.cls
     cls_name = cls.__name__ if cls is not None else None
     func_name = metafunc.function.__name__
-    entry, _ = discovered_entry(
-        get_active_profile(), cls_name, func_name, metafunc.definition.nodeid
-    )
+    entry = discovered_entry(get_active_profile(), cls_name, func_name, metafunc.definition.nodeid)
     return parametrize_calls_for_entry(entry)
 
 
@@ -3566,7 +3574,7 @@ class SequenceFile(pytest.File):
                 profile.roles if profile is not None else None,
             )
             check_declared_params(sequence, self.path)
-            check_requires(sequence, self.path)
+            check_requires(sequence, self.path, profile_unskipped(profile, "", sequence))
             # A param the sequence itself loops never held for the whole run: each pass records it.
             looped = {name for entry in sequence_loop(sequence, self.path) for name in entry.root}
             config.stash[SEQUENCE_PARAMS_KEY] = {
@@ -3680,38 +3688,24 @@ class SequenceFile(pytest.File):
         # A call's steps run when the call does, and a call that a step requires runs whole.
         runs |= {p.key for p in plan if any(path in runs for path in _call_paths(p))}
         # A step the sequence or the profile skips (or one inside a call they skip) does not
-        # run; a step that runs cannot require one. A stated `skip: false` un-skips a step.
+        # run; a step that runs cannot require one (the check `testerkit validate` makes, over
+        # the steps this run selects). A stated `skip: false` un-skips a step.
         skipping = {path: choice for path, choice in skip_by_path.items() if choice.skips}
         skips = {p.key: skipping[p.key] for p in plan if p.key in skipping}
         unskipped = {path for path, choice in skip_by_path.items() if not choice.skips}
-        for planned in plan:
-            if planned.key in runs and planned.key not in skips:
-                blocked = [r for r in planned.requires if r in skipping]
-                if blocked:
-                    layer = skipping[blocked[0]]
-                    who = (
-                        f"profile {profile_name!r}"
-                        if layer.layer == "profile"
-                        else f"sequence {layer.name!r}"
-                    )
-                    raise pytest.UsageError(
-                        str(
-                            ConfigError(
-                                field=f"steps.{blocked[0]}.skip",
-                                problem=(
-                                    f"{who} skips {blocked[0]!r}, which "
-                                    f"step {planned.key!r} requires"
-                                ),
-                                fix="skip the requiring step as well, or do not skip this one",
-                            )
-                        )
-                    )
+        if profile is not None:
+            running = runs | {path for p in plan if p.key in runs for path in _call_paths(p)}
+            try:
+                check_skipped_required(
+                    profile_name, profile, sequence, self.path, load_called, running=running
+                )
+            except ConfigError as exc:
+                raise pytest.UsageError(str(exc)) from exc
         runs -= set(skips)
         for planned in plan:
             step, func = planned.step, planned.func
             selected = planned.key in runs
             config_skip = skips.get(planned.key)
-            reason = not_selected
             # A step that takes `vectors` walks its rows itself: one item for all of them.
             if planned.walks_vectors:
                 planned.home.stash.setdefault(VECTORS_MATRIX_KEY, {})[step.name] = [
@@ -3757,8 +3751,7 @@ class SequenceFile(pytest.File):
                         raise pytest.UsageError(str(exc)) from exc
                     _enforce_no_inline_stacking(item)
                     if planned.key in unskipped:
-                        # A stated `skip: false` lifts the function's own unconditional skip.
-                        item.own_markers[:] = [m for m in item.own_markers if m.name != "skip"]
+                        _drop_code_skip(item)
                     # The module's and class's own TesterKit markers sit under the function's.
                     inherited = _inherited_marks(planned.home)
                     item.own_markers.extend(reversed(inherited))
@@ -3770,7 +3763,7 @@ class SequenceFile(pytest.File):
                         name=name,
                         originalname=step.name,
                         callobj=_not_selected_step(
-                            reason if config_skip is None else config_skip.text
+                            not_selected if config_skip is None else config_skip.text
                         ),
                     )
                     item.sequence_file = self
@@ -3788,7 +3781,7 @@ class SequenceFile(pytest.File):
                     requires=planned.requires,
                     req_scopes=planned.req_scopes,
                     on_fail=planned.on_fail,
-                    skip_reason=None if selected or config_skip is not None else reason,
+                    skip_reason=None if selected or config_skip is not None else not_selected,
                     key=planned.key,
                     kind="prompt" if isinstance(step, PromptStep) else "test",
                     sweeps=planned.layers,
@@ -3831,9 +3824,9 @@ class SequenceFile(pytest.File):
                 f"{where}{call.name}/",
                 name=get_active_profile_name() or "",
             )
-        check_requires(callee, callee_path)
-        check_declared_params(callee, callee_path)
         inner = f"{where}{call.name}/"
+        check_requires(callee, callee_path, profile_unskipped(profile, inner, callee))
+        check_declared_params(callee, callee_path)
         steps: list[tuple[Any, Callable[..., Any], Path, Any, _Callee | None]] = []
         for child in callee.steps:
             if isinstance(child, CallStep):

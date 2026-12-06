@@ -7,12 +7,38 @@ import uuid
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Literal
+from typing import Final, Literal
 
 from testerkit.api.models import ActiveRun, LaunchRequest, RunStatus
-from testerkit.data.data_dir import project_data_dir
+from testerkit.api.responses import RunLaunchResponse
+from testerkit.data.data_dir import resolve_data_dir
+from testerkit.models.names_and_units import find_project_root
+from testerkit.store import load_project_config
 
 logger = logging.getLogger(__name__)
+
+#: The status of a run that has been launched and has not ended.
+RUNNING: Final = "running"
+
+
+def served_project_root() -> Path:
+    """The project a server started from the current folder serves."""
+    return find_project_root(Path.cwd()) or Path.cwd()
+
+
+def project_data_dir(root: Path) -> Path:
+    """The data directory of the project at *root*.
+
+    The project's ``testerkit.yaml`` ``data_dir`` (relative to *root*) when it sets one, else the
+    same default :func:`resolve_data_dir` gives.
+
+    Raises:
+        ConfigError: ``testerkit.yaml`` does not load.
+    """
+    config = load_project_config(root)
+    if config.data_dir:
+        return resolve_data_dir(root / config.data_dir)
+    return resolve_data_dir()
 
 
 @dataclass
@@ -22,9 +48,10 @@ class RunInfo:
     run_id: str
     request: LaunchRequest
     project_root: Path
+    data_dir: Path
     process: asyncio.subprocess.Process | None = None
     task: asyncio.Task[None] | None = None
-    status: Literal["pending", "running", "completed", "failed"] = "pending"
+    status: Literal["pending", "running", "completed", "failed"] = RUNNING
     progress_pct: int = 0
     current_step: str | None = None
     output_lines: list[str] = field(default_factory=list)
@@ -41,11 +68,23 @@ class TestRunner:
         self.data_dir = Path(data_dir) if data_dir else None
         self.runs: dict[str, RunInfo] = {}
 
-    async def start(self, request: LaunchRequest, project_root: Path) -> str:
-        """Start a test run in the project at *project_root* and return the run ID."""
+    async def start(self, request: LaunchRequest, project_root: Path) -> RunLaunchResponse:
+        """Start a test run in the project at *project_root*; answer at once with its run ID.
+
+        The project folder and its data dir are checked before this returns, so a folder that
+        is not there or a ``testerkit.yaml`` that does not load is raised here, not lost in
+        the background run.
+
+        Raises:
+            NotADirectoryError: *project_root* is not a folder.
+            ConfigError: the project's ``testerkit.yaml`` does not load.
+        """
+        if not project_root.is_dir():
+            raise NotADirectoryError(f"Project folder '{project_root}' does not exist")
+        data_dir = self.data_dir or project_data_dir(project_root)
         run_id = str(uuid.uuid4())
         run_info = RunInfo(
-            run_id=run_id, request=request, project_root=project_root, status="pending"
+            run_id=run_id, request=request, project_root=project_root, data_dir=data_dir
         )
         self.runs[run_id] = run_info
 
@@ -53,11 +92,20 @@ class TestRunner:
         # can be garbage-collected mid-run, and the MCP server's loop has no other holder.
         run_info.task = asyncio.create_task(self._run_tests(run_info))
 
-        return run_id
+        return RunLaunchResponse(run_id=run_id, status=RUNNING)
 
     async def _run_tests(self, run_info: RunInfo) -> None:
-        """Execute pytest in subprocess."""
-        run_info.status = "running"
+        """Run pytest in the project; any failure ends the run as ``failed`` with its message."""
+        try:
+            await self._run_pytest(run_info)
+        except Exception as exc:
+            logger.exception("Test run %s failed to run", run_info.run_id)
+            run_info.output_lines.append(f"The run could not be carried out: {exc}")
+            run_info.status = "failed"
+            run_info.progress_pct = 100
+
+    async def _run_pytest(self, run_info: RunInfo) -> None:
+        """Execute pytest in a subprocess."""
         req = run_info.request
 
         # pytest discovers tests in the requested path / node-id list. With no path, a run
@@ -72,7 +120,7 @@ class TestRunner:
             "-m",
             "pytest",
             *test_targets,
-            f"--data-dir={self.data_dir or project_data_dir(run_info.project_root)}",
+            f"--data-dir={run_info.data_dir}",
             "-v",
             "--tb=short",
         ]
@@ -130,7 +178,7 @@ class TestRunner:
         # Read output lines
         if proc.stdout:
             async for line in proc.stdout:
-                decoded = line.decode().rstrip()
+                decoded = line.decode(errors="replace").rstrip()
                 run_info.output_lines.append(decoded)
                 # Parse pytest output for progress hints
                 self._parse_output_line(run_info, decoded)

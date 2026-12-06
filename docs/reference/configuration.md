@@ -402,6 +402,7 @@ Keys of a prompt step (a step with `prompt:`):
 | `prompt` | Required. A message string (a confirm prompt) or a [`PromptConfig`](data/models.md#model-promptconfig): `message`, `prompt_type` (`confirm`, `choice`, `text` or `number`), `choices`, `timeout_seconds`, `unit` and `limit`. A `limit:` judges the answer: a number against `low` / `high`; a text or choice answer with a text `nominal` and `comparator: EQ` (the default) or `NE` (one of `choices`). A confirm prompt takes no `limit:`. |
 | `params`, `sweeps` | Values that fill `{name}` placeholders in the message. A prompt with `sweeps:` asks once per vector. |
 | `requires`, `on_fail`, `description` | As for a test step. |
+| `skip` | As for a test step: `true` or a reason; the prompt is not asked and the step is recorded as SKIPPED. |
 | `level` | `run` records the answer on the run instead of the step. |
 | `auto_answer` | The one stand-in answer `--auto-confirm` gives. A number prompt needs a number, a choice prompt one of its `choices`; a value may be `{param: name}`. With the switch on, a prompt step with no stand-in is a load error (a confirm needs none). |
 
@@ -412,6 +413,7 @@ Keys of a call step (a step with `sequence:`):
 | `name` | Required; as for a test step. |
 | `sequence` | Required. The id of a sequence file in the same `sequences/` folder. |
 | `description`, `requires` | As for a test step. |
+| `skip` | As for a test step: `true` or a reason. The call and every step in it are recorded as SKIPPED, with the reason naming the sequence file that wrote it. |
 | `params`, `sweeps` | Must name params the callee declares. A call's `params:` are recorded as inputs on the call's group row. |
 | `roles` | `{callee_role: caller_role}`. When the callee lists `roles:`, the key must be one of them; when the calling sequence lists `roles:`, the value must be one of them. |
 | `on_fail` | `continue` or `stop`, like any step. It acts on the call's result: `stop` ends the calling sequence when the call ends failed; `continue` (the default) carries on. Inside the call only the callee's own steps and its top-level `on_fail` decide; a `stop` there ends the call, which returns failed. The calling sequence's top-level `on_fail` is the default of its own steps, call steps included, and never reaches inside the callee. `propagate` is a load error. |

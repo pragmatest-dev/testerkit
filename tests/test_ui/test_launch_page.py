@@ -13,6 +13,7 @@ from nicegui import ui
 from nicegui.testing.user_simulation import user_simulation
 
 from testerkit.api.models import LaunchRequest
+from testerkit.api.responses import RunLaunchResponse
 from testerkit.api.runner import TestRunner
 
 _MAIN = Path(__file__).parent / "launch_page_main.py"
@@ -22,9 +23,11 @@ _MAIN = Path(__file__).parent / "launch_page_main.py"
 def started(monkeypatch: pytest.MonkeyPatch) -> list[LaunchRequest]:
     calls: list[LaunchRequest] = []
 
-    async def fake_start(self: TestRunner, request: LaunchRequest, project_root: Path) -> str:
+    async def fake_start(
+        self: TestRunner, request: LaunchRequest, project_root: Path
+    ) -> RunLaunchResponse:
         calls.append(request)
-        return "run-1"
+        return RunLaunchResponse(run_id="run-1", status="running")
 
     monkeypatch.setattr(TestRunner, "start", fake_start)
     return calls

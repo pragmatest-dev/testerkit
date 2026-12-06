@@ -61,7 +61,7 @@ A step with none of `test`, `prompt` and `sequence`, or with more than one, is a
 
 Two steps can name the same `test:` under different `name:` values, for example one per rail of a board. Each records as its own step.
 
-The rest of a test step's keys are optional and use the same vocabulary as the [pytest markers](../../reference/pytest/markers.md): `limits`, `sweeps`, `mocks`, `retry`, `prompts`, `characteristics`, `connections`. The step adds `params`, `roles`, `description`, `requires`, `on_fail` and `auto_answers`; `marks` is the [escape hatch](../../reference/configuration.md#escape-hatches) for plugin marks. A call step takes a smaller set of keys; see [Call another sequence](#call-another-sequence). A mistyped key is a load error that names it.
+The rest of a test step's keys are optional and use the same vocabulary as the [pytest markers](../../reference/pytest/markers.md): `limits`, `sweeps`, `mocks`, `retry`, `prompts`, `characteristics`, `connections`. The step adds `params`, `roles`, `description`, `requires`, `on_fail`, `auto_answers` and `skip`; `marks` is the [escape hatch](../../reference/configuration.md#escape-hatches) for plugin marks. A call step takes a smaller set of keys; see [Call another sequence](#call-another-sequence). A mistyped key is a load error that names it.
 
 A sequence can carry a `description:` at the top of the file, shown by `testerkit sequence show`. It is not recorded in run data.
 
@@ -351,7 +351,7 @@ steps:
     skip: "no electronic load on this bench yet"
 ```
 
-`skip: true` or `skip: "<reason>"` leaves the step out of every run of the sequence. pytest reports it as skipped, no fixture of its own sets up, and the run records it as SKIPPED with `skipped by sequence buck: no electronic load on this bench yet` as its `step_message`. A profile can run it again with `skip: false`. A step that another step `requires:` cannot be skipped: that is a load error naming both steps. Call steps and prompt steps take `skip:` too; a skipped call skips every step in it.
+`skip: true` or `skip: "<reason>"` leaves the step out of every run of the sequence. pytest reports it as skipped, no fixture of its own sets up, and the run records it as SKIPPED with `skipped by sequence buck: no electronic load on this bench yet` as its `step_message`. A profile can run it again with `skip: false`. A step that another step `requires:` can be skipped only when the requiring step is skipped too; skipping it while the requiring step stays is a load error naming both steps. Call steps and prompt steps take `skip:` too; a skipped call skips every step in it.
 
 ### `requires:` skips a step whose prerequisite did not pass
 
@@ -428,7 +428,7 @@ The call step can pass values in and loop the callee:
 ```
 
 - `params:` and `sweeps:` keys must be params the callee declares under its own `params:`; any other name is a load error that lists the callee's.
-- A call step carries only `name`, `description`, `on_fail`, `requires`, `params`, `sweeps` and `roles`. The callee sets its own limits, retries, prompts, mocks and the rest. `limits`, `retry`, `prompts`, `mocks`, `characteristics`, `connections`, `marks` and `auto_answers` on a call step are a load error: ``a call step cannot set `limits:` ``, with the fix to set it in the called sequence or pass a value through its `params:`.
+- A call step carries only `name`, `description`, `on_fail`, `requires`, `skip`, `params`, `sweeps` and `roles`. The callee sets its own limits, retries, prompts, mocks and the rest. `limits`, `retry`, `prompts`, `mocks`, `characteristics`, `connections`, `marks` and `auto_answers` on a call step are a load error: ``a call step cannot set `limits:` ``, with the fix to set it in the called sequence or pass a value through its `params:`.
 - The call's `params:` are recorded as inputs on the call's group row.
 - Order, lowest first: the test's own code, the callee's top-level defaults, the step inside the callee. The caller's own top-level `limits`, `mocks` and so on do not flow into the callee, and a caller cannot address a step inside the callee. To vary a callee's limits per call, declare params in the callee and use them as [`{param: name}` in its limits](#limits).
 - `roles:` on a call maps the callee's role names to the caller's: `roles: {meter: dmm_b}` makes every `meter` in the callee the caller's `dmm_b`. When the callee declares `roles:`, the call can map only those names; when the caller declares `roles:`, each target must be one of them. Either mismatch is a load error that lists the valid names.

@@ -126,6 +126,25 @@ def test_a_profile_un_skips_a_sequence_skip(pytester: pytest.Pytester) -> None:
     result.assert_outcomes(passed=2)
 
 
+def test_a_profile_un_skipping_the_required_step_lets_the_requiring_step_run(
+    pytester: pytest.Pytester,
+) -> None:
+    sequence = f"""
+{DEFAULTS}
+steps:
+  - name: rail_a
+    test: tests/test_rail.py::test_rail
+    skip: true
+  - name: rail_b
+    test: tests/test_rail.py::test_rail
+    requires: [rail_a]
+"""
+    write_project(pytester, sequence)
+    _profile(pytester, "sequence: buck\nsteps:\n  rail_a: {skip: false}\n")
+    _, _, rows = run_sequence(pytester, "--test-profile=p", want=2)
+    assert {r.step_name: r.outcome for r in rows} == {"rail_a": "passed", "rail_b": "passed"}
+
+
 def test_when_both_skip_the_profile_names_itself(pytester: pytest.Pytester) -> None:
     write_project(pytester, _b_skipped('"a"'))
     _profile(pytester, 'sequence: buck\nsteps:\n  rail_b: {skip: "b"}\n')
@@ -205,11 +224,10 @@ steps:
     _profile(pytester, "sequence: buck\nsteps:\n  rail_b: {skip: false}\n")
     result = pytester.runpytest_subprocess("--test-profile=p")
     assert result.ret != 0
-    assert "skips 'rail_a', which step 'rail_b' requires" in _output(result)
+    text = "it un-skips 'rail_b', which requires 'rail_a', skipped by sequence buck"
+    assert text in _output(result)
     checked = CliRunner().invoke(validate, [str(pytester.path / "profiles" / "p.yaml")])
-    assert "it un-skips 'rail_b', which requires 'rail_a', skipped by sequence buck" in (
-        checked.output
-    )
+    assert text in checked.output
 
 
 def test_a_profile_skipping_a_call_and_un_skipping_a_step_in_it_is_an_error(

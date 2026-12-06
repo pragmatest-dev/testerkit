@@ -9,7 +9,7 @@ from typing import Any
 import pytest
 
 from testerkit.api.models import LaunchRequest
-from testerkit.api.runner import RunInfo, TestRunner
+from testerkit.api.runner import TestRunner
 
 
 class _FakeProcess:
@@ -30,8 +30,14 @@ def _launched_command(
         return _FakeProcess()
 
     monkeypatch.setattr(asyncio, "create_subprocess_exec", fake_exec)
-    runner = TestRunner(data_dir=tmp_path)
-    asyncio.run(runner._run_tests(RunInfo(run_id="r1", request=request, project_root=tmp_path)))
+
+    async def launch() -> None:
+        runner = TestRunner(data_dir=tmp_path)
+        launched = await runner.start(request, tmp_path)
+        async for _ in runner.stream(launched.run_id):
+            pass
+
+    asyncio.run(launch())
     return captured
 
 

@@ -60,7 +60,10 @@ labeled key-value pairs.
 (steps inside a call included), as the profile leaves it: the step's path, what it runs, its
 description (the step's `description:`: the profile's when it sets one, else the sequence file's), its
 limits each with the layer it comes from (`profile`, `step`, `sequence default` or
-`removed by profile`), its marks, and `skipped` when the profile skips it.
+`removed by profile`), its marks, and a state. A step that is skipped, by the profile, by its own
+`skip:` in the sequence file or by a call that is skipped, shows the recorded reason and the layer
+that says so, for example `skipped by sequence buck: no load fitted (step)` or
+`skipped by profile prod (profile)`.
 
 **Profile YAML card** — displays the profile's own configuration as YAML in a
 code block, in authoring syntax: the profile as you would write the file, with

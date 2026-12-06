@@ -93,6 +93,9 @@ A step that is skipped is different: it has an outcome, `SKIPPED`, and a message
 | Why it was skipped | Message |
 |---|---|
 | `pytest.skip("no golden unit on the bench")` | `no golden unit on the bench` |
+| `@pytest.mark.skip(reason="no golden unit")` on the test | `no golden unit` |
+| `skip: true` or `skip: "<reason>"` on a step in a sequence | `skipped by sequence buck` or `skipped by sequence buck: no load fitted` |
+| `skip:` on a profile's `steps:` entry | `skipped by profile prod` or `skipped by profile prod: bench has no load` |
 | `-k`, `-m` or a test path narrowed the step away | `not selected (narrowed by -k later)` |
 | a step it `requires:` did not pass | `step 'after_wiring' requires 'wiring', which failed` |
 
@@ -104,7 +107,7 @@ Every step, vector and run record carries a nullable message (`step_message`, `v
 
 | What ended the record | Message |
 |---|---|
-| `pytest.skip(...)`, a narrowed-away step, an unmet `requires:` | the skip text (above) |
+| `pytest.skip(...)`, `@pytest.mark.skip(reason=...)`, a `skip:` of a sequence or profile, a narrowed-away step, an unmet `requires:` | the skip text (above) |
 | `assert x, "relay K3 did not close"` | the assertion's text, as pytest renders it (`relay K3 did not close` followed by `assert 1 == 2`) |
 | any other exception | `ExcType: message`, with no traceback (`ValueError: bad reading`) |
 | a cancelled or timed-out prompt | the cancel text |

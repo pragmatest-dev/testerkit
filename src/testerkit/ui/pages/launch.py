@@ -1,14 +1,12 @@
 """Launch test page."""
 
 import logging
-from pathlib import Path
 
 from nicegui import ui
 
 from testerkit.api.models import LaunchRequest
-from testerkit.api.runner import get_runner
+from testerkit.api.runner import get_runner, served_project_root
 from testerkit.config_errors import ConfigError
-from testerkit.models.names_and_units import find_project_root
 from testerkit.ui.shared.components import push_url_state, render_definition_error
 from testerkit.ui.shared.layout import create_layout
 from testerkit.ui.shared.services import (
@@ -231,16 +229,13 @@ def launch_page(part: str = "", station: str = "", test_profile: str = "", mock:
             operator_id=form["operator"] or None,
             mock_instruments=form["mock"],
         )
-        runner = get_runner()
         try:
-            # The project this server serves.
-            project_root = find_project_root(Path.cwd()) or Path.cwd()
-            run_id = await runner.start(request, project_root)
+            launched = await get_runner().start(request, served_project_root())
         except (OSError, ValueError, RuntimeError) as exc:
             logger.exception("Failed to start test run")
             ui.notify(f"Failed to start test run: {exc}", type="negative")
             return
-        ui.navigate.to(f"/live/{run_id}")
+        ui.navigate.to(f"/live/{launched.run_id}")
 
     # data-testid attribute is a stable selector for the
     # screenshot-regeneration script (scripts/regenerate-ui-

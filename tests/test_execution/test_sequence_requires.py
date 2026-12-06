@@ -120,6 +120,18 @@ class TestLoadErrors:
         )
         check_requires(sequence, Path("s.yaml"))
 
+    def test_a_profile_un_skip_of_the_required_step_loads(self) -> None:
+        sequence = SequenceConfig.model_validate(
+            {
+                "id": "s",
+                "steps": [
+                    {"name": "a", "test": "t.py::t", "skip": True},
+                    {"name": "b", "test": "t.py::t", "requires": ["a"]},
+                ],
+            }
+        )
+        check_requires(sequence, Path("s.yaml"), unskipped={"a"})
+
     def test_a_step_requiring_itself_is_a_cycle(self) -> None:
         with pytest.raises(ValueError) as exc:
             check_requires(sequence_of(step("a", "a")), Path("s.yaml"))

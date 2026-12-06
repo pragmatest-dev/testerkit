@@ -33,14 +33,13 @@ from testerkit.api.responses import (
 )
 from testerkit.config_errors import ConfigError
 from testerkit.execution.profile_steps import (
-    SkipChoice,
     apply_profile_steps,
     check_profile,
     discovered_keys,
     skip_choices,
     static_tests,
 )
-from testerkit.execution.sequence import effective_step, load_called
+from testerkit.execution.sequence import SkipChoice, effective_step, load_called
 from testerkit.matching.service import summarize_part
 from testerkit.models.asset import Asset, kind_of_asset
 from testerkit.models.project import ProfileConfig, ProfileEntry, ProfileStep
@@ -271,13 +270,14 @@ def _step_view(
         )
     elif owner.on_fail is not None:
         settings.append(SettingView(name="on_fail", value=owner.on_fail, origin="sequence default"))
-    skipped = skip is not None and skip.skips
-    if skip is not None and skipped:
+    skipping = skip if skip is not None and skip.skips else None
+    if skipping is not None:
+        # Origins are the profile or the step as written in the sequence file.
         settings.append(
             SettingView(
                 name="skip",
-                value=skip.text,
-                origin="profile" if skip.layer == "profile" else "step",
+                value=skipping.text,
+                origin="profile" if skipping.layer == "profile" else "step",
             )
         )
     kind = (
@@ -299,7 +299,7 @@ def _step_view(
         kind=kind,
         target=target,
         description=step.description,
-        skipped=skipped,
+        skipped=skipping is not None,
         overrides=sorted(entry.model_fields_set) if entry is not None else [],
         limits=limits,
         marks=marks,

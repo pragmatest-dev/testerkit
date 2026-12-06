@@ -23,7 +23,7 @@ import inspect
 from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal, NamedTuple
 
 from pydantic import BaseModel, Field, ValidationError
 
@@ -56,6 +56,8 @@ from testerkit.utils.generators import generate
 
 __all__ = [
     "CodeLayers",
+    "SkipChoice",
+    "SkipLayer",
     "called_sequence",
     "check_auto_answer_names",
     "check_calls",
@@ -75,6 +77,8 @@ __all__ = [
     "plan_step",
     "required_steps",
     "resolve_step_params",
+    "skip_conflict",
+    "skip_text",
     "sequence_loop",
     "sequence_passes",
     "stated_fields",
@@ -852,11 +856,74 @@ def _check_outputs(sequence: SequenceConfig, file: Path) -> None:
                 )
 
 
-def check_requires(sequence: SequenceConfig, file: Path) -> None:
+SkipLayer = Literal["sequence", "profile"]
+
+
+class SkipChoice(NamedTuple):
+    """What a layer says about one step's ``skip:``: the file that said it and the value.
+
+    A ``True`` or a reason skips the step; ``False`` is a stated un-skip, which also lifts the
+    test function's own ``@pytest.mark.skip``.
+    """
+
+    layer: SkipLayer
+    name: str
+    value: bool | str
+
+    @property
+    def skips(self) -> bool:
+        """Whether this choice skips the step (a stated ``False`` does not)."""
+        return bool(self.value)
+
+    @property
+    def text(self) -> str:
+        """The recorded reason."""
+        return skip_text(self.layer, self.name, self.value)
+
+
+def skip_text(layer: SkipLayer, name: str, value: bool | str) -> str:
+    """The recorded reason: ``skipped by <layer> <name>`` plus ``: <reason>`` when given."""
+    return f"skipped by {layer} {name}" + (f": {value}" if isinstance(value, str) else "")
+
+
+def skip_conflict(
+    required: str,
+    requirer: str,
+    skipped: SkipChoice,
+    unskipped_by: str | None = None,
+    file: Path | None = None,
+) -> ConfigError:
+    """The Y19 error: a step that stays (*requirer*) requires a step that is skipped.
+
+    *skipped* is the choice that skips *required*; *unskipped_by* names the profile whose
+    ``skip: false`` keeps *requirer* in a sequence that skips *required*. One text for the
+    sequence file, the profile, ``testerkit validate`` and a run.
+    """
+    if unskipped_by is not None:
+        return ConfigError(
+            file=file,
+            field=f"steps.{requirer}.skip",
+            problem=(
+                f"profile {unskipped_by!r}: it un-skips {requirer!r}, which requires "
+                f"{required!r}, skipped by {skipped.layer} {skipped.name}"
+            ),
+            fix=f"un-skip {required!r} as well (`skip: false`), or do not un-skip {requirer!r}",
+        )
+    who = "profile {!r}: it skips" if skipped.layer == "profile" else "sequence {!r} skips"
+    return ConfigError(
+        file=file,
+        field=f"steps.{required}.skip",
+        problem=f"{who.format(skipped.name)} {required!r}, which step {requirer!r} requires",
+        fix="skip the requiring step as well, or do not skip this one",
+    )
+
+
+def check_requires(sequence: SequenceConfig, file: Path, unskipped: Collection[str] = ()) -> None:
     """Every step a ``requires:`` names exists, comes earlier, and forms no cycle.
 
     Names resolve among the sequence's own steps (the step's own level). A step that takes
-    ``{output: name}`` requires ``name`` as well.
+    ``{output: name}`` requires ``name`` as well. A step that stays cannot require one the
+    sequence skips, unless a profile's ``skip: false`` un-skips it (*unskipped* names those).
     """
     names = [step.name for step in sequence.steps]
     position = {name: i for i, name in enumerate(names)}
@@ -893,21 +960,17 @@ def check_requires(sequence: SequenceConfig, file: Path) -> None:
                     fix=f"move {required!r} above {step.name!r}, or remove the requirement",
                 )
     # Y19: a step that stays cannot require one the sequence skips.
-    skipped = {step.name for step in sequence.steps if step.skip}
+    skipped = {
+        step.name: SkipChoice("sequence", sequence.id, step.skip)
+        for step in sequence.steps
+        if step.skip
+    }
     for step in sequence.steps:
         if step.name in skipped:
             continue
         for required in step_requires(step):
-            if required in skipped:
-                raise ConfigError(
-                    file=file,
-                    field=f"steps.{required}.skip",
-                    problem=(
-                        f"sequence {sequence.id!r} skips {required!r}, "
-                        f"which step {step.name!r} requires"
-                    ),
-                    fix="skip the requiring step as well, or do not skip this one",
-                )
+            if required in skipped and required not in unskipped:
+                raise skip_conflict(required, step.name, skipped[required], file=file)
 
 
 # --- calls: a step that runs another sequence ---

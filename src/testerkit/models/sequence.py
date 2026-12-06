@@ -13,6 +13,7 @@ from typing import Annotated, Any, Literal, Self
 
 from pydantic import (
     BaseModel,
+    BeforeValidator,
     ConfigDict,
     Discriminator,
     Field,
@@ -116,10 +117,7 @@ def _check_limit_refs(limits: Any, path: str = "limits") -> None:
                 )
 
 
-SkipValue = bool | str | None
-
-
-def check_skip(value: Any) -> Any:
+def _check_skip(value: Any) -> Any:
     """``skip:`` is ``true``, ``false`` or a reason; a blank reason is an error (Y218 (60))."""
     if isinstance(value, str) and value.strip() == "":
         raise ConfigError(
@@ -128,6 +126,9 @@ def check_skip(value: Any) -> Any:
             fix="write the reason, or use `skip: true`",
         )
     return value
+
+
+SkipValue = Annotated[bool | str | None, BeforeValidator(_check_skip)]
 
 
 def check_marks(marks: Any) -> Any:
@@ -252,11 +253,6 @@ class _StepFields(BaseModel):
     def _check_marks(cls, marks: Any) -> Any:
         return check_marks(marks)
 
-    @field_validator("skip", mode="before")
-    @classmethod
-    def _check_skip(cls, skip: Any) -> Any:
-        return check_skip(skip)
-
     @model_validator(mode="after")
     def _check_judged_once(self) -> Self:
         check_prompt_limits(self.prompts, self.limits)
@@ -297,11 +293,6 @@ class CallStep(_SequenceKey, _Name):
     # true or "<reason>": the call and every step in it are SKIPPED (Y218 (60)).
     skip: SkipValue = None
 
-    @field_validator("skip", mode="before")
-    @classmethod
-    def _check_skip(cls, skip: Any) -> Any:
-        return check_skip(skip)
-
     @model_validator(mode="before")
     @classmethod
     def _check_raw(cls, data: Any) -> Any:
@@ -340,11 +331,6 @@ class PromptStep(_Name):
     auto_answer: Any = None
     # true or "<reason>": the step is SKIPPED; the reason names this file (Y218 (60)).
     skip: SkipValue = None
-
-    @field_validator("skip", mode="before")
-    @classmethod
-    def _check_skip(cls, skip: Any) -> Any:
-        return check_skip(skip)
 
     @model_validator(mode="before")
     @classmethod

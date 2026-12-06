@@ -21,7 +21,6 @@ from testerkit.models.sequence import (
     SequenceLimit,
     SkipValue,
     check_marks,
-    check_skip,
     reject_propagate,
 )
 from testerkit.models.test_config import (
@@ -104,11 +103,6 @@ class ProfileStep(BaseModel):
     @classmethod
     def _check_marks(cls, marks: Any) -> Any:
         return check_marks(marks)
-
-    @field_validator("skip", mode="before")
-    @classmethod
-    def _check_skip(cls, skip: Any) -> Any:
-        return check_skip(skip)
 
 
 class ProfileConfig(BaseModel):

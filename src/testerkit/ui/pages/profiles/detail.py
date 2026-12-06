@@ -3,6 +3,7 @@
 from nicegui import ui
 
 from testerkit.api.config_lists import profile_detail
+from testerkit.api.responses import ProfileStepView
 from testerkit.config_errors import ConfigError
 from testerkit.store import authoring_dump, scan_profiles
 from testerkit.ui.shared.components import (
@@ -95,7 +96,7 @@ def profile_detail_page(name: str):
                                 for x in step.limits
                             ),
                             "marks": ", ".join(step.marks),
-                            "state": "skipped" if step.skipped else "",
+                            "state": _state(step),
                         }
                         for step in detail.steps
                     ],
@@ -133,6 +134,14 @@ def profile_detail_page(name: str):
 
         with ui.row().classes("mt-2"):
             ui.link("← Back to Profiles", "/profiles").classes("text-blue-600 hover:underline")
+
+
+def _state(step: ProfileStepView) -> str:
+    """A skipped step's state: why it is skipped and the layer that says so, like a limit's."""
+    if not step.skipped:
+        return ""
+    skip = next((s for s in step.settings if s.name == "skip"), None)
+    return f"{skip.value} ({skip.origin})" if skip is not None else "skipped"
 
 
 def _meta_field(label: str, value: str) -> None:
