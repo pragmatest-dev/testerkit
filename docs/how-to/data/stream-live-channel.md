@@ -123,6 +123,14 @@ To pin a channel's unit (or other identity) before the first sample, declare it 
 channels.declare("dmm.voltage", unit="V")
 ```
 
+For a stream from a wired port, pass `instrument_role=`, `instrument_channel=` and `uut_pin=` to `declare`, and the same keywords to `write`, `write_many` or `stream`. The stream written is the name plus those values; a write that leaves them out is the name's unwired stream, even when a wired `declare` of the name exists:
+
+```python
+wiring = {"instrument_role": "dmm", "instrument_channel": "1", "uut_pin": "TP_VOUT"}
+channels.declare("dmm.voltage", unit="V", **wiring)
+channels.write("dmm.voltage", 3.31, **wiring)
+```
+
 ## See also
 
 - [Choosing a channel verb](choosing-a-channel-verb.md) — write/stream vs latest/live/query, by cadence and intent

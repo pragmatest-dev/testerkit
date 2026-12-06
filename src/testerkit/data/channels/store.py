@@ -237,12 +237,12 @@ class ChannelStore:
         self._writers: dict[StreamKey, _ChannelWriter] = {}
         self._own_segments: dict[StreamKey, list[Path]] = {}
         self._registry: dict[StreamKey, ChannelDescriptor] = {}
-        # Per-(channel, session) monotonic write position, shared by every wiring
-        # of one name. This store is session-scoped, so one counter per channel
-        # mirrors EventStore's per-writer event_offset; next() on itertools.count
-        # is atomic under the GIL, so concurrent writes to one channel get
-        # distinct values.
-        self._channel_seq: dict[str, itertools.count] = {}
+        # Per-stream monotonic write position (Y218 (79)): each stream (name +
+        # wiring) has its own contiguous counter. This store is session-scoped, so
+        # one counter per stream mirrors EventStore's per-writer event_offset;
+        # next() on itertools.count is atomic under the GIL, so concurrent writes
+        # to one stream get distinct values.
+        self._channel_seq: dict[StreamKey, itertools.count] = {}
         self._subscribers: dict[str, list[Callable[[ChannelSample], None]]] = {}
         self._global_subscribers: list[Callable[[ChannelSample], None]] = []
         # Batch-level taps (whole RecordBatch per received chunk) — the
@@ -552,6 +552,8 @@ class ChannelStore:
                     key.channel_id,
                     str(self._session_id),
                     sample_offset=offset,
+                    instrument_role=key.instrument_role or None,
+                    instrument_channel=key.instrument_channel or None,
                     uut_pin=key.uut_pin or None,
                 ),
                 sample_offset=offset,
@@ -705,7 +707,13 @@ class ChannelStore:
             TypeError: ``resource`` was passed (use ``instrument_resource_name``).
         """
         if not samples:
-            return make_channel_uri(channel_id, str(self._session_id), uut_pin=uut_pin)
+            return make_channel_uri(
+                channel_id,
+                str(self._session_id),
+                instrument_role=instrument_role,
+                instrument_channel=instrument_channel,
+                uut_pin=uut_pin,
+            )
 
         # Accept bare values ``[v, ...]`` OR ``(value, sampled_at)`` pairs. Decide
         # once from the first element: a pair is a 2-tuple whose second item is a
@@ -775,7 +783,13 @@ class ChannelStore:
         index actually consumes them — never on the common capture path.
         """
         if not values:
-            return make_channel_uri(channel_id, str(self._session_id), uut_pin=uut_pin)
+            return make_channel_uri(
+                channel_id,
+                str(self._session_id),
+                instrument_role=instrument_role,
+                instrument_channel=instrument_channel,
+                uut_pin=uut_pin,
+            )
         if "/" in channel_id or "\\" in channel_id or ".." in channel_id or "~" in channel_id:
             raise ValueError(
                 f"Invalid channel_id '{channel_id}': must not contain path separators, '..' or '~'"
@@ -817,7 +831,7 @@ class ChannelStore:
                 uut_pin=uut_pin,
             )
             writer = self._ensure_writer(key, first, None, value_type)
-            offsets = self._take_offsets(channel_id, n)
+            offsets = self._take_offsets(key, n)
             received = pa.array([now] * n, type=pa.timestamp("us", tz="UTC"))
             sampled_col = pa.array(sampled, type=pa.timestamp("us", tz="UTC"))
             # Durable segment FIRST — typed columns, one pa.array each.
@@ -873,7 +887,12 @@ class ChannelStore:
             self._publish(key, wire, samples)
             self._maybe_checkpoint(key, offsets[-1], run_id)
             return make_channel_uri(
-                channel_id, sid, sample_offset=offsets[0] if n == 1 else None, uut_pin=uut_pin
+                channel_id,
+                sid,
+                sample_offset=offsets[0] if n == 1 else None,
+                instrument_role=instrument_role,
+                instrument_channel=instrument_channel,
+                uut_pin=uut_pin,
             )
 
         # ---- Array / struct / dict: per-row build (the envelope needs it) ----
@@ -911,7 +930,7 @@ class ChannelStore:
             uut_pin=uut_pin,
         )
         writer = self._ensure_writer(key, first, sample_interval, value_type)
-        offsets = self._take_offsets(channel_id, n)
+        offsets = self._take_offsets(key, n)
         for row, offset in zip(rows, offsets, strict=True):
             row["sample_offset"] = offset
         for sample, offset in zip(samples, offsets, strict=True):
@@ -932,17 +951,22 @@ class ChannelStore:
         # sample_offset pins single-sample writes (write/observe) to their one row;
         # the batch verb (write_many, N>1) stays un-pinned — that's the deferred range case.
         return make_channel_uri(
-            channel_id, sid, sample_offset=offsets[0] if n == 1 else None, uut_pin=uut_pin
+            channel_id,
+            sid,
+            sample_offset=offsets[0] if n == 1 else None,
+            instrument_role=instrument_role,
+            instrument_channel=instrument_channel,
+            uut_pin=uut_pin,
         )
 
-    def _take_offsets(self, channel_id: str, n: int) -> list[int]:
-        """One contiguous block of ``n`` sample offsets for ``channel_id``.
+    def _take_offsets(self, key: StreamKey, n: int) -> list[int]:
+        """One contiguous block of ``n`` sample offsets for the stream ``key``.
 
         Taken only after every check that can refuse the write (identity,
         type, writer), so a refused write never leaves a hole in the
         channel's offsets. next() is atomic, single producer thread.
         """
-        counter = self._channel_seq.setdefault(channel_id, itertools.count())
+        counter = self._channel_seq.setdefault(key, itertools.count())
         return list(itertools.islice(counter, n))
 
     def _publish(
@@ -1314,7 +1338,7 @@ class ChannelStore:
             result = result.filter(keep)
 
         # Pin to a single sample_offset (internal ticket follow). sample_offset is
-        # per-sample within (session, channel); session filtering above scoped it.
+        # per-sample within (session, stream); the wiring and session filters above scoped it.
         if sample_offset is not None and "sample_offset" in result.column_names:
             result = result.filter(
                 [o == sample_offset for o in result.column("sample_offset").to_pylist()]

@@ -10,6 +10,12 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ## [Unreleased]
 
+- `channels.write`, `channels.write_many`, `channels.stream`, `Context.stream` (and the `stream`
+  fixture and `testerkit.stream`) take keyword-only `instrument_role`, `instrument_channel` and
+  `uut_pin`, with the meaning they have on `channels.declare`. The stream written is the name plus
+  these values, with no default taken from a `declare`: a wired `declare` followed by a write with
+  the same keywords is one stream with its unit and data.
+
 ### Changed
 
 - Definition lists are the single-fetch body (breaking). `GET /parts`, `/stations`, `/fixtures`,
@@ -35,8 +41,13 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
   each site its own run id, as `testerkit run` does.
 - A channel read through several wirings is several streams (breaking). A stream is a channel name
   plus its wiring (`instrument_role`, `instrument_channel`, `uut_pin`): one `ChannelStarted` and one
-  `ChannelEnded` per stream, one registry row per stream and session. `sample_offset` stays one
-  counter per name and session, shared by its streams.
+  `ChannelEnded` per stream, one registry row per stream and session. Each stream counts its own
+  `sample_offset` from 0 per session, contiguous within the stream: a sample is identified by
+  `(name, instrument_role, instrument_channel, uut_pin, session, sample_offset)`.
+  - A `channel://` link to one sample names the stream's whole wiring (`instrument_role`,
+    `instrument_channel`, `uut_pin`, each when the stream has it) and resolves to exactly that
+    sample. Checkpoint links carry the wiring too. A row that read one name through several pins
+    still links the name alone. The index's window dedup keys by stream.
   - A wired stream writes `{name}~{8 hex}_{session8}.arrow`; the 8 hex characters are the first of
     the SHA-256 of `instrument_role`, `instrument_channel` and `uut_pin` joined by U+001F. An
     unwired stream keeps `{name}_{session8}.arrow`. The channels index forks a new epoch and
@@ -246,7 +257,10 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
     they must run the same TesterKit version.
   - `skip:` is a step field in a sequence file for test, call and prompt steps (`true` or a reason),
     and a profile can skip or un-skip a step with `skip: true|false|reason`. It always becomes
-    pytest's skip mark, and the recorded reason names the file that set it. `marks: [{skip: ...}]`
+    pytest's skip mark, and the recorded reason names the file that set it. When every selected
+    test is skipped this way (a sequence run or a plain profile run), the run is opened once at
+    the end of collection, each step is recorded SKIPPED with its reason, the run is SKIPPED and
+    pytest exits 0. `marks: [{skip: ...}]`
     is a load error that points at `skip:`.
   - Instruments are connected, identity-checked, calibration-judged and have orphaned switch
     channels reopened before step 1, not at first use. A role shared across sites is served by the

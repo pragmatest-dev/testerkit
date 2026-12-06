@@ -1112,6 +1112,20 @@ def pytest_collection_finish(session) -> None:
     # Last: connects the run's instruments and runs the pre-run checks (calibration, bands,
     # orphaned routes) before the run opens.
     connect_before_step_one(session)
+    # A session whose every test the sequence or profile skips sets up no fixture, so the run
+    # is opened here instead (Y218 (80)).
+    if _all_skipped_by_config(session):
+        from testerkit.pytest_plugin import open_skipped_run  # circular at module level
+
+        open_skipped_run(session)
+
+
+def _all_skipped_by_config(session: pytest.Session) -> bool:
+    """Whether there are tests and every one is skipped by a `skip:` of the sequence or profile."""
+    config = session.config
+    if config.option.collectonly or is_orchestrator_mode(config) or not session.items:
+        return False
+    return all(_CONFIG_SKIP in item.stash for item in session.items)
 
 
 def pytest_report_collectionfinish(config) -> list[str]:
@@ -1440,7 +1454,11 @@ def _build_collected_items(
                 parent = groups[position - 1].group.path if position else ""
                 keys.append(("", parent, f"call:{ref.group.path}"))
                 func_names.append("")
-                calls[len(owners)] = (groups, position, _skipped_without_running(item))
+                calls[len(owners)] = (
+                    groups,
+                    position,
+                    ref.group.skip or item.stash.get(_SKIP_REASON, None),
+                )
                 owners.append(None)
         # A class's container row takes a position too, so every row of the run has its own.
         cls = None if isinstance(item, SequenceStepItem) else getattr(item, "cls", None)
@@ -1818,6 +1836,9 @@ def pytest_sessionfinish(session, exitstatus):  # noqa: ARG001
     current logger here would seal the outer run prematurely (mid-suite),
     after which every later step re-triggers a failed materialize.
     """
+    from testerkit.pytest_plugin import close_skipped_run  # circular at module level
+
+    close_skipped_run(session)
     run = session.stash.get(_RUN_SCOPE_KEY, None)
     try:
         if run is not None:
@@ -3759,7 +3780,8 @@ class SequenceFile(pytest.File):
                     )
                     item.sequence_file = self
                     if config_skip is not None:
-                        # Stashed so the setup hook strips it to the recording fixtures.
+                        # Runs through pytest as skipped, naming the file that said so.
+                        item.add_marker(pytest.mark.skip(reason=config_skip.text))
                         item.stash[_CONFIG_SKIP] = config_skip.text
                 _stamp_step_item(
                     item,
@@ -4354,10 +4376,11 @@ class _SequenceStepGate:
     def pytest_runtest_setup(self, item: pytest.Item) -> None:
         if not isinstance(item, SequenceStepItem):
             return
-        # A `skip:` of the sequence or profile skips like a narrowed-away step: only the
-        # fixtures that record its row set up, so a session of skipped steps still records
-        # a run (Y218 (75)).
-        if _SKIP_REASON not in item.stash and _CONFIG_SKIP not in item.stash:
+        # A `skip:` of the sequence or profile carries pytest's skip mark: it skips before
+        # any fixture runs.
+        if _CONFIG_SKIP in item.stash:
+            return
+        if _SKIP_REASON not in item.stash:
             instance = item.stash[_STEP_INSTANCE]
             scopes = item.stash[_STEP_REQ_SCOPES]
             why = unmet_requirement(

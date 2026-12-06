@@ -57,7 +57,7 @@ Every channel file carries these columns regardless of value type:
 | `sampled_at` | `timestamp[us, UTC]` (nullable) | When the instrument captured the value at the source. Null if the driver does not provide a hardware timestamp |
 | `source_method` | `utf8` | How the sample was captured — the driver method name for instrument reads observed by the harness (e.g. `"measure"`, `"get_waveform"`); `"observe"` for `Context.observe`; `"stream"` for `testerkit.channels.write` and `stream` |
 | `session_id` | `utf8` | Session UUID — groups all channels captured in one session (a session can exist with no run) |
-| `sample_offset` | `int64` | Monotonically increasing per-`(channel, session)` position. Use `(session_id, sample_offset)` to deduplicate when stitching live and at-rest data |
+| `sample_offset` | `int64` | Monotonically increasing per-stream position within a session, from 0 and contiguous; a stream is a channel name plus its wiring (`instrument_role`, `instrument_channel`, `uut_pin`). Within one stream, use `(session_id, sample_offset)` to deduplicate when stitching live and at-rest data |
 
 ## Scalar channels
 

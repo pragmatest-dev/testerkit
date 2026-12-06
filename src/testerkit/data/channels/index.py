@@ -444,7 +444,7 @@ class ChannelIndex:
     def trim_live(self) -> None:
         """Delete live-overlay rows the durable index already holds.
 
-        Keyed on the sample identity (channel, session, sample_offset) — the same
+        Keyed on the sample identity (channel, wiring, session, sample_offset) — the same
         key the query dedups on — and bounded to the index rows no older than the
         oldest live row, so the cost follows the overlay, not the history.
         """
@@ -461,6 +461,7 @@ class ChannelIndex:
                 "DELETE FROM live.channel_live WHERE EXISTS ("
                 "SELECT 1 FROM channel_index i "
                 "WHERE i.channel_id = live.channel_live.channel_id "
+                "AND i.wiring = live.channel_live.wiring "
                 "AND i.session_id = live.channel_live.session_id "
                 "AND i.sample_offset = live.channel_live.sample_offset "
                 "AND i.received_at >= ?)",
@@ -812,7 +813,7 @@ class ChannelIndex:
         # runtime fold can put it in both (deduped at the call site below).
         sql = [
             "SELECT received_at, sampled_at, value, source_method, "
-            "session_id, sample_interval, sample_offset FROM ("
+            "session_id, sample_interval, sample_offset, wiring FROM ("
             "SELECT * FROM channel_index UNION ALL SELECT * FROM live.channel_live"
             ") WHERE channel_id = ?"
         ]
@@ -857,7 +858,10 @@ class ChannelIndex:
         # segment scan; dedup_on_sample_offset collapses the overlap on the shared
         # CHANNEL_SAMPLE_KEY composite (docs/42 §3.2) — single-sourced with the
         # cloud's `windowed_series`.
+        # The wiring tag rides along only so the dedup can key by stream; it is
+        # internal to the derived cache and never returned.
         table = dedup_on_sample_offset(cur.execute(" ".join(sql), params).arrow().read_all())
+        table = table.drop_columns(["wiring"])
 
         if last_n is not None and table.num_rows > last_n:
             table = table.slice(table.num_rows - last_n)

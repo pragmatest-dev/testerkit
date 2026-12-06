@@ -28,7 +28,7 @@ Reads every complete event batch under `events_dir` (a data dir's `events/` subd
 - `read_channel_file(file)` reads one closed segment. It returns `None` when the file is not a complete Arrow IPC stream yet.
 - `parse_channel_segment_path(rel_path)` splits a segment path into `(channel_id, stream, seq)`.
 
-A stream must reach the server in ascending `sample_offset` order and without skips. The server keeps only rows above the highest offset it already holds for that stream, so a resent or re-chunked batch lands each row once, while a lower offset sent after a higher one is dropped. A forwarder therefore stops a stream at the first segment it cannot read yet.
+A stream is a channel name plus its wiring, and each stream counts its own `sample_offset` from 0 within a session. A stream must reach the server in ascending `sample_offset` order and without skips. The server keeps only rows above the highest offset it already holds for that stream, so a resent or re-chunked batch lands each row once, while a lower offset sent after a higher one is dropped. A forwarder therefore stops a stream at the first segment it cannot read yet.
 
 The forwarder's own cursor is `channels/_forward_cursor.json`: the highest segment sequence number accepted per stream. It is saved once per pass. A cursor file from 0.5.x (a list of sent paths) is converted on first read.
 

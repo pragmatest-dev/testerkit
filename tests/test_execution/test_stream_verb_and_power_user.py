@@ -22,6 +22,7 @@ shipped both ways from day one.
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any, ClassVar
 from uuid import uuid4
 
 import pytest
@@ -144,6 +145,43 @@ class TestChannelsWrite:
         """No active store → clear runtime error pointing at session setup."""
         with pytest.raises(RuntimeError, match="No active ChannelStore"):
             channels.write("voltage", 3.31)
+
+
+class TestChannelsWriteWiring:
+    """Y218 (81): the write verbs take the same wiring keywords as declare."""
+
+    _WIRING: ClassVar[dict[str, Any]] = {
+        "instrument_role": "dmm",
+        "instrument_channel": "1",
+        "uut_pin": "TP1",
+    }
+
+    def test_declare_then_write_with_the_same_keywords_is_one_stream(
+        self, context_with_store
+    ) -> None:
+        _ctx, store = context_with_store
+        channels.declare("dmm.v", unit="V", **self._WIRING)
+        channels.write("dmm.v", 3.3, **self._WIRING)
+        channels.write_many("dmm.v", [(3.4, None), (3.5, None)], **self._WIRING)
+        with channels.stream("dmm.v", **self._WIRING) as sink:
+            sink.write(3.6)
+        descriptors = [d for d, _ in store.list_channel_info() if d.channel_id == "dmm.v"]
+        assert len(descriptors) == 1
+        assert descriptors[0].unit == "V"
+        assert store.query("dmm.v").column("value").to_pylist() == [3.3, 3.4, 3.5, 3.6]
+        assert store.query("dmm.v").column("sample_offset").to_pylist() == [0, 1, 2, 3]
+
+    def test_a_write_without_the_keywords_is_the_unwired_stream(self, context_with_store) -> None:
+        _ctx, store = context_with_store
+        channels.declare("dmm.v", unit="V", **self._WIRING)
+        channels.write("dmm.v", 1.0)
+        descriptors = [d for d, _ in store.list_channel_info() if d.channel_id == "dmm.v"]
+        assert len(descriptors) == 2
+
+    def test_ctx_stream_takes_the_wiring(self, context_with_store) -> None:
+        ctx, store = context_with_store
+        uri = ctx.stream("dmm.v", 2.0, **self._WIRING)
+        assert "uut_pin=TP1" in uri and "instrument_role=dmm" in uri
 
 
 class TestChannelsStream:

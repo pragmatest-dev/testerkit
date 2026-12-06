@@ -12,12 +12,13 @@ from uuid import uuid4
 import pytest
 
 from testerkit import channels
-from testerkit.data.channels.models import SEGMENT_STEM_RE, StreamKey, wiring_tag
+from testerkit.data.backends.parquet import load_ref
+from testerkit.data.channels.models import SEGMENT_STEM_RE, StreamKey, WiringFilter, wiring_tag
 from testerkit.data.channels.store import ChannelStore
 from testerkit.data.event_log import EventLog
-from testerkit.data.events import ChannelEnded, ChannelStarted
+from testerkit.data.events import ChannelCheckpoint, ChannelEnded, ChannelStarted
 from testerkit.data.live_channels import descriptor_from_registry
-from testerkit.data.ref import parse_channel_uri
+from testerkit.data.ref import make_channel_uri, parse_channel_uri
 from testerkit.execution._state import push_active_connection, reset_active_connection
 from testerkit.instruments.observer import InstrumentEventBuilder
 from testerkit.models.test_config import FixtureConnection
@@ -163,17 +164,82 @@ def test_a_tilde_in_a_channel_name_is_rejected(tmp_path: Path) -> None:
         store.close()
 
 
-def test_wirings_of_one_name_share_one_offset_counter(tmp_path: Path) -> None:
+def test_each_stream_counts_its_own_contiguous_offsets(tmp_path: Path) -> None:
+    """Y218 (79): one sample_offset counter per stream (name + wiring), from 0."""
     store = ChannelStore(tmp_path, uuid4())
     store.open()
     try:
         uris = [
             store.write("dmm.vout", 1.0, instrument_role="dmm", uut_pin=pin)
-            for pin in ("TP_VOUT", "TP_VOUT", "TP_VIN")
+            for pin in ("TP_VOUT", "TP_VOUT", "TP_VIN", "TP_VOUT", "TP_VIN")
         ]
+        unwired = store.write("dmm.vout", 9.0)
     finally:
         store.close()
-    assert [parse_channel_uri(u).sample_offset for u in uris] == [0, 1, 2]
+    tickets = [parse_channel_uri(u) for u in uris]
+    assert [t.sample_offset for t in tickets] == [0, 1, 0, 2, 1]
+    assert parse_channel_uri(unwired).sample_offset == 0
+
+
+def test_sample_link_names_the_full_wiring_and_loads_one_sample(tmp_path: Path) -> None:
+    """A sample link names role, channel and pin; load_ref resolves it to one sample."""
+    producer = ChannelStore(tmp_path, uuid4())
+    producer.open()
+    uri_a = producer.write(
+        "dmm.vout", 1.0, instrument_role="dmm", instrument_channel="1", uut_pin="TP_A"
+    )
+    producer.write("dmm.vout", 2.0, instrument_role="dmm", instrument_channel="1", uut_pin="TP_A")
+    uri_b = producer.write(
+        "dmm.vout", 10.0, instrument_role="dmm", instrument_channel="1", uut_pin="TP_B"
+    )
+    uri_none = producer.write("dmm.vout", 99.0)
+    producer.close()
+    assert "instrument_role=dmm" in uri_a
+    assert "instrument_channel=1" in uri_a
+    assert "uut_pin=TP_A" in uri_a
+    assert "sample_offset=0" in uri_a
+    assert "sample_offset=0" in uri_b and "uut_pin=TP_B" in uri_b
+    assert "instrument_role" not in uri_none
+
+    # Three streams each hold a sample at offset 0; the index keeps all of them and
+    # each link resolves to exactly its own.
+    reader = ChannelStore(tmp_path, uuid4(), index=True)
+    reader.open()
+    try:
+        assert reader.query("dmm.vout").num_rows == 4
+        for uri, expected in ((uri_a, 1.0), (uri_b, 10.0), (uri_none, 99.0)):
+            loaded = load_ref(uri, channel_store=reader)
+            assert loaded.column("value").to_pylist() == [expected]
+    finally:
+        reader.close()
+
+
+def test_make_channel_uri_uses_the_wiring_query_params() -> None:
+    uri = make_channel_uri(
+        "v", "s1", 4, instrument_role="dmm", instrument_channel="2", uut_pin="TP1"
+    )
+    assert uri == (
+        "channel://v?session=s1&sample_offset=4&instrument_role=dmm"
+        "&instrument_channel=2&uut_pin=TP1"
+    )
+    ticket = parse_channel_uri(uri)
+    assert ticket.wiring == WiringFilter(
+        instrument_role="dmm", instrument_channel="2", uut_pin="TP1"
+    )
+
+
+def test_checkpoint_uri_names_the_stream_wiring(tmp_path: Path) -> None:
+    log = _Log()
+    store = ChannelStore(tmp_path, uuid4(), event_log=log, checkpoint_cadence=0.0)
+    store.open()
+    try:
+        store.write("dmm.vout", 1.0, instrument_role="dmm", uut_pin="TP_A")
+        store.write("dmm.vout", 2.0, instrument_role="dmm", uut_pin="TP_B")
+    finally:
+        store.close()
+    uris = [e.uri for e in log.emitted if isinstance(e, ChannelCheckpoint)]
+    assert any("uut_pin=TP_A" in u and "instrument_role=dmm" in u for u in uris)
+    assert any("uut_pin=TP_B" in u for u in uris)
 
 
 def test_registry_row_carries_the_fields_onto_the_wire_descriptor() -> None:

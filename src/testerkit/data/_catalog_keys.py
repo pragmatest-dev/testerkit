@@ -32,13 +32,16 @@ on ``(org_id, *KEY)`` (org is the added tenancy dimension; see docs/42 §1.4).
   this grain — it is a bandwidth/change-detection optimization, never
   identity (docs/42 §0: this is precisely the bug the cloud had).
 - ``CHANNEL_SAMPLE_KEY`` — the full logical identity of one channel sample:
-  ``(channel_id, session_id, sample_offset)``. Both consumers that dedup on
-  it (`data/channels/index.py`'s `ChannelIndex.query`, the cloud's
-  `channels_backend.windowed_series`) apply it INSIDE a call already scoped
-  to one `channel_id` (a `WHERE channel_id = ?` / a `list_window(channel_id=
-  ...)`-pruned segment set respectively), so the column that's actually
-  compared at dedup time is just `(session_id, sample_offset)` — `channel_id`
-  is constant there, not absent from the grain. A sample with an unstamped
+  ``(channel_id, wiring, session_id, sample_offset)`` (Y218 (79)). ``wiring`` is the
+  stream's wiring tag (``wiring_tag``: a function of ``instrument_role``,
+  ``instrument_channel`` and ``uut_pin``; ``""`` for an unwired stream), so the key
+  names the stream and each stream counts its ``sample_offset`` from 0, contiguous.
+  Both consumers that dedup on it (`data/channels/index.py`'s `ChannelIndex.query`,
+  the cloud's `channels_backend.windowed_series`) apply it INSIDE a call already
+  scoped to one `channel_id` (a `WHERE channel_id = ?` / a `list_window(channel_id=
+  ...)`-pruned segment set respectively), so `channel_id` is constant there, not
+  absent from the grain. A table without a `wiring` column (the cloud's segments)
+  compares `(session_id, sample_offset)` only. A sample with an unstamped
   `sample_offset` (`NULL` or negative — legacy, pre-cursor data) is never
   collapsed by either consumer; see `data.channels.window.dedup_on_sample_offset`,
   the single shared implementation both `ChannelIndex.query` and
@@ -51,7 +54,7 @@ EVENTS_KEY: tuple[str, ...] = ("id",)
 
 FILES_KEY: tuple[str, ...] = ("uri",)
 
-CHANNEL_SAMPLE_KEY: tuple[str, ...] = ("channel_id", "session_id", "sample_offset")
+CHANNEL_SAMPLE_KEY: tuple[str, ...] = ("channel_id", "wiring", "session_id", "sample_offset")
 
 # The URI scheme every FileStore artifact reference carries (`data/files/store.py`).
 # Exported so a consumer that needs the backend-relative key encoded in a uri

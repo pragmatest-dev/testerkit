@@ -80,7 +80,15 @@ def _resolve_store() -> Any:
     return store
 
 
-def write(name: str, sample: Any, *, namespace: str | None = None) -> str:
+def write(
+    name: str,
+    sample: Any,
+    *,
+    namespace: str | None = None,
+    instrument_role: str = "",
+    instrument_channel: str | None = None,
+    uut_pin: str | None = None,
+) -> str:
     """Append one sample to a channel; return its ``channel://`` URI.
 
     Per §3 of the design doc, this is the power-user explicit form
@@ -99,12 +107,28 @@ def write(name: str, sample: Any, *, namespace: str | None = None) -> str:
             not here.
         namespace: Optional prefix sugar; effective channel_id
             becomes ``"{namespace}.{name}"``.
+        instrument_role: The instrument role the stream is read through; same meaning
+            as on :func:`declare`.
+        instrument_channel: The instrument channel; same meaning as on :func:`declare`.
+        uut_pin: The UUT pin the stream is wired to; same meaning as on :func:`declare`.
+
+    The stream written is the name plus these three values: a write with no wiring is
+    the name's unwired stream, even when a wired :func:`declare` of the same name
+    exists. To write the stream a ``declare`` made, pass the same keywords.
 
     Returns:
-        The ``channel://`` URI for this write's channel.
+        The ``channel://`` URI for this write's stream (one sample).
     """
     full_name = f"{namespace}.{name}" if namespace else name
-    return _resolve_store().write(full_name, sample, source="stream", run_id=_resolve_run_id())
+    return _resolve_store().write(
+        full_name,
+        sample,
+        source="stream",
+        run_id=_resolve_run_id(),
+        instrument_role=instrument_role,
+        instrument_channel=instrument_channel,
+        uut_pin=uut_pin,
+    )
 
 
 @renamed_keywords({"resource": "instrument_resource_name"})
@@ -148,6 +172,9 @@ def write_many(
     samples: Sequence[tuple[Any, datetime | None]],
     *,
     namespace: str | None = None,
+    instrument_role: str = "",
+    instrument_channel: str | None = None,
+    uut_pin: str | None = None,
 ) -> str:
     """Append a batch of samples to a channel in one call — :func:`write`, batched.
 
@@ -163,13 +190,25 @@ def write_many(
         samples: ``(value, sampled_at)`` pairs, one per sample.
         namespace: Optional prefix sugar; the effective channel becomes
             ``"{namespace}.{name}"``.
+        instrument_role: The instrument role the stream is read through; same meaning
+            as on :func:`declare`.
+        instrument_channel: The instrument channel; same meaning as on :func:`declare`.
+        uut_pin: The UUT pin the stream is wired to; same meaning as on :func:`declare`.
+
+    The stream written is the name plus these three values (see :func:`write`).
 
     Returns:
-        The ``channel://`` URI for this channel.
+        The ``channel://`` URI for this stream.
     """
     full_name = f"{namespace}.{name}" if namespace else name
     return _resolve_store().write_many(
-        full_name, samples, source="stream", run_id=_resolve_run_id()
+        full_name,
+        samples,
+        source="stream",
+        run_id=_resolve_run_id(),
+        instrument_role=instrument_role,
+        instrument_channel=instrument_channel,
+        uut_pin=uut_pin,
     )
 
 
@@ -189,9 +228,23 @@ class _ChannelSink:
     # index lag off-thread. The interval bounds live latency for low-rate streams.
     # Thresholds come from the store's ``ChannelOptions`` (testerkit.yaml channels:).
 
-    def __init__(self, store: Any, channel_id: str, run_id: UUID | None = None) -> None:
+    def __init__(
+        self,
+        store: Any,
+        channel_id: str,
+        run_id: UUID | None = None,
+        *,
+        instrument_role: str = "",
+        instrument_channel: str | None = None,
+        uut_pin: str | None = None,
+    ) -> None:
         self._store = store
         self._channel_id = channel_id
+        self._wiring = {
+            "instrument_role": instrument_role,
+            "instrument_channel": instrument_channel,
+            "uut_pin": uut_pin,
+        }
         self._run_id = run_id  # captured at construction; timer flushes off-thread
         self._closed = False
         self._buf: list[Any] = []
@@ -217,7 +270,7 @@ class _ChannelSink:
                 sink.write(sample)
                 observe("capture", sink)   # latches sink.uri on out_*
         """
-        return make_channel_uri(self._channel_id, str(self._store.session_id))
+        return make_channel_uri(self._channel_id, str(self._store.session_id), **self._wiring)
 
     def write(self, sample: Any) -> str:
         """Buffer one sample; flush as a columnar batch at the size cap or the
@@ -236,7 +289,7 @@ class _ChannelSink:
                 self._timer = threading.Timer(opts.sink_flush_interval, self._timer_flush)
                 self._timer.daemon = True
                 self._timer.start()
-        return make_channel_uri(self._channel_id, str(self._store.session_id))
+        return make_channel_uri(self._channel_id, str(self._store.session_id), **self._wiring)
 
     def _timer_flush(self) -> None:
         with self._lock:
@@ -254,7 +307,9 @@ class _ChannelSink:
         self._buf = []
         # write_many is the shared columnar core — a bare-value block flushes as
         # one typed segment append + one wire push, no per-sample objects.
-        self._store.write_many(self._channel_id, batch, source="stream", run_id=self._run_id)
+        self._store.write_many(
+            self._channel_id, batch, source="stream", run_id=self._run_id, **self._wiring
+        )
 
     def close(self) -> None:
         """Flush remaining buffered samples and mark closed. Idempotent."""
@@ -517,7 +572,14 @@ def window(
 
 
 @contextmanager
-def stream(name: str, *, namespace: str | None = None) -> Iterator[_ChannelSink]:
+def stream(
+    name: str,
+    *,
+    namespace: str | None = None,
+    instrument_role: str = "",
+    instrument_channel: str | None = None,
+    uut_pin: str | None = None,
+) -> Iterator[_ChannelSink]:
     """Context-managed channel sink — multi-sample append.
 
     Usage::
@@ -538,12 +600,25 @@ def stream(name: str, *, namespace: str | None = None) -> Iterator[_ChannelSink]
         name: Channel identifier.
         namespace: Optional prefix sugar; effective channel_id
             becomes ``"{namespace}.{name}"``.
+        instrument_role: The instrument role the stream is read through; same meaning
+            as on :func:`declare`.
+        instrument_channel: The instrument channel; same meaning as on :func:`declare`.
+        uut_pin: The UUT pin the stream is wired to; same meaning as on :func:`declare`.
+
+    The stream written is the name plus these three values (see :func:`write`).
 
     Yields:
         :class:`_ChannelSink` with ``.write(sample)`` and ``.close()``.
     """
     full_name = f"{namespace}.{name}" if namespace else name
-    sink = _ChannelSink(_resolve_store(), full_name, run_id=_resolve_run_id())
+    sink = _ChannelSink(
+        _resolve_store(),
+        full_name,
+        run_id=_resolve_run_id(),
+        instrument_role=instrument_role,
+        instrument_channel=instrument_channel,
+        uut_pin=uut_pin,
+    )
     try:
         yield sink
     finally:

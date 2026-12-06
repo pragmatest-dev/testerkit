@@ -36,6 +36,22 @@ class ChannelTicket(BaseModel):
     # Optional wiring filter parsed from the URI query (see ``WiringFilter``).
     wiring: WiringFilter = Field(default_factory=WiringFilter)
 
+    @property
+    def stream_filter(self) -> WiringFilter:
+        """The wiring filter that resolves this reference.
+
+        A sample link (one with ``sample_offset``) names its stream's full wiring, so a field
+        it leaves out means the stream has none: it resolves to exactly one sample. A link to
+        a whole channel keeps the URI's filter (a field left out matches any value).
+        """
+        if self.sample_offset is None:
+            return self.wiring
+        return WiringFilter(
+            instrument_role=self.wiring.instrument_role or "",
+            instrument_channel=self.wiring.instrument_channel or "",
+            uut_pin=self.wiring.uut_pin or "",
+        )
+
 
 @runtime_checkable
 class Latchable(Protocol):
@@ -97,6 +113,8 @@ def make_channel_uri(
     session_id: str,
     sample_offset: int | None = None,
     *,
+    instrument_role: str | None = None,
+    instrument_channel: str | None = None,
     uut_pin: str | None = None,
 ) -> str:
     """Build a ``channel://`` URI for a channel data reference.
@@ -104,8 +122,11 @@ def make_channel_uri(
     ``sample_offset`` pins the reference to one channel row (omitted → whole
     channel+session). ``session`` MUST stay first in the query string: the
     runs-index ref scanner regex-extracts session from the URI, so the
-    sample_offset is appended after it. ``uut_pin`` names the pin when the
-    reference is to a reading taken at one UUT pin; omitted → every wiring.
+    sample_offset is appended after it. ``instrument_role``, ``instrument_channel`` and
+    ``uut_pin`` name the stream's wiring (the same query parameters as
+    :class:`~testerkit.data.channels.models.WiringFilter`); a field the stream has none of
+    is left out. A sample link (with ``sample_offset``) names the stream's full wiring and
+    resolves to exactly one sample; a link without wiring opens every wiring of the name.
 
     >>> make_channel_uri("scope.ch1.waveform", "abc123")
     'channel://scope.ch1.waveform?session=abc123'
@@ -113,12 +134,19 @@ def make_channel_uri(
     'channel://scope.ch1.waveform?session=abc123&sample_offset=7'
     >>> make_channel_uri("v_sense", "abc123", uut_pin="TP2")
     'channel://v_sense?session=abc123&uut_pin=TP2'
+    >>> make_channel_uri("v_sense", "abc123", 3, instrument_role="dmm", uut_pin="TP2")
+    'channel://v_sense?session=abc123&sample_offset=3&instrument_role=dmm&uut_pin=TP2'
     """
     query = urlencode({"session": session_id})
     if sample_offset is not None:
         query += f"&{urlencode({'sample_offset': sample_offset})}"
-    if uut_pin is not None:
-        query += f"&{urlencode({'uut_pin': uut_pin})}"
+    wiring = WiringFilter(
+        instrument_role=instrument_role or None,
+        instrument_channel=instrument_channel or None,
+        uut_pin=uut_pin or None,
+    )
+    if not wiring.is_any:
+        query += f"&{urlencode(wiring.to_query_params())}"
     return f"channel://{quote(channel_id, safe='.')}?{query}"
 
 

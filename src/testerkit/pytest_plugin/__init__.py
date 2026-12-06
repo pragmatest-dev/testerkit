@@ -212,6 +212,10 @@ def _build_run_metadata(request: pytest.FixtureRequest) -> dict[str, Any]:
     )
 
 
+# The run opened for a session whose every test is skipped by config, with its instrument pool.
+_SKIPPED_RUN_KEY: pytest.StashKey[tuple[RunScope, InstrumentPool | None]] = pytest.StashKey()
+
+
 def _emit_run_start_events(run_scope: RunScope, connected: Collection[str] = ()) -> None:
     """Emit RunStarted + per-instrument + StepsDiscovered.
 
@@ -312,6 +316,19 @@ def _run_scope(request) -> Generator[RunScope, None, None]:
     attaches the run to the already-open session and emits only RunStarted /
     RunEnded (+ instrument events + StepsDiscovered).
     """
+    run_scope = _open_run(request.session, request)
+    try:
+        yield run_scope
+    finally:
+        _close_run(run_scope)
+
+
+def _open_run(session: pytest.Session, request: Any) -> RunScope:
+    """Open this session's run: build its scope, emit its start events, make it current.
+
+    *request* answers ``config`` and ``getfixturevalue`` for the session fixtures the run's
+    metadata reads (a fixture request, or :class:`_SessionRequest` before any test sets up).
+    """
     from testerkit.data.data_dir import resolve_data_dir
     from testerkit.pytest_plugin.hooks import _RUN_SCOPE_KEY
 
@@ -323,7 +340,7 @@ def _run_scope(request) -> Generator[RunScope, None, None]:
 
     # Session_id is minted by _open_session_for_pytest at sessionstart and stashed.
     # Fall back to env/uuid4 for collect-only / headless paths where no session opened.
-    stash_session_id = request.session.stash.get(SESSION_ID_KEY, None)
+    stash_session_id = session.stash.get(SESSION_ID_KEY, None)
     if stash_session_id is not None:
         session_id = stash_session_id
     else:
@@ -335,32 +352,89 @@ def _run_scope(request) -> Generator[RunScope, None, None]:
     # truth — see SessionScope.machine_id) rather than re-deriving it; RunScope
     # only falls back to its own accessor call when no session was opened
     # (collect-only / headless paths never reach here anyway).
-    scope = request.session.stash.get(SESSION_SCOPE_KEY, None)
+    scope = session.stash.get(SESSION_SCOPE_KEY, None)
     if scope is not None:
         meta["machine_id"] = scope.machine_id
 
     run_scope = RunScope(**meta)
     # The selected sequence's params are the run's own inputs.
-    for name, value in request.config.stash.get(SEQUENCE_PARAMS_KEY, {}).items():
+    for name, value in session.config.stash.get(SEQUENCE_PARAMS_KEY, {}).items():
         run_scope.record_run_input(name, value)
     # Store this session's run so pytest_sessionfinish finalizes THIS run on a
     # KeyboardInterrupt — not get_current_run_scope() (a nested pytester run
     # restores that to the outer run, which we must not seal mid-suite).
-    request.session.stash[_RUN_SCOPE_KEY] = run_scope
+    session.stash[_RUN_SCOPE_KEY] = run_scope
 
     if scope is not None:
         run_scope.event_log = scope.event_log
-        run_pool = request.config.stash.get(RUN_POOL_KEY, None)
+        run_pool = session.config.stash.get(RUN_POOL_KEY, None)
         _emit_run_start_events(run_scope, run_pool.active.keys() if run_pool else ())
 
     set_current_run_scope(run_scope)
+    return run_scope
+
+
+def _close_run(run_scope: RunScope) -> None:
+    """End the run: its manifest (the steps not started or skipped), RunEnded, no current run."""
+    # Capture not-started steps onto the run manifest before finalize.
+    run_scope.test_run.collected_items = get_collected_items()
+    _finalize_run(run_scope)
+    set_current_run_scope(None)
+
+
+class _SessionRequest:
+    """The part of a fixture request the run's metadata reads, before any test sets up.
+
+    A session whose every test is skipped by config sets up no fixture, so the run it records
+    reads the same session fixtures straight from their definitions.
+    """
+
+    def __init__(self, session: pytest.Session) -> None:
+        self.session = session
+        self.config = session.config
+
+    def getfixturevalue(self, name: str) -> Any:
+        station = _station_config_for(self.config)
+        if name == "station_config":
+            return station
+        fixture = _fixture_config_for(self.config)
+        if name == "fixture_config":
+            return fixture
+        if name == "part":
+            return _part_for(self.config, fixture)
+        if name == "instrument_records":
+            return _instrument_records_for(self.config, station, _mocks_active(self.config))
+        raise pytest.FixtureLookupError(None, None, f"no session fixture {name!r}")  # type: ignore[arg-type]
+
+
+def open_skipped_run(session: pytest.Session) -> None:
+    """Record a run when every selected test is skipped by config (Y218 (75), (80)).
+
+    A test the sequence or profile skips carries pytest's skip mark, so a session where every
+    test has one sets up no fixture and the run fixture never opens a run. Opened once at the
+    end of collection instead, the run records each step SKIPPED with its reason (from the
+    collected plan), the run rolls up SKIPPED, and pytest exits 0. Closed at session finish.
+    """
+    request = _SessionRequest(session)
+    run_scope = _open_run(session, request)
+    pool = session.config.stash.get(RUN_POOL_KEY, None)
+    if pool is not None:
+        pool.bind_run(run_scope.test_run.id)
+    session.stash[_SKIPPED_RUN_KEY] = (run_scope, pool)
+
+
+def close_skipped_run(session: pytest.Session) -> None:
+    """Close the run :func:`open_skipped_run` opened, and disconnect its instruments."""
+    opened = session.stash.get(_SKIPPED_RUN_KEY, None)
+    if opened is None:
+        return
+    del session.stash[_SKIPPED_RUN_KEY]
+    run_scope, pool = opened
     try:
-        yield run_scope
+        _close_run(run_scope)
     finally:
-        # Capture not-started steps onto the run manifest before finalize.
-        run_scope.test_run.collected_items = get_collected_items()
-        _finalize_run(run_scope)
-        set_current_run_scope(None)
+        if pool is not None:
+            pool.disconnect_all()
 
 
 @pytest.fixture(scope="session", autouse=True)
@@ -430,12 +504,15 @@ def part(request) -> PartDefinition | None:
     Returns:
         :class:`PartDefinition`, or ``None`` if no part YAML is loaded.
     """
-    choice = select_part(request.config)
-    ctx = (
-        PartContext.from_file(choice[0], request.getfixturevalue("fixture_config"))
-        if choice
-        else None
-    )
+    return _part_for(request.config, request.getfixturevalue("fixture_config"))
+
+
+def _part_for(
+    config: pytest.Config, fixture_config: FixtureDefinition | None
+) -> PartDefinition | None:
+    """The active part (see the ``part`` fixture), published to the part-context ContextVar."""
+    choice = select_part(config)
+    ctx = PartContext.from_file(choice[0], fixture_config) if choice else None
 
     # The PartContext stays the internal derivation engine (limit resolution
     # reaches it via the active-part-context ContextVar); the fixture exposes
@@ -467,9 +544,14 @@ def station_config(request) -> StationDefinition | None:
     Returns:
         StationDefinition model, or None if not specified.
     """
+    return _station_config_for(request.config)
+
+
+def _station_config_for(pytest_config: pytest.Config) -> StationDefinition | None:
+    """The run's station (see the ``station_config`` fixture), published to its ContextVar."""
     from testerkit.execution._state import set_active_station_config
 
-    config = _load_run_station(request.config)
+    config = _load_run_station(pytest_config)
     set_active_station_config(config)
     return config
 
@@ -491,7 +573,12 @@ def fixture_config(request) -> FixtureDefinition | None:
     Returns:
         FixtureDefinition instance, or None if not specified.
     """
-    fc = _load_chosen_fixture(request.config)
+    return _fixture_config_for(request.config)
+
+
+def _fixture_config_for(config: pytest.Config) -> FixtureDefinition | None:
+    """The chosen fixture flattened to this site (see the ``fixture_config`` fixture)."""
+    fc = _load_chosen_fixture(config)
     if fc is None:
         return None
 
@@ -529,10 +616,17 @@ def instrument_records(request, station_config, mock_instruments) -> dict[str, I
     Returns:
         Dict mapping role name to InstrumentRecord
     """
-    records = request.config.stash.get(RUN_RECORDS_KEY, None)
+    return _instrument_records_for(request.config, station_config, mock_instruments)
+
+
+def _instrument_records_for(
+    config: pytest.Config, station_config: StationDefinition | None, mock_instruments: bool
+) -> dict[str, InstrumentRecord]:
+    """The run's instrument records (see the ``instrument_records`` fixture)."""
+    records = config.stash.get(RUN_RECORDS_KEY, None)
     if records is not None:
         return records
-    return build_instrument_records(request.config, station_config, mock_instruments)
+    return build_instrument_records(config, station_config, mock_instruments)
 
 
 @pytest.fixture(scope="session")
@@ -818,9 +912,24 @@ def stream(context: Context) -> Callable[..., str]:
     """
 
     def _stream(
-        name: str, sample: Any, *, namespace: str | None = None, unit: str | None = None
+        name: str,
+        sample: Any,
+        *,
+        namespace: str | None = None,
+        unit: str | None = None,
+        instrument_role: str = "",
+        instrument_channel: str | None = None,
+        uut_pin: str | None = None,
     ) -> str:
-        return context.stream(name, sample, namespace=namespace, unit=unit)
+        return context.stream(
+            name,
+            sample,
+            namespace=namespace,
+            unit=unit,
+            instrument_role=instrument_role,
+            instrument_channel=instrument_channel,
+            uut_pin=uut_pin,
+        )
 
     return _stream
 

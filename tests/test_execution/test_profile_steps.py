@@ -184,7 +184,7 @@ def test_a_skip_inside_a_called_sequence_names_the_callee(pytester: pytest.Pytes
             "    test: tests/test_rail.py::test_rail\n    skip: true\n",
         )
     )
-    _, _, rows = run_sequence(pytester, "--sequence", "buck", want=3)
+    _, _, rows = run_sequence(pytester, "--sequence", "buck", want=2)
     by_path = {r.step_path: r for r in rows}
     assert by_path["down/rail"].outcome == "skipped"
     assert by_path["down/rail"].message == "skipped by sequence called"
@@ -281,11 +281,11 @@ def test_a_call_row_keeps_a_reason_only_when_the_call_itself_is_skipped(
             "    test: tests/test_rail.py::test_rail\n    skip: true\n",
         )
     )
-    _, _, rows = run_sequence(pytester, "--sequence", "buck", want=3)
+    _, _, rows = run_sequence(pytester, "--sequence", "buck", want=2)
     by_path = {r.step_path: r for r in rows}
     assert by_path["down/rail"].message == "skipped by sequence called"
-    assert by_path["down"].outcome == "skipped"
-    assert by_path["down"].message is None
+    # The skipped step never sets up, so its call opens no row of its own to carry a reason.
+    assert "down" not in by_path
 
 
 def test_k_on_a_skipped_step_does_not_pull_in_its_requirement(pytester: pytest.Pytester) -> None:
@@ -555,6 +555,28 @@ def test_a_plain_run_skip_marks_the_test_skipped(pytester: pytest.Pytester) -> N
     by_name = {r.step_name: r for r in rows}
     assert by_name["test_n"].outcome == "skipped"
     assert by_name["test_n"].message == "skipped by profile p"
+
+
+def test_a_plain_run_whose_tests_are_all_skipped_records_a_skipped_run(
+    pytester: pytest.Pytester,
+) -> None:
+    pytester.makeini(PLAIN_INI)
+    pytester.makepyfile(test_seq="def test_m():\n    pass\n\ndef test_n():\n    pass\n")
+    _profile(
+        pytester,
+        'steps:\n  test_m: {skip: true}\n  test_n: {skip: "no load"}\n',
+        default_profile="p",
+    )
+    serial = uuid.uuid4().hex
+    result = pytester.runpytest_subprocess(f"--uut-serial={serial}")
+    result.assert_outcomes(skipped=2)
+    assert result.ret == 0
+    run, rows = read_back(serial, want=2)
+    by_name = {r.step_name: r for r in rows}
+    assert {r.outcome for r in rows} == {"skipped"}
+    assert by_name["test_m"].message == "skipped by profile p"
+    assert by_name["test_n"].message == "skipped by profile p: no load"
+    assert run.outcome == "skipped"
 
 
 def test_a_plain_run_skip_reason_is_recorded(pytester: pytest.Pytester) -> None:

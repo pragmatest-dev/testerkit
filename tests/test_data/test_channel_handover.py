@@ -116,3 +116,38 @@ def test_a_file_in_an_older_folder_waits_for_the_explicit_rebuild(tmp_path: Path
     again.open()
     assert again.query("ch").num_rows == 0  # not found by the catch-up scan
     again.close()
+
+
+def test_two_streams_of_one_name_each_keep_their_own_offsets(tmp_path: Path) -> None:
+    """Y218 (79): the same (session, sample_offset) in two wirings is two samples."""
+    index = ChannelStore(tmp_path, uuid4(), index=True)
+    index.open()
+    sid = str(uuid4())
+    for pin in ("TP_A", "TP_B"):
+        for off in range(3):
+            sample = ChannelSample(
+                channel_id="ch",
+                received_at=datetime.now(UTC),
+                value=float(off) + (10.0 if pin == "TP_B" else 0.0),
+                session_id=sid,
+                sample_offset=off,
+            )
+            index.ingest_batch(StreamKey("ch", "dmm", "", pin), sample_to_batch(sample))
+    assert sorted(_values(index)) == [0.0, 1.0, 2.0, 10.0, 11.0, 12.0]
+    index.close()
+
+
+def test_dedup_keys_by_wiring_when_the_table_carries_it() -> None:
+    import pyarrow as pa
+
+    from testerkit.data.channels.window import dedup_on_sample_offset
+
+    table = pa.table(
+        {
+            "wiring": ["a", "b", "a"],
+            "session_id": ["s", "s", "s"],
+            "sample_offset": [0, 0, 0],
+        }
+    )
+    assert dedup_on_sample_offset(table).num_rows == 2
+    assert dedup_on_sample_offset(table.drop_columns(["wiring"])).num_rows == 1

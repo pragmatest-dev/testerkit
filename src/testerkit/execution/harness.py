@@ -848,6 +848,9 @@ class Context:
         *,
         namespace: str | None = None,
         unit: str | None = None,
+        instrument_role: str = "",
+        instrument_channel: str | None = None,
+        uut_pin: str | None = None,
     ) -> str:
         """Append one sample to a channel — sibling of observe / verify.
 
@@ -884,9 +887,18 @@ class Context:
                 description.
             unit: Optional engineering unit for the channel — stamped
                 on the channel descriptor (immutable within a session).
+            instrument_role: The instrument role the stream is read through; same
+                meaning as on ``channels.declare``.
+            instrument_channel: The instrument channel; same meaning as on
+                ``channels.declare``.
+            uut_pin: The UUT pin the stream is wired to; same meaning as on
+                ``channels.declare``.
+
+        The stream written is the name plus these three values; a call with none
+        writes the name's unwired stream.
 
         Returns:
-            The ``channel://`` URI for this sample's channel.
+            The ``channel://`` URI for this sample's stream.
 
         Raises:
             RuntimeError: When no ChannelStore is wired to the Context.
@@ -899,7 +911,14 @@ class Context:
             )
         full_name = f"{namespace}.{name}" if namespace else name
         return self._channel_store.write(
-            full_name, sample, source="stream", run_id=self._current_run_id(), unit=unit
+            full_name,
+            sample,
+            source="stream",
+            run_id=self._current_run_id(),
+            unit=unit,
+            instrument_role=instrument_role,
+            instrument_channel=instrument_channel,
+            uut_pin=uut_pin,
         )
 
     def verify(

@@ -127,7 +127,16 @@ def measure(
     )
 
 
-def stream(name: str, sample: Any, *, namespace: str | None = None, unit: str | None = None) -> str:
+def stream(
+    name: str,
+    sample: Any,
+    *,
+    namespace: str | None = None,
+    unit: str | None = None,
+    instrument_role: str = "",
+    instrument_channel: str | None = None,
+    uut_pin: str | None = None,
+) -> str:
     """Append one sample to a channel (→ ``channel://`` URI).
 
     Thin top-level pass-through to
@@ -136,7 +145,15 @@ def stream(name: str, sample: Any, *, namespace: str | None = None, unit: str | 
     the active vector; wire to a vector explicitly via
     ``observe(name, sink)`` if association is wanted.
     """
-    return _active_context().stream(name, sample, namespace=namespace, unit=unit)
+    return _active_context().stream(
+        name,
+        sample,
+        namespace=namespace,
+        unit=unit,
+        instrument_role=instrument_role,
+        instrument_channel=instrument_channel,
+        uut_pin=uut_pin,
+    )
 
 
 __all__ = ["observe", "verify", "measure", "stream"]

@@ -109,8 +109,11 @@ def dedup_on_sample_offset(table: pa.Table) -> pa.Table:
     `channel_id` is not read here — every caller already scopes its input to
     one channel before calling (a `WHERE channel_id = ?` / a `channel_id`-
     filtered segment set), so the columns actually compared are the
-    remainder of the grain: `(session_id, sample_offset)`. Keeps the FIRST
-    occurrence of each `(session_id, sample_offset)` pair — the table must
+    remainder of the grain: `(wiring, session_id, sample_offset)` — each stream
+    counts its own offsets, so two wirings of one name never collide. A table with
+    no `wiring` column (the cloud's segments, one stream each) compares
+    `(session_id, sample_offset)`. Keeps the FIRST
+    occurrence of each key — the table must
     already be ordered the way the caller wants ties broken (both callers
     order by `received_at` ascending before calling this). Rows with an
     unstamped `sample_offset` (`None` or negative — legacy, pre-cursor data)
@@ -118,16 +121,21 @@ def dedup_on_sample_offset(table: pa.Table) -> pa.Table:
     doesn't reliably identify a sample. A no-op when the table is empty or
     has no `sample_offset` column at all (an even-older segment shape).
     """
-    _, session_col, offset_col = CHANNEL_SAMPLE_KEY
+    _, wiring_col, session_col, offset_col = CHANNEL_SAMPLE_KEY
     if table.num_rows == 0 or offset_col not in table.column_names:
         return table
     sessions = table.column(session_col).to_pylist()
     offsets = table.column(offset_col).to_pylist()
-    seen: set[tuple[Any, int]] = set()
+    wirings = (
+        table.column(wiring_col).to_pylist()
+        if wiring_col in table.column_names
+        else [None] * table.num_rows
+    )
+    seen: set[tuple[Any, Any, int]] = set()
     keep: list[int] = []
-    for i, (s, o) in enumerate(zip(sessions, offsets, strict=True)):
+    for i, (w, s, o) in enumerate(zip(wirings, sessions, offsets, strict=True)):
         if o is not None and o >= 0:
-            key = (s, o)
+            key = (w, s, o)
             if key in seen:
                 continue
             seen.add(key)
