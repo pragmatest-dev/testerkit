@@ -254,13 +254,13 @@ class TestMetricsAnalytics:
 
     def test_metrics_summary(self, starter_project: tuple[Path, Path]):
         project, home = starter_project
-        result = _testerkit("metrics", "summary", "--phase", "all", cwd=project, home=home)
+        result = _testerkit("metrics", "summary", "--test-phase", "all", cwd=project, home=home)
         assert result.returncode == 0
         assert "Runs" in result.stdout or "FPY" in result.stdout or "No data" in result.stdout
 
     def test_metrics_pareto(self, starter_project: tuple[Path, Path]):
         project, home = starter_project
-        result = _testerkit("metrics", "pareto", "--phase", "all", cwd=project, home=home)
+        result = _testerkit("metrics", "pareto", "--test-phase", "all", cwd=project, home=home)
         assert result.returncode == 0
 
     def test_metrics_ppk(self, starter_project: tuple[Path, Path]):
@@ -268,7 +268,7 @@ class TestMetricsAnalytics:
         result = _testerkit(
             "metrics",
             "ppk",
-            "--phase",
+            "--test-phase",
             "all",
             "--min-samples",
             "1",

@@ -334,7 +334,6 @@ VERB_CATEGORIES = {
     VerbKind.CONFIGURES: "composition",
     VerbKind.NESTS: "composition",
     VerbKind.RESOLVES_VIA: "composition",
-    VerbKind.APPLIES_STIMULUS: "composition",
     # Temporal containment.
     VerbKind.CONTAINS: "temporal",
     # Class / type-instance.

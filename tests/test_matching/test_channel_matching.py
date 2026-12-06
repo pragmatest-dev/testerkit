@@ -29,7 +29,7 @@ def _make_station_cap(
             readback=readback,
         ),
         instrument_type=instrument_type,
-        instrument_name=instrument_name,
+        role=instrument_name,
         channel=channel,
     )
 

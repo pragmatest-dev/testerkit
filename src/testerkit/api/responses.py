@@ -34,6 +34,7 @@ from testerkit.data.read_models import (
     MeasurementDaySummaryRow,
     StationDayLabel,
 )
+from testerkit.matching.service import PartSummary
 from testerkit.models.asset import AssetKind, AssetRole, FixtureAssetSite
 from testerkit.models.catalog import InstrumentDefinition
 from testerkit.models.config_problem import ConfigProblem
@@ -168,7 +169,7 @@ def with_id(response_cls: type[_D], definition: BaseModel) -> _D:
 class PartsListResponse(BaseModel):
     """``GET /parts`` — part summaries (id + label-only fields)."""
 
-    parts: list[dict[str, Any]]
+    parts: list[PartSummary]
     problems: list[ConfigProblem]
 
 
@@ -179,18 +180,29 @@ class PartRequirementsResponse(BaseModel):
     requirements: list[RequirementSummary]
 
 
+class StationSummary(StationDefinition):
+    """One station in ``GET /stations``: the station with its id."""
+
+    id: str
+
+
 class StationsListResponse(BaseModel):
     """``GET /stations`` — station summaries."""
 
-    stations: list[dict[str, Any]]
+    stations: list[StationSummary]
     problems: list[ConfigProblem]
 
 
 class SequenceSummary(BaseModel):
-    """One sequence in ``GET /sequences``: its id and interface, e.g. ``buck(temp=25, vin=5.0)``."""
+    """One sequence in ``GET /sequences``: its id and interface, e.g. ``buck(temp=25, vin=5.0)``.
+
+    ``step_count`` is the number of top-level steps in the file; a call step counts as one.
+    """
 
     id: str
     interface: str
+    description: str | None = None
+    step_count: int
 
 
 class SequencesListResponse(BaseModel):
@@ -217,7 +229,7 @@ class FixturesListResponse(BaseModel):
 
 
 class ProfilesListResponse(BaseModel):
-    """``GET /profiles`` — every profile, inline or in its own file."""
+    """``GET /profiles`` — every profile (each is its own file)."""
 
     profiles: list[ProfileEntry]
     problems: list[ConfigProblem]
@@ -250,6 +262,8 @@ class ProfileStepView(BaseModel):
     path: str
     kind: Literal["test", "call", "prompt"]
     target: str
+    # The step's applied ``description:``: the profile's override when set, else the file's.
+    description: str | None = None
     skipped: bool
     overrides: list[str]
     limits: list[LimitOrigin]
@@ -285,7 +299,7 @@ class StationCapabilitiesResponse(BaseModel):
 
 
 class MatchSingleResponse(BaseModel):
-    """``GET /match?part_id=X&station_id=Y`` — one-station match check."""
+    """``GET /match?part_definition=X&station_definition=Y`` — one-station match check."""
 
     part_id: str
     station_id: str
@@ -295,7 +309,7 @@ class MatchSingleResponse(BaseModel):
 
 
 class MatchStationRow(BaseModel):
-    """One station's coverage of a part in ``GET /match?part_id=X``."""
+    """One station's coverage of a part in ``GET /match?part_definition=X``."""
 
     id: str
     name: str | None = None
@@ -315,7 +329,7 @@ class MatchBuckets(BaseModel):
 
 
 class MatchAllResponse(BaseModel):
-    """``GET /match?part_id=X`` — all-stations match result."""
+    """``GET /match?part_definition=X`` — all-stations match result."""
 
     part_id: str
     stations: MatchBuckets

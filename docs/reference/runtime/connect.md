@@ -125,10 +125,7 @@ This is what lets the operator UI tail events from a running pytest process — 
 
 ## Station-config resolution
 
-`connect("cell-7")` finds the station YAML in this order:
-
-1. `./stations/cell-7.yaml`, or any subfolder of `./stations/` (project-local)
-2. `~/.local/share/testerkit/stations/cell-7.yaml` (machine-global)
+`connect("cell-7")` finds the station YAML at `./stations/cell-7.yaml`, or in any subfolder of `./stations/`. A station is a project file; there is no machine-wide station folder.
 
 If `station` is `None`, it reads `default_station` from `testerkit.yaml` in the CWD ancestors.
 

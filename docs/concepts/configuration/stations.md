@@ -29,7 +29,7 @@ TesterKit ships no instrument drivers. `driver:` points at a class you bring (Py
 | `type` | What kind of instrument fills the role: `dmm`, `psu`, `electronic_load`, `oscilloscope`, `smu`, and so on. A role needs `type`, or a `definition` that gives one. The file loads with any string; the known values are the `InstrumentType` list. |
 | `driver` | Dotted import path of your driver class. |
 | `resource_name` | VISA address, COM port or other connection string. TesterKit passes it to the driver class as its first argument. |
-| `definition` | The name of the catalog entry for this instrument model. The catalog entry lists what the model can measure or source; capability matching reads it. See [Capabilities](capabilities.md). |
+| `definition` | The id of an instrument definition in the project's `instruments/` folder. A name with no such file fails the load. The definition lists what the model can measure or source; capability matching reads it. See [Capabilities](capabilities.md). |
 | `serial_number` | Optional. The serial number of the unit this role must find, written as quoted text. A real role compares it with the serial the instrument reports; a difference stops the run. |
 | `mock`, `mock_config` | Run this role as a stand-in, and the canned values it returns. See [Mock mode](../../how-to/configuration/mock-mode.md). |
 | `description` | Free text. |
@@ -174,7 +174,7 @@ Before any of this, pytest checks every definition folder (`stations/`, `parts/`
 
 ```
 ERROR: .../stations/bench_02.yaml: station id 'bench_02' is also defined in .../stations/old/bench_02.yaml
-  Fix: rename one file; to vary a shipped definition give it a new file name and `base: <id>`
+  Fix: rename one of the files, the file name is the id
 ```
 
 Check what a project holds without running a test:
@@ -184,7 +184,7 @@ testerkit station list
 testerkit station show bench_01
 ```
 
-`list` prints one station id per line, with a base file marked `(base of <variant>)`. A file that fails to load is listed after the good ones as `<id>  (problem: <file>: <field>: <problem>)`, and `list` still exits 0. `show` prints the station with its `base:` resolved: each role with its `type`, `definition` and `resource_name`. `testerkit station check` goes further and connects each role without running a test; see [Check the bench](../../how-to/configuration/configuring-stations.md#check-the-bench).
+`list` prints one station id per line, with a base file marked `(base of <variant>)`. A file that fails to load is listed after the good ones as `<id>  (problem: <file>: <field>: <problem>)`, and `list` still exits 0. `show` prints the station as YAML with its `base:` applied. `testerkit station check` goes further and connects each role without running a test; see [Check the bench](../../how-to/configuration/configuring-stations.md#check-the-bench).
 
 A file left over in `stations/types/` stops the run with `station types were removed`; move its roles into a station definition and use `base:`. A `station_type:` key in a station file fails the load and names `base:` as its replacement.
 

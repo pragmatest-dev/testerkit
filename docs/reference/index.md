@@ -63,6 +63,7 @@ Per-screen reference for the browser surface. For orientation, see the [Tour of 
 - [Parts](operator-ui/parts.md) — `/parts`
 - [Fixtures](operator-ui/fixtures.md) — `/fixtures`
 - [Instruments](operator-ui/instruments.md) — `/instruments`
+- [Sequences](operator-ui/sequences.md) — `/sequences`
 - [Tests](operator-ui/tests.md) — `/tests`
 
 ## Command line

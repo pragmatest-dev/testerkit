@@ -205,7 +205,6 @@ def _connect_fixture(monkeypatch, driver, *, pin=None):
     pool = InstrumentPool(session_id=uuid4(), event_log=cast(EventLog, _Log()), channel_store=None)
     record = InstrumentRecord(
         role="jig",
-        instrument_id="jig",
         resource_name="COM9",
         driver="my.Controller",
         serial_number=pin,

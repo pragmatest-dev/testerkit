@@ -113,7 +113,8 @@ class TestStrictLoading:
             text = str(err.value)
             assert str(flat) in text
             assert str(nested) in text
-            assert "give it a new file name and `base: <id>`" in text
+            assert "rename one of the files" in text
+            assert "base:" not in text
 
     def test_a_shipped_template_is_not_looked_up_in_a_project(self, tmp_path):
         assert list_catalog_entries(project_root=tmp_path) == []

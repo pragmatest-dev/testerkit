@@ -35,6 +35,10 @@ def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         (tmp_path / folder).mkdir()
         (tmp_path / folder / f"{name}.yaml").write_text(text)
     (tmp_path / "fixtures").mkdir()
+    (tmp_path / "instruments").mkdir()
+    (tmp_path / "instruments" / "generic_dmm.yaml").write_text(
+        "manufacturer: A\nmodel: B\ntype: dmm\n"
+    )
     return tmp_path
 
 

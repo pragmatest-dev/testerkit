@@ -37,6 +37,10 @@ def _client(root: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
 @pytest.fixture
 def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
     (tmp_path / "stations").mkdir()
+    (tmp_path / "instruments").mkdir()
+    (tmp_path / "instruments" / "generic_dmm.yaml").write_text(
+        "manufacturer: A\nmodel: B\ntype: dmm\n"
+    )
     (tmp_path / "stations" / "base_bench.yaml").write_text(_BASE)
     (tmp_path / "stations" / "variant_bench.yaml").write_text(_VARIANT)
     return _client(tmp_path, monkeypatch)

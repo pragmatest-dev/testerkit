@@ -113,7 +113,7 @@ class CapabilitySummary(BaseModel):
     function: str
     direction: str
     instrument_type: str
-    instrument_name: str
+    role: str
     channel: str | None = None
 
 

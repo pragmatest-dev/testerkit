@@ -31,9 +31,12 @@ def test_save_validates_against_the_kind_schema(tmp_path, kind, content, bad_key
         action="save", type=kind, id="x1", content=content, project=str(tmp_path)
     )
 
-    assert result["success"] is False
-    assert any(bad_key in err for err in result["errors"])
-    assert result["schema"]
+    assert result["type"] == "request-not-valid"
+    assert result["status"] == 422
+    assert result["detail"].startswith(f"Content does not match the {kind} schema: ")
+    assert any(bad_key in err["pointer"] for err in result["errors"])
+    assert all(err["pointer"].startswith("#/content") for err in result["errors"])
+    assert not {"success", "message", "schema"} & result.keys()
 
 
 def test_save_validation_takes_the_id_from_the_call():
@@ -64,4 +67,5 @@ def test_list_and_get_use_the_kind_names(tmp_path, monkeypatch):
 def test_old_kind_names_are_unknown(tmp_path, old):
     result = mcp_tools.testerkit_tool(action="list", type=old, project=str(tmp_path))
 
-    assert "Unknown type" in result["error"]
+    assert result["status"] == 400
+    assert "Unknown type" in result["detail"]

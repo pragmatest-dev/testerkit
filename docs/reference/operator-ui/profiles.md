@@ -58,12 +58,13 @@ labeled key-value pairs.
 
 **Steps card** — present when the profile names a sequence. One row per step of that sequence
 (steps inside a call included), as the profile leaves it: the step's path, what it runs, its
+description (the step's `description:`: the profile's when it sets one, else the sequence file's), its
 limits each with the layer it comes from (`profile`, `step`, `sequence default` or
 `removed by profile`), its marks, and `skipped` when the profile skips it.
 
 **Profile YAML card** — displays the profile's own configuration as YAML in a
-code block: the profile as loaded, every field that is not null, including the
-empty defaults (`params: {}`, `steps: {}`, ...) for fields the file does not set.
+code block, in authoring syntax: the profile as you would write the file, with
+defaults and empty fields left out.
 The YAML is read-only; edits require changing the source file directly.
 
 ### Launch shortcut
@@ -135,7 +136,9 @@ The MCP tools return the same objects: listing entities of kind `profile`
 returns what `GET /api/profiles` returns, and getting kind `profile` by ID
 returns what `GET /api/profiles/{id}` returns, including the
 `definition-not-loaded` body for a profile that did not load. An ID with no
-profile returns `{"error": "Profile '<id>' not found"}`.
+profile returns a problem object with `status` 404, `title` `Not Found`, `type`
+`about:blank` and `detail` `Profile '<id>' not found`; the MCP client sees it as a
+tool error.
 
 For the full schema of a profile block, see
 [Configuration reference → Profile files](../configuration.md#profile-blocks-under-profiles).

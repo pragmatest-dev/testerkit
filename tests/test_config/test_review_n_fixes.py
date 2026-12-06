@@ -74,9 +74,12 @@ class TestSaveTakesTheIdFromTheCall:
             project=str(tmp_path),
         )
 
-        assert result["success"] is False
-        assert "definitions have no id key; the file name is the id" in result["errors"][0]
-        assert "this file's id is 'a'" in result["errors"][0]
+        assert result["type"] == "request-not-valid"
+        assert result["errors"][0]["pointer"] == "#/content"
+        assert (
+            "definitions have no id key; the file name is the id" in result["errors"][0]["detail"]
+        )
+        assert "this file's id is 'a'" in result["errors"][0]["detail"]
         assert not (tmp_path / directory / "a.yaml").exists()
         assert not (tmp_path / directory / "b.yaml").exists()
 
@@ -98,7 +101,7 @@ class TestSaveTakesTheIdFromTheCall:
             action="save", type="asset", id="a", content=content, project=str(tmp_path)
         )
 
-        assert wrong["success"] is False
+        assert wrong["type"] == "request-not-valid"
         assert right["success"] is True
         assert (tmp_path / "assets" / "a.yaml").exists()
 
@@ -115,7 +118,16 @@ class TestSaveTakesTheIdFromTheCall:
         )
 
         assert response.status_code == 422
-        assert "definitions have no id key" in json.dumps(response.json())
+        assert response.headers["content-type"].startswith("application/problem+json")
+        body = response.json()
+        assert body["type"] == "request-not-valid"
+        assert body["title"] == "Request not valid"
+        assert body["status"] == 422
+        assert body["detail"].startswith("Content does not match the part schema: ")
+        assert "definitions have no id key" in body["detail"]
+        assert body["errors"]
+        assert all(error["pointer"].startswith("#/content") for error in body["errors"])
+        assert not {"success", "message", "schema"} & body.keys()
         assert not (tmp_path / "parts" / "b.yaml").exists()
 
 
@@ -167,7 +179,9 @@ class TestOneFileWalkPerKind:
         shown = _invoke(monkeypatch, tmp_path, "asset", "show", "psu", "--json")
         calibrated = _invoke(monkeypatch, tmp_path, "asset", "cal", "psu", "--cert", "CAL-1")
 
-        assert listed.exit_code == 0 and "psu" in [a["id"] for a in json.loads(listed.output)]
+        assert listed.exit_code == 0 and "psu" in [
+            a["id"] for a in json.loads(listed.output)["assets"]
+        ]
         assert shown.exit_code == 0 and json.loads(shown.output)["id"] == "psu"
         assert calibrated.exit_code == 0, calibrated.output
         assert "CAL-1" in (tmp_path / "assets" / "psu" / "psu.yaml").read_text()

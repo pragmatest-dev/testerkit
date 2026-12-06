@@ -51,8 +51,13 @@ def test_list_json_has_sequences_and_problems(project: Path) -> None:
     assert result.exit_code == 0
     body = json.loads(result.output)
     assert body["sequences"] == [
-        {"id": "buck", "interface": "buck(temp=25, vin=5.0)"},
-        {"id": "plain", "interface": "plain()"},
+        {
+            "id": "buck",
+            "interface": "buck(temp=25, vin=5.0)",
+            "description": None,
+            "step_count": 2,
+        },
+        {"id": "plain", "interface": "plain()", "description": None, "step_count": 1},
     ]
     assert [p["id"] for p in body["problems"]] == ["broken"]
 

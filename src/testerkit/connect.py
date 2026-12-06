@@ -299,7 +299,6 @@ class StationConnection:
         inst_config = inst_configs[role]
         record = InstrumentRecord(
             role=role,
-            instrument_id=role,
             resource_name=inst_config.resource_name or "",
             driver=inst_config.driver,
             definition=inst_config.definition,

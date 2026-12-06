@@ -28,6 +28,8 @@ from testerkit.api.responses import (
     SettingLayer,
     SettingView,
     StationsListResponse,
+    StationSummary,
+    with_id,
 )
 from testerkit.config_errors import ConfigError
 from testerkit.execution.profile_steps import (
@@ -64,7 +66,12 @@ def list_sequences_response(project_root: Path | None = None) -> SequencesListRe
     scan = scan_sequences(project_root=project_root)
     return SequencesListResponse(
         sequences=[
-            SequenceSummary(id=s.id, interface=sequence_interface(s))
+            SequenceSummary(
+                id=s.id,
+                interface=sequence_interface(s),
+                description=s.description,
+                step_count=len(s.steps),
+            )
             for s in sorted(scan.items, key=lambda s: s.id)
         ],
         problems=scan.problems,
@@ -81,7 +88,7 @@ def list_stations_response(project_root: Path | None = None) -> StationsListResp
     """Every station file: the stations that loaded and the files that did not."""
     scan = scan_stations(project_root=project_root)
     return StationsListResponse(
-        stations=[{"id": s.id, **s.model_dump()} for s in scan.items], problems=scan.problems
+        stations=[with_id(StationSummary, s) for s in scan.items], problems=scan.problems
     )
 
 
@@ -108,10 +115,25 @@ def list_instruments_response(project_root: Path | None = None) -> InstrumentsLi
     )
 
 
-def list_profiles_response(project_root: Path | None = None) -> ProfilesListResponse:
-    """Every profile: the profiles that loaded and the ones that did not."""
+def list_profiles_response(
+    project_root: Path | None = None,
+    test_phase: str | None = None,
+    sequence: str | None = None,
+) -> ProfilesListResponse:
+    """Every profile: the profiles that loaded and the ones that did not.
+
+    ``test_phase`` and ``sequence`` keep only the profiles with that phase / sequence. The
+    files that did not load are always listed in ``problems`` (``[]`` only when every file
+    loaded, Y144): their phase and sequence are unknown, so a filter cannot rule them out.
+    """
     scan = scan_profiles(project_root=project_root)
-    return ProfilesListResponse(profiles=scan.items, problems=scan.problems)
+    profiles = [
+        p
+        for p in scan.items
+        if (test_phase is None or p.config.test_phase == test_phase)
+        and (sequence is None or p.config.sequence == sequence)
+    ]
+    return ProfilesListResponse(profiles=profiles, problems=scan.problems)
 
 
 def get_profile_entry(profile_id: str, project_root: Path | None = None) -> ProfileEntry | None:
@@ -261,6 +283,7 @@ def _step_view(
         path=path,
         kind=kind,
         target=target,
+        description=step.description,
         skipped=bool(entry is not None and entry.skip),
         overrides=sorted(entry.model_fields_set) if entry is not None else [],
         limits=limits,

@@ -19,6 +19,7 @@ from testerkit.ui.pages import (
     parts,  # noqa: F401
     profiles,  # noqa: F401
     results,  # noqa: F401
+    sequences,  # noqa: F401
     stations,  # noqa: F401
     tests,  # noqa: F401
     uuts,  # noqa: F401

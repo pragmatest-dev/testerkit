@@ -60,7 +60,7 @@ Add a server entry to your AI client's MCP config pointing at the above. See `te
 | `testerkit_channels` | Query channel data from the streaming store | For waveform / time-series readouts referenced by events |
 | `testerkit_files` | List FileStore artifacts (blobs, waveforms, streaming captures) | Each row carries its `file://` URI, name, format, session / run id, created_at |
 | `testerkit_metrics` | Compute yield / Pareto / Ppk / retest / time-loss | Aggregations over a date range |
-| `testerkit_measurement_identities` | List the measurements seen on each part and station | One row per measurement, part and station; optional `part` (a part number) and `station` (a station hostname) narrow the list; [details below](#reading-a-measurement-by-test-condition) |
+| `testerkit_measurement_identities` | List the measurements seen on each part and station | One row per measurement, part and station; optional `uut_part_number` (a part number) and `station_hostname` (a station hostname) narrow the list; [details below](#reading-a-measurement-by-test-condition) |
 | `testerkit_input_sets` | List the input sets of one measurement | Returns each set's `input_set_code` and its full set as JSON text |
 | `testerkit_input_set_cells` | Summarize one measurement by test condition over a window of station days | Returns one cell per input set, part, station, phase, outcome, attempt and limit set, with `row_count`, `n`, `mean`, `vmin` and `vmax` |
 | `testerkit_input_set_days` | Return the same cells one station day at a time | Takes the arguments of `testerkit_input_set_cells`; a cell's trend is its rows across the days |
@@ -82,7 +82,7 @@ Five calls answer "how does this measurement behave at each test condition, and 
 
 Two read-only calls tell you what to ask the others, and neither takes a time window:
 
-- `testerkit_measurement_identities` takes optional `part` and `station` and returns one row per measurement, part and station it was seen on. `part` matches `uut_part_number` and `station` matches `station_hostname`, exactly. They do not match `part_definition` (`tps54302`) or `station_definition` (`bench_1`), and a value that matches nothing returns an empty `data`, not an error. It never returns `error`. See [`MeasurementsQuery.measurement_identities`](../../reference/data/query-api.md#measurementsquery-measurement_identities).
+- `testerkit_measurement_identities` takes optional `uut_part_number` and `station_hostname` and returns one row per measurement, part and station it was seen on. They match the run columns of the same names, exactly. They do not match `part_definition` (`tps54302`) or `station_definition` (`bench_1`), and a value that matches nothing returns an empty `data`, not an error. See [`MeasurementsQuery.measurement_identities`](../../reference/data/query-api.md#measurementsquery-measurement_identities).
 
   ```json
   {"step_path": "vout/regulation", "measurement_name": "v_out",
@@ -105,7 +105,7 @@ Because these two discovery calls cover all time, an identity can return an empt
 
 `characteristic` (the part-spec characteristic the measurement verifies, see [traceability](../execution/traceability.md)) and `uut_pin` (the part pin it was taken at, see [fixtures](../../concepts/configuration/fixtures.md)) match exactly: leave them out and you match only measurements that have none, not any. The same exact match applies to `testerkit_input_sets`. The three calls apply no default phase filter: leave out `test_phase`, or pass `[]`, to include every phase, or pass a list such as `["production", "validation"]`. The window and these filters narrow the cells you get back; they are the same for all three calls, so build them once, but leave `test_phase` out of the arguments you reuse for a drill-down: alongside `cell`, any `test_phase`, even `[]`, is an error.
 
-The five calls return `{"data": [...]}`; the separate [`testerkit_station_day_label`](#station-days-and-the-day-label) returns `{"data": {"label": ...}}`. The cells, days and values calls return `{"error": "..."}` instead for bad arguments (a malformed `since`, an `include` entry with a measurement role), so check for `error` before you read `data`. A `since` later than `until` is not an error: `data` is empty. An empty `data` list means nothing matched: check `characteristic`, `uut_pin` and the window first.
+The five calls return `{"data": [...]}`; the separate [`testerkit_station_day_label`](#station-days-and-the-day-label) returns `{"data": {"label": ...}}`. The cells, days and values calls return a problem object instead for bad arguments (a malformed `since`, an `include` entry with a measurement role): `type`, `title`, `status` (422 for a value that cannot be used) and `detail`, marked as a tool error, so check for an error before you read `data`. A `since` later than `until` is not an error: `data` is empty. An empty `data` list means nothing matched: check `characteristic`, `uut_pin` and the window first.
 
 One cell, as `testerkit_input_set_cells` returns it (a cell with no limits has `null` for all three limit fields; no part, station, phase or outcome is `null` too):
 
@@ -122,7 +122,7 @@ One cell, as `testerkit_input_set_cells` returns it (a cell with no limits has `
 }
 ```
 
-To drill from a cell to its readings, call `testerkit_input_set_values` with the cell as `cell`, passing the cell's `input_set_code` too. Every key field of the cell is matched exactly, null included, and only the cell's own rows come back, including its attempt. Give `cell` instead of `uut_part_number`, `station_hostname`, `test_phase`, `include_retried`, `outcome` and the limit fields; naming any of them with a value alongside `cell` returns an `error` (over MCP, `include_retried=false` and empty limits look the same as leaving them out). For a hand-written query without a cell, those separate filters still work.
+To drill from a cell to its readings, call `testerkit_input_set_values` with the cell as `cell`, passing the cell's `input_set_code` too. Every key field of the cell is matched exactly, null included, and only the cell's own rows come back, including its attempt. Give `cell` instead of `uut_part_number`, `station_hostname`, `test_phase`, `include_retried`, `outcome` and the limit fields; naming any of them with a value alongside `cell` returns a 422 problem object (over MCP, `include_retried=false` and empty limits look the same as leaving them out). For a hand-written query without a cell, those separate filters still work.
 
 ```python
 # The project root; the testerkit_project init call below returns it. Leave
@@ -172,7 +172,7 @@ The cells and days rows carry no label. To caption a table or trend chart, call 
 
 When only some runs recorded an offset, `; older runs in UTC` ends the parenthesis, as in `Day (station time, America/Los_Angeles; older runs in UTC)`. The runs without an offset were recorded before TesterKit stored one; they sit on their UTC dates, so the suffix says the days mix local and UTC dates. Narrow `since` past those runs to drop it.
 
-`part` and `station` each take one value or a list of values, match exactly and narrow the runs the call reads; an empty list narrows nothing. `since` and `until` (`YYYY-MM-DD`, inclusive) keep only runs whose station day is in the window; runs outside it do not add the suffix. A malformed date returns `{"error": ...}`, as in the cells calls. A `since` later than `until` matches no runs. Matching no runs also returns `UTC day`, so a `UTC day` label alone does not tell you whether the runs recorded no offset or the filters matched nothing; check the cells call's `data` for rows.
+`uut_part_number` and `station_hostname` each take one value or a list of values, match exactly and narrow the runs the call reads; an empty list narrows nothing. `since` and `until` (`YYYY-MM-DD`, inclusive) keep only runs whose station day is in the window; runs outside it do not add the suffix. A malformed date returns a 422 problem object, as in the cells calls. A `since` later than `until` matches no runs. Matching no runs also returns `UTC day`, so a `UTC day` label alone does not tell you whether the runs recorded no offset or the filters matched nothing; check the cells call's `data` for rows.
 
 The HTTP route is `GET /api/metrics/station-day-label`, and the Python call is [`MeasurementsQuery.station_day_label`](../../reference/data/query-api.md#measurementsquery-station_day_label). For where the offset comes from and how to set it, see [station time](../../concepts/data/sessions.md#station-time) and [setting the station's time zone](../configuration/configuring-stations.md#setting-the-stations-time-zone).
 

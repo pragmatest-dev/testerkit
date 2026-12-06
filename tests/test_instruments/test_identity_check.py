@@ -62,7 +62,6 @@ def _connect(driver, *, definition: str | None = "acme_m1", pin=None, mocked=Fal
     pool = InstrumentPool(session_id=uuid4(), event_log=cast(EventLog, log), channel_store=None)
     record = InstrumentRecord(
         role="dmm",
-        instrument_id="dmm",
         resource_name="GPIB::16::INSTR",
         definition=definition,
         serial_number=pin,

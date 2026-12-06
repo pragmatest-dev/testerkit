@@ -131,9 +131,6 @@ class InstrumentRecord(BaseModel):
     # Station role (e.g., "dmm", "psu")
     role: str
 
-    # Instrument file ID (e.g., "keithley_dmm_001")
-    instrument_id: str
-
     # Connection resource (e.g., "GPIB::16::INSTR", "Dev1")
     resource_name: str
 

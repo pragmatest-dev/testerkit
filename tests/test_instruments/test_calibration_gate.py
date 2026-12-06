@@ -43,7 +43,6 @@ def _record(
 ) -> InstrumentRecord:
     return InstrumentRecord(
         role=role,
-        instrument_id=role,
         resource_name="R",
         calibration=CalibrationInfo(due_date=due) if due else CalibrationInfo(),
         reported_cal_due=reported,
@@ -316,7 +315,7 @@ class TestSharedRoles:
 
     def _record(self, driver: _Shared) -> InstrumentRecord:
         inst_cfg = StationInstrumentConfig(type="dmm", driver="x.Y", resource_name="R")
-        record = InstrumentRecord(role="dmm", instrument_id="dmm", resource_name="R")
+        record = InstrumentRecord(role="dmm", resource_name="R")
         return _read_shared_record(record, inst_cfg, driver)
 
     def test_the_orchestrator_reads_what_the_driver_reports(self, tmp_path) -> None:

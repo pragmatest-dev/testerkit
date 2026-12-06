@@ -150,7 +150,7 @@ def test_capability_satisfies_with_accuracy_depth():
             },
         ),
         instrument_type="dmm",
-        instrument_name="dmm1",
+        role="dmm1",
     )
     req = CapabilityRequirement(
         capability=PartCharacteristic(
@@ -185,7 +185,7 @@ def test_backward_compat_no_specs():
             },
         ),
         instrument_type="dmm",
-        instrument_name="dmm1",
+        role="dmm1",
     )
     req = CapabilityRequirement(
         capability=PartCharacteristic(

@@ -400,9 +400,7 @@ def pytest_configure(config):
 
         register_as_prompt_handler(server_url=server_url)
     if config.getoption("--part"):
-        raise pytest.UsageError(
-            "--part was removed; use --uut-part-number <number> (and --uut-revision <rev>)"
-        )
+        raise pytest.UsageError("--part is now --uut-part-number (the run column name)")
     if config.getoption("auto_confirm", default=False):
         # The flag is the same switch as the env var and wins over it; site workers inherit it.
         # The run puts the variable back as it found it, so a later in-process run is not

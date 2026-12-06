@@ -9,13 +9,14 @@ Tools:
 """
 
 import logging
+import os
 import subprocess
 import sys
 from collections.abc import Callable
 from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any, Literal, cast
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from pydantic import TypeAdapter, ValidationError
 
@@ -38,10 +39,16 @@ from testerkit.api.responses import (
     StationResponse,
     with_id,
 )
-from testerkit.config_errors import ConfigError
+from testerkit.config_errors import ConfigError, did_you_mean
 from testerkit.data.models import ensure_utc
 from testerkit.models.asset import AssetFile, asset_kind
-from testerkit.models.config_problem import DefinitionProblemResponse
+from testerkit.models.config_problem import (
+    DefinitionProblemResponse,
+    NotFoundProblem,
+    RequestNotValidResponse,
+    is_problem,
+    problem,
+)
 from testerkit.store import (
     check_asset_save,
     get_asset,
@@ -114,10 +121,11 @@ def get_project_root(project: str | None = None) -> Path:
 def _lookup_enum(term: str) -> dict[str, Any]:
     """Look up enum value by abbreviation."""
     if not term:
-        return {
-            "error": "Provide a term via 'id' parameter, "
-            "e.g. testerkit_project(action='lookup_enum', id='FRES')"
-        }
+        return problem(
+            400,
+            "Provide a term via 'id' parameter, "
+            "e.g. testerkit_project(action='lookup_enum', id='FRES')",
+        )
 
     results = _lookup_enum_fn(term)
     if not results:
@@ -152,16 +160,20 @@ def testerkit_tool(
     create: bool = True,
     scaffold: bool = True,
     project: str | None = None,
+    test_phase: str | None = None,
+    sequence: str | None = None,
 ) -> dict[str, Any]:
     """Unified CRUD operations dispatcher.
 
     Args:
         project: Project root path. Required for list/get/save/read actions.
                  For init action, use 'path' parameter instead.
+        test_phase: With ``list`` of ``profile``: only profiles of this phase.
+        sequence: With ``list`` of ``profile``: only profiles of this sequence.
     """
     valid_actions = ["init", "list", "get", "save", "read", "lookup_enum", "enum_reference"]
     if action not in valid_actions:
-        return {"error": f"Unknown action '{action}'. Valid: {valid_actions}"}
+        return problem(400, f"Unknown action '{action}'. Valid: {valid_actions}")
 
     if action == "lookup_enum":
         return _lookup_enum(id or path or "")
@@ -174,35 +186,36 @@ def testerkit_tool(
 
     # All other actions require project parameter
     if not project:
-        return {
-            "error": f"action='{action}' requires 'project' parameter"
-            " - use the path from testerkit_project(action='init')"
-        }
+        return problem(
+            400,
+            f"action='{action}' requires 'project' parameter"
+            " - use the path from testerkit_project(action='init')",
+        )
 
     if action == "list":
         if not type:
-            return {"error": "action='list' requires 'type' parameter"}
-        return _list_entities(type, project)
+            return problem(400, "action='list' requires 'type' parameter")
+        return _list_entities(type, project, test_phase, sequence)
     elif action == "get":
         if not type:
-            return {"error": "action='get' requires 'type' parameter"}
+            return problem(400, "action='get' requires 'type' parameter")
         if not id:
-            return {"error": "action='get' requires 'id' parameter"}
+            return problem(400, "action='get' requires 'id' parameter")
         return _get_entity(type, id, project)
     elif action == "save":
         if not type:
-            return {"error": "action='save' requires 'type' parameter"}
+            return problem(400, "action='save' requires 'type' parameter")
         if not id:
-            return {"error": "action='save' requires 'id' parameter"}
+            return problem(400, "action='save' requires 'id' parameter")
         if not content:
-            return {"error": "action='save' requires 'content' parameter"}
+            return problem(400, "action='save' requires 'content' parameter")
         return _save_entity(type, id, content, project)
     elif action == "read":
         if not path:
-            return {"error": "action='read' requires 'path' parameter"}
+            return problem(400, "action='read' requires 'path' parameter")
         return _read_file(path, project)
 
-    return {"error": "Not implemented"}
+    return problem(501, "Not implemented")
 
 
 # =============================================================================
@@ -249,10 +262,10 @@ def _init_project(
         project_path.mkdir(parents=True)
 
     if not project_path.exists():
-        return {"error": f"Path does not exist: {path}"}
+        return problem(422, f"Path does not exist: {path}")
 
     if not project_path.is_dir():
-        return {"error": f"Path is not a directory: {path}"}
+        return problem(422, f"Path is not a directory: {path}")
 
     created_dirs: list[str] = []
     created_files: list[str] = []
@@ -309,10 +322,15 @@ SAVEABLE_TYPES = [
 
 def _definition_problem(exc: ConfigError) -> dict[str, Any]:
     """A definition the tool needs did not load: the HTTP routes' 422 problem object."""
-    return DefinitionProblemResponse.from_error(exc).model_dump(mode="json")
+    return DefinitionProblemResponse.from_error(exc).body()
 
 
-def _list_entities(entity_type: str, project: str) -> dict[str, Any]:
+def _list_entities(
+    entity_type: str,
+    project: str,
+    test_phase: str | None = None,
+    sequence: str | None = None,
+) -> dict[str, Any]:
     """List entities of a given type.
 
     Config kinds list every definition file found; ``problems`` (always present)
@@ -320,7 +338,7 @@ def _list_entities(entity_type: str, project: str) -> dict[str, Any]:
     (``{"<kind>": [...], "problems": [...]}``).
     """
     if entity_type not in ENTITY_TYPES:
-        return {"error": f"Unknown type '{entity_type}'. Valid: {ENTITY_TYPES}"}
+        return problem(400, f"Unknown type '{entity_type}'. Valid: {ENTITY_TYPES}")
 
     if entity_type == "run":
         items = _list_runs(project)
@@ -340,7 +358,7 @@ def _list_entities(entity_type: str, project: str) -> dict[str, Any]:
         return list_fixtures_response(root).model_dump(mode="json")
     if entity_type == "instrument":
         return list_instruments_response(root).model_dump(mode="json")
-    return list_profiles_response(root).model_dump(mode="json")
+    return list_profiles_response(root, test_phase, sequence).model_dump(mode="json")
 
 
 def _list_runs(project: str) -> list[dict[str, Any]]:
@@ -365,7 +383,7 @@ def _list_runs(project: str) -> list[dict[str, Any]]:
 def _get_entity(entity_type: str, id: str, project: str) -> dict[str, Any]:
     """Get full details of an entity."""
     if entity_type not in ENTITY_TYPES:
-        return {"error": f"Unknown type '{entity_type}'. Valid: {ENTITY_TYPES}"}
+        return problem(400, f"Unknown type '{entity_type}'. Valid: {ENTITY_TYPES}")
 
     handlers = {
         "station": _get_station,
@@ -383,7 +401,7 @@ def _get_entity(entity_type: str, id: str, project: str) -> dict[str, Any]:
         return _definition_problem(exc)
 
     # Definitions return exactly the HTTP get body (Y173); errors pass through unwrapped.
-    if "error" in result or entity_type != "run":
+    if is_problem(result) or entity_type != "run":
         return result
 
     return {
@@ -397,7 +415,7 @@ def _get_station(station_id: str, project: str) -> dict[str, Any]:
     """Get station configuration."""
     station = get_station(station_id, project_root=get_project_root(project))
     if station is None:
-        return {"error": f"Station '{station_id}' not found"}
+        return problem(404, f"Station '{station_id}' not found")
     return with_id(StationResponse, station).model_dump(mode="json")
 
 
@@ -407,7 +425,7 @@ def _get_part(part_id: str, project: str) -> dict[str, Any]:
     part = get_part(part_id, project_root=root)
 
     if part is None:
-        return {"error": f"Part '{part_id}' not found in parts/"}
+        return problem(404, f"Part '{part_id}' not found")
     return with_id(PartResponse, part).model_dump(mode="json")
 
 
@@ -415,7 +433,7 @@ def _get_profile(profile_id: str, project: str) -> dict[str, Any]:
     """Get a profile (the model the HTTP route returns)."""
     entry = profile_detail(profile_id, get_project_root(project))
     if entry is None:
-        return {"error": f"Profile '{profile_id}' not found"}
+        return problem(404, f"Profile '{profile_id}' not found")
     return entry.model_dump(mode="json")
 
 
@@ -423,7 +441,7 @@ def _get_sequence(sequence_id: str, project: str) -> dict[str, Any]:
     """Get a sequence (the model the HTTP route returns)."""
     sequence = get_sequence(sequence_id, project_root=get_project_root(project))
     if sequence is None:
-        return {"error": f"Sequence '{sequence_id}' not found"}
+        return problem(404, f"Sequence '{sequence_id}' not found")
     return with_id(SequenceResponse, sequence).model_dump(mode="json")
 
 
@@ -431,7 +449,7 @@ def _get_fixture(fixture_id: str, project: str) -> dict[str, Any]:
     """Get fixture configuration."""
     fixture = get_fixture(fixture_id, project_root=get_project_root(project))
     if fixture is None:
-        return {"error": f"Fixture '{fixture_id}' not found"}
+        return problem(404, f"Fixture '{fixture_id}' not found")
     return with_id(FixtureResponse, fixture).model_dump(mode="json")
 
 
@@ -441,7 +459,7 @@ def _get_catalog_entry(entry_id: str, project: str) -> dict[str, Any]:
 
     result = load_catalog_entry_by_type(entry_id)
     if not result:
-        return {"error": f"Instrument definition '{entry_id}' not found"}
+        return problem(404, f"Instrument definition '{entry_id}' not found")
     return with_id(InstrumentResponse, result).model_dump(mode="json")
 
 
@@ -449,7 +467,7 @@ def _get_asset(asset_id: str, project: str) -> dict[str, Any]:
     """Get an asset by file name, or by serial number when only one asset has it."""
     result = get_asset(asset_id, project_root=get_project_root(project))
     if not result:
-        return {"error": f"Asset '{asset_id}' not found"}
+        return problem(404, f"Asset '{asset_id}' not found")
     return asset_row(result).model_dump(mode="json")
 
 
@@ -460,7 +478,7 @@ def _get_run(run_id: str, project: str) -> dict[str, Any]:
     data_dir = str(_resolve_data_dir(project))
     view = load_run_view(run_id, data_dir=data_dir)
     if view is None:
-        return {"error": f"Run '{run_id}' not found"}
+        return problem(404, f"Run '{run_id}' not found")
     return view.model_dump(mode="json")
 
 
@@ -473,13 +491,14 @@ def _validate_against_schema(
     entity_type: str,
     entity_id: str,
     content: dict[str, Any],
-) -> list[str]:
+) -> list[tuple[tuple[str, ...], str]]:
     """Validate content against the Pydantic model for this entity type.
 
     The id comes from the save call (the file name), not the content, so it
     is supplied here the same way the save path supplies it. Content with an
     ``id`` key is refused: a definition or asset has none; the file name is the id.
-    Returns a list of validation error strings (empty if valid).
+    Returns ``(path, message)`` pairs, the path being the field inside ``content`` as
+    segments (empty when the error has no field); the list is empty if valid.
     """
     from testerkit.schema_export import SCHEMA_MAP, FileType
 
@@ -487,28 +506,18 @@ def _validate_against_schema(
     if model is None:
         return []  # No schema for this type (e.g. test)
     if "id" in content:
-        return [str(id_key_error(entity_id))]
+        return [((), str(id_key_error(entity_id)))]
     if entity_type == "asset":
         try:
             asset_kind(content)
         except ConfigError as exc:
-            return [str(exc)]
+            return [((), str(exc))]
 
     try:
         model.model_validate({"id": entity_id} | content)
         return []
     except ValidationError as e:
-        return [f"{'.'.join(str(loc) for loc in err['loc'])}: {err['msg']}" for err in e.errors()]
-
-
-def _schema_for_error(entity_type: str) -> dict[str, Any] | None:
-    """Return the JSON Schema for an entity type, or None."""
-    from testerkit.schema_export import SCHEMA_MAP, FileType
-
-    model = SCHEMA_MAP.get(cast(FileType, entity_type))
-    if model is None:
-        return None
-    return model.model_json_schema()
+        return [(tuple(str(loc) for loc in err["loc"]), err["msg"]) for err in e.errors()]
 
 
 def _save_generic_yaml(
@@ -534,22 +543,16 @@ def _save_entity(
 ) -> dict[str, Any]:
     """Validate and save an entity."""
     if entity_type not in SAVEABLE_TYPES:
-        return {"error": f"Unknown type '{entity_type}'. Saveable: {SAVEABLE_TYPES}"}
+        return problem(400, f"Unknown type '{entity_type}'. Saveable: {SAVEABLE_TYPES}")
 
     # Validate content against schema before saving
     schema_errors = _validate_against_schema(entity_type, id, content)
     if schema_errors:
-        result: dict[str, Any] = {
-            "success": False,
-            "errors": schema_errors,
-            "message": (
-                f"Content does not match the {entity_type} schema. Fix the errors above and retry."
-            ),
-        }
-        schema = _schema_for_error(entity_type)
-        if schema:
-            result["schema"] = schema
-        return result
+        return RequestNotValidResponse.from_errors(
+            schema_errors,
+            pointer_root=("content",),
+            detail_prefix=f"Content does not match the {entity_type} schema",
+        ).model_dump(mode="json")
 
     if entity_type == "station":
         from testerkit.models.station import StationDefinition
@@ -855,20 +858,24 @@ def _read_file(path: str, project: str) -> dict[str, Any]:
     try:
         filepath = filepath.resolve()
         if not str(filepath).startswith(str(root.resolve())):
-            return {"error": "Path must be within project directory"}
+            return problem(422, "Path must be within project directory")
     except (OSError, ValueError):
-        return {"error": f"Invalid path: {path}"}
+        return problem(422, f"Invalid path: {path}")
 
     if not filepath.exists():
-        suggestions = []
         parent = filepath.parent
-        if parent.exists():
-            suggestions = [f.name for f in parent.glob("*") if f.is_file()][:5]
-
-        return {
-            "error": f"File not found: {path}",
-            "suggestions": suggestions if suggestions else None,
-        }
+        close = (
+            did_you_mean(filepath.name, [f.name for f in parent.glob("*") if f.is_file()])
+            if parent.exists()
+            else None
+        )
+        if close:
+            suggestion = (parent / close).relative_to(root.resolve()).as_posix()
+            return NotFoundProblem(
+                detail=f"File not found: {path}. Did you mean: {suggestion}?",
+                suggestions=[suggestion],
+            ).body()
+        return problem(404, f"File not found: {path}")
 
     if filepath.is_dir():
         contents = []
@@ -893,7 +900,7 @@ def _read_file(path: str, project: str) -> dict[str, Any]:
             "content": content,
         }
     except (OSError, UnicodeDecodeError) as e:
-        return {"error": f"Failed to read file: {e}"}
+        return problem(500, f"Failed to read file: {e}")
 
 
 # =============================================================================
@@ -960,7 +967,7 @@ def discover_tool(protocols: list[str] | None = None) -> dict[str, Any]:
     except ConfigError as exc:
         return _definition_problem(exc)
     except (ImportError, OSError, RuntimeError) as e:
-        return {"error": f"Discovery failed: {e}"}
+        return problem(500, f"Discovery failed: {e}")
 
 
 # =============================================================================
@@ -969,23 +976,25 @@ def discover_tool(protocols: list[str] | None = None) -> dict[str, Any]:
 
 
 def match_tool(
-    part_id: str | None = None,
-    station_id: str | None = None,
-    fixture_id: str | None = None,
+    part_definition: str | None = None,
+    station_definition: str | None = None,
+    fixture_definition: str | None = None,
     requirements: list[dict[str, Any]] | None = None,
     project: str | None = None,
 ) -> dict[str, Any]:
     """Check compatibility between parts, stations, and fixtures.
 
     Args:
-        part_id: part id to check compatibility for
-        station_id: Station ID for detailed check
-        fixture_id: Fixture ID to find compatible stations
+        part_definition: part id to check compatibility for
+        station_definition: Station ID for detailed check
+        fixture_definition: Fixture ID to find compatible stations
         requirements: Ad-hoc capability requirements for catalog recommendations
         project: Project root path (required for fixture/requirements matching)
     """
     try:
-        return _match(part_id, station_id, fixture_id, requirements, project)
+        return _match(
+            part_definition, station_definition, fixture_definition, requirements, project
+        )
     except ConfigError as exc:
         return _definition_problem(exc)
 
@@ -998,9 +1007,9 @@ def _match(
     project: str | None,
 ) -> dict[str, Any]:
     from testerkit.matching.service import (
-        check_station_compatibility,
         find_compatible_stations,
         get_required_capabilities,
+        station_compatibility_report,
     )
 
     # Requirements mode: recommend catalog instruments
@@ -1015,7 +1024,7 @@ def _match(
         root = get_project_root(project) if project else None
         part = get_part(part_id, project_root=root)
         if not part:
-            return {"error": f"Part '{part_id}' not found"}
+            return problem(404, f"Part '{part_id}' not found")
 
         cap_reqs = get_required_capabilities(part)
         req_list = [
@@ -1046,18 +1055,21 @@ def _match(
     # Part + station: detailed check
     if part_id and station_id:
         project_root = get_project_root(project) if project else None
-        result = check_station_compatibility(part_id, station_id, project_root)
-        if not result:
-            return {"error": "Part or station not found"}
-        return result
+        part = get_part(part_id, project_root=project_root)
+        if not part:
+            return problem(404, f"Part '{part_id}' not found")
+        station = get_station(station_id, project_root=project_root)
+        if not station:
+            return problem(404, f"Station '{station_id}' not found")
+        return station_compatibility_report(part, station)
 
     # Fixture: find stations with required instruments
     if fixture_id:
         if not project:
-            return {"error": "fixture_id matching requires 'project' parameter"}
+            return problem(400, "fixture_id matching requires 'project' parameter")
 
         fixture_result = _get_fixture(fixture_id, project)
-        if "error" in fixture_result:
+        if is_problem(fixture_result):
             return fixture_result
 
         required_instruments = {
@@ -1072,7 +1084,7 @@ def _match(
             sid = station.id
             station_config = _get_station(sid, project)
 
-            if "error" not in station_config:
+            if not is_problem(station_config):
                 station_instruments = set(station_config.get("instruments", {}).keys())
                 missing = required_instruments - station_instruments
 
@@ -1090,7 +1102,7 @@ def _match(
             "stations": compatible,
         }
 
-    return {"error": "Provide part_id, part_id+station_id, or fixture_id"}
+    return problem(400, "Provide part_id, part_id+station_id, or fixture_id")
 
 
 # =============================================================================
@@ -1116,10 +1128,11 @@ def run_tool(
         sequence: Sequence id to run (``--sequence``)
     """
     if not project:
-        return {
-            "error": "project parameter is required"
-            " - pass the path returned from testerkit_project(action='init')"
-        }
+        return problem(
+            400,
+            "project parameter is required"
+            " - pass the path returned from testerkit_project(action='init')",
+        )
 
     # Determine test target
     root = get_project_root(project)
@@ -1130,14 +1143,11 @@ def run_tool(
     elif test.endswith(".py") or "/" in test:
         test_path = root / test
         if not test_path.exists():
-            return {"error": f"Test file not found: {test}"}
+            return problem(404, f"Test file not found: {test}")
         test_targets = [str(test_path)]
     else:
         # Try to find test file
-        possible_paths = [
-            root / "tests" / f"test_{test}.py",
-            root / "parts" / test / "tests" / f"test_{test}.py",
-        ]
+        possible_paths = [root / "tests" / f"test_{test}.py"]
         test_targets = []
         for p in possible_paths:
             if p.exists():
@@ -1145,10 +1155,11 @@ def run_tool(
                 break
 
         if not test_targets:
-            return {
-                "error": f"Test not found for: {test}",
-                "searched": [str(p) for p in possible_paths],
-            }
+            searched = [str(p) for p in possible_paths]
+            return NotFoundProblem(
+                detail=f"Test not found for: {test}. Searched: {', '.join(searched)}",
+                searched=searched,
+            ).body()
 
     # Build pytest command
     pytest_path = Path(sys.executable).parent / "pytest"
@@ -1166,10 +1177,13 @@ def run_tool(
         cmd.append(f"--sequence={sequence}")
 
     started_at = datetime.now(UTC)
+    # The run id is minted here and handed to the run, as the HTTP launcher does.
+    run_id = str(uuid4())
 
     try:
         result = subprocess.run(
             cmd,
+            env={**os.environ, "_TESTERKIT_RUN_ID": run_id, "_TESTERKIT_SESSION_ID": run_id},
             capture_output=True,
             text=True,
             timeout=300,
@@ -1190,13 +1204,6 @@ def run_tool(
         else:
             status = "error"
 
-        # Get run_id from results
-        from testerkit.data.backends.parquet import ParquetBackend
-
-        backend = ParquetBackend(data_dir=str(data_dir))
-        recent_runs = backend.list_runs(limit=1)
-        run_id = recent_runs[0].test_run_id or "unknown" if recent_runs else "unknown"
-
         return {
             "run_id": run_id,
             "status": status,
@@ -1209,9 +1216,9 @@ def run_tool(
         }
 
     except subprocess.TimeoutExpired:
-        return {"error": "Test execution timed out"}
+        return problem(500, "Test execution timed out")
     except (OSError, RuntimeError) as e:
-        return {"error": f"Failed to run tests: {e}"}
+        return problem(500, f"Failed to run tests: {e}")
 
 
 # =============================================================================
@@ -1229,7 +1236,7 @@ def open_tool(entity_type: str, id: str, base_url: str = "http://localhost:8000"
     }
 
     if entity_type not in routes:
-        return {"error": f"Unknown type '{entity_type}'. Valid: {list(routes.keys())}"}
+        return problem(400, f"Unknown type '{entity_type}'. Valid: {list(routes.keys())}")
 
     url = f"{base_url}{routes[entity_type]}"
 
@@ -1744,7 +1751,7 @@ def runs_tool(
     try:
         if action == "get":
             if not run_id:
-                return {"error": "run_id is required when action='get'"}
+                return problem(400, "run_id is required when action='get'")
             run = q.get(run_id)
             return {"run": run.model_dump(mode="json") if run else None}
         return {
@@ -1781,7 +1788,7 @@ def schema_tool(yaml_type: str | None = None) -> dict[str, Any]:
         }
 
     if yaml_type not in SCHEMA_MAP:
-        return {"error": f"Unknown type '{yaml_type}'. Valid: {list(SCHEMA_MAP.keys())}"}
+        return problem(400, f"Unknown type '{yaml_type}'. Valid: {list(SCHEMA_MAP.keys())}")
 
     model = SCHEMA_MAP[yaml_type]
     return {
@@ -1808,16 +1815,16 @@ _METRICS_ACTIONS: tuple[MetricsAction, ...] = (
 
 def metrics_tool(
     action: str,
-    part: str | None = None,
-    station: str | None = None,
-    phase: str | None = None,
+    uut_part_number: str | None = None,
+    station_hostname: str | None = None,
+    test_phase: str | None = None,
     since: str | None = None,
     until: str | None = None,
     period: str = "day",
     top_n: int = 10,
     min_samples: int = 10,
     project: str | None = None,
-    lot: str | None = None,
+    uut_lot_number: str | None = None,
 ) -> dict[str, Any]:
     """Query manufacturing-test analytics (DuckDB SQL aggregated from parquet rows).
 
@@ -1826,10 +1833,10 @@ def metrics_tool(
             ``summary`` returns yield rows with FPY, final yield, run counts,
             duration stats, RTY (rolled throughput yield), DPMO (defects per
             million step opportunities), and DPPM (defective parts per million).
-        part: Filter by part/part number.
-        station: Filter by station name.
-        lot: Filter by lot number (``uut_lot_number``).
-        phase: Filter by test phase. With none, development is hidden only when the other
+        uut_part_number: Filter by part number.
+        station_hostname: Filter by station hostname.
+        uut_lot_number: Filter by lot number.
+        test_phase: Filter by test phase. With none, development is hidden only when the other
             filters leave data from another phase; 'all' = no filter.
         since: Start date (ISO 8601 date or UTC timestamp, inclusive). The server is
             UTC-only; date-only values (e.g. ``"2024-01-01"``) are compared against UTC
@@ -1842,19 +1849,19 @@ def metrics_tool(
         project: Project root path.
     """
     if action not in _METRICS_ACTIONS:
-        return {"error": f"Unknown action '{action}'. Valid: {list(_METRICS_ACTIONS)}"}
+        return problem(400, f"Unknown action '{action}'. Valid: {list(_METRICS_ACTIONS)}")
 
     from testerkit.analysis.measurements_query import MeasurementsQuery
 
     data_dir = _resolve_data_dir(project)
 
     kwargs: dict[str, Any] = {
-        "part": part,
-        "station": station,
-        "phase": phase,
+        "part": uut_part_number,
+        "station": station_hostname,
+        "phase": test_phase,
         "since": since,
         "until": until,
-        "lot": lot,
+        "lot": uut_lot_number,
     }
 
     with MeasurementsQuery(_data_dir=data_dir) as store:
@@ -1878,7 +1885,7 @@ def metrics_tool(
                 rows = store.time_loss(**kwargs, period=period)
                 return {"data": [r.model_dump() for r in rows]}
             case _:
-                return {"error": f"Unknown action '{action}'"}
+                return problem(400, f"Unknown action '{action}'")
 
 
 # ---------------------------------------------------------------------------
@@ -1939,7 +1946,7 @@ def input_set_cells_tool(
             }
         )
     except ValidationError as exc:
-        return {"error": str(exc)}
+        return problem(422, str(exc))
     with MeasurementsQuery(_data_dir=_resolve_data_dir(project)) as store:
         return {"data": [c.model_dump(mode="json") for c in store.input_set_cells(request)]}
 
@@ -1996,7 +2003,7 @@ def input_set_days_tool(
             }
         )
     except ValidationError as exc:
-        return {"error": str(exc)}
+        return problem(422, str(exc))
     with MeasurementsQuery(_data_dir=_resolve_data_dir(project)) as store:
         return {"data": [d.model_dump(mode="json") for d in store.input_set_days(request)]}
 
@@ -2032,39 +2039,40 @@ def input_sets_tool(
             }
         )
     except ValidationError as exc:
-        return {"error": str(exc)}
+        return problem(422, str(exc))
     with MeasurementsQuery(_data_dir=_resolve_data_dir(project)) as store:
         return {"data": [r.model_dump(mode="json") for r in store.input_sets(identity)]}
 
 
 def measurement_identities_tool(
-    part: str | None = None,
-    station: str | None = None,
+    uut_part_number: str | None = None,
+    station_hostname: str | None = None,
     project: str | None = None,
 ) -> dict[str, Any]:
     """The measurement identities (step, name, characteristic ID, pin) seen on each part and
-    station, narrowed to ``part`` and ``station`` when given.
+    station, narrowed to ``uut_part_number`` and ``station_hostname`` when given.
 
     Args:
-        part: Narrow to one part number.
-        station: Narrow to one station hostname.
+        uut_part_number: Narrow to one part number.
+        station_hostname: Narrow to one station hostname.
         project: Project root path.
     """
     from testerkit.analysis.measurements_query import MeasurementsQuery
 
     with MeasurementsQuery(_data_dir=_resolve_data_dir(project)) as store:
-        rows = store.measurement_identities(part=part, station=station)
+        rows = store.measurement_identities(part=uut_part_number, station=station_hostname)
         return {"data": [r.model_dump(mode="json") for r in rows]}
 
 
 def station_day_label_tool(
-    part: str | list[str] | None = None,
-    station: str | list[str] | None = None,
+    uut_part_number: str | list[str] | None = None,
+    station_hostname: str | list[str] | None = None,
     since: str | None = None,
     until: str | None = None,
     project: str | None = None,
 ) -> dict[str, Any]:
-    """The label for the station days of the runs of ``part`` and ``station``.
+    """The label for the station days of the runs of ``uut_part_number`` and
+    ``station_hostname``.
 
     Summary days are each station's local calendar date. The label names the zone of the
     stations in view: ``Day (station time, America/Los_Angeles)`` for one zone name,
@@ -2072,14 +2080,14 @@ def station_day_label_tool(
     offsets that differ across a DST change, ``Day (each station's local time)`` for several
     zones, and ``UTC day`` when none of the runs recorded an offset. When only some runs
     recorded one, ``; older runs in UTC`` ends the parenthesis. Only runs whose station day
-    is in ``since`` .. ``until`` count. A malformed ``since`` or ``until`` returns
-    ``{"error": ...}``.
+    is in ``since`` .. ``until`` count. A malformed ``since`` or ``until`` returns a 422
+    problem object.
 
     Args:
-        part: Narrow to one part number or a list of them (an empty list or none means every
-            part).
-        station: Narrow to one station hostname or a list of them (an empty list or none
-            means every station).
+        uut_part_number: Narrow to one part number or a list of them (an empty list or none
+            means every part).
+        station_hostname: Narrow to one station hostname or a list of them (an empty list or
+            none means every station).
         since: First station day, ``YYYY-MM-DD`` (inclusive).
         until: Last station day, ``YYYY-MM-DD`` (inclusive).
         project: Project root path.
@@ -2091,9 +2099,11 @@ def station_day_label_tool(
         first = str(day.validate_python(since)) if since is not None else None
         last = str(day.validate_python(until)) if until is not None else None
     except ValidationError as exc:
-        return {"error": str(exc)}
+        return problem(422, str(exc))
     with MeasurementsQuery(_data_dir=_resolve_data_dir(project)) as store:
-        label = store.station_day_label(part=part, station=station, since=first, until=last)
+        label = store.station_day_label(
+            part=uut_part_number, station=station_hostname, since=first, until=last
+        )
         return {"data": label.model_dump()}
 
 
@@ -2186,10 +2196,10 @@ def input_set_values_tool(
             }
         )
     except ValidationError as exc:
-        return {"error": str(exc)}
+        return problem(422, str(exc))
     with MeasurementsQuery(_data_dir=_resolve_data_dir(project)) as store:
         try:
             rows = store.input_set_values(request)
         except IncludeFieldTypeError as exc:
-            return {"error": str(exc)}
+            return problem(422, str(exc))
         return {"data": [r.model_dump(mode="json", exclude={"file_path"}) for r in rows]}

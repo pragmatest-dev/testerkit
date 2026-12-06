@@ -346,7 +346,6 @@ class TestPoolIntegration:
             )
             record = InstrumentRecord(
                 role="dmm",
-                instrument_id="dmm",
                 driver="examples.drivers.DMM",
                 resource_name="",
                 protocol="visa",
@@ -387,7 +386,6 @@ class TestPoolIntegration:
         )
         record = InstrumentRecord(
             role="dmm",
-            instrument_id="dmm",
             driver="examples.drivers.DMM",
             resource_name="",
             protocol="visa",

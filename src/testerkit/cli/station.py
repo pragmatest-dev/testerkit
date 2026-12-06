@@ -7,13 +7,14 @@ import socket
 import click
 
 from testerkit.cli._check import check_roles, select_station
-from testerkit.cli._common import load_or_exit
+from testerkit.cli._common import load_or_exit, with_base_suffix
 from testerkit.cli._setup import confirm_plan, plan_instrument_setup, scan
 from testerkit.cli.root import main
 from testerkit.models.asset import StationAsset
 from testerkit.models.station import StationDefinition
 from testerkit.store import (
     asset_file_stem,
+    authoring_dump,
     get_station,
     list_assets,
     list_stations,
@@ -22,6 +23,7 @@ from testerkit.store import (
     same_serial,
     save_station,
     scan_stations,
+    update_station_in_place,
 )
 
 
@@ -48,9 +50,7 @@ def station_list():
         click.echo("No station definitions found. Add one as stations/<name>.yaml.")
         return
     for definition in stations:
-        children = sorted(other.id for other in stations if other.base == definition.id)
-        suffix = f" (base of {', '.join(children)})" if children else ""
-        click.echo(f"{definition.id}{suffix}")
+        click.echo(with_base_suffix(definition, stations))
     for problem in scanned.problems:
         where = f"{problem.file}: {problem.field}" if problem.field else problem.file
         click.echo(f"{problem.id}  (problem: {where}: {problem.problem})")
@@ -59,7 +59,7 @@ def station_list():
 @station.command("show")
 @click.argument("name")
 def station_show(name: str):
-    """Show a resolved station definition: its roles with type, definition and resource name.
+    """Show a resolved station definition (its `base:` chain applied) as YAML.
 
     Example:
         testerkit station show bench_01
@@ -69,15 +69,7 @@ def station_show(name: str):
         click.echo(f"Station not found: {name}", err=True)
         raise SystemExit(1)
     click.echo(f"station: {definition.id}")
-    click.echo(f"name: {definition.name}")
-    if definition.base:
-        click.echo(f"base: {definition.base}")
-    click.echo("roles:")
-    for role, config in definition.instruments.items():
-        click.echo(
-            f"  {role}: type={config.type}, definition={config.definition or '-'}, "
-            f"resource_name={config.resource_name or '-'}"
-        )
+    click.echo(authoring_dump(definition), nl=False)
 
 
 @station.command("setup")
@@ -147,7 +139,9 @@ def station_setup(protocols: tuple[str, ...], assume_yes: bool):
         }
         if plan.hostname is not None:
             update["hostname"] = plan.hostname
-        save_station(station_definition.model_copy(update=update))
+        changed = station_definition.model_copy(update=update)
+        if not update_station_in_place(changed):
+            save_station(changed)
     click.echo("Written. Check them with: testerkit validate")
 
 

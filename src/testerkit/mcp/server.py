@@ -83,7 +83,7 @@ from testerkit.mcp.tools import (
     steps_tool,
     testerkit_tool,
 )
-from testerkit.models.config_problem import DefinitionProblemResponse
+from testerkit.models.config_problem import is_problem, problem
 from testerkit.schema_export import SCHEMA_MAP
 
 
@@ -97,12 +97,11 @@ class _ToolError(ToolResult):
 
 
 _R = TypeVar("_R")
-_PROBLEM_TYPE = DefinitionProblemResponse.model_fields["type"].default
 
 
 def _marked(result: _R) -> _R | ToolResult:
-    """Mark the problem object of a definition that did not load as a tool error (Y144)."""
-    if isinstance(result, dict) and result.get("type") == _PROBLEM_TYPE:
+    """Mark a problem object (RFC 9457 shape, Y144) as a tool error."""
+    if is_problem(result):
         return _ToolError(structured_content=result)
     return result
 
@@ -325,6 +324,8 @@ def create_mcp_server() -> FastMCP:
         create: bool = True,
         scaffold: bool = True,
         project: str | None = None,
+        test_phase: str | None = None,
+        sequence: str | None = None,
     ) -> list[dict[str, Any]] | dict[str, Any] | ToolResult:
         """Unified TesterKit operations: init, list, get, save, read.
 
@@ -364,11 +365,26 @@ def create_mcp_server() -> FastMCP:
             scaffold: For init - create folder structure (default True)
             project: Project root path (required for list/get/save/read
                 - use path from init response)
+            test_phase: For list of profile: only profiles of this test phase
+            sequence: For list of profile: only profiles of this sequence
 
         Returns:
             Action-specific results.
         """
-        return _marked(testerkit_tool(action, type, id, path, content, create, scaffold, project))
+        return _marked(
+            testerkit_tool(
+                action,
+                type,
+                id,
+                path,
+                content,
+                create,
+                scaffold,
+                project,
+                test_phase,
+                sequence,
+            )
+        )
 
     # -------------------------------------------------------------------------
     # Tool 2: testerkit_discover
@@ -396,9 +412,9 @@ def create_mcp_server() -> FastMCP:
 
     @mcp.tool(name="testerkit_match")
     def match(
-        part_id: str | None = None,
-        station_id: str | None = None,
-        fixture_id: str | None = None,
+        part_definition: str | None = None,
+        station_definition: str | None = None,
+        fixture_definition: str | None = None,
         requirements: list[dict[str, Any]] | None = None,
         project: str | None = None,
     ) -> dict[str, Any] | ToolResult:
@@ -406,9 +422,10 @@ def create_mcp_server() -> FastMCP:
 
         Usage patterns:
         - match(requirements=[...], project="...") → Recommend catalog instruments
-        - match(part_id="...") → Find compatible stations, derive requirements
-        - match(part_id="...", station_id="...") → Detailed compatibility check
-        - match(fixture_id="...", project="...") → Find stations with required instruments
+        - match(part_definition="...") → Find compatible stations, derive requirements
+        - match(part_definition="...", station_definition="...") → Detailed compatibility check
+        - match(fixture_definition="...", project="...") → Find stations with required
+          instruments
 
         Requirements format (for catalog recommendations):
         ```python
@@ -425,9 +442,9 @@ def create_mcp_server() -> FastMCP:
         ```
 
         Args:
-            part_id: part id to check compatibility for
-            station_id: Station ID for detailed check (requires part_id)
-            fixture_id: Fixture ID to find compatible stations
+            part_definition: part id to check compatibility for
+            station_definition: Station ID for detailed check (requires part_definition)
+            fixture_definition: Fixture ID to find compatible stations
             requirements: Ad-hoc capability requirements for catalog instrument
                 recommendations. Each dict: function (required), direction (required),
                 low, high, unit (optional), accuracy (optional dict with
@@ -439,7 +456,11 @@ def create_mcp_server() -> FastMCP:
         Returns:
             Compatibility results with requirements and matches.
         """
-        return _marked(match_tool(part_id, station_id, fixture_id, requirements, project))
+        return _marked(
+            match_tool(
+                part_definition, station_definition, fixture_definition, requirements, project
+            )
+        )
 
     # -------------------------------------------------------------------------
     # Tool 4: testerkit_run
@@ -452,7 +473,7 @@ def create_mcp_server() -> FastMCP:
         project: str,
         test: str | None = None,
         sequence: str | None = None,
-    ) -> dict[str, Any]:
+    ) -> dict[str, Any] | ToolResult:
         """Execute tests and return results.
 
         Runs pytest and waits for completion. With no test path it runs the project's
@@ -469,14 +490,16 @@ def create_mcp_server() -> FastMCP:
         Returns:
             Run results with outcome, measurements, and any errors.
         """
-        return run_tool(test, station, serial, project, sequence)
+        return _marked(run_tool(test, station, serial, project, sequence))
 
     # -------------------------------------------------------------------------
     # Tool 5: testerkit_open
     # -------------------------------------------------------------------------
 
     @mcp.tool(name="testerkit_open")
-    def open_ui(type: str, id: str, base_url: str = "http://localhost:8000") -> dict[str, Any]:
+    def open_ui(
+        type: str, id: str, base_url: str = "http://localhost:8000"
+    ) -> dict[str, Any] | ToolResult:
         """Get URL to view/edit an entity in the browser UI.
 
         Use this when detailed viewing or visual editing is needed.
@@ -489,14 +512,14 @@ def create_mcp_server() -> FastMCP:
         Returns:
             URL to open in browser.
         """
-        return open_tool(type, id, base_url)
+        return _marked(open_tool(type, id, base_url))
 
     # -------------------------------------------------------------------------
     # Tool 6: testerkit_schema
     # -------------------------------------------------------------------------
 
     @mcp.tool(name="testerkit_schema")
-    def schema(yaml_type: str | None = None) -> dict[str, Any]:
+    def schema(yaml_type: str | None = None) -> dict[str, Any] | ToolResult:
         """Get JSON Schema for a TesterKit YAML file type.
 
         CALL THIS BEFORE generating any YAML. The schema is the single
@@ -509,7 +532,7 @@ def create_mcp_server() -> FastMCP:
         Returns:
             JSON Schema for the requested YAML type.
         """
-        return schema_tool(yaml_type)
+        return _marked(schema_tool(yaml_type))
 
     # -------------------------------------------------------------------------
     # Tool 7: testerkit_events
@@ -523,7 +546,7 @@ def create_mcp_server() -> FastMCP:
         since: str | None = None,
         limit: int = 100,
         project: str | None = None,
-    ) -> dict[str, Any]:
+    ) -> dict[str, Any] | ToolResult:
         """Query events from the event store.
 
         Args:
@@ -536,14 +559,14 @@ def create_mcp_server() -> FastMCP:
             limit: Max events to return (default 100).
             project: Project root path.
         """
-        return events_tool(session_id, event_type, role, since, limit, project)
+        return _marked(events_tool(session_id, event_type, role, since, limit, project))
 
     # -------------------------------------------------------------------------
     # Tool 8: testerkit_sessions
     # -------------------------------------------------------------------------
 
     @mcp.tool(name="testerkit_sessions")
-    def list_sessions(project: str | None = None) -> dict[str, Any]:
+    def list_sessions(project: str | None = None) -> dict[str, Any] | ToolResult:
         """List known sessions with metadata.
 
         Returns SessionStarted events for the 100 most recent sessions.
@@ -551,7 +574,7 @@ def create_mcp_server() -> FastMCP:
         Args:
             project: Project root path.
         """
-        return sessions_tool(project)
+        return _marked(sessions_tool(project))
 
     # -------------------------------------------------------------------------
     # Tool 9: testerkit_channels
@@ -564,7 +587,7 @@ def create_mcp_server() -> FastMCP:
         last_n: int | None = None,
         max_points: int | None = None,
         project: str | None = None,
-    ) -> dict[str, Any]:
+    ) -> dict[str, Any] | ToolResult:
         """Query channel data from the streaming channel store.
 
         Args:
@@ -574,7 +597,7 @@ def create_mcp_server() -> FastMCP:
             max_points: Downsample to at most this many rows (M4).
             project: Project root path.
         """
-        return channels_tool(channel_id, session_id, last_n, max_points, project)
+        return _marked(channels_tool(channel_id, session_id, last_n, max_points, project))
 
     # -------------------------------------------------------------------------
     # Tool: testerkit_files
@@ -587,7 +610,7 @@ def create_mcp_server() -> FastMCP:
         run_id: str | None = None,
         limit: int = 50,
         project: str | None = None,
-    ) -> dict[str, Any]:
+    ) -> dict[str, Any] | ToolResult:
         """List FileStore artifacts (blobs, waveforms, streaming captures).
 
         Returns catalog rows newest-first — each carrying its ``file://``
@@ -601,7 +624,7 @@ def create_mcp_server() -> FastMCP:
             limit: Maximum rows to return (newest first).
             project: Project root path.
         """
-        return files_tool(uri, session_id, run_id, limit, project)
+        return _marked(files_tool(uri, session_id, run_id, limit, project))
 
     # -------------------------------------------------------------------------
     # Tool 10: testerkit_metrics
@@ -610,17 +633,17 @@ def create_mcp_server() -> FastMCP:
     @mcp.tool(name="testerkit_metrics")
     def query_metrics(
         action: str,
-        part: str | None = None,
-        station: str | None = None,
-        phase: str | None = None,
+        uut_part_number: str | None = None,
+        station_hostname: str | None = None,
+        test_phase: str | None = None,
         since: str | None = None,
         until: str | None = None,
         period: str = "day",
         top_n: int = 10,
         min_samples: int = 10,
         project: str | None = None,
-        lot: str | None = None,
-    ) -> dict[str, Any]:
+        uut_lot_number: str | None = None,
+    ) -> dict[str, Any] | ToolResult:
         """Query manufacturing-test analytics (DuckDB SQL aggregated from parquet rows).
 
         Fast analytics without loading all data into Python. Supports:
@@ -633,10 +656,10 @@ def create_mcp_server() -> FastMCP:
 
         Args:
             action: One of: summary, pareto, ppk, trend, retest, time_loss.
-            part: Filter by part/part number.
-            station: Filter by station name.
-            lot: Filter by lot number (``uut_lot_number``).
-            phase: Test phase. With none, development is hidden only when the other filters
+            uut_part_number: Filter by part number.
+            station_hostname: Filter by station hostname.
+            uut_lot_number: Filter by lot number.
+            test_phase: Test phase. With none, development is hidden only when the other filters
                 leave data from another phase; 'all' = no filter.
             since: Start date (ISO 8601 date or UTC timestamp, inclusive). The server
                 is UTC-only; date-only values (e.g. ``"2024-01-01"``) are compared
@@ -648,18 +671,20 @@ def create_mcp_server() -> FastMCP:
             min_samples: Minimum sample count for ppk.
             project: Project root path.
         """
-        return metrics_tool(
-            action,
-            part=part,
-            station=station,
-            phase=phase,
-            since=since,
-            until=until,
-            period=period,
-            top_n=top_n,
-            min_samples=min_samples,
-            project=project,
-            lot=lot,
+        return _marked(
+            metrics_tool(
+                action,
+                uut_part_number=uut_part_number,
+                station_hostname=station_hostname,
+                test_phase=test_phase,
+                since=since,
+                until=until,
+                period=period,
+                top_n=top_n,
+                min_samples=min_samples,
+                project=project,
+                uut_lot_number=uut_lot_number,
+            )
         )
 
     @mcp.tool(name="testerkit_input_set_cells")
@@ -675,7 +700,7 @@ def create_mcp_server() -> FastMCP:
         test_phase: list[str] | None = None,
         include_retried: bool = False,
         project: str | None = None,
-    ) -> dict[str, Any]:
+    ) -> dict[str, Any] | ToolResult:
         """Cells of one measurement over a window of station days (each station's local
         calendar date; ``since`` and ``until`` are those dates, passed through unconverted).
 
@@ -698,18 +723,20 @@ def create_mcp_server() -> FastMCP:
             include_retried: Also return retried (superseded) attempts.
             project: Project root path.
         """
-        return input_set_cells_tool(
-            step_path=step_path,
-            measurement_name=measurement_name,
-            since=since,
-            until=until,
-            characteristic=characteristic,
-            uut_pin=uut_pin,
-            uut_part_number=uut_part_number,
-            station_hostname=station_hostname,
-            test_phase=test_phase,
-            include_retried=include_retried,
-            project=project,
+        return _marked(
+            input_set_cells_tool(
+                step_path=step_path,
+                measurement_name=measurement_name,
+                since=since,
+                until=until,
+                characteristic=characteristic,
+                uut_pin=uut_pin,
+                uut_part_number=uut_part_number,
+                station_hostname=station_hostname,
+                test_phase=test_phase,
+                include_retried=include_retried,
+                project=project,
+            )
         )
 
     @mcp.tool(name="testerkit_input_set_days")
@@ -725,7 +752,7 @@ def create_mcp_server() -> FastMCP:
         test_phase: list[str] | None = None,
         include_retried: bool = False,
         project: str | None = None,
-    ) -> dict[str, Any]:
+    ) -> dict[str, Any] | ToolResult:
         """The cells of ``testerkit_input_set_cells`` one station day at a time, oldest first.
 
         The same arguments and filters (no default phase filter); a cell's trend is its rows
@@ -746,18 +773,20 @@ def create_mcp_server() -> FastMCP:
             include_retried: Also return retried (superseded) attempts.
             project: Project root path.
         """
-        return input_set_days_tool(
-            step_path=step_path,
-            measurement_name=measurement_name,
-            since=since,
-            until=until,
-            characteristic=characteristic,
-            uut_pin=uut_pin,
-            uut_part_number=uut_part_number,
-            station_hostname=station_hostname,
-            test_phase=test_phase,
-            include_retried=include_retried,
-            project=project,
+        return _marked(
+            input_set_days_tool(
+                step_path=step_path,
+                measurement_name=measurement_name,
+                since=since,
+                until=until,
+                characteristic=characteristic,
+                uut_pin=uut_pin,
+                uut_part_number=uut_part_number,
+                station_hostname=station_hostname,
+                test_phase=test_phase,
+                include_retried=include_retried,
+                project=project,
+            )
         )
 
     @mcp.tool(name="testerkit_input_sets")
@@ -767,7 +796,7 @@ def create_mcp_server() -> FastMCP:
         characteristic: str | None = None,
         uut_pin: str | None = None,
         project: str | None = None,
-    ) -> dict[str, Any]:
+    ) -> dict[str, Any] | ToolResult:
         """The input sets seen on one measurement.
 
         Each row is an ``input_set_code`` (as a cell of ``testerkit_input_set_cells``
@@ -782,39 +811,46 @@ def create_mcp_server() -> FastMCP:
             uut_pin: UUT pin of the measurement.
             project: Project root path.
         """
-        return input_sets_tool(
-            step_path=step_path,
-            measurement_name=measurement_name,
-            characteristic=characteristic,
-            uut_pin=uut_pin,
-            project=project,
+        return _marked(
+            input_sets_tool(
+                step_path=step_path,
+                measurement_name=measurement_name,
+                characteristic=characteristic,
+                uut_pin=uut_pin,
+                project=project,
+            )
         )
 
     @mcp.tool(name="testerkit_measurement_identities")
     def query_measurement_identities(
-        part: str | None = None,
-        station: str | None = None,
+        uut_part_number: str | None = None,
+        station_hostname: str | None = None,
         project: str | None = None,
-    ) -> dict[str, Any]:
+    ) -> dict[str, Any] | ToolResult:
         """The measurement identities (step, name, characteristic ID, pin) seen on each part
-        and station, narrowed to ``part`` and ``station`` when given.
+        and station, narrowed to ``uut_part_number`` and ``station_hostname`` when given.
 
         Args:
-            part: Narrow to one part number.
-            station: Narrow to one station hostname.
+            uut_part_number: Narrow to one part number.
+            station_hostname: Narrow to one station hostname.
             project: Project root path.
         """
-        return measurement_identities_tool(part=part, station=station, project=project)
+        return _marked(
+            measurement_identities_tool(
+                uut_part_number=uut_part_number, station_hostname=station_hostname, project=project
+            )
+        )
 
     @mcp.tool(name="testerkit_station_day_label")
     def query_station_day_label(
-        part: str | list[str] | None = None,
-        station: str | list[str] | None = None,
+        uut_part_number: str | list[str] | None = None,
+        station_hostname: str | list[str] | None = None,
         since: str | None = None,
         until: str | None = None,
         project: str | None = None,
-    ) -> dict[str, Any]:
-        """The label for the station days of the runs of ``part`` and ``station``.
+    ) -> dict[str, Any] | ToolResult:
+        """The label for the station days of the runs of ``uut_part_number`` and
+        ``station_hostname``.
 
         Summary days are each station's local calendar date. The label names the zone of the
         stations in view: ``Day (station time, America/Los_Angeles)`` for one zone name,
@@ -823,19 +859,25 @@ def create_mcp_server() -> FastMCP:
         several zones, and ``UTC day`` when none of the runs recorded an offset. When only some
         runs recorded one, ``; older runs in UTC`` ends the parenthesis. Only runs whose
         station day is in ``since`` .. ``until`` count. A malformed ``since`` or ``until``
-        returns ``{"error": ...}``.
+        returns a 422 problem object.
 
         Args:
-            part: Narrow to one part number or a list of them (an empty list or none means
-                every part).
-            station: Narrow to one station hostname or a list of them (an empty list or none
-                means every station).
+            uut_part_number: Narrow to one part number or a list of them (an empty list or
+                none means every part).
+            station_hostname: Narrow to one station hostname or a list of them (an empty list or
+                none means every station).
             since: First station day, ``YYYY-MM-DD`` (inclusive).
             until: Last station day, ``YYYY-MM-DD`` (inclusive).
             project: Project root path.
         """
-        return station_day_label_tool(
-            part=part, station=station, since=since, until=until, project=project
+        return _marked(
+            station_day_label_tool(
+                uut_part_number=uut_part_number,
+                station_hostname=station_hostname,
+                since=since,
+                until=until,
+                project=project,
+            )
         )
 
     @mcp.tool(name="testerkit_input_set_values")
@@ -859,7 +901,7 @@ def create_mcp_server() -> FastMCP:
         limit_comparator: str | None = None,
         cell: dict[str, Any] | None = None,
         project: str | None = None,
-    ) -> dict[str, Any]:
+    ) -> dict[str, Any] | ToolResult:
         """Raw measurement rows of one cell, from a ``testerkit_input_set_cells`` row.
 
         Pass the whole cell row as ``cell`` to get exactly that cell's rows (part, station,
@@ -900,26 +942,28 @@ def create_mcp_server() -> FastMCP:
                 ``input_set_code``.
             project: Project root path.
         """
-        return input_set_values_tool(
-            step_path=step_path,
-            measurement_name=measurement_name,
-            since=since,
-            input_set_code=input_set_code,
-            until=until,
-            day=day,
-            characteristic=characteristic,
-            uut_pin=uut_pin,
-            uut_part_number=uut_part_number,
-            station_hostname=station_hostname,
-            test_phase=test_phase,
-            include_retried=include_retried,
-            include=include,
-            outcome=outcome,
-            limit_low=limit_low,
-            limit_high=limit_high,
-            limit_comparator=limit_comparator,
-            cell=cell,
-            project=project,
+        return _marked(
+            input_set_values_tool(
+                step_path=step_path,
+                measurement_name=measurement_name,
+                since=since,
+                input_set_code=input_set_code,
+                until=until,
+                day=day,
+                characteristic=characteristic,
+                uut_pin=uut_pin,
+                uut_part_number=uut_part_number,
+                station_hostname=station_hostname,
+                test_phase=test_phase,
+                include_retried=include_retried,
+                include=include,
+                outcome=outcome,
+                limit_low=limit_low,
+                limit_high=limit_high,
+                limit_comparator=limit_comparator,
+                cell=cell,
+                project=project,
+            )
         )
 
     # -------------------------------------------------------------------------
@@ -932,7 +976,7 @@ def create_mcp_server() -> FastMCP:
         run_id: str | None = None,
         limit: int = 50,
         project: str | None = None,
-    ) -> dict[str, Any]:
+    ) -> dict[str, Any] | ToolResult:
         """Query the runs table — denormalized run-level summaries.
 
         Args:
@@ -942,8 +986,8 @@ def create_mcp_server() -> FastMCP:
             project: Project root path.
         """
         if action not in ("list", "get"):
-            return {"error": f"Unknown action '{action}'. Valid: ['list', 'get']"}
-        return runs_tool(action=action, run_id=run_id, limit=limit, project=project)  # type: ignore[arg-type]
+            return _marked(problem(400, f"Unknown action '{action}'. Valid: ['list', 'get']"))
+        return _marked(runs_tool(action=action, run_id=run_id, limit=limit, project=project))  # type: ignore[arg-type]
 
     # -------------------------------------------------------------------------
     # Tool: testerkit_steps
@@ -954,7 +998,7 @@ def create_mcp_server() -> FastMCP:
         run_id: str,
         action: str = "list",
         project: str | None = None,
-    ) -> dict[str, Any]:
+    ) -> dict[str, Any] | ToolResult:
         """Query the steps table for one run.
 
         Args:
@@ -964,8 +1008,8 @@ def create_mcp_server() -> FastMCP:
             project: Project root path.
         """
         if action not in ("list", "tree"):
-            return {"error": f"Unknown action '{action}'. Valid: ['list', 'tree']"}
-        return steps_tool(run_id=run_id, action=action, project=project)  # type: ignore[arg-type]
+            return _marked(problem(400, f"Unknown action '{action}'. Valid: ['list', 'tree']"))
+        return _marked(steps_tool(run_id=run_id, action=action, project=project))  # type: ignore[arg-type]
 
     # -------------------------------------------------------------------------
     # Prompt: datasheet-to-test workflow

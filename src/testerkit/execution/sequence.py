@@ -589,6 +589,8 @@ def check_sequence(
     load_test: Callable[[SequenceStep], tuple[Callable[..., Any], CodeLayers]] | None = None,
     station_roles: Collection[str] | None = None,
     station: str = "",
+    profile_roles: Mapping[str, str] | None = None,
+    profile: str = "",
 ) -> list[str]:
     """Resolve and check a sequence; one preview line per swept step.
 
@@ -600,8 +602,10 @@ def check_sequence(
     ``LookupError`` means it does not resolve); without it only the file itself is checked.
     *station_roles* are the roles of the station *station*; a step's ``roles:`` and the
     sequence's own ``roles:`` are checked against them, and without them those are not checked.
+    *profile_roles* is the profile's ``roles:`` adapter (named *profile*), applied as the run
+    applies it.
     """
-    check_declared_roles(sequence, station_roles, station, file)
+    check_declared_roles(sequence, station_roles, station, file, profile, profile_roles)
     check_declared_params(sequence, file)
     check_requires(sequence, file)
     check_calls(sequence, file)

@@ -36,6 +36,8 @@ sites:
 @pytest.fixture
 def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.chdir(tmp_path)
+    (tmp_path / "stations").mkdir()
+    (tmp_path / "stations" / "bench.yaml").write_text("name: Bench\n")
     (tmp_path / "fixtures").mkdir()
     (tmp_path / "fixtures" / "board.yaml").write_text(_FIXTURE)
     (tmp_path / "fixtures" / "panel.yaml").write_text(_SITES)

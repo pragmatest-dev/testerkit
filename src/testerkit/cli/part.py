@@ -7,9 +7,10 @@ import json
 import click
 
 from testerkit.api.config_lists import list_parts_response
+from testerkit.cli._common import with_base_suffix
 from testerkit.cli.root import main
 from testerkit.config_errors import ConfigError
-from testerkit.store import dump_yaml, get_part, scan_parts
+from testerkit.store import authoring_dump, get_part, scan_parts
 
 
 @main.group()
@@ -23,6 +24,7 @@ def part():
 def part_list(as_json: bool):
     """List part definitions.
 
+    A definition other parts build on with ``base:`` is shown as ``<id> (base of <a>, <b>)``.
     A file that does not load is listed with its problem; the command still exits 0.
 
     Example:
@@ -36,7 +38,7 @@ def part_list(as_json: bool):
         click.echo("No part definitions found. Add one as parts/<name>.yaml.")
         return
     for definition in sorted(scan.items, key=lambda p: p.id):
-        click.echo(definition.id)
+        click.echo(with_base_suffix(definition, scan.items))
     for problem in scan.problems:
         where = f"{problem.file}: {problem.field}" if problem.field else problem.file
         click.echo(f"{problem.id}  (problem: {where}: {problem.problem})")
@@ -46,6 +48,8 @@ def part_list(as_json: bool):
 @click.argument("name")
 def part_show(name: str):
     """Show a resolved part definition (its `base:` chain applied) as YAML.
+
+    A band row with rows nested inside it carries a `# minus bands[N]` note.
 
     Example:
         testerkit part show buck_3v3
@@ -59,4 +63,4 @@ def part_show(name: str):
         click.echo(f"Part not found: {name}", err=True)
         raise SystemExit(1)
     click.echo(f"part: {definition.id}")
-    click.echo(dump_yaml(definition.model_dump(mode="json", exclude_none=True)), nl=False)
+    click.echo(authoring_dump(definition), nl=False)

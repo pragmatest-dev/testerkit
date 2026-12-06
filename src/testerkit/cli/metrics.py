@@ -11,10 +11,26 @@ from testerkit.cli._time import resolve_since_until
 from testerkit.cli.root import main
 
 
+def _renamed(old: str, new: str):
+    """A hidden option that fails naming the flag that replaced it."""
+
+    def reject(ctx: click.Context, param: click.Parameter, value: str | None) -> None:
+        if value is not None:
+            raise click.UsageError(f"{old} is now {new} (the run column name)")
+
+    return click.option(
+        old, "_" + old.lstrip("-"), hidden=True, expose_value=False, callback=reject
+    )
+
+
 def _base_filters(func):
     """Shared filter options for yield and gold commands."""
     func = click.option("--data-dir", default=None, help="Results directory")(func)
-    func = click.option("--phase", default=None, help="Test phase (or 'all')")(func)
+    func = click.option("--test-phase", "phase", default=None, help="Test phase (or 'all')")(func)
+    func = _renamed("--phase", "--test-phase")(func)
+    func = _renamed("--part", "--uut-part-number")(func)
+    func = _renamed("--station", "--station-hostname")(func)
+    func = _renamed("--lot", "--uut-lot-number")(func)
     func = click.option(
         "--since",
         default=None,
@@ -31,9 +47,14 @@ def _base_filters(func):
         default=None,
         help="Include runs started at or before this time.  Same format as --since.",
     )(func)
-    func = click.option("--part", default=None, help="Part ID")(func)
-    func = click.option("--station", default=None, help="Station ID")(func)
-    func = click.option("--lot", default=None, help="Lot number")(func)
+    func = click.option("--uut-part-number", "part", default=None, help="Part number")(func)
+    func = click.option(
+        "--station-hostname",
+        "station",
+        default=None,
+        help="Station hostname (the station_hostname column)",
+    )(func)
+    func = click.option("--uut-lot-number", "lot", default=None, help="UUT lot number")(func)
     func = click.option(
         "--utc",
         "utc_mode",

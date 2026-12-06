@@ -25,6 +25,10 @@ def station_project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     stations = tmp_path / "stations"
     stations.mkdir()
     (stations / "bench.yaml").write_text(_STATION)
+    (tmp_path / "instruments").mkdir()
+    (tmp_path / "instruments" / "generic_dmm.yaml").write_text(
+        "manufacturer: A\nmodel: B\ntype: dmm\n"
+    )
     monkeypatch.chdir(tmp_path)
     return tmp_path
 

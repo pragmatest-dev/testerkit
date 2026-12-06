@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from dataclasses import field as dataclass_field
+from http import HTTPStatus
 from pathlib import Path
-from typing import Generic, TypeVar
+from typing import Any, Generic, TypeVar
 
 from pydantic import BaseModel, ValidationError
 
@@ -80,16 +82,113 @@ class DefinitionScan(Generic[_T]):
 
 
 class DefinitionProblemResponse(BaseModel):
-    """RFC 9457 body for a definition file that did not load (HTTP 422)."""
+    """RFC 9457 body for a ``ConfigError`` (HTTP 422).
+
+    When a config file is the cause, the body names it and carries the ``problems``
+    extension (Y144); otherwise (e.g. a serial on more than one asset) it is a plain
+    ``about:blank`` problem whose ``detail`` is the error's own text.
+    """
 
     type: str = "definition-not-loaded"
     title: str = "A definition file did not load"
     status: int = 422
     detail: str
-    problems: list[ConfigProblem]
+    problems: list[ConfigProblem] | None = None
 
     @classmethod
     def from_error(cls, exc: ConfigError) -> DefinitionProblemResponse:
-        """The body for the definition file *exc* names."""
-        problem = ConfigProblem.from_error(exc, exc.file or Path(""))
+        """The body for *exc*: the definition file it names, or the error itself."""
+        if exc.file is None:
+            return cls(type="about:blank", title="Unprocessable Content", detail=str(exc))
+        problem = ConfigProblem.from_error(exc, exc.file)
         return cls(detail=f"{problem.file} did not load", problems=[problem])
+
+    def body(self) -> dict[str, Any]:
+        """The JSON body: ``problems`` appears only when a config file is the cause."""
+        return self.model_dump(mode="json", exclude_none=True)
+
+
+class RequestErrorDetail(BaseModel):
+    """One field a request got wrong: a JSON Pointer to it and what is wrong."""
+
+    pointer: str
+    detail: str
+
+
+class RequestNotValidResponse(BaseModel):
+    """RFC 9457 body for a malformed request (HTTP 422): the ``errors`` extension (Y218 (27))."""
+
+    type: str = "request-not-valid"
+    title: str = "Request not valid"
+    status: int = 422
+    detail: str
+    errors: list[RequestErrorDetail]
+
+    @classmethod
+    def from_errors(
+        cls,
+        errors: Sequence[tuple[Sequence[str], str]],
+        *,
+        pointer_root: Sequence[str] = (),
+        detail_prefix: str | None = None,
+    ) -> RequestNotValidResponse:
+        """The body for ``(field path segments, message)`` pairs.
+
+        Each pointer is ``pointer_root`` plus the segments, escaped per RFC 6901. Without
+        ``detail_prefix`` the detail lists every error as ``a/b: message``; with it the detail
+        is ``<prefix>: <first error>``, the first error's path dotted (``a.b: message``).
+        """
+        if detail_prefix is None:
+            detail = "; ".join(f"{'/'.join(path)}: {message}" for path, message in errors)
+        else:
+            path, message = errors[0]
+            first = f"{'.'.join(path)}: {message}" if path else message
+            detail = f"{detail_prefix}: {first}"
+        return cls(
+            detail=detail,
+            errors=[
+                RequestErrorDetail(pointer=json_pointer((*pointer_root, *path)), detail=message)
+                for path, message in errors
+            ],
+        )
+
+
+def json_pointer(segments: Sequence[str]) -> str:
+    """A URI-fragment JSON Pointer (RFC 6901): ``~`` is ``~0`` and ``/`` is ``~1`` in a segment."""
+    return "#" + "".join("/" + part.replace("~", "~0").replace("/", "~1") for part in segments)
+
+
+class NotFoundProblem(BaseModel):
+    """RFC 9457 body for a 404 that carries helper data (Y212): ``suggestions`` or ``searched``."""
+
+    type: str = "not-found"
+    title: str = "Not Found"
+    status: int = 404
+    detail: str
+    suggestions: list[str] | None = None
+    searched: list[str] | None = None
+
+    def body(self) -> dict[str, Any]:
+        """The JSON body: a helper member appears only when it has a value."""
+        return self.model_dump(mode="json", exclude_none=True)
+
+
+_PROBLEM_KEYS = frozenset({"type", "title", "status", "detail"})
+
+
+def is_problem(result: Any) -> bool:
+    """Whether *result* is an RFC 9457 problem object: its four members and an error status."""
+    return (
+        isinstance(result, dict)
+        and _PROBLEM_KEYS <= result.keys()
+        and isinstance(result["status"], int)
+        and not isinstance(result["status"], bool)
+        and result["status"] >= 400
+    )
+
+
+def problem(status: int, detail: str) -> dict[str, Any]:
+    """A plain RFC 9457 problem body: ``about:blank`` and the status phrase as the title."""
+    return DefinitionProblemResponse(
+        type="about:blank", title=HTTPStatus(status).phrase, status=status, detail=detail
+    ).body()

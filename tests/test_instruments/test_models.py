@@ -157,11 +157,9 @@ class TestInstrumentRecord:
         """Basic record with minimal fields."""
         record = InstrumentRecord(
             role="dmm",
-            instrument_id="keithley_dmm_001",
             resource_name="GPIB::16::INSTR",
         )
         assert record.role == "dmm"
-        assert record.instrument_id == "keithley_dmm_001"
         assert record.resource_name == "GPIB::16::INSTR"
         assert record.protocol == "visa"  # default
 
@@ -169,7 +167,6 @@ class TestInstrumentRecord:
         """Record with all fields."""
         record = InstrumentRecord(
             role="dmm",
-            instrument_id="keithley_dmm_001",
             resource_name="GPIB::16::INSTR",
             protocol="visa",
             info=InstrumentInfo(manufacturer="Keithley", model="2000"),
@@ -187,7 +184,6 @@ class TestInstrumentRecord:
         """model_dump produces serializable output."""
         record = InstrumentRecord(
             role="dmm",
-            instrument_id="keithley_dmm_001",
             resource_name="GPIB::16::INSTR",
             info=InstrumentInfo(manufacturer="Keithley", model="2000", serial="ABC123"),
             calibration=CalibrationInfo(
@@ -199,7 +195,7 @@ class TestInstrumentRecord:
         )
         d = record.model_dump()
         assert d["role"] == "dmm"
-        assert d["instrument_id"] == "keithley_dmm_001"
+        assert "instrument_id" not in d
         assert d["info"]["manufacturer"] == "Keithley"
         assert d["info"]["serial"] == "ABC123"
         assert d["calibration"]["due_date"] == date(2025, 6, 15)
@@ -209,7 +205,6 @@ class TestInstrumentRecord:
         """model_dump handles empty info/calibration."""
         record = InstrumentRecord(
             role="dmm",
-            instrument_id="dmm_001",
             resource_name="GPIB::16::INSTR",
         )
         d = record.model_dump()

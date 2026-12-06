@@ -931,3 +931,50 @@ def check_band_list(bands: Sequence[HasWhen], *, label: str) -> None:
                 )
             if not inside and not outside:
                 raise _partial_overlap_error(boxes[i], boxes[j], i, j, label)
+
+
+def _directly_nested(bands: Sequence[HasWhen]) -> list[list[int]]:
+    """Per band row, the rows directly inside its box (the outermost ones of those inside)."""
+    names = project_names_and_units()
+    boxes = [_box(band.when, names) for band in bands]
+    nested: list[list[int]] = []
+    for i in range(len(bands)):
+        inner = [j for j in range(len(bands)) if j != i and _box_within(boxes[j], boxes[i])]
+        nested.append(
+            [j for j in inner if not any(k != j and _box_within(boxes[j], boxes[k]) for k in inner)]
+        )
+    return nested
+
+
+def band_nesting_notes(
+    model: BaseModel, path: tuple[str | int, ...] = ()
+) -> dict[tuple[str | int, ...], str]:
+    """A ``minus bands[N]`` note for each band row that has rows nested inside it (Y217 (5)).
+
+    The keys are paths into ``model.model_dump(mode="json")`` (field names, dict keys, list
+    indexes), the form :func:`testerkit.store.dump_yaml` takes for its ``notes``.
+    """
+    notes: dict[tuple[str | int, ...], str] = {}
+    for name in type(model).model_fields:
+        value = getattr(model, name)
+        here = (*path, name)
+        if name == "bands" and isinstance(value, list) and value and hasattr(value[0], "when"):
+            for i, direct in enumerate(_directly_nested(value)):
+                if direct:
+                    notes[(*here, i)] = "minus " + ", ".join(f"bands[{j}]" for j in direct)
+        else:
+            notes.update(_nested_band_notes(value, here))
+    return notes
+
+
+def _nested_band_notes(value: Any, path: tuple[str | int, ...]) -> dict[tuple[str | int, ...], str]:
+    if isinstance(value, BaseModel):
+        return band_nesting_notes(value, path)
+    notes: dict[tuple[str | int, ...], str] = {}
+    if isinstance(value, dict):
+        for key, item in value.items():
+            notes.update(_nested_band_notes(item, (*path, key)))
+    elif isinstance(value, list):
+        for i, item in enumerate(value):
+            notes.update(_nested_band_notes(item, (*path, i)))
+    return notes

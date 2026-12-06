@@ -131,11 +131,11 @@ opens it.
   `testerkit_channels` matches a session by its first 8 characters, so a
   prefix works there too. `testerkit_events(session_id=...)` and
   `testerkit_files(run_id=...)` need the full value.
-- **Phase filter on metrics.** With no `phase`, `testerkit_metrics`
+- **Phase filter on metrics.** With no `test_phase`, `testerkit_metrics`
   excludes `development` runs only when the other filters (part,
   station, dates) leave data from another phase; if `development` is
-  the only phase in view, it is returned. Pass `phase="production"` to
-  narrow to one phase, or `phase="all"` to include development noise
+  the only phase in view, it is returned. Pass `test_phase="production"` to
+  narrow to one phase, or `test_phase="all"` to include development noise
   when you want to see everything.
 - **Channel queries return raw rows by default.** Setting
   `max_points` reduces a large waveform to at most that many rows (M4:

@@ -30,7 +30,7 @@ This is a COLLABORATIVE workflow — the user approves at every gate.
 | testerkit_project(action="init", path="...") | Initialize project, returns project_root |
 | testerkit_project(action="save", type="...", id="...", content={...}, project=...) | Save part/station/test |
 | testerkit_project(action="read", path="...", project=...) | Read files or templates |
-| testerkit_match(part_id, station_id, project) | Check compatibility |
+| testerkit_match(part_definition, station_definition, project) | Check compatibility |
 | testerkit_run(test="..." or sequence="...", station="...", serial="...", project=...) | Execute tests (`test` and `sequence` optional) |
 | testerkit_open(type="...", id="...") | Get browser URL for viewing/editing |
 | testerkit_project(action="lookup_enum", id="FRES") | Resolve datasheet abbreviation to enum value |
@@ -138,7 +138,7 @@ Only recommend programmable instruments when the test needs dynamic control.
 </step>
 
 <step id="2b.2">
-Call testerkit_match(part_id="<part_id>", project=project_root) —
+Call testerkit_match(part_definition="<part_id>", project=project_root) —
 the platform derives requirements from the saved part characteristics automatically.
 Do NOT build requirements manually.
 </step>

@@ -25,6 +25,10 @@ def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.chdir(tmp_path)
     stations = tmp_path / "stations"
     stations.mkdir()
+    (tmp_path / "instruments").mkdir()
+    (tmp_path / "instruments" / "generic_psu.yaml").write_text(
+        "manufacturer: Acme\nmodel: PSU-1\ntype: psu\n"
+    )
     (stations / "family.yaml").write_text(_FAMILY)
     (stations / "bench_a.yaml").write_text("name: A\nbase: family\n")
     (stations / "bench_b.yaml").write_text("name: B\nbase: family\n")
@@ -66,8 +70,9 @@ def test_show_prints_the_resolved_roles(project: Path) -> None:
     assert result.exit_code == 0
     lines = result.output.splitlines()
     assert "station: bench_a" in lines
-    assert "base: family" in lines
-    assert "  psu: type=psu, definition=generic_psu, resource_name=ASRL1::INSTR" in lines
+    assert 'base: "family"' in lines
+    assert "instruments:" in lines
+    assert any('definition: "generic_psu"' in line for line in lines)
 
 
 def test_show_an_unknown_name_exits_1(project: Path) -> None:

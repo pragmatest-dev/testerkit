@@ -7,7 +7,13 @@ from pydantic import ValidationError
 
 from testerkit.config_errors import ConfigError
 from testerkit.execution.limits import derive_limit
-from testerkit.models.capability import RangeSpec, SpecBand, band_matches, select_band
+from testerkit.models.capability import (
+    RangeSpec,
+    SpecBand,
+    band_matches,
+    band_nesting_notes,
+    select_band,
+)
 from testerkit.models.enums import Comparator
 from testerkit.models.part import PartCharacteristic
 
@@ -83,6 +89,32 @@ def test_nested_rows_the_innermost_wins_in_either_order() -> None:
         char = _char(*rows)
         assert _value(char.get_spec_at({"temperature": 25})) == 2.0
         assert _value(char.get_spec_at({"temperature": 50})) == 1.0
+
+
+def test_nesting_notes_name_the_nested_rows_beside_the_row_that_holds_them() -> None:
+    char = _char(
+        _row({"temperature": {"low": 0, "high": 100}}, 1.0),
+        _row({"temperature": {"low": 20, "high": 30}}, 2.0),
+        _row({"temperature": {"low": 200, "high": 300}}, 3.0),
+    )
+    assert band_nesting_notes(char) == {("bands", 0): "minus bands[1]"}
+
+
+def test_nesting_notes_name_only_the_outermost_rows_inside() -> None:
+    char = _char(
+        _row({"temperature": {"low": 0, "high": 100}}, 1.0),
+        _row({"temperature": {"low": 20, "high": 60}}, 2.0),
+        _row({"temperature": {"low": 30, "high": 40}}, 3.0),
+    )
+    assert band_nesting_notes(char) == {
+        ("bands", 0): "minus bands[1]",
+        ("bands", 1): "minus bands[2]",
+    }
+
+
+def test_rows_with_nothing_nested_get_no_note() -> None:
+    char = _char(_row({"temperature": 25}, 1.0), _row({"temperature": 50}, 2.0))
+    assert band_nesting_notes(char) == {}
 
 
 def test_nested_across_dimensions() -> None:

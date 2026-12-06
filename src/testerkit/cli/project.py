@@ -43,8 +43,8 @@ def _noninteractive() -> bool:
     help=(
         "Scaffold tier. 'bringup' = one test with inline limits, mock fixtures, "
         "runs kept in ./data. 'bench' = station, part, fixture and a swept example "
-        "test (equivalent to --starter). 'factory' = bench plus production and "
-        "characterization profiles."
+        "test (equivalent to --starter). 'factory' = bench plus production, "
+        "validation and characterization profiles."
     ),
 )
 @click.option(

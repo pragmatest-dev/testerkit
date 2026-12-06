@@ -16,6 +16,8 @@ from testerkit.ui.shared.services import (
     discover_sequences,
     discover_tests,
     get_compatible_stations_for_part,
+    launch_mock_default,
+    launch_station_choice,
 )
 
 logger = logging.getLogger(__name__)
@@ -31,7 +33,8 @@ def launch_page(part: str = "", station: str = "", test_profile: str = "", mock:
         test_profile: Pre-fill profile name from query param. Set by the
             ``/profiles/{name}`` Launch button so a profile-driven run
             opens with the right profile already chosen.
-        mock: Pre-fill mock checkbox ("1" = checked)
+        mock: Set the mock checkbox: ``1``/``true`` on, ``0``/``false`` off; absent →
+            the value the run would use.
     """
     create_layout("Launch Test")
 
@@ -41,6 +44,13 @@ def launch_page(part: str = "", station: str = "", test_profile: str = "", mock:
         tests = discover_tests()
         profiles = discover_profiles()
         sequences = discover_sequences()
+        mock_url = mock.lower()
+        mock_explicit = mock_url in ("1", "true", "0", "false")
+        mock_default = (
+            mock_url in ("1", "true")
+            if mock_explicit
+            else launch_mock_default(test_profile or None)
+        )
     except ConfigError as exc:
         # A definition the launch needs did not load: refuse to launch and say why.
         render_definition_error(exc)
@@ -48,16 +58,26 @@ def launch_page(part: str = "", station: str = "", test_profile: str = "", mock:
 
     # Form state - use dict for NiceGUI binding
     # Pre-fill from query params if provided
+    # The station the run would choose (Y96), computed once; the URL's ``station`` wins.
+    station_choice = launch_station_choice()
+    # The only part file is pre-selected; with several the operator must choose.
+    if not part and len(parts) == 1:
+        part = parts[0]["id"]
     form = {
         "part_id": part,
         "uut_serial": "",
         "test_path": "",
         "sequence": "",
-        "station_id": station,
+        "station_id": station or (station_choice[0] if station_choice else ""),
         "test_profile": test_profile,
         "operator": "",
-        "mock": mock == "1",
+        "mock": mock_default,
     }
+    # An explicit mock choice (a ``mock`` URL parameter, or the operator's toggle) stops the
+    # box following the profile.
+    mock_state = {"explicit": mock_explicit}
+    sequence_select = None
+    profile_sequences = {p.name: p.sequence for p in profiles}
 
     # Reactive state for filtered stations
     station_options = {}
@@ -93,6 +113,13 @@ def launch_page(part: str = "", station: str = "", test_profile: str = "", mock:
         else:
             # No part selected - show all stations
             station_options = dict(_id_name(s) for s in all_stations)
+
+        if station_choice and station_choice[0] not in station_options:
+            # The station the run would choose stays selectable whatever the part filter says.
+            station_options[station_choice[0]] = next(
+                (_id_name(s)[1] for s in all_stations if s.id == station_choice[0]),
+                station_choice[0],
+            )
 
         if station_select:
             station_select.options = station_options
@@ -133,12 +160,47 @@ def launch_page(part: str = "", station: str = "", test_profile: str = "", mock:
                 "part": form["part_id"],
                 "station": form["station_id"],
                 "test_profile": form["test_profile"],
-                "mock": "1" if form["mock"] else "",
+                "mock": "1" if mock_state["explicit"] and form["mock"] else "",
             },
         )
 
+    def _mock_default() -> bool | None:
+        """The box's computed value for the chosen profile; ``None`` when a file did not load."""
+        try:
+            return launch_mock_default(form["test_profile"] or None)
+        except ConfigError as exc:
+            render_definition_error(exc)
+            return None
+
+    def apply_profile() -> None:
+        """A profile naming a sequence fixes the Sequence field; the box follows the profile."""
+        bound = profile_sequences.get(form["test_profile"]) if form["test_profile"] else None
+        if sequence_select is not None:
+            if bound:
+                sequence_select.options = {bound: bound}
+                form["sequence"] = bound
+                sequence_select.disable()
+            else:
+                sequence_select.options = {s: s for s in sequences}
+                sequence_select.enable()
+            sequence_select.update()
+        if not mock_state["explicit"]:
+            default = _mock_default()
+            if default is not None:
+                form["mock"] = default
+
+    def on_mock_change(value: bool) -> None:
+        """The operator's own toggle is an explicit choice; following the profile is not."""
+        default = _mock_default()
+        if default is not None and value != default:
+            mock_state["explicit"] = True
+        _mirror_to_url()
+
     async def submit_launch():
-        if not form["uut_serial"] or not form["station_id"]:
+        if parts and not form["part_id"]:
+            ui.notify("Pick a part", type="warning")
+            return
+        if not form["station_id"] and station_choice is None:
             ui.notify("Please fill in required fields", type="warning")
             return
 
@@ -146,12 +208,12 @@ def launch_page(part: str = "", station: str = "", test_profile: str = "", mock:
         request = LaunchRequest(
             uut_part_number=chosen["part_number"] if chosen else None,
             uut_revision=(chosen["revision"] or None) if chosen else None,
-            uut_serial_number=form["uut_serial"],
-            station_id=form["station_id"],
+            uut_serial_number=form["uut_serial"] or None,
+            station_definition=form["station_id"] or None,
             test_path=form["test_path"] or None,
             sequence=form["sequence"] or None,
             test_profile=form["test_profile"] or None,
-            operator=form["operator"] or None,
+            operator_id=form["operator"] or None,
             mock_instruments=form["mock"],
         )
         runner = get_runner()
@@ -180,19 +242,26 @@ def launch_page(part: str = "", station: str = "", test_profile: str = "", mock:
                         options={p["id"]: p["name"] for p in parts},
                     ).bind_value(form, "part_id").on_value_change(
                         lambda _: (update_station_options(), _mirror_to_url())
-                    ).classes("w-full").props("outlined dense clearable")
+                    ).classes("w-full").props(
+                        "outlined dense" if parts else "outlined dense clearable"
+                    )
 
                 # 2. UUT Serial
-                _labeled_input(form, "uut_serial", "UUT Serial Number", "e.g., DPB001-0001")
+                _labeled_input(
+                    form, "uut_serial", "UUT Serial Number (optional)", "e.g., DPB001-0001"
+                )
 
                 # 3. Sequence and test path (both optional: with neither, the project's
                 # default_sequence runs, as `pytest` does)
                 ui.separator().classes("my-2")
                 with ui.column().classes("gap-1"):
                     ui.label("Sequence (optional)").classes("text-sm font-medium text-slate-700")
-                    ui.select(options={s: s for s in sequences}).bind_value(
-                        form, "sequence"
-                    ).classes("w-full").props("outlined dense clearable")
+                    sequence_select = (
+                        ui.select(options={s: s for s in sequences})
+                        .bind_value(form, "sequence")
+                        .classes("w-full")
+                        .props("outlined dense clearable")
+                    )
                 with ui.column().classes("gap-1"):
                     ui.label("Test Path (optional)").classes("text-sm font-medium text-slate-700")
                     ui.select(
@@ -236,14 +305,15 @@ def launch_page(part: str = "", station: str = "", test_profile: str = "", mock:
                         profile_options[test_profile] = f"{test_profile} (unknown)"
                     ui.select(options=profile_options).bind_value(
                         form, "test_profile"
-                    ).on_value_change(lambda _: _mirror_to_url()).classes("w-full").props(
-                        "outlined dense clearable"
-                    )
+                    ).on_value_change(lambda _: (apply_profile(), _mirror_to_url())).classes(
+                        "w-full"
+                    ).props("outlined dense clearable")
+                apply_profile()
 
                 # 6. Simulate checkbox
                 with ui.row().classes("items-center gap-2 mt-2"):
                     ui.checkbox("Mock Hardware").bind_value(form, "mock").on_value_change(
-                        lambda _: _mirror_to_url()
+                        lambda e: on_mock_change(e.value)
                     )
                     ui.label("Run without real instruments").classes("text-xs text-slate-500")
 

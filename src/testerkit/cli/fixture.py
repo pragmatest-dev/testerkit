@@ -9,7 +9,7 @@ from pydantic import ValidationError
 
 from testerkit.api.config_lists import list_fixtures_response
 from testerkit.cli._check import check_roles, select_fixture, select_station
-from testerkit.cli._common import load_or_exit
+from testerkit.cli._common import load_or_exit, with_base_suffix
 from testerkit.cli._setup import confirm_plan, plan_instrument_setup, scan
 from testerkit.cli.root import main
 from testerkit.config_errors import ConfigError
@@ -17,8 +17,8 @@ from testerkit.instruments.discovery import FixtureDiscovery
 from testerkit.models.station import StationDefinition
 from testerkit.models.test_config import FixtureDefinition
 from testerkit.store import (
+    authoring_dump,
     check_fixture_fit,
-    dump_yaml,
     fixture_parts_to_check,
     fixture_roles,
     get_fixture,
@@ -26,6 +26,7 @@ from testerkit.store import (
     overlay_fixture_asset,
     save_fixture,
     scan_fixtures,
+    update_fixture_in_place,
 )
 
 
@@ -40,7 +41,9 @@ def fixture():
 def fixture_list(as_json: bool):
     """List fixture definitions.
 
-    A file that does not load is listed with its problem; the command still exits 0.
+    A definition other fixtures build on with ``base:`` is shown as
+    ``<id> (base of <a>, <b>)``. A file that does not load is listed with its problem;
+    the command still exits 0.
 
     Example:
         testerkit fixture list
@@ -53,7 +56,7 @@ def fixture_list(as_json: bool):
         click.echo("No fixture definitions found. Add one as fixtures/<name>.yaml.")
         return
     for definition in sorted(scan.items, key=lambda f: f.id):
-        click.echo(definition.id)
+        click.echo(with_base_suffix(definition, scan.items))
     for problem in scan.problems:
         where = f"{problem.file}: {problem.field}" if problem.field else problem.file
         click.echo(f"{problem.id}  (problem: {where}: {problem.problem})")
@@ -76,7 +79,7 @@ def fixture_show(name: str):
         click.echo(f"Fixture not found: {name}", err=True)
         raise SystemExit(1)
     click.echo(f"fixture: {definition.id}")
-    click.echo(dump_yaml(definition.model_dump(mode="json", exclude_none=True)), nl=False)
+    click.echo(authoring_dump(definition), nl=False)
 
 
 @fixture.command("setup")
@@ -155,7 +158,8 @@ def fixture_setup(name: str, protocols: tuple[str, ...], assume_yes: bool):
         except ValidationError as exc:
             click.echo(f"Not written: the changes make fixture {name!r} invalid: {exc}", err=True)
             raise SystemExit(1) from exc
-        save_fixture(updated)
+        if not update_fixture_in_place(updated):
+            save_fixture(updated)
     click.echo("Written. Check them with: testerkit validate")
 
 

@@ -43,7 +43,7 @@ characteristics:
           pct_reading: 5   # ±5% tolerance
 ```
 
-List the parts in a project with `testerkit part list`, and print one with its `base:` resolved with `testerkit part show <name>`:
+List the parts in a project with `testerkit part list`, and print one with its `base:` resolved with `testerkit part show <name>`. `show` prints the part in authoring syntax, as you would write the file: defaults, empty fields and computed fields are left out, and a band row with rows nested inside it carries a `# minus bands[N]` note:
 
 ```text
 $ testerkit part list

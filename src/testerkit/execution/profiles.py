@@ -286,6 +286,20 @@ def resolve_default_profile(
     return None
 
 
+def mock_instruments_default(profile: ProfileConfig | None, project: ProjectConfig) -> bool:
+    """The mock value when no CLI flag is given (Y73, after the flag): env, profile, project, off.
+
+    The ``TESTERKIT_MOCK_INSTRUMENTS`` variable wins (``1`` is on, anything else off), then
+    the profile's ``mock_instruments``, then ``testerkit.yaml``'s, then off.
+    """
+    env = os.environ.get("TESTERKIT_MOCK_INSTRUMENTS")
+    if env is not None:
+        return env == "1"
+    if profile is not None and profile.mock_instruments is not None:
+        return profile.mock_instruments
+    return project.mock_instruments
+
+
 def resolve_test_phase(
     requested_phase: str | None, mocks_active: bool = False, auto_confirm: bool = False
 ) -> str:
