@@ -116,7 +116,7 @@ def _emitter_with_store() -> tuple[InstrumentEventBuilder, CollectingLog, FakeCh
         session_id=sid,
         role="scope",
         run_id=uuid4(),
-        resource="USB::0x0699::0x0408",
+        resource_name="USB::0x0699::0x0408",
         channel_store=store,
     )
     return emitter, log, store, str(sid)

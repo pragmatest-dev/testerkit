@@ -23,7 +23,7 @@ def _make_emitter() -> tuple[InstrumentEventBuilder, CollectingLog]:
         session_id=uuid4(),
         role="dmm",
         run_id=uuid4(),
-        resource="GPIB::16",
+        resource_name="GPIB::16",
     )
     return emitter, log
 

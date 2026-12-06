@@ -621,7 +621,7 @@ def _route_manager(
         connections=fixture_config.connections,
         instruments=RunRoles(request.config),
         session_id=session_id,
-        station_id=station_id,
+        station_definition=station_id,
         event_log=event_log,
         switch_resource_names=switch_resource_names,
         pool=pool,

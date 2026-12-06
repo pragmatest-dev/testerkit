@@ -81,14 +81,14 @@ class InstrumentPool:
         event_log: EventLog | None,
         channel_store: Any | None,
         mock_all: bool = False,
-        station_id: str = "",
+        station_definition: str = "",
         run_id: UUID | None = None,
     ) -> None:
         self._session_id = session_id or UUID(int=0)
         self._event_log = event_log
         self._channel_store = channel_store
         self._mock_all = mock_all
-        self._station_id = station_id
+        self._station_definition = station_definition
         self._run_id = run_id
         self._active: dict[str, Any] = {}
         self._records: dict[str, InstrumentRecord] = {}
@@ -190,7 +190,7 @@ class InstrumentPool:
                 inst,
                 record.resource_name,
                 role,
-                station_id=self._station_id,
+                station_definition=self._station_definition,
                 session_id=self._session_id,
             )
             self._switch_roles[role] = record.resource_name
@@ -237,7 +237,7 @@ class InstrumentPool:
         lock = take_whole_switch(
             resource,
             role,
-            station_id=self._station_id,
+            station_definition=self._station_definition,
             session_id=self._session_id,
             timeout=timeout if timeout > 0 else 30.0,
         )
@@ -286,7 +286,7 @@ class InstrumentPool:
                     holder=ResourceMeta(
                         pid=os.getpid(),
                         session_id=self._session_id,
-                        station_id=self._station_id,
+                        station_definition=self._station_definition,
                         role=role,
                         acquired_at=datetime.now(UTC),
                         site=get_current_site_name() or "",
@@ -330,7 +330,7 @@ class InstrumentPool:
         meta = ResourceMeta(
             pid=os.getpid(),
             session_id=self._session_id,
-            station_id=self._station_id,
+            station_definition=self._station_definition,
             role=role,
             acquired_at=datetime.now(UTC),
         )
@@ -518,7 +518,7 @@ class InstrumentPool:
             session_id=self._session_id,
             role=role,
             run_id=self._run_id,
-            resource=record.resource_name,
+            resource_name=record.resource_name,
             channel_store=self._channel_store,
         )
         return observer_cls(

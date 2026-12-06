@@ -19,6 +19,7 @@ absent), so the store walks date directories to resolve.
 
 from __future__ import annotations
 
+import re
 from datetime import UTC, datetime
 from pathlib import Path
 from uuid import uuid4
@@ -38,6 +39,16 @@ def _session_id() -> str:
 @pytest.fixture
 def store(tmp_path: Path) -> FileStore:
     return FileStore(_data_dir=tmp_path)
+
+
+def test_the_old_resource_keyword_names_the_new_one(store: FileStore) -> None:
+    with pytest.raises(
+        TypeError,
+        match=re.escape("write() no longer takes 'resource'; use 'instrument_resource_name'"),
+    ):
+        store.write("x", b"abc", session_id=_session_id(), resource="USB::1")  # type: ignore[call-arg]
+    with pytest.raises(TypeError, match=re.escape("write() got unexpected arguments: nope")):
+        store.write("x", b"abc", session_id=_session_id(), nope=1)  # type: ignore[call-arg]
 
 
 # --------------------------------------------------------------------- #

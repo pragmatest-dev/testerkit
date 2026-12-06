@@ -8,7 +8,7 @@ fields of a step.
 ## Diff from stage 3
 
 - Deleted every `@pytest.mark.*` decorator from `test_rail.py`, the
-  `linspace` import, `import pytest` and stage 3's `tests/test_sequence.py`
+  `linear` import, `import pytest` and stage 3's `tests/test_sequence.py`
 - Added `test_intermittent_glitch` and the `TestIdle` class; the `vin`
   sweep is now the list `[3.3, 5.0, 5.5]` in the sequence
 - Added `sequences/rail.yaml`

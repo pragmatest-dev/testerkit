@@ -58,7 +58,7 @@ def check_roles(
         event_log=None,
         channel_store=None,
         mock_all=mock_all,
-        station_id=station.id,
+        station_definition=station.id,
     )
     results: list[RoleCheck] = []
     try:

@@ -74,7 +74,7 @@ def open_orphans(
     """
     for orphan in orphaned_keys(f"{resource}#ch#"):
         key = channel_key(resource, orphan.channel)
-        if orphan.resource != key or (only is not None and orphan.channel not in only):
+        if orphan.key != key or (only is not None and orphan.channel not in only):
             continue
         switch.open_channels([orphan.channel])
         clear_holder(key)
@@ -116,7 +116,7 @@ class RouteManager:
         connections: All fixture connections (keyed by connection name).
         instruments: Connected instrument instances (keyed by role).
         session_id: Current session UUID (for lock metadata).
-        station_id: Station identifier (for lock metadata).
+        station_definition: Station definition id (for lock metadata).
         event_log: Optional event log for emitting route events.
         lock_timeout: Seconds a conflicting route waits before failing.
         switch_resource_names: Switch role to its resource name; a switch role
@@ -130,7 +130,7 @@ class RouteManager:
         connections: dict[str, FixtureConnection],
         instruments: Mapping[str, Any],
         session_id: UUID | None = None,
-        station_id: str = "",
+        station_definition: str = "",
         event_log: Any = None,
         lock_timeout: float = 30.0,
         switch_resource_names: dict[str, str] | None = None,
@@ -140,7 +140,7 @@ class RouteManager:
         self._connections = connections
         self._instruments = instruments
         self._session_id = session_id
-        self._station_id = station_id
+        self._station_definition = station_definition
         self._event_log = event_log
         self._lock_timeout = lock_timeout
         self._lock_session = session_id or uuid4()
@@ -367,7 +367,7 @@ class RouteManager:
         return ResourceMeta(
             pid=os.getpid(),
             session_id=self._lock_session,
-            station_id=self._station_id,
+            station_definition=self._station_definition,
             role=role,
             acquired_at=datetime.now(tz=UTC),
             site=get_current_site_name() or "",

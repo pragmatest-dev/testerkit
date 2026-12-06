@@ -284,7 +284,7 @@ def connect_before_step_one(session: pytest.Session) -> None:
             event_log=scope.event_log if scope else None,
             channel_store=get_channel_store(),
             mock_all=mocks_active(config),
-            station_id=station.id or "",
+            station_definition=station.id or "",
             run_id=None,
         )
         config.stash[RUN_POOL_KEY] = pool
@@ -379,7 +379,7 @@ def _recover_orphans(
             ResourceMeta(
                 pid=os.getpid(),
                 session_id=session_id,
-                station_id=station.id or "",
+                station_definition=station.id or "",
                 role=role,
                 acquired_at=datetime.now(tz=UTC),
                 site=get_current_site_name() or "",

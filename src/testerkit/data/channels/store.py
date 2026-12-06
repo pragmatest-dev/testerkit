@@ -541,6 +541,7 @@ class ChannelStore:
         run_id: UUID | None = None,
         instrument_channel: str | None = None,
         uut_pin: str | None = None,
+        **removed: Any,
     ) -> None:
         """Declare a channel's identity for this session (the producer's
         establishing verb).
@@ -550,7 +551,15 @@ class ChannelStore:
         value type is locked by the first write. Idempotent for matching args;
         a conflicting unit raises. Optional — a first write auto-registers with
         defaults — but it's the only way to attach unit up front.
+
+        Raises:
+            TypeError: ``resource`` was passed (use ``instrument_resource_name``)
+                or an unknown argument was passed.
         """
+        if "resource" in removed:
+            raise TypeError("declare() no longer takes 'resource'; use 'instrument_resource_name'")
+        if removed:
+            raise TypeError(f"declare() got unexpected arguments: {', '.join(sorted(removed))}")
         if "/" in channel_id or "\\" in channel_id or ".." in channel_id:
             raise ValueError(
                 f"Invalid channel_id '{channel_id}': must not contain path separators or '..'"
@@ -581,6 +590,7 @@ class ChannelStore:
         run_id: UUID | None = None,
         instrument_channel: str | None = None,
         uut_pin: str | None = None,
+        **removed: Any,
     ) -> str:
         """Write a value directly to a channel.
 
@@ -621,7 +631,13 @@ class ChannelStore:
 
         Raises:
             ValueError: If value classifies as "blob" (not storable).
+            TypeError: ``resource`` was passed (use ``instrument_resource_name``)
+                or an unknown argument was passed.
         """
+        if "resource" in removed:
+            raise TypeError("write() no longer takes 'resource'; use 'instrument_resource_name'")
+        if removed:
+            raise TypeError(f"write() got unexpected arguments: {', '.join(sorted(removed))}")
         # One sample is the N=1 case of the shared core (see _append_and_publish).
         return self._append_and_publish(
             channel_id,
@@ -652,6 +668,7 @@ class ChannelStore:
         run_id: UUID | None = None,
         instrument_channel: str | None = None,
         uut_pin: str | None = None,
+        **removed: Any,
     ) -> str:
         """Write a batch of samples in one call — ``write``, batched.
 
@@ -664,7 +681,17 @@ class ChannelStore:
         whole batch is one durable append and one gRPC message instead of N. The
         keyword arguments are batch-level metadata and apply to every sample,
         exactly as on ``write``.
+
+        Raises:
+            TypeError: ``resource`` was passed (use ``instrument_resource_name``)
+                or an unknown argument was passed.
         """
+        if "resource" in removed:
+            raise TypeError(
+                "write_many() no longer takes 'resource'; use 'instrument_resource_name'"
+            )
+        if removed:
+            raise TypeError(f"write_many() got unexpected arguments: {', '.join(sorted(removed))}")
         if not samples:
             return make_channel_uri(channel_id, str(self._session_id))
 

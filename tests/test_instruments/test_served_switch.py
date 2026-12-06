@@ -80,7 +80,7 @@ def _holder(site: str, connection: str) -> ResourceMeta:
     return ResourceMeta(
         pid=4812,
         session_id=uuid4(),
-        station_id="bench_07",
+        station_definition="bench_07",
         role="mux",
         acquired_at=datetime.now(tz=UTC),
         site=site,
@@ -132,7 +132,7 @@ class _Rig:
             connections=built,
             instruments={"dmm": _Dmm(), "mux": proxy},
             pool=cast(InstrumentPool, _ServedPool({"mux": proxy})),
-            station_id="bench_07",
+            station_definition="bench_07",
             lock_timeout=0.5,
         )
 
@@ -178,7 +178,7 @@ def test_a_conflicting_served_route_waits_then_fails_with_the_local_text(rig: _R
     assert time.monotonic() - started >= 0.5
     assert str(error.value) == waiter._owned_message("rail_a", rig.resource, "101", refusal.holder)
     assert refusal.holder is not None and refusal.holder.channel == "101"
-    assert refusal.holder.resource == channel_key(rig.resource, "101")
+    assert refusal.holder.key == channel_key(rig.resource, "101")
     owner.deactivate("rail_a")
 
 
@@ -256,9 +256,7 @@ def test_open_all_is_refused_while_another_site_owns_a_channel(rig: _Rig) -> Non
     assert site_a.close_route(["101"], holder, 1.0) is None
     with pytest.raises(RouteConflictError) as error:
         site_b.open_all()
-    owned = holder.model_copy(
-        update={"channel": "101", "resource": channel_key(rig.resource, "101")}
-    )
+    owned = holder.model_copy(update={"channel": "101", "key": channel_key(rig.resource, "101")})
     assert str(error.value) == open_all_refused_message(rig.resource, "mux", [owned])
     assert ("open_all",) not in rig.switch.calls
     site_a.open_route(["101"], 1.0)

@@ -244,7 +244,7 @@ sweeps:
 | `logarithmic` | `start`, `stop`, `count` | Log-spaced real values (not exponents); `start` and `stop` both greater than 0; both ends included |
 | `repeat` | `value`, `count` | `value` repeated `count` times |
 
-A `linear` `step` that does not land on `stop` is a load error that suggests a step or count that does. `linspace`, `arange`, `logspace`, `geomspace`, `range` and range strings such as `"0:1:0.1"` are load errors that name the generator to use instead.
+A `linear` `step` that does not land on `stop` is a load error that suggests a step or count that does. `linspace`, `arange`, `logspace`, `geomspace`, `range` and range strings such as `"0:1:0.1"` are load errors that name the generator to use instead. In Python, `linspace`, `arange`, `logspace` and `geomspace` raise an error naming the replacement.
 
 A generator argument can be a `{param: name}` reference to a [sequence param](sequences.md#sequence-params), and a whole dimension can be one: `{vin: {param: vin_list}}`.
 

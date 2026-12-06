@@ -69,7 +69,7 @@ def _emitter(
         session_id=session_id,
         role="dmm",
         run_id=run_id,
-        resource="GPIB::16",
+        resource_name="GPIB::16",
         channel_store=store,
     )
 
@@ -321,7 +321,7 @@ def test_observer_read_without_channel_store_does_not_stamp_observations() -> No
         session_id=uuid4(),
         role="dmm",
         run_id=uuid4(),
-        resource="GPIB::16",
+        resource_name="GPIB::16",
         channel_store=None,
     )
 

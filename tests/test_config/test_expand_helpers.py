@@ -3,50 +3,91 @@ expanders, and the list-of-dicts shape of ``@pytest.mark.testerkit_sweeps``."""
 
 from __future__ import annotations
 
+import inspect
+import re
 import textwrap
 
 import pytest
 
-from testerkit import arange, geomspace, linspace, logspace, repeat
+import testerkit
+from testerkit import expand, linear, logarithmic, repeat
+from testerkit.config_errors import ConfigError
 from testerkit.store import expand_ranges
+from testerkit.utils.generators import generate
 from tests.test_execution.test_sequence_run import write_default_profile
 
 pytest_plugins = ["pytester"]
 
 
-def test_linspace_matches_yaml_linear_count() -> None:
-    inline = linspace(3.3, 5.5, 5)
-    yaml_form = expand_ranges({"linear": {"start": 3.3, "stop": 5.5, "count": 5}})
-    assert inline == pytest.approx(yaml_form)
-    assert len(inline) == 5
-    assert inline[0] == pytest.approx(3.3)
-    assert inline[-1] == pytest.approx(5.5)
+def test_linear_count_equals_yaml() -> None:
+    inline = linear(start=0, stop=1, count=3)
+    assert inline == generate("linear", {"start": 0, "stop": 1, "count": 3}) == [0, 0.5, 1]
+    assert inline == expand_ranges({"linear": {"start": 0, "stop": 1, "count": 3}})
 
 
-def test_arange_matches_yaml_linear_step_up_to_its_last_value() -> None:
-    inline = arange(0.0, 1.0, 0.25)
-    yaml_form = expand_ranges({"linear": {"start": 0.0, "stop": 0.75, "step": 0.25}})
-    assert inline == yaml_form
+def test_linear_step_equals_yaml() -> None:
+    inline = linear(start=0.0, stop=0.75, step=0.25)
+    assert inline == expand_ranges({"linear": {"start": 0.0, "stop": 0.75, "step": 0.25}})
     assert inline == [0.0, 0.25, 0.5, 0.75]
 
 
-def test_logspace_matches_yaml_logarithmic() -> None:
-    inline = logspace(1, 3, 3)
-    yaml_form = expand_ranges({"logarithmic": {"start": 10, "stop": 1000, "count": 3}})
-    assert inline == pytest.approx(yaml_form)
+def test_logarithmic_equals_yaml() -> None:
+    inline = logarithmic(start=10, stop=1000, count=3)
+    assert inline == expand_ranges({"logarithmic": {"start": 10, "stop": 1000, "count": 3}})
+    assert inline == pytest.approx([10, 100, 1000])
 
 
-def test_geomspace_matches_yaml_logarithmic() -> None:
-    inline = geomspace(1, 1000, 4)
-    yaml_form = expand_ranges({"logarithmic": {"start": 1, "stop": 1000, "count": 4}})
-    assert inline == pytest.approx(yaml_form)
+def test_repeat_equals_yaml() -> None:
+    inline = repeat(value=5.0, count=4)
+    assert inline == expand_ranges({"repeat": {"value": 5.0, "count": 4}})
+    assert inline == [5.0] * 4
 
 
-def test_repeat_matches_yaml_expander() -> None:
-    inline = repeat(5.0, 4)
-    yaml_form = expand_ranges({"repeat": {"value": 5.0, "count": 4}})
-    assert inline == yaml_form
-    assert inline == [5.0, 5.0, 5.0, 5.0]
+@pytest.mark.parametrize(
+    ("call", "form"),
+    [
+        (lambda: repeat(5, 3), "repeat(value=, count=)"),  # pyright: ignore[reportCallIssue]
+        (
+            lambda: linear(0, 1, 3),  # pyright: ignore[reportCallIssue]
+            "linear(start=, stop=, count=) or linear(start=, stop=, step=)",
+        ),
+        (
+            lambda: logarithmic(1, 100, 3),  # pyright: ignore[reportCallIssue]
+            "logarithmic(start=, stop=, count=)",
+        ),
+    ],
+)
+def test_positional_use_errors_with_the_keyword_form(call, form: str) -> None:
+    name = form.split("(")[0]
+    with pytest.raises(
+        TypeError, match=re.escape(f"{name}() takes keyword arguments only; use {form}")
+    ):
+        call()
+
+
+@pytest.mark.parametrize(
+    ("old", "replacement"),
+    [
+        ("linspace", "linear(start=, stop=, count=)"),
+        ("arange", "linear(start=, stop=, step=)"),
+        ("logspace", "logarithmic(start=, stop=, count=)"),
+        ("geomspace", "logarithmic(start=, stop=, count=)"),
+    ],
+)
+def test_old_names_error_with_the_replacement(old: str, replacement: str) -> None:
+    for fn in (getattr(testerkit, old), getattr(expand, old)):
+        with pytest.raises(TypeError, match=re.escape(f"{old}() was removed; use {replacement}")):
+            fn(0, 1, 3)
+    assert old not in testerkit.__all__
+
+
+def test_bad_values_keep_the_generators_error() -> None:
+    with pytest.raises(ConfigError, match="count must be at least 2"):
+        linear(start=0, stop=1, count=0)
+
+
+def test_helpers_keep_their_keyword_signature() -> None:
+    assert inspect.signature(linear).parameters["start"].kind is inspect.Parameter.KEYWORD_ONLY
 
 
 def test_yaml_zipped_axes_via_multi_key(pytester: pytest.Pytester) -> None:

@@ -115,6 +115,7 @@ def declare(
     namespace: str | None = None,
     instrument_channel: str | None = None,
     uut_pin: str | None = None,
+    **removed: Any,
 ) -> None:
     """Declare a channel's identity for this session before writing data.
 
@@ -123,7 +124,15 @@ def declare(
     value type is locked by the first write. Optional — a first :func:`write`
     auto-registers with defaults — but it's how you attach unit to a channel.
     Identity is immutable within the session: a conflicting unit raises.
+
+    Raises:
+        TypeError: ``resource`` was passed (use ``instrument_resource_name``)
+            or an unknown argument was passed.
     """
+    if "resource" in removed:
+        raise TypeError("declare() no longer takes 'resource'; use 'instrument_resource_name'")
+    if removed:
+        raise TypeError(f"declare() got unexpected arguments: {', '.join(sorted(removed))}")
     full_name = f"{namespace}.{name}" if namespace else name
     _resolve_store().declare(
         full_name,

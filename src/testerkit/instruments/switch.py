@@ -83,12 +83,12 @@ def open_all_refused_message(resource_name: str, role: str, owners: list[Resourc
 
 
 def _holder_meta(
-    role: str, station_id: str, session_id: UUID | None, key_session: UUID
+    role: str, station_definition: str, session_id: UUID | None, key_session: UUID
 ) -> ResourceMeta:
     return ResourceMeta(
         pid=os.getpid(),
         session_id=session_id or key_session,
-        station_id=station_id,
+        station_definition=station_definition,
         role=role,
         acquired_at=datetime.now(tz=UTC),
         site=get_current_site_name() or "",
@@ -109,7 +109,7 @@ def take_whole_switch(
     resource_name: str,
     role: str,
     *,
-    station_id: str = "",
+    station_definition: str = "",
     session_id: UUID | None = None,
     timeout: float = 30.0,
 ) -> BaseFileLock:
@@ -121,7 +121,7 @@ def take_whole_switch(
     Raises:
         RouteConflictError: With the open_all refusal text when channels are owned elsewhere.
     """
-    meta = _holder_meta(role, station_id, session_id, _KEY_SESSION)
+    meta = _holder_meta(role, station_definition, session_id, _KEY_SESSION)
     gate = _take_gate(resource_name, meta, timeout)
     try:
         owners = other_route_owners(resource_name)
@@ -190,14 +190,14 @@ class SwitchGuard:
         resource_name: str,
         role: str,
         *,
-        station_id: str = "",
+        station_definition: str = "",
         session_id: UUID | None = None,
         lock_timeout: float = 30.0,
     ) -> None:
         self._switch = switch
         self._resource_name = resource_name
         self._role = role
-        self._station_id = station_id
+        self._station_definition = station_definition
         self._session_id = session_id
         self._lock_timeout = lock_timeout
 
@@ -228,7 +228,7 @@ class SwitchGuard:
 
     def open_all(self) -> None:
         """Open every channel, unless another process owns one (``RouteConflictError``)."""
-        meta = _holder_meta(self._role, self._station_id, self._session_id, _KEY_SESSION)
+        meta = _holder_meta(self._role, self._station_definition, self._session_id, _KEY_SESSION)
         deadline = time.monotonic() + self._lock_timeout
         gate = _take_gate(self._resource_name, meta, max(deadline - time.monotonic(), 0.05))
         try:

@@ -11,7 +11,7 @@ Three import shapes — pick the shape that matches your use:
     from testerkit import (
         connect, verify, observe, stream,
         Limit, Waveform, XYData, Outcome,
-        arange, linspace, logspace, geomspace, repeat,
+        linear, logarithmic, repeat,
         Mock, TesterKitClient,
     )
 
@@ -33,7 +33,15 @@ from importlib.metadata import version as _pkg_version
 from testerkit.client import TesterKitClient
 from testerkit.connect import connect
 from testerkit.data.models import Outcome, Waveform, XYData
-from testerkit.expand import arange, geomspace, linspace, logspace, repeat
+from testerkit.expand import (  # noqa: F401 - the four old names stay importable and raise
+    arange,
+    geomspace,
+    linear,
+    linspace,
+    logarithmic,
+    logspace,
+    repeat,
+)
 from testerkit.instruments.mocks import Mock
 from testerkit.models.test_config import Limit
 from testerkit.verbs import measure, observe, stream, verify
@@ -55,11 +63,9 @@ __all__ = [
     "Outcome",
     "Waveform",
     "XYData",
-    "arange",
     "connect",
-    "geomspace",
-    "linspace",
-    "logspace",
+    "linear",
+    "logarithmic",
     "measure",
     "observe",
     "repeat",

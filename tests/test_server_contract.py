@@ -48,7 +48,7 @@ import generate_server_compat_list as _gen_compat  # noqa: E402  (path insert ab
 # module here stops appearing in the generated list, drop it from both;
 # if the generated list gains a module, add its imported symbols here.
 _SERVER_IMPORTED_SYMBOLS: dict[str, tuple[str, ...]] = {
-    "testerkit": ("Mock", "linspace"),
+    "testerkit": ("Mock", "linear"),
     "testerkit.analysis.measurements_query": (
         "_PARETO_SQL",
         "_PPK_SQL",

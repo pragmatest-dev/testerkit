@@ -94,7 +94,7 @@ def test_output_voltage(vin, psu, dmm, verify):
 
 Each parametrized `vin` value is recorded as an **input** named `vin` on the measurement (its role is `input` — see [traceability](../how-to/execution/traceability.md)). The test does not need the `context` fixture for this. You can later query "how did output_voltage track vin?" — inputs are addressable by name and role — without adding extra code to the test.
 
-TesterKit also adds a native sweep marker, `@pytest.mark.testerkit_sweeps`, that records the same inputs and supports range expanders (`linspace`, `arange`, `logspace`):
+TesterKit also adds a native sweep marker, `@pytest.mark.testerkit_sweeps`, that records the same inputs and accepts the Python helpers `linear(start=, stop=, count=)`, `logarithmic(start=, stop=, count=)` and `repeat(value=, count=)` (the same generators as YAML, with the same named arguments):
 
 ```python
 import pytest
@@ -104,7 +104,7 @@ def test_output_voltage(vin, psu, dmm, verify):
     ...
 ```
 
-Use `@pytest.mark.parametrize` when you want pytest's per-row `pytest.param(..., id="...")` metadata; use `@pytest.mark.testerkit_sweeps` when you want range expanders (`linspace` / `arange` / `logspace`). See [`testerkit_sweeps`](../reference/pytest/markers.md#testerkit_sweeps) and the [TesterKit markers reference](../reference/pytest/markers.md) for all eight `testerkit_*` markers.
+Use `@pytest.mark.parametrize` when you want pytest's per-row `pytest.param(..., id="...")` metadata; use `@pytest.mark.testerkit_sweeps` when you want the generator helpers (`linear` / `logarithmic` / `repeat`). See [`testerkit_sweeps`](../reference/pytest/markers.md#testerkit_sweeps) and the [TesterKit markers reference](../reference/pytest/markers.md) for all eight `testerkit_*` markers.
 
 ## Multiple measurements per test
 

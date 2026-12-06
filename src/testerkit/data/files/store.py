@@ -102,6 +102,7 @@ class FileStore:
         instrument_role: str = "",
         instrument_resource_name: str = "",
         run_id: UUID | None = None,
+        **removed: Any,
     ) -> str:
         """Write ``value`` to FileStore; return its ``file://`` URI.
 
@@ -143,7 +144,15 @@ class FileStore:
             URI of the form ``file://{date}/{session_id}/{filename}``.
             The filename reflects the actual on-disk name (including
             any collision-avoidance ``_2`` / ``_3`` suffix).
+
+        Raises:
+            TypeError: ``resource`` was passed (use ``instrument_resource_name``)
+                or an unknown argument was passed.
         """
+        if "resource" in removed:
+            raise TypeError("write() no longer takes 'resource'; use 'instrument_resource_name'")
+        if removed:
+            raise TypeError(f"write() got unexpected arguments: {', '.join(sorted(removed))}")
         serializer = find_serializer(value)
         # Path values: the source file's suffix wins over the
         # serializer's default ``.bin`` so e.g. ``capture.tdms`` stays

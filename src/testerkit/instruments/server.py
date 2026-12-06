@@ -519,7 +519,7 @@ class InstrumentServer:
                                 holder.model_copy(
                                     update={
                                         "channel": channel,
-                                        "resource": channel_key(resource, channel),
+                                        "key": channel_key(resource, channel),
                                     }
                                 ),
                             )

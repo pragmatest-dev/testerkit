@@ -21,7 +21,7 @@ from uuid import UUID
 import platformdirs
 from filelock import FileLock, Timeout
 from filelock._api import BaseFileLock
-from pydantic import BaseModel
+from pydantic import AliasChoices, BaseModel, Field
 
 
 def _testerkit_home() -> Path:
@@ -47,29 +47,34 @@ class ResourceMeta(BaseModel):
 
     pid: int
     session_id: UUID
-    station_id: str
+    # Old notes wrote ``station_id``: read for one release (Y218 (54)).
+    station_definition: str = Field(
+        validation_alias=AliasChoices("station_definition", "station_id")
+    )
     role: str
     acquired_at: datetime
     site: str = ""
     connection: str = ""
     channel: str = ""
-    resource: str = ""
+    # The lock key (``<resource_name>#ch#<n>``, ``#gate``, ``#all``). Old notes wrote
+    # ``resource``: read for one release (Y218 (54)).
+    key: str = Field(default="", validation_alias=AliasChoices("key", "resource"))
 
 
 class ResourceInUse(Exception):
     """Raised when a resource is locked by another process."""
 
-    def __init__(self, resource: str, holder: ResourceMeta | None = None) -> None:
-        self.resource = resource
+    def __init__(self, key: str, holder: ResourceMeta | None = None) -> None:
+        self.key = key
         self.holder = holder
         if holder:
             msg = (
-                f"Resource {resource!r} in use by PID {holder.pid} "
-                f"(station={holder.station_id!r}, role={holder.role!r}, "
+                f"Resource {key!r} in use by PID {holder.pid} "
+                f"(station_definition={holder.station_definition!r}, role={holder.role!r}, "
                 f"since {holder.acquired_at.isoformat()})"
             )
         else:
-            msg = f"Resource {resource!r} is in use by another process"
+            msg = f"Resource {key!r} is in use by another process"
         super().__init__(msg)
 
 
@@ -134,7 +139,7 @@ def acquire_resource(resource: str, meta: ResourceMeta, timeout: float = 0) -> B
 
     try:
         _holder_path(resource).write_text(
-            meta.model_copy(update={"resource": resource}).model_dump_json()
+            meta.model_copy(update={"key": resource}).model_dump_json()
         )
     except OSError:
         pass
@@ -195,7 +200,7 @@ def describe_holder(meta: ResourceMeta) -> str:
     """``pid 4812 (station bench_07, site left, connection 'rail_5v0', since 14:02:11Z)``."""
     since = meta.acquired_at.astimezone(UTC).strftime("%H:%M:%SZ")
     facts = [
-        f"station {meta.station_id}" if meta.station_id else "",
+        f"station {meta.station_definition}" if meta.station_definition else "",
         f"site {meta.site}" if meta.site else "",
         f"connection '{meta.connection}'" if meta.connection else "",
         f"since {since}",
@@ -231,7 +236,7 @@ def _keys_under(prefix: str) -> list[tuple[Path, ResourceMeta]]:
             meta = ResourceMeta.model_validate_json(details.read_text())
         except (OSError, ValueError):
             continue
-        if meta.resource.startswith(prefix):
+        if meta.key.startswith(prefix):
             found.append((details.with_suffix(".lock"), meta))
     return found
 

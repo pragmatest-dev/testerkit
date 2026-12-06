@@ -257,7 +257,7 @@ def _two_owners(tmp_path: Path, resource: str) -> tuple[ChildSpec, ChildSpec, li
 def test_9_open_all_is_refused_while_other_processes_own_channels(tmp_path: Path) -> None:
     resource = _resource()
     left, right, procs, since = _two_owners(tmp_path, resource)
-    guard = SwitchGuard(_Switch(), resource, "mux", station_id="bench_07", lock_timeout=0.5)
+    guard = SwitchGuard(_Switch(), resource, "mux", station_definition="bench_07", lock_timeout=0.5)
     pid_a = read_result(left)["pid"]
     pid_b = read_result(right)["pid"]
     with pytest.raises(RouteConflictError) as refused:
@@ -295,11 +295,11 @@ def test_10_whole_switch_use_waits_out_routes_and_blocks_new_ones(tmp_path: Path
     proc_a = start(owner)
     wait_for(owner.ready_path)
     with pytest.raises(RouteConflictError, match="refused: 1 route is owned by another process"):
-        take_whole_switch(resource, "mux", station_id="bench_07", timeout=0.5)
+        take_whole_switch(resource, "mux", station_definition="bench_07", timeout=0.5)
     _release(owner)
     _join(proc_a)
 
-    whole = take_whole_switch(resource, "mux", station_id="bench_07", timeout=0.5)
+    whole = take_whole_switch(resource, "mux", station_definition="bench_07", timeout=0.5)
     holder = lock_holder(f"{resource}#all")
     assert holder is not None
     waiter = _spec(
@@ -408,7 +408,7 @@ class TestLockHelpers:
         meta = ResourceMeta(
             pid=1,
             session_id=uuid4(),
-            station_id="s",
+            station_definition="s",
             role="r",
             acquired_at=datetime.now(UTC),
             channel="7",
@@ -425,7 +425,7 @@ class TestLockHelpers:
         meta = ResourceMeta(
             pid=1,
             session_id=uuid4(),
-            station_id="s",
+            station_definition="s",
             role="r",
             acquired_at=datetime.now(UTC),
             channel="7",

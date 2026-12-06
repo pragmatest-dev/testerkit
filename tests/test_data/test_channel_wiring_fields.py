@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
+import pytest
+
+from testerkit import channels
 from testerkit.data.channels.store import ChannelStore
 from testerkit.data.event_log import EventLog
 from testerkit.data.events import ChannelStarted
@@ -63,6 +67,27 @@ def test_an_unwired_stream_carries_neither(tmp_path: Path) -> None:
     assert (started.instrument_channel, started.uut_pin) == (None, None)
 
 
+@pytest.mark.parametrize("fn", ["declare", "write", "write_many", "channels.declare"])
+def test_the_old_resource_keyword_names_the_new_one(tmp_path: Path, fn: str) -> None:
+    store = ChannelStore(tmp_path, uuid4())
+    store.open()
+    calls: dict[str, Any] = {
+        "declare": lambda **kw: store.declare("dmm.v", **kw),
+        "write": lambda **kw: store.write("dmm.v", 1.0, **kw),
+        "write_many": lambda **kw: store.write_many("dmm.v", [1.0], **kw),
+        "channels.declare": lambda **kw: channels.declare("dmm.v", **kw),
+    }
+    name = fn.split(".")[-1]
+    with pytest.raises(
+        TypeError,
+        match=re.escape(f"{name}() no longer takes 'resource'; use 'instrument_resource_name'"),
+    ):
+        calls[fn](resource="GPIB::16")
+    with pytest.raises(TypeError, match=re.escape(f"{name}() got unexpected arguments: nope")):
+        calls[fn](nope=1)
+    store.close()
+
+
 def test_first_registration_wins(tmp_path: Path) -> None:
     store = ChannelStore(tmp_path, uuid4())
     store.open()
@@ -98,7 +123,7 @@ def test_observer_stream_read_under_an_active_connection_is_wired(tmp_path: Path
         event_log=log,
         session_id=uuid4(),
         channel_store=store,
-        resource="FAKE::1::INSTR",
+        resource_name="FAKE::1::INSTR",
     )
     connection = FixtureConnection(
         name="vout",
@@ -126,7 +151,7 @@ def test_a_connection_of_another_role_does_not_wire_the_stream(tmp_path: Path) -
     store = ChannelStore(tmp_path, uuid4(), event_log=log)
     store.open()
     builder = InstrumentEventBuilder(
-        role="dmm", event_log=log, session_id=uuid4(), channel_store=store, resource=""
+        role="dmm", event_log=log, session_id=uuid4(), channel_store=store, resource_name=""
     )
     other = FixtureConnection(
         name="vin", instrument_role="psu", instrument_channel="1", uut_pin="TP_VIN"

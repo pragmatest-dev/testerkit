@@ -60,14 +60,14 @@ class InstrumentEventBuilder:
         session_id: UUID,
         role: str,
         run_id: UUID | None = None,
-        resource: str = "",
+        resource_name: str = "",
         channel_store: Any | None = None,
     ) -> None:
         self._event_log = event_log
         self._session_id = session_id
         self._role = role
         self._run_id = run_id
-        self._resource = resource
+        self._resource_name = resource_name
         self._channel_store = channel_store
         # Per-(channel, session) "started" tracking lives on
         # :class:`ChannelStore` when one is wired (item 4b
@@ -99,7 +99,7 @@ class InstrumentEventBuilder:
 
         ``ChannelStarted`` lifecycle event (Position 2) is emitted by
         :class:`ChannelStore.write` on its first per-(channel, session)
-        write — not here. ``instrument_role`` / ``resource`` / ``run_id``
+        write — not here. ``instrument_role`` / ``resource_name`` / ``run_id``
         are passed through so ChannelStore can populate the event.
         """
         if self._channel_store is None or value is None:
@@ -115,7 +115,7 @@ class InstrumentEventBuilder:
                     uri,
                     source=source,
                     instrument_role=self._role,
-                    instrument_resource_name=self._resource,
+                    instrument_resource_name=self._resource_name,
                     run_id=self._run_id,
                     **wiring,
                 )
@@ -129,7 +129,7 @@ class InstrumentEventBuilder:
                 value,
                 source=source,
                 instrument_role=self._role,
-                instrument_resource_name=self._resource,
+                instrument_resource_name=self._resource_name,
                 run_id=self._run_id,
                 **wiring,
             )
@@ -185,7 +185,7 @@ class InstrumentEventBuilder:
                     channel_id=channel,
                     instrument_role=self._role,
                     source_method=method,
-                    instrument_resource_name=self._resource,
+                    instrument_resource_name=self._resource_name,
                     **self._wiring(),
                 )
             )
@@ -210,7 +210,7 @@ class InstrumentEventBuilder:
                 channel_id=channel,
                 attribute=attr,
                 value=event_value,
-                resource_name=self._resource,
+                resource_name=self._resource_name,
             )
         )
 
@@ -223,7 +223,7 @@ class InstrumentEventBuilder:
                 instrument_role=self._role,
                 method=method,
                 parameters=parameters,
-                resource_name=self._resource,
+                resource_name=self._resource_name,
             )
         )
 

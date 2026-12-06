@@ -1,5 +1,6 @@
 """Tests for per-resource file locking."""
 
+import json
 import threading
 import time
 from datetime import UTC, datetime
@@ -10,10 +11,12 @@ import pytest
 from testerkit.instruments.locks import (
     ResourceInUse,
     ResourceMeta,
+    _holder_path,
     _sanitize_resource,
     acquire_resource,
     clear_holder,
     lock_holder,
+    orphaned_keys,
     release_resource,
 )
 
@@ -28,7 +31,7 @@ def _meta(**overrides) -> ResourceMeta:
     defaults = {
         "pid": 12345,
         "session_id": uuid4(),
-        "station_id": "test-station",
+        "station_definition": "test-station",
         "role": "dmm",
         "acquired_at": datetime.now(UTC),
     }
@@ -46,9 +49,41 @@ class TestAcquireRelease:
         # Metadata written
         holder = lock_holder(resource)
         assert holder is not None
-        assert holder.station_id == "test-station"
+        assert holder.station_definition == "test-station"
+        assert holder.key == resource
 
         release_resource(resource, lock)
+
+    def test_the_in_use_message_names_station_definition(self):
+        resource = "GPIB::18::INSTR"
+        lock = acquire_resource(resource, _meta())
+
+        with pytest.raises(ResourceInUse) as error:
+            acquire_resource(resource, _meta(role="psu"))
+
+        assert "station_definition='test-station'" in str(error.value)
+        assert error.value.key == resource
+        release_resource(resource, lock)
+
+    def test_an_old_format_holder_note_is_still_read(self):
+        key = "GPIB::19::INSTR#ch#7"
+        old_note = {
+            "pid": 4242,
+            "session_id": str(uuid4()),
+            "station_id": "bench_07",
+            "role": "mux",
+            "acquired_at": datetime.now(UTC).isoformat(),
+            "channel": "7",
+            "resource": key,
+        }
+        _holder_path(key).write_text(json.dumps(old_note))
+
+        holder = lock_holder(key)
+
+        assert holder is not None
+        assert (holder.key, holder.station_definition) == (key, "bench_07")
+        assert [meta.key for meta in orphaned_keys("GPIB::19::INSTR#ch#")] == [key]
+        clear_holder(key)
 
     def test_acquire_twice_raises(self):
         resource = "GPIB::17::INSTR"

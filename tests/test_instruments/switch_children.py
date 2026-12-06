@@ -73,7 +73,7 @@ class ChildSpec:
     log_path: str
     result_path: str
     resource_name: str = ""  # the switch's address; empty = a mocked switch (takes no keys)
-    station_id: str = "bench_07"
+    station_definition: str = "bench_07"
     site: str = ""
     step_name: str = ""
     fixture_id: str = "buck_mux"
@@ -122,7 +122,7 @@ def _manager(spec: ChildSpec) -> RouteManager:
     return RouteManager(
         connections=connections,
         instruments=instruments,
-        station_id=spec.station_id,
+        station_definition=spec.station_definition,
         lock_timeout=spec.lock_timeout,
         switch_resource_names={spec.switch_role: spec.resource_name} if spec.resource_name else {},
         fixture_id=spec.fixture_id,

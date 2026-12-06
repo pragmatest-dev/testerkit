@@ -186,7 +186,7 @@ def _emitter(session: Any) -> InstrumentEventBuilder:
         session_id=session.session_id,
         role="dmm",
         run_id=session.run_id,
-        resource="POC::INSTR",
+        resource_name="POC::INSTR",
         channel_store=session.channel_store,
     )
 

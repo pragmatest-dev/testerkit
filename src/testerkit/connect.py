@@ -147,7 +147,7 @@ class StationConnection:
             event_log=self._event_log,
             channel_store=self._channel_store,
             mock_all=self._mock,
-            station_id=self._config.id,
+            station_definition=self._config.id,
         )
 
         # Register cleanup callback for SIGTERM/atexit

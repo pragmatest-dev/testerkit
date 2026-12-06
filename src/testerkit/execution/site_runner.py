@@ -608,7 +608,7 @@ def _recover_served_switch_orphans(
                 ResourceMeta(
                     pid=os.getpid(),
                     session_id=session_id,
-                    station_id=station_id,
+                    station_definition=station_id,
                     role=role,
                     acquired_at=datetime.now(tz=UTC),
                     site="",
