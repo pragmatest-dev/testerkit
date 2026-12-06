@@ -10,7 +10,7 @@ from pathlib import Path
 from testerkit.config_errors import ConfigError
 from testerkit.models.instrument import CalibrationInfo, InstrumentInfo, InstrumentRecord
 from testerkit.models.station import StationDefinition
-from testerkit.store import find_instrument_asset
+from testerkit.store import find_instrument_asset, resolve_catalog_ref
 
 
 def apply_asset_calibration(record: InstrumentRecord) -> None:
@@ -65,14 +65,12 @@ def resolve_station_instruments(
     return records
 
 
-def check_identical_definitions_are_pinned(
-    station_config: StationDefinition, mock_all: bool
-) -> None:
-    """Two real roles of one definition need a resource name or serial number each.
+def check_identical_models_are_pinned(station_config: StationDefinition, mock_all: bool) -> None:
+    """Two real roles of one model need a resource name or serial number each.
 
     Without one, nothing tells the two instruments apart, so an identity check could
-    pass with the roles swapped. Mocked roles (per role, or all with *mock_all*) are
-    skipped.
+    pass with the roles swapped. The model is the one the role's definition declares.
+    Mocked roles (per role, or all with *mock_all*) are skipped.
 
     Raises:
         ConfigError: Naming the roles and the fix.
@@ -83,14 +81,18 @@ def check_identical_definitions_are_pinned(
             continue
         if config.resource_name or config.serial_number:
             continue
-        unpinned.setdefault(config.definition, []).append(role)
-    for definition, roles in unpinned.items():
+        definition = resolve_catalog_ref(config.definition)
+        model = definition.model if definition else None
+        if not model:
+            continue
+        unpinned.setdefault(model, []).append(role)
+    for model, roles in unpinned.items():
         if len(roles) > 1:
             raise ConfigError(
                 field=f"instruments.{roles[1]}",
                 problem=(
-                    f"roles {', '.join(repr(r) for r in roles)} share the definition "
-                    f"{definition!r} and none sets resource_name or serial_number"
+                    f"roles {', '.join(repr(r) for r in roles)} are the same model {model!r} "
+                    "and none sets resource_name or serial_number"
                 ),
                 fix="give each role a `resource_name` or a `serial_number` that tells them apart",
             )

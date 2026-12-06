@@ -384,3 +384,16 @@ def test_a_fixture_naming_an_unknown_station_fails_validate(tmp_path, monkeypatc
     assert code == 1
     assert "fixtures/fx.yaml FAIL" in output
     assert "fixture `fx` lists station `bench_10`, but no station definition has that id" in output
+
+
+def test_validate_fails_a_refused_required_input_key(tmp_path, monkeypatch):
+    _write(
+        tmp_path,
+        "testerkit.yaml",
+        "name: demo\nrequired_inputs:\n  uut_serial:\n    message: x\n",
+    )
+
+    code, output = _validate(tmp_path, monkeypatch)
+
+    assert code == 1
+    assert "required_inputs.uut_serial" in output

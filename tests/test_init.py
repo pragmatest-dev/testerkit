@@ -316,9 +316,10 @@ class TestInitProject:
             "instruments_in_calibration",
             "measurements_linked_to_spec",
             "verify_limit_configured",
+            "required_inputs_recorded",
         ]
         lines = [line for line in text.splitlines() if line.strip().startswith("- ")]
-        assert len(lines) == 5 and all("#" in line for line in lines)
+        assert len(lines) == 6 and all("#" in line for line in lines)
 
     def test_bench_and_bringup_write_no_phase_policy(self, tmp_path):
         for tier in ("bringup", "bench"):

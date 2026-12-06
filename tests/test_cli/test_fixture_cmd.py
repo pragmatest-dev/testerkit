@@ -24,6 +24,7 @@ connections:
 @pytest.fixture
 def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.chdir(tmp_path)
+    (tmp_path / "testerkit.yaml").write_text("name: demo\n")
     fixtures = tmp_path / "fixtures"
     fixtures.mkdir()
     (fixtures / "bench.yaml").write_text(_BASE)
@@ -72,6 +73,16 @@ def test_show_prints_the_resolved_definition(project: Path) -> None:
     assert result.exit_code == 0
     assert result.output.startswith("fixture: bench_hv")
     assert 'instrument_role: "dmm"' in result.output
+    lines = result.output.splitlines()
+    assert "# bench_hv (fixtures/bench_hv.yaml), built on bench (fixtures/bench.yaml)" in lines
+    assert not any(line.startswith("base:") for line in lines)
+
+
+def test_show_a_fixture_built_on_nothing_prints_no_comment_line(project: Path) -> None:
+    result = _invoke("fixture", "show", "bench")
+
+    assert result.exit_code == 0
+    assert not any(line.startswith("# ") for line in result.output.splitlines())
 
 
 def test_show_unknown_fixture_exits_1(project: Path) -> None:

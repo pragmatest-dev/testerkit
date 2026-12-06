@@ -78,6 +78,29 @@ def test_a_test_takes_a_role_of_the_implicitly_chosen_fixture(pytester: pytest.P
     assert "fixture:  bench   (the only fixture that fits)" in _output(result)
 
 
+def test_a_fixture_built_in_role_of_the_same_model_counts(pytester: pytest.Pytester) -> None:
+    """B3-4: a station role and a fixture's built-in role of one unpinned model cannot be told
+    apart; the fixture is chosen after collection, and the check still sees its roles."""
+    _project(pytester, _PINS, "bench")
+    for name in ("acme_a", "acme_b"):
+        (pytester.path / "instruments").mkdir(exist_ok=True)
+        (pytester.path / "instruments" / f"{name}.yaml").write_text(
+            "manufacturer: Acme\nmodel: M1\ntype: dmm\n"
+        )
+    (pytester.path / "stations" / "bench_01.yaml").write_text(
+        "instruments:\n  dmm: {definition: acme_a, driver: x.Y}\n"
+    )
+    (pytester.path / "fixtures" / "bench.yaml").write_text(
+        _FIXTURE + "instruments:\n  mux: {definition: acme_b, driver: x.Y}\n"
+    )
+
+    result = pytester.runpytest_subprocess()
+
+    output = _output(result)
+    assert result.ret == pytest.ExitCode.USAGE_ERROR, output
+    assert "'dmm'" in output and "'mux'" in output and "M1" in output
+
+
 def test_two_fitting_fixtures_stop_in_development_and_list_them(
     pytester: pytest.Pytester,
 ) -> None:

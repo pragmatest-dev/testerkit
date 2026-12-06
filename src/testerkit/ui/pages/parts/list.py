@@ -8,9 +8,9 @@ from testerkit.store import scan_parts
 from testerkit.ui.shared.components import (
     data_table,
     format_datetime,
+    page_header,
     page_layout,
     problem_table_rows,
-    problems_chip,
     problems_filter_active,
     problems_filter_state,
     problems_toggle_url,
@@ -49,18 +49,12 @@ def parts_page(filter: str = "All", status: str = ""):
     problems_only = problems_filter_active(status)
 
     with page_layout():
-        with ui.row().classes("items-center justify-between w-full"):
-            with ui.row().classes("items-center gap-2"):
-                ui.icon("inventory_2").classes("text-slate-600")
-                ui.label("Part Specifications").classes("text-lg font-semibold text-slate-700")
-            problems_chip(
-                len(scan.problems), active=problems_only, on_click=lambda: _toggle_problems()
-            )
-            ui.button(
-                "New Part",
-                icon="add",
-                on_click=lambda: ui.navigate.to("/parts/new"),
-            ).props("color=primary")
+        page_header(
+            "Part Specifications",
+            icon="inventory_2",
+            problems=(len(scan.problems), problems_only, lambda: _toggle_problems()),
+            actions=[("New Part", "add", lambda: ui.navigate.to("/parts/new"))],
+        )
 
         if not rows_data and not scan.problems:
             with ui.card().classes("w-full p-6 text-center"):

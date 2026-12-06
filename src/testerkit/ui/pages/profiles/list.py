@@ -5,9 +5,9 @@ from nicegui import ui
 from testerkit.store import scan_profiles
 from testerkit.ui.shared.components import (
     data_table,
+    page_header,
     page_layout,
     problem_table_rows,
-    problems_chip,
     problems_filter_active,
     problems_toggle_url,
     status_cell_slot,
@@ -33,22 +33,19 @@ def profiles_page(status: str = ""):
     problems_only = problems_filter_active(status)
 
     with page_layout():
-        with (
-            ui.row()
-            .classes("items-center justify-between w-full")
-            .props('data-testid="profiles-header"')
-        ):
-            with ui.row().classes("items-center gap-2"):
-                ui.icon("layers").classes("text-slate-600")
-                ui.label("Profiles").classes("text-lg font-semibold text-slate-700")
-                ui.badge(f"{len(rows_data)} profiles").props("outline")
-            problems_chip(
+        page_header(
+            "Profiles",
+            icon="layers",
+            badge=f"{len(rows_data)} profiles",
+            problems=(
                 len(scan.problems),
-                active=problems_only,
-                on_click=lambda: ui.navigate.to(
+                problems_only,
+                lambda: ui.navigate.to(
                     problems_toggle_url("/profiles", problems_only=problems_only)
                 ),
-            )
+            ),
+            testid="profiles-header",
+        )
 
         if not rows_data and not scan.problems:
             with ui.card().classes("w-full p-6 text-center"):

@@ -45,6 +45,14 @@ def test_declare_stamps_the_wired_port_on_descriptor_and_event(tmp_path: Path) -
     )
 
 
+def test_declare_records_instrument_resource_name(tmp_path: Path) -> None:
+    store = ChannelStore(tmp_path, uuid4(), event_log=_Log())
+    store.open()
+    store.declare("dmm.v", instrument_role="dmm", instrument_resource_name="GPIB::16")
+    store.close()
+    assert store._registry["dmm.v"].instrument_resource_name == "GPIB::16"
+
+
 def test_an_unwired_stream_carries_neither(tmp_path: Path) -> None:
     log = _Log()
     store = ChannelStore(tmp_path, uuid4(), event_log=log)

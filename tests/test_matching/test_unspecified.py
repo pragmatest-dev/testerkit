@@ -2,16 +2,10 @@
 
 from __future__ import annotations
 
-import warnings
-
-import pytest
-
-from testerkit.config_errors import ConfigError, ConfigWarning
 from testerkit.matching.service import (
     CapabilityRequirement,
     StationCapability,
     capability_satisfies,
-    enforce_band_gaps,
     match_capabilities,
 )
 from testerkit.models.capability import (
@@ -105,22 +99,32 @@ def test_a_top_level_value_is_the_fallback_so_no_gap() -> None:
     assert result.problems == []
 
 
-def test_outside_production_a_gap_is_a_warning() -> None:
+def test_a_point_lacking_a_band_condition_is_unchecked_not_a_gap() -> None:
+    requirement = _requirement(
+        Signal(value=5, unit="V"),
+        {"freq": Condition(range=RangeSpec(low=75, high=75, unit="Hz"))},
+    )
+
+    result = match_capabilities([requirement], [_banded(top_range=False)])
+
+    assert result.unchecked == [
+        "dmm dc_voltage_input voltage: can't check: the instrument's bands use `frequency`; "
+        "the part gives `freq`, `voltage`"
+    ]
+    assert result.problems == []
+
+
+def test_a_part_giving_no_names_says_nothing() -> None:
+    result = match_capabilities([_requirement(Signal())], [_banded(top_range=False)])
+
+    assert len(result.unchecked) == 1
+    assert result.unchecked[0].endswith("the part gives nothing")
+    assert result.problems == []
+
+
+def test_a_point_outside_every_band_is_a_gap() -> None:
     result = match_capabilities([_at_frequency(75)], [_banded(top_range=False)])
 
-    with pytest.warns(ConfigWarning, match="unspecified"):
-        enforce_band_gaps(result.problems, "development")
-
-
-def test_in_production_a_gap_is_an_error() -> None:
-    result = match_capabilities([_at_frequency(75)], [_banded(top_range=False)])
-
-    with pytest.raises(ConfigError, match="unspecified"):
-        enforce_band_gaps(result.problems, "production")
-
-
-def test_no_gap_is_silent_in_every_phase() -> None:
-    with warnings.catch_warnings():
-        warnings.simplefilter("error")
-        enforce_band_gaps([], "production")
-        enforce_band_gaps([], "development")
+    assert len(result.problems) == 1
+    assert result.problems[0].startswith("dmm dc_voltage_input voltage: unspecified at ")
+    assert result.unchecked == []

@@ -8,9 +8,9 @@ from testerkit.store import scan_fixtures, scan_parts
 from testerkit.ui.shared.components import (
     data_table,
     format_datetime,
+    page_header,
     page_layout,
     problem_table_rows,
-    problems_chip,
     problems_filter_active,
     problems_filter_state,
     problems_toggle_url,
@@ -49,19 +49,13 @@ def fixtures_page(filter: str = "All", status: str = ""):
     problems_only = problems_filter_active(status)
 
     with page_layout():
-        with ui.row().classes("items-center justify-between w-full"):
-            with ui.row().classes("items-center gap-2"):
-                ui.icon("hub").classes("text-slate-600")
-                ui.label("Test Fixtures").classes("text-lg font-semibold text-slate-700")
-                ui.badge(f"{len(rows_data)} fixtures").props("outline")
-            problems_chip(
-                len(scan.problems), active=problems_only, on_click=lambda: _toggle_problems()
-            )
-            ui.button(
-                "New Fixture",
-                icon="add",
-                on_click=lambda: ui.navigate.to("/fixtures/new"),
-            ).props("color=primary")
+        page_header(
+            "Test Fixtures",
+            icon="hub",
+            badge=f"{len(rows_data)} fixtures",
+            problems=(len(scan.problems), problems_only, lambda: _toggle_problems()),
+            actions=[("New Fixture", "add", lambda: ui.navigate.to("/fixtures/new"))],
+        )
 
         if not rows_data and not scan.problems:
             with ui.card().classes("w-full p-8 text-center"):

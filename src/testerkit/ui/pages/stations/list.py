@@ -8,9 +8,9 @@ from testerkit.store import scan_stations
 from testerkit.ui.shared.components import (
     data_table,
     format_datetime,
+    page_header,
     page_layout,
     problem_table_rows,
-    problems_chip,
     problems_filter_active,
     problems_filter_state,
     problems_toggle_url,
@@ -51,22 +51,13 @@ def stations_page(filter: str = "All", status: str = ""):
     problems_only = problems_filter_active(status)
 
     with page_layout():
-        with (
-            ui.row()
-            .classes("items-center justify-between w-full")
-            .props('data-testid="stations-header"')
-        ):
-            with ui.row().classes("items-center gap-2"):
-                ui.icon("settings_input_hdmi").classes("text-slate-600")
-                ui.label("Test Stations").classes("text-lg font-semibold text-slate-700")
-            problems_chip(
-                len(scan.problems), active=problems_only, on_click=lambda: _toggle_problems()
-            )
-            ui.button(
-                "New Station",
-                icon="add",
-                on_click=lambda: ui.navigate.to("/stations/new"),
-            ).props("color=primary")
+        page_header(
+            "Test Stations",
+            icon="settings_input_hdmi",
+            problems=(len(scan.problems), problems_only, lambda: _toggle_problems()),
+            actions=[("New Station", "add", lambda: ui.navigate.to("/stations/new"))],
+            testid="stations-header",
+        )
 
         if not rows_data and not scan.problems:
             with ui.card().classes("w-full p-6 text-center"):

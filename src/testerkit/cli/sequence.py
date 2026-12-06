@@ -6,11 +6,10 @@ import json
 
 import click
 
-from testerkit.api.config_lists import list_sequences_response, sequence_interface
+from testerkit.api.config_lists import list_sequences_response
 from testerkit.cli.root import main
 from testerkit.config_errors import ConfigError
-from testerkit.models.sequence import CallStep, SequenceStep
-from testerkit.store import get_sequence
+from testerkit.store import authoring_dump, get_sequence
 
 
 @main.group()
@@ -46,7 +45,7 @@ def sequence_list(as_json: bool):
 @sequence.command("show")
 @click.argument("name")
 def sequence_show(name: str):
-    """Show a sequence's params and its steps, each with its description.
+    """Show a sequence as written (authoring syntax).
 
     Example:
         testerkit sequence show buck
@@ -59,22 +58,5 @@ def sequence_show(name: str):
     if found is None:
         click.echo(f"Sequence not found: {name}", err=True)
         raise SystemExit(1)
-    click.echo(f"sequence: {sequence_interface(found)}")
-    if found.description:
-        click.echo(f"  {found.description}")
-    if found.params:
-        click.echo("params:")
-        for param, value in found.params.items():
-            click.echo(f"  {param}: {value}")
-    click.echo("steps:")
-    for step in found.steps:
-        target = (
-            step.test
-            if isinstance(step, SequenceStep)
-            else f"sequence {step.sequence}"
-            if isinstance(step, CallStep)
-            else "prompt"
-        )
-        click.echo(f"  {step.name}  ({target})")
-        if step.description:
-            click.echo(f"    {step.description}")
+    click.echo(f"sequence: {name}")
+    click.echo(authoring_dump(found), nl=False)

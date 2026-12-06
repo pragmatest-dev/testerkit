@@ -1,13 +1,15 @@
 """Launch test page."""
 
+import json
 import logging
+from urllib.parse import quote, urlencode
 
 from nicegui import ui
 
 from testerkit.api.models import LaunchRequest
 from testerkit.api.runner import get_runner
 from testerkit.config_errors import ConfigError
-from testerkit.ui.shared.components import push_url_state, render_definition_error
+from testerkit.ui.shared.components import render_definition_error
 from testerkit.ui.shared.layout import create_layout
 from testerkit.ui.shared.services import (
     discover_launchable_stations,
@@ -60,8 +62,12 @@ def launch_page(part: str = "", station: str = "", test_profile: str = "", mock:
     # Pre-fill from query params if provided
     # The station the run would choose (Y96), computed once; the URL's ``station`` wins.
     station_choice = launch_station_choice()
+    # A link naming no part file leaves Part empty, with a notice (Y218 (38) (a)).
+    unknown_part = part if part and part not in {p["id"] for p in parts} else ""
+    if unknown_part:
+        part = ""
     # The only part file is pre-selected; with several the operator must choose.
-    if not part and len(parts) == 1:
+    if not unknown_part and not part and len(parts) == 1:
         part = parts[0]["id"]
     form = {
         "part_id": part,
@@ -78,6 +84,7 @@ def launch_page(part: str = "", station: str = "", test_profile: str = "", mock:
     mock_state = {"explicit": mock_explicit}
     sequence_select = None
     profile_sequences = {p.name: p.sequence for p in profiles}
+    steps_only = {p.name for p in profiles if not p.sequence and p.steps_count}
 
     # Reactive state for filtered stations
     station_options = {}
@@ -120,6 +127,10 @@ def launch_page(part: str = "", station: str = "", test_profile: str = "", mock:
                 (_id_name(s)[1] for s in all_stations if s.id == station_choice[0]),
                 station_choice[0],
             )
+        if station_choice:
+            # The station the run would choose, labelled with why (Y218 (39)).
+            chosen, why = station_choice
+            station_options[chosen] = f"{station_options.get(chosen) or chosen} ({why})"
 
         if station_select:
             station_select.options = station_options
@@ -153,16 +164,24 @@ def launch_page(part: str = "", station: str = "", test_profile: str = "", mock:
         rule the filter pages follow. Form-only fields (UUT serial,
         operator name) are intentionally NOT mirrored: they belong to
         the run instance, not the launch configuration.
+
+        ``mock`` is written ``1``/``0`` once it is an explicit choice (Y218 (18));
+        ``push_url_state`` would drop ``0``, so the page writes the URL itself.
         """
-        push_url_state(
-            "/launch",
-            {
-                "part": form["part_id"],
-                "station": form["station_id"],
-                "test_profile": form["test_profile"],
-                "mock": "1" if mock_state["explicit"] and form["mock"] else "",
-            },
-        )
+        params = [
+            (key, value)
+            for key, value in (
+                ("part", form["part_id"]),
+                ("station", form["station_id"]),
+                ("test_profile", form["test_profile"]),
+            )
+            if value
+        ]
+        if mock_state["explicit"]:
+            params.append(("mock", "1" if form["mock"] else "0"))
+        query = urlencode(params, quote_via=quote)
+        url = "/launch" + (f"?{query}" if query else "")
+        ui.run_javascript(f"history.replaceState(null, '', {json.dumps(url)})")
 
     def _mock_default() -> bool | None:
         """The box's computed value for the chosen profile; ``None`` when a file did not load."""
@@ -179,6 +198,11 @@ def launch_page(part: str = "", station: str = "", test_profile: str = "", mock:
             if bound:
                 sequence_select.options = {bound: bound}
                 form["sequence"] = bound
+                sequence_select.disable()
+            elif form["test_profile"] in steps_only:
+                # Its own `steps:` and no sequence: the run is a plain pytest run (Y201).
+                sequence_select.options = {s: s for s in sequences}
+                form["sequence"] = ""
                 sequence_select.disable()
             else:
                 sequence_select.options = {s: s for s in sequences}
@@ -245,6 +269,10 @@ def launch_page(part: str = "", station: str = "", test_profile: str = "", mock:
                     ).classes("w-full").props(
                         "outlined dense" if parts else "outlined dense clearable"
                     )
+                    if unknown_part:
+                        ui.markdown(
+                            f"part `{unknown_part}` from the link has no part file"
+                        ).classes("text-xs text-amber-600")
 
                 # 2. UUT Serial
                 _labeled_input(

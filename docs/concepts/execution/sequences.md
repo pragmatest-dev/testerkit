@@ -82,7 +82,7 @@ A profile's `steps:` entries apply to the steps they name, and, for a run with n
 A sequence runs its steps in file order, and by default each runs whatever happened before. Two keys on a step change that:
 
 - `requires:` names the steps that must have passed (or ran with no verdict: `PASSED` or `DONE`) in this run. A step whose requirement failed, errored, was skipped or never ran is skipped, before its fixtures set up. Selecting one step with `-k`, `-m` or a path also runs what it requires; a required call runs whole.
-- `on_fail: stop`, on a step or at the top of the file, ends the run after that step fails, once its retries are used up and the step has finished all its vectors. The steps that had not started are recorded with no outcome ("Never Ran"). The default is `continue`. An operator Stop at a prompt ends the run whatever `on_fail` says. A call step's `on_fail` is covered [below](#a-call-step-sets-only-what-the-callee-declares).
+- `on_fail: stop`, on a step or at the top of the file, ends the run after that step fails, once its retries are used up; a swept step stops at its first failing vector, and its remaining vectors are recorded with no outcome. The steps that had not started are recorded with no outcome ("Never Ran"). The default is `continue`. An operator Stop at a prompt ends the run whatever `on_fail` says. A call step's `on_fail` is covered [below](#a-call-step-sets-only-what-the-callee-declares).
 
 ## A call step sets only what the callee declares
 

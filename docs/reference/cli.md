@@ -264,7 +264,7 @@ Scan for a fixture's own controller and built-in instruments and write the fixtu
 
 #### `testerkit fixture show` {#cli-fixture-show}
 
-Show a resolved fixture definition (its `base:` chain applied) as YAML.
+Show a resolved fixture definition as YAML.
 
 | Argument / option | Type | Description |
 |---|---|---|
@@ -405,7 +405,7 @@ Copy a shipped generic definition into instruments/ as a starting point.
 
 #### `testerkit instrument show` {#cli-instrument-show}
 
-Show a resolved instrument definition (its `base:` chain applied) as YAML.
+Show a resolved instrument definition as YAML.
 
 | Argument / option | Type | Description |
 |---|---|---|
@@ -552,7 +552,7 @@ List part definitions.
 
 #### `testerkit part show` {#cli-part-show}
 
-Show a resolved part definition (its `base:` chain applied) as YAML.
+Show a resolved part definition as YAML.
 
 | Argument / option | Type | Description |
 |---|---|---|
@@ -574,7 +574,7 @@ List profiles with their phase and sequence.
 
 #### `testerkit profile show` {#cli-profile-show}
 
-Show a profile: its settings, then its sequence's steps as the profile leaves them.
+Show a profile as written (authoring syntax).
 
 | Argument / option | Type | Description |
 |---|---|---|
@@ -638,7 +638,7 @@ List sequences with their interface (params and defaults).
 
 #### `testerkit sequence show` {#cli-sequence-show}
 
-Show a sequence's params and its steps, each with its description.
+Show a sequence as written (authoring syntax).
 
 | Argument / option | Type | Description |
 |---|---|---|
@@ -758,7 +758,7 @@ Scan for instruments and write the station, definitions and asset files.
 
 #### `testerkit station show` {#cli-station-show}
 
-Show a resolved station definition (its `base:` chain applied) as YAML.
+Show a resolved station definition as YAML.
 
 | Argument / option | Type | Description |
 |---|---|---|

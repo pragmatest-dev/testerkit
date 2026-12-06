@@ -15,6 +15,7 @@ import socket
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Literal
 
 from testerkit.config_errors import ConfigError
 from testerkit.execution._state import get_active_profile
@@ -50,6 +51,12 @@ class FixtureCopy:
     serial_number: str | None = None
 
 
+# Which rule chose the station (Y96 order), for callers that act on it; ``reason`` is the text.
+StationChoiceRule = Literal[
+    "station_serial", "station", "hostname", "default_station", "only_station"
+]
+
+
 @dataclass(frozen=True)
 class StationChoice:
     """The station definition file, why it was chosen, and the copy."""
@@ -57,6 +64,7 @@ class StationChoice:
     path: Path
     reason: str
     copy: StationCopy
+    rule: StationChoiceRule
 
 
 def no_such_station(selector: str, value: str, files: Sequence[Path]) -> ConfigError:
@@ -82,8 +90,8 @@ def _refuse_template(
         raise ConfigError(
             field=flag,
             problem=(
-                f"{flag} {value!r} is a station template: it has no hostname or "
-                "resources of its own, other stations build on it"
+                f"{flag} {value!r} is a station template: it has no hostname, location, "
+                "resource_name or serial_number of its own, and other stations build on it"
             ),
             fix=f"name a station built on it (a file with `base: {path.stem}`)",
         )
@@ -105,7 +113,9 @@ def _by_serial(
         _refuse_template(path, "--station", name, files, assets)
         found = find_asset_in(same, "station", station_base_chain(path), serial)
         if isinstance(found, StationAsset):
-            return StationChoice(path, "--station", StationCopy(found, found.serial_number))
+            return StationChoice(
+                path, "--station", StationCopy(found, found.serial_number), rule="station"
+            )
         if same:
             elsewhere = ", ".join(f"{a.id} (station {a.station})" for a in same)
             raise ConfigError(
@@ -140,7 +150,12 @@ def _by_serial(
             "which has no definition file",
             fix=f"add stations/{asset.station}.yaml or correct the asset's `station:`",
         )
-    return StationChoice(path, "--station-serial", StationCopy(asset, asset.serial_number))
+    return StationChoice(
+        path,
+        "--station-serial",
+        StationCopy(asset, asset.serial_number),
+        rule="station_serial",
+    )
 
 
 def _hostname_assets(assets: Sequence[Asset], host: str) -> list[StationAsset]:
@@ -210,9 +225,10 @@ def _by_hostname(
             path,
             f"hostname {host}, asset {asset.id}",
             StationCopy(asset, asset.serial_number),
+            rule="hostname",
         )
     if by_file:
-        return StationChoice(by_file[0], f"hostname {host}", StationCopy())
+        return StationChoice(by_file[0], f"hostname {host}", StationCopy(), rule="hostname")
     return None
 
 
@@ -249,7 +265,7 @@ def choose_station(
         chain = station_base_chain(path)
         here = [a for a in _hostname_assets(assets, host) if a.station in chain]
         copy = StationCopy(here[0], here[0].serial_number) if here else StationCopy()
-        return StationChoice(path, "--station", copy)
+        return StationChoice(path, "--station", copy, rule="station")
     hit = _by_hostname(files, resolve, assets, host)
     if hit is not None:
         return hit
@@ -258,11 +274,14 @@ def choose_station(
         path = resolve(project.default_station)
         if path is None:
             raise no_such_station("default_station", project.default_station, files)
-        return StationChoice(path, "default_station", StationCopy())
+        _refuse_template(path, "default_station", project.default_station, files, assets)
+        return StationChoice(path, "default_station", StationCopy(), rule="default_station")
     templates = station_templates(files, assets=assets)
     selectable = [path for path in files if path not in templates]
     if len(selectable) == 1:
-        return StationChoice(selectable[0], "the only station definition", StationCopy())
+        return StationChoice(
+            selectable[0], "the only station definition", StationCopy(), rule="only_station"
+        )
     if selectable:
         listed = ", ".join(path.stem for path in selectable)
         profile = get_active_profile()

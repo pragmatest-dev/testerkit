@@ -18,6 +18,7 @@ from testerkit.api.dialogs.models import (
     ImageDialog,
     InputDialog,
 )
+from testerkit.api.models import DialogCreate
 from testerkit.execution._state import get_current_run_scope, get_current_site_name
 from testerkit.execution.dialog_events import emit_dialog_opened, emit_dialog_responded
 from testerkit.execution.run_scope import launched_run_id
@@ -278,12 +279,10 @@ class DialogManager:
             async with httpx.AsyncClient(
                 timeout=None if timeout is None else timeout + 10
             ) as client:
-                # POST the dialog to server. The server's create endpoint
-                # accepts the full Dialog shape; subclass-specific fields
-                # (choices, placeholder, etc.) flow through ``model_dump``.
+                # Send only the fields the create endpoint takes; it refuses any other (Y218 (40)).
                 create_resp = await client.post(
                     f"{self.server_url}/api/dialogs",
-                    json=dialog.model_dump(mode="json"),
+                    json=dialog.model_dump(mode="json", include=set(DialogCreate.model_fields)),
                 )
                 create_data = create_resp.json()
                 dialog_id = create_data.get("dialog_id", str(dialog.id))

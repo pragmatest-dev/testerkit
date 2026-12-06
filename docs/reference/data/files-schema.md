@@ -56,7 +56,7 @@ Each artifact's sidecar is a JSON file named `{filename}.meta.json`, written ato
 | `size_bytes` | integer | Byte size of the artifact after writing. Read back from the backend after the atomic publish so it reflects the actual stored size, not a pre-write estimate. |
 | `attributes` | object | User-supplied metadata bag. Keys and values are arbitrary. Empty object `{}` when no attributes were passed. |
 | `instrument_role` | string | Station-config instrument role that produced the artifact (e.g. `"scope"`, `"psu"`). Empty string unless the caller passes `instrument_role` to `FileStore.write`; no built-in write path fills it today. |
-| `instrument_resource_name` | string or null | VISA or network resource string for the instrument paired with `instrument_role`. Null unless the caller passes `resource=` to `FileStore.write`; no built-in write path fills it today. |
+| `instrument_resource_name` | string or null | VISA or network resource string for the instrument paired with `instrument_role`. Null unless the caller passes `instrument_resource_name=` to `FileStore.write`; no built-in write path fills it today. |
 | `run_id` | string or null | UUID of the run that produced this artifact. `null` for writes outside a run, and also for many writes inside a run (blobs routed from `observe`, the reference saver, and observer blob writes); only `testerkit.files.write` and `testerkit.files.stream` pass it. Persisted so the catalog can filter by run and a daemon restart can rebuild its index from sidecars alone. |
 
 Example sidecar:

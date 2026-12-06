@@ -29,6 +29,12 @@ TESTS = textwrap.dedent(
     def test_at_temp(context, verify, temp=25):
         verify("v_rail", 3.3)
 
+    def test_at_temp_bad(context, verify, temp=25):
+        verify("v_rail", 9.9)
+
+    def test_boom(context):
+        raise RuntimeError("boom")
+
     def test_ok(context, verify):
         verify("v_rail", 3.3)
 
@@ -548,12 +554,55 @@ class TestOnFailOfACall:
         assert outcomes(rows)["after"] is None
         assert run.outcome == "failed"
 
+    def test_a_call_that_errored_stops_the_run_naming_errored(
+        self, pytester: pytest.Pytester
+    ) -> None:
+        callee = (
+            "params: {temp: 25}\n" + LIMIT + "steps:\n"
+            "  - {name: a, test: tests/test_rail.py::test_boom}\n"
+        )
+        write(pytester, self._caller("stop"), callee)
+        _, run, rows, _ = run_all(pytester, "--sequence", "buck", want=3)
+        assert run.message == "run stopped after `temp_points` errored (on_fail: stop)"
+        assert outcomes(rows)["after"] is None
+
+    def test_a_call_that_failed_stops_the_run_naming_failed(
+        self, pytester: pytest.Pytester
+    ) -> None:
+        write(pytester, self._caller("stop"), FAILING)
+        _, run, rows, _ = run_all(pytester, "--sequence", "buck", want=4)
+        assert run.message == "run stopped after `temp_points` failed (on_fail: stop)"
+        assert outcomes(rows)["after"] is None
+
     def test_stop_on_a_swept_call_stops_the_run(self, pytester: pytest.Pytester) -> None:
         write(pytester, self._caller("stop", sweeps=True), FAILING)
         _, _, rows, _ = run_all(pytester, "--sequence", "buck", want=3)
         assert outcomes(rows)["after"] is None
-        # Every row of the swept call runs; the call as a whole then stops the caller.
-        assert [r.outcome for r in rows if r.step_path == "temp_points/a"] == ["failed", "failed"]
+        # The first row of the swept call fails; the call says stop, so row 2 never starts (Y214).
+        assert [r.outcome for r in rows if r.step_path == "temp_points/a"] == ["failed", None]
+        # ``b`` runs in row 1: each level decides from its own steps (Y187).
+        assert [r.outcome for r in rows if r.step_path == "temp_points/b"] == ["passed", None]
+
+
+class TestStopOfASweptStepInACall:
+    def test_a_stopping_step_inside_a_call_stops_at_its_first_failing_vector(
+        self, pytester: pytest.Pytester
+    ) -> None:
+        callee = (
+            "params: {temp: 25}\n" + LIMIT + "steps:\n"
+            "  - name: a\n    test: tests/test_rail.py::test_at_temp_bad\n    on_fail: stop\n"
+            "    sweeps:\n      - temp: [1, 2]\n"
+            "  - {name: b, test: tests/test_rail.py::test_ok}\n"
+        )
+        write(pytester, TestOnFailOfACall._caller(None), callee)
+        _, _, rows, vectors = run_all(pytester, "--sequence", "buck", want=4)
+        a_vectors = sorted(
+            (v for v in vectors if v.step_path == "temp_points/a"),
+            key=lambda v: v.vector_index or 0,
+        )
+        assert [v.outcome for v in a_vectors] == ["failed", None]
+        assert outcomes(rows)["temp_points/b"] is None
+        assert outcomes(rows)["after"] == "passed"
 
 
 class TestNesting:

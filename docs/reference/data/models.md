@@ -307,7 +307,7 @@ What a run of one phase requires: ``phases.<phase>.require`` in ``testerkit.yaml
 
 | Field | Type | Default |
 |---|---|---|
-| `require` | `list[Literal['unit_serial_recorded', 'fixture_serial_recorded', 'instruments_in_calibration', 'measurements_linked_to_spec', 'verify_limit_configured']]` | `[]` |
+| `require` | `list[Literal['unit_serial_recorded', 'fixture_serial_recorded', 'instruments_in_calibration', 'measurements_linked_to_spec', 'verify_limit_configured', 'required_inputs_recorded', 'bands_covered']]` | `[]` |
 
 #### `ServerConfig` {#model-serverconfig}
 
@@ -1686,6 +1686,7 @@ One ``steps:`` key of a profile and what it names.
 | `station_id` | `str` | *required* |
 | `compatible` | `bool` | *required* |
 | `problems` | `list[str]` | `[]` |
+| `unchecked` | `list[str]` | `[]` |
 
 #### `MatchStationRow` {#model-matchstationrow}
 
@@ -1700,6 +1701,8 @@ One station's coverage of a part in ``GET /match?part_definition=X``.
 | `satisfied` | `int` | *required* |
 | `total` | `int` | *required* |
 | `missing` | `list[str]` | *required* |
+| `problems` | `list[str]` | `[]` |
+| `unchecked` | `list[str]` | `[]` |
 
 #### `MatchBuckets` {#model-matchbuckets}
 

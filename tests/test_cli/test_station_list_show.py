@@ -23,6 +23,7 @@ instruments:
 @pytest.fixture
 def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.chdir(tmp_path)
+    (tmp_path / "testerkit.yaml").write_text("name: demo\n")
     stations = tmp_path / "stations"
     stations.mkdir()
     (tmp_path / "instruments").mkdir()
@@ -70,9 +71,17 @@ def test_show_prints_the_resolved_roles(project: Path) -> None:
     assert result.exit_code == 0
     lines = result.output.splitlines()
     assert "station: bench_a" in lines
-    assert 'base: "family"' in lines
+    assert not any(line.startswith("base:") for line in lines)
+    assert "# bench_a (stations/bench_a.yaml), built on family (stations/family.yaml)" in lines
     assert "instruments:" in lines
     assert any('definition: "generic_psu"' in line for line in lines)
+
+
+def test_show_a_station_built_on_nothing_prints_no_comment_line(project: Path) -> None:
+    result = _invoke("station", "show", "solo")
+
+    assert result.exit_code == 0
+    assert not any(line.startswith("# ") for line in result.output.splitlines())
 
 
 def test_show_an_unknown_name_exits_1(project: Path) -> None:

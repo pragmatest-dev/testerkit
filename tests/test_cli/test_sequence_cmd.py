@@ -9,6 +9,7 @@ import pytest
 from click.testing import CliRunner
 
 from testerkit.cli import main
+from testerkit.store import authoring_dump, get_sequence
 
 _BUCK = """\
 params: {temp: 25, vin: 5.0}
@@ -73,34 +74,18 @@ def test_list_with_no_sequences_says_how_to_add_one(
     assert "sequences/<name>.yaml" in result.output
 
 
-def test_show_prints_params_and_steps_with_descriptions(project: Path) -> None:
+def _sequence(name: str):
+    found = get_sequence(name)
+    assert found is not None
+    return found
+
+
+def test_show_prints_the_sequence_as_written(project: Path) -> None:
     result = _invoke("sequence", "show", "buck")
 
     assert result.exit_code == 0
-    assert result.output.splitlines() == [
-        "sequence: buck(temp=25, vin=5.0)",
-        "params:",
-        "  temp: 25",
-        "  vin: 5.0",
-        "steps:",
-        "  rail  (tests/test_rail.py::test_rail)",
-        "    Output rail at nominal input",
-        "  idle  (tests/test_rail.py::test_idle)",
-    ]
-
-
-def test_show_prints_the_sequences_own_description(project: Path) -> None:
-    (project / "sequences" / "described.yaml").write_text(
-        "description: Buck converter bring-up\nsteps:\n  - {name: a, test: t.py::t}\n"
-    )
-
-    result = _invoke("sequence", "show", "described")
-
-    assert result.exit_code == 0
-    assert result.output.splitlines()[:2] == [
-        "sequence: described()",
-        "  Buck converter bring-up",
-    ]
+    assert result.output == "sequence: buck\n" + authoring_dump(_sequence("buck"))
+    assert "Output rail at nominal input" in result.output
 
 
 def test_show_unknown_sequence_exits_1(project: Path) -> None:

@@ -118,9 +118,11 @@ def _render_station_compatibility(part_id: str, part: dict):
             for station in incompatible:
                 with ui.row().classes("items-center gap-3 py-2 border-b border-slate-100"):
                     ui.icon("block").classes("text-slate-300")
-                    ui.label(station["name"]).classes("text-slate-500")
-                    if station.get("location"):
-                        ui.label(f"({station['location']})").classes("text-xs text-slate-400")
+                    with ui.column().classes("gap-0"):
+                        ui.label(station["name"]).classes("text-slate-500")
+                        if station.get("location"):
+                            ui.label(f"({station['location']})").classes("text-xs text-slate-400")
+                        _render_band_findings(station)
 
     # No stations at all
     if not compatible and not partial and not incompatible:
@@ -164,6 +166,7 @@ def _render_compatible_station(part_id: str, station: dict):
             ui.label(station["name"]).classes("font-semibold")
             if station.get("location"):
                 ui.label(station["location"]).classes("text-sm text-slate-500")
+            _render_band_findings(station)
         with ui.row().classes("items-center gap-3"):
             ui.badge("100%", color="green").props("dense")
             ui.button(
@@ -191,6 +194,7 @@ def _render_partial_station(part_id: str, station: dict):
                     ui.badge(f"+{len(station['missing']) - 5} more", color="grey").props(
                         "outline dense"
                     )
+            _render_band_findings(station)
         with ui.row().classes("items-center gap-3"):
             ui.badge(f"{station['coverage']}%", color="amber").props("dense")
             ui.button(
@@ -200,6 +204,19 @@ def _render_partial_station(part_id: str, station: dict):
                     f"/launch?part={part_id}&station={s['id']}&mock=1"
                 ),
             ).props("flat dense outline")
+
+
+def _render_band_findings(station: dict) -> None:
+    """The station's gaps and unchecked points, under its missing capabilities (Y218 (31))."""
+    for label, key, color in (
+        ("Gaps", "problems", "text-red-600"),
+        ("Can't check", "unchecked", "text-amber-600"),
+    ):
+        texts = station.get(key) or []
+        if texts:
+            ui.label(f"{label}:").classes("text-xs text-slate-500 mt-1")
+            for text in texts:
+                ui.label(text).classes(f"text-xs {color}")
 
 
 def _render_not_found():

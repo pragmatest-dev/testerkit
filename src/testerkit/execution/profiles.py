@@ -19,17 +19,17 @@ from __future__ import annotations
 
 import getpass
 import os
-import warnings
 from collections.abc import Callable, Collection
 from typing import Any
 
-from testerkit.config_errors import ConfigError, ConfigWarning
+from testerkit.config_errors import ConfigError
 from testerkit.execution._state import (
     get_session_inputs,
     set_active_profile,
     set_active_profile_name,
     set_session_inputs,
 )
+from testerkit.execution.phase_policy import requirement_in_force
 from testerkit.models.project import ProfileConfig, ProjectConfig
 from testerkit.prompts import ask as ask_prompt
 from testerkit.store import load_project_config
@@ -177,12 +177,15 @@ def resolve_required_inputs(
        auto-confirm / tty fall-through, then ``PromptUnavailableError``). The last values
        answered for the key are offered.
 
-    ``development`` never prompts: a value it is not given is warned about and recorded
-    as absent. Any other phase raises :class:`ProfileError` if a value cannot be
-    resolved — fail-fast so a long sequence never runs with a missing input.
+    A value not given by flag or environment is asked only when the run's phase requires
+    ``required_inputs_recorded`` (Y202); otherwise it is left out, with no warning. When
+    required, a value that cannot be had stops the session with a :class:`ConfigError` naming
+    the flag, the environment variable and the requirement's line.
     """
     if not project.required_inputs:
         return {}
+
+    requirement = requirement_in_force("required_inputs_recorded", phase, project)
 
     resolved: dict[str, str] = {}
     for key, prompt_config in project.required_inputs.items():
@@ -203,26 +206,26 @@ def resolve_required_inputs(
             resolved[key] = env_value
             continue
 
-        if phase == "development":
-            warnings.warn(
-                f"required input {key!r} was not given ({flag} or {env_var}); development "
-                "does not prompt, so it is left out of the run",
-                ConfigWarning,
-                stacklevel=2,
-            )
-            continue
+        if requirement is None:
+            continue  # not required: never asked, never warned (Y202)
 
         try:
             value = asker(prompt_config, field=key)
         except Exception as exc:
-            raise ProfileError(
-                f"Required input {key!r} not supplied: pass {flag}=<value>, "
-                f"set {env_var}, or run interactively. ({exc})"
+            raise ConfigError(
+                file=requirement.file,
+                line=requirement.line,
+                field=requirement.describe(),
+                problem=f"required input {key!r} was not supplied ({exc})",
+                fix=f"pass {flag}=<value>, set {env_var}, or run interactively",
             ) from exc
         if value is None or value == "":
-            raise ProfileError(
-                f"Required input {key!r}: prompt returned no value. "
-                f"Pass {flag}=<value> or set {env_var}."
+            raise ConfigError(
+                file=requirement.file,
+                line=requirement.line,
+                field=requirement.describe(),
+                problem=f"required input {key!r}: the prompt returned no value",
+                fix=f"pass {flag}=<value> or set {env_var}",
             )
         resolved[key] = str(value)
 

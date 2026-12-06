@@ -5,9 +5,9 @@ from nicegui import ui
 from testerkit.api.config_lists import list_sequences_response
 from testerkit.ui.shared.components import (
     data_table,
+    page_header,
     page_layout,
     problem_table_rows,
-    problems_chip,
     problems_filter_active,
     problems_toggle_url,
     status_cell_slot,
@@ -30,24 +30,23 @@ def sequences_page(status: str = ""):
     problems_only = problems_filter_active(status)
 
     with page_layout():
-        with (
-            ui.row()
-            .classes("items-center justify-between w-full")
-            .props('data-testid="sequences-header"')
-        ):
-            with ui.row().classes("items-center gap-2"):
-                ui.label("Sequences").classes("text-lg font-semibold text-slate-700")
-                ui.badge(f"{len(response.sequences)} sequences").props("outline")
-            problems_chip(
+        page_header(
+            "Sequences",
+            icon="account_tree",
+            badge=f"{len(response.sequences)} sequences",
+            problems=(
                 len(response.problems),
-                active=problems_only,
-                on_click=lambda: ui.navigate.to(
+                problems_only,
+                lambda: ui.navigate.to(
                     problems_toggle_url("/sequences", problems_only=problems_only)
                 ),
-            )
+            ),
+            testid="sequences-header",
+        )
 
         if not response.sequences and not response.problems:
             with ui.card().classes("w-full p-6 text-center"):
+                ui.icon("account_tree").classes("text-4xl text-slate-300")
                 ui.label("No sequences configured.").classes("text-slate-500 mt-2")
                 ui.label(
                     "Add a sequence file under sequences/<name>.yaml. "

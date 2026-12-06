@@ -86,7 +86,7 @@ An error in a base file names the base file and the field, not the variant.
 
 ### Templates
 
-A station file with no `hostname:` and no `resource_name:` on any role, that another station file names as its `base:` and that no station asset names with `station:`, is a **template**: a design with no bench behind it. Passing a template to `--station` is an error that tells you to name a station built on it.
+A station file with no `hostname:`, no `location:`, and no `resource_name:` or `serial_number:` on any role, that another station file names as its `base:` and that no station asset names with `station:`, is a **template**: a design with no bench behind it. Passing a template to `--station`, or naming one as `default_station`, is an error that tells you to name a station built on it. `default_station` cannot name a template.
 
 ```yaml
 # stations/bench_design.yaml  (template)
@@ -184,7 +184,7 @@ testerkit station list
 testerkit station show bench_01
 ```
 
-`list` prints one station id per line, with a base file marked `(base of <variant>)`. A file that fails to load is listed after the good ones as `<id>  (problem: <file>: <field>: <problem>)`, and `list` still exits 0. `show` prints the station as YAML with its `base:` applied. `testerkit station check` goes further and connects each role without running a test; see [Check the bench](../../how-to/configuration/configuring-stations.md#check-the-bench).
+`list` prints one station id per line, with a base file marked `(base of <variant>)`. A file that fails to load is listed after the good ones as `<id>  (problem: <file>: <field>: <problem>)`, and `list` still exits 0. `show` prints the station as YAML, merged with the definitions it builds on. The output leaves out `base:` and starts with a comment naming each file it merged, for example `# bench_07 (stations/bench_07.yaml), built on base_bench (stations/base_bench.yaml)`. `testerkit station check` goes further and connects each role without running a test; see [Check the bench](../../how-to/configuration/configuring-stations.md#check-the-bench).
 
 A file left over in `stations/types/` stops the run with `station types were removed`; move its roles into a station definition and use `base:`. A `station_type:` key in a station file fails the load and names `base:` as its replacement.
 

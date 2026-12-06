@@ -110,7 +110,7 @@ def declare(
     *,
     unit: str | None = None,
     instrument_role: str = "",
-    resource: str = "",
+    instrument_resource_name: str = "",
     attributes: dict[str, Any] | None = None,
     namespace: str | None = None,
     instrument_channel: str | None = None,
@@ -118,7 +118,7 @@ def declare(
 ) -> None:
     """Declare a channel's identity for this session before writing data.
 
-    Sets ``unit``/``instrument_role``/``resource``/``attributes`` (and, for a
+    Sets ``unit``/``instrument_role``/``instrument_resource_name``/``attributes`` (and, for a
     stream from a wired port, ``instrument_channel``/``uut_pin``) once; the
     value type is locked by the first write. Optional — a first :func:`write`
     auto-registers with defaults — but it's how you attach unit to a channel.
@@ -129,7 +129,7 @@ def declare(
         full_name,
         unit=unit,
         instrument_role=instrument_role,
-        resource=resource,
+        instrument_resource_name=instrument_resource_name,
         attributes=attributes,
         run_id=_resolve_run_id(),
         instrument_channel=instrument_channel,

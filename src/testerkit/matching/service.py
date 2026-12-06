@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import logging
 import os
-import warnings
+from collections.abc import Iterable
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -25,7 +25,6 @@ if TYPE_CHECKING:
 
 from pydantic import BaseModel, Field
 
-from testerkit.config_errors import ConfigError, ConfigWarning
 from testerkit.models.bounds import describe_bound
 from testerkit.models.capability import (
     AccuracySpec,
@@ -133,6 +132,7 @@ class CapabilityMatch(BaseModel):
     satisfied: bool = False
     # Operating points the matched capability's bands leave unspecified.
     unspecified: list[str] = Field(default_factory=list)
+    unchecked: list[str] = Field(default_factory=list)
 
 
 class MatchResult(BaseModel):
@@ -142,6 +142,8 @@ class MatchResult(BaseModel):
     matches: list[CapabilityMatch] = Field(default_factory=list)
     missing: list[CapabilityRequirement] = Field(default_factory=list)
     unused: list[StationCapability] = Field(default_factory=list)
+    # Points whose bands use a condition the part does not give: can't check (Y207).
+    unchecked: list[str] = Field(default_factory=list)
     # Every unspecified operating point, as text; the run decides warning or error.
     problems: list[str] = Field(default_factory=list)
 
@@ -575,42 +577,48 @@ def describe_requirement(requirement: CapabilityRequirement) -> str:
     return ", ".join(parts)
 
 
-def _unspecified(station_cap: StationCapability, required: CapabilityRequirement) -> list[str]:
+def _names(names: Iterable[str]) -> str:
+    """``a``, ``b`` in backticks, sorted; "nothing" when there are none (Y218 (32))."""
+    return ", ".join(f"`{name}`" for name in sorted(names)) or "nothing"
+
+
+def _band_findings(
+    station_cap: StationCapability, required: CapabilityRequirement
+) -> tuple[list[str], list[str]]:
     """Where the requirement's operating point falls in a gap of the instrument's bands.
 
     A gap is a point no band holds on a signal with no top-level range, accuracy or
-    resolution to fall back on: nothing the instrument states covers it.
+    resolution to fall back on: nothing the instrument states covers it. A point that lacks
+    a condition the bands use cannot be checked: it is listed as unchecked, not as a gap
+    (Y207). Returns ``(gaps, unchecked)``.
     """
     operating_point = _build_operating_point(
         required.signals, required.conditions, station_cap.controls
     )
-    found: list[str] = []
+    gaps: list[str] = []
+    unchecked: list[str] = []
     for name in required.signals:
         measure = station_cap.signals.get(name)
         if measure is None or not measure.bands:
             continue
         if measure.range or measure.accuracy or measure.resolution:
             continue
-        if get_spec_at(measure, operating_point) is None:
-            found.append(
-                f"{station_cap.role} {station_cap.name} {name}: "
-                f"unspecified at {describe_values(operating_point)}; "
-                "no band covers this point"
+        prefix = f"{station_cap.role} {station_cap.name} {name}: "
+        used = {key for band in measure.bands for key in band.when}
+        if used - operating_point.keys():
+            given = set(required.signals) | set(required.conditions or {})
+            unchecked.append(
+                prefix
+                + f"can't check: the instrument's bands use {_names(used)}; "
+                + f"the part gives {_names(given & operating_point.keys())}"
             )
-    return found
-
-
-def enforce_band_gaps(problems: list[str], test_phase: str) -> None:
-    """Turn match problems into a ``ConfigError`` in production, a warning in any other phase."""
-    if not problems:
-        return
-    text = "; ".join(problems)
-    if test_phase == "production":
-        raise ConfigError(
-            problem=text,
-            fix="add a band for that point, or a top-level value the bands fall back to",
-        )
-    warnings.warn(text, ConfigWarning, stacklevel=2)
+            continue
+        if get_spec_at(measure, operating_point) is None:
+            gaps.append(
+                prefix
+                + f"unspecified at {describe_values(operating_point)}; no band covers this point"
+            )
+    return gaps, unchecked
 
 
 def _signal_range_contains(
@@ -684,7 +692,7 @@ def match_capabilities(
             if capability_satisfies(avail, req):
                 match.matched_by = avail
                 match.satisfied = True
-                match.unspecified = _unspecified(avail, req)
+                match.unspecified, match.unchecked = _band_findings(avail, req)
                 used_capabilities.add(i)
                 break
 
@@ -703,6 +711,7 @@ def match_capabilities(
         matches=matches,
         missing=missing,
         unused=unused,
+        unchecked=[text for m in matches for text in m.unchecked],
         problems=[text for m in matches for text in m.unspecified],
     )
 
@@ -773,6 +782,7 @@ def station_compatibility_report(
         "satisfied_count": len([m for m in match_result.matches if m.satisfied]),
         "missing_count": len(match_result.missing),
         "problems": match_result.problems,
+        "unchecked": match_result.unchecked,
         "missing": [
             {
                 "characteristic": m.characteristic_name,
@@ -799,10 +809,12 @@ def station_compatibility_report(
     }
 
 
-def band_gap_problems(part: PartDefinition, station_config: StationDefinition) -> list[str]:
-    """The operating points the station's matched instruments leave unspecified for *part*."""
-    required = get_required_capabilities(part)
-    return match_capabilities(required, get_station_capabilities(station_config)).problems
+def band_findings(part: PartDefinition, station_config: StationDefinition) -> MatchResult:
+    """The match of *part* against the station's capabilities, with its band gaps
+    (``problems``) and points that cannot be checked (``unchecked``)."""
+    return match_capabilities(
+        get_required_capabilities(part), get_station_capabilities(station_config)
+    )
 
 
 def _evaluate_stations(
@@ -1054,6 +1066,8 @@ def find_all_station_matches(part: PartDefinition) -> dict[str, list[dict[str, A
             "satisfied": satisfied_count,
             "total": total_count,
             "missing": [describe_requirement(r) for r in match_result.missing],
+            "problems": match_result.problems,
+            "unchecked": match_result.unchecked,
         }
 
         if coverage_pct == 100:

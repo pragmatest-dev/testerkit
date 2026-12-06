@@ -749,28 +749,35 @@ def page_header(
     icon: str | None = None,
     badge: str | None = None,
     actions: list[tuple[str, str, Callable[[], Any]]] | None = None,
+    problems: tuple[int, bool, Callable[[], Any]] | None = None,
+    testid: str | None = None,
 ) -> None:
     """TesterKit design-system page-header strip.
 
     Standard layout for the top of every list / detail page —
     icon + title on the left, optional badge, optional action
     buttons on the right. Same shape across the site so users
-    learn the pattern once.
+    learn the pattern once. ``problems`` renders the "N with problems" chip between the
+    title and the actions (nothing when the count is 0); ``testid`` sets the strip's
+    ``data-testid``.
     """
     actions = actions or []
-    with ui.row().classes("items-center justify-between w-full"):
+    strip = ui.row().classes("items-center justify-between w-full")
+    if testid:
+        strip.props(f'data-testid="{testid}"')
+    with strip:
         with ui.row().classes("items-center gap-2"):
             if icon:
                 ui.icon(icon).classes("text-slate-600")
             ui.label(title).classes("text-lg font-semibold text-slate-700")
             if badge:
                 ui.badge(badge).props("outline")
+        if problems is not None:
+            problems_chip(problems[0], active=problems[1], on_click=problems[2])
         if actions:
             with ui.row().classes("items-center gap-2"):
                 for label, action_icon, on_click in actions:
-                    ui.button(label, icon=action_icon, on_click=on_click).props(
-                        "color=primary dense"
-                    )
+                    ui.button(label, icon=action_icon, on_click=on_click).props("color=primary")
 
 
 def stat_card(value: str, label: str, color_class: str = "text-slate-700") -> None:
@@ -1902,6 +1909,7 @@ _LIST_PAGE_BY_KIND = {
     "station": "/stations",
     "part": "/parts",
     "fixture": "/fixtures",
+    "sequence": "/sequences",
     "profile": "/profiles",
     "instrument": "/instruments",
     "asset": "/instruments",

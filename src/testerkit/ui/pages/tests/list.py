@@ -10,7 +10,7 @@ from collections import defaultdict
 
 from nicegui import ui
 
-from testerkit.ui.shared.components import data_table, format_datetime, page_layout
+from testerkit.ui.shared.components import data_table, format_datetime, page_header, page_layout
 from testerkit.ui.shared.layout import create_layout
 from testerkit.ui.shared.services import (
     TestModuleRow,
@@ -30,11 +30,7 @@ def tests_page():
     orphans = observed_only_step_paths(modules)
 
     with page_layout():
-        with ui.row().classes("items-center justify-between w-full"):
-            with ui.row().classes("items-center gap-2"):
-                ui.icon("science").classes("text-slate-600")
-                ui.label("Tests").classes("text-lg font-semibold text-slate-700")
-                ui.badge(f"{len(modules)} files").props("outline")
+        page_header("Tests", icon="science", badge=f"{len(modules)} files")
 
         if not modules and not orphans:
             with ui.card().classes("w-full p-6 text-center"):

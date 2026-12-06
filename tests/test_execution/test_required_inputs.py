@@ -12,9 +12,10 @@ from types import SimpleNamespace
 
 import pytest
 
+from testerkit.config_errors import ConfigError
+from testerkit.data.read_models import RUNS_COLUMNS
 from testerkit.execution._state import get_session_inputs, set_session_inputs
 from testerkit.execution.profiles import (
-    ProfileError,
     fill_operator,
     install_session_inputs,
     required_input_key_to_cli_flag,
@@ -23,9 +24,16 @@ from testerkit.execution.profiles import (
     resolve_default_profile,
     resolve_required_inputs,
 )
-from testerkit.models.project import ProfileConfig, ProjectConfig
+from testerkit.models.project import (
+    REFUSED_INPUT_KEYS,
+    PhasePolicy,
+    ProfileConfig,
+    ProjectConfig,
+)
 from testerkit.models.test_config import PromptConfig
 from testerkit.prompts import set_prompt_handler
+from testerkit.pytest_plugin import hooks
+from testerkit.store import load_project
 
 
 class _StubConfig:
@@ -110,8 +118,11 @@ def test_missing_required_input_raises_usage_error(
         required_inputs={"lot_number": PromptConfig(message="lot?", prompt_type="text")},
     )
     config = _StubConfig({})
-    with pytest.raises(ProfileError, match="lot_number"):
+    with pytest.raises(ConfigError, match="lot_number") as excinfo:
         resolve_required_inputs(project, config)
+    assert "required_inputs_recorded" in str(excinfo.value)
+    assert "--lot-number" in str(excinfo.value)
+    assert "TESTERKIT_LOT_NUMBER" in str(excinfo.value)
 
 
 def test_empty_prompt_value_raises(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -123,10 +134,52 @@ def test_empty_prompt_value_raises(monkeypatch: pytest.MonkeyPatch) -> None:
             required_inputs={"lot_number": PromptConfig(message="lot?", prompt_type="text")},
         )
         config = _StubConfig({})
-        with pytest.raises(ProfileError, match="lot_number"):
+        with pytest.raises(ConfigError, match="lot_number") as excinfo:
             resolve_required_inputs(project, config)
+        assert "required_inputs_recorded" in str(excinfo.value)
+        assert "--lot-number" in str(excinfo.value)
+        assert "TESTERKIT_LOT_NUMBER" in str(excinfo.value)
     finally:
         set_prompt_handler(None)
+
+
+def test_not_required_is_never_asked(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("TESTERKIT_LOT_NUMBER", raising=False)
+    calls: list[str] = []
+
+    def asker(prompt: PromptConfig, field: str) -> str:
+        calls.append(field)
+        return "asked"
+
+    project = ProjectConfig(
+        name="p",
+        phases={"production": PhasePolicy(require=["unit_serial_recorded"])},
+        required_inputs={"lot_number": _text("lot?")},
+    )
+    assert resolve_required_inputs(project, _StubConfig({}), phase="production", asker=asker) == {}
+    assert calls == []
+    config = _StubConfig({"--lot-number": "L1"})
+    assert resolve_required_inputs(project, config, phase="production", asker=asker) == {
+        "lot_number": "L1"
+    }
+
+
+def test_development_may_require_inputs(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("TESTERKIT_LOT_NUMBER", raising=False)
+    calls: list[str] = []
+
+    def asker(prompt: PromptConfig, field: str) -> str:
+        calls.append(field)
+        return "asked"
+
+    project = ProjectConfig(
+        name="p",
+        phases={"development": PhasePolicy(require=["required_inputs_recorded"])},
+        required_inputs={"lot_number": _text("lot?")},
+    )
+    resolved = resolve_required_inputs(project, _StubConfig({}), phase="development", asker=asker)
+    assert calls == ["lot_number"]
+    assert resolved == {"lot_number": "asked"}
 
 
 # ---------------------------------------------------------------------------
@@ -312,3 +365,58 @@ def test_a_login_lookup_that_raises_leaves_the_operator_empty(
     config = _OptionConfig()
     assert fill_operator(config) is None
     assert config.option.operator is None
+
+
+# ---------------------------------------------------------------------------
+# Y218 (41) — keys `required_inputs:` may not declare
+# ---------------------------------------------------------------------------
+
+
+def test_the_refused_keys_cover_every_run_column_and_flag(
+    tmp_path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "testerkit.yaml").write_text("name: p\n")
+    monkeypatch.chdir(tmp_path)
+    columns = {name for name, _ in RUNS_COLUMNS}
+    parser = pytest.Parser(_ispytest=True)
+    hooks.pytest_addoption(parser)
+    flags = {
+        name
+        for option in parser.getgroup("testerkit").options
+        for name in option.names()
+        if name.startswith("--")
+    }
+    keys = columns | {flag[2:].replace("-", "_") for flag in flags}
+    assert set(REFUSED_INPUT_KEYS) == keys - {"operator_id", "uut_lot_number"}
+    for flag, _env in REFUSED_INPUT_KEYS.values():
+        assert flag is None or flag in flags
+
+
+@pytest.mark.parametrize(
+    ("key", "fix"),
+    [
+        ("uut_serial", "use `--uut-serial` / `TESTERKIT_UUT_SERIAL` and drop the key"),
+        ("uut_serial_number", "use `--uut-serial` / `TESTERKIT_UUT_SERIAL` and drop the key"),
+        ("station", "use `--station` and drop the key"),
+        ("station_hostname", "TesterKit records `station_hostname` itself; drop the key"),
+    ],
+)
+def test_a_refused_key_fails_to_load(tmp_path, key: str, fix: str) -> None:
+    path = tmp_path / "testerkit.yaml"
+    path.write_text(f"name: p\nrequired_inputs:\n  {key}:\n    message: x\n")
+    with pytest.raises(ConfigError) as excinfo:
+        load_project(path)
+    text = str(excinfo.value)
+    assert f"required_inputs.{key}" in text
+    assert "is a run value TesterKit sets itself" in text
+    assert fix in text
+
+
+def test_operator_id_and_lot_number_are_allowed(tmp_path) -> None:
+    path = tmp_path / "testerkit.yaml"
+    path.write_text(
+        "name: p\nrequired_inputs:\n  operator_id:\n    message: x\n"
+        "  uut_lot_number:\n    message: y\n"
+    )
+    project = load_project(path)
+    assert set(project.required_inputs) == {"operator_id", "uut_lot_number"}

@@ -18,6 +18,7 @@ from testerkit.models.station import StationDefinition
 from testerkit.models.test_config import FixtureDefinition
 from testerkit.store import (
     authoring_dump,
+    base_chain_comment,
     check_fixture_fit,
     fixture_parts_to_check,
     fixture_roles,
@@ -65,7 +66,9 @@ def fixture_list(as_json: bool):
 @fixture.command("show")
 @click.argument("name")
 def fixture_show(name: str):
-    """Show a resolved fixture definition (its `base:` chain applied) as YAML.
+    """Show a resolved fixture definition as YAML.
+
+    It is merged with the definitions it builds on, which a comment line names.
 
     Example:
         testerkit fixture show buck_3v3_bench
@@ -79,6 +82,9 @@ def fixture_show(name: str):
         click.echo(f"Fixture not found: {name}", err=True)
         raise SystemExit(1)
     click.echo(f"fixture: {definition.id}")
+    comment = base_chain_comment("fixture", definition.id)
+    if comment:
+        click.echo(comment)
     click.echo(authoring_dump(definition), nl=False)
 
 

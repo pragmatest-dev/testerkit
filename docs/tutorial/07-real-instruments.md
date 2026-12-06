@@ -273,7 +273,7 @@ dmm: the instrument at 'TCPIP0::192.168.1.21::INSTR' is not the one the role dec
 
 If the instrument reports no identity at all, the run continues with `UserWarning: dmm: could not query instrument identity, so the declared model / serial number was not verified`. A mocked role is not checked. Each real role writes one `IdentityVerified` event with what was expected (empty when the role declares nothing, or the instrument reports no identity) and what the instrument reported.
 
-Two real roles that share one definition need a `resource_name` or a `serial_number` each, so the check can tell them apart; without one, the session stops at start with a configuration error naming both roles. This duplicate check skips roles with `mock: true`, roles without a `definition:`, and sessions run with `--mock-instruments`.
+Two real roles of the same model (from their definitions, including a fixture's built-in instruments) need a `resource_name` or a `serial_number` each, so the check can tell them apart; without one, the session stops at start with a configuration error naming both roles. This duplicate check skips roles with `mock: true`, roles without a `definition:`, and sessions run with `--mock-instruments`.
 
 ## Troubleshooting
 

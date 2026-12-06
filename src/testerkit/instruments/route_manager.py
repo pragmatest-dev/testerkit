@@ -489,6 +489,13 @@ class RouteManager:
             logger.warning("Opening %s without the command gate of %s", connection_name, resource)
         try:
             switch.open_channels(route.channels)
+        except BaseException:
+            # A relay that may still be closed must stay findable: release the keys but keep
+            # their holder details, so the next acquirer opens them first (Y48).
+            for key, lock in reversed(held):
+                release_resource(key, lock)
+            held = []
+            raise
         finally:
             self._drop_keys(held)
             if gate is not None:

@@ -13,7 +13,7 @@ from testerkit.config_errors import ConfigError
 from testerkit.data.event_log import EventLog
 from testerkit.data.events import IdentityVerified
 from testerkit.instruments.lifecycle import IdentityMismatch
-from testerkit.instruments.loader import check_identical_definitions_are_pinned
+from testerkit.instruments.loader import check_identical_models_are_pinned
 from testerkit.instruments.pool import InstrumentPool
 from testerkit.models.instrument import InstrumentRecord
 from testerkit.models.station import StationDefinition
@@ -223,7 +223,7 @@ def _station(roles: dict) -> StationDefinition:
     return StationDefinition(id="bench", instruments=roles)
 
 
-def test_two_roles_of_one_definition_with_no_pin_is_a_config_error():
+def test_two_roles_of_one_definition_with_no_pin_is_a_config_error(project):
     station = _station(
         {
             "dmm_a": {"definition": "acme_m1", "driver": "x.Y"},
@@ -232,13 +232,32 @@ def test_two_roles_of_one_definition_with_no_pin_is_a_config_error():
     )
 
     with pytest.raises(ConfigError) as err:
-        check_identical_definitions_are_pinned(station, mock_all=False)
+        check_identical_models_are_pinned(station, mock_all=False)
 
     assert "dmm_a" in str(err.value) and "dmm_b" in str(err.value)
     assert "resource_name" in str(err.value)
 
 
-def test_a_resource_name_or_serial_pin_tells_two_roles_apart():
+def test_two_definitions_of_one_model_unpinned_is_an_error(project):
+    for name in ("dmm_a", "dmm_b"):
+        (project / "instruments" / f"{name}.yaml").write_text(
+            "manufacturer: Keysight\nmodel: 34461A\ntype: dmm\n"
+        )
+    station = _station(
+        {
+            "a": {"definition": "dmm_a", "driver": "x.Y"},
+            "b": {"definition": "dmm_b", "driver": "x.Y"},
+        }
+    )
+
+    with pytest.raises(ConfigError) as err:
+        check_identical_models_are_pinned(station, mock_all=False)
+
+    assert "'a'" in str(err.value) and "'b'" in str(err.value)
+    assert "34461A" in str(err.value)
+
+
+def test_a_resource_name_or_serial_pin_tells_two_roles_apart(project):
     station = _station(
         {
             "dmm_a": {"definition": "acme_m1", "resource_name": "GPIB::1::INSTR"},
@@ -246,7 +265,7 @@ def test_a_resource_name_or_serial_pin_tells_two_roles_apart():
         }
     )
 
-    check_identical_definitions_are_pinned(station, mock_all=False)
+    check_identical_models_are_pinned(station, mock_all=False)
 
 
 def test_mocked_roles_are_not_checked_for_duplicates():
@@ -254,10 +273,10 @@ def test_mocked_roles_are_not_checked_for_duplicates():
         "dmm_a": {"definition": "acme_m1", "mock": True},
         "dmm_b": {"definition": "acme_m1", "mock": True},
     }
-    check_identical_definitions_are_pinned(_station(roles), mock_all=False)
+    check_identical_models_are_pinned(_station(roles), mock_all=False)
 
     real = {name: {"definition": "acme_m1", "driver": "x.Y"} for name in ("a", "b")}
-    check_identical_definitions_are_pinned(_station(real), mock_all=True)
+    check_identical_models_are_pinned(_station(real), mock_all=True)
 
 
 def test_a_role_built_on_a_copied_template_connects_to_any_model(project, monkeypatch):

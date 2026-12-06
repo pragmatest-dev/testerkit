@@ -4,11 +4,13 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class LaunchRequest(BaseModel):
     """Request to launch a test run."""
+
+    model_config = ConfigDict(extra="forbid")
 
     uut_part_number: str | None = None  # --uut-part-number
     uut_revision: str | None = None  # --uut-revision
@@ -58,6 +60,8 @@ class ActiveRun(BaseModel):
 class DialogCreate(BaseModel):
     """Request body for creating a dialog."""
 
+    model_config = ConfigDict(extra="forbid")
+
     type: Literal["confirm", "choice", "input"] = "confirm"
     title: str
     message: str
@@ -79,6 +83,8 @@ class DialogCreate(BaseModel):
 class DialogRespondRequest(BaseModel):
     """Request body for responding to a dialog."""
 
+    model_config = ConfigDict(extra="forbid")
+
     confirmed: bool = False
     choice: int | None = None
     choices: list[int] | None = None
@@ -88,6 +94,8 @@ class DialogRespondRequest(BaseModel):
 
 class SaveRequest(BaseModel):
     """Request body for saving an entity via the unified save endpoint."""
+
+    model_config = ConfigDict(extra="forbid")
 
     content: dict[str, Any]
     project: str | None = None

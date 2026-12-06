@@ -204,7 +204,7 @@ class TestRefEndpoint:
             params={"uri": "file://_ref/anything.npz"},
         )
         assert resp.status_code == 404
-        assert resp.json()["detail"] == "Run not found"
+        assert resp.json()["detail"] == "Run 'nonexistent-run-id' not found"
 
     def test_missing_ref_file_returns_404(self, app_with_run) -> None:
         client, run_id = app_with_run

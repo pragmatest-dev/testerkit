@@ -190,6 +190,8 @@ Requirement = Literal[
     "instruments_in_calibration",
     "measurements_linked_to_spec",
     "verify_limit_configured",
+    "required_inputs_recorded",
+    "bands_covered",
 ]
 
 _RETIRED_PHASE_KEYS = ("calibration", "limits", "traceability", "guardband_pct", "tur_min")
@@ -252,6 +254,94 @@ class ServerConfig(BaseModel):
     url: str | None = None
 
 
+# Keys `required_inputs:` may not declare (Y202, Y218 (41)): every run column and every
+# built-in TesterKit flag in key form, minus the two it may fill (Y180). Each maps to the
+# flag and environment variable that set it, where they exist. A test keeps this in step
+# with RUNS_COLUMNS and the plugin's options.
+REFUSED_INPUT_KEYS: dict[str, tuple[str | None, str | None]] = {
+    # Built-in flags in key form, with their environment variables where they have one.
+    "uut_serial": ("--uut-serial", "TESTERKIT_UUT_SERIAL"),
+    "uut_serials": ("--uut-serials", None),
+    "site": ("--site", None),
+    "uut_part_number": ("--uut-part-number", "TESTERKIT_UUT_PART_NUMBER"),
+    "uut_revision": ("--uut-revision", "TESTERKIT_UUT_REVISION"),
+    "station": ("--station", None),
+    "station_serial": ("--station-serial", None),
+    "sequence": ("--sequence", None),
+    "no_sequence": ("--no-sequence", None),
+    "operator": ("--operator", None),
+    "data_dir": ("--data-dir", None),
+    "part": ("--part", None),
+    "mock_instruments": ("--mock-instruments", "TESTERKIT_MOCK_INSTRUMENTS"),
+    "no_mock_instruments": ("--no-mock-instruments", None),
+    "auto_confirm": ("--auto-confirm", "TESTERKIT_AUTO_CONFIRM"),
+    "fixture": ("--fixture", None),
+    "fixture_serial": ("--fixture-serial", "TESTERKIT_FIXTURE_SERIAL"),
+    "test_phase": ("--test-phase", "TESTERKIT_TEST_PHASE"),
+    "test_profile": ("--test-profile", "TESTERKIT_TEST_PROFILE"),
+    "no_test_profile": ("--no-test-profile", None),
+    # Run columns a built-in flag fills under a different name (the Y216 field -> flag table).
+    "uut_serial_number": ("--uut-serial", "TESTERKIT_UUT_SERIAL"),
+    "station_definition": ("--station", None),
+    "station_serial_number": ("--station-serial", None),
+    "fixture_definition": ("--fixture", None),
+    "fixture_serial_number": ("--fixture-serial", "TESTERKIT_FIXTURE_SERIAL"),
+    # Every other run column: no flag fills it.
+    **{
+        column: (None, None)
+        for column in (
+            "run_id",
+            "file_path",
+            "session_id",
+            "site_index",
+            "site_name",
+            "uut_identity_source",
+            "station_name",
+            "station_hostname",
+            "station_manufacturer",
+            "station_model",
+            "station_utc_offset_minutes",
+            "station_timezone",
+            "machine_id",
+            "fixture_manufacturer",
+            "fixture_model",
+            "outcome",
+            "message",
+            "started_at",
+            "ended_at",
+            "num_measurements",
+            "num_steps",
+            "sequence_id",
+            "profile_id",
+            "part_definition",
+            "part_name",
+            "part_revision",
+            "station_location",
+            "operator_name",
+            "project_name",
+            "git_commit",
+            "git_branch",
+            "git_remote",
+            "python_version",
+            "testerkit_version",
+            "env_fingerprint",
+            "duration_s",
+        )
+    },
+}
+
+
+def _refused_fix(key: str) -> str:
+    """The fix line for a refused ``required_inputs:`` key: the flag and environment variable
+    that set the value, when they exist (Y218 (41))."""
+    flag, env = REFUSED_INPUT_KEYS[key]
+    if flag and env:
+        return f"use `{flag}` / `{env}` and drop the key"
+    if flag:
+        return f"use `{flag}` and drop the key"
+    return f"TesterKit records `{key}` itself; drop the key"
+
+
 class ProjectConfig(BaseModel):
     """Schema for testerkit.yaml project config files — all fields at root."""
 
@@ -311,6 +401,19 @@ class ProjectConfig(BaseModel):
                     problem="`runner:` is no longer a key",
                     fix="put pytest options in pytest.ini or pyproject.toml",
                 )
+        return data
+
+    @model_validator(mode="before")
+    @classmethod
+    def _check_required_input_keys(cls, data: Any) -> Any:
+        if isinstance(data, dict) and isinstance(data.get("required_inputs"), dict):
+            for key in data["required_inputs"]:
+                if key in REFUSED_INPUT_KEYS:
+                    raise ConfigError(
+                        field=f"required_inputs.{key}",
+                        problem=f"{key} is a run value TesterKit sets itself",
+                        fix=_refused_fix(key),
+                    )
         return data
 
     @model_validator(mode="after")

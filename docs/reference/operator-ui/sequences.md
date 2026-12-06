@@ -2,6 +2,8 @@
 
 **URL:** `/sequences` (list)
 
+Reached from the sidebar's **Sequences** entry (CONFIGURATION, between Tests and Profiles).
+
 A sequence is a standalone file in `sequences/*.yaml`: the ordered steps of a test, the
 parameters they share and the limits they use. The Sequences page lists the sequence files
 of the project. Sequences are config-only: they exist in YAML and are read when a run starts.

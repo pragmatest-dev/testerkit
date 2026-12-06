@@ -51,7 +51,6 @@ from testerkit.execution.verify import (
 from testerkit.fixtures.manager import FixtureManager, PinAccessor
 from testerkit.instruments.pool import InstrumentPool
 from testerkit.instruments.route_manager import RouteManager
-from testerkit.matching.service import band_gap_problems, enforce_band_gaps
 from testerkit.models.instrument import CalibrationInfo, InstrumentRecord
 from testerkit.models.part import PartDefinition
 from testerkit.models.station import StationDefinition
@@ -188,8 +187,6 @@ def _build_run_metadata(request: pytest.FixtureRequest) -> dict[str, Any]:
     fixture_config = _safe_get_session_fixture(request, "fixture_config")
     part = _safe_get_session_fixture(request, "part")
     test_phase = current_test_phase(request.config)
-    if part is not None and station_config is not None:
-        enforce_band_gaps(band_gap_problems(part, station_config), test_phase)
 
     identity = request.config.stash.get(UNIT_IDENTITY_KEY, UnitIdentity())
     return build_run_metadata(

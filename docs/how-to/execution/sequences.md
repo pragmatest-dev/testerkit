@@ -85,7 +85,7 @@ A step's preview has one line per loop level, outermost first (the sequence's ow
   rail: 62 vectors = vin(31) × load(2)
 ```
 
-It checks prompt steps and call steps too: a prompt step's message placeholders and stand-in, and a call's `params:` and `sweeps:` against the called sequence. A swept prompt step or call step gets a preview line like any other. It also reports a `requires:` that names no step and, when the project has a default station, a `roles:` target that is not one of its roles. It does not check a `sweeps:` key or a fixture against the test's arguments, or whether the test uses a re-pointed role; `pytest` reports those as load errors before any step runs. `testerkit validate` with no path also reports a `default_sequence` in `testerkit.yaml` that names no sequence file.
+It checks prompt steps and call steps too: a prompt step's message placeholders and stand-in, and a call's `params:` and `sweeps:` against the called sequence. A swept prompt step or call step gets a preview line like any other. It also reports a `requires:` that names no step, and a `roles:` target that is not a role of the station a run would use. That station is the one `pytest` would choose ([how one station is chosen](../../concepts/configuration/stations.md#how-one-station-is-chosen)). When nothing chooses one, every station a run could select is checked. When the project has a `default_profile`, its `roles:` mapping is applied first, as a run applies it. It does not check a `sweeps:` key or a fixture against the test's arguments, or whether the test uses a re-pointed role; `pytest` reports those as load errors before any step runs. `testerkit validate` with no path also reports a `default_sequence` in `testerkit.yaml` that names no sequence file.
 
 ## Run it
 
@@ -376,7 +376,7 @@ steps:
     on_fail: stop                       # nothing after this step starts if it fails
 ```
 
-`stop` acts after the step's retries are used up. It behaves like `pytest -x`: the failing step finishes (a swept step runs all its vectors), its teardown runs, and the steps that had not started are recorded as not started, so the run still shows the whole sequence. They show as "Never Ran" in the operator UI. pytest exits with a failure and the run's outcome is FAILED or ERRORED. A skipped or expected-failure step does not stop the run.
+`stop` acts after the step's retries are used up. It behaves like `pytest -x`: the failing step stops at its first failing vector (a swept step's remaining vectors do not run), its teardown runs, and the steps that had not started are recorded as not started, so the run still shows the whole sequence. They show as "Never Ran" in the operator UI. A call step with its own `sweeps:` and `on_fail: stop` stops at the first row whose call fails; its remaining rows are recorded as not started. pytest exits with a failure and the run's outcome is FAILED or ERRORED. A skipped or expected-failure step does not stop the run.
 
 It applies to every kind of step, including prompt steps and call steps. When a step inside a call fails, the stop ends the run unless the call step says `on_fail: continue`; see [Call another sequence](#call-another-sequence). An operator Stop, cancel or timeout at a prompt ends the run whatever `on_fail` says, and a step with `retry:` is not retried after it.
 
@@ -438,7 +438,7 @@ A step whose `test:` is a file path sees the fixtures defined in that test file,
 
 ```bash
 testerkit sequence list                   # every sequence with its interface, e.g. buck(vin_max=5.5)
-testerkit sequence show buck              # params and steps, with each step's description
+testerkit sequence show buck              # the sequence as written
 testerkit validate sequences/buck.yaml    # check the file; prints the vector preview
 ```
 

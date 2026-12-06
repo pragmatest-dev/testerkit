@@ -560,7 +560,7 @@ class _FailingOpenSwitch(_Switch):
         super().open_channels(channels)
 
 
-def _two_routes(pool: InstrumentPool, switch: _Switch) -> RouteManager:
+def _two_routes(pool: InstrumentPool, switch: _Switch, resource: str | None = None) -> RouteManager:
     connections = {
         name: FixtureConnection(
             name=name,
@@ -574,22 +574,33 @@ def _two_routes(pool: InstrumentPool, switch: _Switch) -> RouteManager:
     return RouteManager(
         connections=connections,
         instruments={"dmm": _Dmm(), "mux": switch},
-        switch_resource_names={"mux": _resource()},
+        switch_resource_names={"mux": resource or _resource()},
         pool=pool,
     )
 
 
 @pytest.mark.usefixtures("_tmp_lock_dir")
 class TestFailedOpenReleasesEverything:
-    def test_a_failed_open_gives_back_the_reservation_and_the_channel_owner(self) -> None:
+    def test_a_failed_open_leaves_the_channels_orphaned_and_gives_back_the_reservation(
+        self,
+    ) -> None:
+        resource = _resource()
         pool = _pool_with("dmm")
         switch = _FailingOpenSwitch()
-        manager = _two_routes(pool, switch)
+        manager = _two_routes(pool, switch, resource)
         manager.activate("a")
         with pytest.raises(TimeoutError):
             manager.deactivate("a")
         assert not pool.holds_reservation("dmm")
+        assert [m.channel for m in orphaned_keys(f"{resource}#ch#")] == ["101"]
+        # A second acquirer opens the orphaned channel before its own close.
         switch.fail_open = False
+        second_switch = _Switch()
+        second = _two_routes(_pool_with("dmm"), second_switch, resource)
+        second.activate("a")
+        assert second_switch.calls == ["open", "close"]
+        second.deactivate("a")
+        assert orphaned_keys(f"{resource}#ch#") == []
         manager.activate("a")  # the stale owner entry would refuse this
         manager.deactivate("a")
 

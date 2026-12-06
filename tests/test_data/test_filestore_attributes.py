@@ -71,6 +71,20 @@ class TestSidecarShape:
         assert metadata.size_bytes == 3
         assert metadata.attributes == {}
 
+    def test_write_records_instrument_resource_name(self, store: FileStore) -> None:
+        uri = store.write(
+            "x",
+            b"abc",
+            session_id=_session_id(),
+            instrument_role="scope",
+            instrument_resource_name="USB::1",
+        )
+        metadata = store.read_attributes(uri)
+
+        assert metadata is not None
+        assert metadata.instrument_role == "scope"
+        assert metadata.instrument_resource_name == "USB::1"
+
 
 # --------------------------------------------------------------------- #
 # MIME convention — round-trip the §13 table per type                    #

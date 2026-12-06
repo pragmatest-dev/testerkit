@@ -306,6 +306,8 @@ class MatchSingleResponse(BaseModel):
     compatible: bool
     # Operating points the matched instruments leave unspecified.
     problems: list[str] = []
+    # Points whose bands use a condition the part does not give (Y207).
+    unchecked: list[str] = []
 
 
 class MatchStationRow(BaseModel):
@@ -318,6 +320,8 @@ class MatchStationRow(BaseModel):
     satisfied: int
     total: int
     missing: list[str]
+    problems: list[str] = []
+    unchecked: list[str] = []
 
 
 class MatchBuckets(BaseModel):

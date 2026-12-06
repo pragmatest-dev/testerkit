@@ -13,6 +13,7 @@ from testerkit.cli.root import main
 from testerkit.config_errors import ConfigError
 from testerkit.store import (
     authoring_dump,
+    base_chain_comment,
     copy_instrument_template,
     get_catalog_entry,
     scan_catalog_entries,
@@ -58,7 +59,9 @@ def instrument_list(as_json: bool):
 @instrument_group.command("show")
 @click.argument("name")
 def instrument_show(name: str):
-    """Show a resolved instrument definition (its `base:` chain applied) as YAML.
+    """Show a resolved instrument definition as YAML.
+
+    It is merged with the definitions it builds on, which a comment line names.
 
     A band row with rows nested inside it carries a `# minus bands[N]` note.
 
@@ -74,6 +77,9 @@ def instrument_show(name: str):
         click.echo(f"Instrument definition not found: {name}", err=True)
         raise SystemExit(1)
     click.echo(f"instrument: {definition.id}")
+    comment = base_chain_comment("instrument", definition.id)
+    if comment:
+        click.echo(comment)
     click.echo(authoring_dump(definition), nl=False)
 
 

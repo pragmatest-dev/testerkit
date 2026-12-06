@@ -56,7 +56,7 @@ Whether a measurement is judged depends on its limit, and a `verify` can find on
 | `name: null` removes an inherited limit | Recorded, not judged, in every phase | `DONE` |
 | Nothing is set | Decided by the run's phase | `ERRORED`, or `DONE` with one warning per measurement name for the run |
 
-"Nothing is set" is `ERRORED` when the run's phase requires `verify_limit_configured` (by default the built-in list of every phase except `characterization`; `phases.<phase>.require` in `testerkit.yaml` replaces it), because a `verify` with no limit is a configuration mistake, not a unit that failed. The error names the measurement, the phase and the requirement, and says how to fix it. An `ERRORED` run is not a pass, so the yield views count it against yield today; how yield is defined belongs to the planned metrics redesign. In a phase that does not require it, such as `characterization`, the value is recorded and the step is `DONE`. See [`verify` with no limit](../../how-to/execution/limits.md#verify-with-no-limit--the-phase-decides) and [Phase requirements](../../reference/configuration.md#phase-requirements).
+"Nothing is set" is `ERRORED` when the run's phase requires `verify_limit_configured` (by default every built-in list; `phases.<phase>.require` in `testerkit.yaml` replaces it), because a `verify` with no limit is a configuration mistake, not a unit that failed. The error names the measurement, the phase and the requirement, and says how to fix it. An `ERRORED` run is not a pass, so the yield views count it against yield today; how yield is defined belongs to the planned metrics redesign. In a phase whose written list leaves it out, the value is recorded and the step is `DONE`. See [`verify` with no limit](../../how-to/execution/limits.md#verify-with-no-limit--the-phase-decides) and [Phase requirements](../../reference/configuration.md#phase-requirements).
 
 `measure` always records and never judges, so it is `DONE` whatever the phase. A prompt step without a `limit:` is `DONE`, and a run where nothing was judged rolls up `DONE`.
 
@@ -120,7 +120,7 @@ The run record carries a message only when the run ends abnormally: operator Sto
 
 ## A swept step's outcome
 
-A swept step records one step row and one vector row per variant. The step's outcome is the worst of its variants, by the [severity ladder](#the-severity-ladder): a sweep of `PASSED`, `FAILED`, `PASSED` is `FAILED`; `PASSED`, `ERRORED`, `PASSED` is `ERRORED`. Each variant keeps its own outcome on its vector row. The step row's `step_target` has no `[vin=5.0]` variant id; each vector row keeps its own, and the variant is also identified by the vector's `inputs`.
+A swept step records one step row and one vector row per variant. The step's outcome is the worst of its variants, by the [severity ladder](#the-severity-ladder): a sweep of `PASSED`, `FAILED`, `PASSED` is `FAILED`; `PASSED`, `ERRORED`, `PASSED` is `ERRORED`. Each variant keeps its own outcome on its vector row. The step row and the vector rows carry the same `step_target`, without the `[vin=5.0]` variant id; the variant is identified by the vector's `inputs`.
 
 ## How `on_fail:` changes outcomes
 
@@ -129,7 +129,7 @@ A swept step records one step row and one vector row per variant. The step's out
 | Setting | A failing or erroring step... |
 |---|---|
 | `continue` (default) | is recorded as it ended; every later step runs. |
-| `stop` | is recorded as it ended (a swept step runs all its variants first); teardown runs; every later step and vector is recorded as not started, with the run's message. The run ends with the worst outcome seen. |
+| `stop` | is recorded as it ended (a swept step stops at its first failing variant; the rest are not started); teardown runs; every later step and vector is recorded as not started, with the run's message. The run ends with the worst outcome seen. |
 
 A skipped step never triggers `stop`. A call step is a step whose result is the called sequence's result, and each level decides from its own steps:
 
@@ -140,6 +140,8 @@ A skipped step never triggers `stop`. A call step is a step whose result is the 
 |---|---|
 | `continue` (default) | is recorded as it ended; the calling sequence goes on. |
 | `stop` | ends the calling sequence. If that sequence is itself called, it returns `FAILED` to its caller, whose call step decides in turn, up to the run. |
+
+The run's message names the call and how it ended: ``run stopped after `inner_call` failed (on_fail: stop)``, or ``… errored …`` when the call ended `ERRORED`.
 
 The call's own row (`inner_call`) rolls up from its steps, so it reads `FAILED` in both cases. Under `continue`, a step that `requires:` the failed call is SKIPPED (`step 'dep' requires 'inner_call', which failed`); under `stop` the calling sequence has ended, so that step is not started, with the message that says why. For the YAML, see [Flow control](../../how-to/execution/sequences.md#flow-control).
 

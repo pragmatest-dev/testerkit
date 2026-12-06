@@ -94,7 +94,7 @@ A connection is the addressable unit: one UUT-side signal path. Its name is its 
 | `route` | Optional `SwitchRoute` for switched signal paths: `switch_role` (station role of the switch), `channels` (crosspoints to close) and `settling_ms` (wait after closing, default 0). The old key `switch:` is a load error. See [Switched routing](#switched-routing). |
 | `description` | Free-form documentation |
 
-Run `testerkit fixture list` to list the fixtures in a project and `testerkit fixture show <name>` to print one with its `base:` resolved. A file that fails to load is listed as `<name>  (problem: <file>: <field>: <what is wrong>)` and the command exits 0. The same data is served at `GET /fixtures` and `GET /fixtures/{id}`.
+Run `testerkit fixture list` to list the fixtures in a project and `testerkit fixture show <name>` to print one merged with the definitions it builds on. The output leaves out `base:` and starts with a comment naming each file it merged, for example `# bench_07 (fixtures/bench_07.yaml), built on base_bench (fixtures/base_bench.yaml)`. A file that fails to load is listed as `<name>  (problem: <file>: <field>: <what is wrong>)` and the command exits 0. The same data is served at `GET /fixtures` and `GET /fixtures/{id}`.
 
 ## Single-UUT shape
 
@@ -295,6 +295,7 @@ Closing a relay can connect a supply to a load, so a closed route is owned:
 - **Whole-switch use.** A step that takes a (non-mocked) switch role as a pytest fixture holds the whole switch for the step, and other processes' routes on that switch wait. The step fails if another process already owns a channel. `open_all` on the switch is refused while another process owns channels; the error lists each channel and its owner. Your own routes need no `open_all`: they open at the end of the test.
 - **Teardown opens only your own routes**, by channel. It never calls `open_all`.
 - **After a crash**, the dead process's closed channels stay recorded as orphaned. The next route that wants such a channel opens it before closing, and a new session whose fixture routes through that switch opens every orphaned channel on it first.
+- **A failed open leaves the channels orphaned.** If opening a route fails, its channels are recorded as orphaned and the next user of the switch opens them first.
 - **The routed instrument is reserved** for the step too, so no other step uses it while the route is closed.
 - **A mocked switch, or one with no `resource_name`, takes no keys.**
 

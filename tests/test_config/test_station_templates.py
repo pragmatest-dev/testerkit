@@ -17,6 +17,7 @@ import pytest
 
 from testerkit.config_errors import ConfigError
 from testerkit.pytest_plugin.helpers import select_station
+from testerkit.store import station_templates
 from testerkit.ui.shared.services import discover_launchable_stations
 
 pytest_plugins = ["pytester"]
@@ -98,6 +99,20 @@ class TestTemplatesAreNotSelectable:
         config.getoption = lambda name, default=None: "bench_a" if name == "--station" else default
 
         assert select_station(config) == (real, "--station")
+
+    def test_a_base_station_with_only_a_location_is_selectable(self, project: Path) -> None:
+        family = _station(project, "family", "name: Family\nlocation: Lab A\n")
+        _station(project, "bench_a", "name: A\nbase: family\n")
+
+        assert station_templates([family, project / "stations/bench_a.yaml"]) == set()
+
+    def test_a_base_station_with_a_role_serial_pin_is_selectable(self, project: Path) -> None:
+        family = _station(
+            project, "family", "name: Family\ninstruments:\n  dmm: {type: dmm, serial_number: S1}\n"
+        )
+        _station(project, "bench_a", "name: A\nbase: family\n")
+
+        assert station_templates([family, project / "stations/bench_a.yaml"]) == set()
 
     def test_a_base_with_a_hostname_stays_selectable(self, project: Path) -> None:
         family = _station(project, "family", "name: Family\nhostname: elsewhere\n")

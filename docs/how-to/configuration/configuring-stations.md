@@ -210,7 +210,7 @@ instruments:
     resource_name: "GPIB0::7::INSTR"
 ```
 
-`bench_hv` has `bench_1`'s `dmm` and `psu` and its own `hv_psu`. A role with the same name replaces the inherited role whole; a new role name adds one; `psu: null` removes the inherited `psu`. A key such as `location` replaces the base's value. Check the result with `testerkit station show bench_hv`. A base file that carries a `hostname:` or a role `resource_name:` counts as a station definition when TesterKit picks the station, and so does one a station asset record names; a base file with none of these is a template and is skipped. `bench_1` here has `resource_name:` values, so a project with `bench_1` and `bench_hv` needs `--station` or `default_station`; see [How one station is chosen](../../concepts/configuration/stations.md#how-one-station-is-chosen).
+`bench_hv` has `bench_1`'s `dmm` and `psu` and its own `hv_psu`. A role with the same name replaces the inherited role whole; a new role name adds one; `psu: null` removes the inherited `psu`. A key such as `location` replaces the base's value. Check the result with `testerkit station show bench_hv`. A base file that carries a `hostname:`, a `location:`, or a role's `resource_name:` or `serial_number:` counts as a station definition when TesterKit picks the station, and so does one a station asset record names; a base file with none of these is a template and is skipped (`default_station` cannot name a template). `bench_1` here has `resource_name:` values, so a project with `bench_1` and `bench_hv` needs `--station` or `default_station`; see [How one station is chosen](../../concepts/configuration/stations.md#how-one-station-is-chosen).
 
 `base:` links designs. A second physical bench of the same design is not a variant: it is a station asset record; see [A second copy of the same station](#a-second-copy-of-the-same-station).
 
@@ -358,7 +358,7 @@ To customize the capabilities a specific instrument provides, edit that instrume
 
 ## Validation
 
-`testerkit station list` names every station definition in the project; `testerkit station show <id>` prints one as YAML, `base:` applied. `list` prints a file that fails to load as a `problem` line, after the good ones, and still exits 0:
+`testerkit station list` names every station definition in the project; `testerkit station show <id>` prints one as YAML, merged with the definitions it builds on. The output leaves out `base:` and starts with a comment naming each file it merged, for example `# bench_07 (stations/bench_07.yaml), built on base_bench (stations/base_bench.yaml)`. `list` prints a file that fails to load as a `problem` line, after the good ones, and still exits 0:
 
 ```cli
 $ testerkit station list
@@ -392,7 +392,7 @@ $ echo $?
 
 Each role is connected as a run connects it, without any test. The line per role says whether the instrument answers, whether its reported model and serial match the role, where identity and calibration came from (`reported`, `config` or `none`), and the calibration due date with days remaining. A mocked role prints `mocked: no hardware checked`. One failing role does not stop the others; the exit code is 1 if any role fails.
 
-A role that cannot connect prints `not reachable:` and the error; a role with no calibration date prints `no date`. `station check` chooses the station exactly as a run does (see [How one station is chosen](../../concepts/configuration/stations.md#how-one-station-is-chosen)), so it checks the station and copy `pytest` would run on. `--station-serial S` checks the copy with that serial. The first line says which station, which copy and why. Two roles of one definition with no `resource_name` or `serial_number` to tell them apart stop the check with the same error a run gives. The days remaining depend on the day you run it.
+A role that cannot connect prints `not reachable:` and the error; a role with no calibration date prints `no date`. `station check` chooses the station exactly as a run does (see [How one station is chosen](../../concepts/configuration/stations.md#how-one-station-is-chosen)), so it checks the station and copy `pytest` would run on. `--station-serial S` checks the copy with that serial. The first line says which station, which copy and why. Two roles of one model with no `resource_name` or `serial_number` to tell them apart stop the check with the same error a run gives. The days remaining depend on the day you run it.
 
 ## Shared Instruments (Multi-UUT)
 

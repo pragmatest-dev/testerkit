@@ -160,14 +160,15 @@ An instrument signal can carry `bands` with no top-level `range`, `accuracy` or 
 psu dc_voltage_output voltage: unspecified at voltage=5, temperature=150; no band covers this point
 ```
 
-The run checks this once, at start, against the part and station it is about to use. The outcome depends on the run's resolved test phase:
+A phase that requires `bands_covered` ([Phase requirements](../../reference/configuration.md#phase-requirements)) checks this once, at start, after collection and before step 1, against the part and station it is about to use. A gap stops the run and the error lists each one. The requirement is in no built-in list; a phase that does not require it does not check, and the gaps still show in the match report.
 
-| Resolved test phase | Result |
-|---|---|
-| any phase except `production` | warning |
-| `production` | error; the run does not start |
+A point that lacks a condition name the bands use is reported as "can't check" instead, with both name lists:
 
-The resolved phase is the requested `--test-phase` unless the run cannot produce trustworthy data. A run with mock instruments, with `--auto-confirm`, or from a dirty git tree resolves to `development`, so it warns even when `production` was requested.
+```
+psu dc_voltage_output voltage: can't check: the instrument's bands use `frequency`; the part gives `freq`, `voltage`
+```
+
+It is a warning when `bands_covered` is required, and does not stop the run. Gaps and unchecked points always show in the match report (`/api/match`, MCP `match`) and on the part's Stations page, under each station.
 
 The error's fix is to add a band for that point, or a top-level value the bands fall back to. `GET /api/match?part_definition=P&station_definition=S` returns the same list as `problems`.
 

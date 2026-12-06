@@ -18,6 +18,7 @@ _ACME = "manufacturer: Acme\nmodel: M1\nname: Acme M1\ntype: dmm\n"
 @pytest.fixture
 def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.chdir(tmp_path)
+    (tmp_path / "testerkit.yaml").write_text("name: demo\n")
     (tmp_path / "instruments").mkdir()
     (tmp_path / "instruments" / "acme_m1.yaml").write_text(_ACME)
     return tmp_path
@@ -49,6 +50,20 @@ def test_show_prints_the_definition(project: Path) -> None:
     assert result.exit_code == 0
     assert "instrument: acme_m1" in result.output
     assert 'model: "M1"' in result.output
+    assert not any(line.startswith("# ") for line in result.output.splitlines())
+
+
+def test_show_a_definition_with_a_base_names_the_chain_and_leaves_out_base(project: Path) -> None:
+    (project / "instruments" / "acme_m2.yaml").write_text("base: acme_m1\nmodel: M2\n")
+
+    result = _invoke("instrument", "show", "acme_m2")
+
+    assert result.exit_code == 0
+    lines = result.output.splitlines()
+    assert (
+        "# acme_m2 (instruments/acme_m2.yaml), built on acme_m1 (instruments/acme_m1.yaml)" in lines
+    )
+    assert not any(line.startswith("base:") for line in lines)
 
 
 def test_show_unknown_name_exits_1(project: Path) -> None:

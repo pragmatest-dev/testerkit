@@ -220,4 +220,4 @@ def test_two_roles_of_one_definition_with_nothing_to_tell_them_apart_is_an_error
     result = _check("bench")
 
     assert result.exit_code == 1
-    assert "share the definition 'acme_psu_1'" in result.output
+    assert "are the same model 'PSU-1'" in result.output

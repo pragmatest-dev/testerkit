@@ -391,6 +391,7 @@ class TestLinks:
             ("parts/x.yaml", "/parts"),
             ("fixtures/x.yaml", "/fixtures"),
             ("profiles/x.yaml", "/profiles"),
+            ("sequences/x.yaml", "/sequences"),
         ],
     )
     def test_a_broken_file_links_to_its_list_page(self, tmp_path, monkeypatch, rel, page):

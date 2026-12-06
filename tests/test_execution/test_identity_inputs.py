@@ -380,7 +380,7 @@ def test_the_uut_fixture_yields_the_session_instance_without_a_second_connect(
     assert (pytester.path / "connects.txt").read_text().splitlines() == ["connect", "disconnect"]
 
 
-def test_development_warns_about_a_missing_required_input_and_records_it_empty(
+def test_development_neither_asks_nor_warns_about_a_missing_required_input(
     pytester: pytest.Pytester,
 ) -> None:
     _project(
@@ -393,7 +393,7 @@ def test_development_warns_about_a_missing_required_input_and_records_it_empty(
     )
     result = pytester.runpytest_subprocess("-W", "default")
     result.assert_outcomes(passed=1)
-    assert "required input 'wafer_id' was not given" in "\n".join(result.errlines)
+    assert "required input 'wafer_id'" not in "\n".join(result.errlines)
 
 
 _GIT_CLEAN_CONFTEST = "import testerkit.execution._git as git\n\ngit.is_git_clean = lambda: True\n"
@@ -411,7 +411,26 @@ def test_a_missing_required_input_is_a_usage_error_not_a_traceback(
     text = "\n".join(result.outlines + result.errlines)
     assert result.ret == pytest.ExitCode.USAGE_ERROR
     assert "INTERNALERROR" not in text
-    assert "Required input 'lot' not supplied" in text and "--lot" in text
+    assert "required input 'lot' was not supplied" in text and "--lot" in text
+
+
+def test_a_required_input_missing_headless_stops_naming_flag_env_and_requirement(
+    pytester: pytest.Pytester,
+) -> None:
+    _project(
+        pytester,
+        conftest=_GIT_CLEAN_CONFTEST,
+        yaml=(
+            "name: demo\nphases:\n  production:\n    require: [required_inputs_recorded]\n"
+            "required_inputs:\n  wafer_id:\n    message: Wafer?\n    prompt_type: text\n"
+        ),
+    )
+    result = pytester.runpytest_subprocess("--test-phase=production")
+    text = "\n".join(result.outlines + result.errlines)
+    assert result.ret == pytest.ExitCode.USAGE_ERROR
+    assert "--wafer-id" in text and "TESTERKIT_WAFER_ID" in text
+    assert "requirement 'required_inputs_recorded' (testerkit.yaml:" in text
+    assert "1 passed" not in text
 
 
 def test_a_typed_serial_beats_a_reported_part_number_as_the_identity_source(

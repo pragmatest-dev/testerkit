@@ -146,13 +146,15 @@ Mock instruments are decided by, in order: `--mock-instruments` /
 ```bash
 testerkit profile list                           # name, phase, sequence, step overrides
 testerkit profile list --test-phase production   # only that phase
-testerkit profile show production                # the profile with its steps resolved
+testerkit profile show production                # the profile as written
 ```
 
-`profile show` prints the profile's settings, each step of its sequence with the
-layer every limit comes from (`profile`, `step` or `sequence default`) and the
-marks the step carries, and what each `steps:` key names. The same view is
-`GET /api/profiles/{name}` and the MCP `profile` kind.
+`profile show` prints the profile as written; `--json` gives the resolved view: each
+step of its sequence with the layer every limit comes from (`profile`, `step` or
+`sequence default`) and the marks the step carries, and what each `steps:` key
+names. The resolved view is the same as `GET /api/profiles/{name}` and the MCP
+`profile` kind. A profile with no sequence also lists its `steps:` keys with the
+tests they name.
 
 ## Provenance
 

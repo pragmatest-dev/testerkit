@@ -184,7 +184,7 @@ class TestRunner:
         """Stream progress events for a run."""
         run_info = self.runs.get(run_id)
         if not run_info:
-            yield {"type": "error", "message": "Run not found"}
+            yield {"type": "error", "message": f"Run '{run_id}' not found"}
             return
 
         # Track what we've already sent

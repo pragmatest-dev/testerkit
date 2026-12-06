@@ -211,7 +211,7 @@ def test_stop_acts_after_the_last_retry(pytester: pytest.Pytester) -> None:
     assert "b" not in power_log(pytester)
 
 
-def test_a_swept_step_finishes_all_its_vectors_before_stopping(pytester: pytest.Pytester) -> None:
+def test_a_swept_step_stops_at_its_first_failing_vector(pytester: pytest.Pytester) -> None:
     write(
         pytester,
         """
@@ -223,9 +223,16 @@ def test_a_swept_step_finishes_all_its_vectors_before_stopping(pytester: pytest.
   - {name: b, test: "tests/test_rail.py::test_ok"}
 """,
     )
-    result, _, rows = run_all_steps(pytester, "--sequence", "buck", want=2)
-    result.assert_outcomes(passed=1, failed=1)
+    result, run, rows = run_all_steps(pytester, "--sequence", "buck", want=2)
+    result.assert_outcomes(failed=1)
     assert outcomes(rows) == {"a": "failed", "b": None}
+    with StepsQuery() as sq:
+        vectors = sq.list_vectors_for_run(str(run.run_id), include_incomplete=True)
+    a_vectors = sorted(
+        (v for v in vectors if v.step_name == "a"), key=lambda v: v.vector_index or 0
+    )
+    assert [v.outcome for v in a_vectors] == ["failed", None]
+    assert a_vectors[1].message == "not started: run stopped after `a` failed (on_fail: stop)"
 
 
 def test_not_started_steps_are_rows_in_the_step_query(pytester: pytest.Pytester) -> None:

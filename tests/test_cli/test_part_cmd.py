@@ -29,6 +29,7 @@ characteristics:
 @pytest.fixture
 def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.chdir(tmp_path)
+    (tmp_path / "testerkit.yaml").write_text("name: demo\n")
     parts = tmp_path / "parts"
     parts.mkdir()
     (parts / "base_board.yaml").write_text(_BASE)
@@ -77,6 +78,16 @@ def test_show_prints_the_resolved_definition(project: Path) -> None:
     assert 'name: "Variant"' in result.output
     assert 'designator: "J1.1"' in result.output
     assert "part_number" not in result.output  # equal to the id: left out
+    lines = result.output.splitlines()
+    assert "# variant (parts/variant.yaml), built on base_board (parts/base_board.yaml)" in lines
+    assert not any(line.startswith("base:") for line in lines)
+
+
+def test_show_a_part_built_on_nothing_prints_no_comment_line(project: Path) -> None:
+    result = _invoke("part", "show", "base_board")
+
+    assert result.exit_code == 0
+    assert not any(line.startswith("# ") for line in result.output.splitlines())
 
 
 def test_show_unknown_part_exits_1(project: Path) -> None:

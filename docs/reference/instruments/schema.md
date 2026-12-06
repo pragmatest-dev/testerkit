@@ -377,7 +377,7 @@ A template's `model:` is empty, so a role built on an unedited copy accepts what
 | Command | Does |
 |---|---|
 | `testerkit instrument list [--json]` | Lists definitions in `instruments/`; a file that fails to load is listed with its problem |
-| `testerkit instrument show NAME` | Prints the resolved definition (`base:` chain applied) as YAML in authoring syntax: defaults, empty fields and computed fields are left out, and a band row with rows nested inside it carries a `# minus bands[N]` note |
+| `testerkit instrument show NAME` | Prints the resolved definition (`base:` chain applied) as YAML in authoring syntax: defaults, empty fields and computed fields are left out, and a band row with rows nested inside it carries a `# minus bands[N]` note. The output leaves out `base:` and starts with a comment naming each file it merged |
 | `testerkit instrument new [NAME] --from TEMPLATE` | Copies a template into `instruments/` |
 | `testerkit instrument datasheet YAML_PATH` | Writes a formatted datasheet (HTML or PDF) from a definition file |
 
@@ -408,7 +408,7 @@ $ testerkit instrument list
 $ testerkit instrument show n5183b_opt_521
 ```
 
-`instrument list` shows every file that loads and names the problem for every file that does not. `instrument show` prints the resolved definition with the `base:` chain applied, in the syntax you would write in the file: defaults, empty fields and computed fields are left out, and a band row with rows nested inside it carries a `# minus bands[N]` note. The loader names the offending field on type / shape mismatches (extra keys, wrong type, missing required field), and on the semantic check that a name does not appear in more than one of `signals` / `conditions` / `controls` on the same capability.
+`instrument list` shows every file that loads and names the problem for every file that does not. `instrument show` prints the resolved definition, merged with the definitions it builds on, in the syntax you would write in the file: defaults, empty fields and computed fields are left out, and a band row with rows nested inside it carries a `# minus bands[N]` note. The output leaves out `base:` and starts with a comment naming each file it merged, for example `# n5183b_opt_521 (instruments/n5183b_opt_521.yaml), built on n5183b (instruments/n5183b.yaml)`. The loader names the offending field on type / shape mismatches (extra keys, wrong type, missing required field), and on the semantic check that a name does not appear in more than one of `signals` / `conditions` / `controls` on the same capability.
 
 ## Comments policy
 

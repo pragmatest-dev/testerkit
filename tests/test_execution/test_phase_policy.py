@@ -34,15 +34,22 @@ class TestBuiltInDefaults:
     def test_development(self) -> None:
         assert _names("development", ProjectConfig(name="p")) == ["verify_limit_configured"]
 
-    def test_characterization(self) -> None:
-        assert _names("characterization", ProjectConfig(name="p")) == ["unit_serial_recorded"]
+    def test_characterization_is_like_any_other_name(self) -> None:
+        assert _names("characterization", ProjectConfig(name="p")) == _names(
+            "eol", ProjectConfig(name="p")
+        )
 
-    @pytest.mark.parametrize("phase", ["validation", "production", "burn_in"])
+    @pytest.mark.parametrize("phase", ["validation", "production", "burn_in", "characterization"])
     def test_any_other_name(self, phase: str) -> None:
         assert _names(phase, ProjectConfig(name="p")) == [
             "unit_serial_recorded",
             "verify_limit_configured",
+            "required_inputs_recorded",
         ]
+
+    def test_bands_covered_is_in_no_built_in_list(self) -> None:
+        for phase in ("development", "production", "characterization", "eol"):
+            assert "bands_covered" not in built_in_requirements(phase)
 
     def test_built_in_requirement_says_built_in(self) -> None:
         (first, *_) = requirements_for("production", ProjectConfig(name="p"))
@@ -132,6 +139,8 @@ class TestBanner:
             "testerkit: requires instruments_in_calibration (testerkit.yaml:6)",
             "testerkit: verify_limit_configured is built in for 'production' "
             "but not in phases.production.require",
+            "testerkit: required_inputs_recorded is built in for 'production' "
+            "but not in phases.production.require",
         ]
 
     def test_built_in_lines_say_built_in(self) -> None:
@@ -143,7 +152,8 @@ class TestBanner:
         project, _ = _project(
             tmp_path,
             "name: p\nphases:\n  production:\n"
-            "    require: [unit_serial_recorded, verify_limit_configured]\n",
+            "    require: [unit_serial_recorded, verify_limit_configured,"
+            " required_inputs_recorded]\n",
         )
         assert left_out("production", project) == []
 

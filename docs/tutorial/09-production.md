@@ -295,9 +295,10 @@ phases:
       - instruments_in_calibration   # every real instrument is in calibration
       - measurements_linked_to_spec  # every measurement names a characteristic or a pin
       - verify_limit_configured      # every verify() has a limit
+      - required_inputs_recorded     # every declared required input is recorded
 ```
 
-A list you write replaces the built-in one for that phase, so write every requirement you want. [Phase requirements](../reference/configuration.md#phase-requirements) lists the five and each phase's defaults.
+A list you write replaces the built-in one for that phase, so write every requirement you want. [Phase requirements](../reference/configuration.md#phase-requirements) lists the seven and each phase's defaults.
 
 Start a production run with `--test-phase=production` (or a profile that sets `test_phase: production`). The start banner lists every requirement in force with the `testerkit.yaml` line that turned it on:
 

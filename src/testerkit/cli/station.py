@@ -15,6 +15,7 @@ from testerkit.models.station import StationDefinition
 from testerkit.store import (
     asset_file_stem,
     authoring_dump,
+    base_chain_comment,
     get_station,
     list_assets,
     list_stations,
@@ -59,7 +60,9 @@ def station_list():
 @station.command("show")
 @click.argument("name")
 def station_show(name: str):
-    """Show a resolved station definition (its `base:` chain applied) as YAML.
+    """Show a resolved station definition as YAML.
+
+    It is merged with the definitions it builds on, which a comment line names.
 
     Example:
         testerkit station show bench_01
@@ -69,6 +72,9 @@ def station_show(name: str):
         click.echo(f"Station not found: {name}", err=True)
         raise SystemExit(1)
     click.echo(f"station: {definition.id}")
+    comment = base_chain_comment("station", definition.id)
+    if comment:
+        click.echo(comment)
     click.echo(authoring_dump(definition), nl=False)
 
 

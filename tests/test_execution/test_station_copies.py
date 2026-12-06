@@ -116,6 +116,46 @@ def test_a_serial_with_a_template_name_is_refused_like_a_plain_station_flag(proj
         select_station(_config(project, station="family", station_serial="02"))
 
 
+@pytest.mark.parametrize(
+    ("setup", "options", "rule"),
+    [
+        ("default_station", {}, "default_station"),
+        ("only", {}, "only_station"),
+        ("hostname", {}, "hostname"),
+        ("only", {"name": "bench"}, "station"),
+    ],
+)
+def test_each_choice_names_the_rule_that_chose_it(project, setup, options, rule):
+    if setup == "default_station":
+        (project / "testerkit.yaml").write_text("name: demo\ndefault_station: b\n")
+        _write(project, "stations", "a", "name: A\n")
+        _write(project, "stations", "b", "name: B\n")
+    elif setup == "hostname":
+        _write(project, "stations", "a", "name: A\n")
+        _write(project, "stations", "b", "name: B\nhostname: this-host\n")
+    else:
+        _write(project, "stations", "bench", "name: Bench\n")
+    files = sorted((project / "stations").glob("*.yaml"))
+
+    def resolve(value: str) -> Path | None:
+        return next((f for f in files if f.stem == value), None)
+
+    choice = copies.choose_station(files, resolve, assets=[], **options)
+
+    assert choice is not None and choice.rule == rule
+
+
+def test_default_station_naming_a_template_is_refused(project):
+    (project / "testerkit.yaml").write_text("name: demo\ndefault_station: ft_bench\n")
+    _write(project, "stations", "ft_bench", "name: FT\n")
+    _write(project, "stations", "bench_a", "name: A\nbase: ft_bench\nhostname: other-host\n")
+
+    with pytest.raises(ConfigError, match="is a station template") as info:
+        select_station(_config(project))
+
+    assert info.value.field == "default_station"
+
+
 def test_a_station_flag_still_applies_the_asset_naming_this_machine(project):
     _write(project, "stations", "bench", _STATION)
     _write(project, "stations", "other", "name: Other\n")

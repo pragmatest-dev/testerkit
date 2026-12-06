@@ -89,6 +89,7 @@ from testerkit.execution.identity import (
 from testerkit.execution.phase_policy import (
     RequirementInForce,
     banner_lines,
+    enforce_band_coverage,
     project_file,
     requirement_in_force,
     requirements_for,
@@ -140,7 +141,8 @@ from testerkit.execution.sequence import (
 from testerkit.execution.site_runner import is_orchestrator_mode, is_worker_mode
 from testerkit.execution.vectors import Vector
 from testerkit.execution.verify import exception_message
-from testerkit.instruments.loader import check_identical_definitions_are_pinned
+from testerkit.instruments.loader import check_identical_models_are_pinned
+from testerkit.matching.service import band_findings
 from testerkit.models.names_and_units import (
     find_project_root,
     reset_project_root,
@@ -479,7 +481,7 @@ def pytest_configure(config):
     try:
         station_model = load_run_station(config)
         if station_model is not None:
-            check_identical_definitions_are_pinned(station_model, mocks_active(config))
+            check_identical_models_are_pinned(station_model, mocks_active(config))
     except ConfigError as exc:
         raise pytest.UsageError(str(exc)) from exc
     except (ValidationError, yaml.YAMLError, OSError, ValueError) as exc:
@@ -1101,7 +1103,34 @@ def pytest_collection_finish(session) -> None:
     with _config_errors_as_usage():
         if decide_implicit_fixture(config, session.items) is not None:
             _resolve_and_install_site(config)
+            station_model = load_run_station(config)
+            if station_model is not None:
+                check_identical_models_are_pinned(station_model, mocks_active(config))
     _resolve_serials(config)
+    with _config_errors_as_usage():
+        _check_band_coverage(config)
+
+
+def _check_band_coverage(config: pytest.Config) -> None:
+    """`bands_covered` (Y206/Y207): stop before step 1 on a band gap; warn on an unchecked point."""
+    if config.option.collectonly or is_orchestrator_mode(config):
+        return
+    project = config.stash.get(PROJECT_KEY, None)
+    if project is None:
+        return
+    requirement = requirement_in_force(
+        "bands_covered",
+        current_test_phase(config),
+        project,
+        config.stash.get(PROJECT_FILE_KEY, None),
+    )
+    if requirement is None:
+        return  # not required: no check, no warning (Y206)
+    part_choice = select_part(config)
+    station = load_run_station(config)
+    if part_choice is None or station is None:
+        return
+    enforce_band_coverage(band_findings(load_part(part_choice[0]), station), requirement)
 
 
 def pytest_report_collectionfinish(config) -> list[str]:
@@ -2025,15 +2054,9 @@ def pytest_addoption(parser):
         help="Skip profile resolution. Use when profiles are declared "
         "but you want to run with bare project defaults (ad-hoc runs).",
     )
-    builtin_flags = {
-        "--test-phase",
-        "--operator",
-        "--station",
-        "--station-serial",
-        "--fixture",
-        "--fixture-serial",
-        "--uut-lot-number",
-    }
+    # The one allowed key whose flag is already a built-in flag (Y180); every other built-in
+    # flag's key is refused when testerkit.yaml loads (Y218 (41)).
+    builtin_flags = {"--uut-lot-number"}
     for key in sorted(project.required_inputs):
         flag = required_input_key_to_cli_flag(key)
         if flag in builtin_flags:
@@ -2053,8 +2076,6 @@ def _extract_code_identity(item: pytest.Item) -> dict[str, str | None]:
     """
     return {
         "step_target": _item_row_target(item),
-        # A vector row names its own variant (``test_rail[3.3]``); the step row does not.
-        "vector_target": _item_step_target(item),
         "markers": join_marker_names(item.own_markers),
     }
 
@@ -3060,7 +3081,8 @@ class _Group:
     A ``loop`` is a sequence whose own ``sweeps`` loop its steps (its steps record at the
     top level of the path, Y76); a ``call`` is a call step (its steps record as
     ``<call path>/<step>``). ``stops`` is a call step whose ``on_fail`` is ``stop``: when the
-    call ends failed, the caller stops too. A ``stop`` inside a call always ends only the call.
+    call ends failed, the caller stops too. A swept call is weighed row by row, so it stops at its
+    first failing row. A ``stop`` inside a call always ends only the call.
     ``sweeps`` is the group's own sweep layers (resolved): each of its iterations is one row
     of their product.
     """
@@ -4122,6 +4144,17 @@ def _in_call(
     )
 
 
+def _in_call_row(
+    item: pytest.Item | None, group: _Group, position: int, row: tuple[int, ...]
+) -> bool:
+    """Whether *item* is a step of *group* (at depth *position*) in the same row of its sweeps."""
+    return (
+        item is not None
+        and _in_call(item, group, position, row[:position])
+        and item.stash[_STEP_INSTANCE][: position + 1] == row
+    )
+
+
 def _call_paths(planned: _PlannedItem) -> list[str]:
     """The paths of the calls a planned step runs under."""
     return [ref.group.path for ref in planned.groups if ref.group.kind == "call"]
@@ -4327,8 +4360,8 @@ class _SequenceStepGate:
         instance = item.stash[_STEP_INSTANCE]
         for position, ref in enumerate(item.stash[_STEP_GROUPS]):
             stopper = self.ended.get((ref.group, instance[:position]))
-            # The stopping step finishes all its vectors.
-            if stopper is not None and stopper != (_step_key(item), instance):
+            # Nothing more of an ended call runs, not even the stopping step's other vectors (Y214).
+            if stopper is not None:
                 return True
         return False
 
@@ -4366,8 +4399,8 @@ class _SequenceStepGate:
     def _stop_failed_calls(self, item: SequenceStepItem, nextitem: pytest.Item | None) -> None:
         """A call step that says ``on_fail: stop`` stops its caller when the call ends failed.
 
-        A call is over when a ``stop`` inside ended it, or when the next step is outside it
-        (every row of its sweeps done).
+        A row of the call is over when a ``stop`` inside ended the call, or when the next step is
+        outside that row; a swept call that says ``stop`` stops at its first failing row (Y214).
         """
         groups = item.stash[_STEP_GROUPS]
         instance = item.stash[_STEP_INSTANCE]
@@ -4376,14 +4409,20 @@ class _SequenceStepGate:
             if group.kind != "call":
                 continue
             scope = instance[:position]
-            if (group, scope) in self._closed:
+            row = instance[: position + 1]
+            if (group, row) in self._closed:
                 continue
-            if (group, scope) not in self.ended and _in_call(nextitem, group, position, scope):
+            if (group, scope) not in self.ended and _in_call_row(nextitem, group, position, row):
                 continue
-            self._closed.add((group, scope))
-            result = retry_aware_rollup(self._steps_of(group.path, scope))
+            self._closed.add((group, row))
+            result = retry_aware_rollup(self._steps_of(group.path, row))
             if group.stops and result in (Outcome.FAILED, Outcome.ERRORED):
-                self._stop(item, "failed", key=group.path, above=position)
+                self._stop(
+                    item,
+                    "errored" if result == Outcome.ERRORED else "failed",
+                    key=group.path,
+                    above=position,
+                )
                 return
 
     def pytest_runtest_logreport(self, report: pytest.TestReport) -> None:
@@ -4416,20 +4455,15 @@ class _SequenceStepGate:
         if self._stopped is None:
             self._stop_failed_calls(item, nextitem)
         if self._stopped is not None:
-            name, instance, what = self._stopped
-            following = nextitem if isinstance(nextitem, SequenceStepItem) else None
-            if following is None or (_step_key(following), following.stash[_STEP_INSTANCE]) != (
-                name,
-                instance,
-            ):
-                # Like ``-x``, once the stopping step has finished all its vectors: teardown
-                # runs, nothing else starts, and the manifest records the rest not-started.
-                item.session.shouldfail = f"step {name!r} {what} and its `on_fail` is `stop`"
-                stopping_scope = get_current_run_scope()
-                if stopping_scope is not None:
-                    stopping_scope.record_run_message(
-                        f"run stopped after `{name}` {what} (on_fail: stop)"
-                    )
+            name, _instance, what = self._stopped
+            # Like ``-x``: teardown runs, nothing else starts (not even the stopping step's
+            # other vectors), and the manifest records the rest not-started (Y214).
+            item.session.shouldfail = f"step {name!r} {what} and its `on_fail` is `stop`"
+            stopping_scope = get_current_run_scope()
+            if stopping_scope is not None:
+                stopping_scope.record_run_message(
+                    f"run stopped after `{name}` {what} (on_fail: stop)"
+                )
 
 
 class _SequenceCallEnd:

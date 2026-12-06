@@ -15,6 +15,9 @@ dist/
 # land here under the repo's test TESTERKIT_HOME pin; never committed.
 /credentials
 /config.yaml
+# Same reasoning — instrument lock files ($TESTERKIT_HOME/locks/) land here under the
+# repo's test TESTERKIT_HOME pin; never committed.
+/locks/
 .ruff_cache/
 .pytest_cache/
 .coverage

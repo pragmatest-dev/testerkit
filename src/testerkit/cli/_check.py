@@ -9,7 +9,7 @@ from testerkit.config_errors import ConfigError
 from testerkit.copies import FixtureCopy, StationChoice, choose_fixture_copy, choose_station
 from testerkit.instruments.lifecycle import IdentityMismatch
 from testerkit.instruments.loader import (
-    check_identical_definitions_are_pinned,
+    check_identical_models_are_pinned,
     resolve_station_instruments,
 )
 from testerkit.instruments.pool import InstrumentPool
@@ -45,10 +45,10 @@ def check_roles(
 
     One role failing does not stop the others. Mocked roles are connected as mocks and
     report nothing about hardware. *declared_models* gives a role with no definition the
-    model it must report (an active fixture's own driver). Two roles of one definition
+    model it must report (an active fixture's own driver). Two roles of one model
     with nothing to tell them apart are a :class:`ConfigError`, as at run start.
     """
-    check_identical_definitions_are_pinned(station, mock_all)
+    check_identical_models_are_pinned(station, mock_all)
     records = resolve_station_instruments(station)
     for role, model in (declared_models or {}).items():
         if role in records:

@@ -434,7 +434,7 @@ class ChannelStore:
         value_type: str | None = None,
         unit: str | None = None,
         instrument_role: str = "",
-        resource: str = "",
+        instrument_resource_name: str = "",
         attributes: dict[str, Any] | None = None,
         source: str = "",
         run_id: UUID | None = None,
@@ -482,7 +482,7 @@ class ChannelStore:
             value_type=value_type or "scalar:float",
             unit=unit,
             instrument_role=instrument_role,
-            instrument_resource_name=resource or None,
+            instrument_resource_name=instrument_resource_name or None,
             instrument_channel=instrument_channel,
             uut_pin=uut_pin,
             attributes=dict(attributes) if attributes else {},
@@ -500,7 +500,7 @@ class ChannelStore:
                     unit=unit,
                     instrument_role=instrument_role or None,
                     source_method=source or None,
-                    instrument_resource_name=resource or None,
+                    instrument_resource_name=instrument_resource_name or None,
                     instrument_channel=instrument_channel,
                     uut_pin=uut_pin,
                 )
@@ -536,7 +536,7 @@ class ChannelStore:
         *,
         unit: str | None = None,
         instrument_role: str = "",
-        resource: str = "",
+        instrument_resource_name: str = "",
         attributes: dict[str, Any] | None = None,
         run_id: UUID | None = None,
         instrument_channel: str | None = None,
@@ -545,7 +545,7 @@ class ChannelStore:
         """Declare a channel's identity for this session (the producer's
         establishing verb).
 
-        Sets ``unit``/``instrument_role``/``resource``/``attributes`` (and, for a
+        Sets ``unit``/``instrument_role``/``instrument_resource_name``/``attributes`` (and, for a
         wired port, ``instrument_channel``/``uut_pin``) once; the
         value type is locked by the first write. Idempotent for matching args;
         a conflicting unit raises. Optional — a first write auto-registers with
@@ -559,7 +559,7 @@ class ChannelStore:
             channel_id,
             unit=unit,
             instrument_role=instrument_role,
-            resource=resource,
+            instrument_resource_name=instrument_resource_name,
             attributes=attributes,
             run_id=run_id,
             instrument_channel=instrument_channel,
@@ -575,7 +575,7 @@ class ChannelStore:
         sample_interval: float | None = None,
         source: str = "observe",
         instrument_role: str = "",
-        resource: str = "",
+        instrument_resource_name: str = "",
         sampled_at: datetime | None = None,
         attributes: dict[str, Any] | None = None,
         run_id: UUID | None = None,
@@ -598,7 +598,7 @@ class ChannelStore:
                 Stamped on the registry descriptor on first write so
                 the channels list shows which instrument owns each
                 channel without parsing the channel id.
-            resource: Driver connection string (VISA address etc.) of
+            instrument_resource_name: Driver connection string (VISA address etc.) of
                 the instrument producing this channel. Same purpose
                 as ``instrument_role`` — first-write provenance.
             sampled_at: Hardware-side sampling timestamp (build
@@ -631,7 +631,7 @@ class ChannelStore:
             unit=unit,
             sample_interval=sample_interval,
             instrument_role=instrument_role,
-            resource=resource,
+            instrument_resource_name=instrument_resource_name,
             attributes=attributes,
             run_id=run_id,
             instrument_channel=instrument_channel,
@@ -647,7 +647,7 @@ class ChannelStore:
         sample_interval: float | None = None,
         source: str = "observe",
         instrument_role: str = "",
-        resource: str = "",
+        instrument_resource_name: str = "",
         attributes: dict[str, Any] | None = None,
         run_id: UUID | None = None,
         instrument_channel: str | None = None,
@@ -693,7 +693,7 @@ class ChannelStore:
             unit=unit,
             sample_interval=sample_interval,
             instrument_role=instrument_role,
-            resource=resource,
+            instrument_resource_name=instrument_resource_name,
             attributes=attributes,
             run_id=run_id,
             instrument_channel=instrument_channel,
@@ -714,7 +714,7 @@ class ChannelStore:
         unit: str | None = None,
         sample_interval: float | None = None,
         instrument_role: str = "",
-        resource: str = "",
+        instrument_resource_name: str = "",
         attributes: dict[str, Any] | None = None,
         run_id: UUID | None = None,
         instrument_channel: str | None = None,
@@ -769,7 +769,7 @@ class ChannelStore:
                 value_type=value_type,
                 unit=unit,
                 instrument_role=instrument_role,
-                resource=resource,
+                instrument_resource_name=instrument_resource_name,
                 attributes=attributes,
                 source=source,
                 run_id=run_id,
@@ -861,7 +861,7 @@ class ChannelStore:
             value_type=value_type,
             unit=unit,
             instrument_role=instrument_role,
-            resource=resource,
+            instrument_resource_name=instrument_resource_name,
             attributes=attributes,
             source=source,
             run_id=run_id,

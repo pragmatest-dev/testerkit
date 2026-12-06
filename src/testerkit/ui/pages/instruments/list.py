@@ -18,9 +18,9 @@ from testerkit.store import scan_assets, scan_catalog_entries
 from testerkit.ui.shared.components import (
     data_table,
     format_datetime,
+    page_header,
     page_layout,
     problem_table_rows,
-    problems_chip,
     problems_filter_active,
     problems_filter_state,
     problems_toggle_url,
@@ -53,24 +53,20 @@ def instruments_page(filter: str = "All", status: str = ""):
     asset_scan = scan_assets()
 
     with page_layout():
-        with ui.row().classes("items-center justify-between w-full"):
-            with ui.row().classes("items-center gap-2"):
-                ui.icon("precision_manufacturing").classes("text-slate-600")
-                ui.label("Instruments").classes("text-lg font-semibold text-slate-700")
-            problems_chip(
+        page_header(
+            "Instruments",
+            icon="precision_manufacturing",
+            problems=(
                 len(catalog_scan.problems) + len(asset_scan.problems),
-                active=problems_only,
-                on_click=lambda: ui.navigate.to(
+                problems_only,
+                lambda: ui.navigate.to(
                     problems_toggle_url(
                         "/instruments", problems_only=problems_only, filter=active_filter
                     )
                 ),
-            )
-            ui.button(
-                "New Instrument",
-                icon="add",
-                on_click=lambda: ui.navigate.to("/instruments/new"),
-            ).props("color=primary")
+            ),
+            actions=[("New Instrument", "add", lambda: ui.navigate.to("/instruments/new"))],
+        )
 
         with ui.tabs().props("inline-label no-caps dense").classes("w-full") as tabs:
             catalog_tab = ui.tab("Catalog", icon="menu_book")

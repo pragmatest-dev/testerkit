@@ -70,6 +70,7 @@ from testerkit.models.global_config import GlobalConfig
 from testerkit.models.local_state import LocalState
 from testerkit.models.names_and_units import (
     NamesAndUnits,
+    find_project_root,
     project_root_for,
 )
 from testerkit.models.part import PartDefinition
@@ -713,10 +714,17 @@ def _kind_folder(path: Path, folder_name: str) -> Path:
     return next((folder for folder in path.parents if folder.name == folder_name), path.parent)
 
 
-def _read_station_data(path: Path, *, chain: list[str]) -> dict[str, Any]:
+def _read_station_data(
+    path: Path, *, chain: list[str], files: list[Path] | None = None
+) -> dict[str, Any]:
     """The station file's data with its ``base:`` chain merged; *chain* collects the ids."""
     return _read_based_data(
-        path, folder_name="stations", label="Station", keyed_maps=_STATION_KEYED_MAPS, chain=chain
+        path,
+        folder_name="stations",
+        label="Station",
+        keyed_maps=_STATION_KEYED_MAPS,
+        chain=chain,
+        files=files,
     )
 
 
@@ -727,6 +735,7 @@ def _read_based_data(
     label: str,
     keyed_maps: tuple[str, ...],
     chain: list[str],
+    files: list[Path] | None = None,
 ) -> dict[str, Any]:
     """A definition file's data with its ``base:`` chain merged; *chain* collects the ids."""
     kind_dir = _kind_folder(path, folder_name)
@@ -740,6 +749,7 @@ def _read_based_data(
         find_base=find_base,
         merge=lambda base, variant: merge_definition(base, variant, keyed_maps),
         seen=chain,
+        files=files,
     )
 
 
@@ -854,10 +864,11 @@ def station_templates(
 ) -> set[Path]:
     """The files among *paths* that are station templates (Y167).
 
-    A template has no instance facts (no ``hostname`` and no ``resource_name`` on any role)
-    and another file among *paths* builds on it with ``base:``. A definition with instance
-    facts stays selectable even when it is also a base. *assets* are the project's assets
-    when the caller already loaded them; otherwise they are read from *project_root*.
+    A template has no instance facts (no ``hostname``, ``location``, role ``resource_name`` or
+    role ``serial_number``) and another file among *paths* builds on it with ``base:``. A
+    definition with instance facts stays selectable even when it is also a base. *assets* are
+    the project's assets when the caller already loaded them; otherwise they are read from
+    *project_root*.
     """
     stations = {path: load_station(path) for path in paths}
     built_on = {station.base for station in stations.values() if station.base}
@@ -871,7 +882,11 @@ def station_templates(
         if path.stem in built_on
         and path.stem not in with_a_copy
         and station.hostname is None
-        and all(role.resource_name is None for role in station.instruments.values())
+        and station.location is None
+        and all(
+            role.resource_name is None and role.serial_number is None
+            for role in station.instruments.values()
+        )
     }
 
 
@@ -1141,9 +1156,16 @@ def save_sequence(
 _FIXTURE_KEYED_MAPS = ("connections", "instruments")
 
 
-def _read_fixture_data(path: Path, *, chain: list[str]) -> dict[str, Any]:
+def _read_fixture_data(
+    path: Path, *, chain: list[str], files: list[Path] | None = None
+) -> dict[str, Any]:
     return _read_based_data(
-        path, folder_name="fixtures", label="Fixture", keyed_maps=_FIXTURE_KEYED_MAPS, chain=chain
+        path,
+        folder_name="fixtures",
+        label="Fixture",
+        keyed_maps=_FIXTURE_KEYED_MAPS,
+        chain=chain,
+        files=files,
     )
 
 
@@ -1266,7 +1288,7 @@ def fixture_parts_to_check(
     return loaded
 
 
-def part_base_chain(path: Path) -> list[str]:
+def part_base_chain(path: Path, *, files: list[Path] | None = None) -> list[str]:
     """The part's id followed by each definition it builds on with ``base:``."""
     chain: list[str] = []
     parts_dir = next((folder for folder in path.parents if folder.name == "parts"), path.parent)
@@ -1280,6 +1302,7 @@ def part_base_chain(path: Path) -> list[str]:
         find_base=find_base,
         merge=lambda base, variant: merge_definition(base, variant, _PART_KEYED_MAPS),
         seen=chain,
+        files=files,
     )
     return chain
 
@@ -1355,6 +1378,7 @@ def _load_with_inheritance(
     find_base: Callable[[str, Path], Path | None],
     merge: Callable[[dict[str, Any], dict[str, Any]], dict[str, Any]],
     seen: list[str],
+    files: list[Path] | None = None,
 ) -> dict[str, Any]:
     """Recursive ``base:``-resolving YAML loader.
 
@@ -1364,7 +1388,8 @@ def _load_with_inheritance(
     ``find_base(base_ref, current_path)`` returns the resolved base path or ``None``;
     ``merge(base, variant)``
     returns the merged dict. *seen* is the chain of ids visited so far; a
-    ``base:`` that loops back is a ``ConfigError`` naming the chain.
+    ``base:`` that loops back is a ``ConfigError`` naming the chain. *files*, when given,
+    collects each file visited, the definition first.
     """
     data = read_yaml(path)
     entity_id = path.stem
@@ -1379,6 +1404,8 @@ def _load_with_inheritance(
             fix="change one `base:` in the chain so it ends at a definition with no `base:`",
         )
     seen.append(entity_id)
+    if files is not None:
+        files.append(path)
 
     if not base_ref:
         return data
@@ -1398,6 +1425,7 @@ def _load_with_inheritance(
         find_base=find_base,
         merge=merge,
         seen=seen,
+        files=files,
     )
     try:
         return merge(base_data, data)
@@ -1679,6 +1707,19 @@ def create_part(
 _INSTRUMENT_TEMPLATES_DIR = Path(__file__).parent / "instruments"
 
 
+def _catalog_base_finder(catalog_dir: Path) -> Callable[[str, Path], Path | None]:
+    """The ``find_base`` of an instrument definition: a base resolves only inside the project's
+    ``instruments/`` folder *catalog_dir*; the shipped generics are templates."""
+
+    def find_base(base_ref: str, _current: Path) -> Path | None:
+        hits = _catalog_id_hits(base_ref, [catalog_dir])
+        if len(hits) > 1:
+            raise _duplicate_error("catalog entry", base_ref, hits[0][1], hits[1][1])
+        return hits[0][1] if hits else None
+
+    return find_base
+
+
 def load_catalog_entry(
     path: Path,
     catalog_dir: Path | None = None,
@@ -1690,17 +1731,10 @@ def load_catalog_entry(
         else next((folder for folder in path.parents if folder.name == "instruments"), path.parent)
     )
 
-    def find_base(base_ref: str, _current: Path) -> Path | None:
-        # A base resolves only inside the project: the shipped generics are templates.
-        hits = _catalog_id_hits(base_ref, [resolved_catalog_dir])
-        if len(hits) > 1:
-            raise _duplicate_error("catalog entry", base_ref, hits[0][1], hits[1][1])
-        return hits[0][1] if hits else None
-
     data = _load_with_inheritance(
         path,
         label="Instrument definition",
-        find_base=find_base,
+        find_base=_catalog_base_finder(resolved_catalog_dir),
         merge=lambda base, variant: merge_definition(base, variant, _CATALOG_KEYED_MAPS),
         seen=[],
     )
@@ -2843,11 +2877,13 @@ def authoring_dump(model: BaseModel) -> str:
 
     Defaults, empty fields and computed fields are left out, as are an ``id`` and a ``name``
     or ``part_number`` that equals it. A band row with rows nested inside it carries a
-    ``# minus bands[N]`` note (Y217).
+    ``# minus bands[N]`` note (Y217). ``base:`` is left out: the definition is shown merged, and
+    ``show`` names the chain in a comment line above it (Y218 (34)).
     """
     data = model.model_dump(
         mode="json", exclude_defaults=True, exclude_none=True, exclude_computed_fields=True
     )
+    data.pop("base", None)
     identity = data.pop("id", None) or getattr(model, "id", None)
     for label in ("name", "part_number"):
         if identity is not None and data.get(label) == identity:
@@ -2856,6 +2892,59 @@ def authoring_dump(model: BaseModel) -> str:
         path: note for path, note in band_nesting_notes(model).items() if _has_path(data, path)
     }
     return dump_yaml(data, notes=notes)
+
+
+def base_chain_comment(
+    kind: str, entity_id: str, *, project_root: Path | None = None
+) -> str | None:
+    """``# a (stations/a.yaml), built on b (stations/b.yaml)``: the line ``show`` prints above a
+    definition built on others (Y218 (34)); ``None`` for one built on nothing."""
+    files: list[Path] = []
+    if kind == "station":
+        path = _unique_hit(get_station_paths(project_root), entity_id, "station")
+        if path is None:
+            return None
+        _read_station_data(path, chain=[], files=files)
+    elif kind == "fixture":
+        path = _unique_hit(get_fixture_paths(project_root), entity_id, "fixture")
+        if path is None:
+            return None
+        _read_fixture_data(path, chain=[], files=files)
+    elif kind == "part":
+        path = _unique_hit(get_part_paths(project_root), entity_id, "part")
+        if path is None:
+            return None
+        part_base_chain(path, files=files)
+    elif kind == "instrument":
+        hits = _catalog_id_hits(entity_id, find_catalog_dirs(project_root=project_root))
+        if not hits:
+            return None
+        path = hits[0][1]
+        catalog_dir = next(
+            (folder for folder in path.parents if folder.name == "instruments"), path.parent
+        )
+        _load_with_inheritance(
+            path,
+            label="Instrument definition",
+            find_base=_catalog_base_finder(catalog_dir),
+            merge=lambda base, variant: merge_definition(base, variant, _CATALOG_KEYED_MAPS),
+            seen=[],
+            files=files,
+        )
+    else:
+        raise ValueError(f"unknown definition kind {kind!r}")
+    if len(files) < 2:
+        return None
+    root = project_root or find_project_root(Path.cwd())
+    shown = [
+        file.relative_to(root).as_posix()
+        if root is not None and file.is_relative_to(root)
+        else str(file)
+        for file in files
+    ]
+    return "# " + ", built on ".join(
+        f"{file.stem} ({where})" for file, where in zip(files, shown, strict=True)
+    )
 
 
 # =============================================================================

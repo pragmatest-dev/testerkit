@@ -479,7 +479,7 @@ def create_api_router() -> APIRouter:
         """Get a specific test run with steps, instruments, and measurements."""
         view = load_run_view(run_id, data_dir=data_dir)
         if view is None:
-            raise HTTPException(status_code=404, detail="Run not found")
+            raise HTTPException(status_code=404, detail=f"Run '{run_id}' not found")
         return view
 
     @router.get(
@@ -490,7 +490,7 @@ def create_api_router() -> APIRouter:
     def get_measurements(run_id: str):
         """Get measurements for a test run."""
         if backend.get_run(run_id) is None:
-            raise HTTPException(status_code=404, detail="Run not found")
+            raise HTTPException(status_code=404, detail=f"Run '{run_id}' not found")
         measurements = backend.get_measurements(run_id)
         return {"measurements": measurements}
 
@@ -507,7 +507,7 @@ def create_api_router() -> APIRouter:
         finally:
             q.close()
         if not rows:
-            raise HTTPException(status_code=404, detail="Run not found")
+            raise HTTPException(status_code=404, detail=f"Run '{run_id}' not found")
         return {"steps": [r.model_dump(mode="json") for r in rows]}
 
     @router.get(
@@ -523,7 +523,7 @@ def create_api_router() -> APIRouter:
         finally:
             q.close()
         if not tree:
-            raise HTTPException(status_code=404, detail="Run not found")
+            raise HTTPException(status_code=404, detail=f"Run '{run_id}' not found")
         return {"tree": [n.model_dump(mode="json") for n in tree]}
 
     @router.get("/runs/{run_id}/ref")
@@ -551,7 +551,7 @@ def create_api_router() -> APIRouter:
         """
         run = backend.get_run(run_id)
         if run is None:
-            raise HTTPException(status_code=404, detail="Run not found")
+            raise HTTPException(status_code=404, detail=f"Run '{run_id}' not found")
         if not run.file_path:
             raise HTTPException(status_code=500, detail="Run has no parquet path")
         parquet_path = Path(run.file_path)
@@ -695,7 +695,7 @@ def create_api_router() -> APIRouter:
         runner = get_runner()
         status = runner.get_status(run_id)
         if not status:
-            raise HTTPException(status_code=404, detail="Run not found")
+            raise HTTPException(status_code=404, detail=f"Run '{run_id}' not found")
         return status
 
     @router.get("/active", response_model=ActiveRunsResponse)
@@ -1067,6 +1067,7 @@ def create_api_router() -> APIRouter:
                 "station_id": station_id,
                 "compatible": match.compatible if match else False,
                 "problems": match.match_result.problems if match else [],
+                "unchecked": match.match_result.unchecked if match else [],
             }
         else:
             result = find_all_station_matches(part)

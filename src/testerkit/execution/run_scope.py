@@ -47,7 +47,6 @@ from testerkit.execution._state import (
     get_current_site_name,
     get_current_step,
     get_current_vector,
-    get_current_vector_target,
     push_current_step,
     push_current_vector,
     reset_current_step,
@@ -1150,7 +1149,7 @@ class RunScope:
                 step_retry=getattr(step, "retry", 0) if step else 0,
                 inputs=coerce_dict(vector.params),
                 input_units=dict(vector.param_units),
-                step_target=get_current_vector_target(step),
+                step_target=getattr(step, "step_target", None) if step else None,
             )
         )
 
@@ -1216,7 +1215,7 @@ class RunScope:
                         **dict(vector.observation_source_methods),
                         **end_observed_sources,
                     },
-                    step_target=get_current_vector_target(step),
+                    step_target=getattr(step, "step_target", None) if step else None,
                 )
             )
         if self._outer_vector_tokens:

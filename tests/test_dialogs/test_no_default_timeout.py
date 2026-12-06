@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import uuid
 from types import SimpleNamespace
 from typing import Any
 
@@ -13,7 +14,13 @@ from fastapi.testclient import TestClient
 
 from testerkit.api.app import create_api_router
 from testerkit.api.dialogs.manager import DialogManager, get_dialog_manager
-from testerkit.api.dialogs.models import ConfirmDialog, DialogResponse
+from testerkit.api.dialogs.models import (
+    ChoiceDialog,
+    ConfirmDialog,
+    Dialog,
+    DialogResponse,
+    InputDialog,
+)
 
 _real_sleep = asyncio.sleep
 
@@ -88,7 +95,7 @@ class _RecordingClient:
         return None
 
     async def post(self, url: str, json: dict[str, Any]) -> Any:
-        return SimpleNamespace(json=lambda: {"dialog_id": json["id"]})
+        return SimpleNamespace(json=lambda: {"dialog_id": str(uuid.uuid4())})
 
     async def get(self, url: str, params: dict[str, Any] | None = None) -> Any:
         type(self).calls.append({"client": self.kwargs, "params": params})
@@ -115,3 +122,38 @@ async def test_the_http_path_sets_a_timeout_only_when_the_prompt_does(
     (call,) = _RecordingClient.calls
     assert call["client"]["timeout"] == client_timeout
     assert call["params"] == params
+
+
+class _ForwardingClient(_RecordingClient):
+    """Sends the create post to the real API app; answers the wait at once."""
+
+    responses: list[Any] = []
+
+    async def post(self, url: str, json: dict[str, Any]) -> Any:
+        response = _client().post("/api/dialogs", json=json)
+        type(self).responses.append(response)
+        return SimpleNamespace(json=response.json)
+
+
+@pytest.mark.asyncio()
+@pytest.mark.parametrize(
+    "dialog",
+    [
+        ConfirmDialog(title="Ready", message="Ready?"),
+        ChoiceDialog(title="Pick", message="Which?", choices=["a", "b"]),
+        InputDialog(title="Serial", message="Serial?", input_type="number"),
+    ],
+)
+async def test_a_test_run_prompt_still_posts_successfully(
+    monkeypatch: pytest.MonkeyPatch, dialog: Dialog
+) -> None:
+    """The create endpoint refuses unknown fields (Y218 (40)); the client sends only its own."""
+    _RecordingClient.calls = []
+    _ForwardingClient.responses = []
+    monkeypatch.setattr(httpx, "AsyncClient", _ForwardingClient)
+    manager = DialogManager(server_url="http://operator-ui.invalid")
+    response = await manager._show_http(dialog)
+    assert response.confirmed
+    (created,) = _ForwardingClient.responses
+    assert created.status_code == 200
+    assert created.json()["status"] == "pending"

@@ -1,29 +1,33 @@
 """Phase policy: what a run of each phase requires.
 
 ``testerkit.yaml`` ``phases.<phase>.require`` lists the requirements of a phase; a phase
-with no entry uses the built-in list. Requirements follow the phase the run is *stamped*
+with no entry uses the built-in list. Only ``development`` has its own built-in list; every
+other phase name shares one (Y185). Requirements follow the phase the run is *stamped*
 with (after demotion to ``development``), never the requested one.
 """
 
 from __future__ import annotations
 
+import warnings
 from collections.abc import Mapping
 from pathlib import Path
 
 from pydantic import BaseModel
 
-from testerkit.config_errors import ConfigError
+from testerkit.config_errors import ConfigError, ConfigWarning
 from testerkit.instruments.lifecycle import calibration_problems
+from testerkit.matching.service import MatchResult
 from testerkit.models.instrument import InstrumentRecord
 from testerkit.models.names_and_units import get_project_root
 from testerkit.models.project import ProjectConfig, Requirement
 from testerkit.store import load_project_config, read_yaml_line
 
-_BUILT_IN: dict[str, list[Requirement]] = {
-    "development": ["verify_limit_configured"],
-    "characterization": ["unit_serial_recorded"],
-}
-_BUILT_IN_OTHER: list[Requirement] = ["unit_serial_recorded", "verify_limit_configured"]
+_BUILT_IN: dict[str, list[Requirement]] = {"development": ["verify_limit_configured"]}
+_BUILT_IN_OTHER: list[Requirement] = [
+    "unit_serial_recorded",
+    "verify_limit_configured",
+    "required_inputs_recorded",
+]
 
 
 class RequirementInForce(BaseModel):
@@ -96,6 +100,21 @@ def requirement_in_force(
         if requirement.name == name:
             return requirement
     return None
+
+
+def enforce_band_coverage(match: MatchResult, requirement: RequirementInForce) -> None:
+    """Stop the run on a band gap; warn on a point the bands can't be checked at (Y207)."""
+    for text in match.unchecked:
+        warnings.warn(text, ConfigWarning, stacklevel=2)
+    if match.problems:
+        raise ConfigError(
+            file=requirement.file,
+            line=requirement.line,
+            field=requirement.describe(),
+            problem="the part needs points the station's instruments do not cover:\n"
+            + "\n".join(f"  {text}" for text in match.problems),
+            fix="add a band for that point, or a top-level value the bands fall back to",
+        )
 
 
 def enforce_calibration(

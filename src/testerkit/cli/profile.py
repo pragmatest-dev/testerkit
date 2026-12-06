@@ -9,6 +9,7 @@ import click
 from testerkit.api.config_lists import list_profiles_response, profile_detail
 from testerkit.cli.root import main
 from testerkit.config_errors import ConfigError
+from testerkit.store import authoring_dump
 
 
 @main.group()
@@ -53,11 +54,9 @@ def profile_list(test_phase: str | None, sequence_id: str | None, as_json: bool)
 @click.argument("name")
 @click.option("--json", "as_json", is_flag=True, help="Output as JSON")
 def profile_show(name: str, as_json: bool):
-    """Show a profile: its settings, then its sequence's steps as the profile leaves them.
+    """Show a profile as written (authoring syntax).
 
-    Each limit and setting shows its resolved value and the layer it comes from (profile,
-    step, or sequence default).
-    A profile without a sequence lists its `steps:` keys with the tests they name.
+    A profile with no sequence also lists its `steps:` keys with the tests they name.
 
     Example:
         testerkit profile show production
@@ -73,38 +72,9 @@ def profile_show(name: str, as_json: bool):
     if as_json:
         click.echo(json.dumps(detail.model_dump(mode="json"), indent=2))
         return
-    config = detail.config
     click.echo(f"profile: {detail.id}")
-    if config.description:
-        click.echo(f"  {config.description}")
-    for label, value in (
-        ("test_phase", config.test_phase),
-        ("sequence", config.sequence),
-        ("fixture", config.fixture),
-        ("stations", ", ".join(config.stations) if config.stations else None),
-        ("mock_instruments", config.mock_instruments),
-        ("auto_confirm", config.auto_confirm),
-        ("on_fail", config.on_fail),
-    ):
-        if value is not None:
-            click.echo(f"{label}: {value}")
-    if config.params:
-        click.echo("params:")
-        for param, value in config.params.items():
-            click.echo(f"  {param}: {value}")
-    if detail.steps:
-        click.echo("steps:")
-        for step in detail.steps:
-            flag = "  [skipped]" if step.skipped else ""
-            click.echo(f"  {step.path}  ({step.target}){flag}")
-            if step.overrides:
-                click.echo(f"    profile sets: {', '.join(step.overrides)}")
-            for limit in step.limits:
-                value = limit.value if limit.value is not None else "removed"
-                click.echo(f"    limit {limit.name}: {value}  [{limit.origin}]")
-            for setting in step.settings:
-                click.echo(f"    {setting.name}: {setting.value}  [{setting.origin}]")
-    if detail.keys:
+    click.echo(authoring_dump(detail.config), nl=False)
+    if detail.keys and not detail.config.sequence:
         click.echo("keys:")
         for key in detail.keys:
             if key.matched:

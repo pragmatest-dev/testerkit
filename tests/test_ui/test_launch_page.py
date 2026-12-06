@@ -94,6 +94,7 @@ async def test_the_station_the_run_would_choose_is_pre_filled(project: Path) -> 
     async with user_simulation(main_file=_MAIN) as user:
         await user.open("/launch")
         assert _select_offering(user, "bench").value == "bench"
+        assert dict(_select_offering(user, "bench").options)["bench"] == "Bench (only station)"
 
 
 async def test_a_profile_naming_a_sequence_fixes_the_sequence_field(project: Path) -> None:
@@ -184,3 +185,69 @@ async def test_a_definition_that_stops_loading_while_the_page_is_open_shows_the_
         _write(project, "testerkit.yaml", "name: demo\nmock_instruments: [not, a, bool]\n")
         profile.set_value("p")
         await user.should_see("This definition file did not load", retries=50)
+
+
+async def test_a_part_link_naming_no_part_file_leaves_part_empty_with_a_notice(
+    project: Path, started: list[LaunchRequest]
+) -> None:
+    async with user_simulation(main_file=_MAIN) as user:
+        await user.open("/launch?part=nope")
+        assert _select_offering(user, "p1").value in (None, "")
+        await user.should_see("from the link has no part file")
+        user.find(content="Start Test").click()
+        await user.should_see("Pick a part", retries=50)
+    assert started == []
+
+
+async def test_a_profile_with_steps_and_no_sequence_clears_and_locks_sequence(
+    project: Path,
+) -> None:
+    _write(project, "sequences/buck.yaml", "steps:\n  - {name: a, test: tests/t.py::t}\n")
+    _write(
+        project,
+        "profiles/loose.yaml",
+        "steps:\n  rail:\n    limits:\n      v_rail: {low: 3.2, high: 3.4, unit: V}\n",
+    )
+    async with user_simulation(main_file=_MAIN) as user:
+        await user.open("/launch")
+        sequence = _select_offering(user, "buck")
+        profile = _select_offering(user, "loose")
+        sequence.set_value("buck")
+        profile.set_value("loose")
+        await _until(lambda: not sequence.enabled and sequence.value in (None, ""))
+        profile.set_value("")
+        await _until(lambda: sequence.enabled)
+
+
+@pytest.fixture
+def scripts(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    recorded: list[str] = []
+    monkeypatch.setattr(ui, "run_javascript", lambda code, *a, **k: recorded.append(code))
+    return recorded
+
+
+async def test_an_explicit_mock_off_is_written_to_the_url(
+    project: Path, scripts: list[str]
+) -> None:
+    async with user_simulation(main_file=_MAIN) as user:
+        await user.open("/launch?mock=1")
+        box = _mock_box(user)
+        box.set_value(False)
+        await _until(lambda: any("mock=0" in s for s in scripts))
+        box.set_value(True)
+        await _until(lambda: "mock=1" in scripts[-1])
+
+
+async def test_a_mock_box_following_the_profile_writes_no_mock(
+    project: Path, scripts: list[str]
+) -> None:
+    _write(
+        project,
+        "stations/bench2.yaml",
+        "name: Bench 2\ninstruments:\n  dmm: {type: dmm, resource_name: Y, mock: true}\n",
+    )
+    async with user_simulation(main_file=_MAIN) as user:
+        await user.open("/launch")
+        _select_offering(user, "bench2").set_value("bench2")
+        await _until(lambda: any("history.replaceState" in s for s in scripts))
+    assert all("mock=" not in s for s in scripts if "history.replaceState" in s)

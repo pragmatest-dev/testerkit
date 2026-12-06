@@ -250,7 +250,7 @@ All JSON responses use camelCase for envelope fields (`runs`, `events`, `metrics
 {"type": "about:blank", "title": "Not Found", "status": 404, "detail": "Part 'tps54302' not found"}
 ```
 
-The `status` member repeats the HTTP status code, which carries the category (`400` request not understood, `404` not found, `422` a value that cannot be used, `500` server error). An error that carries helper data has a TesterKit `type` that defines the extra members and names them in `detail` too: `not-found` defines `suggestions` and `searched`; `definition-not-loaded` defines `problems`; `request-not-valid` (a malformed request or a save whose content fails the schema, status 422) defines `errors`, a list of `{pointer, detail}` with a JSON Pointer to the field. The MCP tools return the same object, marked as a tool error.
+The `status` member repeats the HTTP status code, which carries the category (`400` request not understood, `404` not found, `422` a value that cannot be used, `500` server error). An error that carries helper data has a TesterKit `type` that defines the extra members and names them in `detail` too: `not-found` defines `suggestions` and `searched`; `definition-not-loaded` defines `problems`; `request-not-valid` (a malformed request or a save whose content fails the schema, status 422) defines `errors`, a list of `{pointer, detail}` with a JSON Pointer to the field. A request body with a field the endpoint does not take is a `request-not-valid` error too, with a pointer to the unknown field. The MCP tools return the same object, marked as a tool error.
 
 ### Authentication
 

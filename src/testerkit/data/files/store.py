@@ -100,7 +100,7 @@ class FileStore:
         vector_id: str | None = None,
         attributes: dict[str, Any] | None = None,
         instrument_role: str = "",
-        resource: str = "",
+        instrument_resource_name: str = "",
         run_id: UUID | None = None,
     ) -> str:
         """Write ``value`` to FileStore; return its ``file://`` URI.
@@ -135,7 +135,7 @@ class FileStore:
                 (bare-Context bringup tests). Without this the FileStore
                 fallback path would silently lose the provenance the
                 ChannelStore descriptor would have captured.
-            resource: Optional provenance — VISA / network resource
+            instrument_resource_name: Optional provenance — VISA / network resource
                 string for the instrument (paired with
                 ``instrument_role``). Same population path as above.
 
@@ -184,7 +184,7 @@ class FileStore:
             size_bytes=self._backend.size(key) or 0,
             attributes=dict(attributes or {}),
             instrument_role=instrument_role,
-            instrument_resource_name=resource or None,
+            instrument_resource_name=instrument_resource_name or None,
             run_id=str(run_id) if run_id else None,
         )
         self._backend.write_bytes(f"{key}{_SIDECAR_SUFFIX}", metadata.model_dump_json().encode())

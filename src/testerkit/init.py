@@ -42,7 +42,7 @@ def check_command(cmd: str) -> bool:
 
 TIER_CHOICES = ("bringup", "bench", "factory")
 
-# The factory tier's phase policy: the five requirements of a production run, written through
+# The factory tier's phase policy: the six requirements of a production run, written through
 # the store with a comment on each. (The scaffold runs on mocks, so a production run is
 # relabelled development and none of these engage until real instruments and git are in play.)
 _FACTORY_REQUIREMENTS: list[Requirement] = [
@@ -51,6 +51,7 @@ _FACTORY_REQUIREMENTS: list[Requirement] = [
     "instruments_in_calibration",
     "measurements_linked_to_spec",
     "verify_limit_configured",
+    "required_inputs_recorded",
 ]
 _FACTORY_NOTES: dict[tuple[str | int, ...], str] = {
     ("phases",): "What a production run requires. A list written here replaces the built-in one.",
@@ -69,6 +70,12 @@ _FACTORY_NOTES: dict[tuple[str | int, ...], str] = {
     ): "every real instrument has a calibration record not past due",
     ("phases", "production", "require", 3): "every measurement names a characteristic or uut_pin",
     ("phases", "production", "require", 4): "every verify() has a limit, or an explicit null",
+    (
+        "phases",
+        "production",
+        "require",
+        5,
+    ): "every declared required input is recorded (flag, env var, or asked)",
 }
 
 

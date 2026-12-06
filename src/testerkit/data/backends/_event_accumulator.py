@@ -836,11 +836,7 @@ class EventAccumulator:
                     step_target=step_target,
                     step_type=step_start.step_type if step_start else None,
                     step_path=ref.step_path if ref else path,
-                    # Markers are recorded per step, whose target has no ``[variant]``.
-                    markers=self._markers_for(
-                        ref.step_path if ref else path,
-                        step_start.step_target if step_start else step_target,
-                    ),
+                    markers=self._markers_for(ref.step_path if ref else path, step_target),
                     step_started_at=self._span_started_at(step_start),
                     step_ended_at=self._span_ended_at(step_end),
                     vector_index=vec,

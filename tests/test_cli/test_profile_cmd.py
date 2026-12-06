@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import pytest
 from click.testing import CliRunner
 
+from testerkit.api.config_lists import profile_detail
 from testerkit.cli import main
+from testerkit.store import authoring_dump
 
 _SEQUENCE = """\
 limits:
@@ -50,12 +53,39 @@ def test_list_filters_by_phase_and_sequence(project: Path) -> None:
     assert "dev" not in only
 
 
-def test_show_names_each_limits_layer_and_the_skip(project: Path) -> None:
-    out = CliRunner().invoke(main, ["profile", "show", "prod"]).output
-    assert "limit v_rail: 3.25 to 3.35 V  [profile]" in out
-    assert "limit v_rail: 3.2 to 3.4 V  [sequence default]" in out
-    assert "[skipped]" in out
-    assert "rail  -> rail" in out
+def _config(name: str):
+    detail = profile_detail(name)
+    assert detail is not None
+    return detail.config
+
+
+def test_show_prints_the_profile_as_written(project: Path) -> None:
+    result = CliRunner().invoke(main, ["profile", "show", "prod"])
+
+    assert result.exit_code == 0
+    assert result.output == "profile: prod\n" + authoring_dump(_config("prod"))
+    assert "[sequence default]" not in result.output
+    assert "keys:" not in result.output
+
+
+def test_show_a_profile_with_no_sequence_also_lists_its_keys(project: Path) -> None:
+    (project / "profiles" / "loose.yaml").write_text(
+        "steps:\n  rail:\n    limits:\n      v_rail: {low: 3.25, high: 3.35, unit: V}\n"
+    )
+
+    out = CliRunner().invoke(main, ["profile", "show", "loose"]).output
+
+    assert out.startswith("profile: loose\n" + authoring_dump(_config("loose")))
+    assert "keys:" in out
+
+
+def test_show_json_is_the_resolved_detail(project: Path) -> None:
+    result = CliRunner().invoke(main, ["profile", "show", "prod", "--json"])
+
+    assert result.exit_code == 0
+    body = json.loads(result.output)
+    assert body["id"] == "prod"
+    assert body["steps"]
 
 
 def test_show_unknown_exits_1(project: Path) -> None:

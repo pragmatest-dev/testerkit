@@ -39,3 +39,16 @@ async def test_page_lists_a_good_file_and_a_broken_one_as_an_error_row(project: 
         assert by_id["buck"]["step_count"] == 2
         assert by_id["buck"]["description"] == "Buck rails"
         assert by_id["broken"]["status"] == "error"
+
+
+async def test_the_header_and_empty_state_show_the_sequences_icon(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    main = Path(__file__).parent / "sequences_page_main.py"
+    async with user_simulation(main_file=main) as user:
+        await user.open("/sequences")
+        await user.should_see("No sequences configured.", retries=50)
+        icons = [element.props.get("name") for element in user.find(kind=ui.icon).elements]
+        # The header icon, the empty-state icon and the sidebar entry share one icon.
+        assert icons.count("account_tree") >= 3

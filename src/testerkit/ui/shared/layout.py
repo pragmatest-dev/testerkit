@@ -155,6 +155,7 @@ def create_sidebar():
             _nav_item("/instruments", "precision_manufacturing", "Instruments")
             _nav_item("/uuts", "memory", "UUTs")
             _nav_item("/tests", "science", "Tests")
+            _nav_item("/sequences", "account_tree", "Sequences")
             _nav_item("/profiles", "layers", "Profiles")
 
             ui.separator().classes("bg-slate-700 my-2")

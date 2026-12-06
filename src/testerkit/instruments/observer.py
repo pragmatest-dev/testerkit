@@ -115,7 +115,7 @@ class InstrumentEventBuilder:
                     uri,
                     source=source,
                     instrument_role=self._role,
-                    resource=self._resource,
+                    instrument_resource_name=self._resource,
                     run_id=self._run_id,
                     **wiring,
                 )
@@ -129,7 +129,7 @@ class InstrumentEventBuilder:
                 value,
                 source=source,
                 instrument_role=self._role,
-                resource=self._resource,
+                instrument_resource_name=self._resource,
                 run_id=self._run_id,
                 **wiring,
             )

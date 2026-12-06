@@ -1,6 +1,6 @@
 # Parts
 
-**URLs:** `/parts` (list), `/parts/new`, `/parts/{id}`, `/parts/{id}/edit`, `/parts/{id}/stations` (compatible / partial / incompatible stations for the part, with Launch buttons)
+**URLs:** `/parts` (list), `/parts/new`, `/parts/{id}`, `/parts/{id}/edit`, `/parts/{id}/stations` (compatible / partial / incompatible stations for the part, with Launch buttons; under each station, its band gaps and "can't check" points)
 
 A part is a hardware part number — its revision, characteristics
 (named measurements with limits and units), and pin map. UUTs of this

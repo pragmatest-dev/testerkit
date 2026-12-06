@@ -11,7 +11,7 @@ from pydantic import BaseModel, Field
 
 from testerkit.analysis.runs_query import RefusedRunFiles
 from testerkit.config_errors import ConfigError
-from testerkit.copies import choose_station
+from testerkit.copies import StationChoiceRule, choose_station
 from testerkit.data.backends.parquet import ParquetBackend
 from testerkit.data.models import RunSummary
 from testerkit.execution.profiles import (
@@ -338,9 +338,10 @@ def discover_launchable_stations():
     return [station for station in stations if station.id not in templates]
 
 
-_STATION_CHOICE_WHY = {
+_STATION_CHOICE_WHY: dict[StationChoiceRule, str] = {
+    "hostname": "matches this computer",
     "default_station": "default_station",
-    "the only station definition": "only station",
+    "only_station": "only station",
 }
 
 
@@ -367,9 +368,7 @@ def launch_station_choice() -> tuple[str, str] | None:
         station_id = load_station(choice.path).id
     except ConfigError:
         return None
-    if choice.reason.startswith("hostname"):
-        return station_id, "matches this computer"
-    why = _STATION_CHOICE_WHY.get(choice.reason)
+    why = _STATION_CHOICE_WHY.get(choice.rule)
     return (station_id, why) if why else None
 
 

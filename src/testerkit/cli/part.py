@@ -10,7 +10,7 @@ from testerkit.api.config_lists import list_parts_response
 from testerkit.cli._common import with_base_suffix
 from testerkit.cli.root import main
 from testerkit.config_errors import ConfigError
-from testerkit.store import authoring_dump, get_part, scan_parts
+from testerkit.store import authoring_dump, base_chain_comment, get_part, scan_parts
 
 
 @main.group()
@@ -47,7 +47,9 @@ def part_list(as_json: bool):
 @part.command("show")
 @click.argument("name")
 def part_show(name: str):
-    """Show a resolved part definition (its `base:` chain applied) as YAML.
+    """Show a resolved part definition as YAML.
+
+    It is merged with the definitions it builds on, which a comment line names.
 
     A band row with rows nested inside it carries a `# minus bands[N]` note.
 
@@ -63,4 +65,7 @@ def part_show(name: str):
         click.echo(f"Part not found: {name}", err=True)
         raise SystemExit(1)
     click.echo(f"part: {definition.id}")
+    comment = base_chain_comment("part", definition.id)
+    if comment:
+        click.echo(comment)
     click.echo(authoring_dump(definition), nl=False)

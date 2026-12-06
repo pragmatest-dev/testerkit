@@ -178,8 +178,6 @@ def test_mcp_get_of_a_missing_definition_is_the_404_problem_object(
     http = client.get(f"/api/{route}/nope")
     assert http.status_code == 404
     assert http.headers["content-type"].startswith("application/problem+json")
-    if kind == "run":
-        pytest.skip("parked: unified Run not found text, owner queue")
     assert http.json() == result
 
 
@@ -260,6 +258,26 @@ def test_a_malformed_request_is_the_request_not_valid_problem() -> None:
         "detail": "message: Field required",
         "errors": [{"pointer": "#/message", "detail": "Field required"}],
     }
+
+
+@pytest.mark.parametrize(
+    ("path", "body", "pointer"),
+    [
+        ("/api/runs", {"station_id": "x"}, "#/station_id"),
+        ("/api/dialogs", {"title": "t", "message": "m", "bogus": 1}, "#/bogus"),
+        ("/api/dialogs/00000000-0000-4000-8000-000000000000/respond", {"bogus": 1}, "#/bogus"),
+        ("/api/save/station/x", {"content": {}, "bogus": 1}, "#/bogus"),
+    ],
+)
+def test_a_request_body_with_an_unknown_field_is_422_pointing_at_it(
+    path: str, body: dict, pointer: str
+) -> None:
+    response = TestClient(_app_with_handlers()).post(path, json=body)
+    assert response.status_code == 422
+    assert response.headers["content-type"].startswith("application/problem+json")
+    payload = response.json()
+    assert payload["type"] == "request-not-valid"
+    assert {"pointer": pointer, "detail": "Extra inputs are not permitted"} in payload["errors"]
 
 
 def test_the_openapi_document_describes_the_request_not_valid_body() -> None:
