@@ -259,7 +259,39 @@ def test_a_steps_connection_names_its_instrument_and_switch(pytester: pytest.Pyt
     assert events["mux"][0] is True
 
 
-def test_a_mocks_entry_does_not_count(pytester: pytest.Pytester) -> None:
+_MOCKS_SEQUENCE = {
+    "sequences/seq.yaml": textwrap.dedent(
+        """
+        steps:
+          - name: x
+            test: test_x.py::test_x
+            mocks:
+              - {target: "psu.disconnect", return_value: 1.0}
+        """
+    )
+}
+
+
+def test_a_mocks_entry_target_role_is_in_the_up_front_set(pytester: pytest.Pytester) -> None:
+    _project(
+        pytester,
+        [_role(_DMM), _role(_PSU)],
+        """
+        def test_x(dmm):
+            assert dmm is not None
+        """,
+        extra=_MOCKS_SEQUENCE,
+    )
+    result, serial = _run(pytester, "--sequence=seq")
+    result.assert_outcomes(passed=1)
+    events = _connected_events(serial)
+    assert events["dmm"][0] is True
+    assert events["psu"][0] is True
+
+
+def test_a_mocks_entry_target_role_that_cannot_connect_stops_before_the_run_opens(
+    pytester: pytest.Pytester,
+) -> None:
     _project(
         pytester,
         [_role(_DMM), _role(_PSU, **{"drivers.Psu": "drivers.BadPsu"})],
@@ -267,25 +299,11 @@ def test_a_mocks_entry_does_not_count(pytester: pytest.Pytester) -> None:
         def test_x(dmm):
             assert dmm is not None
         """,
-        extra={
-            "sequences/seq.yaml": textwrap.dedent(
-                """
-                steps:
-                  - name: x
-                    test: test_x.py::test_x
-                    mocks:
-                      - {target: "psu.read", return_value: 1.0}
-                """
-            )
-        },
+        extra=_MOCKS_SEQUENCE,
     )
     result, serial = _run(pytester, "--sequence=seq")
-    # The up-front connect never stops the session for the entry: the run opened, and the role
-    # it targets was not connected before step 1.
-    assert result.ret != pytest.ExitCode.USAGE_ERROR
-    events = _connected_events(serial)
-    assert events["dmm"][0] is True
-    assert events["psu"][0] is False
+    assert result.ret == pytest.ExitCode.USAGE_ERROR
+    assert _no_run(serial)
 
 
 def test_a_fixture_own_role_is_in_the_up_front_set(pytester: pytest.Pytester) -> None:
@@ -458,10 +476,49 @@ def test_a_lookup_by_name_mismatch_errors_that_step_and_stops_the_run(
     assert "is not the one the role declares" in (first.message or "")
     assert second.outcome is None
     ended = EventStore.get_shared().events(run_id=run_id, event_type="run.ended")
-    # The run message is the mismatch text; the step's message carries the exception type too.
+    # The run message is the mismatch text, and the step's message is the same text (Y218 (74)).
     assert len(ended) == 1 and ended[0]["message"]
     assert "is not the one the role declares" in ended[0]["message"]
-    assert (first.message or "").endswith(ended[0]["message"])
+    assert first.message == ended[0]["message"]
+    assert result.ret != 0
+
+
+def test_a_lookup_by_name_that_cannot_connect_errors_that_step_and_stops_the_run(
+    pytester: pytest.Pytester,
+) -> None:
+    _project(
+        pytester,
+        [_role(_PSU, **{"drivers.Psu": "drivers.BadPsu"})],
+        """
+        def test_first(instrument):
+            instrument("psu")
+
+        def test_second():
+            pass
+        """,
+    )
+    result, serial = _run(pytester, "-p", "no:randomly")
+    run_id = _run_id(serial)
+    with StepsQuery() as sq:
+        rows: list[Any] = wait_until(
+            lambda: (
+                found
+                if len(found := sq.list_for_run(str(run_id), include_incomplete=True)) >= 2
+                else None
+            ),
+            timeout=30.0,
+            what="both steps of the run",
+        )
+    by_name = {row.step_name: row for row in rows}
+    first = next(row for name, row in by_name.items() if name.endswith("test_first"))
+    second = next(row for name, row in by_name.items() if name.endswith("test_second"))
+    assert first.outcome == "errored"
+    assert "no route to host" in (first.message or "")
+    assert second.outcome is None
+    ended = EventStore.get_shared().events(run_id=run_id, event_type="run.ended")
+    assert len(ended) == 1
+    assert first.message == ended[0]["message"]
+    assert "psu" in ended[0]["message"] or "R2" in ended[0]["message"]
     assert result.ret != 0
 
 

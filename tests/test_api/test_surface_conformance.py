@@ -92,8 +92,8 @@ def test_parts_and_stations_lists_are_typed_rows(client: TestClient) -> None:
     stations = StationsListResponse.model_validate(client.get("/api/stations").json())
     assert [s.id for s in stations.stations] == ["bench"]
     schemas = client.get("/api/openapi.json").json()["components"]["schemas"]
-    assert "PartSummary" in schemas
-    assert "StationSummary" in schemas
+    assert "PartResponse" in schemas
+    assert "StationResponse" in schemas
 
 
 def test_ambiguous_asset_serial_is_the_problem_object_on_http_and_mcp(

@@ -217,19 +217,18 @@ def test_output_voltage(context, psu, dmm, measure):
 
 ### Custom Fixture Override
 
-Override auto-registered fixtures for custom setup/teardown:
+Customize a station instrument with a wrapper fixture that has its own name and takes the role directly (taking the whole `instruments` dict would take every role):
 
 ```python
 # tests/conftest.py
 import pytest
 
 @pytest.fixture(scope="session")
-def psu(instruments):
-    """Custom PSU with safety defaults."""
-    inst = instruments["psu"]
-    inst.current_limit = 0.5  # Safety limit
-    yield inst
-    inst.output_enabled = False  # Always disable on teardown
+def powered_psu(psu):
+    """PSU with safety defaults."""
+    psu.current_limit = 0.5  # Safety limit
+    yield psu
+    psu.output_enabled = False  # Always disable on teardown
 ```
 
 ### Standalone Script

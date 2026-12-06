@@ -118,6 +118,22 @@ def test_a_profile_skip_reason_is_recorded(pytester: pytest.Pytester) -> None:
     assert by_name["rail_b"].message == "skipped by profile p: bench has no load"
 
 
+def test_a_session_whose_steps_are_all_skipped_records_a_skipped_run(
+    pytester: pytest.Pytester,
+) -> None:
+    write_project(
+        pytester,
+        f"{TWO_STEPS}    skip: true\n".replace(
+            "  - name: rail_b", "    skip: true\n  - name: rail_b"
+        ),
+    )
+    result, run, rows = run_sequence(pytester, "--sequence", "buck", want=2)
+    assert {r.step_name: r.outcome for r in rows} == {"rail_a": "skipped", "rail_b": "skipped"}
+    assert {r.message for r in rows} == {"skipped by sequence buck"}
+    assert run.outcome == "skipped"
+    assert result.ret == 0
+
+
 def test_a_profile_un_skips_a_sequence_skip(pytester: pytest.Pytester) -> None:
     write_project(pytester, _b_skipped("true"))
     _profile(pytester, "sequence: buck\nsteps:\n  rail_b: {skip: false}\n")
@@ -183,7 +199,7 @@ def test_a_profile_skipped_call_skips_its_steps_naming_the_profile(
         assert row.message == "skipped by profile p"
 
 
-def test_a_sequence_skipping_a_required_step_stops_the_run(
+def test_a_sequence_skipping_a_required_step_skips_the_requiring_step(
     pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     sequence = f"""
@@ -197,16 +213,18 @@ steps:
     requires: [rail_a]
 """
     write_project(pytester, sequence)
-    result = pytester.runpytest_subprocess("--sequence", "buck")
-    assert result.ret != 0
-    assert "sequence 'buck' skips 'rail_a', which step 'rail_b' requires" in _output(result)
+    result, _, rows = run_sequence(pytester, "--sequence", "buck", want=2)
+    by_name = {r.step_name: r for r in rows}
+    assert by_name["rail_a"].message == "skipped by sequence buck"
+    assert by_name["rail_b"].outcome == "skipped"
+    assert "requires 'rail_a', which was skipped" in (by_name["rail_b"].message or "")
     monkeypatch.chdir(pytester.path)
     checked = CliRunner().invoke(validate, ["sequences/buck.yaml"])
-    assert "FAIL" in checked.output
-    assert "sequence 'buck' skips 'rail_a', which step 'rail_b' requires" in checked.output
+    assert "FAIL" not in checked.output
+    assert "rail_b: skipped, requires 'rail_a', which was skipped" in checked.output
 
 
-def test_un_skipping_a_step_that_requires_a_sequence_skipped_one_is_an_error(
+def test_un_skipping_a_step_that_requires_a_skipped_one_skips_it_anyway(
     pytester: pytest.Pytester,
 ) -> None:
     sequence = f"""
@@ -222,22 +240,23 @@ steps:
 """
     write_project(pytester, sequence)
     _profile(pytester, "sequence: buck\nsteps:\n  rail_b: {skip: false}\n")
-    result = pytester.runpytest_subprocess("--test-profile=p")
-    assert result.ret != 0
-    text = "it un-skips 'rail_b', which requires 'rail_a', skipped by sequence buck"
-    assert text in _output(result)
-    checked = CliRunner().invoke(validate, [str(pytester.path / "profiles" / "p.yaml")])
-    assert text in checked.output
+    _, _, rows = run_sequence(pytester, "--test-profile=p", want=2)
+    by_name = {r.step_name: r for r in rows}
+    assert by_name["rail_b"].outcome == "skipped"
+    assert "requires 'rail_a', which was skipped" in (by_name["rail_b"].message or "")
 
 
-def test_a_profile_skipping_a_call_and_un_skipping_a_step_in_it_is_an_error(
-    pytester: pytest.Pytester,
+def test_a_profile_un_skip_inside_a_skipped_call_does_not_run_and_is_no_error(
+    pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _call_project(pytester)
     _profile(pytester, "sequence: buck\nsteps:\n  down: {skip: true}\n  down/rail: {skip: false}\n")
-    out = _output(pytester.runpytest_subprocess("--test-profile=p"))
-    assert "`steps.down/rail` un-skips a step of call 'down', which it skips" in out
-    assert "remove one of the two" in out
+    result = pytester.runpytest_subprocess("--test-profile=p")
+    assert "un-skips a step of call" not in _output(result)
+    monkeypatch.chdir(pytester.path)
+    checked = CliRunner().invoke(validate, ["profiles/p.yaml"])
+    assert "FAIL" not in checked.output
+    assert "down/rail: not run, skipped by profile p (call down)" in checked.output
 
 
 def test_k_on_a_skipped_step_does_not_pull_in_its_requirement(pytester: pytest.Pytester) -> None:
@@ -640,7 +659,7 @@ steps:
     }
 
 
-def test_validate_catches_a_profile_that_skips_a_required_step(
+def test_validate_lists_the_steps_a_profile_skip_knocks_out(
     pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     write_project(
@@ -658,9 +677,8 @@ steps:
     _profile(pytester, "sequence: buck\nsteps:\n  rail_a: {skip: true}\n")
     monkeypatch.chdir(pytester.path)
     out = CliRunner().invoke(validate, ["profiles/p.yaml"]).output
-    assert "FAIL" in out
-    assert "skips 'rail_a'" in out
-    assert "'rail_b'" in out
+    assert "FAIL" not in out
+    assert "rail_b: skipped, requires 'rail_a', which was skipped" in out
 
 
 def test_a_profile_param_of_the_wrong_type_is_an_error(pytester: pytest.Pytester) -> None:
@@ -824,7 +842,9 @@ steps:
     assert by_name["lid"].step_target == "Lid is closed"
 
 
-def test_skipping_a_step_another_step_requires_is_an_error(pytester: pytest.Pytester) -> None:
+def test_a_profile_skipping_a_required_step_skips_the_requiring_step(
+    pytester: pytest.Pytester,
+) -> None:
     sequence = f"""
 {DEFAULTS}
 steps:
@@ -836,10 +856,11 @@ steps:
 """
     write_project(pytester, sequence)
     _profile(pytester, "sequence: buck\nsteps:\n  rail_a: {skip: true}\n")
-    result = pytester.runpytest_subprocess("--test-profile=p")
-    out = _output(result)
-    assert result.ret != 0
-    assert "skips 'rail_a'" in out and "'rail_b' requires" in out
+    _, _, rows = run_sequence(pytester, "--test-profile=p", want=2)
+    by_name = {r.step_name: r for r in rows}
+    assert by_name["rail_a"].message == "skipped by profile p"
+    assert by_name["rail_b"].outcome == "skipped"
+    assert "requires 'rail_a', which was skipped" in (by_name["rail_b"].message or "")
 
 
 def test_a_field_the_step_kind_does_not_take_is_an_error(pytester: pytest.Pytester) -> None:

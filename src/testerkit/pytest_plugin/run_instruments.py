@@ -28,7 +28,7 @@ from testerkit.execution.phase_policy import (
     requirement_in_force,
 )
 from testerkit.execution.site_runner import is_orchestrator_mode
-from testerkit.instruments.lifecycle import IdentityMismatch
+from testerkit.instruments.lifecycle import IdentityMismatch, InstrumentConnectError
 from testerkit.instruments.loader import resolve_station_instruments
 from testerkit.instruments.locks import ResourceMeta
 from testerkit.instruments.pool import InstrumentPool, served_roles
@@ -36,7 +36,7 @@ from testerkit.instruments.route_manager import recover_switch_orphans
 from testerkit.matching.service import band_findings
 from testerkit.models.instrument import CalibrationInfo, InstrumentRecord
 from testerkit.models.station import StationDefinition
-from testerkit.models.test_config import FixtureDefinition, SwitchRoute
+from testerkit.models.test_config import FixtureDefinition, MockEntry, SwitchRoute
 from testerkit.pytest_plugin.helpers import (
     FIXTURE_DRIVER_KEY,
     PROJECT_FILE_KEY,
@@ -57,6 +57,7 @@ from testerkit.pytest_plugin.helpers import (
     select_part,
     select_station,
 )
+from testerkit.pytest_plugin.markers import normalize_inline_list_payload
 from testerkit.store import declaring_file, load_part
 
 logger = logging.getLogger(__name__)
@@ -139,13 +140,25 @@ def run_roles(
     """Every role the selected tests take or their sequence steps name (Y198, Y218 (1)-(3), (42)).
 
     A test whose closure has ``instruments`` takes every station role; a step's connections add
-    their instrument role and their route's switch role; ``mocks:`` entries add nothing.
+    their instrument role and their route's switch role; a ``mocks:`` entry adds the role it
+    patches (the ``<role>`` of ``<role>.<attr>``), which is the real driver or, under
+    ``--mock-instruments``, its stand-in (Y218 (71)).
     """
     roles: set[str] = set()
     for item in session.items:
         roles |= item_roles(item)
         if "instruments" in _fixturenames(item):
             roles |= set(station_roles)
+        for mark in item.iter_markers("testerkit_mocks"):
+            try:
+                entries = normalize_inline_list_payload(
+                    "testerkit_mocks", mark.args, dict(mark.kwargs)
+                )
+            except ValueError:
+                continue  # the mock fixture reports a malformed entry at the step
+            for raw in entries:
+                target = raw.target if isinstance(raw, MockEntry) else raw.get("target", "")
+                roles.add(str(target).partition(".")[0])
         for mark in item.iter_markers("testerkit_connections"):
             roles |= set(mark.kwargs)
             if fixture is None:
@@ -211,7 +224,8 @@ def _connect(
 def connect_role(config: pytest.Config, role: str) -> Any:
     """Connect *role* if it is not yet (and check its identity); return its driver.
 
-    A mismatch on a lookup by name errors the step that asked and stops the run (Y218 (4)).
+    A mismatch or a failed connect on a lookup by name errors the step that asked and stops the
+    run: later steps do not start and the run message names the role and the error (Y218 (4), (72)).
     """
     pool = config.stash[RUN_POOL_KEY]
     with _CONNECT_LOCK:
@@ -220,7 +234,9 @@ def connect_role(config: pytest.Config, role: str) -> Any:
         records = config.stash[RUN_RECORDS_KEY]
         try:
             return _connect(config, pool, role, records[role])
-        except IdentityMismatch as exc:
+        except (IdentityMismatch, ConfigError) as exc:
+            # A mismatch or a failed connect errors the step that asked and stops the run; the
+            # run message is the same text (Y218 (4), (72)).
             text = str(exc)
             session = config.stash.get(RUN_SESSION_KEY, None)
             if session is not None:
@@ -228,7 +244,9 @@ def connect_role(config: pytest.Config, role: str) -> Any:
             scope = get_current_run_scope()
             if scope is not None:
                 scope.record_run_message(text)
-            raise
+            if isinstance(exc, IdentityMismatch):
+                raise
+            raise InstrumentConnectError(text) from exc
 
 
 class RunRoles(Mapping[str, Any]):

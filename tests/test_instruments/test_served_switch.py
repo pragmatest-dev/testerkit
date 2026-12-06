@@ -17,6 +17,7 @@ from uuid import uuid4
 
 import pytest
 
+from testerkit.execution import site_runner
 from testerkit.execution.site_runner import _recover_served_switch_orphans
 from testerkit.instruments.locks import ResourceMeta, orphaned_keys, owned_keys
 from testerkit.instruments.pool import InstrumentPool
@@ -25,6 +26,7 @@ from testerkit.instruments.server import (
     InstrumentServer,
     RemoteInstrumentProxy,
     RouteRefusal,
+    ServedIdentity,
 )
 from testerkit.instruments.switch import RouteConflictError, channel_key, open_all_refused_message
 from testerkit.models.station import StationInstrumentConfig
@@ -315,5 +317,22 @@ def test_the_orchestrator_opens_a_local_orphan_before_serving(tmp_path: Path, ri
         uuid4(),
         "bench_07",
     )
+    assert switch.calls == [("open", ["101"])]
+    assert orphaned_keys(f"{resource}#ch#") == []
+
+
+def test_a_lazily_connected_switch_has_local_orphans_opened_before_it_is_served(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    resource = f"FAKE::{uuid4().hex}::INSTR"
+    _killed_owner(tmp_path, resource)
+    assert [m.channel for m in orphaned_keys(f"{resource}#ch#")] == ["101"]
+    switch = _Switch()
+    config = StationInstrumentConfig(type="switch", resource_name=resource)
+    monkeypatch.setattr(site_runner, "_open_shared_driver", lambda role, cfg: (None, switch))
+    monkeypatch.setattr(site_runner, "_check_shared_identity", lambda *a: ServedIdentity())
+    connector = site_runner._connector_for("mux", config, uuid4(), "bench_07")
+    server = InstrumentServer({}, connectors={"mux": connector}, concurrent_roles={"mux"})
+    assert server._connect_role("mux") == ServedIdentity()
     assert switch.calls == [("open", ["101"])]
     assert orphaned_keys(f"{resource}#ch#") == []

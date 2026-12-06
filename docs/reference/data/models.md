@@ -1534,11 +1534,11 @@ Request body for saving an entity via the unified save endpoint.
 
 #### `PartsListResponse` {#model-partslistresponse}
 
-``GET /parts`` — part summaries (id + label-only fields).
+``GET /parts`` — each part as ``GET /parts/{id}`` returns it (Y218 (68)).
 
 | Field | Type | Default |
 |---|---|---|
-| `parts` | `list[PartSummary]` | *required* |
+| `parts` | `list[PartResponse]` | *required* |
 | `problems` | `list[ConfigProblem]` | *required* |
 
 #### `PartRequirementsResponse` {#model-partrequirementsresponse}
@@ -1550,31 +1550,13 @@ Request body for saving an entity via the unified save endpoint.
 | `part_id` | `str` | *required* |
 | `requirements` | `list[RequirementSummary]` | *required* |
 
-#### `StationSummary` {#model-stationsummary}
-
-One station in ``GET /stations``: the station with its id.
-
-| Field | Type | Default |
-|---|---|---|
-| `id` | `str` | *required* |
-| `name` | `str \| None` | `None` |
-| `base` | `str \| None` | `None` |
-| `hostname` | `str \| None` | `None` |
-| `location` | `str \| None` | `None` |
-| `manufacturer` | `str \| None` | `None` |
-| `model` | `str \| None` | `None` |
-| `revision` | `str \| None` | `None` |
-| `timezone` | `str \| None` | `None` |
-| `description` | `str \| None` | `None` |
-| `instruments` | `dict[str, StationInstrumentConfig]` | `{}` |
-
 #### `StationsListResponse` {#model-stationslistresponse}
 
-``GET /stations`` — station summaries.
+``GET /stations`` — each station as ``GET /stations/{id}`` returns it (Y218 (68)).
 
 | Field | Type | Default |
 |---|---|---|
-| `stations` | `list[StationSummary]` | *required* |
+| `stations` | `list[StationResponse]` | *required* |
 | `problems` | `list[ConfigProblem]` | *required* |
 
 #### `SequenceSummary` {#model-sequencesummary}
@@ -1597,24 +1579,13 @@ One sequence in ``GET /sequences``: its id and interface, e.g. ``buck(temp=25, v
 | `sequences` | `list[SequenceSummary]` | *required* |
 | `problems` | `list[ConfigProblem]` | *required* |
 
-#### `FixtureSummary` {#model-fixturesummary}
-
-One fixture in ``GET /fixtures``.
-
-| Field | Type | Default |
-|---|---|---|
-| `id` | `str` | *required* |
-| `name` | `str` | *required* |
-| `parts` | `list[str] \| None` | `None` |
-| `connection_count` | `int` | *required* |
-
 #### `FixturesListResponse` {#model-fixtureslistresponse}
 
-``GET /fixtures`` — fixture summaries.
+``GET /fixtures`` — each fixture as ``GET /fixtures/{id}`` returns it (Y218 (68)).
 
 | Field | Type | Default |
 |---|---|---|
-| `fixtures` | `list[FixtureSummary]` | *required* |
+| `fixtures` | `list[FixtureResponse]` | *required* |
 | `problems` | `list[ConfigProblem]` | *required* |
 
 #### `ProfilesListResponse` {#model-profileslistresponse}
@@ -1700,23 +1671,13 @@ One ``steps:`` key of a profile and what it names.
 | `instrument_types` | `list[str]` | *required* |
 | `problems` | `list[ConfigProblem]` | *required* |
 
-#### `InstrumentSummary` {#model-instrumentsummary}
-
-One instrument definition in ``GET /instruments``.
-
-| Field | Type | Default |
-|---|---|---|
-| `id` | `str` | *required* |
-| `type` | `str` | *required* |
-| `name` | `str \| None` | `None` |
-
 #### `InstrumentsListResponse` {#model-instrumentslistresponse}
 
-``GET /instruments`` — instrument definitions in the project.
+``GET /instruments`` — each as ``GET /instruments/{id}`` returns it (Y218 (68)).
 
 | Field | Type | Default |
 |---|---|---|
-| `instruments` | `list[InstrumentSummary]` | *required* |
+| `instruments` | `list[InstrumentResponse]` | *required* |
 | `problems` | `list[ConfigProblem]` | *required* |
 
 #### `AssetRow` {#model-assetrow}

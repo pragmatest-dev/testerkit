@@ -80,7 +80,7 @@ writes:
   entry replaces that limit whole, and `v_rail: null` removes it.
 - Every other field (`sweeps`, `mocks`, `retry`, `marks`, ...) replaces the
   step's value whole.
-- `skip: true` or `skip: "<reason>"` skips the step; its row says `skipped by profile <name>[: <reason>]`. `skip: false` runs a step the sequence skips, and lifts a `@pytest.mark.skip` on the test function itself. A profile that skips a call cannot un-skip a step inside it: that is a load error.
+- `skip: true` or `skip: "<reason>"` skips the step; its row says `skipped by profile <name>[: <reason>]`. `skip: false` runs a step the sequence skips, and lifts a `@pytest.mark.skip` on the test function itself. A step that requires a skipped step is skipped too (`requires 'rail_a', which was skipped`); `testerkit validate` and the profile page list those steps with their cause. A skipped call skips every step inside it, so a step the profile un-skips inside a skipped call does not run, and the profile page says why (`skipped by profile <name> (call <call>)`). It is not an error: to run the step, un-skip the call.
 
 The profile is the last layer: **code < sequence < step < profile**.
 

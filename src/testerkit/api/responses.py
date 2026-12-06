@@ -35,7 +35,6 @@ from testerkit.data.read_models import (
     MeasurementDaySummaryRow,
     StationDayLabel,
 )
-from testerkit.matching.service import PartSummary
 from testerkit.models.asset import AssetKind, AssetRole, FixtureAssetSite
 from testerkit.models.catalog import InstrumentDefinition
 from testerkit.models.config_problem import ConfigProblem
@@ -189,9 +188,9 @@ def with_id(response_cls: type[_D], definition: BaseModel, **extra: Any) -> _D:
 
 
 class PartsListResponse(BaseModel):
-    """``GET /parts`` — part summaries (id + label-only fields)."""
+    """``GET /parts`` — each part as ``GET /parts/{id}`` returns it (Y218 (68))."""
 
-    parts: list[PartSummary]
+    parts: list[PartResponse]
     problems: list[ConfigProblem]
 
 
@@ -202,16 +201,10 @@ class PartRequirementsResponse(BaseModel):
     requirements: list[RequirementSummary]
 
 
-class StationSummary(StationDefinition):
-    """One station in ``GET /stations``: the station with its id."""
-
-    id: str
-
-
 class StationsListResponse(BaseModel):
-    """``GET /stations`` — station summaries."""
+    """``GET /stations`` — each station as ``GET /stations/{id}`` returns it (Y218 (68))."""
 
-    stations: list[StationSummary]
+    stations: list[StationResponse]
     problems: list[ConfigProblem]
 
 
@@ -234,19 +227,10 @@ class SequencesListResponse(BaseModel):
     problems: list[ConfigProblem]
 
 
-class FixtureSummary(BaseModel):
-    """One fixture in ``GET /fixtures``."""
-
-    id: str
-    name: str
-    parts: list[str] | None = None
-    connection_count: int
-
-
 class FixturesListResponse(BaseModel):
-    """``GET /fixtures`` — fixture summaries."""
+    """``GET /fixtures`` — each fixture as ``GET /fixtures/{id}`` returns it (Y218 (68))."""
 
-    fixtures: list[FixtureSummary]
+    fixtures: list[FixtureResponse]
     problems: list[ConfigProblem]
 
 
@@ -332,18 +316,10 @@ class InstrumentTypesResponse(BaseModel):
     problems: list[ConfigProblem]
 
 
-class InstrumentSummary(BaseModel):
-    """One instrument definition in ``GET /instruments``."""
-
-    id: str
-    type: str
-    name: str | None = None
-
-
 class InstrumentsListResponse(BaseModel):
-    """``GET /instruments`` — instrument definitions in the project."""
+    """``GET /instruments`` — each as ``GET /instruments/{id}`` returns it (Y218 (68))."""
 
-    instruments: list[InstrumentSummary]
+    instruments: list[InstrumentResponse]
     problems: list[ConfigProblem]
 
 

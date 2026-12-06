@@ -116,7 +116,7 @@ steps:                                 # overrides keyed by step path
   lid: {skip: true}
 ```
 
-Each `steps:` entry takes the same fields as the sequence step it names. `skip: true` or `skip: "<reason>"` skips the step (recorded as `skipped by profile <name>[: <reason>]`); `skip: false` runs a step the sequence skips. The profile is the last layer: code < sequence < step < profile. A key that names no step of the sequence is an error. See [how-to/profiles.md](../how-to/execution/profiles.md) for the workflow.
+Each `steps:` entry takes the same fields as the sequence step it names. `skip: true` or `skip: "<reason>"` skips the step (recorded as `skipped by profile <name>[: <reason>]`); `skip: false` runs a step the sequence skips. The profile is the last layer: code < sequence < step < profile. A key that names no step of the sequence is an error. A step that `requires:` a skipped step is skipped too; a step un-skipped inside a skipped call does not run. See [how-to/profiles.md](../how-to/execution/profiles.md) for the workflow.
 
 ## Station — `stations/<id>.yaml` {#station-yaml}
 
@@ -380,7 +380,7 @@ Keys of a test step (a step with `test:`):
 | `test` | Required. `path/to/file.py::function`, `path/to/file.py::TestClass::method` or `package.module::function`. |
 | `requires` | Names of earlier steps of this sequence that must have passed, or the step is skipped. A name that is no step, a later step or a cycle is a load error. |
 | `on_fail` | `continue` or `stop`. `stop` ends the run when the step fails after its retries. Unset: the sequence's `on_fail`, else `continue`. |
-| `skip` | `true`, or a reason (`skip: "no load fitted"`): the step is recorded as SKIPPED with the reason `skipped by sequence <id>[: <reason>]`, and no fixture of its own sets up. A profile can override it (`skip: false` runs it). Skipping a step another step `requires:` is a load error. Call steps and prompt steps take `skip` too; a skipped call skips every step in it. |
+| `skip` | `true`, or a reason (`skip: "no load fitted"`): the step is recorded as SKIPPED with the reason `skipped by sequence <id>[: <reason>]`, and no fixture of its own sets up. A profile can override it (`skip: false` runs it). A step that `requires:` a skipped step is skipped too. Call steps and prompt steps take `skip` too; a skipped call skips every step in it. |
 | `auto_answers` | `{prompt name: answer}`: the stand-in answers `--auto-confirm` gives the test's prompts. A value may be `{param: name}`, where `name` is one of the step's own `params:` or sweep keys (pass a sequence param on with `params: {name: {param: name}}`). A name that is no prompt of the step is a load error. |
 | `description` | Free text, shown by `testerkit sequence show`. |
 | `params` | Constants for the test's own non-fixture arguments. A value may be `{param: name}`. A name may also be a key in the step's `sweeps:`. |

@@ -98,6 +98,7 @@ A step that is skipped is different: it has an outcome, `SKIPPED`, and a message
 | `skip:` on a profile's `steps:` entry | `skipped by profile prod` or `skipped by profile prod: bench has no load` |
 | `-k`, `-m` or a test path narrowed the step away | `not selected (narrowed by -k later)` |
 | a step it `requires:` did not pass | `step 'after_wiring' requires 'wiring', which failed` |
+| a step it `requires:` was skipped by a `skip:` of the sequence or profile | `step 'after_wiring' requires 'wiring', which was skipped` |
 
 `requires:` is met only by `PASSED` or `DONE`. A requirement that is `FAILED`, `ERRORED`, `SKIPPED`, `TERMINATED` or never ran skips the step, and the message names the requirement and how it ended (`which failed`, `which errored`, `which was skipped`, `which was terminated`, `which did not run`). A narrowed-away step is decided before the run starts and records no vectors; a swept step skipped this way has one `SKIPPED` step record and no vector placeholders. The columns that carry these records are in the [parquet schema](../../reference/data/parquet-schema.md#records-for-work-that-did-not-run).
 
@@ -111,6 +112,7 @@ Every step, vector and run record carries a nullable message (`step_message`, `v
 | `assert x, "relay K3 did not close"` | the assertion's text, as pytest renders it (`relay K3 did not close` followed by `assert 1 == 2`) |
 | any other exception | `ExcType: message`, with no traceback (`ValueError: bad reading`) |
 | a cancelled or timed-out prompt | the cancel text |
+| an instrument reached by name that is the wrong one or cannot connect | the mismatch or connect error text, as written |
 | a step that never started | `not started: <run message>` |
 | a measurement that missed its limit | none |
 | a prompt step whose text or choice `limit:` the answer missed | the prompt's own text (`choice: answer 'green' is not as required (EQ 'red')`) |
@@ -119,7 +121,7 @@ A measurement that misses its limit has no message: the measurement and its limi
 
 For a swept step, an exception in one variant puts its message on that variant's vector record (`RuntimeError: supply tripped` on the `vin` = 5.0 vector); the step record has none.
 
-The run record carries a message only when the run ends abnormally: operator Stop, Ctrl-C (`KeyboardInterrupt`), a crash outside any step, an `on_fail: stop` (``run stopped after `<step>` failed (on_fail: stop)``; `errored` in place of `failed` when the step errored), or an instrument looked up by name (`instrument("dmm")`) that is not the one its role declares: that step is errored with the mismatch, later steps are not started, and the run message is the mismatch text. A run whose steps merely fail or error has none.
+The run record carries a message only when the run ends abnormally: operator Stop, Ctrl-C (`KeyboardInterrupt`), a crash outside any step, an `on_fail: stop` (``run stopped after `<step>` failed (on_fail: stop)``; `errored` in place of `failed` when the step errored), or an instrument reached by name (`instrument("dmm")`, pins, routes) that is not the one its role declares, or that cannot connect (unreachable, bad address, driver error): that step is errored, later steps are not started, and the run message names the role and the error. The step message carries the same text as written, with no `ExcType:` prefix. A run whose steps merely fail or error has none.
 
 ## A swept step's outcome
 
@@ -173,7 +175,7 @@ The "I logged data" outcome. Not a "good" outcome and not a "bad" one — judgme
 ### `SKIPPED` — explicit skip
 
 - **Step-level**: `pytest.skip(...)`, `@pytest.mark.skip`, `@pytest.mark.skipif`, or a setup-phase skip exception. The test body either didn't run or stopped early. In a [sequence](sequences.md), a step is also SKIPPED when a step it `requires:` was not PASSED or DONE, or when `-k`, `-m` or a test path narrowed it away; it is skipped before its own fixtures set up (only the run-recording fixtures do), so an autouse fixture does not run for it.
-- **Run-level**: cascade rollup where the only contained outcomes were SKIPPED.
+- **Run-level**: cascade rollup where the only contained outcomes were SKIPPED. A sequence run whose steps are all skipped (by `skip:` or an unmet `requires:`) still records a run: every step SKIPPED with its reason, the run SKIPPED, exit code 0.
 - **Vector-level**: `VectorBuilder.skip(...)` on the `TesterKitClient` builder path explicitly stamps SKIPPED. Not produced by the runtime cascade.
 
 ### `ERRORED` — unhandled exception

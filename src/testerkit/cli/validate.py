@@ -14,6 +14,8 @@ from testerkit.config_errors import ConfigError, with_file
 
 if TYPE_CHECKING:
     from testerkit.models.part import PartDefinition
+    from testerkit.models.project import ProfileConfig
+    from testerkit.models.sequence import SequenceConfig
     from testerkit.models.station import StationDefinition
 
 
@@ -179,12 +181,15 @@ def validate(paths, file_type, as_json):
                         profile_name,
                     )
                     previews = previews or lines
+                previews += _skip_lines("", None, load_sequence(f), f)
             except ValueError as exc:
                 errors = [str(exc)]
         if not errors and kind == "profile":
             try:
                 profile = load_profile(f)
-                check_profile(f.stem, profile, root)
+                checked = check_profile(f.stem, profile, root)
+                if checked is not None:
+                    previews = _skip_lines(f.stem, profile, *checked)
                 if not profile.sequence and profile.steps:
                     # No sequence of its own: the run is a plain pytest run (Y201).
                     check_discovered_steps(f.stem, profile)
@@ -221,6 +226,20 @@ def validate(paths, file_type, as_json):
     _report_summary(json_results, passed, failed, as_json)
     if failed:
         raise SystemExit(1)
+
+
+def _skip_lines(
+    name: str, profile: ProfileConfig | None, sequence: SequenceConfig, file: Path
+) -> list[str]:
+    """One line per step the skips knock out at run time, with its cause (Y218 (76), (77))."""
+    from testerkit.execution.profile_steps import skip_effects
+    from testerkit.execution.sequence import load_called
+
+    effects = skip_effects(name, profile, sequence, file, load_called)
+    return [
+        *(f"{path}: skipped, {why}" for path, why in effects.knock_on.items()),
+        *(f"{path}: not run, {why}" for path, why in effects.contained.items()),
+    ]
 
 
 def _relative(path: Path) -> Path:

@@ -99,11 +99,9 @@ from testerkit.execution.profile_steps import (
     apply_profile_steps,
     check_discovered_steps,
     check_profile_steps,
-    check_skipped_required,
     discovered_entry,
     discovered_removals,
     discovered_skip,
-    profile_unskipped,
     skip_choices,
     static_tests,
     unmatched_keys,
@@ -2422,6 +2420,11 @@ def _stamp_container_outcome(logger_inst: Any, open_state: dict[str, Any]) -> No
         s for s in steps[first_idx + 1 :] if looped or _parent_of(s.step_path) == container_path
     ]
     container.outcome = retry_aware_rollup(eligible)
+    # A call whose steps were all skipped for one reason keeps that reason (a `skip:` of the
+    # call, Y218 (75)).
+    reasons = {s.message for s in eligible}
+    if container.outcome == Outcome.SKIPPED and len(reasons) == 1:
+        _keep_message(container, reasons.pop())
 
 
 def _start_item_step(
@@ -3574,7 +3577,7 @@ class SequenceFile(pytest.File):
                 profile.roles if profile is not None else None,
             )
             check_declared_params(sequence, self.path)
-            check_requires(sequence, self.path, profile_unskipped(profile, "", sequence))
+            check_requires(sequence, self.path)
             # A param the sequence itself loops never held for the whole run: each pass records it.
             looped = {name for entry in sequence_loop(sequence, self.path) for name in entry.root}
             config.stash[SEQUENCE_PARAMS_KEY] = {
@@ -3688,19 +3691,11 @@ class SequenceFile(pytest.File):
         # A call's steps run when the call does, and a call that a step requires runs whole.
         runs |= {p.key for p in plan if any(path in runs for path in _call_paths(p))}
         # A step the sequence or the profile skips (or one inside a call they skip) does not
-        # run; a step that runs cannot require one (the check `testerkit validate` makes, over
-        # the steps this run selects). A stated `skip: false` un-skips a step.
+        # run, and a step that requires one is skipped by its requirement (Y218 (76)). A stated
+        # `skip: false` un-skips a step.
         skipping = {path: choice for path, choice in skip_by_path.items() if choice.skips}
         skips = {p.key: skipping[p.key] for p in plan if p.key in skipping}
         unskipped = {path for path, choice in skip_by_path.items() if not choice.skips}
-        if profile is not None:
-            running = runs | {path for p in plan if p.key in runs for path in _call_paths(p)}
-            try:
-                check_skipped_required(
-                    profile_name, profile, sequence, self.path, load_called, running=running
-                )
-            except ConfigError as exc:
-                raise pytest.UsageError(str(exc)) from exc
         runs -= set(skips)
         for planned in plan:
             step, func = planned.step, planned.func
@@ -3769,7 +3764,6 @@ class SequenceFile(pytest.File):
                     item.sequence_file = self
                     if config_skip is not None:
                         # Runs through pytest as skipped, naming the file that said so.
-                        item.add_marker(pytest.mark.skip(reason=config_skip.text))
                         item.stash[_CONFIG_SKIP] = config_skip.text
                 _stamp_step_item(
                     item,
@@ -3825,7 +3819,7 @@ class SequenceFile(pytest.File):
                 name=get_active_profile_name() or "",
             )
         inner = f"{where}{call.name}/"
-        check_requires(callee, callee_path, profile_unskipped(profile, inner, callee))
+        check_requires(callee, callee_path)
         check_declared_params(callee, callee_path)
         steps: list[tuple[Any, Callable[..., Any], Path, Any, _Callee | None]] = []
         for child in callee.steps:
@@ -4323,6 +4317,9 @@ class _SequenceStepGate:
         # The recorded steps of each (step name, iteration of its groups) so far, for later
         # steps' requirements.
         self._ran: dict[tuple[str, tuple[int, ...]], list[Any]] = {}
+        # The steps a `skip:` of the sequence or profile skipped (they record no step as they
+        # run), so a step that requires one is skipped by it (Y218 (76)).
+        self._config_skipped: set[tuple[str, tuple[int, ...]]] = set()
         # The step (name, what happened) whose ``on_fail: stop`` ended the run.
         self._stopped: tuple[str, str] | None = None
         # The calls a ``stop`` inside ended: the call and the iteration of the groups around
@@ -4347,22 +4344,29 @@ class _SequenceStepGate:
         ]
         return [*exact, *under]
 
+    def _outcome_of(self, name: str, scope: tuple[int, ...]) -> Outcome | None:
+        """The rolled-up outcome of requirement *name* in *scope*: SKIPPED when config skipped."""
+        outcome = retry_aware_rollup(self._steps_of(name, scope))
+        if outcome is None and any(
+            (key == name or key.startswith(f"{name}/")) and instance[: len(scope)] == scope
+            for key, instance in self._config_skipped
+        ):
+            return Outcome.SKIPPED
+        return outcome
+
     @pytest.hookimpl(tryfirst=True)
     def pytest_runtest_setup(self, item: pytest.Item) -> None:
         if not isinstance(item, SequenceStepItem):
             return
-        # A `skip:` of the sequence or profile carries pytest's skip mark: it skips before
-        # any fixture runs.
-        if _CONFIG_SKIP in item.stash:
-            return
-        if _SKIP_REASON not in item.stash:
+        # A `skip:` of the sequence or profile skips like a narrowed-away step: only the
+        # fixtures that record its row set up, so a session of skipped steps still records
+        # a run (Y218 (75)).
+        if _SKIP_REASON not in item.stash and _CONFIG_SKIP not in item.stash:
             instance = item.stash[_STEP_INSTANCE]
             scopes = item.stash[_STEP_REQ_SCOPES]
             why = unmet_requirement(
                 item.stash[_STEP_REQUIRES],
-                lambda name: retry_aware_rollup(
-                    self._steps_of(name, instance[: scopes.get(name, len(instance))])
-                ),
+                lambda name: self._outcome_of(name, instance[: scopes.get(name, len(instance))]),
             )
             if why is None:
                 return
@@ -4456,6 +4460,8 @@ class _SequenceStepGate:
         if not isinstance(item, SequenceStepItem):
             return
         failure, self._current_failure = self._current_failure, None
+        if _CONFIG_SKIP in item.stash:
+            self._config_skipped.add((_step_key(item), item.stash[_STEP_INSTANCE]))
         if (
             failure is not None
             and self._stopped is None

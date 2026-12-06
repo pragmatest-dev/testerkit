@@ -7,17 +7,20 @@ loaded plus a ``problems`` entry for each file that did not.
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeVar
+
+from pydantic import BaseModel
 
 from testerkit.api.responses import (
     AssetRow,
     AssetsResponse,
+    FixtureResponse,
     FixturesListResponse,
-    FixtureSummary,
+    InstrumentResponse,
     InstrumentsListResponse,
-    InstrumentSummary,
     LimitLayer,
     LimitOrigin,
+    PartResponse,
     PartsListResponse,
     ProfileDetail,
     ProfileKeyMatch,
@@ -27,25 +30,27 @@ from testerkit.api.responses import (
     SequenceSummary,
     SettingLayer,
     SettingView,
+    StationResponse,
     StationsListResponse,
-    StationSummary,
     with_id,
 )
 from testerkit.config_errors import ConfigError
 from testerkit.execution.profile_steps import (
+    SkipEffects,
     apply_profile_steps,
     check_profile,
     discovered_keys,
     skip_choices,
+    skip_effects,
     static_tests,
 )
 from testerkit.execution.sequence import SkipChoice, effective_step, load_called
-from testerkit.matching.service import summarize_part
 from testerkit.models.asset import Asset, kind_of_asset
 from testerkit.models.project import ProfileConfig, ProfileEntry, ProfileStep
 from testerkit.models.sequence import CallStep, SequenceConfig, SequenceStep, Step
 from testerkit.models.test_config import MeasurementLimitConfig
 from testerkit.store import (
+    merged_definition_files,
     scan_assets,
     scan_catalog_entries,
     scan_fixtures,
@@ -79,17 +84,38 @@ def list_sequences_response(project_root: Path | None = None) -> SequencesListRe
     )
 
 
+_D = TypeVar("_D", bound=BaseModel)
+
+
+def _definition_row(
+    response_cls: type[_D], kind: str, definition: Any, project_root: Path | None
+) -> _D:
+    """A definition as its single-fetch body: merged values, no ``base``, and ``files``."""
+    return with_id(
+        response_cls,
+        definition,
+        files=merged_definition_files(kind, definition.id, project_root=project_root),
+    )
+
+
 def list_parts_response(project_root: Path | None = None) -> PartsListResponse:
-    """Every part file: the parts that loaded and the files that did not."""
+    """Every part file: the parts that loaded and the files that did not.
+
+    Each part is the body ``GET /parts/{id}`` returns: merged values and ``files`` (Y218 (68)).
+    """
     scan = scan_parts(project_root=project_root)
-    return PartsListResponse(parts=[summarize_part(p) for p in scan.items], problems=scan.problems)
+    return PartsListResponse(
+        parts=[_definition_row(PartResponse, "part", p, project_root) for p in scan.items],
+        problems=scan.problems,
+    )
 
 
 def list_stations_response(project_root: Path | None = None) -> StationsListResponse:
     """Every station file: the stations that loaded and the files that did not."""
     scan = scan_stations(project_root=project_root)
     return StationsListResponse(
-        stations=[with_id(StationSummary, s) for s in scan.items], problems=scan.problems
+        stations=[_definition_row(StationResponse, "station", s, project_root) for s in scan.items],
+        problems=scan.problems,
     )
 
 
@@ -97,12 +123,7 @@ def list_fixtures_response(project_root: Path | None = None) -> FixturesListResp
     """Every fixture file: the fixtures that loaded and the files that did not."""
     scan = scan_fixtures(project_root=project_root)
     return FixturesListResponse(
-        fixtures=[
-            FixtureSummary(
-                id=f.id, name=f.name or f.id, parts=f.parts, connection_count=len(f.connections)
-            )
-            for f in scan.items
-        ],
+        fixtures=[_definition_row(FixtureResponse, "fixture", f, project_root) for f in scan.items],
         problems=scan.problems,
     )
 
@@ -111,7 +132,9 @@ def list_instruments_response(project_root: Path | None = None) -> InstrumentsLi
     """Every instrument definition in the project, plus the files that did not load."""
     scan = scan_catalog_entries(project_root=project_root)
     return InstrumentsListResponse(
-        instruments=[InstrumentSummary(id=e.id, type=e.type, name=e.name) for e in scan.items],
+        instruments=[
+            _definition_row(InstrumentResponse, "instrument", e, project_root) for e in scan.items
+        ],
         problems=scan.problems,
     )
 
@@ -200,10 +223,12 @@ def _step_view(
     entry: ProfileStep | None,
     profile: ProfileConfig,
     skip: SkipChoice | None,
+    effects: SkipEffects,
 ) -> ProfileStepView:
     """One step as the run leaves it: the profile's entry laid over *original* (-> *step*).
 
-    *skip* is what the sequence, the enclosing calls and the profile say about its ``skip:``.
+    *skip* is what the sequence, the enclosing calls and the profile say about its ``skip:``;
+    *effects* adds the skips that follow from them (a skipped requirement, a skipped call).
     """
     limits: list[LimitOrigin] = []
     marks: list[str] = []
@@ -271,15 +296,19 @@ def _step_view(
     elif owner.on_fail is not None:
         settings.append(SettingView(name="on_fail", value=owner.on_fail, origin="sequence default"))
     skipping = skip if skip is not None and skip.skips else None
+    knocked_on = effects.knock_on.get(path)
     if skipping is not None:
-        # Origins are the profile or the step as written in the sequence file.
+        # Origins are the profile or the step as written in the sequence file. A step that
+        # states `skip: false` inside a skipped call shows why it still does not run.
         settings.append(
             SettingView(
                 name="skip",
-                value=skipping.text,
+                value=effects.contained.get(path, skipping.text),
                 origin="profile" if skipping.layer == "profile" else "step",
             )
         )
+    elif knocked_on is not None:
+        settings.append(SettingView(name="skip", value=knocked_on, origin="step"))
     kind = (
         "test"
         if isinstance(step, SequenceStep)
@@ -299,7 +328,7 @@ def _step_view(
         kind=kind,
         target=target,
         description=step.description,
-        skipped=skipping is not None,
+        skipped=skipping is not None or knocked_on is not None,
         overrides=sorted(entry.model_fields_set) if entry is not None else [],
         limits=limits,
         marks=marks,
@@ -314,6 +343,7 @@ def _views(
     name: str,
     profile: ProfileConfig,
     skips: dict[str, SkipChoice],
+    effects: SkipEffects,
 ) -> list[ProfileStepView]:
     """Every step of *sequence* (calls expanded) as *profile* leaves it."""
     applied = apply_profile_steps(sequence, profile, prefix, name)
@@ -322,12 +352,19 @@ def _views(
         path = f"{prefix}{step.name}"
         views.append(
             _step_view(
-                path, original, step, applied, profile.steps.get(path), profile, skips.get(path)
+                path,
+                original,
+                step,
+                applied,
+                profile.steps.get(path),
+                profile,
+                skips.get(path),
+                effects,
             )
         )
         if isinstance(step, CallStep):
             callee, callee_file = load_called(step, file)
-            views.extend(_views(callee, callee_file, f"{path}/", name, profile, skips))
+            views.extend(_views(callee, callee_file, f"{path}/", name, profile, skips, effects))
     return views
 
 
@@ -369,7 +406,8 @@ def profile_detail(profile_id: str, project_root: Path | None = None) -> Profile
     assert checked is not None  # the profile names a sequence
     sequence, file = checked
     skips = skip_choices(found.id, config, sequence, file, load_called)
-    steps = _views(sequence, file, "", found.id, config, skips)
+    effects = skip_effects(found.id, config, sequence, file, load_called)
+    steps = _views(sequence, file, "", found.id, config, skips, effects)
     return ProfileDetail(
         id=found.id,
         config=config,

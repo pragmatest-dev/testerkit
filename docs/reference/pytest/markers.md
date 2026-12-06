@@ -149,7 +149,7 @@ mocks:
   - {target: psu.measure_current, side_effect: [0.1, 0.2, 0.3]}
 ```
 
-The target is `"<fixture>.<attr>"` — the pytest fixture name plus the attribute on the resolved fixture value. In the mock instruments stand-in (station `mock_config`), a method with no configured value returns `None`; that is different from a `testerkit_mocks` entry with only `target:`. See [Mock mode](../../how-to/configuration/mock-mode.md) for the three mock layers (station `mock_config`, sequence step or marker mocks, `mocker` in the test body); each layer adds to or overrides the previous one, and they are not a strict priority chain.
+The target is `"<fixture>.<attr>"` — the pytest fixture name plus the attribute on the resolved fixture value. When the fixture is a station instrument role, the role is connected and identity-checked before step 1 like any role a step names (a `mocks:` entry patches one attribute of the real driver; under `--mock-instruments` or `mock: true`, of its stand-in). In the mock instruments stand-in (station `mock_config`), a method with no configured value returns `None`; that is different from a `testerkit_mocks` entry with only `target:`. See [Mock mode](../../how-to/configuration/mock-mode.md) for the three mock layers (station `mock_config`, sequence step or marker mocks, `mocker` in the test body); each layer adds to or overrides the previous one, and they are not a strict priority chain.
 
 ---
 

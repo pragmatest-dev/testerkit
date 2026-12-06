@@ -131,6 +131,13 @@ class IdentityMismatch(RuntimeError):
         self.mismatches = mismatches
 
 
+class InstrumentConnectError(RuntimeError):
+    """A role reached by name could not connect (unreachable, bad address, driver error).
+
+    Its text is the whole message: the step and the run record it as written (Y218 (72), (74)).
+    """
+
+
 def _same(expected: str, actual: str | None) -> bool:
     return actual is not None and expected.strip().lower() == actual.strip().lower()
 

@@ -575,16 +575,28 @@ def _open_shared_driver(role: str, inst_cfg: Any) -> tuple[InstrumentRecord, Any
     return record, driver
 
 
-def _connector_for(role: str, inst_cfg: Any) -> Callable[[], tuple[Any, ServedIdentity]]:
-    """What the server runs the first time a site asks for *role*: connect and check identity."""
+def _connector_for(
+    role: str, inst_cfg: Any, session_id: UUID, station_definition: str
+) -> Callable[[], tuple[Any, ServedIdentity]]:
+    """What the server runs the first time a site asks for *role*: connect and check identity.
+
+    A switch also has the orphans earlier local sessions recorded opened, as for a switch
+    connected up front, before the server registers it and serves any request (Y218 (73)).
+    """
 
     def connect() -> tuple[Any, ServedIdentity]:
         record, driver = _open_shared_driver(role, inst_cfg)
         try:
-            return driver, _check_shared_identity(record, inst_cfg, driver)
+            identity = _check_shared_identity(record, inst_cfg, driver)
         except BaseException:
             disconnect(driver, role)
             raise
+        if not identity.mismatches:
+            # Disconnects the driver itself when the recovery fails.
+            _recover_served_switch_orphans(
+                {role: driver}, {role: inst_cfg}, session_id, station_definition
+            )
+        return driver, identity
 
     return connect
 
@@ -714,7 +726,9 @@ def _run_subprocess_mode(
                     identities[role] = _check_shared_identity(record, inst_cfg, driver)
                     shared_records[role] = record
                 else:
-                    connectors[role] = _connector_for(role, inst_cfg)
+                    connectors[role] = _connector_for(
+                        role, inst_cfg, session_id, station_definition
+                    )
                 served_roles.add(role)
                 if inst_cfg.resource_name:
                     resources[role] = inst_cfg.resource_name

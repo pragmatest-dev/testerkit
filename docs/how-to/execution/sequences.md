@@ -351,7 +351,7 @@ steps:
     skip: "no electronic load on this bench yet"
 ```
 
-`skip: true` or `skip: "<reason>"` leaves the step out of every run of the sequence. pytest reports it as skipped, no fixture of its own sets up, and the run records it as SKIPPED with `skipped by sequence buck: no electronic load on this bench yet` as its `step_message`. A profile can run it again with `skip: false`. A step that another step `requires:` can be skipped only when the requiring step is skipped too; skipping it while the requiring step stays is a load error naming both steps. Call steps and prompt steps take `skip:` too; a skipped call skips every step in it.
+`skip: true` or `skip: "<reason>"` leaves the step out of every run of the sequence. pytest reports it as skipped, no fixture of its own sets up, and the run records it as SKIPPED with `skipped by sequence buck: no electronic load on this bench yet` as its `step_message`. A profile can run it again with `skip: false`. A step that another step `requires:` is skipped when it is: the requiring step is recorded as SKIPPED with `requires '<step>', which was skipped`, and `testerkit validate` lists those steps. Call steps and prompt steps take `skip:` too; a skipped call skips every step in it, even one that states `skip: false`.
 
 ### `requires:` skips a step whose prerequisite did not pass
 
@@ -465,7 +465,6 @@ A mistake in the sequence file, or in how it meets the tests, is a load error th
 | A sweep generator other than `linear`, `logarithmic` or `repeat`, or a range string | the generator form to write |
 | A step with none or more than one of `test:`, `prompt:`, `sequence:` | the step's name |
 | `requires:` naming no step, a later step, or forming a cycle | the step and the steps you can name |
-| `skip:` on a step another step `requires:` | both steps; skip the requiring step as well |
 | `marks: [{skip: ...}]` | the `skip:` key |
 | A `sequence:` that names no file, or sequences that call each other | the sequences beside it; the call chain |
 | A test argument with no value, default or fixture | the file, step and argument |

@@ -52,7 +52,7 @@ def test_list_json_has_fixtures_and_problems(project: Path) -> None:
     body = json.loads(result.output)
     assert sorted(f["id"] for f in body["fixtures"]) == ["bench", "bench_hv"]
     assert body["fixtures"][0]["parts"] == ["buck"]
-    assert body["fixtures"][0]["connection_count"] == 1
+    assert body["fixtures"][0]["files"]["chain"][0]["id"] == body["fixtures"][0]["id"]
     assert [p["id"] for p in body["problems"]] == ["broken"]
 
 

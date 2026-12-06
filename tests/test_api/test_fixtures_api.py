@@ -30,12 +30,12 @@ def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
     return TestClient(app)
 
 
-def test_list_shows_parts_and_connection_count(client: TestClient) -> None:
+def test_a_list_row_is_the_single_fetch_body(client: TestClient) -> None:
     body = client.get("/api/fixtures").json()
 
-    assert body["fixtures"] == [
-        {"id": "bench", "name": "Bench", "parts": ["buck"], "connection_count": 1}
-    ]
+    assert body["fixtures"] == [client.get("/api/fixtures/bench").json()]
+    assert body["fixtures"][0]["files"]["chain"] == [{"id": "bench", "path": "fixtures/bench.yaml"}]
+    assert body["fixtures"][0]["parts"] == ["buck"]
     assert body["problems"] == []
 
 

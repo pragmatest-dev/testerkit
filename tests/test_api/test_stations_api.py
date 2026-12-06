@@ -47,7 +47,7 @@ def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
     return _client(tmp_path, monkeypatch)
 
 
-def test_list_shows_role_keys_and_base(client: TestClient) -> None:
+def test_list_rows_are_the_single_fetch_bodies(client: TestClient) -> None:
     body = client.get("/api/stations").json()
 
     by_id = {s["id"]: s for s in body["stations"]}
@@ -56,7 +56,12 @@ def test_list_shows_role_keys_and_base(client: TestClient) -> None:
     assert role["definition"] == "generic_dmm"
     assert role["resource_name"] == "TCPIP::10.0.0.7::INSTR"
     assert role["serial_number"] == "SN-0042"
-    assert by_id["variant_bench"]["base"] == "base_bench"
+    assert "base" not in by_id["variant_bench"]
+    assert [f["id"] for f in by_id["variant_bench"]["files"]["chain"]] == [
+        "variant_bench",
+        "base_bench",
+    ]
+    assert by_id["variant_bench"] == client.get("/api/stations/variant_bench").json()
     assert not _RETIRED_KEYS & set(role)
     assert not _RETIRED_KEYS & set(by_id["base_bench"])
 

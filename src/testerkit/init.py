@@ -226,14 +226,14 @@ def psu() -> MagicMock:
 Instrument fixtures (psu, dmm) are AUTO-REGISTERED from station config.
 No boilerplate needed - just use them in your tests.
 
-To OVERRIDE an auto-registered fixture with custom setup/teardown:
+To customize a station instrument, wrap it in a fixture with its own name that takes the
+role directly (taking the whole `instruments` dict would take every role):
 
     @pytest.fixture(scope="session")
-    def psu(instruments):
-        inst = instruments.get("psu")
-        inst.set_voltage(5.0)       # custom default
-        yield inst
-        inst.disable_output()       # custom teardown
+    def powered_psu(psu):
+        psu.set_voltage(5.0)        # custom default
+        yield psu
+        psu.disable_output()        # custom teardown
 
 For PIN-BASED fixtures with traceability (measurement -> pin -> instrument):
 

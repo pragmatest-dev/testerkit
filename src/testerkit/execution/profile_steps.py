@@ -19,21 +19,22 @@ from __future__ import annotations
 import ast
 import fnmatch
 import os
-from collections.abc import Callable, Collection, Container, Iterable, Sequence
+from collections.abc import Callable, Collection, Iterable, Sequence
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 from pydantic import ValidationError
 
 from testerkit.config_errors import ConfigError
+from testerkit.data.models import Outcome
 from testerkit.execution.sequence import (
     SkipChoice,
     check_calls,
     check_interface_value,
     load_called,
-    skip_conflict,
     step_requires,
     type_word,
+    unmet_requirement,
 )
 from testerkit.models.project import ProfileConfig, ProfileStep
 from testerkit.models.sequence import CallStep, PromptStep, SequenceConfig, Step
@@ -47,14 +48,13 @@ __all__ = [
     "check_discovered_steps",
     "check_profile",
     "check_profile_steps",
-    "check_skipped_required",
     "discovered_entry",
     "discovered_keys",
     "discovered_removals",
     "discovered_skip",
     "override_step",
-    "profile_unskipped",
     "skip_choices",
+    "skip_effects",
     "static_tests",
     "step_skip",
     "unmatched_keys",
@@ -170,8 +170,7 @@ def check_profile_steps(
     """Every key of ``profile.steps`` names a step of *sequence*, with fields its kind takes.
 
     A key that resolves to nothing is an error naming where it stopped. Skipping a step that
-    another step requires is checked by :func:`check_skipped_required` (over the whole
-    sequence) and at planning (over the steps a run selects).
+    another step requires is not an error: the requiring step is skipped at run time.
     """
     if not profile.steps:
         return
@@ -205,69 +204,68 @@ def check_profile_steps(
                 f"allowed here: {', '.join(sorted(allowed))}",
                 field=f"steps.{key}.{field}",
             )
-    _check_unskip_inside_skipped_call(name, profile)
 
 
-def _check_unskip_inside_skipped_call(name: str, profile: ProfileConfig) -> None:
-    """A profile cannot skip a call and un-skip a step inside it."""
-    for key, entry in profile.steps.items():
-        if entry.skip is not False:
-            continue
-        parts = key.split("/")
-        for i in range(1, len(parts)):
-            call = "/".join(parts[:i])
-            outer = profile.steps.get(call)
-            if outer is not None and outer.skip:
-                raise _error(
-                    name,
-                    key,
-                    f"`steps.{key}` un-skips a step of call {call!r}, which it skips",
-                    "remove one of the two",
-                    field=f"steps.{key}.skip",
-                )
+class SkipEffects(NamedTuple):
+    """What a sequence's skips do beyond the steps that state one, by step path.
+
+    *knock_on*: a step that is skipped at run time because a step it requires (or a call it
+    sits in requires) is skipped, with the recorded reason. *contained*: a step that states
+    ``skip: false`` inside a call that is skipped; it does not run, and the reason says why.
+    """
+
+    knock_on: dict[str, str]
+    contained: dict[str, str]
 
 
-def check_skipped_required(
+def skip_effects(
     name: str,
-    profile: ProfileConfig,
+    profile: ProfileConfig | None,
     sequence: SequenceConfig,
     file: Path,
     load_called: Callable[..., Any],
-    running: Container[str] | None = None,
-) -> None:
-    """A step that stays in the sequence cannot ``requires:`` a step that is skipped (Y18, Y19).
+) -> SkipEffects:
+    """The knock-on skips and contained un-skips of *sequence* under *profile* (Y218 (76), (77)).
 
-    Checked over the whole sequence, or only over the step paths in *running*: a run narrowed
-    with ``-k`` or a path may leave the requiring step out. The same check and the same
-    messages for ``testerkit validate`` and a run.
+    Skipping a step that others require is not an error: each step that requires it is skipped
+    at run time with ``requires 'x', which was skipped``. The same walk feeds the profile
+    detail view and ``testerkit validate``.
     """
     choices = skip_choices(name, profile, sequence, file, load_called)
-    skipped = {path: choice for path, choice in choices.items() if choice.skips}
-    if not skipped:
-        return
-    for path, step, _, _ in _walk(sequence, file, "", load_called):
-        scope = path.rpartition("/")[0]
-        if path in skipped or (running is not None and path not in running):
-            continue
-        own = choices.get(path)
-        unskipped_by = name if own is not None and own.layer == "profile" else None
-        for required in step_requires(step):
-            key = f"{scope}/{required}" if scope else required
-            if key in skipped:
-                raise skip_conflict(key, path, skipped[key], unskipped_by)
+    skipped = {path for path, choice in choices.items() if choice.skips}
+    knock_on: dict[str, str] = {}
+    contained: dict[str, str] = {}
 
+    def visit(owner: SequenceConfig, owner_file: Path, prefix: str, inherited: str | None) -> None:
+        applied = apply_profile_steps(owner, profile, prefix, name) if profile else owner
+        for original, step in zip(owner.steps, applied.steps, strict=True):
+            path = f"{prefix}{step.name}"
+            if path in skipped:
+                own = step_skip(path, original, owner.id, profile, name)
+                if own is not None and not own.skips:
+                    parts = path.split("/")
+                    call = next(
+                        call
+                        for i in range(1, len(parts))
+                        if (call := "/".join(parts[:i])) in skipped
+                    )
+                    contained[path] = f"{choices[path].text} (call {call})"
+            else:
+                why = inherited or unmet_requirement(
+                    step_requires(step),
+                    lambda r, prefix=prefix: (
+                        Outcome.SKIPPED if f"{prefix}{r}" in skipped else Outcome.PASSED
+                    ),
+                )
+                if why is not None:
+                    knock_on[path] = why
+                    skipped.add(path)
+            if isinstance(step, CallStep):
+                callee, callee_file = load_called(step, owner_file)
+                visit(callee, callee_file, f"{path}/", knock_on.get(path))
 
-def profile_unskipped(
-    profile: ProfileConfig | None, prefix: str, sequence: SequenceConfig
-) -> set[str]:
-    """The names of *sequence*'s steps (written under call path *prefix*) a profile un-skips."""
-    if profile is None:
-        return set()
-    return {
-        step.name
-        for step in sequence.steps
-        if (entry := profile.steps.get(f"{prefix}{step.name}")) is not None and entry.skip is False
-    }
+    visit(sequence, file, "", None)
+    return SkipEffects(knock_on, contained)
 
 
 def override_step(step: Step, entry: ProfileStep, profile: str = "", key: str = "") -> Step:
@@ -382,7 +380,6 @@ def check_profile(
     sequence = load_strict(load_sequence, file)
     check_calls(sequence, file)
     check_profile_steps(name, profile, sequence, file, load_called)
-    check_skipped_required(name, profile, sequence, file, load_called)
     return apply_profile_interface(name, profile, sequence), file
 
 
