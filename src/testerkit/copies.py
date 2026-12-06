@@ -57,14 +57,31 @@ StationChoiceRule = Literal[
 ]
 
 
+_REASON_BY_RULE: dict[StationChoiceRule, str] = {
+    "station": "--station",
+    "station_serial": "--station-serial",
+    "default_station": "default_station",
+    "only_station": "the only station definition",
+}
+
+
 @dataclass(frozen=True)
 class StationChoice:
-    """The station definition file, why it was chosen, and the copy."""
+    """The station definition file, the rule that chose it, and the copy."""
 
     path: Path
-    reason: str
     copy: StationCopy
     rule: StationChoiceRule
+    # The hostname a ``"hostname"`` choice matched.
+    host: str | None = None
+
+    @property
+    def reason(self) -> str:
+        """Why the station was chosen, as the session line prints it."""
+        if self.rule == "hostname":
+            asset = f", asset {self.copy.asset.id}" if self.copy.asset else ""
+            return f"hostname {self.host}{asset}"
+        return _REASON_BY_RULE[self.rule]
 
 
 def no_such_station(selector: str, value: str, files: Sequence[Path]) -> ConfigError:
@@ -113,9 +130,7 @@ def _by_serial(
         _refuse_template(path, "--station", name, files, assets)
         found = find_asset_in(same, "station", station_base_chain(path), serial)
         if isinstance(found, StationAsset):
-            return StationChoice(
-                path, "--station", StationCopy(found, found.serial_number), rule="station"
-            )
+            return StationChoice(path, StationCopy(found, found.serial_number), rule="station")
         if same:
             elsewhere = ", ".join(f"{a.id} (station {a.station})" for a in same)
             raise ConfigError(
@@ -150,12 +165,7 @@ def _by_serial(
             "which has no definition file",
             fix=f"add stations/{asset.station}.yaml or correct the asset's `station:`",
         )
-    return StationChoice(
-        path,
-        "--station-serial",
-        StationCopy(asset, asset.serial_number),
-        rule="station_serial",
-    )
+    return StationChoice(path, StationCopy(asset, asset.serial_number), rule="station_serial")
 
 
 def _hostname_assets(assets: Sequence[Asset], host: str) -> list[StationAsset]:
@@ -222,13 +232,10 @@ def _by_hostname(
                 fix="one machine is one station; remove the hostname from one of them",
             )
         return StationChoice(
-            path,
-            f"hostname {host}, asset {asset.id}",
-            StationCopy(asset, asset.serial_number),
-            rule="hostname",
+            path, StationCopy(asset, asset.serial_number), rule="hostname", host=host
         )
     if by_file:
-        return StationChoice(by_file[0], f"hostname {host}", StationCopy(), rule="hostname")
+        return StationChoice(by_file[0], StationCopy(), rule="hostname", host=host)
     return None
 
 
@@ -265,7 +272,7 @@ def choose_station(
         chain = station_base_chain(path)
         here = [a for a in _hostname_assets(assets, host) if a.station in chain]
         copy = StationCopy(here[0], here[0].serial_number) if here else StationCopy()
-        return StationChoice(path, "--station", copy, rule="station")
+        return StationChoice(path, copy, rule="station")
     hit = _by_hostname(files, resolve, assets, host)
     if hit is not None:
         return hit
@@ -275,13 +282,11 @@ def choose_station(
         if path is None:
             raise no_such_station("default_station", project.default_station, files)
         _refuse_template(path, "default_station", project.default_station, files, assets)
-        return StationChoice(path, "default_station", StationCopy(), rule="default_station")
+        return StationChoice(path, StationCopy(), rule="default_station")
     templates = station_templates(files, assets=assets)
     selectable = [path for path in files if path not in templates]
     if len(selectable) == 1:
-        return StationChoice(
-            selectable[0], "the only station definition", StationCopy(), rule="only_station"
-        )
+        return StationChoice(selectable[0], StationCopy(), rule="only_station")
     if selectable:
         listed = ", ".join(path.stem for path in selectable)
         profile = get_active_profile()

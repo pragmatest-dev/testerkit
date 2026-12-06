@@ -41,6 +41,11 @@ from testerkit.api.responses import (
 )
 from testerkit.config_errors import ConfigError, did_you_mean
 from testerkit.data.models import ensure_utc
+from testerkit.matching.service import (
+    MatchAllResponse,
+    find_all_station_matches,
+    station_match_report,
+)
 from testerkit.models.asset import AssetFile, asset_kind
 from testerkit.models.config_problem import (
     DefinitionProblemResponse,
@@ -58,6 +63,7 @@ from testerkit.store import (
     get_station,
     id_key_error,
     list_stations,
+    merged_definition_files,
     save_asset,
 )
 from testerkit.utils.enum_meta import lookup_enum as _lookup_enum_fn
@@ -320,6 +326,13 @@ SAVEABLE_TYPES = [
 ]
 
 
+def _request_not_valid(exc: ValidationError) -> dict[str, Any]:
+    """A request model that did not validate: the HTTP body handler's 422 object (Y144)."""
+    return RequestNotValidResponse.from_errors(
+        [(tuple(str(part) for part in err["loc"]), err["msg"]) for err in exc.errors()]
+    ).model_dump(mode="json")
+
+
 def _definition_problem(exc: ConfigError) -> dict[str, Any]:
     """A definition the tool needs did not load: the HTTP routes' 422 problem object."""
     return DefinitionProblemResponse.from_error(exc).body()
@@ -400,23 +413,18 @@ def _get_entity(entity_type: str, id: str, project: str) -> dict[str, Any]:
     except ConfigError as exc:
         return _definition_problem(exc)
 
-    # Definitions return exactly the HTTP get body (Y173); errors pass through unwrapped.
-    if is_problem(result) or entity_type != "run":
-        return result
-
-    return {
-        "type": entity_type,
-        "id": id,
-        "data": result,
-    }
+    # Every kind returns exactly the HTTP get body; errors pass through (Y173, Y144).
+    return result
 
 
 def _get_station(station_id: str, project: str) -> dict[str, Any]:
     """Get station configuration."""
-    station = get_station(station_id, project_root=get_project_root(project))
+    root = get_project_root(project)
+    station = get_station(station_id, project_root=root)
     if station is None:
         return problem(404, f"Station '{station_id}' not found")
-    return with_id(StationResponse, station).model_dump(mode="json")
+    files = merged_definition_files("station", station.id, project_root=root)
+    return with_id(StationResponse, station, files=files).model_dump(mode="json")
 
 
 def _get_part(part_id: str, project: str) -> dict[str, Any]:
@@ -426,7 +434,8 @@ def _get_part(part_id: str, project: str) -> dict[str, Any]:
 
     if part is None:
         return problem(404, f"Part '{part_id}' not found")
-    return with_id(PartResponse, part).model_dump(mode="json")
+    files = merged_definition_files("part", part.id, project_root=root)
+    return with_id(PartResponse, part, files=files).model_dump(mode="json")
 
 
 def _get_profile(profile_id: str, project: str) -> dict[str, Any]:
@@ -447,10 +456,12 @@ def _get_sequence(sequence_id: str, project: str) -> dict[str, Any]:
 
 def _get_fixture(fixture_id: str, project: str) -> dict[str, Any]:
     """Get fixture configuration."""
-    fixture = get_fixture(fixture_id, project_root=get_project_root(project))
+    root = get_project_root(project)
+    fixture = get_fixture(fixture_id, project_root=root)
     if fixture is None:
         return problem(404, f"Fixture '{fixture_id}' not found")
-    return with_id(FixtureResponse, fixture).model_dump(mode="json")
+    files = merged_definition_files("fixture", fixture.id, project_root=root)
+    return with_id(FixtureResponse, fixture, files=files).model_dump(mode="json")
 
 
 def _get_catalog_entry(entry_id: str, project: str) -> dict[str, Any]:
@@ -460,7 +471,8 @@ def _get_catalog_entry(entry_id: str, project: str) -> dict[str, Any]:
     result = load_catalog_entry_by_type(entry_id)
     if not result:
         return problem(404, f"Instrument definition '{entry_id}' not found")
-    return with_id(InstrumentResponse, result).model_dump(mode="json")
+    files = merged_definition_files("instrument", result.id, project_root=get_project_root(project))
+    return with_id(InstrumentResponse, result, files=files).model_dump(mode="json")
 
 
 def _get_asset(asset_id: str, project: str) -> dict[str, Any]:
@@ -602,7 +614,7 @@ def _save_entity(
         try:
             check_asset_save(asset, project_root=get_project_root(project))
         except ConfigError as exc:
-            return {"success": False, "errors": [str(exc)]}
+            return _definition_problem(exc)
         path = save_asset(asset, project_root=get_project_root(project))
         # An asset already on disk for this definition and serial is updated where it is.
         return {"success": True, "id": path.stem, "path": str(path)}
@@ -613,7 +625,11 @@ def _save_entity(
 def _save_test(path: str, content: dict[str, Any], project: str) -> dict[str, Any]:
     """Save a Python test file."""
     if "code" not in content:
-        return {"success": False, "errors": ["content.code is required"]}
+        return RequestNotValidResponse.from_errors(
+            [(("code",), "is required")],
+            pointer_root=("content",),
+            detail_prefix="Content does not match the test schema",
+        ).model_dump(mode="json")
 
     # Ensure .py extension for pytest discovery
     if not path.endswith(".py"):
@@ -629,7 +645,7 @@ def _save_test(path: str, content: dict[str, Any], project: str) -> dict[str, An
 
     # Guard against path traversal (e.g. ../../etc/passwd.py)
     if not filepath.resolve().is_relative_to(root.resolve()):
-        return {"success": False, "errors": ["Path must be within the project directory"]}
+        return problem(422, "Path must be within the project directory")
 
     filepath.parent.mkdir(parents=True, exist_ok=True)
 
@@ -999,6 +1015,22 @@ def match_tool(
         return _definition_problem(exc)
 
 
+def match_report(part_id: str, station_id: str | None, project: str | None) -> dict[str, Any]:
+    """The ``GET /api/match`` body: one station's row and matches, or every station's row."""
+    root = get_project_root(project) if project else None
+    part = get_part(part_id, project_root=root)
+    if not part:
+        return problem(404, f"Part '{part_id}' not found")
+    if station_id:
+        station = get_station(station_id, project_root=root)
+        if not station:
+            return problem(404, f"Station '{station_id}' not found")
+        return station_match_report(part, station).model_dump(mode="json")
+    return MatchAllResponse(
+        part_id=part_id, stations=find_all_station_matches(part, project_root=root)
+    ).model_dump(mode="json")
+
+
 def _match(
     part_id: str | None,
     station_id: str | None,
@@ -1006,12 +1038,6 @@ def _match(
     requirements: list[dict[str, Any]] | None,
     project: str | None,
 ) -> dict[str, Any]:
-    from testerkit.matching.service import (
-        find_compatible_stations,
-        get_required_capabilities,
-        station_compatibility_report,
-    )
-
     # Requirements mode: recommend catalog instruments
     if requirements is not None:
         from testerkit.matching.service import recommend_from_catalog
@@ -1019,49 +1045,9 @@ def _match(
         project_path = get_project_root(project) if project else None
         return recommend_from_catalog(requirements, project_path)
 
-    # Just part_id: find compatible stations
-    if part_id and not station_id and not fixture_id:
-        root = get_project_root(project) if project else None
-        part = get_part(part_id, project_root=root)
-        if not part:
-            return problem(404, f"Part '{part_id}' not found")
-
-        cap_reqs = get_required_capabilities(part)
-        req_list = [
-            {
-                "characteristic": req.characteristic_name,
-                "function": req.function.value,
-                "direction": req.direction.value,
-            }
-            for req in cap_reqs
-        ]
-
-        matches = find_compatible_stations(part)
-        stations = [
-            {
-                "station_id": m.station_id,
-                "station_name": m.station_name,
-                "compatible": m.compatible,
-            }
-            for m in matches
-        ]
-
-        return {
-            "part_id": part_id,
-            "required_capabilities": req_list,
-            "compatible_stations": stations,
-        }
-
-    # Part + station: detailed check
-    if part_id and station_id:
-        project_root = get_project_root(project) if project else None
-        part = get_part(part_id, project_root=project_root)
-        if not part:
-            return problem(404, f"Part '{part_id}' not found")
-        station = get_station(station_id, project_root=project_root)
-        if not station:
-            return problem(404, f"Station '{station_id}' not found")
-        return station_compatibility_report(part, station)
+    # Part only: every station's row; part + station: that station's row and matches
+    if part_id and (station_id or not fixture_id):
+        return match_report(part_id, station_id, project)
 
     # Fixture: find stations with required instruments
     if fixture_id:
@@ -1946,7 +1932,7 @@ def input_set_cells_tool(
             }
         )
     except ValidationError as exc:
-        return problem(422, str(exc))
+        return _request_not_valid(exc)
     with MeasurementsQuery(_data_dir=_resolve_data_dir(project)) as store:
         return {"data": [c.model_dump(mode="json") for c in store.input_set_cells(request)]}
 
@@ -2003,7 +1989,7 @@ def input_set_days_tool(
             }
         )
     except ValidationError as exc:
-        return problem(422, str(exc))
+        return _request_not_valid(exc)
     with MeasurementsQuery(_data_dir=_resolve_data_dir(project)) as store:
         return {"data": [d.model_dump(mode="json") for d in store.input_set_days(request)]}
 
@@ -2039,7 +2025,7 @@ def input_sets_tool(
             }
         )
     except ValidationError as exc:
-        return problem(422, str(exc))
+        return _request_not_valid(exc)
     with MeasurementsQuery(_data_dir=_resolve_data_dir(project)) as store:
         return {"data": [r.model_dump(mode="json") for r in store.input_sets(identity)]}
 
@@ -2095,11 +2081,18 @@ def station_day_label_tool(
     from testerkit.analysis.measurements_query import MeasurementsQuery
 
     day = TypeAdapter(date)
-    try:
-        first = str(day.validate_python(since)) if since is not None else None
-        last = str(day.validate_python(until)) if until is not None else None
-    except ValidationError as exc:
-        return problem(422, str(exc))
+    days: dict[str, str | None] = {}
+    parameter_errors: list[tuple[str, str]] = []
+    for name, value in (("since", since), ("until", until)):
+        try:
+            days[name] = str(day.validate_python(value)) if value is not None else None
+        except ValidationError as exc:
+            parameter_errors.append((name, exc.errors()[0]["msg"]))
+    if parameter_errors:
+        return RequestNotValidResponse.from_errors(
+            [], parameter_errors=parameter_errors
+        ).model_dump(mode="json")
+    first, last = days["since"], days["until"]
     with MeasurementsQuery(_data_dir=_resolve_data_dir(project)) as store:
         label = store.station_day_label(
             part=uut_part_number, station=station_hostname, since=first, until=last
@@ -2196,10 +2189,12 @@ def input_set_values_tool(
             }
         )
     except ValidationError as exc:
-        return problem(422, str(exc))
+        return _request_not_valid(exc)
     with MeasurementsQuery(_data_dir=_resolve_data_dir(project)) as store:
         try:
             rows = store.input_set_values(request)
         except IncludeFieldTypeError as exc:
-            return problem(422, str(exc))
+            return RequestNotValidResponse.from_errors(
+                [(("include", str(exc.index)), str(exc))]
+            ).model_dump(mode="json")
         return {"data": [r.model_dump(mode="json", exclude={"file_path"}) for r in rows]}

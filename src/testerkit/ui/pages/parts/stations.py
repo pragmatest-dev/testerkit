@@ -3,6 +3,7 @@
 from nicegui import ui
 
 from testerkit.config_errors import ConfigError
+from testerkit.matching.service import MatchStationRow
 from testerkit.ui.shared.components import render_definition_error
 from testerkit.ui.shared.layout import create_layout
 from testerkit.ui.shared.services import (
@@ -47,9 +48,9 @@ def _render_station_compatibility(part_id: str, part: dict):
     part_model = load_part_model(part_id)
     station_matches = get_all_station_matches_for_part(part_id)
 
-    compatible = station_matches.get("compatible", [])
-    partial = station_matches.get("partial", [])
-    incompatible = station_matches.get("incompatible", [])
+    compatible = station_matches.compatible
+    partial = station_matches.partial
+    incompatible = station_matches.incompatible
 
     # Header with back link
     with ui.row().classes("items-center gap-4 mb-4"):
@@ -119,9 +120,9 @@ def _render_station_compatibility(part_id: str, part: dict):
                 with ui.row().classes("items-center gap-3 py-2 border-b border-slate-100"):
                     ui.icon("block").classes("text-slate-300")
                     with ui.column().classes("gap-0"):
-                        ui.label(station["name"]).classes("text-slate-500")
-                        if station.get("location"):
-                            ui.label(f"({station['location']})").classes("text-xs text-slate-400")
+                        ui.label(station.name or station.id).classes("text-slate-500")
+                        if station.location:
+                            ui.label(f"({station.location})").classes("text-xs text-slate-400")
                         _render_band_findings(station)
 
     # No stations at all
@@ -159,13 +160,13 @@ def _render_station_compatibility(part_id: str, part: dict):
             ).props("color=primary")
 
 
-def _render_compatible_station(part_id: str, station: dict):
+def _render_compatible_station(part_id: str, station: MatchStationRow):
     """Render a fully compatible station row."""
     with ui.row().classes("items-center justify-between py-3 border-b border-slate-100 w-full"):
         with ui.column().classes("flex-1"):
-            ui.label(station["name"]).classes("font-semibold")
-            if station.get("location"):
-                ui.label(station["location"]).classes("text-sm text-slate-500")
+            ui.label(station.name or station.id).classes("font-semibold")
+            if station.location:
+                ui.label(station.location).classes("text-sm text-slate-500")
             _render_band_findings(station)
         with ui.row().classes("items-center gap-3"):
             ui.badge("100%", color="green").props("dense")
@@ -173,46 +174,45 @@ def _render_compatible_station(part_id: str, station: dict):
                 "Launch",
                 icon="play_arrow",
                 on_click=lambda _, s=station: ui.navigate.to(
-                    f"/launch?part={part_id}&station={s['id']}"
+                    f"/launch?part={part_id}&station={s.id}"
                 ),
             ).props("flat dense")
 
 
-def _render_partial_station(part_id: str, station: dict):
+def _render_partial_station(part_id: str, station: MatchStationRow):
     """Render a partially compatible station row."""
     with ui.row().classes("items-center justify-between py-3 border-b border-slate-100 w-full"):
         with ui.column().classes("flex-1"):
-            ui.label(station["name"]).classes("font-semibold")
-            if station.get("location"):
-                ui.label(station["location"]).classes("text-sm text-slate-500")
+            ui.label(station.name or station.id).classes("font-semibold")
+            if station.location:
+                ui.label(station.location).classes("text-sm text-slate-500")
             # Show missing capabilities
             with ui.row().classes("gap-1 flex-wrap mt-1"):
                 ui.label("Missing:").classes("text-xs text-slate-500")
-                for cap in station.get("missing", [])[:5]:  # Limit to 5
+                for cap in station.missing[:5]:  # Limit to 5
                     ui.badge(cap, color="amber").props("outline dense")
-                if len(station.get("missing", [])) > 5:
-                    ui.badge(f"+{len(station['missing']) - 5} more", color="grey").props(
+                if len(station.missing) > 5:
+                    ui.badge(f"+{len(station.missing) - 5} more", color="grey").props(
                         "outline dense"
                     )
             _render_band_findings(station)
         with ui.row().classes("items-center gap-3"):
-            ui.badge(f"{station['coverage']}%", color="amber").props("dense")
+            ui.badge(f"{station.coverage}%", color="amber").props("dense")
             ui.button(
                 "Mock",
                 icon="play_arrow",
                 on_click=lambda _, s=station: ui.navigate.to(
-                    f"/launch?part={part_id}&station={s['id']}&mock=1"
+                    f"/launch?part={part_id}&station={s.id}&mock=1"
                 ),
             ).props("flat dense outline")
 
 
-def _render_band_findings(station: dict) -> None:
+def _render_band_findings(station: MatchStationRow) -> None:
     """The station's gaps and unchecked points, under its missing capabilities (Y218 (31))."""
-    for label, key, color in (
-        ("Gaps", "problems", "text-red-600"),
-        ("Can't check", "unchecked", "text-amber-600"),
+    for label, texts, color in (
+        ("Gaps", station.problems, "text-red-600"),
+        ("Can't check", station.unchecked, "text-amber-600"),
     ):
-        texts = station.get(key) or []
         if texts:
             ui.label(f"{label}:").classes("text-xs text-slate-500 mt-1")
             for text in texts:

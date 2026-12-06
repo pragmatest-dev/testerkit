@@ -172,6 +172,60 @@ class PartialStationMatch(BaseModel):
     missing: list[str] = Field(default_factory=list)  # Human-readable missing capabilities
 
 
+class MatchStationRow(BaseModel):
+    """One station's coverage of a part in ``GET /match?part_definition=X``."""
+
+    id: str
+    name: str | None = None
+    location: str | None = None
+    coverage: int
+    satisfied: int
+    total: int
+    missing: list[str]
+    problems: list[str] = []
+    unchecked: list[str] = []
+
+
+class MatchedBy(BaseModel):
+    """The station capability that covers a requirement."""
+
+    role: str
+    capability: str
+    channel: str | None = None
+
+
+class RequirementMatch(BaseModel):
+    """One requirement and what covers it (``None``: nothing does)."""
+
+    characteristic: str | None = None
+    function: str
+    direction: str
+    matched_by: MatchedBy | None = None
+
+
+class MatchSingleResponse(MatchStationRow):
+    """``GET /match?part_definition=X&station_definition=Y`` — that station's row plus what
+    covers each requirement (Y218 (47))."""
+
+    compatible: bool
+    matches: list[RequirementMatch]
+
+
+class MatchBuckets(BaseModel):
+    """Stations grouped by how much of the part they cover."""
+
+    compatible: list[MatchStationRow]
+    partial: list[MatchStationRow]
+    incompatible: list[MatchStationRow]
+
+
+class MatchAllResponse(BaseModel):
+    """``GET /match?part_definition=X`` — all-stations match result."""
+
+    part_id: str
+    stations: MatchBuckets
+
+
 # -----------------------------------------------------------------------------
 # Part/Station listing for API (summary dicts)
 # -----------------------------------------------------------------------------
@@ -750,7 +804,7 @@ def check_station_compatibility(
     part_id: str,
     station_id: str,
     project: str | Path | None = None,
-) -> dict[str, Any] | None:
+) -> MatchSingleResponse | None:
     """Check if a specific station can test a specific part.
 
     Returns detailed match report or None if part/station not found.
@@ -763,50 +817,61 @@ def check_station_compatibility(
     if not station_config:
         return None
 
-    return station_compatibility_report(part, station_config)
+    return station_match_report(part, station_config)
 
 
-def station_compatibility_report(
+def _station_row(
+    station: StationDefinition,
+    match_result: MatchResult,
+    satisfied: int,
+    total: int,
+    coverage: int,
+) -> MatchStationRow:
+    """One station's row: coverage, what is missing, band gaps and unchecked points."""
+    return MatchStationRow(
+        id=station.id,
+        name=station.name,
+        location=station.location,
+        coverage=coverage,
+        satisfied=satisfied,
+        total=total,
+        missing=[describe_requirement(r) for r in match_result.missing],
+        problems=match_result.problems,
+        unchecked=match_result.unchecked,
+    )
+
+
+def station_match_report(
     part: PartDefinition, station_config: StationDefinition
-) -> dict[str, Any]:
+) -> MatchSingleResponse:
     """The detailed match report for a part and a station that are already loaded."""
     required = get_required_capabilities(part)
     available = get_station_capabilities(station_config)
     match_result = match_capabilities(required, available)
 
-    return {
-        "part_id": part.id,
-        "station_id": station_config.id,
-        "compatible": match_result.compatible,
-        "requirements_count": len(required),
-        "satisfied_count": len([m for m in match_result.matches if m.satisfied]),
-        "missing_count": len(match_result.missing),
-        "problems": match_result.problems,
-        "unchecked": match_result.unchecked,
-        "missing": [
-            {
-                "characteristic": m.characteristic_name,
-                "function": m.function.value,
-                "direction": m.direction.value,
-            }
-            for m in match_result.missing
-        ],
-        "matches": [
-            {
-                "characteristic": m.requirement.characteristic_name,
-                "function": m.requirement.function.value,
-                "direction": m.requirement.direction.value,
-                "matched_by": {
-                    "role": m.matched_by.role,
-                    "capability": m.matched_by.name,
-                    "channel": m.matched_by.channel,
-                }
+    satisfied_count = len([m for m in match_result.matches if m.satisfied])
+    total_count = len(required)
+    coverage_pct = int((satisfied_count / total_count) * 100) if total_count > 0 else 0
+    row = _station_row(station_config, match_result, satisfied_count, total_count, coverage_pct)
+    return MatchSingleResponse(
+        **row.model_dump(),
+        compatible=match_result.compatible,
+        matches=[
+            RequirementMatch(
+                characteristic=m.requirement.characteristic_name,
+                function=m.requirement.function.value,
+                direction=m.requirement.direction.value,
+                matched_by=MatchedBy(
+                    role=m.matched_by.role,
+                    capability=m.matched_by.name,
+                    channel=m.matched_by.channel,
+                )
                 if m.matched_by
                 else None,
-            }
+            )
             for m in match_result.matches
         ],
-    }
+    )
 
 
 def band_findings(part: PartDefinition, station_config: StationDefinition) -> MatchResult:
@@ -819,6 +884,7 @@ def band_findings(part: PartDefinition, station_config: StationDefinition) -> Ma
 
 def _evaluate_stations(
     required: list[CapabilityRequirement],
+    project_root: Path | None = None,
 ) -> list[tuple[Any, MatchResult, int, int, int]]:
     """Evaluate all stations against requirements.
 
@@ -826,8 +892,8 @@ def _evaluate_stations(
     for each station that has a loadable config.
     """
     results = []
-    for station in list_stations():
-        station_config = get_station(station.id)
+    for station in list_stations(project_root=project_root):
+        station_config = get_station(station.id, project_root=project_root)
         if not station_config:
             continue
 
@@ -1038,45 +1104,36 @@ def _catalog_entry_to_capabilities(entry: InstrumentDefinition) -> list[StationC
     return caps
 
 
-def find_all_station_matches(part: PartDefinition) -> dict[str, list[dict[str, Any]]]:
+def find_all_station_matches(
+    part: PartDefinition, project_root: Path | None = None
+) -> MatchBuckets:
     """Find all stations categorized by compatibility level.
 
-    Returns:
-        Dict with keys:
-        - "compatible": Fully compatible stations (100% coverage)
-        - "partial": Partially compatible stations (0 < coverage < 100%)
-        - "incompatible": Stations with 0% coverage
+    Returns buckets of station rows:
+    - ``compatible``: Fully compatible stations (100% coverage)
+    - ``partial``: Partially compatible stations (0 < coverage < 100%)
+    - ``incompatible``: Stations with 0% coverage
     """
     required = get_required_capabilities(part)
     if not required:
-        return {"compatible": [], "partial": [], "incompatible": []}
+        return MatchBuckets(compatible=[], partial=[], incompatible=[])
 
-    compatible = []
-    partial = []
-    incompatible = []
+    compatible: list[MatchStationRow] = []
+    partial: list[MatchStationRow] = []
+    incompatible: list[MatchStationRow] = []
 
     for station, match_result, satisfied_count, total_count, coverage_pct in _evaluate_stations(
-        required,
+        required, project_root
     ):
-        station_data = {
-            "id": station.id,
-            "name": station.name,
-            "location": station.location,
-            "coverage": coverage_pct,
-            "satisfied": satisfied_count,
-            "total": total_count,
-            "missing": [describe_requirement(r) for r in match_result.missing],
-            "problems": match_result.problems,
-            "unchecked": match_result.unchecked,
-        }
+        row = _station_row(station, match_result, satisfied_count, total_count, coverage_pct)
 
         if coverage_pct == 100:
-            compatible.append(station_data)
+            compatible.append(row)
         elif coverage_pct > 0:
-            partial.append(station_data)
+            partial.append(row)
         else:
-            incompatible.append(station_data)
+            incompatible.append(row)
 
-    partial.sort(key=lambda x: x["coverage"], reverse=True)
+    partial.sort(key=lambda x: x.coverage, reverse=True)
 
-    return {"compatible": compatible, "partial": partial, "incompatible": incompatible}
+    return MatchBuckets(compatible=compatible, partial=partial, incompatible=incompatible)

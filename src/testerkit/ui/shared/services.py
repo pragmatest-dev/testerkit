@@ -21,6 +21,7 @@ from testerkit.execution.profiles import (
 )
 from testerkit.instruments.loader import resolve_station_instruments
 from testerkit.matching import service as matching_service
+from testerkit.matching.service import MatchBuckets
 from testerkit.models.asset import Asset, InstrumentAsset
 from testerkit.models.catalog import InstrumentDefinition
 from testerkit.models.config_problem import DefinitionScan
@@ -284,11 +285,11 @@ def get_partial_stations_for_part(part_id: str) -> list[dict]:
     ]
 
 
-def get_all_station_matches_for_part(part_id: str) -> dict[str, list]:
+def get_all_station_matches_for_part(part_id: str) -> MatchBuckets:
     """Get all stations categorized by compatibility level."""
     part = store_get_part(part_id)
     if not part:
-        return {"compatible": [], "partial": [], "incompatible": []}
+        return MatchBuckets(compatible=[], partial=[], incompatible=[])
 
     return matching_service.find_all_station_matches(part)
 
@@ -526,7 +527,7 @@ def station_compatible_with_part(station_config, part) -> bool:
     if not station_config or not part:
         return False
     result = matching_service.check_station_compatibility(part.id, station_config.id)
-    return result.get("compatible", False) if result else False
+    return result.compatible if result else False
 
 
 # -----------------------------------------------------------------------------

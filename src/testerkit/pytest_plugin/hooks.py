@@ -760,7 +760,7 @@ def _resolve_identity(config: pytest.Config) -> None:
 
             def asker(prompt, field):
                 # A site worker never asks: the orchestrator passes what it resolved.
-                if not identity_prompts_allowed(config):
+                if is_worker_mode():
                     raise PromptUnavailableError(f"{field!r} was not passed to this process")
                 return ask_uncaptured(config, prompt, field=field)
 

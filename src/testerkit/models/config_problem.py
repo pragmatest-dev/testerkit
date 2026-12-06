@@ -115,14 +115,25 @@ class RequestErrorDetail(BaseModel):
     detail: str
 
 
+class ParameterErrorDetail(BaseModel):
+    """One query parameter a request got wrong: its name and what is wrong (Y218 (58))."""
+
+    parameter: str
+    detail: str
+
+
 class RequestNotValidResponse(BaseModel):
-    """RFC 9457 body for a malformed request (HTTP 422): the ``errors`` extension (Y218 (27))."""
+    """RFC 9457 body for a malformed request (HTTP 422): the ``errors`` extension (Y218 (27)).
+
+    A body field is named by a JSON Pointer; a query parameter, which a pointer cannot
+    address, is named by ``parameter`` (Y218 (58)).
+    """
 
     type: str = "request-not-valid"
     title: str = "Request not valid"
     status: int = 422
     detail: str
-    errors: list[RequestErrorDetail]
+    errors: list[RequestErrorDetail | ParameterErrorDetail]
 
     @classmethod
     def from_errors(
@@ -131,26 +142,37 @@ class RequestNotValidResponse(BaseModel):
         *,
         pointer_root: Sequence[str] = (),
         detail_prefix: str | None = None,
+        parameter_errors: Sequence[tuple[str, str]] = (),
     ) -> RequestNotValidResponse:
-        """The body for ``(field path segments, message)`` pairs.
+        """The body for ``(field path segments, message)`` pairs, then ``(parameter, message)``
+        pairs for query parameters.
 
         Each pointer is ``pointer_root`` plus the segments, escaped per RFC 6901. Without
-        ``detail_prefix`` the detail lists every error as ``a/b: message``; with it the detail
-        is ``<prefix>: <first error>``, the first error's path dotted (``a.b: message``).
+        ``detail_prefix`` the detail lists every error as ``a/b: message`` (``name: message``
+        for a parameter); with it the detail is ``<prefix>: <first error>``, the first
+        error's path dotted (``a.b: message``).
         """
         if detail_prefix is None:
-            detail = "; ".join(f"{'/'.join(path)}: {message}" for path, message in errors)
+            texts = [f"{'/'.join(path)}: {message}" for path, message in errors]
+            texts += [f"{name}: {message}" for name, message in parameter_errors]
+            detail = "; ".join(texts)
         else:
-            path, message = errors[0]
-            first = f"{'.'.join(path)}: {message}" if path else message
+            if errors:
+                path, message = errors[0]
+                first = f"{'.'.join(path)}: {message}" if path else message
+            else:
+                name, message = parameter_errors[0]
+                first = f"{name}: {message}"
             detail = f"{detail_prefix}: {first}"
-        return cls(
-            detail=detail,
-            errors=[
-                RequestErrorDetail(pointer=json_pointer((*pointer_root, *path)), detail=message)
-                for path, message in errors
-            ],
-        )
+        entries: list[RequestErrorDetail | ParameterErrorDetail] = [
+            RequestErrorDetail(pointer=json_pointer((*pointer_root, *path)), detail=message)
+            for path, message in errors
+        ]
+        entries += [
+            ParameterErrorDetail(parameter=name, detail=message)
+            for name, message in parameter_errors
+        ]
+        return cls(detail=detail, errors=entries)
 
 
 def json_pointer(segments: Sequence[str]) -> str:

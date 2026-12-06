@@ -10,14 +10,14 @@ import json
 import re
 import time
 import uuid
-from collections.abc import Callable, Collection
+from collections.abc import Awaitable, Callable, Collection
 from datetime import UTC, date, datetime
 from functools import lru_cache
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, NamedTuple
 from urllib.parse import quote
 
-from nicegui import ui
+from nicegui import background_tasks, ui
 
 from testerkit.config_errors import ConfigError
 from testerkit.models.config_problem import ConfigProblem
@@ -1120,10 +1120,21 @@ def subscribe_with_refresh(
     except RuntimeError:
         pass
 
-    state: dict[str, Any] = {"last_run": 0.0, "pending": False}
+    state: dict[str, Any] = {"last_run": 0.0, "pending": False, "closed": False, "timer": None}
+    tasks: set[Any] = set()
     loop = _asyncio.get_event_loop()
 
+    def _start(make: Callable[[], Awaitable[Any]]) -> None:
+        """Run one async refresh as a task we can cancel on teardown."""
+        if state["closed"]:
+            return
+        task = background_tasks.create(make(), name="subscribe_with_refresh")
+        tasks.add(task)
+        task.add_done_callback(tasks.discard)
+
     def _trigger() -> None:
+        if state["closed"]:
+            return
         state["pending"] = False
         state["last_run"] = _time.monotonic()
         try:
@@ -1136,10 +1147,10 @@ def subscribe_with_refresh(
                         with _client:
                             await refresh()
 
-                    loop.call_soon_threadsafe(lambda: _asyncio.ensure_future(_in_ctx()))
+                    loop.call_soon_threadsafe(_start, _in_ctx)
                 else:
                     # No NiceGUI context (tests, CLI). Best-effort schedule.
-                    loop.call_soon_threadsafe(lambda: _asyncio.ensure_future(refresh()))
+                    loop.call_soon_threadsafe(_start, refresh)
             else:
                 # Sync refresh: call directly.
                 refresh()
@@ -1147,6 +1158,8 @@ def subscribe_with_refresh(
             pass
 
     def _on_event(_evt: dict) -> None:
+        if state["closed"]:
+            return
         now = _time.monotonic()
         gap = now - state["last_run"]
         if gap >= debounce_seconds:
@@ -1158,7 +1171,7 @@ def subscribe_with_refresh(
         # debounce window, so a burst collapses to one tick.
         state["pending"] = True
         delay = debounce_seconds - gap
-        loop.call_later(delay, _trigger)
+        state["timer"] = loop.call_later(delay, _trigger)
 
     unsubs: list[Callable[[], None]] = []
     for event_type in event_types:
@@ -1174,6 +1187,11 @@ def subscribe_with_refresh(
         )
 
     def _cleanup() -> None:
+        state["closed"] = True
+        if state["timer"] is not None:
+            state["timer"].cancel()
+        for task in list(tasks):
+            task.cancel()
         for unsub in unsubs:
             try:
                 unsub()
@@ -1192,6 +1210,7 @@ def subscribe_with_refresh(
         from nicegui import context as _ctx
 
         _ctx.client.on_disconnect(_cleanup)
+        _ctx.client.on_delete(_cleanup)
     except RuntimeError:
         # No client context (test, background thread, etc.). Caller
         # uses the returned _cleanup directly.

@@ -43,7 +43,7 @@ characteristics:
           pct_reading: 5   # ±5% tolerance
 ```
 
-List the parts in a project with `testerkit part list`, and print one with its `base:` resolved with `testerkit part show <name>`. `show` prints the part in authoring syntax, as you would write the file: defaults, empty fields and computed fields are left out, and a band row with rows nested inside it carries a `# minus bands[N]` note. The output leaves out `base:` and starts with a comment naming each file it merged, for example `# variant (parts/variant.yaml), built on base_board (parts/base_board.yaml)`:
+List the parts in a project with `testerkit part list`, and print one with its `base:` resolved with `testerkit part show <name>`. `show` prints the part in authoring syntax, as you would write the file: defaults, empty fields and computed fields are left out, and a band row with rows nested inside it carries a `# minus bands[N]` note. The output leaves out `base:` and starts with a comment naming each file it merged, for example `# variant (parts/variant.yaml), built on base_board (parts/base_board.yaml)`. A second comment line names the folder those paths are relative to: the project folder, or the current folder when no `testerkit.yaml` is found:
 
 ```text
 $ testerkit part list

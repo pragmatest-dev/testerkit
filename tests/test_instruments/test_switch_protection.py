@@ -427,7 +427,8 @@ class TestLockHelpers:
             channel="7",
         )
         lock = acquire_resource(f"{resource}#ch#7", meta)
-        release_resource(f"{resource}#ch#7", lock)  # holder "died": details left behind
+        # holder "died": details left behind
+        release_resource(f"{resource}#ch#7", lock, keep_holder=True)
         assert owned_keys(f"{resource}#ch#") == []
         assert [m.channel for m in orphaned_keys(f"{resource}#ch#")] == ["7"]
 

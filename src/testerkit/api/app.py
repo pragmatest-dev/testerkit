@@ -10,6 +10,7 @@ from typing import Annotated, Any
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi.exception_handlers import http_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.openapi.docs import get_redoc_html, get_swagger_ui_html
 from fastapi.openapi.utils import get_openapi
@@ -102,6 +103,7 @@ from testerkit.models.config_problem import (
     problem,
 )
 from testerkit.store import get_asset as store_get_asset
+from testerkit.store import merged_definition_files
 
 # Chunk size for streaming a file artifact body out of the blob backend —
 # big enough to amortize per-read overhead, small enough to bound memory.
@@ -316,12 +318,16 @@ _REQUEST_PARTS = {"body", "query", "path", "header", "cookie"}
 async def request_not_valid(request: Request, exc: RequestValidationError) -> JSONResponse:
     """A malformed request is a 422 ``request-not-valid`` problem object (Y218 (27))."""
     errors = []
+    parameter_errors = []
     for error in exc.errors():
         loc = [str(part) for part in error["loc"]]
+        if len(loc) > 1 and loc[0] == "query":
+            parameter_errors.append((loc[1], error["msg"]))
+            continue
         if len(loc) > 1 and loc[0] in _REQUEST_PARTS:
             loc = loc[1:]
         errors.append((tuple(loc), error["msg"]))
-    body = RequestNotValidResponse.from_errors(errors)
+    body = RequestNotValidResponse.from_errors(errors, parameter_errors=parameter_errors)
     return JSONResponse(
         body.model_dump(mode="json"), status_code=422, media_type="application/problem+json"
     )
@@ -336,18 +342,30 @@ def _problem_response(status: int, detail: str, headers: Any = None) -> JSONResp
     )
 
 
-async def http_error(request: Request, exc: StarletteHTTPException) -> JSONResponse:
-    """An unknown route (404), a wrong method (405) or any raised HTTP error is a problem object."""
+def _is_api_path(request: Request) -> bool:
+    return request.url.path.startswith("/api/")
+
+
+async def http_error(request: Request, exc: StarletteHTTPException) -> Response:
+    """An unknown route (404), a wrong method (405) or any raised HTTP error is a problem object.
+
+    API routes only (Y218 (58)); UI pages keep NiceGUI's error pages."""
+    if not _is_api_path(request):
+        return await http_exception_handler(request, exc)
     return _problem_response(exc.status_code, str(exc.detail), exc.headers)
 
 
 async def server_error(request: Request, exc: Exception) -> JSONResponse:
-    """An unhandled exception is a 500 problem object; the body carries no traceback."""
+    """An unhandled exception is a 500 problem object; the body carries no traceback.
+
+    API routes only (Y218 (58)); UI pages keep NiceGUI's error pages."""
+    if not _is_api_path(request):
+        raise exc
     return _problem_response(500, HTTPStatus(500).phrase)
 
 
 def register_problem_handlers(app: Any) -> None:
-    """Make *app* answer every HTTP error with the problem object (Y144)."""
+    """Make *app* answer every HTTP error on an API route with the problem object (Y144)."""
     app.add_exception_handler(RequestValidationError, request_not_valid)
     app.add_exception_handler(StarletteHTTPException, http_error)
     app.add_exception_handler(Exception, server_error)
@@ -914,7 +932,7 @@ def create_api_router() -> APIRouter:
         part = store_get_part(part_id)
         if not part:
             raise HTTPException(status_code=404, detail=f"Part '{part_id}' not found")
-        return with_id(PartResponse, part)
+        return with_id(PartResponse, part, files=merged_definition_files("part", part.id))
 
     @router.get(
         "/parts/{part_id}/requirements",
@@ -969,7 +987,9 @@ def create_api_router() -> APIRouter:
         fixture = store_get_fixture(fixture_id)
         if not fixture:
             raise HTTPException(status_code=404, detail=f"Fixture '{fixture_id}' not found")
-        return with_id(FixtureResponse, fixture)
+        return with_id(
+            FixtureResponse, fixture, files=merged_definition_files("fixture", fixture.id)
+        )
 
     @router.get("/profiles", response_model=ProfilesListResponse)
     def list_all_profiles(test_phase: str | None = None, sequence: str | None = None):
@@ -1000,7 +1020,7 @@ def create_api_router() -> APIRouter:
         config = store_get_station(station_id)
         if not config:
             raise HTTPException(status_code=404, detail=f"Station '{station_id}' not found")
-        return with_id(StationResponse, config)
+        return with_id(StationResponse, config, files=merged_definition_files("station", config.id))
 
     @router.get(
         "/stations/{station_id}/capabilities",
@@ -1042,36 +1062,11 @@ def create_api_router() -> APIRouter:
         If station_definition is provided, returns detailed match for that station.
         Otherwise, returns all stations with their compatibility status.
         """
-        part_id = part_definition
-        station_id = station_definition
-        from testerkit.matching.service import (
-            find_all_station_matches,
-            find_compatible_stations,
+        from testerkit.mcp.tools import match_tool
+
+        return _tool_reply(
+            match_tool(part_definition=part_definition, station_definition=station_definition)
         )
-        from testerkit.store import get_part as store_get_part
-        from testerkit.store import get_station as store_get_station
-
-        part = store_get_part(part_id)
-        if not part:
-            raise HTTPException(status_code=404, detail=f"Part '{part_id}' not found")
-
-        if station_id:
-            # Validate station exists, then find its match result
-            config = store_get_station(station_id)
-            if not config:
-                raise HTTPException(status_code=404, detail=f"Station '{station_id}' not found")
-            matches = find_compatible_stations(part)
-            match = next((m for m in matches if m.station_id == station_id), None)
-            return {
-                "part_id": part_id,
-                "station_id": station_id,
-                "compatible": match.compatible if match else False,
-                "problems": match.match_result.problems if match else [],
-                "unchecked": match.match_result.unchecked if match else [],
-            }
-        else:
-            result = find_all_station_matches(part)
-            return {"part_id": part_id, "stations": result}
 
     # -------------------------------------------------------------------------
     # Instruments & Catalog
@@ -1099,7 +1094,9 @@ def create_api_router() -> APIRouter:
         result = store_get_catalog_entry(id)
         if not result:
             raise HTTPException(status_code=404, detail=f"Instrument definition '{id}' not found")
-        return with_id(InstrumentResponse, result)
+        return with_id(
+            InstrumentResponse, result, files=merged_definition_files("instrument", result.id)
+        )
 
     @router.get("/assets", response_model=AssetsResponse)
     def list_assets():
@@ -1376,7 +1373,13 @@ def create_api_router() -> APIRouter:
             try:
                 rows = q.input_set_values(request)
             except IncludeFieldTypeError as exc:
-                raise HTTPException(status_code=422, detail=str(exc)) from exc
+                return JSONResponse(
+                    RequestNotValidResponse.from_errors(
+                        [(("include", str(exc.index)), str(exc))]
+                    ).model_dump(mode="json"),
+                    status_code=422,
+                    media_type="application/problem+json",
+                )
             return {"data": [r.model_dump(mode="json", exclude={"file_path"}) for r in rows]}
 
     @router.get(

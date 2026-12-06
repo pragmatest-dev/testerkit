@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import json
+from datetime import UTC, datetime
 from pathlib import Path
+from uuid import uuid4
 
 import pytest
 from click.testing import CliRunner
@@ -13,6 +15,11 @@ from fastapi.testclient import TestClient
 from testerkit.api.app import create_api_router, register_problem_handlers
 from testerkit.api.responses import PartsListResponse, StationsListResponse
 from testerkit.cli import main
+from testerkit.data.backends.parquet import ParquetBackend
+from testerkit.data.data_dir import resolve_data_dir
+from testerkit.data.models import UUT, Outcome, TestRun, TestStep
+from testerkit.data.run_store import RunStore
+from testerkit.matching.service import MatchStationRow
 from testerkit.mcp import tools as mcp_tools
 from testerkit.models.config_problem import (
     NotFoundProblem,
@@ -319,9 +326,12 @@ def test_request_errors_take_segments_so_a_slash_in_a_key_stays_one_segment() ->
     body = RequestNotValidResponse.from_errors(
         [(("stations", "a/b"), "bad"), ((), "whole body")], pointer_root=("content",)
     )
-    assert [e.pointer for e in body.errors] == ["#/content/stations/a~1b", "#/content"]
+    assert [e["pointer"] for e in body.model_dump()["errors"]] == [
+        "#/content/stations/a~1b",
+        "#/content",
+    ]
     plain = RequestNotValidResponse.from_errors([((), "whole body")])
-    assert plain.errors[0].pointer == "#"
+    assert plain.model_dump()["errors"][0]["pointer"] == "#"
 
 
 def test_a_problem_object_has_its_four_members_and_an_error_status() -> None:
@@ -362,6 +372,37 @@ def test_an_unknown_route_is_the_404_problem_object() -> None:
     }
 
 
+def test_an_unknown_ui_page_is_not_a_problem_object() -> None:
+    client = TestClient(_app_with_handlers())
+    page = client.get("/no-such-page")
+    assert page.status_code == 404
+    assert not page.headers["content-type"].startswith("application/problem+json")
+    api = client.get("/api/no-such")
+    assert api.status_code == 404
+    assert api.headers["content-type"].startswith("application/problem+json")
+
+
+def test_a_bad_query_parameter_is_named() -> None:
+    response = TestClient(_app_with_handlers()).get("/api/runs", params={"limit": "abc"})
+    assert response.status_code == 422
+    (error,) = response.json()["errors"]
+    assert error["parameter"] == "limit"
+    assert "pointer" not in error
+    assert error["detail"]
+    assert response.json()["detail"] == f"limit: {error['detail']}"
+    body_error = (
+        TestClient(_app_with_handlers()).post("/api/dialogs", json={"title": "t"}).json()["errors"]
+    )
+    assert body_error[0]["pointer"] == "#/message"
+
+
+def test_mcp_bad_since_names_the_parameter() -> None:
+    result = mcp_tools.station_day_label_tool(since="nope")
+    assert result["type"] == "request-not-valid"
+    assert result["errors"][0]["parameter"] == "since"
+    assert "pointer" not in result["errors"][0]
+
+
 def test_a_wrong_method_is_the_405_problem_object() -> None:
     response = TestClient(_app_with_handlers()).delete("/api/parts")
     assert response.status_code == 405
@@ -376,11 +417,11 @@ def test_a_wrong_method_is_the_405_problem_object() -> None:
 def test_an_unhandled_exception_is_the_500_problem_object_without_a_traceback() -> None:
     app = _app_with_handlers()
 
-    @app.get("/boom")
+    @app.get("/api/boom")
     def boom() -> None:
         raise RuntimeError("secret internals")
 
-    response = TestClient(app, raise_server_exceptions=False).get("/boom")
+    response = TestClient(app, raise_server_exceptions=False).get("/api/boom")
     assert response.status_code == 500
     assert response.headers["content-type"].startswith("application/problem+json")
     assert response.json() == {
@@ -390,3 +431,134 @@ def test_an_unhandled_exception_is_the_500_problem_object_without_a_traceback() 
         "detail": "Internal Server Error",
     }
     assert "secret internals" not in response.text
+
+
+@pytest.fixture
+def station_on_a_base(project: Path) -> Path:
+    (project / "stations" / "bench_child.yaml").write_text("name: Child\nbase: bench\n")
+    return project
+
+
+@pytest.mark.parametrize(
+    ("kind", "folder", "definition", "base"),
+    [
+        ("station", "stations", "bench_child", "bench"),
+        ("fixture", "fixtures", "fx_child", "fx_base"),
+        ("part", "parts", "variant", "family"),
+        ("instrument", "instruments", "generic_dmm_hi", "generic_dmm"),
+    ],
+)
+def test_mcp_and_http_definition_gets_match(
+    station_on_a_base: Path,
+    client: TestClient,
+    kind: str,
+    folder: str,
+    definition: str,
+    base: str,
+) -> None:
+    http = client.get(f"/api/{folder}/{definition}").json()
+    mcp = mcp_tools.testerkit_tool(
+        action="get", type=kind, id=definition, project=str(station_on_a_base)
+    )
+    assert mcp == http
+    assert "base" not in http
+    assert http["files"] == {
+        "relative_to": str(station_on_a_base.resolve()),
+        "chain": [
+            {"id": definition, "path": f"{folder}/{definition}.yaml"},
+            {"id": base, "path": f"{folder}/{base}.yaml"},
+        ],
+    }
+
+
+def test_openapi_definition_bodies_have_files_and_no_base(client: TestClient) -> None:
+    schemas = client.get("/openapi.json").json()["components"]["schemas"]
+    for name in ("StationResponse", "PartResponse", "FixtureResponse", "InstrumentResponse"):
+        properties = schemas[name]["properties"]
+        assert "base" not in properties, name
+        assert "files" in properties, name
+
+
+_MATCH_PART = """\
+name: Board
+pins:
+  VOUT: {designator: J1.1, net: VOUT_3V3}
+characteristics:
+  vout:
+    function: dc_voltage
+    direction: output
+    unit: V
+    pin: VOUT
+    signals:
+      voltage: {value: 3.3, unit: V}
+"""
+
+
+@pytest.fixture
+def match_project(project: Path) -> Path:
+    (project / "parts" / "board.yaml").write_text(_MATCH_PART)
+    (project / "stations" / "empty.yaml").write_text("name: Empty\n")
+    return project
+
+
+@pytest.mark.parametrize(
+    "params",
+    [
+        {"part_definition": "board"},
+        {"part_definition": "board", "station_definition": "bench"},
+        {"part_definition": "board", "station_definition": "empty"},
+        {"part_definition": "nope"},
+        {"part_definition": "board", "station_definition": "nope"},
+    ],
+    ids=[
+        "part-only",
+        "part-and-station",
+        "incompatible-station",
+        "unknown-part",
+        "unknown-station",
+    ],
+)
+def test_mcp_and_http_match_return_the_same_body(
+    match_project: Path, client: TestClient, params: dict[str, str]
+) -> None:
+    mcp = mcp_tools.match_tool(
+        part_definition=params["part_definition"],
+        station_definition=params.get("station_definition"),
+        project=str(match_project),
+    )
+    assert mcp == client.get("/api/match", params=params).json()
+
+
+def test_single_station_match_has_the_row_and_what_covers_each_requirement(
+    match_project: Path, client: TestClient
+) -> None:
+    body = client.get(
+        "/api/match", params={"part_definition": "board", "station_definition": "bench"}
+    ).json()
+    assert set(body) == set(MatchStationRow.model_fields) | {"compatible", "matches"}
+    assert body["id"] == "bench"
+    assert body["compatible"] is True
+    (match,) = body["matches"]
+    assert set(match) == {"characteristic", "function", "direction", "matched_by"}
+    assert match["matched_by"]["role"] == "dmm"
+
+
+def test_mcp_and_http_get_run_return_the_same_body(project: Path, client: TestClient) -> None:
+    run_uuid = uuid4()
+    run_id = str(run_uuid)
+    test_run = TestRun(
+        id=run_uuid,
+        started_at=datetime(2026, 5, 2, 12, 0, 0, tzinfo=UTC),
+        ended_at=datetime(2026, 5, 2, 12, 1, 0, tzinfo=UTC),
+        uut=UUT(serial=f"SN-{run_id[:8]}"),
+        outcome=Outcome.PASSED,
+        steps=[TestStep(name="s1", outcome=Outcome.PASSED, vectors=[])],
+    )
+    parquet_path = ParquetBackend(data_dir=resolve_data_dir()).save_test_run(test_run)
+    notifier = RunStore()
+    try:
+        notifier.notify_new_run(parquet_path)
+    finally:
+        notifier.close()
+    mcp = mcp_tools.testerkit_tool(action="get", type="run", id=run_id, project=str(project))
+    assert mcp == client.get(f"/api/runs/{run_id}").json()

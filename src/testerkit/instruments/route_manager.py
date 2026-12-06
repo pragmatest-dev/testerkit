@@ -436,7 +436,7 @@ class RouteManager:
                         # A half-closed relay must stay findable: release the keys but
                         # keep their holder details, so the next acquirer opens them.
                         for key, lock in reversed(taken):
-                            release_resource(key, lock)
+                            release_resource(key, lock, keep_holder=True)
                         taken.clear()
                         raise
                     self._held_keys[connection_name] = taken
@@ -493,7 +493,7 @@ class RouteManager:
             # A relay that may still be closed must stay findable: release the keys but keep
             # their holder details, so the next acquirer opens them first (Y48).
             for key, lock in reversed(held):
-                release_resource(key, lock)
+                release_resource(key, lock, keep_holder=True)
             held = []
             raise
         finally:

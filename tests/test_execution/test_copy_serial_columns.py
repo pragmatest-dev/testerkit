@@ -6,9 +6,7 @@ scoped by a unique ``_TESTERKIT_SESSION_ID`` and read back through the public ``
 
 from __future__ import annotations
 
-import os
 import time
-from pathlib import Path
 from uuid import uuid4
 
 import pytest
@@ -16,15 +14,6 @@ import pytest
 from testerkit.analysis.runs_query import RunRow, RunsQuery
 
 pytest_plugins = ["pytester"]
-
-
-@pytest.fixture(autouse=True)
-def _remove_com9_holder():
-    """The jig test takes a real lock on COM9; its holder file lands in ``TESTERKIT_HOME/locks``
-    (the repo root under the suite) and is not removed on release, so remove it here."""
-    yield
-    holder = Path(os.environ["TESTERKIT_HOME"]) / "locks" / "COM9.holder"
-    holder.unlink(missing_ok=True)
 
 
 _TEST = """

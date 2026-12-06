@@ -65,6 +65,7 @@ from testerkit.models.config_problem import (
     DefinitionScan,
     config_error_from_validation,
 )
+from testerkit.models.definition_files import DefinitionFile, DefinitionFiles
 from testerkit.models.enums import InstrumentType
 from testerkit.models.global_config import GlobalConfig
 from testerkit.models.local_state import LocalState
@@ -211,6 +212,7 @@ __all__ = [
     "expand_ranges",
     "find_definition_file",
     "id_key_error",
+    "merged_definition_files",
     "kind_yaml_files",
     "check_instrument_types",
 ]
@@ -2901,49 +2903,88 @@ def authoring_dump(model: BaseModel) -> str:
     return dump_yaml(data, notes=notes)
 
 
-def base_chain_comment(
-    kind: str, entity_id: str, *, project_root: Path | None = None
-) -> str | None:
-    """``# a (stations/a.yaml), built on b (stations/b.yaml)``: the line ``show`` prints above a
-    definition built on others (Y218 (34)); ``None`` for one built on nothing."""
+def _shown_root(project_root: Path | None) -> tuple[Path, bool]:
+    """The folder ``show`` names paths against, and whether it is a project folder (Y218 (46))."""
+    if project_root is not None:
+        return project_root.resolve(), True
+    found = find_project_root(Path.cwd())
+    return (found, True) if found is not None else (Path.cwd().resolve(), False)
+
+
+def _shown_path(file: Path, root: Path) -> str:
+    """*file* relative to *root*, or its full path when it lies outside *root*."""
+    resolved = file.resolve()
+    if resolved.is_relative_to(root):
+        return resolved.relative_to(root).as_posix()
+    return str(resolved)
+
+
+def _definition_chain_files(kind: str, entity_id: str, project_root: Path | None) -> list[Path]:
+    """The definition's file first, then each base it was merged from; ``[]`` when no such
+    definition exists."""
     files: list[Path] = []
     if kind == "station":
         path = _unique_hit(get_station_paths(project_root), entity_id, "station")
         if path is None:
-            return None
+            return []
         _read_station_data(path, chain=[], files=files)
     elif kind == "fixture":
         path = _unique_hit(get_fixture_paths(project_root), entity_id, "fixture")
         if path is None:
-            return None
+            return []
         _read_fixture_data(path, chain=[], files=files)
     elif kind == "part":
         path = _unique_hit(get_part_paths(project_root), entity_id, "part")
         if path is None:
-            return None
+            return []
         part_base_chain(path, files=files)
     elif kind == "instrument":
         hits = _catalog_id_hits(entity_id, find_catalog_dirs(project_root=project_root))
         if len(hits) > 1:
             raise _duplicate_error("catalog entry", entity_id, hits[0][1], hits[1][1])
         if not hits:
-            return None
+            return []
         cat_dir, path = hits[0]
         _read_catalog_data(path, cat_dir, files=files)
     else:
         raise ValueError(f"unknown definition kind {kind!r}")
-    if len(files) < 2:
+    return files
+
+
+def merged_definition_files(
+    kind: str, entity_id: str, *, project_root: Path | None = None
+) -> DefinitionFiles | None:
+    """The files a definition was merged from and the folder their paths are relative to
+    (Y218 (48)); ``None`` when no such definition exists."""
+    files = _definition_chain_files(kind, entity_id, project_root)
+    if not files:
         return None
-    root = project_root or find_project_root(Path.cwd())
-    shown = [
-        file.relative_to(root).as_posix()
-        if root is not None and file.is_relative_to(root)
-        else str(file)
-        for file in files
-    ]
-    return "# " + ", built on ".join(
-        f"{file.stem} ({where})" for file, where in zip(files, shown, strict=True)
+    root, _ = _shown_root(project_root)
+    return DefinitionFiles(
+        relative_to=str(root),
+        chain=[DefinitionFile(id=file.stem, path=_shown_path(file, root)) for file in files],
     )
+
+
+def base_chain_comment(
+    kind: str, entity_id: str, *, project_root: Path | None = None
+) -> str | None:
+    """``# a (stations/a.yaml), built on b (stations/b.yaml)``: the line ``show`` prints above a
+    definition built on others (Y218 (34)); ``None`` for one built on nothing. A second line
+    names the folder the paths are relative to (Y218 (46))."""
+    found = merged_definition_files(kind, entity_id, project_root=project_root)
+    if found is None or len(found.chain) < 2:
+        return None
+    first = "# " + ", built on ".join(f"{file.id} ({file.path})" for file in found.chain)
+    _, is_project = _shown_root(project_root)
+    if is_project:
+        second = f"# paths relative to the project folder {found.relative_to}"
+    else:
+        second = (
+            f"# paths relative to {found.relative_to} "
+            "(no testerkit.yaml found; searched the current folder)"
+        )
+    return f"{first}\n{second}"
 
 
 # =============================================================================

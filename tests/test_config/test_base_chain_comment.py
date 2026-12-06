@@ -22,7 +22,23 @@ def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 def test_a_three_file_chain_names_each_file(project: Path) -> None:
     assert base_chain_comment("station", "a") == (
-        "# a (stations/a.yaml), built on b (stations/b.yaml), built on c (stations/c.yaml)"
+        "# a (stations/a.yaml), built on b (stations/b.yaml), built on c (stations/c.yaml)\n"
+        f"# paths relative to the project folder {project.resolve()}"
+    )
+
+
+def test_without_a_project_file_paths_are_relative_to_the_current_folder(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "stations").mkdir()
+    (tmp_path / "stations" / "b.yaml").write_text("name: B\n")
+    (tmp_path / "stations" / "a.yaml").write_text("name: A\nbase: b\n")
+
+    assert base_chain_comment("station", "a") == (
+        "# a (stations/a.yaml), built on b (stations/b.yaml)\n"
+        f"# paths relative to {tmp_path.resolve()} "
+        "(no testerkit.yaml found; searched the current folder)"
     )
 
 

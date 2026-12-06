@@ -60,16 +60,30 @@ def test_list_shows_role_keys_and_base(client: TestClient) -> None:
     assert not _RETIRED_KEYS & set(by_id["base_bench"])
 
 
-def test_get_shows_role_keys_and_base(client: TestClient) -> None:
+def test_get_shows_role_keys(client: TestClient) -> None:
     body = client.get("/api/stations/variant_bench").json()
 
-    assert body["base"] == "base_bench"
     role = body["instruments"]["dmm"]
     assert role["definition"] == "generic_dmm"
     assert role["resource_name"] == "TCPIP::10.0.0.7::INSTR"
     assert role["serial_number"] == "SN-0042"
     assert not _RETIRED_KEYS & set(role)
     assert not _RETIRED_KEYS & set(body)
+
+
+def test_a_station_body_has_no_base_and_names_its_files(client: TestClient, tmp_path: Path) -> None:
+    body = client.get("/api/stations/variant_bench").json()
+
+    assert "base" not in body
+    assert body["files"] == {
+        "relative_to": str(tmp_path.resolve()),
+        "chain": [
+            {"id": "variant_bench", "path": "stations/variant_bench.yaml"},
+            {"id": "base_bench", "path": "stations/base_bench.yaml"},
+        ],
+    }
+    solo = client.get("/api/stations/base_bench").json()
+    assert solo["files"]["chain"] == [{"id": "base_bench", "path": "stations/base_bench.yaml"}]
 
 
 def test_unknown_station_is_404(client: TestClient) -> None:

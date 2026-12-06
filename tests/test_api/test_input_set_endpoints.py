@@ -19,7 +19,7 @@ from fastmcp import Client
 from fastmcp.exceptions import ToolError
 
 from testerkit.analysis.measurements_query import MeasurementsQuery
-from testerkit.api.app import create_api_router
+from testerkit.api.app import create_api_router, register_problem_handlers
 from testerkit.data.data_dir import resolve_data_dir
 from testerkit.data.read_models import (
     InputSetCell,
@@ -33,7 +33,7 @@ from testerkit.data.read_models import (
 )
 from testerkit.data.run_store import RunStore
 from testerkit.mcp.server import create_mcp_server
-from testerkit.mcp.tools import input_set_values_tool
+from testerkit.mcp.tools import input_set_cells_tool, input_set_values_tool
 from tests.test_read_models import _Meas, _synthetic_run
 
 _DAY1 = datetime(2026, 9, 26, 10, 0, tzinfo=UTC)
@@ -272,6 +272,37 @@ def test_include_with_mixed_types_is_a_422_and_an_mcp_error(
     assert "value_type" in resp.json()["detail"]
     with pytest.raises(ToolError, match="value_type"):
         _call_registered_tool("testerkit_input_set_values", body)
+
+
+def test_an_include_field_with_two_value_types_points_at_its_entry(
+    client: TestClient, mixed_types: str
+) -> None:
+    cells = client.post("/api/metrics/input-set-cells", json=_cells_body(mixed_types)).json()
+    code = next(c["input_set_code"] for c in cells["data"] if c["mean"] == 1.0)
+    body = {
+        **_cells_body(mixed_types),
+        "input_set_code": code,
+        "include": [{"role": "output", "name": "v_read"}, {"role": "output", "name": "flag"}],
+    }
+    resp = client.post("/api/metrics/input-set-values", json=body)
+    assert resp.status_code == 422
+    problem = resp.json()
+    assert problem["type"] == "request-not-valid"
+    assert problem["errors"][0]["pointer"] == "#/include/1"
+    assert input_set_values_tool(**body) == problem
+
+
+def test_mcp_input_set_cells_validation_error_is_request_not_valid(endpoint_part: str) -> None:
+    app = FastAPI()
+    app.include_router(create_api_router())
+    register_problem_handlers(app)
+    body = {**_cells_body(endpoint_part), "since": "not-a-date"}
+    http = TestClient(app).post("/api/metrics/input-set-cells", json=body)
+    assert http.status_code == 422
+    mcp = input_set_cells_tool(**body)
+    assert mcp["type"] == "request-not-valid"
+    assert mcp["errors"][0]["pointer"] == "#/since"
+    assert mcp == http.json()
 
 
 def test_include_entry_rejects_an_unknown_key(client: TestClient, endpoint_part: str) -> None:

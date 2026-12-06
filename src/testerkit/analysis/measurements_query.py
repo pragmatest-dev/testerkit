@@ -74,7 +74,13 @@ _IDENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
 
 class IncludeFieldTypeError(ValueError):
-    """An ``include`` field is stored under more than one ``value_type`` on the requested rows."""
+    """An ``include`` field is stored under more than one ``value_type`` on the requested rows.
+
+    ``index`` is the position of the offending entry in the request's ``include`` list."""
+
+    def __init__(self, message: str, *, index: int) -> None:
+        super().__init__(message)
+        self.index = index
 
 
 def _safe_ident(name: str) -> str:
@@ -1700,7 +1706,9 @@ class MeasurementsQuery:
         rows = [StationTimeRow.model_validate(row) for row in self._query_dicts(sql)]
         return station_day_label(rows)
 
-    def _include_value_type(self, request: InputSetValuesRequest, ref: FieldRef) -> str | None:
+    def _include_value_type(
+        self, request: InputSetValuesRequest, ref: FieldRef, index: int
+    ) -> str | None:
         """The ``value_type`` of an ``include`` field on the vectors the request picks: ``None``
         when none of them holds the field. Raises :class:`IncludeFieldTypeError` when they hold
         it under more than one type."""
@@ -1712,7 +1720,8 @@ class MeasurementsQuery:
             breakdown = ", ".join(f"{r['value_type']} ({r['cnt']})" for r in rows)
             raise IncludeFieldTypeError(
                 f"include {ref.role.value} {ref.name!r} has {len(rows)} value_types on the "
-                f"requested rows: {breakdown}. Give a value_type on that include entry."
+                f"requested rows: {breakdown}. Give a value_type on that include entry.",
+                index=index,
             )
         vt = rows[0]["value_type"] if rows else None
         return str(vt) if vt else None
@@ -1733,7 +1742,7 @@ class MeasurementsQuery:
         select = ""
         for i, ref in enumerate(request.include or []):
             column = f"include_{i}"
-            vt = ref.value_type or self._include_value_type(request, ref)
+            vt = ref.value_type or self._include_value_type(request, ref, index=i)
             if vt is None:  # the field is on none of the picked rows: null, key present
                 expr = "CAST(NULL AS DOUBLE)"
             else:

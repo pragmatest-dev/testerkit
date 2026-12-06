@@ -146,13 +146,17 @@ def acquire_resource(resource: str, meta: ResourceMeta, timeout: float = 0) -> B
     return lock
 
 
-def release_resource(resource: str, lock: BaseFileLock) -> None:
+def release_resource(resource: str, lock: BaseFileLock, *, keep_holder: bool = False) -> None:
     """Release a resource lock.
 
     Decrements the re-entrancy refcount for the holder associated with *lock*.
     The underlying ``fcntl.flock`` is released only when the refcount reaches
     zero, that is, after as many :func:`release_resource` calls as there were
     :func:`acquire_resource` calls from the same holder.
+
+    A final release deletes the holder note (Y218 (49)); ``keep_holder=True`` keeps it
+    for a channel whose relay may still be closed, so the next acquirer opens it first
+    (Y48).
     """
     should_release = False
     with _registry_lock:
@@ -169,6 +173,8 @@ def release_resource(resource: str, lock: BaseFileLock) -> None:
             should_release = True
 
     if should_release:
+        if not keep_holder:
+            clear_holder(resource)
         lock.release()
 
 

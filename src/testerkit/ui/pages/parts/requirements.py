@@ -98,8 +98,8 @@ def _render_requirements(part_id: str, part: dict):
 
     # Station coverage card
     station_matches = get_all_station_matches_for_part(part_id)
-    compatible = station_matches.get("compatible", [])
-    partial = station_matches.get("partial", [])
+    compatible = station_matches.compatible
+    partial = station_matches.partial
 
     with ui.card().classes("w-full mt-4"):
         with ui.card_section():
@@ -126,12 +126,12 @@ def _render_requirements(part_id: str, part: dict):
                     with ui.row().classes("items-center gap-3 py-2 border-b border-slate-100"):
                         ui.icon("warning").classes("text-amber-500")
                         with ui.column().classes("flex-1"):
-                            ui.label(station["name"]).classes("font-medium")
+                            ui.label(station.name or station.id).classes("font-medium")
                             with ui.row().classes("gap-1 flex-wrap"):
                                 ui.label("Missing:").classes("text-xs text-slate-500")
-                                for cap in station.get("missing", []):
+                                for cap in station.missing:
                                     ui.badge(cap, color="amber").props("outline dense")
-                        ui.badge(f"{station['coverage']}%", color="amber")
+                        ui.badge(f"{station.coverage}%", color="amber")
 
             if not compatible and not partial:
                 with ui.row().classes("items-center gap-2"):

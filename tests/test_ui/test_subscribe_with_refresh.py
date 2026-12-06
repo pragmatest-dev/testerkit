@@ -187,6 +187,38 @@ class TestSubscribeWithRefresh:
         unsub()
         assert store.subscriber_count == 0
 
+    async def test_unsubscribe_cancels_a_pending_async_refresh(self):
+        """An async refresh scheduled but not yet run never runs after unsubscribe."""
+        from testerkit.ui.shared.components import subscribe_with_refresh
+
+        store = _FakeEventStore()
+        calls: list[int] = []
+
+        async def _refresh() -> None:
+            calls.append(1)
+
+        unsub = subscribe_with_refresh(store, ["run.ended"], _refresh, debounce_seconds=0.01)
+        store.emit({"event_type": "run.ended"})
+        unsub()
+        await _drain(0.1)
+        assert calls == []
+
+    async def test_unsubscribe_cancels_a_deferred_refresh(self):
+        """A refresh deferred by the debounce window never fires after unsubscribe."""
+        from testerkit.ui.shared.components import subscribe_with_refresh
+
+        store = _FakeEventStore()
+        calls: list[int] = []
+        unsub = subscribe_with_refresh(
+            store, ["run.ended"], lambda: calls.append(1), debounce_seconds=0.2
+        )
+        store.emit({"event_type": "run.ended"})
+        await _drain(0.01)
+        store.emit({"event_type": "run.ended"})  # inside the window: deferred
+        unsub()
+        await _drain(0.3)
+        assert len(calls) == 1
+
     async def test_refresh_callback_exception_does_not_break_subscription(self):
         """A broken refresh function doesn't prevent later events from arriving."""
         from testerkit.ui.shared.components import subscribe_with_refresh

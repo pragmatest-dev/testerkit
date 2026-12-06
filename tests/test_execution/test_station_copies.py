@@ -117,15 +117,16 @@ def test_a_serial_with_a_template_name_is_refused_like_a_plain_station_flag(proj
 
 
 @pytest.mark.parametrize(
-    ("setup", "options", "rule"),
+    ("setup", "options", "rule", "reason"),
     [
-        ("default_station", {}, "default_station"),
-        ("only", {}, "only_station"),
-        ("hostname", {}, "hostname"),
-        ("only", {"name": "bench"}, "station"),
+        ("default_station", {}, "default_station", "default_station"),
+        ("only", {}, "only_station", "the only station definition"),
+        ("hostname", {}, "hostname", "hostname this-host"),
+        ("hostname_asset", {}, "hostname", "hostname this-host, asset bench_02"),
+        ("only", {"name": "bench"}, "station", "--station"),
     ],
 )
-def test_each_choice_names_the_rule_that_chose_it(project, setup, options, rule):
+def test_each_choice_names_the_rule_that_chose_it(project, setup, options, rule, reason):
     if setup == "default_station":
         (project / "testerkit.yaml").write_text("name: demo\ndefault_station: b\n")
         _write(project, "stations", "a", "name: A\n")
@@ -133,6 +134,9 @@ def test_each_choice_names_the_rule_that_chose_it(project, setup, options, rule)
     elif setup == "hostname":
         _write(project, "stations", "a", "name: A\n")
         _write(project, "stations", "b", "name: B\nhostname: this-host\n")
+    elif setup == "hostname_asset":
+        _write(project, "stations", "bench", "name: Bench\nhostname: this-host\n")
+        _asset(project, "bench_02", "02", extra="hostname: this-host\n")
     else:
         _write(project, "stations", "bench", "name: Bench\n")
     files = sorted((project / "stations").glob("*.yaml"))
@@ -140,9 +144,11 @@ def test_each_choice_names_the_rule_that_chose_it(project, setup, options, rule)
     def resolve(value: str) -> Path | None:
         return next((f for f in files if f.stem == value), None)
 
-    choice = copies.choose_station(files, resolve, assets=[], **options)
+    assets = copies.list_assets() if setup == "hostname_asset" else []
+    choice = copies.choose_station(files, resolve, assets=assets, **options)
 
     assert choice is not None and choice.rule == rule
+    assert choice.reason == reason
 
 
 def test_default_station_naming_a_template_is_refused(project):

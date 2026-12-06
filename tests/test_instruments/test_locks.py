@@ -167,3 +167,34 @@ class TestReentrant:
         with pytest.raises(ResourceInUse):
             acquire_resource(resource, meta_b, timeout=0)
         release_resource(resource, lock)
+
+
+class TestHolderNote:
+    def test_a_final_release_deletes_the_holder_note(self):
+        resource = "GPIB::30::INSTR"
+        lock = acquire_resource(resource, _meta())
+        assert lock_holder(resource) is not None
+
+        release_resource(resource, lock)
+
+        assert lock_holder(resource) is None
+
+    def test_a_release_that_leaves_a_count_keeps_the_note(self):
+        resource = "GPIB::31::INSTR"
+        meta = _meta()
+        lock = acquire_resource(resource, meta)
+        acquire_resource(resource, meta)
+
+        release_resource(resource, lock)
+        assert lock_holder(resource) is not None
+
+        release_resource(resource, lock)
+        assert lock_holder(resource) is None
+
+    def test_keep_holder_keeps_the_note_after_the_final_release(self):
+        resource = "GPIB::32::INSTR"
+        lock = acquire_resource(resource, _meta())
+
+        release_resource(resource, lock, keep_holder=True)
+
+        assert lock_holder(resource) is not None

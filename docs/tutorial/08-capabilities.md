@@ -204,7 +204,7 @@ from testerkit.matching.service import check_station_compatibility
 
 for station_id in ("station_a", "station_b"):
     result = check_station_compatibility("my_part", station_id)
-    print(station_id, "compatible:", result["compatible"])
+    print(station_id, "compatible:", result.compatible)
 ```
 
 ```
@@ -250,16 +250,16 @@ When matching fails, you get actionable information:
 ```python
 result = check_station_compatibility("my_part", "station_a")
 
-if result and not result["compatible"]:
-    for cap in result["missing"]:
-        print(f"Need: {cap['direction']} {cap['function']}")
+if result and not result.compatible:
+    for missing in result.missing:
+        print(f"Need: {missing}")
 ```
 
-`check_station_compatibility(part_id, station_id)` takes the part and station IDs (not loaded objects). If the station can't test the part, each entry under `missing` names the unmet requirement — its characteristic, function, and direction.
+`check_station_compatibility(part_id, station_id)` takes the part and station IDs (not loaded objects) and returns the same object as `GET /api/match` for one station: that station's coverage row plus `compatible` and `matches`. If the station can't test the part, each entry under `missing` names the unmet requirement in words — its function and direction.
 
 Output:
 ```
-Need: output waveform
+Need: waveform output
 ```
 
 The printed direction is the characteristic's own (`output`), not the instrument direction that would satisfy it. This tells you: add an instrument with a `waveform` input to test this part.

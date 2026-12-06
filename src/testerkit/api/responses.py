@@ -22,6 +22,7 @@ from datetime import date
 from typing import Any, Literal, TypeVar
 
 from pydantic import BaseModel, Field
+from pydantic.json_schema import SkipJsonSchema
 
 from testerkit.analysis.runs_query import RunRow
 from testerkit.analysis.steps_query import StepNode, StepRow
@@ -34,10 +35,19 @@ from testerkit.data.read_models import (
     MeasurementDaySummaryRow,
     StationDayLabel,
 )
-from testerkit.matching.service import PartSummary
+from testerkit.matching.service import (  # noqa: F401 -- re-exported for api.md and app.py
+    MatchAllResponse,
+    MatchBuckets,
+    MatchedBy,
+    MatchSingleResponse,
+    MatchStationRow,
+    PartSummary,
+    RequirementMatch,
+)
 from testerkit.models.asset import AssetKind, AssetRole, FixtureAssetSite
 from testerkit.models.catalog import InstrumentDefinition
 from testerkit.models.config_problem import ConfigProblem
+from testerkit.models.definition_files import DefinitionFiles
 from testerkit.models.part import PartDefinition
 from testerkit.models.project import ProfileConfig, ProfileEntry
 from testerkit.models.sequence import SequenceConfig
@@ -129,15 +139,25 @@ class DialogRespondAck(BaseModel):
 
 
 class StationResponse(StationDefinition):
-    """``GET /stations/{id}`` — the station with its id."""
+    """``GET /stations/{id}`` — the station with its id.
+
+    ``base`` is left out: the values are merged, and ``files`` names the chain (Y218 (48)).
+    """
 
     id: str
+    base: SkipJsonSchema[str | None] = Field(default=None, exclude=True)
+    files: DefinitionFiles
 
 
 class PartResponse(PartDefinition):
-    """``GET /parts/{id}`` — the part with its id."""
+    """``GET /parts/{id}`` — the part with its id.
+
+    ``base`` is left out: the values are merged, and ``files`` names the chain (Y218 (48)).
+    """
 
     id: str
+    base: SkipJsonSchema[str | None] = Field(default=None, exclude=True)
+    files: DefinitionFiles
 
 
 class SequenceResponse(SequenceConfig):
@@ -147,23 +167,33 @@ class SequenceResponse(SequenceConfig):
 
 
 class FixtureResponse(FixtureDefinition):
-    """``GET /fixtures/{id}`` — the fixture with its id."""
+    """``GET /fixtures/{id}`` — the fixture with its id.
+
+    ``base`` is left out: the values are merged, and ``files`` names the chain (Y218 (48)).
+    """
 
     id: str
+    base: SkipJsonSchema[str | None] = Field(default=None, exclude=True)
+    files: DefinitionFiles
 
 
 class InstrumentResponse(InstrumentDefinition):
-    """``GET /instruments/{id}`` — the instrument definition with its id."""
+    """``GET /instruments/{id}`` — the instrument definition with its id.
+
+    ``base`` is left out: the values are merged, and ``files`` names the chain (Y218 (48)).
+    """
 
     id: str
+    base: SkipJsonSchema[str | None] = Field(default=None, exclude=True)
+    files: DefinitionFiles
 
 
 _D = TypeVar("_D", bound=BaseModel)
 
 
-def with_id(response_cls: type[_D], definition: BaseModel) -> _D:
-    """The definition as its response model, which carries the id."""
-    return response_cls.model_construct(**dict(definition))
+def with_id(response_cls: type[_D], definition: BaseModel, **extra: Any) -> _D:
+    """The definition as its response model, which carries the id (and any *extra* fields)."""
+    return response_cls.model_construct(**dict(definition), **extra)
 
 
 class PartsListResponse(BaseModel):
@@ -296,47 +326,6 @@ class StationCapabilitiesResponse(BaseModel):
 
     station_id: str
     capabilities: list[CapabilitySummary]
-
-
-class MatchSingleResponse(BaseModel):
-    """``GET /match?part_definition=X&station_definition=Y`` — one-station match check."""
-
-    part_id: str
-    station_id: str
-    compatible: bool
-    # Operating points the matched instruments leave unspecified.
-    problems: list[str] = []
-    # Points whose bands use a condition the part does not give (Y207).
-    unchecked: list[str] = []
-
-
-class MatchStationRow(BaseModel):
-    """One station's coverage of a part in ``GET /match?part_definition=X``."""
-
-    id: str
-    name: str | None = None
-    location: str | None = None
-    coverage: int
-    satisfied: int
-    total: int
-    missing: list[str]
-    problems: list[str] = []
-    unchecked: list[str] = []
-
-
-class MatchBuckets(BaseModel):
-    """Stations grouped by how much of the part they cover."""
-
-    compatible: list[MatchStationRow]
-    partial: list[MatchStationRow]
-    incompatible: list[MatchStationRow]
-
-
-class MatchAllResponse(BaseModel):
-    """``GET /match?part_definition=X`` — all-stations match result."""
-
-    part_id: str
-    stations: MatchBuckets
 
 
 # ---------------------------------------------------------------------------

@@ -358,7 +358,7 @@ To customize the capabilities a specific instrument provides, edit that instrume
 
 ## Validation
 
-`testerkit station list` names every station definition in the project; `testerkit station show <id>` prints one as YAML, merged with the definitions it builds on. The output leaves out `base:` and starts with a comment naming each file it merged, for example `# bench_07 (stations/bench_07.yaml), built on base_bench (stations/base_bench.yaml)`. `list` prints a file that fails to load as a `problem` line, after the good ones, and still exits 0:
+`testerkit station list` names every station definition in the project; `testerkit station show <id>` prints one as YAML, merged with the definitions it builds on. The output leaves out `base:` and starts with a comment naming each file it merged, for example `# bench_07 (stations/bench_07.yaml), built on base_bench (stations/base_bench.yaml)`. A second comment line names the folder those paths are relative to: the project folder, or the current folder when no `testerkit.yaml` is found. `list` prints a file that fails to load as a `problem` line, after the good ones, and still exits 0:
 
 ```cli
 $ testerkit station list

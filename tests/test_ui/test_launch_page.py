@@ -263,6 +263,22 @@ async def test_an_explicit_mock_off_is_written_to_the_url(
         await _until(lambda: "mock=1" in scripts[-1])
 
 
+@pytest.mark.parametrize(
+    ("value", "expected"), [("TRUE", True), ("False", False), ("1", True), ("0", False)]
+)
+async def test_the_mock_url_value_is_read_in_any_case(
+    project: Path, scripts: list[str], value: str, expected: bool
+) -> None:
+    async with user_simulation(main_file=_MAIN) as user:
+        await user.open(f"/launch?mock={value}")
+        box = _mock_box(user)
+        assert box.value is expected
+        box.set_value(not expected)
+        await _until(lambda: f"mock={int(not expected)}" in scripts[-1])
+        box.set_value(expected)
+        await _until(lambda: f"mock={int(expected)}" in scripts[-1])
+
+
 async def test_a_mock_box_following_the_profile_writes_no_mock(
     project: Path, scripts: list[str]
 ) -> None:

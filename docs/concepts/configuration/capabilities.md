@@ -412,12 +412,12 @@ matches = find_compatible_stations(part)
 
 # Check specific station — takes id strings, returns dict | None
 result = check_station_compatibility(part_id, station_id)
-if result and not result["compatible"]:
-    for cap in result["missing"]:
-        print(f"Missing: {cap['direction']} {cap['function']}")
+if result and not result.compatible:
+    for missing in result.missing:
+        print(f"Missing: {missing}")
 ```
 
-`find_compatible_stations(part)` takes a loaded `PartDefinition` object and returns a `list[StationMatch]`. `check_station_compatibility(part_id, station_id)` takes id strings and returns a `dict | None`; its `missing` value is a list of dicts shaped `{characteristic, function, direction}`.
+`find_compatible_stations(part)` takes a loaded `PartDefinition` object and returns a `list[StationMatch]`. `check_station_compatibility(part_id, station_id)` takes id strings and returns the `GET /api/match` object for one station, or `None`: the station's coverage row (`id`, `coverage`, `satisfied`, `total`, `missing`, `problems`, `unchecked`) plus `compatible` and `matches`. Its `missing` value is a list of text lines such as `waveform output`; `matches` names the role, capability and channel that covers each requirement.
 
 ### HTTP API
 

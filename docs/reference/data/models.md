@@ -1432,6 +1432,7 @@ Request body for saving an entity via the unified save endpoint.
 | `timezone` | `str \| None` | `None` |
 | `description` | `str \| None` | `None` |
 | `instruments` | `dict[str, StationInstrumentConfig]` | `{}` |
+| `files` | `DefinitionFiles` | *required* |
 
 #### `PartResponse` {#model-partresponse}
 
@@ -1451,6 +1452,7 @@ Request body for saving an entity via the unified save endpoint.
 | `pins` | `dict[str, Pin]` | `{}` |
 | `signal_groups` | `dict[str, SignalGroup]` | `{}` |
 | `characteristics` | `dict[str, PartCharacteristic]` | `{}` |
+| `files` | `DefinitionFiles` | *required* |
 
 #### `SequenceResponse` {#model-sequenceresponse}
 
@@ -1494,6 +1496,7 @@ Request body for saving an entity via the unified save endpoint.
 | `connections` | `dict[str, FixtureConnection]` | `{}` |
 | `sites` | `list[FixtureSite]` | `[]` |
 | `description` | `str \| None` | `None` |
+| `files` | `DefinitionFiles` | *required* |
 
 #### `InstrumentResponse` {#model-instrumentresponse}
 
@@ -1516,6 +1519,7 @@ Request body for saving an entity via the unified save endpoint.
 | `channels` | `dict[str, ChannelTopology]` | `{}` |
 | `attributes` | `dict[str, Attribute]` | `{}` |
 | `capabilities` | `list[InstrumentCapability]` | `[]` |
+| `files` | `DefinitionFiles` | *required* |
 
 #### `PartsListResponse` {#model-partslistresponse}
 
@@ -1675,53 +1679,6 @@ One ``steps:`` key of a profile and what it names.
 |---|---|---|
 | `station_id` | `str` | *required* |
 | `capabilities` | `list[CapabilitySummary]` | *required* |
-
-#### `MatchSingleResponse` {#model-matchsingleresponse}
-
-``GET /match?part_definition=X&station_definition=Y`` — one-station match check.
-
-| Field | Type | Default |
-|---|---|---|
-| `part_id` | `str` | *required* |
-| `station_id` | `str` | *required* |
-| `compatible` | `bool` | *required* |
-| `problems` | `list[str]` | `[]` |
-| `unchecked` | `list[str]` | `[]` |
-
-#### `MatchStationRow` {#model-matchstationrow}
-
-One station's coverage of a part in ``GET /match?part_definition=X``.
-
-| Field | Type | Default |
-|---|---|---|
-| `id` | `str` | *required* |
-| `name` | `str \| None` | `None` |
-| `location` | `str \| None` | `None` |
-| `coverage` | `int` | *required* |
-| `satisfied` | `int` | *required* |
-| `total` | `int` | *required* |
-| `missing` | `list[str]` | *required* |
-| `problems` | `list[str]` | `[]` |
-| `unchecked` | `list[str]` | `[]` |
-
-#### `MatchBuckets` {#model-matchbuckets}
-
-Stations grouped by how much of the part they cover.
-
-| Field | Type | Default |
-|---|---|---|
-| `compatible` | `list[MatchStationRow]` | *required* |
-| `partial` | `list[MatchStationRow]` | *required* |
-| `incompatible` | `list[MatchStationRow]` | *required* |
-
-#### `MatchAllResponse` {#model-matchallresponse}
-
-``GET /match?part_definition=X`` — all-stations match result.
-
-| Field | Type | Default |
-|---|---|---|
-| `part_id` | `str` | *required* |
-| `stations` | `MatchBuckets` | *required* |
 
 #### `InstrumentTypesResponse` {#model-instrumenttypesresponse}
 

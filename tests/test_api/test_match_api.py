@@ -150,9 +150,10 @@ def test_station_compatibility_names_the_matching_role(client: TestClient) -> No
     """Y60: references say role — the match report names the station role, not 'instrument'."""
     report = check_station_compatibility("board", "full")
     assert report is not None
-    matched_by = report["matches"][0]["matched_by"]
-    assert matched_by["role"] == "dmm"
-    assert "instrument" not in matched_by
+    matched_by = report.matches[0].matched_by
+    assert matched_by is not None
+    assert matched_by.role == "dmm"
+    assert "instrument" not in matched_by.model_dump()
 
 
 def test_one_station_lists_its_gaps_and_unchecked_points(banded_client: TestClient) -> None:

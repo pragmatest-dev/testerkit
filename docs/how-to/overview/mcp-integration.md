@@ -51,7 +51,7 @@ Add a server entry to your AI client's MCP config pointing at the above. See `te
 |---|---|---|
 | `testerkit_project` | Unified CRUD: init, list, get, save, read | [details below](#testerkit_project) |
 | `testerkit_discover` | Scan for connected instruments across all registered protocols (VISA, NI, serial, …) | Returns the list of resources reachable on this host |
-| `testerkit_match` | Find compatible instruments and stations | Two modes: requirements (catalog recommendation) and station (compatibility check) |
+| `testerkit_match` | Find compatible instruments and stations | Two modes: requirements (catalog recommendation) and part (compatibility check; returns the same object as `GET /api/match`: every station's coverage, or one station's row plus `compatible` and `matches`) |
 | `testerkit_run` | Run a sequence or test file via pytest, return exit summary | [details below](#testerkit_run) |
 | `testerkit_open` | Get a browser URL for the operator UI | Allowed `type`: `part`, `station`, `run`, `fixture` |
 | `testerkit_schema` | Get the JSON Schema for a YAML type | For AI clients that want to validate before saving |

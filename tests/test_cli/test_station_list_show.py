@@ -73,6 +73,7 @@ def test_show_prints_the_resolved_roles(project: Path) -> None:
     assert "station: bench_a" in lines
     assert not any(line.startswith("base:") for line in lines)
     assert "# bench_a (stations/bench_a.yaml), built on family (stations/family.yaml)" in lines
+    assert f"# paths relative to the project folder {project.resolve()}" in lines
     assert "instruments:" in lines
     assert any('definition: "generic_psu"' in line for line in lines)
 
@@ -82,6 +83,7 @@ def test_show_a_station_built_on_nothing_prints_no_comment_line(project: Path) -
 
     assert result.exit_code == 0
     assert not any(line.startswith("# ") for line in result.output.splitlines())
+    assert not any(line.startswith("# paths relative to") for line in result.output.splitlines())
 
 
 def test_show_an_unknown_name_exits_1(project: Path) -> None:

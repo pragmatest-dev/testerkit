@@ -69,3 +69,39 @@ def test_old_kind_names_are_unknown(tmp_path, old):
 
     assert result["status"] == 400
     assert "Unknown type" in result["detail"]
+
+
+def test_a_test_save_without_code_is_request_not_valid(tmp_path):
+    result = mcp_tools.testerkit_tool(
+        action="save", type="test", id="t1", content={"note": "no code"}, project=str(tmp_path)
+    )
+
+    assert result["type"] == "request-not-valid"
+    assert result["errors"] == [{"pointer": "#/content/code", "detail": "is required"}]
+    assert "success" not in result
+
+
+def test_an_asset_save_that_fails_a_cross_check_is_a_problem_object(tmp_path):
+    result = mcp_tools.testerkit_tool(
+        action="save",
+        type="asset",
+        id="a1",
+        content={"instrument": "no_such_definition", "serial_number": "S1"},
+        project=str(tmp_path),
+    )
+
+    assert result["status"] == 422
+    assert "success" not in result
+
+
+def test_a_test_save_outside_the_project_is_a_422_problem(tmp_path):
+    result = mcp_tools.testerkit_tool(
+        action="save",
+        type="test",
+        id="../../escape",
+        content={"code": "def test_x(): pass\n"},
+        project=str(tmp_path),
+    )
+
+    assert result["status"] == 422
+    assert result["detail"] == "Path must be within the project directory"

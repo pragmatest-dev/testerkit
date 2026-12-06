@@ -210,6 +210,50 @@ _PROMPT_CONFTEST = textwrap.dedent(
     """
 )
 
+_LOT_PROMPT_CONFTEST = textwrap.dedent(
+    """
+    import os
+    import testerkit.execution._git as git
+    from testerkit.prompts import set_prompt_handler
+
+    git.is_git_clean = lambda: True
+
+    def _answer(config):
+        if "Lot" in config.message:
+            return os.environ["UNIT_LOT"]
+        raise AssertionError(f"unexpected prompt {config.message!r}")
+
+    set_prompt_handler(_answer)
+    """
+)
+
+_LOT_YAML = (
+    "name: demo\nphases:\n  development:\n    require: [required_inputs_recorded]\n"
+    "required_inputs:\n  uut_lot_number:\n    message: Lot?\n    prompt_type: text\n"
+)
+
+
+def test_development_asks_a_required_input_its_requirement_names(
+    pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    lot = f"LOT-{uuid.uuid4().hex[:8]}"
+    monkeypatch.setenv("UNIT_LOT", lot)
+    _project(pytester, conftest=_LOT_PROMPT_CONFTEST, yaml=_LOT_YAML)
+    serial = uuid.uuid4().hex
+    result, back = _run(pytester, f"--uut-serial={serial}", serial=serial)
+    result.assert_outcomes(passed=1)
+    assert back is not None
+    assert back[0].uut_lot_number == lot
+
+
+def test_development_still_never_prompts_for_a_serial_with_the_requirement(
+    pytester: pytest.Pytester,
+) -> None:
+    _project(pytester, conftest=_NO_PROMPT_CONFTEST, yaml=_LOT_YAML)
+    result = pytester.runpytest_subprocess("--uut-lot-number=L1")
+    result.assert_outcomes(passed=1)
+
+
 _NO_PROMPT_CONFTEST = textwrap.dedent(
     """
     import testerkit.execution._git as git
