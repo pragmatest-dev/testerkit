@@ -15,7 +15,7 @@ import weakref
 from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 if TYPE_CHECKING:
     from testerkit.data.event_log import EventLog
@@ -37,12 +37,15 @@ from testerkit.data.channels.models import (
     SEGMENT_PATH_COLUMN,
     ChannelDescriptor,
     ChannelSample,
+    StreamKey,
     _infer_schema,
     _value_type_for,
     batch_row_to_sample,
     encode_value,
     sample_schema,
     samples_to_batch,
+    stream_key,
+    wiring_tag,
 )
 from testerkit.data.channels.window import m4_table
 from testerkit.data.events import ChannelCheckpoint, ChannelEnded, ChannelStarted
@@ -229,13 +232,16 @@ class ChannelStore:
         self._flush_threshold = (
             flush_threshold if flush_threshold is not None else self._options.writer_flush_threshold
         )
-        self._writers: dict[str, _ChannelWriter] = {}
-        self._own_segments: dict[str, list[Path]] = {}
-        self._registry: dict[str, ChannelDescriptor] = {}
-        # Per-(channel, session) monotonic write position. This store is
-        # session-scoped, so one counter per channel mirrors EventStore's
-        # per-writer event_offset; next() on itertools.count is atomic under
-        # the GIL, so concurrent writes to one channel get distinct values.
+        # Streams are keyed by name + wiring (Y218 (22), (56)); subscribers and the
+        # offset counter stay keyed by the channel name.
+        self._writers: dict[StreamKey, _ChannelWriter] = {}
+        self._own_segments: dict[StreamKey, list[Path]] = {}
+        self._registry: dict[StreamKey, ChannelDescriptor] = {}
+        # Per-(channel, session) monotonic write position, shared by every wiring
+        # of one name. This store is session-scoped, so one counter per channel
+        # mirrors EventStore's per-writer event_offset; next() on itertools.count
+        # is atomic under the GIL, so concurrent writes to one channel get
+        # distinct values.
         self._channel_seq: dict[str, itertools.count] = {}
         self._subscribers: dict[str, list[Callable[[ChannelSample], None]]] = {}
         self._global_subscribers: list[Callable[[ChannelSample], None]] = []
@@ -255,7 +261,7 @@ class ChannelStore:
         # ``sample_schema()`` (value is always JSON utf8), so a held stream
         # accepts every later sample. Assumes one producer thread per store
         # (the existing single-writer model); not shared across threads.
-        self._flight_writers: dict[str, flight.FlightStreamWriter] = {}
+        self._flight_writers: dict[StreamKey | str, flight.FlightStreamWriter] = {}
         # Position 2 (item 4b): ChannelStore owns ChannelStarted /
         # ChannelEnded emission because per-(channel, session)
         # tracking lives here naturally — the registry already records
@@ -277,7 +283,7 @@ class ChannelStore:
         # on session-end so the two events carry the same run context.
         # ``None`` for channels written outside any run (daemon writes,
         # interactive bringup).
-        self._channel_run_ids: dict[str, UUID | None] = {}
+        self._channel_run_ids: dict[StreamKey, UUID | None] = {}
         self._closed = False
         # Lazy daemon spin: the store object is cheap, but ``open()`` (Flight
         # serve + push thread) is the ~per-session cost. A session that writes
@@ -348,23 +354,28 @@ class ChannelStore:
         test); the daemon absorbs descriptors into its index (no writer, so the
         schema falls back to ``SCALAR_SCHEMA``). Both are surfaced.
         """
-        out: dict[str, tuple[ChannelDescriptor, pa.Schema]] = {}
-        for cid, desc in self._registry.items():
-            writer = self._writers.get(cid)
-            out[cid] = (desc, writer.schema if writer else SCALAR_SCHEMA)
+        out: dict[StreamKey, tuple[ChannelDescriptor, pa.Schema]] = {}
+        for key, desc in self._registry.items():
+            writer = self._writers.get(key)
+            out[key] = (desc, writer.schema if writer else SCALAR_SCHEMA)
         if self._index is not None:
             for desc in self._index.descriptors():
-                out.setdefault(desc.channel_id, (desc, SCALAR_SCHEMA))
+                out.setdefault(
+                    stream_key(
+                        desc.channel_id, desc.instrument_role, desc.instrument_channel, desc.uut_pin
+                    ),
+                    (desc, SCALAR_SCHEMA),
+                )
         return list(out.values())
 
-    def get_channel_schema(self, channel_id: str) -> pa.Schema | None:
-        """Return the Arrow schema for a channel, or None if unknown."""
-        writer = self._writers.get(channel_id)
+    def get_channel_schema(self, key: StreamKey) -> pa.Schema | None:
+        """Return the Arrow schema for a stream, or None if unknown."""
+        writer = self._writers.get(key)
         if writer is not None:
             return writer.schema
-        if channel_id in self._registry:
+        if key in self._registry:
             return SCALAR_SCHEMA
-        if self._index is not None and self._index.has(channel_id):
+        if self._index is not None and self._index.has(key):
             return SCALAR_SCHEMA
         return None
 
@@ -376,12 +387,12 @@ class ChannelStore:
         read over the registry descriptor — no I/O, no daemon. Lets ``observe``
         default an observation's IO entry unit from the channel it routed to.
         """
-        desc = self._registry.get(channel_id)
+        desc = self._registry.get(stream_key(channel_id, "", "", ""))
         return desc.unit if desc is not None else None
 
     def _ensure_writer(
         self,
-        channel_id: str,
+        key: StreamKey,
         first_value: object,
         sample_interval: float | None,
         value_type: str,
@@ -389,21 +400,22 @@ class ChannelStore:
         """Return the channel's segment writer, creating it (schema inferred from
         ``first_value``) on first use. ``_register`` must have run first — the
         segment schema carries the registry descriptor as Arrow metadata."""
-        writer = self._writers.get(channel_id)
+        writer = self._writers.get(key)
         if writer is not None:
             return writer
+        channel_id = key[0]
         schema = _infer_schema(self._normalize_value(first_value, sample_interval)).with_metadata(
             {
-                b"testerkit.channel_descriptor": self._registry[channel_id]
-                .model_dump_json()
-                .encode(),
+                b"testerkit.channel_descriptor": self._registry[key].model_dump_json().encode(),
                 b"schema_version": CHANNEL_SCHEMA_VERSION.encode(),
             }
         )
         session_short = str(self._session_id)[:8]
         # UTC date dir — disk is canonical UTC; only UIs localize.
         today = datetime.now(UTC).date().isoformat()
-        path = self._channels_dir / today / f"{channel_id}_{session_short}.arrow"
+        tag = wiring_tag(*key[1:])
+        wiring_part = f"~{tag}" if tag else ""
+        path = self._channels_dir / today / f"{channel_id}{wiring_part}_{session_short}.arrow"
         writer = _ChannelWriter(
             channel_id,
             value_type,
@@ -413,7 +425,7 @@ class ChannelStore:
             self._options.writer_flush_interval,
             on_segment_closed=self._announce_segment,
         )
-        self._writers[channel_id] = writer
+        self._writers[key] = writer
         return writer
 
     def _announce_segment(self, path: Path) -> None:
@@ -442,8 +454,8 @@ class ChannelStore:
         now: datetime | None = None,
         instrument_channel: str | None = None,
         uut_pin: str | None = None,
-    ) -> None:
-        """Register a channel's identity once, or validate a re-declare / write
+    ) -> StreamKey:
+        """Register a stream's identity once, or validate a re-declare / write
         against the established identity.
 
         Identity is immutable within a session: a conflicting ``unit`` (or
@@ -451,14 +463,15 @@ class ChannelStore:
         silently ignored. Before the first write (declare-only), the type/unit
         are still open — the first write fills them in.
         """
-        existing = self._registry.get(channel_id)
+        key = stream_key(channel_id, instrument_role, instrument_channel, uut_pin)
+        existing = self._registry.get(key)
         if existing is not None:
             # Type is the more egregious conflict (a shape mismatch can't be
             # stored consistently) — check it before the unit so the more
             # fundamental error surfaces first when both conflict.
             if (
                 value_type is not None
-                and channel_id in self._writers
+                and key in self._writers
                 and existing.value_type != value_type
             ):
                 raise ValueError(
@@ -471,14 +484,14 @@ class ChannelStore:
                     f"session; cannot change to {unit!r}"
                 )
             # Declare-only so far (no writer): let the first write fill in type/unit.
-            if channel_id not in self._writers:
+            if key not in self._writers:
                 if value_type is not None:
                     existing.value_type = value_type
                 if unit is not None and existing.unit is None:
                     existing.unit = unit
-            return
+            return key
 
-        self._registry[channel_id] = ChannelDescriptor(
+        self._registry[key] = ChannelDescriptor(
             channel_id=channel_id,
             value_type=value_type or "scalar:float",
             unit=unit,
@@ -491,7 +504,7 @@ class ChannelStore:
             hostname=self._station_hostname,
             session_id=str(self._session_id),
         )
-        self._channel_run_ids[channel_id] = run_id
+        self._channel_run_ids[key] = run_id
         if self._event_log is not None:
             self._event_log.emit(
                 ChannelStarted(
@@ -507,8 +520,9 @@ class ChannelStore:
                 )
             )
             self._last_spine_emit = now or datetime.now(UTC)
+        return key
 
-    def _maybe_checkpoint(self, channel_id: str, offset: int, run_id: UUID | None) -> None:
+    def _maybe_checkpoint(self, key: StreamKey, offset: int, run_id: UUID | None) -> None:
         """Emit a ``ChannelCheckpoint`` if a cadence of off-spine writing has
         elapsed since the store's last spine event — bounded to one per cadence,
         carrying the channel's sample offset so the session lease renews and
@@ -525,7 +539,12 @@ class ChannelStore:
             ChannelCheckpoint(
                 session_id=self._session_id,
                 run_id=run_id,
-                uri=make_channel_uri(channel_id, str(self._session_id), sample_offset=offset),
+                uri=make_channel_uri(
+                    key[0],
+                    str(self._session_id),
+                    sample_offset=offset,
+                    uut_pin=key[3] or None,
+                ),
                 sample_offset=offset,
             )
         )
@@ -556,9 +575,9 @@ class ChannelStore:
         Raises:
             TypeError: ``resource`` was passed (use ``instrument_resource_name``).
         """
-        if "/" in channel_id or "\\" in channel_id or ".." in channel_id:
+        if "/" in channel_id or "\\" in channel_id or ".." in channel_id or "~" in channel_id:
             raise ValueError(
-                f"Invalid channel_id '{channel_id}': must not contain path separators or '..'"
+                f"Invalid channel_id '{channel_id}': must not contain path separators, '..' or '~'"
             )
         self._register(
             channel_id,
@@ -677,7 +696,7 @@ class ChannelStore:
             TypeError: ``resource`` was passed (use ``instrument_resource_name``).
         """
         if not samples:
-            return make_channel_uri(channel_id, str(self._session_id))
+            return make_channel_uri(channel_id, str(self._session_id), uut_pin=uut_pin)
 
         # Accept bare values ``[v, ...]`` OR ``(value, sampled_at)`` pairs. Decide
         # once from the first element: a pair is a 2-tuple whose second item is a
@@ -747,10 +766,10 @@ class ChannelStore:
         index actually consumes them — never on the common capture path.
         """
         if not values:
-            return make_channel_uri(channel_id, str(self._session_id))
-        if "/" in channel_id or "\\" in channel_id or ".." in channel_id:
+            return make_channel_uri(channel_id, str(self._session_id), uut_pin=uut_pin)
+        if "/" in channel_id or "\\" in channel_id or ".." in channel_id or "~" in channel_id:
             raise ValueError(
-                f"Invalid channel_id '{channel_id}': must not contain path separators or '..'"
+                f"Invalid channel_id '{channel_id}': must not contain path separators, '..' or '~'"
             )
         first = values[0]
         if classify_value(first) == "blob":
@@ -775,7 +794,7 @@ class ChannelStore:
         if isinstance(first, (bool, int, float, str)):
             # ---- Scalar fast path: columnar, no per-row objects ----
             value_type = _value_type_for(first)
-            self._register(
+            key = self._register(
                 channel_id,
                 value_type=value_type,
                 unit=unit,
@@ -788,7 +807,7 @@ class ChannelStore:
                 instrument_channel=instrument_channel,
                 uut_pin=uut_pin,
             )
-            writer = self._ensure_writer(channel_id, first, None, value_type)
+            writer = self._ensure_writer(key, first, None, value_type)
             offsets = self._take_offsets(channel_id, n)
             received = pa.array([now] * n, type=pa.timestamp("us", tz="UTC"))
             sampled_col = pa.array(sampled, type=pa.timestamp("us", tz="UTC"))
@@ -842,9 +861,11 @@ class ChannelStore:
                 if need_samples
                 else None
             )
-            self._publish(channel_id, wire, samples)
-            self._maybe_checkpoint(channel_id, offsets[-1], run_id)
-            return make_channel_uri(channel_id, sid, sample_offset=offsets[0] if n == 1 else None)
+            self._publish(key, wire, samples)
+            self._maybe_checkpoint(key, offsets[-1], run_id)
+            return make_channel_uri(
+                channel_id, sid, sample_offset=offsets[0] if n == 1 else None, uut_pin=uut_pin
+            )
 
         # ---- Array / struct / dict: per-row build (the envelope needs it) ----
         rows: list[dict] = []
@@ -867,7 +888,7 @@ class ChannelStore:
             if sample is not None:
                 samples.append(sample)
             rows.append(row)
-        self._register(
+        key = self._register(
             channel_id,
             value_type=value_type,
             unit=unit,
@@ -880,7 +901,7 @@ class ChannelStore:
             instrument_channel=instrument_channel,
             uut_pin=uut_pin,
         )
-        writer = self._ensure_writer(channel_id, first, sample_interval, value_type)
+        writer = self._ensure_writer(key, first, sample_interval, value_type)
         offsets = self._take_offsets(channel_id, n)
         for row, offset in zip(rows, offsets, strict=True):
             row["sample_offset"] = offset
@@ -897,11 +918,13 @@ class ChannelStore:
             if samples and (self._flight_location is not None or self._has_batch_subs(channel_id))
             else None
         )
-        self._publish(channel_id, wire, samples if need_samples else None)
-        self._maybe_checkpoint(channel_id, offsets[-1], run_id)
+        self._publish(key, wire, samples if need_samples else None)
+        self._maybe_checkpoint(key, offsets[-1], run_id)
         # sample_offset pins single-sample writes (write/observe) to their one row;
         # the batch verb (write_many, N>1) stays un-pinned — that's the deferred range case.
-        return make_channel_uri(channel_id, sid, sample_offset=offsets[0] if n == 1 else None)
+        return make_channel_uri(
+            channel_id, sid, sample_offset=offsets[0] if n == 1 else None, uut_pin=uut_pin
+        )
 
     def _take_offsets(self, channel_id: str, n: int) -> list[int]:
         """One contiguous block of ``n`` sample offsets for ``channel_id``.
@@ -915,7 +938,7 @@ class ChannelStore:
 
     def _publish(
         self,
-        channel_id: str,
+        key: StreamKey,
         wire: pa.RecordBatch | None,
         samples: list[ChannelSample] | None,
     ) -> None:
@@ -926,6 +949,7 @@ class ChannelStore:
         the dumb-tickerplant tail — append to the log already happened; this just
         publishes.
         """
+        channel_id = key[0]
         if wire is not None and self._has_batch_subs(channel_id):
             self._notify_batch(channel_id, wire)
         if samples is not None and (self._subscribers.get(channel_id) or self._global_subscribers):
@@ -933,11 +957,14 @@ class ChannelStore:
                 self._notify(channel_id, sample)
         if wire is not None and self._flight_location is not None:
             if self._push_relay is not None:
-                self._push_relay.publish((channel_id, wire))
+                self._push_relay.publish((key, wire))
             else:
-                self._flight_push_batch(channel_id, wire)
+                self._flight_push_batch(key, wire)
         if self._index is not None and samples is not None:
-            self._index.extend_pending([self._index.index_row(channel_id, s) for s in samples])
+            tag = wiring_tag(*key[1:]) or ""
+            self._index.extend_pending(
+                [self._index.index_row(channel_id, s, wiring=tag) for s in samples]
+            )
 
     @staticmethod
     def _normalize_value(
@@ -1166,6 +1193,9 @@ class ChannelStore:
         last_n: int | None = None,
         max_points: int | None = None,
         sample_offset: int | None = None,
+        instrument_role: str | None = None,
+        instrument_channel: str | None = None,
+        uut_pin: str | None = None,
     ) -> pa.Table:
         """Query channel data, merging flushed files + in-memory buffer.
 
@@ -1187,6 +1217,9 @@ class ChannelStore:
                 single-sample ticket). NOT exposed on the public
                 ``channels.query`` verb; ``sample_offset`` stays a store-internal
                 addressing cursor.
+            instrument_role, instrument_channel, uut_pin: Wiring filters —
+                ``None`` is any value, a value is an exact match, ``""`` selects
+                the streams with none of that field.
         """
         if self._index is not None:
             return self._index.query(
@@ -1197,45 +1230,57 @@ class ChannelStore:
                 last_n=last_n,
                 max_points=max_points,
                 sample_offset=sample_offset,
+                instrument_role=instrument_role,
+                instrument_channel=instrument_channel,
+                uut_pin=uut_pin,
             )
 
         session_short = session_id[:8] if session_id else None
-        writer = self._writers.get(channel_id)
+        wanted = (None, instrument_role, instrument_channel, uut_pin)
 
-        # Determine schema: from active writer, or try reading from disk
-        schema: pa.Schema | None = writer.schema if writer else None
+        def _matches(key: StreamKey) -> bool:
+            return key[0] == channel_id and all(
+                w is None or w == k for w, k in zip(wanted[1:], key[1:], strict=True)
+            )
+
+        writers = [w for k, w in self._writers.items() if _matches(k)]
+
+        # Determine schema: from an active writer, or try reading from disk
+        schema: pa.Schema | None = writers[0].schema if writers else None
 
         tables: list[pa.Table] = []
 
-        # Closed segment files from the active writer (already readable)
+        # Closed segment files from the active writers (already readable)
         # Skip if filtering to a different session
-        active_paths: set[Path] = set()
-        writer_session = str(self._session_id)[:8] if writer else None
-        include_writer = writer and (session_short is None or session_short == writer_session)
-        if include_writer and writer:
-            for seg_path in writer.all_paths:
-                active_paths.add(seg_path)
-                try:
-                    seg_reader = ipc.open_stream(pa.OSFile(str(seg_path), "rb"))
-                    tables.append(seg_reader.read_all())
-                except (pa.ArrowInvalid, OSError):
-                    pass
-            # Buffered-but-unflushed batches (read-after-write before the flush)
-            pending = writer.pending_table()
-            if pending is not None:
-                tables.append(pending)
+        writer_session = str(self._session_id)[:8] if writers else None
+        include_writer = writers and (session_short is None or session_short == writer_session)
+        if include_writer:
+            for writer in writers:
+                for seg_path in writer.all_paths:
+                    try:
+                        seg_reader = ipc.open_stream(pa.OSFile(str(seg_path), "rb"))
+                        tables.append(seg_reader.read_all())
+                    except (pa.ArrowInvalid, OSError):
+                        pass
+                # Buffered-but-unflushed batches (read-after-write before the flush)
+                pending = writer.pending_table()
+                if pending is not None:
+                    tables.append(pending)
 
         # History from other sessions is the derived index's to serve (the channels
         # daemon); an unindexed store answers only for what this process wrote.
-        if writer is None and (session_short is None or session_short == str(self._session_id)[:8]):
-            for seg_path in self._own_segments.get(channel_id, []):
-                try:
-                    file_table = ipc.open_stream(pa.OSFile(str(seg_path), "rb")).read_all()
-                    tables.append(file_table)
-                    if schema is None:
-                        schema = file_table.schema
-                except (pa.ArrowInvalid, OSError):
-                    pass
+        if not writers and (session_short is None or session_short == str(self._session_id)[:8]):
+            for own_key, own_paths in self._own_segments.items():
+                if not _matches(own_key):
+                    continue
+                for seg_path in own_paths:
+                    try:
+                        file_table = ipc.open_stream(pa.OSFile(str(seg_path), "rb")).read_all()
+                        tables.append(file_table)
+                        if schema is None:
+                            schema = file_table.schema
+                    except (pa.ArrowInvalid, OSError):
+                        pass
 
         if not tables:
             # Fallback schema for empty results
@@ -1292,7 +1337,7 @@ class ChannelStore:
             raise RuntimeError("SQL needs the indexed channels daemon")
         return self._index.sql_arrow(statement)
 
-    def ingest_batch(self, channel_id: str, batch: pa.RecordBatch) -> None:
+    def ingest_batch(self, key: StreamKey, batch: pa.RecordBatch) -> None:
         """Daemon do_put path: fan out the live batch + feed the index (no segment
         persist — Opt 1: the daemon keeps no second segment copy). Live rows reach
         the index only via its pending buffer, never the disk scan, so there is no
@@ -1300,6 +1345,8 @@ class ChannelStore:
         """
         # Fan out the whole batch ONCE (cross-process relay) before any index
         # work — no re-explosion to per-sample deliveries.
+        channel_id = key[0]
+        wiring = wiring_tag(*key[1:]) or ""
         self._notify_batch(channel_id, batch)
 
         # Keep the registry row's last_updated fresh for a live (low-rate) channel
@@ -1310,9 +1357,9 @@ class ChannelStore:
             sids = batch.column("session_id").to_pylist()
             recv = [t for t in batch.column("received_at").to_pylist() if t is not None]
             if sids and sids[0] and recv:
-                self._index.bump_last_updated(channel_id, sids[0], max(recv))
+                self._index.bump_last_updated(key, sids[0], max(recv))
 
-        desc = self._index.descriptor(channel_id) if self._index is not None else None
+        desc = self._index.descriptor(key) if self._index is not None else None
         is_scalar = desc is not None and desc.value_type.startswith("scalar:")
         has_sample_subs = bool(self._subscribers.get(channel_id) or self._global_subscribers)
         # Columnar fast path: for a scalar channel with no per-sample in-process
@@ -1321,7 +1368,7 @@ class ChannelStore:
         # schema — no per-row decode / object build / re-encode loop.
         if is_scalar and not has_sample_subs:
             if self._index is not None:
-                self._index.insert_live_columnar(batch)
+                self._index.insert_live_columnar(batch, wiring=wiring)
             return
 
         # Array/struct channels (or a per-sample subscriber attached) need the
@@ -1330,7 +1377,7 @@ class ChannelStore:
         for i in range(batch.num_rows):
             sample = batch_row_to_sample(batch, i)
             if self._index is not None:
-                rows.append(self._index.index_row(channel_id, sample))
+                rows.append(self._index.index_row(channel_id, sample, wiring=wiring))
             if has_sample_subs:
                 self._notify(channel_id, sample)
         if self._index is not None:
@@ -1355,7 +1402,7 @@ class ChannelStore:
         """Release our ref on the Flight server daemon."""
         flight_manager.release(self._channels_dir)
 
-    def _flight_push_batch(self, channel_id: str, batch: pa.RecordBatch) -> None:
+    def _flight_push_batch(self, key: StreamKey | str, batch: pa.RecordBatch) -> None:
         """Push a pre-built multi-row wire batch to the Flight daemon via do_put.
 
         The batched-transport core: one ``write_batch`` = one gRPC message for
@@ -1370,7 +1417,7 @@ class ChannelStore:
             if client is None:
                 client = flight.connect(location)
                 self._flight_client = client
-            writer = self._flight_writers.get(channel_id)
+            writer = self._flight_writers.get(key)
             if writer is None:
                 descriptor = flight.FlightDescriptor.for_command(
                     CHANNELS_PUT_COMMAND,
@@ -1380,13 +1427,13 @@ class ChannelStore:
                 # their full descriptor before any segment closes (same
                 # Arrow-native carrier as the segments).
                 put_schema = batch.schema
-                desc_obj = self._registry.get(channel_id)
+                desc_obj = self._registry.get(key) if isinstance(key, tuple) else None
                 if desc_obj is not None:
                     put_schema = put_schema.with_metadata(
                         {b"testerkit.channel_descriptor": desc_obj.model_dump_json().encode()}
                     )
                 writer, _ = client.do_put(descriptor, put_schema)
-                self._flight_writers[channel_id] = writer
+                self._flight_writers[key] = writer
             # write_batch on the held stream flushes per batch (gRPC client
             # streaming sends each message), so cross-process subscribers see
             # the sample immediately — the stream stays open, not closed.
@@ -1395,7 +1442,7 @@ class ChannelStore:
             warnings.warn(f"Channel Flight push failed (non-fatal): {exc}", stacklevel=2)
             self._reset_flight()
 
-    def _push_flush(self, channel_id: object, items: list[tuple[str, pa.RecordBatch]]) -> None:
+    def _push_flush(self, key: object, items: list[tuple[str, pa.RecordBatch]]) -> None:
         """Flush one channel's coalesced burst down the held do_put (the dumb
         relay's transport). The shared ``PushRelay`` groups by channel and bounds
         the burst; this concatenates the per-channel wire batches — pure
@@ -1407,7 +1454,7 @@ class ChannelStore:
             if len(batches) == 1
             else pa.Table.from_batches(batches).combine_chunks().to_batches()[0]
         )
-        self._flight_push_batch(str(channel_id), wire)
+        self._flight_push_batch(cast("StreamKey | str", key), wire)
 
     def _reset_flight(self) -> None:
         """Tear down the Flight client + all held writers after an error, so
@@ -1469,12 +1516,12 @@ class ChannelStore:
         # event log captures the lifecycle marker while the event log
         # is still live.
         if not self._closed and self._event_log is not None:
-            for channel_id in list(self._registry):
+            for key in list(self._registry):
                 self._event_log.emit(
                     ChannelEnded(
                         session_id=self._session_id,
-                        run_id=self._channel_run_ids.get(channel_id),
-                        channel_id=channel_id,
+                        run_id=self._channel_run_ids.get(key),
+                        channel_id=key[0],
                         reason="session_ended",
                     )
                 )
@@ -1523,8 +1570,8 @@ class ChannelStore:
         finally:
             # Remember this process's own segments so a closed store still answers for
             # what it wrote (the index serves everything else).
-            for channel_id, writer in self._writers.items():
-                self._own_segments[channel_id] = writer.all_paths
+            for key, writer in self._writers.items():
+                self._own_segments[key] = writer.all_paths
             self._writers.clear()
             self._subscribers.clear()
             self._global_subscribers.clear()

@@ -660,6 +660,9 @@ def create_mcp_server() -> FastMCP:
         last_n: int | None = None,
         max_points: int | None = None,
         project: str | None = None,
+        instrument_role: str | None = None,
+        instrument_channel: str | None = None,
+        uut_pin: str | None = None,
     ) -> dict[str, Any] | ToolResult:
         """Query channel data from the streaming channel store.
 
@@ -669,8 +672,22 @@ def create_mcp_server() -> FastMCP:
             last_n: Return only the last N rows.
             max_points: Downsample to at most this many rows (M4).
             project: Project root path.
+            instrument_role: Only the stream read by this instrument role.
+            instrument_channel: Only the stream read on this instrument channel.
+            uut_pin: Only the stream wired to this UUT pin; "" for streams with no pin.
         """
-        return _marked(channels_tool(channel_id, session_id, last_n, max_points, project))
+        return _marked(
+            channels_tool(
+                channel_id,
+                session_id,
+                last_n,
+                max_points,
+                project,
+                instrument_role,
+                instrument_channel,
+                uut_pin,
+            )
+        )
 
     # -------------------------------------------------------------------------
     # Tool: testerkit_files

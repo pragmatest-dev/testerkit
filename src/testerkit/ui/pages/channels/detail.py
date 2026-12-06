@@ -7,6 +7,7 @@ from collections import deque
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from typing import Any
+from urllib.parse import quote, urlencode
 
 from nicegui import run, ui
 
@@ -17,6 +18,7 @@ from testerkit.store import load_project_config
 from testerkit.ui.shared.components import (
     LiveBadge,
     UtcDateHandle,
+    channel_stream_label,
     data_table,
     format_datetime,
     info_field,
@@ -40,21 +42,41 @@ def channel_detail_page(
     since: str = "",
     until: str = "",
     x_mode: str = "time",
+    instrument_role: str | None = None,
+    instrument_channel: str | None = None,
+    uut_pin: str | None = None,
 ) -> None:
     """Single-channel browser with a chart and a raw-data tab.
+
+    A name read through several wirings is several streams. The wiring filters
+    (``instrument_role``, ``instrument_channel``, ``uut_pin``) narrow the page to
+    one; with more than one stream left, the chart draws one series per stream.
 
     Filter state is mirrored into the URL via ``history.replaceState``
     so a deep link reopens the same view. Same pattern as
     ``/metrics`` and ``/explore``.
     """
-    create_layout(f"Channel {channel_id}")
-
-    descriptor = list_channels().get("channels", {}).get(channel_id)
+    wiring_filters = {
+        "instrument_role": instrument_role,
+        "instrument_channel": instrument_channel,
+        "uut_pin": uut_pin,
+    }
+    named = [d for d in list_channels().get("channels", []) if d.get("channel_id") == channel_id]
+    streams = [
+        d
+        for d in named
+        if all(v is None or v == (d.get(k) or "") for k, v in wiring_filters.items())
+    ]
+    descriptor = streams[0] if streams else None
+    page_label = (
+        _stream_label(streams[0]) if len(streams) == 1 else channel_id
+    )  # a narrowed page reads as its stream
+    create_layout(f"Channel {page_label}")
 
     with ui.column().classes("w-full p-6 gap-4"):
         with ui.row().classes("items-center justify-between w-full"):
             with ui.row().classes("items-center gap-3"):
-                ui.label(channel_id).classes("text-2xl font-semibold")
+                ui.label(page_label).classes("text-2xl font-semibold")
                 # Page-scoped so it survives chart rebuilds on every filter
                 # change. Driven by lifecycle events + sample activity below.
                 live_badge = LiveBadge()
@@ -70,14 +92,22 @@ def channel_detail_page(
                 ui.link("← Back to Channels", "/channels").classes("text-blue-600 hover:underline")
             return
 
-        _render_descriptor_card(descriptor)
+        for stream in streams:
+            if len(streams) > 1:
+                ui.label(_stream_label(stream)).classes("text-sm font-semibold")
+            _render_descriptor_card(stream)
 
         # Session scoping is URL-only — no widget. The param is set
         # by deep-links from pages that already know the session
         # (e.g. /results/{run_id} → /channels/{id}?session_id=...).
         # The banner is the only affordance to clear; there is no
         # add/change picker. UUIDs never appear in the UI.
-        session_filter_banner(session_id, clear_path=f"/channels/{channel_id}")
+        wiring_query = urlencode({k: v for k, v in wiring_filters.items() if v is not None})
+        session_filter_banner(
+            session_id,
+            clear_path=f"/channels/{quote(channel_id, safe='.')}"
+            + (f"?{wiring_query}" if wiring_query else ""),
+        )
 
         filters = _Filters()
 
@@ -108,7 +138,10 @@ def channel_detail_page(
             live_samples.append(sample)
             live_badge.ping()
 
-        ui_channel_data(channel_id).subscribe(_on_live)
+        # The live wire carries no wiring, so a name with more than one stream has
+        # no per-stream live tail — the page shows history until the next refresh.
+        if len(named) == 1:
+            ui_channel_data(channel_id).subscribe(_on_live)
 
         # Lifecycle → badge, on a separate path from samples (so a started
         # channel reads live even if the sample relay is quiet). Best-effort:
@@ -166,8 +199,9 @@ def channel_detail_page(
         async def refresh() -> None:
             if chart_card is None or data_card is None:
                 return
+            given = {k: v for k, v in wiring_filters.items() if v is not None}
             push_url_state(
-                f"/channels/{channel_id}",
+                f"/channels/{quote(channel_id, safe='.')}",
                 {
                     # session_id is URL-only — preserved across refresh
                     # via the page-level param, not the filter widgets.
@@ -175,8 +209,47 @@ def channel_detail_page(
                     "since": filters.since(),
                     "until": filters.until(),
                     "x_mode": x_mode_state[0],
+                    **given,
                 },
+                keep=given,
             )
+            max_points = load_project_config().channels.display_max_points
+            if len(streams) > 1:
+                # One query per stream (a name read through several wirings),
+                # each pinned to its own wiring; the chart draws one series each.
+                per_stream = []
+                for stream in streams:
+                    # io_bound: the channel query is a blocking gRPC call — run it
+                    # off the event loop so filter changes never freeze the page.
+                    stream_payload = await run.io_bound(
+                        query_channel,
+                        channel_id,
+                        session_id=session_id or None,
+                        since=filters.since() or None,
+                        until=filters.until() or None,
+                        max_points=max_points,
+                        instrument_role=stream.get("instrument_role") or "",
+                        instrument_channel=stream.get("instrument_channel") or "",
+                        uut_pin=stream.get("uut_pin") or "",
+                    )
+                    per_stream.append((_stream_label(stream), stream_payload.get("data") or []))
+                chart_ref[0] = None  # no live tail on a multi-stream chart
+                _render_streams_chart(
+                    chart_card, channel_id, per_stream, descriptor, x_mode=x_mode_state[0]
+                )
+                drawn_through[0] = datetime.now(UTC)
+                _render_data_table(
+                    data_card,
+                    sorted(
+                        (
+                            {**r, "stream": label}
+                            for label, stream_rows in per_stream
+                            for r in stream_rows
+                        ),
+                        key=lambda r: str(r.get("received_at") or ""),
+                    ),
+                )
+                return
             # io_bound: the channel query is a blocking gRPC call — run it
             # off the event loop so filter changes never freeze the page.
             payload = await run.io_bound(
@@ -185,7 +258,10 @@ def channel_detail_page(
                 session_id=session_id or None,
                 since=filters.since() or None,
                 until=filters.until() or None,
-                max_points=load_project_config().channels.display_max_points,
+                max_points=max_points,
+                instrument_role=instrument_role,
+                instrument_channel=instrument_channel,
+                uut_pin=uut_pin,
             )
             data = payload.get("data") or []
             chart_ref[0] = _render_chart(
@@ -258,6 +334,92 @@ async def _clear_filters(filters: _Filters, refresh: Callable[[], Awaitable[None
     filters.since_handle.clear()
     filters.until_handle.clear()
     await refresh()
+
+
+def _stream_label(descriptor: dict[str, Any]) -> str:
+    """The label of one stream descriptor (``v_sense · TP1``)."""
+    return channel_stream_label(
+        descriptor["channel_id"],
+        descriptor.get("instrument_role"),
+        descriptor.get("instrument_channel"),
+        descriptor.get("uut_pin"),
+    )
+
+
+def _render_streams_chart(
+    card: ui.card,
+    channel_id: str,
+    per_stream: list[tuple[str, list[dict[str, Any]]]],
+    descriptor: dict[str, Any],
+    *,
+    x_mode: str = "time",
+) -> None:
+    """One line series per stream of a name read through several wirings.
+
+    Each series is named by the stream's label. Scalar values only; time mode
+    places each point at its received time on a time axis, offset mode at its
+    per-session sample offset. No live tail (the live wire carries no wiring).
+    """
+    limit = load_project_config().channels.display_max_points
+    card.clear()
+    with card:
+        with ui.card_section():
+            ui.label("Chart").classes("font-semibold")
+            ui.label(
+                f"One series per stream. Every sample up to {limit:,} rows per stream; "
+                "above that, M4-reduced (first/last/min/max per pixel column)."
+            ).classes("text-xs text-slate-500")
+        if not any(rows for _, rows in per_stream):
+            with ui.card_section():
+                ui.label("No samples for the current filters.").classes("text-slate-500 italic")
+            return
+        series = []
+        for label, rows in per_stream:
+            points = []
+            for r in rows:
+                value = _extract_scalar(r)
+                if not isinstance(value, (int, float)):
+                    continue
+                x = (
+                    r.get("sample_offset")
+                    if x_mode == "offset"
+                    else _axis_tick(r.get("received_at"))
+                )
+                points.append([x, value])
+            series.append(
+                {
+                    "type": "line",
+                    "name": label,
+                    "data": points,
+                    "showSymbol": False,
+                    "smooth": False,
+                }
+            )
+        unit = descriptor.get("unit") or ""
+        ui.echart(
+            {
+                "tooltip": {"trigger": "axis"},
+                "legend": {"show": True, "type": "scroll", "bottom": 8},
+                "title": {
+                    "text": channel_id,
+                    "textStyle": {"fontSize": 14, "fontWeight": "normal"},
+                    "left": "center",
+                    "top": 8,
+                },
+                "dataZoom": [
+                    {"type": "inside", "filterMode": "none"},
+                    {"type": "slider", "filterMode": "none", "height": 16, "bottom": 52},
+                ],
+                "xAxis": (
+                    {"type": "value", "name": "offset", "minInterval": 1}
+                    if x_mode == "offset"
+                    else {"type": "category", "name": "received"}
+                ),
+                "yAxis": {"type": "value", "name": f"value ({unit})" if unit else "value"},
+                "series": series,
+                "grid": {"left": 60, "right": 30, "top": 40, "bottom": 112},
+            }
+        ).classes("w-full h-96 px-4 pb-4")
 
 
 def _render_descriptor_card(descriptor: dict[str, Any]) -> None:
@@ -543,9 +705,15 @@ def _render_data_table(card: ui.card, rows: list[dict[str, Any]]) -> None:
             label, _found = lookup_session_label(sid)
             return label
 
+        if any("stream" in r for r in rows):
+            columns.insert(
+                1, {"name": "stream", "label": "Stream", "field": "stream", "align": "left"}
+            )
+
         table_rows = [
             {
                 "id": str(idx),
+                "stream": r.get("stream", ""),
                 "received_at": format_datetime(r.get("received_at")),
                 "value": _value_summary(r),
                 "source": r.get("source_method") or "",

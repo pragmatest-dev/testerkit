@@ -17,7 +17,7 @@ from uuid import UUID
 from testerkit.data.event_log import EventLog
 from testerkit.data.events import ChannelStarted, InstrumentConfigure, InstrumentSet
 from testerkit.data.files import get_filestore
-from testerkit.data.ref import classify_value
+from testerkit.data.ref import classify_value, make_channel_uri, parse_channel_uri
 from testerkit.execution._state import get_active_connection, get_current_context
 
 logger = logging.getLogger(__name__)
@@ -197,7 +197,19 @@ class InstrumentEventBuilder:
             # Only stamp when we have a URI (channel store wrote and
             # returned channel://...). For inline scalars, the row's
             # measurement.value carries the data; out_* not needed.
-            ctx._observations.setdefault(channel, stored_value)
+            existing = ctx._observations.get(channel)
+            if existing is None:
+                ctx._observations[channel] = stored_value
+            elif (
+                isinstance(existing, str)
+                and existing.startswith("channel://")
+                and stored_value.startswith("channel://")
+                and parse_channel_uri(existing).uut_pin != parse_channel_uri(stored_value).uut_pin
+            ):
+                # The row read the stream at more than one pin: link the name with
+                # no pin and no sample, so it opens every wiring.
+                first = parse_channel_uri(existing)
+                ctx._observations[channel] = make_channel_uri(first.channel_id, first.session_id)
 
     def set(self, channel: str, value: Any, attr: str = "") -> None:
         """Emit an InstrumentSet event."""

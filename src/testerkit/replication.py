@@ -61,7 +61,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import re
 import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
@@ -77,6 +76,7 @@ import pyarrow.parquet as pq
 from testerkit.data import duckdb_manager
 from testerkit.data._duckdb_flight_server import BatchDisposition, FlightPutStream
 from testerkit.data._ipc_writer import read_ipc_batches
+from testerkit.data.channels.models import SEGMENT_STEM_RE, segment_stream_stem
 from testerkit.data.event_log import _IPC_SCHEMA, EVENT_LOG_SCHEMA_VERSION
 from testerkit.data.events import EVENT_CATALOG_VERSION
 from testerkit.data.files.models import FileArtifactMetadata
@@ -366,12 +366,12 @@ def ingest_replicated(data_dir: Path, table: pa.Table) -> BatchDisposition:
 # Channel segments — read-only forwarding surface (docs/22 Part B)            #
 # --------------------------------------------------------------------------- #
 
-# Segment filename convention: ``{channel_id}_{session_short}[_NNN].arrow``
-# (see ``ChannelStore._ensure_writer`` / ``_ChannelWriter.path``). Mirrors the
-# identical pattern in ``ChannelIndex._scan_disk`` — channel_id may itself contain ``_``, so the
-# greedy group only works because the filename is anchored on the trailing
-# 8-hex-char session_short (+ optional zero-padded rotation suffix).
-_SEGMENT_NAME_RE = re.compile(r"^(.+)_([0-9a-f]{8})(?:_(\d+))?$")
+# Segment filename convention: ``{channel_id}[~{wiring}]_{session_short}[_NNN].arrow``
+# (see ``ChannelStore._ensure_writer`` / ``_ChannelWriter.path``), parsed by
+# ``SEGMENT_STEM_RE`` — the one pattern shared with the index and retention.
+# channel_id may itself contain ``_``, so the name group only works because the
+# filename is anchored on the trailing 8-hex-char session_short (+ optional
+# zero-padded rotation suffix); ``~`` never appears in a name.
 
 
 def _segment_order(seg: Path) -> tuple[str, str, int]:
@@ -380,10 +380,10 @@ def _segment_order(seg: Path) -> tuple[str, str, int]:
     ``_001`` … ``_999``, ``_1000`` …; a plain string sort puts ``_1000`` before
     ``_101``, and the server's per-stream high-water mark would then drop
     ``_101``–``_999`` as already seen."""
-    m = _SEGMENT_NAME_RE.match(seg.stem)
+    m = SEGMENT_STEM_RE.match(seg.stem)
     if not m:
         return (seg.parent.name, seg.stem, 0)
-    return (seg.parent.name, f"{m.group(1)}_{m.group(2)}", int(m.group(3) or 0))
+    return (seg.parent.name, segment_stream_stem(m), int(m["seq"] or 0))
 
 
 @dataclass(frozen=True)
@@ -427,7 +427,7 @@ def read_closed_channel_segments(
         rel = seg.relative_to(channels_dir).as_posix()
         if rel in sent:
             continue
-        m = _SEGMENT_NAME_RE.match(seg.stem)
+        m = SEGMENT_STEM_RE.match(seg.stem)
         if not m:
             continue
         try:
@@ -437,21 +437,23 @@ def read_closed_channel_segments(
             continue
         if table.num_rows == 0:
             continue
-        out.append(ChannelSegment(channel_id=m.group(1), rel_path=rel, table=table))
+        out.append(ChannelSegment(channel_id=m["name"], rel_path=rel, table=table))
     return out
 
 
 def parse_channel_segment_path(rel_path: str) -> tuple[str, str, int] | None:
-    """Split a channel segment's ``rel_path`` (``{date}/{channel}_{session8}[_NNN].arrow``)
-    into ``(channel_id, stream, seq)``. ``stream`` is ``{date}/{channel}_{session8}`` — one
-    channel in one session on one day, which is one ingest chain on the server. ``seq`` is
+    """Split a channel segment's ``rel_path``
+    (``{date}/{channel}[~{wiring}]_{session8}[_NNN].arrow``)
+    into ``(channel_id, stream, seq)``. ``stream`` is ``{date}/{channel}[~{wiring}]_{session8}`` —
+    one stream (a channel read through one wiring) in one session on one day, which is one
+    ingest chain on the server. ``seq`` is
     the numeric rotation suffix (the first file has none: 0). ``None`` for a path that does
     not follow the convention."""
     path = PurePosixPath(rel_path)
-    m = _SEGMENT_NAME_RE.match(path.stem)
+    m = SEGMENT_STEM_RE.match(path.stem)
     if not m or not path.parent.name or path.parent.name == ".":
         return None
-    return m.group(1), f"{path.parent.name}/{m.group(1)}_{m.group(2)}", int(m.group(3) or 0)
+    return m["name"], f"{path.parent.name}/{segment_stream_stem(m)}", int(m["seq"] or 0)
 
 
 @dataclass(frozen=True)

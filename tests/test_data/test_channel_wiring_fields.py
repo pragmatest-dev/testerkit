@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import re
 from collections.abc import Callable
 from pathlib import Path
@@ -11,10 +12,12 @@ from uuid import uuid4
 import pytest
 
 from testerkit import channels
+from testerkit.data.channels.models import SEGMENT_STEM_RE, wiring_tag
 from testerkit.data.channels.store import ChannelStore
 from testerkit.data.event_log import EventLog
-from testerkit.data.events import ChannelStarted
+from testerkit.data.events import ChannelEnded, ChannelStarted
 from testerkit.data.live_channels import descriptor_from_registry
+from testerkit.data.ref import parse_channel_uri
 from testerkit.execution._state import push_active_connection, reset_active_connection
 from testerkit.instruments.observer import InstrumentEventBuilder
 from testerkit.models.test_config import FixtureConnection
@@ -37,14 +40,12 @@ def test_declare_stamps_the_wired_port_on_descriptor_and_event(tmp_path: Path) -
     store = ChannelStore(tmp_path, uuid4(), event_log=log)
     store.open()
     store.declare("dmm.vout", instrument_role="dmm", instrument_channel="1", uut_pin="TP_VOUT")
-    store.write("dmm.vout", 3.3)
+    store.write("dmm.vout", 3.3, instrument_role="dmm", instrument_channel="1", uut_pin="TP_VOUT")
     store.close()
     (started,) = _started(log)
     assert (started.instrument_channel, started.uut_pin) == ("1", "TP_VOUT")
-    assert (
-        store._registry["dmm.vout"].instrument_channel,
-        store._registry["dmm.vout"].uut_pin,
-    ) == (
+    descriptor = store._registry[("dmm.vout", "dmm", "1", "TP_VOUT")]
+    assert (descriptor.instrument_channel, descriptor.uut_pin) == (
         "1",
         "TP_VOUT",
     )
@@ -55,7 +56,7 @@ def test_declare_records_instrument_resource_name(tmp_path: Path) -> None:
     store.open()
     store.declare("dmm.v", instrument_role="dmm", instrument_resource_name="GPIB::16")
     store.close()
-    assert store._registry["dmm.v"].instrument_resource_name == "GPIB::16"
+    assert store._registry[("dmm.v", "dmm", "", "")].instrument_resource_name == "GPIB::16"
 
 
 def test_an_unwired_stream_carries_neither(tmp_path: Path) -> None:
@@ -96,14 +97,80 @@ def test_the_old_resource_keyword_names_the_new_one(
         store.close()
 
 
-def test_first_registration_wins(tmp_path: Path) -> None:
+def test_a_new_wiring_starts_a_second_stream(tmp_path: Path) -> None:
+    log = _Log()
+    sid = uuid4()
+    store = ChannelStore(tmp_path, sid, event_log=log)
+    store.open()
+    store.write("dmm.vout", 3.3, instrument_role="dmm", instrument_channel="1", uut_pin="TP_VOUT")
+    store.write("dmm.vout", 3.4, instrument_role="dmm", instrument_channel="2", uut_pin="TP_VIN")
+    store.close()
+    assert {(e.channel_id, e.uut_pin) for e in _started(log)} == {
+        ("dmm.vout", "TP_VOUT"),
+        ("dmm.vout", "TP_VIN"),
+    }
+    ended = [e for e in log.emitted if isinstance(e, ChannelEnded)]
+    assert [e.channel_id for e in ended] == ["dmm.vout", "dmm.vout"]
+    assert sorted(p.name for p in (tmp_path / "channels").glob("*/*.arrow")) == sorted(
+        [
+            f"dmm.vout~{wiring_tag('dmm', '1', 'TP_VOUT')}_{str(sid)[:8]}.arrow",
+            f"dmm.vout~{wiring_tag('dmm', '2', 'TP_VIN')}_{str(sid)[:8]}.arrow",
+        ]
+    )
+    assert set(store._registry) == {
+        ("dmm.vout", "dmm", "1", "TP_VOUT"),
+        ("dmm.vout", "dmm", "2", "TP_VIN"),
+    }
+
+
+def test_wiring_tag_is_sha256_of_the_three_fields() -> None:
+    assert wiring_tag("", None, None) is None
+    assert (
+        wiring_tag("dmm", "1", "TP_VOUT") == hashlib.sha256(b"dmm\x1f1\x1fTP_VOUT").hexdigest()[:8]
+    )
+    assert wiring_tag("dmm", None, None) is not None
+
+
+def test_segment_stem_regex() -> None:
+    m = SEGMENT_STEM_RE.match("v_sense~0123abcd_89abcdef_002")
+    assert m is not None
+    assert (m["name"], m["wiring"], m["session"], m["seq"]) == (
+        "v_sense",
+        "0123abcd",
+        "89abcdef",
+        "002",
+    )
+    m = SEGMENT_STEM_RE.match("psu.voltage_a1b2c3d4")
+    assert m is not None
+    assert m["wiring"] is None
+    m = SEGMENT_STEM_RE.match("a_12345678_11111111")
+    assert m is not None
+    assert (m["name"], m["session"]) == ("a_12345678", "11111111")
+
+
+def test_a_tilde_in_a_channel_name_is_rejected(tmp_path: Path) -> None:
     store = ChannelStore(tmp_path, uuid4())
     store.open()
-    store.declare("dmm.vout", instrument_channel="1", uut_pin="TP_VOUT")
-    store.declare("dmm.vout", instrument_channel="2", uut_pin="TP_VIN")
-    store.close()
-    descriptor = store._registry["dmm.vout"]
-    assert (descriptor.instrument_channel, descriptor.uut_pin) == ("1", "TP_VOUT")
+    try:
+        with pytest.raises(ValueError, match="'~'"):
+            store.write("a~b", 1.0)
+        with pytest.raises(ValueError, match="'~'"):
+            store.declare("a~b")
+    finally:
+        store.close()
+
+
+def test_wirings_of_one_name_share_one_offset_counter(tmp_path: Path) -> None:
+    store = ChannelStore(tmp_path, uuid4())
+    store.open()
+    try:
+        uris = [
+            store.write("dmm.vout", 1.0, instrument_role="dmm", uut_pin=pin)
+            for pin in ("TP_VOUT", "TP_VOUT", "TP_VIN")
+        ]
+    finally:
+        store.close()
+    assert [parse_channel_uri(u).sample_offset for u in uris] == [0, 1, 2]
 
 
 def test_registry_row_carries_the_fields_onto_the_wire_descriptor() -> None:

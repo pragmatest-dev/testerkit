@@ -21,12 +21,14 @@ import json
 from pathlib import Path
 from uuid import uuid4
 
+import pyarrow as pa
 import pytest
 
 from testerkit.data import _index_epoch as index_epoch
 from testerkit.data import schema_dispatch, schema_versions
 from testerkit.data.channels import index as channel_index_module
 from testerkit.data.channels.index import ChannelIndex
+from testerkit.data.channels.models import ChannelDescriptor
 from testerkit.data.channels.store import ChannelStore
 from testerkit.data.schema_versions import SchemaStore
 
@@ -179,3 +181,34 @@ def test_fork_on_schema_change_coexists_and_rebuilds_from_segments(
         assert ix3.query("dmm.dc_voltage").num_rows == 2
     finally:
         ix3.close()
+
+
+def test_registry_key_includes_the_wiring(tmp_path: Path) -> None:
+    index = ChannelIndex(tmp_path)
+    index.open(scan=False)
+    try:
+        sid = str(uuid4())
+        for pin in ("TP_VOUT", None):
+            index.absorb_descriptor(
+                "dmm.vout",
+                _schema_with(
+                    ChannelDescriptor(
+                        channel_id="dmm.vout",
+                        session_id=sid,
+                        instrument_role="dmm",
+                        instrument_channel="1",
+                        uut_pin=pin,
+                    )
+                ),
+            )
+        registry = index.query_registry()
+        assert registry.num_rows == 2
+        assert sorted(registry.column("uut_pin").to_pylist(), key=str) == [None, "TP_VOUT"]
+    finally:
+        index.close()
+
+
+def _schema_with(desc: ChannelDescriptor) -> pa.Schema:
+    return pa.schema([pa.field("value", pa.float64())]).with_metadata(
+        {b"testerkit.channel_descriptor": desc.model_dump_json().encode()}
+    )

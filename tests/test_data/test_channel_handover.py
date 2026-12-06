@@ -33,7 +33,7 @@ def _live(
             session_id=sid,
             sample_offset=off,
         )
-        store.ingest_batch("ch", sample_to_batch(sample))
+        store.ingest_batch(("ch", "", "", ""), sample_to_batch(sample))
 
 
 def _values(store: ChannelStore, **kw) -> list[float]:

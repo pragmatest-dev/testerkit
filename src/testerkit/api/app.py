@@ -922,8 +922,16 @@ def create_api_router() -> APIRouter:
         until: str | None = None,
         last_n: int | None = None,
         max_points: int | None = None,
+        instrument_role: str | None = None,
+        instrument_channel: str | None = None,
+        uut_pin: str | None = None,
     ):
-        """Query channel data."""
+        """Query channel data.
+
+        A name read through several wirings is several streams; the name returns
+        every one. ``instrument_role``, ``instrument_channel`` and ``uut_pin``
+        narrow it (``uut_pin=`` empty selects the stream with no pin).
+        """
         from testerkit.mcp.tools import channels_query
 
         return channels_query(
@@ -933,6 +941,9 @@ def create_api_router() -> APIRouter:
             until=until,
             last_n=last_n,
             max_points=max_points,
+            instrument_role=instrument_role,
+            instrument_channel=instrument_channel,
+            uut_pin=uut_pin,
             data_dir=data_dir,
         )
 

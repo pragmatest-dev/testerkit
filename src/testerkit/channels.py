@@ -276,12 +276,20 @@ def query(
     end: datetime | None = None,
     last_n: int | None = None,
     max_points: int | None = None,
+    instrument_role: str | None = None,
+    instrument_channel: str | None = None,
+    uut_pin: str | None = None,
 ) -> pa.Table:
     """One-shot at-rest read of a channel (the pull verb).
 
     Goes through the daemon's warm index (no per-call disk walk). Poll this in
     your own loop for a sparkline / periodic refresh. ``max_points`` reduces the
     window with M4 for charts. Returns an Arrow table.
+
+    A name read through several wirings is several streams; the name returns
+    every one. ``instrument_role``, ``instrument_channel`` and ``uut_pin`` narrow
+    it: ``None`` is any value, a value is an exact match, ``""`` selects the
+    streams with none of that field.
     """
     full_name = f"{namespace}.{name}" if namespace else name
     with channel_query_client(_channels_dir()) as client:
@@ -292,6 +300,9 @@ def query(
             end=end,
             last_n=last_n,
             max_points=max_points,
+            instrument_role=instrument_role,
+            instrument_channel=instrument_channel,
+            uut_pin=uut_pin,
         )
     # ``sample_offset`` is an internal ordering cursor (the window-stitch dedup key),
     # never part of the public read contract — drop it from query results.

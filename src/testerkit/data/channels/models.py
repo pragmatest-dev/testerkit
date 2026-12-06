@@ -6,7 +6,9 @@ Raw data uses typed Arrow schemas based on value_type.
 
 from __future__ import annotations
 
+import hashlib
 import json
+import re
 from datetime import datetime
 from enum import StrEnum
 from typing import Any
@@ -16,6 +18,43 @@ from pydantic import BaseModel, Field
 
 from testerkit.data.models import _utcnow
 from testerkit.data.schema_versions import CURRENT_SCHEMA_VERSION, SchemaStore
+
+StreamKey = tuple[str, str, str, str]
+"""A stream's identity: ``(channel_id, instrument_role, instrument_channel, uut_pin)``,
+absent values as ``""`` (Y218 (22), (56))."""
+
+
+def stream_key(
+    channel_id: str,
+    instrument_role: str | None,
+    instrument_channel: str | None,
+    uut_pin: str | None,
+) -> StreamKey:
+    """The stream key: the channel name plus its wiring, absent values as ``""``."""
+    return (channel_id, instrument_role or "", instrument_channel or "", uut_pin or "")
+
+
+def wiring_tag(
+    instrument_role: str | None,
+    instrument_channel: str | None,
+    uut_pin: str | None,
+) -> str | None:
+    """Eight hex characters identifying a wiring; ``None`` when unwired."""
+    if not (instrument_role or instrument_channel or uut_pin):
+        return None
+    joined = "\x1f".join((instrument_role or "", instrument_channel or "", uut_pin or ""))
+    return hashlib.sha256(joined.encode("utf-8")).hexdigest()[:8]
+
+
+SEGMENT_STEM_RE = re.compile(
+    r"^(?P<name>[^~]+)(?:~(?P<wiring>[0-9a-f]{8}))?_(?P<session>[0-9a-f]{8})(?:_(?P<seq>\d+))?$"
+)
+"""A channel segment file stem: ``{name}[~{wiring}]_{session8}[_{seq}]``."""
+
+
+def segment_stream_stem(m: re.Match[str]) -> str:
+    """The stream part of a segment stem: ``{name}[~{wiring}]_{session8}``."""
+    return m["name"] + (f"~{m['wiring']}" if m["wiring"] else "") + f"_{m['session']}"
 
 
 class SubscribePolicy(StrEnum):
@@ -70,7 +109,8 @@ class ChannelDescriptor(BaseModel):
     uut_pin: str | None = None
     unit: str | None = None
     # Producing session's host + id, stamped at registration. The registry keys
-    # identity on (hostname, channel) so it survives a producer restart.
+    # identity on the channel name plus its wiring (instrument_role,
+    # instrument_channel, uut_pin), per session.
     hostname: str = ""
     session_id: str = ""
     # Channel-level metadata bag. Renamed from ``properties`` to

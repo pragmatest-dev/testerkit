@@ -162,6 +162,9 @@ class ChannelClient:
         end: datetime | None = None,
         max_points: int | None = None,
         last_n: int | None = None,
+        instrument_role: str | None = None,
+        instrument_channel: str | None = None,
+        uut_pin: str | None = None,
     ) -> pa.Table:
         """Historical query via do_get with query params in ticket.
 
@@ -172,6 +175,9 @@ class ChannelClient:
             end: Filter rows before this time (zoom window end).
             max_points: Downsample to at most this many rows (M4).
             last_n: Return only the last N rows.
+            instrument_role, instrument_channel, uut_pin: Wiring filters —
+                ``None`` is any value, a value is an exact match, ``""`` selects
+                the streams with none of that field.
         """
         params: list[str] = []
         if session_id is not None:
@@ -184,6 +190,13 @@ class ChannelClient:
             params.append(f"max_points={max_points}")
         if last_n is not None:
             params.append(f"last_n={last_n}")
+        for name, value in (
+            ("instrument_role", instrument_role),
+            ("instrument_channel", instrument_channel),
+            ("uut_pin", uut_pin),
+        ):
+            if value is not None:
+                params.append(f"{name}={quote(value)}")
         # ``channels\0<channel_id>?params`` routes to the query-hook verb.
         payload = channel_id + "?" + "&".join(params)
         ticket = flight.Ticket(f"{CHANNELS_FLIGHT_DB}\0{payload}".encode())

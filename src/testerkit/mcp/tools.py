@@ -1253,6 +1253,9 @@ def channels_query(
     until: str | None = None,
     last_n: int | None = None,
     max_points: int | None = None,
+    instrument_role: str | None = None,
+    instrument_channel: str | None = None,
+    uut_pin: str | None = None,
     *,
     data_dir: Path | None = None,
 ) -> dict[str, Any]:
@@ -1261,6 +1264,11 @@ def channels_query(
     Shared implementation for HTTP API and MCP tool. Each row carries its
     ``sample_offset`` — the sample's per-session position. That's part of the
     channel ticket (``channel://…&sample_offset=N``), so it travels with the data.
+
+    A name read through several wirings is several streams. When one stream
+    matches, the result is ``{"channel_id": name, "data": [...]}``; when more
+    than one matches, it is ``{"channel_id": name, "streams": [{"instrument_role",
+    "instrument_channel", "uut_pin", "data": [...]}, ...]}``, one entry per wiring.
 
     Args:
         channel_id: Channel to query.
@@ -1271,6 +1279,9 @@ def channels_query(
             Only samples at or before this time are returned.
         last_n: Return only the last N rows.
         max_points: Downsample to at most this many rows (M4).
+        instrument_role: Only the stream read by this instrument role.
+        instrument_channel: Only the stream read on this instrument channel.
+        uut_pin: Only the stream wired to this UUT pin; ``""`` for streams with no pin.
         data_dir: Explicit results directory (takes precedence).
     """
     from testerkit.data.channels.client import channel_query_client
@@ -1282,16 +1293,59 @@ def channels_query(
 
     since_dt = _parse_utc_timestamp(since) if since else None
     until_dt = _parse_utc_timestamp(until) if until else None
-    with channel_query_client(base / "channels") as client:
-        table = client.query(
-            channel_id,
-            session_id=session_id,
-            start=since_dt,
-            end=until_dt,
-            last_n=last_n,
-            max_points=max_points,
+    filters = {
+        "instrument_role": instrument_role,
+        "instrument_channel": instrument_channel,
+        "uut_pin": uut_pin,
+    }
+
+    def _matches(d: Any) -> bool:
+        return d.channel_id == channel_id and all(
+            v is None or v == (getattr(d, k) or "") for k, v in filters.items()
         )
-    return {"channel_id": channel_id, "data": table.to_pylist()}
+
+    with channel_query_client(base / "channels") as client:
+        wirings = sorted(
+            {
+                (d.instrument_role or "", d.instrument_channel or "", d.uut_pin or "")
+                for d in client.channels()
+                if _matches(d)
+            }
+        )
+        common: dict[str, Any] = {
+            "session_id": session_id,
+            "start": since_dt,
+            "end": until_dt,
+            "last_n": last_n,
+            "max_points": max_points,
+        }
+        if len(wirings) <= 1:
+            table = client.query(
+                channel_id,
+                **common,
+                instrument_role=instrument_role,
+                instrument_channel=instrument_channel,
+                uut_pin=uut_pin,
+            )
+            return {"channel_id": channel_id, "data": table.to_pylist()}
+        streams = []
+        for role, channel, pin in wirings:
+            table = client.query(
+                channel_id,
+                **common,
+                instrument_role=role,
+                instrument_channel=channel,
+                uut_pin=pin,
+            )
+            streams.append(
+                {
+                    "instrument_role": role,
+                    "instrument_channel": channel,
+                    "uut_pin": pin,
+                    "data": table.to_pylist(),
+                }
+            )
+    return {"channel_id": channel_id, "streams": streams}
 
 
 def files_query(
@@ -1328,20 +1382,22 @@ def files_query(
 
 
 def channels_list_query(*, data_dir: Path | None = None) -> dict[str, Any]:
-    """List known channels with their descriptors, served by the daemon.
+    """List known streams with their descriptors, served by the daemon.
 
-    Shared implementation for HTTP API and MCP tool. Reads the daemon's
-    descriptor map (Flight ``list_flights``), never the channel store's files.
+    Shared implementation for HTTP API and MCP tool. Returns
+    ``{"channels": [descriptor, ...]}``, one entry per stream — a channel name read
+    through one wiring. Reads the daemon's descriptor map (Flight ``list_flights``),
+    never the channel store's files.
     """
     from testerkit.data.channels.client import channel_query_client
     from testerkit.data.data_dir import resolve_data_dir
 
     base = data_dir if data_dir else resolve_data_dir()
     if not (base / "channels").exists():
-        return {"channels": {}}
+        return {"channels": []}
     with channel_query_client(base / "channels") as client:
         descriptors = client.channels()
-    return {"channels": {d.channel_id: d.model_dump(mode="json") for d in descriptors}}
+    return {"channels": [d.model_dump(mode="json") for d in descriptors]}
 
 
 def channels_recent_query(
@@ -1349,10 +1405,10 @@ def channels_recent_query(
     last_n: int = 50,
     data_dir: Path | None = None,
 ) -> dict[str, Any]:
-    """Registry + recent samples per channel for live dashboards.
+    """Registry + recent samples per stream for live dashboards.
 
     Returns the same descriptors as :func:`channels_list_query`, plus
-    a ``recent`` block per channel: the most recent ``last_n`` samples
+    a ``recent`` block per stream: the most recent ``last_n`` samples
     as ``{"latest": float | str | None, "samples": [(iso_ts, value), ...]}``.
     Used by the operator UI to render sparkline cells alongside the
     descriptor row, and to update them live via short-poll.
@@ -1366,14 +1422,20 @@ def channels_recent_query(
 
     base = data_dir if data_dir else resolve_data_dir()
     if not (base / "channels").exists():
-        return {"channels": {}}
+        return {"channels": []}
 
-    out: dict[str, dict[str, Any]] = {}
+    out: list[dict[str, Any]] = []
     with channel_query_client(base / "channels") as client:
-        registry = {d.channel_id: d.model_dump(mode="json") for d in client.channels()}
-        for channel_id, descriptor in registry.items():
+        for d in client.channels():
+            descriptor = d.model_dump(mode="json")
             try:
-                table = client.query(channel_id, last_n=last_n)
+                table = client.query(
+                    d.channel_id,
+                    last_n=last_n,
+                    instrument_role=d.instrument_role,
+                    instrument_channel=d.instrument_channel or "",
+                    uut_pin=d.uut_pin or "",
+                )
                 rows = table.to_pylist()
             except (OSError, ValueError, RuntimeError):
                 rows = []
@@ -1383,14 +1445,16 @@ def channels_recent_query(
                 str(rows[-1]["received_at"]) if rows and rows[-1].get("received_at") else None
             )
 
-            out[channel_id] = {
-                **descriptor,
-                "recent": {
-                    "latest": latest,
-                    "samples": samples,
-                    "last_updated": last_updated,
-                },
-            }
+            out.append(
+                {
+                    **descriptor,
+                    "recent": {
+                        "latest": latest,
+                        "samples": samples,
+                        "last_updated": last_updated,
+                    },
+                }
+            )
     return {"channels": out}
 
 
@@ -1575,6 +1639,9 @@ def channels_tool(
     last_n: int | None = None,
     max_points: int | None = None,
     project: str | None = None,
+    instrument_role: str | None = None,
+    instrument_channel: str | None = None,
+    uut_pin: str | None = None,
 ) -> dict[str, Any]:
     """Query channel data (MCP tool wrapper)."""
     return channels_query(
@@ -1582,6 +1649,9 @@ def channels_tool(
         session_id=session_id,
         last_n=last_n,
         max_points=max_points,
+        instrument_role=instrument_role,
+        instrument_channel=instrument_channel,
+        uut_pin=uut_pin,
         data_dir=_resolve_data_dir(project),
     )
 

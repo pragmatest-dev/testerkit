@@ -131,3 +131,33 @@ def test_dedup_against_history_drops_covered_rows() -> None:
     assert pairs == [("s1", 5), ("s2", 0)]
     # No history → nothing dropped.
     assert _dedup_against_history(batch, {}) is batch
+
+
+def _write_two_pins(store: ChannelStore, ch: str) -> None:
+    store.write(ch, 1.0, instrument_role="dmm", instrument_channel="1", uut_pin="TP1")
+    store.write(ch, 2.0, instrument_role="dmm", instrument_channel="2", uut_pin="TP2")
+
+
+def test_query_narrows_by_uut_pin() -> None:
+    ch = f"verbtest.wiring_{uuid4().hex[:8]}"
+    store = _producer()
+    try:
+        _write_two_pins(store, ch)
+        assert _wait(lambda: channels.query(ch).num_rows >= 2)
+        assert _wait(lambda: channels.query(ch, uut_pin="TP2").num_rows == 1)
+        assert channels.query(ch, uut_pin="TP9").num_rows == 0
+    finally:
+        store.close()
+
+
+def test_channels_query_tool_returns_streams_per_wiring() -> None:
+    from testerkit.mcp.tools import channels_query
+
+    ch = f"verbtest.streams_{uuid4().hex[:8]}"
+    store = _producer()
+    try:
+        _write_two_pins(store, ch)
+        assert _wait(lambda: len(channels_query(ch).get("streams", [])) == 2)
+        assert len(channels_query(ch, uut_pin="TP2")["data"]) == 1
+    finally:
+        store.close()

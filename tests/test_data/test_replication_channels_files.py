@@ -24,7 +24,11 @@ import pyarrow.ipc as ipc
 
 from testerkit.data.channels.store import ChannelStore
 from testerkit.data.files.store import FileStore
-from testerkit.replication import read_closed_channel_segments, read_new_file_records
+from testerkit.replication import (
+    parse_channel_segment_path,
+    read_closed_channel_segments,
+    read_new_file_records,
+)
 
 
 def _today() -> str:
@@ -189,3 +193,16 @@ def test_read_new_file_records_multiple_sessions(tmp_path: Path) -> None:
 
     records = read_new_file_records(tmp_path / "files", sent=set())
     assert {r.uri for r in records} == {uri1, uri2}
+
+
+def test_each_wiring_is_its_own_stream_chain() -> None:
+    assert parse_channel_segment_path("2026-12-06/v~0123abcd_89abcdef_001.arrow") == (
+        "v",
+        "2026-12-06/v~0123abcd_89abcdef",
+        1,
+    )
+    assert parse_channel_segment_path("2026-12-06/v_89abcdef.arrow") == (
+        "v",
+        "2026-12-06/v_89abcdef",
+        0,
+    )

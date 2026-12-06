@@ -124,3 +124,19 @@ class TestRefScheme:
 
     def test_s3(self):
         assert ref_scheme("s3://bucket/key") == "s3"
+
+
+class TestChannelUriPin:
+    def test_a_pinned_reading_names_the_pin(self):
+        assert (
+            make_channel_uri("v_sense", "S", 3, uut_pin="TP2")
+            == "channel://v_sense?session=S&sample_offset=3&uut_pin=TP2"
+        )
+
+    def test_the_pin_round_trips(self):
+        ticket = parse_channel_uri(make_channel_uri("v_sense", "S", 3, uut_pin="TP2"))
+        assert (ticket.uut_pin, ticket.sample_offset, ticket.session_id) == ("TP2", 3, "S")
+
+    def test_an_empty_pin_is_kept_and_an_absent_one_is_none(self):
+        assert parse_channel_uri("channel://v_sense?session=S&uut_pin=").uut_pin == ""
+        assert parse_channel_uri("channel://v_sense?session=S").uut_pin is None

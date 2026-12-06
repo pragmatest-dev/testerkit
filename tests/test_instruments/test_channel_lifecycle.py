@@ -34,9 +34,16 @@ import pytest
 from testerkit.data.channels.store import ChannelStore
 from testerkit.data.event_log import EventLog
 from testerkit.data.events import ChannelEnded, ChannelStarted
-from testerkit.execution._state import push_current_context, reset_current_context
+from testerkit.data.ref import make_channel_uri, parse_channel_uri
+from testerkit.execution._state import (
+    push_active_connection,
+    push_current_context,
+    reset_active_connection,
+    reset_current_context,
+)
 from testerkit.execution.harness import Context, TestHarness
 from testerkit.instruments.observer import InstrumentEventBuilder
+from testerkit.models.test_config import FixtureConnection
 
 
 class CollectingLog(EventLog):
@@ -125,16 +132,10 @@ def test_different_channels_each_get_own_channel_started(session) -> None:
     store.close()
 
 
-def test_two_writer_paths_to_same_channel_emit_one_started(session) -> None:
-    """Item 4b consolidation: observer.read AND Context.stream hitting the
-    same channel in the same session emit ChannelStarted exactly once.
-
-    Pre-consolidation, observer.read tracked its own _started_channels
-    set; Context.stream had none, so observer would emit but stream
-    wouldn't — or worse, both could emit if the order was right.
-    Moving the tracker onto the store eliminates the coordination
-    problem.
-    """
+def test_an_instrument_read_and_an_unwired_stream_of_one_name_are_two_streams(session) -> None:
+    """A stream's identity is its name plus its wiring (Y218 (56)): an observer read
+    (role ``dmm``) and a role-less ``ctx.stream`` of one name are two streams, each
+    with its own ``ChannelStarted``."""
     store, log, session_id, run_id = session
     emit = _emitter(store, log, session_id, run_id)
     ctx = Context(
@@ -142,16 +143,14 @@ def test_two_writer_paths_to_same_channel_emit_one_started(session) -> None:
         channel_store=store,
     )
 
-    emit.read("psu.voltage", 3.3, method="measure_voltage")  # first writer
-    ctx.stream("psu.voltage", 3.4)  # second writer, same channel/session
+    emit.read("psu.voltage", 3.3, method="measure_voltage")  # observer read, role dmm
+    ctx.stream("psu.voltage", 3.4)  # unwired
 
     started = [
         e for e in log.emitted if isinstance(e, ChannelStarted) and e.channel_id == "psu.voltage"
     ]
-    assert len(started) == 1, (
-        "ChannelStore should emit ChannelStarted exactly once per "
-        f"(channel, session) regardless of writer path; got {len(started)}"
-    )
+    assert len(started) == 2
+    assert {e.instrument_role for e in started} == {"dmm", None}
     store.close()
 
 
@@ -334,3 +333,43 @@ def test_observer_read_without_channel_store_does_not_stamp_observations() -> No
 
     # No URI to stamp; observations stays empty
     assert ctx._observations == {}
+
+
+def _read_at(emit: InstrumentEventBuilder, pin: str, value: float) -> None:
+    connection = FixtureConnection(
+        name=f"c_{pin}", instrument_role="dmm", instrument_channel="1", uut_pin=pin
+    )
+    token = push_active_connection(connection)
+    try:
+        emit.read("dmm.v", value, method="v")
+    finally:
+        reset_active_connection(token)
+
+
+def test_a_row_read_at_one_pin_links_that_pin(session) -> None:
+    store, log, session_id, run_id = session
+    emit = _emitter(store, log, session_id, run_id)
+    ctx = Context(harness=TestHarness(session_id=session_id))
+    token = push_current_context(ctx)
+    try:
+        _read_at(emit, "TP1", 3.3)
+        _read_at(emit, "TP1", 3.4)
+        ticket = parse_channel_uri(ctx._observations["dmm.v"])
+        assert (ticket.uut_pin, ticket.sample_offset) == ("TP1", 0)
+    finally:
+        reset_current_context(token)
+    store.close()
+
+
+def test_a_row_read_at_two_pins_links_every_wiring(session) -> None:
+    store, log, session_id, run_id = session
+    emit = _emitter(store, log, session_id, run_id)
+    ctx = Context(harness=TestHarness(session_id=session_id))
+    token = push_current_context(ctx)
+    try:
+        _read_at(emit, "TP1", 3.3)
+        _read_at(emit, "TP2", 3.4)
+        assert ctx._observations["dmm.v"] == make_channel_uri("dmm.v", str(session_id))
+    finally:
+        reset_current_context(token)
+    store.close()

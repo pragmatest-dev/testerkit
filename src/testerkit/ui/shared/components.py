@@ -29,6 +29,26 @@ if TYPE_CHECKING:
     from testerkit.connect import StationConnection
 
 
+def channel_stream_label(
+    channel_id: str,
+    instrument_role: str | None,
+    instrument_channel: str | None,
+    uut_pin: str | None,
+) -> str:
+    """The label of one stream: its name, then its wiring (``v_sense · TP1``).
+
+    A UUT pin wins; with no pin the instrument role and channel (``v_sense ·
+    dmm:ch1``); with no wiring at all, just the name.
+    """
+    if uut_pin:
+        return f"{channel_id} · {uut_pin}"
+    if instrument_role and instrument_channel:
+        return f"{channel_id} · {instrument_role}:{instrument_channel}"
+    if instrument_role or instrument_channel:
+        return f"{channel_id} · {instrument_role or instrument_channel}"
+    return channel_id
+
+
 def format_datetime(dt: datetime | str | None) -> str:
     """Render a UTC timestamp as a browser-local-time string.
 

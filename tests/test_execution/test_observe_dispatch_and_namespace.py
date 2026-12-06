@@ -138,7 +138,7 @@ class TestObserveWaveformRoutesToChannelStore:
 
         ctx.observe("scope.cap", wf)
 
-        descriptor = store._registry["scope.cap"]
+        descriptor = store._registry[("scope.cap", "", "", "")]
         assert descriptor.attributes == {"unit": "V", "channel": "ch1"}
 
     def test_waveform_with_default_t0_and_no_attributes(self, context_with_channel_store) -> None:
@@ -150,7 +150,7 @@ class TestObserveWaveformRoutesToChannelStore:
 
         result = store.query("scope.cap")
         assert result.column("sampled_at")[0].as_py() is None
-        assert store._registry["scope.cap"].attributes == {}
+        assert store._registry[("scope.cap", "", "", "")].attributes == {}
 
 
 # --------------------------------------------------------------------- #

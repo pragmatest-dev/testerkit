@@ -808,10 +808,11 @@ class RouteOpened(EventBase):
 
 
 class ChannelStarted(EventBase):
-    """A channel received its first sample in this session.
+    """A stream received its first sample in this session.
 
-    Position 2 lifecycle event: emitted once per ``(channel_id, session_id)``
-    pair. Replaces the per-sample ``InstrumentRead`` event (retired in
+    Position 2 lifecycle event: emitted once per stream — a channel name read
+    through one wiring (``instrument_role``, ``instrument_channel``, ``uut_pin``)
+    — per session. Replaces the per-sample ``InstrumentRead`` event (retired in
     v0.2.0). Sample data lives in ChannelStore — subscribers wanting
     per-sample access subscribe to ChannelStore via Flight ``do_get``.
 
@@ -839,7 +840,8 @@ class ChannelEnded(EventBase):
     Position 2 lifecycle event. Fires when a session ends (all of its
     channels close) or when retention pruning removes a channel.
     Consumers tracking "still being written to" vs "no more data
-    coming" key off this event.
+    coming" key off this event. One per stream: a name read through two
+    wirings ends twice, each carrying the name.
 
     Emission wiring lives downstream — for v0.2.0 initial cut the
     class exists; SessionEnded-tied emission lands in a follow-up.

@@ -23,7 +23,12 @@ import pyarrow.ipc as ipc
 
 from testerkit.data import _index_epoch
 from testerkit.data.channels.index import _projection_fingerprint as _channel_fingerprint
-from testerkit.data.channels.models import CHANNEL_SCHEMA_VERSION, ChannelSample, sample_to_batch
+from testerkit.data.channels.models import (
+    CHANNEL_SCHEMA_VERSION,
+    ChannelDescriptor,
+    ChannelSample,
+    sample_to_batch,
+)
 from testerkit.data.channels.store import ChannelStore
 from testerkit.data.files.catalog import (
     _projection_fingerprint as _files_fingerprint,
@@ -62,7 +67,12 @@ def _count(conn: duckdb.DuckDBPyConnection, sql: str) -> int:
     return int(conn.execute(sql).fetchall()[0][0])
 
 
-def _write_pre_removal_channel_segment(seg_dir: Path, channel_id: str, session_short: str) -> None:
+def _write_pre_removal_channel_segment(
+    seg_dir: Path,
+    channel_id: str,
+    session_short: str,
+    descriptor: ChannelDescriptor | None = None,
+) -> None:
     """Write a scalar channel segment shaped like every version before this
     change: it carries the (now-removed) ``machine_id`` column. New code must
     still open + index it — the extra column is silently ignored, never a
@@ -78,7 +88,14 @@ def _write_pre_removal_channel_segment(seg_dir: Path, channel_id: str, session_s
             pa.field("machine_id", pa.utf8()),
             pa.field("sample_offset", pa.int64()),
         ],
-        metadata={b"schema_version": CHANNEL_SCHEMA_VERSION.encode()},
+        metadata={
+            b"schema_version": CHANNEL_SCHEMA_VERSION.encode(),
+            **(
+                {b"testerkit.channel_descriptor": descriptor.model_dump_json().encode()}
+                if descriptor is not None
+                else {}
+            ),
+        },
     )
     table = pa.table(
         {
@@ -161,7 +178,7 @@ class TestChannelsPersistentIndex:
             session_id=uuid4().hex,
             source_method="test",
         )
-        ix.ingest_batch("scope.ch1", sample_to_batch(sample))
+        ix.ingest_batch(("scope.ch1", "", "", ""), sample_to_batch(sample))
         assert ix.query("scope.ch1").num_rows == 2  # 1 durable + 1 overlay
         ix.close()
 
@@ -321,6 +338,49 @@ class TestChannelsPersistentIndex:
             assert "sample_offset" in cols
         finally:
             verify_conn.close()
+
+    def test_a_wiring_filter_reads_the_index_and_old_files(self, tmp_path: Path) -> None:
+        wirings = (("1", "TP_VIN"), ("2", "TP_VOUT"))
+
+        def _write_both(store: ChannelStore) -> None:
+            for channel, pin in wirings:
+                store.write(
+                    "dmm.vout",
+                    3.3,
+                    instrument_role="dmm",
+                    instrument_channel=channel,
+                    uut_pin=pin,
+                )
+
+        producer = ChannelStore(tmp_path, uuid4(), index=True)
+        producer.open()
+        _write_both(producer)
+        assert producer.query("dmm.vout").num_rows == 2
+        producer.close()
+
+        reopened = ChannelStore(tmp_path, uuid4(), index=True)
+        reopened.open()
+        try:
+            assert reopened.query("dmm.vout").num_rows == 2
+            assert reopened.query("dmm.vout", uut_pin="TP_VIN").num_rows == 1
+            assert reopened.query("dmm.vout", uut_pin="").num_rows == 0
+        finally:
+            reopened.close()
+
+        # An old-style role-only file ``{name}_{session8}.arrow`` stays valid.
+        seg_dir = tmp_path / "channels" / datetime.now(UTC).date().isoformat()
+        _write_pre_removal_channel_segment(
+            seg_dir,
+            "old.v",
+            "abcdef12",
+            ChannelDescriptor(channel_id="old.v", instrument_role="dmm", session_id="abcdef12-x"),
+        )
+        old = ChannelStore(tmp_path, uuid4(), index=True)
+        old.open()
+        try:
+            assert old.query("old.v", instrument_role="dmm").num_rows == 1
+        finally:
+            old.close()
 
 
 class TestFilesPersistentCatalog:

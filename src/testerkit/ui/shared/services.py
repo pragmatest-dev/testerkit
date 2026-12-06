@@ -1681,7 +1681,7 @@ def query_sessions() -> dict[str, Any]:
 
 
 def list_channels() -> dict[str, Any]:
-    """Return the channel registry as ``{"channels": {channel_id: {...}}}``."""
+    """Return the channel registry as ``{"channels": [descriptor, ...]}``, one per stream."""
     from testerkit.mcp.tools import channels_list_query
 
     return channels_list_query(data_dir=_resolve_data_dir())
@@ -1707,12 +1707,16 @@ def query_channel(
     until: str | None = None,
     last_n: int | None = None,
     max_points: int | None = None,
+    instrument_role: str | None = None,
+    instrument_channel: str | None = None,
+    uut_pin: str | None = None,
 ) -> dict[str, Any]:
     """Query data for one channel with optional filters / M4 display reduction.
 
     Returns ``{"channel_id": str, "data": [row, ...]}`` where each row is
     a dict matching the channel's Arrow schema (timestamp + value /
-    samples + source_method + session_id + sample_offset).
+    samples + source_method + session_id + sample_offset). The wiring filters
+    narrow a name read through several wirings to one stream.
     """
     from testerkit.mcp.tools import channels_query
 
@@ -1723,6 +1727,9 @@ def query_channel(
         until=until,
         last_n=last_n,
         max_points=max_points,
+        instrument_role=instrument_role,
+        instrument_channel=instrument_channel,
+        uut_pin=uut_pin,
         data_dir=_resolve_data_dir(),
     )
 

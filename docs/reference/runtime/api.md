@@ -65,7 +65,7 @@ All tools are prefixed `testerkit_`. Each tool's parameter shape and full docstr
 <!-- GENERATED:api-mcp-tools:start -->
 | Tool | Parameters | Summary |
 |---|---|---|
-| `testerkit_channels` | `channel_id`, `session_id`, `last_n`, `max_points`, `project` | Query channel data from the streaming channel store. |
+| `testerkit_channels` | `channel_id`, `session_id`, `last_n`, `max_points`, `project`, `instrument_role`, `instrument_channel`, `uut_pin` | Query channel data from the streaming channel store. |
 | `testerkit_discover` | `protocols` | Scan for connected instruments across all protocols. |
 | `testerkit_events` | `session_id`, `event_type`, `role`, `since`, `limit`, `project` | Query events from the event store. |
 | `testerkit_files` | `uri`, `session_id`, `run_id`, `limit`, `project` | List FileStore artifacts (blobs, waveforms, streaming captures). |

@@ -4,12 +4,14 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 from typing import Any
+from urllib.parse import quote, urlencode
 
 from nicegui import ui
 
 from testerkit.data.data_dir import resolve_data_dir
 from testerkit.data.event_store import EventStore
 from testerkit.ui.shared.components import (
+    channel_stream_label,
     data_table,
     format_datetime,
     page_header,
@@ -142,7 +144,7 @@ def channels_page(
                 payload = list_channels_recent(last_n=_SAMPLES_PER_CHANNEL)
             except (OSError, ValueError, RuntimeError):
                 return
-            channels = payload.get("channels") or {}
+            channels = payload.get("channels") or []
 
             # Re-seed the Type + Instrument dropdowns from observed
             # descriptor values so newly-seen values become selectable.
@@ -153,7 +155,7 @@ def channels_page(
             type_options = {"": "(any)"}
             instrument_options: dict[str, str] = {"": "(any)"}
             has_unassigned = False
-            for descriptor in channels.values():
+            for descriptor in channels:
                 dt = descriptor.get("value_type") or ""
                 if dt and dt not in type_options:
                     type_options[dt] = dt
@@ -177,9 +179,10 @@ def channels_page(
                 filters.instrument_select.value = ""
             filters.instrument_select.update()
 
-            state["all_rows"] = [
-                _row_for_channel(cid, descriptor) for cid, descriptor in sorted(channels.items())
-            ]
+            state["all_rows"] = sorted(
+                (_row_for_channel(descriptor) for descriptor in channels),
+                key=lambda r: r["key"],
+            )
             state["total"] = len(channels)
             if channels:
                 state["had_data"] = True
@@ -242,14 +245,14 @@ def channels_page(
             state["fingerprint"] = new_fingerprint
 
             # Mutate the SAME row dicts in place where possible. q-table
-            # keys rows by ``channel_id``, so updating a row's fields
+            # keys rows by ``key`` (name + wiring), so updating a row's fields
             # without changing its identity preserves the cell DOM
             # nodes (Vue re-renders only the v-html spans whose value
             # actually changed).
-            old_by_id = {r["channel_id"]: r for r in table.rows}
+            old_by_id = {r["key"]: r for r in table.rows}
             preserved: list[dict[str, Any]] = []
             for new_row in filtered:
-                existing = old_by_id.get(new_row["channel_id"])
+                existing = old_by_id.get(new_row["key"])
                 if existing is None:
                     preserved.append(new_row)
                 else:
@@ -369,13 +372,13 @@ def _apply_filters(
 
 def _row_fingerprint(rows: list[dict[str, Any]]) -> str:
     """Cheap content hash to skip no-op refreshes."""
-    return "|".join(f"{r['channel_id']}:{r['latest']}:{r['spark']}" for r in rows)
+    return "|".join(f"{r['key']}:{r['latest']}:{r['spark']}" for r in rows)
 
 
 def _build_table(rows: list[dict[str, Any]], *, session_id: str = "") -> ui.table:
     """Construct the channels table once. Later ticks mutate ``.rows``."""
     columns = [
-        {"name": "channel_id", "label": "Channel ID", "field": "channel_id", "align": "left"},
+        {"name": "label", "label": "Channel", "field": "label", "align": "left"},
         {"name": "latest", "label": "Latest", "field": "latest", "align": "right"},
         {"name": "spark", "label": "History", "field": "spark", "align": "left"},
         {"name": "value_type", "label": "Type", "field": "value_type", "align": "left"},
@@ -395,10 +398,8 @@ def _build_table(rows: list[dict[str, Any]], *, session_id: str = "") -> ui.tabl
     table = data_table(
         columns=columns,
         rows=rows,
-        row_key="channel_id",
-        on_row_click=lambda r: ui.navigate.to(
-            f"/channels/{r['channel_id']}" + (f"?session_id={session_id}" if session_id else "")
-        ),
+        row_key="key",
+        on_row_click=lambda r: ui.navigate.to(_stream_href(r, session_id)),
         time_columns=["last_updated"],
     )
     # ``latest`` and ``spark`` cells carry HTML strings (number with
@@ -412,6 +413,18 @@ def _build_table(rows: list[dict[str, Any]], *, session_id: str = "") -> ui.tabl
         '<q-td :props="props"><span v-html="props.value"></span></q-td>',
     )
     return table
+
+
+def _stream_href(row: dict[str, Any], session_id: str) -> str:
+    """The detail-page link of one stream row: its name plus its three wiring filters."""
+    params = {
+        "instrument_role": row["instrument_role"],
+        "instrument_channel": row["instrument_channel"],
+        "uut_pin": row["uut_pin"],
+    }
+    if session_id:
+        params["session_id"] = session_id
+    return f"/channels/{quote(row['channel_id'], safe='.')}?{urlencode(params)}"
 
 
 def _show_empty_state(slot: ui.column, *, has_data: bool = False) -> None:
@@ -436,7 +449,11 @@ def _show_empty_state(slot: ui.column, *, has_data: bool = False) -> None:
     )
 
 
-def _row_for_channel(channel_id: str, descriptor: dict[str, Any]) -> dict[str, Any]:
+def _row_for_channel(descriptor: dict[str, Any]) -> dict[str, Any]:
+    channel_id = descriptor["channel_id"]
+    role = descriptor.get("instrument_role") or ""
+    instrument_channel = descriptor.get("instrument_channel") or ""
+    pin = descriptor.get("uut_pin") or ""
     unit = descriptor.get("unit") or ""
     recent = descriptor.get("recent") or {}
     samples = recent.get("samples") or []
@@ -445,8 +462,12 @@ def _row_for_channel(channel_id: str, descriptor: dict[str, Any]) -> dict[str, A
 
     return {
         "channel_id": channel_id,
+        "label": channel_stream_label(channel_id, role, instrument_channel, pin),
+        "key": "\x1f".join((channel_id, role, instrument_channel, pin)),
+        "instrument_channel": instrument_channel,
+        "uut_pin": pin,
         "value_type": descriptor.get("value_type") or "",
-        "instrument_role": descriptor.get("instrument_role") or "",
+        "instrument_role": role,
         "unit": unit,
         "last_updated": format_datetime(last_updated),
         "latest": _format_latest(latest_value, unit),

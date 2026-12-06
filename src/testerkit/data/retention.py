@@ -8,6 +8,8 @@ import shutil
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
+from testerkit.data.channels.models import SEGMENT_STEM_RE
+
 _DURATION_RE = re.compile(r"^(\d+)d$")
 
 # The forwarder's durable cursor file (docs/36 P2, testerkit-server docs/06
@@ -172,9 +174,6 @@ def prune_date_dirs(
     return removed
 
 
-_SEG_RE = re.compile(r"^(.+)_([0-9a-f]{8})(?:_\d+)?$")
-
-
 def _referenced_pairs(data_dir: Path, session_shorts: set[str]) -> set[tuple[str, str]]:
     """``(channel_id, session_short)`` pairs any run references, via the runs index.
 
@@ -226,9 +225,9 @@ def _prune_channels_ref_aware(data_dir: Path, cutoff: date, *, dry_run: bool) ->
             continue
         segs: list[tuple[Path, str, str]] = []
         for seg in sorted(child.glob("*.arrow")):
-            m = _SEG_RE.match(seg.stem)
+            m = SEGMENT_STEM_RE.match(seg.stem)
             if m:
-                segs.append((seg, m.group(1), m.group(2)))
+                segs.append((seg, m["name"], m["session"]))
         old[child] = segs
 
     if not old:

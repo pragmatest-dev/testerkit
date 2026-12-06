@@ -9,10 +9,11 @@ Each TesterKit channel produces one or more **Arrow IPC stream files** (`.arrow`
 ├── {channel_id}_{session8}.arrow          # First segment for this channel + session
 ├── {channel_id}_{session8}_001.arrow      # Rotation: written when the segment reaches the flush threshold or the idle timer fires
 ├── {channel_id}_{session8}_002.arrow      # Further rotations as data accumulates
+├── {channel_id}~{wiring}_{session8}.arrow # Same channel read through a wired connection
 └── ...
 ```
 
-`{date}` is the UTC date of the first write to the channel (`YYYY-MM-DD`). `{session8}` is the first eight hex characters of the session UUID. Each channel gets its own file tree — two channels from the same session land in two separate files.
+`{date}` is the UTC date of the first write to the channel (`YYYY-MM-DD`). `{session8}` is the first eight hex characters of the session UUID. Each channel gets its own file tree — two channels from the same session land in two separate files. A channel read through an instrument (`instrument_role`) or a fixture connection (`instrument_channel`, `uut_pin`) gets `~{wiring}` after its name: eight hex characters that identify that wiring. Reading `v_sense` through the DMM at TP1 and then at TP2 writes two file trees, `v_sense~1a2b3c4d_…` and `v_sense~5e6f7a8b_…`; each file's `testerkit.channel_descriptor` metadata names its instrument role, instrument channel and UUT pin. A channel written with none of the three has no `~{wiring}` part.
 
 **Segment rotation.** Instead of a single growing file, the store writes a new segment file each time the buffered sample count reaches the flush threshold, or `writer_flush_interval` seconds (default 1.0) after the first unflushed batch, whichever comes first. A slow channel therefore produces about one segment per second, not one per flush-threshold samples. Closed segments are immediately readable by any Arrow-capable reader; the in-progress segment becomes readable once it is flushed and closed. This means a long-running session produces several numbered segments per channel; all are needed for a complete picture.
 
@@ -108,7 +109,7 @@ Each Arrow file carries two keys in the stream-level schema metadata:
 
 | Key | Description |
 |-----|-------------|
-| `testerkit.channel_descriptor` | JSON-encoded channel descriptor — the full channel identity, including channel ID, value type, unit, instrument role, `instrument_resource_name`, session ID, hostname, first-seen timestamp, and a user attributes bag. Read this to reconstruct channel identity without scanning rows. |
+| `testerkit.channel_descriptor` | JSON-encoded channel descriptor — the full channel identity, including channel ID, value type, unit, instrument role, `instrument_resource_name`, `instrument_channel`, `uut_pin`, session ID, hostname, first-seen timestamp, and a user attributes bag. Read this to reconstruct channel identity without scanning rows. |
 | `schema_version` | Channel IPC format version (`"0.2"`). Bump when the at-rest column shape changes in a breaking way. |
 
 Read metadata in Python:
@@ -133,10 +134,11 @@ import pyarrow as pa
 import pyarrow.ipc as ipc
 from pathlib import Path
 
-segment = re.compile(r"psu\.voltage_[0-9a-f]{8}(_\d{3})?\.arrow")
+segment = re.compile(r"psu\.voltage(~[0-9a-f]{8})?_[0-9a-f]{8}(_\d+)?\.arrow")
 
 tables = []
-for seg in sorted(Path("data/channels").glob("*/psu.voltage_*.arrow")):
+channels_dir = Path("data/channels")
+for seg in sorted([*channels_dir.glob("*/psu.voltage_*.arrow"), *channels_dir.glob("*/psu.voltage~*.arrow")]):
     if not segment.fullmatch(seg.name):
         continue  # e.g. psu.voltage_setpoint_*
     try:
@@ -146,6 +148,8 @@ for seg in sorted(Path("data/channels").glob("*/psu.voltage_*.arrow")):
 if tables:
     result = pa.concat_tables(tables, promote_options="permissive")
 ```
+
+Leave out `(~[0-9a-f]{8})?` to read only the channel's files with no wiring.
 
 Register the concatenated table with DuckDB to query it with SQL:
 
@@ -161,3 +165,4 @@ print(con.sql("SELECT * FROM voltage ORDER BY received_at"))
 
 - [Parquet Storage Schema](parquet-schema.md) — the run / step / vector / measurement at-rest format
 - [Query API](query-api.md) — how to query channel data through TesterKit
+- [One name, several wirings](../../how-to/data/querying-channels.md#one-name-several-wirings) — querying a name read through more than one connection

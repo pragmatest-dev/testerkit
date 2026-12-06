@@ -6,6 +6,12 @@ Channel data stores time-series readings — waveforms, voltage traces, temperat
 
 Get a `session_id` from `testerkit runs` or the run report; channels share their run's session. Use the first 8 characters (e.g., `"3f9a1c2b"`) to filter to one run.
 
+## One name, several wirings
+
+A channel read through a fixture connection is one stream per wiring. Reading `v_sense` through the DMM at TP1 and then at TP2 gives two streams with one name. Asking for `v_sense` returns both; add `uut_pin` (or `instrument_role`, `instrument_channel`) to narrow to one. An empty `uut_pin` selects the stream with no pin.
+
+When a name matches more than one stream, the HTTP and MCP response lists them: `{"channel_id": "v_sense", "streams": [{"instrument_role": ..., "instrument_channel": ..., "uut_pin": ..., "data": [...]}, ...]}`. When one stream matches, the response keeps the single `data` list.
+
 ## MCP Tool: `testerkit_channels`
 
 ```
@@ -20,6 +26,9 @@ testerkit_channels(channel_id="dmm.voltage", last_n=100)
 
 # Point cap for charts
 testerkit_channels(channel_id="scope.ch1_waveform", max_points=500)
+
+# One wiring of a name read at several pins
+testerkit_channels(channel_id="v_sense", uut_pin="TP2")
 ```
 
 ## HTTP API
@@ -36,6 +45,9 @@ curl "http://localhost:8000/api/channels/scope.ch1?session_id=3f9a1c2b&max_point
 
 # Time range — HTTP uses since/until (Python uses start/end)
 curl "http://localhost:8000/api/channels/dmm.voltage?since=2026-03-10T14:00:00&until=2026-03-10T15:00:00"
+
+# One wiring of a name read at several pins
+curl "http://localhost:8000/api/channels/v_sense?uut_pin=TP2"
 ```
 
 ## Python: `channels.query`
@@ -46,6 +58,7 @@ The simplest entry point — no file paths to wire up; you just name the channel
 import testerkit.channels as channels
 
 table = channels.query("dmm.voltage", last_n=500)  # PyArrow Table
+tp2 = channels.query("v_sense", uut_pin="TP2")  # only the stream wired to TP2
 ```
 
 `query` is the pull verb: call it once for a report, or poll it in your own loop for a refreshing sparkline. For push (react as data lands) use `channels.latest` or `channels.live` instead — see [Choosing a channel verb](choosing-a-channel-verb.md).
@@ -108,6 +121,9 @@ client.close()
 | Time range end | Filter rows on or before this time | `end=datetime` | `?until=ISO` |
 | `last_n` | Last N rows only | `last_n=int` | `?last_n=int` |
 | `max_points` | Row cap for charts (M4) | `max_points=int` | `?max_points=int` |
+| `instrument_role` | Only the stream read by this instrument role | `instrument_role=` | `?instrument_role=` |
+| `instrument_channel` | Only the stream read on this instrument channel | `instrument_channel=` | `?instrument_channel=` |
+| `uut_pin` | Only the stream wired to this UUT pin; empty for streams with no pin | `uut_pin=` | `?uut_pin=` |
 
 Filters apply in order: session → time range → last_n → max_points.
 

@@ -18,7 +18,6 @@ read filters by a ``session_id`` query parameter, never an instance field.
 from __future__ import annotations
 
 import hashlib
-import re
 import threading
 import warnings
 from datetime import UTC, datetime
@@ -32,9 +31,13 @@ import pyarrow.ipc as ipc
 from testerkit.data import _index_epoch
 from testerkit.data._daemon_lifecycle import _installed_version
 from testerkit.data.channels.models import (
+    SEGMENT_STEM_RE,
     ChannelDescriptor,
     ChannelSample,
+    StreamKey,
     encode_value,
+    stream_key,
+    wiring_tag,
 )
 from testerkit.data.channels.window import decode_value_column, dedup_on_sample_offset, m4_table
 from testerkit.data.schema_dispatch import (
@@ -185,6 +188,9 @@ class ChannelIndex:
             ("sample_interval", pa.float64()),
             ("value", pa.utf8()),
             ("sample_offset", pa.int64()),
+            # The sample's stream tag (``""`` = unwired) — internal to the derived
+            # cache, never returned by ``query``.
+            ("wiring", pa.utf8()),
         ]
     )
 
@@ -200,6 +206,7 @@ class ChannelIndex:
         ("sample_interval", "DOUBLE"),
         ("value", "VARCHAR"),
         ("sample_offset", "BIGINT"),
+        ("wiring", "VARCHAR"),
     )
     # Comma-joined column names, in schema order — used to make every
     # channel_index / live.channel_live insert column-explicit (never
@@ -212,12 +219,19 @@ class ChannelIndex:
         "channel_id, session_id, hostname, value_type, instrument_role, "
         "instrument_resource_name, instrument_channel, uut_pin, unit, first_seen, last_updated"
     )
+    # The registry stores an absent instrument channel / pin as ``''`` (part of the
+    # primary key); reads give it back as NULL.
+    _REGISTRY_SELECT = (
+        "channel_id, session_id, hostname, value_type, instrument_role, "
+        "instrument_resource_name, NULLIF(instrument_channel, '') AS instrument_channel, "
+        "NULLIF(uut_pin, '') AS uut_pin, unit, first_seen, last_updated"
+    )
 
     def __init__(self, channels_dir: Path) -> None:
         self._channels_dir = channels_dir
-        # Served descriptor cache (channel-keyed, first-wins) populated by
+        # Served descriptor cache (stream-keyed, first-wins) populated by
         # absorb_descriptor as segments/streams are read.
-        self._descriptors: dict[str, ChannelDescriptor] = {}
+        self._descriptors: dict[StreamKey, ChannelDescriptor] = {}
         self._index_db: duckdb.DuckDBPyConnection | None = None
         self._index_local = threading.local()
         self._index_lock = threading.Lock()
@@ -229,16 +243,16 @@ class ChannelIndex:
 
     # ---- descriptor cache ----
 
-    def has(self, channel_id: str) -> bool:
-        """Whether a descriptor has been absorbed for this channel."""
-        return channel_id in self._descriptors
+    def has(self, key: StreamKey) -> bool:
+        """Whether a descriptor has been absorbed for this stream."""
+        return key in self._descriptors
 
-    def descriptor(self, channel_id: str) -> ChannelDescriptor | None:
-        """The absorbed descriptor for a channel, or None."""
-        return self._descriptors.get(channel_id)
+    def descriptor(self, key: StreamKey) -> ChannelDescriptor | None:
+        """The absorbed descriptor for a stream, or None."""
+        return self._descriptors.get(key)
 
     def descriptors(self) -> list[ChannelDescriptor]:
-        """All absorbed descriptors (one per channel)."""
+        """All absorbed descriptors (one per stream)."""
         return list(self._descriptors.values())
 
     # ---- lifecycle ----
@@ -340,9 +354,9 @@ class ChannelIndex:
             "CREATE INDEX IF NOT EXISTS idx_channel_index_cid_recv "
             "ON channel_index(channel_id, received_at)"
         )
-        # Derived registry: one version row per (channel, session). Non-unique on
-        # (hostname, channel) — each session that opens a channel appends a row, so
-        # current def = latest, history = all rows. ``last_updated`` (coarse) is the
+        # Derived registry: one version row per (stream, session) — a stream is a
+        # channel name plus its wiring. Each session that opens a stream appends a
+        # row, so current def = latest, history = all rows. ``last_updated`` (coarse) is the
         # freshest received_at seen, for liveness staleness.
         conn.execute(
             """
@@ -351,14 +365,14 @@ class ChannelIndex:
                 session_id VARCHAR,
                 hostname VARCHAR,
                 value_type VARCHAR,
-                instrument_role VARCHAR,
+                instrument_role VARCHAR NOT NULL DEFAULT '',
                 instrument_resource_name VARCHAR,
-                instrument_channel VARCHAR,
-                uut_pin VARCHAR,
+                instrument_channel VARCHAR NOT NULL DEFAULT '',
+                uut_pin VARCHAR NOT NULL DEFAULT '',
                 unit VARCHAR,
                 first_seen TIMESTAMPTZ,
                 last_updated TIMESTAMPTZ,
-                PRIMARY KEY (channel_id, session_id)
+                PRIMARY KEY (channel_id, instrument_role, instrument_channel, uut_pin, session_id)
             )
             """
         )
@@ -374,8 +388,6 @@ class ChannelIndex:
 
     # ---- segment scanning ----
 
-    _SEGMENT_NAME = re.compile(r"^(.+)_([0-9a-f]{8})(?:_\d+)?$")
-
     def _ingest_segment(self, arrow_file: Path) -> bool:
         """Read one closed segment into the index (idempotent via the ledger).
 
@@ -383,7 +395,7 @@ class ChannelIndex:
         schema-refused segment is left out of the ledger so a later pass re-reads it.
         """
         path_str = str(arrow_file)
-        m = self._SEGMENT_NAME.match(arrow_file.stem)
+        m = SEGMENT_STEM_RE.match(arrow_file.stem)
         if not m:
             return False
         try:
@@ -402,12 +414,25 @@ class ChannelIndex:
             report_schema_refusal(exc, path_str)
             return False
         table = adapter(table)
-        desc = self.absorb_descriptor(m.group(1), table.schema)
+        name = m["name"]
+        desc = self.absorb_descriptor(name, table.schema)
+        # The descriptor names the wiring; the file's tag is the fallback. An
+        # existing role-only file ``{name}_{session8}.arrow`` thereby gets the same
+        # tag as new files of that wiring.
+        wiring = (
+            (wiring_tag(desc.instrument_role, desc.instrument_channel, desc.uut_pin) or "")
+            if desc is not None
+            else (m["wiring"] or "")
+        )
         if desc is not None and "received_at" in table.column_names:
             recv = [t for t in table.column("received_at").to_pylist() if t is not None]
             if recv:
-                self.bump_last_updated(desc.channel_id, desc.session_id, max(recv))
-        rows = self._segment_rows_to_index(m.group(1), table)
+                self.bump_last_updated(
+                    stream_key(name, desc.instrument_role, desc.instrument_channel, desc.uut_pin),
+                    desc.session_id,
+                    max(recv),
+                )
+        rows = self._segment_rows_to_index(name, table, wiring)
         self._insert_index_rows(rows, "channel_index", ledger_path=path_str)
         return True
 
@@ -510,12 +535,13 @@ class ChannelIndex:
         if not meta:
             return None
         desc = ChannelDescriptor.model_validate_json(meta)
-        # Registry row is per (channel, session): establish it even when the
-        # channel-keyed descriptor cache already holds another session's descriptor
+        # Registry row is per (stream, session): establish it even when the
+        # stream-keyed descriptor cache already holds another session's descriptor
         # (its last-write-wins would otherwise drop this session's version row).
         self._register_descriptor_row(desc)
-        if channel_id not in self._descriptors:
-            self._descriptors[channel_id] = desc
+        key = stream_key(channel_id, desc.instrument_role, desc.instrument_channel, desc.uut_pin)
+        if key not in self._descriptors:
+            self._descriptors[key] = desc
         return desc
 
     def _register_descriptor_row(self, desc: ChannelDescriptor) -> None:
@@ -534,23 +560,24 @@ class ChannelIndex:
                      instrument_resource_name, instrument_channel, uut_pin, unit,
                      first_seen, last_updated)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)
-                ON CONFLICT (channel_id, session_id) DO NOTHING
+                ON CONFLICT (channel_id, instrument_role, instrument_channel, uut_pin, session_id)
+                DO NOTHING
                 """,
                 [
                     desc.channel_id,
                     desc.session_id,
                     desc.hostname,
                     desc.value_type,
-                    desc.instrument_role,
+                    desc.instrument_role or "",
                     desc.instrument_resource_name,
-                    desc.instrument_channel,
-                    desc.uut_pin,
+                    desc.instrument_channel or "",
+                    desc.uut_pin or "",
                     desc.unit,
                     desc.first_seen,
                 ],
             )
 
-    def bump_last_updated(self, channel_id: str, session_id: str, ts: datetime | None) -> None:
+    def bump_last_updated(self, key: StreamKey, session_id: str, ts: datetime | None) -> None:
         """Advance a registry row's ``last_updated`` to ``ts`` if newer (NULL-safe)."""
         if self._index_db is None or ts is None or not session_id:
             return
@@ -560,9 +587,10 @@ class ChannelIndex:
                 UPDATE channel_registry
                 SET last_updated = CASE
                     WHEN last_updated IS NULL OR ? > last_updated THEN ? ELSE last_updated END
-                WHERE channel_id = ? AND session_id = ?
+                WHERE channel_id = ? AND instrument_role = ? AND instrument_channel = ?
+                    AND uut_pin = ? AND session_id = ?
                 """,
-                [ts, ts, channel_id, session_id],
+                [ts, ts, *key, session_id],
             )
 
     def query_registry(self) -> pa.Table:
@@ -574,7 +602,7 @@ class ChannelIndex:
         if self._index_db is None:
             return pa.table({c.strip(): [] for c in self._REGISTRY_COLUMNS.split(",")})
         cur = self._cursor()
-        result = cur.execute(f"SELECT {self._REGISTRY_COLUMNS} FROM channel_registry")
+        result = cur.execute(f"SELECT {self._REGISTRY_SELECT} FROM channel_registry")
         return result.arrow().read_all()
 
     def sql_arrow(self, sql: str) -> pa.Table:
@@ -589,7 +617,9 @@ class ChannelIndex:
     # ---- row building + insert ----
 
     @classmethod
-    def _segment_rows_to_index(cls, channel_id: str, table: pa.Table) -> list[dict[str, Any]]:
+    def _segment_rows_to_index(
+        cls, channel_id: str, table: pa.Table, wiring: str
+    ) -> list[dict[str, Any]]:
         """Convert a typed segment table to index rows (``value`` JSON-encoded).
 
         ``channel_id`` comes from the filename (segments don't store it);
@@ -616,6 +646,7 @@ class ChannelIndex:
                     # dedups against the same sample in the live overlay (else the
                     # runtime fold would double-count it with a null sample_offset).
                     "sample_offset": r.get("sample_offset", -1),
+                    "wiring": wiring,
                 }
             )
         return out
@@ -664,14 +695,21 @@ class ChannelIndex:
                     [ledger_path, len(rows)],
                 )
 
-    def insert_live_columnar(self, src_batch: pa.RecordBatch) -> None:
+    def insert_live_columnar(self, src_batch: pa.RecordBatch, wiring: str) -> None:
         """Columnar index insert for the scalar fast path: project the wire batch's
         columns straight into the index schema and INSERT…SELECT — no per-row
         dict build. The wire ``value`` (JSON utf8) is already the index encoding."""
         if self._index_db is None or src_batch.num_rows == 0:
             return
         idx = pa.record_batch(
-            {name: src_batch.column(name) for name in self._INDEX_ARROW_SCHEMA.names},
+            {
+                name: (
+                    pa.array([wiring] * src_batch.num_rows, pa.utf8())
+                    if name == "wiring"
+                    else src_batch.column(name)
+                )
+                for name in self._INDEX_ARROW_SCHEMA.names
+            },
             schema=self._INDEX_ARROW_SCHEMA,
         )
         tbl = pa.Table.from_batches([idx])
@@ -702,7 +740,7 @@ class ChannelIndex:
             return v["value"], v["sample_interval"]
         return v, sample.sample_interval
 
-    def index_row(self, channel_id: str, sample: ChannelSample) -> dict[str, Any]:
+    def index_row(self, channel_id: str, sample: ChannelSample, wiring: str) -> dict[str, Any]:
         """Build one index row from a sample (``value`` JSON-encoded)."""
         payload, interval = self._payload_and_interval(sample)
         return {
@@ -714,6 +752,7 @@ class ChannelIndex:
             "sample_interval": interval,
             "value": encode_value(payload),
             "sample_offset": sample.sample_offset,
+            "wiring": wiring,
         }
 
     def extend_pending(self, rows: list[dict[str, Any]]) -> None:
@@ -750,10 +789,42 @@ class ChannelIndex:
         last_n: int | None,
         max_points: int | None,
         sample_offset: int | None = None,
+        instrument_role: str | None = None,
+        instrument_channel: str | None = None,
+        uut_pin: str | None = None,
     ) -> pa.Table:
-        """At-rest query served from the warm index (∪ pending buffer)."""
+        """At-rest query served from the warm index (∪ pending buffer).
+
+        The three wiring filters narrow a name to some of its streams: ``None`` is
+        any value, a value is an exact match, ``""`` selects streams with none of
+        that field.
+        """
         self._flush_pending()
         cur = self._cursor()
+        tags: list[str] | None = None
+        given = {
+            "instrument_role": instrument_role,
+            "instrument_channel": instrument_channel,
+            "uut_pin": uut_pin,
+        }
+        if any(v is not None for v in given.values()):
+            reg_sql = (
+                "SELECT DISTINCT instrument_role, instrument_channel, uut_pin "
+                "FROM channel_registry WHERE channel_id = ?"
+            )
+            reg_params: list[Any] = [channel_id]
+            for col, val in given.items():
+                if val is not None:
+                    reg_sql += f" AND {col} = ?"
+                    reg_params.append(val)
+            wirings = cur.execute(reg_sql, reg_params).fetchall()
+            tags = sorted({wiring_tag(r, c, p) or "" for r, c, p in wirings})
+            if not tags:
+                empty = cur.execute(
+                    "SELECT received_at, sampled_at, value, source_method, "
+                    "session_id, sample_interval, sample_offset FROM channel_index LIMIT 0"
+                )
+                return decode_value_column(empty.arrow().read_all())
         # Union the durable index with the live overlay (same columns). A sample
         # lands in the overlay (push) and/or channel_index (segment scan), and the
         # runtime fold can put it in both (deduped at the call site below).
@@ -764,6 +835,10 @@ class ChannelIndex:
             ") WHERE channel_id = ?"
         ]
         params: list[Any] = [channel_id]
+        marks = ", ".join("?" for _ in tags) if tags is not None else ""
+        if tags is not None:
+            sql.append(f"AND wiring IN ({marks})")
+            params.extend(tags)
         if session_id:
             sql.append("AND left(session_id, 8) = left(?, 8)")
             params.append(session_id)
@@ -783,9 +858,12 @@ class ChannelIndex:
             # the overlay and the index; the dedup below collapses those, so fetch
             # ``last_n`` plus the overlay's rows for this channel (the most that can
             # collapse), then keep the last ``last_n``.
-            overlay = cur.execute(
-                "SELECT count(*) FROM live.channel_live WHERE channel_id = ?", [channel_id]
-            ).fetchone()
+            overlay_sql = "SELECT count(*) FROM live.channel_live WHERE channel_id = ?"
+            overlay_params: list[Any] = [channel_id]
+            if tags is not None:
+                overlay_sql += f" AND wiring IN ({marks})"
+                overlay_params.extend(tags)
+            overlay = cur.execute(overlay_sql, overlay_params).fetchone()
             take = last_n + (int(overlay[0]) if overlay else 0)
             sql.append("ORDER BY received_at DESC LIMIT ?")
             params.append(take)

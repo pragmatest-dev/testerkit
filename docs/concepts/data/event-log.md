@@ -90,7 +90,7 @@ TesterKit defines events across 12 categories.
 ### Channel (3 events)
 | Event | Type String | Description |
 |-------|-------------|-------------|
-| `ChannelStarted` | `channel.started` | A channel received its first sample in this session |
+| `ChannelStarted` | `channel.started` | A stream (a channel name read through one wiring) received its first sample in this session |
 | `ChannelEnded` | `channel.ended` | A channel was sealed for this session |
 | `ChannelCheckpoint` | `channel.checkpoint` | Liveness + progress marker from an active channel producer |
 

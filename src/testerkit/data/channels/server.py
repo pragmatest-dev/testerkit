@@ -28,7 +28,14 @@ from urllib.parse import parse_qs, urlparse
 import pyarrow as pa
 
 from testerkit.data._duckdb_flight_server import DuckDBFlightServer
-from testerkit.data.channels.models import CHANNELS_FLIGHT_DB, SEGMENT_PATH_COLUMN, sample_schema
+from testerkit.data.channels.models import (
+    CHANNELS_FLIGHT_DB,
+    SEGMENT_PATH_COLUMN,
+    ChannelDescriptor,
+    StreamKey,
+    sample_schema,
+    stream_key,
+)
 from testerkit.data.models import ensure_utc
 
 if TYPE_CHECKING:
@@ -69,8 +76,11 @@ def _make_query_hook(store: ChannelStore):  # type: ignore[no-untyped-def]
         if payload.startswith(SQL_VERB_PREFIX):
             return store.sql(payload[len(SQL_VERB_PREFIX) :])
         channel_id, _, query_str = payload.partition("?")
-        params = parse_qs(query_str)
+        params = parse_qs(query_str, keep_blank_values=True)
         kwargs: dict[str, object] = {}
+        for wiring_filter in ("instrument_role", "instrument_channel", "uut_pin"):
+            if wiring_filter in params:
+                kwargs[wiring_filter] = params[wiring_filter][0]
         if "session_id" in params:
             kwargs["session_id"] = params["session_id"][0]
         if "max_points" in params:
@@ -97,6 +107,8 @@ def _make_put_hook(store: ChannelStore):  # type: ignore[no-untyped-def]
     single-``channel_id``.
     """
 
+    wiring_by_meta: dict[bytes, StreamKey] = {}
+
     def hook(table: pa.Table) -> pa.Table | None:
         if table.num_rows == 0:
             return None
@@ -107,16 +119,31 @@ def _make_put_hook(store: ChannelStore):  # type: ignore[no-untyped-def]
                     store._index.ingest_segment(path)
             return None
         channel_id = table.column("channel_id")[0].as_py()
-        # Absorb the descriptor ONCE per channel (the bespoke server did it once
+        # The stream key is the name plus the wiring the descriptor carries. The
+        # parse is cached per descriptor bytes so the per-batch hot path stays
+        # parse-free; a write with no descriptor (a remote ``ChannelClient.write``)
+        # is the unwired stream.
+        meta = (table.schema.metadata or {}).get(b"testerkit.channel_descriptor")
+        if meta:
+            key = wiring_by_meta.get(meta)
+            if key is None:
+                desc = ChannelDescriptor.model_validate_json(meta)
+                key = stream_key(
+                    channel_id, desc.instrument_role, desc.instrument_channel, desc.uut_pin
+                )
+                wiring_by_meta[meta] = key
+        else:
+            key = stream_key(channel_id, "", "", "")
+        # Absorb the descriptor ONCE per stream (the bespoke server did it once
         # per stream-open). After the first batch the registry holds it, so the
         # per-batch hot path skips the metadata parse + the registry INSERT under
         # _index_lock — and keeps ingest_batch's columnar fast path alive (it
         # needs the registered scalar descriptor to take the columnar branch).
-        if store._index is not None and not store._index.has(channel_id):
+        if store._index is not None and not store._index.has(key):
             store._index.absorb_descriptor(channel_id, table.schema)
         for batch in table.to_batches():
             try:
-                store.ingest_batch(channel_id, batch)
+                store.ingest_batch(key, batch)
             except (OSError, ValueError, pa.ArrowException) as exc:
                 warnings.warn(
                     f"Channel ingest failed for {channel_id!r}: {exc}",

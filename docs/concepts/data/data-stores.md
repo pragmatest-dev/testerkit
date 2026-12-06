@@ -23,7 +23,7 @@ Each event carries only its own fields — `SessionStarted` carries the session/
 
 ## ChannelStore — Time-Series Data
 
-Instrument reads that produce arrays, waveforms, or high-frequency scalar streams go to the ChannelStore. The event carries a compact reference URI (`channel://scope.ch1.waveform?session=…`) that points at the data, instead of the bulk samples.
+Instrument reads that produce arrays, waveforms, or high-frequency scalar streams go to the ChannelStore. The event carries a compact reference URI (`channel://scope.ch1.waveform?session=…`) that points at the data, instead of the bulk samples. A reference to a reading taken at one UUT pin also names the pin: `channel://v_sense?session=…&uut_pin=TP2`.
 
 - **Write path:** samples are buffered and written to rotating Arrow segments (each closed and readable after every flush).
 - **Read path:** query the channel back, with optional downsampling for plotting.

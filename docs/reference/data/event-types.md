@@ -451,7 +451,7 @@ Emitted by the pool when an instrument reservation is released.
 
 ### `channel.started` — `ChannelStarted`
 
-A channel received its first sample in this session.
+A stream received its first sample in this session.
 
 | Field | Type | Default |
 |---|---|---|
