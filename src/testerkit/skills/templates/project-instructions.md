@@ -111,7 +111,7 @@ you're asking for. Reach for:
 - `testerkit_open` — URL to view/edit an entity in the browser
 - `testerkit_discover` — Discover instruments on VISA / NI / Serial / LXI buses
 - `testerkit_match` — Check whether a station can test a part
-- `testerkit_run` — Execute tests and stream results
+- `testerkit_run` / `testerkit_run_status` — Start a run (returns `{run_id, status}` at once) and poll its progress
 - `testerkit_runs` / `testerkit_steps` / `testerkit_metrics` — Runs and steps tables; yield / pareto / ppk / trend / retest / time-loss analytics
 - `testerkit_events` / `testerkit_sessions` / `testerkit_channels` / `testerkit_files` — Event log, sessions, channel data, and FileStore artifacts
 

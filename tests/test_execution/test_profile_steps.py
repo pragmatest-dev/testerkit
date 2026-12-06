@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import textwrap
+import uuid
 
 import pytest
 from click.testing import CliRunner
@@ -12,6 +13,7 @@ from testerkit.cli.validate import validate
 from tests.test_execution.test_sequence_run import (
     DEFAULTS,
     TEST_RAIL,
+    read_back,
     run_sequence,
     write_project,
 )
@@ -26,6 +28,11 @@ steps:
   - name: rail_b
     test: tests/test_rail.py::test_rail
 """
+
+
+def _b_skipped(value: str) -> str:
+    """TWO_STEPS with ``skip: <value>`` on ``rail_b``."""
+    return f"{TWO_STEPS}    skip: {value}\n"
 
 
 def _profile(pytester: pytest.Pytester, text: str, name: str = "p", **project: str) -> None:
@@ -89,8 +96,196 @@ def test_skip_true_skips_the_step_naming_the_profile(pytester: pytest.Pytester) 
     by_name = {r.step_name: r for r in rows}
     assert by_name["rail_a"].outcome == "passed"
     assert by_name["rail_b"].outcome == "skipped"
-    assert "p" in (by_name["rail_b"].message or "")
-    result.assert_outcomes(passed=1, deselected=1)
+    assert by_name["rail_b"].message == "skipped by profile p"
+    result.assert_outcomes(passed=1, skipped=1)
+
+
+def test_a_sequence_skip_records_the_sequence_and_reason(pytester: pytest.Pytester) -> None:
+    write_project(pytester, _b_skipped('"no load fitted"'))
+    result, _, rows = run_sequence(pytester, "--sequence", "buck", want=2)
+    by_name = {r.step_name: r for r in rows}
+    assert by_name["rail_a"].outcome == "passed"
+    assert by_name["rail_b"].outcome == "skipped"
+    assert by_name["rail_b"].message == "skipped by sequence buck: no load fitted"
+    result.assert_outcomes(passed=1, skipped=1)
+
+
+def test_a_profile_skip_reason_is_recorded(pytester: pytest.Pytester) -> None:
+    write_project(pytester, TWO_STEPS)
+    _profile(pytester, 'sequence: buck\nsteps:\n  rail_b: {skip: "bench has no load"}\n')
+    _, _, rows = run_sequence(pytester, "--test-profile=p", want=2)
+    by_name = {r.step_name: r for r in rows}
+    assert by_name["rail_b"].message == "skipped by profile p: bench has no load"
+
+
+def test_a_profile_un_skips_a_sequence_skip(pytester: pytest.Pytester) -> None:
+    write_project(pytester, _b_skipped("true"))
+    _profile(pytester, "sequence: buck\nsteps:\n  rail_b: {skip: false}\n")
+    result, _, rows = run_sequence(pytester, "--test-profile=p", want=2)
+    assert {r.step_name: r.outcome for r in rows} == {"rail_a": "passed", "rail_b": "passed"}
+    result.assert_outcomes(passed=2)
+
+
+def test_when_both_skip_the_profile_names_itself(pytester: pytest.Pytester) -> None:
+    write_project(pytester, _b_skipped('"a"'))
+    _profile(pytester, 'sequence: buck\nsteps:\n  rail_b: {skip: "b"}\n')
+    _, _, rows = run_sequence(pytester, "--test-profile=p", want=2)
+    by_name = {r.step_name: r for r in rows}
+    assert by_name["rail_b"].message == "skipped by profile p: b"
+
+
+def test_a_skip_inside_a_called_sequence_names_the_callee(pytester: pytest.Pytester) -> None:
+    _call_then_run_project(pytester)
+    (pytester.path / "sequences" / "called.yaml").write_text(
+        CALLED.replace(
+            "    test: tests/test_rail.py::test_rail\n",
+            "    test: tests/test_rail.py::test_rail\n    skip: true\n",
+        )
+    )
+    _, _, rows = run_sequence(pytester, "--sequence", "buck", want=3)
+    by_path = {r.step_path: r for r in rows}
+    assert by_path["down/rail"].outcome == "skipped"
+    assert by_path["down/rail"].message == "skipped by sequence called"
+    assert by_path["after"].outcome == "passed"
+
+
+def test_a_profile_skipped_call_skips_its_steps_naming_the_profile(
+    pytester: pytest.Pytester,
+) -> None:
+    _call_then_run_project(pytester)
+    _profile(pytester, "sequence: buck\nsteps:\n  down: {skip: true}\n")
+    _, _, rows = run_sequence(pytester, "--test-profile=p", want=3)
+    assert {r.step_path for r in rows} == {"down", "down/rail", "after"}
+    for row in rows:
+        if row.step_path == "after":
+            assert row.outcome == "passed"
+            continue
+        assert row.outcome == "skipped"
+        assert row.message == "skipped by profile p"
+
+
+def test_a_sequence_skipping_a_required_step_stops_the_run(
+    pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sequence = f"""
+{DEFAULTS}
+steps:
+  - name: rail_a
+    test: tests/test_rail.py::test_rail
+    skip: true
+  - name: rail_b
+    test: tests/test_rail.py::test_rail
+    requires: [rail_a]
+"""
+    write_project(pytester, sequence)
+    result = pytester.runpytest_subprocess("--sequence", "buck")
+    assert result.ret != 0
+    assert "sequence 'buck' skips 'rail_a', which step 'rail_b' requires" in _output(result)
+    monkeypatch.chdir(pytester.path)
+    checked = CliRunner().invoke(validate, ["sequences/buck.yaml"])
+    assert "FAIL" in checked.output
+    assert "sequence 'buck' skips 'rail_a', which step 'rail_b' requires" in checked.output
+
+
+def test_un_skipping_a_step_that_requires_a_sequence_skipped_one_is_an_error(
+    pytester: pytest.Pytester,
+) -> None:
+    sequence = f"""
+{DEFAULTS}
+steps:
+  - name: rail_a
+    test: tests/test_rail.py::test_rail
+    skip: true
+  - name: rail_b
+    test: tests/test_rail.py::test_rail
+    requires: [rail_a]
+    skip: true
+"""
+    write_project(pytester, sequence)
+    _profile(pytester, "sequence: buck\nsteps:\n  rail_b: {skip: false}\n")
+    result = pytester.runpytest_subprocess("--test-profile=p")
+    assert result.ret != 0
+    assert "skips 'rail_a', which step 'rail_b' requires" in _output(result)
+    checked = CliRunner().invoke(validate, [str(pytester.path / "profiles" / "p.yaml")])
+    assert "it un-skips 'rail_b', which requires 'rail_a', skipped by sequence buck" in (
+        checked.output
+    )
+
+
+def test_a_profile_skipping_a_call_and_un_skipping_a_step_in_it_is_an_error(
+    pytester: pytest.Pytester,
+) -> None:
+    _call_project(pytester)
+    _profile(pytester, "sequence: buck\nsteps:\n  down: {skip: true}\n  down/rail: {skip: false}\n")
+    out = _output(pytester.runpytest_subprocess("--test-profile=p"))
+    assert "`steps.down/rail` un-skips a step of call 'down', which it skips" in out
+    assert "remove one of the two" in out
+
+
+def test_k_on_a_skipped_step_does_not_pull_in_its_requirement(pytester: pytest.Pytester) -> None:
+    sequence = f"""
+{DEFAULTS}
+steps:
+  - name: rail_a
+    test: tests/test_rail.py::test_rail
+  - name: rail_b
+    test: tests/test_rail.py::test_rail
+    requires: [rail_a]
+    skip: true
+  - name: rail_c
+    test: tests/test_rail.py::test_rail
+"""
+    write_project(pytester, sequence)
+    narrowing = "rail_b or rail_c"
+    result, _, rows = run_sequence(pytester, "--sequence", "buck", "-k", narrowing, want=3)
+    by_name = {r.step_name: r for r in rows}
+    assert by_name["rail_a"].outcome == "skipped"
+    assert by_name["rail_a"].message == f"not selected (narrowed by -k {narrowing})"
+    assert by_name["rail_b"].outcome == "skipped"
+    assert by_name["rail_b"].message == "skipped by sequence buck"
+    assert by_name["rail_c"].outcome == "passed"
+    result.assert_outcomes(passed=1, skipped=1, deselected=1)
+
+
+def test_marks_skip_in_a_profile_is_a_load_error(pytester: pytest.Pytester) -> None:
+    write_project(pytester, TWO_STEPS)
+    _profile(pytester, "sequence: buck\nsteps:\n  rail_a: {marks: [{skip: {}}]}\n")
+    result = pytester.runpytest_subprocess("--test-profile=p")
+    assert result.ret != 0
+    assert "use the `skip:` key" in _output(result)
+
+
+def test_a_code_level_skip_is_recorded_with_its_reason(pytester: pytest.Pytester) -> None:
+    src = TEST_RAIL + '\n@pytest.mark.skip(reason="no hardware")\ndef test_off(): ...\n'
+    write_project(
+        pytester,
+        f"{DEFAULTS}\nsteps:\n  - name: gated\n    test: tests/test_rail.py::test_off\n"
+        "  - name: after\n    test: tests/test_rail.py::test_rail\n",
+        test_src="import pytest\n" + src,
+    )
+    _, _, rows = run_sequence(pytester, "--sequence", "buck", want=2)
+    assert [(r.step_name, r.outcome, r.message) for r in rows] == [
+        ("gated", "skipped", "no hardware"),
+        ("after", "passed", None),
+    ]
+
+
+def test_a_stated_skip_false_lifts_the_functions_own_skip(pytester: pytest.Pytester) -> None:
+    src = (
+        "import pytest\n"
+        + TEST_RAIL
+        + '\n@pytest.mark.skip(reason="no hardware")\ndef test_off(context, verify):\n'
+        '    verify("v_rail", 3.3)\n'
+    )
+    write_project(
+        pytester,
+        f"{DEFAULTS}\nsteps:\n  - name: gated\n    test: tests/test_rail.py::test_off\n"
+        "    skip: false\n",
+        test_src=src,
+    )
+    result, _, rows = run_sequence(pytester, "--sequence", "buck", want=1)
+    assert [(r.step_name, r.outcome) for r in rows] == [("gated", "passed")]
+    result.assert_outcomes(passed=1)
 
 
 def test_profile_on_fail_replaces_the_sequence_default_but_not_a_steps_own(
@@ -284,10 +479,52 @@ def test_a_k_narrowed_key_is_silent_but_a_typo_is_an_error(pytester: pytest.Pyte
 
 
 def test_a_plain_run_skip_marks_the_test_skipped(pytester: pytest.Pytester) -> None:
-    pytester.makeini("[pytest]\naddopts = -p no:testerkit -p testerkit.pytest_plugin\n")
+    pytester.makeini(PLAIN_INI)
     pytester.makepyfile(test_seq="def test_m():\n    pass\n\ndef test_n():\n    pass\n")
     _profile(pytester, "steps:\n  test_n: {skip: true}\n", default_profile="p")
-    pytester.runpytest_subprocess().assert_outcomes(passed=1, skipped=1)
+    serial = uuid.uuid4().hex
+    result = pytester.runpytest_subprocess(f"--uut-serial={serial}")
+    result.assert_outcomes(passed=1, skipped=1)
+    _, rows = read_back(serial, want=2)
+    by_name = {r.step_name: r for r in rows}
+    assert by_name["test_n"].outcome == "skipped"
+    assert by_name["test_n"].message == "skipped by profile p"
+
+
+def test_a_plain_run_skip_reason_is_recorded(pytester: pytest.Pytester) -> None:
+    pytester.makeini(PLAIN_INI)
+    pytester.makepyfile(test_seq="def test_m():\n    pass\n\ndef test_n():\n    pass\n")
+    _profile(pytester, 'steps:\n  test_n: {skip: "flaky fixture"}\n', default_profile="p")
+    serial = uuid.uuid4().hex
+    pytester.runpytest_subprocess(f"--uut-serial={serial}").assert_outcomes(passed=1, skipped=1)
+    _, rows = read_back(serial, want=2)
+    by_name = {r.step_name: r for r in rows}
+    assert by_name["test_n"].message == "skipped by profile p: flaky fixture"
+
+
+def test_a_plain_run_skip_false_lifts_the_tests_own_skip(pytester: pytest.Pytester) -> None:
+    pytester.makeini(PLAIN_INI)
+    pytester.makepyfile(
+        test_seq="import pytest\n\ndef test_m():\n    pass\n\n"
+        '@pytest.mark.skip(reason="no hardware")\ndef test_n():\n    pass\n'
+    )
+    _profile(pytester, "steps:\n  test_n: {skip: false}\n", default_profile="p")
+    pytester.runpytest_subprocess().assert_outcomes(passed=2)
+
+
+def test_a_plain_runs_code_level_skip_is_recorded_with_its_reason(
+    pytester: pytest.Pytester,
+) -> None:
+    pytester.makeini(PLAIN_INI)
+    pytester.makepyfile(
+        test_seq="import pytest\n\ndef test_m():\n    pass\n\n"
+        '@pytest.mark.skip(reason="no hardware")\ndef test_n():\n    pass\n'
+    )
+    serial = uuid.uuid4().hex
+    pytester.runpytest_subprocess(f"--uut-serial={serial}").assert_outcomes(passed=1, skipped=1)
+    _, rows = read_back(serial, want=2)
+    by_name = {r.step_name: r for r in rows}
+    assert (by_name["test_n"].outcome, by_name["test_n"].message) == ("skipped", "no hardware")
 
 
 def test_a_call_cycle_with_profile_steps_is_a_readable_error(pytester: pytest.Pytester) -> None:
@@ -453,6 +690,16 @@ steps:
 
 def _call_project(pytester: pytest.Pytester, **kwargs: str) -> None:
     write_project(pytester, "steps:\n  - {name: down, sequence: called}\n", **kwargs)
+    (pytester.path / "sequences" / "called.yaml").write_text(CALLED)
+
+
+def _call_then_run_project(pytester: pytest.Pytester) -> None:
+    """A call to ``called`` and a step after it, so a run opens when the call is skipped."""
+    write_project(
+        pytester,
+        f"{DEFAULTS}\nsteps:\n  - {{name: down, sequence: called}}\n"
+        "  - name: after\n    test: tests/test_rail.py::test_rail\n",
+    )
     (pytester.path / "sequences" / "called.yaml").write_text(CALLED)
 
 

@@ -118,7 +118,7 @@ The [operator UI](../../reference/operator-ui/launch.md), the HTTP API and MCP s
 
 - The launch form has an optional Sequence picker and an optional Test Path. With neither, the project's `default_sequence` runs.
 - `POST /api/runs` takes an optional `sequence` field and an optional `test_path`.
-- `testerkit_run(station=..., serial=..., project=..., sequence="buck")` runs `sequences/buck.yaml`. Its `test` input is optional: omit it to run `default_sequence` (or the named sequence), or pass a test path to narrow the run.
+- `testerkit_run(station_definition=..., uut_serial_number=..., project=..., sequence="buck")` starts a run of `sequences/buck.yaml` and returns `{run_id, status}` at once. Its `test_path` input is optional: omit it to run `default_sequence` (or the named sequence), or pass a test path to narrow the run.
 
 ### Run part of a sequence
 
@@ -340,7 +340,18 @@ A step that states `sweeps`, `mocks`, `retry`, `characteristics` or `connections
 
 ## Flow control
 
-By default every step runs, in file order, whatever the steps before it did. `requires:` and `on_fail:` change that.
+By default every step runs, in file order, whatever the steps before it did. `skip:`, `requires:` and `on_fail:` change that.
+
+### `skip:` leaves a step out
+
+```yaml
+steps:
+  - name: load_step
+    test: tests/test_rail.py::test_load_step
+    skip: "no electronic load on this bench yet"
+```
+
+`skip: true` or `skip: "<reason>"` leaves the step out of every run of the sequence. pytest reports it as skipped, no fixture of its own sets up, and the run records it as SKIPPED with `skipped by sequence buck: no electronic load on this bench yet` as its `step_message`. A profile can run it again with `skip: false`. A step that another step `requires:` cannot be skipped: that is a load error naming both steps. Call steps and prompt steps take `skip:` too; a skipped call skips every step in it.
 
 ### `requires:` skips a step whose prerequisite did not pass
 
@@ -454,6 +465,8 @@ A mistake in the sequence file, or in how it meets the tests, is a load error th
 | A sweep generator other than `linear`, `logarithmic` or `repeat`, or a range string | the generator form to write |
 | A step with none or more than one of `test:`, `prompt:`, `sequence:` | the step's name |
 | `requires:` naming no step, a later step, or forming a cycle | the step and the steps you can name |
+| `skip:` on a step another step `requires:` | both steps; skip the requiring step as well |
+| `marks: [{skip: ...}]` | the `skip:` key |
 | A `sequence:` that names no file, or sequences that call each other | the sequences beside it; the call chain |
 | A test argument with no value, default or fixture | the file, step and argument |
 | A `test:` that does not resolve | the accepted `path.py::function` and `package.module::function` forms |

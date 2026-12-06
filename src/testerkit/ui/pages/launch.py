@@ -1,12 +1,14 @@
 """Launch test page."""
 
 import logging
+from pathlib import Path
 
 from nicegui import ui
 
 from testerkit.api.models import LaunchRequest
 from testerkit.api.runner import get_runner
 from testerkit.config_errors import ConfigError
+from testerkit.models.names_and_units import find_project_root
 from testerkit.ui.shared.components import push_url_state, render_definition_error
 from testerkit.ui.shared.layout import create_layout
 from testerkit.ui.shared.services import (
@@ -231,7 +233,9 @@ def launch_page(part: str = "", station: str = "", test_profile: str = "", mock:
         )
         runner = get_runner()
         try:
-            run_id = await runner.start(request)
+            # The project this server serves.
+            project_root = find_project_root(Path.cwd()) or Path.cwd()
+            run_id = await runner.start(request, project_root)
         except (OSError, ValueError, RuntimeError) as exc:
             logger.exception("Failed to start test run")
             ui.notify(f"Failed to start test run: {exc}", type="negative")

@@ -6,7 +6,7 @@ This page is the operational how-to: registering TesterKit with each supported A
 
 > **CLI as a peer surface.** Any agent with a terminal — Claude Code with Bash, Cursor with terminal, the GitHub Copilot CLI — can drive TesterKit through `testerkit …` commands instead of (or alongside) MCP. The CLI surface mirrors most of the MCP tools (`testerkit runs`, `testerkit show`, `testerkit discover`, `testerkit metrics`, `testerkit schema`, `testerkit validate`, …). See [reference/cli](../../reference/cli.md). This page is for AI clients that speak MCP natively.
 
-> **Prerequisites.** `testerkit` installed and on `$PATH` (`pip install testerkit` — distribution `testerkit`, import `testerkit`). One of the supported AI clients listed below — Claude Code, Claude Desktop, OpenAI Codex, GitHub Copilot, Cursor, or Cline. A working project directory (`testerkit init` to scaffold one). For `testerkit_run`, a station configured in `stations/` — note `testerkit_run` always executes in mock mode (see below).
+> **Prerequisites.** `testerkit` installed and on `$PATH` (`pip install testerkit` — distribution `testerkit`, import `testerkit`). One of the supported AI clients listed below — Claude Code, Claude Desktop, OpenAI Codex, GitHub Copilot, Cursor, or Cline. A working project directory (`testerkit init` to scaffold one). For `testerkit_run`, a station configured in `stations/`; the run uses real instruments unless you ask for mock mode (see below).
 
 ## Setup
 
@@ -52,7 +52,8 @@ Add a server entry to your AI client's MCP config pointing at the above. See `te
 | `testerkit_project` | Unified CRUD: init, list, get, save, read | [details below](#testerkit_project) |
 | `testerkit_discover` | Scan for connected instruments across all registered protocols (VISA, NI, serial, …) | Returns the list of resources reachable on this host |
 | `testerkit_match` | Find compatible instruments and stations | Two modes: requirements (catalog recommendation) and part (compatibility check; returns the same object as `GET /api/match`: every station's coverage, or one station's row plus `compatible` and `matches`) |
-| `testerkit_run` | Run a sequence or test file via pytest, return exit summary | [details below](#testerkit_run) |
+| `testerkit_run` | Start a run and return `{run_id, status}` at once | [details below](#testerkit_run) |
+| `testerkit_run_status` | Progress and status of a run this server started | [details below](#testerkit_run_status) |
 | `testerkit_open` | Get a browser URL for the operator UI | Allowed `type`: `part`, `station`, `run`, `fixture` |
 | `testerkit_schema` | Get the JSON Schema for a YAML type | For AI clients that want to validate before saving |
 | `testerkit_events` | Query the event store | Filter by session / event type |
@@ -213,40 +214,41 @@ When `type="test"`, the tool writes a **Python file** under `<project_root>/test
 
 ### `testerkit_run`
 
-Runs pytest in mock mode and returns the pass/fail summary. Inputs: `station`, `serial` and `project` are required; `test` (a test file or directory) and `sequence` (a sequence id, `pytest --sequence`) are optional. With neither, the project's `default_sequence` runs; with `test` alone, that file runs as a bare pytest run. **It does not return structured measurement results** — those land in the parquet store and are queried separately via `testerkit_runs` / `testerkit_metrics` / `testerkit_steps`.
+Starts a pytest run in the project and returns at once. `project` is required. Every other argument is a launch field, with the name the HTTP `POST /api/runs` body uses: `station_definition`, `uut_serial_number`, `uut_part_number`, `sequence`, `test_profile`, `test_path`, `operator_id`, `mock_instruments` and the rest (see [api.md](../../reference/runtime/api.md#tools)). Left out, a field sends no flag, so a run with no `sequence` follows the project's `default_sequence`. **It does not wait or return results** — poll `testerkit_run_status`, then read the stored run with `testerkit_runs` / `testerkit_metrics` / `testerkit_steps`. It does not need `testerkit serve`.
 
-`testerkit_run` always runs with `--mock-instruments` — `station=` selects which station's `mock_config` to use, but no real hardware is touched. To run against a real bench, drive pytest directly: `pytest --station=<bench> --uut-serial=<sn>` (see [writing tests](../execution/writing-tests.md)).
+`mock_instruments` set to true or false passes `--mock-instruments` or `--no-mock-instruments`. Left out, the run decides as `pytest` does: the environment variable, then the profile, then `testerkit.yaml`, else off.
 
 ```python
 result = testerkit_run(
-    test="tests/test_tps54302.py",
-    station="bench_1",
-    serial="SN001",
     project=project,
+    test_path="tests/test_tps54302.py",
+    station_definition="bench_1",
+    uut_serial_number="SN001",
+    mock_instruments=True,
 )
 
 # or run a sequence
-result = testerkit_run(sequence="tps54302", station="bench_1", serial="SN001", project=project)
+result = testerkit_run(
+    project=project, sequence="tps54302", station_definition="bench_1", uut_serial_number="SN001"
+)
 ```
 
 Return shape:
 
 ```python
-{
-    "run_id": "abc12345...",                # the newest run in the data directory after pytest exits (or "unknown")
-    "status": "passed",                     # one of: "passed" | "failed" | "error"
-    "summary": "1 passed in 0.42s",         # pytest's bottom-line summary
-    "test": "tests/test_tps54302.py",
-    "station": "bench_1",
-    "serial": "SN001",
-    "started_at": "2026-05-17T...",
-    "output": "<last 2000 chars of pytest stdout>",
-}
+{"run_id": "6f1c2d3e-...", "status": "running"}
 ```
 
-`status` is a quick pass/fail/error from the pytest run, not the full outcome — fetch the stored run for the real `outcome` (next block).
+### `testerkit_run_status`
 
-For the full `Outcome` value (`passed`/`failed`/`errored`/`skipped`/`done`/`terminated`/`aborted`) that the runtime produces, fetch the run's stored row after it finishes:
+Returns the progress of a run this MCP server started, the same object `GET /api/runs/{run_id}/status` returns: `status` (`pending`, `running`, `completed` or `failed`), `progress_pct` and `current_step`. An id this server did not start answers a 404 problem.
+
+```python
+testerkit_run_status(run_id=result["run_id"])
+# {"run_id": "6f1c2d3e-...", "status": "running", "progress_pct": 30, "current_step": "test_vout"}
+```
+
+`status` is whether the pytest process ended cleanly, not the full outcome. For the full `Outcome` value (`passed`/`failed`/`errored`/`skipped`/`done`/`terminated`/`aborted`), fetch the run's stored row after it finishes:
 
 ```python
 run = testerkit_runs(action="get", run_id=result["run_id"], project=project)["run"]

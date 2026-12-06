@@ -17,7 +17,13 @@ from testerkit.models.names_and_units import (
     get_names_and_units,
     merge_names_and_units,
 )
-from testerkit.models.sequence import SequenceLimit, check_marks, reject_propagate
+from testerkit.models.sequence import (
+    SequenceLimit,
+    SkipValue,
+    check_marks,
+    check_skip,
+    reject_propagate,
+)
 from testerkit.models.test_config import (
     MockEntry,
     PromptConfig,
@@ -82,8 +88,8 @@ class ProfileStep(BaseModel):
     auto_answers: dict[str, Any] = Field(default_factory=dict)
     marks: list[dict[str, Any]] = Field(default_factory=list)
     on_fail: Literal["continue", "stop"] | None = None
-    # ``skip: true``: the step is SKIPPED with the profile named as the reason.
-    skip: bool | None = None
+    # true or "<reason>" skips the step; false un-skips one a lower layer skips (Y218 (60)).
+    skip: SkipValue = None
     # A prompt step's dialog, replaced whole; and its CI stand-in answer.
     prompt: PromptConfig | None = None
     auto_answer: Any = None
@@ -98,6 +104,11 @@ class ProfileStep(BaseModel):
     @classmethod
     def _check_marks(cls, marks: Any) -> Any:
         return check_marks(marks)
+
+    @field_validator("skip", mode="before")
+    @classmethod
+    def _check_skip(cls, skip: Any) -> Any:
+        return check_skip(skip)
 
 
 class ProfileConfig(BaseModel):

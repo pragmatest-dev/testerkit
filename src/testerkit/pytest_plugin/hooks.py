@@ -26,7 +26,7 @@ from contextvars import Token
 from dataclasses import dataclass
 from dataclasses import field as dataclass_field
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 import pytest
 import yaml
@@ -101,7 +101,7 @@ from testerkit.execution.profile_steps import (
     check_profile_steps,
     discovered_entry,
     discovered_removals,
-    skipped_paths,
+    skip_choices,
     static_tests,
     unmatched_keys,
 )
@@ -1439,7 +1439,7 @@ def _build_collected_items(
                 parent = groups[position - 1].group.path if position else ""
                 keys.append(("", parent, f"call:{ref.group.path}"))
                 func_names.append("")
-                calls[len(owners)] = (groups, position, item.stash.get(_SKIP_REASON, None))
+                calls[len(owners)] = (groups, position, _skipped_without_running(item))
                 owners.append(None)
         # A class's container row takes a position too, so every row of the run has its own.
         cls = None if isinstance(item, SequenceStepItem) else getattr(item, "cls", None)
@@ -1527,10 +1527,26 @@ def _build_collected_items(
                 vector_count_planned=len(sweep_layer_rows(own_layers)),
                 sweeps=own_layers,
                 outer_sweeps=outer_layers,
-                skip_reason=item.stash.get(_SKIP_REASON, None),
+                skip_reason=_skipped_without_running(item) or _code_skip_reason(item),
             )
         )
     return collected
+
+
+def _skipped_without_running(item: pytest.Item) -> str | None:
+    """Why a step is skipped without running: a `skip:` of the sequence or profile, else
+    narrowed away at collection."""
+    return item.stash.get(_CONFIG_SKIP, None) or item.stash.get(_SKIP_REASON, None)
+
+
+def _code_skip_reason(item: pytest.Item) -> str | None:
+    """The reason of an unconditional ``@pytest.mark.skip`` the test carries in code, if any."""
+    marker = item.get_closest_marker("skip")
+    if marker is None:
+        return None
+    if "reason" in marker.kwargs:
+        return str(marker.kwargs["reason"])
+    return str(marker.args[0]) if marker.args else "unconditional skip"
 
 
 def _item_sweep_layers(item: pytest.Item) -> tuple[SweepLayers, SweepLayers]:
@@ -1706,12 +1722,21 @@ def _enforce_judged_once(item: pytest.Item) -> None:
         raise pytest.UsageError(f"{item.nodeid}: {exc}") from exc
 
 
-def _entry_for_item(item: pytest.Item) -> tuple[TestEntry, str | None]:
-    """The marker fields and skip reason the active profile gives one discovered test."""
+def _entry_for_item(item: pytest.Item) -> tuple[TestEntry, str | Literal[False] | None]:
+    """The marker fields and skip the active profile gives one discovered test.
+
+    The skip is the reason to record, ``False`` for a stated ``skip: false``, or ``None``.
+    """
     if not isinstance(item, pytest.Function):
         return TestEntry(), None
     cls_name, func_name = node_cls_func(item)
-    return discovered_entry(get_active_profile(), cls_name, func_name or item.name, item.nodeid)
+    return discovered_entry(
+        get_active_profile(),
+        cls_name,
+        func_name or item.name,
+        item.nodeid,
+        get_active_profile_name() or "",
+    )
 
 
 def _looks_like_a_sidecar(yaml_path: Path) -> bool:
@@ -1764,7 +1789,7 @@ def _apply_cascade_to_items(items: list[pytest.Item]) -> None:
             continue
         _enforce_no_inline_stacking(item)
         _enforce_judged_once(item)
-        entry, skip_reason = _entry_for_item(item)
+        entry, config_skip = _entry_for_item(item)
         apply_entry_markers(item, entry)
         cls_name, func_name = node_cls_func(item)
         limits, prompts = discovered_removals(
@@ -1774,8 +1799,13 @@ def _apply_cascade_to_items(items: list[pytest.Item]) -> None:
             item.add_marker(pytest.mark.testerkit_limits(**dict.fromkeys(limits)))
         if prompts:
             item.add_marker(pytest.mark.testerkit_prompts(**dict.fromkeys(prompts)))
-        if skip_reason is not None:
-            item.add_marker(pytest.mark.skip(reason=skip_reason))
+        if config_skip is not None:
+            # A stated `skip:` replaces the function's own unconditional skip (not skipif, not
+            # a class's or module's marks).
+            item.own_markers[:] = [m for m in item.own_markers if m.name != "skip"]
+        if config_skip:
+            item.add_marker(pytest.mark.skip(reason=config_skip))
+            item.stash[_CONFIG_SKIP] = config_skip
 
 
 def pytest_sessionfinish(session, exitstatus):  # noqa: ARG001
@@ -3032,6 +3062,9 @@ _STEP_ON_FAIL: pytest.StashKey[str] = pytest.StashKey()
 # Why the step is skipped without running: set at collection (narrowed away) or at setup
 # (a requirement did not pass).
 _SKIP_REASON: pytest.StashKey[str] = pytest.StashKey()
+# Why a sequence or profile `skip:` skips the step: it carries pytest's skip mark and runs
+# through pytest as skipped.
+_CONFIG_SKIP: pytest.StashKey[str] = pytest.StashKey()
 # The fixtures a step skipped without running still sets up: the ones that record its row.
 _RECORDING_FIXTURES = frozenset({"_run_scope", "_reseat_current_run_scope"})
 
@@ -3520,7 +3553,8 @@ class SequenceFile(pytest.File):
                 sequence = apply_profile_interface(profile_name, profile, sequence)
                 sequence = apply_profile_steps(sequence, profile, name=profile_name)
             profile_roles = [dict(profile.roles)] if profile is not None and profile.roles else []
-            skipped = skipped_paths(profile)
+            # What the sequence and the profile say about each step's skip (Y218 (60)).
+            skip_by_path = skip_choices(profile_name, profile, sequence, self.path, load_called)
             # The profile's ``on_fail:`` replaces the sequence's default; a step's own wins.
             run_on_fail = profile.on_fail if profile is not None else None
             check_declared_roles(
@@ -3645,33 +3679,39 @@ class SequenceFile(pytest.File):
         runs = named | required_steps(graph, named)
         # A call's steps run when the call does, and a call that a step requires runs whole.
         runs |= {p.key for p in plan if any(path in runs for path in _call_paths(p))}
-        # A step the profile skips (or one inside a call it skips) does not run; a step that
-        # runs cannot require one.
-        skip_keys = {
-            p.key for p in plan if p.key in skipped or any(c in skipped for c in _call_paths(p))
-        }
+        # A step the sequence or the profile skips (or one inside a call they skip) does not
+        # run; a step that runs cannot require one. A stated `skip: false` un-skips a step.
+        skipping = {path: choice for path, choice in skip_by_path.items() if choice.skips}
+        skips = {p.key: skipping[p.key] for p in plan if p.key in skipping}
+        unskipped = {path for path, choice in skip_by_path.items() if not choice.skips}
         for planned in plan:
-            if planned.key in runs and planned.key not in skip_keys:
-                blocked = [r for r in planned.requires if r in skip_keys or r in skipped]
+            if planned.key in runs and planned.key not in skips:
+                blocked = [r for r in planned.requires if r in skipping]
                 if blocked:
+                    layer = skipping[blocked[0]]
+                    who = (
+                        f"profile {profile_name!r}"
+                        if layer.layer == "profile"
+                        else f"sequence {layer.name!r}"
+                    )
                     raise pytest.UsageError(
                         str(
                             ConfigError(
                                 field=f"steps.{blocked[0]}.skip",
                                 problem=(
-                                    f"profile {profile_name!r} skips {blocked[0]!r}, which "
+                                    f"{who} skips {blocked[0]!r}, which "
                                     f"step {planned.key!r} requires"
                                 ),
                                 fix="skip the requiring step as well, or do not skip this one",
                             )
                         )
                     )
-        runs -= skip_keys
-        profile_reason = f"skipped by profile {profile_name}"
+        runs -= set(skips)
         for planned in plan:
             step, func = planned.step, planned.func
             selected = planned.key in runs
-            reason = profile_reason if planned.key in skip_keys else not_selected
+            config_skip = skips.get(planned.key)
+            reason = not_selected
             # A step that takes `vectors` walks its rows itself: one item for all of them.
             if planned.walks_vectors:
                 planned.home.stash.setdefault(VECTORS_MATRIX_KEY, {})[step.name] = [
@@ -3716,6 +3756,9 @@ class SequenceFile(pytest.File):
                     except ConfigError as exc:
                         raise pytest.UsageError(str(exc)) from exc
                     _enforce_no_inline_stacking(item)
+                    if planned.key in unskipped:
+                        # A stated `skip: false` lifts the function's own unconditional skip.
+                        item.own_markers[:] = [m for m in item.own_markers if m.name != "skip"]
                     # The module's and class's own TesterKit markers sit under the function's.
                     inherited = _inherited_marks(planned.home)
                     item.own_markers.extend(reversed(inherited))
@@ -3726,9 +3769,15 @@ class SequenceFile(pytest.File):
                         self,
                         name=name,
                         originalname=step.name,
-                        callobj=_not_selected_step(reason),
+                        callobj=_not_selected_step(
+                            reason if config_skip is None else config_skip.text
+                        ),
                     )
                     item.sequence_file = self
+                    if config_skip is not None:
+                        # Runs through pytest as skipped, naming the file that said so.
+                        item.add_marker(pytest.mark.skip(reason=config_skip.text))
+                        item.stash[_CONFIG_SKIP] = config_skip.text
                 _stamp_step_item(
                     item,
                     position=position,
@@ -3739,7 +3788,7 @@ class SequenceFile(pytest.File):
                     requires=planned.requires,
                     req_scopes=planned.req_scopes,
                     on_fail=planned.on_fail,
-                    skip_reason=None if selected else reason,
+                    skip_reason=None if selected or config_skip is not None else reason,
                     key=planned.key,
                     kind="prompt" if isinstance(step, PromptStep) else "test",
                     sweeps=planned.layers,
@@ -4225,7 +4274,9 @@ class _SequenceNarrowing:
         running = {
             _step_key(i)
             for i in items
-            if isinstance(i, SequenceStepItem) and _SKIP_REASON not in i.stash
+            if isinstance(i, SequenceStepItem)
+            and _SKIP_REASON not in i.stash
+            and _CONFIG_SKIP not in i.stash
         }
         # A required call runs whole: its steps count as required, and so do theirs.
         calls = {
@@ -4243,7 +4294,11 @@ class _SequenceNarrowing:
         restored: list[pytest.Item] = []
         skipped: list[pytest.Item] = list(by_path)
         for old in self._deselected:
-            if _step_key(old) in needed and _SKIP_REASON not in old.stash:
+            if (
+                _step_key(old) in needed
+                and _SKIP_REASON not in old.stash
+                and _CONFIG_SKIP not in old.stash
+            ):
                 restored.append(old)
                 continue
             old.stash.setdefault(_SKIP_REASON, reason)
@@ -4302,6 +4357,10 @@ class _SequenceStepGate:
     @pytest.hookimpl(tryfirst=True)
     def pytest_runtest_setup(self, item: pytest.Item) -> None:
         if not isinstance(item, SequenceStepItem):
+            return
+        # A `skip:` of the sequence or profile carries pytest's skip mark: it skips before
+        # any fixture runs.
+        if _CONFIG_SKIP in item.stash:
             return
         if _SKIP_REASON not in item.stash:
             instance = item.stash[_STEP_INSTANCE]

@@ -31,7 +31,8 @@ This is a COLLABORATIVE workflow — the user approves at every gate.
 | testerkit_project(action="save", type="...", id="...", content={...}, project=...) | Save part/station/test |
 | testerkit_project(action="read", path="...", project=...) | Read files or templates |
 | testerkit_match(part_definition, station_definition, project) | Check compatibility |
-| testerkit_run(test="..." or sequence="...", station="...", serial="...", project=...) | Execute tests (`test` and `sequence` optional) |
+| testerkit_run(test_path="..." or sequence="...", station_definition="...", uut_serial_number="...", project=...) | Start a run, returns `{run_id, status}` (`test_path` and `sequence` optional) |
+| testerkit_run_status(run_id="...") | Progress of a run `testerkit_run` started |
 | testerkit_open(type="...", id="...") | Get browser URL for viewing/editing |
 | testerkit_project(action="lookup_enum", id="FRES") | Resolve datasheet abbreviation to enum value |
 | testerkit_project(action="enum_reference") | Full enum abbreviation table (markdown) |
@@ -301,7 +302,7 @@ Emit: <gate-result phase="5-pre" action="confirmed" />
 </gate>
 
 <step id="5.2">
-Run the bare test file with testerkit_run(test="tests/test_x.py", station="station_id", serial="SERIAL", project=project_root), or run the sequence from step 4.2 with testerkit_run(sequence="<part>", station="station_id", serial="SERIAL", project=project_root). `test` is optional; with neither `test` nor `sequence` the project's `default_sequence` runs.
+Run the bare test file with testerkit_run(test_path="tests/test_x.py", station_definition="station_id", uut_serial_number="SERIAL", project=project_root), or run the sequence from step 4.2 with testerkit_run(sequence="<part>", station_definition="station_id", uut_serial_number="SERIAL", project=project_root). `testerkit_run` returns `{run_id, status}` at once: poll testerkit_run_status(run_id=...), then read the stored run with testerkit_runs. `test_path` is optional; with neither `test_path` nor `sequence` the project's `default_sequence` runs.
 </step>
 
 <step id="5.3">

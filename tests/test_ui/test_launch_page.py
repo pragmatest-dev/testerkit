@@ -22,7 +22,7 @@ _MAIN = Path(__file__).parent / "launch_page_main.py"
 def started(monkeypatch: pytest.MonkeyPatch) -> list[LaunchRequest]:
     calls: list[LaunchRequest] = []
 
-    async def fake_start(self: TestRunner, request: LaunchRequest) -> str:
+    async def fake_start(self: TestRunner, request: LaunchRequest, project_root: Path) -> str:
         calls.append(request)
         return "run-1"
 

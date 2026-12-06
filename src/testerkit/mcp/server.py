@@ -11,8 +11,9 @@ servers in a multi-server agent setup. Within the prefix:
 
 - **Single-purpose actions** use ``testerkit_<verb>``:
   ``testerkit_discover`` (scan instruments), ``testerkit_match`` (check
-  compatibility), ``testerkit_run`` (execute tests), ``testerkit_open``
-  (browser URL), ``testerkit_schema`` (JSON Schema lookup).
+  compatibility), ``testerkit_run`` (start a run), ``testerkit_run_status``
+  (its progress), ``testerkit_open`` (browser URL), ``testerkit_schema``
+  (JSON Schema lookup).
 - **Domain-scoped read tools** use ``testerkit_<noun>`` where the noun
   is the table or store being queried. Sub-actions ride on an
   ``action=`` parameter so the tool count stays manageable:
@@ -25,13 +26,14 @@ servers in a multi-server agent setup. Within the prefix:
   entity multiplexer (init, list, get, save, read, lookup_enum,
   enum_reference) operating on a project root.
 
-Tools shipped (19 + 1 prompt):
+Tools shipped (20 + 1 prompt):
 - ``testerkit_project`` — Unified project CRUD (init, list, get,
   save, read, lookup_enum, enum_reference)
 - ``testerkit_discover`` — Scan for VISA instruments
 - ``testerkit_match`` — Check compatibility between parts /
   stations / fixtures
-- ``testerkit_run`` — Execute tests and return results
+- ``testerkit_run`` — Start a run and return ``{run_id, status}`` at once
+- ``testerkit_run_status`` — Progress and status of a run this server started
 - ``testerkit_open`` — Get URL to view/edit in browser
 - ``testerkit_schema`` — Get JSON Schema for YAML validation
 - ``testerkit_events`` — Query events from the event store
@@ -75,6 +77,7 @@ from testerkit.mcp.tools import (
     measurement_identities_tool,
     metrics_tool,
     open_tool,
+    run_status_tool,
     run_tool,
     runs_tool,
     schema_tool,
@@ -186,7 +189,7 @@ Approval gates (stop at each):
 4. testerkit_schema(yaml_type="station") → Get exact station schema
 5. testerkit_discover() → Show station config → Ask approval → Save station
 6. Show test plan → Ask approval → Save BOTH test .py AND config.yaml
-7. Confirm ready → testerkit_run() → Show results
+7. Confirm ready → testerkit_run() → testerkit_run_status() → testerkit_runs() → Show results
 ```
 
 **Pass `project=<path>` to ALL calls after init.**
@@ -225,7 +228,8 @@ Do NOT guess field names — if the schema doesn't have it, don't use it.
 - `testerkit_schema(yaml_type="part|station|instrument|fixture")` — **Call FIRST**
 - `testerkit_discover()` — Scan for connected instruments
 - `testerkit_match(requirements=[...], project=...)` — Recommend catalog instruments
-- `testerkit_run(test="tests/test_x.py", station="...", serial="...", project=...)`
+- `testerkit_run(station_definition="...", uut_serial_number="...", project=...)` — Starts the
+  run and returns `{{run_id, status}}`; poll `testerkit_run_status(run_id=...)`
 - `testerkit_project(action="lookup_enum", id="FRES")` — Resolve datasheet abbreviation
 - `testerkit_project(action="enum_reference")` — Full enum abbreviation table
 - `testerkit_open(type="part|station|run", id="...")` — Get UI URL
@@ -287,8 +291,8 @@ This is COLLABORATIVE — propose and wait for approval at each step.
 
 7. **Run Tests**:
    ```python
-   testerkit_run(test="tests/test_part.py", station="test_bench",
-              serial="TEST001", project=project_root)
+   testerkit_run(test_path="tests/test_part.py", station_definition="test_bench",
+              uut_serial_number="TEST001", project=project_root)
    ```
 
 ## CRITICAL Rules
@@ -470,30 +474,96 @@ def create_mcp_server() -> FastMCP:
     # -------------------------------------------------------------------------
 
     @mcp.tool(name="testerkit_run")
-    def run(
-        station: str,
-        serial: str,
+    async def run(
         project: str,
-        test: str | None = None,
+        uut_part_number: str | None = None,
+        uut_revision: str | None = None,
+        uut_serial_number: str | None = None,
+        uut_serial_numbers: dict[str, str] | None = None,
+        uut_lot_number: str | None = None,
+        station_definition: str | None = None,
+        station_serial_number: str | None = None,
+        fixture_definition: str | None = None,
+        fixture_serial_number: str | None = None,
+        site: str | None = None,
+        test_path: str | None = None,
         sequence: str | None = None,
+        no_sequence: bool = False,
+        test_profile: str | None = None,
+        no_test_profile: bool = False,
+        test_phase: str | None = None,
+        operator_id: str | None = None,
+        mock_instruments: bool | None = None,
+        auto_confirm: bool = False,
     ) -> dict[str, Any] | ToolResult:
-        """Execute tests and return results.
+        """Start a run and return at once with `{run_id, status}`.
 
-        Runs pytest and waits for completion. With no test path it runs the project's
-        ``default_sequence``; ``sequence`` names another one (``pytest --sequence``).
-        Returns full results including pass/fail status and measurements.
+        Poll `testerkit_run_status` for progress; read results with `testerkit_runs`.
+        Arguments are the launch fields the HTTP `POST /api/runs` takes.
 
         Args:
-            station: Station ID to run on
-            serial: UUT serial number
             project: Project root path (from testerkit action='init' response)
-            test: Test file or directory (e.g., "tests/test_x.py"); optional
-            sequence: Sequence id from ``sequences/<id>.yaml``; optional
+            uut_part_number: Part number of the unit under test (`--uut-part-number`)
+            uut_revision: Part revision (`--uut-revision`)
+            uut_serial_number: Unit serial number (`--uut-serial`)
+            uut_serial_numbers: Site name to serial number, for a multi-site run (`--uut-serials`)
+            uut_lot_number: Lot number (`--uut-lot-number`)
+            station_definition: Station id (`--station`)
+            station_serial_number: Station serial number (`--station-serial`)
+            fixture_definition: Fixture id (`--fixture`)
+            fixture_serial_number: Fixture serial number (`--fixture-serial`)
+            site: Site index or name (`--site`)
+            test_path: pytest target, a directory or node ids; none = no path
+            sequence: Sequence id from `sequences/<id>.yaml` (`--sequence`); none = the
+                project's `default_sequence`
+            no_sequence: Run without a sequence (`--no-sequence`)
+            test_profile: Profile name (`--test-profile`)
+            no_test_profile: Run without a profile (`--no-test-profile`)
+            test_phase: Test phase (`--test-phase`)
+            operator_id: Operator (`--operator`)
+            mock_instruments: true or false passes `--mock-instruments` or
+                `--no-mock-instruments`; left out, the run decides as `pytest` does
+                (environment variable, profile, `testerkit.yaml`, else off)
+            auto_confirm: Answer operator prompts automatically (`--auto-confirm`)
 
         Returns:
-            Run results with outcome, measurements, and any errors.
+            `{run_id, status}`.
         """
-        return _marked(run_tool(test, station, serial, project, sequence))
+        fields = {
+            "uut_part_number": uut_part_number,
+            "uut_revision": uut_revision,
+            "uut_serial_number": uut_serial_number,
+            "uut_serial_numbers": uut_serial_numbers,
+            "uut_lot_number": uut_lot_number,
+            "station_definition": station_definition,
+            "station_serial_number": station_serial_number,
+            "fixture_definition": fixture_definition,
+            "fixture_serial_number": fixture_serial_number,
+            "site": site,
+            "test_path": test_path,
+            "sequence": sequence,
+            "no_sequence": no_sequence,
+            "test_profile": test_profile,
+            "no_test_profile": no_test_profile,
+            "test_phase": test_phase,
+            "operator_id": operator_id,
+            "mock_instruments": mock_instruments,
+            "auto_confirm": auto_confirm,
+        }
+        return _marked(await run_tool(project, fields))
+
+    # -------------------------------------------------------------------------
+    # Tool 4b: testerkit_run_status
+    # -------------------------------------------------------------------------
+
+    @mcp.tool(name="testerkit_run_status")
+    def run_status(run_id: str) -> dict[str, Any] | ToolResult:
+        """Status of a run this MCP server started: `status`, `progress_pct`, `current_step`.
+
+        Args:
+            run_id: The id `testerkit_run` returned.
+        """
+        return _marked(run_status_tool(run_id))
 
     # -------------------------------------------------------------------------
     # Tool 5: testerkit_open

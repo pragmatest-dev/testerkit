@@ -21,7 +21,7 @@ import fnmatch
 import os
 from collections.abc import Callable, Collection, Iterable, Sequence
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal, NamedTuple
 
 from pydantic import ValidationError
 
@@ -50,8 +50,10 @@ __all__ = [
     "discovered_keys",
     "discovered_removals",
     "override_step",
-    "skipped_paths",
+    "skip_choices",
+    "skip_text",
     "static_tests",
+    "step_skip",
     "unmatched_keys",
 ]
 
@@ -106,6 +108,85 @@ def _walk(
             yield from _walk(callee, callee_file, f"{path}/", load_called)
 
 
+SkipLayer = Literal["sequence", "profile"]
+
+
+class SkipChoice(NamedTuple):
+    """What the layers say about one step's ``skip:``: the file that said it and the value.
+
+    A ``True`` or a reason skips the step; ``False`` is a stated un-skip, which also lifts the
+    test function's own ``@pytest.mark.skip``.
+    """
+
+    layer: SkipLayer
+    name: str
+    value: bool | str
+
+    @property
+    def skips(self) -> bool:
+        """Whether this choice skips the step (a stated ``False`` does not)."""
+        return bool(self.value)
+
+    @property
+    def text(self) -> str:
+        """The recorded reason."""
+        return skip_text(self.layer, self.name, self.value)
+
+
+def skip_text(layer: SkipLayer, name: str, value: bool | str) -> str:
+    """The recorded reason: ``skipped by sequence <id>[: <reason>]`` / ``skipped by profile <name>[: <reason>]``."""  # noqa: E501
+    return f"skipped by {layer} {name}" + (f": {value}" if isinstance(value, str) else "")
+
+
+def step_skip(
+    key: str, step: Step, sequence_id: str, profile: ProfileConfig | None, profile_name: str
+) -> SkipChoice | None:
+    """The skip the step's own layers state, or ``None`` when neither states one.
+
+    The layer order is code < sequence < step < profile: the profile's entry at *key* beats
+    the step's own ``skip:``. *sequence_id* is the id of the file the step is written in.
+    """
+    entry = profile.steps.get(key) if profile is not None else None
+    if entry is not None and entry.skip is not None:
+        return SkipChoice("profile", profile_name, entry.skip)
+    if step.skip is not None:
+        return SkipChoice("sequence", sequence_id, step.skip)
+    return None
+
+
+def skip_choices(
+    name: str,
+    profile: ProfileConfig | None,
+    sequence: SequenceConfig,
+    file: Path,
+    load_called: Callable[..., Any],
+) -> dict[str, SkipChoice]:
+    """The resolved ``skip`` of every step path of *sequence* that any layer states.
+
+    A step inside a call that is skipped (by the sequence or by the profile) takes the call's
+    choice. Only the entries whose ``skips`` is true skip a step; a ``False`` entry is a stated
+    un-skip.
+    """
+    choices: dict[str, SkipChoice] = {}
+
+    def visit(
+        owner: SequenceConfig, owner_file: Path, prefix: str, inherited: SkipChoice | None
+    ) -> None:
+        for step in owner.steps:
+            path = f"{prefix}{step.name}"
+            own = step_skip(path, step, owner.id, profile, name)
+            effective = inherited or own
+            if effective is not None:
+                choices[path] = effective
+            if isinstance(step, CallStep):
+                callee, callee_file = load_called(step, owner_file)
+                below = effective if effective is not None and effective.skips else None
+                visit(callee, callee_file, f"{path}/", below)
+
+    visit(sequence, file, "", None)
+    return choices
+
+
 def check_profile_steps(
     name: str,
     profile: ProfileConfig,
@@ -151,6 +232,26 @@ def check_profile_steps(
                 f"allowed here: {', '.join(sorted(allowed))}",
                 field=f"steps.{key}.{field}",
             )
+    _check_unskip_inside_skipped_call(name, profile)
+
+
+def _check_unskip_inside_skipped_call(name: str, profile: ProfileConfig) -> None:
+    """A profile cannot skip a call and un-skip a step inside it."""
+    for key, entry in profile.steps.items():
+        if entry.skip is not False:
+            continue
+        parts = key.split("/")
+        for i in range(1, len(parts)):
+            call = "/".join(parts[:i])
+            outer = profile.steps.get(call)
+            if outer is not None and outer.skip:
+                raise _error(
+                    name,
+                    key,
+                    f"`steps.{key}` un-skips a step of call {call!r}, which it skips",
+                    "remove one of the two",
+                    field=f"steps.{key}.skip",
+                )
 
 
 def check_skipped_required(
@@ -165,16 +266,20 @@ def check_skipped_required(
     Checked over the whole sequence; a run narrowed with ``-k`` or a path may leave the
     requiring step out, so planning checks only the steps that run.
     """
-    skipped = skipped_paths(profile)
+    choices = skip_choices(name, profile, sequence, file, load_called)
+    skipped = {path: choice for path, choice in choices.items() if choice.skips}
     if not skipped:
         return
     for path, step, _, _ in _walk(sequence, file, "", load_called):
         scope = path.rpartition("/")[0]
-        if path in skipped or any(path.startswith(f"{s}/") for s in skipped):
+        if path in skipped:
             continue
         for required in step_requires(step):
             key = f"{scope}/{required}" if scope else required
-            if key in skipped or any(key.startswith(f"{s}/") for s in skipped):
+            choice = skipped.get(key)
+            if choice is None:
+                continue
+            if choice.layer == "profile":
                 raise _error(
                     name,
                     key,
@@ -182,6 +287,13 @@ def check_skipped_required(
                     "skip the requiring step as well, or do not skip this one",
                     field=f"steps.{key}.skip",
                 )
+            raise _error(
+                name,
+                key,
+                f"it un-skips {path!r}, which requires {key!r}, skipped by sequence {choice.name}",
+                f"un-skip {key!r} as well (`skip: false`), or do not un-skip {path!r}",
+                field=f"steps.{path}.skip",
+            )
 
 
 def override_step(step: Step, entry: ProfileStep, profile: str = "", key: str = "") -> Step:
@@ -193,6 +305,7 @@ def override_step(step: Step, entry: ProfileStep, profile: str = "", key: str = 
     """
     update: dict[str, Any] = {}
     for field in entry.model_fields_set:
+        # skip is resolved by step_skip, so the reason can name the file that wrote it.
         if field == "skip":
             continue
         value = getattr(entry, field)
@@ -299,13 +412,6 @@ def check_profile(
     return apply_profile_interface(name, profile, sequence), file
 
 
-def skipped_paths(profile: ProfileConfig | None) -> set[str]:
-    """The step paths a profile skips."""
-    if profile is None:
-        return set()
-    return {key for key, entry in profile.steps.items() if entry.skip}
-
-
 # -- plain runs --------------------------------------------------------------------------
 
 
@@ -345,14 +451,15 @@ def discovered_keys(
 
 
 def _discovered_fields(
-    profile: ProfileConfig, cls_name: str | None, func_name: str, node_id: str
-) -> tuple[dict[str, Any], str | None]:
-    """The fields the profile's entries give one discovered test, merged, and its skip reason.
+    profile: ProfileConfig, cls_name: str | None, func_name: str, node_id: str, name: str = ""
+) -> tuple[dict[str, Any], str | Literal[False] | None]:
+    """The fields the profile's entries give one discovered test, merged, and its skip.
 
     A name key applies first and a node-id key over it. ``limits`` and ``prompts`` merge by
-    name (a ``null`` stays); every other field replaces whole.
+    name (a ``null`` stays); every other field replaces whole. The skip is the reason to
+    record, ``False`` for a stated ``skip: false``, or ``None`` when the profile says nothing.
     """
-    skip: str | None = None
+    skip: str | Literal[False] | None = None
     fields: dict[str, Any] = {}
     keys = sorted(
         discovered_keys(profile, cls_name, func_name, node_id), key=lambda k: _is_node_id(k)
@@ -361,7 +468,8 @@ def _discovered_fields(
         step = profile.steps[key]
         for field in step.model_fields_set & _DISCOVERED_FIELDS:
             if field == "skip":
-                skip = "skipped by the profile" if step.skip else None
+                if step.skip is not None:
+                    skip = skip_text("profile", name, step.skip) if step.skip else False
                 continue
             value = getattr(step, field)
             if field in ("limits", "prompts"):
@@ -384,17 +492,22 @@ def discovered_removals(
 
 
 def discovered_entry(
-    profile: ProfileConfig | None, cls_name: str | None, func_name: str, node_id: str
-) -> tuple[TestEntry, str | None]:
-    """The marker fields a profile gives one discovered test, and its skip reason (or ``None``).
+    profile: ProfileConfig | None,
+    cls_name: str | None,
+    func_name: str,
+    node_id: str,
+    name: str = "",
+) -> tuple[TestEntry, str | Literal[False] | None]:
+    """The marker fields a profile (named *name*) gives one discovered test, and its skip.
 
+    The skip is the reason to record, ``False`` for a stated ``skip: false``, or ``None``.
     A name key applies first and a node-id key over it. Keyed fields merge by name; the
     rest replace whole.
     """
     entry = TestEntry()
     if profile is None:
         return entry, None
-    fields, skip = _discovered_fields(profile, cls_name, func_name, node_id)
+    fields, skip = _discovered_fields(profile, cls_name, func_name, node_id, name)
     # A ``null`` removes a limit or prompt the test's code gives (:func:`discovered_removals`).
     for field in ("limits", "prompts"):
         if field in fields:

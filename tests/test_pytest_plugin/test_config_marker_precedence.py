@@ -147,11 +147,20 @@ def test_profile_config_usefixtures_is_a_load_error(pytester: pytest.Pytester) -
 def test_profile_other_config_marks_still_load(pytester: pytest.Pytester) -> None:
     pytester.makeini(_INI)
     pytester.makepyfile(test_seq=_TEST_FILE)
-    _profile(pytester, "steps:\n  test_x:\n    marks:\n      - skip: no bench\n")
+    _profile(pytester, "steps:\n  test_x:\n    marks:\n      - skipif: 'True'\n")
     result = pytester.runpytest_subprocess(
         "--collect-only", "-p", "no:cacheprovider", "--test-profile=p"
     )
     assert result.ret == 0
+
+
+def test_profile_marks_skip_points_to_the_skip_key(pytester: pytest.Pytester) -> None:
+    pytester.makeini(_INI)
+    pytester.makepyfile(test_seq=_TEST_FILE)
+    _profile(pytester, "steps:\n  test_x:\n    marks:\n      - skip: no bench\n")
+    result = pytester.runpytest_subprocess("--collect-only", "--test-profile=p")
+    assert result.ret != 0
+    assert "use the `skip:` key" in result.stdout.str() + result.stderr.str()
 
 
 def test_profile_limit_with_bad_one_sided_comparator_is_a_config_error(

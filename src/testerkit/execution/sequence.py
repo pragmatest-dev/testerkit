@@ -892,6 +892,22 @@ def check_requires(sequence: SequenceConfig, file: Path) -> None:
                     ),
                     fix=f"move {required!r} above {step.name!r}, or remove the requirement",
                 )
+    # Y19: a step that stays cannot require one the sequence skips.
+    skipped = {step.name for step in sequence.steps if step.skip}
+    for step in sequence.steps:
+        if step.name in skipped:
+            continue
+        for required in step_requires(step):
+            if required in skipped:
+                raise ConfigError(
+                    file=file,
+                    field=f"steps.{required}.skip",
+                    problem=(
+                        f"sequence {sequence.id!r} skips {required!r}, "
+                        f"which step {step.name!r} requires"
+                    ),
+                    fix="skip the requiring step as well, or do not skip this one",
+                )
 
 
 # --- calls: a step that runs another sequence ---

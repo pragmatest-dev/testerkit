@@ -40,7 +40,7 @@ shares goes in the sequence.
 `steps:` is keyed by the step's `name`, or `call/child` inside a call step. An
 entry changes only the fields it writes: `limits`, `params`, `prompts` and
 `auto_answers` merge by name (`v_rail: null` removes a limit); every other
-field replaces whole; `skip: true` skips the step. A key naming no step of the
+field replaces whole; `skip: true` (or a reason) skips the step and `skip: false` runs one the sequence skips. A key naming no step of the
 sequence is an error listing the steps; a real step narrowed away by `-k`,
 `-m` or a test path is silent.
 

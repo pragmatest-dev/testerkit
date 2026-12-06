@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+import os
 import uuid
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
@@ -9,7 +10,7 @@ from pathlib import Path
 from typing import Literal
 
 from testerkit.api.models import ActiveRun, LaunchRequest, RunStatus
-from testerkit.data.data_dir import resolve_data_dir
+from testerkit.data.data_dir import project_data_dir
 
 logger = logging.getLogger(__name__)
 
@@ -20,7 +21,9 @@ class RunInfo:
 
     run_id: str
     request: LaunchRequest
+    project_root: Path
     process: asyncio.subprocess.Process | None = None
+    task: asyncio.Task[None] | None = None
     status: Literal["pending", "running", "completed", "failed"] = "pending"
     progress_pct: int = 0
     current_step: str | None = None
@@ -34,24 +37,26 @@ class TestRunner:
     __test__ = False  # Prevent pytest collection
 
     def __init__(self, data_dir: Path | str | None = None):
-        self.data_dir = Path(data_dir) if data_dir else resolve_data_dir()
+        """*data_dir* overrides where runs are written; none = the launched project's data dir."""
+        self.data_dir = Path(data_dir) if data_dir else None
         self.runs: dict[str, RunInfo] = {}
 
-    async def start(self, request: LaunchRequest) -> str:
-        """Start a test run and return run ID."""
+    async def start(self, request: LaunchRequest, project_root: Path) -> str:
+        """Start a test run in the project at *project_root* and return the run ID."""
         run_id = str(uuid.uuid4())
-        run_info = RunInfo(run_id=run_id, request=request, status="pending")
+        run_info = RunInfo(
+            run_id=run_id, request=request, project_root=project_root, status="pending"
+        )
         self.runs[run_id] = run_info
 
-        # Start test execution in background
-        asyncio.create_task(self._run_tests(run_info))
+        # Start test execution in background. The run keeps the task: a task nothing refers to
+        # can be garbage-collected mid-run, and the MCP server's loop has no other holder.
+        run_info.task = asyncio.create_task(self._run_tests(run_info))
 
         return run_id
 
     async def _run_tests(self, run_info: RunInfo) -> None:
         """Execute pytest in subprocess."""
-        import os
-
         run_info.status = "running"
         req = run_info.request
 
@@ -67,7 +72,7 @@ class TestRunner:
             "-m",
             "pytest",
             *test_targets,
-            f"--data-dir={self.data_dir}",
+            f"--data-dir={self.data_dir or project_data_dir(run_info.project_root)}",
             "-v",
             "--tb=short",
         ]
@@ -118,6 +123,7 @@ class TestRunner:
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.STDOUT,
             env=env,
+            cwd=str(run_info.project_root),
         )
         run_info.process = proc
 
@@ -228,14 +234,10 @@ _runner: TestRunner | None = None
 def get_runner() -> TestRunner:
     """Get or create the global test runner.
 
-    On first access we resolve the project's data dir (``testerkit.yaml``
-    ``data_dir``, else the global default) so the subprocess writes to
-    the same parquet tree that ``ParquetBackend`` reads from. Without
-    this, runs launched via the API would land in ``./results`` while
-    the read side looks elsewhere, and the new run would be invisible in
-    run listings.
+    Each launch writes to the data dir of the project it runs in (``testerkit.yaml``
+    ``data_dir``, else the global default), the parquet tree the read side looks at.
     """
     global _runner
     if _runner is None:
-        _runner = TestRunner(data_dir=resolve_data_dir())
+        _runner = TestRunner()
     return _runner

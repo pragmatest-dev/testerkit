@@ -114,7 +114,7 @@ Approval gate: review both files. Edit directly — pytest and the YAML are the 
 
 ### Phase 5 — Execute and analyze
 
-Claude calls `testerkit_run(test="tests/test_<id>.py", station="<station_id>", serial="<UUT-SERIAL>", project=<root>)`. `testerkit_run` always passes `--mock-instruments`. To run the sequence from phase 4 instead of the bare test file, Claude calls `testerkit_run(sequence="<part>", station=..., serial=..., project=...)`; the `test` input is optional, and with neither `test` nor `sequence` the project's `default_sequence` runs.
+Claude calls `testerkit_run(test_path="tests/test_<id>.py", station_definition="<station_id>", uut_serial_number="<UUT-SERIAL>", mock_instruments=True, project=<root>)`, which starts the run and returns `{run_id, status}` at once; `testerkit_run_status` reports its progress. To run the sequence from phase 4 instead of the bare test file, Claude calls `testerkit_run(sequence="<part>", station_definition=..., uut_serial_number=..., project=...)`; `test_path` is optional, and with neither `test_path` nor `sequence` the project's `default_sequence` runs.
 
 Claude shows you the results table — rows are measurements, columns are sweep axes, cells colored pass/fail/skip. From here you can ask follow-ups:
 

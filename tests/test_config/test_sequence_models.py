@@ -13,6 +13,7 @@ from testerkit.execution.sequence import effective_step
 from testerkit.execution.sidecar import resolve_limit_config
 from testerkit.models.config_problem import config_error_from_validation
 from testerkit.models.enums import Comparator
+from testerkit.models.project import ProfileStep
 from testerkit.models.sequence import CallStep, PromptStep, SequenceConfig, SequenceStep
 from testerkit.models.test_config import (
     GeneratorCall,
@@ -165,6 +166,40 @@ class TestMarks:
     def test_sequence_level_marks_are_checked_too(self):
         msg = _fail(SequenceConfig, {"id": "s", "marks": [{"testerkit_retry": {}}]})
         assert "use the `retry:` key" in msg
+
+    def test_skip_mark_points_to_the_key(self):
+        msg = _fail(SequenceStep, STEP | {"marks": [{"skip": {"reason": "x"}}]})
+        assert "use the `skip:` key" in msg
+        assert "use the `skip:` key" in _fail(
+            SequenceConfig, {"id": "s", "marks": [{"skip": None}]}
+        )
+        assert "use the `skip:` key" in _fail(ProfileStep, {"marks": [{"skip": None}]})
+
+    def test_skipif_still_passes(self):
+        assert _step(marks=[{"skipif": "True"}]).marks == [{"skipif": "True"}]
+
+
+class TestSkip:
+    def test_true_and_a_reason_load(self):
+        assert _step(skip=True).skip is True
+        assert _step(skip="no load fitted").skip == "no load fitted"
+
+    def test_an_empty_reason_fails(self):
+        assert "empty reason" in _fail(SequenceStep, STEP | {"skip": " "})
+
+    def test_sequence_level_skip_is_not_a_key(self):
+        with pytest.raises(ValidationError):
+            SequenceConfig.model_validate({"id": "s", "skip": True})
+
+    def test_call_and_prompt_steps_take_skip(self):
+        assert CallStep.model_validate({"name": "c", "sequence": "other", "skip": True}).skip
+        step = PromptStep.model_validate(
+            {"name": "p", "prompt": {"message": "go"}, "skip": "later"}
+        )
+        assert step.skip == "later"
+
+    def test_a_profile_step_takes_false(self):
+        assert ProfileStep.model_validate({"skip": False}).skip is False
 
 
 class TestParamsAndSweeps:

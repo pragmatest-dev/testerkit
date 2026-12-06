@@ -80,7 +80,7 @@ writes:
   entry replaces that limit whole, and `v_rail: null` removes it.
 - Every other field (`sweeps`, `mocks`, `retry`, `marks`, ...) replaces the
   step's value whole.
-- `skip: true` skips the step; its row says the profile skipped it.
+- `skip: true` or `skip: "<reason>"` skips the step; its row says `skipped by profile <name>[: <reason>]`. `skip: false` runs a step the sequence skips, and lifts a `@pytest.mark.skip` on the test function itself. A profile that skips a call cannot un-skip a step inside it: that is a load error.
 
 The profile is the last layer: **code < sequence < step < profile**.
 
@@ -99,7 +99,7 @@ discovered test: its name (`test_rail`), `Class/method`, or a pytest node id
 that matches no test anywhere in the project, stops the run. A test path, `-k` or
 `-m` that leaves a test out of this run does not count against its key. A
 plain test takes the marker fields (`limits`, `sweeps`, `mocks`, `retry`,
-`prompts`, `characteristics`, `connections`, `marks`) and `skip`.
+`prompts`, `characteristics`, `connections`, `marks`) and `skip`. A skipped plain test is reported by pytest as skipped and recorded as SKIPPED with `skipped by profile <name>[: <reason>]`.
 
 `null` removes a limit or prompt the test sets in code. A measurement whose
 limit is removed is still recorded, with no pass/fail judgment:

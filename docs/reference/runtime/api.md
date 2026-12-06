@@ -78,7 +78,8 @@ All tools are prefixed `testerkit_`. Each tool's parameter shape and full docstr
 | `testerkit_metrics` | `action`, `uut_part_number`, `station_hostname`, `test_phase`, `since`, `until`, `period`, `top_n`, `min_samples`, `project`, `uut_lot_number` | Query manufacturing-test analytics (DuckDB SQL aggregated from parquet rows). |
 | `testerkit_open` | `type`, `id`, `base_url` | Get URL to view/edit an entity in the browser UI. |
 | `testerkit_project` | `action`, `type`, `id`, `path`, `content`, `create`, `scaffold`, `project`, `test_phase`, `sequence` | Unified TesterKit operations: init, list, get, save, read. |
-| `testerkit_run` | `station`, `serial`, `project`, `test`, `sequence` | Execute tests and return results. |
+| `testerkit_run` | `project`, `uut_part_number`, `uut_revision`, `uut_serial_number`, `uut_serial_numbers`, `uut_lot_number`, `station_definition`, `station_serial_number`, `fixture_definition`, `fixture_serial_number`, `site`, `test_path`, `sequence`, `no_sequence`, `test_profile`, `no_test_profile`, `test_phase`, `operator_id`, `mock_instruments`, `auto_confirm` | Start a run and return at once with `{run_id, status}`. |
+| `testerkit_run_status` | `run_id` | Status of a run this MCP server started: `status`, `progress_pct`, `current_step`. |
 | `testerkit_runs` | `action`, `run_id`, `limit`, `project` | Query the runs table — denormalized run-level summaries. |
 | `testerkit_schema` | `yaml_type` | Get JSON Schema for a TesterKit YAML file type. |
 | `testerkit_sessions` | `project` | List known sessions with metadata. |

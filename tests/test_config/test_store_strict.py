@@ -350,7 +350,7 @@ class TestEveryProfileIsChecked:
         _write(
             tmp_path,
             "profiles/p.yaml",
-            "steps:\n  test_x:\n    marks:\n      - timeout: 5\n      - skip: no bench\n",
+            "steps:\n  test_x:\n    marks:\n      - timeout: 5\n      - skipif: 'True'\n",
         )
         _write(tmp_path, "testerkit.yaml", "name: demo\n")
         assert "p" in load_project(tmp_path / "testerkit.yaml").profiles

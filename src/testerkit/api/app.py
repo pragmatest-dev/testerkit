@@ -102,6 +102,7 @@ from testerkit.models.config_problem import (
     is_problem,
     problem,
 )
+from testerkit.models.names_and_units import find_project_root
 from testerkit.store import get_asset as store_get_asset
 from testerkit.store import merged_definition_files
 
@@ -725,7 +726,9 @@ def create_api_router() -> APIRouter:
         from testerkit.api.runner import get_runner
 
         runner = get_runner()
-        run_id = await runner.start(request)
+        # The project this server serves.
+        project_root = find_project_root(Path.cwd()) or Path.cwd()
+        run_id = await runner.start(request, project_root)
         return {"run_id": run_id, "status": "running"}
 
     @router.get("/runs/{run_id}/status", response_model=RunStatus)

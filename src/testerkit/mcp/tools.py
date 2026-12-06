@@ -4,19 +4,16 @@ Tools:
 - testerkit: Unified CRUD (init, list, get, save, read)
 - testerkit_discover: Scan for VISA instruments
 - testerkit_match: Check compatibility
-- testerkit_run: Execute tests
+- testerkit_run: Start a run (and testerkit_run_status: its progress)
 - testerkit_open: Get browser URL
 """
 
 import logging
-import os
-import subprocess
-import sys
 from collections.abc import Callable
 from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any, Literal, cast
-from uuid import UUID, uuid4
+from uuid import UUID
 
 from pydantic import TypeAdapter, ValidationError
 
@@ -31,15 +28,19 @@ from testerkit.api.config_lists import (
     list_stations_response,
     profile_detail,
 )
+from testerkit.api.models import LaunchRequest
 from testerkit.api.responses import (
     FixtureResponse,
     InstrumentResponse,
     PartResponse,
+    RunLaunchResponse,
     SequenceResponse,
     StationResponse,
     with_id,
 )
+from testerkit.api.runner import get_runner
 from testerkit.config_errors import ConfigError, did_you_mean
+from testerkit.data.data_dir import project_data_dir
 from testerkit.data.models import ensure_utc
 from testerkit.matching.service import (
     MatchAllResponse,
@@ -1094,115 +1095,32 @@ def _match(
 # =============================================================================
 
 
-def run_tool(
-    test: str | None,
-    station: str,
-    serial: str,
-    project: str | None = None,
-    sequence: str | None = None,
-) -> dict[str, Any]:
-    """Execute tests and return results.
+async def run_tool(project: str, fields: dict[str, Any]) -> dict[str, Any]:
+    """Start a run on the project's launcher and return ``{run_id, status}`` at once.
+
+    The same launch function ``POST /api/runs`` calls, awaited on the MCP server's own loop.
 
     Args:
-        test: Test file path relative to project root; none runs the project's
-            ``default_sequence`` (or the *sequence*)
-        station: Station ID
-        serial: UUT serial number
-        project: Project root path (required)
-        sequence: Sequence id to run (``--sequence``)
+        project: Project root path
+        fields: The launch fields (``LaunchRequest``); a field left out is not sent
     """
-    if not project:
-        return problem(
-            400,
-            "project parameter is required"
-            " - pass the path returned from testerkit_project(action='init')",
-        )
-
-    # Determine test target
-    root = get_project_root(project)
-    data_dir = _resolve_data_dir(project)
-    test_targets: list[str]
-    if test is None:
-        test_targets = []  # the run follows default_sequence or the given sequence
-    elif test.endswith(".py") or "/" in test:
-        test_path = root / test
-        if not test_path.exists():
-            return problem(404, f"Test file not found: {test}")
-        test_targets = [str(test_path)]
-    else:
-        # Try to find test file
-        possible_paths = [root / "tests" / f"test_{test}.py"]
-        test_targets = []
-        for p in possible_paths:
-            if p.exists():
-                test_targets = [str(p)]
-                break
-
-        if not test_targets:
-            searched = [str(p) for p in possible_paths]
-            return NotFoundProblem(
-                detail=f"Test not found for: {test}. Searched: {', '.join(searched)}",
-                searched=searched,
-            ).body()
-
-    # Build pytest command
-    pytest_path = Path(sys.executable).parent / "pytest"
-    cmd = [
-        str(pytest_path),
-        *test_targets,
-        f"--uut-serial={serial}",
-        f"--station={station}",
-        f"--data-dir={data_dir}",
-        "-v",
-        "--tb=short",
-        "--mock-instruments",
-    ]
-    if sequence:
-        cmd.append(f"--sequence={sequence}")
-
-    started_at = datetime.now(UTC)
-    # The run id is minted here and handed to the run, as the HTTP launcher does.
-    run_id = str(uuid4())
-
     try:
-        result = subprocess.run(
-            cmd,
-            env={**os.environ, "_TESTERKIT_RUN_ID": run_id, "_TESTERKIT_SESSION_ID": run_id},
-            capture_output=True,
-            text=True,
-            timeout=300,
-            cwd=str(root),
-        )
+        request = LaunchRequest(**fields)
+    except ValidationError as exc:
+        return _request_not_valid(exc)
+    try:
+        run_id = await get_runner().start(request, get_project_root(project))
+    except (OSError, ValueError, RuntimeError) as exc:
+        return problem(500, f"Failed to start the run: {exc}")
+    return RunLaunchResponse(run_id=run_id, status="running").model_dump(mode="json")
 
-        # Parse output for summary
-        summary_line = ""
-        for line in reversed(result.stdout.split("\n")):
-            if "passed" in line or "failed" in line or "error" in line:
-                summary_line = line.strip()
-                break
 
-        if result.returncode == 0:
-            status = "passed"
-        elif result.returncode == 1:
-            status = "failed"
-        else:
-            status = "error"
-
-        return {
-            "run_id": run_id,
-            "status": status,
-            "summary": summary_line,
-            "test": test,
-            "station": station,
-            "serial": serial,
-            "started_at": started_at.isoformat(),
-            "output": result.stdout[-2000:] if len(result.stdout) > 2000 else result.stdout,
-        }
-
-    except subprocess.TimeoutExpired:
-        return problem(500, "Test execution timed out")
-    except (OSError, RuntimeError) as e:
-        return problem(500, f"Failed to run tests: {e}")
+def run_status_tool(run_id: str) -> dict[str, Any]:
+    """Status of a run this process launched: the object ``GET /api/runs/{run_id}/status`` gives."""
+    status = get_runner().get_status(run_id)
+    if status is None:
+        return problem(404, f"Run '{run_id}' not found")
+    return status.model_dump(mode="json")
 
 
 # =============================================================================
@@ -1239,12 +1157,7 @@ def _resolve_data_dir(project: str | None) -> Path | None:
     """
     if not project:
         return None
-    from testerkit.data.data_dir import resolve_data_dir
-    from testerkit.store import load_project_config
-
-    root = get_project_root(project)
-    config = load_project_config(root)
-    return root / config.data_dir if config.data_dir else resolve_data_dir()
+    return project_data_dir(get_project_root(project))
 
 
 def events_query(

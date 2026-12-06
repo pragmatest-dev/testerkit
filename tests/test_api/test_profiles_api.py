@@ -92,6 +92,39 @@ def test_each_step_carries_its_applied_description(client: TestClient, project: 
     assert by_path["other"].description == "Idle current (prod)"
 
 
+def test_a_sequence_skipped_step_shows_skipped_with_its_origin(project: Path) -> None:
+    (project / "sequences" / "buck2.yaml").write_text(
+        _SEQUENCE.replace("  - name: other\n", "  - name: other\n    skip: true\n")
+    )
+    (project / "profiles" / "p2.yaml").write_text("sequence: buck2\n")
+
+    detail = profile_detail("p2")
+
+    assert detail is not None
+    steps = {s.path: s for s in detail.steps}
+    assert steps["rail"].skipped is False
+    assert steps["other"].skipped is True
+    skip = [s.model_dump() for s in steps["other"].settings if s.name == "skip"]
+    assert skip == [{"name": "skip", "value": "skipped by sequence buck2", "origin": "step"}]
+
+
+def test_a_skipped_call_shows_its_steps_skipped_by_the_profile(project: Path) -> None:
+    (project / "sequences" / "outer.yaml").write_text("steps:\n  - {name: down, sequence: buck}\n")
+    (project / "profiles" / "p3.yaml").write_text(
+        'sequence: outer\nsteps:\n  down: {skip: "bench has no load"}\n'
+    )
+
+    detail = profile_detail("p3")
+
+    assert detail is not None
+    steps = {s.path: s for s in detail.steps}
+    assert steps["down/rail"].skipped is True
+    skip = [s for s in steps["down/rail"].settings if s.name == "skip"]
+    assert [(s.value, s.origin) for s in skip] == [
+        ("skipped by profile p3: bench has no load", "profile")
+    ]
+
+
 def test_marks_are_the_effective_marks_each_layer_replacing_whole(client: TestClient) -> None:
     steps = {s["path"]: s for s in client.get("/api/profiles/prod").json()["steps"]}
     # The profile's marks replace the sequence default; the step's own replace it too.

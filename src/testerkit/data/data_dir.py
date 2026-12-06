@@ -260,6 +260,22 @@ def resolve_data_dir(path: Path | str | None = None) -> Path:
     return d
 
 
+def project_data_dir(root: Path) -> Path:
+    """The data directory of the project at *root*.
+
+    The project's ``testerkit.yaml`` ``data_dir`` (relative to *root*) when it sets one, else the
+    same default :func:`resolve_data_dir` gives.
+    """
+    # Deferred: ``testerkit.store`` loads the whole model tree, and this module is imported by
+    # every data-daemon process that never reads a project file.
+    from testerkit.store import load_project_config
+
+    config = load_project_config(root)
+    if config.data_dir:
+        return resolve_data_dir(root / config.data_dir)
+    return resolve_data_dir()
+
+
 def display_data_dir(path: Path | str) -> str:
     """The data folder as a user names it: relative to the project, never an admin path."""
     resolved = Path(path).resolve()

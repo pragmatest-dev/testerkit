@@ -33,9 +33,11 @@ from testerkit.api.responses import (
 )
 from testerkit.config_errors import ConfigError
 from testerkit.execution.profile_steps import (
+    SkipChoice,
     apply_profile_steps,
     check_profile,
     discovered_keys,
+    skip_choices,
     static_tests,
 )
 from testerkit.execution.sequence import effective_step, load_called
@@ -198,8 +200,12 @@ def _step_view(
     owner: SequenceConfig,
     entry: ProfileStep | None,
     profile: ProfileConfig,
+    skip: SkipChoice | None,
 ) -> ProfileStepView:
-    """One step as the run leaves it: the profile's entry laid over *original* (-> *step*)."""
+    """One step as the run leaves it: the profile's entry laid over *original* (-> *step*).
+
+    *skip* is what the sequence, the enclosing calls and the profile say about its ``skip:``.
+    """
     limits: list[LimitOrigin] = []
     marks: list[str] = []
     settings: list[SettingView] = []
@@ -265,6 +271,15 @@ def _step_view(
         )
     elif owner.on_fail is not None:
         settings.append(SettingView(name="on_fail", value=owner.on_fail, origin="sequence default"))
+    skipped = skip is not None and skip.skips
+    if skip is not None and skipped:
+        settings.append(
+            SettingView(
+                name="skip",
+                value=skip.text,
+                origin="profile" if skip.layer == "profile" else "step",
+            )
+        )
     kind = (
         "test"
         if isinstance(step, SequenceStep)
@@ -284,7 +299,7 @@ def _step_view(
         kind=kind,
         target=target,
         description=step.description,
-        skipped=bool(entry is not None and entry.skip),
+        skipped=skipped,
         overrides=sorted(entry.model_fields_set) if entry is not None else [],
         limits=limits,
         marks=marks,
@@ -298,16 +313,21 @@ def _views(
     prefix: str,
     name: str,
     profile: ProfileConfig,
+    skips: dict[str, SkipChoice],
 ) -> list[ProfileStepView]:
     """Every step of *sequence* (calls expanded) as *profile* leaves it."""
     applied = apply_profile_steps(sequence, profile, prefix, name)
     views: list[ProfileStepView] = []
     for original, step in zip(sequence.steps, applied.steps, strict=True):
         path = f"{prefix}{step.name}"
-        views.append(_step_view(path, original, step, applied, profile.steps.get(path), profile))
+        views.append(
+            _step_view(
+                path, original, step, applied, profile.steps.get(path), profile, skips.get(path)
+            )
+        )
         if isinstance(step, CallStep):
             callee, callee_file = load_called(step, file)
-            views.extend(_views(callee, callee_file, f"{path}/", name, profile))
+            views.extend(_views(callee, callee_file, f"{path}/", name, profile, skips))
     return views
 
 
@@ -348,7 +368,8 @@ def profile_detail(profile_id: str, project_root: Path | None = None) -> Profile
     checked = check_profile(found.id, config, project_root)
     assert checked is not None  # the profile names a sequence
     sequence, file = checked
-    steps = _views(sequence, file, "", found.id, config)
+    skips = skip_choices(found.id, config, sequence, file, load_called)
+    steps = _views(sequence, file, "", found.id, config, skips)
     return ProfileDetail(
         id=found.id,
         config=config,

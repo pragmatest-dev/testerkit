@@ -116,8 +116,23 @@ def _check_limit_refs(limits: Any, path: str = "limits") -> None:
                 )
 
 
+SkipValue = bool | str | None
+
+
+def check_skip(value: Any) -> Any:
+    """``skip:`` is ``true``, ``false`` or a reason; a blank reason is an error (Y218 (60))."""
+    if isinstance(value, str) and value.strip() == "":
+        raise ConfigError(
+            field="skip",
+            problem="`skip:` has an empty reason",
+            fix="write the reason, or use `skip: true`",
+        )
+    return value
+
+
 def check_marks(marks: Any) -> Any:
-    """``marks`` is a list of single-key plugin marks; TesterKit marks and ``parametrize`` error."""
+    """``marks`` is a list of single-key plugin marks; TesterKit marks, ``parametrize`` and
+    ``skip`` error."""
     if marks is None:
         return marks
     if not isinstance(marks, list):
@@ -139,6 +154,12 @@ def check_marks(marks: Any) -> Any:
                 field="marks",
                 problem="`parametrize` cannot go in `marks:`",
                 fix="use `sweeps:`",
+            )
+        if name == "skip":
+            raise ConfigError(
+                field="marks",
+                problem="`skip` cannot go in `marks:`",
+                fix='use the `skip:` key (`skip: true` or `skip: "<reason>"`)',
             )
     return marks
 
@@ -217,6 +238,8 @@ class _StepFields(BaseModel):
     description: str | None = None
     auto_answers: dict[str, Any] = Field(default_factory=dict)
     marks: list[dict[str, Any]] = Field(default_factory=list)
+    # true or "<reason>": the step is SKIPPED; the reason names this file (Y218 (60)).
+    skip: SkipValue = None
 
     @model_validator(mode="before")
     @classmethod
@@ -228,6 +251,11 @@ class _StepFields(BaseModel):
     @classmethod
     def _check_marks(cls, marks: Any) -> Any:
         return check_marks(marks)
+
+    @field_validator("skip", mode="before")
+    @classmethod
+    def _check_skip(cls, skip: Any) -> Any:
+        return check_skip(skip)
 
     @model_validator(mode="after")
     def _check_judged_once(self) -> Self:
@@ -266,6 +294,13 @@ class CallStep(_SequenceKey, _Name):
     roles: dict[str, str] = Field(default_factory=dict)
     description: str | None = None
     on_fail: Literal["continue", "stop"] | None = None
+    # true or "<reason>": the call and every step in it are SKIPPED (Y218 (60)).
+    skip: SkipValue = None
+
+    @field_validator("skip", mode="before")
+    @classmethod
+    def _check_skip(cls, skip: Any) -> Any:
+        return check_skip(skip)
 
     @model_validator(mode="before")
     @classmethod
@@ -303,6 +338,13 @@ class PromptStep(_Name):
     level: Literal["run"] | None = None
     # A CI stand-in answer (Y112); a test step's is ``auto_answers:``.
     auto_answer: Any = None
+    # true or "<reason>": the step is SKIPPED; the reason names this file (Y218 (60)).
+    skip: SkipValue = None
+
+    @field_validator("skip", mode="before")
+    @classmethod
+    def _check_skip(cls, skip: Any) -> Any:
+        return check_skip(skip)
 
     @model_validator(mode="before")
     @classmethod
