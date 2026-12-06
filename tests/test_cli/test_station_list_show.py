@@ -70,8 +70,9 @@ def test_show_prints_the_resolved_roles(project: Path) -> None:
     assert result.exit_code == 0
     lines = result.output.splitlines()
     assert "station: bench_a" in lines
-    assert "base: family" in lines
-    assert "  psu: type=psu, definition=generic_psu, resource_name=ASRL1::INSTR" in lines
+    assert 'base: "family"' in lines
+    assert "instruments:" in lines
+    assert any('definition: "generic_psu"' in line for line in lines)
 
 
 def test_show_an_unknown_name_exits_1(project: Path) -> None:

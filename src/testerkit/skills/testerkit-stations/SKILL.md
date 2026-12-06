@@ -152,7 +152,7 @@ are `testerkit-mocks`, not this skill.
 ```bash
 testerkit validate stations/bench_01.yaml   # or: testerkit validate (scans instruments/, assets/, parts/, stations/, fixtures/, sequences/)
 testerkit station list                      # one station id per line
-testerkit station show bench_01             # roles with type, definition, resource_name
+testerkit station show bench_01             # the station as YAML, `base:` applied
 pytest --station=bench_01
 pytest --mock-instruments --station=bench_01
 ```

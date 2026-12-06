@@ -20,7 +20,7 @@ tests/test_example.py::test_rail_within_spec PASSED                      [100%]
 |------|---------|---------------|
 | bringup | `testerkit init <name> --tier bringup` | `testerkit.yaml` (`data_dir: data`, `mock_instruments: true`), `tests/conftest.py` with mock `dmm` and `psu` fixtures, `tests/test_example.py` with its limit inline |
 | bench | `testerkit init <name> --tier bench` (same as `--starter`) | `stations/starter.yaml`, `parts/example_part.yaml`, `fixtures/example_fixture.yaml`, a swept `tests/test_example.py`; `testerkit.yaml` gains `data_dir: data`, `default_fixture` and `mock_instruments: true`. The project has one station, so pytest picks it and says so (`station:  starter   (the only station definition)`) |
-| factory | `testerkit init <name> --tier factory` | the same files as bench; profiles and phases are not scaffolded yet |
+| factory | `testerkit init <name> --tier factory` | the same files as bench, plus `profiles/production.yaml`, `profiles/validation.yaml` and `profiles/characterization.yaml` (each sets `test_phase:` only) and a `phases:` block in `testerkit.yaml` with the production requirements |
 
 The bringup, bench and factory `testerkit.yaml` files carry `data_dir: data`, so first runs stay in the project's own `data/` folder. `testerkit data promote` moves them to the global store later; it skips runs from the scaffold's example part, station, fixture and serials unless you pass `--include-starter`. A project without `data_dir` (`init` with neither `--tier` nor `--starter`) writes runs to the global store from the start.
 

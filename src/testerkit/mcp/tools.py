@@ -39,10 +39,14 @@ from testerkit.api.responses import (
     StationResponse,
     with_id,
 )
-from testerkit.config_errors import ConfigError
+from testerkit.config_errors import ConfigError, did_you_mean
 from testerkit.data.models import ensure_utc
 from testerkit.models.asset import AssetFile, asset_kind
-from testerkit.models.config_problem import DefinitionProblemResponse, problem
+from testerkit.models.config_problem import (
+    DefinitionProblemResponse,
+    RequestNotValidResponse,
+    problem,
+)
 from testerkit.store import (
     check_asset_save,
     get_asset,
@@ -256,10 +260,10 @@ def _init_project(
         project_path.mkdir(parents=True)
 
     if not project_path.exists():
-        return problem(404, f"Path does not exist: {path}")
+        return problem(422, f"Path does not exist: {path}")
 
     if not project_path.is_dir():
-        return problem(400, f"Path is not a directory: {path}")
+        return problem(422, f"Path is not a directory: {path}")
 
     created_dirs: list[str] = []
     created_files: list[str] = []
@@ -424,7 +428,7 @@ def _get_part(part_id: str, project: str) -> dict[str, Any]:
     part = get_part(part_id, project_root=root)
 
     if part is None:
-        return problem(404, f"Part '{part_id}' not found in parts/")
+        return problem(404, f"Part '{part_id}' not found")
     return with_id(PartResponse, part).model_dump(mode="json")
 
 
@@ -490,13 +494,14 @@ def _validate_against_schema(
     entity_type: str,
     entity_id: str,
     content: dict[str, Any],
-) -> list[str]:
+) -> list[tuple[str, str]]:
     """Validate content against the Pydantic model for this entity type.
 
     The id comes from the save call (the file name), not the content, so it
     is supplied here the same way the save path supplies it. Content with an
     ``id`` key is refused: a definition or asset has none; the file name is the id.
-    Returns a list of validation error strings (empty if valid).
+    Returns ``(path, message)`` pairs, the path being the field inside ``content`` joined
+    with ``/`` (empty when the error has no field); the list is empty if valid.
     """
     from testerkit.schema_export import SCHEMA_MAP, FileType
 
@@ -504,28 +509,18 @@ def _validate_against_schema(
     if model is None:
         return []  # No schema for this type (e.g. test)
     if "id" in content:
-        return [str(id_key_error(entity_id))]
+        return [("", str(id_key_error(entity_id)))]
     if entity_type == "asset":
         try:
             asset_kind(content)
         except ConfigError as exc:
-            return [str(exc)]
+            return [("", str(exc))]
 
     try:
         model.model_validate({"id": entity_id} | content)
         return []
     except ValidationError as e:
-        return [f"{'.'.join(str(loc) for loc in err['loc'])}: {err['msg']}" for err in e.errors()]
-
-
-def _schema_for_error(entity_type: str) -> dict[str, Any] | None:
-    """Return the JSON Schema for an entity type, or None."""
-    from testerkit.schema_export import SCHEMA_MAP, FileType
-
-    model = SCHEMA_MAP.get(cast(FileType, entity_type))
-    if model is None:
-        return None
-    return model.model_json_schema()
+        return [("/".join(str(loc) for loc in err["loc"]), err["msg"]) for err in e.errors()]
 
 
 def _save_generic_yaml(
@@ -556,17 +551,13 @@ def _save_entity(
     # Validate content against schema before saving
     schema_errors = _validate_against_schema(entity_type, id, content)
     if schema_errors:
-        result: dict[str, Any] = {
-            "success": False,
-            "errors": schema_errors,
-            "message": (
-                f"Content does not match the {entity_type} schema. Fix the errors above and retry."
-            ),
-        }
-        schema = _schema_for_error(entity_type)
-        if schema:
-            result["schema"] = schema
-        return result
+        body = RequestNotValidResponse.from_errors(
+            [(f"content/{path}" if path else "content", message) for path, message in schema_errors]
+        )
+        path, message = schema_errors[0]
+        first = f"{path.replace('/', '.')}: {message}" if path else message
+        body.detail = f"Content does not match the {entity_type} schema: {first}"
+        return body.model_dump(mode="json")
 
     if entity_type == "station":
         from testerkit.models.station import StationDefinition
@@ -872,20 +863,25 @@ def _read_file(path: str, project: str) -> dict[str, Any]:
     try:
         filepath = filepath.resolve()
         if not str(filepath).startswith(str(root.resolve())):
-            return problem(400, "Path must be within project directory")
+            return problem(422, "Path must be within project directory")
     except (OSError, ValueError):
-        return problem(400, f"Invalid path: {path}")
+        return problem(422, f"Invalid path: {path}")
 
     if not filepath.exists():
-        suggestions = []
         parent = filepath.parent
-        if parent.exists():
-            suggestions = [f.name for f in parent.glob("*") if f.is_file()][:5]
-
-        return {
-            "error": f"File not found: {path}",
-            "suggestions": suggestions if suggestions else None,
-        }
+        close = (
+            did_you_mean(filepath.name, [f.name for f in parent.glob("*") if f.is_file()])
+            if parent.exists()
+            else None
+        )
+        if close:
+            suggestion = (parent / close).relative_to(root.resolve()).as_posix()
+            return {
+                **problem(404, f"File not found: {path}. Did you mean: {suggestion}?"),
+                "type": "not-found",
+                "suggestions": [suggestion],
+            }
+        return problem(404, f"File not found: {path}")
 
     if filepath.is_dir():
         contents = []
@@ -1065,6 +1061,10 @@ def _match(
     # Part + station: detailed check
     if part_id and station_id:
         project_root = get_project_root(project) if project else None
+        if not get_part(part_id, project_root=project_root):
+            return problem(404, f"Part '{part_id}' not found")
+        if not get_station(station_id, project_root=project_root):
+            return problem(404, f"Station '{station_id}' not found")
         result = check_station_compatibility(part_id, station_id, project_root)
         if not result:
             return problem(404, "Part or station not found")
@@ -1162,9 +1162,11 @@ def run_tool(
                 break
 
         if not test_targets:
+            searched = [str(p) for p in possible_paths]
             return {
-                "error": f"Test not found for: {test}",
-                "searched": [str(p) for p in possible_paths],
+                **problem(404, f"Test not found for: {test}. Searched: {', '.join(searched)}"),
+                "type": "not-found",
+                "searched": searched,
             }
 
     # Build pytest command
@@ -1822,7 +1824,7 @@ _METRICS_ACTIONS: tuple[MetricsAction, ...] = (
 def metrics_tool(
     action: str,
     uut_part_number: str | None = None,
-    station: str | None = None,
+    station_hostname: str | None = None,
     test_phase: str | None = None,
     since: str | None = None,
     until: str | None = None,
@@ -1840,7 +1842,7 @@ def metrics_tool(
             duration stats, RTY (rolled throughput yield), DPMO (defects per
             million step opportunities), and DPPM (defective parts per million).
         uut_part_number: Filter by part number.
-        station: Filter by station name.
+        station_hostname: Filter by station hostname.
         uut_lot_number: Filter by lot number.
         test_phase: Filter by test phase. With none, development is hidden only when the other
             filters leave data from another phase; 'all' = no filter.
@@ -1863,7 +1865,7 @@ def metrics_tool(
 
     kwargs: dict[str, Any] = {
         "part": uut_part_number,
-        "station": station,
+        "station": station_hostname,
         "phase": test_phase,
         "since": since,
         "until": until,
@@ -1952,7 +1954,7 @@ def input_set_cells_tool(
             }
         )
     except ValidationError as exc:
-        return {"error": str(exc)}
+        return problem(422, str(exc))
     with MeasurementsQuery(_data_dir=_resolve_data_dir(project)) as store:
         return {"data": [c.model_dump(mode="json") for c in store.input_set_cells(request)]}
 
@@ -2009,7 +2011,7 @@ def input_set_days_tool(
             }
         )
     except ValidationError as exc:
-        return {"error": str(exc)}
+        return problem(422, str(exc))
     with MeasurementsQuery(_data_dir=_resolve_data_dir(project)) as store:
         return {"data": [d.model_dump(mode="json") for d in store.input_set_days(request)]}
 
@@ -2045,39 +2047,40 @@ def input_sets_tool(
             }
         )
     except ValidationError as exc:
-        return {"error": str(exc)}
+        return problem(422, str(exc))
     with MeasurementsQuery(_data_dir=_resolve_data_dir(project)) as store:
         return {"data": [r.model_dump(mode="json") for r in store.input_sets(identity)]}
 
 
 def measurement_identities_tool(
     uut_part_number: str | None = None,
-    station: str | None = None,
+    station_hostname: str | None = None,
     project: str | None = None,
 ) -> dict[str, Any]:
     """The measurement identities (step, name, characteristic ID, pin) seen on each part and
-    station, narrowed to ``uut_part_number`` and ``station`` when given.
+    station, narrowed to ``uut_part_number`` and ``station_hostname`` when given.
 
     Args:
         uut_part_number: Narrow to one part number.
-        station: Narrow to one station hostname.
+        station_hostname: Narrow to one station hostname.
         project: Project root path.
     """
     from testerkit.analysis.measurements_query import MeasurementsQuery
 
     with MeasurementsQuery(_data_dir=_resolve_data_dir(project)) as store:
-        rows = store.measurement_identities(part=uut_part_number, station=station)
+        rows = store.measurement_identities(part=uut_part_number, station=station_hostname)
         return {"data": [r.model_dump(mode="json") for r in rows]}
 
 
 def station_day_label_tool(
     uut_part_number: str | list[str] | None = None,
-    station: str | list[str] | None = None,
+    station_hostname: str | list[str] | None = None,
     since: str | None = None,
     until: str | None = None,
     project: str | None = None,
 ) -> dict[str, Any]:
-    """The label for the station days of the runs of ``uut_part_number`` and ``station``.
+    """The label for the station days of the runs of ``uut_part_number`` and
+    ``station_hostname``.
 
     Summary days are each station's local calendar date. The label names the zone of the
     stations in view: ``Day (station time, America/Los_Angeles)`` for one zone name,
@@ -2085,14 +2088,14 @@ def station_day_label_tool(
     offsets that differ across a DST change, ``Day (each station's local time)`` for several
     zones, and ``UTC day`` when none of the runs recorded an offset. When only some runs
     recorded one, ``; older runs in UTC`` ends the parenthesis. Only runs whose station day
-    is in ``since`` .. ``until`` count. A malformed ``since`` or ``until`` returns
-    ``{"error": ...}``.
+    is in ``since`` .. ``until`` count. A malformed ``since`` or ``until`` returns a 422
+    problem object.
 
     Args:
         uut_part_number: Narrow to one part number or a list of them (an empty list or none
             means every part).
-        station: Narrow to one station hostname or a list of them (an empty list or none
-            means every station).
+        station_hostname: Narrow to one station hostname or a list of them (an empty list or
+            none means every station).
         since: First station day, ``YYYY-MM-DD`` (inclusive).
         until: Last station day, ``YYYY-MM-DD`` (inclusive).
         project: Project root path.
@@ -2104,10 +2107,10 @@ def station_day_label_tool(
         first = str(day.validate_python(since)) if since is not None else None
         last = str(day.validate_python(until)) if until is not None else None
     except ValidationError as exc:
-        return {"error": str(exc)}
+        return problem(422, str(exc))
     with MeasurementsQuery(_data_dir=_resolve_data_dir(project)) as store:
         label = store.station_day_label(
-            part=uut_part_number, station=station, since=first, until=last
+            part=uut_part_number, station=station_hostname, since=first, until=last
         )
         return {"data": label.model_dump()}
 
@@ -2201,10 +2204,10 @@ def input_set_values_tool(
             }
         )
     except ValidationError as exc:
-        return {"error": str(exc)}
+        return problem(422, str(exc))
     with MeasurementsQuery(_data_dir=_resolve_data_dir(project)) as store:
         try:
             rows = store.input_set_values(request)
         except IncludeFieldTypeError as exc:
-            return {"error": str(exc)}
+            return problem(422, str(exc))
         return {"data": [r.model_dump(mode="json", exclude={"file_path"}) for r in rows]}

@@ -194,10 +194,15 @@ class StationsListResponse(BaseModel):
 
 
 class SequenceSummary(BaseModel):
-    """One sequence in ``GET /sequences``: its id and interface, e.g. ``buck(temp=25, vin=5.0)``."""
+    """One sequence in ``GET /sequences``: its id and interface, e.g. ``buck(temp=25, vin=5.0)``.
+
+    ``step_count`` is the number of top-level steps in the file; a call step counts as one.
+    """
 
     id: str
     interface: str
+    description: str | None = None
+    step_count: int
 
 
 class SequencesListResponse(BaseModel):
@@ -257,6 +262,8 @@ class ProfileStepView(BaseModel):
     path: str
     kind: Literal["test", "call", "prompt"]
     target: str
+    # The step's applied ``description:``: the profile's override when set, else the file's.
+    description: str | None = None
     skipped: bool
     overrides: list[str]
     limits: list[LimitOrigin]

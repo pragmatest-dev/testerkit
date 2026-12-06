@@ -107,6 +107,31 @@ class DefinitionProblemResponse(BaseModel):
         return self.model_dump(mode="json", exclude_none=True)
 
 
+class RequestErrorDetail(BaseModel):
+    """One field a request got wrong: a JSON Pointer to it and what is wrong."""
+
+    pointer: str
+    detail: str
+
+
+class RequestNotValidResponse(BaseModel):
+    """RFC 9457 body for a malformed request (HTTP 422): the ``errors`` extension (Y218 (27))."""
+
+    type: str = "request-not-valid"
+    title: str = "Request not valid"
+    status: int = 422
+    detail: str
+    errors: list[RequestErrorDetail]
+
+    @classmethod
+    def from_errors(cls, errors: list[tuple[str, str]]) -> RequestNotValidResponse:
+        """The body for ``(field path, message)`` pairs; the path uses ``/`` between parts."""
+        return cls(
+            detail="; ".join(f"{field}: {message}" for field, message in errors),
+            errors=[RequestErrorDetail(pointer=f"#/{field}", detail=msg) for field, msg in errors],
+        )
+
+
 def problem(status: int, detail: str) -> dict[str, Any]:
     """A plain RFC 9457 problem body: ``about:blank`` and the status phrase as the title."""
     return DefinitionProblemResponse(

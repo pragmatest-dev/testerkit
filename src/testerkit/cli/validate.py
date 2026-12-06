@@ -102,10 +102,28 @@ def validate(paths, file_type, as_json):
     scanning = not paths or any(Path(p).is_dir() for p in paths)
     project_yaml = root / "testerkit.yaml"
     project_problem = _project_problem(root)
-    project_loads = project_problem is None
     if project_problem is not None:
-        project_errors[project_yaml.resolve()] = [project_problem]
-    if scanning and project_loads:
+        # Nothing else is checked: the scans and every file's checks read ``testerkit.yaml``.
+        rel = (
+            project_yaml.relative_to(Path.cwd())
+            if project_yaml.is_relative_to(Path.cwd())
+            else project_yaml
+        )
+        if as_json:
+            data = {
+                "files": [{"file": str(rel), "status": "FAIL", "errors": [project_problem]}],
+                "passed": 0,
+                "failed": 1,
+                "not_checked": "fix testerkit.yaml first; other files were not checked",
+            }
+            click.echo(json.dumps(data, indent=2))
+        else:
+            click.echo(click.style(f"{rel} FAIL", fg="red"))
+            click.echo(project_problem)
+            click.echo("fix testerkit.yaml first; other files were not checked")
+            click.echo("\n0 passed, 1 failed")
+        raise SystemExit(1)
+    if scanning:
         try:
             for scan in (
                 scan_stations(project_root=root),
@@ -130,7 +148,7 @@ def validate(paths, file_type, as_json):
             blamed = (exc.file or project_yaml).resolve()
             project_errors.setdefault(blamed, []).append(str(exc))
 
-    if scanning and project_loads:
+    if scanning:
         _check_default_sequence(root, project_errors)
     stations = _selectable_stations(root)
 

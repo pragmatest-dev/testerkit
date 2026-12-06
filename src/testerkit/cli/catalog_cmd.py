@@ -11,10 +11,9 @@ from testerkit.api.config_lists import list_instruments_response
 from testerkit.cli._common import with_base_suffix
 from testerkit.cli.root import main
 from testerkit.config_errors import ConfigError
-from testerkit.models.capability import model_band_region_lines
 from testerkit.store import (
+    authoring_dump,
     copy_instrument_template,
-    dump_yaml,
     get_catalog_entry,
     scan_catalog_entries,
 )
@@ -61,7 +60,7 @@ def instrument_list(as_json: bool):
 def instrument_show(name: str):
     """Show a resolved instrument definition (its `base:` chain applied) as YAML.
 
-    Band rows follow as `band regions:` lines: each row's box, minus the rows nested inside it.
+    A band row with rows nested inside it carries a `# minus bands[N]` note.
 
     Example:
         testerkit instrument show keysight_34461a
@@ -75,12 +74,7 @@ def instrument_show(name: str):
         click.echo(f"Instrument definition not found: {name}", err=True)
         raise SystemExit(1)
     click.echo(f"instrument: {definition.id}")
-    click.echo(dump_yaml(definition.model_dump(mode="json", exclude_none=True)), nl=False)
-    regions = model_band_region_lines(definition)
-    if regions:
-        click.echo("\nband regions:")
-        for line in regions:
-            click.echo(f"  {line}")
+    click.echo(authoring_dump(definition), nl=False)
 
 
 @instrument_group.command("new")

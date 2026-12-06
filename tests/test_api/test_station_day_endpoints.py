@@ -13,6 +13,7 @@ from uuid import uuid4
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from fastmcp.exceptions import ToolError
 
 from testerkit.analysis.measurements_query import MeasurementsQuery
 from testerkit.api.app import create_api_router
@@ -70,12 +71,12 @@ def test_route_returns_the_query_apis_label(client: TestClient, zoned_part: str)
 def test_route_narrows_by_station(client: TestClient, zoned_part: str) -> None:
     resp = client.get(
         "/api/metrics/station-day-label",
-        params={"uut_part_number": zoned_part, "station": "bench-la"},
+        params={"uut_part_number": zoned_part, "station_hostname": "bench-la"},
     )
     assert resp.json()["data"] == {"label": "Day (station time, America/Los_Angeles)"}
     nowhere = client.get(
         "/api/metrics/station-day-label",
-        params={"uut_part_number": zoned_part, "station": "nowhere"},
+        params={"uut_part_number": zoned_part, "station_hostname": "nowhere"},
     )
     assert nowhere.json()["data"] == {"label": "UTC day"}
 
@@ -110,16 +111,18 @@ def test_mcp_tool_matches_the_http_route(client: TestClient, zoned_part: str) ->
 def test_route_and_mcp_take_lists(client: TestClient, zoned_part: str) -> None:
     params = {
         "uut_part_number": [zoned_part, "nowhere"],
-        "station": ["bench-la", "bench-tokyo"],
+        "station_hostname": ["bench-la", "bench-tokyo"],
     }
     http = client.get("/api/metrics/station-day-label", params=params)
     assert http.status_code == 200
     assert http.json()["data"] == {"label": "Day (each station's local time)"}
     with MeasurementsQuery() as q:
-        label = q.station_day_label(part=params["uut_part_number"], station=params["station"]).label
+        label = q.station_day_label(
+            part=params["uut_part_number"], station=params["station_hostname"]
+        ).label
         assert label == http.json()["data"]["label"]
     assert _call_registered_tool("testerkit_station_day_label", params) == http.json()
-    one = {"uut_part_number": [zoned_part], "station": ["bench-la"]}
+    one = {"uut_part_number": [zoned_part], "station_hostname": ["bench-la"]}
     assert (
         _call_registered_tool("testerkit_station_day_label", one)
         == client.get("/api/metrics/station-day-label", params=one).json()
@@ -128,7 +131,7 @@ def test_route_and_mcp_take_lists(client: TestClient, zoned_part: str) -> None:
 
 
 def test_mcp_malformed_date_is_an_error_not_a_raise(zoned_part: str) -> None:
-    out = _call_registered_tool(
-        "testerkit_station_day_label", {"uut_part_number": zoned_part, "since": "2026-13-45"}
-    )
-    assert "error" in out and "data" not in out
+    with pytest.raises(ToolError, match="422"):
+        _call_registered_tool(
+            "testerkit_station_day_label", {"uut_part_number": zoned_part, "since": "2026-13-45"}
+        )

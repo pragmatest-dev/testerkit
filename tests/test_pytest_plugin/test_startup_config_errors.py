@@ -187,8 +187,8 @@ def test_fixture_stations_mismatch_stops_the_run_once(pytester: pytest.Pytester)
     result = pytester.runpytest("--fixture=fix")
 
     output = _assert_clean_usage_error(result)
-    assert "'starter' is not in the `stations:` list" in output
-    assert output.count("is not in the `stations:` list") == 1
+    assert "lists station `nope`, but no station definition has that id" in output
+    assert output.count("lists station `nope`") == 1
 
 
 _SITE = "  - name: {name}\n    connections: {{}}\n"
@@ -206,7 +206,7 @@ def test_multi_site_fixture_stations_mismatch_stops_the_run(pytester: pytest.Pyt
     result = pytester.runpytest("--fixture=fix", "--site=0")
 
     output = _assert_clean_usage_error(result)
-    assert "is not in the `stations:` list" in output
+    assert "lists station `nope`, but no station definition has that id" in output
 
 
 def test_station_chain_is_read_from_the_station_files_own_project(

@@ -67,23 +67,41 @@ class TestRunner:
             "-m",
             "pytest",
             *test_targets,
-            f"--uut-serial={req.uut_serial_number}",
-            f"--station={req.station_id}",
             f"--data-dir={self.data_dir}",
             "-v",
             "--tb=short",
         ]
 
-        if req.operator:
-            cmd.append(f"--operator={req.operator}")
-        if req.uut_part_number:
-            cmd.append(f"--uut-part-number={req.uut_part_number}")
-        if req.uut_revision:
-            cmd.append(f"--uut-revision={req.uut_revision}")
-        if req.test_profile:
-            cmd.append(f"--test-profile={req.test_profile}")
-        if req.sequence:
-            cmd.append(f"--sequence={req.sequence}")
+        # Each field the request sets becomes the flag it is named after (Y216).
+        values = {
+            "--uut-serial": req.uut_serial_number,
+            "--uut-serials": (
+                ",".join(f"{site}={serial}" for site, serial in req.uut_serial_numbers.items())
+                if req.uut_serial_numbers
+                else None
+            ),
+            "--site": req.site,
+            "--uut-part-number": req.uut_part_number,
+            "--uut-revision": req.uut_revision,
+            "--uut-lot-number": req.uut_lot_number,
+            "--station": req.station_definition,
+            "--station-serial": req.station_serial_number,
+            "--fixture": req.fixture_definition,
+            "--fixture-serial": req.fixture_serial_number,
+            "--sequence": req.sequence,
+            "--test-profile": req.test_profile,
+            "--test-phase": req.test_phase,
+            "--operator": req.operator_id,
+        }
+        cmd.extend(f"{flag}={value}" for flag, value in values.items() if value)
+        switches = {
+            "--no-sequence": req.no_sequence,
+            "--no-test-profile": req.no_test_profile,
+            "--auto-confirm": req.auto_confirm,
+        }
+        cmd.extend(flag for flag, on in switches.items() if on)
+        # The mock choice is always explicit: the run does not fall back to its own order.
+        cmd.append("--mock-instruments" if req.mock_instruments else "--no-mock-instruments")
 
         # Set up environment for subprocess
         env = os.environ.copy()
@@ -93,9 +111,6 @@ class TestRunner:
         env["_TESTERKIT_RUN_ID"] = run_info.run_id
         # Pass session ID for multi-site coordination
         env["_TESTERKIT_SESSION_ID"] = run_info.run_id
-        # Enable mock instruments if requested
-        if req.mock_instruments:
-            env["TESTERKIT_MOCK_INSTRUMENTS"] = "1"
 
         proc = await asyncio.create_subprocess_exec(
             *cmd,
@@ -159,7 +174,7 @@ class TestRunner:
                 progress_pct=info.progress_pct,
                 current_step=info.current_step,
                 uut_serial_number=info.request.uut_serial_number,
-                station_id=info.request.station_id,
+                station_definition=info.request.station_definition,
             )
             for run_id, info in self.runs.items()
         ]

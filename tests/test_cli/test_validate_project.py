@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import click
@@ -196,6 +197,47 @@ def test_a_project_file_error_is_reported_once_on_the_project_file(tmp_path, mon
     assert _fails(output) == ["testerkit.yaml"]
 
 
+def test_a_broken_project_file_stops_validate_there(tmp_path, monkeypatch):
+    _write(tmp_path, "testerkit.yaml", "name: demo\ndimensions: 5\n")
+    _write(tmp_path, "parts/p.yaml", "name: P\n")
+
+    code, output = _validate(tmp_path, monkeypatch)
+
+    assert code == 1
+    assert "fix testerkit.yaml first; other files were not checked" in output
+    assert "p.yaml" not in output
+    assert " OK" not in output
+
+
+def test_a_broken_project_file_json_lists_only_it(tmp_path, monkeypatch):
+    _write(tmp_path, "testerkit.yaml", "name: demo\ndimensions: 5\n")
+    _write(tmp_path, "parts/p.yaml", "name: P\n")
+
+    monkeypatch.chdir(tmp_path)
+    result = CliRunner().invoke(validate, ["--json"])
+
+    assert result.exit_code == 1
+    data = json.loads(result.output)
+    assert data["passed"] == 0
+    assert data["failed"] == 1
+    (entry,) = data["files"]
+    assert entry["file"] == "testerkit.yaml"
+    assert entry["status"] == "FAIL"
+    assert len(entry["errors"]) == 1
+    assert isinstance(entry["errors"][0], str)
+    assert data["not_checked"] == "fix testerkit.yaml first; other files were not checked"
+
+
+def test_a_clean_validate_json_has_no_not_checked_key(tmp_path, monkeypatch):
+    _write(tmp_path, "testerkit.yaml", "name: demo\n")
+    _write(tmp_path, "parts/p.yaml", "name: P\n")
+
+    monkeypatch.chdir(tmp_path)
+    result = CliRunner().invoke(validate, ["--json"])
+
+    assert "not_checked" not in json.loads(result.output)
+
+
 def test_a_profile_error_is_attributed_to_the_profile_file_with_its_path(tmp_path, monkeypatch):
     _write(tmp_path, "testerkit.yaml", "name: demo\n")
     _write(tmp_path, "profiles/p.yaml", "sequence: nope\n")
@@ -329,3 +371,16 @@ def test_a_sequence_less_profile_with_steps_is_checked_as_a_plain_run_profile(
     assert code == 1
     assert _fails(output) == ["profiles/bench_quick.yaml"]
     assert "names a discovered test" in output
+
+
+def test_a_fixture_naming_an_unknown_station_fails_validate(tmp_path, monkeypatch):
+    _write(tmp_path, "testerkit.yaml", "name: demo\n")
+    _write(tmp_path, "stations/bench_01.yaml", "name: Bench\n")
+    _write(tmp_path, "parts/prod.yaml", "name: Prod\n")
+    _write(tmp_path, "fixtures/fx.yaml", "parts: [prod]\nstations: [bench_10]\n")
+
+    code, output = _validate(tmp_path, monkeypatch)
+
+    assert code == 1
+    assert "fixtures/fx.yaml FAIL" in output
+    assert "fixture `fx` lists station `bench_10`, but no station definition has that id" in output

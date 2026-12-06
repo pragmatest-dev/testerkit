@@ -14,6 +14,7 @@ from testerkit.models.asset import StationAsset
 from testerkit.models.station import StationDefinition
 from testerkit.store import (
     asset_file_stem,
+    authoring_dump,
     get_station,
     list_assets,
     list_stations,
@@ -58,7 +59,7 @@ def station_list():
 @station.command("show")
 @click.argument("name")
 def station_show(name: str):
-    """Show a resolved station definition: its roles with type, definition and resource name.
+    """Show a resolved station definition (its `base:` chain applied) as YAML.
 
     Example:
         testerkit station show bench_01
@@ -68,15 +69,7 @@ def station_show(name: str):
         click.echo(f"Station not found: {name}", err=True)
         raise SystemExit(1)
     click.echo(f"station: {definition.id}")
-    click.echo(f"name: {definition.name}")
-    if definition.base:
-        click.echo(f"base: {definition.base}")
-    click.echo("roles:")
-    for role, config in definition.instruments.items():
-        click.echo(
-            f"  {role}: type={config.type}, definition={config.definition or '-'}, "
-            f"resource_name={config.resource_name or '-'}"
-        )
+    click.echo(authoring_dump(definition), nl=False)
 
 
 @station.command("setup")

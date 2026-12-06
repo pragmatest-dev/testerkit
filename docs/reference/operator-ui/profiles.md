@@ -58,12 +58,13 @@ labeled key-value pairs.
 
 **Steps card** — present when the profile names a sequence. One row per step of that sequence
 (steps inside a call included), as the profile leaves it: the step's path, what it runs, its
+description (the step's `description:`: the profile's when it sets one, else the sequence file's), its
 limits each with the layer it comes from (`profile`, `step`, `sequence default` or
 `removed by profile`), its marks, and `skipped` when the profile skips it.
 
 **Profile YAML card** — displays the profile's own configuration as YAML in a
-code block: the profile as loaded, every field that is not null, including the
-empty defaults (`params: {}`, `steps: {}`, ...) for fields the file does not set.
+code block, in authoring syntax: the profile as you would write the file, with
+defaults and empty fields left out.
 The YAML is read-only; edits require changing the source file directly.
 
 ### Launch shortcut

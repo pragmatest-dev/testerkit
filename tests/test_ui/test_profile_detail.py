@@ -13,6 +13,7 @@ limits:
   v_rail: {low: 3.2, high: 3.4, unit: V}
 steps:
   - name: rail
+    description: Rail voltage
     test: tests/test_rail.py::test_rail
   - name: idle
     test: tests/test_rail.py::test_idle
@@ -24,7 +25,7 @@ steps:
   rail:
     limits:
       v_rail: {low: 3.25, high: 3.35, unit: V}
-  idle: {skip: true}
+  idle: {skip: true, description: Idle current (prod)}
 """
 
 
@@ -47,5 +48,7 @@ async def test_detail_page_lists_the_steps_with_each_limits_layer(project: Path)
         by_step = {row["path"]: row for t in tables for row in t.rows if "path" in row}
         assert "v_rail (profile): 3.25 to 3.35 V" in by_step["rail"]["limits"]
         assert by_step["idle"]["state"] == "skipped"
+        assert by_step["rail"]["description"] == "Rail voltage"
+        assert by_step["idle"]["description"] == "Idle current (prod)"
         keys = {row["key"]: row["names"] for t in tables for row in t.rows if "key" in row}
         assert keys == {"rail": "rail", "idle": "idle"}

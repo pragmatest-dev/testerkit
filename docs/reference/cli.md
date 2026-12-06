@@ -366,7 +366,7 @@ Initialize a new TesterKit project.
 | `--no-git` | `flag` | Skip git initialization |
 | `--discover` | `flag` | Auto-discover instruments and create station file |
 | `--starter`/`--no-starter` | `flag` | Generate starter example files (prompts if not specified) |
-| `--tier` | `{bringup, bench, factory}` | Scaffold tier. 'bringup' = one test with inline limits, mock fixtures, runs kept in ./data. 'bench' = station, part, fixture and a swept example test (equivalent to --starter). 'factory' = bench plus production and characterization profiles. |
+| `--tier` | `{bringup, bench, factory}` | Scaffold tier. 'bringup' = one test with inline limits, mock fixtures, runs kept in ./data. 'bench' = station, part, fixture and a swept example test (equivalent to --starter). 'factory' = bench plus production, validation and characterization profiles. |
 | `--ai` | `{claude-code, claude-desktop, copilot}` | Set up AI tool integration (MCP server + project instructions) |
 | `--no-input` | `flag` | Run non-interactively: scaffold with defaults and never prompt (skips AI setup unless --ai is given). |
 | `--no-ai` | `flag` | Skip AI tool integration. |
@@ -435,11 +435,13 @@ Top failures (Pareto). Group by part / step / measurement.
 |---|---|---|
 | `--json` | `flag` | Output as JSON |
 | `--utc` | `flag` | Interpret bare --since/--until values as UTC.  Also enabled by setting TESTERKIT_UTC=1 in the environment. |
-| `--lot` | `text` | Lot number |
-| `--station` | `text` | Station ID |
+| `--uut-lot-number` | `text` | UUT lot number |
+| `--station-hostname` | `text` | Station hostname (the station_hostname column) |
 | `--uut-part-number` | `text` | Part number |
 | `--until` | `text` | Include runs started at or before this time.  Same format as --since. |
 | `--since` | `text` | Include runs started at or after this time.  Accepts a relative duration (e.g. '7d', '4h', '30m') or an ISO date/datetime (e.g. '2024-01-01', '2024-01-01T08:00:00').  Bare values are interpreted as local time unless --utc is set. |
+| `--lot` | `text` |  |
+| `--station` | `text` |  |
 | `--part` | `text` |  |
 | `--phase` | `text` |  |
 | `--test-phase` | `text` | Test phase (or 'all') |
@@ -455,11 +457,13 @@ Process performance (Ppk/Pp) per measurement.
 |---|---|---|
 | `--json` | `flag` | Output as JSON |
 | `--utc` | `flag` | Interpret bare --since/--until values as UTC.  Also enabled by setting TESTERKIT_UTC=1 in the environment. |
-| `--lot` | `text` | Lot number |
-| `--station` | `text` | Station ID |
+| `--uut-lot-number` | `text` | UUT lot number |
+| `--station-hostname` | `text` | Station hostname (the station_hostname column) |
 | `--uut-part-number` | `text` | Part number |
 | `--until` | `text` | Include runs started at or before this time.  Same format as --since. |
 | `--since` | `text` | Include runs started at or after this time.  Accepts a relative duration (e.g. '7d', '4h', '30m') or an ISO date/datetime (e.g. '2024-01-01', '2024-01-01T08:00:00').  Bare values are interpreted as local time unless --utc is set. |
+| `--lot` | `text` |  |
+| `--station` | `text` |  |
 | `--part` | `text` |  |
 | `--phase` | `text` |  |
 | `--test-phase` | `text` | Test phase (or 'all') |
@@ -474,11 +478,13 @@ Retest rates: how often UUTs are retried.
 |---|---|---|
 | `--json` | `flag` | Output as JSON |
 | `--utc` | `flag` | Interpret bare --since/--until values as UTC.  Also enabled by setting TESTERKIT_UTC=1 in the environment. |
-| `--lot` | `text` | Lot number |
-| `--station` | `text` | Station ID |
+| `--uut-lot-number` | `text` | UUT lot number |
+| `--station-hostname` | `text` | Station hostname (the station_hostname column) |
 | `--uut-part-number` | `text` | Part number |
 | `--until` | `text` | Include runs started at or before this time.  Same format as --since. |
 | `--since` | `text` | Include runs started at or after this time.  Accepts a relative duration (e.g. '7d', '4h', '30m') or an ISO date/datetime (e.g. '2024-01-01', '2024-01-01T08:00:00').  Bare values are interpreted as local time unless --utc is set. |
+| `--lot` | `text` |  |
+| `--station` | `text` |  |
 | `--part` | `text` |  |
 | `--phase` | `text` |  |
 | `--test-phase` | `text` | Test phase (or 'all') |
@@ -493,11 +499,13 @@ Yield summary: FPY, final yield, run counts, RTY, DPMO, DPPM, duration stats.
 |---|---|---|
 | `--json` | `flag` | Output as JSON |
 | `--utc` | `flag` | Interpret bare --since/--until values as UTC.  Also enabled by setting TESTERKIT_UTC=1 in the environment. |
-| `--lot` | `text` | Lot number |
-| `--station` | `text` | Station ID |
+| `--uut-lot-number` | `text` | UUT lot number |
+| `--station-hostname` | `text` | Station hostname (the station_hostname column) |
 | `--uut-part-number` | `text` | Part number |
 | `--until` | `text` | Include runs started at or before this time.  Same format as --since. |
 | `--since` | `text` | Include runs started at or after this time.  Accepts a relative duration (e.g. '7d', '4h', '30m') or an ISO date/datetime (e.g. '2024-01-01', '2024-01-01T08:00:00').  Bare values are interpreted as local time unless --utc is set. |
+| `--lot` | `text` |  |
+| `--station` | `text` |  |
 | `--part` | `text` |  |
 | `--phase` | `text` |  |
 | `--test-phase` | `text` | Test phase (or 'all') |
@@ -512,11 +520,13 @@ Time lost to failures and errors.
 |---|---|---|
 | `--json` | `flag` | Output as JSON |
 | `--utc` | `flag` | Interpret bare --since/--until values as UTC.  Also enabled by setting TESTERKIT_UTC=1 in the environment. |
-| `--lot` | `text` | Lot number |
-| `--station` | `text` | Station ID |
+| `--uut-lot-number` | `text` | UUT lot number |
+| `--station-hostname` | `text` | Station hostname (the station_hostname column) |
 | `--uut-part-number` | `text` | Part number |
 | `--until` | `text` | Include runs started at or before this time.  Same format as --since. |
 | `--since` | `text` | Include runs started at or after this time.  Accepts a relative duration (e.g. '7d', '4h', '30m') or an ISO date/datetime (e.g. '2024-01-01', '2024-01-01T08:00:00').  Bare values are interpreted as local time unless --utc is set. |
+| `--lot` | `text` |  |
+| `--station` | `text` |  |
 | `--part` | `text` |  |
 | `--phase` | `text` |  |
 | `--test-phase` | `text` | Test phase (or 'all') |
@@ -531,11 +541,13 @@ Yield trend over time.
 |---|---|---|
 | `--json` | `flag` | Output as JSON |
 | `--utc` | `flag` | Interpret bare --since/--until values as UTC.  Also enabled by setting TESTERKIT_UTC=1 in the environment. |
-| `--lot` | `text` | Lot number |
-| `--station` | `text` | Station ID |
+| `--uut-lot-number` | `text` | UUT lot number |
+| `--station-hostname` | `text` | Station hostname (the station_hostname column) |
 | `--uut-part-number` | `text` | Part number |
 | `--until` | `text` | Include runs started at or before this time.  Same format as --since. |
 | `--since` | `text` | Include runs started at or after this time.  Accepts a relative duration (e.g. '7d', '4h', '30m') or an ISO date/datetime (e.g. '2024-01-01', '2024-01-01T08:00:00').  Bare values are interpreted as local time unless --utc is set. |
+| `--lot` | `text` |  |
+| `--station` | `text` |  |
 | `--part` | `text` |  |
 | `--phase` | `text` |  |
 | `--test-phase` | `text` | Test phase (or 'all') |
@@ -770,7 +782,7 @@ Scan for instruments and write the station, definitions and asset files.
 
 #### `testerkit station show` {#cli-station-show}
 
-Show a resolved station definition: its roles with type, definition and resource name.
+Show a resolved station definition (its `base:` chain applied) as YAML.
 
 | Argument / option | Type | Description |
 |---|---|---|

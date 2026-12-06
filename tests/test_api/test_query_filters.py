@@ -136,7 +136,7 @@ def test_http_metrics_filters_are_run_columns(
     assert phase.status_code == 200
 
 
-@pytest.mark.parametrize("old", ["part", "lot", "phase"])
+@pytest.mark.parametrize("old", ["part", "lot", "phase", "station"])
 @pytest.mark.parametrize("route", _ROUTES)
 def test_http_metrics_old_filter_names_are_400(route: str, old: str, client: TestClient) -> None:
     response = client.get(f"/api/metrics/{route}", params={old: "x"})
@@ -166,3 +166,15 @@ def test_cli_metrics_uses_run_column_names(lot_part: str) -> None:  # noqa: F811
     old_part = runner.invoke(main, ["metrics", "summary", "--part", "x"])
     assert old_part.exit_code != 0
     assert "--uut-part-number" in old_part.output
+    old_station = runner.invoke(main, ["metrics", "summary", "--station", "x"])
+    assert old_station.exit_code != 0
+    assert "--station-hostname" in old_station.output
+    old_lot = runner.invoke(main, ["metrics", "summary", "--lot", "x"])
+    assert old_lot.exit_code != 0
+    assert "--uut-lot-number" in old_lot.output
+
+
+def test_http_metrics_station_hostname_filters(client: TestClient) -> None:
+    response = client.get("/api/metrics/summary", params={"station_hostname": "nowhere"})
+    assert response.status_code == 200
+    assert response.json()["data"] == []

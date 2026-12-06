@@ -66,7 +66,12 @@ def list_sequences_response(project_root: Path | None = None) -> SequencesListRe
     scan = scan_sequences(project_root=project_root)
     return SequencesListResponse(
         sequences=[
-            SequenceSummary(id=s.id, interface=sequence_interface(s))
+            SequenceSummary(
+                id=s.id,
+                interface=sequence_interface(s),
+                description=s.description,
+                step_count=len(s.steps),
+            )
             for s in sorted(scan.items, key=lambda s: s.id)
         ],
         problems=scan.problems,
@@ -278,6 +283,7 @@ def _step_view(
         path=path,
         kind=kind,
         target=target,
+        description=step.description,
         skipped=bool(entry is not None and entry.skip),
         overrides=sorted(entry.model_fields_set) if entry is not None else [],
         limits=limits,

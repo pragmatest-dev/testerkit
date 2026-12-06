@@ -52,8 +52,28 @@ def test_list_returns_sequences_and_problems(client: TestClient, project: Path) 
 
     assert response.status_code == 200
     body = response.json()
-    assert body["sequences"] == [{"id": "buck", "interface": "buck(temp=25, vin=5.0)"}]
+    assert body["sequences"] == [
+        {
+            "id": "buck",
+            "interface": "buck(temp=25, vin=5.0)",
+            "description": None,
+            "step_count": 2,
+        }
+    ]
     assert [p["id"] for p in body["problems"]] == ["broken"]
+
+
+def test_sequence_list_carries_description_and_step_count(
+    client: TestClient, project: Path
+) -> None:
+    (project / "sequences" / "buck.yaml").write_text(f"description: Buck rails\n{_BUCK}")
+
+    row = client.get("/api/sequences").json()["sequences"][0]
+
+    assert row["description"] == "Buck rails"
+    assert row["step_count"] == 2
+    mcp = mcp_tools.testerkit_tool(action="list", type="sequence", project=str(project))
+    assert mcp["sequences"][0] == row
 
 
 def test_get_returns_the_model(client: TestClient) -> None:

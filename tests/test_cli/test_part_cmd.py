@@ -76,7 +76,7 @@ def test_show_prints_the_resolved_definition(project: Path) -> None:
     assert result.output.startswith("part: variant")
     assert 'name: "Variant"' in result.output
     assert 'designator: "J1.1"' in result.output
-    assert 'part_number: "variant"' in result.output
+    assert "part_number" not in result.output  # equal to the id: left out
 
 
 def test_show_unknown_part_exits_1(project: Path) -> None:

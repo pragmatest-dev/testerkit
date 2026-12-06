@@ -112,9 +112,7 @@ def test_part_flag_was_removed_and_names_its_replacement(pytester_with_test):
 
     assert result.ret != 0
     combined = "\n".join(result.outlines + result.errlines)
-    assert "--part was removed; use --uut-part-number <number> (and --uut-revision <rev>)" in (
-        combined
-    )
+    assert "--part is now --uut-part-number (the run column name)" in combined
 
     help_result = pytester_with_test.runpytest_subprocess("--help")
     assert "--part " not in "\n".join(help_result.outlines)

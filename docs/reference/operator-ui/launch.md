@@ -8,7 +8,11 @@ the page redirects to the live monitor at `/live/{run_id}`.
 
 The form takes a Part, UUT Serial, an optional Sequence, an optional
 Test Path, Station, an optional Profile, optional Operator name, and a
-Mock Hardware checkbox.
+Mock Hardware checkbox. The form sends the same fields the run's columns and
+command-line flags are named after: `uut_part_number`, `uut_revision`,
+`uut_serial_number`, `station_definition`, `sequence`, `test_path`,
+`test_profile`, `operator_id` and `mock_instruments`. A field left empty is not
+sent, so the run decides it as `pytest` does.
 
 ## Form
 
@@ -16,24 +20,25 @@ Mock Hardware checkbox.
 
 | Field | Purpose | Required |
 |---|---|---|
-| Part | The UUT part / part the test targets. Dropdown is populated from the project's `parts/` directory. Selecting a part filters the Station dropdown to compatible stations, and the run starts with that part's `part_number:` and, when the part file states one, its `revision:` (`--uut-part-number`, `--uut-revision`). | optional |
-| UUT Serial Number | The serial number stamped on the unit you're about to test (e.g. `DPB001-0001`). Free-text. | yes |
-| Sequence | Which sequence to run (`--sequence`). Dropdown lists the project's `sequences/<id>.yaml` files. | optional |
+| Part | The UUT part / part the test targets. Dropdown is populated from the project's `parts/` directory. Selecting a part filters the Station dropdown to compatible stations, and the run starts with that part's `part_number:` and, when the part file states one, its `revision:` (`--uut-part-number`, `--uut-revision`). When the project has part files the field is required, and the only part file is pre-selected. | required when the project has part files |
+| UUT Serial Number | The serial number stamped on the unit you're about to test (e.g. `DPB001-0001`). Free-text. Left empty, the run asks for it when it needs one. | optional |
+| Sequence | Which sequence to run (`--sequence`). Dropdown lists the project's `sequences/<id>.yaml` files. A Profile that names a sequence fixes this field to that sequence. | optional |
 | Test Path | Which test directory or file to run. Dropdown is populated from the test directories TesterKit discovered in the project. With a Sequence it narrows the run to the steps in that path; with a Test Path and no Sequence the run is a bare pytest run of that path and `default_sequence` is not applied. | optional |
-| Station | Which station to run on. Dropdown is filtered by the selected Part when one is selected; otherwise shows every station. A hint line below the dropdown tells you what's filtered ("3 compatible station(s)" / "Showing all stations. Select a part to filter." / "No compatible stations - consider mock mode"). | yes |
+| Station | Which station to run on. Dropdown is filtered by the selected Part when one is selected; otherwise shows every station. The field starts as the station the run would choose (the one that matches this computer, the `default_station`, or the only station); change it to run on another. A hint line below the dropdown tells you what's filtered ("3 compatible station(s)" / "Showing all stations. Select a part to filter." / "No compatible stations - consider mock mode"). | only when the run could not choose a station |
 | Profile | Which test profile to apply for the session (its limits, markers, and fixtures). Dropdown lists the project's discovered profiles; defaults to `(none)`. | optional |
-| Mock Hardware | When checked, runs against mock-instrument stand-ins instead of real hardware. Useful for dry runs and CI. | optional |
+| Mock Hardware | When checked, runs against mock-instrument stand-ins instead of real hardware. Useful for dry runs and CI. The box starts at the value the run would use: the `TESTERKIT_MOCK_INSTRUMENTS` environment variable of the server, then the selected Profile's `mock_instruments` (the project's `default_profile` when none is selected), then `mock_instruments` in `testerkit.yaml`, then off; it follows the Profile until you set it yourself. Starting always sends an explicit mock or no-mock choice. | optional |
 | Operator | Your name. Stamped on the run record for traceability. Left empty, the run uses the project's `operator_id` required input (asked before the first step), else the OS login user of the machine running the test. | optional |
 | Start Test button | Submits the form. Validates required fields, starts the run via the API, then redirects to `/live/{run_id}`. |
 
-If UUT Serial or Station is empty, the form pops "Please fill in
-required fields" and stays on the page so you can fix the input and
+If a required Part is not chosen, the form pops "Pick a part"; if the run
+could not choose a station and none is selected, it pops "Please fill in
+required fields". The form stays on the page so you can fix the input and
 retry. With no Sequence and no Test Path, the run follows the
 project's `default_sequence`, as a bare `pytest` does.
 
 ## What the run asks
 
-The form passes its UUT Serial Number to the run, so the serial is never asked a second time. The run's phase is the `test_phase` of the Profile, which is the project's `default_profile` when you pick none; a run with no phase is `development`, and mock hardware (or uncommitted changes in the project) makes it `development` as well. What else a run asks for follows that phase, as set out in [Phase requirements](../configuration.md#phase-requirements):
+A UUT Serial Number entered in the form is passed to the run, so the serial is not asked a second time; left empty, the run asks for it when its phase requires one. The run's phase is the `test_phase` of the Profile, which is the project's `default_profile` when you pick none; a run with no phase is `development`, and mock hardware (or uncommitted changes in the project) makes it `development` as well. What else a run asks for follows that phase, as set out in [Phase requirements](../configuration.md#phase-requirements):
 
 - A value the project lists under `required_inputs:` (a lot number, an operator badge) and the part number or revision when a blank Part field leaves several parts matching are asked before the first step. In `development` nothing is asked: a missing input is left out of the run with a warning. These questions are asked before the run's first step, yet each question asked is still recorded as a dialog in the session's event log, with the run id of the run you launched.
 - A text or number question offers the last three values answered for it: pick one or type a new value (an empty answer takes none). A choice list shows those that are among its choices first. The values are kept per checkout and never for a serial.
@@ -43,15 +48,14 @@ The form passes its UUT Serial Number to the run, so the serial is never asked a
 
 The Dashboard's station cards link here with the station pre-filled
 (`/launch?station=<id>`). The Part field accepts the same query
-parameter (`part=<id>`), and `mock=1` pre-checks the Mock Hardware
-box. Useful for bookmarking a specific test setup.
+parameter (`part=<id>`), and `mock` sets the Mock Hardware box. Useful for bookmarking a specific test setup.
 
 | URL parameter | Pre-fills |
 |---|---|
 | `part` | The Part dropdown |
 | `station` | The Station dropdown |
 | `test_profile` | The Profile dropdown |
-| `mock` | Set to `1` to pre-check Mock Hardware |
+| `mock` | `1` or `true` checks Mock Hardware, `0` or `false` clears it; absent, the box starts at the value the run would use |
 
 ## After Start Test
 

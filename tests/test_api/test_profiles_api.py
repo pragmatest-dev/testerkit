@@ -22,6 +22,7 @@ marks:
   - timeout: 600
 steps:
   - name: rail
+    description: Rail voltage
     test: tests/test_rail.py::test_rail
   - name: other
     test: tests/test_rail.py::test_rail
@@ -73,6 +74,22 @@ def test_bound_profile_resolves_steps_and_unmatched_keys(client: TestClient) -> 
         {"name": "v_rail", "origin": "removed by profile", "value": None}
     ]
     assert {k["key"]: k["matched"] for k in body["keys"]} == {"rail": ["rail"]}
+
+
+def test_each_step_carries_its_applied_description(client: TestClient, project: Path) -> None:
+    (project / "profiles" / "desc.yaml").write_text(
+        "sequence: buck\nsteps:\n  other:\n    description: Idle current (prod)\n"
+    )
+
+    steps = {s["path"]: s for s in client.get("/api/profiles/desc").json()["steps"]}
+
+    assert steps["rail"]["description"] == "Rail voltage"
+    assert steps["other"]["description"] == "Idle current (prod)"
+    detail = profile_detail("desc")
+    assert detail is not None
+    by_path = {s.path: s for s in detail.steps}
+    assert by_path["rail"].description == "Rail voltage"
+    assert by_path["other"].description == "Idle current (prod)"
 
 
 def test_marks_are_the_effective_marks_each_layer_replacing_whole(client: TestClient) -> None:

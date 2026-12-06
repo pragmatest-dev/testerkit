@@ -74,9 +74,12 @@ class TestSaveTakesTheIdFromTheCall:
             project=str(tmp_path),
         )
 
-        assert result["success"] is False
-        assert "definitions have no id key; the file name is the id" in result["errors"][0]
-        assert "this file's id is 'a'" in result["errors"][0]
+        assert result["type"] == "request-not-valid"
+        assert result["errors"][0]["pointer"] == "#/content"
+        assert (
+            "definitions have no id key; the file name is the id" in result["errors"][0]["detail"]
+        )
+        assert "this file's id is 'a'" in result["errors"][0]["detail"]
         assert not (tmp_path / directory / "a.yaml").exists()
         assert not (tmp_path / directory / "b.yaml").exists()
 
@@ -98,7 +101,7 @@ class TestSaveTakesTheIdFromTheCall:
             action="save", type="asset", id="a", content=content, project=str(tmp_path)
         )
 
-        assert wrong["success"] is False
+        assert wrong["type"] == "request-not-valid"
         assert right["success"] is True
         assert (tmp_path / "assets" / "a.yaml").exists()
 

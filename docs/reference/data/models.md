@@ -1255,13 +1255,23 @@ Request to launch a test run.
 |---|---|---|
 | `uut_part_number` | `str \| None` | `None` |
 | `uut_revision` | `str \| None` | `None` |
-| `uut_serial_number` | `str` | *required* |
-| `station_id` | `str` | *required* |
+| `uut_serial_number` | `str \| None` | `None` |
+| `uut_serial_numbers` | `dict[str, str] \| None` | `None` |
+| `uut_lot_number` | `str \| None` | `None` |
+| `station_definition` | `str \| None` | `None` |
+| `station_serial_number` | `str \| None` | `None` |
+| `fixture_definition` | `str \| None` | `None` |
+| `fixture_serial_number` | `str \| None` | `None` |
+| `site` | `str \| None` | `None` |
 | `test_path` | `str \| None` | `None` |
 | `sequence` | `str \| None` | `None` |
+| `no_sequence` | `bool` | `False` |
 | `test_profile` | `str \| None` | `None` |
-| `operator` | `str \| None` | `None` |
+| `no_test_profile` | `bool` | `False` |
+| `test_phase` | `str \| None` | `None` |
+| `operator_id` | `str \| None` | `None` |
 | `mock_instruments` | `bool` | `False` |
+| `auto_confirm` | `bool` | `False` |
 
 #### `RunStatus` {#model-runstatus}
 
@@ -1284,8 +1294,8 @@ Public summary of one currently-tracked run.
 | `status` | `Literal['pending', 'running', 'completed', 'failed']` | *required* |
 | `progress_pct` | `int` | `0` |
 | `current_step` | `str \| None` | `None` |
-| `uut_serial_number` | `str` | *required* |
-| `station_id` | `str` | *required* |
+| `uut_serial_number` | `str \| None` | `None` |
+| `station_definition` | `str \| None` | `None` |
 
 #### `DialogCreate` {#model-dialogcreate}
 
@@ -1560,6 +1570,8 @@ One sequence in ``GET /sequences``: its id and interface, e.g. ``buck(temp=25, v
 |---|---|---|
 | `id` | `str` | *required* |
 | `interface` | `str` | *required* |
+| `description` | `str \| None` | `None` |
+| `step_count` | `int` | *required* |
 
 #### `SequencesListResponse` {#model-sequenceslistresponse}
 
@@ -1628,6 +1640,7 @@ One step of a profile's sequence as the profile leaves it.
 | `path` | `str` | *required* |
 | `kind` | `Literal['test', 'call', 'prompt']` | *required* |
 | `target` | `str` | *required* |
+| `description` | `str \| None` | `None` |
 | `skipped` | `bool` | *required* |
 | `overrides` | `list[str]` | *required* |
 | `limits` | `list[LimitOrigin]` | *required* |

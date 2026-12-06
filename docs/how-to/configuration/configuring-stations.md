@@ -358,7 +358,7 @@ To customize the capabilities a specific instrument provides, edit that instrume
 
 ## Validation
 
-`testerkit station list` names every station definition in the project; `testerkit station show <id>` prints one with `base:` resolved. `list` prints a file that fails to load as a `problem` line, after the good ones, and still exits 0:
+`testerkit station list` names every station definition in the project; `testerkit station show <id>` prints one as YAML, `base:` applied. `list` prints a file that fails to load as a `problem` line, after the good ones, and still exits 0:
 
 ```cli
 $ testerkit station list

@@ -3,6 +3,7 @@
 NO direct YAML parsing or Path I/O here — all persistence goes through testerkit.store.
 """
 
+import os
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Literal
@@ -11,8 +12,10 @@ from pydantic import BaseModel, Field
 
 from testerkit.analysis.runs_query import RefusedRunFiles
 from testerkit.config_errors import ConfigError
+from testerkit.copies import choose_station
 from testerkit.data.backends.parquet import ParquetBackend
 from testerkit.data.models import RunSummary
+from testerkit.execution.profiles import load_project_defaults
 from testerkit.instruments.loader import resolve_station_instruments
 from testerkit.matching import service as matching_service
 from testerkit.models.asset import Asset, InstrumentAsset
@@ -25,6 +28,8 @@ from testerkit.models.station import StationDefinition
 from testerkit.models.test_config import FixtureDefinition
 from testerkit.store import (
     asset_file_stem,
+    definition_files,
+    find_definition_file,
     get_station_paths,
     instrument_definition_chain,
     kind_yaml_files,
@@ -32,6 +37,7 @@ from testerkit.store import (
     list_parts,
     list_sequences,
     load_project_config,
+    load_station,
     station_templates,
 )
 from testerkit.store import (
@@ -327,6 +333,59 @@ def discover_launchable_stations():
     files = [path for kind_dir in get_station_paths() for path in kind_yaml_files(kind_dir)]
     templates = {path.stem for path in station_templates(files)}
     return [station for station in stations if station.id not in templates]
+
+
+_STATION_CHOICE_WHY = {
+    "default_station": "default_station",
+    "the only station definition": "only station",
+}
+
+
+def launch_station_choice() -> tuple[str, str] | None:
+    """The station a run would choose here and why, as ``(station id, why)`` (Y96).
+
+    ``None`` when the run could not choose one: no station, or several with nothing
+    selecting one.
+    """
+    root = Path.cwd()
+
+    def resolve(value: str) -> Path | None:
+        for folder in get_station_paths(root):
+            hit = find_definition_file(folder, value)
+            if hit is not None:
+                return hit
+        return None
+
+    files = definition_files(root / "stations", project_root=root)
+    try:
+        choice = choose_station(files, resolve)
+        if choice is None:
+            return None
+        station_id = load_station(choice.path).id
+    except ConfigError:
+        return None
+    if choice.reason.startswith("hostname"):
+        return station_id, "matches this computer"
+    why = _STATION_CHOICE_WHY.get(choice.reason)
+    return (station_id, why) if why else None
+
+
+def launch_mock_default(test_profile: str | None) -> bool:
+    """The mock value a run would use, from Y73's order as the server sees it.
+
+    The ``TESTERKIT_MOCK_INSTRUMENTS`` variable (inherited by the run), then the selected
+    profile's ``mock_instruments`` (the project's ``default_profile`` when none is
+    selected), then ``testerkit.yaml``, then off.
+    """
+    env = os.environ.get("TESTERKIT_MOCK_INSTRUMENTS")
+    if env is not None:
+        return env == "1"
+    project = load_project_defaults()
+    name = test_profile or project.default_profile
+    profile = project.profiles.get(name) if name else None
+    if profile is not None and profile.mock_instruments is not None:
+        return profile.mock_instruments
+    return project.mock_instruments
 
 
 class StationRow(BaseModel):

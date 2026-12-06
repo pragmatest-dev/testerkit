@@ -16,6 +16,7 @@ from testerkit.models.test_config import FixtureDefinition
 from testerkit.store import (
     check_fixture_fit,
     fixture_parts_to_check,
+    load_fixture,
     load_part,
     part_base_chain,
 )
@@ -254,3 +255,31 @@ def test_site_orchestrator_passes_the_station_roles(
         run_multi_site_session(SimpleNamespace(config=object()), _station("dmm", "psu"))
 
     assert seen["roles"] == {"dmm", "psu"}
+
+
+def _stations_project(root: Path, listed: str) -> Path:
+    (root / "stations").mkdir()
+    (root / "stations" / "bench_01.yaml").write_text("name: Bench\n")
+    (root / "parts").mkdir()
+    (root / "parts" / "prod.yaml").write_text("name: Prod\n")
+    (root / "fixtures").mkdir()
+    path = root / "fixtures" / "fx.yaml"
+    path.write_text(f"parts: [prod]\nstations: [{listed}]\n")
+    return path
+
+
+def test_a_fixture_listing_an_unknown_station_does_not_load(tmp_path: Path) -> None:
+    path = _stations_project(tmp_path, "bench_10")
+
+    with pytest.raises(ConfigError) as caught:
+        load_fixture(path)
+
+    assert "fixture `fx` lists station `bench_10`, but no station definition has that id" in str(
+        caught.value
+    )
+
+
+def test_a_fixture_listing_a_station_definition_loads(tmp_path: Path) -> None:
+    path = _stations_project(tmp_path, "bench_01")
+
+    assert load_fixture(path).stations == ["bench_01"]

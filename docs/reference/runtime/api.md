@@ -74,15 +74,15 @@ All tools are prefixed `testerkit_`. Each tool's parameter shape and full docstr
 | `testerkit_input_set_values` | `step_path`, `measurement_name`, `since`, `input_set_code`, `until`, `day`, `characteristic`, `uut_pin`, `uut_part_number`, `station_hostname`, `test_phase`, `include_retried`, `include`, `outcome`, `limit_low`, `limit_high`, `limit_comparator`, `cell`, `project` | Raw measurement rows of one cell, from a ``testerkit_input_set_cells`` row. |
 | `testerkit_input_sets` | `step_path`, `measurement_name`, `characteristic`, `uut_pin`, `project` | The input sets seen on one measurement. |
 | `testerkit_match` | `part_definition`, `station_definition`, `fixture_definition`, `requirements`, `project` | Check compatibility between parts, stations, and fixtures. |
-| `testerkit_measurement_identities` | `uut_part_number`, `station`, `project` | The measurement identities (step, name, characteristic ID, pin) seen on each part and station, narrowed to ``uut_part_number`` and ``station`` when given. |
-| `testerkit_metrics` | `action`, `uut_part_number`, `station`, `test_phase`, `since`, `until`, `period`, `top_n`, `min_samples`, `project`, `uut_lot_number` | Query manufacturing-test analytics (DuckDB SQL aggregated from parquet rows). |
+| `testerkit_measurement_identities` | `uut_part_number`, `station_hostname`, `project` | The measurement identities (step, name, characteristic ID, pin) seen on each part and station, narrowed to ``uut_part_number`` and ``station_hostname`` when given. |
+| `testerkit_metrics` | `action`, `uut_part_number`, `station_hostname`, `test_phase`, `since`, `until`, `period`, `top_n`, `min_samples`, `project`, `uut_lot_number` | Query manufacturing-test analytics (DuckDB SQL aggregated from parquet rows). |
 | `testerkit_open` | `type`, `id`, `base_url` | Get URL to view/edit an entity in the browser UI. |
 | `testerkit_project` | `action`, `type`, `id`, `path`, `content`, `create`, `scaffold`, `project`, `test_phase`, `sequence` | Unified TesterKit operations: init, list, get, save, read. |
 | `testerkit_run` | `station`, `serial`, `project`, `test`, `sequence` | Execute tests and return results. |
 | `testerkit_runs` | `action`, `run_id`, `limit`, `project` | Query the runs table — denormalized run-level summaries. |
 | `testerkit_schema` | `yaml_type` | Get JSON Schema for a TesterKit YAML file type. |
 | `testerkit_sessions` | `project` | List known sessions with metadata. |
-| `testerkit_station_day_label` | `uut_part_number`, `station`, `since`, `until`, `project` | The label for the station days of the runs of ``uut_part_number`` and ``station``. |
+| `testerkit_station_day_label` | `uut_part_number`, `station_hostname`, `since`, `until`, `project` | The label for the station days of the runs of ``uut_part_number`` and ``station_hostname``. |
 | `testerkit_steps` | `run_id`, `action`, `project` | Query the steps table for one run. |
 <!-- GENERATED:api-mcp-tools:end -->
 
@@ -201,8 +201,8 @@ Every route is mounted under the `/api/` prefix. Field shapes for request / resp
 | `POST` | `/api/metrics/input-set-cells` | `InputSetCellsResponse` | Cells of one measurement identity over a window of station days (final attempts only unless ``include_retried``): one row per input set, scope, outcome, attempt and limit set, from the local measurements day summary. A station day is the local calendar date at the station that ran it; ``since`` and ``until`` are those dates, passed through unconverted. |
 | `POST` | `/api/metrics/input-set-days` | `InputSetDaysResponse` | The cells of ``/metrics/input-set-cells`` one station day at a time (same request and filters, no cross-day fold), oldest day first: a cell's trend is its rows across the days. |
 | `POST` | `/api/metrics/input-sets` | `InputSetsResponse` | The input sets seen on one measurement identity: each one's ``input_set_code`` (as a cell carries it) and its full canonical set, a JSON list of input entries. |
-| `GET` | `/api/metrics/measurement-identities` | `MeasurementIdentitiesResponse` | The measurement identities (step, name, characteristic ID, pin) seen on each part and station, narrowed to ``uut_part_number`` and ``station`` when given. |
-| `GET` | `/api/metrics/station-day-label` | `StationDayLabelResponse` | The label for the station days of the runs of ``uut_part_number`` and ``station`` (each repeatable, as ``?station=a&station=b``; each narrows when given) whose station day falls in ``since`` .. ``until`` (``YYYY-MM-DD``, inclusive, station days like the view's window): ``Day (station time, America/Los_Angeles)`` for one zone name, ``Day (station time, UTC−07:00)`` for one offset and no name, ``Day (station time)`` for offsets that differ across a DST change, ``Day (each station's local time)`` for several zones, and ``UTC day`` when none of the runs recorded an offset. When only some runs recorded one, ``; older runs in UTC`` ends the parenthesis (``Day (station time, America/Los_Angeles; older runs in UTC)``). |
+| `GET` | `/api/metrics/measurement-identities` | `MeasurementIdentitiesResponse` | The measurement identities (step, name, characteristic ID, pin) seen on each part and station, narrowed to ``uut_part_number`` and ``station_hostname`` when given. |
+| `GET` | `/api/metrics/station-day-label` | `StationDayLabelResponse` | The label for the station days of the runs of ``uut_part_number`` and ``station_hostname`` (each repeatable, as ``?station_hostname=a&station_hostname=b``; each narrows when given) whose station day falls in ``since`` .. ``until`` (``YYYY-MM-DD``, inclusive, station days like the view's window): ``Day (station time, America/Los_Angeles)`` for one zone name, ``Day (station time, UTC−07:00)`` for one offset and no name, ``Day (station time)`` for offsets that differ across a DST change, ``Day (each station's local time)`` for several zones, and ``UTC day`` when none of the runs recorded an offset. When only some runs recorded one, ``; older runs in UTC`` ends the parenthesis (``Day (station time, America/Los_Angeles; older runs in UTC)``). |
 | `POST` | `/api/metrics/input-set-values` | `InputSetValuesResponse` | Raw measurement rows of one cell: its ``input_set_code``, ``outcome`` and limit set (``limit_low`` / ``limit_high`` / ``limit_comparator``, matched exactly, null included) over the window or, with ``day``, one station day of it. Final attempts only unless ``include_retried``; each row says whether it is ``final`` or ``retried``. ``include`` (``{role, name}`` objects, role ``input`` or ``output``) adds those values of each row's vector to its ``inputs`` / ``outputs``. Give ``cell`` (a cells row as returned) instead of the separate filters to match every key field of that cell exactly, including its attempt. |
 | `GET` | `/api/metrics/time-loss` | `MetricsResponse` | Time lost to failures/errors (DuckDB SQL). |
 
@@ -244,13 +244,13 @@ Every route is mounted under the `/api/` prefix. Field shapes for request / resp
 
 ### Response format
 
-All JSON responses use camelCase for envelope fields (`runs`, `events`, `metrics`) and snake_case for record fields (which match the Pydantic model field names — see [models.md](../data/models.md)). Errors follow the FastAPI convention:
+All JSON responses use camelCase for envelope fields (`runs`, `events`, `metrics`) and snake_case for record fields (which match the Pydantic model field names — see [models.md](../data/models.md)). Errors are RFC 9457 `application/problem+json` objects:
 
 ```json
-{"detail": "Run not found"}
+{"type": "about:blank", "title": "Not Found", "status": 404, "detail": "Part 'tps54302' not found"}
 ```
 
-with the HTTP status code carrying the category (`404` not found, `422` validation, `500` server error).
+The `status` member repeats the HTTP status code, which carries the category (`400` request not understood, `404` not found, `422` a value that cannot be used, `500` server error). An error that carries helper data has a TesterKit `type` that defines the extra members and names them in `detail` too: `not-found` defines `suggestions` and `searched`; `definition-not-loaded` defines `problems`; `request-not-valid` (a malformed request or a save whose content fails the schema, status 422) defines `errors`, a list of `{pointer, detail}` with a JSON Pointer to the field. The MCP tools return the same object, marked as a tool error.
 
 ### Authentication
 

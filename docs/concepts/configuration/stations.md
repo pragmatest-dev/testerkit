@@ -184,7 +184,7 @@ testerkit station list
 testerkit station show bench_01
 ```
 
-`list` prints one station id per line, with a base file marked `(base of <variant>)`. A file that fails to load is listed after the good ones as `<id>  (problem: <file>: <field>: <problem>)`, and `list` still exits 0. `show` prints the station with its `base:` resolved: each role with its `type`, `definition` and `resource_name`. `testerkit station check` goes further and connects each role without running a test; see [Check the bench](../../how-to/configuration/configuring-stations.md#check-the-bench).
+`list` prints one station id per line, with a base file marked `(base of <variant>)`. A file that fails to load is listed after the good ones as `<id>  (problem: <file>: <field>: <problem>)`, and `list` still exits 0. `show` prints the station as YAML with its `base:` applied. `testerkit station check` goes further and connects each role without running a test; see [Check the bench](../../how-to/configuration/configuring-stations.md#check-the-bench).
 
 A file left over in `stations/types/` stops the run with `station types were removed`; move its roles into a station definition and use `base:`. A `station_type:` key in a station file fails the load and names `base:` as its replacement.
 

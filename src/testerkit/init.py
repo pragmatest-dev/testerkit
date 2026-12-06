@@ -99,8 +99,8 @@ def init_project(
             station, part and fixture plus a swept example test and a
             one-step sequence that is the project's ``default_sequence``.
             ``"factory"`` writes everything ``"bench"`` writes plus
-            ``profiles/production.yaml`` and ``profiles/characterization.yaml``
-            (each names its phase and the example sequence).
+            ``profiles/production.yaml``, ``profiles/validation.yaml`` and
+            ``profiles/characterization.yaml`` (each names its phase only).
 
     Returns:
         Dict with created_dirs, created_files, warnings, and git_initialized.
@@ -556,7 +556,7 @@ def _create_factory_profiles(path: Path) -> list[str]:
     from testerkit.store import save_profile
 
     created: list[str] = []
-    for scenario in ("production", "characterization"):
+    for scenario in ("production", "validation", "characterization"):
         if not (path / "profiles" / f"{scenario}.yaml").exists():
             save_profile(
                 scenario,

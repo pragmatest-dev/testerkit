@@ -20,6 +20,11 @@ def _fixture(tmp_path: Path, name: str, text: str) -> Path:
     path = tmp_path / "fixtures" / f"{name}.yaml"
     path.parent.mkdir(exist_ok=True)
     path.write_text(text)
+    # The station definition the fixtures list in ``stations:`` (Y217).
+    station = tmp_path / "stations" / "bench_01.yaml"
+    station.parent.mkdir(exist_ok=True)
+    if not station.exists():
+        station.write_text("name: Bench 01\n")
     return path
 
 
@@ -226,7 +231,6 @@ class TestMcpMatchByFixture:
     def test_required_instruments_come_from_the_connections(self, tmp_path: Path) -> None:
         _fixture(tmp_path, "bench", _BENCH)
         stations = tmp_path / "stations"
-        stations.mkdir()
         (stations / "bench_01.yaml").write_text(
             "instruments:\n  psu:\n    type: psu\n    mock: true\n"
             "  dmm:\n    type: dmm\n    mock: true\n"

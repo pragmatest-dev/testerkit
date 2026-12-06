@@ -58,6 +58,7 @@ from testerkit.models.asset import (
     asset_kind,
     kind_of_asset,
 )
+from testerkit.models.capability import band_nesting_notes
 from testerkit.models.catalog import InstrumentDefinition
 from testerkit.models.config_problem import (
     ConfigProblem,
@@ -1146,6 +1147,23 @@ def _read_fixture_data(path: Path, *, chain: list[str]) -> dict[str, Any]:
     )
 
 
+def _check_fixture_stations(fixture: FixtureDefinition, path: Path) -> None:
+    """Every name in a fixture's ``stations:`` is a station definition id (Y217)."""
+    project_root = _kind_folder(path, "fixtures").parent
+    folders = get_station_paths(project_root)
+    for name in fixture.stations or []:
+        if not any(find_definition_file(folder, name) for folder in folders):
+            raise ConfigError(
+                file=path,
+                field="stations",
+                problem=(
+                    f"fixture `{fixture.id}` lists station `{name}`, "
+                    "but no station definition has that id"
+                ),
+                fix="fix the name, or add the station definition",
+            )
+
+
 def load_fixture(path: Path) -> FixtureDefinition:
     """Load and validate a fixture YAML file, resolving ``base:`` (Y78).
 
@@ -1154,7 +1172,9 @@ def load_fixture(path: Path) -> FixtureDefinition:
     data = _read_fixture_data(path, chain=[])
     try:
         _check_role_definitions(data, path, "fixtures")
-        return _validate_with_filename_id(FixtureDefinition, data, path)
+        fixture = _validate_with_filename_id(FixtureDefinition, data, path)
+        _check_fixture_stations(fixture, path)
+        return fixture
     except ConfigError as exc:
         raise _blame_base_file(path, exc, "fixtures", _FIXTURE_KEYED_MAPS) from exc
 
@@ -2804,6 +2824,36 @@ def dump_yaml(
     buf = StringIO()
     ry.dump(styled, buf)
     return buf.getvalue()
+
+
+def _has_path(data: Any, path: tuple[str | int, ...]) -> bool:
+    """Whether *path* (keys and list indexes) leads somewhere in *data*."""
+    for step in path:
+        try:
+            data = data[step]
+        except (KeyError, IndexError, TypeError):
+            return False
+    return True
+
+
+def authoring_dump(model: BaseModel) -> str:
+    """The definition as YAML in authoring syntax: what you would have written in the file.
+
+    Defaults, empty fields and computed fields are left out, as are an ``id`` and a ``name``
+    or ``part_number`` that equals it. A band row with rows nested inside it carries a
+    ``# minus bands[N]`` note (Y217).
+    """
+    data = model.model_dump(
+        mode="json", exclude_defaults=True, exclude_none=True, exclude_computed_fields=True
+    )
+    identity = data.pop("id", None) or getattr(model, "id", None)
+    for label in ("name", "part_number"):
+        if identity is not None and data.get(label) == identity:
+            del data[label]
+    notes = {
+        path: note for path, note in band_nesting_notes(model).items() if _has_path(data, path)
+    }
+    return dump_yaml(data, notes=notes)
 
 
 # =============================================================================

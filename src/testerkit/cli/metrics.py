@@ -29,6 +29,8 @@ def _base_filters(func):
     func = click.option("--test-phase", "phase", default=None, help="Test phase (or 'all')")(func)
     func = _renamed("--phase", "--test-phase")(func)
     func = _renamed("--part", "--uut-part-number")(func)
+    func = _renamed("--station", "--station-hostname")(func)
+    func = _renamed("--lot", "--uut-lot-number")(func)
     func = click.option(
         "--since",
         default=None,
@@ -46,8 +48,13 @@ def _base_filters(func):
         help="Include runs started at or before this time.  Same format as --since.",
     )(func)
     func = click.option("--uut-part-number", "part", default=None, help="Part number")(func)
-    func = click.option("--station", default=None, help="Station ID")(func)
-    func = click.option("--lot", default=None, help="Lot number")(func)
+    func = click.option(
+        "--station-hostname",
+        "station",
+        default=None,
+        help="Station hostname (the station_hostname column)",
+    )(func)
+    func = click.option("--uut-lot-number", "lot", default=None, help="UUT lot number")(func)
     func = click.option(
         "--utc",
         "utc_mode",

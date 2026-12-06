@@ -82,7 +82,7 @@ from "the last 14 days".
 
 > What's the top failure mode on station bench-3?
 
-`testerkit_metrics(action="pareto", station="bench-3", top_n=10)`.
+`testerkit_metrics(action="pareto", station_hostname="bench-3", top_n=10)`.
 
 > Which measurements have Ppk below 1.33?
 

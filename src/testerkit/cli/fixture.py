@@ -17,8 +17,8 @@ from testerkit.instruments.discovery import FixtureDiscovery
 from testerkit.models.station import StationDefinition
 from testerkit.models.test_config import FixtureDefinition
 from testerkit.store import (
+    authoring_dump,
     check_fixture_fit,
-    dump_yaml,
     fixture_parts_to_check,
     fixture_roles,
     get_fixture,
@@ -79,7 +79,7 @@ def fixture_show(name: str):
         click.echo(f"Fixture not found: {name}", err=True)
         raise SystemExit(1)
     click.echo(f"fixture: {definition.id}")
-    click.echo(dump_yaml(definition.model_dump(mode="json", exclude_none=True)), nl=False)
+    click.echo(authoring_dump(definition), nl=False)
 
 
 @fixture.command("setup")

@@ -41,7 +41,9 @@ def test_the_part_number_becomes_the_uut_part_number_flag(
     cmd = _launched_command(
         monkeypatch,
         tmp_path,
-        LaunchRequest(uut_serial_number="SN1", station_id="bench", uut_part_number="PN-100"),
+        LaunchRequest(
+            uut_serial_number="SN1", station_definition="bench", uut_part_number="PN-100"
+        ),
     )
 
     assert "--uut-part-number=PN-100" in cmd
@@ -56,7 +58,7 @@ def test_the_revision_becomes_the_uut_revision_flag(
         tmp_path,
         LaunchRequest(
             uut_serial_number="SN1",
-            station_id="bench",
+            station_definition="bench",
             uut_part_number="PN-100",
             uut_revision="B",
         ),
@@ -69,7 +71,9 @@ def test_no_revision_adds_no_flag(monkeypatch: pytest.MonkeyPatch, tmp_path: Pat
     cmd = _launched_command(
         monkeypatch,
         tmp_path,
-        LaunchRequest(uut_serial_number="SN1", station_id="bench", uut_part_number="PN-100"),
+        LaunchRequest(
+            uut_serial_number="SN1", station_definition="bench", uut_part_number="PN-100"
+        ),
     )
 
     assert not any(arg.startswith("--uut-revision") for arg in cmd)
@@ -77,7 +81,7 @@ def test_no_revision_adds_no_flag(monkeypatch: pytest.MonkeyPatch, tmp_path: Pat
 
 def test_no_part_number_adds_no_flag(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     cmd = _launched_command(
-        monkeypatch, tmp_path, LaunchRequest(uut_serial_number="SN1", station_id="bench")
+        monkeypatch, tmp_path, LaunchRequest(uut_serial_number="SN1", station_definition="bench")
     )
 
     assert not any(arg.startswith("--uut-part-number") for arg in cmd)

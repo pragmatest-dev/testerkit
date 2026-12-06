@@ -21,15 +21,23 @@ class _FakeProcess:
         return 0
 
 
-def _launched(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, **fields: Any) -> list[str]:
+def _launched(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    envs: list[dict[str, str]] | None = None,
+    **fields: Any,
+) -> list[str]:
     captured: list[str] = []
 
-    async def fake_exec(*cmd: str, **_kwargs: Any) -> _FakeProcess:
+    async def fake_exec(*cmd: str, **kwargs: Any) -> _FakeProcess:
         captured.extend(cmd)
+        if envs is not None:
+            envs.append(kwargs["env"])
         return _FakeProcess()
 
     monkeypatch.setattr(asyncio, "create_subprocess_exec", fake_exec)
-    request = LaunchRequest(uut_serial_number="SN1", station_id="bench", **fields)
+    fields = {"uut_serial_number": "SN1", "station_definition": "bench", **fields}
+    request = LaunchRequest(**fields)
     asyncio.run(TestRunner(data_dir=tmp_path)._run_tests(RunInfo(run_id="r1", request=request)))
     return captured
 
@@ -50,6 +58,71 @@ def test_sequence_becomes_the_sequence_flag(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     assert "--sequence=buck" in _launched(monkeypatch, tmp_path, sequence="buck")
+
+
+def test_every_launch_field_becomes_its_flag(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    cmd = _launched(
+        monkeypatch,
+        tmp_path,
+        uut_part_number="PN-100",
+        uut_revision="B",
+        uut_serial_number="SN1",
+        uut_serial_numbers={"left": "SN1", "right": "SN2"},
+        uut_lot_number="LOT-7",
+        station_definition="bench",
+        station_serial_number="ST-1",
+        fixture_definition="fx",
+        fixture_serial_number="FX-1",
+        site="left",
+        test_path="tests/test_x.py",
+        sequence="buck",
+        no_sequence=True,
+        test_profile="prod",
+        no_test_profile=True,
+        test_phase="production",
+        operator_id="ann",
+        mock_instruments=True,
+        auto_confirm=True,
+    )
+    for flag in (
+        "--uut-part-number=PN-100",
+        "--uut-revision=B",
+        "--uut-serial=SN1",
+        "--uut-serials=left=SN1,right=SN2",
+        "--uut-lot-number=LOT-7",
+        "--station=bench",
+        "--station-serial=ST-1",
+        "--fixture=fx",
+        "--fixture-serial=FX-1",
+        "--site=left",
+        "tests/test_x.py",
+        "--sequence=buck",
+        "--no-sequence",
+        "--test-profile=prod",
+        "--no-test-profile",
+        "--test-phase=production",
+        "--operator=ann",
+        "--mock-instruments",
+        "--auto-confirm",
+    ):
+        assert flag in cmd
+
+
+def test_mock_is_always_explicit(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    envs: list[dict[str, str]] = []
+    monkeypatch.delenv("TESTERKIT_MOCK_INSTRUMENTS", raising=False)
+    off = _launched(monkeypatch, tmp_path, envs)
+    on = _launched(monkeypatch, tmp_path, envs, mock_instruments=True)
+    assert "--no-mock-instruments" in off
+    assert "--mock-instruments" in on
+    assert all("TESTERKIT_MOCK_INSTRUMENTS" not in env for env in envs)
+
+
+def test_no_serial_passes_no_serial_flag(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    cmd = _launched(monkeypatch, tmp_path, uut_serial_number=None, station_definition=None)
+    assert not any(arg.startswith("--uut-serial") for arg in cmd)
 
 
 def test_the_mcp_run_tool_takes_a_sequence_and_no_test(
@@ -78,7 +151,9 @@ def test_the_mcp_run_tool_does_not_search_part_folders(tmp_path: Path) -> None:
     folder.mkdir(parents=True)
     (folder / "test_board.py").write_text("def test_board():\n    pass\n")
     result = tools.run_tool("board", "bench", "SN1", str(tmp_path))
-    assert "error" in result
+    assert result["status"] == 404
+    assert "Searched:" in result["detail"]
+    assert result["type"] == "not-found"
     assert result["searched"] == [str(tmp_path / "tests" / "test_board.py")]
 
 

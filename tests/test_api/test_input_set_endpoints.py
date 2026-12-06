@@ -16,6 +16,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from fastmcp import Client
+from fastmcp.exceptions import ToolError
 
 from testerkit.analysis.measurements_query import MeasurementsQuery
 from testerkit.api.app import create_api_router
@@ -269,7 +270,8 @@ def test_include_with_mixed_types_is_a_422_and_an_mcp_error(
     resp = client.post("/api/metrics/input-set-values", json=body)
     assert resp.status_code == 422
     assert "value_type" in resp.json()["detail"]
-    assert "value_type" in _call_registered_tool("testerkit_input_set_values", body)["error"]
+    with pytest.raises(ToolError, match="value_type"):
+        _call_registered_tool("testerkit_input_set_values", body)
 
 
 def test_include_entry_rejects_an_unknown_key(client: TestClient, endpoint_part: str) -> None:
@@ -297,9 +299,10 @@ def test_cell_drill_down_reaches_both_surfaces(client: TestClient, endpoint_part
         "/api/metrics/input-set-values", json={**body, "uut_part_number": endpoint_part}
     )
     assert clash.status_code == 422
-    assert "error" in _call_registered_tool(
-        "testerkit_input_set_values", {**body, "uut_part_number": endpoint_part}
-    )
+    with pytest.raises(ToolError, match="cell is given"):
+        _call_registered_tool(
+            "testerkit_input_set_values", {**body, "uut_part_number": endpoint_part}
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -349,7 +352,7 @@ def test_measurement_identities_route_narrows_by_part_and_station(
         assert q.measurement_identities(part=endpoint_part, station="nowhere") == []
     none = client.get(
         "/api/metrics/measurement-identities",
-        params={"uut_part_number": endpoint_part, "station": "nowhere"},
+        params={"uut_part_number": endpoint_part, "station_hostname": "nowhere"},
     )
     assert none.json()["data"] == []
     mcp = _call_registered_tool(
@@ -395,3 +398,9 @@ def test_input_set_days_take_the_cells_filters(client: TestClient, endpoint_part
         "/api/metrics/input-set-days", json={**_cells_body(endpoint_part), "test_phase": ["x"]}
     )
     assert wrong.json()["data"] == []
+
+
+def test_every_mcp_tool_error_is_marked() -> None:
+    """A problem object leaves a registered tool as a tool error, not a plain result."""
+    with pytest.raises(ToolError, match="Unknown action 'bogus'"):
+        _call_registered_tool("testerkit_runs", {"action": "bogus"})

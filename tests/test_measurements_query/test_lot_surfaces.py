@@ -32,8 +32,8 @@ def test_cli_metrics_lot(command: str, lot_part: str) -> None:  # noqa: F811
     args = ["metrics", command, "--uut-part-number", lot_part, "--json"]
     if command == "ppk":
         args += ["--min-samples", "1"]
-    hit = runner.invoke(main, [*args, "--lot", "LOT-A"])
-    miss = runner.invoke(main, [*args, "--lot", "LOT-NONE"])
+    hit = runner.invoke(main, [*args, "--uut-lot-number", "LOT-A"])
+    miss = runner.invoke(main, [*args, "--uut-lot-number", "LOT-NONE"])
     assert hit.exit_code == 0, hit.output
     assert json.loads(hit.output)
     assert miss.exit_code == 0, miss.output
@@ -44,8 +44,8 @@ def test_cli_metrics_lot(command: str, lot_part: str) -> None:  # noqa: F811
 def test_cli_pareto_lot(group_by: str, lot_part: str) -> None:  # noqa: F811
     runner = CliRunner()
     args = ["metrics", "pareto", "--uut-part-number", lot_part, "--group-by", group_by, "--json"]
-    hit = runner.invoke(main, [*args, "--lot", "LOT-A"])
-    miss = runner.invoke(main, [*args, "--lot", "LOT-NONE"])
+    hit = runner.invoke(main, [*args, "--uut-lot-number", "LOT-A"])
+    miss = runner.invoke(main, [*args, "--uut-lot-number", "LOT-NONE"])
     assert hit.exit_code == 0, hit.output
     assert json.loads(hit.output)
     assert json.loads(miss.output) == []

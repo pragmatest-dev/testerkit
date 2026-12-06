@@ -4,7 +4,7 @@ from nicegui import ui
 
 from testerkit.api.config_lists import profile_detail
 from testerkit.config_errors import ConfigError
-from testerkit.store import dump_yaml, scan_profiles
+from testerkit.store import authoring_dump, scan_profiles
 from testerkit.ui.shared.components import (
     config_error_card,
     config_error_card_for,
@@ -75,6 +75,12 @@ def profile_detail_page(name: str):
                     [
                         {"name": "path", "label": "Step", "field": "path", "align": "left"},
                         {"name": "target", "label": "Runs", "field": "target", "align": "left"},
+                        {
+                            "name": "description",
+                            "label": "Description",
+                            "field": "description",
+                            "align": "left",
+                        },
                         {"name": "limits", "label": "Limits", "field": "limits", "align": "left"},
                         {"name": "marks", "label": "Marks", "field": "marks", "align": "left"},
                         {"name": "state", "label": "State", "field": "state", "align": "left"},
@@ -83,6 +89,7 @@ def profile_detail_page(name: str):
                         {
                             "path": step.path,
                             "target": step.target,
+                            "description": step.description or "",
                             "limits": ", ".join(
                                 f"{x.name} ({x.origin})" + (f": {x.value}" if x.value else "")
                                 for x in step.limits
@@ -121,7 +128,7 @@ def profile_detail_page(name: str):
                 ui.label("Profile YAML").classes("font-semibold")
                 ui.label("This profile's own file.").classes("text-xs text-slate-500")
             with ui.card_section():
-                yaml_text = dump_yaml(profile.model_dump(exclude_none=True))
+                yaml_text = authoring_dump(profile)
                 ui.code(yaml_text, language="yaml").classes("w-full")
 
         with ui.row().classes("mt-2"):

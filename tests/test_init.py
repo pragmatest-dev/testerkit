@@ -267,7 +267,7 @@ class TestInitProject:
             assert not (project / "sequences").exists()
             assert "default_sequence" not in self._read_testerkit_yaml(project)
 
-    def test_tier_factory_writes_bench_plus_two_profiles(self, tmp_path):
+    def test_tier_factory_writes_bench_plus_three_profiles(self, tmp_path):
         bench = tmp_path / "bench"
         factory = tmp_path / "factory"
         for root, tier in ((bench, "bench"), (factory, "factory")):
@@ -282,7 +282,12 @@ class TestInitProject:
             )
 
         assert files(factory) == sorted(
-            [*files(bench), "profiles/characterization.yaml", "profiles/production.yaml"]
+            [
+                *files(bench),
+                "profiles/characterization.yaml",
+                "profiles/production.yaml",
+                "profiles/validation.yaml",
+            ]
         )
         assert (factory / "stations" / "starter.yaml").exists()
 
@@ -290,7 +295,7 @@ class TestInitProject:
         # Y85: factory profiles carry `test_phase`; Y118: a profile without `sequence:`
         # carries run settings only (the bench `default_sequence` still picks the sequence).
         init_project(tmp_path, git=False, tier="factory", name="proj")
-        for phase in ("production", "characterization"):
+        for phase in ("production", "validation", "characterization"):
             profile = load_profile(tmp_path / "profiles" / f"{phase}.yaml")
             assert profile.test_phase == phase
             assert profile.sequence is None

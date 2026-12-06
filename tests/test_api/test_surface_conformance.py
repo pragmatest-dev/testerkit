@@ -10,7 +10,7 @@ from click.testing import CliRunner
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from testerkit.api.app import create_api_router
+from testerkit.api.app import create_api_router, register_problem_handlers
 from testerkit.api.responses import PartsListResponse, StationsListResponse
 from testerkit.cli import main
 from testerkit.mcp import tools as mcp_tools
@@ -108,7 +108,7 @@ def test_asset_list_json_is_the_http_response(client: TestClient, project: Path)
     assert body == client.get("/api/assets").json()
 
 
-def test_part_show_prints_each_band_rows_effective_region(project: Path) -> None:
+def _write_banded_part(project: Path) -> None:
     (project / "parts" / "banded.yaml").write_text(
         "name: Banded\n"
         "pins:\n  VOUT: {designator: J1.1, net: VOUT}\n"
@@ -118,11 +118,33 @@ def test_part_show_prints_each_band_rows_effective_region(project: Path) -> None
         "      - when: {temperature: {low: 0, high: 100}}\n        value: 1.0\n"
         "      - when: {temperature: {low: 20, high: 30}}\n        value: 2.0\n"
     )
+
+
+def test_part_show_notes_the_rows_nested_in_a_band_row(project: Path) -> None:
+    _write_banded_part(project)
     result = CliRunner().invoke(main, ["part", "show", "banded"])
     assert result.exit_code == 0, result.output
-    assert "band regions:" in result.output
-    outer = next(line for line in result.output.splitlines() if "bands[0]:" in line)
-    assert outer.endswith("minus characteristics.vout.bands[1]")
+    assert "band regions:" not in result.output
+    outer = next(line for line in result.output.splitlines() if "low: 0" in line)
+    inner = next(line for line in result.output.splitlines() if "low: 20" in line)
+    assert outer.endswith("# minus bands[1]")
+    assert "#" not in inner
+
+
+def test_part_show_is_authoring_syntax(project: Path) -> None:
+    _write_banded_part(project)
+    result = CliRunner().invoke(main, ["part", "show", "banded"])
+    assert result.exit_code == 0, result.output
+    assert "resolved_pins" not in result.output
+    assert 'unit: ""' not in result.output
+    assert "comparator" not in result.output
+
+
+def test_instrument_show_is_authoring_syntax(project: Path) -> None:
+    result = CliRunner().invoke(main, ["instrument", "show", "generic_dmm_hi"])
+    assert result.exit_code == 0, result.output
+    assert "comparator" not in result.output
+    assert '""' not in result.output
 
 
 @pytest.mark.parametrize(
@@ -147,7 +169,51 @@ def test_mcp_get_of_a_missing_definition_is_the_404_problem_object(
     assert result["type"] == "about:blank"
     assert "nope" in result["detail"]
     assert "error" not in result
-    assert client.get(f"/api/{route}/nope").status_code == 404
+    http = client.get(f"/api/{route}/nope")
+    assert http.status_code == 404
+    assert http.headers["content-type"].startswith("application/problem+json")
+    if kind != "run":  # the run's not-found text is unified separately (parked)
+        assert http.json() == result
+
+
+def test_mcp_read_of_a_missing_file_carries_suggestions(client: TestClient, project: Path) -> None:
+    (project / "tests").mkdir()
+    (project / "tests" / "test_rail.py").write_text("")
+    result = mcp_tools.testerkit_tool(
+        action="read", path="tests/test_rial.py", project=str(project)
+    )
+    assert result["status"] == 404
+    assert "Did you mean:" in result["detail"]
+    assert result["suggestions"] == ["tests/test_rail.py"]
+    assert result["detail"].endswith("Did you mean: tests/test_rail.py?")
+    http = client.get("/api/read", params={"path": "tests/test_rial.py", "project": str(project)})
+    assert http.status_code == 404
+    assert http.json() == result
+
+
+def test_mcp_project_setup_bad_path_is_422(project: Path) -> None:
+    missing = mcp_tools.testerkit_tool(action="init", path=str(project / "missing"), create=False)
+    assert missing["status"] == 422
+    assert "Path does not exist" in missing["detail"]
+    a_file = project / "afile.txt"
+    a_file.write_text("")
+    not_dir = mcp_tools.testerkit_tool(action="init", path=str(a_file), create=False)
+    assert not_dir["status"] == 422
+    assert "Path is not a directory" in not_dir["detail"]
+
+
+def test_http_unknown_query_parameter_is_a_problem_object(client: TestClient) -> None:
+    response = client.get("/api/parts", params={"bogus": 1})
+    assert response.status_code == 400
+    assert response.headers["content-type"].startswith("application/problem+json")
+    body = response.json()
+    assert body["title"] == "Bad Request"
+    assert "bogus" in body["detail"]
+
+
+def test_mcp_bad_since_is_a_422_problem() -> None:
+    result = mcp_tools.station_day_label_tool(since="not-a-date")
+    assert result["status"] == 422
 
 
 def test_mcp_unknown_action_is_the_400_problem_object(project: Path) -> None:
@@ -167,3 +233,53 @@ def test_problem_helper_is_about_blank_with_the_status_phrase() -> None:
         "status": 501,
         "detail": "Not implemented",
     }
+
+
+def _app_with_handlers() -> FastAPI:
+    app = FastAPI()
+    app.include_router(create_api_router())
+    register_problem_handlers(app)
+    return app
+
+
+def test_a_malformed_request_is_the_request_not_valid_problem() -> None:
+    response = TestClient(_app_with_handlers()).post("/api/dialogs", json={"title": "t"})
+    assert response.status_code == 422
+    assert response.headers["content-type"].startswith("application/problem+json")
+    assert response.json() == {
+        "type": "request-not-valid",
+        "title": "Request not valid",
+        "status": 422,
+        "detail": "message: Field required",
+        "errors": [{"pointer": "#/message", "detail": "Field required"}],
+    }
+
+
+def test_the_openapi_document_describes_the_request_not_valid_body() -> None:
+    doc = TestClient(_app_with_handlers()).get("/api/openapi.json").json()
+    text = json.dumps(doc)
+    assert "HTTPValidationError" not in text
+    assert "RequestNotValidResponse" in doc["components"]["schemas"]
+
+
+def test_a_404_with_helper_data_is_the_not_found_type(project: Path) -> None:
+    (project / "tests").mkdir()
+    (project / "tests" / "test_rail.py").write_text("")
+    missing = mcp_tools.testerkit_tool(
+        action="read", path="tests/test_rial.py", project=str(project)
+    )
+    assert missing["type"] == "not-found"
+    assert missing["title"] == "Not Found"
+    assert missing["status"] == 404
+    plain = mcp_tools.testerkit_tool(action="get", type="part", id="nope", project=str(project))
+    assert plain["type"] == "about:blank"
+
+
+def test_a_missing_file_with_nothing_close_has_no_suggestion(project: Path) -> None:
+    (project / "tests").mkdir()
+    (project / "tests" / "test_rail.py").write_text("")
+    result = mcp_tools.testerkit_tool(action="read", path="tests/zzzz.txt", project=str(project))
+    assert result["status"] == 404
+    assert result["type"] == "about:blank"
+    assert "suggestions" not in result
+    assert "Did you mean" not in result["detail"]
