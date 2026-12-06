@@ -389,3 +389,17 @@ steps:
             ("after", "skipped"),
         ]
         assert rows[1].message == "step 'after' requires 'first', which errored"
+
+
+def test_a_requirement_on_a_config_skipped_step_rolls_up_skipped() -> None:
+    """The gate holds config skips apart from the steps that ran: a requirement on one (or
+    on a call that holds one) is SKIPPED in the iteration the skip was in, and only there."""
+    from testerkit.pytest_plugin.hooks import _SequenceStepGate
+
+    gate = _SequenceStepGate()
+    gate._config_skipped.add(("down/rail", (1,)))
+    assert gate._outcome_of("down/rail", (1,)) == Outcome.SKIPPED
+    assert gate._outcome_of("down", (1,)) == Outcome.SKIPPED  # the call stands for its steps
+    assert gate._outcome_of("down", ()) == Outcome.SKIPPED  # a scope above the iteration
+    assert gate._outcome_of("down/rail", (2,)) is None  # another iteration
+    assert gate._outcome_of("other", (1,)) is None

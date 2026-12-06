@@ -45,11 +45,12 @@ from testerkit.data.channels.models import (
     encode_value,
     sample_schema,
     samples_to_batch,
+    stamp_wiring,
     stream_key,
 )
 from testerkit.data.channels.window import m4_table
 from testerkit.data.events import ChannelCheckpoint, ChannelEnded, ChannelStarted
-from testerkit.data.ref import classify_value, make_channel_uri
+from testerkit.data.ref import classify_value, stream_uri
 from testerkit.models.data_options import ChannelOptions
 from testerkit.utils.renamed_keywords import renamed_keywords
 
@@ -461,8 +462,8 @@ class ChannelStore:
         source: str = "",
         run_id: UUID | None = None,
         now: datetime | None = None,
-        instrument_channel: str | None = None,
-        uut_pin: str | None = None,
+        instrument_channel: str = "",
+        uut_pin: str = "",
     ) -> StreamKey:
         """Register a stream's identity once, or validate a re-declare / write
         against the established identity.
@@ -506,8 +507,8 @@ class ChannelStore:
             unit=unit,
             instrument_role=instrument_role,
             instrument_resource_name=instrument_resource_name or None,
-            instrument_channel=instrument_channel,
-            uut_pin=uut_pin,
+            instrument_channel=instrument_channel or None,
+            uut_pin=uut_pin or None,
             attributes=dict(attributes) if attributes else {},
             first_seen=now or datetime.now(UTC),
             hostname=self._station_hostname,
@@ -524,8 +525,8 @@ class ChannelStore:
                     instrument_role=instrument_role or None,
                     source_method=source or None,
                     instrument_resource_name=instrument_resource_name or None,
-                    instrument_channel=instrument_channel,
-                    uut_pin=uut_pin,
+                    instrument_channel=instrument_channel or None,
+                    uut_pin=uut_pin or None,
                 )
             )
             self._last_spine_emit = now or datetime.now(UTC)
@@ -548,14 +549,7 @@ class ChannelStore:
             ChannelCheckpoint(
                 session_id=self._session_id,
                 run_id=run_id,
-                uri=make_channel_uri(
-                    key.channel_id,
-                    str(self._session_id),
-                    sample_offset=offset,
-                    instrument_role=key.instrument_role or None,
-                    instrument_channel=key.instrument_channel or None,
-                    uut_pin=key.uut_pin or None,
-                ),
+                uri=stream_uri(key, str(self._session_id), offset),
                 sample_offset=offset,
             )
         )
@@ -571,8 +565,8 @@ class ChannelStore:
         instrument_resource_name: str = "",
         attributes: dict[str, Any] | None = None,
         run_id: UUID | None = None,
-        instrument_channel: str | None = None,
-        uut_pin: str | None = None,
+        instrument_channel: str = "",
+        uut_pin: str = "",
     ) -> None:
         """Declare a channel's identity for this session (the producer's
         establishing verb).
@@ -615,8 +609,8 @@ class ChannelStore:
         sampled_at: datetime | None = None,
         attributes: dict[str, Any] | None = None,
         run_id: UUID | None = None,
-        instrument_channel: str | None = None,
-        uut_pin: str | None = None,
+        instrument_channel: str = "",
+        uut_pin: str = "",
     ) -> str:
         """Write a value directly to a channel.
 
@@ -688,8 +682,8 @@ class ChannelStore:
         instrument_resource_name: str = "",
         attributes: dict[str, Any] | None = None,
         run_id: UUID | None = None,
-        instrument_channel: str | None = None,
-        uut_pin: str | None = None,
+        instrument_channel: str = "",
+        uut_pin: str = "",
     ) -> str:
         """Write a batch of samples in one call — ``write``, batched.
 
@@ -707,12 +701,9 @@ class ChannelStore:
             TypeError: ``resource`` was passed (use ``instrument_resource_name``).
         """
         if not samples:
-            return make_channel_uri(
-                channel_id,
+            return stream_uri(
+                stream_key(channel_id, instrument_role, instrument_channel, uut_pin),
                 str(self._session_id),
-                instrument_role=instrument_role,
-                instrument_channel=instrument_channel,
-                uut_pin=uut_pin,
             )
 
         # Accept bare values ``[v, ...]`` OR ``(value, sampled_at)`` pairs. Decide
@@ -764,8 +755,8 @@ class ChannelStore:
         instrument_resource_name: str = "",
         attributes: dict[str, Any] | None = None,
         run_id: UUID | None = None,
-        instrument_channel: str | None = None,
-        uut_pin: str | None = None,
+        instrument_channel: str = "",
+        uut_pin: str = "",
     ) -> str:
         """Append a block of 1+ samples to the durable segment, then best-effort
         publish — the ONE body behind ``write`` / ``write_many`` / the stream sink.
@@ -783,12 +774,9 @@ class ChannelStore:
         index actually consumes them — never on the common capture path.
         """
         if not values:
-            return make_channel_uri(
-                channel_id,
+            return stream_uri(
+                stream_key(channel_id, instrument_role, instrument_channel, uut_pin),
                 str(self._session_id),
-                instrument_role=instrument_role,
-                instrument_channel=instrument_channel,
-                uut_pin=uut_pin,
             )
         if "/" in channel_id or "\\" in channel_id or ".." in channel_id or "~" in channel_id:
             raise ValueError(
@@ -863,6 +851,7 @@ class ChannelStore:
                         "sample_interval": pa.array([sample_interval] * n, type=pa.float64()),
                         "session_id": pa.array([sid] * n, type=pa.utf8()),
                         "sample_offset": pa.array(offsets, type=pa.int64()),
+                        "wiring": pa.array([key.tag] * n, type=pa.utf8()),
                     },
                     schema=sample_schema(),
                 )
@@ -886,14 +875,7 @@ class ChannelStore:
             )
             self._publish(key, wire, samples)
             self._maybe_checkpoint(key, offsets[-1], run_id)
-            return make_channel_uri(
-                channel_id,
-                sid,
-                sample_offset=offsets[0] if n == 1 else None,
-                instrument_role=instrument_role,
-                instrument_channel=instrument_channel,
-                uut_pin=uut_pin,
-            )
+            return stream_uri(key, sid, offsets[0] if n == 1 else None)
 
         # ---- Array / struct / dict: per-row build (the envelope needs it) ----
         rows: list[dict] = []
@@ -942,7 +924,7 @@ class ChannelStore:
             )
         )
         wire = (
-            samples_to_batch(samples)
+            samples_to_batch(samples, key.tag)
             if samples and (self._flight_location is not None or self._has_batch_subs(channel_id))
             else None
         )
@@ -950,14 +932,7 @@ class ChannelStore:
         self._maybe_checkpoint(key, offsets[-1], run_id)
         # sample_offset pins single-sample writes (write/observe) to their one row;
         # the batch verb (write_many, N>1) stays un-pinned — that's the deferred range case.
-        return make_channel_uri(
-            channel_id,
-            sid,
-            sample_offset=offsets[0] if n == 1 else None,
-            instrument_role=instrument_role,
-            instrument_channel=instrument_channel,
-            uut_pin=uut_pin,
-        )
+        return stream_uri(key, sid, offsets[0] if n == 1 else None)
 
     def _take_offsets(self, key: StreamKey, n: int) -> list[int]:
         """One contiguous block of ``n`` sample offsets for the stream ``key``.
@@ -1226,6 +1201,7 @@ class ChannelStore:
         max_points: int | None = None,
         sample_offset: int | None = None,
         wiring: WiringFilter | None = None,
+        keep_wiring: bool = False,
     ) -> pa.Table:
         """Query channel data, merging flushed files + in-memory buffer.
 
@@ -1250,6 +1226,8 @@ class ChannelStore:
             wiring: Which of the name's streams to read (``None`` = all of them);
                 see :class:`WiringFilter`. Several matching streams are merged in
                 time order.
+            keep_wiring: Keep each row's ``wiring`` tag column (indexed daemon
+                only; the live/history seam keys by it).
         """
         if self._index is not None:
             return self._index.query(
@@ -1261,6 +1239,7 @@ class ChannelStore:
                 max_points=max_points,
                 sample_offset=sample_offset,
                 wiring=wiring,
+                keep_wiring=keep_wiring,
             )
 
         session_short = session_id[:8] if session_id else None
@@ -1379,6 +1358,9 @@ class ChannelStore:
         # work — no re-explosion to per-sample deliveries.
         channel_id = key.channel_id
         wiring = key.tag
+        # The fan-out names its stream: every live batch carries the stream's wiring
+        # tag (Y218 (90)), stamped from the put descriptor's key.
+        batch = stamp_wiring(batch, wiring)
         self._notify_batch(channel_id, batch)
 
         # Keep the registry row's last_updated fresh for a live (low-rate) channel

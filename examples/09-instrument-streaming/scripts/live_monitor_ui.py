@@ -6,7 +6,7 @@ visible side by side:
 
 - ``chamber.temp`` (~0.5 Hz, slow)  -> ``channels.latest`` -> a GAUGE (newest
   value, conflated — you never see a backlog).
-- ``scope.ch1`` (50 Hz, fast)        -> ``channels.window(dur=, max_hz=)`` -> a
+- ``scope.ch1`` (50 Hz, fast)        -> ``channels.window(duration=, max_hz=)`` -> a
   rolling CHART of the last ``dur`` seconds that continues live, with ``dur`` and
   ``max_hz`` sliders — drag either and the chart re-fills from history instantly,
   never blank.
@@ -78,7 +78,7 @@ def _start_window(dur: int, max_hz: int) -> None:
     if "trace" in _SUBS:
         _SUBS["trace"]()
     _STATE["trace"] = deque(maxlen=max(200, int(dur * _PRODUCE_HZ * 1.5)))
-    _SUBS["trace"] = channels.window("scope.ch1", _on_trace, dur=dur, max_hz=max_hz)
+    _SUBS["trace"] = channels.window("scope.ch1", _on_trace, duration=dur, max_hz=max_hz)
 
 
 # Start producing + subscribing once, at import.
@@ -99,7 +99,7 @@ def page() -> None:
             ui.label("°C").classes("text-gray-400")
         with ui.card().classes("flex-1"):
             ui.label("scope.ch1").classes("text-sm text-gray-500")
-            ui.label("channels.window(dur=…, max_hz=…) — last N s, then live").classes(
+            ui.label("channels.window(duration=…, max_hz=…) — last N s, then live").classes(
                 "text-xs text-gray-400"
             )
             chart = ui.echart(

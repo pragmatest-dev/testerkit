@@ -919,7 +919,7 @@ def load_ref(
                 ticket.channel_id,
                 session_id=ticket.session_id or None,
                 sample_offset=ticket.sample_offset,
-                wiring=ticket.stream_filter,
+                wiring=ticket.wiring,
             )
         except Exception:  # noqa: BLE001
             # A dangling or unreachable channel degrades to "unavailable" (return

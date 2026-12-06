@@ -849,8 +849,8 @@ class Context:
         namespace: str | None = None,
         unit: str | None = None,
         instrument_role: str = "",
-        instrument_channel: str | None = None,
-        uut_pin: str | None = None,
+        instrument_channel: str = "",
+        uut_pin: str = "",
     ) -> str:
         """Append one sample to a channel — sibling of observe / verify.
 

@@ -20,7 +20,11 @@ import pyarrow as pa
 import pyarrow.compute as pc
 from tsdownsample import M4Downsampler, NaNM4Downsampler
 
-from testerkit.data._catalog_keys import CHANNEL_SAMPLE_KEY
+from testerkit.data._catalog_keys import (
+    SAMPLE_OFFSET_COL,
+    SAMPLE_SESSION_COL,
+    SAMPLE_WIRING_COL,
+)
 
 
 def _numeric_values(table: pa.Table) -> np.ndarray | None:
@@ -121,14 +125,13 @@ def dedup_on_sample_offset(table: pa.Table) -> pa.Table:
     doesn't reliably identify a sample. A no-op when the table is empty or
     has no `sample_offset` column at all (an even-older segment shape).
     """
-    _, wiring_col, session_col, offset_col = CHANNEL_SAMPLE_KEY
-    if table.num_rows == 0 or offset_col not in table.column_names:
+    if table.num_rows == 0 or SAMPLE_OFFSET_COL not in table.column_names:
         return table
-    sessions = table.column(session_col).to_pylist()
-    offsets = table.column(offset_col).to_pylist()
+    sessions = table.column(SAMPLE_SESSION_COL).to_pylist()
+    offsets = table.column(SAMPLE_OFFSET_COL).to_pylist()
     wirings = (
-        table.column(wiring_col).to_pylist()
-        if wiring_col in table.column_names
+        table.column(SAMPLE_WIRING_COL).to_pylist()
+        if SAMPLE_WIRING_COL in table.column_names
         else [None] * table.num_rows
     )
     seen: set[tuple[Any, Any, int]] = set()

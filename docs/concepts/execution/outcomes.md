@@ -175,7 +175,7 @@ The "I logged data" outcome. Not a "good" outcome and not a "bad" one — judgme
 ### `SKIPPED` — explicit skip
 
 - **Step-level**: `pytest.skip(...)`, `@pytest.mark.skip`, `@pytest.mark.skipif`, or a setup-phase skip exception. The test body either didn't run or stopped early. In a [sequence](sequences.md), a step is also SKIPPED when a step it `requires:` was not PASSED or DONE, or when `-k`, `-m` or a test path narrowed it away; it is skipped before its own fixtures set up (only the run-recording fixtures do), so an autouse fixture does not run for it.
-- **Run-level**: cascade rollup where the only contained outcomes were SKIPPED. A sequence run whose steps are all skipped (by `skip:` or an unmet `requires:`) still records a run: every step SKIPPED with its reason, the run SKIPPED, exit code 0.
+- **Run-level**: cascade rollup where the only contained outcomes were SKIPPED. A sequence run whose steps are all skipped (by `skip:` or an unmet `requires:`), and a plain profile run whose tests the profile all skips, still records a run: every step SKIPPED with its reason, the run SKIPPED, exit code 0.
 - **Vector-level**: `VectorBuilder.skip(...)` on the `TesterKitClient` builder path explicitly stamps SKIPPED. Not produced by the runtime cascade.
 
 ### `ERRORED` — unhandled exception

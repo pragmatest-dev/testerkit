@@ -96,6 +96,7 @@ class ChannelClient:
                 "sample_interval": [sample_interval],
                 "session_id": [session_id],
                 "sample_offset": [seq],
+                "wiring": [""],  # a remote producer writes the unwired stream
             },
             schema=schema,
         )
@@ -164,6 +165,7 @@ class ChannelClient:
         max_points: int | None = None,
         last_n: int | None = None,
         wiring: WiringFilter | None = None,
+        keep_wiring: bool = False,
     ) -> pa.Table:
         """Historical query via do_get with query params in ticket.
 
@@ -176,6 +178,9 @@ class ChannelClient:
             last_n: Return only the last N rows.
             wiring: Which of the name's streams to read (``None`` = all of them);
                 see :class:`WiringFilter`.
+            keep_wiring: Keep each row's ``wiring`` tag column (the stream it
+                belongs to) — what a reader that stitches history to a live tail
+                keys its seam by. Off, the column is dropped.
         """
         params: list[str] = []
         if session_id is not None:
@@ -192,6 +197,8 @@ class ChannelClient:
             params.extend(
                 f"{name}={quote(value)}" for name, value in wiring.to_query_params().items()
             )
+        if keep_wiring:
+            params.append("keep_wiring=1")
         # ``channels\0<channel_id>?params`` routes to the query-hook verb.
         payload = channel_id + "?" + "&".join(params)
         ticket = flight.Ticket(f"{CHANNELS_FLIGHT_DB}\0{payload}".encode())

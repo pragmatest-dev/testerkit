@@ -121,6 +121,7 @@ def _batch(
     channel: str = "ch0",
     session: str | None = "s1",
     value: Any = None,
+    wiring: str = "",
 ) -> pa.RecordBatch:
     samples = [
         ChannelSample(
@@ -136,7 +137,7 @@ def _batch(
         )
         for i in offsets
     ]
-    return samples_to_batch(samples)
+    return samples_to_batch(samples, wiring)
 
 
 def _pusher(
@@ -478,6 +479,26 @@ def test_overflow_turns_new_samples_into_a_gap_and_counts_them(
     assert pusher.stats.gaps == 1
 
 
+# --- streams ------------------------------------------------------------------
+
+
+def test_two_wirings_of_one_name_each_count_from_zero_without_loss_or_gaps() -> None:
+    """Each stream (name + wiring) counts its own offsets: interleaved batches of two
+    wirings drop no row and invent no gap (Y218 (90))."""
+    outbox = ChannelsOutbox()
+    descriptors = {("ch0", "s1"): _descriptor()}
+    for lo in (0, 3):
+        for wiring in ("aaaa1111", "bbbb2222"):
+            assert outbox.add_batch(_batch(range(lo, lo + 3), wiring=wiring), descriptors) == set()
+    pushes = [push for push, _ in outbox.pushes()]
+    assert sum(push.rows for push in pushes) == 12
+    assert [gap for push in pushes for gap in push.gaps] == []
+    # A replay is judged per stream: stream A's offsets 0..5 are owed, B's too.
+    before = sum(push.rows for push in pushes)
+    outbox.add_batch(_batch(range(0, 3), wiring="aaaa1111"), descriptors)
+    assert sum(push.rows for push, _ in outbox.pushes()) == before
+
+
 # --- sessions -----------------------------------------------------------------
 
 
@@ -497,6 +518,7 @@ def test_a_sample_without_a_session_is_skipped_never_sent_as_null(
             "sample_interval": [None] * 3,
             "session_id": ["s1", None, ""],
             "sample_offset": [0, 1, 2],
+            "wiring": [""] * 3,
         },
         schema=sample_schema(),
     )

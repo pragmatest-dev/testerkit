@@ -54,7 +54,19 @@ EVENTS_KEY: tuple[str, ...] = ("id",)
 
 FILES_KEY: tuple[str, ...] = ("uri",)
 
-CHANNEL_SAMPLE_KEY: tuple[str, ...] = ("channel_id", "wiring", "session_id", "sample_offset")
+# The column names of one channel sample's identity — named so no reader unpacks
+# ``CHANNEL_SAMPLE_KEY`` by position or spells a column as a bare literal.
+SAMPLE_CHANNEL_COL = "channel_id"
+SAMPLE_WIRING_COL = "wiring"
+SAMPLE_SESSION_COL = "session_id"
+SAMPLE_OFFSET_COL = "sample_offset"
+
+CHANNEL_SAMPLE_KEY: tuple[str, ...] = (
+    SAMPLE_CHANNEL_COL,
+    SAMPLE_WIRING_COL,
+    SAMPLE_SESSION_COL,
+    SAMPLE_OFFSET_COL,
+)
 
 # The URI scheme every FileStore artifact reference carries (`data/files/store.py`).
 # Exported so a consumer that needs the backend-relative key encoded in a uri

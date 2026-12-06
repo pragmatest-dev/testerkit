@@ -130,7 +130,7 @@ class TestChannelUriPin:
     def test_a_pinned_reading_names_the_pin(self):
         assert (
             make_channel_uri("v_sense", "S", 3, uut_pin="TP2")
-            == "channel://v_sense?session=S&sample_offset=3&uut_pin=TP2"
+            == "channel://v_sense?session=S&sample_offset=3&instrument_role=&instrument_channel=&uut_pin=TP2"
         )
 
     def test_the_pin_round_trips(self):

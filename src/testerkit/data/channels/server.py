@@ -82,6 +82,8 @@ def _make_query_hook(store: ChannelStore):  # type: ignore[no-untyped-def]
         kwargs: dict[str, object] = {"wiring": WiringFilter.from_query_params(params)}
         if "session_id" in params:
             kwargs["session_id"] = params["session_id"][0]
+        if params.get("keep_wiring") == ["1"]:
+            kwargs["keep_wiring"] = True
         if "max_points" in params:
             kwargs["max_points"] = int(params["max_points"][0])
         if "last_n" in params:

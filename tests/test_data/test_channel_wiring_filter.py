@@ -96,8 +96,34 @@ class TestStreamKey:
 class TestTicketWiring:
     def test_the_ticket_carries_a_wiring_filter(self) -> None:
         ticket = parse_channel_uri(make_channel_uri("v", "S", 3, uut_pin="TP2"))
-        assert ticket.wiring == WiringFilter(uut_pin="TP2")
+        # A sample link names its stream's full wiring: fields the stream has none of are "".
+        assert ticket.wiring == WiringFilter(
+            instrument_role="", instrument_channel="", uut_pin="TP2"
+        )
         assert parse_channel_uri("channel://v?session=S").wiring.is_any
+        whole = parse_channel_uri(make_channel_uri("v", "S", uut_pin="TP2"))
+        assert whole.wiring == WiringFilter(uut_pin="TP2")  # a whole-channel link stays partial
+
+    def test_a_sample_link_with_no_wiring_fields_means_the_unwired_stream(self) -> None:
+        # Links recorded before wiring was written carry no fields: every field is "none".
+        ticket = parse_channel_uri("channel://v?session=S&sample_offset=3")
+        assert ticket.wiring == WiringFilter(instrument_role="", instrument_channel="", uut_pin="")
+        assert ticket.wiring == WiringFilter.from_key(StreamKey("v"))
+
+    def test_a_wired_sample_link_lists_every_field(self) -> None:
+        for role, channel, pin in [
+            ("dmm", "", ""),
+            ("", "1", ""),
+            ("", "", "TP2"),
+            ("dmm", "1", "TP2"),
+        ]:
+            uri = make_channel_uri(
+                "v", "S", 3, instrument_role=role, instrument_channel=channel, uut_pin=pin
+            )
+            assert "instrument_role=" in uri and "instrument_channel=" in uri and "uut_pin=" in uri
+            assert parse_channel_uri(uri).wiring == WiringFilter.from_key(
+                StreamKey("v", role, channel, pin)
+            )
 
 
 class TestQueryResult:

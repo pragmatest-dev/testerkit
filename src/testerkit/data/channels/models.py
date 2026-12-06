@@ -291,9 +291,10 @@ class ChannelSample(BaseModel):
     source_method: str = ""
     session_id: str | None = None
     sample_offset: int = -1
-    """Monotonic per-(channel, session) write position, stamped by the
-    producer. Carried identically into the live batch and the durable
-    segment so a history-to-live stitch can dedup on (session_id, sample_offset)
+    """Monotonic write position of the sample's stream (a channel name plus its
+    wiring) within its session, stamped by the producer; each stream counts from 0.
+    Carried identically into the live batch and the durable segment so a
+    history-to-live stitch can dedup on (session_id, wiring, sample_offset)
     without timestamp ties. ``-1`` means unstamped. Internal ordering
     cursor — never a verb parameter."""
 
@@ -512,16 +513,21 @@ def sample_schema() -> pa.Schema:
             pa.field("sample_interval", pa.float64()),
             pa.field("session_id", pa.utf8()),
             pa.field("sample_offset", pa.int64()),
+            # The stream's wiring tag (``wiring_tag``; "" = unwired) — which of the
+            # name's streams the row belongs to. Each stream counts its own
+            # ``sample_offset``, so (session_id, wiring, sample_offset) identifies a row.
+            pa.field("wiring", pa.utf8()),
         ]
     )
 
 
-def samples_to_batch(samples: list[ChannelSample]) -> pa.RecordBatch:
+def samples_to_batch(samples: list[ChannelSample], wiring: str = "") -> pa.RecordBatch:
     """Convert N samples to ONE RecordBatch (the coalesced wire message).
 
     The columnar counterpart to :func:`sample_to_batch`: builds each column
     once for the whole list so N samples ride a single gRPC do_put instead of
-    N one-row messages. All samples carry the same schema (``sample_schema``).
+    N one-row messages. All samples carry the same schema (``sample_schema``);
+    ``wiring`` is the stream's wiring tag (``StreamKey.tag``) stamped on every row.
     """
     return pa.record_batch(
         {
@@ -534,13 +540,15 @@ def samples_to_batch(samples: list[ChannelSample]) -> pa.RecordBatch:
             "sample_interval": [s.sample_interval for s in samples],
             "session_id": [s.session_id for s in samples],
             "sample_offset": [s.sample_offset for s in samples],
+            "wiring": [wiring] * len(samples),
         },
         schema=sample_schema(),
     )
 
 
-def sample_to_batch(sample: ChannelSample) -> pa.RecordBatch:
-    """Convert a :class:`ChannelSample` to a single-row RecordBatch."""
+def sample_to_batch(sample: ChannelSample, wiring: str = "") -> pa.RecordBatch:
+    """Convert a :class:`ChannelSample` to a single-row RecordBatch (``wiring`` is the
+    stream's wiring tag, ``StreamKey.tag``)."""
     value_str = encode_value(sample.value)
     return pa.record_batch(
         {
@@ -553,9 +561,21 @@ def sample_to_batch(sample: ChannelSample) -> pa.RecordBatch:
             "sample_interval": [sample.sample_interval],
             "session_id": [sample.session_id],
             "sample_offset": [sample.sample_offset],
+            "wiring": [wiring],
         },
         schema=sample_schema(),
     )
+
+
+def stamp_wiring(batch: pa.RecordBatch, wiring: str) -> pa.RecordBatch:
+    """``batch`` with its ``wiring`` column set to ``wiring`` on every row (added when the
+    batch has none) — the daemon stamps the stream's tag from the put descriptor, so a
+    producer that sent no column still fans out a batch that names its stream."""
+    column = pa.array([wiring] * batch.num_rows, type=pa.utf8())
+    names = batch.schema.names
+    if "wiring" in names:
+        return batch.set_column(names.index("wiring"), "wiring", column)
+    return batch.append_column(pa.field("wiring", pa.utf8()), column)
 
 
 def batch_row_to_sample(batch: pa.RecordBatch, i: int) -> ChannelSample:

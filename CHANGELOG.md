@@ -10,6 +10,8 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ## [Unreleased]
 
+### Added
+
 - `channels.write`, `channels.write_many`, `channels.stream`, `Context.stream` (and the `stream`
   fixture and `testerkit.stream`) take keyword-only `instrument_role`, `instrument_channel` and
   `uut_pin`, with the meaning they have on `channels.declare`. The stream written is the name plus
@@ -46,8 +48,12 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
   `(name, instrument_role, instrument_channel, uut_pin, session, sample_offset)`.
   - A `channel://` link to one sample names the stream's whole wiring (`instrument_role`,
     `instrument_channel`, `uut_pin`, each when the stream has it) and resolves to exactly that
-    sample. Checkpoint links carry the wiring too. A row that read one name through several pins
-    still links the name alone. The index's window dedup keys by stream.
+    sample. A sample link lists all three fields (an empty value for a field the stream has none
+    of); a sample link with none of them (one recorded before this release) means the unwired
+    stream. Checkpoint links carry the wiring too, and so do the links that name a stream without
+    pinning one sample (`write_many` of several samples, a sink's `uri`, a row link at one pin): they
+    now carry `instrument_role` and `instrument_channel` beside `uut_pin`. A row that read one name
+    through several pins still links the name alone. The index's window dedup keys by stream.
   - A wired stream writes `{name}~{8 hex}_{session8}.arrow`; the 8 hex characters are the first of
     the SHA-256 of `instrument_role`, `instrument_channel` and `uut_pin` joined by U+001F. An
     unwired stream keeps `{name}_{session8}.arrow`. The channels index forks a new epoch and
@@ -68,8 +74,14 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
     read `v_sense · TP1`, `v_sense · dmm:ch1`, `v_sense · dmm`, or the bare name. A row that read a
     name at two pins links the name with no pin. A wiring filter that matches nothing, or a chart
     with no samples, shows a card that names the cause and how to clear it.
-  - `testerkit forward` still forwards the live feed by channel name and session; the live batches
-    carry no wiring.
+  - Every live sample batch the channels daemon fans out carries a `wiring` column (the stream's
+    eight-character wiring tag, empty for an unwired stream), so `channels.window`'s history and live
+    seam, the live feed's replay tracking and `testerkit forward`'s live outbox key by stream
+    (session, wiring), and two wirings of one name drop no rows. `channels.live` and
+    `channels.latest` still deliver every wiring of the name together. The live push request does not
+    carry the wiring yet; the server adopts the column in its own change.
+- `channels.window(dur=)` is renamed `duration=` (breaking): the old keyword raises
+  `window() no longer takes 'dur'; use 'duration'`.
 
 - `testerkit grafana serve` answers from the daemons' indexes instead of reading the data files, so a
   dashboard's cost no longer grows with history. A SQL statement now reads one store (the run

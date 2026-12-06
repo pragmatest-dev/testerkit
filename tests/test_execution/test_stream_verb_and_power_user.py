@@ -27,7 +27,7 @@ from uuid import uuid4
 
 import pytest
 
-from testerkit import channels, files
+from testerkit import channels, files, pytest_plugin, verbs
 from testerkit.data.channels.store import ChannelStore
 from testerkit.data.files import _reset_for_tests
 from testerkit.execution._state import (
@@ -182,6 +182,22 @@ class TestChannelsWriteWiring:
         ctx, store = context_with_store
         uri = ctx.stream("dmm.v", 2.0, **self._WIRING)
         assert "uut_pin=TP1" in uri and "instrument_role=dmm" in uri
+
+    def test_the_stream_fixture_is_context_stream(self, context_with_store) -> None:
+        ctx, store = context_with_store
+        stream_fixture = pytest_plugin.stream._get_wrapped_function()(ctx)
+        assert stream_fixture == ctx.stream
+        uri = stream_fixture("dmm.v", 2.5, **self._WIRING)
+        assert "instrument_channel=1" in uri
+        (desc,) = [d for d, _ in store.list_channel_info() if d.channel_id == "dmm.v"]
+        assert (desc.instrument_role, desc.instrument_channel, desc.uut_pin) == ("dmm", "1", "TP1")
+
+    def test_the_stream_verb_passes_the_wiring_through(self, context_with_store) -> None:
+        _ctx, store = context_with_store
+        uri = verbs.stream("dmm.v", 2.5, **self._WIRING)
+        assert "uut_pin=TP1" in uri
+        (desc,) = [d for d, _ in store.list_channel_info() if d.channel_id == "dmm.v"]
+        assert (desc.instrument_role, desc.instrument_channel, desc.uut_pin) == ("dmm", "1", "TP1")
 
 
 class TestChannelsStream:

@@ -14,10 +14,12 @@ from datetime import UTC, datetime
 from pathlib import Path
 from uuid import uuid4
 
+import pyarrow as pa
 import pyarrow.ipc as ipc
 
 from testerkit.data.channels.models import ChannelSample, StreamKey, sample_to_batch
 from testerkit.data.channels.store import ChannelStore
+from testerkit.data.channels.window import dedup_on_sample_offset
 
 
 def _live(
@@ -138,10 +140,6 @@ def test_two_streams_of_one_name_each_keep_their_own_offsets(tmp_path: Path) -> 
 
 
 def test_dedup_keys_by_wiring_when_the_table_carries_it() -> None:
-    import pyarrow as pa
-
-    from testerkit.data.channels.window import dedup_on_sample_offset
-
     table = pa.table(
         {
             "wiring": ["a", "b", "a"],
@@ -151,3 +149,21 @@ def test_dedup_keys_by_wiring_when_the_table_carries_it() -> None:
     )
     assert dedup_on_sample_offset(table).num_rows == 2
     assert dedup_on_sample_offset(table.drop_columns(["wiring"])).num_rows == 1
+
+
+def test_every_fanned_out_batch_names_its_stream(tmp_path: Path) -> None:
+    """The daemon stamps the stream's wiring tag on each live batch it fans out (Y218 (90)),
+    whatever the producer's batch carried; an unwired stream is the empty tag."""
+    index = ChannelStore(tmp_path, uuid4(), index=True)
+    index.open()
+    seen: list[list[str]] = []
+    index.on_batch(None, lambda _channel, batch: seen.append(batch.column("wiring").to_pylist()))
+    sample = ChannelSample(
+        channel_id="ch", received_at=datetime.now(UTC), value=1.0, session_id="s", sample_offset=0
+    )
+    wired = StreamKey("ch", "dmm", "", "TP1")
+    index.ingest_batch(wired, sample_to_batch(sample))
+    index.ingest_batch(StreamKey("ch"), sample_to_batch(sample, "ignored"))
+    assert seen == [[wired.tag], [""]]
+    assert wired.tag
+    index.close()

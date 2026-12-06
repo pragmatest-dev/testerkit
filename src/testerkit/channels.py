@@ -33,6 +33,11 @@ from typing import TYPE_CHECKING, Any
 
 import pyarrow as pa
 
+from testerkit.data._catalog_keys import (
+    SAMPLE_OFFSET_COL,
+    SAMPLE_SESSION_COL,
+    SAMPLE_WIRING_COL,
+)
 from testerkit.data.channels import flight_manager
 from testerkit.data.channels.client import ChannelClient, channel_query_client
 from testerkit.data.channels.models import (
@@ -41,9 +46,10 @@ from testerkit.data.channels.models import (
     WiringFilter,
     encode_value,
     sample_schema,
+    stream_key,
 )
 from testerkit.data.data_dir import resolve_data_dir
-from testerkit.data.ref import make_channel_uri
+from testerkit.data.ref import stream_uri
 from testerkit.execution._state import (
     get_channel_store,
     get_current_run_scope,
@@ -86,8 +92,8 @@ def write(
     *,
     namespace: str | None = None,
     instrument_role: str = "",
-    instrument_channel: str | None = None,
-    uut_pin: str | None = None,
+    instrument_channel: str = "",
+    uut_pin: str = "",
 ) -> str:
     """Append one sample to a channel; return its ``channel://`` URI.
 
@@ -140,8 +146,8 @@ def declare(
     instrument_resource_name: str = "",
     attributes: dict[str, Any] | None = None,
     namespace: str | None = None,
-    instrument_channel: str | None = None,
-    uut_pin: str | None = None,
+    instrument_channel: str = "",
+    uut_pin: str = "",
 ) -> None:
     """Declare a channel's identity for this session before writing data.
 
@@ -173,8 +179,8 @@ def write_many(
     *,
     namespace: str | None = None,
     instrument_role: str = "",
-    instrument_channel: str | None = None,
-    uut_pin: str | None = None,
+    instrument_channel: str = "",
+    uut_pin: str = "",
 ) -> str:
     """Append a batch of samples to a channel in one call — :func:`write`, batched.
 
@@ -235,16 +241,12 @@ class _ChannelSink:
         run_id: UUID | None = None,
         *,
         instrument_role: str = "",
-        instrument_channel: str | None = None,
-        uut_pin: str | None = None,
+        instrument_channel: str = "",
+        uut_pin: str = "",
     ) -> None:
         self._store = store
         self._channel_id = channel_id
-        self._wiring = {
-            "instrument_role": instrument_role,
-            "instrument_channel": instrument_channel,
-            "uut_pin": uut_pin,
-        }
+        self._key = stream_key(channel_id, instrument_role, instrument_channel, uut_pin)
         self._run_id = run_id  # captured at construction; timer flushes off-thread
         self._closed = False
         self._buf: list[Any] = []
@@ -270,7 +272,7 @@ class _ChannelSink:
                 sink.write(sample)
                 observe("capture", sink)   # latches sink.uri on out_*
         """
-        return make_channel_uri(self._channel_id, str(self._store.session_id), **self._wiring)
+        return stream_uri(self._key, str(self._store.session_id))
 
     def write(self, sample: Any) -> str:
         """Buffer one sample; flush as a columnar batch at the size cap or the
@@ -289,7 +291,7 @@ class _ChannelSink:
                 self._timer = threading.Timer(opts.sink_flush_interval, self._timer_flush)
                 self._timer.daemon = True
                 self._timer.start()
-        return make_channel_uri(self._channel_id, str(self._store.session_id), **self._wiring)
+        return stream_uri(self._key, str(self._store.session_id))
 
     def _timer_flush(self) -> None:
         with self._lock:
@@ -308,7 +310,13 @@ class _ChannelSink:
         # write_many is the shared columnar core — a bare-value block flushes as
         # one typed segment append + one wire push, no per-sample objects.
         self._store.write_many(
-            self._channel_id, batch, source="stream", run_id=self._run_id, **self._wiring
+            self._channel_id,
+            batch,
+            source="stream",
+            run_id=self._run_id,
+            instrument_role=self._key.instrument_role,
+            instrument_channel=self._key.instrument_channel,
+            uut_pin=self._key.uut_pin,
         )
 
     def close(self) -> None:
@@ -471,25 +479,31 @@ def _history_to_wire_batch(channel_id: str, table: pa.Table) -> pa.RecordBatch |
             "sample_interval": _col("sample_interval", None),
             "session_id": _col("session_id", None),
             "sample_offset": _col("sample_offset", -1),
+            "wiring": _col("wiring", ""),
         },
         schema=sample_schema(),
     )
 
 
 def _dedup_against_history(
-    batch: pa.RecordBatch, high_water: dict[str, int]
+    batch: pa.RecordBatch, high_water: dict[tuple[str, str], int]
 ) -> pa.RecordBatch | None:
     """Drop live rows already covered by the history prefill.
 
     A live row duplicates a history row iff its ``sample_offset`` is at or below the
-    per-session high-water mark seen in history. Returns the survivors (or
-    ``None`` if every row is a duplicate).
+    high-water mark seen in history for its stream, keyed by ``(session_id, wiring)``:
+    each stream counts its own offsets, so two wirings of one name never shadow each
+    other. Returns the survivors (or ``None`` if every row is a duplicate).
     """
     if not high_water:
         return batch
-    sessions = batch.column("session_id").to_pylist()
-    seqs = batch.column("sample_offset").to_pylist()
-    mask = [s is None or q > high_water.get(s, -1) for s, q in zip(sessions, seqs, strict=True)]
+    sessions = batch.column(SAMPLE_SESSION_COL).to_pylist()
+    wirings = batch.column(SAMPLE_WIRING_COL).to_pylist()
+    seqs = batch.column(SAMPLE_OFFSET_COL).to_pylist()
+    mask = [
+        s is None or q > high_water.get((s, w or ""), -1)
+        for s, w, q in zip(sessions, wirings, seqs, strict=True)
+    ]
     if all(mask):
         return batch
     if not any(mask):
@@ -497,28 +511,35 @@ def _dedup_against_history(
     return batch.filter(pa.array(mask))
 
 
+@renamed_keywords({"dur": "duration"})
 def window(
     name: str,
     callback: Callable[[pa.RecordBatch], None],
     *,
-    dur: float,
+    duration: float,
     namespace: str | None = None,
     max_hz: float | None = None,
 ) -> Callable[[], None]:
-    """Backfill the last ``dur`` seconds, then continue live (the chart window).
+    """Backfill the last ``duration`` seconds, then continue live (the chart window).
 
-    Delivers the channel's last ``dur`` seconds of history as an initial
+    Delivers the channel's last ``duration`` seconds of history as an initial
     :class:`pyarrow.RecordBatch`, then keeps ``callback`` fed with new samples —
     the "show me the last 30 seconds, live" pattern. History and live arrive in
-    the same batch shape and are joined at the seam with no gap (subscribe runs
-    before the history read) and no double-counted sample (dedup on the per-sample
-    sample_offset). ``max_hz`` throttles the live tail. Returns an unsubscribe callable.
+    the same batch shape (both carry the ``wiring`` column naming each row's stream)
+    and are joined at the seam with no gap (subscribe runs before the history read)
+    and no double-counted sample: a live row is dropped only when its stream
+    ``(session, wiring)`` already has that ``sample_offset`` in history, so a name
+    read through several wirings loses no row. ``max_hz`` throttles the live tail.
+    Returns an unsubscribe callable.
+
+    Raises:
+        TypeError: ``dur`` was passed (use ``duration``).
     """
     full_name = f"{namespace}.{name}" if namespace else name
 
     lock = threading.Lock()
     live_buffer: list[pa.RecordBatch] = []
-    high_water: dict[str, int] = {}
+    high_water: dict[tuple[str, str], int] = {}
     buffering = [True]
     forward = _throttle_batches(callback, 1.0 / max_hz) if max_hz else callback
 
@@ -537,16 +558,22 @@ def window(
     unsub_reader = client.on_channel_batch(full_name, _on_live, policy=SubscribePolicy.ALL)
 
     now = datetime.now(UTC)
-    max_points = int(dur * max_hz) if max_hz else None
-    history = client.query(full_name, start=now - timedelta(seconds=dur), max_points=max_points)
-    if "sample_offset" in history.column_names and history.num_rows:
-        for s, q in zip(
-            history.column("session_id").to_pylist(),
-            history.column("sample_offset").to_pylist(),
+    max_points = int(duration * max_hz) if max_hz else None
+    history = client.query(
+        full_name,
+        start=now - timedelta(seconds=duration),
+        max_points=max_points,
+        keep_wiring=True,
+    )
+    if SAMPLE_OFFSET_COL in history.column_names and history.num_rows:
+        for s, w, q in zip(
+            history.column(SAMPLE_SESSION_COL).to_pylist(),
+            history.column(SAMPLE_WIRING_COL).to_pylist(),
+            history.column(SAMPLE_OFFSET_COL).to_pylist(),
             strict=True,
         ):
-            if s is not None and q > high_water.get(s, -1):
-                high_water[s] = q
+            if s is not None and q > high_water.get((s, w or ""), -1):
+                high_water[(s, w or "")] = q
 
     hist_batch = _history_to_wire_batch(full_name, history)
     if hist_batch is not None:
@@ -577,8 +604,8 @@ def stream(
     *,
     namespace: str | None = None,
     instrument_role: str = "",
-    instrument_channel: str | None = None,
-    uut_pin: str | None = None,
+    instrument_channel: str = "",
+    uut_pin: str = "",
 ) -> Iterator[_ChannelSink]:
     """Context-managed channel sink — multi-sample append.
 

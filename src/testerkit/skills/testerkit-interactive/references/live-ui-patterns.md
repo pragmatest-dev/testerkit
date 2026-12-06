@@ -22,7 +22,7 @@ for you.
 | `testerkit.ui.subscribe(store, cb, ...)` (`ui_subscribe`) | same module, for `EventStore` events (session/instrument activity) | NiceGUI event loop | **Yes**, same reason |
 | `testerkit.channels.latest(name, cb)` | `testerkit.channels` (store-direct, no NiceGUI dependency) | raw Flight reader thread | **No** |
 | `testerkit.channels.live(name, cb, max_hz=...)` | `testerkit.channels` | raw Flight reader thread | **No** |
-| `testerkit.channels.window(name, cb, dur=...)` | `testerkit.channels` | raw Flight reader thread (history prefill runs inline, then the same raw thread for the live tail) | **No** |
+| `testerkit.channels.window(name, cb, duration=...)` | `testerkit.channels` | raw Flight reader thread (history prefill runs inline, then the same raw thread for the live tail) | **No** |
 
 The first two are the ones to reach for inside a NiceGUI page — they exist
 specifically so page code doesn't have to think about threads. The

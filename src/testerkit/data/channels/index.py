@@ -29,6 +29,10 @@ import pyarrow as pa
 import pyarrow.ipc as ipc
 
 from testerkit.data import _index_epoch
+from testerkit.data._catalog_keys import (
+    CHANNEL_SAMPLE_KEY,
+    SAMPLE_WIRING_COL,
+)
 from testerkit.data._daemon_lifecycle import _installed_version
 from testerkit.data.channels.models import (
     SEGMENT_STEM_RE,
@@ -457,14 +461,10 @@ class ChannelIndex:
             ).fetchone()
             if low is None or low[0] is None:
                 return
+            same_sample = " AND ".join(f"i.{c} = live.channel_live.{c}" for c in CHANNEL_SAMPLE_KEY)
             self._index_db.execute(
                 "DELETE FROM live.channel_live WHERE EXISTS ("
-                "SELECT 1 FROM channel_index i "
-                "WHERE i.channel_id = live.channel_live.channel_id "
-                "AND i.wiring = live.channel_live.wiring "
-                "AND i.session_id = live.channel_live.session_id "
-                "AND i.sample_offset = live.channel_live.sample_offset "
-                "AND i.received_at >= ?)",
+                f"SELECT 1 FROM channel_index i WHERE {same_sample} AND i.received_at >= ?)",
                 [low[0]],
             )
 
@@ -698,7 +698,7 @@ class ChannelIndex:
             {
                 name: (
                     pa.repeat(wiring, src_batch.num_rows).cast(pa.utf8())
-                    if name == "wiring"
+                    if name == SAMPLE_WIRING_COL
                     else src_batch.column(name)
                 )
                 for name in self._INDEX_ARROW_SCHEMA.names
@@ -745,7 +745,7 @@ class ChannelIndex:
             "sample_interval": interval,
             "value": encode_value(payload),
             "sample_offset": sample.sample_offset,
-            "wiring": wiring,
+            SAMPLE_WIRING_COL: wiring,
         }
 
     def extend_pending(self, rows: list[dict[str, Any]]) -> None:
@@ -783,10 +783,13 @@ class ChannelIndex:
         max_points: int | None,
         sample_offset: int | None = None,
         wiring: WiringFilter | None = None,
+        keep_wiring: bool = False,
     ) -> pa.Table:
         """At-rest query served from the warm index (∪ pending buffer).
 
         ``wiring`` narrows a name to some of its streams (see :class:`WiringFilter`).
+        ``keep_wiring`` keeps the per-row ``wiring`` tag column the dedup keys by; it
+        is dropped otherwise.
         """
         self._flush_pending()
         cur = self._cursor()
@@ -805,7 +808,8 @@ class ChannelIndex:
             if not tags:
                 empty = cur.execute(
                     "SELECT received_at, sampled_at, value, source_method, "
-                    "session_id, sample_interval, sample_offset FROM channel_index LIMIT 0"
+                    "session_id, sample_interval, sample_offset"
+                    f"{', ' + SAMPLE_WIRING_COL if keep_wiring else ''} FROM channel_index LIMIT 0"
                 )
                 return decode_value_column(empty.arrow().read_all())
         # Union the durable index with the live overlay (same columns). A sample
@@ -813,14 +817,14 @@ class ChannelIndex:
         # runtime fold can put it in both (deduped at the call site below).
         sql = [
             "SELECT received_at, sampled_at, value, source_method, "
-            "session_id, sample_interval, sample_offset, wiring FROM ("
+            f"session_id, sample_interval, sample_offset, {SAMPLE_WIRING_COL} FROM ("
             "SELECT * FROM channel_index UNION ALL SELECT * FROM live.channel_live"
             ") WHERE channel_id = ?"
         ]
         params: list[Any] = [channel_id]
         marks = ", ".join("?" for _ in tags) if tags is not None else ""
         if tags is not None:
-            sql.append(f"AND wiring IN ({marks})")
+            sql.append(f"AND {SAMPLE_WIRING_COL} IN ({marks})")
             params.extend(tags)
         if session_id:
             sql.append("AND left(session_id, 8) = left(?, 8)")
@@ -844,7 +848,7 @@ class ChannelIndex:
             overlay_sql = "SELECT count(*) FROM live.channel_live WHERE channel_id = ?"
             overlay_params: list[Any] = [channel_id]
             if tags is not None:
-                overlay_sql += f" AND wiring IN ({marks})"
+                overlay_sql += f" AND {SAMPLE_WIRING_COL} IN ({marks})"
                 overlay_params.extend(tags)
             overlay = cur.execute(overlay_sql, overlay_params).fetchone()
             take = last_n + (int(overlay[0]) if overlay else 0)
@@ -858,10 +862,11 @@ class ChannelIndex:
         # segment scan; dedup_on_sample_offset collapses the overlap on the shared
         # CHANNEL_SAMPLE_KEY composite (docs/42 §3.2) — single-sourced with the
         # cloud's `windowed_series`.
-        # The wiring tag rides along only so the dedup can key by stream; it is
-        # internal to the derived cache and never returned.
+        # The wiring tag rides along so the dedup can key by stream; it is returned
+        # only to a reader that asked to key by stream itself (``keep_wiring``).
         table = dedup_on_sample_offset(cur.execute(" ".join(sql), params).arrow().read_all())
-        table = table.drop_columns(["wiring"])
+        if not keep_wiring:
+            table = table.drop_columns([SAMPLE_WIRING_COL])
 
         if last_n is not None and table.num_rows > last_n:
             table = table.slice(table.num_rows - last_n)

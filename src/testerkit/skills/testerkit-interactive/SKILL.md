@@ -176,7 +176,7 @@ scope display mode) — it does not call the driver itself.
 Live monitoring outside a page uses the module-level `testerkit.channels`
 verbs, not a `StationConnection` method — `channels.latest(name, cb)` (newest
 sample, conflated), `channels.live(name, cb, max_hz=...)` (every sample,
-batched), `channels.window(name, cb, dur=...)` (backfill N seconds then go
+batched), `channels.window(name, cb, duration=...)` (backfill N seconds then go
 live). **These callbacks fire on a raw background thread — never touch a
 NiceGUI element from one directly.** Outside a UI page (bare script,
 notebook) that's fine as-is; inside a page, marshal first exactly as in §2.

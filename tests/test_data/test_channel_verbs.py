@@ -92,7 +92,7 @@ def test_window_prefills_history_then_continues_live() -> None:
         # History must reach the warm index before the window reads it.
         assert _wait(lambda: channels.query(ch).num_rows >= n_hist)
 
-        unsub = channels.window(ch, collect, dur=3600.0)
+        unsub = channels.window(ch, collect, duration=3600.0)
         try:
             assert _wait(lambda: len(delivered) >= n_hist)  # prefill arrived
             for i in range(n_hist, n_hist + n_live):
@@ -115,11 +115,12 @@ def test_dedup_against_history_drops_covered_rows() -> None:
     batch = pa.record_batch(
         {
             "session_id": ["s1", "s1", "s1", "s2"],
+            "wiring": ["", "", "", ""],
             "sample_offset": [3, 4, 5, 0],
         }
     )
     # s1 history reached sample_offset 4; s2 has no history.
-    survivors = _dedup_against_history(batch, {"s1": 4})
+    survivors = _dedup_against_history(batch, {("s1", ""): 4})
     assert survivors is not None
     pairs = list(
         zip(
@@ -132,6 +133,76 @@ def test_dedup_against_history_drops_covered_rows() -> None:
     assert pairs == [("s1", 5), ("s2", 0)]
     # No history → nothing dropped.
     assert _dedup_against_history(batch, {}) is batch
+
+
+def test_dedup_against_history_keys_the_seam_by_stream() -> None:
+    """Two wirings of one name each count from 0: a high-water on one stream drops
+    nothing of the other."""
+    batch = pa.record_batch(
+        {
+            "session_id": ["s1", "s1", "s1", "s1"],
+            "wiring": ["aaaa", "bbbb", "aaaa", "bbbb"],
+            "sample_offset": [0, 0, 1, 1],
+        }
+    )
+    survivors = _dedup_against_history(batch, {("s1", "aaaa"): 1})
+    assert survivors is not None
+    assert survivors.column("wiring").to_pylist() == ["bbbb", "bbbb"]
+
+
+def test_window_old_keyword_names_the_new_one() -> None:
+    import pytest
+
+    with pytest.raises(TypeError, match="window\\(\\) no longer takes 'dur'; use 'duration'"):
+        channels.window("x", lambda b: None, dur=3.0)  # type: ignore[call-arg]
+
+
+def test_window_and_live_lose_no_row_across_two_wirings() -> None:
+    """One name through two wirings: each stream counts from 0, the live batches name
+    their stream, and the history/live seam drops nothing of either."""
+    ch = f"verbtest.twowin_{uuid4().hex[:8]}"
+    store = _unclosed_producer()
+    got_window: list[tuple[str, int]] = []
+    got_live: list[tuple[str, int]] = []
+    lock = threading.Lock()
+
+    def collect(sink: list[tuple[str, int]]):
+        def _cb(batch: pa.RecordBatch) -> None:
+            rows = zip(
+                batch.column("wiring").to_pylist(),
+                batch.column("sample_offset").to_pylist(),
+                strict=True,
+            )
+            with lock:
+                sink.extend(rows)
+
+        return _cb
+
+    try:
+        for i in range(3):  # history: both streams at offsets 0..2
+            store.write(ch, float(i), instrument_role="dmm", uut_pin="TP1")
+            store.write(ch, float(i), instrument_role="dmm", uut_pin="TP2")
+        assert _wait(lambda: channels.query(ch).num_rows >= 6)
+        unsub_live = channels.live(ch, collect(got_live))
+        unsub_window = channels.window(ch, collect(got_window), duration=3600.0)
+        try:
+            time.sleep(0.3)
+            for i in range(3, 6):  # live: offsets 3..5 on both
+                store.write(ch, float(i), instrument_role="dmm", uut_pin="TP1")
+                store.write(ch, float(i), instrument_role="dmm", uut_pin="TP2")
+            assert _wait(lambda: len(got_window) >= 12 and len(got_live) >= 6)
+        finally:
+            unsub_window()
+            unsub_live()
+    finally:
+        store.close()
+
+    with lock:
+        window_rows, live_rows = sorted(got_window), sorted(got_live)
+    wirings = sorted({w for w, _ in window_rows})
+    assert len(wirings) == 2 and "" not in wirings
+    assert window_rows == sorted((w, o) for w in wirings for o in range(6))
+    assert live_rows == sorted((w, o) for w in wirings for o in range(3, 6))
 
 
 def _write_two_pins(store: ChannelStore, ch: str) -> None:

@@ -38,7 +38,7 @@ Three of the consumer verbs keep calling you with new data as it arrives — use
 |---|---|---|---|
 | The **current value**, updated when it changes | `channels.latest(name, cb)` | live, newest only | a gauge: chamber temp, supply readback, pressure |
 | **Every sample** as it arrives, batched | `channels.live(name, cb, max_hz=…)` | live, every sample | a live chart of a fast signal: a trace, a sweep |
-| The **last *N* seconds**, then keep going live | `channels.window(name, cb, dur=…)` | last N s, then live | a rolling chart that's already populated the moment it opens |
+| The **last *N* seconds**, then keep going live | `channels.window(name, cb, duration=…)` | last N s, then live | a rolling chart that's already populated the moment it opens |
 | A **range of past samples**, once | `channels.query(name, …)` | read back, once | analysis, export, a report, a periodic refresh |
 
 ```python
@@ -49,7 +49,7 @@ unsub = channels.latest("chamber.temp", lambda s: gauge.set(s.value))
 unsub = channels.live("scope.ch1", on_batch, max_hz=30)
 
 # rolling window — the last 30s drawn immediately, then live (capped at 30/s)
-unsub = channels.window("scope.ch1", on_batch, dur=30, max_hz=30)
+unsub = channels.window("scope.ch1", on_batch, duration=30, max_hz=30)
 
 # pull — the last 500 points for a report (poll this in a loop for a sparkline)
 table = channels.query("chamber.temp", last_n=500)
@@ -78,14 +78,14 @@ while running:
 
 ### `window` — `live`, but already populated
 
-`live` starts empty: a chart fed by `live` is blank until the next sample arrives. `window` solves the blank-chart problem — it hands you the last `dur` seconds first, then continues live with no gap and no repeated sample. Reach for it when a chart should look full the instant it opens (a "last 30 seconds" trace you can pop up mid-run), and for `live` when starting from empty is fine (a chart you open before the run begins).
+`live` starts empty: a chart fed by `live` is blank until the next sample arrives. `window` solves the blank-chart problem — it hands you the last `duration` seconds first, then continues live with no gap and no repeated sample. Reach for it when a chart should look full the instant it opens (a "last 30 seconds" trace you can pop up mid-run), and for `live` when starting from empty is fine (a chart you open before the run begins).
 
 ```python
 # opens already showing the last 30s, then keeps scrolling
-unsub = channels.window("scope.ch1", chart.extend, dur=30, max_hz=30)
+unsub = channels.window("scope.ch1", chart.extend, duration=30, max_hz=30)
 ```
 
-`dur` is the history depth in seconds; `max_hz` caps the live tail exactly as it does for `live`.
+`duration` is the history depth in seconds; `max_hz` caps the live tail exactly as it does for `live`.
 
 ### Live is "from now"; the log is complete
 
