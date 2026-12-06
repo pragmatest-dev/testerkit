@@ -9,9 +9,11 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+from collections.abc import Mapping, Sequence
 from datetime import datetime
 from enum import StrEnum
-from typing import Any
+from functools import lru_cache
+from typing import Any, NamedTuple
 
 import pyarrow as pa
 from pydantic import BaseModel, Field
@@ -19,9 +21,23 @@ from pydantic import BaseModel, Field
 from testerkit.data.models import _utcnow
 from testerkit.data.schema_versions import CURRENT_SCHEMA_VERSION, SchemaStore
 
-StreamKey = tuple[str, str, str, str]
-"""A stream's identity: ``(channel_id, instrument_role, instrument_channel, uut_pin)``,
-absent values as ``""`` (Y218 (22), (56))."""
+
+class StreamKey(NamedTuple):
+    """A stream's identity: the channel name plus its wiring (Y218 (22), (56)).
+
+    Absent wiring values are ``""``. Build one with :func:`stream_key` (the single
+    normalisation) or ``ChannelDescriptor.stream_key``.
+    """
+
+    channel_id: str
+    instrument_role: str = ""
+    instrument_channel: str = ""
+    uut_pin: str = ""
+
+    @property
+    def tag(self) -> str:
+        """The wiring tag (``""`` when unwired) — what the index stores per sample."""
+        return wiring_tag(self.instrument_role, self.instrument_channel, self.uut_pin) or ""
 
 
 def stream_key(
@@ -31,19 +47,90 @@ def stream_key(
     uut_pin: str | None,
 ) -> StreamKey:
     """The stream key: the channel name plus its wiring, absent values as ``""``."""
-    return (channel_id, instrument_role or "", instrument_channel or "", uut_pin or "")
+    return StreamKey(channel_id, instrument_role or "", instrument_channel or "", uut_pin or "")
 
 
+@lru_cache(maxsize=4096)
 def wiring_tag(
     instrument_role: str | None,
     instrument_channel: str | None,
     uut_pin: str | None,
 ) -> str | None:
-    """Eight hex characters identifying a wiring; ``None`` when unwired."""
+    """Eight hex characters identifying a wiring; ``None`` when unwired.
+
+    Cached: the tag is a pure function of the wiring and is read on the write path.
+    """
     if not (instrument_role or instrument_channel or uut_pin):
         return None
     joined = "\x1f".join((instrument_role or "", instrument_channel or "", uut_pin or ""))
     return hashlib.sha256(joined.encode("utf-8")).hexdigest()[:8]
+
+
+class WiringFilter(BaseModel, frozen=True):
+    """Which of a name's streams a read selects, by wiring.
+
+    Each field: ``None`` is any value, a value is an exact match, ``""`` selects
+    the streams with none of that field. The one definition of the filter
+    semantics — every surface (``channels.query``, the Flight client and hook,
+    the store, the index, the channel URI, HTTP, MCP and the UI) builds and
+    applies this model.
+    """
+
+    instrument_role: str | None = None
+    instrument_channel: str | None = None
+    uut_pin: str | None = None
+
+    @classmethod
+    def from_descriptor(cls, desc: ChannelDescriptor) -> WiringFilter:
+        """The filter selecting exactly the stream ``desc`` describes."""
+        return cls.from_key(desc.stream_key)
+
+    @classmethod
+    def from_key(cls, key: StreamKey) -> WiringFilter:
+        """The filter selecting exactly the stream ``key`` names."""
+        return cls(
+            instrument_role=key.instrument_role,
+            instrument_channel=key.instrument_channel,
+            uut_pin=key.uut_pin,
+        )
+
+    @property
+    def is_any(self) -> bool:
+        """True when no field narrows (every stream of the name matches)."""
+        return (
+            self.instrument_role is None
+            and self.instrument_channel is None
+            and self.uut_pin is None
+        )
+
+    def matches(self, target: StreamKey | ChannelDescriptor) -> bool:
+        """Whether the stream (a key or a descriptor) passes the filter."""
+        key = target if isinstance(target, StreamKey) else target.stream_key
+        return all(
+            want is None or want == have
+            for want, have in zip(
+                self._fields(),
+                (key.instrument_role, key.instrument_channel, key.uut_pin),
+                strict=True,
+            )
+        )
+
+    def _fields(self) -> tuple[str | None, str | None, str | None]:
+        return (self.instrument_role, self.instrument_channel, self.uut_pin)
+
+    def to_query_params(self) -> dict[str, str]:
+        """The set fields as query parameters (``""`` is kept: it means "none")."""
+        return {name: value for name, value in self if value is not None}
+
+    @classmethod
+    def from_query_params(cls, params: Mapping[str, Sequence[str] | str]) -> WiringFilter:
+        """Build from parsed query parameters (``parse_qs`` lists or plain strings)."""
+        found: dict[str, str] = {}
+        for name in cls.model_fields:
+            if name in params:
+                raw = params[name]
+                found[name] = raw if isinstance(raw, str) else raw[0]
+        return cls(**found)
 
 
 SEGMENT_STEM_RE = re.compile(
@@ -84,7 +171,7 @@ CHANNELS_PUT_COMMAND = b"channels\0live"
 # The writer's segment-closed notify rides the same do_put: a one-column batch of
 # closed-segment paths under this stream key, told apart from sample batches by
 # the column.
-SEGMENT_NOTIFY_KEY = "__segments__"
+SEGMENT_NOTIFY_KEY = StreamKey("\0segments")
 SEGMENT_PATH_COLUMN = "segment_path"
 
 
@@ -119,6 +206,67 @@ class ChannelDescriptor(BaseModel):
     # Waveform.attributes).
     attributes: dict[str, Any] = Field(default_factory=dict)
     first_seen: datetime = Field(default_factory=_utcnow)
+
+    @property
+    def stream_key(self) -> StreamKey:
+        """This descriptor's stream identity: the name plus its wiring."""
+        return stream_key(
+            self.channel_id, self.instrument_role, self.instrument_channel, self.uut_pin
+        )
+
+
+class ChannelRecent(BaseModel):
+    """The recent-samples block of a stream's listing row: the sparkline series and
+    the latest value (see ``channels_recent_query``)."""
+
+    latest: Any = None
+    samples: list[Any] = Field(default_factory=list)
+    last_updated: str | None = None
+
+
+class ChannelWithRecent(ChannelDescriptor):
+    """A stream's descriptor plus its ``recent`` block — one row of ``/channels``."""
+
+    recent: ChannelRecent = Field(default_factory=ChannelRecent)
+
+
+class ChannelStreamData(BaseModel):
+    """One stream's rows in a multi-stream query result."""
+
+    instrument_role: str = ""
+    instrument_channel: str = ""
+    uut_pin: str = ""
+    data: list[dict[str, Any]] = Field(default_factory=list)
+
+
+class ChannelQueryResult(BaseModel):
+    """The result of a channel query: one stream's rows (``data``) or, when the
+    name matched several streams, one entry per stream (``streams``).
+
+    Exactly one of the two is set. :meth:`to_json` is the HTTP/MCP wire shape.
+    """
+
+    channel_id: str
+    data: list[dict[str, Any]] | None = None
+    streams: list[ChannelStreamData] | None = None
+
+    def to_json(self) -> dict[str, Any]:
+        """``{"channel_id", "data"}`` or ``{"channel_id", "streams": [...]}``; rows
+        are passed through as the query returned them."""
+        if self.streams is None:
+            return {"channel_id": self.channel_id, "data": self.data or []}
+        return {
+            "channel_id": self.channel_id,
+            "streams": [
+                {
+                    "instrument_role": st.instrument_role,
+                    "instrument_channel": st.instrument_channel,
+                    "uut_pin": st.uut_pin,
+                    "data": st.data,
+                }
+                for st in self.streams
+            ],
+        }
 
 
 class ChannelSample(BaseModel):

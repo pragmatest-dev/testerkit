@@ -1213,6 +1213,16 @@ Canonical terminal outcome of a measurement / step / run.
 
 ### Channel store records — `testerkit.data.channels.models`
 
+#### `WiringFilter` {#model-wiringfilter}
+
+Which of a name's streams a read selects, by wiring.
+
+| Field | Type | Default |
+|---|---|---|
+| `instrument_role` | `str \| None` | `None` |
+| `instrument_channel` | `str \| None` | `None` |
+| `uut_pin` | `str \| None` | `None` |
+
 #### `ChannelDescriptor` {#model-channeldescriptor}
 
 Metadata for a single channel, written once when first seen.
@@ -1230,6 +1240,56 @@ Metadata for a single channel, written once when first seen.
 | `session_id` | `str` | `''` |
 | `attributes` | `dict[str, Any]` | `{}` |
 | `first_seen` | `datetime` | *via* `_utcnow()` |
+
+#### `ChannelRecent` {#model-channelrecent}
+
+The recent-samples block of a stream's listing row: the sparkline series and the latest value (see ``channels_recent_query``).
+
+| Field | Type | Default |
+|---|---|---|
+| `latest` | `Any` | `None` |
+| `samples` | `list[Any]` | `[]` |
+| `last_updated` | `str \| None` | `None` |
+
+#### `ChannelWithRecent` {#model-channelwithrecent}
+
+A stream's descriptor plus its ``recent`` block — one row of ``/channels``.
+
+| Field | Type | Default |
+|---|---|---|
+| `channel_id` | `str` | *required* |
+| `value_type` | `str` | `'scalar:float'` |
+| `instrument_role` | `str` | `''` |
+| `instrument_resource_name` | `str \| None` | `None` |
+| `instrument_channel` | `str \| None` | `None` |
+| `uut_pin` | `str \| None` | `None` |
+| `unit` | `str \| None` | `None` |
+| `hostname` | `str` | `''` |
+| `session_id` | `str` | `''` |
+| `attributes` | `dict[str, Any]` | `{}` |
+| `first_seen` | `datetime` | *via* `_utcnow()` |
+| `recent` | `ChannelRecent` | *via* `ChannelRecent()` |
+
+#### `ChannelStreamData` {#model-channelstreamdata}
+
+One stream's rows in a multi-stream query result.
+
+| Field | Type | Default |
+|---|---|---|
+| `instrument_role` | `str` | `''` |
+| `instrument_channel` | `str` | `''` |
+| `uut_pin` | `str` | `''` |
+| `data` | `list[dict[str, Any]]` | `[]` |
+
+#### `ChannelQueryResult` {#model-channelqueryresult}
+
+The result of a channel query: one stream's rows (``data``) or, when the name matched several streams, one entry per stream (``streams``).
+
+| Field | Type | Default |
+|---|---|---|
+| `channel_id` | `str` | *required* |
+| `data` | `list[dict[str, Any]] \| None` | `None` |
+| `streams` | `list[ChannelStreamData] \| None` | `None` |
 
 #### `ChannelSample` {#model-channelsample}
 

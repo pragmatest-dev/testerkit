@@ -12,10 +12,10 @@ import os
 import socket
 import warnings
 import weakref
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Hashable, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from testerkit.data.event_log import EventLog
@@ -38,6 +38,7 @@ from testerkit.data.channels.models import (
     ChannelDescriptor,
     ChannelSample,
     StreamKey,
+    WiringFilter,
     _infer_schema,
     _value_type_for,
     batch_row_to_sample,
@@ -45,7 +46,6 @@ from testerkit.data.channels.models import (
     sample_schema,
     samples_to_batch,
     stream_key,
-    wiring_tag,
 )
 from testerkit.data.channels.window import m4_table
 from testerkit.data.events import ChannelCheckpoint, ChannelEnded, ChannelStarted
@@ -261,7 +261,7 @@ class ChannelStore:
         # ``sample_schema()`` (value is always JSON utf8), so a held stream
         # accepts every later sample. Assumes one producer thread per store
         # (the existing single-writer model); not shared across threads.
-        self._flight_writers: dict[StreamKey | str, flight.FlightStreamWriter] = {}
+        self._flight_writers: dict[StreamKey, flight.FlightStreamWriter] = {}
         # Position 2 (item 4b): ChannelStore owns ChannelStarted /
         # ChannelEnded emission because per-(channel, session)
         # tracking lives here naturally — the registry already records
@@ -324,10 +324,10 @@ class ChannelStore:
                 # store is alive; after it's collected there's nothing to flush.
                 _self_ref = weakref.ref(self)
 
-                def _relay_flush(channel_id: object, items: list) -> None:
+                def _relay_flush(key: Hashable, items: list) -> None:
                     s = _self_ref()
-                    if s is not None:
-                        s._push_flush(channel_id, items)
+                    if s is not None and isinstance(key, StreamKey):
+                        s._push_flush(key, items)
 
                 self._push_relay = PushRelay(
                     flush=_relay_flush,
@@ -360,12 +360,7 @@ class ChannelStore:
             out[key] = (desc, writer.schema if writer else SCALAR_SCHEMA)
         if self._index is not None:
             for desc in self._index.descriptors():
-                out.setdefault(
-                    stream_key(
-                        desc.channel_id, desc.instrument_role, desc.instrument_channel, desc.uut_pin
-                    ),
-                    (desc, SCALAR_SCHEMA),
-                )
+                out.setdefault(desc.stream_key, (desc, SCALAR_SCHEMA))
         return list(out.values())
 
     def get_channel_schema(self, key: StreamKey) -> pa.Schema | None:
@@ -379,16 +374,30 @@ class ChannelStore:
             return SCALAR_SCHEMA
         return None
 
-    def channel_unit(self, channel_id: str) -> str | None:
-        """Return the registered engineering unit for a channel, or None.
+    def descriptor(self, key: StreamKey) -> ChannelDescriptor | None:
+        """The descriptor of one stream (this session's registry, then the index), or None."""
+        desc = self._registry.get(key)
+        if desc is None and self._index is not None:
+            desc = self._index.descriptor(key)
+        return desc
 
-        ``None`` means the channel is unregistered OR was declared/written with
-        no unit — callers treat both as "no unit to inherit". Plain in-memory
-        read over the registry descriptor — no I/O, no daemon. Lets ``observe``
-        default an observation's IO entry unit from the channel it routed to.
+    def channel_unit(self, channel_id: str) -> str | None:
+        """Return the registered engineering unit for a channel name, or None.
+
+        Any wiring of the name counts: a stream read through an instrument role or
+        wired to a UUT pin carries its unit like an unwired one. ``None`` means the
+        name is unregistered, was declared/written with no unit, or its wirings
+        disagree on the unit — callers treat all of these as "no unit to inherit".
+        Plain in-memory read over the registry descriptors — no I/O, no daemon.
+        Lets ``observe`` default an observation's IO entry unit from the channel it
+        routed to.
         """
-        desc = self._registry.get(stream_key(channel_id, "", "", ""))
-        return desc.unit if desc is not None else None
+        units = {
+            desc.unit
+            for key, desc in self._registry.items()
+            if key.channel_id == channel_id and desc.unit is not None
+        }
+        return next(iter(units)) if len(units) == 1 else None
 
     def _ensure_writer(
         self,
@@ -403,7 +412,7 @@ class ChannelStore:
         writer = self._writers.get(key)
         if writer is not None:
             return writer
-        channel_id = key[0]
+        channel_id = key.channel_id
         schema = _infer_schema(self._normalize_value(first_value, sample_interval)).with_metadata(
             {
                 b"testerkit.channel_descriptor": self._registry[key].model_dump_json().encode(),
@@ -413,7 +422,7 @@ class ChannelStore:
         session_short = str(self._session_id)[:8]
         # UTC date dir — disk is canonical UTC; only UIs localize.
         today = datetime.now(UTC).date().isoformat()
-        tag = wiring_tag(*key[1:])
+        tag = key.tag
         wiring_part = f"~{tag}" if tag else ""
         path = self._channels_dir / today / f"{channel_id}{wiring_part}_{session_short}.arrow"
         writer = _ChannelWriter(
@@ -540,10 +549,10 @@ class ChannelStore:
                 session_id=self._session_id,
                 run_id=run_id,
                 uri=make_channel_uri(
-                    key[0],
+                    key.channel_id,
                     str(self._session_id),
                     sample_offset=offset,
-                    uut_pin=key[3] or None,
+                    uut_pin=key.uut_pin or None,
                 ),
                 sample_offset=offset,
             )
@@ -949,7 +958,7 @@ class ChannelStore:
         the dumb-tickerplant tail — append to the log already happened; this just
         publishes.
         """
-        channel_id = key[0]
+        channel_id = key.channel_id
         if wire is not None and self._has_batch_subs(channel_id):
             self._notify_batch(channel_id, wire)
         if samples is not None and (self._subscribers.get(channel_id) or self._global_subscribers):
@@ -961,9 +970,8 @@ class ChannelStore:
             else:
                 self._flight_push_batch(key, wire)
         if self._index is not None and samples is not None:
-            tag = wiring_tag(*key[1:]) or ""
             self._index.extend_pending(
-                [self._index.index_row(channel_id, s, wiring=tag) for s in samples]
+                [self._index.index_row(channel_id, s, wiring=key.tag) for s in samples]
             )
 
     @staticmethod
@@ -1193,9 +1201,7 @@ class ChannelStore:
         last_n: int | None = None,
         max_points: int | None = None,
         sample_offset: int | None = None,
-        instrument_role: str | None = None,
-        instrument_channel: str | None = None,
-        uut_pin: str | None = None,
+        wiring: WiringFilter | None = None,
     ) -> pa.Table:
         """Query channel data, merging flushed files + in-memory buffer.
 
@@ -1217,9 +1223,9 @@ class ChannelStore:
                 single-sample ticket). NOT exposed on the public
                 ``channels.query`` verb; ``sample_offset`` stays a store-internal
                 addressing cursor.
-            instrument_role, instrument_channel, uut_pin: Wiring filters —
-                ``None`` is any value, a value is an exact match, ``""`` selects
-                the streams with none of that field.
+            wiring: Which of the name's streams to read (``None`` = all of them);
+                see :class:`WiringFilter`. Several matching streams are merged in
+                time order.
         """
         if self._index is not None:
             return self._index.query(
@@ -1230,20 +1236,17 @@ class ChannelStore:
                 last_n=last_n,
                 max_points=max_points,
                 sample_offset=sample_offset,
-                instrument_role=instrument_role,
-                instrument_channel=instrument_channel,
-                uut_pin=uut_pin,
+                wiring=wiring,
             )
 
         session_short = session_id[:8] if session_id else None
-        wanted = (None, instrument_role, instrument_channel, uut_pin)
+        wiring = wiring or WiringFilter()
 
         def _matches(key: StreamKey) -> bool:
-            return key[0] == channel_id and all(
-                w is None or w == k for w, k in zip(wanted[1:], key[1:], strict=True)
-            )
+            return key.channel_id == channel_id and wiring.matches(key)
 
         writers = [w for k, w in self._writers.items() if _matches(k)]
+        matched_streams = len(writers)
 
         # Determine schema: from an active writer, or try reading from disk
         schema: pa.Schema | None = writers[0].schema if writers else None
@@ -1273,6 +1276,7 @@ class ChannelStore:
             for own_key, own_paths in self._own_segments.items():
                 if not _matches(own_key):
                     continue
+                matched_streams += 1
                 for seg_path in own_paths:
                     try:
                         file_table = ipc.open_stream(pa.OSFile(str(seg_path), "rb")).read_all()
@@ -1291,6 +1295,10 @@ class ChannelStore:
             )
 
         result = pa.concat_tables(tables, promote_options="permissive")
+        if matched_streams > 1 and "received_at" in result.column_names:
+            # Several streams (or segments) of one name: merge in time order so
+            # ``last_n`` and the M4 reduction below see one time-ordered series.
+            result = result.sort_by("received_at")
 
         # Filter by time range. ``start``/``end`` filter against
         # ``received_at`` (the system-side write time, always present);
@@ -1345,8 +1353,8 @@ class ChannelStore:
         """
         # Fan out the whole batch ONCE (cross-process relay) before any index
         # work — no re-explosion to per-sample deliveries.
-        channel_id = key[0]
-        wiring = wiring_tag(*key[1:]) or ""
+        channel_id = key.channel_id
+        wiring = key.tag
         self._notify_batch(channel_id, batch)
 
         # Keep the registry row's last_updated fresh for a live (low-rate) channel
@@ -1402,7 +1410,7 @@ class ChannelStore:
         """Release our ref on the Flight server daemon."""
         flight_manager.release(self._channels_dir)
 
-    def _flight_push_batch(self, key: StreamKey | str, batch: pa.RecordBatch) -> None:
+    def _flight_push_batch(self, key: StreamKey, batch: pa.RecordBatch) -> None:
         """Push a pre-built multi-row wire batch to the Flight daemon via do_put.
 
         The batched-transport core: one ``write_batch`` = one gRPC message for
@@ -1427,7 +1435,7 @@ class ChannelStore:
                 # their full descriptor before any segment closes (same
                 # Arrow-native carrier as the segments).
                 put_schema = batch.schema
-                desc_obj = self._registry.get(key) if isinstance(key, tuple) else None
+                desc_obj = self._registry.get(key)
                 if desc_obj is not None:
                     put_schema = put_schema.with_metadata(
                         {b"testerkit.channel_descriptor": desc_obj.model_dump_json().encode()}
@@ -1442,7 +1450,7 @@ class ChannelStore:
             warnings.warn(f"Channel Flight push failed (non-fatal): {exc}", stacklevel=2)
             self._reset_flight()
 
-    def _push_flush(self, key: object, items: list[tuple[str, pa.RecordBatch]]) -> None:
+    def _push_flush(self, key: StreamKey, items: list[tuple[str, pa.RecordBatch]]) -> None:
         """Flush one channel's coalesced burst down the held do_put (the dumb
         relay's transport). The shared ``PushRelay`` groups by channel and bounds
         the burst; this concatenates the per-channel wire batches — pure
@@ -1454,7 +1462,7 @@ class ChannelStore:
             if len(batches) == 1
             else pa.Table.from_batches(batches).combine_chunks().to_batches()[0]
         )
-        self._flight_push_batch(cast("StreamKey | str", key), wire)
+        self._flight_push_batch(key, wire)
 
     def _reset_flight(self) -> None:
         """Tear down the Flight client + all held writers after an error, so
@@ -1521,7 +1529,7 @@ class ChannelStore:
                     ChannelEnded(
                         session_id=self._session_id,
                         run_id=self._channel_run_ids.get(key),
-                        channel_id=key[0],
+                        channel_id=key.channel_id,
                         reason="session_ended",
                     )
                 )

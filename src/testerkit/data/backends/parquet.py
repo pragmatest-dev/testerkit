@@ -919,9 +919,7 @@ def load_ref(
                 ticket.channel_id,
                 session_id=ticket.session_id or None,
                 sample_offset=ticket.sample_offset,
-                instrument_role=ticket.instrument_role,
-                instrument_channel=ticket.instrument_channel,
-                uut_pin=ticket.uut_pin,
+                wiring=ticket.wiring,
             )
         except Exception:  # noqa: BLE001
             # A dangling or unreachable channel degrades to "unavailable" (return

@@ -25,6 +25,7 @@ from testerkit.data.channels.models import (
     ChannelDescriptor,
     ChannelSample,
     SubscribePolicy,
+    WiringFilter,
     batch_row_to_sample,
     encode_value,
     sample_schema,
@@ -162,9 +163,7 @@ class ChannelClient:
         end: datetime | None = None,
         max_points: int | None = None,
         last_n: int | None = None,
-        instrument_role: str | None = None,
-        instrument_channel: str | None = None,
-        uut_pin: str | None = None,
+        wiring: WiringFilter | None = None,
     ) -> pa.Table:
         """Historical query via do_get with query params in ticket.
 
@@ -175,9 +174,8 @@ class ChannelClient:
             end: Filter rows before this time (zoom window end).
             max_points: Downsample to at most this many rows (M4).
             last_n: Return only the last N rows.
-            instrument_role, instrument_channel, uut_pin: Wiring filters —
-                ``None`` is any value, a value is an exact match, ``""`` selects
-                the streams with none of that field.
+            wiring: Which of the name's streams to read (``None`` = all of them);
+                see :class:`WiringFilter`.
         """
         params: list[str] = []
         if session_id is not None:
@@ -190,13 +188,10 @@ class ChannelClient:
             params.append(f"max_points={max_points}")
         if last_n is not None:
             params.append(f"last_n={last_n}")
-        for name, value in (
-            ("instrument_role", instrument_role),
-            ("instrument_channel", instrument_channel),
-            ("uut_pin", uut_pin),
-        ):
-            if value is not None:
-                params.append(f"{name}={quote(value)}")
+        if wiring is not None:
+            params.extend(
+                f"{name}={quote(value)}" for name, value in wiring.to_query_params().items()
+            )
         # ``channels\0<channel_id>?params`` routes to the query-hook verb.
         payload = channel_id + "?" + "&".join(params)
         ticket = flight.Ticket(f"{CHANNELS_FLIGHT_DB}\0{payload}".encode())
@@ -204,21 +199,22 @@ class ChannelClient:
         return reader.read_all()
 
     def channel_registry(self) -> pa.Table:
-        """Fetch the daemon's ``(hostname, channel, session)`` registry rows.
+        """Fetch the daemon's registry rows: one version row per stream (a channel
+        name plus its wiring) per session, with ``last_updated``.
 
-        Unlike :meth:`channels` (one current descriptor per channel), this
-        returns the full non-unique registry — one version row per session, with
-        ``last_updated`` — for liveness/discovery.
+        Unlike :meth:`channels` (one current descriptor per stream), this returns
+        every session's row — for liveness/discovery.
         """
         ticket = flight.Ticket(f"{CHANNELS_FLIGHT_DB}\0__registry__".encode())
         reader = self._client.do_get(ticket, options=call_options())
         return reader.read_all()
 
     def channels(self) -> list[ChannelDescriptor]:
-        """List available channels with their descriptors.
+        """List available streams with their descriptors — one per stream, so a name
+        read through several wirings is listed once per wiring.
 
-        The daemon serves the full ``ChannelDescriptor`` (unit, role, …) as a
-        JSON row per channel over the ``__channels__`` enumeration verb.
+        The daemon serves the full ``ChannelDescriptor`` (unit, role, wiring, …) as a
+        JSON row per stream over the ``__channels__`` enumeration verb.
         """
         ticket = flight.Ticket(f"{CHANNELS_FLIGHT_DB}\0__channels__".encode())
         table = self._client.do_get(ticket, options=call_options()).read_all()

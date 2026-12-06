@@ -27,6 +27,8 @@ from testerkit.data.channels.models import (
     CHANNEL_SCHEMA_VERSION,
     ChannelDescriptor,
     ChannelSample,
+    StreamKey,
+    WiringFilter,
     sample_to_batch,
 )
 from testerkit.data.channels.store import ChannelStore
@@ -178,7 +180,7 @@ class TestChannelsPersistentIndex:
             session_id=uuid4().hex,
             source_method="test",
         )
-        ix.ingest_batch(("scope.ch1", "", "", ""), sample_to_batch(sample))
+        ix.ingest_batch(StreamKey("scope.ch1"), sample_to_batch(sample))
         assert ix.query("scope.ch1").num_rows == 2  # 1 durable + 1 overlay
         ix.close()
 
@@ -362,8 +364,8 @@ class TestChannelsPersistentIndex:
         reopened.open()
         try:
             assert reopened.query("dmm.vout").num_rows == 2
-            assert reopened.query("dmm.vout", uut_pin="TP_VIN").num_rows == 1
-            assert reopened.query("dmm.vout", uut_pin="").num_rows == 0
+            assert reopened.query("dmm.vout", wiring=WiringFilter(uut_pin="TP_VIN")).num_rows == 1
+            assert reopened.query("dmm.vout", wiring=WiringFilter(uut_pin="")).num_rows == 0
         finally:
             reopened.close()
 
@@ -378,7 +380,7 @@ class TestChannelsPersistentIndex:
         old = ChannelStore(tmp_path, uuid4(), index=True)
         old.open()
         try:
-            assert old.query("old.v", instrument_role="dmm").num_rows == 1
+            assert old.query("old.v", wiring=WiringFilter(instrument_role="dmm")).num_rows == 1
         finally:
             old.close()
 

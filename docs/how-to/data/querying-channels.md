@@ -10,6 +10,10 @@ Get a `session_id` from `testerkit runs` or the run report; channels share their
 
 A channel read through a fixture connection is one stream per wiring. Reading `v_sense` through the DMM at TP1 and then at TP2 gives two streams with one name. Asking for `v_sense` returns both; add `uut_pin` (or `instrument_role`, `instrument_channel`) to narrow to one. An empty `uut_pin` selects the stream with no pin.
 
+An instrument read and a `ctx.stream` of the same name are also two streams: the read carries the instrument role (and the connection's channel and pin, inside a `connections` iteration); a `ctx.stream` with no role carries none. `v_sense` read by `dmm` and streamed by the test therefore lists twice, once as `v_sense · dmm` and once as `v_sense`. `uut_pin=""` selects the one with no pin.
+
+A channel name cannot contain `~`: it separates the name from the wiring in the segment file name, and a name with one is rejected like a name with `/` or `..`.
+
 When a name matches more than one stream, the HTTP and MCP response lists them: `{"channel_id": "v_sense", "streams": [{"instrument_role": ..., "instrument_channel": ..., "uut_pin": ..., "data": [...]}, ...]}`. When one stream matches, the response keeps the single `data` list.
 
 ## MCP Tool: `testerkit_channels`

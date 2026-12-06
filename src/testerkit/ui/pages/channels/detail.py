@@ -7,29 +7,35 @@ from collections import deque
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from typing import Any
-from urllib.parse import quote, urlencode
 
 from nicegui import run, ui
 
-from testerkit.data.channels.models import ChannelSample
+from testerkit.data.channels.models import (
+    ChannelDescriptor,
+    ChannelQueryResult,
+    ChannelSample,
+    WiringFilter,
+)
 from testerkit.data.data_dir import resolve_data_dir
 from testerkit.data.event_store import EventStore
 from testerkit.store import load_project_config
 from testerkit.ui.shared.components import (
     LiveBadge,
     UtcDateHandle,
+    channel_href,
     channel_stream_label,
     data_table,
     format_datetime,
     info_field,
     lookup_session_label,
     push_url_state,
+    render_no_data_card,
     session_filter_banner,
     utc_date_input,
 )
 from testerkit.ui.shared.event_binding import ui_channel_data, ui_subscribe
 from testerkit.ui.shared.layout import create_layout
-from testerkit.ui.shared.services import list_channels, query_channel
+from testerkit.ui.shared.services import channel_stream_keys, list_channels, query_channel
 from testerkit.ui.shared.timestamps import format_time_short
 
 logger = logging.getLogger(__name__)
@@ -56,20 +62,15 @@ def channel_detail_page(
     so a deep link reopens the same view. Same pattern as
     ``/metrics`` and ``/explore``.
     """
-    wiring_filters = {
-        "instrument_role": instrument_role,
-        "instrument_channel": instrument_channel,
-        "uut_pin": uut_pin,
-    }
-    named = [d for d in list_channels().get("channels", []) if d.get("channel_id") == channel_id]
-    streams = [
-        d
-        for d in named
-        if all(v is None or v == (d.get(k) or "") for k, v in wiring_filters.items())
-    ]
-    descriptor = streams[0] if streams else None
+    wiring = WiringFilter(
+        instrument_role=instrument_role,
+        instrument_channel=instrument_channel,
+        uut_pin=uut_pin,
+    )
+    named = [d for d in list_channels() if d.channel_id == channel_id]
+    streams = [d for d in named if wiring.matches(d)]
     page_label = (
-        _stream_label(streams[0]) if len(streams) == 1 else channel_id
+        channel_stream_label(*streams[0].stream_key) if len(streams) == 1 else channel_id
     )  # a narrowed page reads as its stream
     create_layout(f"Channel {page_label}")
 
@@ -86,28 +87,20 @@ def channel_detail_page(
                 on_click=lambda: ui.navigate.to("/channels"),
             ).props("flat")
 
-        if descriptor is None:
-            with ui.card().classes("w-full p-6 text-center"):
-                ui.label(f"Channel {channel_id!r} is not registered.").classes("text-slate-600")
-                ui.link("← Back to Channels", "/channels").classes("text-blue-600 hover:underline")
+        if not streams:
+            _render_no_stream_card(channel_id, wiring)
             return
 
-        for stream in streams:
-            if len(streams) > 1:
-                ui.label(_stream_label(stream)).classes("text-sm font-semibold")
-            _render_descriptor_card(stream)
+        # One card per stream; rebuilt by refresh() when the stream list changes.
+        descriptors_holder = ui.column().classes("w-full gap-4")
+        _render_descriptor_cards(descriptors_holder, streams)
 
         # Session scoping is URL-only — no widget. The param is set
         # by deep-links from pages that already know the session
         # (e.g. /results/{run_id} → /channels/{id}?session_id=...).
         # The banner is the only affordance to clear; there is no
         # add/change picker. UUIDs never appear in the UI.
-        wiring_query = urlencode({k: v for k, v in wiring_filters.items() if v is not None})
-        session_filter_banner(
-            session_id,
-            clear_path=f"/channels/{quote(channel_id, safe='.')}"
-            + (f"?{wiring_query}" if wiring_query else ""),
-        )
+        session_filter_banner(session_id, clear_path=channel_href(channel_id, wiring))
 
         filters = _Filters()
 
@@ -140,7 +133,16 @@ def channel_detail_page(
 
         # The live wire carries no wiring, so a name with more than one stream has
         # no per-stream live tail — the page shows history until the next refresh.
-        if len(named) == 1:
+        # With a session in the URL only that session's streams count.
+        try:
+            tail_streams = (
+                channel_stream_keys(channel_id, session_id)
+                if session_id
+                else [d.stream_key for d in named]
+            )
+        except (OSError, ValueError, RuntimeError):
+            tail_streams = [d.stream_key for d in named]
+        if len(tail_streams) == 1:
             ui_channel_data(channel_id).subscribe(_on_live)
 
         # Lifecycle → badge, on a separate path from samples (so a started
@@ -196,12 +198,26 @@ def channel_detail_page(
 
         ui.timer(0.25, _redraw_live)
 
+        def _load() -> tuple[ChannelQueryResult, list[ChannelDescriptor]]:
+            """One unfiltered-by-stream query (a name with several streams comes back
+            as ``streams``) plus the current stream list, off the event loop."""
+            result = query_channel(
+                channel_id,
+                session_id=session_id or None,
+                since=filters.since() or None,
+                until=filters.until() or None,
+                max_points=load_project_config().channels.display_max_points,
+                wiring=wiring,
+            )
+            current = [d for d in list_channels() if d.channel_id == channel_id]
+            return result, [d for d in current if wiring.matches(d)]
+
         async def refresh() -> None:
             if chart_card is None or data_card is None:
                 return
-            given = {k: v for k, v in wiring_filters.items() if v is not None}
+            given = wiring.to_query_params()
             push_url_state(
-                f"/channels/{quote(channel_id, safe='.')}",
+                channel_href(channel_id),
                 {
                     # session_id is URL-only — preserved across refresh
                     # via the page-level param, not the filter widgets.
@@ -213,29 +229,26 @@ def channel_detail_page(
                 },
                 keep=given,
             )
-            max_points = load_project_config().channels.display_max_points
-            if len(streams) > 1:
-                # One query per stream (a name read through several wirings),
-                # each pinned to its own wiring; the chart draws one series each.
-                per_stream = []
-                for stream in streams:
-                    # io_bound: the channel query is a blocking gRPC call — run it
-                    # off the event loop so filter changes never freeze the page.
-                    stream_payload = await run.io_bound(
-                        query_channel,
-                        channel_id,
-                        session_id=session_id or None,
-                        since=filters.since() or None,
-                        until=filters.until() or None,
-                        max_points=max_points,
-                        instrument_role=stream.get("instrument_role") or "",
-                        instrument_channel=stream.get("instrument_channel") or "",
-                        uut_pin=stream.get("uut_pin") or "",
+            # io_bound: the channel query is a blocking gRPC call — run it
+            # off the event loop so filter changes never freeze the page.
+            result, current = await run.io_bound(_load)
+            if [d.stream_key for d in current] != [d.stream_key for d in streams]:
+                streams[:] = current  # a stream appeared (or went) since the page opened
+                _render_descriptor_cards(descriptors_holder, streams)
+            unit = next((d.unit for d in streams if d.unit), "")
+            if result.streams is not None:
+                per_stream = [
+                    (
+                        channel_stream_label(
+                            channel_id, st.instrument_role, st.instrument_channel, st.uut_pin
+                        ),
+                        st.data,
                     )
-                    per_stream.append((_stream_label(stream), stream_payload.get("data") or []))
+                    for st in result.streams
+                ]
                 chart_ref[0] = None  # no live tail on a multi-stream chart
                 _render_streams_chart(
-                    chart_card, channel_id, per_stream, descriptor, x_mode=x_mode_state[0]
+                    chart_card, channel_id, per_stream, unit, x_mode=x_mode_state[0]
                 )
                 drawn_through[0] = datetime.now(UTC)
                 _render_data_table(
@@ -248,27 +261,15 @@ def channel_detail_page(
                         ),
                         key=lambda r: str(r.get("received_at") or ""),
                     ),
+                    show_stream=True,
                 )
                 return
-            # io_bound: the channel query is a blocking gRPC call — run it
-            # off the event loop so filter changes never freeze the page.
-            payload = await run.io_bound(
-                query_channel,
-                channel_id,
-                session_id=session_id or None,
-                since=filters.since() or None,
-                until=filters.until() or None,
-                max_points=max_points,
-                instrument_role=instrument_role,
-                instrument_channel=instrument_channel,
-                uut_pin=uut_pin,
-            )
-            data = payload.get("data") or []
+            data = result.data or []
             chart_ref[0] = _render_chart(
                 chart_card,
                 channel_id,
                 data,
-                descriptor,
+                unit,
                 x_mode=x_mode_state[0],
             )
             # History now covers up to ~now; the live tail draws only newer.
@@ -336,21 +337,108 @@ async def _clear_filters(filters: _Filters, refresh: Callable[[], Awaitable[None
     await refresh()
 
 
-def _stream_label(descriptor: dict[str, Any]) -> str:
-    """The label of one stream descriptor (``v_sense · TP1``)."""
-    return channel_stream_label(
-        descriptor["channel_id"],
-        descriptor.get("instrument_role"),
-        descriptor.get("instrument_channel"),
-        descriptor.get("uut_pin"),
+def _render_no_stream_card(channel_id: str, wiring: WiringFilter) -> None:
+    """The empty state of a page whose name or wiring filter matches no stream."""
+    holder = ui.column().classes("w-full")
+    if wiring.is_any:
+        render_no_data_card(
+            holder,
+            title=f"Channel {channel_id!r} is not registered.",
+            reason=(
+                "A channel appears once a test or instrument observer writes to it. "
+                "Check the name on the Channels page."
+            ),
+            icon="signal_cellular_off",
+        )
+        with holder:
+            ui.link("← Back to Channels", "/channels").classes("text-blue-600 hover:underline")
+        return
+    given = ", ".join(f"{name}={value!r}" for name, value in wiring.to_query_params().items())
+    render_no_data_card(
+        holder,
+        title=f"No stream of {channel_id!r} matches {given}.",
+        reason=(
+            "A name read through several wirings is several streams, each with its own "
+            "instrument role, instrument channel and UUT pin. Open the name without "
+            "the wiring filter to see every stream."
+        ),
+        icon="signal_cellular_off",
     )
+    with holder:
+        ui.link(f"Show every stream of {channel_id}", channel_href(channel_id)).classes(
+            "text-blue-600 hover:underline"
+        )
+
+
+def _render_descriptor_cards(holder: ui.column, streams: list[ChannelDescriptor]) -> None:
+    """One descriptor card per stream (labelled when there is more than one)."""
+    holder.clear()
+    with holder:
+        for stream in streams:
+            if len(streams) > 1:
+                ui.label(channel_stream_label(*stream.stream_key)).classes("text-sm font-semibold")
+            _render_descriptor_card(stream)
+
+
+def _chart_options(
+    channel_id: str,
+    *,
+    x_axis: dict[str, Any],
+    y_axis: dict[str, Any],
+    series: list[dict[str, Any]],
+    show_legend: bool,
+) -> dict[str, Any]:
+    """The ECharts option shared by the single- and multi-stream charts."""
+    # Legend lives UNDER the plot (below the zoom slider) so it never
+    # collides with the top-right toolbox; the grid bottom grows for it.
+    grid_bottom = 112 if show_legend else 70
+    slider_bottom = 52 if show_legend else 18
+    return {
+        "tooltip": {"trigger": "axis"},
+        "legend": (
+            {"show": True, "type": "scroll", "bottom": 8} if show_legend else {"show": False}
+        ),
+        "title": {
+            "text": channel_id,
+            "textStyle": {"fontSize": 14, "fontWeight": "normal"},
+            "left": "center",
+            "top": 8,
+        },
+        # Built-in toolbox: drag-to-zoom into any region, one-
+        # click restore (fit to full data range), save image.
+        "toolbox": {
+            "right": 16,
+            "top": 8,
+            "itemSize": 14,
+            "feature": {
+                "dataZoom": {
+                    "title": {"zoom": "Zoom", "back": "Restore zoom"},
+                    "yAxisIndex": "all",
+                },
+                "restore": {"title": "Fit to data"},
+                "saveAsImage": {"title": "Save", "name": channel_id},
+            },
+        },
+        # Bottom slider too — useful for long scalar series.
+        # ``filterMode: 'none'`` keeps Y autoscale tied to the
+        # full range, not the visible window, so zooming in
+        # doesn't squash the line into a flat band.
+        "dataZoom": [
+            {"type": "inside", "filterMode": "none"},
+            {"type": "slider", "filterMode": "none", "height": 16, "bottom": slider_bottom},
+        ],
+        "xAxis": x_axis,
+        "yAxis": y_axis,
+        "series": series,
+        "grid": {"left": 60, "right": 30, "top": 40, "bottom": grid_bottom},
+    }
 
 
 def _render_streams_chart(
     card: ui.card,
     channel_id: str,
     per_stream: list[tuple[str, list[dict[str, Any]]]],
-    descriptor: dict[str, Any],
+    unit: str,
     *,
     x_mode: str = "time",
 ) -> None:
@@ -370,8 +458,15 @@ def _render_streams_chart(
                 "above that, M4-reduced (first/last/min/max per pixel column)."
             ).classes("text-xs text-slate-500")
         if not any(rows for _, rows in per_stream):
-            with ui.card_section():
-                ui.label("No samples for the current filters.").classes("text-slate-500 italic")
+            render_no_data_card(
+                ui.column().classes("w-full"),
+                title="No samples in any stream for the current filters.",
+                reason=(
+                    "Clear the Since / Until range above, or open the channel without a "
+                    "session filter, to see every stream's samples."
+                ),
+                icon="show_chart",
+            )
             return
         series = []
         for label, rows in per_stream:
@@ -395,47 +490,35 @@ def _render_streams_chart(
                     "smooth": False,
                 }
             )
-        unit = descriptor.get("unit") or ""
         ui.echart(
-            {
-                "tooltip": {"trigger": "axis"},
-                "legend": {"show": True, "type": "scroll", "bottom": 8},
-                "title": {
-                    "text": channel_id,
-                    "textStyle": {"fontSize": 14, "fontWeight": "normal"},
-                    "left": "center",
-                    "top": 8,
-                },
-                "dataZoom": [
-                    {"type": "inside", "filterMode": "none"},
-                    {"type": "slider", "filterMode": "none", "height": 16, "bottom": 52},
-                ],
-                "xAxis": (
+            _chart_options(
+                channel_id,
+                x_axis=(
                     {"type": "value", "name": "offset", "minInterval": 1}
                     if x_mode == "offset"
                     else {"type": "category", "name": "received"}
                 ),
-                "yAxis": {"type": "value", "name": f"value ({unit})" if unit else "value"},
-                "series": series,
-                "grid": {"left": 60, "right": 30, "top": 40, "bottom": 112},
-            }
+                y_axis={"type": "value", "name": f"value ({unit})" if unit else "value"},
+                series=series,
+                show_legend=True,
+            )
         ).classes("w-full h-96 px-4 pb-4")
 
 
-def _render_descriptor_card(descriptor: dict[str, Any]) -> None:
+def _render_descriptor_card(descriptor: ChannelDescriptor) -> None:
     with ui.card().classes("w-full"):
         with ui.card_section():
             with ui.grid(columns=4).classes("gap-4"):
-                info_field("Data type", descriptor.get("value_type") or "")
-                info_field("Instrument role", descriptor.get("instrument_role") or "")
-                info_field("Resource", descriptor.get("instrument_resource_name") or "")
-                if descriptor.get("instrument_channel"):
-                    info_field("Instrument channel", descriptor["instrument_channel"])
-                if descriptor.get("uut_pin"):
-                    info_field("UUT pin", descriptor["uut_pin"])
-                info_field("Units", descriptor.get("unit") or "")
-                info_field("First seen", format_datetime(descriptor.get("first_seen")))
-                attrs = descriptor.get("attributes") or {}
+                info_field("Data type", descriptor.value_type)
+                info_field("Instrument role", descriptor.instrument_role)
+                info_field("Resource", descriptor.instrument_resource_name or "")
+                if descriptor.instrument_channel:
+                    info_field("Instrument channel", descriptor.instrument_channel)
+                if descriptor.uut_pin:
+                    info_field("UUT pin", descriptor.uut_pin)
+                info_field("Units", descriptor.unit or "")
+                info_field("First seen", format_datetime(descriptor.first_seen))
+                attrs = descriptor.attributes
                 if attrs:
                     info_field("Attributes", ", ".join(f"{k}={v}" for k, v in attrs.items()))
 
@@ -444,7 +527,7 @@ def _render_chart(
     card: ui.card,
     channel_id: str,
     rows: list[dict[str, Any]],
-    descriptor: dict[str, Any],
+    unit: str,
     *,
     x_mode: str = "time",
 ) -> ui.echart | None:
@@ -471,12 +554,18 @@ def _render_chart(
             ).classes("text-xs text-slate-500")
 
         if not rows:
-            with ui.card_section():
-                ui.label("No samples for the current filters.").classes("text-slate-500 italic")
+            render_no_data_card(
+                ui.column().classes("w-full"),
+                title="No samples for the current filters.",
+                reason=(
+                    "Clear the Since / Until range above, or open the channel without a "
+                    "session filter, to see its samples."
+                ),
+                icon="show_chart",
+            )
             return None
 
         x_values = [_axis_tick(r.get("received_at")) for r in rows]
-        unit = descriptor.get("unit") or ""
         y_label = f"value ({unit})" if unit else "value"
 
         # Array-of-items capture: rows carry a ``value`` list (e.g.
@@ -539,53 +628,14 @@ def _render_chart(
                 "nameGap": 30,
             }
 
-        # Legend lives UNDER the plot (below the zoom slider) so it never
-        # collides with the top-right toolbox; the grid bottom grows for it.
-        grid_bottom = 112 if show_legend else 70
-        slider_bottom = 52 if show_legend else 18
-
         chart = ui.echart(
-            {
-                "tooltip": {"trigger": "axis"},
-                "legend": (
-                    {"show": True, "type": "scroll", "bottom": 8}
-                    if show_legend
-                    else {"show": False}
-                ),
-                "title": {
-                    "text": channel_id,
-                    "textStyle": {"fontSize": 14, "fontWeight": "normal"},
-                    "left": "center",
-                    "top": 8,
-                },
-                # Built-in toolbox: drag-to-zoom into any region, one-
-                # click restore (fit to full data range), save image.
-                "toolbox": {
-                    "right": 16,
-                    "top": 8,
-                    "itemSize": 14,
-                    "feature": {
-                        "dataZoom": {
-                            "title": {"zoom": "Zoom", "back": "Restore zoom"},
-                            "yAxisIndex": "all",
-                        },
-                        "restore": {"title": "Fit to data"},
-                        "saveAsImage": {"title": "Save", "name": channel_id},
-                    },
-                },
-                # Bottom slider too — useful for long scalar series.
-                # ``filterMode: 'none'`` keeps Y autoscale tied to the
-                # full range, not the visible window, so zooming in
-                # doesn't squash the line into a flat band.
-                "dataZoom": [
-                    {"type": "inside", "filterMode": "none"},
-                    {"type": "slider", "filterMode": "none", "height": 16, "bottom": slider_bottom},
-                ],
-                "xAxis": x_axis,
-                "yAxis": {"type": "value", "name": y_label, "scale": y_axis_scale},
-                "series": _build_chart_series(rows, last_values, y_data, x_mode),
-                "grid": {"left": 60, "right": 30, "top": 40, "bottom": grid_bottom},
-            }
+            _chart_options(
+                channel_id,
+                x_axis=x_axis,
+                y_axis={"type": "value", "name": y_label, "scale": y_axis_scale},
+                series=_build_chart_series(rows, last_values, y_data, x_mode),
+                show_legend=show_legend,
+            )
         ).classes("w-full h-96 px-4 pb-4")
         # ECharts inside a Quasar card_section sometimes initializes with
         # width=0 because the parent's flex layout hasn't sized yet. Force
@@ -654,8 +704,11 @@ def _append_live_samples(chart: ui.echart, samples: list[ChannelSample]) -> None
         chart.update()
 
 
-def _render_data_table(card: ui.card, rows: list[dict[str, Any]]) -> None:
-    """Raw rows table — received / value / source / session."""
+def _render_data_table(
+    card: ui.card, rows: list[dict[str, Any]], *, show_stream: bool = False
+) -> None:
+    """Raw rows table — received / value / source / session (and, for a name read
+    through several wirings, the stream each row came from)."""
     card.clear()
     with card:
         with ui.card_section():
@@ -705,7 +758,7 @@ def _render_data_table(card: ui.card, rows: list[dict[str, Any]]) -> None:
             label, _found = lookup_session_label(sid)
             return label
 
-        if any("stream" in r for r in rows):
+        if show_stream:
             columns.insert(
                 1, {"name": "stream", "label": "Stream", "field": "stream", "align": "left"}
             )

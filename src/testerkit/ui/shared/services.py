@@ -13,6 +13,13 @@ from testerkit.analysis.runs_query import RefusedRunFiles
 from testerkit.config_errors import ConfigError
 from testerkit.copies import StationChoiceRule, choose_station
 from testerkit.data.backends.parquet import ParquetBackend
+from testerkit.data.channels.models import (
+    ChannelDescriptor,
+    ChannelQueryResult,
+    ChannelWithRecent,
+    StreamKey,
+    WiringFilter,
+)
 from testerkit.data.models import RunSummary
 from testerkit.execution.profiles import (
     load_project_defaults,
@@ -1680,23 +1687,23 @@ def query_sessions() -> dict[str, Any]:
     return sessions_query(data_dir=_resolve_data_dir())
 
 
-def list_channels() -> dict[str, Any]:
-    """Return the channel registry as ``{"channels": [descriptor, ...]}``, one per stream."""
-    from testerkit.mcp.tools import channels_list_query
+def list_channels() -> list[ChannelDescriptor]:
+    """The channel registry's streams, one descriptor per stream."""
+    from testerkit.mcp.tools import list_channel_streams
 
-    return channels_list_query(data_dir=_resolve_data_dir())
+    return list_channel_streams(data_dir=_resolve_data_dir())
 
 
-def list_channels_recent(*, last_n: int = 50) -> dict[str, Any]:
-    """Return the channel registry plus recent samples per channel.
+def list_channels_recent(*, last_n: int = 50) -> list[ChannelWithRecent]:
+    """The channel registry's streams plus recent samples per stream.
 
     Used by the operator UI to render sparkline cells and a live-
-    updating "Latest" column. ``last_n`` caps the per-channel sample
+    updating "Latest" column. ``last_n`` caps the per-stream sample
     count returned (default 50 — enough for a sparkline trace).
     """
-    from testerkit.mcp.tools import channels_recent_query
+    from testerkit.mcp.tools import recent_channel_streams
 
-    return channels_recent_query(last_n=last_n, data_dir=_resolve_data_dir())
+    return recent_channel_streams(last_n=last_n, data_dir=_resolve_data_dir())
 
 
 def query_channel(
@@ -1707,31 +1714,34 @@ def query_channel(
     until: str | None = None,
     last_n: int | None = None,
     max_points: int | None = None,
-    instrument_role: str | None = None,
-    instrument_channel: str | None = None,
-    uut_pin: str | None = None,
-) -> dict[str, Any]:
-    """Query data for one channel with optional filters / M4 display reduction.
+    wiring: WiringFilter | None = None,
+) -> ChannelQueryResult:
+    """Query data for one channel name with optional filters / M4 display reduction.
 
-    Returns ``{"channel_id": str, "data": [row, ...]}`` where each row is
-    a dict matching the channel's Arrow schema (timestamp + value /
-    samples + source_method + session_id + sample_offset). The wiring filters
-    narrow a name read through several wirings to one stream.
+    Each row is a dict matching the channel's Arrow schema (timestamp + value /
+    samples + source_method + session_id + sample_offset). ``wiring`` narrows a
+    name read through several wirings; a name that still matches several streams
+    comes back as ``streams``, one per wiring (see :class:`ChannelQueryResult`).
     """
-    from testerkit.mcp.tools import channels_query
+    from testerkit.mcp.tools import query_channel_streams
 
-    return channels_query(
+    return query_channel_streams(
         channel_id,
         session_id=session_id,
         since=since,
         until=until,
         last_n=last_n,
         max_points=max_points,
-        instrument_role=instrument_role,
-        instrument_channel=instrument_channel,
-        uut_pin=uut_pin,
+        wiring=wiring,
         data_dir=_resolve_data_dir(),
     )
+
+
+def channel_stream_keys(channel_id: str, session_id: str | None = None) -> list[StreamKey]:
+    """The streams of a name (with ``session_id``, the ones that session wrote)."""
+    from testerkit.mcp.tools import list_stream_keys
+
+    return list_stream_keys(channel_id, session_id, data_dir=_resolve_data_dir())
 
 
 # -----------------------------------------------------------------------------

@@ -12,7 +12,7 @@ from uuid import uuid4
 import pytest
 
 from testerkit import channels
-from testerkit.data.channels.models import SEGMENT_STEM_RE, wiring_tag
+from testerkit.data.channels.models import SEGMENT_STEM_RE, StreamKey, wiring_tag
 from testerkit.data.channels.store import ChannelStore
 from testerkit.data.event_log import EventLog
 from testerkit.data.events import ChannelEnded, ChannelStarted
@@ -44,7 +44,8 @@ def test_declare_stamps_the_wired_port_on_descriptor_and_event(tmp_path: Path) -
     store.close()
     (started,) = _started(log)
     assert (started.instrument_channel, started.uut_pin) == ("1", "TP_VOUT")
-    descriptor = store._registry[("dmm.vout", "dmm", "1", "TP_VOUT")]
+    descriptor = store.descriptor(StreamKey("dmm.vout", "dmm", "1", "TP_VOUT"))
+    assert descriptor is not None
     assert (descriptor.instrument_channel, descriptor.uut_pin) == (
         "1",
         "TP_VOUT",
@@ -56,7 +57,9 @@ def test_declare_records_instrument_resource_name(tmp_path: Path) -> None:
     store.open()
     store.declare("dmm.v", instrument_role="dmm", instrument_resource_name="GPIB::16")
     store.close()
-    assert store._registry[("dmm.v", "dmm", "", "")].instrument_resource_name == "GPIB::16"
+    descriptor = store.descriptor(StreamKey("dmm.v", "dmm", "", ""))
+    assert descriptor is not None
+    assert descriptor.instrument_resource_name == "GPIB::16"
 
 
 def test_an_unwired_stream_carries_neither(tmp_path: Path) -> None:
@@ -117,9 +120,9 @@ def test_a_new_wiring_starts_a_second_stream(tmp_path: Path) -> None:
             f"dmm.vout~{wiring_tag('dmm', '2', 'TP_VIN')}_{str(sid)[:8]}.arrow",
         ]
     )
-    assert set(store._registry) == {
-        ("dmm.vout", "dmm", "1", "TP_VOUT"),
-        ("dmm.vout", "dmm", "2", "TP_VIN"),
+    assert {desc.stream_key for desc, _ in store.list_channel_info()} == {
+        StreamKey("dmm.vout", "dmm", "1", "TP_VOUT"),
+        StreamKey("dmm.vout", "dmm", "2", "TP_VIN"),
     }
 
 
@@ -239,3 +242,22 @@ def test_a_connection_of_another_role_does_not_wire_the_stream(tmp_path: Path) -
     store.close()
     (started,) = _started(log)
     assert (started.instrument_channel, started.uut_pin) == (None, None)
+
+
+def test_the_bringup_fallback_starts_one_stream_per_wiring() -> None:
+    """With no store wired the observer emits ``ChannelStarted`` itself, once per
+    stream (name plus wiring), like the store does."""
+    log = _Log()
+    builder = InstrumentEventBuilder(
+        role="dmm", event_log=log, session_id=uuid4(), channel_store=None, resource_name=""
+    )
+    for pin in ("TP1", "TP1", "TP2"):
+        connection = FixtureConnection(
+            name=pin, instrument_role="dmm", instrument_channel="1", uut_pin=pin
+        )
+        token = push_active_connection(connection)
+        try:
+            builder.read("dmm.v", 1.0, "measure_voltage")
+        finally:
+            reset_active_connection(token)
+    assert [e.uut_pin for e in _started(log)] == ["TP1", "TP2"]

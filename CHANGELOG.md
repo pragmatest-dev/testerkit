@@ -33,6 +33,32 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
   profile view says why.
 - A run launched through the shared launcher (HTTP, the operator UI, MCP) with several sites gives
   each site its own run id, as `testerkit run` does.
+- A channel read through several wirings is several streams (breaking). A stream is a channel name
+  plus its wiring (`instrument_role`, `instrument_channel`, `uut_pin`): one `ChannelStarted` and one
+  `ChannelEnded` per stream, one registry row per stream and session. `sample_offset` stays one
+  counter per name and session, shared by its streams.
+  - A wired stream writes `{name}~{8 hex}_{session8}.arrow`; the 8 hex characters are the first of
+    the SHA-256 of `instrument_role`, `instrument_channel` and `uut_pin` joined by U+001F. An
+    unwired stream keeps `{name}_{session8}.arrow`. The channels index forks a new epoch and
+    rebuilds from the segment files. `~` is no longer allowed in a channel name (the error is the
+    one `/` and `..` give).
+  - `channels.query`, `GET /api/channels/{name}` and `testerkit_channels` take `instrument_role`,
+    `instrument_channel` and `uut_pin`. A value is an exact match; an empty value selects the
+    streams that have none of that field. A `channel://` URI can carry the same filters, and a
+    checkpoint URI carries `uut_pin=` when its stream has one.
+  - A query of a name that matches several streams returns `{"channel_id", "streams": [{"instrument_role",
+    "instrument_channel", "uut_pin", "data"}, ...]}`; one match keeps `{"channel_id", "data"}`. With
+    `session_id`, only the streams that session wrote count. In-process, several streams come back
+    merged in time order.
+  - `GET /api/channels`, `GET /api/channels/_recent` and the MCP channel list return a list with one
+    entry per stream (they were keyed by name); each stream's `recent` block holds that stream's own
+    samples.
+  - `/channels` lists one row per stream and `/channels/{name}` charts one series per stream. Labels
+    read `v_sense · TP1`, `v_sense · dmm:ch1`, `v_sense · dmm`, or the bare name. A row that read a
+    name at two pins links the name with no pin. A wiring filter that matches nothing, or a chart
+    with no samples, shows a card that names the cause and how to clear it.
+  - `testerkit forward` still forwards the live feed by channel name and session; the live batches
+    carry no wiring.
 
 - `testerkit grafana serve` answers from the daemons' indexes instead of reading the data files, so a
   dashboard's cost no longer grows with history. A SQL statement now reads one store (the run

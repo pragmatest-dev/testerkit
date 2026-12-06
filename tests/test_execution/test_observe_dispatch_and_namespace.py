@@ -34,6 +34,7 @@ from uuid import uuid4
 import numpy as np
 import pytest
 
+from testerkit.data.channels.models import StreamKey
 from testerkit.data.channels.store import ChannelStore
 from testerkit.data.data_dir import resolve_data_dir
 from testerkit.data.files import _reset_for_tests, get_filestore
@@ -138,7 +139,7 @@ class TestObserveWaveformRoutesToChannelStore:
 
         ctx.observe("scope.cap", wf)
 
-        descriptor = store._registry[("scope.cap", "", "", "")]
+        descriptor = store.descriptor(StreamKey("scope.cap"))
         assert descriptor.attributes == {"unit": "V", "channel": "ch1"}
 
     def test_waveform_with_default_t0_and_no_attributes(self, context_with_channel_store) -> None:
@@ -150,7 +151,7 @@ class TestObserveWaveformRoutesToChannelStore:
 
         result = store.query("scope.cap")
         assert result.column("sampled_at")[0].as_py() is None
-        assert store._registry[("scope.cap", "", "", "")].attributes == {}
+        assert store.descriptor(StreamKey("scope.cap")).attributes == {}
 
 
 # --------------------------------------------------------------------- #

@@ -14,6 +14,7 @@ import logging
 from typing import Any, TypedDict
 from uuid import UUID
 
+from testerkit.data.channels.models import StreamKey, stream_key
 from testerkit.data.event_log import EventLog
 from testerkit.data.events import ChannelStarted, InstrumentConfigure, InstrumentSet
 from testerkit.data.files import get_filestore
@@ -69,14 +70,14 @@ class InstrumentEventBuilder:
         self._run_id = run_id
         self._resource_name = resource_name
         self._channel_store = channel_store
-        # Per-(channel, session) "started" tracking lives on
-        # :class:`ChannelStore` when one is wired (item 4b
-        # consolidation) — the store emits ``ChannelStarted`` exactly
-        # once per (channel, session) regardless of writer path.
-        # When no store is wired (bringup tier: driver used outside a
-        # station / session), this set is the fallback tracker so the
-        # event still fires for observability of the bare interaction.
-        self._fallback_started_channels: set[str] = set()
+        # Per-stream "started" tracking lives on :class:`ChannelStore` when one
+        # is wired (item 4b consolidation) — the store emits ``ChannelStarted``
+        # exactly once per stream (channel name plus wiring) in a session,
+        # regardless of writer path. When no store is wired (bringup tier: driver
+        # used outside a station / session), this set is the fallback tracker so
+        # the event still fires, once per stream, for observability of the bare
+        # interaction.
+        self._fallback_started_streams: set[StreamKey] = set()
 
     def _store_value(self, channel_id: str, value: Any, source: str) -> Any:
         """Route a value to the right store; return URI or the raw value.
@@ -98,9 +99,9 @@ class InstrumentEventBuilder:
           to. This matches pre-3b behavior for the no-session case.
 
         ``ChannelStarted`` lifecycle event (Position 2) is emitted by
-        :class:`ChannelStore.write` on its first per-(channel, session)
-        write — not here. ``instrument_role`` / ``resource_name`` / ``run_id``
-        are passed through so ChannelStore can populate the event.
+        :class:`ChannelStore.write` on its first per-stream (channel name
+        plus wiring) write in a session — not here. ``instrument_role`` /
+        ``resource_name`` / ``run_id`` are passed through so ChannelStore can populate the event.
         """
         if self._channel_store is None or value is None:
             return value
@@ -160,13 +161,14 @@ class InstrumentEventBuilder:
 
         1. Writes the value to ChannelStore (sample data lives there).
            ``ChannelStore.write`` emits ``ChannelStarted`` on the first
-           per-(channel, session) write; subsequent writes are silent
+           per-stream (channel name plus wiring) write in a session; subsequent writes are silent
            on the event timeline. Subscribers wanting per-sample access
            subscribe to ChannelStore via Flight ``do_get``.
         2. Stamps the active harness Context's ``out_<channel>`` with
            the channel URI on first write per (vector, channel). This
            lets ``verify`` measurement rows reference the channel via
-           a denormalized column. ``setdefault`` makes it idempotent.
+           a denormalized column. A second write is idempotent, except one at
+           a different UUT pin, which widens the link to the whole name.
 
         Bringup-tier fallback: when no ChannelStore is wired (driver
         used outside a station / session), this method emits
@@ -176,8 +178,12 @@ class InstrumentEventBuilder:
         stored_value = self._store_value(channel, value, method)
 
         # Bringup-tier fallback: no ChannelStore to own emission.
-        if self._channel_store is None and channel not in self._fallback_started_channels:
-            self._fallback_started_channels.add(channel)
+        wiring = self._wiring()
+        fallback_key = stream_key(
+            channel, self._role, wiring["instrument_channel"], wiring["uut_pin"]
+        )
+        if self._channel_store is None and fallback_key not in self._fallback_started_streams:
+            self._fallback_started_streams.add(fallback_key)
             self._event_log.emit(
                 ChannelStarted(
                     session_id=self._session_id,
@@ -186,12 +192,12 @@ class InstrumentEventBuilder:
                     instrument_role=self._role,
                     source_method=method,
                     instrument_resource_name=self._resource_name,
-                    **self._wiring(),
+                    **wiring,
                 )
             )
 
         # Stamp active vector's out_<channel> on first write per
-        # (vector, channel). Idempotent via setdefault.
+        # (vector, channel).
         ctx = get_current_context()
         if ctx is not None and isinstance(stored_value, str):
             # Only stamp when we have a URI (channel store wrote and
@@ -204,7 +210,7 @@ class InstrumentEventBuilder:
                 isinstance(existing, str)
                 and existing.startswith("channel://")
                 and stored_value.startswith("channel://")
-                and parse_channel_uri(existing).uut_pin != parse_channel_uri(stored_value).uut_pin
+                and parse_channel_uri(existing).wiring != parse_channel_uri(stored_value).wiring
             ):
                 # The row read the stream at more than one pin: link the name with
                 # no pin and no sample, so it opens every wiring.

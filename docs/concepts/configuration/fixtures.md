@@ -212,7 +212,7 @@ def test_per_pin(connections, dmm, verify):
 
 That is the traceability payoff: parquet rows know which signal path each measurement came through when the test iterates its connections.
 
-**Streams** follow the same rule. A stream an instrument records while a connection of its role is active in a `connections` iteration carries that connection's `instrument_channel` and `uut_pin`, like a measurement. A stream read outside an iteration carries neither. A test that declares its own channel with `channels.declare(...)` can pass `instrument_channel=` and `uut_pin=` itself.
+**Streams** follow the same rule. A stream an instrument records while a connection of its role is active in a `connections` iteration carries that connection's `instrument_channel` and `uut_pin`, like a measurement. A stream read outside an iteration carries neither. A name read through two wirings (two pins, two instrument channels, or with and without a role) is two streams, each listed and charted on its own. A test that declares its own channel with `channels.declare(...)` can pass `instrument_channel=` and `uut_pin=` itself.
 
 ## Multi-UUT scaling: sites, shared instruments, switching
 

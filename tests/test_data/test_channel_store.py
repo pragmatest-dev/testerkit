@@ -145,9 +145,8 @@ class TestStreaming:
             store.write("dmm.dc_voltage", float(i), source="measure_dc_voltage")
 
         # After 7 writes with threshold 5, writer should have flushed once
-        writer = store._writers[("dmm.dc_voltage", "", "", "")]
-        assert writer._row_count == 5  # One flush of 5
-        assert writer._pending_rows == 2  # 2 remaining buffered (unflushed)
+        assert len(list((tmp_path / "channels").glob("*/*.arrow"))) == 1  # one closed segment
+        assert store.query("dmm.dc_voltage").num_rows == 7  # 5 flushed + 2 buffered
 
         store.close()
 

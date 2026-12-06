@@ -38,6 +38,7 @@ from testerkit.data.channels.client import ChannelClient, channel_query_client
 from testerkit.data.channels.models import (
     ChannelSample,
     SubscribePolicy,
+    WiringFilter,
     encode_value,
     sample_schema,
 )
@@ -300,9 +301,11 @@ def query(
             end=end,
             last_n=last_n,
             max_points=max_points,
-            instrument_role=instrument_role,
-            instrument_channel=instrument_channel,
-            uut_pin=uut_pin,
+            wiring=WiringFilter(
+                instrument_role=instrument_role,
+                instrument_channel=instrument_channel,
+                uut_pin=uut_pin,
+            ),
         )
     # ``sample_offset`` is an internal ordering cursor (the window-stitch dedup key),
     # never part of the public read contract — drop it from query results.

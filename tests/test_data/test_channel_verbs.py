@@ -15,6 +15,7 @@ import testerkit.channels as channels
 from testerkit.channels import _dedup_against_history
 from testerkit.data.channels.store import ChannelStore
 from testerkit.data.data_dir import resolve_data_dir
+from testerkit.models.data_options import ChannelOptions
 
 
 def _wait(pred, timeout: float = 5.0) -> bool:
@@ -138,9 +139,25 @@ def _write_two_pins(store: ChannelStore, ch: str) -> None:
     store.write(ch, 2.0, instrument_role="dmm", instrument_channel="2", uut_pin="TP2")
 
 
+def _unclosed_producer() -> ChannelStore:
+    """A producer whose segment cannot close during the test (long idle flush, high
+    row threshold): the daemon learns the wiring ONLY from the do_put stream's
+    descriptor metadata, never from an announced segment."""
+    store = ChannelStore(
+        resolve_data_dir(),
+        uuid4(),
+        serve=True,
+        options=ChannelOptions(writer_flush_interval=3600.0, writer_flush_threshold=100_000),
+    )
+    store.open()
+    return store
+
+
 def test_query_narrows_by_uut_pin() -> None:
+    """Asserted before any segment closes, so the filter rests on the put-hook's
+    descriptor metadata path (the live rows' wiring tag + registry row)."""
     ch = f"verbtest.wiring_{uuid4().hex[:8]}"
-    store = _producer()
+    store = _unclosed_producer()
     try:
         _write_two_pins(store, ch)
         assert _wait(lambda: channels.query(ch).num_rows >= 2)
@@ -158,6 +175,53 @@ def test_channels_query_tool_returns_streams_per_wiring() -> None:
     try:
         _write_two_pins(store, ch)
         assert _wait(lambda: len(channels_query(ch).get("streams", [])) == 2)
+        result = channels_query(ch)
+        assert result["channel_id"] == ch
+        assert {s["uut_pin"] for s in result["streams"]} == {"TP1", "TP2"}
+        assert all(len(s["data"]) == 1 for s in result["streams"])
         assert len(channels_query(ch, uut_pin="TP2")["data"]) == 1
+    finally:
+        store.close()
+
+
+def test_a_session_query_lists_only_that_sessions_wirings() -> None:
+    from testerkit.mcp.tools import channels_query
+
+    ch = f"verbtest.session_{uuid4().hex[:8]}"
+    first, second = _producer(), _producer()
+    try:
+        _write_two_pins(first, ch)
+        second.write(ch, 3.0, instrument_role="dmm", instrument_channel="1", uut_pin="TP1")
+        assert _wait(lambda: len(channels_query(ch).get("streams", [])) == 2)
+        scoped = channels_query(ch, session_id=str(second.session_id))
+        # One stream in this session: a single ``data`` list, not ``streams``.
+        assert "streams" not in scoped
+        assert _wait(
+            lambda: len(channels_query(ch, session_id=str(second.session_id))["data"]) == 1
+        )
+    finally:
+        first.close()
+        second.close()
+
+
+def test_recent_rows_carry_only_their_own_streams_samples() -> None:
+    from testerkit.mcp.tools import recent_channel_streams
+
+    ch = f"verbtest.recent_{uuid4().hex[:8]}"
+    store = _producer()
+    try:
+        store.write(ch, 9.0)  # the unwired stream
+        store.write(ch, 1.0, instrument_role="dmm", uut_pin="TP1")
+        store.write(ch, 2.0, instrument_role="dmm", uut_pin="TP2")
+
+        def _rows() -> dict[str, object]:
+            return {
+                c.uut_pin or "": c.recent.latest
+                for c in recent_channel_streams(data_dir=resolve_data_dir())
+                if c.channel_id == ch
+            }
+
+        assert _wait(lambda: len(_rows()) == 3)
+        assert _wait(lambda: _rows() == {"": 9.0, "TP1": 1.0, "TP2": 2.0})
     finally:
         store.close()

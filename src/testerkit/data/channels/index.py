@@ -35,8 +35,8 @@ from testerkit.data.channels.models import (
     ChannelDescriptor,
     ChannelSample,
     StreamKey,
+    WiringFilter,
     encode_value,
-    stream_key,
     wiring_tag,
 )
 from testerkit.data.channels.window import decode_value_column, dedup_on_sample_offset, m4_table
@@ -419,19 +419,11 @@ class ChannelIndex:
         # The descriptor names the wiring; the file's tag is the fallback. An
         # existing role-only file ``{name}_{session8}.arrow`` thereby gets the same
         # tag as new files of that wiring.
-        wiring = (
-            (wiring_tag(desc.instrument_role, desc.instrument_channel, desc.uut_pin) or "")
-            if desc is not None
-            else (m["wiring"] or "")
-        )
+        wiring = desc.stream_key.tag if desc is not None else (m["wiring"] or "")
         if desc is not None and "received_at" in table.column_names:
             recv = [t for t in table.column("received_at").to_pylist() if t is not None]
             if recv:
-                self.bump_last_updated(
-                    stream_key(name, desc.instrument_role, desc.instrument_channel, desc.uut_pin),
-                    desc.session_id,
-                    max(recv),
-                )
+                self.bump_last_updated(desc.stream_key, desc.session_id, max(recv))
         rows = self._segment_rows_to_index(name, table, wiring)
         self._insert_index_rows(rows, "channel_index", ledger_path=path_str)
         return True
@@ -539,7 +531,7 @@ class ChannelIndex:
         # stream-keyed descriptor cache already holds another session's descriptor
         # (its last-write-wins would otherwise drop this session's version row).
         self._register_descriptor_row(desc)
-        key = stream_key(channel_id, desc.instrument_role, desc.instrument_channel, desc.uut_pin)
+        key = desc.stream_key
         if key not in self._descriptors:
             self._descriptors[key] = desc
         return desc
@@ -704,7 +696,7 @@ class ChannelIndex:
         idx = pa.record_batch(
             {
                 name: (
-                    pa.array([wiring] * src_batch.num_rows, pa.utf8())
+                    pa.repeat(wiring, src_batch.num_rows).cast(pa.utf8())
                     if name == "wiring"
                     else src_batch.column(name)
                 )
@@ -789,34 +781,24 @@ class ChannelIndex:
         last_n: int | None,
         max_points: int | None,
         sample_offset: int | None = None,
-        instrument_role: str | None = None,
-        instrument_channel: str | None = None,
-        uut_pin: str | None = None,
+        wiring: WiringFilter | None = None,
     ) -> pa.Table:
         """At-rest query served from the warm index (∪ pending buffer).
 
-        The three wiring filters narrow a name to some of its streams: ``None`` is
-        any value, a value is an exact match, ``""`` selects streams with none of
-        that field.
+        ``wiring`` narrows a name to some of its streams (see :class:`WiringFilter`).
         """
         self._flush_pending()
         cur = self._cursor()
         tags: list[str] | None = None
-        given = {
-            "instrument_role": instrument_role,
-            "instrument_channel": instrument_channel,
-            "uut_pin": uut_pin,
-        }
-        if any(v is not None for v in given.values()):
+        if wiring is not None and not wiring.is_any:
             reg_sql = (
                 "SELECT DISTINCT instrument_role, instrument_channel, uut_pin "
                 "FROM channel_registry WHERE channel_id = ?"
             )
             reg_params: list[Any] = [channel_id]
-            for col, val in given.items():
-                if val is not None:
-                    reg_sql += f" AND {col} = ?"
-                    reg_params.append(val)
+            for col, val in wiring.to_query_params().items():
+                reg_sql += f" AND {col} = ?"
+                reg_params.append(val)
             wirings = cur.execute(reg_sql, reg_params).fetchall()
             tags = sorted({wiring_tag(r, c, p) or "" for r, c, p in wirings})
             if not tags:

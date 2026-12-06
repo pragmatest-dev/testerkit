@@ -15,11 +15,12 @@ from datetime import UTC, date, datetime
 from functools import lru_cache
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, NamedTuple
-from urllib.parse import quote
+from urllib.parse import quote, urlencode
 
 from nicegui import ui
 
 from testerkit.config_errors import ConfigError
+from testerkit.data.channels.models import WiringFilter
 from testerkit.models.config_problem import ConfigProblem
 from testerkit.store import detect_file_type
 
@@ -47,6 +48,16 @@ def channel_stream_label(
     if instrument_role or instrument_channel:
         return f"{channel_id} · {instrument_role or instrument_channel}"
     return channel_id
+
+
+def channel_href(channel_id: str, wiring: WiringFilter | None = None, session_id: str = "") -> str:
+    """The channel detail page's link: the name, then the wiring filters it is
+    narrowed by (an empty value is kept: it means "has none") and the session."""
+    params = dict(wiring.to_query_params()) if wiring is not None else {}
+    if session_id:
+        params["session_id"] = session_id
+    path = f"/channels/{quote(channel_id, safe='.')}"
+    return f"{path}?{urlencode(params)}" if params else path
 
 
 def format_datetime(dt: datetime | str | None) -> str:

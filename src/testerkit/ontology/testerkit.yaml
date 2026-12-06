@@ -1055,8 +1055,9 @@ concepts:
     category: event
     event_type: channel.started
     summary: >
-      A channel received its first sample in this session. Position 2
-      lifecycle event — emitted once per (channel_id, session_id) pair;
+      A stream (a channel name read through one wiring) received its first
+      sample in this session. Position 2 lifecycle event — emitted once per
+      stream per session, so a name read through two wirings emits two;
       replaces the per-sample InstrumentRead event retired in v0.2.0.
       Sample data lives in ChannelStore.
     model: testerkit.data.events.ChannelStarted
@@ -1397,6 +1398,16 @@ slices:
 # =============================================================================
 
 ontology_ignored:
+  - model: testerkit.data.channels.models.WiringFilter
+    reason: "Query value: which of a name's streams a read selects, by instrument_role / instrument_channel / uut_pin."
+  - model: testerkit.data.channels.models.ChannelQueryResult
+    reason: "Wire payload: a channel query's rows, one stream's (data) or one entry per stream (streams)."
+  - model: testerkit.data.channels.models.ChannelStreamData
+    reason: "Wire payload: one stream's rows inside a multi-stream channel query result."
+  - model: testerkit.data.channels.models.ChannelRecent
+    reason: "Wire payload: the recent-samples block of a stream's listing row."
+  - model: testerkit.data.channels.models.ChannelWithRecent
+    reason: "Wire payload: a stream's ChannelDescriptor plus its recent block (one /channels row)."
   - model: testerkit.models.instrument.ServedIdentity
     reason: "Wire payload: the identity check the process serving a shared instrument hands each site."
   - model: testerkit.models.local_state.LocalState

@@ -18,7 +18,7 @@ import pyarrow.ipc as ipc
 import pytest
 
 from testerkit.data.backends.parquet import load_ref
-from testerkit.data.channels.models import ChannelDescriptor
+from testerkit.data.channels.models import ChannelDescriptor, StreamKey
 from testerkit.data.channels.store import ChannelStore
 from testerkit.data.ref import parse_channel_uri
 
@@ -144,7 +144,7 @@ class TestRuntimeReadableLog:
             session_id=sid,
             sample_offset=0,
         )
-        index.ingest_batch(("ch", "", "", ""), sample_to_batch(s))
+        index.ingest_batch(StreamKey("ch"), sample_to_batch(s))
         assert index._index is not None
         assert index.query("ch").num_rows == 1  # deduped, not 2
         index.close()
@@ -238,7 +238,9 @@ class TestDescriptorHostname:
         store.open()
         store.write("dmm.v", 1.0)
         store.close()
-        assert store._registry[("dmm.v", "", "", "")].hostname == socket.gethostname()
+        descriptor = store.descriptor(StreamKey("dmm.v"))
+        assert descriptor is not None
+        assert descriptor.hostname == socket.gethostname()
 
     def test_old_metadata_deserializes_with_defaults(self):
         # Pre-existing segment metadata lacking the new keys → empty defaults.
@@ -321,7 +323,7 @@ class TestChannelRegistry:
         )
         ts = datetime.now(UTC)
         idx.ingest_batch(
-            ("dmm.v", "", "", ""),
+            StreamKey("dmm.v"),
             sample_to_batch(
                 ChannelSample(
                     channel_id="dmm.v", received_at=ts, value=1.0, session_id=sid, sample_offset=0

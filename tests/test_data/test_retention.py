@@ -127,6 +127,24 @@ class TestPruneAll:
         assert gone in result["channels"] and kept not in result["channels"]
         assert (ch / old).exists()  # date dir retained (still holds the pinned slice)
 
+    def test_ref_aware_pins_every_wiring_of_a_referenced_name(
+        self, project_dir: Path, monkeypatch: pytest.MonkeyPatch
+    ):
+        """A wired stream's ``{name}~{tag}_{session8}`` segment belongs to its name and
+        session: a run referencing (name, session) pins it, and one that does not is pruned."""
+        old = (date.today() - timedelta(days=60)).isoformat()
+        ch = project_dir / "channels"
+        wired = self._seg(ch, old, "v_sense~0123abcd", "aaaaaaaa")  # name referenced → pinned
+        other = self._seg(ch, old, "v_other~0123abcd", "aaaaaaaa")  # name not referenced → pruned
+        monkeypatch.setattr(
+            "testerkit.data.retention._referenced_pairs",
+            lambda *_a: {("v_sense", "aaaaaaaa")},
+        )
+        result = prune_all(project_dir, "30d", data_types=("channels",))
+        assert wired.exists()
+        assert not other.exists()
+        assert other in result["channels"] and wired not in result["channels"]
+
     def test_recent_channels_untouched(self, project_dir: Path):
         recent = (date.today() - timedelta(days=5)).isoformat()
         seg = self._seg(project_dir / "channels", recent, "scope.ch1", "abcdef12")

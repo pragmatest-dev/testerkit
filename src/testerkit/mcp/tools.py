@@ -40,6 +40,16 @@ from testerkit.api.responses import (
 )
 from testerkit.api.runner import get_runner, project_data_dir
 from testerkit.config_errors import ConfigError, did_you_mean
+from testerkit.data.channels.models import (
+    ChannelDescriptor,
+    ChannelQueryResult,
+    ChannelRecent,
+    ChannelStreamData,
+    ChannelWithRecent,
+    StreamKey,
+    WiringFilter,
+    stream_key,
+)
 from testerkit.data.models import ensure_utc
 from testerkit.matching.service import (
     MatchAllResponse,
@@ -1245,6 +1255,101 @@ def session_detail_query(
         store.close()
 
 
+def query_channel_streams(
+    channel_id: str,
+    session_id: str | None = None,
+    since: str | None = None,
+    until: str | None = None,
+    last_n: int | None = None,
+    max_points: int | None = None,
+    wiring: WiringFilter | None = None,
+    *,
+    data_dir: Path | None = None,
+) -> ChannelQueryResult:
+    """Query channel data as a typed result (see :func:`channels_query`).
+
+    One matching stream gives ``data``; several give ``streams``, one entry per
+    wiring. With ``session_id`` the streams counted are the ones that session wrote.
+    """
+    from testerkit.data.channels.client import channel_query_client
+    from testerkit.data.data_dir import resolve_data_dir
+
+    base = data_dir if data_dir else resolve_data_dir()
+    if not (base / "channels").exists():
+        return ChannelQueryResult(channel_id=channel_id, data=[])
+
+    since_dt = _parse_utc_timestamp(since) if since else None
+    until_dt = _parse_utc_timestamp(until) if until else None
+    wiring = wiring or WiringFilter()
+
+    with channel_query_client(base / "channels") as client:
+        streams = _matching_streams(client, channel_id, session_id, wiring)
+        common: dict[str, Any] = {
+            "session_id": session_id,
+            "start": since_dt,
+            "end": until_dt,
+            "last_n": last_n,
+            "max_points": max_points,
+        }
+        if len(streams) <= 1:
+            table = client.query(channel_id, **common, wiring=wiring)
+            return ChannelQueryResult(channel_id=channel_id, data=table.to_pylist())
+        out: list[ChannelStreamData] = []
+        for key in streams:
+            table = client.query(channel_id, **common, wiring=WiringFilter.from_key(key))
+            out.append(
+                ChannelStreamData(
+                    instrument_role=key.instrument_role,
+                    instrument_channel=key.instrument_channel,
+                    uut_pin=key.uut_pin,
+                    data=table.to_pylist(),
+                )
+            )
+    return ChannelQueryResult(channel_id=channel_id, streams=out)
+
+
+def list_stream_keys(
+    channel_id: str,
+    session_id: str | None = None,
+    wiring: WiringFilter | None = None,
+    *,
+    data_dir: Path | None = None,
+) -> list[StreamKey]:
+    """The streams a name has (with ``session_id``, the ones that session wrote)."""
+    from testerkit.data.channels.client import channel_query_client
+    from testerkit.data.data_dir import resolve_data_dir
+
+    base = data_dir if data_dir else resolve_data_dir()
+    if not (base / "channels").exists():
+        return []
+    with channel_query_client(base / "channels") as client:
+        return _matching_streams(client, channel_id, session_id, wiring or WiringFilter())
+
+
+def _matching_streams(
+    client: Any, channel_id: str, session_id: str | None, wiring: WiringFilter
+) -> list[StreamKey]:
+    """The streams of a name that pass ``wiring`` (and, with ``session_id``, that
+    the session wrote), sorted — read from the daemon's per-session registry."""
+    registry = client.channel_registry()
+    if registry.num_rows == 0:
+        return []
+    keys: set[StreamKey] = set()
+    for row in registry.select(
+        ["channel_id", "session_id", "instrument_role", "instrument_channel", "uut_pin"]
+    ).to_pylist():
+        if row["channel_id"] != channel_id:
+            continue
+        if session_id and (row["session_id"] or "")[:8] != session_id[:8]:
+            continue
+        key = stream_key(
+            channel_id, row["instrument_role"], row["instrument_channel"], row["uut_pin"]
+        )
+        if wiring.matches(key):
+            keys.add(key)
+    return sorted(keys)
+
+
 def channels_query(
     channel_id: str,
     session_id: str | None = None,
@@ -1283,68 +1388,20 @@ def channels_query(
         uut_pin: Only the stream wired to this UUT pin; ``""`` for streams with no pin.
         data_dir: Explicit results directory (takes precedence).
     """
-    from testerkit.data.channels.client import channel_query_client
-    from testerkit.data.data_dir import resolve_data_dir
-
-    base = data_dir if data_dir else resolve_data_dir()
-    if not (base / "channels").exists():
-        return {"channel_id": channel_id, "data": []}
-
-    since_dt = _parse_utc_timestamp(since) if since else None
-    until_dt = _parse_utc_timestamp(until) if until else None
-    filters = {
-        "instrument_role": instrument_role,
-        "instrument_channel": instrument_channel,
-        "uut_pin": uut_pin,
-    }
-
-    def _matches(d: Any) -> bool:
-        return d.channel_id == channel_id and all(
-            v is None or v == (getattr(d, k) or "") for k, v in filters.items()
-        )
-
-    with channel_query_client(base / "channels") as client:
-        wirings = sorted(
-            {
-                (d.instrument_role or "", d.instrument_channel or "", d.uut_pin or "")
-                for d in client.channels()
-                if _matches(d)
-            }
-        )
-        common: dict[str, Any] = {
-            "session_id": session_id,
-            "start": since_dt,
-            "end": until_dt,
-            "last_n": last_n,
-            "max_points": max_points,
-        }
-        if len(wirings) <= 1:
-            table = client.query(
-                channel_id,
-                **common,
-                instrument_role=instrument_role,
-                instrument_channel=instrument_channel,
-                uut_pin=uut_pin,
-            )
-            return {"channel_id": channel_id, "data": table.to_pylist()}
-        streams = []
-        for role, channel, pin in wirings:
-            table = client.query(
-                channel_id,
-                **common,
-                instrument_role=role,
-                instrument_channel=channel,
-                uut_pin=pin,
-            )
-            streams.append(
-                {
-                    "instrument_role": role,
-                    "instrument_channel": channel,
-                    "uut_pin": pin,
-                    "data": table.to_pylist(),
-                }
-            )
-    return {"channel_id": channel_id, "streams": streams}
+    return query_channel_streams(
+        channel_id,
+        session_id,
+        since,
+        until,
+        last_n,
+        max_points,
+        WiringFilter(
+            instrument_role=instrument_role,
+            instrument_channel=instrument_channel,
+            uut_pin=uut_pin,
+        ),
+        data_dir=data_dir,
+    ).to_json()
 
 
 def files_query(
@@ -1380,6 +1437,18 @@ def files_query(
     return {"files": rows}
 
 
+def list_channel_streams(*, data_dir: Path | None = None) -> list[ChannelDescriptor]:
+    """The known streams' descriptors, served by the daemon — one per stream."""
+    from testerkit.data.channels.client import channel_query_client
+    from testerkit.data.data_dir import resolve_data_dir
+
+    base = data_dir if data_dir else resolve_data_dir()
+    if not (base / "channels").exists():
+        return []
+    with channel_query_client(base / "channels") as client:
+        return client.channels()
+
+
 def channels_list_query(*, data_dir: Path | None = None) -> dict[str, Any]:
     """List known streams with their descriptors, served by the daemon.
 
@@ -1388,15 +1457,47 @@ def channels_list_query(*, data_dir: Path | None = None) -> dict[str, Any]:
     through one wiring. Reads the daemon's descriptor map (Flight ``list_flights``),
     never the channel store's files.
     """
+    return {
+        "channels": [d.model_dump(mode="json") for d in list_channel_streams(data_dir=data_dir)]
+    }
+
+
+def recent_channel_streams(
+    *,
+    last_n: int = 50,
+    data_dir: Path | None = None,
+) -> list[ChannelWithRecent]:
+    """Every stream's descriptor with its recent samples (see
+    :func:`channels_recent_query`)."""
     from testerkit.data.channels.client import channel_query_client
     from testerkit.data.data_dir import resolve_data_dir
 
     base = data_dir if data_dir else resolve_data_dir()
     if not (base / "channels").exists():
-        return {"channels": []}
+        return []
+
+    out: list[ChannelWithRecent] = []
     with channel_query_client(base / "channels") as client:
-        descriptors = client.channels()
-    return {"channels": [d.model_dump(mode="json") for d in descriptors]}
+        for d in client.channels():
+            try:
+                table = client.query(
+                    d.channel_id, last_n=last_n, wiring=WiringFilter.from_descriptor(d)
+                )
+                rows = table.to_pylist()
+            except (OSError, ValueError, RuntimeError):
+                rows = []
+
+            samples, latest = _build_recent_series(rows)
+            last_updated = (
+                str(rows[-1]["received_at"]) if rows and rows[-1].get("received_at") else None
+            )
+            out.append(
+                ChannelWithRecent(
+                    **d.model_dump(),
+                    recent=ChannelRecent(latest=latest, samples=samples, last_updated=last_updated),
+                )
+            )
+    return out
 
 
 def channels_recent_query(
@@ -1416,45 +1517,12 @@ def channels_recent_query(
     ``samples`` as the per-capture-time scalar series (one point per
     capture; the array contents themselves aren't sparkline-friendly).
     """
-    from testerkit.data.channels.client import channel_query_client
-    from testerkit.data.data_dir import resolve_data_dir
-
-    base = data_dir if data_dir else resolve_data_dir()
-    if not (base / "channels").exists():
-        return {"channels": []}
-
-    out: list[dict[str, Any]] = []
-    with channel_query_client(base / "channels") as client:
-        for d in client.channels():
-            descriptor = d.model_dump(mode="json")
-            try:
-                table = client.query(
-                    d.channel_id,
-                    last_n=last_n,
-                    instrument_role=d.instrument_role,
-                    instrument_channel=d.instrument_channel or "",
-                    uut_pin=d.uut_pin or "",
-                )
-                rows = table.to_pylist()
-            except (OSError, ValueError, RuntimeError):
-                rows = []
-
-            samples, latest = _build_recent_series(rows)
-            last_updated = (
-                str(rows[-1]["received_at"]) if rows and rows[-1].get("received_at") else None
-            )
-
-            out.append(
-                {
-                    **descriptor,
-                    "recent": {
-                        "latest": latest,
-                        "samples": samples,
-                        "last_updated": last_updated,
-                    },
-                }
-            )
-    return {"channels": out}
+    return {
+        "channels": [
+            c.model_dump(mode="json")
+            for c in recent_channel_streams(last_n=last_n, data_dir=data_dir)
+        ]
+    }
 
 
 def _derive_liveness(

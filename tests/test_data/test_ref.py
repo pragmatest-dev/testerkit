@@ -135,8 +135,8 @@ class TestChannelUriPin:
 
     def test_the_pin_round_trips(self):
         ticket = parse_channel_uri(make_channel_uri("v_sense", "S", 3, uut_pin="TP2"))
-        assert (ticket.uut_pin, ticket.sample_offset, ticket.session_id) == ("TP2", 3, "S")
+        assert (ticket.wiring.uut_pin, ticket.sample_offset, ticket.session_id) == ("TP2", 3, "S")
 
     def test_an_empty_pin_is_kept_and_an_absent_one_is_none(self):
-        assert parse_channel_uri("channel://v_sense?session=S&uut_pin=").uut_pin == ""
-        assert parse_channel_uri("channel://v_sense?session=S").uut_pin is None
+        assert parse_channel_uri("channel://v_sense?session=S&uut_pin=").wiring.uut_pin == ""
+        assert parse_channel_uri("channel://v_sense?session=S").wiring.uut_pin is None

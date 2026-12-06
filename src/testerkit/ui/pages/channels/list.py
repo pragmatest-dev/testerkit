@@ -4,13 +4,14 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 from typing import Any
-from urllib.parse import quote, urlencode
 
 from nicegui import ui
 
+from testerkit.data.channels.models import ChannelWithRecent, WiringFilter
 from testerkit.data.data_dir import resolve_data_dir
 from testerkit.data.event_store import EventStore
 from testerkit.ui.shared.components import (
+    channel_href,
     channel_stream_label,
     data_table,
     format_datetime,
@@ -141,10 +142,9 @@ def channels_page(
 
         def refresh() -> None:
             try:
-                payload = list_channels_recent(last_n=_SAMPLES_PER_CHANNEL)
+                channels = list_channels_recent(last_n=_SAMPLES_PER_CHANNEL)
             except (OSError, ValueError, RuntimeError):
                 return
-            channels = payload.get("channels") or []
 
             # Re-seed the Type + Instrument dropdowns from observed
             # descriptor values so newly-seen values become selectable.
@@ -156,10 +156,10 @@ def channels_page(
             instrument_options: dict[str, str] = {"": "(any)"}
             has_unassigned = False
             for descriptor in channels:
-                dt = descriptor.get("value_type") or ""
+                dt = descriptor.value_type
                 if dt and dt not in type_options:
                     type_options[dt] = dt
-                role = descriptor.get("instrument_role") or ""
+                role = descriptor.instrument_role
                 if role:
                     instrument_options.setdefault(role, role)
                 else:
@@ -417,14 +417,12 @@ def _build_table(rows: list[dict[str, Any]], *, session_id: str = "") -> ui.tabl
 
 def _stream_href(row: dict[str, Any], session_id: str) -> str:
     """The detail-page link of one stream row: its name plus its three wiring filters."""
-    params = {
-        "instrument_role": row["instrument_role"],
-        "instrument_channel": row["instrument_channel"],
-        "uut_pin": row["uut_pin"],
-    }
-    if session_id:
-        params["session_id"] = session_id
-    return f"/channels/{quote(row['channel_id'], safe='.')}?{urlencode(params)}"
+    wiring = WiringFilter(
+        instrument_role=row["instrument_role"],
+        instrument_channel=row["instrument_channel"],
+        uut_pin=row["uut_pin"],
+    )
+    return channel_href(row["channel_id"], wiring, session_id)
 
 
 def _show_empty_state(slot: ui.column, *, has_data: bool = False) -> None:
@@ -449,29 +447,23 @@ def _show_empty_state(slot: ui.column, *, has_data: bool = False) -> None:
     )
 
 
-def _row_for_channel(descriptor: dict[str, Any]) -> dict[str, Any]:
-    channel_id = descriptor["channel_id"]
-    role = descriptor.get("instrument_role") or ""
-    instrument_channel = descriptor.get("instrument_channel") or ""
-    pin = descriptor.get("uut_pin") or ""
-    unit = descriptor.get("unit") or ""
-    recent = descriptor.get("recent") or {}
-    samples = recent.get("samples") or []
-    latest_value = recent.get("latest")
-    last_updated = recent.get("last_updated") or descriptor.get("first_seen")
+def _row_for_channel(stream: ChannelWithRecent) -> dict[str, Any]:
+    key = stream.stream_key
+    unit = stream.unit or ""
+    last_updated = stream.recent.last_updated or stream.first_seen
 
     return {
-        "channel_id": channel_id,
-        "label": channel_stream_label(channel_id, role, instrument_channel, pin),
-        "key": "\x1f".join((channel_id, role, instrument_channel, pin)),
-        "instrument_channel": instrument_channel,
-        "uut_pin": pin,
-        "value_type": descriptor.get("value_type") or "",
-        "instrument_role": role,
+        "channel_id": stream.channel_id,
+        "label": channel_stream_label(*key),
+        "key": "\x1f".join(key),
+        "instrument_channel": key.instrument_channel,
+        "uut_pin": key.uut_pin,
+        "value_type": stream.value_type,
+        "instrument_role": key.instrument_role,
         "unit": unit,
         "last_updated": format_datetime(last_updated),
-        "latest": _format_latest(latest_value, unit),
-        "spark": _sparkline_svg(samples),
+        "latest": _format_latest(stream.recent.latest, unit),
+        "spark": _sparkline_svg(stream.recent.samples),
     }
 
 

@@ -16,7 +16,7 @@ from uuid import uuid4
 
 import pyarrow.ipc as ipc
 
-from testerkit.data.channels.models import ChannelSample, sample_to_batch
+from testerkit.data.channels.models import ChannelSample, StreamKey, sample_to_batch
 from testerkit.data.channels.store import ChannelStore
 
 
@@ -33,7 +33,7 @@ def _live(
             session_id=sid,
             sample_offset=off,
         )
-        store.ingest_batch(("ch", "", "", ""), sample_to_batch(sample))
+        store.ingest_batch(StreamKey("ch"), sample_to_batch(sample))
 
 
 def _values(store: ChannelStore, **kw) -> list[float]:

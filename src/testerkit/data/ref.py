@@ -15,7 +15,9 @@ from __future__ import annotations
 from typing import Any, Literal, Protocol, runtime_checkable
 from urllib.parse import parse_qs, quote, unquote, urlencode
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
+
+from testerkit.data.channels.models import WiringFilter
 
 
 class ChannelTicket(BaseModel):
@@ -31,11 +33,8 @@ class ChannelTicket(BaseModel):
     channel_id: str
     session_id: str
     sample_offset: int | None = None
-    # Optional wiring filters parsed from the URI query (``None`` = any value,
-    # ``""`` = the stream has none of that field).
-    instrument_role: str | None = None
-    instrument_channel: str | None = None
-    uut_pin: str | None = None
+    # Optional wiring filter parsed from the URI query (see ``WiringFilter``).
+    wiring: WiringFilter = Field(default_factory=WiringFilter)
 
 
 @runtime_checkable
@@ -129,12 +128,12 @@ def parse_channel_uri(uri: str) -> ChannelTicket:
     A URI without ``sample_offset`` parses to ``sample_offset=None`` (whole channel+session).
 
     >>> t = parse_channel_uri("channel://scope.ch1.waveform?session=abc123")
-    >>> (t.channel_id, t.session_id, t.sample_offset, t.uut_pin)
+    >>> (t.channel_id, t.session_id, t.sample_offset, t.wiring.uut_pin)
     ('scope.ch1.waveform', 'abc123', None, None)
     >>> parse_channel_uri("channel://scope.ch1.waveform?session=abc123&sample_offset=7").sample_offset
     7
     >>> t = parse_channel_uri("channel://v_sense?uut_pin=TP2")
-    >>> (t.session_id, t.uut_pin)
+    >>> (t.session_id, t.wiring.uut_pin)
     ('', 'TP2')
     """
     if not uri.startswith("channel://"):
@@ -148,20 +147,16 @@ def parse_channel_uri(uri: str) -> ChannelTicket:
         raw_sample_offset = params.get("sample_offset", [None])[0]
         if raw_sample_offset:
             sample_offset = int(raw_sample_offset)
-        instrument_role = params.get("instrument_role", [None])[0]
-        instrument_channel = params.get("instrument_channel", [None])[0]
-        uut_pin = params.get("uut_pin", [None])[0]
+        wiring = WiringFilter.from_query_params(params)
     else:
         channel_id = rest
         session_id = ""
-        instrument_role = instrument_channel = uut_pin = None
+        wiring = WiringFilter()
     return ChannelTicket(
         channel_id=unquote(channel_id),
         session_id=session_id,
         sample_offset=sample_offset,
-        instrument_role=instrument_role,
-        instrument_channel=instrument_channel,
-        uut_pin=uut_pin,
+        wiring=wiring,
     )
 
 

@@ -22,6 +22,7 @@ from __future__ import annotations
 import threading
 import warnings
 from datetime import datetime
+from functools import lru_cache
 from typing import TYPE_CHECKING
 from urllib.parse import parse_qs, urlparse
 
@@ -33,6 +34,7 @@ from testerkit.data.channels.models import (
     SEGMENT_PATH_COLUMN,
     ChannelDescriptor,
     StreamKey,
+    WiringFilter,
     sample_schema,
     stream_key,
 )
@@ -77,10 +79,7 @@ def _make_query_hook(store: ChannelStore):  # type: ignore[no-untyped-def]
             return store.sql(payload[len(SQL_VERB_PREFIX) :])
         channel_id, _, query_str = payload.partition("?")
         params = parse_qs(query_str, keep_blank_values=True)
-        kwargs: dict[str, object] = {}
-        for wiring_filter in ("instrument_role", "instrument_channel", "uut_pin"):
-            if wiring_filter in params:
-                kwargs[wiring_filter] = params[wiring_filter][0]
+        kwargs: dict[str, object] = {"wiring": WiringFilter.from_query_params(params)}
         if "session_id" in params:
             kwargs["session_id"] = params["session_id"][0]
         if "max_points" in params:
@@ -96,6 +95,14 @@ def _make_query_hook(store: ChannelStore):  # type: ignore[no-untyped-def]
     return hook
 
 
+@lru_cache(maxsize=1024)
+def _stream_key_from_descriptor(meta: bytes) -> StreamKey:
+    """The stream key a ``do_put`` descriptor's bytes name. Bounded LRU: the per-batch
+    hot path stays parse-free, and a long-lived daemon never accumulates one entry
+    per descriptor it has ever seen."""
+    return ChannelDescriptor.model_validate_json(meta).stream_key
+
+
 def _make_put_hook(store: ChannelStore):  # type: ignore[no-untyped-def]
     """do_put handler: absorb the descriptor, index the batch.
 
@@ -107,8 +114,6 @@ def _make_put_hook(store: ChannelStore):  # type: ignore[no-untyped-def]
     single-``channel_id``.
     """
 
-    wiring_by_meta: dict[bytes, StreamKey] = {}
-
     def hook(table: pa.Table) -> pa.Table | None:
         if table.num_rows == 0:
             return None
@@ -119,21 +124,11 @@ def _make_put_hook(store: ChannelStore):  # type: ignore[no-untyped-def]
                     store._index.ingest_segment(path)
             return None
         channel_id = table.column("channel_id")[0].as_py()
-        # The stream key is the name plus the wiring the descriptor carries. The
-        # parse is cached per descriptor bytes so the per-batch hot path stays
-        # parse-free; a write with no descriptor (a remote ``ChannelClient.write``)
-        # is the unwired stream.
+        # The stream key is the name plus the wiring the descriptor carries (a
+        # write with no descriptor — a remote ``ChannelClient.write`` — is the
+        # unwired stream).
         meta = (table.schema.metadata or {}).get(b"testerkit.channel_descriptor")
-        if meta:
-            key = wiring_by_meta.get(meta)
-            if key is None:
-                desc = ChannelDescriptor.model_validate_json(meta)
-                key = stream_key(
-                    channel_id, desc.instrument_role, desc.instrument_channel, desc.uut_pin
-                )
-                wiring_by_meta[meta] = key
-        else:
-            key = stream_key(channel_id, "", "", "")
+        key = _stream_key_from_descriptor(meta) if meta else stream_key(channel_id, "", "", "")
         # Absorb the descriptor ONCE per stream (the bespoke server did it once
         # per stream-open). After the first batch the registry holds it, so the
         # per-batch hot path skips the metadata parse + the registry INSERT under

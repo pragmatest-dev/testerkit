@@ -355,7 +355,7 @@ def test_a_row_read_at_one_pin_links_that_pin(session) -> None:
         _read_at(emit, "TP1", 3.3)
         _read_at(emit, "TP1", 3.4)
         ticket = parse_channel_uri(ctx._observations["dmm.v"])
-        assert (ticket.uut_pin, ticket.sample_offset) == ("TP1", 0)
+        assert (ticket.wiring.uut_pin, ticket.sample_offset) == ("TP1", 0)
     finally:
         reset_current_context(token)
     store.close()
