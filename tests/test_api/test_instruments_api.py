@@ -37,3 +37,12 @@ def test_get_one_definition(client: TestClient) -> None:
 
     assert body["id"] == "acme_m1"
     assert body["model"] == "M1"
+
+
+def test_a_list_row_is_the_single_fetch_body(client: TestClient) -> None:
+    body = client.get("/api/instruments").json()
+
+    assert body["instruments"] == [client.get("/api/instruments/acme_m1").json()]
+    assert body["instruments"][0]["files"]["chain"] == [
+        {"id": "acme_m1", "path": "instruments/acme_m1.yaml"}
+    ]

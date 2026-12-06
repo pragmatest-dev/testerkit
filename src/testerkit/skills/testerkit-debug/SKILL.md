@@ -49,7 +49,7 @@ and `testerkit-parts` (spec lookup) for the resolution order.
 
 | Symptom | Cause |
 |---|---|
-| `instruments["dmm"]` (or any role) raises `KeyError` | that role failed to connect and was dropped — the instrument pool catches `ValueError` per-role and continues rather than failing the session |
+| a role fails to connect (`instruments["dmm"]`, `instrument("dmm")`, or before step 1) | the run stops: a lookup by name errors the step that asked, later steps do not start, and the run message names the role, its address and why (a `ConfigError`); a role every step takes up front stops the run before step 1 |
 | `--mock-instruments` set, but `psu`/`dmm` return an empty dict / are missing | no `station_config` resolved (no `--station`, no `stations/*.yaml`) — `--mock-instruments` swaps drivers for roles a station already declares; it does not invent roles |
 | a mocked call returns `None` instead of raising | a typo'd `mock_config:` key — the mock is built as `Mock(object, **mock_config)`; any attribute not in `mock_config` and not on `object` resolves to a no-op returning `None` |
 | `isinstance(dmm, MyDriverClass)` is `False` on a mocked instrument | same cause — the mock is `Mock(object, ...)`, not `Mock(MyDriverClass, ...)`; it doesn't inherit from the real driver |

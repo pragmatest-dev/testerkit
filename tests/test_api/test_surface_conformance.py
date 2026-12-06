@@ -89,6 +89,8 @@ def test_station_capability_rows_say_role(client: TestClient, project: Path) -> 
 def test_parts_and_stations_lists_are_typed_rows(client: TestClient) -> None:
     parts = PartsListResponse.model_validate(client.get("/api/parts").json())
     assert {p.id for p in parts.parts} == {"family", "variant"}
+    for part in parts.parts:  # a list row is the single-fetch body (Y218 (68))
+        assert part.model_dump(mode="json") == client.get(f"/api/parts/{part.id}").json()
     stations = StationsListResponse.model_validate(client.get("/api/stations").json())
     assert [s.id for s in stations.stations] == ["bench"]
     schemas = client.get("/api/openapi.json").json()["components"]["schemas"]

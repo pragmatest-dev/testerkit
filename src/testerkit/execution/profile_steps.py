@@ -21,7 +21,7 @@ import fnmatch
 import os
 from collections.abc import Callable, Collection, Iterable, Sequence
 from pathlib import Path
-from typing import Any, NamedTuple
+from typing import Any, Literal, NamedTuple
 
 from pydantic import ValidationError
 
@@ -206,15 +206,25 @@ def check_profile_steps(
             )
 
 
+class KnockOn(NamedTuple):
+    """Why a step is skipped at run time without stating a skip: the reason and its origin.
+
+    *origin* is the layer of the choice that began the chain (``"profile"`` or ``"step"``).
+    """
+
+    why: str
+    origin: Literal["profile", "step"]
+
+
 class SkipEffects(NamedTuple):
     """What a sequence's skips do beyond the steps that state one, by step path.
 
     *knock_on*: a step that is skipped at run time because a step it requires (or a call it
-    sits in requires) is skipped, with the recorded reason. *contained*: a step that states
-    ``skip: false`` inside a call that is skipped; it does not run, and the reason says why.
+    sits in requires) is skipped. *contained*: a step that states ``skip: false`` inside a
+    call that is skipped; it does not run, and the reason says why.
     """
 
-    knock_on: dict[str, str]
+    knock_on: dict[str, KnockOn]
     contained: dict[str, str]
 
 
@@ -224,45 +234,81 @@ def skip_effects(
     sequence: SequenceConfig,
     file: Path,
     load_called: Callable[..., Any],
+    choices: dict[str, SkipChoice] | None = None,
 ) -> SkipEffects:
     """The knock-on skips and contained un-skips of *sequence* under *profile* (Y218 (76), (77)).
 
     Skipping a step that others require is not an error: each step that requires it is skipped
-    at run time with ``requires 'x', which was skipped``. The same walk feeds the profile
-    detail view and ``testerkit validate``.
+    at run time with ``requires 'x', which was skipped``. A call counts as skipped when it is
+    skipped itself or every step beneath it is, the rule the run-time gate applies to the
+    rolled-up outcome. The same walk feeds the profile detail view and ``testerkit validate``;
+    *choices* is the already resolved :func:`skip_choices`, when the caller has it.
     """
-    choices = skip_choices(name, profile, sequence, file, load_called)
-    skipped = {path for path, choice in choices.items() if choice.skips}
-    knock_on: dict[str, str] = {}
+    if choices is None:
+        choices = skip_choices(name, profile, sequence, file, load_called)
+    # The skipped step paths, each with the layer of the choice that began its chain.
+    dead: dict[str, Literal["profile", "step"]] = {
+        path: "profile" if choice.layer == "profile" else "step"
+        for path, choice in choices.items()
+        if choice.skips
+    }
+    leaves: dict[str, list[str]] = {}  # a call's path -> the steps beneath it
+    knock_on: dict[str, KnockOn] = {}
     contained: dict[str, str] = {}
 
-    def visit(owner: SequenceConfig, owner_file: Path, prefix: str, inherited: str | None) -> None:
+    def outcome_of(path: str) -> Outcome:
+        """The effective outcome of a requirement: SKIPPED when it, or all beneath it, is."""
+        under = leaves.get(path)
+        if path in dead or (under and all(leaf in dead for leaf in under)):
+            return Outcome.SKIPPED
+        return Outcome.PASSED
+
+    def origin_of(path: str) -> Literal["profile", "step"]:
+        origin = dead.get(path)
+        for leaf in leaves.get(path, []):
+            origin = origin or dead.get(leaf)
+        return origin or "step"
+
+    def visit(
+        owner: SequenceConfig, owner_file: Path, prefix: str, inherited: KnockOn | None
+    ) -> list[str]:
         applied = apply_profile_steps(owner, profile, prefix, name) if profile else owner
+        beneath: list[str] = []
         for original, step in zip(owner.steps, applied.steps, strict=True):
             path = f"{prefix}{step.name}"
-            if path in skipped:
+            if path in dead:
                 own = step_skip(path, original, owner.id, profile, name)
                 if own is not None and not own.skips:
-                    parts = path.split("/")
                     call = next(
-                        call
-                        for i in range(1, len(parts))
-                        if (call := "/".join(parts[:i])) in skipped
+                        (
+                            c
+                            for i in range(1, path.count("/") + 1)
+                            if (c := "/".join(path.split("/")[:i])) in dead
+                        ),
+                        path,
                     )
                     contained[path] = f"{choices[path].text} (call {call})"
             else:
-                why = inherited or unmet_requirement(
-                    step_requires(step),
-                    lambda r, prefix=prefix: (
-                        Outcome.SKIPPED if f"{prefix}{r}" in skipped else Outcome.PASSED
-                    ),
-                )
-                if why is not None:
-                    knock_on[path] = why
-                    skipped.add(path)
+                asked: list[str] = []
+
+                def lookup(requirement: str, prefix: str = prefix) -> Outcome:
+                    asked.append(f"{prefix}{requirement}")
+                    return outcome_of(asked[-1])
+
+                why = unmet_requirement(step_requires(step), lookup)
+                if inherited is not None:
+                    knock_on[path] = inherited
+                    dead[path] = inherited.origin
+                elif why is not None:
+                    knock_on[path] = KnockOn(why, origin_of(asked[-1]))
+                    dead[path] = knock_on[path].origin
             if isinstance(step, CallStep):
                 callee, callee_file = load_called(step, owner_file)
-                visit(callee, callee_file, f"{path}/", knock_on.get(path))
+                leaves[path] = visit(callee, callee_file, f"{path}/", knock_on.get(path))
+                beneath.extend(leaves[path])
+            else:
+                beneath.append(path)
+        return beneath
 
     visit(sequence, file, "", None)
     return SkipEffects(knock_on, contained)

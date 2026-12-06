@@ -19,6 +19,7 @@ schema crystallises at 1.0.
 from __future__ import annotations
 
 from datetime import date
+from pathlib import Path
 from typing import Any, Literal, TypeVar
 
 from pydantic import BaseModel, Field
@@ -44,6 +45,7 @@ from testerkit.models.project import ProfileConfig, ProfileEntry
 from testerkit.models.sequence import SequenceConfig
 from testerkit.models.station import StationDefinition
 from testerkit.models.test_config import FixtureDefinition
+from testerkit.store import merged_definition_files
 
 # ---------------------------------------------------------------------------
 # Runs
@@ -185,6 +187,23 @@ _D = TypeVar("_D", bound=BaseModel)
 def with_id(response_cls: type[_D], definition: BaseModel, **extra: Any) -> _D:
     """The definition as its response model, which carries the id (and any *extra* fields)."""
     return response_cls.model_validate({**dict(definition), **extra})
+
+
+def definition_response(
+    response_cls: type[_D],
+    kind: Literal["part", "station", "fixture", "instrument"],
+    definition: PartDefinition | StationDefinition | FixtureDefinition | InstrumentDefinition,
+    project_root: Path | None = None,
+) -> _D:
+    """A definition as its single-fetch body: merged values, ``id`` and ``files`` (Y218 (68)).
+
+    The one builder behind ``GET /<kind>/{id}``, the list rows, MCP and the CLI.
+    """
+    return with_id(
+        response_cls,
+        definition,
+        files=merged_definition_files(kind, definition.id, project_root=project_root),
+    )
 
 
 class PartsListResponse(BaseModel):

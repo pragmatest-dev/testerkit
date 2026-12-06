@@ -48,7 +48,7 @@ from testerkit.pytest_plugin.helpers import (
 )
 from testerkit.pytest_plugin.markers import (
     extract_characteristic_marker_ids,
-    normalize_inline_list_payload,
+    mock_entries,
 )
 
 # Stash key for chaining ``Context._prev`` across parametrize cases of
@@ -354,13 +354,10 @@ def _testerkit_apply_mocks(request: pytest.FixtureRequest) -> Iterator[None]:
             if marker.name != "testerkit_mocks":
                 continue
             try:
-                normalized = normalize_inline_list_payload(
-                    "testerkit_mocks", marker.args, dict(marker.kwargs)
-                )
+                entries = mock_entries(marker)
             except ValueError as exc:
                 raise pytest.UsageError(str(exc)) from exc
-            for raw in normalized:
-                entry = raw if isinstance(raw, MockEntry) else MockEntry.model_validate(raw)
+            for entry in entries:
                 by_target[entry.target] = entry
 
     if not by_target:

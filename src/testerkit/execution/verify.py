@@ -24,10 +24,10 @@ import warnings
 from collections.abc import Mapping
 from typing import Any, Protocol
 
-from testerkit.config_errors import ConfigError, ConfigWarning
+from testerkit.config_errors import ConfigError, ConfigWarning, ConnectFailure
 from testerkit.data.models import Measurement, Outcome
 from testerkit.execution.phase_policy import active_project, requirement_in_force
-from testerkit.instruments.lifecycle import IdentityMismatch, InstrumentConnectError
+from testerkit.instruments.lifecycle import IdentityMismatch
 from testerkit.models.bounds import describe_bound
 from testerkit.models.test_config import Limit, coerce_limit
 from testerkit.prompts.core import PromptCancelledError
@@ -143,9 +143,7 @@ def exception_message(exc: BaseException) -> str | None:
     """
     if isinstance(exc, LimitFailure):
         return None
-    if isinstance(
-        exc, (AssertionError, PromptCancelledError, IdentityMismatch, InstrumentConnectError)
-    ):
+    if isinstance(exc, (AssertionError, PromptCancelledError, IdentityMismatch, ConnectFailure)):
         return str(exc) or None
     text = str(exc)
     name = type(exc).__name__

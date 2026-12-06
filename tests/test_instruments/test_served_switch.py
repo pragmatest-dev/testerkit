@@ -26,7 +26,6 @@ from testerkit.instruments.server import (
     InstrumentServer,
     RemoteInstrumentProxy,
     RouteRefusal,
-    ServedIdentity,
 )
 from testerkit.instruments.switch import RouteConflictError, channel_key, open_all_refused_message
 from testerkit.models.station import StationInstrumentConfig
@@ -321,18 +320,40 @@ def test_the_orchestrator_opens_a_local_orphan_before_serving(tmp_path: Path, ri
     assert orphaned_keys(f"{resource}#ch#") == []
 
 
+class _LoadedSwitch(_Switch):
+    """The class a station's ``driver:`` path loads; the connected instances are kept."""
+
+    instances: list[_LoadedSwitch] = []
+
+    def __init__(self, resource_name: str = "") -> None:
+        super().__init__()
+        self.instances.append(self)
+
+
+@pytest.mark.filterwarnings("ignore::testerkit.config_errors.ConfigWarning")
 def test_a_lazily_connected_switch_has_local_orphans_opened_before_it_is_served(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path,
 ) -> None:
     resource = f"FAKE::{uuid4().hex}::INSTR"
     _killed_owner(tmp_path, resource)
     assert [m.channel for m in orphaned_keys(f"{resource}#ch#")] == ["101"]
-    switch = _Switch()
-    config = StationInstrumentConfig(type="switch", resource_name=resource)
-    monkeypatch.setattr(site_runner, "_open_shared_driver", lambda role, cfg: (None, switch))
-    monkeypatch.setattr(site_runner, "_check_shared_identity", lambda *a: ServedIdentity())
+    _LoadedSwitch.instances.clear()
+    config = StationInstrumentConfig(
+        type="switch", resource_name=resource, driver=f"{__name__}._LoadedSwitch"
+    )
     connector = site_runner._connector_for("mux", config, uuid4(), "bench_07")
     server = InstrumentServer({}, connectors={"mux": connector}, concurrent_roles={"mux"})
-    assert server._connect_role("mux") == ServedIdentity()
-    assert switch.calls == [("open", ["101"])]
+    server.start()
+    try:
+        assert _LoadedSwitch.instances == []  # nothing connects before a site asks
+        assert server.address is not None
+        proxy = RemoteInstrumentProxy(server.address, "mux")
+        proxy.connect()  # the first ask connects the role
+        proxy.open_all()  # a request the first site makes
+        proxy.disconnect()
+    finally:
+        server.stop(force=True)
+    (switch,) = _LoadedSwitch.instances
+    # The orphan opens before the request the site made is served.
+    assert switch.calls == [("open", ["101"]), ("open_all",)]
     assert orphaned_keys(f"{resource}#ch#") == []

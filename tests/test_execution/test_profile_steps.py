@@ -123,9 +123,16 @@ def test_a_session_whose_steps_are_all_skipped_records_a_skipped_run(
 ) -> None:
     write_project(
         pytester,
-        f"{TWO_STEPS}    skip: true\n".replace(
-            "  - name: rail_b", "    skip: true\n  - name: rail_b"
-        ),
+        f"""
+{DEFAULTS}
+steps:
+  - name: rail_a
+    test: tests/test_rail.py::test_rail
+    skip: true
+  - name: rail_b
+    test: tests/test_rail.py::test_rail
+    skip: true
+""",
     )
     result, run, rows = run_sequence(pytester, "--sequence", "buck", want=2)
     assert {r.step_name: r.outcome for r in rows} == {"rail_a": "skipped", "rail_b": "skipped"}
@@ -249,14 +256,36 @@ steps:
 def test_a_profile_un_skip_inside_a_skipped_call_does_not_run_and_is_no_error(
     pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    _call_project(pytester)
+    _call_then_run_project(pytester)
     _profile(pytester, "sequence: buck\nsteps:\n  down: {skip: true}\n  down/rail: {skip: false}\n")
-    result = pytester.runpytest_subprocess("--test-profile=p")
+    result, _, rows = run_sequence(pytester, "--test-profile=p", want=3)
     assert "un-skips a step of call" not in _output(result)
+    assert result.ret == 0
+    by_path = {r.step_path: r for r in rows}
+    assert by_path["down/rail"].outcome == "skipped"
+    assert by_path["after"].outcome == "passed"
     monkeypatch.chdir(pytester.path)
     checked = CliRunner().invoke(validate, ["profiles/p.yaml"])
     assert "FAIL" not in checked.output
     assert "down/rail: not run, skipped by profile p (call down)" in checked.output
+
+
+def test_a_call_row_keeps_a_reason_only_when_the_call_itself_is_skipped(
+    pytester: pytest.Pytester,
+) -> None:
+    _call_then_run_project(pytester)
+    # Its only step is skipped by the sequence; the call itself states no skip.
+    (pytester.path / "sequences" / "called.yaml").write_text(
+        CALLED.replace(
+            "    test: tests/test_rail.py::test_rail\n",
+            "    test: tests/test_rail.py::test_rail\n    skip: true\n",
+        )
+    )
+    _, _, rows = run_sequence(pytester, "--sequence", "buck", want=3)
+    by_path = {r.step_path: r for r in rows}
+    assert by_path["down/rail"].message == "skipped by sequence called"
+    assert by_path["down"].outcome == "skipped"
+    assert by_path["down"].message is None
 
 
 def test_k_on_a_skipped_step_does_not_pull_in_its_requirement(pytester: pytest.Pytester) -> None:

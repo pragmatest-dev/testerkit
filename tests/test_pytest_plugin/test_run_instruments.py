@@ -483,6 +483,71 @@ def test_a_lookup_by_name_mismatch_errors_that_step_and_stops_the_run(
     assert result.ret != 0
 
 
+# The text of a role whose driver cannot connect, as the step and the run record it (Y218 (72)).
+_CONNECT_FAILED = (
+    "{station}: instruments.psu: instrument at R2 could not connect: no route to host\n"
+    "  Fix: check the address, the cabling and that the instrument is on, "
+    "or run with --mock-instruments"
+)
+
+
+def test_a_connect_failure_is_still_a_config_error_a_step_can_catch(
+    pytester: pytest.Pytester,
+) -> None:
+    _project(
+        pytester,
+        [_role(_PSU, **{"drivers.Psu": "drivers.BadPsu"})],
+        """
+        import pytest
+        from testerkit.config_errors import ConfigError
+
+        def test_first(instrument):
+            with pytest.raises(ConfigError, match="could not connect"):
+                instrument("psu")
+        """,
+    )
+    result, _ = _run(pytester, "-p", "no:randomly")
+    result.assert_outcomes(passed=1)
+
+
+def test_a_served_role_that_cannot_connect_errors_the_step_that_asked(
+    pytester: pytest.Pytester,
+) -> None:
+    """A role two sites share is connected by the instrument server; its failure reads as local."""
+    _project(
+        pytester,
+        [_role(_PSU, **{"drivers.Psu": "drivers.BadPsu"})],
+        f"""
+        import os
+        import pytest
+        from testerkit.config_errors import ConfigError
+
+        def test_first(instrument):
+            with pytest.raises(ConfigError) as caught:
+                instrument("psu")
+            site = os.environ["_TESTERKIT_SITE_INDEX"]
+            with open("{pytester.path}/served_" + site, "w") as out:
+                out.write(str(caught.value))
+        """,
+        extra={
+            "fixtures/two.yaml": "sites:\n"
+            + "".join(
+                "  - connections:\n      vin: {uut_pin: TP1, instrument_role: psu,"
+                " instrument_channel: CH1}\n"
+                for _ in range(2)
+            )
+        },
+    )
+    result = pytester.runpytest_subprocess("--station=bench", "--fixture=two", "-p", "no:randomly")
+    # The server names the driver's exception type; the rest reads as a local failure.
+    expected = _CONNECT_FAILED.format(station=pytester.path / "stations" / "bench.yaml").replace(
+        "could not connect: ", "could not connect: OSError: "
+    )
+    assert "Interrupted" in result.stdout.str()  # each site's run stops
+    for site in (0, 1):
+        assert (pytester.path / f"served_{site}").read_text() == expected
+
+
 def test_a_lookup_by_name_that_cannot_connect_errors_that_step_and_stops_the_run(
     pytester: pytest.Pytester,
 ) -> None:
@@ -513,12 +578,13 @@ def test_a_lookup_by_name_that_cannot_connect_errors_that_step_and_stops_the_run
     first = next(row for name, row in by_name.items() if name.endswith("test_first"))
     second = next(row for name, row in by_name.items() if name.endswith("test_second"))
     assert first.outcome == "errored"
-    assert "no route to host" in (first.message or "")
     assert second.outcome is None
     ended = EventStore.get_shared().events(run_id=run_id, event_type="run.ended")
     assert len(ended) == 1
     assert first.message == ended[0]["message"]
-    assert "psu" in ended[0]["message"] or "R2" in ended[0]["message"]
+    assert ended[0]["message"] == _CONNECT_FAILED.format(
+        station=pytester.path / "stations" / "bench.yaml"
+    )
     assert result.ret != 0
 
 

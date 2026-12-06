@@ -140,8 +140,83 @@ def test_a_profile_skip_shows_the_steps_that_require_it_skipped_with_the_cause(
     assert steps["other"].skipped is True
     skip = [s.model_dump() for s in steps["other"].settings if s.name == "skip"]
     assert skip == [
-        {"name": "skip", "value": "requires 'rail', which was skipped", "origin": "step"}
+        {"name": "skip", "value": "requires 'rail', which was skipped", "origin": "profile"}
     ]
+
+
+def _knock_ons(profile_id: str) -> dict[str, tuple[str, str]]:
+    """The skip each step is shown with because of a requirement: path -> (value, origin)."""
+    detail = profile_detail(profile_id)
+    assert detail is not None
+    return {
+        step.path: (setting.value, setting.origin)
+        for step in detail.steps
+        for setting in step.settings
+        if setting.name == "skip" and "requires" in setting.value
+    }
+
+
+def test_a_step_requiring_a_step_inside_a_call_is_knocked_on_by_it(project: Path) -> None:
+    (project / "sequences" / "inner.yaml").write_text(
+        "steps:\n"
+        "  - {name: rail, test: tests/test_rail.py::test_rail}\n"
+        "  - {name: other, test: tests/test_rail.py::test_rail, requires: [rail]}\n"
+    )
+    (project / "sequences" / "outer2.yaml").write_text(
+        "steps:\n  - {name: down, sequence: inner}\n"
+    )
+    (project / "profiles" / "p6.yaml").write_text(
+        "sequence: outer2\nsteps:\n  down/rail: {skip: true}\n"
+    )
+
+    assert _knock_ons("p6") == {"down/other": ("requires 'rail', which was skipped", "profile")}
+
+
+def test_a_call_whose_steps_are_all_skipped_counts_as_skipped_for_its_requirers(
+    project: Path,
+) -> None:
+    (project / "sequences" / "outer3.yaml").write_text(
+        "steps:\n"
+        "  - {name: down, sequence: buck}\n"
+        "  - {name: after, test: tests/test_rail.py::test_rail, requires: [down]}\n"
+    )
+    (project / "profiles" / "p7.yaml").write_text(
+        "sequence: outer3\nsteps:\n  down/rail: {skip: true}\n  down/other: {skip: true}\n"
+    )
+    assert _knock_ons("p7") == {"after": ("requires 'down', which was skipped", "profile")}
+
+    # One step of the call still runs: the requirement is met.
+    (project / "profiles" / "p8.yaml").write_text(
+        "sequence: outer3\nsteps:\n  down/rail: {skip: true}\n"
+    )
+    assert _knock_ons("p8") == {}
+
+
+def test_the_steps_of_a_knocked_on_call_inherit_the_cause_and_its_origin(project: Path) -> None:
+    (project / "sequences" / "outer4.yaml").write_text(
+        "steps:\n"
+        "  - {name: first, test: tests/test_rail.py::test_rail}\n"
+        "  - {name: down, sequence: buck, requires: [first]}\n"
+    )
+    (project / "profiles" / "p9.yaml").write_text(
+        "sequence: outer4\nsteps:\n  first: {skip: true}\n"
+    )
+    cause = ("requires 'first', which was skipped", "profile")
+    assert _knock_ons("p9") == {"down": cause, "down/rail": cause, "down/other": cause}
+
+    # A skip the sequence file states is the step's own origin.
+    (project / "sequences" / "outer5.yaml").write_text(
+        "steps:\n"
+        "  - {name: first, test: tests/test_rail.py::test_rail, skip: true}\n"
+        "  - {name: down, sequence: buck, requires: [first]}\n"
+    )
+    (project / "profiles" / "p10.yaml").write_text("sequence: outer5\n")
+    step_cause = ("requires 'first', which was skipped", "step")
+    assert _knock_ons("p10") == {
+        "down": step_cause,
+        "down/rail": step_cause,
+        "down/other": step_cause,
+    }
 
 
 def test_an_un_skip_inside_a_skipped_call_shows_why_it_does_not_run(project: Path) -> None:

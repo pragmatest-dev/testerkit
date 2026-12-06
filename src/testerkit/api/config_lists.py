@@ -7,9 +7,7 @@ loaded plus a ``problems`` entry for each file that did not.
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any, TypeVar
-
-from pydantic import BaseModel
+from typing import Any
 
 from testerkit.api.responses import (
     AssetRow,
@@ -32,7 +30,7 @@ from testerkit.api.responses import (
     SettingView,
     StationResponse,
     StationsListResponse,
-    with_id,
+    definition_response,
 )
 from testerkit.config_errors import ConfigError
 from testerkit.execution.profile_steps import (
@@ -50,7 +48,6 @@ from testerkit.models.project import ProfileConfig, ProfileEntry, ProfileStep
 from testerkit.models.sequence import CallStep, SequenceConfig, SequenceStep, Step
 from testerkit.models.test_config import MeasurementLimitConfig
 from testerkit.store import (
-    merged_definition_files,
     scan_assets,
     scan_catalog_entries,
     scan_fixtures,
@@ -84,20 +81,6 @@ def list_sequences_response(project_root: Path | None = None) -> SequencesListRe
     )
 
 
-_D = TypeVar("_D", bound=BaseModel)
-
-
-def _definition_row(
-    response_cls: type[_D], kind: str, definition: Any, project_root: Path | None
-) -> _D:
-    """A definition as its single-fetch body: merged values, no ``base``, and ``files``."""
-    return with_id(
-        response_cls,
-        definition,
-        files=merged_definition_files(kind, definition.id, project_root=project_root),
-    )
-
-
 def list_parts_response(project_root: Path | None = None) -> PartsListResponse:
     """Every part file: the parts that loaded and the files that did not.
 
@@ -105,7 +88,7 @@ def list_parts_response(project_root: Path | None = None) -> PartsListResponse:
     """
     scan = scan_parts(project_root=project_root)
     return PartsListResponse(
-        parts=[_definition_row(PartResponse, "part", p, project_root) for p in scan.items],
+        parts=[definition_response(PartResponse, "part", p, project_root) for p in scan.items],
         problems=scan.problems,
     )
 
@@ -114,7 +97,9 @@ def list_stations_response(project_root: Path | None = None) -> StationsListResp
     """Every station file: the stations that loaded and the files that did not."""
     scan = scan_stations(project_root=project_root)
     return StationsListResponse(
-        stations=[_definition_row(StationResponse, "station", s, project_root) for s in scan.items],
+        stations=[
+            definition_response(StationResponse, "station", s, project_root) for s in scan.items
+        ],
         problems=scan.problems,
     )
 
@@ -123,7 +108,9 @@ def list_fixtures_response(project_root: Path | None = None) -> FixturesListResp
     """Every fixture file: the fixtures that loaded and the files that did not."""
     scan = scan_fixtures(project_root=project_root)
     return FixturesListResponse(
-        fixtures=[_definition_row(FixtureResponse, "fixture", f, project_root) for f in scan.items],
+        fixtures=[
+            definition_response(FixtureResponse, "fixture", f, project_root) for f in scan.items
+        ],
         problems=scan.problems,
     )
 
@@ -133,7 +120,8 @@ def list_instruments_response(project_root: Path | None = None) -> InstrumentsLi
     scan = scan_catalog_entries(project_root=project_root)
     return InstrumentsListResponse(
         instruments=[
-            _definition_row(InstrumentResponse, "instrument", e, project_root) for e in scan.items
+            definition_response(InstrumentResponse, "instrument", e, project_root)
+            for e in scan.items
         ],
         problems=scan.problems,
     )
@@ -308,7 +296,7 @@ def _step_view(
             )
         )
     elif knocked_on is not None:
-        settings.append(SettingView(name="skip", value=knocked_on, origin="step"))
+        settings.append(SettingView(name="skip", value=knocked_on.why, origin=knocked_on.origin))
     kind = (
         "test"
         if isinstance(step, SequenceStep)
@@ -406,7 +394,7 @@ def profile_detail(profile_id: str, project_root: Path | None = None) -> Profile
     assert checked is not None  # the profile names a sequence
     sequence, file = checked
     skips = skip_choices(found.id, config, sequence, file, load_called)
-    effects = skip_effects(found.id, config, sequence, file, load_called)
+    effects = skip_effects(found.id, config, sequence, file, load_called, skips)
     steps = _views(sequence, file, "", found.id, config, skips, effects)
     return ProfileDetail(
         id=found.id,

@@ -11,6 +11,8 @@ import click
 
 from testerkit.cli.root import main
 from testerkit.config_errors import ConfigError, with_file
+from testerkit.execution.profile_steps import skip_effects
+from testerkit.execution.sequence import load_called
 
 if TYPE_CHECKING:
     from testerkit.models.part import PartDefinition
@@ -169,10 +171,11 @@ def validate(paths, file_type, as_json):
         if not errors and kind == "sequence":
             try:
                 profile_name, profile_roles = _run_profile_roles(root)
+                sequence = load_sequence(f)
                 for station in _stations_for_run(root, stations) or [None]:
                     roles = set(station.instruments) if station is not None else None
                     lines = check_sequence(
-                        load_sequence(f),
+                        sequence,
                         f,
                         _test_loader(root, import_step_test, code_layers),
                         roles,
@@ -181,7 +184,7 @@ def validate(paths, file_type, as_json):
                         profile_name,
                     )
                     previews = previews or lines
-                previews += _skip_lines("", None, load_sequence(f), f)
+                previews = [*previews, *_skip_lines("", None, sequence, f)]
             except ValueError as exc:
                 errors = [str(exc)]
         if not errors and kind == "profile":
@@ -232,12 +235,9 @@ def _skip_lines(
     name: str, profile: ProfileConfig | None, sequence: SequenceConfig, file: Path
 ) -> list[str]:
     """One line per step the skips knock out at run time, with its cause (Y218 (76), (77))."""
-    from testerkit.execution.profile_steps import skip_effects
-    from testerkit.execution.sequence import load_called
-
     effects = skip_effects(name, profile, sequence, file, load_called)
     return [
-        *(f"{path}: skipped, {why}" for path, why in effects.knock_on.items()),
+        *(f"{path}: skipped, {knock.why}" for path, knock in effects.knock_on.items()),
         *(f"{path}: not run, {why}" for path, why in effects.contained.items()),
     ]
 

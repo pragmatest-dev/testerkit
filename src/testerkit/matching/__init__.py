@@ -2,5 +2,5 @@
 
 Import directly from the submodule:
 
-    from testerkit.matching.service import find_compatible_stations, list_parts_summary
+    from testerkit.matching.service import find_compatible_stations
 """

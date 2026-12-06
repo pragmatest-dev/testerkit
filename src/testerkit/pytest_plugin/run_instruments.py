@@ -13,7 +13,7 @@ from uuid import UUID
 
 import pytest
 
-from testerkit.config_errors import ConfigError, with_file
+from testerkit.config_errors import ConfigError, ConnectFailure, with_file
 from testerkit.data.events import RouteOpened
 from testerkit.execution._state import (
     get_channel_store,
@@ -28,7 +28,7 @@ from testerkit.execution.phase_policy import (
     requirement_in_force,
 )
 from testerkit.execution.site_runner import is_orchestrator_mode
-from testerkit.instruments.lifecycle import IdentityMismatch, InstrumentConnectError
+from testerkit.instruments.lifecycle import IdentityMismatch
 from testerkit.instruments.loader import resolve_station_instruments
 from testerkit.instruments.locks import ResourceMeta
 from testerkit.instruments.pool import InstrumentPool, served_roles
@@ -36,7 +36,7 @@ from testerkit.instruments.route_manager import recover_switch_orphans
 from testerkit.matching.service import band_findings
 from testerkit.models.instrument import CalibrationInfo, InstrumentRecord
 from testerkit.models.station import StationDefinition
-from testerkit.models.test_config import FixtureDefinition, MockEntry, SwitchRoute
+from testerkit.models.test_config import FixtureDefinition, SwitchRoute
 from testerkit.pytest_plugin.helpers import (
     FIXTURE_DRIVER_KEY,
     PROJECT_FILE_KEY,
@@ -57,7 +57,7 @@ from testerkit.pytest_plugin.helpers import (
     select_part,
     select_station,
 )
-from testerkit.pytest_plugin.markers import normalize_inline_list_payload
+from testerkit.pytest_plugin.markers import mock_entries
 from testerkit.store import declaring_file, load_part
 
 logger = logging.getLogger(__name__)
@@ -151,14 +151,10 @@ def run_roles(
             roles |= set(station_roles)
         for mark in item.iter_markers("testerkit_mocks"):
             try:
-                entries = normalize_inline_list_payload(
-                    "testerkit_mocks", mark.args, dict(mark.kwargs)
-                )
+                entries = mock_entries(mark)
             except ValueError:
                 continue  # the mock fixture reports a malformed entry at the step
-            for raw in entries:
-                target = raw.target if isinstance(raw, MockEntry) else raw.get("target", "")
-                roles.add(str(target).partition(".")[0])
+            roles |= {entry.target.partition(".")[0] for entry in entries}
         for mark in item.iter_markers("testerkit_connections"):
             roles |= set(mark.kwargs)
             if fixture is None:
@@ -235,8 +231,6 @@ def connect_role(config: pytest.Config, role: str) -> Any:
         try:
             return _connect(config, pool, role, records[role])
         except (IdentityMismatch, ConfigError) as exc:
-            # A mismatch or a failed connect errors the step that asked and stops the run; the
-            # run message is the same text (Y218 (4), (72)).
             text = str(exc)
             session = config.stash.get(RUN_SESSION_KEY, None)
             if session is not None:
@@ -246,7 +240,9 @@ def connect_role(config: pytest.Config, role: str) -> Any:
                 scope.record_run_message(text)
             if isinstance(exc, IdentityMismatch):
                 raise
-            raise InstrumentConnectError(text) from exc
+            raise ConnectFailure(
+                file=exc.file, line=exc.line, field=exc.field, problem=exc.problem, fix=exc.fix
+            ) from exc
 
 
 class RunRoles(Mapping[str, Any]):

@@ -6,6 +6,7 @@ subprocess-based site execution with fixture YAML configs.
 
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 import textwrap
@@ -159,3 +160,50 @@ class TestMultiUutE2E:
         assert result.returncode != 0
         assert "--uut-serials" in combined, f"Expected the error in output:\n{combined}"
         assert "Multi-UUT Results" not in combined
+
+
+class TestLaunchedMultiSiteRunIds:
+    """A launcher's run id (``_TESTERKIT_RUN_ID``) names the launch, not every site's run."""
+
+    def test_each_site_records_its_own_run_id(self, tmp_path):
+        fixture_path = tmp_path / "fixture.yaml"
+        station_path = tmp_path / "station.yaml"
+        test_file = tmp_path / "test_ids.py"
+        _write_fixture_yaml(fixture_path, site_count=2)
+        _write_station_yaml(station_path)
+        _write_test_file(
+            test_file,
+            f"""\
+            import os
+            from testerkit.execution._state import get_current_run_scope
+
+            def test_write_run_id():
+                site = os.environ["_TESTERKIT_SITE_INDEX"]
+                run_id = str(get_current_run_scope().test_run.id)
+                open({str(tmp_path)!r} + "/run_id_" + site, "w").write(run_id)
+        """,
+        )
+        launched = "3f0c1d1e-8a3b-4c55-9d6e-0b5d3c1a7e21"
+
+        result = subprocess.run(
+            [
+                sys.executable,
+                "-m",
+                "pytest",
+                str(test_file),
+                f"--fixture={fixture_path}",
+                f"--station={station_path}",
+                "--mock-instruments",
+                "-p",
+                "no:cacheprovider",
+            ],
+            capture_output=True,
+            text=True,
+            timeout=60,
+            env={**os.environ, "_TESTERKIT_RUN_ID": launched},
+        )
+
+        assert result.returncode == 0, result.stdout + result.stderr
+        ids = {i: (tmp_path / f"run_id_{i}").read_text() for i in (0, 1)}
+        assert ids[0] != ids[1]
+        assert launched not in ids.values()

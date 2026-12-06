@@ -24,7 +24,7 @@ from typing import Any
 import pytest
 from pydantic import BaseModel
 
-from testerkit.models.test_config import TestEntry
+from testerkit.models.test_config import MockEntry, TestEntry
 
 TESTERKIT_MARKER_NAMES: tuple[str, ...] = (
     "testerkit_limits",
@@ -100,6 +100,19 @@ def apply_entry_markers(item: pytest.Item, entry: TestEntry) -> None:
             item.add_marker(marker, append=False)
         else:
             item.add_marker(marker(payload), append=False)
+
+
+def mock_entries(marker: Any) -> list[MockEntry]:
+    """The typed entries a ``testerkit_mocks`` marker carries.
+
+    Raises ``ValueError`` when the payload is not a list of entries or an entry is not valid.
+    """
+    return [
+        raw if isinstance(raw, MockEntry) else MockEntry.model_validate(raw)
+        for raw in normalize_inline_list_payload(
+            "testerkit_mocks", marker.args, dict(marker.kwargs)
+        )
+    ]
 
 
 def normalize_inline_list_payload(

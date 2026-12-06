@@ -12,6 +12,28 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Changed
 
+- Definition lists are the single-fetch body (breaking). `GET /parts`, `/stations`, `/fixtures`,
+  `/instruments`, the MCP list tools and `--json` of the CLI list commands return each entry as
+  `GET /<kind>/{id}` does (merged values and `files`); `base`, `connection_count` and
+  `characteristics_count` are gone from the rows.
+- A `mocks:` entry's target role is connected and identity-checked before step 1, like the roles a
+  step names.
+- A role reached by name (`instruments["dmm"]`, `instrument("dmm")`) that fails to connect errors the
+  step that asked and stops the run, with a message naming the role, its address and why. It is
+  still a `ConfigError`. A mismatch and a connect failure are recorded as written, without a
+  `ConfigError:` prefix.
+- An instrument server opens the orphaned channels of a lazily served switch at its first connect,
+  before it serves any request.
+- A session whose steps are all skipped records a SKIPPED run and exits 0.
+- A call skipped by its own `skip:` records that reason on its row.
+- Skipping a step that another step requires is no longer a load error: the requiring step is
+  skipped at run time (`requires 'x', which was skipped`), and the profile view and
+  `testerkit validate` list those steps. A call counts as skipped when every step in it is.
+- A step that states `skip: false` inside a call that is skipped is not run and is no error; the
+  profile view says why.
+- A run launched through the shared launcher (HTTP, the operator UI, MCP) with several sites gives
+  each site its own run id, as `testerkit run` does.
+
 - `testerkit grafana serve` answers from the daemons' indexes instead of reading the data files, so a
   dashboard's cost no longer grows with history. A SQL statement now reads one store (the run
   tables together, or `events`, or `channels`); a statement that joins across stores is refused with

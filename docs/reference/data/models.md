@@ -1941,18 +1941,6 @@ Stations grouped by how much of the part they cover.
 | `part_id` | `str` | *required* |
 | `stations` | `MatchBuckets` | *required* |
 
-#### `PartSummary` {#model-partsummary}
-
-One part in ``GET /parts``: its id and label-only fields.
-
-| Field | Type | Default |
-|---|---|---|
-| `id` | `str` | *required* |
-| `name` | `str \| None` | `None` |
-| `description` | `str \| None` | `None` |
-| `revision` | `str \| None` | `None` |
-| `characteristics_count` | `int` | *required* |
-
 ### Query API row records — `testerkit.analysis.runs_query`
 
 #### `RunRow` {#model-runrow}

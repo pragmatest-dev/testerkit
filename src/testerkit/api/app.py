@@ -83,6 +83,7 @@ from testerkit.api.responses import (
     StationsListResponse,
     StepsListResponse,
     StepsTreeResponse,
+    definition_response,
     with_id,
 )
 from testerkit.api.schemas import CapabilitySummary, RequirementSummary, RunView, load_run_view
@@ -103,7 +104,6 @@ from testerkit.models.config_problem import (
     problem,
 )
 from testerkit.store import get_asset as store_get_asset
-from testerkit.store import merged_definition_files
 
 # Chunk size for streaming a file artifact body out of the blob backend —
 # big enough to amortize per-read overhead, small enough to bound memory.
@@ -964,7 +964,7 @@ def create_api_router() -> APIRouter:
         part = store_get_part(part_id)
         if not part:
             raise HTTPException(status_code=404, detail=f"Part '{part_id}' not found")
-        return with_id(PartResponse, part, files=merged_definition_files("part", part.id))
+        return definition_response(PartResponse, "part", part)
 
     @router.get(
         "/parts/{part_id}/requirements",
@@ -1019,9 +1019,7 @@ def create_api_router() -> APIRouter:
         fixture = store_get_fixture(fixture_id)
         if not fixture:
             raise HTTPException(status_code=404, detail=f"Fixture '{fixture_id}' not found")
-        return with_id(
-            FixtureResponse, fixture, files=merged_definition_files("fixture", fixture.id)
-        )
+        return definition_response(FixtureResponse, "fixture", fixture)
 
     @router.get("/profiles", response_model=ProfilesListResponse)
     def list_all_profiles(test_phase: str | None = None, sequence: str | None = None):
@@ -1052,7 +1050,7 @@ def create_api_router() -> APIRouter:
         config = store_get_station(station_id)
         if not config:
             raise HTTPException(status_code=404, detail=f"Station '{station_id}' not found")
-        return with_id(StationResponse, config, files=merged_definition_files("station", config.id))
+        return definition_response(StationResponse, "station", config)
 
     @router.get(
         "/stations/{station_id}/capabilities",
@@ -1124,9 +1122,7 @@ def create_api_router() -> APIRouter:
         result = store_get_catalog_entry(id)
         if not result:
             raise HTTPException(status_code=404, detail=f"Instrument definition '{id}' not found")
-        return with_id(
-            InstrumentResponse, result, files=merged_definition_files("instrument", result.id)
-        )
+        return definition_response(InstrumentResponse, "instrument", result)
 
     @router.get("/assets", response_model=AssetsResponse)
     def list_assets():

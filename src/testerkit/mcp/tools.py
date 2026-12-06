@@ -35,6 +35,7 @@ from testerkit.api.responses import (
     PartResponse,
     SequenceResponse,
     StationResponse,
+    definition_response,
     with_id,
 )
 from testerkit.api.runner import get_runner, project_data_dir
@@ -62,7 +63,6 @@ from testerkit.store import (
     get_station,
     id_key_error,
     list_stations,
-    merged_definition_files,
     save_asset,
 )
 from testerkit.utils.enum_meta import lookup_enum as _lookup_enum_fn
@@ -420,8 +420,7 @@ def _get_station(station_id: str, project: str) -> dict[str, Any]:
     station = get_station(station_id, project_root=root)
     if station is None:
         return problem(404, f"Station '{station_id}' not found")
-    files = merged_definition_files("station", station.id, project_root=root)
-    return with_id(StationResponse, station, files=files).model_dump(mode="json")
+    return definition_response(StationResponse, "station", station, root).model_dump(mode="json")
 
 
 def _get_part(part_id: str, project: str) -> dict[str, Any]:
@@ -431,8 +430,7 @@ def _get_part(part_id: str, project: str) -> dict[str, Any]:
 
     if part is None:
         return problem(404, f"Part '{part_id}' not found")
-    files = merged_definition_files("part", part.id, project_root=root)
-    return with_id(PartResponse, part, files=files).model_dump(mode="json")
+    return definition_response(PartResponse, "part", part, root).model_dump(mode="json")
 
 
 def _get_profile(profile_id: str, project: str) -> dict[str, Any]:
@@ -457,8 +455,7 @@ def _get_fixture(fixture_id: str, project: str) -> dict[str, Any]:
     fixture = get_fixture(fixture_id, project_root=root)
     if fixture is None:
         return problem(404, f"Fixture '{fixture_id}' not found")
-    files = merged_definition_files("fixture", fixture.id, project_root=root)
-    return with_id(FixtureResponse, fixture, files=files).model_dump(mode="json")
+    return definition_response(FixtureResponse, "fixture", fixture, root).model_dump(mode="json")
 
 
 def _get_catalog_entry(entry_id: str, project: str) -> dict[str, Any]:
@@ -468,8 +465,10 @@ def _get_catalog_entry(entry_id: str, project: str) -> dict[str, Any]:
     result = load_catalog_entry_by_type(entry_id)
     if not result:
         return problem(404, f"Instrument definition '{entry_id}' not found")
-    files = merged_definition_files("instrument", result.id, project_root=get_project_root(project))
-    return with_id(InstrumentResponse, result, files=files).model_dump(mode="json")
+    root = get_project_root(project)
+    return definition_response(InstrumentResponse, "instrument", result, root).model_dump(
+        mode="json"
+    )
 
 
 def _get_asset(asset_id: str, project: str) -> dict[str, Any]:

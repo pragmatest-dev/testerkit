@@ -150,7 +150,6 @@ from testerkit.models.names_and_units import (
 )
 from testerkit.models.sequence import CallStep, PromptStep, SequenceStep
 from testerkit.models.test_config import (
-    MockEntry,
     RetryConfig,
     SweepEntry,
     TestEntry,
@@ -219,7 +218,7 @@ from testerkit.pytest_plugin.markers import (
     StackedMarkersError,
     apply_entry_markers,
     enforce_no_inline_stacking,
-    normalize_inline_list_payload,
+    mock_entries,
 )
 from testerkit.pytest_plugin.pytest_internals import (
     blank_name,
@@ -1609,19 +1608,10 @@ def _warn_method_mocks_in_non_dev_phase(items: list[pytest.Item], config: pytest
         seen: set[str] = set()
         for marker in item.iter_markers("testerkit_mocks"):
             try:
-                normalized = normalize_inline_list_payload(
-                    "testerkit_mocks", marker.args, dict(marker.kwargs)
-                )
+                entries = mock_entries(marker)
             except ValueError:
-                continue
-            for raw in normalized:
-                # Coerce to the typed model so .target is always safe;
-                # drop entries that fail validation (we're computing a
-                # warning, not enforcing schema here).
-                try:
-                    entry = raw if isinstance(raw, MockEntry) else MockEntry.model_validate(raw)
-                except ValueError:
-                    continue
+                continue  # we're computing a warning, not enforcing schema here
+            for entry in entries:
                 if entry.target not in seen:
                     seen.add(entry.target)
                     targets.append(entry.target)
@@ -2349,6 +2339,7 @@ def _ensure_class_container(logger_inst: Any, item: pytest.Item) -> None:
                 "outer_values": outer_values,
                 "pass_index": want["pass_index"],
                 "looped": group is not None and group.kind == "loop",
+                "skip": group.skip if group is not None else None,
                 "vector_index": vi,
                 "first_step_index": first_step_index,
                 "vector": c_vec,
@@ -2420,11 +2411,9 @@ def _stamp_container_outcome(logger_inst: Any, open_state: dict[str, Any]) -> No
         s for s in steps[first_idx + 1 :] if looped or _parent_of(s.step_path) == container_path
     ]
     container.outcome = retry_aware_rollup(eligible)
-    # A call whose steps were all skipped for one reason keeps that reason (a `skip:` of the
-    # call, Y218 (75)).
-    reasons = {s.message for s in eligible}
-    if container.outcome == Outcome.SKIPPED and len(reasons) == 1:
-        _keep_message(container, reasons.pop())
+    # A call skipped by its own `skip:` keeps that reason (Y176 (1), Y218 (75)).
+    if container.outcome == Outcome.SKIPPED and open_state.get("skip"):
+        _keep_message(container, open_state["skip"])
 
 
 def _start_item_step(
@@ -3114,6 +3103,8 @@ class _Group:
         self.sweeps = sweeps or []
         # The values a call step's ``params:`` pass: the group row's own inputs.
         self.params = params or {}
+        # The reason a ``skip:`` of the call itself gives, once the sequence's choices are known.
+        self.skip: str | None = None
 
 
 @dataclass
@@ -3697,6 +3688,11 @@ class SequenceFile(pytest.File):
         skips = {p.key: skipping[p.key] for p in plan if p.key in skipping}
         unskipped = {path for path, choice in skip_by_path.items() if not choice.skips}
         runs -= set(skips)
+        # A call a `skip:` of its own skips records that reason on its row.
+        for planned in plan:
+            for ref in planned.groups:
+                if ref.group.kind == "call" and ref.group.path in skipping:
+                    ref.group.skip = skipping[ref.group.path].text
         for planned in plan:
             step, func = planned.step, planned.func
             selected = planned.key in runs
@@ -3763,7 +3759,7 @@ class SequenceFile(pytest.File):
                     )
                     item.sequence_file = self
                     if config_skip is not None:
-                        # Runs through pytest as skipped, naming the file that said so.
+                        # Stashed so the setup hook strips it to the recording fixtures.
                         item.stash[_CONFIG_SKIP] = config_skip.text
                 _stamp_step_item(
                     item,

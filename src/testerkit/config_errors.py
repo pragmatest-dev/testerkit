@@ -42,6 +42,13 @@ class ConfigError(ValueError):
         return text
 
 
+class ConnectFailure(ConfigError):
+    """A role reached by name could not connect (unreachable, bad address, driver error).
+
+    Still a ``ConfigError``; a step and the run record its text as written (Y218 (72), (74)).
+    """
+
+
 def with_file(exc: ConfigError, file: Path) -> ConfigError:
     """*exc*, naming *file* when it names none."""
     if exc.file is not None:

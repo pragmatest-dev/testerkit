@@ -227,39 +227,6 @@ class MatchAllResponse(BaseModel):
 
 
 # -----------------------------------------------------------------------------
-# Part/Station listing for API (summary dicts)
-# -----------------------------------------------------------------------------
-
-
-class PartSummary(BaseModel):
-    """One part in ``GET /parts``: its id and label-only fields."""
-
-    id: str
-    name: str | None = None
-    description: str | None = None
-    revision: str | None = None
-    characteristics_count: int
-
-
-def summarize_part(part: PartDefinition) -> PartSummary:
-    """One part as a summary row (id and label-only fields)."""
-    return PartSummary(
-        id=part.id,
-        name=part.name,
-        description=part.description,
-        revision=part.revision,
-        characteristics_count=len(part.characteristics),
-    )
-
-
-def list_parts_summary() -> list[PartSummary]:
-    """List all available parts as summary rows."""
-    from testerkit.store import list_parts
-
-    return [summarize_part(p) for p in list_parts()]
-
-
-# -----------------------------------------------------------------------------
 # Capability Extraction
 # -----------------------------------------------------------------------------
 

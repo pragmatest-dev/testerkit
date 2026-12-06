@@ -71,6 +71,7 @@ def _build_site_env(
 
     Environment variables set:
     - ``_TESTERKIT_SITE_INDEX`` — which site index this process handles
+    - ``_TESTERKIT_RUN_ID`` — removed: each site records its own run id
     - ``TESTERKIT_UUT_SERIAL`` — UUT serial for this site
     - ``TESTERKIT_UUT_PART_NUMBER`` — optional UUT part number
     - ``TESTERKIT_UUT_REVISION`` — optional UUT revision
@@ -82,6 +83,8 @@ def _build_site_env(
     ride the environment.
     """
     env = base_env.copy()
+    # A launcher's run id names the launched run; every site records its own run.
+    env.pop("_TESTERKIT_RUN_ID", None)
     env["_TESTERKIT_SITE_INDEX"] = str(site_index)
     env["TESTERKIT_UUT_SERIAL"] = uut.serial
     if uut.part_number:
@@ -592,13 +595,48 @@ def _connector_for(
             disconnect(driver, role)
             raise
         if not identity.mismatches:
-            # Disconnects the driver itself when the recovery fails.
-            _recover_served_switch_orphans(
-                {role: driver}, {role: inst_cfg}, session_id, station_definition
-            )
+            try:
+                _recover_switch_orphans(role, inst_cfg, driver, session_id, station_definition)
+            except BaseException:
+                disconnect(driver, role)
+                raise
         return driver, identity
 
     return connect
+
+
+def _recover_switch_orphans(
+    role: str, inst_cfg: Any, driver: Any, session_id: UUID, station_definition: str
+) -> None:
+    """Open a dead process's orphaned channels on one shared switch before it is served.
+
+    Does nothing for a role that is not a switch with a resource name. A failure raises (a
+    ``ConfigError`` as it is); the driver stays connected for the caller to close.
+    """
+    if inst_cfg is None or inst_cfg.type != "switch" or not inst_cfg.resource_name:
+        return
+    try:
+        recover_switch_orphans(
+            role,
+            inst_cfg.resource_name,
+            driver,
+            ResourceMeta(
+                pid=os.getpid(),
+                session_id=session_id,
+                station_definition=station_definition,
+                role=role,
+                acquired_at=datetime.now(tz=UTC),
+                site="",
+            ),
+            lock_timeout=30.0,
+            emit_opened=None,  # the orchestrator has no session log or run to say it to
+        )
+    except ConfigError:
+        raise
+    except Exception as exc:
+        raise RuntimeError(
+            f"Failed to open orphaned channels on shared switch {role!r}: {exc}"
+        ) from exc
 
 
 def _recover_served_switch_orphans(
@@ -607,35 +645,16 @@ def _recover_served_switch_orphans(
     session_id: UUID,
     station_definition: str,
 ) -> None:
-    """Open a dead process's orphaned channels on each shared switch before it is served."""
+    """Open orphaned channels on each shared switch connected up front; a failure closes all."""
     for role in sorted(drivers):
-        inst_cfg = station_instruments.get(role)
-        if inst_cfg is None or inst_cfg.type != "switch" or not inst_cfg.resource_name:
-            continue
         try:
-            recover_switch_orphans(
-                role,
-                inst_cfg.resource_name,
-                drivers[role],
-                ResourceMeta(
-                    pid=os.getpid(),
-                    session_id=session_id,
-                    station_definition=station_definition,
-                    role=role,
-                    acquired_at=datetime.now(tz=UTC),
-                    site="",
-                ),
-                lock_timeout=30.0,
-                emit_opened=None,  # the orchestrator has no session log or run to say it to
+            _recover_switch_orphans(
+                role, station_instruments.get(role), drivers[role], session_id, station_definition
             )
-        except Exception as exc:
+        except Exception:
             for cleanup_role, cleanup_driver in drivers.items():
                 disconnect(cleanup_driver, cleanup_role)
-            if isinstance(exc, ConfigError):
-                raise
-            raise RuntimeError(
-                f"Failed to open orphaned channels on shared switch {role!r}: {exc}"
-            ) from exc
+            raise
 
 
 def _gate_shared_calibration(
