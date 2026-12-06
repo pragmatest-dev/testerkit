@@ -422,7 +422,7 @@ if result and not result["compatible"]:
 
 ```bash
 # Check specific station
-curl "http://localhost:8000/api/match?part_id=power_board&station_id=bench_1"
+curl "http://localhost:8000/api/match?part_definition=power_board&station_definition=bench_1"
 ```
 
 ## Where this model comes from

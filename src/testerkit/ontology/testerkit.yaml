@@ -1473,6 +1473,8 @@ ontology_ignored:
     reason: RFC 9457 HTTP error body for a definition file that did not load; wire shape, not a domain concept.
   - model: testerkit.models.config_problem.RequestNotValidResponse
     reason: RFC 9457 HTTP error body for a malformed request; wire shape, not a domain concept.
+  - model: testerkit.models.config_problem.NotFoundProblem
+    reason: RFC 9457 HTTP error body for a not-found with helper data; wire shape, not a domain concept.
   - model: testerkit.models.config_problem.RequestErrorDetail
     reason: One field entry of the request-not-valid error body; wire shape, not a domain concept.
   - model: testerkit.models.project.ProfileStep

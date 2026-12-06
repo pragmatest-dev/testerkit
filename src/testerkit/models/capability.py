@@ -946,20 +946,6 @@ def _directly_nested(bands: Sequence[HasWhen]) -> list[list[int]]:
     return nested
 
 
-def band_region_lines(bands: Sequence[HasWhen], label: str) -> list[str]:
-    """One line per band row: its box, minus the rows nested inside it (Y34).
-
-    A row's effective region is its box without the boxes of the rows inside it; the line
-    names those rows (the outermost ones, as the rows inside them lie in them).
-    """
-    lines: list[str] = []
-    for i, (band, direct) in enumerate(zip(bands, _directly_nested(bands), strict=True)):
-        box = ", ".join(f"{name}: {_flow(spec)}" for name, spec in band.when.items())
-        minus = f", minus {', '.join(f'{label}[{j}]' for j in direct)}" if direct else ""
-        lines.append(f"{label}[{i}]: {box or 'every condition'}{minus}")
-    return lines
-
-
 def band_nesting_notes(
     model: BaseModel, path: tuple[str | int, ...] = ()
 ) -> dict[tuple[str | int, ...], str]:

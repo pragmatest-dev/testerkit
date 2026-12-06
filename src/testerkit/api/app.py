@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Callable, Coroutine, Iterator
+from http import HTTPStatus
 from pathlib import Path
 from typing import Annotated, Any
 from uuid import UUID
@@ -21,6 +22,7 @@ from fastapi.responses import (
 )
 from fastapi.routing import APIRoute
 from pydantic import BaseModel
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from testerkit import __version__ as _testerkit_version_str
 from testerkit.analysis.measurements_query import IncludeFieldTypeError
@@ -96,6 +98,7 @@ from testerkit.data.read_models import (
 from testerkit.models.config_problem import (
     DefinitionProblemResponse,
     RequestNotValidResponse,
+    is_problem,
     problem,
 )
 from testerkit.store import get_asset as store_get_asset
@@ -300,7 +303,7 @@ class _DefinitionAwareRoute(APIRoute):
 
 def _tool_reply(result: Any) -> Any:
     """A tool's result; a problem object (Y144) is sent with its own status."""
-    if isinstance(result, dict) and {"type", "title", "status", "detail"} <= result.keys():
+    if is_problem(result):
         return JSONResponse(
             result, status_code=result["status"], media_type="application/problem+json"
         )
@@ -317,16 +320,37 @@ async def request_not_valid(request: Request, exc: RequestValidationError) -> JS
         loc = [str(part) for part in error["loc"]]
         if len(loc) > 1 and loc[0] in _REQUEST_PARTS:
             loc = loc[1:]
-        errors.append(("/".join(loc), error["msg"]))
+        errors.append((tuple(loc), error["msg"]))
     body = RequestNotValidResponse.from_errors(errors)
     return JSONResponse(
         body.model_dump(mode="json"), status_code=422, media_type="application/problem+json"
     )
 
 
+def _problem_response(status: int, detail: str, headers: Any = None) -> JSONResponse:
+    return JSONResponse(
+        problem(status, detail),
+        status_code=status,
+        media_type="application/problem+json",
+        headers=headers,
+    )
+
+
+async def http_error(request: Request, exc: StarletteHTTPException) -> JSONResponse:
+    """An unknown route (404), a wrong method (405) or any raised HTTP error is a problem object."""
+    return _problem_response(exc.status_code, str(exc.detail), exc.headers)
+
+
+async def server_error(request: Request, exc: Exception) -> JSONResponse:
+    """An unhandled exception is a 500 problem object; the body carries no traceback."""
+    return _problem_response(500, HTTPStatus(500).phrase)
+
+
 def register_problem_handlers(app: Any) -> None:
-    """Make *app* answer a malformed request with the problem object."""
+    """Make *app* answer every HTTP error with the problem object (Y144)."""
     app.add_exception_handler(RequestValidationError, request_not_valid)
+    app.add_exception_handler(StarletteHTTPException, http_error)
+    app.add_exception_handler(Exception, server_error)
 
 
 def _describe_request_not_valid(schema: dict[str, Any]) -> dict[str, Any]:

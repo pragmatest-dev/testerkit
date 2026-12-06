@@ -440,10 +440,6 @@ Top failures (Pareto). Group by part / step / measurement.
 | `--uut-part-number` | `text` | Part number |
 | `--until` | `text` | Include runs started at or before this time.  Same format as --since. |
 | `--since` | `text` | Include runs started at or after this time.  Accepts a relative duration (e.g. '7d', '4h', '30m') or an ISO date/datetime (e.g. '2024-01-01', '2024-01-01T08:00:00').  Bare values are interpreted as local time unless --utc is set. |
-| `--lot` | `text` |  |
-| `--station` | `text` |  |
-| `--part` | `text` |  |
-| `--phase` | `text` |  |
 | `--test-phase` | `text` | Test phase (or 'all') |
 | `--data-dir` | `text` | Results directory |
 | `--top` | `integer` | Number of top failures  *(default: `10`)* |
@@ -462,10 +458,6 @@ Process performance (Ppk/Pp) per measurement.
 | `--uut-part-number` | `text` | Part number |
 | `--until` | `text` | Include runs started at or before this time.  Same format as --since. |
 | `--since` | `text` | Include runs started at or after this time.  Accepts a relative duration (e.g. '7d', '4h', '30m') or an ISO date/datetime (e.g. '2024-01-01', '2024-01-01T08:00:00').  Bare values are interpreted as local time unless --utc is set. |
-| `--lot` | `text` |  |
-| `--station` | `text` |  |
-| `--part` | `text` |  |
-| `--phase` | `text` |  |
 | `--test-phase` | `text` | Test phase (or 'all') |
 | `--data-dir` | `text` | Results directory |
 | `--min-samples` | `integer` | Minimum sample count  *(default: `10`)* |
@@ -483,10 +475,6 @@ Retest rates: how often UUTs are retried.
 | `--uut-part-number` | `text` | Part number |
 | `--until` | `text` | Include runs started at or before this time.  Same format as --since. |
 | `--since` | `text` | Include runs started at or after this time.  Accepts a relative duration (e.g. '7d', '4h', '30m') or an ISO date/datetime (e.g. '2024-01-01', '2024-01-01T08:00:00').  Bare values are interpreted as local time unless --utc is set. |
-| `--lot` | `text` |  |
-| `--station` | `text` |  |
-| `--part` | `text` |  |
-| `--phase` | `text` |  |
 | `--test-phase` | `text` | Test phase (or 'all') |
 | `--data-dir` | `text` | Results directory |
 | `--period` | `{day, week, month}` | *(default: `day`)* |
@@ -504,10 +492,6 @@ Yield summary: FPY, final yield, run counts, RTY, DPMO, DPPM, duration stats.
 | `--uut-part-number` | `text` | Part number |
 | `--until` | `text` | Include runs started at or before this time.  Same format as --since. |
 | `--since` | `text` | Include runs started at or after this time.  Accepts a relative duration (e.g. '7d', '4h', '30m') or an ISO date/datetime (e.g. '2024-01-01', '2024-01-01T08:00:00').  Bare values are interpreted as local time unless --utc is set. |
-| `--lot` | `text` |  |
-| `--station` | `text` |  |
-| `--part` | `text` |  |
-| `--phase` | `text` |  |
 | `--test-phase` | `text` | Test phase (or 'all') |
 | `--data-dir` | `text` | Results directory |
 | `--period` | `{day, week, month}` | *(default: `day`)* |
@@ -525,10 +509,6 @@ Time lost to failures and errors.
 | `--uut-part-number` | `text` | Part number |
 | `--until` | `text` | Include runs started at or before this time.  Same format as --since. |
 | `--since` | `text` | Include runs started at or after this time.  Accepts a relative duration (e.g. '7d', '4h', '30m') or an ISO date/datetime (e.g. '2024-01-01', '2024-01-01T08:00:00').  Bare values are interpreted as local time unless --utc is set. |
-| `--lot` | `text` |  |
-| `--station` | `text` |  |
-| `--part` | `text` |  |
-| `--phase` | `text` |  |
 | `--test-phase` | `text` | Test phase (or 'all') |
 | `--data-dir` | `text` | Results directory |
 | `--period` | `{day, week, month}` | *(default: `day`)* |
@@ -546,10 +526,6 @@ Yield trend over time.
 | `--uut-part-number` | `text` | Part number |
 | `--until` | `text` | Include runs started at or before this time.  Same format as --since. |
 | `--since` | `text` | Include runs started at or after this time.  Accepts a relative duration (e.g. '7d', '4h', '30m') or an ISO date/datetime (e.g. '2024-01-01', '2024-01-01T08:00:00').  Bare values are interpreted as local time unless --utc is set. |
-| `--lot` | `text` |  |
-| `--station` | `text` |  |
-| `--part` | `text` |  |
-| `--phase` | `text` |  |
 | `--test-phase` | `text` | Test phase (or 'all') |
 | `--data-dir` | `text` | Results directory |
 | `--period` | `{day, week, month}` | *(default: `day`)* |

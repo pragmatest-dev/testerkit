@@ -1270,7 +1270,7 @@ Request to launch a test run.
 | `no_test_profile` | `bool` | `False` |
 | `test_phase` | `str \| None` | `None` |
 | `operator_id` | `str \| None` | `None` |
-| `mock_instruments` | `bool` | `False` |
+| `mock_instruments` | `bool \| None` | `None` |
 | `auto_confirm` | `bool` | `False` |
 
 #### `RunStatus` {#model-runstatus}

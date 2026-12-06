@@ -11,7 +11,7 @@ from testerkit.models.capability import (
     RangeSpec,
     SpecBand,
     band_matches,
-    band_region_lines,
+    band_nesting_notes,
     select_band,
 )
 from testerkit.models.enums import Comparator
@@ -91,18 +91,30 @@ def test_nested_rows_the_innermost_wins_in_either_order() -> None:
         assert _value(char.get_spec_at({"temperature": 50})) == 1.0
 
 
-def test_effective_region_lines_name_the_nested_rows_each_row_excludes() -> None:
+def test_nesting_notes_name_the_nested_rows_beside_the_row_that_holds_them() -> None:
     char = _char(
         _row({"temperature": {"low": 0, "high": 100}}, 1.0),
         _row({"temperature": {"low": 20, "high": 30}}, 2.0),
         _row({"temperature": {"low": 200, "high": 300}}, 3.0),
     )
-    lines = band_region_lines(char.bands or [], "bands")
-    assert lines[0].startswith("bands[0]: ")
-    assert lines[0].endswith("minus bands[1]")
-    assert "minus" not in lines[1]
-    assert "minus" not in lines[2]
-    assert all("temperature" in line for line in lines)
+    assert band_nesting_notes(char) == {("bands", 0): "minus bands[1]"}
+
+
+def test_nesting_notes_name_only_the_outermost_rows_inside() -> None:
+    char = _char(
+        _row({"temperature": {"low": 0, "high": 100}}, 1.0),
+        _row({"temperature": {"low": 20, "high": 60}}, 2.0),
+        _row({"temperature": {"low": 30, "high": 40}}, 3.0),
+    )
+    assert band_nesting_notes(char) == {
+        ("bands", 0): "minus bands[1]",
+        ("bands", 1): "minus bands[2]",
+    }
+
+
+def test_rows_with_nothing_nested_get_no_note() -> None:
+    char = _char(_row({"temperature": 25}, 1.0), _row({"temperature": 50}, 2.0))
+    assert band_nesting_notes(char) == {}
 
 
 def test_nested_across_dimensions() -> None:

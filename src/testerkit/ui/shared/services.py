@@ -3,7 +3,6 @@
 NO direct YAML parsing or Path I/O here — all persistence goes through testerkit.store.
 """
 
-import os
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Literal
@@ -15,7 +14,11 @@ from testerkit.config_errors import ConfigError
 from testerkit.copies import choose_station
 from testerkit.data.backends.parquet import ParquetBackend
 from testerkit.data.models import RunSummary
-from testerkit.execution.profiles import load_project_defaults
+from testerkit.execution.profiles import (
+    load_project_defaults,
+    mock_instruments_default,
+    resolve_default_profile,
+)
 from testerkit.instruments.loader import resolve_station_instruments
 from testerkit.matching import service as matching_service
 from testerkit.models.asset import Asset, InstrumentAsset
@@ -377,15 +380,10 @@ def launch_mock_default(test_profile: str | None) -> bool:
     profile's ``mock_instruments`` (the project's ``default_profile`` when none is
     selected), then ``testerkit.yaml``, then off.
     """
-    env = os.environ.get("TESTERKIT_MOCK_INSTRUMENTS")
-    if env is not None:
-        return env == "1"
     project = load_project_defaults()
-    name = test_profile or project.default_profile
+    name = resolve_default_profile(test_profile, False, project)
     profile = project.profiles.get(name) if name else None
-    if profile is not None and profile.mock_instruments is not None:
-        return profile.mock_instruments
-    return project.mock_instruments
+    return mock_instruments_default(profile, project)
 
 
 class StationRow(BaseModel):

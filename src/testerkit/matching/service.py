@@ -754,13 +754,20 @@ def check_station_compatibility(
     if not station_config:
         return None
 
+    return station_compatibility_report(part, station_config)
+
+
+def station_compatibility_report(
+    part: PartDefinition, station_config: StationDefinition
+) -> dict[str, Any]:
+    """The detailed match report for a part and a station that are already loaded."""
     required = get_required_capabilities(part)
     available = get_station_capabilities(station_config)
     match_result = match_capabilities(required, available)
 
     return {
-        "part_id": part_id,
-        "station_id": station_id,
+        "part_id": part.id,
+        "station_id": station_config.id,
         "compatible": match_result.compatible,
         "requirements_count": len(required),
         "satisfied_count": len([m for m in match_result.matches if m.satisfied]),

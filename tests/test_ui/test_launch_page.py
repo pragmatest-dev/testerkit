@@ -4,6 +4,7 @@ mock box starting where the run would (B7-4/5/6, Y203, Y218 (17), (18))."""
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -49,6 +50,13 @@ def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return tmp_path
 
 
+async def _until(condition: Callable[[], bool], timeout: float = 10.0) -> None:
+    """Wait until *condition* holds; fail with a timeout rather than sleep a fixed time."""
+    async with asyncio.timeout(timeout):
+        while not condition():
+            await asyncio.sleep(0.02)
+
+
 def _select_offering(user: Any, option: str) -> ui.select:
     """The select whose options include *option* (the form has several selects)."""
     return next(s for s in user.find(ui.select).elements if option in s.options)
@@ -76,7 +84,7 @@ async def test_the_only_part_is_pre_selected_and_no_serial_is_sent(
         await user.open("/launch")
         assert _select_offering(user, "p1").value == "p1"
         user.find(content="Start Test").click()
-        await asyncio.sleep(0.5)
+        await _until(lambda: bool(started))
     assert len(started) == 1
     assert started[0].uut_serial_number is None
     assert started[0].uut_part_number == "PN1"
@@ -120,3 +128,59 @@ async def test_the_mock_box_starts_at_the_url_choice_else_what_the_run_would_use
     async with user_simulation(main_file=_MAIN) as user:
         await user.open(f"/launch{query}")
         assert _mock_box(user).value is expected
+
+
+async def test_the_mock_box_recomputes_when_the_profile_changes(project: Path) -> None:
+    _write(project, "profiles/mocked.yaml", "mock_instruments: true\n")
+    _write(project, "profiles/real.yaml", "mock_instruments: false\n")
+    async with user_simulation(main_file=_MAIN) as user:
+        await user.open("/launch")
+        box = _mock_box(user)
+        profile = _select_offering(user, "mocked")
+        assert box.value is False
+        profile.set_value("mocked")
+        await _until(lambda: box.value is True)
+        profile.set_value("real")
+        await _until(lambda: box.value is False)
+
+
+async def test_an_explicit_mock_choice_stops_the_box_following_the_profile(project: Path) -> None:
+    _write(project, "profiles/mocked.yaml", "mock_instruments: true\n")
+    async with user_simulation(main_file=_MAIN) as user:
+        await user.open("/launch?mock=0")
+        box = _mock_box(user)
+        _select_offering(user, "mocked").set_value("mocked")
+        await asyncio.sleep(0.2)
+        assert box.value is False
+
+
+async def test_a_station_is_required_only_when_the_run_cannot_choose_one(
+    project: Path, started: list[LaunchRequest]
+) -> None:
+    _write(
+        project,
+        "stations/bench2.yaml",
+        "name: Bench 2\ninstruments:\n  dmm: {type: dmm, resource_name: Y, mock: true}\n",
+    )
+    async with user_simulation(main_file=_MAIN) as user:
+        await user.open("/launch")
+        assert _select_offering(user, "bench").value in (None, "")
+        user.find(content="Start Test").click()
+        await user.should_see("Please fill in required fields", retries=50)
+        assert started == []
+        _select_offering(user, "bench").set_value("bench")
+        user.find(content="Start Test").click()
+        await _until(lambda: bool(started))
+    assert started[0].station_definition == "bench"
+
+
+async def test_a_definition_that_stops_loading_while_the_page_is_open_shows_the_error_card(
+    project: Path,
+) -> None:
+    _write(project, "profiles/p.yaml", "mock_instruments: true\n")
+    async with user_simulation(main_file=_MAIN) as user:
+        await user.open("/launch")
+        profile = _select_offering(user, "p")
+        _write(project, "testerkit.yaml", "name: demo\nmock_instruments: [not, a, bool]\n")
+        profile.set_value("p")
+        await user.should_see("This definition file did not load", retries=50)

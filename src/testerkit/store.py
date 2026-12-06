@@ -1149,10 +1149,12 @@ def _read_fixture_data(path: Path, *, chain: list[str]) -> dict[str, Any]:
 
 def _check_fixture_stations(fixture: FixtureDefinition, path: Path) -> None:
     """Every name in a fixture's ``stations:`` is a station definition id (Y217)."""
+    if not fixture.stations:
+        return
     project_root = _kind_folder(path, "fixtures").parent
-    folders = get_station_paths(project_root)
-    for name in fixture.stations or []:
-        if not any(find_definition_file(folder, name) for folder in folders):
+    known = {file.stem for file in _find_yaml_files(get_station_paths(project_root))}
+    for name in fixture.stations:
+        if name not in known:
             raise ConfigError(
                 file=path,
                 field="stations",

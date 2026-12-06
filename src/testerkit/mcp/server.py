@@ -83,7 +83,7 @@ from testerkit.mcp.tools import (
     steps_tool,
     testerkit_tool,
 )
-from testerkit.models.config_problem import problem
+from testerkit.models.config_problem import is_problem, problem
 from testerkit.schema_export import SCHEMA_MAP
 
 
@@ -97,12 +97,11 @@ class _ToolError(ToolResult):
 
 
 _R = TypeVar("_R")
-_PROBLEM_KEYS = {"type", "title", "status", "detail"}
 
 
 def _marked(result: _R) -> _R | ToolResult:
     """Mark a problem object (RFC 9457 shape, Y144) as a tool error."""
-    if isinstance(result, dict) and _PROBLEM_KEYS <= result.keys():
+    if is_problem(result):
         return _ToolError(structured_content=result)
     return result
 

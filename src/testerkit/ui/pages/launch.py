@@ -164,6 +164,14 @@ def launch_page(part: str = "", station: str = "", test_profile: str = "", mock:
             },
         )
 
+    def _mock_default() -> bool | None:
+        """The box's computed value for the chosen profile; ``None`` when a file did not load."""
+        try:
+            return launch_mock_default(form["test_profile"] or None)
+        except ConfigError as exc:
+            render_definition_error(exc)
+            return None
+
     def apply_profile() -> None:
         """A profile naming a sequence fixes the Sequence field; the box follows the profile."""
         bound = profile_sequences.get(form["test_profile"]) if form["test_profile"] else None
@@ -177,11 +185,14 @@ def launch_page(part: str = "", station: str = "", test_profile: str = "", mock:
                 sequence_select.enable()
             sequence_select.update()
         if not mock_state["explicit"]:
-            form["mock"] = launch_mock_default(form["test_profile"] or None)
+            default = _mock_default()
+            if default is not None:
+                form["mock"] = default
 
     def on_mock_change(value: bool) -> None:
         """The operator's own toggle is an explicit choice; following the profile is not."""
-        if value != launch_mock_default(form["test_profile"] or None):
+        default = _mock_default()
+        if default is not None and value != default:
             mock_state["explicit"] = True
         _mirror_to_url()
 

@@ -100,8 +100,9 @@ class TestRunner:
             "--auto-confirm": req.auto_confirm,
         }
         cmd.extend(flag for flag, on in switches.items() if on)
-        # The mock choice is always explicit: the run does not fall back to its own order.
-        cmd.append("--mock-instruments" if req.mock_instruments else "--no-mock-instruments")
+        # true/false send that flag; none sends neither and the run decides by the Y73 order.
+        if req.mock_instruments is not None:
+            cmd.append("--mock-instruments" if req.mock_instruments else "--no-mock-instruments")
 
         # Set up environment for subprocess
         env = os.environ.copy()

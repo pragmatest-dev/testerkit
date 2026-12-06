@@ -44,7 +44,9 @@ from testerkit.data.models import ensure_utc
 from testerkit.models.asset import AssetFile, asset_kind
 from testerkit.models.config_problem import (
     DefinitionProblemResponse,
+    NotFoundProblem,
     RequestNotValidResponse,
+    is_problem,
     problem,
 )
 from testerkit.store import (
@@ -318,11 +320,6 @@ SAVEABLE_TYPES = [
 ]
 
 
-def _is_problem(result: dict[str, Any]) -> bool:
-    """Whether *result* is a problem object (RFC 9457 shape) rather than a normal result."""
-    return {"type", "title", "status", "detail"} <= result.keys()
-
-
 def _definition_problem(exc: ConfigError) -> dict[str, Any]:
     """A definition the tool needs did not load: the HTTP routes' 422 problem object."""
     return DefinitionProblemResponse.from_error(exc).body()
@@ -404,7 +401,7 @@ def _get_entity(entity_type: str, id: str, project: str) -> dict[str, Any]:
         return _definition_problem(exc)
 
     # Definitions return exactly the HTTP get body (Y173); errors pass through unwrapped.
-    if _is_problem(result) or entity_type != "run":
+    if is_problem(result) or entity_type != "run":
         return result
 
     return {
@@ -494,14 +491,14 @@ def _validate_against_schema(
     entity_type: str,
     entity_id: str,
     content: dict[str, Any],
-) -> list[tuple[str, str]]:
+) -> list[tuple[tuple[str, ...], str]]:
     """Validate content against the Pydantic model for this entity type.
 
     The id comes from the save call (the file name), not the content, so it
     is supplied here the same way the save path supplies it. Content with an
     ``id`` key is refused: a definition or asset has none; the file name is the id.
-    Returns ``(path, message)`` pairs, the path being the field inside ``content`` joined
-    with ``/`` (empty when the error has no field); the list is empty if valid.
+    Returns ``(path, message)`` pairs, the path being the field inside ``content`` as
+    segments (empty when the error has no field); the list is empty if valid.
     """
     from testerkit.schema_export import SCHEMA_MAP, FileType
 
@@ -509,18 +506,18 @@ def _validate_against_schema(
     if model is None:
         return []  # No schema for this type (e.g. test)
     if "id" in content:
-        return [("", str(id_key_error(entity_id)))]
+        return [((), str(id_key_error(entity_id)))]
     if entity_type == "asset":
         try:
             asset_kind(content)
         except ConfigError as exc:
-            return [("", str(exc))]
+            return [((), str(exc))]
 
     try:
         model.model_validate({"id": entity_id} | content)
         return []
     except ValidationError as e:
-        return [("/".join(str(loc) for loc in err["loc"]), err["msg"]) for err in e.errors()]
+        return [(tuple(str(loc) for loc in err["loc"]), err["msg"]) for err in e.errors()]
 
 
 def _save_generic_yaml(
@@ -551,13 +548,11 @@ def _save_entity(
     # Validate content against schema before saving
     schema_errors = _validate_against_schema(entity_type, id, content)
     if schema_errors:
-        body = RequestNotValidResponse.from_errors(
-            [(f"content/{path}" if path else "content", message) for path, message in schema_errors]
-        )
-        path, message = schema_errors[0]
-        first = f"{path.replace('/', '.')}: {message}" if path else message
-        body.detail = f"Content does not match the {entity_type} schema: {first}"
-        return body.model_dump(mode="json")
+        return RequestNotValidResponse.from_errors(
+            schema_errors,
+            pointer_root=("content",),
+            detail_prefix=f"Content does not match the {entity_type} schema",
+        ).model_dump(mode="json")
 
     if entity_type == "station":
         from testerkit.models.station import StationDefinition
@@ -876,11 +871,10 @@ def _read_file(path: str, project: str) -> dict[str, Any]:
         )
         if close:
             suggestion = (parent / close).relative_to(root.resolve()).as_posix()
-            return {
-                **problem(404, f"File not found: {path}. Did you mean: {suggestion}?"),
-                "type": "not-found",
-                "suggestions": [suggestion],
-            }
+            return NotFoundProblem(
+                detail=f"File not found: {path}. Did you mean: {suggestion}?",
+                suggestions=[suggestion],
+            ).body()
         return problem(404, f"File not found: {path}")
 
     if filepath.is_dir():
@@ -1013,9 +1007,9 @@ def _match(
     project: str | None,
 ) -> dict[str, Any]:
     from testerkit.matching.service import (
-        check_station_compatibility,
         find_compatible_stations,
         get_required_capabilities,
+        station_compatibility_report,
     )
 
     # Requirements mode: recommend catalog instruments
@@ -1061,14 +1055,13 @@ def _match(
     # Part + station: detailed check
     if part_id and station_id:
         project_root = get_project_root(project) if project else None
-        if not get_part(part_id, project_root=project_root):
+        part = get_part(part_id, project_root=project_root)
+        if not part:
             return problem(404, f"Part '{part_id}' not found")
-        if not get_station(station_id, project_root=project_root):
+        station = get_station(station_id, project_root=project_root)
+        if not station:
             return problem(404, f"Station '{station_id}' not found")
-        result = check_station_compatibility(part_id, station_id, project_root)
-        if not result:
-            return problem(404, "Part or station not found")
-        return result
+        return station_compatibility_report(part, station)
 
     # Fixture: find stations with required instruments
     if fixture_id:
@@ -1076,7 +1069,7 @@ def _match(
             return problem(400, "fixture_id matching requires 'project' parameter")
 
         fixture_result = _get_fixture(fixture_id, project)
-        if _is_problem(fixture_result):
+        if is_problem(fixture_result):
             return fixture_result
 
         required_instruments = {
@@ -1091,7 +1084,7 @@ def _match(
             sid = station.id
             station_config = _get_station(sid, project)
 
-            if not _is_problem(station_config):
+            if not is_problem(station_config):
                 station_instruments = set(station_config.get("instruments", {}).keys())
                 missing = required_instruments - station_instruments
 
@@ -1163,11 +1156,10 @@ def run_tool(
 
         if not test_targets:
             searched = [str(p) for p in possible_paths]
-            return {
-                **problem(404, f"Test not found for: {test}. Searched: {', '.join(searched)}"),
-                "type": "not-found",
-                "searched": searched,
-            }
+            return NotFoundProblem(
+                detail=f"Test not found for: {test}. Searched: {', '.join(searched)}",
+                searched=searched,
+            ).body()
 
     # Build pytest command
     pytest_path = Path(sys.executable).parent / "pytest"

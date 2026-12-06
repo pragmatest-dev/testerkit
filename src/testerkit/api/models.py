@@ -27,7 +27,7 @@ class LaunchRequest(BaseModel):
     no_test_profile: bool = False  # --no-test-profile
     test_phase: str | None = None  # --test-phase
     operator_id: str | None = None  # --operator
-    mock_instruments: bool = False  # always sent: --mock-instruments / --no-mock-instruments
+    mock_instruments: bool | None = None  # true/false: --mock-instruments / --no-...; none: neither
     auto_confirm: bool = False  # --auto-confirm
 
 

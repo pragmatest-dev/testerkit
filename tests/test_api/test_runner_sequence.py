@@ -7,7 +7,11 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
 
+from testerkit.api import runner as runner_module
+from testerkit.api.app import create_api_router
 from testerkit.api.models import LaunchRequest
 from testerkit.api.runner import RunInfo, TestRunner
 from testerkit.mcp import tools
@@ -86,37 +90,97 @@ def test_every_launch_field_becomes_its_flag(
         mock_instruments=True,
         auto_confirm=True,
     )
-    for flag in (
-        "--uut-part-number=PN-100",
-        "--uut-revision=B",
+    # Exactly these arguments follow the pytest target, in this order.
+    assert cmd[cmd.index("--tb=short") + 1 :] == [
         "--uut-serial=SN1",
         "--uut-serials=left=SN1,right=SN2",
+        "--site=left",
+        "--uut-part-number=PN-100",
+        "--uut-revision=B",
         "--uut-lot-number=LOT-7",
         "--station=bench",
         "--station-serial=ST-1",
         "--fixture=fx",
         "--fixture-serial=FX-1",
-        "--site=left",
-        "tests/test_x.py",
         "--sequence=buck",
-        "--no-sequence",
         "--test-profile=prod",
-        "--no-test-profile",
         "--test-phase=production",
         "--operator=ann",
-        "--mock-instruments",
+        "--no-sequence",
+        "--no-test-profile",
         "--auto-confirm",
-    ):
-        assert flag in cmd
+        "--mock-instruments",
+    ]
+    assert "tests/test_x.py" in cmd[: cmd.index("--tb=short")]
 
 
-def test_mock_is_always_explicit(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+def test_unset_fields_and_switches_add_no_flags(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    cmd = _launched(
+        monkeypatch, tmp_path, uut_serial_number=None, station_definition=None, test_phase=None
+    )
+    assert cmd[cmd.index("--tb=short") + 1 :] == []
+
+
+def test_post_runs_with_the_launch_field_names_reaches_the_runner_argv(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    captured: list[str] = []
+
+    async def fake_exec(*cmd: str, **_kwargs: Any) -> _FakeProcess:
+        captured.extend(cmd)
+        return _FakeProcess()
+
+    class _InlineRunner:
+        async def start(self, request: LaunchRequest) -> str:
+            info = RunInfo(run_id="r1", request=request)
+            await TestRunner(data_dir=tmp_path)._run_tests(info)
+            return "r1"
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", fake_exec)
+    monkeypatch.setattr(runner_module, "get_runner", lambda: _InlineRunner())
+    app = FastAPI()
+    app.include_router(create_api_router())
+
+    response = TestClient(app).post(
+        "/api/runs",
+        json={
+            "uut_part_number": "PN-100",
+            "uut_serial_number": "SN9",
+            "station_definition": "bench",
+            "operator_id": "ann",
+            "mock_instruments": True,
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.json()["run_id"] == "r1"
+    assert cmd_tail(captured) == [
+        "--uut-serial=SN9",
+        "--uut-part-number=PN-100",
+        "--station=bench",
+        "--operator=ann",
+        "--mock-instruments",
+    ]
+
+
+def cmd_tail(cmd: list[str]) -> list[str]:
+    """The arguments after pytest's own ``--tb=short``."""
+    return cmd[cmd.index("--tb=short") + 1 :]
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [(True, ["--mock-instruments"]), (False, ["--no-mock-instruments"]), (None, [])],
+)
+def test_mock_instruments_true_false_or_omitted_sends_that_flag_or_neither(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, value: bool | None, expected: list[str]
+) -> None:
     envs: list[dict[str, str]] = []
     monkeypatch.delenv("TESTERKIT_MOCK_INSTRUMENTS", raising=False)
-    off = _launched(monkeypatch, tmp_path, envs)
-    on = _launched(monkeypatch, tmp_path, envs, mock_instruments=True)
-    assert "--no-mock-instruments" in off
-    assert "--mock-instruments" in on
+    cmd = _launched(monkeypatch, tmp_path, envs, mock_instruments=value)
+    assert [a for a in cmd if "mock-instruments" in a] == expected
     assert all("TESTERKIT_MOCK_INSTRUMENTS" not in env for env in envs)
 
 

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import click
 
@@ -104,24 +104,15 @@ def validate(paths, file_type, as_json):
     project_problem = _project_problem(root)
     if project_problem is not None:
         # Nothing else is checked: the scans and every file's checks read ``testerkit.yaml``.
-        rel = (
-            project_yaml.relative_to(Path.cwd())
-            if project_yaml.is_relative_to(Path.cwd())
-            else project_yaml
+        json_results: list[dict[str, Any]] = []
+        _report_failure(_relative(project_yaml), [project_problem], as_json, json_results)
+        _report_summary(
+            json_results,
+            0,
+            1,
+            as_json,
+            not_checked="fix testerkit.yaml first; other files were not checked",
         )
-        if as_json:
-            data = {
-                "files": [{"file": str(rel), "status": "FAIL", "errors": [project_problem]}],
-                "passed": 0,
-                "failed": 1,
-                "not_checked": "fix testerkit.yaml first; other files were not checked",
-            }
-            click.echo(json.dumps(data, indent=2))
-        else:
-            click.echo(click.style(f"{rel} FAIL", fg="red"))
-            click.echo(project_problem)
-            click.echo("fix testerkit.yaml first; other files were not checked")
-            click.echo("\n0 passed, 1 failed")
         raise SystemExit(1)
     if scanning:
         try:
@@ -164,7 +155,7 @@ def validate(paths, file_type, as_json):
     json_results = []
 
     for f in files:
-        rel = f.relative_to(Path.cwd()) if f.is_relative_to(Path.cwd()) else f
+        rel = _relative(f)
         # An error that opens with another file's path is that file's to report.
         errors = [
             err for err in validate_yaml(f, file_type=file_type) if not _belongs_elsewhere(err, f)
@@ -208,12 +199,7 @@ def validate(paths, file_type, as_json):
                 err for err in project_errors.get(f.resolve(), []) if not _belongs_elsewhere(err, f)
             ]
         if errors:
-            if as_json:
-                json_results.append({"file": str(rel), "status": "FAIL", "errors": errors})
-            else:
-                click.echo(click.style(f"{rel} FAIL", fg="red"))
-                for err in errors:
-                    click.echo(err)
+            _report_failure(rel, errors, as_json, json_results)
             failed += 1
         else:
             if as_json:
@@ -224,13 +210,45 @@ def validate(paths, file_type, as_json):
                     click.echo(f"  {line}")
             passed += 1
 
-    if as_json:
-        data = {"files": json_results, "passed": passed, "failed": failed}
-        click.echo(json.dumps(data, indent=2))
-    else:
-        click.echo(f"\n{passed} passed, {failed} failed")
+    _report_summary(json_results, passed, failed, as_json)
     if failed:
         raise SystemExit(1)
+
+
+def _relative(path: Path) -> Path:
+    """*path* relative to the working directory when it is inside it."""
+    return path.relative_to(Path.cwd()) if path.is_relative_to(Path.cwd()) else path
+
+
+def _report_failure(
+    rel: Path, errors: list[str], as_json: bool, json_results: list[dict[str, Any]]
+) -> None:
+    """Report one file that failed: collected for ``--json``, printed otherwise."""
+    if as_json:
+        json_results.append({"file": str(rel), "status": "FAIL", "errors": errors})
+    else:
+        click.echo(click.style(f"{rel} FAIL", fg="red"))
+        for err in errors:
+            click.echo(err)
+
+
+def _report_summary(
+    json_results: list[dict[str, Any]],
+    passed: int,
+    failed: int,
+    as_json: bool,
+    not_checked: str | None = None,
+) -> None:
+    """The closing report; ``not_checked`` says why the rest of the project was not checked."""
+    if as_json:
+        data: dict[str, Any] = {"files": json_results, "passed": passed, "failed": failed}
+        if not_checked:
+            data["not_checked"] = not_checked
+        click.echo(json.dumps(data, indent=2))
+    else:
+        if not_checked:
+            click.echo(not_checked)
+        click.echo(f"\n{passed} passed, {failed} failed")
 
 
 def _project_problem(root: Path) -> str | None:

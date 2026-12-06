@@ -118,7 +118,16 @@ class TestSaveTakesTheIdFromTheCall:
         )
 
         assert response.status_code == 422
-        assert "definitions have no id key" in json.dumps(response.json())
+        assert response.headers["content-type"].startswith("application/problem+json")
+        body = response.json()
+        assert body["type"] == "request-not-valid"
+        assert body["title"] == "Request not valid"
+        assert body["status"] == 422
+        assert body["detail"].startswith("Content does not match the part schema: ")
+        assert "definitions have no id key" in body["detail"]
+        assert body["errors"]
+        assert all(error["pointer"].startswith("#/content") for error in body["errors"])
+        assert not {"success", "message", "schema"} & body.keys()
         assert not (tmp_path / "parts" / "b.yaml").exists()
 
 

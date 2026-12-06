@@ -14,7 +14,13 @@ from testerkit.api.app import create_api_router, register_problem_handlers
 from testerkit.api.responses import PartsListResponse, StationsListResponse
 from testerkit.cli import main
 from testerkit.mcp import tools as mcp_tools
-from testerkit.models.config_problem import problem
+from testerkit.models.config_problem import (
+    NotFoundProblem,
+    RequestNotValidResponse,
+    is_problem,
+    json_pointer,
+    problem,
+)
 from testerkit.store import copy_instrument_template
 
 
@@ -172,8 +178,9 @@ def test_mcp_get_of_a_missing_definition_is_the_404_problem_object(
     http = client.get(f"/api/{route}/nope")
     assert http.status_code == 404
     assert http.headers["content-type"].startswith("application/problem+json")
-    if kind != "run":  # the run's not-found text is unified separately (parked)
-        assert http.json() == result
+    if kind == "run":
+        pytest.skip("parked: unified Run not found text, owner queue")
+    assert http.json() == result
 
 
 def test_mcp_read_of_a_missing_file_carries_suggestions(client: TestClient, project: Path) -> None:
@@ -283,3 +290,85 @@ def test_a_missing_file_with_nothing_close_has_no_suggestion(project: Path) -> N
     assert result["type"] == "about:blank"
     assert "suggestions" not in result
     assert "Did you mean" not in result["detail"]
+
+
+def test_a_json_pointer_escapes_tilde_and_slash_and_an_empty_path_is_the_root() -> None:
+    assert json_pointer(("content", "a/b", "c~d")) == "#/content/a~1b/c~0d"
+    assert json_pointer(()) == "#"
+
+
+def test_request_errors_take_segments_so_a_slash_in_a_key_stays_one_segment() -> None:
+    body = RequestNotValidResponse.from_errors(
+        [(("stations", "a/b"), "bad"), ((), "whole body")], pointer_root=("content",)
+    )
+    assert [e.pointer for e in body.errors] == ["#/content/stations/a~1b", "#/content"]
+    plain = RequestNotValidResponse.from_errors([((), "whole body")])
+    assert plain.errors[0].pointer == "#"
+
+
+def test_a_problem_object_has_its_four_members_and_an_error_status() -> None:
+    assert is_problem(problem(404, "gone"))
+    assert is_problem(NotFoundProblem(detail="x").body())
+    assert not is_problem({"type": "motor", "title": "T", "status": "ok", "detail": "d"})
+    assert not is_problem({"type": "motor", "title": "T", "status": 200, "detail": "d"})
+    assert not is_problem({"type": "motor", "title": "T", "status": 404})
+    assert not is_problem([problem(404, "gone")])
+
+
+def test_the_not_found_model_dumps_only_the_helper_members_it_has() -> None:
+    assert NotFoundProblem(detail="d", searched=["a"]).body() == {
+        "type": "not-found",
+        "title": "Not Found",
+        "status": 404,
+        "detail": "d",
+        "searched": ["a"],
+    }
+
+
+def test_a_success_payload_with_problem_keys_is_not_sent_as_an_error() -> None:
+    from testerkit.api.app import _tool_reply
+
+    payload = {"type": "motor", "title": "T", "status": "ok", "detail": "d"}
+    assert _tool_reply(payload) is payload
+
+
+def test_an_unknown_route_is_the_404_problem_object() -> None:
+    response = TestClient(_app_with_handlers()).get("/api/no-such-route")
+    assert response.status_code == 404
+    assert response.headers["content-type"].startswith("application/problem+json")
+    assert response.json() == {
+        "type": "about:blank",
+        "title": "Not Found",
+        "status": 404,
+        "detail": "Not Found",
+    }
+
+
+def test_a_wrong_method_is_the_405_problem_object() -> None:
+    response = TestClient(_app_with_handlers()).delete("/api/parts")
+    assert response.status_code == 405
+    assert response.headers["content-type"].startswith("application/problem+json")
+    body = response.json()
+    assert body["type"] == "about:blank"
+    assert body["title"] == "Method Not Allowed"
+    assert body["status"] == 405
+    assert "allow" in response.headers
+
+
+def test_an_unhandled_exception_is_the_500_problem_object_without_a_traceback() -> None:
+    app = _app_with_handlers()
+
+    @app.get("/boom")
+    def boom() -> None:
+        raise RuntimeError("secret internals")
+
+    response = TestClient(app, raise_server_exceptions=False).get("/boom")
+    assert response.status_code == 500
+    assert response.headers["content-type"].startswith("application/problem+json")
+    assert response.json() == {
+        "type": "about:blank",
+        "title": "Internal Server Error",
+        "status": 500,
+        "detail": "Internal Server Error",
+    }
+    assert "secret internals" not in response.text

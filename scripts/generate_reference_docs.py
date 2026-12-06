@@ -749,9 +749,12 @@ def _render_click_command(cmd: Any, dotted: str, *, level: int = 4) -> list[str]
         out.append(summary_first)
     out.append("")
 
-    # Skip the implicit --help on every command — readers know.
+    # Skip the implicit --help on every command — readers know — and hidden options
+    # (renamed flags kept only to name their replacement).
     visible_params = [
-        p for p in cmd.params if not (isinstance(p, click.Option) and p.opts == ["--help"])
+        p
+        for p in cmd.params
+        if not (isinstance(p, click.Option) and (p.opts == ["--help"] or p.hidden))
     ]
     if visible_params:
         out.append("| Argument / option | Type | Description |")

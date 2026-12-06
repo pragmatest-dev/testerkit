@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from dataclasses import field as dataclass_field
 from http import HTTPStatus
@@ -124,12 +125,66 @@ class RequestNotValidResponse(BaseModel):
     errors: list[RequestErrorDetail]
 
     @classmethod
-    def from_errors(cls, errors: list[tuple[str, str]]) -> RequestNotValidResponse:
-        """The body for ``(field path, message)`` pairs; the path uses ``/`` between parts."""
+    def from_errors(
+        cls,
+        errors: Sequence[tuple[Sequence[str], str]],
+        *,
+        pointer_root: Sequence[str] = (),
+        detail_prefix: str | None = None,
+    ) -> RequestNotValidResponse:
+        """The body for ``(field path segments, message)`` pairs.
+
+        Each pointer is ``pointer_root`` plus the segments, escaped per RFC 6901. Without
+        ``detail_prefix`` the detail lists every error as ``a/b: message``; with it the detail
+        is ``<prefix>: <first error>``, the first error's path dotted (``a.b: message``).
+        """
+        if detail_prefix is None:
+            detail = "; ".join(f"{'/'.join(path)}: {message}" for path, message in errors)
+        else:
+            path, message = errors[0]
+            first = f"{'.'.join(path)}: {message}" if path else message
+            detail = f"{detail_prefix}: {first}"
         return cls(
-            detail="; ".join(f"{field}: {message}" for field, message in errors),
-            errors=[RequestErrorDetail(pointer=f"#/{field}", detail=msg) for field, msg in errors],
+            detail=detail,
+            errors=[
+                RequestErrorDetail(pointer=json_pointer((*pointer_root, *path)), detail=message)
+                for path, message in errors
+            ],
         )
+
+
+def json_pointer(segments: Sequence[str]) -> str:
+    """A URI-fragment JSON Pointer (RFC 6901): ``~`` is ``~0`` and ``/`` is ``~1`` in a segment."""
+    return "#" + "".join("/" + part.replace("~", "~0").replace("/", "~1") for part in segments)
+
+
+class NotFoundProblem(BaseModel):
+    """RFC 9457 body for a 404 that carries helper data (Y212): ``suggestions`` or ``searched``."""
+
+    type: str = "not-found"
+    title: str = "Not Found"
+    status: int = 404
+    detail: str
+    suggestions: list[str] | None = None
+    searched: list[str] | None = None
+
+    def body(self) -> dict[str, Any]:
+        """The JSON body: a helper member appears only when it has a value."""
+        return self.model_dump(mode="json", exclude_none=True)
+
+
+_PROBLEM_KEYS = frozenset({"type", "title", "status", "detail"})
+
+
+def is_problem(result: Any) -> bool:
+    """Whether *result* is an RFC 9457 problem object: its four members and an error status."""
+    return (
+        isinstance(result, dict)
+        and _PROBLEM_KEYS <= result.keys()
+        and isinstance(result["status"], int)
+        and not isinstance(result["status"], bool)
+        and result["status"] >= 400
+    )
 
 
 def problem(status: int, detail: str) -> dict[str, Any]:
