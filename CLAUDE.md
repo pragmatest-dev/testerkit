@@ -108,8 +108,7 @@ Use the `testerkit-datasheets` skill (its catalog pipeline) for all catalog work
 
 ## Tool Usage Rules
 
-- **Use Read/Write/Edit tools** for all file operations — NEVER use Bash `cat`, heredocs, `echo >`, or `sed` for reading or writing file content
-- **No ad-hoc scripts** — NEVER generate throwaway Python/shell scripts to produce YAML or other output files. Write YAML directly via Edit/Write tools. If a script is needed, it must be an official maintained script in the repo.
+- **No ad-hoc scripts** — NEVER generate throwaway Python/shell scripts to produce YAML or other output files. Write YAML directly. If a script is needed, it must be an official maintained script in the repo.
 - **Delete temp files** with `uv run python -c "from pathlib import Path; Path('...').unlink()"` — NEVER use `rm` (blocked by ask rules).
 
 ## Skill Adherence
