@@ -22,6 +22,7 @@ import pytest
 
 from testerkit.connect import StationConnection
 from testerkit.data.data_dir import resolve_data_dir
+from testerkit.instruments.lifecycle import IdentityMismatch
 from testerkit.instruments.locks import ResourceInUse
 from testerkit.models.station import StationDefinition, StationInstrumentConfig
 
@@ -408,3 +409,40 @@ class TestReservationLocking:
                 assert "dmm" in conn._pool._locks
 
             assert "dmm" not in conn._pool._locks
+
+    def test_station_connection_checks_identity_before_serving(self, monkeypatch):
+        """A role that is not the pinned instrument stops the server before it starts."""
+
+        class _Reporting:
+            manufacturer = "Acme"
+            model = "M1"
+            serial = "SN-OTHER"
+
+            def disconnect(self) -> None:
+                pass
+
+        monkeypatch.setattr(
+            "testerkit.instruments.pool.load_and_connect", lambda *a, **kw: _Reporting()
+        )
+        monkeypatch.setattr(
+            "testerkit.instruments.pool.verify_and_wrap", lambda driver, *a, **kw: driver
+        )
+        station = StationDefinition(
+            id="test-station",
+            name="Test Station",
+            instruments={
+                "dmm": StationInstrumentConfig(
+                    type="generic",
+                    resource_name="GPIB::17::INSTR",
+                    serial_number="SN-0042",
+                    mock=False,
+                )
+            },
+        )
+        conn = StationConnection(station, data_dir=_CANONICAL_DATA, mock=False)
+        try:
+            with pytest.raises(IdentityMismatch):
+                conn.start_instrument_server({"dmm"})
+            assert conn.instrument_server_address is None
+        finally:
+            conn.stop()

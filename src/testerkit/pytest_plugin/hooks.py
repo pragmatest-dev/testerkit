@@ -89,7 +89,6 @@ from testerkit.execution.identity import (
 from testerkit.execution.phase_policy import (
     RequirementInForce,
     banner_lines,
-    enforce_band_coverage,
     project_file,
     requirement_in_force,
     requirements_for,
@@ -142,14 +141,12 @@ from testerkit.execution.site_runner import is_orchestrator_mode, is_worker_mode
 from testerkit.execution.vectors import Vector
 from testerkit.execution.verify import exception_message
 from testerkit.instruments.loader import check_identical_models_are_pinned
-from testerkit.matching.service import band_findings
 from testerkit.models.names_and_units import (
     find_project_root,
     reset_project_root,
     set_project_root,
 )
 from testerkit.models.sequence import CallStep, PromptStep, SequenceStep
-from testerkit.models.station import StationDefinition
 from testerkit.models.test_config import (
     MockEntry,
     RetryConfig,
@@ -172,9 +169,13 @@ from testerkit.pytest_plugin.helpers import (
     FIXTURE_DRIVER_KEY,
     PROJECT_FILE_KEY,
     PROJECT_KEY,
+    SESSION_ID_KEY,
+    SESSION_SCOPE_KEY,
     STEP_INHERITED_MARKS,
     STEP_OUTER,
     STEP_PARAMS,
+    STEP_ROLE_ARGS_KEY,
+    STEP_ROLES_KEY,
     STEP_VECTOR,
     UNIT_DRIVER_KEY,
     UNIT_IDENTITY_KEY,
@@ -227,6 +228,7 @@ from testerkit.pytest_plugin.pytest_internals import (
     override_fixture,
 )
 from testerkit.pytest_plugin.retry import retry_config_to_flaky_kwargs
+from testerkit.pytest_plugin.run_instruments import RunRoles, connect_before_step_one, item_roles
 from testerkit.pytest_plugin.step_code import code_layers, entries_from_marks, marks_of
 from testerkit.pytest_plugin.sweeps import (
     parametrize_call_rows,
@@ -506,8 +508,8 @@ def pytest_configure(config):
 
         def _make(r=role):
             @pytest.fixture(scope="session")
-            def _fix(instruments):
-                return instruments.get(r)
+            def _fix(request):
+                return RunRoles(request.config).get(r)
 
             _fix.__name__ = r
             _fix.__qualname__ = r
@@ -523,10 +525,11 @@ def pytest_configure(config):
 
         def _make_owned(r=role, owned_by=owners):
             @pytest.fixture(scope="session")
-            def _fix(instruments):
-                if r not in instruments:
+            def _fix(request):
+                roles = RunRoles(request.config)
+                if r not in roles:
                     raise role_not_chosen(r, owned_by)
-                return instruments[r]
+                return roles[r]
 
             _fix.__name__ = r
             _fix.__qualname__ = r
@@ -609,8 +612,8 @@ def pytest_report_header(config):
 # Stash keys for the producer session opened at sessionstart and closed at
 # sessionfinish — the run fixture (RunStarted) and pytest_sessionfinish
 # (SessionEnded + close) read the scope/id from here.
-_SESSION_SCOPE_KEY: pytest.StashKey = pytest.StashKey()
-_SESSION_ID_KEY: pytest.StashKey = pytest.StashKey()
+_SESSION_SCOPE_KEY = SESSION_SCOPE_KEY
+_SESSION_ID_KEY = SESSION_ID_KEY
 # The run controller (RunScope) for THIS pytest session, stored by the run
 # fixture. Used by pytest_sessionfinish to finalize the session's own run on a
 # KeyboardInterrupt (where sessionfinish fires before the fixture's teardown) —
@@ -1107,29 +1110,9 @@ def pytest_collection_finish(session) -> None:
         if station_model is not None:
             check_identical_models_are_pinned(station_model, mocks_active(config))
     _resolve_serials(config)
-    with _config_errors_as_usage():
-        _check_band_coverage(config, station_model)
-
-
-def _check_band_coverage(config: pytest.Config, station: StationDefinition | None) -> None:
-    """`bands_covered` (Y206/Y207): stop before step 1 on a band gap; warn on an unchecked point."""
-    if config.option.collectonly or is_orchestrator_mode(config):
-        return
-    project = config.stash.get(PROJECT_KEY, None)
-    if project is None:
-        return
-    requirement = requirement_in_force(
-        "bands_covered",
-        current_test_phase(config),
-        project,
-        config.stash.get(PROJECT_FILE_KEY, None),
-    )
-    if requirement is None:
-        return  # not required: no check, no warning (Y206)
-    part_choice = select_part(config)
-    if part_choice is None or station is None:
-        return
-    enforce_band_coverage(band_findings(load_part(part_choice[0]), station), requirement)
+    # Last: connects the run's instruments and runs the pre-run checks (calibration, bands,
+    # orphaned routes) before the run opens.
+    connect_before_step_one(session)
 
 
 def pytest_report_collectionfinish(config) -> list[str]:
@@ -2479,13 +2462,7 @@ def pytest_runtest_call(item: pytest.Item) -> Iterator[None]:
         }
         # Open the class container if we just transitioned to a new class.
         _ensure_class_container(logger_inst, item)
-        fixture_names: list[str] = list(getattr(item, "fixturenames", []))
-        # A re-pointed role (``roles: {dmm: dmm_b}``) is filled by its target, not by itself.
-        repointed = set(item.stash.get(_STEP_ROLES, {}))
-        roles = sorted(
-            ((set(fixture_names) & get_registered_instrument_roles()) - repointed)
-            | set(item.stash.get(_STEP_ROLE_ARGS, []))
-        )
+        roles = sorted(item_roles(item))
         pool = get_instrument_pool()
         step_retry = getattr(item, "execution_count", 1) - 1
         reserved: list[str] = []
@@ -3045,8 +3022,8 @@ _STEP_TEST: pytest.StashKey[str] = pytest.StashKey()
 _BUILTIN_ARGUMENTS = frozenset({"request"})
 # The step's ``roles:`` (test role name -> station role) and the station roles it hands
 # to the test as arguments.
-_STEP_ROLES: pytest.StashKey[dict[str, str]] = pytest.StashKey()
-_STEP_ROLE_ARGS: pytest.StashKey[list[str]] = pytest.StashKey()
+_STEP_ROLES = STEP_ROLES_KEY
+_STEP_ROLE_ARGS = STEP_ROLE_ARGS_KEY
 # The groups a sequence step records inside, outermost first: the sequence's own ``sweeps``
 # loop, a call step per row of its sweeps, a called sequence's own loop. Each with the row
 # of its sweeps the step runs in (equal rows are still separate iterations).
@@ -3410,8 +3387,8 @@ def _with_params_applied(func: Callable[..., Any], params: dict[str, Any]) -> Ca
 def _role_filler(target: str) -> Callable[..., Any]:
     """A fixture function that hands back the instrument filling station role *target*."""
 
-    def fill(instruments: Any) -> Any:
-        return instruments.get(target)
+    def fill(request: pytest.FixtureRequest) -> Any:
+        return RunRoles(request.config).get(target)
 
     return fill
 

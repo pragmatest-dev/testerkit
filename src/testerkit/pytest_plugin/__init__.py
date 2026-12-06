@@ -3,13 +3,12 @@
 from __future__ import annotations
 
 import os
-from collections.abc import Callable, Generator, Iterator
+from collections.abc import Callable, Collection, Generator, Iterator, Mapping
 from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
 
-from testerkit.config_errors import ConfigError
 from testerkit.data.models import TestVector
 from testerkit.execution._state import (
     get_active_limits,
@@ -32,14 +31,12 @@ from testerkit.execution._state import (
     set_active_vector_params,
     set_current_run_scope,
     set_instrument_pool,
-    set_instrument_records,
 )
 from testerkit.execution.accessors import InstrumentAccessor
 from testerkit.execution.connections import ConnectionIterator
 from testerkit.execution.harness import Context, _ScopedContext
 from testerkit.execution.instrument_events import emit_instrument_events
 from testerkit.execution.metadata import build_run_metadata
-from testerkit.execution.phase_policy import enforce_calibration, requirement_in_force
 from testerkit.execution.run_scope import RunScope
 from testerkit.execution.verify import (
     LimitsFn,
@@ -49,9 +46,9 @@ from testerkit.execution.verify import (
     build_verify_callable,
 )
 from testerkit.fixtures.manager import FixtureManager, PinAccessor
-from testerkit.instruments.pool import InstrumentPool
+from testerkit.instruments.pool import InstrumentPool, served_roles
 from testerkit.instruments.route_manager import RouteManager
-from testerkit.models.instrument import CalibrationInfo, InstrumentRecord
+from testerkit.models.instrument import InstrumentRecord
 from testerkit.models.part import PartDefinition
 from testerkit.models.station import StationDefinition
 from testerkit.models.test_config import FixtureDefinition, PromptConfig
@@ -73,9 +70,6 @@ from testerkit.pytest_plugin.autouse import (
     _testerkit_resolve_connections,  # noqa: F401
 )
 from testerkit.pytest_plugin.helpers import (
-    FIXTURE_DRIVER_KEY,
-    PROJECT_FILE_KEY,
-    PROJECT_KEY,
     STEP_PARAMS,
     UNIT_DRIVER_KEY,
     UNIT_IDENTITY_KEY,
@@ -133,6 +127,12 @@ from testerkit.pytest_plugin.hooks import (
     pytest_sessionstart,
     pytest_unconfigure,
 )
+from testerkit.pytest_plugin.run_instruments import (
+    RUN_POOL_KEY,
+    RUN_RECORDS_KEY,
+    RunRoles,
+    build_instrument_records,
+)
 
 # Pytest discovers hooks and fixtures by attribute lookup on this
 # module, not by ``__all__``. ``__all__`` lists only the pytest hook
@@ -165,7 +165,7 @@ __all__ = [
 
 
 def _require_fixture_and_instruments(
-    fixture_config: Any, instruments: dict[str, Any], feature: str
+    fixture_config: Any, instruments: Mapping[str, Any], feature: str
 ) -> None:
     """Validate that fixture config and instruments are available."""
     if not fixture_config:
@@ -213,8 +213,10 @@ def _build_run_metadata(request: pytest.FixtureRequest) -> dict[str, Any]:
     )
 
 
-def _emit_run_start_events(run_scope: RunScope) -> None:
+def _emit_run_start_events(run_scope: RunScope, connected: Collection[str] = ()) -> None:
     """Emit RunStarted + per-instrument + StepsDiscovered.
+
+    *connected* names the roles already connected before step 1.
 
     Session lifecycle (SessionStarted / stores) is opened at
     ``pytest_sessionstart`` (see ``hooks._open_session_for_pytest``); this
@@ -268,7 +270,7 @@ def _emit_run_start_events(run_scope: RunScope) -> None:
         )
     )
 
-    _emit_instrument_events(run_scope, event_log)
+    _emit_instrument_events(run_scope, event_log, connected)
 
     collected = get_collected_items()
     if collected:
@@ -353,7 +355,8 @@ def _run_scope(request) -> Generator[RunScope, None, None]:
 
     if scope is not None:
         run_scope.event_log = scope.event_log
-        _emit_run_start_events(run_scope)
+        run_pool = request.config.stash.get(RUN_POOL_KEY, None)
+        _emit_run_start_events(run_scope, run_pool.active.keys() if run_pool else ())
 
     set_current_run_scope(run_scope)
     try:
@@ -365,9 +368,33 @@ def _run_scope(request) -> Generator[RunScope, None, None]:
         set_current_run_scope(None)
 
 
-def _emit_instrument_events(run_scope: RunScope, event_log: Any) -> None:
-    """Pytest adapter — read ContextVar records, delegate to runner-neutral emitter."""
-    emit_instrument_events(run_scope, event_log, get_instrument_records())
+@pytest.fixture(scope="session", autouse=True)
+def _run_instruments(request, _run_scope) -> Generator[InstrumentPool | None, None, None]:
+    """The instruments connected before step 1, bound to the run and disconnected at its end.
+
+    Depends on ``_run_scope`` so its teardown runs before ``RunEnded``.
+    """
+    pool = request.config.stash.get(RUN_POOL_KEY, None)
+    if pool is None:
+        yield None
+        return
+    if _run_scope is not None:
+        pool.bind_run(_run_scope.test_run.id)
+    set_active_instruments(pool.active)
+    set_instrument_pool(pool)
+    yield pool
+    pool.disconnect_all()
+    set_instrument_pool(None)
+
+
+def _emit_instrument_events(
+    run_scope: RunScope, event_log: Any, connected: Collection[str] = ()
+) -> None:
+    """Pytest adapter — read ContextVar records, delegate to runner-neutral emitter.
+
+    The roles connected before step 1 are reported ``connected`` (Y174 (28a)).
+    """
+    emit_instrument_events(run_scope, event_log, get_instrument_records(), connected)
 
 
 @pytest.fixture
@@ -503,165 +530,31 @@ def instrument_records(request, station_config, mock_instruments) -> dict[str, I
     Returns:
         Dict mapping role name to InstrumentRecord
     """
-    records: dict[str, InstrumentRecord] = {}
-    set_instrument_records(records)
-
-    if not station_config:
+    records = request.config.stash.get(RUN_RECORDS_KEY, None)
+    if records is not None:
         return records
-
-    from testerkit.instruments.loader import resolve_station_instruments
-
-    # Resolve station instruments to records
-    records = resolve_station_instruments(station_config)
-
-    # An active fixture's own driver is a role named by the fixture id: it must report the
-    # fixture definition's model.
-    chosen_fixture = _load_chosen_fixture(request.config)
-    if chosen_fixture is not None and chosen_fixture.driver and chosen_fixture.id in records:
-        records[chosen_fixture.id].declared_model = chosen_fixture.model
-
-    # Set mocked flag early so InstrumentConnected events capture it
-    inst_configs = station_config.instruments or {}
-    for role, rec in records.items():
-        inline = inst_configs.get(role)
-        rec.mocked = mock_instruments or (inline.mock if inline else False)
-        if rec.mocked:
-            rec.calibration = CalibrationInfo()  # a mocked role never looks up an asset
-
-    set_instrument_records(records)
-
-    return records
-
-
-def _take_fixture_driver(config: pytest.Config, role: str) -> Any:
-    """The active fixture's driver the session connected at start, handed to the pool for
-    the role named by the fixture id (the pool owns its disconnect from here); else None."""
-    chosen = _load_chosen_fixture(config)
-    if chosen is None or chosen.id != role:
-        return None
-    driver = config.stash.get(FIXTURE_DRIVER_KEY, None)
-    if driver is not None:
-        del config.stash[FIXTURE_DRIVER_KEY]
-    return driver
+    return build_instrument_records(request.config, station_config, mock_instruments)
 
 
 @pytest.fixture(scope="session")
-def instruments(
-    request, station_config, mock_instruments, instrument_records, _run_scope
-) -> Generator[dict[str, Any], None, None]:
-    """Create instrument instances from station configuration.
+def instruments(request, station_config, _run_instruments) -> dict[str, Any]:
+    """The instruments this run uses, by role.
 
-    Instruments are connected at session start and disconnected at end.
-    For real hardware, identity is verified against configuration.
-    Calibration status is checked and warnings issued if due/expired.
-
-    When --mock-instruments is passed (or TESTERKIT_MOCK_INSTRUMENTS=1), uses mock
-    instruments instead of real drivers. Mocks are config-driven and instant.
-
-    Station config formats supported:
-
-    Legacy format (inline config):
-        instruments:
-          dmm:
-            driver: pymeasure.instruments.keithley.Keithley2000
-            resource: GPIB::16::INSTR
-            mock_config:
-              measure_voltage: 3.3
-
-    New format (reference to instrument files):
-        instruments:
-          dmm: keithley_dmm_001
-        resources:
-          keithley_dmm_001: GPIB::16::INSTR
-
-    Returns:
-        Dictionary mapping instrument role names to driver instances.
+    Every role the selected tests take as arguments, or their sequence steps name, is connected
+    and identity-checked after collection, before step 1; a test that takes ``instruments``
+    itself counts as taking every station role. A role reached only by name
+    (``instrument("dmm")``) connects on first use. Mocked roles (``--mock-instruments``, or
+    ``mock: true`` on the role) are config-driven mocks. All disconnect at session end.
     """
-    if not station_config:
-        active: dict[str, Any] = {}
-        set_active_instruments(active)
-        yield active
-        return
-
-    inst_configs = station_config.instruments or {}
-    session_id = _run_scope._session_id if _run_scope else None
-    run_id = _run_scope.test_run.id if _run_scope else None
-    event_log = _run_scope.event_log if _run_scope else None
-
-    pool = InstrumentPool(
-        session_id=session_id,
-        event_log=event_log,
-        channel_store=get_channel_store(),
-        mock_all=mock_instruments,
-        station_id=station_config.id or "",
-        run_id=run_id,
-    )
-
-    try:
-        for role, record in instrument_records.items():
-            inline_config = inst_configs.get(role)
-            use_mock = mock_instruments or (inline_config.mock if inline_config else False)
-            record.mocked = use_mock
-            try:
-                pool.connect(
-                    role,
-                    record,
-                    inline_config,
-                    driver=_take_fixture_driver(request.config, role),
-                )
-            except ConfigError:
-                raise
-            except ValueError:
-                continue
-    except BaseException:
-        # A stop at one role (identity mismatch, bad config) must not leave the roles
-        # connected before it open: the fixture never reaches its teardown.
-        pool.disconnect_all()
-        raise
-
-    set_active_instruments(pool.active)
-    set_instrument_pool(pool)
-    yield pool.active
-
-    pool.disconnect_all()
-    set_instrument_pool(None)
-
-
-@pytest.fixture(scope="session", autouse=True)
-def _calibration_gate(request, _run_scope) -> None:
-    """Before step 1, a phase that requires ``instruments_in_calibration`` connects every
-    real instrument of the station and stops the session when one is not in calibration,
-    printing each failing role (no step runs).
-
-    Otherwise nothing happens here: instruments connect when a test first asks for one, and
-    a problem is a warning. Roles served by the multi-site orchestrator's instrument server
-    are judged there, not in each site's worker.
-    """
-    project = request.config.stash.get(PROJECT_KEY, None)
-    if project is None:
-        return
-    requirement = requirement_in_force(
-        "instruments_in_calibration",
-        current_test_phase(request.config),
-        project,
-        request.config.stash.get(PROJECT_FILE_KEY, None),
-    )
-    if requirement is None:
-        return
-    request.getfixturevalue("instruments")
-    records = request.getfixturevalue("instrument_records")
-    served_remotely = set(os.environ.get("_TESTERKIT_SHARED_ROLES", "").split(","))
-    try:
-        enforce_calibration(
-            {role: rec for role, rec in records.items() if role not in served_remotely},
-            requirement,
-        )
-    except ConfigError as exc:
-        pytest.exit(str(exc), returncode=pytest.ExitCode.USAGE_ERROR)
+    if _run_instruments is not None:
+        return _run_instruments.active
+    active: dict[str, Any] = {}
+    set_active_instruments(active)
+    return active
 
 
 @pytest.fixture
-def instrument(instruments, instrument_records) -> InstrumentAccessor:
+def instrument(request, instrument_records) -> InstrumentAccessor:
     """Accessor for instruments by role with grouping support.
 
     Usage:
@@ -671,7 +564,7 @@ def instrument(instruments, instrument_records) -> InstrumentAccessor:
         def test_all_dmms(instrument):
             dmms = instrument.by_type("pymeasure.instruments.keithley.Keithley2000")
     """
-    return InstrumentAccessor(instruments, instrument_records)
+    return InstrumentAccessor(RunRoles(request.config), instrument_records)
 
 
 @pytest.fixture(scope="session")
@@ -694,16 +587,18 @@ def uut(request) -> Any:
 
 @pytest.fixture(scope="session")
 def _route_manager(
-    instruments,
+    request,
     fixture_config,
     _run_scope,
 ) -> Generator[RouteManager | None, None, None]:
     """Session-scoped route manager for switched signal routing.
 
     Built from fixture points that have routes. Holds locks for the
-    session duration. Yields None if no routes are configured.
+    session duration. Yields None if no routes are configured. A switch the site reaches
+    through the instrument server takes no file keys; the server protects it.
     """
-    if not fixture_config or not instruments:
+    pool = get_instrument_pool()
+    if not fixture_config or pool is None:
         yield None
         return
 
@@ -711,21 +606,21 @@ def _route_manager(
     event_log = _run_scope.event_log if _run_scope else None
     station_id = _run_scope.test_run.station_definition or "" if _run_scope else ""
 
-    pool = get_instrument_pool()
     switch_roles = {c.route.switch_role for c in fixture_config.connections.values() if c.route}
     # A switch is owned by its resource name; a mocked or resource-less one takes no keys.
-    switch_resource_names = (
-        {
-            role: record.resource_name
-            for role, record in pool.records.items()
-            if role in switch_roles and record.resource_name and not record.mocked
-        }
-        if pool is not None
-        else {}
-    )
+    records = request.config.stash.get(RUN_RECORDS_KEY, {})
+    served = served_roles()
+    switch_resource_names = {
+        role: record.resource_name
+        for role, record in records.items()
+        if role in switch_roles
+        and record.resource_name
+        and not record.mocked
+        and role not in served
+    }
     rm = RouteManager(
         connections=fixture_config.connections,
-        instruments=instruments,
+        instruments=RunRoles(request.config),
         session_id=session_id,
         station_id=station_id,
         event_log=event_log,
@@ -763,7 +658,7 @@ def routes(request) -> Generator[RouteManager | None, None, None]:
 
 
 @pytest.fixture(scope="session")
-def pins(instruments, fixture_config, _route_manager) -> PinAccessor:
+def pins(request, fixture_config, _route_manager) -> PinAccessor:
     """UUT-centric pin accessor for tests.
 
     Resolves UUT pin names to instrument instances. When fixture points
@@ -778,14 +673,15 @@ def pins(instruments, fixture_config, _route_manager) -> PinAccessor:
     Raises:
         pytest.UsageError: If no fixture config or instruments available.
     """
-    _require_fixture_and_instruments(fixture_config, instruments, "pins")
+    roles = RunRoles(request.config)
+    _require_fixture_and_instruments(fixture_config, roles, "pins")
 
-    manager = FixtureManager(fixture_config, instruments, route_manager=_route_manager)
+    manager = FixtureManager(fixture_config, roles, route_manager=_route_manager)
     return PinAccessor(manager)
 
 
 @pytest.fixture(scope="session")
-def fixture_manager(instruments, fixture_config, _route_manager) -> FixtureManager:
+def fixture_manager(request, fixture_config, _route_manager) -> FixtureManager:
     """Fixture manager for advanced pin/net routing.
 
     Provides direct access to the FixtureManager for tests that need
@@ -798,8 +694,9 @@ def fixture_manager(instruments, fixture_config, _route_manager) -> FixtureManag
     Raises:
         pytest.UsageError: If no fixture config or instruments available.
     """
-    _require_fixture_and_instruments(fixture_config, instruments, "fixture_manager")
-    return FixtureManager(fixture_config, instruments, route_manager=_route_manager)
+    roles = RunRoles(request.config)
+    _require_fixture_and_instruments(fixture_config, roles, "fixture_manager")
+    return FixtureManager(fixture_config, roles, route_manager=_route_manager)
 
 
 # ---------------------------------------------------------------------------

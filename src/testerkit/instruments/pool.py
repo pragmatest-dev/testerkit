@@ -9,13 +9,13 @@ from __future__ import annotations
 
 import os
 import time
-import warnings
 from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
 
 from filelock._api import BaseFileLock
 
+from testerkit.config_errors import ConfigError
 from testerkit.data.event_log import EventLog
 from testerkit.data.events import (
     IdentityVerified,
@@ -24,10 +24,12 @@ from testerkit.data.events import (
     InstrumentReleased,
     InstrumentReserved,
 )
+from testerkit.execution._state import get_current_site_name
 from testerkit.instruments.lifecycle import (
     IdentityMismatch,
     check_identity,
     disconnect,
+    identity_mismatch_message,
     load_and_connect,
     load_driver_class,
     verify_and_wrap,
@@ -48,7 +50,12 @@ from testerkit.instruments.switch import (
 )
 from testerkit.models.catalog import InstrumentDefinition
 from testerkit.models.enums import InstrumentType
-from testerkit.models.instrument import InstrumentInfo, InstrumentRecord
+from testerkit.models.instrument import (
+    SERVED_IDENTITIES,
+    InstrumentInfo,
+    InstrumentRecord,
+    ServedIdentity,
+)
 from testerkit.models.station import StationInstrumentConfig
 from testerkit.store import resolve_catalog_ref
 
@@ -89,6 +96,22 @@ class InstrumentPool:
     @property
     def records(self) -> dict[str, InstrumentRecord]:
         return self._records
+
+    @property
+    def switch_roles(self) -> dict[str, str]:
+        """Guarded switch roles and their resource names."""
+        return dict(self._switch_roles)
+
+    def bind_run(self, run_id: UUID) -> None:
+        """Events from here on carry the run id; connects before the run carried none."""
+        self._run_id = run_id
+
+    def remote_proxy(self, role: str) -> Any | None:
+        """The raw instrument-server proxy of a served *role*, or ``None``.
+
+        Raw, so a call through it is not recorded as a driver command by the observer wrapper.
+        """
+        return self._remote_proxies.get(role)
 
     def connect(
         self,
@@ -247,7 +270,17 @@ class InstrumentPool:
             raw = self._remote_proxies.get(role)
             if raw is not None:
                 t0 = time.monotonic()
-                raw.reserve(timeout)
+                raw.reserve(
+                    timeout,
+                    holder=ResourceMeta(
+                        pid=os.getpid(),
+                        session_id=self._session_id,
+                        station_id=self._station_id,
+                        role=role,
+                        acquired_at=datetime.now(UTC),
+                        site=get_current_site_name() or "",
+                    ),
+                )
                 waited_ms = (time.monotonic() - t0) * 1000.0
                 record = self._records.get(role)
                 if self._event_log is not None and record is not None:
@@ -419,12 +452,32 @@ class InstrumentPool:
         """Acquire a remote instrument proxy from the instrument server.
 
         Skips file locks (server handles serialization) and local connection.
-        Still wraps in InstrumentProxy if event log is active.
+        Still wraps in InstrumentProxy if event log is active. When the orchestrator handed
+        over the role's identity check, the site records it and stops on a mismatch (Y197).
         """
         from testerkit.instruments.server import RemoteInstrumentProxy, connect_to_server
 
         address = connect_to_server(server_addr)
         proxy = RemoteInstrumentProxy(address, role)
+
+        # A role connected before the sites started travels in the environment; a role the
+        # server connects on its first ask answers with the check it made then.
+        try:
+            identity = _served_identity(role) or proxy.connect()
+            if identity is not None:
+                record.info = identity.actual.model_copy()
+                record.identity_reported = identity.reported
+                self._emit_identity(role, identity.expected, record, identity.mismatches)
+                if identity.mismatches:
+                    raise IdentityMismatch(
+                        identity_mismatch_message(role, identity.mismatches, record.resource_name),
+                        identity.mismatches,
+                    )
+                # The asset record of the reported serial, as a local connect applies it.
+                apply_asset_calibration(record)
+        except BaseException:
+            proxy.disconnect()
+            raise
         self._remote_proxies[role] = proxy
 
         if self._event_log is not None:
@@ -567,6 +620,31 @@ def _resolve_definition(record: InstrumentRecord) -> InstrumentDefinition | None
     return resolve_catalog_ref(record.definition) if record.definition else None
 
 
+def declared_identity(record: InstrumentRecord) -> InstrumentInfo:
+    """What the role declares: its definition's model and its `serial_number` pin.
+
+    Resolved as a local connect does.
+    """
+    return _expected_identity(record, _resolve_definition(record))
+
+
+def served_roles() -> frozenset[str]:
+    """Roles this process reaches through an instrument server; empty outside a multi-site site."""
+    if not os.environ.get("_TESTERKIT_INSTRUMENT_SERVER"):
+        return frozenset()
+    return frozenset(
+        name for name in os.environ.get("_TESTERKIT_SHARED_ROLES", "").split(",") if name
+    )
+
+
+def _served_identity(role: str) -> ServedIdentity | None:
+    """The identity check the orchestrator handed over for served *role*, or ``None``."""
+    raw = os.environ.get("_TESTERKIT_SHARED_IDENTITY", "")
+    if not raw:
+        return None
+    return SERVED_IDENTITIES.validate_json(raw).get(role)
+
+
 def _expected_identity(
     record: InstrumentRecord, definition: InstrumentDefinition | None
 ) -> InstrumentInfo:
@@ -587,9 +665,10 @@ def _resolve_driver_class(
         cls = load_driver_class(record.driver)
         if cls is not None:
             return cls
-        warnings.warn(
-            f"{record.role}: could not load driver class {record.driver!r}",
-            stacklevel=3,
+        raise ConfigError(
+            field=f"instruments.{record.role}.driver",
+            problem=f"driver {record.driver!r} could not be loaded",
+            fix="correct the import path, or install the package that provides it",
         )
 
     # 2. Definition → catalog entry → driver field

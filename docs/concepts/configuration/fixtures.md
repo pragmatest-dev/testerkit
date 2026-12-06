@@ -294,16 +294,17 @@ Closing a relay can connect a supply to a load, so a closed route is owned:
 - **A command gate.** A short per-switch lock serializes `close_channels`, `open_channels` and `open_all` across processes, held only for the command. A route waiting for a busy channel releases the gate between tries, so it does not block commands to other channels.
 - **Whole-switch use.** A step that takes a (non-mocked) switch role as a pytest fixture holds the whole switch for the step, and other processes' routes on that switch wait. The step fails if another process already owns a channel. `open_all` on the switch is refused while another process owns channels; the error lists each channel and its owner. Your own routes need no `open_all`: they open at the end of the test.
 - **Teardown opens only your own routes**, by channel. It never calls `open_all`.
-- **After a crash**, the dead process's closed channels stay recorded as orphaned. The next route that wants such a channel opens it before closing, and a new session whose fixture routes through that switch opens every orphaned channel on it first.
+- **After a crash**, the dead process's closed channels stay recorded as orphaned. The next route that wants such a channel opens it before closing, and a new session whose selected tests take that switch opens every orphaned channel on it before step 1.
 - **A failed open leaves the channels orphaned.** If opening a route fails, its channels are recorded as orphaned and the next user of the switch opens them first.
 - **A clean let-go deletes the holder note.** When a process lets go of an instrument or switch normally, its holder note is deleted; a note left behind means the process stopped while holding it.
 - **The routed instrument is reserved** for the step too, so no other step uses it while the route is closed.
+- **A switch shared across sites is protected by the process that serves it.** The same rules apply, kept in memory by that process with no lock files. A departed site's channels are opened at once and logged, a failed open is retried at the next route on the switch, and a stopping run opens everything still closed.
 - **A mocked switch, or one with no `resource_name`, takes no keys.**
 
 Three limits:
 
 1. Only routes, `open_all` and whole-switch (role fixture) use are gated. A `close_channels` or `open_channels` call you make on the switch yourself goes straight to your driver unchecked, and a driver reached some other way (its own handle, a vendor panel) is not seen at all.
-2. The keys are file locks on one PC. Two PCs driving the same matrix do not see each other.
+2. Locally the keys are file locks on one PC; a shared switch is protected by its serving process. Either way, two PCs driving the same matrix do not see each other.
 3. Opening an orphaned channel is automatic. If the dead process left that relay closed to hold power on a load, the next session opens it.
 
 ## How one fixture is chosen

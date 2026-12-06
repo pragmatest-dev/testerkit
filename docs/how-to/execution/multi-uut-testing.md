@@ -139,6 +139,8 @@ See [event-types reference](../../reference/data/event-types.md) for the full fi
 
 When two sites map to the same instrument role, TesterKit connects it once and lets every site use it safely — calls are serialized so two sites never talk to it at the same time. You write your test exactly as in the single-UUT case; the shared connection is transparent.
 
+A shared role the selected tests take is connected, identity-checked and calibration-judged before any site starts. A role a test reaches only by name (`instrument("dmm")`) is connected the first time a site asks for it and checked then; a mismatch errors that site's step, as a local lookup does. Each site records the identity check for the shared instruments it uses. If any shared instrument is not the one its role declares, every site stops before step 1 with the same message, and the calibration check and the switch recovery are skipped. A site that finishes disconnects only itself; the shared instrument stays connected for the others.
+
 Mock instruments are NOT shared — each site gets its own mock so mock state never leaks between sites.
 
 ## Sharing One Switch Across Sites
@@ -148,9 +150,9 @@ When connections on more than one site carry a [`route`](../../concepts/configur
 - A route whose channel another site owns waits 30 seconds, then fails with an error naming the owner: its pid, station, site, connection and the time it took the channel.
 - `open_all` on the switch is refused while another process owns channels; the error lists each channel and its owner. Your own routes open at the end of the test, so no `open_all` is needed.
 - A step that takes the switch role as a pytest fixture holds the whole switch, and other sites' routes on it wait.
-- If a site process dies with channels closed, the next route that wants one of them opens it first, and the next session opens every orphaned channel on that switch.
+- If a site process dies with channels closed, TesterKit opens them at once and logs which site left them. A failed open is retried at the next route on the switch, and a stopping run opens everything still closed. A new session opens every orphaned channel on a switch its selected tests take, before step 1.
 
-The keys are file locks on one PC; two PCs on the same matrix do not see each other. A `close_channels` call you make on the switch yourself is not checked. Details: [What protects a switch](../../concepts/configuration/fixtures.md#what-protects-a-switch).
+When the switch is a shared instrument, TesterKit keeps these records itself and takes no lock files; otherwise the keys are file locks on one PC, and two PCs on the same matrix do not see each other. A `close_channels` call you make on the switch yourself is not checked. Details: [What protects a switch](../../concepts/configuration/fixtures.md#what-protects-a-switch).
 
 ## Sync Points
 

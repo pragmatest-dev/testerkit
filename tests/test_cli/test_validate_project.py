@@ -397,3 +397,68 @@ def test_validate_fails_a_refused_required_input_key(tmp_path, monkeypatch):
 
     assert code == 1
     assert "required_inputs.uut_serial" in output
+
+
+_DMM_DEFINITION = "manufacturer: Acme\nmodel: M1\ntype: dmm\n"
+
+
+def _station_project(tmp_path: Path, role: str, *, extra: dict[str, str] | None = None) -> None:
+    _write(tmp_path, "testerkit.yaml", "name: demo\n")
+    _write(tmp_path, "instruments/acme_m1.yaml", _DMM_DEFINITION)
+    _write(tmp_path, "stations/bench.yaml", f"instruments:\n  dmm:\n{role}")
+    for rel, text in (extra or {}).items():
+        _write(tmp_path, rel, text)
+
+
+def test_validate_fails_a_station_role_with_no_driver_and_no_resource_name(tmp_path, monkeypatch):
+    _station_project(tmp_path, "    definition: acme_m1\n")
+
+    code, output = _validate(tmp_path, monkeypatch)
+
+    assert code == 1
+    assert "stations/bench.yaml FAIL" in output
+    assert "instruments.dmm" in output
+    assert "has no driver and no resource_name" in output
+
+
+def test_validate_fails_a_driver_path_that_does_not_load(tmp_path, monkeypatch):
+    _station_project(tmp_path, "    definition: acme_m1\n    driver: nosuch.Mod.Cls\n")
+
+    code, output = _validate(tmp_path, monkeypatch)
+
+    assert code == 1
+    assert "driver 'nosuch.Mod.Cls' could not be loaded" in output
+
+
+def test_validate_exempts_a_role_written_mock_true(tmp_path, monkeypatch):
+    _station_project(tmp_path, "    definition: acme_m1\n    mock: true\n")
+
+    code, output = _validate(tmp_path, monkeypatch)
+
+    assert code == 0, output
+
+
+def test_validate_does_not_exempt_a_role_mocked_by_flag(tmp_path, monkeypatch):
+    _station_project(tmp_path, "    definition: acme_m1\n")
+    monkeypatch.setenv("TESTERKIT_MOCK_INSTRUMENTS", "1")
+
+    code, output = _validate(tmp_path, monkeypatch)
+
+    assert code == 1
+    assert "has no driver and no resource_name" in output
+
+
+def test_validate_skips_a_template_and_reports_its_role_through_a_station_built_on_it(
+    tmp_path, monkeypatch
+):
+    _write(tmp_path, "testerkit.yaml", "name: demo\n")
+    _write(tmp_path, "instruments/acme_m1.yaml", _DMM_DEFINITION)
+    _write(tmp_path, "stations/family.yaml", "instruments:\n  dmm:\n    definition: acme_m1\n")
+    _write(tmp_path, "stations/bench_a.yaml", "base: family\nhostname: bench-a.example\n")
+
+    code, output = _validate(tmp_path, monkeypatch)
+
+    assert code == 1
+    assert _fails(output) == ["stations/bench_a.yaml"]
+    assert "stations/family.yaml OK" in output
+    assert "family.yaml" in output and "instruments.dmm" in output

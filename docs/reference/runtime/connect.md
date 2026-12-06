@@ -77,7 +77,7 @@ Constructor: `StationConnection(station_config: StationDefinition, *, data_dir: 
 | `instrument(role, timeout: float = 0)` | proxied driver | Connect and lock a single instrument by role. Raises `ResourceInUse` if the underlying resource address is locked. |
 | `disconnect(role)` | `None` | Disconnect and unlock a single instrument. |
 | `configure(role, method, **parameters)` | `None` | Emit an `InstrumentConfigure` event — for UI-initiated operations the user needs in the event log. |
-| `start_instrument_server(roles: set[str] \| None = None)` | `str` (`host:port`) | Start the instrument server so external processes can share these instruments. |
+| `start_instrument_server(roles: set[str] \| None = None)` | `str` (`host:port`) | Start the instrument server so external processes can share these instruments. Each role is connected and identity-checked first; a mismatch raises before the server starts. |
 
 ### Events + observations
 

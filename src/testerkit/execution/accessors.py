@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Any
 
 from testerkit.execution._state import get_current_step_aliases
 from testerkit.models.instrument import InstrumentRecord
 
 
-def _instrument_not_found(alias: str, target: str, instruments: dict[str, Any]) -> KeyError:
+def _instrument_not_found(alias: str, target: str, instruments: Mapping[str, Any]) -> KeyError:
     """Build a KeyError for a missing instrument, listing available roles."""
     available = ", ".join(sorted(instruments)) or "(none)"
     if alias != target:
@@ -22,7 +23,7 @@ def _instrument_not_found(alias: str, target: str, instruments: dict[str, Any]) 
 class InstrumentAccessor:
     """Callable accessor for instruments by role, with type-based grouping."""
 
-    def __init__(self, instruments: dict[str, Any], records: dict[str, InstrumentRecord]):
+    def __init__(self, instruments: Mapping[str, Any], records: dict[str, InstrumentRecord]):
         self._instruments = instruments
         self._records = records
 

@@ -18,7 +18,7 @@ from testerkit.execution.phase_policy import (
     project_file,
 )
 from testerkit.execution.profiles import load_project_defaults
-from testerkit.execution.site_runner import _gate_shared_calibration, _read_shared_record
+from testerkit.execution.site_runner import _check_shared_identity, _gate_shared_calibration
 from testerkit.instruments.lifecycle import calibration_problems, check_calibration
 from testerkit.models.instrument import CalibrationInfo, InstrumentRecord
 from testerkit.models.names_and_units import reset_project_root, set_project_root
@@ -190,11 +190,11 @@ def _project(
         (pytester.path / "assets" / "dmm_sn1.yaml").write_text(
             f"instrument: acme_m1\nserial_number: SN-1\ncal_due: {asset_due}\n"
         )
-    # A test that never asks for an instrument: the gate still connects them all first.
+    # The tests take the role: the gate connects it before step 1 and judges it.
     (pytester.path / "test_x.py").write_text(
         "from pathlib import Path\n\n"
-        "def test_x():\n    Path('ran.txt').write_text('x')\n\n"
-        "def test_y():\n    assert True\n"
+        "def test_x(dmm):\n    Path('ran.txt').write_text('x')\n\n"
+        "def test_y(dmm):\n    assert True\n"
     )
 
 
@@ -316,7 +316,8 @@ class TestSharedRoles:
     def _record(self, driver: _Shared) -> InstrumentRecord:
         inst_cfg = StationInstrumentConfig(type="dmm", driver="x.Y", resource_name="R")
         record = InstrumentRecord(role="dmm", resource_name="R")
-        return _read_shared_record(record, inst_cfg, driver)
+        _check_shared_identity(record, inst_cfg, driver)
+        return record
 
     def test_the_orchestrator_reads_what_the_driver_reports(self, tmp_path) -> None:
         record = self._record(_Shared())

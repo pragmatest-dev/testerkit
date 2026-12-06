@@ -69,7 +69,7 @@ def test_a_mismatch_at_one_role_closes_the_roles_connected_before_it(
 ) -> None:
     """The fixture never reaches its teardown on a stop, so it closes what it opened."""
     pytester.makepyfile(
-        drivers="""
+        closing_drivers="""
         from pathlib import Path
 
         class Good:
@@ -94,11 +94,11 @@ def test_a_mismatch_at_one_role_closes_the_roles_connected_before_it(
             instruments:
               dmm_a:
                 definition: acme_m1
-                driver: drivers.Good
+                driver: closing_drivers.Good
                 resource_name: A
               dmm_b:
                 definition: acme_m1
-                driver: drivers.Wrong
+                driver: closing_drivers.Wrong
                 resource_name: B
             """
         ),

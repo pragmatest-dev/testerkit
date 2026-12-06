@@ -19,6 +19,7 @@ Resolution Flow:
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Any
 
 from testerkit.config_errors import ConfigError
@@ -54,7 +55,7 @@ class FixtureManager:
     def __init__(
         self,
         fixture_config: FixtureDefinition,
-        instruments: dict[str, Instrument],
+        instruments: Mapping[str, Instrument],
         route_manager: Any = None,
     ):
         """Initialize fixture manager.

@@ -9,6 +9,7 @@ its own plug registry, etc.).
 
 from __future__ import annotations
 
+from collections.abc import Collection
 from typing import Any
 
 from testerkit.data.events import InstrumentConnected
@@ -24,8 +25,13 @@ def emit_instrument_events(
     logger: RunScope,
     event_log: Any,
     records: dict[str, InstrumentRecord],
+    connected: Collection[str] = (),
 ) -> None:
-    """Emit one declared (``connected=False``) ``InstrumentConnected`` per resolved instrument."""
+    """Emit one ``InstrumentConnected`` per resolved instrument.
+
+    ``connected`` is true for the roles in *connected* (connected before step 1) and false for
+    the rest (declared only).
+    """
     for role, rec in records.items():
         event = InstrumentConnected(
             session_id=logger._session_id,
@@ -38,6 +44,6 @@ def emit_instrument_events(
             **instrument_info_fields(rec),
             **instrument_cal_fields(rec),
             mocked=rec.mocked,
-            connected=False,
+            connected=role in connected,
         )
         event_log.emit(event)

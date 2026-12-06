@@ -10,11 +10,13 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 from pathlib import Path
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 
+from testerkit.analysis.runs_query import RunsQuery
 from testerkit.config_errors import ConfigError
+from testerkit.data.event_store import EventStore
 from testerkit.data.models import TestStep as StepRecord
 from testerkit.execution._state import (
     push_current_step,
@@ -52,6 +54,8 @@ from tests.test_instruments.switch_children import (
     start,
     wait_for,
 )
+
+pytest_plugins = ["pytester"]
 
 
 def _resource() -> str:
@@ -520,19 +524,96 @@ def _manager_on(resource: str, switch: _Switch, log: _EventLog) -> RouteManager:
     )
 
 
-def test_12_a_new_session_opens_a_dead_owners_channel_and_says_so(tmp_path: Path) -> None:
-    resource = _resource()
-    _killed_owner(tmp_path, resource)
-    assert [m.channel for m in orphaned_keys(f"{resource}#ch#")] == ["101"]
-    switch, log = _Switch(), _EventLog()
-    manager = _manager_on(resource, switch, log)  # session start recovers orphans
-    assert switch.calls == ["open"]
-    assert orphaned_keys(f"{resource}#ch#") == []
-    opened = [e for e in log.events if type(e).__name__ == "RouteOpened"]
-    assert [(e.connection_name, e.switch_role, e.channels) for e in opened] == [
-        ("rail_5v0", "mux", ["101"])
-    ]
-    assert manager is not None
+_MUX_DRIVER = """
+from pathlib import Path
+
+
+class Mux:
+    manufacturer = "Acme"
+    model = "X1"
+    serial = "SN-3"
+
+    def __init__(self, resource_name=""):
+        pass
+
+    def close_channels(self, channels):
+        Path("mux.log").open("a").write(f"close {channels}\\n")
+
+    def open_channels(self, channels):
+        Path("mux.log").open("a").write(f"open {channels}\\n")
+
+    def open_all(self):
+        Path("mux.log").open("a").write("open_all\\n")
+
+    def disconnect(self):
+        pass
+
+
+class Dmm:
+    manufacturer = "Acme"
+    model = "M1"
+    serial = "SN-1"
+
+    def __init__(self, resource_name=""):
+        pass
+
+    def disconnect(self):
+        pass
+"""
+
+
+def _switch_project(pytester: pytest.Pytester, resource: str, test_source: str) -> None:
+    pytester.makeini(
+        "[pytest]\naddopts = -p no:testerkit -p testerkit.pytest_plugin\n"
+        "asyncio_default_fixture_loop_scope = function\n"
+    )
+    (pytester.path / "drivers.py").write_text(_MUX_DRIVER)
+    (pytester.path / "testerkit.yaml").write_text("name: demo\n")
+    (pytester.path / "stations").mkdir()
+    (pytester.path / "stations" / "bench.yaml").write_text(
+        "instruments:\n"
+        "  dmm:\n    type: dmm\n    driver: drivers.Dmm\n    resource_name: R1\n"
+        f"  mux:\n    type: switch\n    driver: drivers.Mux\n    resource_name: {resource}\n"
+    )
+    (pytester.path / "test_x.py").write_text(test_source)
+
+
+@pytest.mark.usefixtures("_tmp_lock_dir")
+class TestSessionOpensOrphansOnTheSwitchesItUses:
+    def test_12_a_session_opens_a_dead_processs_channel_before_step_1_on_a_switch_it_uses(
+        self, tmp_path: Path, pytester: pytest.Pytester
+    ) -> None:
+        resource = _resource()
+        _killed_owner(tmp_path, resource)
+        assert [m.channel for m in orphaned_keys(f"{resource}#ch#")] == ["101"]
+        _switch_project(pytester, resource, "def test_x(mux):\n    pass\n")
+        serial = uuid4().hex
+        result = pytester.runpytest_subprocess("--station=bench", f"--uut-serial={serial}")
+        result.assert_outcomes(passed=1)
+        log = (pytester.path / "mux.log").read_text()
+        assert log.splitlines()[0] == "open ['101']"  # opened before anything else touched it
+        assert orphaned_keys(f"{resource}#ch#") == []
+        with RunsQuery() as rq:
+            run = rq.list_recent(limit=1, serial=serial, include_incomplete=True)[0]
+        opened = EventStore.get_shared().events(
+            session_id=UUID(str(run.session_id)), event_type="route.opened"
+        )
+        assert [(e["connection_name"], e["switch_role"], e["channels"]) for e in opened] == [
+            ("rail_5v0", "mux", ["101"])
+        ]
+
+    def test_12_a_session_whose_tests_do_not_take_the_switch_leaves_its_orphans(
+        self, tmp_path: Path, pytester: pytest.Pytester
+    ) -> None:
+        resource = _resource()
+        _killed_owner(tmp_path, resource)
+        _switch_project(pytester, resource, "def test_x(dmm):\n    pass\n")
+        result = pytester.runpytest_subprocess("--station=bench", f"--uut-serial={uuid4().hex}")
+        result.assert_outcomes(passed=1)
+        assert not (pytester.path / "mux.log").exists()
+        assert [m.channel for m in orphaned_keys(f"{resource}#ch#")] == ["101"]
+        # The orphan waits for a run that uses the switch: clear it for the next test.
+        clear_holder(channel_key(resource, "101"))
 
 
 def test_12_the_next_acquirer_opens_an_orphaned_channel_before_closing_it(tmp_path: Path) -> None:

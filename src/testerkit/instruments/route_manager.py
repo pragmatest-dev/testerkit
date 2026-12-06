@@ -16,7 +16,7 @@ from __future__ import annotations
 import logging
 import os
 import time
-from collections.abc import Generator
+from collections.abc import Callable, Generator, Mapping
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
@@ -61,6 +61,48 @@ _SWITCH_METHODS = ("close_channels", "open_channels", "open_all")
 _RETRY_SECONDS = 0.05
 
 
+def open_orphans(
+    role: str,
+    resource: str,
+    switch: SwitchDriver,
+    only: set[str] | None,
+    emit_opened: Callable[[str, SwitchRoute], None],
+) -> None:
+    """Open each free-but-recorded channel (a dead owner's), clear it, and say so.
+
+    Opens by channel, never ``open_all``. Call under the switch's command gate.
+    """
+    for orphan in orphaned_keys(f"{resource}#ch#"):
+        key = channel_key(resource, orphan.channel)
+        if orphan.resource != key or (only is not None and orphan.channel not in only):
+            continue
+        switch.open_channels([orphan.channel])
+        clear_holder(key)
+        emit_opened(orphan.connection, SwitchRoute(switch_role=role, channels=[orphan.channel]))
+        logger.warning("Opened channel %s on %s left closed by a dead process", key, role)
+
+
+def recover_switch_orphans(
+    role: str,
+    resource: str,
+    switch: SwitchDriver,
+    meta: ResourceMeta,
+    *,
+    lock_timeout: float,
+    emit_opened: Callable[[str, SwitchRoute], None],
+) -> None:
+    """Open every orphaned channel on one switch, under its command gate."""
+    try:
+        gate = acquire_resource(gate_key(resource), meta, timeout=lock_timeout)
+    except ResourceInUse:
+        logger.warning("Skipping orphan recovery on %s: its command gate is busy", resource)
+        return
+    try:
+        open_orphans(role, resource, switch, None, emit_opened)
+    finally:
+        drop_key(gate_key(resource), gate)
+
+
 class RouteManager:
     """Manages switch route lifecycle, locking, and conflict detection.
 
@@ -83,7 +125,7 @@ class RouteManager:
     def __init__(
         self,
         connections: dict[str, FixtureConnection],
-        instruments: dict[str, Any],
+        instruments: Mapping[str, Any],
         session_id: UUID | None = None,
         station_id: str = "",
         event_log: Any = None,
@@ -353,40 +395,31 @@ class RouteManager:
         self._reserved_roles[connection_name] = (role, step_index, step_retry)
 
     def _recover_session_orphans(self) -> None:
-        """At session start, open every orphaned channel on each switch this session uses."""
+        """Open orphaned channels on each switch this manager keys that is already connected.
+
+        The run's pre-step recovery (C5) has normally done this; a switch connected later is
+        opened channel by channel by its next route (Y48).
+        """
         for role, resource in self._switch_resources.items():
+            if self._pool is not None and role not in self._pool.active:
+                continue
             switch = self._instruments.get(role)
             if switch is None or not self._is_switch(switch):
                 continue
-            try:
-                gate = acquire_resource(
-                    gate_key(resource), self._meta(role), timeout=self._lock_timeout
-                )
-            except ResourceInUse:
-                logger.warning("Skipping orphan recovery on %s: its command gate is busy", resource)
-                continue
-            try:
-                self._open_orphans(role, resource, switch, only=None)
-            finally:
-                self._drop_keys([(gate_key(resource), gate)])
+            recover_switch_orphans(
+                role,
+                resource,
+                switch,
+                self._meta(role),
+                lock_timeout=self._lock_timeout,
+                emit_opened=self._emit_route_opened,
+            )
 
     def _open_orphans(
         self, role: str, resource: str, switch: SwitchDriver, only: set[str] | None
     ) -> None:
-        """Open each free-but-recorded channel (a dead owner's), clear it, and say so.
-
-        Opens by channel, never ``open_all``. Call under the switch's command gate.
-        """
-        for orphan in orphaned_keys(f"{resource}#ch#"):
-            key = channel_key(resource, orphan.channel)
-            if orphan.resource != key or (only is not None and orphan.channel not in only):
-                continue
-            switch.open_channels([orphan.channel])
-            clear_holder(key)
-            self._emit_route_opened(
-                orphan.connection, SwitchRoute(switch_role=role, channels=[orphan.channel])
-            )
-            logger.warning("Opened channel %s on %s left closed by a dead process", key, role)
+        """Open each free-but-recorded channel (a dead owner's), clear it, and say so."""
+        open_orphans(role, resource, switch, only, self._emit_route_opened)
 
     def _release_instrument(self, connection_name: str) -> None:
         """Give back the reservation :meth:`_reserve_instrument` took for the route."""
@@ -404,8 +437,25 @@ class RouteManager:
         """
         resource = self._switch_resources.get(route.switch_role)
         if resource is None:
-            switch.close_channels(route.channels)
-            return
+            remote = self._remote_switch(route.switch_role)
+            if remote is None:
+                switch.close_channels(route.channels)
+                return
+            # A switch the instrument server serves: the server owns the keys and the gate.
+            refusal = remote.close_route(
+                route.channels,
+                self._meta(route.switch_role, connection_name),
+                self._lock_timeout,
+            )
+            if refusal is None:
+                return
+            if refusal.kind == "gate":
+                raise RouteConflictError(self._gate_message(connection_name, refusal.resource))
+            raise RouteConflictError(
+                self._owned_message(
+                    connection_name, refusal.resource, refusal.channel, refusal.holder
+                )
+            )
 
         channels = sorted(route.channels)
         deadline = time.monotonic() + self._lock_timeout
@@ -465,17 +515,29 @@ class RouteManager:
                 gate_key(resource), self._meta(route.switch_role, connection_name), timeout=wait
             )
         except ResourceInUse as exc:
-            raise RouteConflictError(
-                f"{self._step_prefix()}cannot close route '{connection_name}' — the command gate "
-                f"of switch {resource} is held by another process. Waited {self._lock_timeout:g} s."
-            ) from exc
+            raise RouteConflictError(self._gate_message(connection_name, resource)) from exc
+
+    def _gate_message(self, connection_name: str, resource: str) -> str:
+        """The error for a switch's command gate held elsewhere past the wait."""
+        return (
+            f"{self._step_prefix()}cannot close route '{connection_name}' — the command gate "
+            f"of switch {resource} is held by another process. Waited {self._lock_timeout:g} s."
+        )
+
+    def _remote_switch(self, switch_role: str) -> Any | None:
+        """The instrument-server proxy of *switch_role* when the server serves it, else ``None``."""
+        return self._pool.remote_proxy(switch_role) if self._pool is not None else None
 
     def _open_route(self, connection_name: str, route: SwitchRoute, switch: SwitchDriver) -> None:
         """Open this route's channels under the gate, then release its keys."""
         held = self._held_keys.pop(connection_name, [])
         resource = self._switch_resources.get(route.switch_role)
         if resource is None:
-            switch.open_channels(route.channels)
+            remote = self._remote_switch(route.switch_role)
+            if remote is None:
+                switch.open_channels(route.channels)
+            else:
+                remote.open_route(route.channels, self._lock_timeout)
             return
         gate: BaseFileLock | None = None
         try:

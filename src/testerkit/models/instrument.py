@@ -11,7 +11,7 @@ from datetime import UTC, date, datetime
 from enum import StrEnum
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, TypeAdapter, field_validator
 
 
 class ChannelKind(StrEnum):
@@ -182,3 +182,17 @@ class InstrumentRecord(BaseModel):
         """The calibration due date as recorded: the driver's when reported, else the asset's."""
         due = self.reported_cal_due or self.calibration.due_date
         return due.isoformat() if due else None
+
+
+class ServedIdentity(BaseModel):
+    """A served role's identity check, made once where it connects, handed to each site (Y197)."""
+
+    model_config = {"extra": "forbid"}
+
+    expected: InstrumentInfo = Field(default_factory=InstrumentInfo)  # empty when nothing compared
+    actual: InstrumentInfo = Field(default_factory=InstrumentInfo)
+    reported: bool = False
+    mismatches: list[str] = Field(default_factory=list)
+
+
+SERVED_IDENTITIES = TypeAdapter(dict[str, ServedIdentity])

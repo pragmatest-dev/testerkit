@@ -893,6 +893,17 @@ Complete instrument record combining identity and calibration.
 | `identity_reported` | `bool` | `False` |
 | `mocked` | `bool` | `False` |
 
+#### `ServedIdentity` {#model-servedidentity}
+
+A served role's identity check, made once where it connects, handed to each site (Y197).
+
+| Field | Type | Default |
+|---|---|---|
+| `expected` | `InstrumentInfo` | *via* `InstrumentInfo()` |
+| `actual` | `InstrumentInfo` | *via* `InstrumentInfo()` |
+| `reported` | `bool` | `False` |
+| `mismatches` | `list[str]` | `[]` |
+
 #### `ChannelKind` {#enum-channelkind}
 
 Classification for instrument channels/attributes.

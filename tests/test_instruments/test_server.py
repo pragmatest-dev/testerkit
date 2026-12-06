@@ -12,6 +12,7 @@ from testerkit.instruments.server import (
     RemoteInstrumentProxy,
     connect_to_server,
 )
+from testerkit.instruments.switch import RouteConflictError
 
 
 def _addr(server: InstrumentServer) -> tuple[str, int]:
@@ -697,8 +698,8 @@ class TestServerLeases:
         finally:
             server.stop(force=True)
 
-    def test_concurrent_roles_skip_leasing(self):
-        """Concurrent roles are not subject to lease arbitration."""
+    def test_whole_switch_use_of_a_served_switch_is_one_client_at_a_time(self):
+        """Whole-switch use of a served switch is re-entrant per client and exclusive."""
         switch = FakeSwitch()
         server = InstrumentServer(
             {"matrix": switch},
@@ -711,10 +712,12 @@ class TestServerLeases:
             try:
                 proxy_a.reserve(timeout=0)
                 proxy_a.reserve(timeout=0)
+                with pytest.raises(RouteConflictError):
+                    proxy_b.reserve(timeout=0)
+                proxy_a.release_reservation()
+                proxy_a.release_reservation()
                 proxy_b.reserve(timeout=0)
                 proxy_b.close_channels(["r0c0"])
-                proxy_a.release_reservation()
-                proxy_a.release_reservation()
                 proxy_b.release_reservation()
             finally:
                 proxy_a._disconnect()

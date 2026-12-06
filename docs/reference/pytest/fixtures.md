@@ -125,7 +125,7 @@ These fixtures need a station YAML to produce useful results. Without one they r
 
 ### `instruments` — session
 
-Yields `dict[role_name, driver_instance]`. Connects every instrument declared in the station YAML at session start, disconnects at session end. Mocks every instrument when `--mock-instruments` is on, and any instrument whose station entry sets `mock: true`. For real hardware, an identity that differs from the instrument file and a calibration that is due soon or expired each issue a warning.
+Yields `dict[role_name, driver_instance]` of the roles connected so far. Taking `instruments` counts as taking every instrument role of the station. A real role is connected, identity-checked and calibration-judged before step 1, for every role the selected tests take; a role no selected test takes is not connected. Everything is disconnected at session end. Mocks every instrument when `--mock-instruments` is on, and any instrument whose station entry sets `mock: true`. A real role whose instrument is not the one it declares stops the run before step 1.
 
 ```python
 def test_voltage(instruments):
@@ -149,7 +149,7 @@ def test_all(instrument):
 
 ### `instrument_records` — session
 
-Returns `dict[role_name, InstrumentRecord]` — the resolved instrument metadata (driver, resource name, identity, calibration, mocked flag) before connection. Useful for tests that need identity or calibration info without taking the live driver.
+Returns `dict[role_name, InstrumentRecord]` — the resolved instrument metadata (driver, resource name, identity, calibration, mocked flag) before connection. Useful for tests that need identity or calibration info without taking the live driver. Reading it connects nothing.
 
 ### `uut` — session
 

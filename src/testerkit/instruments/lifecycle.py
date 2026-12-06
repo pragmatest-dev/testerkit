@@ -14,7 +14,7 @@ from datetime import UTC, date, datetime
 from typing import Any
 from uuid import UUID
 
-from testerkit.config_errors import ConfigWarning
+from testerkit.config_errors import ConfigError, ConfigWarning
 from testerkit.data.event_log import EventLog
 from testerkit.instruments.observer import DriverObserver
 from testerkit.models.instrument import InstrumentInfo, InstrumentRecord
@@ -126,14 +126,20 @@ def verify_instrument_identity(
     if expected.serial and not _same(expected.serial, actual.serial):
         mismatches.append(f"serial number: expected {expected.serial!r}, found {actual.serial!r}")
     if mismatches:
-        where = f" at {resource_name!r}" if resource_name else ""
         raise IdentityMismatch(
-            f"{role}: the instrument{where} is not the one the role declares "
-            f"({'; '.join(mismatches)}). "
-            "Fix: point the role's resource_name at the right instrument, or correct "
-            "the definition's model / the role's serial_number.",
-            mismatches,
+            identity_mismatch_message(role, mismatches, resource_name), mismatches
         )
+
+
+def identity_mismatch_message(role: str, mismatches: list[str], resource_name: str = "") -> str:
+    """The text of an identity mismatch: the role, what differs, where, and the fix."""
+    where = f" at {resource_name!r}" if resource_name else ""
+    return (
+        f"{role}: the instrument{where} is not the one the role declares "
+        f"({'; '.join(mismatches)}). "
+        "Fix: point the role's resource_name at the right instrument, or correct "
+        "the definition's model / the role's serial_number."
+    )
 
 
 def get_instrument_info(inst: Any) -> InstrumentInfo | None:
@@ -229,7 +235,11 @@ def load_and_connect(
         rm = pyvisa.ResourceManager("@py")
         inst = rm.open_resource(record.resource_name)
     else:
-        raise ValueError(f"No driver or resource for instrument {record.role!r}")
+        raise ConfigError(
+            field=f"instruments.{record.role}",
+            problem="has no driver and no resource_name",
+            fix="set `resource_name:` or `driver:` on the role or its definition",
+        )
 
     # Bring-your-own-driver: PyMeasure / Lantz / etc. expose ``connect``;
     # raw PyVISA resources (the ``rm.open_resource`` branch above) do not.

@@ -16,6 +16,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+from uuid import UUID
 
 import pytest
 from pydantic import BaseModel
@@ -299,6 +300,16 @@ UNIT_DRIVER_KEY: pytest.StashKey[Any] = pytest.StashKey()
 # instrument pool takes it over (removing it from the stash) when the run connects its
 # instruments; the session disconnects whatever is still here at the end.
 FIXTURE_DRIVER_KEY: pytest.StashKey[Any] = pytest.StashKey()
+
+# The producer session opened at sessionstart: its scope and id (read by the run fixture, the
+# pre-run instrument step and sessionfinish).
+SESSION_SCOPE_KEY: pytest.StashKey[Any] = pytest.StashKey()
+SESSION_ID_KEY: pytest.StashKey[UUID] = pytest.StashKey()
+
+# A sequence step's ``roles:`` (test role name -> station role) and the station roles it
+# hands to the test as arguments (set on each item at collection).
+STEP_ROLES_KEY: pytest.StashKey[dict[str, str]] = pytest.StashKey()
+STEP_ROLE_ARGS_KEY: pytest.StashKey[list[str]] = pytest.StashKey()
 
 # The project (``testerkit.yaml``) and its file as loaded at configure; phase requirements
 # read these, never the working directory the run happens to be in.

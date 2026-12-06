@@ -37,7 +37,7 @@ import warnings
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from io import StringIO
 from pathlib import Path
-from typing import Any, Protocol, TypeVar
+from typing import Any, Literal, Protocol, TypeVar
 
 import yaml
 from pydantic import BaseModel, ValidationError
@@ -856,6 +856,22 @@ def station_base_chain(path: Path) -> list[str]:
     chain: list[str] = []
     _read_station_data(path, chain=chain)
     return chain
+
+
+def declaring_file(path: Path, role: str, *, kind: Literal["station", "fixture"]) -> Path:
+    """The file in *path*'s ``base:`` chain whose own ``instruments:`` declares *role*.
+
+    Nearest first; *path* when none does (Y218 (43)(c)).
+    """
+    files: list[Path] = []
+    if kind == "station":
+        _read_station_data(path, chain=[], files=files)
+    else:
+        _read_fixture_data(path, chain=[], files=files)
+    for file in files:
+        if role in (read_yaml(file).get("instruments") or {}):
+            return file
+    return path
 
 
 def station_templates(

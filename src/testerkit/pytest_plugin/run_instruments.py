@@ -1,0 +1,379 @@
+"""The instruments a run uses, connected and checked before step 1 (Y198)."""
+
+from __future__ import annotations
+
+import logging
+import os
+from collections.abc import Collection, Iterator, Mapping
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+from uuid import UUID
+
+import pytest
+
+from testerkit.config_errors import ConfigError, with_file
+from testerkit.data.events import RouteOpened
+from testerkit.execution._state import (
+    get_channel_store,
+    get_current_run_scope,
+    get_current_site_name,
+    get_registered_instrument_roles,
+)
+from testerkit.execution.phase_policy import (
+    enforce_band_coverage,
+    enforce_calibration,
+    requirement_in_force,
+)
+from testerkit.execution.site_runner import is_orchestrator_mode
+from testerkit.instruments.lifecycle import IdentityMismatch
+from testerkit.instruments.locks import ResourceMeta
+from testerkit.instruments.pool import InstrumentPool
+from testerkit.instruments.route_manager import recover_switch_orphans
+from testerkit.matching.service import band_findings
+from testerkit.models.instrument import CalibrationInfo, InstrumentRecord
+from testerkit.models.station import StationDefinition
+from testerkit.models.test_config import FixtureDefinition, SwitchRoute
+from testerkit.pytest_plugin.helpers import (
+    FIXTURE_DRIVER_KEY,
+    PROJECT_FILE_KEY,
+    PROJECT_KEY,
+    SESSION_ID_KEY,
+    SESSION_SCOPE_KEY,
+    STEP_ROLE_ARGS_KEY,
+    STEP_ROLES_KEY,
+    current_test_phase,
+    load_chosen_fixture,
+    load_chosen_station,
+    load_run_station,
+    mocks_active,
+    select_fixture,
+    select_part,
+    select_station,
+)
+from testerkit.store import declaring_file, load_part
+
+logger = logging.getLogger(__name__)
+
+RUN_POOL_KEY: pytest.StashKey[InstrumentPool] = pytest.StashKey()
+RUN_RECORDS_KEY: pytest.StashKey[dict[str, InstrumentRecord]] = pytest.StashKey()
+RUN_SESSION_KEY: pytest.StashKey[pytest.Session] = pytest.StashKey()
+
+_CONNECT_FIX = (
+    "check the address, the cabling and that the instrument is on, or run with --mock-instruments"
+)
+
+
+def build_instrument_records(
+    config: pytest.Config, station_config: StationDefinition | None, mock_instruments: bool
+) -> dict[str, InstrumentRecord]:
+    """Load and resolve the station's instrument records (identity and calibration not yet read).
+
+    Returns:
+        Dict mapping role name to InstrumentRecord
+    """
+    from testerkit.execution._state import set_instrument_records
+    from testerkit.instruments.loader import resolve_station_instruments
+
+    records: dict[str, InstrumentRecord] = {}
+    set_instrument_records(records)
+
+    if not station_config:
+        return records
+
+    # Resolve station instruments to records
+    records = resolve_station_instruments(station_config)
+
+    # An active fixture's own driver is a role named by the fixture id: it must report the
+    # fixture definition's model.
+    chosen_fixture = load_chosen_fixture(config)
+    if chosen_fixture is not None and chosen_fixture.driver and chosen_fixture.id in records:
+        records[chosen_fixture.id].declared_model = chosen_fixture.model
+
+    # Set mocked flag early so InstrumentConnected events capture it
+    inst_configs = station_config.instruments or {}
+    for role, rec in records.items():
+        inline = inst_configs.get(role)
+        rec.mocked = mock_instruments or (inline.mock if inline else False)
+        if rec.mocked:
+            rec.calibration = CalibrationInfo()  # a mocked role never looks up an asset
+
+    set_instrument_records(records)
+
+    return records
+
+
+def take_fixture_driver(config: pytest.Config, role: str) -> Any:
+    """The active fixture's driver the session connected at start, handed to the pool for
+    the role named by the fixture id (the pool owns its disconnect from here); else None."""
+    chosen = load_chosen_fixture(config)
+    if chosen is None or chosen.id != role:
+        return None
+    driver = config.stash.get(FIXTURE_DRIVER_KEY, None)
+    if driver is not None:
+        del config.stash[FIXTURE_DRIVER_KEY]
+    return driver
+
+
+def _fixturenames(item: pytest.Item) -> list[str]:
+    """The fixture names in *item*'s closure (only function items have any)."""
+    return list(getattr(item, "fixturenames", ()))
+
+
+def item_roles(item: pytest.Item) -> set[str]:
+    """The instrument roles *item* takes: the roles anywhere in its fixture closure.
+
+    A role a sequence step re-points is filled by its target, not by itself; the station roles
+    the step hands to the test as arguments are added.
+    """
+    repointed = set(item.stash.get(STEP_ROLES_KEY, {}))
+    return ((set(_fixturenames(item)) & get_registered_instrument_roles()) - repointed) | set(
+        item.stash.get(STEP_ROLE_ARGS_KEY, [])
+    )
+
+
+def run_roles(
+    session: pytest.Session, station_roles: Collection[str], fixture: FixtureDefinition | None
+) -> set[str]:
+    """Every role the selected tests take or their sequence steps name (Y198, Y218 (1)-(3), (42)).
+
+    A test whose closure has ``instruments`` takes every station role; a step's connections add
+    their instrument role and their route's switch role; ``mocks:`` entries add nothing.
+    """
+    roles: set[str] = set()
+    for item in session.items:
+        roles |= item_roles(item)
+        if "instruments" in _fixturenames(item):
+            roles |= set(station_roles)
+        for mark in item.iter_markers("testerkit_connections"):
+            roles |= set(mark.kwargs)
+            if fixture is None:
+                continue
+            for name in mark.args:
+                for connection in _positional_names(name):
+                    entry = fixture.connections.get(connection)
+                    if entry is None:
+                        continue  # the resolver reports an unknown name at the step
+                    roles.add(entry.instrument_role)
+                    if entry.route is not None:
+                        roles.add(entry.route.switch_role)
+    return roles
+
+
+def _positional_names(arg: Any) -> Iterator[str]:
+    """The connection names one positional argument of ``testerkit_connections`` carries."""
+    if isinstance(arg, str):
+        yield arg
+    elif isinstance(arg, (list, tuple, set, frozenset)):
+        for name in arg:
+            yield from _positional_names(name)
+
+
+def role_file(config: pytest.Config, role: str) -> Path | None:
+    """The file that declares *role*: the station file (or its base) or the fixture file."""
+    station_choice = select_station(config)
+    station = load_chosen_station(config)
+    if station_choice is not None and station is not None and role in station.instruments:
+        return declaring_file(station_choice[0], role, kind="station")
+    fixture_choice = select_fixture(config)
+    fixture = load_chosen_fixture(config)
+    if fixture_choice is not None and fixture is not None and role in fixture.instruments:
+        return declaring_file(fixture_choice[0], role, kind="fixture")
+    return None
+
+
+def _connect(
+    config: pytest.Config, pool: InstrumentPool, role: str, record: InstrumentRecord
+) -> Any:
+    """Connect *role* through *pool*; a failure is an error naming the role, address and why."""
+    station = load_run_station(config)
+    inst_config = station.instruments.get(role) if station is not None else None
+    try:
+        return pool.connect(role, record, inst_config, driver=take_fixture_driver(config, role))
+    except IdentityMismatch:
+        raise
+    except ConfigError as exc:
+        file = role_file(config, role)
+        raise (with_file(exc, file) if file is not None else exc) from exc
+    except Exception as exc:
+        raise ConfigError(
+            file=role_file(config, role),
+            field=f"instruments.{role}",
+            problem=(
+                f"instrument at {record.resource_name or 'no resource_name'} "
+                f"could not connect: {exc}"
+            ),
+            fix=_CONNECT_FIX,
+        ) from exc
+
+
+def connect_role(config: pytest.Config, role: str) -> Any:
+    """Connect *role* if it is not yet (and check its identity); return its driver.
+
+    A mismatch on a lookup by name errors the step that asked and stops the run (Y218 (4)).
+    """
+    pool = config.stash[RUN_POOL_KEY]
+    if role in pool.active:
+        return pool.active[role]
+    records = config.stash[RUN_RECORDS_KEY]
+    try:
+        return _connect(config, pool, role, records[role])
+    except IdentityMismatch as exc:
+        text = str(exc)
+        session = config.stash.get(RUN_SESSION_KEY, None)
+        if session is not None:
+            session.shouldstop = text
+        scope = get_current_run_scope()
+        if scope is not None:
+            scope.record_run_message(text)
+        raise
+
+
+class RunRoles(Mapping[str, Any]):
+    """The run's instruments by role.
+
+    Reading a role connects it (and checks its identity) the first time (Y198, Y218 (42)).
+    """
+
+    def __init__(self, config: pytest.Config) -> None:
+        self._config = config
+
+    def __getitem__(self, role: str) -> Any:
+        records = self._config.stash.get(RUN_RECORDS_KEY, {})
+        if role not in records or RUN_POOL_KEY not in self._config.stash:
+            raise KeyError(role)
+        return connect_role(self._config, role)
+
+    def __iter__(self) -> Iterator[str]:
+        return iter(self._config.stash.get(RUN_RECORDS_KEY, {}))
+
+    def __len__(self) -> int:
+        return len(self._config.stash.get(RUN_RECORDS_KEY, {}))
+
+
+def connect_before_step_one(session: pytest.Session) -> None:
+    """Connect and check every role the run uses, before the run opens (Y198).
+
+    Returns at once for ``--collect-only``, the multi-site orchestrator, or a run with no
+    station. A role that cannot connect, a wrong instrument, an instrument out of calibration
+    or a band gap stops the session here (usage error): no run is opened and no step has run.
+    """
+    config = session.config
+    if config.option.collectonly or is_orchestrator_mode(config):
+        return
+    station = load_run_station(config)
+    if station is None:
+        return
+
+    # Re-found per run: a nested run in the same process starts from its own state.
+    pool: InstrumentPool | None = None
+    try:
+        records = build_instrument_records(config, station, mocks_active(config))
+        config.stash[RUN_RECORDS_KEY] = records
+        scope = session.stash.get(SESSION_SCOPE_KEY, None)
+        pool = InstrumentPool(
+            session_id=session.stash.get(SESSION_ID_KEY, None),
+            event_log=scope.event_log if scope else None,
+            channel_store=get_channel_store(),
+            mock_all=mocks_active(config),
+            station_id=station.id or "",
+            run_id=None,
+        )
+        config.stash[RUN_POOL_KEY] = pool
+        config.stash[RUN_SESSION_KEY] = session
+        up_front = sorted(
+            run_roles(session, station.instruments.keys(), load_chosen_fixture(config))
+            & records.keys()
+        )
+        for role in up_front:
+            _connect(config, pool, role, records[role])
+        _judge_calibration(config, records, up_front)
+        _check_band_coverage(config, station)
+        _recover_orphans(session, pool, station)
+    except (ConfigError, IdentityMismatch) as exc:
+        if pool is not None:
+            pool.disconnect_all()
+        pytest.exit(str(exc), returncode=pytest.ExitCode.USAGE_ERROR)
+
+
+def _check_band_coverage(config: pytest.Config, station: StationDefinition) -> None:
+    """`bands_covered` (Y206/Y207): stop before step 1 on a band gap; warn on an unchecked point."""
+    project = config.stash.get(PROJECT_KEY, None)
+    if project is None:
+        return
+    requirement = requirement_in_force(
+        "bands_covered",
+        current_test_phase(config),
+        project,
+        config.stash.get(PROJECT_FILE_KEY, None),
+    )
+    if requirement is None:
+        return  # not required: no check, no warning (Y206)
+    part_choice = select_part(config)
+    if part_choice is None:
+        return
+    enforce_band_coverage(band_findings(load_part(part_choice[0]), station), requirement)
+
+
+def _judge_calibration(
+    config: pytest.Config, records: dict[str, InstrumentRecord], up_front: list[str]
+) -> None:
+    """``instruments_in_calibration`` judges the run's real instruments only (Y218 (6))."""
+    project = config.stash.get(PROJECT_KEY, None)
+    if project is None:
+        return
+    requirement = requirement_in_force(
+        "instruments_in_calibration",
+        current_test_phase(config),
+        project,
+        config.stash.get(PROJECT_FILE_KEY, None),
+    )
+    if requirement is None:
+        return
+    # A served role is judged where it connects, by the multi-site orchestrator.
+    served = set(os.environ.get("_TESTERKIT_SHARED_ROLES", "").split(","))
+    enforce_calibration(
+        {
+            role: records[role]
+            for role in up_front
+            if not records[role].mocked and role not in served
+        },
+        requirement,
+    )
+
+
+def _recover_orphans(
+    session: pytest.Session, pool: InstrumentPool, station: StationDefinition
+) -> None:
+    """Open a dead process's orphaned channels on each switch this run connected (Y218 (7))."""
+    session_id = session.stash.get(SESSION_ID_KEY, None) or UUID(int=0)
+    scope = session.stash.get(SESSION_SCOPE_KEY, None)
+    event_log = scope.event_log if scope else None
+
+    def emit_opened(connection: str, route: SwitchRoute) -> None:
+        if event_log is not None:
+            event_log.emit(
+                RouteOpened(
+                    connection_name=connection,
+                    switch_role=route.switch_role,
+                    channels=route.channels,
+                    session_id=session_id,
+                )
+            )
+
+    for role, resource in pool.switch_roles.items():
+        recover_switch_orphans(
+            role,
+            resource,
+            pool.active[role],
+            ResourceMeta(
+                pid=os.getpid(),
+                session_id=session_id,
+                station_id=station.id or "",
+                role=role,
+                acquired_at=datetime.now(tz=UTC),
+                site=get_current_site_name() or "",
+            ),
+            lock_timeout=30.0,
+            emit_opened=emit_opened,
+        )

@@ -175,7 +175,8 @@ class StationConnection:
 
         Connects the specified instruments (or all instruments if no roles
         given) and exposes them via IPC. Workers can use the returned
-        address to get remote proxies.
+        address to get remote proxies. Each role is connected and identity-checked first, as
+        ``instrument()`` does; a mismatch raises before the server starts.
 
         Args:
             roles: Instrument roles to serve. If None, serves all instruments.

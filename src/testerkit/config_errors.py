@@ -42,6 +42,13 @@ class ConfigError(ValueError):
         return text
 
 
+def with_file(exc: ConfigError, file: Path) -> ConfigError:
+    """*exc*, naming *file* when it names none."""
+    if exc.file is not None:
+        return exc
+    return ConfigError(file=file, line=exc.line, field=exc.field, problem=exc.problem, fix=exc.fix)
+
+
 class ConfigWarning(UserWarning):
     """A configuration warning the design names."""
 

@@ -22,6 +22,7 @@ import subprocess
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 from uuid import UUID, uuid4
 
@@ -30,9 +31,18 @@ from testerkit.data.models import UUT
 from testerkit.execution._state import get_current_run_scope
 from testerkit.execution.phase_policy import enforce_calibration, requirement_in_force
 from testerkit.execution.sites import ResolvedSite
-from testerkit.instruments.lifecycle import check_identity, disconnect
+from testerkit.instruments.lifecycle import IdentityMismatch, check_identity, disconnect
 from testerkit.instruments.loader import apply_asset_calibration
-from testerkit.models.instrument import InstrumentInfo, InstrumentRecord
+from testerkit.instruments.locks import ResourceMeta
+from testerkit.instruments.pool import declared_identity
+from testerkit.instruments.route_manager import recover_switch_orphans
+from testerkit.models.instrument import (
+    SERVED_IDENTITIES,
+    InstrumentInfo,
+    InstrumentRecord,
+    ServedIdentity,
+)
+from testerkit.models.test_config import SwitchRoute
 
 if TYPE_CHECKING:
     from testerkit.data.event_store import EventStore
@@ -94,6 +104,8 @@ class SiteRunner:
     - ``TESTERKIT_UUT_PART_NUMBER`` — optional UUT metadata
     - ``_TESTERKIT_INSTRUMENT_SERVER`` — instrument server address (if shared instruments)
     - ``_TESTERKIT_SHARED_ROLES`` — comma-separated roles served remotely
+    - ``_TESTERKIT_SHARED_IDENTITY`` — JSON: each served role's identity check (expected,
+      reported, mismatches)
 
     Sync points use EventStore events.
     """
@@ -106,6 +118,7 @@ class SiteRunner:
         session_id: UUID | None = None,
         instrument_server_address: str | None = None,
         shared_roles: set[str] | None = None,
+        shared_identity: dict[str, ServedIdentity] | None = None,
         child_grace_seconds: float = 5.0,
     ) -> None:
         if not sites:
@@ -122,6 +135,7 @@ class SiteRunner:
         self._session_id = session_id or uuid4()
         self._instrument_server_address = instrument_server_address
         self._shared_roles = shared_roles or set()
+        self._shared_identity = shared_identity or {}
         self._child_grace_seconds = child_grace_seconds
         # Live child processes, keyed by site_index. Populated as each child
         # is spawned in :meth:`run`; consulted by
@@ -199,6 +213,9 @@ class SiteRunner:
             base_env["_TESTERKIT_SHARED_ROLES"] = ",".join(
                 sorted(self._shared_roles),
             )
+            base_env["_TESTERKIT_SHARED_IDENTITY"] = SERVED_IDENTITIES.dump_json(
+                {r: i for r, i in self._shared_identity.items() if r in self._shared_roles}
+            ).decode()
 
         # Start sync coordinator if needed
         coordinator: SyncCoordinator | None = None
@@ -508,14 +525,101 @@ def _report_site_results(session, results: dict[int, SiteResult]) -> None:
     session.testsfailed = len(failed_sites)
 
 
-def _read_shared_record(record: InstrumentRecord, inst_cfg: Any, driver: Any) -> InstrumentRecord:
-    """Fill *record* with what a shared role's driver reports and its asset's calibration,
-    so the orchestrator can judge it as a worker judges a role of its own."""
+def _check_shared_identity(record: InstrumentRecord, inst_cfg: Any, driver: Any) -> ServedIdentity:
+    """Check a shared role's identity where it connects (Y197) and fill *record* as a local
+    connect does, so the orchestrator can judge it as a worker judges a role of its own.
+
+    Never raises ``IdentityMismatch``: the mismatch is handed to every site, which records it
+    and stops before step 1 (Y218 (44)(3)).
+    """
     record.definition = inst_cfg.definition
     record.serial_number = inst_cfg.serial_number
-    check_identity(driver, record.role, record, InstrumentInfo())
+    expected = declared_identity(record)
+    try:
+        compared = check_identity(driver, record.role, record, expected)
+    except IdentityMismatch as exc:
+        return ServedIdentity(
+            expected=expected,
+            actual=record.info,
+            reported=record.identity_reported,
+            mismatches=exc.mismatches,
+        )
     apply_asset_calibration(record)
-    return record
+    return ServedIdentity(
+        expected=expected if compared else InstrumentInfo(),
+        actual=record.info,
+        reported=record.identity_reported,
+    )
+
+
+def _open_shared_driver(role: str, inst_cfg: Any) -> tuple[InstrumentRecord, Any]:
+    """Connect a shared role's real driver (mocked roles are never shared)."""
+    from testerkit.instruments.lifecycle import load_and_connect
+
+    record = InstrumentRecord(
+        role=role,
+        driver=inst_cfg.driver,
+        resource_name=inst_cfg.resource_name or "",
+        protocol="visa",
+        mocked=False,
+    )
+    driver = load_and_connect(record, mock=False, mock_config=inst_cfg.mock_config)
+    return record, driver
+
+
+def _connector_for(role: str, inst_cfg: Any) -> Callable[[], tuple[Any, ServedIdentity]]:
+    """What the server runs the first time a site asks for *role*: connect and check identity."""
+
+    def connect() -> tuple[Any, ServedIdentity]:
+        record, driver = _open_shared_driver(role, inst_cfg)
+        try:
+            return driver, _check_shared_identity(record, inst_cfg, driver)
+        except BaseException:
+            disconnect(driver, role)
+            raise
+
+    return connect
+
+
+def _no_route_event(connection: str, route: SwitchRoute) -> None:
+    """The orchestrator has no session log or run when it recovers orphans: no event."""
+
+
+def _recover_served_switch_orphans(
+    drivers: dict[str, Any],
+    station_instruments: dict[str, Any],
+    session_id: UUID,
+    station_id: str,
+) -> None:
+    """Open a dead process's orphaned channels on each shared switch before it is served."""
+    for role in sorted(drivers):
+        inst_cfg = station_instruments.get(role)
+        if inst_cfg is None or inst_cfg.type != "switch" or not inst_cfg.resource_name:
+            continue
+        try:
+            recover_switch_orphans(
+                role,
+                inst_cfg.resource_name,
+                drivers[role],
+                ResourceMeta(
+                    pid=os.getpid(),
+                    session_id=session_id,
+                    station_id=station_id,
+                    role=role,
+                    acquired_at=datetime.now(tz=UTC),
+                    site="",
+                ),
+                lock_timeout=30.0,
+                emit_opened=_no_route_event,
+            )
+        except Exception as exc:
+            for cleanup_role, cleanup_driver in drivers.items():
+                disconnect(cleanup_driver, cleanup_role)
+            if isinstance(exc, ConfigError):
+                raise
+            raise RuntimeError(
+                f"Failed to open orphaned channels on shared switch {role!r}: {exc}"
+            ) from exc
 
 
 def _gate_shared_calibration(
@@ -556,12 +660,19 @@ def _run_subprocess_mode(
     station_instruments: dict[str, Any] | None = None,
     mock_all: bool = False,
     child_grace_seconds: float = 5.0,
+    up_front_roles: set[str] | None = None,
+    station_id: str = "",
 ) -> None:
     """Run multi-site tests using subprocess-per-site.
 
     If shared instruments are detected, starts an :class:`InstrumentServer` in
     the orchestrator process and passes the address to workers via env vars.
     Workers get ``RemoteInstrumentProxy`` objects for those roles.
+
+    Every shared role is served. Those in *up_front_roles* (the roles the selected tests take
+    or their steps name) are connected, identity-checked, calibration-judged and orphan-
+    recovered before the sites start; any other is connected by the server the first time a
+    site asks for it and checked then.
     """
     import sys
 
@@ -578,14 +689,16 @@ def _run_subprocess_mode(
     # Mocked instruments get independent instances per worker so each
     # worker has its own mock state (per-test mock values don't leak).
     served_roles: set[str] = set()
+    identities: dict[str, ServedIdentity] = {}
+    up_front_roles = shared_roles if up_front_roles is None else up_front_roles
     if shared_roles:
-        from testerkit.instruments.lifecycle import load_and_connect
         from testerkit.instruments.server import InstrumentServer
 
         concurrent_roles: set[str] = set()
         resources: dict[str, str] = {}
+        connectors: dict[str, Callable[[], tuple[Any, ServedIdentity]]] = {}
 
-        for role in shared_roles:
+        for role in sorted(shared_roles):
             inst_cfg = station_instruments.get(role)
             if inst_cfg is None:
                 continue
@@ -593,20 +706,13 @@ def _run_subprocess_mode(
                 continue  # Workers get independent mocks
 
             try:
-                record = InstrumentRecord(
-                    role=role,
-                    driver=inst_cfg.driver,
-                    resource_name=inst_cfg.resource_name or "",
-                    protocol="visa",
-                    mocked=False,
-                )
-                driver = load_and_connect(
-                    record,
-                    mock=False,
-                    mock_config=inst_cfg.mock_config,
-                )
-                shared_drivers[role] = driver
-                shared_records[role] = _read_shared_record(record, inst_cfg, driver)
+                if role in up_front_roles:
+                    record, driver = _open_shared_driver(role, inst_cfg)
+                    shared_drivers[role] = driver
+                    identities[role] = _check_shared_identity(record, inst_cfg, driver)
+                    shared_records[role] = record
+                else:
+                    connectors[role] = _connector_for(role, inst_cfg)
                 served_roles.add(role)
                 if inst_cfg.resource_name:
                     resources[role] = inst_cfg.resource_name
@@ -619,13 +725,21 @@ def _run_subprocess_mode(
                     raise  # an asset or definition problem keeps its own message
                 raise RuntimeError(f"Failed to connect shared instrument {role!r}: {exc}") from exc
 
-        _gate_shared_calibration(session.config, shared_records, shared_drivers)
+        # A role whose identity did not match is still served: every site records the
+        # mismatch and stops before step 1. The calibration gate and orphan recovery wait
+        # for a run that will go on (a local run stops at the mismatch before either).
+        if not any(identity.mismatches for identity in identities.values()):
+            _gate_shared_calibration(session.config, shared_records, shared_drivers)
+            _recover_served_switch_orphans(
+                shared_drivers, station_instruments, session_id, station_id
+            )
 
-        if shared_drivers:
+        if shared_drivers or connectors:
             server = InstrumentServer(
                 shared_drivers,
                 resources=resources,
                 concurrent_roles=concurrent_roles,
+                connectors=connectors,
             )
             server.start()
 
@@ -679,6 +793,7 @@ def _run_subprocess_mode(
             session_id=session_id,
             instrument_server_address=server.address_str if server else None,
             shared_roles=served_roles if server else None,
+            shared_identity=identities if server else None,
             child_grace_seconds=child_grace_seconds,
         )
         child_cmd = _build_child_cmd(session.config)
@@ -726,6 +841,7 @@ def run_multi_site_session(
     from testerkit.execution.uut_provider import CLIUUTProvider
     from testerkit.pytest_plugin import _mocks_active
     from testerkit.pytest_plugin.helpers import find_fixture_file
+    from testerkit.pytest_plugin.run_instruments import run_roles
     from testerkit.store import load_fixture, load_project_config
 
     fixture_path = find_fixture_file(session.config)
@@ -737,8 +853,11 @@ def run_multi_site_session(
         fixture_config, set(station_config.instruments) if station_config else None
     )
 
-    shared_roles = detect_shared_instruments(sites)
     station_instruments = station_config.instruments if station_config else {}
+    # Every shared role is served; only those the selected tests take or their steps name are
+    # connected and checked before the sites start (Y218 (43)(d), (64)).
+    shared_roles = detect_shared_instruments(sites)
+    up_front_roles = shared_roles & run_roles(session, station_instruments.keys(), fixture_config)
 
     uut_serial = session.config.getoption("--uut-serial")
     uut_serials_raw = session.config.getoption("--uut-serials")
@@ -763,6 +882,8 @@ def run_multi_site_session(
         station_instruments=station_instruments,
         mock_all=_mocks_active(session.config),
         child_grace_seconds=project_config.multi_site.child_grace_seconds,
+        up_front_roles=up_front_roles,
+        station_id=(station_config.id or "") if station_config else "",
     )
 
     return True

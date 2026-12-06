@@ -1397,6 +1397,8 @@ slices:
 # =============================================================================
 
 ontology_ignored:
+  - model: testerkit.models.instrument.ServedIdentity
+    reason: "Wire payload: the identity check the process serving a shared instrument hands each site."
   - model: testerkit.models.local_state.LocalState
     reason: "Tool state (.testerkit/local.yaml): the last prompted values; not a definition."
   - model: testerkit.models.asset.AssetFile

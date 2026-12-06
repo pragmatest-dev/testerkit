@@ -68,7 +68,8 @@ def other_whole_switch_holders(resource_name: str) -> list[ResourceMeta]:
     return [m for m in owned_keys(whole_switch_key(resource_name)) if m.pid != os.getpid()]
 
 
-def _refused_message(resource_name: str, role: str, owners: list[ResourceMeta]) -> str:
+def open_all_refused_message(resource_name: str, role: str, owners: list[ResourceMeta]) -> str:
+    """The text of an ``open_all`` (or whole-switch use) refused for channels others own."""
     count = len(owners)
     owned = (
         "1 route is owned by another process"
@@ -127,7 +128,7 @@ def take_whole_switch(
     try:
         owners = other_route_owners(resource_name)
         if owners:
-            raise RouteConflictError(_refused_message(resource_name, role, owners))
+            raise RouteConflictError(open_all_refused_message(resource_name, role, owners))
         try:
             return acquire_resource(whole_switch_key(resource_name), meta, timeout=0)
         except ResourceInUse as exc:
@@ -235,7 +236,9 @@ class SwitchGuard:
         try:
             owners = other_route_owners(self._resource_name)
             if owners:
-                raise RouteConflictError(_refused_message(self._resource_name, self._role, owners))
+                raise RouteConflictError(
+                    open_all_refused_message(self._resource_name, self._role, owners)
+                )
             self._switch.open_all()
         finally:
             drop_key(gate_key(self._resource_name), gate)
