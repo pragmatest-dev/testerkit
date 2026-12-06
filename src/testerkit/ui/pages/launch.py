@@ -1,15 +1,13 @@
 """Launch test page."""
 
-import json
 import logging
-from urllib.parse import quote, urlencode
 
 from nicegui import ui
 
 from testerkit.api.models import LaunchRequest
 from testerkit.api.runner import get_runner
 from testerkit.config_errors import ConfigError
-from testerkit.ui.shared.components import render_definition_error
+from testerkit.ui.shared.components import push_url_state, render_definition_error
 from testerkit.ui.shared.layout import create_layout
 from testerkit.ui.shared.services import (
     discover_launchable_stations,
@@ -166,22 +164,16 @@ def launch_page(part: str = "", station: str = "", test_profile: str = "", mock:
         the run instance, not the launch configuration.
 
         ``mock`` is written ``1``/``0`` once it is an explicit choice (Y218 (18));
-        ``push_url_state`` would drop ``0``, so the page writes the URL itself.
+        ``keep`` stops ``push_url_state`` dropping the ``0``.
         """
-        params = [
-            (key, value)
-            for key, value in (
-                ("part", form["part_id"]),
-                ("station", form["station_id"]),
-                ("test_profile", form["test_profile"]),
-            )
-            if value
-        ]
+        params = {
+            "part": form["part_id"],
+            "station": form["station_id"],
+            "test_profile": form["test_profile"],
+        }
         if mock_state["explicit"]:
-            params.append(("mock", "1" if form["mock"] else "0"))
-        query = urlencode(params, quote_via=quote)
-        url = "/launch" + (f"?{query}" if query else "")
-        ui.run_javascript(f"history.replaceState(null, '', {json.dumps(url)})")
+            params["mock"] = "1" if form["mock"] else "0"
+        push_url_state("/launch", params, keep=("mock",))
 
     def _mock_default() -> bool | None:
         """The box's computed value for the chosen profile; ``None`` when a file did not load."""
@@ -196,18 +188,15 @@ def launch_page(part: str = "", station: str = "", test_profile: str = "", mock:
         bound = profile_sequences.get(form["test_profile"]) if form["test_profile"] else None
         if sequence_select is not None:
             if bound:
-                sequence_select.options = {bound: bound}
-                form["sequence"] = bound
+                sequence_select.set_options({bound: bound}, value=bound)
                 sequence_select.disable()
             elif form["test_profile"] in steps_only:
                 # Its own `steps:` and no sequence: the run is a plain pytest run (Y201).
-                sequence_select.options = {s: s for s in sequences}
-                form["sequence"] = ""
+                sequence_select.set_options({s: s for s in sequences}, value=None)
                 sequence_select.disable()
             else:
-                sequence_select.options = {s: s for s in sequences}
+                sequence_select.set_options({s: s for s in sequences})
                 sequence_select.enable()
-            sequence_select.update()
         if not mock_state["explicit"]:
             default = _mock_default()
             if default is not None:

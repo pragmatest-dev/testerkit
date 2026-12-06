@@ -6,6 +6,7 @@ from nicegui import ui
 
 from testerkit.store import scan_fixtures, scan_parts
 from testerkit.ui.shared.components import (
+    HeaderProblems,
     data_table,
     format_datetime,
     page_header,
@@ -53,7 +54,7 @@ def fixtures_page(filter: str = "All", status: str = ""):
             "Test Fixtures",
             icon="hub",
             badge=f"{len(rows_data)} fixtures",
-            problems=(len(scan.problems), problems_only, lambda: _toggle_problems()),
+            problems=HeaderProblems(len(scan.problems), problems_only, lambda: _toggle_problems()),
             actions=[("New Fixture", "add", lambda: ui.navigate.to("/fixtures/new"))],
         )
 

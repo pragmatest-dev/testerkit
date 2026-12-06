@@ -86,7 +86,7 @@ An error in a base file names the base file and the field, not the variant.
 
 ### Templates
 
-A station file with no `hostname:`, no `location:`, and no `resource_name:` or `serial_number:` on any role, that another station file names as its `base:` and that no station asset names with `station:`, is a **template**: a design with no bench behind it. Passing a template to `--station`, or naming one as `default_station`, is an error that tells you to name a station built on it. `default_station` cannot name a template.
+A station file with no `hostname:`, no `location:`, and no `resource_name:` or `serial_number:` on any role, that another station file names as its `base:` and that no station asset names with `station:`, is a **template**: a design with no bench behind it. Passing a template to `--station`, or naming one as `default_station`, is an error that tells you to name a station built on it.
 
 ```yaml
 # stations/bench_design.yaml  (template)

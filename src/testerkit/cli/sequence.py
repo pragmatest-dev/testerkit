@@ -58,5 +58,5 @@ def sequence_show(name: str):
     if found is None:
         click.echo(f"Sequence not found: {name}", err=True)
         raise SystemExit(1)
-    click.echo(f"sequence: {name}")
+    click.echo(f"sequence: {found.id}")
     click.echo(authoring_dump(found), nl=False)

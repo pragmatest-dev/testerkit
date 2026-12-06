@@ -16,6 +16,7 @@ from testerkit.models.catalog import InstrumentDefinition
 from testerkit.models.config_problem import DefinitionScan
 from testerkit.store import scan_assets, scan_catalog_entries
 from testerkit.ui.shared.components import (
+    HeaderProblems,
     data_table,
     format_datetime,
     page_header,
@@ -56,10 +57,10 @@ def instruments_page(filter: str = "All", status: str = ""):
         page_header(
             "Instruments",
             icon="precision_manufacturing",
-            problems=(
-                len(catalog_scan.problems) + len(asset_scan.problems),
-                problems_only,
-                lambda: ui.navigate.to(
+            problems=HeaderProblems(
+                total=len(catalog_scan.problems) + len(asset_scan.problems),
+                active=problems_only,
+                on_click=lambda: ui.navigate.to(
                     problems_toggle_url(
                         "/instruments", problems_only=problems_only, filter=active_filter
                     )

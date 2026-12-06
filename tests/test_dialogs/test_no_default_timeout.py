@@ -114,10 +114,11 @@ async def test_the_http_path_sets_a_timeout_only_when_the_prompt_does(
     params: dict[str, Any] | None,
 ) -> None:
     _RecordingClient.calls = []
+    monkeypatch.delenv("TESTERKIT_AUTO_CONFIRM", raising=False)  # the suite answers confirms
     monkeypatch.setattr(httpx, "AsyncClient", _RecordingClient)
     manager = DialogManager(server_url="http://operator-ui.invalid")
     dialog = ConfirmDialog(title="Ready", message="Ready?", timeout_seconds=timeout_seconds)
-    response = await manager._show_http(dialog)
+    response = await manager.show(dialog)
     assert response.confirmed
     (call,) = _RecordingClient.calls
     assert call["client"]["timeout"] == client_timeout
@@ -150,9 +151,10 @@ async def test_a_test_run_prompt_still_posts_successfully(
     """The create endpoint refuses unknown fields (Y218 (40)); the client sends only its own."""
     _RecordingClient.calls = []
     _ForwardingClient.responses = []
+    monkeypatch.delenv("TESTERKIT_AUTO_CONFIRM", raising=False)  # the suite answers confirms
     monkeypatch.setattr(httpx, "AsyncClient", _ForwardingClient)
     manager = DialogManager(server_url="http://operator-ui.invalid")
-    response = await manager._show_http(dialog)
+    response = await manager.show(dialog)
     assert response.confirmed
     (created,) = _ForwardingClient.responses
     assert created.status_code == 200

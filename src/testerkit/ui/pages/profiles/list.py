@@ -4,6 +4,7 @@ from nicegui import ui
 
 from testerkit.store import scan_profiles
 from testerkit.ui.shared.components import (
+    HeaderProblems,
     data_table,
     page_header,
     page_layout,
@@ -37,10 +38,10 @@ def profiles_page(status: str = ""):
             "Profiles",
             icon="layers",
             badge=f"{len(rows_data)} profiles",
-            problems=(
-                len(scan.problems),
-                problems_only,
-                lambda: ui.navigate.to(
+            problems=HeaderProblems(
+                total=len(scan.problems),
+                active=problems_only,
+                on_click=lambda: ui.navigate.to(
                     problems_toggle_url("/profiles", problems_only=problems_only)
                 ),
             ),

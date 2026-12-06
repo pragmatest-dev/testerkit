@@ -1034,18 +1034,31 @@ async def test_page_reads_once_on_load_and_a_refresh_keeps_the_open_drill_down(
     explore_user: User, explore_part: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     reads: list[int] = []
+    subscriptions: list[tuple[tuple[Any, ...], dict[str, Any]]] = []
     live = sys.modules["testerkit.ui.pages.explore"]  # the simulation re-imports the page
     real = live._fetch_view
     monkeypatch.setattr(live, "_fetch_view", lambda *a, **k: reads.append(1) or real(*a, **k))
+    # The page's run.ended subscription is stubbed: the project's event store is shared by
+    # every test worker, so a foreign run.ended could redraw this page mid-test.
+    monkeypatch.setattr(
+        live,
+        "subscribe_with_refresh",
+        lambda *a, **k: subscriptions.append((a, k)) or (lambda: None),
+    )
     await explore_user.open(_explore_url(explore_part))
     await explore_user.should_see("4 cells, worst first", retries=50)
-    await asyncio.sleep(1.0)  # absence check: give a (wrong) second render time to show up
-    assert len(reads) == 1  # no replayed run.ended event renders the page a second time
+    # no replayed run.ended event renders the page a second time
+    assert len(subscriptions) == 1
+    assert subscriptions[0][0][1] == ["run.ended"]
+    assert subscriptions[0][1]["replay"] == "none"
+    assert "drawn_at" not in subscriptions[0][1]
+    before = len(reads)
+    assert before == 1
     table = _table(explore_user)
     await _fire(table, "rowClick", [{}, table.rows[0], 0])
     await explore_user.should_see(marker="explore-detail", retries=50)
     explore_user.find("Refresh").click()
-    await _until(lambda: len(reads) == 2, "the refresh reads once more")
+    await _until(lambda: len(reads) == before + 1, "the refresh reads once more")
     await explore_user.should_see(
         marker="explore-detail", retries=50
     )  # the finished run did not close it

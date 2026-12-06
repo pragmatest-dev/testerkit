@@ -199,8 +199,29 @@ async def test_a_part_link_naming_no_part_file_leaves_part_empty_with_a_notice(
     assert started == []
 
 
+async def test_a_bound_profile_replaces_another_sequence_and_clearing_it_unlocks(
+    project: Path, started: list[LaunchRequest]
+) -> None:
+    _write(project, "sequences/buck.yaml", "steps:\n  - {name: a, test: tests/t.py::t}\n")
+    _write(project, "sequences/other.yaml", "steps:\n  - {name: a, test: tests/t.py::t}\n")
+    _write(project, "profiles/p.yaml", "sequence: buck\n")
+    async with user_simulation(main_file=_MAIN) as user:
+        await user.open("/launch")
+        sequence = _select_offering(user, "other")
+        profile = _select_offering(user, "p")
+        sequence.set_value("other")
+        profile.set_value("p")
+        await _until(lambda: not sequence.enabled and sequence.value == "buck")
+        user.find(content="Start Test").click()
+        await _until(lambda: bool(started))
+        profile.set_value("")
+        await _until(lambda: sequence.enabled)
+    assert started[0].sequence == "buck"
+    assert started[0].test_profile == "p"
+
+
 async def test_a_profile_with_steps_and_no_sequence_clears_and_locks_sequence(
-    project: Path,
+    project: Path, started: list[LaunchRequest]
 ) -> None:
     _write(project, "sequences/buck.yaml", "steps:\n  - {name: a, test: tests/t.py::t}\n")
     _write(
@@ -215,8 +236,12 @@ async def test_a_profile_with_steps_and_no_sequence_clears_and_locks_sequence(
         sequence.set_value("buck")
         profile.set_value("loose")
         await _until(lambda: not sequence.enabled and sequence.value in (None, ""))
+        user.find(content="Start Test").click()
+        await _until(lambda: bool(started))
         profile.set_value("")
         await _until(lambda: sequence.enabled)
+    assert started[0].sequence is None
+    assert started[0].test_profile == "loose"
 
 
 @pytest.fixture

@@ -6,6 +6,7 @@ from nicegui import ui
 
 from testerkit.store import scan_parts
 from testerkit.ui.shared.components import (
+    HeaderProblems,
     data_table,
     format_datetime,
     page_header,
@@ -52,7 +53,7 @@ def parts_page(filter: str = "All", status: str = ""):
         page_header(
             "Part Specifications",
             icon="inventory_2",
-            problems=(len(scan.problems), problems_only, lambda: _toggle_problems()),
+            problems=HeaderProblems(len(scan.problems), problems_only, lambda: _toggle_problems()),
             actions=[("New Part", "add", lambda: ui.navigate.to("/parts/new"))],
         )
 

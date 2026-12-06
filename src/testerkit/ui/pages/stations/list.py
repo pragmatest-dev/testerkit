@@ -6,6 +6,7 @@ from nicegui import ui
 
 from testerkit.store import scan_stations
 from testerkit.ui.shared.components import (
+    HeaderProblems,
     data_table,
     format_datetime,
     page_header,
@@ -54,7 +55,7 @@ def stations_page(filter: str = "All", status: str = ""):
         page_header(
             "Test Stations",
             icon="settings_input_hdmi",
-            problems=(len(scan.problems), problems_only, lambda: _toggle_problems()),
+            problems=HeaderProblems(len(scan.problems), problems_only, lambda: _toggle_problems()),
             actions=[("New Station", "add", lambda: ui.navigate.to("/stations/new"))],
             testid="stations-header",
         )

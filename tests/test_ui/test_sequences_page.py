@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
 import pytest
 from nicegui import ui
@@ -49,6 +50,22 @@ async def test_the_header_and_empty_state_show_the_sequences_icon(
     async with user_simulation(main_file=main) as user:
         await user.open("/sequences")
         await user.should_see("No sequences configured.", retries=50)
-        icons = [element.props.get("name") for element in user.find(kind=ui.icon).elements]
-        # The header icon, the empty-state icon and the sidebar entry share one icon.
-        assert icons.count("account_tree") >= 3
+
+        def icon_names(root: Any) -> list[str | None]:
+            return [e.props.get("name") for e in root.descendants() if isinstance(e, ui.icon)]
+
+        (header,) = (
+            row
+            for row in user.find(kind=ui.row).elements
+            if row.props.get("data-testid") == "sequences-header"
+        )
+        assert icon_names(header) == ["account_tree"]
+        (message,) = user.find("No sequences configured.").elements
+        assert message.parent_slot is not None
+        assert icon_names(message.parent_slot.parent) == ["account_tree"]
+        (entry,) = (
+            link
+            for link in user.find(kind=ui.link).elements
+            if link.props.get("href") == "/sequences"
+        )
+        assert icon_names(entry) == ["account_tree"]

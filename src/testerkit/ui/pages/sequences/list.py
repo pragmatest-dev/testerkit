@@ -4,6 +4,7 @@ from nicegui import ui
 
 from testerkit.api.config_lists import list_sequences_response
 from testerkit.ui.shared.components import (
+    HeaderProblems,
     data_table,
     page_header,
     page_layout,
@@ -34,10 +35,10 @@ def sequences_page(status: str = ""):
             "Sequences",
             icon="account_tree",
             badge=f"{len(response.sequences)} sequences",
-            problems=(
-                len(response.problems),
-                problems_only,
-                lambda: ui.navigate.to(
+            problems=HeaderProblems(
+                total=len(response.problems),
+                active=problems_only,
+                on_click=lambda: ui.navigate.to(
                     problems_toggle_url("/sequences", problems_only=problems_only)
                 ),
             ),

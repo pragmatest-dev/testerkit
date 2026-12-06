@@ -1725,20 +1725,27 @@ def load_catalog_entry(
     catalog_dir: Path | None = None,
 ) -> InstrumentDefinition:
     """Load a single catalog entry from a YAML file, resolving inheritance."""
+    data = _read_catalog_data(path, catalog_dir)
+    return _validate_with_filename_id(InstrumentDefinition, _with_catalog_defaults(data), path)
+
+
+def _read_catalog_data(
+    path: Path, catalog_dir: Path | None = None, *, files: list[Path] | None = None
+) -> dict[str, Any]:
+    """A catalog file's data with its ``extends`` chain merged; *files* collects the chain."""
     resolved_catalog_dir = (
         catalog_dir
         if catalog_dir is not None
         else next((folder for folder in path.parents if folder.name == "instruments"), path.parent)
     )
-
-    data = _load_with_inheritance(
+    return _load_with_inheritance(
         path,
         label="Instrument definition",
         find_base=_catalog_base_finder(resolved_catalog_dir),
         merge=lambda base, variant: merge_definition(base, variant, _CATALOG_KEYED_MAPS),
         seen=[],
+        files=files,
     )
-    return _validate_with_filename_id(InstrumentDefinition, _with_catalog_defaults(data), path)
 
 
 _CATALOG_KEYED_MAPS = ("channels", "attributes")
@@ -2917,20 +2924,12 @@ def base_chain_comment(
         part_base_chain(path, files=files)
     elif kind == "instrument":
         hits = _catalog_id_hits(entity_id, find_catalog_dirs(project_root=project_root))
+        if len(hits) > 1:
+            raise _duplicate_error("catalog entry", entity_id, hits[0][1], hits[1][1])
         if not hits:
             return None
-        path = hits[0][1]
-        catalog_dir = next(
-            (folder for folder in path.parents if folder.name == "instruments"), path.parent
-        )
-        _load_with_inheritance(
-            path,
-            label="Instrument definition",
-            find_base=_catalog_base_finder(catalog_dir),
-            merge=lambda base, variant: merge_definition(base, variant, _CATALOG_KEYED_MAPS),
-            seen=[],
-            files=files,
-        )
+        cat_dir, path = hits[0]
+        _read_catalog_data(path, cat_dir, files=files)
     else:
         raise ValueError(f"unknown definition kind {kind!r}")
     if len(files) < 2:

@@ -149,6 +149,7 @@ from testerkit.models.names_and_units import (
     set_project_root,
 )
 from testerkit.models.sequence import CallStep, PromptStep, SequenceStep
+from testerkit.models.station import StationDefinition
 from testerkit.models.test_config import (
     MockEntry,
     RetryConfig,
@@ -480,8 +481,6 @@ def pytest_configure(config):
 
     try:
         station_model = load_run_station(config)
-        if station_model is not None:
-            check_identical_models_are_pinned(station_model, mocks_active(config))
     except ConfigError as exc:
         raise pytest.UsageError(str(exc)) from exc
     except (ValidationError, yaml.YAMLError, OSError, ValueError) as exc:
@@ -1103,15 +1102,16 @@ def pytest_collection_finish(session) -> None:
     with _config_errors_as_usage():
         if decide_implicit_fixture(config, session.items) is not None:
             _resolve_and_install_site(config)
-            station_model = load_run_station(config)
-            if station_model is not None:
-                check_identical_models_are_pinned(station_model, mocks_active(config))
+        # The station is final here (a fixture chosen above adds its roles): check it once.
+        station_model = load_run_station(config)
+        if station_model is not None:
+            check_identical_models_are_pinned(station_model, mocks_active(config))
     _resolve_serials(config)
     with _config_errors_as_usage():
-        _check_band_coverage(config)
+        _check_band_coverage(config, station_model)
 
 
-def _check_band_coverage(config: pytest.Config) -> None:
+def _check_band_coverage(config: pytest.Config, station: StationDefinition | None) -> None:
     """`bands_covered` (Y206/Y207): stop before step 1 on a band gap; warn on an unchecked point."""
     if config.option.collectonly or is_orchestrator_mode(config):
         return
@@ -1127,7 +1127,6 @@ def _check_band_coverage(config: pytest.Config) -> None:
     if requirement is None:
         return  # not required: no check, no warning (Y206)
     part_choice = select_part(config)
-    station = load_run_station(config)
     if part_choice is None or station is None:
         return
     enforce_band_coverage(band_findings(load_part(part_choice[0]), station), requirement)
@@ -1400,14 +1399,9 @@ _STEP_SWEEP_LAYERS: pytest.StashKey[SweepLayers] = pytest.StashKey()
 _GROUP_STEP_INDEX: pytest.StashKey[dict[str, int]] = pytest.StashKey()
 
 
-def _item_step_target(item: pytest.Item) -> str:
-    """What the step runs: a sequence step's ``test:`` value, else the pytest node id."""
-    return item.stash.get(_STEP_TEST, item.nodeid)
-
-
 def _item_row_target(item: pytest.Item) -> str:
-    """The ``step_target`` a step row carries: :func:`_item_step_target` without the
-    ``[variant]`` id (each variant is its own vector row)."""
+    """The ``step_target`` a step row carries: a sequence step's ``test:`` value, else the
+    node id without the ``[variant]`` id (each variant is its own vector row)."""
     test = item.stash.get(_STEP_TEST, None)
     if test is not None:
         return test
@@ -4310,8 +4304,8 @@ class _SequenceStepGate:
         # The recorded steps of each (step name, iteration of its groups) so far, for later
         # steps' requirements.
         self._ran: dict[tuple[str, tuple[int, ...]], list[Any]] = {}
-        # The step (name, iteration, what happened) whose ``on_fail: stop`` ended the run.
-        self._stopped: tuple[str, tuple[int, ...], str] | None = None
+        # The step (name, what happened) whose ``on_fail: stop`` ended the run.
+        self._stopped: tuple[str, str] | None = None
         # The calls a ``stop`` inside ended: the call and the iteration of the groups around
         # it, with the step (name, iteration) that stopped.
         self.ended: dict[tuple[_Group, tuple[int, ...]], tuple[str, tuple[int, ...]]] = {}
@@ -4394,7 +4388,7 @@ class _SequenceStepGate:
                     position, f"call stopped after `{key}` {failure} (on_fail: stop)"
                 )
                 return
-        self._stopped = (key, instance, failure)
+        self._stopped = (key, failure)
 
     def _stop_failed_calls(self, item: SequenceStepItem, nextitem: pytest.Item | None) -> None:
         """A call step that says ``on_fail: stop`` stops its caller when the call ends failed.
@@ -4455,7 +4449,7 @@ class _SequenceStepGate:
         if self._stopped is None:
             self._stop_failed_calls(item, nextitem)
         if self._stopped is not None:
-            name, _instance, what = self._stopped
+            name, what = self._stopped
             # Like ``-x``: teardown runs, nothing else starts (not even the stopping step's
             # other vectors), and the manifest records the rest not-started (Y214).
             item.session.shouldfail = f"step {name!r} {what} and its `on_fail` is `stop`"

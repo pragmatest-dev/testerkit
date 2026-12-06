@@ -6,14 +6,16 @@ This module contains shared UI components used across pages.
 from __future__ import annotations
 
 import inspect
+import json
 import re
 import time
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from datetime import UTC, date, datetime
 from functools import lru_cache
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NamedTuple
+from urllib.parse import quote
 
 from nicegui import ui
 
@@ -743,13 +745,21 @@ def render_no_data_card(
             ui.label(reason).classes("text-sm text-slate-400")
 
 
+class HeaderProblems(NamedTuple):
+    """The "N with problems" chip of :func:`page_header`."""
+
+    total: int
+    active: bool
+    on_click: Callable[[], Any]
+
+
 def page_header(
     title: str,
     *,
     icon: str | None = None,
     badge: str | None = None,
     actions: list[tuple[str, str, Callable[[], Any]]] | None = None,
-    problems: tuple[int, bool, Callable[[], Any]] | None = None,
+    problems: HeaderProblems | None = None,
     testid: str | None = None,
 ) -> None:
     """TesterKit design-system page-header strip.
@@ -773,11 +783,13 @@ def page_header(
             if badge:
                 ui.badge(badge).props("outline")
         if problems is not None:
-            problems_chip(problems[0], active=problems[1], on_click=problems[2])
+            problems_chip(problems.total, active=problems.active, on_click=problems.on_click)
         if actions:
             with ui.row().classes("items-center gap-2"):
                 for label, action_icon, on_click in actions:
-                    ui.button(label, icon=action_icon, on_click=on_click).props("color=primary")
+                    ui.button(label, icon=action_icon, on_click=on_click).props(
+                        "color=primary dense"
+                    )
 
 
 def stat_card(value: str, label: str, color_class: str = "text-slate-700") -> None:
@@ -1255,7 +1267,7 @@ def multi_select_filter(
     return sel
 
 
-def push_url_state(path: str, params: dict[str, Any]) -> None:
+def push_url_state(path: str, params: dict[str, Any], *, keep: Collection[str] = ()) -> None:
     """Mirror filter state into the URL via ``history.replaceState``.
 
     Single source of truth for "page filter changed → reflect in
@@ -1271,25 +1283,25 @@ def push_url_state(path: str, params: dict[str, Any]) -> None:
     List values render as repeated keys (``?k=a&k=b``) — matching
     FastAPI's ``query_params.getlist`` decoding so the page can
     round-trip multi-value filters cleanly.
-    """
-    import json as _json
-    from urllib.parse import quote
 
+    ``keep`` names keys whose no-filter values (``"0"``, ``0``) are still written, for a
+    switch whose off position is itself a choice (the Launch page's ``mock=0``).
+    """
     parts: list[str] = []
     for key, value in params.items():
         if isinstance(value, (list, tuple)):
             for item in value:
-                if item in _URL_STATE_OMIT_VALUES:
+                if item in _URL_STATE_OMIT_VALUES and key not in keep:
                     continue
                 parts.append(f"{quote(key)}={quote(str(item))}")
         else:
-            if value in _URL_STATE_OMIT_VALUES:
+            if value in _URL_STATE_OMIT_VALUES and key not in keep:
                 continue
             parts.append(f"{quote(key)}={quote(str(value))}")
 
     qs = "&".join(parts)
     new_url = f"{path}{'?' + qs if qs else ''}"
-    ui.run_javascript(f"history.replaceState(null, '', {_json.dumps(new_url)})")
+    ui.run_javascript(f"history.replaceState(null, '', {json.dumps(new_url)})")
 
 
 class AutoSaver:

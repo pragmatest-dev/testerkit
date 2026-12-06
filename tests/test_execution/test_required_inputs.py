@@ -9,6 +9,7 @@ control disambiguation when profiles are declared.
 from __future__ import annotations
 
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
@@ -378,14 +379,17 @@ def test_the_refused_keys_cover_every_run_column_and_flag(
     (tmp_path / "testerkit.yaml").write_text("name: p\n")
     monkeypatch.chdir(tmp_path)
     columns = {name for name, _ in RUNS_COLUMNS}
-    parser = pytest.Parser(_ispytest=True)
-    hooks.pytest_addoption(parser)
-    flags = {
-        name
-        for option in parser.getgroup("testerkit").options
-        for name in option.names()
-        if name.startswith("--")
-    }
+    flags: set[str] = set()
+
+    class _Group:
+        def addoption(self, *names: str, **_kwargs: Any) -> None:
+            flags.update(name for name in names if name.startswith("--"))
+
+    class _Recorder:
+        def getgroup(self, _name: str) -> _Group:
+            return _Group()
+
+    hooks.pytest_addoption(_Recorder())
     keys = columns | {flag[2:].replace("-", "_") for flag in flags}
     assert set(REFUSED_INPUT_KEYS) == keys - {"operator_id", "uut_lot_number"}
     for flag, _env in REFUSED_INPUT_KEYS.values():
